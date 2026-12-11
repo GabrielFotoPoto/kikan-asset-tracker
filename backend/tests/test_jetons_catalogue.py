@@ -194,8 +194,8 @@ def _droits_refuses_aux_outils_sur_v1() -> set[str]:
     routes_par_droit: dict[str, list] = {}
     for route in api_v1.router.routes:
         droit = (getattr(route, "openapi_extra", None) or {}).get("x-kikan-droit")
-        if droit:
-            routes_par_droit.setdefault(droit, []).append(route.endpoint)
+        for d in (droit if isinstance(droit, list) else [droit] if droit else []):
+            routes_par_droit.setdefault(d, []).append(route.endpoint)
     return {
         droit
         for droit, endpoints in routes_par_droit.items()
@@ -208,11 +208,10 @@ def test_aucun_droit_affiche_hors_serveur_ni_droit_serveur_omis():
     droits_serveur = set(apitoken.DROITS)
     assert set(catalogue.keys()) == droits_serveur
 
-    droits_routes_v1 = {
-        (route.openapi_extra or {}).get("x-kikan-droit")
-        for route in api_v1.router.routes
-        if getattr(route, "openapi_extra", None) and route.openapi_extra.get("x-kikan-droit")
-    }
+    droits_routes_v1 = set()
+    for route in api_v1.router.routes:
+        droit = (getattr(route, "openapi_extra", None) or {}).get("x-kikan-droit")
+        droits_routes_v1.update(droit if isinstance(droit, list) else [droit] if droit else [])
     # Toutes les routes /v1 portant x-kikan-droit sont couvertes ; tickets_interne complete tickets_lecture/ecriture.
     assert droits_routes_v1 | {"tickets_interne"} == set(catalogue.keys())
 
@@ -228,7 +227,7 @@ def test_parite_modes_confirmation_et_roles_delegants():
     interdits_assistant_ui = {
         cle for cle, meta in catalogue.items() if meta["modeAssistant"] == "interdit"
     }
-    assert interdits_assistant_ui == {"tickets_ecriture"}
+    assert interdits_assistant_ui == {"tickets_ecriture", "tickets_creation"}
 
     demandes_sans_conf_ui = {
         cle for cle, meta in catalogue.items() if meta["modeAssistant"] == "demande"
@@ -266,6 +265,12 @@ def test_droits_non_proposes_aux_outils_derives_des_gardes_serveur_v1():
         with pytest.raises(HTTPException) as exc_un_droit:
             integrations._verifier_usage("outil", [], True, [cle])
         assert exc_un_droit.value.status_code == 422, cle
+
+    # 2bis. Symetrique (issue #483) : un droit reserve a l'outil (tickets_creation) est refuse en 422 pour un jeton
+    # assistant, meme avec un role delegant valide.
+    with pytest.raises(HTTPException) as exc_creation_assistant:
+        integrations._verifier_usage("assistant", ["informatique"], True, ["tickets_creation"])
+    assert exc_creation_assistant.value.status_code == 422
 
     # 3. Sur /v1, la liste derivee dynamiquement des gardes serveur (not auth.assistant + PROFIL_OUTIL) correspond
     # exactement aux droits non proposes aux jetons outil par jetons.js.

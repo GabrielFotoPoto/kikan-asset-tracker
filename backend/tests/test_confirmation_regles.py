@@ -88,7 +88,7 @@ _DROITS_ASSISTANT_ATTENDUS = frozenset({
 })
 
 _DROITS_OUTIL_ECRITURE = frozenset({
-    "assets_ecriture", "users_ecriture", "tickets_ecriture", "tickets_interne",
+    "assets_ecriture", "users_ecriture", "tickets_ecriture", "tickets_creation", "tickets_interne",
     "postes_demande", "arrivees_ecriture", "users_correction",
     "besoins_ecriture", "besoins_statut", "depart_ecriture",
 })
@@ -113,6 +113,19 @@ def test_droits_outil_effectifs_conserve_lectures_et_ecritures_outil():
     permis = lectures | _DROITS_OUTIL_ECRITURE
     assert r.droits_outil_effectifs(TOUS) == permis
     assert r.droits_outil_effectifs("assets_lecture,,users_lecture") == frozenset({"assets_lecture", "users_lecture"})
+
+
+# --- Droit reserve a un jeton outil (issue #483) : refus par defaut pour un jeton assistant ---
+
+def test_droits_reserves_outil_est_tickets_creation_seul():
+    assert r.DROITS_RESERVES_OUTIL == frozenset({"tickets_creation"})
+    assert r.DROITS_RESERVES_OUTIL.isdisjoint(r.DROITS_RESERVES_ASSISTANT)
+
+
+def test_tickets_creation_dans_role_droits_informatique_jamais_rh_ni_lecture():
+    assert "tickets_creation" in r.ROLE_DROITS["informatique"]
+    assert "tickets_creation" not in r.ROLE_DROITS["rh"]
+    assert "tickets_creation" not in r.ROLE_DROITS["lecture"]
 
 
 # --- Portee commune ---

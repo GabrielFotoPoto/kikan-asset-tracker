@@ -164,7 +164,7 @@ s, _ = j("GET", f"/revues/acces?entite_id={EB}", token=RHA)
 show("filtrer sur une entite hors perimetre -> 404", s == 404, s)
 s, b, h = call("GET", "/revues/acces?format=csv", token=ADM)
 text = b.decode("utf-8")
-show("export CSV (BOM, separateur ;, en-tete)", s == 200 and text.startswith(chr(0xFEFF) + "Matricule;Salarie") and "ZZRV-a1" in text, text[:60])
+show("export CSV (BOM, separateur ;, en-tete)", s == 200 and text.startswith(chr(0xFEFF) + "Matricule;Salari\u00e9") and "ZZRV-a1" in text, text[:60])
 s, b, h = call("GET", "/revues/acces?format=xlsx", token=ADM)
 show("export Excel", s == 200 and b[:2] == b"PK" and "spreadsheetml" in h.get("Content-Type", ""), h.get("Content-Type"))
 
@@ -409,7 +409,9 @@ for name, tok in (("RH", RHA), ("RH sans perimetre", RH0), ("lecture", LECA)):
 s, _, _ = call("GET", P)
 show("reglage sans jeton -> 401", s == 401, s)
 from app.apitoken import DROITS  # noqa: E402
-s, tk = j("POST", "/integrations/tokens", {"nom": "ZZRV jeton complet", "source": "zzrv-test", "droits": list(DROITS),
+from app.confirmation_regles import DROITS_RESERVES_OUTIL  # noqa: E402
+s, tk = j("POST", "/integrations/tokens", {"nom": "ZZRV jeton complet", "source": "zzrv-test",
+                                           "droits": list(set(DROITS) - DROITS_RESERVES_OUTIL),
                                            "usage": "assistant", "roles_delegants": ["informatique"], "portee_globale": True, "jours": 1})
 if s in (200, 201) and isinstance(tk, dict) and tk.get("jeton"):
     s1, _ = j("GET", P, token=tk["jeton"])
@@ -564,7 +566,8 @@ for name, tok in (("RH", RHA), ("RH sans perimetre", RH0), ("lecture", LECA)):
     s1, r1 = j("GET", PA(ERP), token=tok)
     s2, r2 = j("PUT", PA(ERP), {"periode_mois": 1, "periode_actuelle": None}, tok)
     show(f"{name} : periode d'une application introuvable en lecture et en ecriture (404)", s1 == 404 and s2 == 404 and r1 == {"detail": "Not Found"}, (s1, s2, r1))
-s, tk = j("POST", "/integrations/tokens", {"nom": "ZZRV jeton etape 2", "source": "zzrv-test", "droits": list(DROITS),
+s, tk = j("POST", "/integrations/tokens", {"nom": "ZZRV jeton etape 2", "source": "zzrv-test",
+                                           "droits": list(set(DROITS) - DROITS_RESERVES_OUTIL),
                                            "usage": "assistant", "roles_delegants": ["informatique"], "portee_globale": True, "jours": 1})
 s1, _ = j("GET", PA(ERP), token=tk.get("jeton"))
 s2, _ = j("PUT", PA(ERP), {"periode_mois": 1, "periode_actuelle": None}, tk.get("jeton"))

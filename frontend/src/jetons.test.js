@@ -66,11 +66,18 @@ function lireSpecOpenApiV1() {
   return JSON.parse(lireFichierDepot("../../docs/api/openapi-v1.json"));
 }
 
+// Route ouverte par l'un OU l'autre droit (issue #483) : x-kikan-droit porte alors une liste plutot qu'une chaine.
+function droitsDeOperation(op) {
+  const droit = op["x-kikan-droit"];
+  if (!droit) return [];
+  return Array.isArray(droit) ? droit : [droit];
+}
+
 function lireDroitsOpenApiV1(spec) {
   const ensemble = new Set();
   for (const methodes of Object.values(spec.paths)) {
     for (const op of Object.values(methodes)) {
-      if (op["x-kikan-droit"]) ensemble.add(op["x-kikan-droit"]);
+      for (const d of droitsDeOperation(op)) ensemble.add(d);
     }
   }
   return ensemble;
@@ -82,11 +89,11 @@ function lireDroitsRefusesOutilOpenApiV1(spec) {
   const operationsParDroit = new Map();
   for (const methodes of Object.values(spec.paths)) {
     for (const op of Object.values(methodes)) {
-      const droit = op["x-kikan-droit"];
-      if (!droit) continue;
-      const liste = operationsParDroit.get(droit) || [];
-      liste.push(op);
-      operationsParDroit.set(droit, liste);
+      for (const droit of droitsDeOperation(op)) {
+        const liste = operationsParDroit.get(droit) || [];
+        liste.push(op);
+        operationsParDroit.set(droit, liste);
+      }
     }
   }
   const refuses = new Set();
@@ -136,7 +143,8 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
   it("un droit non permis sur /v1 pour l'usage ou le role delegant est exclu des choix attribuables", () => {
     const attrAssistantInfo = new Set(droitsAttribuables("assistant", ["informatique"]).map((d) => d.cle));
     assert.equal(attrAssistantInfo.has("tickets_ecriture"), false, "tickets_ecriture est interdit aux assistants");
-    assert.equal(attrAssistantInfo.size, CATALOGUE_DROITS.length - 1);
+    assert.equal(attrAssistantInfo.has("tickets_creation"), false, "tickets_creation est interdit aux assistants");
+    assert.equal(attrAssistantInfo.size, CATALOGUE_DROITS.length - 2);
 
     const attrAssistantRh = new Set(droitsAttribuables("assistant", ["rh"]).map((d) => d.cle));
     assert.equal(attrAssistantRh.has("audit_lecture"), false, "audit_lecture est reserve a l'informatique");
@@ -153,7 +161,7 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
       assert.equal(droitImpossible(reserveAssistant, "outil"), true, reserveAssistant);
     }
     assert.equal(nbDroitsAttribuables("outil"), CATALOGUE_DROITS.length - refusesOutilOpenApi.size);
-    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), CATALOGUE_DROITS.length - 1);
+    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), CATALOGUE_DROITS.length - 2);
   });
 });
 

@@ -40,6 +40,7 @@ from ..auth import get_current_account
 from ..csv_io import ecrire_csv
 from ..db import get_session
 from ..docname import jour_local
+from ..libelles_export import LIBELLES
 from ..models import Asset, AssetStatus, CoutRemplacement, Entite
 from ..theme import BLEU_MARQUE
 from ..pdf_balise import DocBalise, TableBalisee, ajouter_structure
@@ -157,7 +158,9 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
     }
 
 
-COLONNES = ["Mois", "Echeance", "Entite", "Type", "Marque", "Modele", "Id interne", "Cout estime (EUR)", "Source du cout"]
+COLONNES = [LIBELLES[c] for c in (
+    "mois", "echeance", "entite", "type", "marque", "modele", "identifiant_interne", "cout_estime", "source_cout",
+)]
 SOURCES = {"modele": "modele", "type": "type", None: "non renseigne"}
 
 

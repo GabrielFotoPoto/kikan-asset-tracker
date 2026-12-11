@@ -313,7 +313,7 @@ wb = openpyxl.load_workbook(io.BytesIO(raw))
 ws = wb["Detentions"]
 s, js = j("GET", "/reports/holdings?format=json")
 head = [c.value for c in ws[1]]
-show("export : classeur valide, en-tetes du rapport", s == 200 and head[:3] == ["Entite", "Service", "Matricule"] and head[-1] == "Remise" and "spreadsheetml" in h.get("Content-Type", ""), head)
+show("export : classeur valide, en-tetes du rapport", s == 200 and head[:3] == ["Entit\u00e9", "Service", "Matricule"] and head[-1] == "Remise" and "spreadsheetml" in h.get("Content-Type", ""), head)
 show("export : une ligne par detention, comme le JSON", ws.max_row - 1 == js["count"], (ws.max_row - 1, js["count"]))
 tbl = next(iter(ws.tables.values()), None)
 expected_ref = f"A1:{openpyxl.utils.get_column_letter(len(head))}{ws.max_row}"

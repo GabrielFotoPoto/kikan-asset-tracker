@@ -709,7 +709,7 @@ class TicketCompteur(SQLModel, table=True):
 class EcheanceNotification(SQLModel, table=True):
     """Fin de fenetre de deduplication d'une notification (ticket/campagne, accuse par salarie, emplacement de seau).
 
-    Cle opaque (condensat SHA-256, jamais une adresse ou un contenu de mail en clair) : voir anti_flood.cle_echeance.
+    Cle opaque : condensat HMAC-SHA-256 (clé secrète applicative), jamais une adresse ou un contenu de mail en clair (contrairement a un simple SHA-256, devinable par dictionnaire d'adresses) : voir anti_flood.cle_echeance.
     Survit a un redemarrage et vaut pour toutes les instances (contrairement aux anciens compteurs en memoire)."""
     __tablename__ = "echeance_notification"
     cle: str = Field(primary_key=True, max_length=64)

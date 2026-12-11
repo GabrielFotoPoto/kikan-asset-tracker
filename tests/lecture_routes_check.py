@@ -343,11 +343,11 @@ for role in LECTURES:
          and not fuites(corps, SERVICE, GRAND, PETIT, '"service"'), f"HTTP {s}")
     s, corps = call("GET", f"/reports/holdings?format=csv&entite_id={EA}", token=TOK[role])
     entete = next(csv.reader(io.StringIO(corps.decode("utf-8-sig")), delimiter=";"), [])
-    show(f"{role} : export CSV sans Service", s == 200 and "Service" not in entete and "Entite" in entete
+    show(f"{role} : export CSV sans Service", s == 200 and "Service" not in entete and "Entit\u00e9" in entete
          and not fuites(corps, SERVICE, GRAND, PETIT), entete)
     s, corps = call("GET", f"/reports/holdings?format=xlsx&entite_id={EA}", token=TOK[role])
     entete, lignes = en_tete_xlsx(corps) if s == 200 else ([], [])
-    show(f"{role} : export Excel sans Service", s == 200 and "Service" not in entete and "Entite" in entete
+    show(f"{role} : export Excel sans Service", s == 200 and "Service" not in entete and "Entit\u00e9" in entete
          and not any(v in (SERVICE, GRAND, PETIT) for ligne in lignes for v in ligne), entete)
     s, corps = call("GET", f"/reports/holdings?format=pdf&entite_id={EA}", token=TOK[role])
     texte = texte_pdf(corps) if s == 200 and corps[:4] == b"%PDF" else ""
@@ -377,7 +377,7 @@ for role in LECTURES:
     s, corps = call("GET", "/revues/acces?format=xlsx", token=TOK[role])
     entete, lignes = en_tete_xlsx(corps) if s == 200 else ([], [])
     show(f"{role} : export Excel sans Service, date de mise a jour gardee", s == 200 and "Service" not in entete
-         and "Mis a jour le" in entete and not any(v == SERVICE for ligne in lignes for v in ligne), entete)
+         and "Mis \u00e0 jour le" in entete and not any(v == SERVICE for ligne in lignes for v in ligne), entete)
     s, r = j("GET", "/revues/anomalies", token=TOK[role])
     an = [x for x in (r or {}).get("anomalies", []) if x.get("matricule") == "ZZLR-U1"]
     show(f"{role} : anomalie 'date de sortie depassee' gardee, sans la date", an and "date de sortie d\u00e9pass\u00e9e" in an[0]["anomalie"]

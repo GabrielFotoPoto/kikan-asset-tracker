@@ -54,7 +54,7 @@ const actionAssistant = (cle, domaine, rolesAssistant, libelle, court = libelle)
   cle, domaine, genre: "action", modeAssistant: "confirmation", outilPermis: false, rolesAssistant, libelle, court,
 });
 
-// Les 67 permissions exactes de backend/app/apitoken.py (DROITS), reparties dans les 7 domaines metier.
+// Les 68 permissions exactes de backend/app/apitoken.py (DROITS), reparties dans les 7 domaines metier.
 export const CATALOGUE_DROITS = [
   // 1. Salaries (9)
   lecture("users_lecture", "salaries", RH_INFO, "Lire les salariés"),
@@ -102,7 +102,7 @@ export const CATALOGUE_DROITS = [
     "Déposer ou archiver une charte informatique (informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Gérer les chartes"),
 
-  // 4. Tickets (9)
+  // 4. Tickets (10)
   lecture("tickets_lecture", "tickets", INFO, "Lire les tickets (droit sensible : textes libres)", "Lire les tickets"),
   lecture("tickets_interne", "tickets", INFO,
     "Lire les notes internes des tickets (et en ajouter pour un jeton outil doté aussi d'Écrire les tickets)",
@@ -123,6 +123,16 @@ export const CATALOGUE_DROITS = [
     rolesAssistant: INFO,
     libelle: "Écrire les tickets",
     court: "Écrire les tickets",
+  },
+  {
+    cle: "tickets_creation",
+    domaine: "tickets",
+    genre: "action",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: INFO,
+    libelle: "Créer un ticket (sans le modifier, ni son statut, ses commentaires ou ses pièces jointes)",
+    court: "Créer un ticket",
   },
   actionAssistant("tickets_securite_ecriture", "tickets", INFO,
     "Qualifier et instruire les dossiers sécurité des tickets (droit sensible, informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",

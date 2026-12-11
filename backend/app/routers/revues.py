@@ -36,6 +36,7 @@ from ..csv_io import ecrire_csv
 from ..db import get_session
 from ..docname import jour_local
 from ..lecture_minimisee import sans_champs, voit_service_et_dates
+from ..libelles_export import LIBELLES
 from ..models import Account, Application, Entite, RevueAcces, RevueLigne, User
 from ..scope import Scope, scope_dep
 from .reports import _safe_cell
@@ -46,9 +47,10 @@ router = APIRouter(prefix="/revues", tags=["revues"], dependencies=[Depends(writ
 router_recherche = APIRouter(prefix="/revues", tags=["revues"], dependencies=[Depends(get_current_account)])
 LECTURES_PAR_POST = {"/revues/{revue_id}/lignes/recherche"}
 
-COLONNES = [("matricule", "Matricule"), ("salarie", "Salarie"), ("entite", "Entite"), ("service", "Service"), ("statut_salarie", "Statut du salarie"),
-            ("application", "Application"), ("acces", "Acces"), ("note", "Precision"), ("attribue_par", "Attribue par"),
-            ("date_maj", "Mis a jour le"), ("anomalie", "Anomalie")]
+COLONNES = [("matricule", LIBELLES["matricule"]), ("salarie", LIBELLES["salarie"]), ("entite", LIBELLES["entite"]),
+            ("service", LIBELLES["service"]), ("statut_salarie", LIBELLES["statut_salarie_revue"]),
+            ("application", LIBELLES["application"]), ("acces", LIBELLES["acces"]), ("note", LIBELLES["note"]),
+            ("attribue_par", LIBELLES["attribue_par"]), ("date_maj", LIBELLES["date_maj"]), ("anomalie", LIBELLES["anomalie"])]
 # Role lecture : memes colonnes dans le JSON et les deux exports, sans le service (app/lecture_minimisee.py).
 COLONNES_LECTURE = [c for c in COLONNES if c[0] != "service"]
 

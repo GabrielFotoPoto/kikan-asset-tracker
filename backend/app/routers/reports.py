@@ -37,6 +37,7 @@ from ..db import get_session
 from ..detentions import conditions_detention
 from ..docname import jour_local
 from ..lecture_minimisee import sans_champs, voit_service_et_dates
+from ..libelles_export import LIBELLES
 from ..models import Account, Asset, Assignment, AssignmentAsset, Entite, User
 from ..polices_pdf import feuille_de_styles, style_tableau, tableau_ajuste
 
@@ -45,20 +46,10 @@ router = APIRouter(
     dependencies=[Depends(get_current_account)],
 )
 
-COLUMNS = [
-    ("entite", "Entite"),
-    ("service", "Service"),
-    ("matricule", "Matricule"),
-    ("nom", "Nom"),
-    ("prenom", "Prenom"),
-    ("statut_salarie", "Statut"),
-    ("type", "Type"),
-    ("marque", "Marque"),
-    ("modele", "Modele"),
-    ("numero_serie", "N serie"),
-    ("identifiant_interne", "Id interne"),
-    ("date_remise", "Remise"),
-]
+COLUMNS = [(cle, LIBELLES[cle]) for cle in (
+    "entite", "service", "matricule", "nom", "prenom", "statut_salarie", "type", "marque", "modele",
+    "numero_serie", "identifiant_interne", "date_remise",
+)]
 # Role lecture : memes colonnes a l'ecran et dans les trois exports, sans le service (app/lecture_minimisee.py).
 COLUMNS_LECTURE = [c for c in COLUMNS if c[0] != "service"]
 
