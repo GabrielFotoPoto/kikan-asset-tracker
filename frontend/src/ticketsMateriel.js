@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { localeActive } from "./i18n.js";
+import { localeActive, t } from "./i18n.js";
 
 /**
  * Regles de selection du materiel dans le formulaire de creation de ticket IT.
@@ -40,15 +40,15 @@ export function conserverAssetPourSalarie(assetId, assetsSalarie) {
 }
 
 // Regroupement d'une liste de choix de materiel par type d'actif (RGAA 11.8) : memes options, seulement rangees.
-const SANS_TYPE = "Autre matériel";
 export function grouperParType(actifs) {
+  const sansType = t("tickets.materiel.autre");
   const groupes = new Map();
   for (const a of Array.isArray(actifs) ? actifs : []) {
-    const type = a.type || SANS_TYPE;
+    const type = a.type || sansType;
     if (!groupes.has(type)) groupes.set(type, []);
     groupes.get(type).push(a);
   }
   return [...groupes]
-    .sort(([x], [y]) => (x === SANS_TYPE) - (y === SANS_TYPE) || x.localeCompare(y, localeActive()))
+    .sort(([x], [y]) => (x === sansType) - (y === sansType) || x.localeCompare(y, localeActive()))
     .map(([type, liste]) => ({ type, actifs: liste }));
 }
