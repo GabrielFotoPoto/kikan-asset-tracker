@@ -74,6 +74,7 @@ def test_retrait_unitaire_passe_acces_a_non_et_cree_une_tache_de_retrait(engine_
 
 
 RAISON_DEJA_RETIRE = "acc" + chr(0xe8) + "s d" + chr(0xe9) + "j" + chr(0xe0) + " retir" + chr(0xe9)
+RAISON_SANS_ANOMALIE = "acc" + chr(0xe8) + "s actif sans anomalie"
 
 
 def test_lot_mixte_rapport_par_ligne_sans_tout_ou_rien(engine_memoire):
@@ -194,7 +195,7 @@ def test_acces_actif_sans_anomalie_est_refuse(engine_memoire):
         account = Account(username="it_test", hashed_password="x", role=Role.informatique, actif=True)
         rapport = revue_acces.retirer_anomalies(session, account, [ids["ua_sans_anomalie"]])
         assert rapport["retires"] == []
-        assert rapport["refuses"] == [{"acces_id": ids["ua_sans_anomalie"], "raison": "accès actif sans anomalie"}]
+        assert rapport["refuses"] == [{"acces_id": ids["ua_sans_anomalie"], "raison": RAISON_SANS_ANOMALIE}]
         assert session.get(UserApplication, ids["ua_sans_anomalie"]).acces is True
         assert session.exec(select(RevueAcces)).all() == []
 
@@ -211,7 +212,7 @@ def test_double_retrait_simultane_ne_cree_pas_deux_taches(engine_memoire):
         account = Account(username="it_test", hashed_password="x", role=Role.informatique, actif=True)
         rapport2 = revue_acces.retirer_anomalies(session, account, [ids["ua_anomalie"]])
         assert rapport2["retires"] == []
-        assert rapport2["refuses"] == [{"acces_id": ids["ua_anomalie"], "raison": "accès déjà retiré"}]
+        assert rapport2["refuses"] == [{"acces_id": ids["ua_anomalie"], "raison": RAISON_DEJA_RETIRE}]
         lignes = session.exec(select(RevueLigne).where(RevueLigne.user_application_id == ids["ua_anomalie"])).all()
         assert len(lignes) == 1
 
