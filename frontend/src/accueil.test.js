@@ -158,8 +158,8 @@ test("contrat C1 : Dashboard.jsx et Palette.jsx partagent le noyau POST /palette
   assert.match(pal, /export function RecherchePaletteIntegree/);
   assert.match(pal, /api\.post\(["']\/palette["']/);
   assert.match(dash, /RecherchePaletteIntegree/);
-  assert.match(dash, /TITRE_ACCUEIL/);
-  assert.match(dash, /TITRE_DOCUMENT_ACCUEIL/);
+  assert.match(dash, /titreAccueil/);
+  assert.match(dash, /titreDocumentAccueil/);
   assert.match(dash, /IllustrationVide\s+nom="ok"/);
   assert.match(dash, /actionsFrequentesAccueil/);
   assert.match(dash, /cartesAttentionAccueil/);
