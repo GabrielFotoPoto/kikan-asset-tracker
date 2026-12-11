@@ -20,6 +20,7 @@
 import { useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, setSession } from "../api.js";
+import { t } from "../i18n.js";
 import { MessageErreur } from "../components/State.jsx";
 
 // Retour de Microsoft 365 : le ticket a usage unique (dans l'adresse) est echange contre la session.
@@ -33,7 +34,7 @@ export default function SsoReturn({ onLogin }) {
     done.current = true;
     const ticket = new URLSearchParams(window.location.search).get("ticket");
     window.history.replaceState(null, "", "/sso");  // le ticket ne reste pas dans l'historique
-    if (!ticket) { setErr("Connexion Microsoft 365 incomplète."); return; }
+    if (!ticket) { setErr(t("cadre.sso.incomplet")); return; }
     api.post("/auth/sso/exchange", { ticket })
       .then((res) => {
         setSession(true);
@@ -50,9 +51,9 @@ export default function SsoReturn({ onLogin }) {
         {err ? (
           <>
             <MessageErreur>{err}</MessageErreur>
-            <a href="/">Retour à la connexion</a>
+            <a href="/">{t("cadre.connexion.retour")}</a>
           </>
-        ) : <p className="muted" role="status">Connexion en cours...</p>}
+        ) : <p className="muted" role="status">{t("cadre.sso.en_cours")}</p>}
       </div>
     </main>
   );

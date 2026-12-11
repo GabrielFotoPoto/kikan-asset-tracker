@@ -18,6 +18,7 @@
  */
 
 import { libelleTouche } from "../../raccourcis.js";
+import { t } from "../../i18n.js";
 import { usePalette } from "../Palette.jsx";
 
 // Barre d'outils du haut de la coque : fil d'Ariane (enfants) a gauche, recherche Ctrl K a droite. Translucide avec repli
@@ -32,7 +33,7 @@ export default function BarreOutils({ recherche = true, children }) {
       {onRechercher && (
         <button type="button" className="k-recherche" onClick={onRechercher} aria-keyshortcuts="Control+K Meta+K">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          <span>Rechercher ou aller à…</span>
+          <span>{t("cadre.app.rechercher_ou_aller")}</span>
           <kbd className="k-touche" aria-hidden="true">{libelleTouche("Ctrl K")}</kbd>
         </button>
       )}
