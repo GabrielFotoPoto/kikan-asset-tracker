@@ -19,69 +19,69 @@
 
 // Statuts affiches en badge (composant BadgeStatut) : un libelle lisible et un ton de la charte. Le ton n'est qu'un
 // renfort visuel : le libelle porte toujours l'information (WCAG 1.4.1).
-import { CRITICITE_TICKET_LABELS, SECURITE_TICKET_LABELS, STATUT_SALARIE_LABELS, STATUT_TICKET_LABELS } from "./format.js";
+import { t } from "./i18n.js";
 
 export const TONS = ["neutre", "info", "ok", "attention", "danger"];
 
 const STATUTS = {
   materiel: {
-    stock: ["En stock", "ok"],
-    affecte: ["Affecté", "info"],
-    rendu: ["Rendu", "neutre"],
-    reforme: ["Réformé", "neutre"],
-    non_restitue: ["Non restitué", "danger"],
+    stock: ["materiel.statut.materiel.stock", "ok"],
+    affecte: ["materiel.statut.materiel.affecte", "info"],
+    rendu: ["materiel.statut.materiel.rendu", "neutre"],
+    reforme: ["materiel.statut.materiel.reforme", "neutre"],
+    non_restitue: ["materiel.statut.materiel.non_restitue", "danger"],
   },
   besoin: {
-    demande: ["Demande", "info"],
-    en_preparation: ["En préparation", "attention"],
-    satisfait: ["Satisfait", "ok"],
-    annule: ["Annulé", "neutre"],
+    demande: ["materiel.statut.besoin.demande", "info"],
+    en_preparation: ["materiel.statut.besoin.en_preparation", "attention"],
+    satisfait: ["materiel.statut.besoin.satisfait", "ok"],
+    annule: ["materiel.statut.besoin.annule", "neutre"],
   },
   salarie: {
-    prevu: [STATUT_SALARIE_LABELS.prevu, "info"],
-    actif: [STATUT_SALARIE_LABELS.actif, "ok"],
-    en_depart: [STATUT_SALARIE_LABELS.en_depart, "attention"],
-    sorti: [STATUT_SALARIE_LABELS.sorti, "neutre"],
+    prevu: ["materiel.statut.salarie.prevu", "info"],
+    actif: ["materiel.statut.salarie.actif", "ok"],
+    en_depart: ["materiel.statut.salarie.en_depart", "attention"],
+    sorti: ["materiel.statut.salarie.sorti", "neutre"],
   },
   ticket: {
-    nouveau: [STATUT_TICKET_LABELS.nouveau, "info"],
-    en_cours: [STATUT_TICKET_LABELS.en_cours, "info"],
-    en_attente: [STATUT_TICKET_LABELS.en_attente, "attention"],
-    resolu: [STATUT_TICKET_LABELS.resolu, "ok"],
-    ferme: [STATUT_TICKET_LABELS.ferme, "neutre"],
-    annule: [STATUT_TICKET_LABELS.annule, "neutre"],
+    nouveau: ["materiel.statut.ticket.nouveau", "info"],
+    en_cours: ["materiel.statut.ticket.en_cours", "info"],
+    en_attente: ["materiel.statut.ticket.en_attente", "attention"],
+    resolu: ["materiel.statut.ticket.resolu", "ok"],
+    ferme: ["materiel.statut.ticket.ferme", "neutre"],
+    annule: ["materiel.statut.ticket.annule", "neutre"],
   },
   // Support : criticite (le ton ne fait que renforcer le mot) et niveau de securite d'un ticket.
   ticket_criticite: {
-    faible: [CRITICITE_TICKET_LABELS.faible, "neutre"],
-    moyenne: [CRITICITE_TICKET_LABELS.moyenne, "attention"],
-    haute: [CRITICITE_TICKET_LABELS.haute, "danger"],
-    critique: [CRITICITE_TICKET_LABELS.critique, "danger"],
+    faible: ["materiel.statut.ticket_criticite.faible", "neutre"],
+    moyenne: ["materiel.statut.ticket_criticite.moyenne", "attention"],
+    haute: ["materiel.statut.ticket_criticite.haute", "danger"],
+    critique: ["materiel.statut.ticket_criticite.critique", "danger"],
   },
   ticket_securite: {
-    aucun: [SECURITE_TICKET_LABELS.aucun, "neutre"],
-    signale: [SECURITE_TICKET_LABELS.signale, "danger"],
-    incident: [SECURITE_TICKET_LABELS.incident, "danger"],
-    sans_suite: [SECURITE_TICKET_LABELS.sans_suite, "neutre"],
+    aucun: ["materiel.statut.ticket_securite.aucun", "neutre"],
+    signale: ["materiel.statut.ticket_securite.signale", "danger"],
+    incident: ["materiel.statut.ticket_securite.incident", "danger"],
+    sans_suite: ["materiel.statut.ticket_securite.sans_suite", "neutre"],
   },
   // Revue des acces : etat d'une campagne et decision sur un acces.
   revue: {
-    en_cours: ["En cours", "info"],
-    cloturee: ["Clôturée", "ok"],
+    en_cours: ["materiel.statut.revue.en_cours", "info"],
+    cloturee: ["materiel.statut.revue.cloturee", "ok"],
   },
   // Cycle de vie : une remise reste en cours tant que du matériel n'est pas revenu ; une charte active est jointe aux remises.
   remise: {
-    en_cours: ["En cours", "info"],
-    restitue: ["Restituée", "neutre"],
+    en_cours: ["materiel.statut.remise.en_cours", "info"],
+    restitue: ["materiel.statut.remise.restitue", "neutre"],
   },
   charte: {
-    active: ["Active", "ok"],
-    archivee: ["Archivée", "neutre"],
+    active: ["materiel.statut.charte.active", "ok"],
+    archivee: ["materiel.statut.charte.archivee", "neutre"],
   },
   decision_revue: {
-    a_traiter: ["À traiter", "attention"],
-    maintenu: ["Maintenu", "ok"],
-    a_retirer: ["À retirer", "danger"],
+    a_traiter: ["materiel.statut.decision_revue.a_traiter", "attention"],
+    maintenu: ["materiel.statut.decision_revue.maintenu", "ok"],
+    a_retirer: ["materiel.statut.decision_revue.a_retirer", "danger"],
   },
 };
 
@@ -91,6 +91,6 @@ export const codesStatut = (domaine) => Object.keys(STATUTS[domaine] || {});
 // { libelle, ton } d'un statut ; un code inconnu reste lisible tel quel, en ton neutre.
 export function statut(domaine, code) {
   const connu = STATUTS[domaine]?.[code];
-  if (connu) return { libelle: connu[0], ton: connu[1] };
+  if (connu) return { libelle: t(connu[0]), ton: connu[1] };
   return { libelle: code ? String(code) : "-", ton: "neutre" };
 }

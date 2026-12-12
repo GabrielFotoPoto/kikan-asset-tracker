@@ -27,6 +27,7 @@ import { Empty, Loading } from "../components/State.jsx";
 import {
   ALERTE_SECONDES, DUREE_CONFIRMATION_MIN, compteARebours, heure, libelleOuvrir, listeADiminue, secondesRestantes,
 } from "../confirmations.js";
+import { t } from "../i18n.js";
 
 const RELECTURE_MS = 15000;
 
@@ -63,31 +64,30 @@ export default function AValider() {
   }, [lignes, visibles.length]);
   return (
     <div>
-      <h1>À valider</h1>
+      <h1>{t("parcours.avalider.titre")}</h1>
       <Feedback err={err} />
       <DelegationAssistant enAttente={visibles.length} surChangement={surChangementDelegation} />
-      <h2 id="demandes-a-valider">Demandes à valider</h2>
+      <h2 id="demandes-a-valider">{t("parcours.avalider.sous_titre")}</h2>
       <p className="muted">
-        Actions proposées par un assistant qui agit pour vous et qui attendent votre décision. Seules les vôtres apparaissent ici.
-        Chacune expire {DUREE_CONFIRMATION_MIN} minutes après sa préparation ; passé ce délai, demandez à l'assistant de la préparer à nouveau.
+        {t("parcours.avalider.intro", { minutes: DUREE_CONFIRMATION_MIN })}
       </p>
       <div className="card">
-        {lignes === null ? <Loading label="Chargement des demandes" />
+        {lignes === null ? <Loading label={t("parcours.avalider.chargement")} />
           : visibles.length === 0 ? (
-            <Empty title="Rien à valider" hint="Quand un assistant prépare une action pour vous, elle apparaît ici et dans la conversation." />
+            <Empty title={t("parcours.avalider.vide_titre")} hint={t("parcours.avalider.vide_aide")} />
           ) : (
             <>
-              <div className="k-defile" tabIndex={0} role="region" aria-label="Demandes à valider">
+              <div className="k-defile" tabIndex={0} role="region" aria-label={t("parcours.avalider.aria_liste")}>
                 <table>
-                  <caption className="visually-hidden">Demandes à valider</caption>
+                  <caption className="visually-hidden">{t("parcours.avalider.aria_liste")}</caption>
                   <thead>
                     <tr>
-                      <th scope="col">Opération</th>
-                      <th scope="col">Entité</th>
-                      <th scope="col">Proposé par</th>
-                      <th scope="col">Préparée à</th>
-                      <th scope="col">Expire dans</th>
-                      <th scope="col"><span className="visually-hidden">Action</span></th>
+                      <th scope="col">{t("parcours.avalider.colonne.operation")}</th>
+                      <th scope="col">{t("parcours.avalider.colonne.entite")}</th>
+                      <th scope="col">{t("parcours.avalider.colonne.propose_par")}</th>
+                      <th scope="col">{t("parcours.avalider.colonne.preparee_a")}</th>
+                      <th scope="col">{t("parcours.avalider.colonne.expire_dans")}</th>
+                      <th scope="col"><span className="visually-hidden">{t("parcours.avalider.colonne.action")}</span></th>
                     </tr>
                   </thead>
                   <tbody>{visibles.map((l) => {
@@ -99,14 +99,14 @@ export default function AValider() {
                         <td>{l.entite || "-"}</td>
                         <td>{l.propose_par || "-"}</td>
                         <td>{heure(l.cree_le)}</td>
-                        <td><span className={imminent ? "compte-rebours alerte" : "compte-rebours"}>{compteARebours(restantes)}{imminent ? " (imminent)" : ""}</span></td>
-                        <td><Link className="lien-texte" to={`/confirmations/${l.id}`} aria-label={libelleOuvrir(l)}>Ouvrir</Link></td>
+                        <td><span className={imminent ? "compte-rebours alerte" : "compte-rebours"}>{compteARebours(restantes)}{imminent ? t("parcours.avalider.imminent") : ""}</span></td>
+                        <td><Link className="lien-texte" to={`/confirmations/${l.id}`} aria-label={libelleOuvrir(l)}>{t("parcours.avalider.ouvrir")}</Link></td>
                       </tr>
                     );
                   })}</tbody>
                 </table>
               </div>
-              <p className="muted note-petite">Pas de nom de salarié dans cette liste : le détail complet ne s'affiche qu'en ouvrant la demande.</p>
+              <p className="muted note-petite">{t("parcours.avalider.note_minimisation")}</p>
             </>
           )}
       </div>

@@ -19,6 +19,7 @@
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
+import { t } from "../i18n.js";
 import { MessageErreur } from "../components/State.jsx";
 
 // Page ouverte depuis le lien recu par e-mail (/reinitialisation?token=...) : choix d'un nouveau mot de passe.
@@ -36,7 +37,7 @@ export default function ResetPassword() {
   const submit = async (e) => {
     e.preventDefault();
     setErr(null);
-    if (pw !== pw2) { setErr("Les deux mots de passe ne sont pas identiques."); return; }
+    if (pw !== pw2) { setErr(t("cadre.reinitialisation.erreur_differents")); return; }
     setBusy(true);
     try {
       await api.post("/auth/reset", { token, new_password: pw });
@@ -48,27 +49,27 @@ export default function ResetPassword() {
     <main className="login-wrap" id="contenu">
       <div className="card login">
         <h1 className="login-titre">Kikan</h1>
-        <p className="muted sans-marge-haut">Nouveau mot de passe</p>
+        <p className="muted sans-marge-haut">{t("cadre.reinitialisation.sous_titre")}</p>
         {done ? (
           <>
-            <p className="ok-msg" role="status">Mot de passe modifié : vous pouvez vous connecter.</p>
-            <a href="/">Aller à la connexion</a>
+            <p className="ok-msg" role="status">{t("cadre.reinitialisation.succes")}</p>
+            <a href="/">{t("cadre.reinitialisation.aller_connexion")}</a>
           </>
         ) : !token ? (
           <>
-            <p className="err" role="alert">Lien incomplet. Refaites une demande depuis l'écran de connexion.</p>
-            <a href="/">Retour à la connexion</a>
+            <p className="err" role="alert">{t("cadre.reinitialisation.lien_incomplet")}</p>
+            <a href="/">{t("cadre.connexion.retour")}</a>
           </>
         ) : (
           <form className="login-form" onSubmit={submit}>
             <MessageErreur>{err}</MessageErreur>
-            <label>Nouveau mot de passe
+            <label>{t("cadre.reinitialisation.nouveau")}
               <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus required autoComplete="new-password" />
             </label>
-            <label>Confirmation
+            <label>{t("cadre.reinitialisation.confirmation")}
               <input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} required autoComplete="new-password" />
             </label>
-            <button type="submit" disabled={busy}>{busy ? "Enregistrement..." : "Enregistrer"}</button>
+            <button type="submit" disabled={busy}>{busy ? t("cadre.reinitialisation.enregistrement") : t("commun.enregistrer")}</button>
           </form>
         )}
       </div>

@@ -96,6 +96,9 @@ routes:
   "DELETE /assets/{asset_id}":
     v1: "DELETE /v1/materiel/{asset_id}"
     note: "Risque élevé (suppression) : droit dédié materiel_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) (1b)."
+  "POST /assets/{asset_id}/duplication":
+    v1: "POST /v1/materiel/{asset_id}/duplication"
+    note: "Droit assets_ecriture, jeton outil seulement (assistant 403) ; de 1 à 50 exemplaires, tout ou rien (issue #554) ; hors périmètre du jeton : 404 uniforme."
   "POST /assets/suppression-lot":
     v1: "POST /v1/materiel/suppression-lot"
     note: "Risque élevé (suppression en lot) : droit dédié materiel_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) ; lot entier refusé en 404 uniforme si un seul id est absent ou hors périmètre (1b)."

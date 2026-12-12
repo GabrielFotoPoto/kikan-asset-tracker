@@ -213,6 +213,16 @@ show("materiel d'une autre filiale -> 404", s == 404)
 s, r = j("GET", "/assets/%d" % assets["N"]["id"], token=RA)
 show("materiel sans entite -> 404", s == 404)
 
+print("== Duplication de materiel (#554) ==")
+n_avant = len(j("GET", "/assets")[1])
+for who, tok in [("RH A", RA), ("lecture A", LA), ("RH sans portee", R0)]:
+    for cible in ("A", "B"):
+        s, r = j("POST", "/assets/%d/duplication" % assets[cible]["id"], {"exemplaires": [{"numero_serie": "ZZSC-DUP-" + cible}]}, token=tok)
+        show("duplication %s, materiel %s : 404 (le role n'ecrit pas le parc, meme dans son perimetre)" % (who, cible), s == 404, s)
+show("aucune duplication refusee n'a cree de materiel", len(j("GET", "/assets")[1]) == n_avant)
+s, r = j("POST", "/assets/%d/duplication" % assets["N"]["id"], {"exemplaires": [{"numero_serie": "ZZSC-DUP-N"}]})
+show("informatique : duplique un materiel sans entite", s == 201 and j("GET", "/assets/%d" % r["crees"][0]["id"])[1]["entite_id"] is None, r)
+
 print("== Remises et documents ==")
 s, rows = j("GET", "/assignments", token=RA)
 show("liste remises RH A : seulement A", s == 200 and asg["A"]["id"] in ids_of(rows) and asg["B"]["id"] not in ids_of(rows))
