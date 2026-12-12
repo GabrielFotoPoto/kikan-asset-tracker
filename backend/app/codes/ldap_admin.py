@@ -26,7 +26,7 @@ CODES: dict[str, str] = {
 # Messages dynamiques reserves aux administrateurs informatique (lot L25a) : le code est statique, la valeur
 # (hote, erreur, noms de variables) reste dans le detail francais et n'entre jamais dans le code.
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"Hote LDAP refusé \([^\n]+\) : [^\n]+"), "ldap_hote_refuse"),
-    (re.compile(r"Annuaire LDAP injoignable ou refusé \([^\n]+\)"), "ldap_annuaire_injoignable"),
-    (re.compile(r"Configuration LDAP incomplète : [^\n]+"), "ldap_configuration_incomplete_champs"),
+    (re.compile(r"Hote LDAP refusé \(.*\) : .*", re.DOTALL), "ldap_hote_refuse"),
+    (re.compile(r"Annuaire LDAP injoignable ou refusé \(.*\)", re.DOTALL), "ldap_annuaire_injoignable"),
+    (re.compile(r"Configuration LDAP incomplète : .*", re.DOTALL), "ldap_configuration_incomplete_champs"),
 )

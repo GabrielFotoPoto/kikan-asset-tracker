@@ -24,15 +24,15 @@ import { t } from "./i18n.js";
 // erreur renvoyee), comme en francais. Le code reste sans valeur : les valeurs sont relues dans le detail, au format
 // exact fixe par le serveur (backend/app/codes/ldap_admin.py et sso.py, memes motifs).
 const FORMATS_DETAIL = {
-  ldap_hote_refuse: { motif: /^Hote LDAP refusé \((.+)\) : (.+)$/s, params: ["hote", "erreur"] },
-  ldap_annuaire_injoignable: { motif: /^Annuaire LDAP injoignable ou refusé \((.+)\)$/s, params: ["erreur"] },
-  ldap_configuration_incomplete_champs: { motif: /^Configuration LDAP incomplète : (.+)$/s, params: ["champs"] },
+  ldap_hote_refuse: { motif: /^Hote LDAP refusé \((.*)\) : (.*)$/s, params: ["hote", "erreur"] },
+  ldap_annuaire_injoignable: { motif: /^Annuaire LDAP injoignable ou refusé \((.*)\)$/s, params: ["erreur"] },
+  ldap_configuration_incomplete_champs: { motif: /^Configuration LDAP incomplète : (.*)$/s, params: ["champs"] },
   sso_microsoft_injoignable: {
-    motif: /^Microsoft injoignable ou configuration refusée \((.+?) : (.*)\)$/s, params: ["code", "erreur"],
+    motif: /^Microsoft injoignable ou configuration refusée \((.*?) : (.*)\)$/s, params: ["code", "erreur"],
   },
-  sso_test_impossible: { motif: /^Test impossible \((.+)\)$/s, params: ["code"] },
-  sso_configuration_incomplete_champs: { motif: /^Configuration incomplète : (.+)$/s, params: ["champs"] },
-  sso_activation_impossible: { motif: /^Activation impossible : (.+)$/s, params: ["raisons"] },
+  sso_test_impossible: { motif: /^Test impossible \((.*)\)$/s, params: ["code"] },
+  sso_configuration_incomplete_champs: { motif: /^Configuration incomplète : (.*)$/s, params: ["champs"] },
+  sso_activation_impossible: { motif: /^Activation impossible : (.*)$/s, params: ["raisons"] },
 };
 
 // Suite du message traduit : detail technique tiré du detail serveur, ou "" si le format ne correspond pas.

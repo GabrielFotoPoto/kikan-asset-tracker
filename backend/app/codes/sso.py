@@ -31,8 +31,8 @@ CODES: dict[str, str] = {
 # Messages dynamiques reserves aux administrateurs informatique (lot L25a) : le code est statique, la valeur
 # (code et detail d'erreur Microsoft, noms de variables, raisons) reste dans le detail francais.
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"Microsoft injoignable ou configuration refusée \([^\n]+ : [^\n]*\)"), "sso_microsoft_injoignable"),
-    (re.compile(r"Test impossible \([^\n]+\)"), "sso_test_impossible"),
-    (re.compile(r"Configuration incomplète : [^\n]+"), "sso_configuration_incomplete_champs"),
-    (re.compile(r"Activation impossible : [^\n]+"), "sso_activation_impossible"),
+    (re.compile(r"Microsoft injoignable ou configuration refusée \(.* : .*\)", re.DOTALL), "sso_microsoft_injoignable"),
+    (re.compile(r"Test impossible \(.*\)", re.DOTALL), "sso_test_impossible"),
+    (re.compile(r"Configuration incomplète : .*", re.DOTALL), "sso_configuration_incomplete_champs"),
+    (re.compile(r"Activation impossible : .*", re.DOTALL), "sso_activation_impossible"),
 )

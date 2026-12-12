@@ -68,3 +68,30 @@ test("L25a : sans code (ancien serveur), le detail francais est repris tel quel"
   const detail = "Annuaire LDAP injoignable ou refusé (OSError)";
   assert.equal(errorText(new Error(JSON.stringify({ detail }))), detail);
 });
+
+// Detail variable hostile (saut de ligne, retour chariot, tabulation, controle, vide) : le message traduit est
+// toujours produit et le detail technique reste repris tel quel (revue L25a).
+const HOSTILES = ["a\nb", "a\rb", "a\tb", "a\u0000\u001fb", "\n", ""];
+
+test("L25a : detail variable hostile, en anglais le message traduit et le detail technique sont conserves", () => {
+  definirLangue("en");
+  for (const v of HOSTILES) {
+    assert.equal(errorText(ex(`Test impossible (${v})`, "sso_test_impossible")), `Test not possible (${v})`);
+    assert.equal(errorText(ex(`Activation impossible : ${v}`, "sso_activation_impossible")), `Cannot enable: ${v}`);
+    assert.equal(
+      errorText(ex(`Microsoft injoignable ou configuration refusée (reseau : ${v})`, "sso_microsoft_injoignable")),
+      `Microsoft unreachable or configuration refused (reseau: ${v})`,
+    );
+    assert.equal(errorText(ex(`Annuaire LDAP injoignable ou refusé (${v})`, "ldap_annuaire_injoignable")),
+      `LDAP directory unreachable or refused (${v})`);
+    assert.equal(errorText(ex(`Hote LDAP refusé (${v}) : ${v}`, "ldap_hote_refuse")), `LDAP host refused (${v}): ${v}`);
+  }
+});
+
+test("L25a : detail hostile, en francais le detail reste identique octet pour octet", () => {
+  definirLangue("fr");
+  for (const v of HOSTILES) {
+    const detail = `Configuration incomplète : ${v}`;
+    assert.equal(errorText(ex(detail, "sso_configuration_incomplete_champs")), detail);
+  }
+});
