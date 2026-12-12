@@ -33,15 +33,23 @@ os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracter
 import pytest
 from fastapi import FastAPI, HTTPException
 
-from app import arrivees, besoins_service, docname, integration, parametrage_regles, postes_api, remise_api, remise_service
+from app import (
+    arrivees,
+    besoins_service,
+    docname,
+    integration,
+    parametrage_regles,
+    postes_api,
+    remise_api,
+    remise_service,
+    signature_image,
+)
 from app.codes_erreurs import code_pour_message
 from app.models import MOTIFS_NON_RESTITUTION
 from tests.test_codes_erreurs import (
     MESSAGES_NON_LITTERAUX_EN_ATTENTE,
     _appeler_asgi,
 )
-
-DOSSIER_APP = Path(__file__).resolve().parents[1] / "app"
 
 FICHIERS_L17A = frozenset({
     "arrivees.py",
@@ -90,7 +98,7 @@ def test_l17a_constantes_relais_identiques_aux_sources():
 
 def test_l17a_besoin_invalide_exhaustif():
     """Tous les raise BesoinInvalide de besoins_service.py utilisent CATEGORIE_INCONNUE ou GAMME_INCONNUE."""
-    arbre = ast.parse((DOSSIER_APP / "besoins_service.py").read_text(encoding="utf-8"))
+    arbre = ast.parse(Path(besoins_service.__file__).read_text(encoding="utf-8"))
     arguments = set()
     for noeud in ast.walk(arbre):
         if isinstance(noeud, ast.Raise) and isinstance(noeud.exc, ast.Call):
@@ -125,7 +133,7 @@ def test_l17a_contrat_v1_couvre_tous_les_donnee_invalide():
 
 def test_l17a_signature_image_error_tous_au_registre():
     """Preuve AST : chaque raise SignatureImageError de signature_image.py a un code au registre."""
-    arbre = ast.parse((DOSSIER_APP / "signature_image.py").read_text(encoding="utf-8"))
+    arbre = ast.parse(Path(signature_image.__file__).read_text(encoding="utf-8"))
     messages = []
     for noeud in ast.walk(arbre):
         if isinstance(noeud, ast.Raise) and isinstance(noeud.exc, ast.Call):
