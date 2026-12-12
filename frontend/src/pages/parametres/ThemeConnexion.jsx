@@ -29,8 +29,8 @@ import Bouton from "../../components/charte/Bouton.jsx";
 import Champ from "../../components/charte/Champ.jsx";
 import Segmente from "../../components/charte/Segmente.jsx";
 import { useDialogueSuppression } from "../../components/charte/DialogueSuppression.jsx";
-import { compter, formaterDateHeure, pluriel } from "../../format.js";
-import { langueActive } from "../../i18n.js";
+import { formaterDateHeure } from "../../format.js";
+import { langueActive, t, tn } from "../../i18n.js";
 import { empreinte, estModifie } from "../../parametrage.js";
 
 // Theme « Connexion et annuaire » : icone de l'application, connexion Microsoft 365 (SSO) et annuaire Active Directory
@@ -51,12 +51,12 @@ function Apparence({ setErr, setMsg }) {
     e.target.value = "";
     if (!file) return;
     setErr(null); setMsg(null);
-    if (file.size > 300000) { setErr("Image trop volumineuse (300 Ko maximum)."); return; }
+    if (file.size > 300000) { setErr(t("parametrage.apparence.erreur_taille")); return; }
     const reader = new FileReader();
     reader.onload = async () => {
       try {
         await api.put("/parametres/icone", { image: reader.result });
-        setMsg("Icône enregistrée.");
+        setMsg(t("parametrage.apparence.msg_enregistree"));
         brandingChanged();
         load();
       } catch (ex) { setErr(errorText(ex)); }
@@ -65,43 +65,37 @@ function Apparence({ setErr, setMsg }) {
   };
   const remove = async () => {
     setErr(null); setMsg(null);
-    if (!(await demanderSuppression({ quoi: "l'icône de l'application", consequence: "Le logo Kikan par défaut la remplace partout." }))) return;
-    try { await api.del("/parametres/icone"); setMsg("Icône supprimée."); brandingChanged(); load(); } catch (ex) { setErr(errorText(ex)); }
+    if (!(await demanderSuppression({ quoi: t("parametrage.apparence.supprimer_quoi"), consequence: t("parametrage.apparence.supprimer_consequence") }))) return;
+    try { await api.del("/parametres/icone"); setMsg(t("parametrage.apparence.msg_supprimee")); brandingChanged(); load(); } catch (ex) { setErr(errorText(ex)); }
   };
 
   return (
-    <CarteParametre titre="Icône de l'application"
-      aide={<>
-        Icône de l'application : affichée à côté du nom dans le menu, au-dessus du formulaire de connexion et dans l'onglet du navigateur.
-        Sans icône déposée, c'est le logo Kikan qui s'affiche.
-        Image PNG ou JPEG, 300 Ko au plus, de préférence carrée (256 x 256 px conseillé) avec un fond transparent. L'icône du menu est posée
-        sur un fond clair ; la page de connexion l'affiche sans connexion, ne mettez donc rien de confidentiel dans l'image.
-      </>}>
+    <CarteParametre titre={t("parametrage.apparence.titre")} aide={t("parametrage.apparence.aide")}>
       <div className="k-rangee">
         <label className="k-btn k-btn-secondaire k-depot">
           <input type="file" className="visually-hidden" accept="image/png,image/jpeg" onChange={pick} />
-          Déposer une icône (PNG ou JPEG)…
+          {t("parametrage.apparence.deposer")}
         </label>
-        {url && <Bouton variante="danger-discret" onClick={remove}>Supprimer l'icône…</Bouton>}
+        {url && <Bouton variante="danger-discret" onClick={remove}>{t("parametrage.apparence.supprimer_btn")}</Bouton>}
       </div>
       <div className="k-apercus">
         <figure className="k-apercu">
-          <figcaption className="muted">Menu</figcaption>
+          <figcaption className="muted">{t("parametrage.apparence.apercu_menu")}</figcaption>
           <div className="k-apercu-menu">
-            <img className="brand-icon" src={apercu} alt="Icône actuelle dans le menu" /><b>Kikan</b>
+            <img className="brand-icon" src={apercu} alt={t("parametrage.apparence.alt_menu")} /><b>Kikan</b>
           </div>
         </figure>
         <figure className="k-apercu">
-          <figcaption className="muted">Connexion</figcaption>
-          <img className="k-apercu-icone" src={apercu} alt="Icône actuelle sur la page de connexion" />
+          <figcaption className="muted">{t("parametrage.apparence.apercu_connexion")}</figcaption>
+          <img className="k-apercu-icone" src={apercu} alt={t("parametrage.apparence.alt_connexion")} />
         </figure>
       </div>
-      {!url && <p className="muted">Aucune icône personnalisée : le logo Kikan par défaut est utilisé.</p>}
+      {!url && <p className="muted">{t("parametrage.apparence.aucune_icone")}</p>}
     </CarteParametre>
   );
 }
 
-// Langue de toute l'instance (interface, puis mails et PDF au fil des lots) : un seul choix pour tous les comptes.
+// Langue de toute l'instance (interface, puis mails au fil des lots) : un seul choix pour tous les comptes.
 // Le changement recharge la page, la langue etant lue au demarrage.
 function LangueInstance({ setErr, setMsg }) {
   const confirm = useConfirm();
@@ -111,9 +105,9 @@ function LangueInstance({ setErr, setMsg }) {
     if (valeur === langue || enCours) return;
     setErr(null); setMsg(null);
     const ok = await confirm({
-      title: "Changer la langue de l'application ?",
-      message: "La langue change pour tous les comptes et la page se recharge : les modifications non enregistrées de cet écran seront perdues.",
-      confirmLabel: "Changer la langue",
+      title: t("parametrage.langue.confirmer_titre"),
+      message: t("parametrage.langue.confirmer_message"),
+      confirmLabel: t("parametrage.langue.confirmer_btn"),
     });
     if (!ok) return;
     setEnCours(true);
@@ -124,31 +118,24 @@ function LangueInstance({ setErr, setMsg }) {
     } catch (ex) { setErr(errorText(ex)); setEnCours(false); }
   };
   return (
-    <CarteParametre titre="Langue de l'application"
-      aide="Langue unique pour toute l'instance : français (par défaut) ou anglais. Les données saisies (noms, désignations, notes) ne sont jamais traduites. La page se recharge après le changement.">
-      <Segmente libelle="Langue de l'application" options={[["fr", "Français"], ["en", "English"]]} valeur={langue} onChange={choisir} />
+    <CarteParametre titre={t("parametrage.langue.titre")} aide={t("parametrage.langue.aide")}>
+      <Segmente libelle={t("parametrage.langue.titre")} options={[["fr", "Français"], ["en", "English"]]} valeur={langue} onChange={choisir} />
     </CarteParametre>
   );
 }
 
-const SSO_MOTIFS = {
-  role: "aucun rôle Kikan (Kikan.IT, Kikan.RH ou Kikan.Demandeur) dans le jeton",
-  mfa: "la MFA n'apparaît pas dans le jeton (réglage : exiger la MFA)",
-  jeton: "le jeton n'a pas pu être vérifié",
-  session: "la connexion a expiré ou a été interrompue",
-  idp: "Microsoft a refusé la connexion",
-  echange: "l'échange avec Microsoft a échoué",
-  reseau: "Microsoft est injoignable depuis le serveur",
-  compte: "compte inconnu ou désactivé",
-  config: "configuration incohérente",
-};
+const MOTIFS_SSO = new Set(["role", "mfa", "jeton", "session", "idp", "echange", "reseau", "compte", "config"]);
+
+function motifSso(code) {
+  return MOTIFS_SSO.has(code) ? t(`parametrage.sso.motif.${code}`) : t("parametrage.sso.motif.inconnu");
+}
 
 // Etat d'un environnement (SSO, LDAP) : active ou non, configure ou incomplet, en deux badges.
 function BadgesEtat({ nom, actif, configure }) {
   return (
     <p className="k-badges">
-      <BadgeStatut ton={actif ? "ok" : "neutre"}>{actif ? `${nom} activé` : `${nom} désactivé`}</BadgeStatut>
-      <BadgeStatut ton={configure ? "ok" : "danger"}>{configure ? "environnement configuré" : "environnement incomplet"}</BadgeStatut>
+      <BadgeStatut ton={actif ? "ok" : "neutre"}>{t(actif ? "parametrage.auth.badge_active" : "parametrage.auth.badge_desactive", { nom })}</BadgeStatut>
+      <BadgeStatut ton={configure ? "ok" : "danger"}>{t(configure ? "parametrage.auth.env_configure" : "parametrage.auth.env_incomplet")}</BadgeStatut>
     </p>
   );
 }
@@ -167,8 +154,8 @@ function AuthSso({ setErr, setMsg }) {
   useEffect(() => {
     load().catch((e) => setErr(errorText(e)));
     const q = new URLSearchParams(window.location.search);
-    if (q.get("sso_test") === "ok") setMsg("Test de connexion réussi : votre identité Microsoft 365 est reconnue avec le rôle informatique.");
-    if (q.get("sso_test") === "refuse") setErr("Test de connexion refusé : " + (SSO_MOTIFS[q.get("motif")] || "motif inconnu") + ".");
+    if (q.get("sso_test") === "ok") setMsg(t("parametrage.sso.test_ok"));
+    if (q.get("sso_test") === "refuse") setErr(t("parametrage.sso.test_refuse", { motif: motifSso(q.get("motif")) }));
     if (q.get("sso_test")) window.history.replaceState(null, "", "/parametres");
   }, []);
 
@@ -177,97 +164,104 @@ function AuthSso({ setErr, setMsg }) {
     try { const r = await fn(); if (okMsg) setMsg(typeof okMsg === "function" ? okMsg(r) : okMsg); await load(); } catch (ex) { setErr(errorText(ex)); }
   };
 
-  if (!data || !form) return <Loading label="Chargement de la connexion Microsoft 365" />;
+  if (!data || !form) return <Loading label={t("parametrage.sso.chargement")} />;
   const c = data.config;
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
-  const t = data.test;
+  const dernierTest = data.test;
   const valeursReglages = () => ({ ...form, ttl: Number(form.ttl) });
   const saveReglages = (e) => {
     e.preventDefault();
-    run(() => api.put("/auth/sso/admin/reglages", valeursReglages()), "Réglages enregistrés.");
+    run(() => api.put("/auth/sso/admin/reglages", valeursReglages()), t("parametrage.sso.msg_reglages"));
   };
 
   const desactiver = async () => {
     const ok = await confirm({
-      title: "Désactiver la connexion Microsoft 365 ?",
-      message: "La connexion par mot de passe est de nouveau ouverte à tous les comptes locaux, immédiatement.",
-      confirmLabel: "Désactiver le SSO",
+      title: t("parametrage.sso.desactiver_titre"),
+      message: t("parametrage.sso.desactiver_message"),
+      confirmLabel: t("parametrage.sso.desactiver_confirmer"),
       danger: true,
     });
-    if (ok) run(() => api.post("/auth/sso/admin/desactiver", {}), "Connexion Microsoft 365 désactivée : la connexion par mot de passe est de nouveau ouverte.");
+    if (ok) run(() => api.post("/auth/sso/admin/desactiver", {}), t("parametrage.sso.msg_desactive"));
   };
 
   return (
     <>
-      <CarteParametre titre="État de la connexion Microsoft 365">
+      <CarteParametre titre={t("parametrage.sso.etat_titre")}>
         <BadgesEtat nom="SSO" actif={data.actif} configure={c.configure} />
         {data.avertissement && <p className="k-encadre attention">{data.avertissement}</p>}
         <ListeProprietes lignes={[
-          ["Tenant", c.tenant || "non renseigné"],
-          ["Identifiant client", c.client_id ? <span className="k-id k-coupe">{c.client_id}</span> : "non renseigné"],
-          ["Secret du client", c.secret_present ? "présent dans .env (jamais affiché)" : "absent"],
-          ["Autorité", c.autorite],
-          ["Adresse publique", c.public_url || "non renseignée"],
-          ["Adresse de retour à déclarer dans Entra", <span className="k-id k-coupe">{c.redirect_uri || "-"}</span>],
+          [t("parametrage.sso.prop_tenant"), c.tenant || t("parametrage.sso.non_renseigne_m")],
+          [t("parametrage.sso.prop_client_id"), c.client_id ? <span className="k-id k-coupe">{c.client_id}</span> : t("parametrage.sso.non_renseigne_m")],
+          [t("parametrage.sso.prop_secret"), c.secret_present ? t("parametrage.sso.secret_present") : t("parametrage.sso.secret_absent")],
+          [t("parametrage.sso.prop_autorite"), c.autorite],
+          [t("parametrage.sso.prop_url_publique"), c.public_url || t("parametrage.sso.non_renseigne_f")],
+          [t("parametrage.sso.prop_redirect_uri"), <span className="k-id k-coupe">{c.redirect_uri || "-"}</span>],
         ]} />
-        {c.manque.length > 0 && <p className="muted">Variables à renseigner dans <code>.env</code> : {c.manque.join(", ")} (voir docs/SSO.md).</p>}
+        {c.manque.length > 0 && (
+          <p className="muted">
+            {t("parametrage.sso.manque_avant")}<code>.env</code>{t("parametrage.sso.manque_apres", { variables: c.manque.join(", ") })}
+          </p>
+        )}
       </CarteParametre>
 
-      <CarteParametre titre="Réglages de la connexion"
+      <CarteParametre titre={t("parametrage.sso.reglages_titre")}
         modifie={estModifie(empreinte(data.reglages), valeursReglages())} onEnregistrer={saveReglages} onAnnuler={() => setForm(data.reglages)}>
         <div className="k-grille-form">
-          <Champ libelle="Connexion par mot de passe (SSO actif)" element="select" value={form.mode_local} onChange={set("mode_local")}>
-            <option value="secours">Comptes de secours uniquement</option>
-            <option value="autorise">Autorisée pour tous les comptes locaux</option>
+          <Champ libelle={t("parametrage.sso.mode_local")} element="select" value={form.mode_local} onChange={set("mode_local")}>
+            <option value="secours">{t("parametrage.sso.mode_secours")}</option>
+            <option value="autorise">{t("parametrage.sso.mode_autorise")}</option>
           </Champ>
-          <Champ libelle="Durée de session (minutes, 30 à 720)" type="number" min={30} max={720} value={form.ttl} onChange={set("ttl")} />
-          <Champ libelle="Rôle d'application : informatique" value={form.role_it} maxLength={100} onChange={set("role_it")} />
-          <Champ libelle="Rôle d'application : RH" value={form.role_rh} maxLength={100} onChange={set("role_rh")} />
-          <Champ libelle="Rôle d'application : demandeur (portail salarié)" value={form.role_demandeur || "Kikan.Demandeur"} maxLength={100} onChange={set("role_demandeur")} />
-          <Champ libelle="Expiration du secret client (rappel)" type="date" value={form.secret_expire} onChange={set("secret_expire")} />
+          <Champ libelle={t("parametrage.sso.duree_session")} type="number" min={30} max={720} value={form.ttl} onChange={set("ttl")} />
+          <Champ libelle={t("parametrage.sso.role_it")} value={form.role_it} maxLength={100} onChange={set("role_it")} />
+          <Champ libelle={t("parametrage.sso.role_rh")} value={form.role_rh} maxLength={100} onChange={set("role_rh")} />
+          <Champ libelle={t("parametrage.sso.role_demandeur")} value={form.role_demandeur || "Kikan.Demandeur"} maxLength={100} onChange={set("role_demandeur")} />
+          <Champ libelle={t("parametrage.sso.secret_expire")} type="date" value={form.secret_expire} onChange={set("secret_expire")} />
           <fieldset className="k-groupe-cases k-pleine">
-            <legend>Comptes</legend>
-            <label className="k-case"><input type="checkbox" checked={form.creation_auto} onChange={set("creation_auto")} /><span>Créer automatiquement le compte à la première connexion</span></label>
-            <label className="k-case"><input type="checkbox" checked={form.exiger_mfa} onChange={set("exiger_mfa")} /><span>Exiger que la MFA apparaisse dans le jeton Microsoft</span></label>
-            <label className="k-case"><input type="checkbox" checked={Boolean(form.demandeur_membres_tenant)} onChange={set("demandeur_membres_tenant")} /><span>Autoriser tout membre du tenant (hors invités) dont l'e-mail correspond à un salarié actif</span></label>
+            <legend>{t("parametrage.sso.comptes_legende")}</legend>
+            <label className="k-case"><input type="checkbox" checked={form.creation_auto} onChange={set("creation_auto")} /><span>{t("parametrage.sso.creation_auto")}</span></label>
+            <label className="k-case"><input type="checkbox" checked={form.exiger_mfa} onChange={set("exiger_mfa")} /><span>{t("parametrage.sso.exiger_mfa")}</span></label>
+            <label className="k-case"><input type="checkbox" checked={Boolean(form.demandeur_membres_tenant)} onChange={set("demandeur_membres_tenant")} /><span>{t("parametrage.sso.demandeur_tenant")}</span></label>
           </fieldset>
         </div>
-        <p className="muted">La durée de session s'applique à toutes les nouvelles connexions (locales et Microsoft 365). Comptes de secours : {data.comptes_secours}.</p>
+        <p className="muted">{t("parametrage.sso.note_session", { n: data.comptes_secours })}</p>
       </CarteParametre>
 
-      <CarteParametre titre="Tests et activation">
+      <CarteParametre titre={t("parametrage.sso.tests_titre")}>
         <div className="k-rangee">
-          <Bouton disabled={!c.configure} onClick={() => run(() => api.post("/auth/sso/admin/tester-config", {}), (r) => `Configuration valide : ${compter(r.cles, "clé")} de signature ${pluriel(r.cles, "trouvée")}.`)}>
-            Tester la configuration
+          <Bouton disabled={!c.configure} onClick={() => run(() => api.post("/auth/sso/admin/tester-config", {}), (r) => tn("parametrage.sso.config_valide", r.cles))}>
+            {t("parametrage.sso.tester_config")}
           </Bouton>
           <Bouton disabled={!c.configure} onClick={async () => {
             setErr(null); setMsg(null);
             try { const r = await api.post("/auth/sso/admin/test-start", {}); window.location.href = r.url; } catch (ex) { setErr(errorText(ex)); }
           }}>
-            Tester ma connexion Microsoft 365
+            {t("parametrage.sso.tester_connexion")}
           </Bouton>
         </div>
-        {t && (
+        {dernierTest && (
           <p className="muted">
-            Dernier test : {t.upn} (rôle {t.role}{t.mfa ? ", MFA présente" : ", MFA absente"}), par {t.par}, le {formaterDateHeure(new Date(t.ts * 1000).toISOString())}.
+            {t("parametrage.sso.dernier_test", {
+              upn: dernierTest.upn,
+              role: dernierTest.role,
+              mfa: dernierTest.mfa ? t("parametrage.sso.mfa_presente") : t("parametrage.sso.mfa_absente"),
+              par: dernierTest.par,
+              date: formaterDateHeure(new Date(dernierTest.ts * 1000).toISOString()),
+            })}
           </p>
         )}
         {!data.actif && data.blocages.length > 0 && (
           <div className="k-encadre attention k-encadre-liste">
-            <strong>Pour activer le SSO :</strong>
+            <strong>{t("parametrage.sso.pour_activer")}</strong>
             <ul className="k-liste-puces">{data.blocages.map((b) => <li key={b}>{b}</li>)}</ul>
           </div>
         )}
         <div className="k-rangee k-espace-haut">
           {!data.actif && (
-            <Bouton variante="principal" disabled={data.blocages.length > 0} onClick={() => run(() => api.post("/auth/sso/admin/activer", {}), "Connexion Microsoft 365 activée.")}>Activer le SSO</Bouton>
+            <Bouton variante="principal" disabled={data.blocages.length > 0} onClick={() => run(() => api.post("/auth/sso/admin/activer", {}), t("parametrage.sso.msg_active"))}>{t("parametrage.sso.activer_btn")}</Bouton>
           )}
-          {data.actif && <Bouton onClick={desactiver}>Désactiver le SSO…</Bouton>}
+          {data.actif && <Bouton onClick={desactiver}>{t("parametrage.sso.desactiver_btn")}</Bouton>}
         </div>
-        <p className="muted">
-          Une activation demande un test de connexion réussi de votre part (moins de 30 minutes) et au moins un compte local de secours.
-          Désactiver le SSO rend immédiatement la connexion par mot de passe à tous les comptes locaux.
-        </p>
+        <p className="muted">{t("parametrage.sso.aide_activation")}</p>
       </CarteParametre>
 
       <AuthLdap setErr={setErr} setMsg={setMsg} />
@@ -295,7 +289,7 @@ function AuthLdap({ setErr, setMsg }) {
     setErr(null); setMsg(null);
     try {
       await api.put("/admin/ldap", form);
-      setMsg("Réglages AD/LDAP enregistrés.");
+      setMsg(t("parametrage.ldap.msg_reglages"));
       await load();
     } catch (ex) { setErr(errorText(ex)); }
   };
@@ -304,39 +298,43 @@ function AuthLdap({ setErr, setMsg }) {
     setErr(null); setMsg(null);
     try {
       const r = await api.post("/admin/ldap/test", {});
-      setMsg(`Connexion LDAP réussie (${r.host}, ${r.tls}).`);
+      setMsg(t("parametrage.ldap.msg_test_ok", { host: r.host, tls: r.tls }));
     } catch (ex) { setErr(errorText(ex)); }
   };
 
   return (
-    <CarteParametre titre="Annuaire Active Directory local (LDAP / LDAPS)"
+    <CarteParametre titre={t("parametrage.ldap.titre")}
       modifie={estModifie(empreinte(data.reglages), form)} onEnregistrer={save} onAnnuler={() => setForm(data.reglages)}>
       <BadgesEtat nom="LDAP" actif={data.actif} configure={c.configure} />
       <p className="muted">
-        Réservé au rôle <strong>demandeur</strong> (portail salarié). Les serveurs, le mode TLS et le secret de bind se règlent uniquement dans <code>.env</code> (voir <code>docs/AD-LDAP.md</code>).
+        {t("parametrage.ldap.intro_avant")}<strong>{t("parametrage.ldap.intro_role")}</strong>{t("parametrage.ldap.intro_milieu")}<code>.env</code>{t("parametrage.ldap.intro_voir")}<code>docs/AD-LDAP.md</code>{t("parametrage.ldap.intro_apres")}
       </p>
       <ListeProprietes lignes={[
-        ["Serveurs", c.hosts?.length ? c.hosts.join(", ") : "non renseignés"],
-        ["Port / TLS", `${c.port} / ${c.tls}`],
-        ["Base DN", c.base_dn ? <span className="k-id k-coupe">{c.base_dn}</span> : "non renseigné"],
-        ["Compte de service (bind DN)", <>{c.bind_dn ? <span className="k-id k-coupe">{c.bind_dn}</span> : "non renseigné"} ({c.bind_password_present ? "secret présent dans .env" : "secret absent"})</>],
+        [t("parametrage.ldap.prop_serveurs"), c.hosts?.length ? c.hosts.join(", ") : t("parametrage.ldap.non_renseignes")],
+        [t("parametrage.ldap.prop_port_tls"), `${c.port} / ${c.tls}`],
+        [t("parametrage.ldap.prop_base_dn"), c.base_dn ? <span className="k-id k-coupe">{c.base_dn}</span> : t("parametrage.sso.non_renseigne_m")],
+        [t("parametrage.ldap.prop_bind_dn"), <>{c.bind_dn ? <span className="k-id k-coupe">{c.bind_dn}</span> : t("parametrage.sso.non_renseigne_m")} ({c.bind_password_present ? t("parametrage.ldap.secret_present") : t("parametrage.ldap.secret_absent")})</>],
       ]} />
-      {c.manque?.length > 0 && <p className="muted">Variables manquantes dans <code>.env</code> : {c.manque.join(", ")}.</p>}
+      {c.manque?.length > 0 && (
+        <p className="muted">
+          {t("parametrage.ldap.manque_avant")}<code>.env</code>{t("parametrage.ldap.manque_apres", { variables: c.manque.join(", ") })}
+        </p>
+      )}
       <div className="k-grille-form k-espace-haut">
-        <Champ libelle="Attribut de correspondance" element="select" value={form.attribut} onChange={(e) => setForm({ ...form, attribut: e.target.value })}>
+        <Champ libelle={t("parametrage.ldap.attribut")} element="select" value={form.attribut} onChange={(e) => setForm({ ...form, attribut: e.target.value })}>
           <option value="mail">mail</option>
           <option value="userPrincipalName">userPrincipalName</option>
           <option value="sAMAccountName">sAMAccountName</option>
         </Champ>
-        <Champ libelle="Groupe AD autorisé (DN, facultatif)" value={form.groupe_dn} maxLength={500} placeholder="CN=Kikan-Demandeurs,OU=Groupes,DC=exemple,DC=local"
+        <Champ libelle={t("parametrage.ldap.groupe_dn")} value={form.groupe_dn} maxLength={500} placeholder="CN=Kikan-Demandeurs,OU=Groupes,DC=exemple,DC=local"
                onChange={(e) => setForm({ ...form, groupe_dn: e.target.value })} />
         <label className="k-case k-pleine">
           <input type="checkbox" checked={Boolean(form.actif)} disabled={!c.configure}
                  onChange={(e) => setForm({ ...form, actif: e.target.checked })} />
-          <span>Activer l'authentification AD/LDAP pour le portail salarié</span>
+          <span>{t("parametrage.ldap.activer")}</span>
         </label>
         <div className="k-rangee k-pleine">
-          <Bouton disabled={!c.configure} onClick={testConn}>Tester la connexion LDAP</Bouton>
+          <Bouton disabled={!c.configure} onClick={testConn}>{t("parametrage.ldap.tester_btn")}</Bouton>
         </div>
       </div>
     </CarteParametre>

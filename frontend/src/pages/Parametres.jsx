@@ -23,6 +23,7 @@ import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Onglets from "../components/charte/Onglets.jsx";
 import { FournisseurCartesModifiees } from "../components/parametres/CarteParametre.jsx";
+import { t } from "../i18n.js";
 import { adresseSection, adresseTheme, libelleSection, vueDeAdresse } from "../parametrage.js";
 import { estSurSentinelle, useGardeModifications } from "../useGardeModifications.js";
 import { THEMES_PARAMETRAGE, libelleTheme, resumeTheme, sectionsDuTheme, themeDeSection } from "../parametrageThemes.js";
@@ -68,9 +69,9 @@ export default function Parametres() {
     setModifie(cartesModifiees.current.size > 0);
   }, []);
   const confirmation = () => confirm({
-    title: "Modifications non enregistrées",
-    message: "Quitter sans enregistrer ? Les modifications de cette section seront perdues.",
-    confirmLabel: "Quitter",
+    title: t("parametrage.page.quitter_titre"),
+    message: t("parametrage.page.quitter_message"),
+    confirmLabel: t("parametrage.page.quitter_confirmer"),
   });
   // Garde des saisies aussi contre les sorties du navigateur lui-meme (F5, fermeture, boutons precedent / suivant) :
   // la meme confirmation que pour les clics internes (useGardeModifications).
@@ -96,13 +97,13 @@ export default function Parametres() {
 
   return (
     <div>
-      <div className="k-entete-page"><h1>Paramétrage</h1></div>
+      <div className="k-entete-page"><h1>{t("parametrage.page.titre")}</h1></div>
       <Feedback err={err} msg={msg} />
-      <Onglets libelle="Thèmes du paramétrage" options={THEMES_PARAMETRAGE.map(([cle, libelle]) => [cle, libelle])}
-               valeur={theme} onChange={(t) => quitter(adresseTheme(t))} idPrefix="themes-parametrage" />
+      <Onglets libelle={t("parametrage.page.themes_libelle")} options={THEMES_PARAMETRAGE.map(([cle, libelle]) => [cle, libelle])}
+               valeur={theme} onChange={(th) => quitter(adresseTheme(th))} idPrefix="themes-parametrage" />
       <p className="k-theme-resume">{resumeTheme(theme)}</p>
       <div className="k-reglages" role="tabpanel" id="themes-parametrage-panneau" aria-labelledby={`themes-parametrage-tab-${theme}`}>
-        <nav className="k-reglages-liste" aria-label={`Sections du paramétrage : ${libelleTheme(theme)}`}>
+        <nav className="k-reglages-liste" aria-label={t("parametrage.page.sections_aria", { theme: libelleTheme(theme) })}>
           <ul>
             {sectionsDuTheme(theme).map((k) => (
               <li key={k}>

@@ -20,26 +20,22 @@
 // Domaine Pilotage et administration (lot 5 de la charte), ecran Parametrage en « reglages » : sections, lecture de
 // l'adresse, libelles et tons des etats affiches. Logique d'affichage pure, testee (parametrage.test.js).
 
+import { t } from "./i18n.js";
 import { THEME_PAR_DEFAUT, sectionsDuTheme, themeDeSection } from "./parametrageThemes.js";
 
-// Sections du parametrage : cle (parametre d'adresse ?onglet=, vise par la palette et les liens) et libelle.
-export const SECTIONS_PARAMETRAGE = [
-  ["types", "Types d'actifs"],
-  ["categories-besoin", "Catégories de besoin"],
-  ["services", "Services"],
-  ["postes", "Postes"],
-  ["couts", "Coûts de remplacement"],
-  ["marques", "Marques et modèles"],
-  ["tickets", "Tickets"],
-  ["revue-acces", "Revue des accès"],
-  ["mail", "E-mails"],
-  ["integrations", "Intégrations"],
-  ["evenements-sortants", "Événements sortants"],
-  ["apparence", "Apparence"],
-  ["pdf", "Modèle de PDF"],
-  ["auth", "Authentification"],
-  ["etat", "État du scellement"],
+const CLES_SECTIONS = [
+  "types", "categories-besoin", "services", "postes", "couts", "marques",
+  "tickets", "revue-acces", "mail", "integrations", "evenements-sortants",
+  "apparence", "pdf", "auth", "etat",
 ];
+
+// Sections du parametrage : cle (parametre d'adresse ?onglet=, vise par la palette et les liens) et libelle dans la langue active.
+export const SECTIONS_PARAMETRAGE = CLES_SECTIONS.map((cle) => {
+  const ligne = [cle];
+  Object.defineProperty(ligne, 1, { get: () => t(`parametrage.section.${cle}`), enumerable: true });
+  ligne.length = 2;
+  return ligne;
+});
 
 export const SECTION_PAR_DEFAUT = "types";
 
@@ -50,7 +46,7 @@ export function vueDeAdresse(recherche) {
   const params = new URLSearchParams(recherche || "");
   if (params.get("sso_test")) return { theme: themeDeSection("auth"), section: "auth" };
   const onglet = params.get("onglet");
-  if (SECTIONS_PARAMETRAGE.some(([k]) => k === onglet)) return { theme: themeDeSection(onglet), section: onglet };
+  if (CLES_SECTIONS.includes(onglet)) return { theme: themeDeSection(onglet), section: onglet };
   const theme = params.get("theme");
   if (sectionsDuTheme(theme).length) return { theme, section: sectionsDuTheme(theme)[0] };
   return { theme: themeDeSection(SECTION_PAR_DEFAUT), section: SECTION_PAR_DEFAUT };
@@ -59,7 +55,7 @@ export function vueDeAdresse(recherche) {
 export const themeDeAdresse = (recherche) => vueDeAdresse(recherche).theme;
 export const sectionDeAdresse = (recherche) => vueDeAdresse(recherche).section;
 
-export const libelleSection = (cle) => SECTIONS_PARAMETRAGE.find(([k]) => k === cle)?.[1] || "";
+export const libelleSection = (cle) => (CLES_SECTIONS.includes(cle) ? t(`parametrage.section.${cle}`) : "");
 
 export const adresseSection = (cle) => `/parametres?theme=${encodeURIComponent(themeDeSection(cle) || THEME_PAR_DEFAUT)}&onglet=${encodeURIComponent(cle)}`;
 export const adresseTheme = (theme) => `/parametres?theme=${encodeURIComponent(theme)}`;
@@ -80,37 +76,45 @@ export const fusionnerCles = (base, valeurs, cles) => ({ ...base, ...clesDe(vale
 
 // Etat d'un jeton d'API : la revocation l'emporte sur l'expiration.
 export function etatJeton(jeton) {
-  if (!jeton.actif) return { libelle: "révoqué", ton: "danger" };
-  if (jeton.expire) return { libelle: "expiré", ton: "danger" };
-  return { libelle: "actif", ton: "ok" };
+  if (!jeton.actif) return { libelle: t("parametrage.jeton.revoque"), ton: "danger" };
+  if (jeton.expire) return { libelle: t("parametrage.jeton.expire"), ton: "danger" };
+  return { libelle: t("parametrage.jeton.actif"), ton: "ok" };
 }
 
 // Mode et usage d'un jeton en badge : le mot porte l'information, le ton la renforce.
 export const tonMode = (strict) => (strict ? "ok" : "attention");
 export const tonUsage = (usage) => (usage === "assistant" ? "info" : "neutre");
 
-// Connecteur GLPI : etat de chaque ligne d'apercu (import, export), libelle et ton.
-export const ETATS_IMPORT_GLPI = {
-  nouveau: ["Nouveau", "ok"],
-  correspondance: ["Existe dans Kikan (sera lié)", "neutre"],
-  homonyme: ["Homonyme dans Kikan", "danger"],
-  deja_lie: ["Déjà lié", "neutre"],
-  sans_serie: ["Sans numéro de série", "danger"],
-  incomplet: ["Nom ou prénom manquant", "danger"],
-};
-export const ETATS_EXPORT_GLPI = {
-  a_creer: ["À créer dans GLPI", "ok"],
-  existe_dans_glpi: ["Existe dans GLPI (sera lié)", "neutre"],
-  deja_lie: ["Déjà dans GLPI", "neutre"],
-  type_non_suivi: ["Type non suivi", "neutre"],
-  sans_serie: ["Sans numéro de série", "danger"],
-  conflit: ["Déjà lié à une autre fiche", "danger"],
-  lien_perdu: ["Lien perdu (introuvable dans GLPI)", "danger"],
-};
+function tableGlpi(prefixe, tons) {
+  return Object.fromEntries(Object.entries(tons).map(([code, ton]) => {
+    const paire = [undefined, ton];
+    Object.defineProperty(paire, 0, { get: () => t(`${prefixe}.${code}`), enumerable: true });
+    return [code, paire];
+  }));
+}
+
+// Connecteur GLPI : etat de chaque ligne d'apercu (import, export), libelle dans la langue active et ton.
+export const ETATS_IMPORT_GLPI = tableGlpi("parametrage.glpi.import", {
+  nouveau: "ok",
+  correspondance: "neutre",
+  homonyme: "danger",
+  deja_lie: "neutre",
+  sans_serie: "danger",
+  incomplet: "danger",
+});
+export const ETATS_EXPORT_GLPI = tableGlpi("parametrage.glpi.export", {
+  a_creer: "ok",
+  existe_dans_glpi: "neutre",
+  deja_lie: "neutre",
+  type_non_suivi: "neutre",
+  sans_serie: "danger",
+  conflit: "danger",
+  lien_perdu: "danger",
+});
 
 // { libelle, ton } d'un etat GLPI ; un code inconnu reste lisible tel quel.
 export function etatGlpi(table, code) {
-  const connu = table[code];
+  const connu = Object.hasOwn(table, code) ? table[code] : null;
   return connu ? { libelle: connu[0], ton: connu[1] } : { libelle: String(code ?? "-"), ton: "neutre" };
 }
 

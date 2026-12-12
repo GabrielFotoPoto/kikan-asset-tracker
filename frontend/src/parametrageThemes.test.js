@@ -86,10 +86,10 @@ test("chaque theme a son fichier et y traite exactement ses sections", () => {
 
 test("la carte de reglages porte son etat en mot et en icone, et son bouton Enregistrer", () => {
   const source = readFileSync(join(ici, "components/parametres/CarteParametre.jsx"), "utf-8");
-  assert.ok(/Modifications non enregistrées/.test(source), "etat non enregistre en toutes lettres");
-  assert.ok(/"Enregistré"/.test(source), "etat enregistre en toutes lettres");
+  assert.ok(/parametrage\.carte\.modifie/.test(source), "etat non enregistre en toutes lettres");
+  assert.ok(/parametrage\.carte\.enregistre/.test(source), "etat enregistre en toutes lettres");
   assert.ok(/<IconeEtat nom=\{modifie \? "info" : "ok"\} \/>/.test(source), "icone de l'etat");
-  assert.ok(/type="submit"/.test(source) && /libelleEnregistrer = "Enregistrer"/.test(source), "bouton Enregistrer");
+  assert.ok(/type="submit"/.test(source) && /parametrage\.carte\.enregistrer/.test(source), "bouton Enregistrer");
   assert.ok(/onSubmit=\{onEnregistrer\}/.test(source), "contenu de la carte en un seul formulaire");
 });
 

@@ -18,6 +18,7 @@
  */
 
 import { createContext, useContext, useEffect, useId, useRef } from "react";
+import { t } from "../../i18n.js";
 import Bouton from "../charte/Bouton.jsx";
 import { IconeEtat } from "../charte/PastilleEtat.jsx";
 
@@ -38,7 +39,7 @@ export function FournisseurCartesModifiees({ signaler, children }) {
 // La carte signale son etat a la page (FournisseurCartesModifiees) et, quand « Annuler » disparait apres un
 // enregistrement, rend le focus perdu a son titre.
 export default function CarteParametre({ titre, aide, children, className, role, modifie = false,
-                                        onEnregistrer, onAnnuler, libelleEnregistrer = "Enregistrer" }) {
+                                        onEnregistrer, onAnnuler, libelleEnregistrer }) {
   const id = useId();
   const titreRef = useRef(null);
   const signaler = useContext(ContexteCartesModifiees);
@@ -62,11 +63,11 @@ export default function CarteParametre({ titre, aide, children, className, role,
     <div className="k-carte-pied">
       <span className="k-carte-etat" data-modifie={modifie ? "1" : "0"} role="status">
         <IconeEtat nom={modifie ? "info" : "ok"} />
-        <span>{modifie ? "Modifications non enregistrées" : "Enregistré"}</span>
+        <span>{modifie ? t("parametrage.carte.modifie") : t("parametrage.carte.enregistre")}</span>
       </span>
-      {onAnnuler && modifie && <Bouton onClick={onAnnuler}>Annuler</Bouton>}
+      {onAnnuler && modifie && <Bouton onClick={onAnnuler}>{t("parametrage.carte.annuler")}</Bouton>}
       <Bouton type="submit" variante={modifie ? "principal" : "secondaire"} disabled={!modifie}>
-        {libelleEnregistrer}
+        {libelleEnregistrer ?? t("parametrage.carte.enregistrer")}
       </Bouton>
     </div>
   );

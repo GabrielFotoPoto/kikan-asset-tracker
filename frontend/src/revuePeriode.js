@@ -22,31 +22,38 @@
  * (GET /revues/periodique, GET /parametres/revue-acces). Aucun calcul de date ici : le serveur fait foi.
  */
 import { formaterDate } from "./format.js";
+import { t, tn } from "./i18n.js";
 
 const JOUR_MS = 86400000;
 const PROCHE_JOURS = 30;
 
 export function libellePeriode(mois) {
-  return `${mois} mois${mois === 12 ? " (1 an)" : ""}`;
+  return mois === 12 ? t("parametrage.periode.mois_an") : tn("parametrage.periode.mois", mois);
 }
 
 function jours(n) {
-  return `${n} jour${n > 1 ? "s" : ""}`;
+  return tn("parametrage.periode.jours", n);
 }
 
 /** Pastille d'etat : { classe, texte }. */
 export function badgeEtat(etat, joursRestants) {
   switch (etat) {
     case "en_cours":
-      return { classe: "badge info", texte: "revue en cours" };
+      return { classe: "badge info", texte: t("parametrage.periode.badge_en_cours") };
     case "aucune":
-      return { classe: "badge bad", texte: "aucune revue complète" };
+      return { classe: "badge bad", texte: t("parametrage.periode.badge_aucune") };
     case "en_retard":
-      return { classe: "badge bad", texte: `en retard de ${jours(-joursRestants)}` };
+      return { classe: "badge bad", texte: t("parametrage.periode.badge_en_retard", { jours: jours(-joursRestants) }) };
     case "bientot_due":
-      return { classe: "badge warn", texte: joursRestants === 0 ? "due aujourd'hui" : `bientôt due (${jours(joursRestants)})` };
+      return {
+        classe: "badge warn",
+        texte: joursRestants === 0 ? t("parametrage.periode.badge_aujourdhui") : t("parametrage.periode.badge_bientot", { jours: jours(joursRestants) }),
+      };
     default:
-      return { classe: "badge ok", texte: joursRestants <= PROCHE_JOURS ? `à jour (dans ${jours(joursRestants)})` : "à jour" };
+      return {
+        classe: "badge ok",
+        texte: joursRestants <= PROCHE_JOURS ? t("parametrage.periode.badge_a_jour_dans", { jours: jours(joursRestants) }) : t("parametrage.periode.badge_a_jour"),
+      };
   }
 }
 
@@ -61,18 +68,26 @@ export function messageEncadre(situation) {
   const { etat, echeance, revue_en_cours: enCours } = situation;
   if (etat === "en_cours" && enCours) {
     if (enCours.complete) {
-      return { niveau: "info", texte: `Revue « ${enCours.titre} » en cours (complète). Si elle est clôturée aujourd'hui, la prochaine échéance passera au ${formaterDate(enCours.echeance_si_cloturee_aujourdhui)}.` };
+      return {
+        niveau: "info",
+        texte: t("parametrage.periode.encadre_complete", { titre: enCours.titre, date: formaterDate(enCours.echeance_si_cloturee_aujourdhui) }),
+      };
     }
-    return { niveau: "info", texte: `Revue « ${enCours.titre} » en cours (partielle) : sa clôture ne repoussera pas l'échéance périodique${echeance ? ` du ${formaterDate(echeance)}` : ""}.` };
+    const suffixe = echeance ? t("parametrage.periode.encadre_du", { date: formaterDate(echeance) }) : "";
+    return { niveau: "info", texte: t("parametrage.periode.encadre_partielle", { titre: enCours.titre, echeance: suffixe }) };
   }
   if (etat === "aucune") {
-    return { niveau: "err", texte: "Aucune revue complète n'a encore été clôturée : lancez une revue de toutes les entités et de toutes les applications.", lancer: true };
+    return { niveau: "err", texte: t("parametrage.periode.encadre_aucune"), lancer: true };
   }
   if (etat === "en_retard") {
-    return { niveau: "err", texte: `La revue périodique est en retard depuis le ${formaterDate(echeance)} (${jours(-situation.jours_restants)}). Lancez une revue complète.`, lancer: true };
+    return {
+      niveau: "err",
+      texte: t("parametrage.periode.encadre_retard", { date: formaterDate(echeance), jours: jours(-situation.jours_restants) }),
+      lancer: true,
+    };
   }
   if (etat === "bientot_due") {
-    return { niveau: "warn", texte: `La revue périodique est due le ${formaterDate(echeance)} : pensez à la lancer.` };
+    return { niveau: "warn", texte: t("parametrage.periode.encadre_bientot", { date: formaterDate(echeance) }) };
   }
   return null;
 }
@@ -83,14 +98,13 @@ export function avertissementChangement(ancienne, nouvelle, avant, apres) {
     const ecart = joursEntre(avant.echeance, apres.echeance);
     return {
       niveau: "warn",
-      texte: `Allonger la période retarde la prochaine revue${ecart ? ` de ${jours(ecart)}` : ""}. Vérifiez que votre SMSI l'autorise. `
-        + "Les autres comptes informatique en seront informés dans leur prochain récapitulatif.",
+      texte: t("parametrage.periode.avert_allonger", { ecart: ecart ? t("parametrage.periode.avert_de_jours", { jours: jours(ecart) }) : "" }),
     };
   }
   if (apres.etat === "en_retard") {
     return {
       niveau: "err",
-      texte: `Avec ${libellePeriode(nouvelle)}, la revue périodique sera en retard dès l'enregistrement (échéance dépassée depuis le ${formaterDate(apres.echeance)}). Un rappel partira au prochain envoi.`,
+      texte: t("parametrage.periode.avert_retard", { periode: libellePeriode(nouvelle), date: formaterDate(apres.echeance) }),
     };
   }
   return null;
@@ -98,7 +112,7 @@ export function avertissementChangement(ancienne, nouvelle, avant, apres) {
 
 /** Texte de l'echeance : la date, ou "des maintenant" s'il n'y a jamais eu de revue complete. */
 export function texteEcheance(echeance) {
-  return echeance ? formaterDate(echeance) : "dès maintenant (aucune revue complète)";
+  return echeance ? formaterDate(echeance) : t("parametrage.periode.echeance_aucune");
 }
 
 // --- Etape 2 : periode propre a une application ---
@@ -107,12 +121,12 @@ const ETATS_DUS = ["en_retard", "bientot_due", "aucune"];
 
 /** Libelle de la periode d'une application : sa periode propre, ou "Globale (N mois)". */
 export function libellePeriodeApplication(propre, globale) {
-  return propre ? libellePeriode(propre) : `Globale (${libellePeriode(globale)})`;
+  return propre ? libellePeriode(propre) : t("parametrage.periode.globale", { periode: libellePeriode(globale) });
 }
 
 /** Pastille d'etat d'une application : comme badgeEtat, "aucune" signifiant qu'aucune revue cloturee ne l'a couverte. */
 export function badgeEtatApplication(etat, joursRestants) {
-  return etat === "aucune" ? { classe: "badge bad", texte: "aucune revue la couvrant" } : badgeEtat(etat, joursRestants);
+  return etat === "aucune" ? { classe: "badge bad", texte: t("parametrage.periode.badge_app_aucune") } : badgeEtat(etat, joursRestants);
 }
 
 /** Applications dont la revue est a lancer (avec des acces actifs, hors revue en cours) : leurs identifiants. */
