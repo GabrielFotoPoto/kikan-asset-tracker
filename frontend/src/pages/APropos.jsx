@@ -22,6 +22,7 @@ import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { MessageErreur } from "../components/State.jsx";
+import { t } from "../i18n.js";
 
 export default function APropos() {
   const { user } = useAuth();
@@ -44,58 +45,60 @@ export default function APropos() {
       .finally(() => setVerif(false));
   };
 
-  if (err) return <div><h1>À propos</h1><MessageErreur>{err}</MessageErreur></div>;
-  if (!d) return <div><h1>À propos</h1><p className="muted" role="status">Chargement...</p></div>;
+  if (err) return <div><h1>{t("exploitation.apropos.titre_court")}</h1><MessageErreur>{err}</MessageErreur></div>;
+  if (!d) return <div><h1>{t("exploitation.apropos.titre_court")}</h1><p className="muted" role="status">{t("commun.chargement")}</p></div>;
+
+  const composantsTitre = t("exploitation.apropos.composants_titre");
 
   return (
     <div>
       <h1 className="apropos-titre">
-        <img className="apropos-icone" src="/icon-192.png" alt="" width={40} height={40} />À propos de {d.application}
+        <img className="apropos-icone" src="/icon-192.png" alt="" width={40} height={40} />{t("exploitation.apropos.titre_app", { application: d.application })}
       </h1>
 
       <div className="card">
-        <h2>Version</h2>
+        <h2>{t("exploitation.apropos.version_titre")}</h2>
         {d.developpement ? (
-          <p><strong>Version de développement</strong>{" "}
-            <span className="muted">(construction locale : le numéro de version n'est renseigné que sur les images publiées)</span></p>
+          <p><strong>{t("exploitation.apropos.version_dev")}</strong>{" "}
+            <span className="muted">{t("exploitation.apropos.version_dev_detail")}</span></p>
         ) : (
-          <p><strong>{d.version}</strong>{d.date_publication && <span className="muted"> - publiée le {d.date_publication}</span>}</p>
+          <p><strong>{d.version}</strong>{d.date_publication && <span className="muted">{" - "}{t("exploitation.apropos.publiee_le", { date: d.date_publication })}</span>}</p>
         )}
         <p>
-          {d.liens.version && <><LienExterne href={d.liens.version}>Notes de cette version</LienExterne> - </>}
-          <LienExterne href={d.liens.journal}>Historique des changements</LienExterne>
+          {d.liens.version && <><LienExterne href={d.liens.version}>{t("exploitation.apropos.notes_version")}</LienExterne> - </>}
+          <LienExterne href={d.liens.journal}>{t("exploitation.apropos.historique")}</LienExterne>
         </p>
         {it && maj && maj.verification_active && (
           <div className="apropos-maj">
             {maj.disponible ? (
               <div>
                 <p>
-                  <span className="badge bad">Mise à jour disponible</span>{" "}
+                  <span className="badge bad">{t("exploitation.apropos.maj_disponible")}</span>{" "}
                   <strong>v{maj.derniere_version}</strong>
-                  {maj.date_publication && <span className="muted"> (publiée le {maj.date_publication})</span>}
+                  {maj.date_publication && <span className="muted">{" "}{t("exploitation.apropos.maj_publiee_le", { date: maj.date_publication })}</span>}
                   {" - "}
-                  <LienExterne href={maj.url_release}>Voir les notes de version</LienExterne>
+                  <LienExterne href={maj.url_release}>{t("exploitation.apropos.voir_notes")}</LienExterne>
                 </p>
                 <p className="muted apropos-maj-aide">
-                  Après avoir lu le journal des changements, lancez sur le serveur (sauvegarde préalable puis bascule des conteneurs) :
+                  {t("exploitation.apropos.maj_aide")}
                 </p>
-                <pre className="k-exemple" tabIndex={0} role="region" aria-label="Commande de mise à jour">
+                <pre className="k-exemple" tabIndex={0} role="region" aria-label={t("exploitation.apropos.maj_commande_aria")}>
                   <code>{`./scripts/update.sh ${maj.derniere_version}`}</code>
                 </pre>
               </div>
             ) : maj.erreur ? (
               <p className="muted" role="status">
-                Vérification des mises à jour : {maj.erreur}{" "}
+                {t("exploitation.apropos.maj_verif_erreur", { erreur: maj.erreur })}{" "}
                 <button type="button" className="ghost apropos-action" disabled={verif} onClick={verifierMaintenant}>
-                  {verif ? "Vérification..." : "Réessayer"}
+                  {verif ? t("exploitation.apropos.verification_en_cours") : t("exploitation.apropos.reessayer")}
                 </button>
               </p>
             ) : (
               <p>
-                <span className="badge ok">À jour</span>{" "}
-                {maj.derniere_version && <span className="muted">Dernière version publiée sur GitHub : v{maj.derniere_version}</span>}
+                <span className="badge ok">{t("exploitation.apropos.a_jour")}</span>{" "}
+                {maj.derniere_version && <span className="muted">{t("exploitation.apropos.derniere_version", { version: maj.derniere_version })}</span>}
                 <button type="button" className="ghost apropos-action" disabled={verif} onClick={verifierMaintenant}>
-                  {verif ? "Vérification..." : "Vérifier maintenant"}
+                  {verif ? t("exploitation.apropos.verification_en_cours") : t("exploitation.apropos.verifier_maintenant")}
                 </button>
               </p>
             )}
@@ -105,25 +108,25 @@ export default function APropos() {
       </div>
 
       <div className="card">
-        <h2>Licence et auteur</h2>
+        <h2>{t("exploitation.apropos.licence_titre")}</h2>
         <p>{d.copyright}.</p>
         <p>
-          Logiciel libre distribué sous licence <strong>{d.licence.nom}</strong>.{" "}
-          <LienExterne href={d.licence.texte}>Texte de la licence</LienExterne>
+          {t("exploitation.apropos.logiciel_libre")}{" "}<strong>{d.licence.nom}</strong>.{" "}
+          <LienExterne href={d.licence.texte}>{t("exploitation.apropos.texte_licence")}</LienExterne>
         </p>
-        <p className="muted">Ce programme est distribué dans l'espoir qu'il sera utile, mais SANS AUCUNE GARANTIE. {d.ia}</p>
+        <p className="muted">{t("exploitation.apropos.sans_garantie")} {d.ia}</p>
         <p>
-          <LienExterne href={d.liens.depot}>Code source sur GitHub</LienExterne> -{" "}
-          <LienExterne href={d.liens.problemes}>Signaler un problème</LienExterne>
+          <LienExterne href={d.liens.depot}>{t("exploitation.apropos.code_source")}</LienExterne> -{" "}
+          <LienExterne href={d.liens.problemes}>{t("exploitation.apropos.signaler_probleme")}</LienExterne>
         </p>
       </div>
 
       <div className="card">
-        <h2>Composants et licences tierces</h2>
-        <div className="k-defile" tabIndex={0} role="region" aria-label="Composants et licences tierces">
+        <h2>{composantsTitre}</h2>
+        <div className="k-defile" tabIndex={0} role="region" aria-label={composantsTitre}>
           <table>
-            <caption className="visually-hidden">Composants et licences tierces</caption>
-            <thead><tr><th scope="col">Composant</th><th scope="col">Rôle</th><th scope="col">Version</th><th scope="col">Licence</th></tr></thead>
+            <caption className="visually-hidden">{composantsTitre}</caption>
+            <thead><tr><th scope="col">{t("exploitation.apropos.col_composant")}</th><th scope="col">{t("exploitation.apropos.col_role")}</th><th scope="col">{t("exploitation.apropos.col_version")}</th><th scope="col">{t("exploitation.apropos.col_licence")}</th></tr></thead>
             <tbody>
               {d.composants.map((c) => (
                 <tr key={c.nom}><td>{c.nom}</td><td>{c.role}</td><td>{c.version || "-"}</td><td>{c.licence}</td></tr>

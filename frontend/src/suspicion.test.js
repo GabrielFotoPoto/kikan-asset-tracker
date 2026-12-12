@@ -23,7 +23,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { libelleSuspicion } from "./format.js";
-import { MESSAGE_SUSPICION_ECARTEE, descriptionSuspicion, etatSuspicion, peutEcarterSuspicion } from "./support.js";
+import { t } from "./i18n.js";
+import { MESSAGE_SUSPICION_ECARTEE, descriptionSuspicion, etatSuspicion, messageSuspicionEcartee, peutEcarterSuspicion } from "./support.js";
 
 const lire = (chemin) => readFileSync(new URL(chemin, import.meta.url), "utf8");
 const ticket = (extra = {}) => ({ id: 1, reference: "TKT-DEMO-0101", statut: "nouveau", niveau_securite: "aucun", suspicion_securite: "aucune", ...extra });
@@ -73,6 +74,7 @@ test("S5 le texte de l'encadre ne promet rien de faux : niveau, ticket clos, sus
 
 test("S6 le message annonce « Suspicion écartée. »", () => {
   assert.equal(MESSAGE_SUSPICION_ECARTEE, "Suspicion écartée.");
+  assert.equal(messageSuspicionEcartee(), "Suspicion écartée.");
 });
 
 test("S7 salarie : aucune trace de la suspicion dans les pages et composants du portail", () => {
@@ -88,10 +90,11 @@ test("S8 la fiche et la liste ne montrent le marqueur qu'a partir du champ serve
   assert.match(fiche, /\/securite\/suspicion/);
   const action = fiche.match(/const ecarterSuspicion = async[\s\S]*?\n {2}\};/)?.[0] || "";
   assert.match(action, /await confirmer\(/);
-  assert.match(action, /confirmLabel: "Écarter la suspicion"/);
+  assert.match(action, /confirmLabel: t\("tickets\.detail\.ecarter_suspicion"\)/);
+  assert.equal(t("tickets.detail.ecarter_suspicion"), "Écarter la suspicion");
   assert.doesNotMatch(action, /danger/, "action non destructive : bouton de confirmation bleu");
   assert.doesNotMatch(action, /motif|requireText/, "aucun motif a saisir");
-  assert.match(fiche, /MESSAGE_SUSPICION_ECARTEE/);
+  assert.match(fiche, /messageSuspicionEcartee\(\)/);
   assert.match(lire("./pages/Tickets.jsx"), /BadgeSuspicion/);
 });
 

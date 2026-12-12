@@ -23,6 +23,7 @@
 //   (puis a l'inscrire dans docs/ACCESSIBILITE.md, section des derogations assumees) ;
 // - chaque information essentielle de cette liste est doublee d'un texte visible dans le meme fichier.
 import { test } from "node:test";
+import { t } from "./i18n.js";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -84,7 +85,8 @@ test("chaque information essentielle de la liste blanche a un texte visible", ()
   const source = (rel) => readFileSync(join(RACINE, rel), "utf8");
 
   // Users.jsx : sens de la colonne « Derniere activite Kikan » (date seule, sans contenu).
-  assert.match(source("pages/Users.jsx"), /Dernière activité Kikan : la date du dernier événement, jamais son contenu\./);
+  assert.match(source("pages/Users.jsx"), /t\("comptes\.users\.aide_activite"\)/);
+  assert.match(t("comptes.users.aide_activite"), /Dernière activité Kikan : la date du dernier événement, jamais son contenu\./);
 
   // ParametresJetons.jsx : usage (assistant / outil) et mode (strict / souple) des jetons de la liste (via i18n).
   const jetons = source("pages/ParametresJetons.jsx");

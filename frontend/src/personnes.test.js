@@ -19,17 +19,20 @@
 
 // Domaine Personnes (lot 5 de la charte) : recherche locale, libelles, ce que chaque role voit et peut lancer, et absence
 // de style en ligne dans ses ecrans (preparation du retrait de 'unsafe-inline' de la CSP).
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import {
   INFO_DERNIERE_ACTIVITE, choixStatutSalarie, colonnesTriSalaries,
-  filtrerListeSalaries, filtrerSalaries, formaterDerniereActivite, libelleEntite, nomSalarie,
+  filtrerListeSalaries, filtrerSalaries, formaterDerniereActivite, infoDerniereActivite, libelleEntite, nomSalarie,
   nombreFiltresActifs, pucesFiltresSalaries, salarieVerrouille, statsStatutsSalaries, tonDeClasse,
 } from "./personnes.js";
 import { codesStatut, statut } from "./statuts.js";
+
+afterEach(() => definirLangue(LANGUE_DEFAUT));
 
 // Donnees fictives.
 const SALARIES = [
@@ -186,6 +189,23 @@ test("filtres de la liste des salariés : sortis exclus par défaut, tuile, enti
     { cle: "sortis", libelle: "Sortis inclus" },
   ]);
   assert.equal(nombreFiltresActifs({ entiteId: "10", service: "Paie", afficherSortis: true, entites, detaille: true, estEtroit: true }), 3);
+});
+
+test("en anglais, libelles, colonnes, tuiles et puces de personnes.js passent en en-GB", () => {
+  definirLangue("en");
+  assert.equal(nomSalarie({ id: 5 }), "Employee no. 5");
+  assert.equal(formaterDerniereActivite(null), "Not yet");
+  assert.equal(infoDerniereActivite(), "Date of the latest Kikan event, without content");
+  assert.deepEqual(colonnesTriSalaries(false).map(([, l]) => l), ["Employee ID", "Name", "Subsidiary", "Status"]);
+  const stats = statsStatutsSalaries(SALARIES, { detaille: true });
+  assert.equal(stats.tuiles[0].libelle, "Active");
+  assert.equal(stats.tuiles[1].aide, "next on 10/06/2026");
+  const entites = [{ id: 10, nom: "North" }];
+  assert.deepEqual(pucesFiltresSalaries({ entiteId: "10", service: "Payroll", afficherSortis: true, entites, detaille: true, estEtroit: true }), [
+    { cle: "entite", libelle: "Entity: North" },
+    { cle: "service", libelle: "Department: Payroll" },
+    { cle: "sortis", libelle: "Leavers included" },
+  ]);
 });
 
 

@@ -18,6 +18,7 @@
  */
 
 import { formaterDate } from "./format.js";
+import { t } from "./i18n.js";
 
 import { voitServiceEtDates } from "./lectureMinimisee.js";
 
@@ -68,7 +69,13 @@ export function chargeurDeFiche(lire) {
 // pour rh et informatique, Tickets pour l'informatique seulement (les tickets de sécurité restent hors de portée
 // de tout autre rôle ; la RH n'a pas Tickets).
 
-const LIBELLES_ONGLETS = { resume: "Résumé", materiel: "Matériel", acces: "Accès", parcours: "Parcours", tickets: "Tickets" };
+const CLES_ONGLETS = {
+  resume: "comptes.fiche.onglet_resume",
+  materiel: "comptes.fiche.onglet_materiel",
+  acces: "comptes.fiche.onglet_acces",
+  parcours: "comptes.fiche.onglet_parcours",
+  tickets: "comptes.fiche.onglet_tickets",
+};
 
 export function ongletsFiche(role) {
   const onglets = ["resume", "materiel"];
@@ -84,7 +91,7 @@ export function routeParcoursFiche(u) {
 }
 
 export function libelleOngletFiche(cle) {
-  return LIBELLES_ONGLETS[cle] || cle;
+  return CLES_ONGLETS[cle] ? t(CLES_ONGLETS[cle]) : cle;
 }
 
 // Action principale de la fiche, selon l'etat du salarie et le role (maquette v4). Le role lecture n'en a aucune.
@@ -92,11 +99,11 @@ export function libelleOngletFiche(cle) {
 
 export function actionPrincipaleFiche(u, role) {
   if (role !== "informatique" && role !== "rh") return null;
-  if (u.statut === "prevu") return { libelle: "Continuer l'arrivée", type: "lien", to: `/arrivee/${u.id}` };
-  if (u.statut === "en_depart") return { libelle: "Suivre le départ", type: "lien", to: `/depart/${u.id}` };
+  if (u.statut === "prevu") return { libelle: t("comptes.fiche.action_arrivee"), type: "lien", to: `/arrivee/${u.id}` };
+  if (u.statut === "en_depart") return { libelle: t("comptes.fiche.action_depart"), type: "lien", to: `/depart/${u.id}` };
   if (u.statut === "sorti") return null;
-  if (role === "informatique") return { libelle: "Remettre du matériel", type: "lien", to: `/remises?user=${u.id}` };
-  return { libelle: "Modifier la fiche", type: "modifier" };
+  if (role === "informatique") return { libelle: t("comptes.fiche.action_remettre"), type: "lien", to: `/remises?user=${u.id}` };
+  return { libelle: t("comptes.fiche.action_modifier"), type: "modifier" };
 }
 
 // Lignes du Résumé de la fiche : [libelle, valeur, identifiant ?]. Uniquement les champs que l'API renvoie deja a ce
@@ -108,18 +115,18 @@ export function lignesResumeFiche(u, { role, entite = "", poste = "" } = {}) {
   const informatique = role === "informatique";
   const detaille = voitServiceEtDates(role);
   return [
-    ["Matricule", u.matricule || "-", true],
-    ...(informatique && "acronyme" in u ? [["Acronyme", u.acronyme || "-", true]] : []),
-    ...(informatique && "email" in u ? [["E-mail", u.email || "-", false]] : []),
-    ["Filiale / entité", entite || "-", false],
+    [t("comptes.fiche.champ_matricule"), u.matricule || "-", true],
+    ...(informatique && "acronyme" in u ? [[t("comptes.fiche.champ_acronyme"), u.acronyme || "-", true]] : []),
+    ...(informatique && "email" in u ? [[t("comptes.fiche.champ_email"), u.email || "-", false]] : []),
+    [t("comptes.fiche.champ_entite"), entite || "-", false],
     ...(detaille ? [
-      ["Service", u.service || "-", false],
-      ["Poste", poste || "-", false],
-      ["Arrivée", formaterDate(u.date_arrivee), false],
-      ["Sortie", formaterDate(u.date_sortie), false],
+      [t("comptes.fiche.champ_service"), u.service || "-", false],
+      [t("comptes.fiche.champ_poste"), poste || "-", false],
+      [t("comptes.fiche.champ_arrivee"), formaterDate(u.date_arrivee), false],
+      [t("comptes.fiche.champ_sortie"), formaterDate(u.date_sortie), false],
     ] : []),
     ...(detaille && "derniere_activite" in u
-      ? [["Dernière activité Kikan", u.derniere_activite ? formaterDate(u.derniere_activite) : "Pas encore", false]]
+      ? [[t("comptes.fiche.champ_derniere_activite"), u.derniere_activite ? formaterDate(u.derniere_activite) : t("comptes.personnes.pas_encore"), false]]
       : []),
   ];
 }

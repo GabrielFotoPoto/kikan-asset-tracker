@@ -30,8 +30,8 @@ import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { compter } from "../format.js";
 import { detailAudit } from "../formatAudit.js";
+import { t, tn } from "../i18n.js";
 import { horodatageAudit } from "../pilotage.js";
 import { pagination } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
@@ -41,27 +41,32 @@ import { useTableau } from "../useTableau.js";
 // "Confirme par" et "Detail" ne sont pas triables. Sans tri choisi : les plus recentes d'abord.
 // "Compte" est l'identite technique (api:<jeton> pour un assistant), "Confirme par" la personne qui a valide (lot 0c) ;
 // les tentatives refusees et les demandes signalees portent un badge « Alerte » (le mot, pas seulement la couleur).
-const COLONNES = [["ts", "Date (UTC)"], ["actor", "Compte"], ["action", "Action"], ["status", "Statut"], ["ip", "IP"]];
-
-const colonnesTableau = [
-  { cle: "ts", titre: "Date (UTC)", triable: true, rendu: (r) => <span className="chiffres">{horodatageAudit(r.ts)}</span> },
-  { cle: "actor", titre: "Compte", triable: true, rendu: (r) => <span className="k-id k-coupe-mots">{r.actor}</span> },
-  { cle: "confirme_par", titre: "Confirmé par", rendu: (r) => (r.confirme_par ? <span className="k-id">{r.confirme_par}</span> : "-") },
-  { cle: "action", titre: "Action", triable: true, rendu: (r) => <span className="k-coupe">{r.action}{r.target ? ` (${r.target})` : ""}</span> },
-  {
-    cle: "status", titre: "Statut", triable: true, rendu: (r) => (
-      <span className="k-badges">{r.status ?? "-"}{ligneAuditAlerte(r) && <BadgeStatut ton="danger">Alerte</BadgeStatut>}</span>
-    ),
-  },
-  { cle: "ip", titre: "IP", triable: true, rendu: (r) => (r.ip ? <span className="k-id">{r.ip}</span> : "-") },
-  // Libelle lisible a l'affichage seulement (critere RGAA 13.5) : le format stocke reste brut (chaine d'audit inchangee).
-  { cle: "detail", titre: "Détail", rendu: (r) => <span className="k-coupe">{detailAudit(r.detail)}</span> },
-];
 
 export default function Audit() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
-  const { tri, sens, taille, page, changerTri, choisirTri, inverserSens, changerTaille, changerPage } = useTableau(params, setParams, COLONNES);
+  const colonnesTri = [
+    ["ts", t("exploitation.audit.col_date")],
+    ["actor", t("exploitation.audit.col_compte")],
+    ["action", t("exploitation.audit.col_action")],
+    ["status", t("exploitation.audit.col_statut")],
+    ["ip", t("exploitation.audit.col_ip")],
+  ];
+  const colonnesTableau = [
+    { cle: "ts", titre: t("exploitation.audit.col_date"), triable: true, rendu: (r) => <span className="chiffres">{horodatageAudit(r.ts)}</span> },
+    { cle: "actor", titre: t("exploitation.audit.col_compte"), triable: true, rendu: (r) => <span className="k-id k-coupe-mots">{r.actor}</span> },
+    { cle: "confirme_par", titre: t("exploitation.audit.col_confirme_par"), rendu: (r) => (r.confirme_par ? <span className="k-id">{r.confirme_par}</span> : "-") },
+    { cle: "action", titre: t("exploitation.audit.col_action"), triable: true, rendu: (r) => <span className="k-coupe">{r.action}{r.target ? ` (${r.target})` : ""}</span> },
+    {
+      cle: "status", titre: t("exploitation.audit.col_statut"), triable: true, rendu: (r) => (
+        <span className="k-badges">{r.status ?? "-"}{ligneAuditAlerte(r) && <BadgeStatut ton="danger">{t("exploitation.audit.badge_alerte")}</BadgeStatut>}</span>
+      ),
+    },
+    { cle: "ip", titre: t("exploitation.audit.col_ip"), triable: true, rendu: (r) => (r.ip ? <span className="k-id">{r.ip}</span> : "-") },
+    // Libelle lisible a l'affichage seulement (critere RGAA 13.5) : le format stocke reste brut (chaine d'audit inchangee).
+    { cle: "detail", titre: t("exploitation.audit.col_detail"), rendu: (r) => <span className="k-coupe">{detailAudit(r.detail)}</span> },
+  ];
+  const { tri, sens, taille, page, changerTri, choisirTri, inverserSens, changerTaille, changerPage } = useTableau(params, setParams, colonnesTri);
   // Filtres appliques (dans l'adresse) ; la saisie en cours reste locale jusqu'au bouton Filtrer ou a Entree.
   const compte = params.get("compte") || "";
   const action = params.get("action") || "";
@@ -114,54 +119,54 @@ export default function Audit() {
   };
 
   if (user.role !== "informatique") {
-    return <div><h1>Journal d'audit</h1><p className="muted">Réservé au rôle informatique.</p></div>;
+    return <div><h1>{t("exploitation.audit.titre")}</h1><p className="muted">{t("exploitation.audit.reserve_it")}</p></div>;
   }
 
   return (
     <div>
       <div className="k-entete-page">
-        <h1>Journal d'audit</h1>
+        <h1>{t("exploitation.audit.titre")}</h1>
       </div>
       <Feedback err={err} />
       {/* Lot E3 : le journal chaine relu comme des recus de demandes d'assistant, avec la verification de la chaine. */}
       <PanneauRecus />
       <section className="card" aria-labelledby="titre-filtres-audit">
-        <h2 id="titre-filtres-audit">Filtrer le journal</h2>
+        <h2 id="titre-filtres-audit">{t("exploitation.audit.filtres_titre")}</h2>
         <form className="k-filtres" onSubmit={filtrer}>
-          <Champ libelle="Compte" value={saisieCompte} onChange={(e) => setSaisieCompte(e.target.value)} />
-          <Champ libelle="Confirmé par" value={saisieConfirmePar} onChange={(e) => setSaisieConfirmePar(e.target.value)} placeholder="compte qui a validé" />
-          <Champ libelle="Action (début)" value={saisieAction} onChange={(e) => setSaisieAction(e.target.value)} placeholder="ex. : POST, login" />
+          <Champ libelle={t("exploitation.audit.col_compte")} value={saisieCompte} onChange={(e) => setSaisieCompte(e.target.value)} />
+          <Champ libelle={t("exploitation.audit.col_confirme_par")} value={saisieConfirmePar} onChange={(e) => setSaisieConfirmePar(e.target.value)} placeholder={t("exploitation.audit.placeholder_confirme_par")} />
+          <Champ libelle={t("exploitation.audit.filtre_action")} value={saisieAction} onChange={(e) => setSaisieAction(e.target.value)} placeholder={t("exploitation.audit.placeholder_action")} />
           <label className="k-case k-filtre-case">
             <input type="checkbox" checked={saisieConfirmees} onChange={(e) => setSaisieConfirmees(e.target.checked)} />
-            Seulement les écritures confirmées
+            {t("exploitation.audit.filtre_confirmees")}
           </label>
-          <div className="k-filtre-case"><Bouton variante="principal" type="submit">Filtrer</Bouton></div>
+          <div className="k-filtre-case"><Bouton variante="principal" type="submit">{t("exploitation.audit.filtrer")}</Bouton></div>
         </form>
       </section>
       <section className="card" aria-labelledby="titre-entrees-audit">
         <div className="k-entete-liste">
-          <h2 id="titre-entrees-audit">Entrées</h2>
-          {rows && <p className="muted" role="status">{compter(total, "entrée")}</p>}
+          <h2 id="titre-entrees-audit">{t("exploitation.audit.entrees_titre")}</h2>
+          {rows && <p className="muted" role="status">{tn("exploitation.audit.entrees", total)}</p>}
         </div>
-        {rows === null ? <Loading label="Chargement du journal" />
-          : rows.length === 0 ? <Empty title="Aucune entrée ne correspond" hint="Vérifiez le compte ou le début de l'action." />
+        {rows === null ? <Loading label={t("exploitation.audit.chargement")} />
+          : rows.length === 0 ? <Empty title={t("exploitation.audit.vide_titre")} hint={t("exploitation.audit.vide_aide")} />
           : (
           <>
             {/* Sur petit ecran (cartes, sans en-tetes de colonnes) : le tri se choisit ici. */}
             <div className="k-tri-mobile">
-              <Champ libelle="Trier par" element="select" value={tri} onChange={(e) => choisirTri(e.target.value)}>
-                <option value="">Plus récentes d'abord</option>
-                {COLONNES.map(([cle, libelle]) => <option key={cle} value={cle}>{libelle}</option>)}
+              <Champ libelle={t("exploitation.audit.trier_par")} element="select" value={tri} onChange={(e) => choisirTri(e.target.value)}>
+                <option value="">{t("exploitation.audit.plus_recentes")}</option>
+                {colonnesTri.map(([cle, libelle]) => <option key={cle} value={cle}>{libelle}</option>)}
               </Champ>
               {tri && (
-                <Bouton onClick={inverserSens} aria-label={sens === "asc" ? "Tri croissant, cliquer pour inverser" : "Tri décroissant, cliquer pour inverser"}>
-                  <span aria-hidden="true">{sens === "asc" ? "▲ " : "▼ "}</span>{sens === "asc" ? "Croissant" : "Décroissant"}
+                <Bouton onClick={inverserSens} aria-label={sens === "asc" ? t("exploitation.audit.tri_croissant_aria") : t("exploitation.audit.tri_decroissant_aria")}>
+                  <span aria-hidden="true">{sens === "asc" ? "▲ " : "▼ "}</span>{sens === "asc" ? t("exploitation.audit.croissant") : t("exploitation.audit.decroissant")}
                 </Bouton>
               )}
             </div>
-            <Tableau legende="Journal d'audit, page affichée" legendeMasquee colonnes={colonnesTableau} lignes={rows} empilable
+            <Tableau legende={t("exploitation.audit.legende")} legendeMasquee colonnes={colonnesTableau} lignes={rows} empilable
                      tri={{ tri, sens, onTri: changerTri }} />
-            <Pagination pag={pag} taille={taille} objet="entrée" onTaille={changerTaille} onPage={changerPage} />
+            <Pagination pag={pag} taille={taille} objet={t("exploitation.audit.pagination_objet")} objetPluriel={t("exploitation.audit.pagination_objet_pluriel")} onTaille={changerTaille} onPage={changerPage} />
           </>
           )}
       </section>

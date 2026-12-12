@@ -23,10 +23,11 @@ import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import {
-  AIDE_SIGNALER, ALERTE_SECONDES, NON_RENSEIGNE, compteARebours, empreinteLisible, estModification, etatCarte, heure,
-  libelleBouton, lienReference, motifIgnoree, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
+  ALERTE_SECONDES, aideSignaler, compteARebours, empreinteLisible, estModification, etatCarte, heure,
+  libelleBouton, lienReference, motifIgnoree, nonRenseigne, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
 } from "../confirmations.js";
 import { formaterDateHeure } from "../format.js";
+import { t } from "../i18n.js";
 import { useConfirm } from "./ConfirmDialog.jsx";
 import { useNotify } from "./Notifications.jsx";
 
@@ -38,17 +39,19 @@ import { useNotify } from "./Notifications.jsx";
 // deborder ni sur les autres colonnes ni sur les autres lignes du recapitulatif.
 function Valeur({ v }) {
   return v === null || v === undefined
-    ? <span className="non-renseigne">{NON_RENSEIGNE}</span>
+    ? <span className="non-renseigne">{nonRenseigne()}</span>
     : <bdi dir="auto" className="valeur-recap">{valeurAffichee(v)}</bdi>;
 }
 
 function TableauChamps({ lignes, modification, surligner }) {
-  const legende = modification ? (surligner ? "Champs modifiés" : "Champs inchangés") : "Récapitulatif des champs";
+  const legende = modification
+    ? (surligner ? t("exploitation.carte.champs_modifies") : t("exploitation.carte.champs_inchanges"))
+    : t("exploitation.carte.recap_champs");
   return (
     <div className="k-defile" tabIndex={0} role="region" aria-label={legende}>
       <table>
-        <caption className="visually-hidden">{`Tableau : ${legende.toLowerCase()}`}</caption>
-        <thead><tr><th scope="col">Champ</th>{modification && <th scope="col">Avant</th>}<th scope="col">{modification ? "Après" : "Valeur"}</th></tr></thead>
+        <caption className="visually-hidden">{t("exploitation.carte.tableau_legende", { legende: legende.toLowerCase() })}</caption>
+        <thead><tr><th scope="col">{t("exploitation.carte.col_champ")}</th>{modification && <th scope="col">{t("exploitation.carte.col_avant")}</th>}<th scope="col">{modification ? t("exploitation.carte.col_apres") : t("exploitation.carte.col_valeur")}</th></tr></thead>
         <tbody>{lignes.map((l) => (
           <tr key={l.champ} className={surligner ? "champ-change" : undefined}>
             <td>{l.libelle}</td>{modification && <td><Valeur v={l.avant} /></td>}<td><Valeur v={l.valeur} /></td>
@@ -66,10 +69,10 @@ function TableauIgnorees({ lignes, operation }) {
   return (
     <>
       <p className="muted carte-kikan-titre-ignorees">{titreIgnorees(operation, lignes)}</p>
-      <div className="k-defile" tabIndex={0} role="region" aria-label="Valeurs proposées non écrites">
+      <div className="k-defile" tabIndex={0} role="region" aria-label={t("exploitation.carte.valeurs_ignorees_aria")}>
         <table>
-          <caption className="visually-hidden">Tableau : valeurs proposées non écrites</caption>
-          <thead><tr><th scope="col">Champ</th><th scope="col">Valeur conservée</th><th scope="col">Proposée, non écrite</th>{avecMotif && <th scope="col">Motif</th>}</tr></thead>
+          <caption className="visually-hidden">{t("exploitation.carte.valeurs_ignorees_caption")}</caption>
+          <thead><tr><th scope="col">{t("exploitation.carte.col_champ")}</th><th scope="col">{t("exploitation.carte.col_valeur_conservee")}</th><th scope="col">{t("exploitation.carte.col_proposee")}</th>{avecMotif && <th scope="col">{t("exploitation.carte.col_motif")}</th>}</tr></thead>
           <tbody>{lignes.map((l) => (
             <tr key={l.champ}>
               <td>{l.libelle}</td><td><Valeur v={l.valeur} /></td><td><Valeur v={l.propose} /></td>
@@ -87,11 +90,11 @@ function Recapitulatif({ recapitulatif, operation }) {
   const { changes, ignorees, inchanges } = separerChamps(recapitulatif);
   return (
     <>
-      {changes.length ? <TableauChamps lignes={changes} modification surligner /> : <p className="muted">Aucun champ ne change.</p>}
+      {changes.length ? <TableauChamps lignes={changes} modification surligner /> : <p className="muted">{t("exploitation.carte.aucun_changement")}</p>}
       {ignorees.length > 0 && <TableauIgnorees lignes={ignorees} operation={operation} />}
       {inchanges.length > 0 && (
         <details className="carte-kikan-details">
-          <summary>Champs inchangés ({inchanges.length})</summary>
+          <summary>{t("exploitation.carte.champs_inchanges_n", { n: inchanges.length })}</summary>
           <TableauChamps lignes={inchanges} modification />
         </details>
       )}
@@ -103,13 +106,13 @@ function Pied({ carte }) {
   return (
     <>
       <div className="carte-kikan-pied">
-        <span>Demande {carte.numero} - usage unique</span>
-        <span>Empreinte <code>{carte.empreinte_courte}</code></span>
+        <span>{t("exploitation.carte.demande_usage_unique", { numero: carte.numero })}</span>
+        <span>{t("exploitation.carte.empreinte")}{" "}<code>{carte.empreinte_courte}</code></span>
       </div>
       <details className="carte-kikan-technique">
-        <summary>Détails techniques</summary>
+        <summary>{t("exploitation.carte.details_techniques")}</summary>
         <p className="muted carte-kikan-technique-texte">
-          Empreinte complète (SHA-256 du contenu préparé, envoyée avec votre clic) : <code className="code-coupe">{empreinteLisible(carte.empreinte)}</code>
+          {t("exploitation.carte.empreinte_complete")}{" "}<code className="code-coupe">{empreinteLisible(carte.empreinte)}</code>
         </p>
       </details>
     </>
@@ -123,10 +126,10 @@ function Recu({ carte, recu, moi }) {
     <>
       <p><strong>{texteRecu(carte.operation, recu?.resultat || carte.resultat, reference)}</strong>{lien && <> <Link to={lien.to}>{lien.texte}</Link></>}</p>
       <dl className="carte-kikan-dl">
-        <dt className="muted">Validé par</dt><dd>vous ({recu?.valide_par || moi}), le {formaterDateHeure(recu?.valide_le || carte.termine_le)}</dd>
-        <dt className="muted">Proposé par</dt><dd>{carte.propose_par || "-"}</dd>
+        <dt className="muted">{t("exploitation.carte.valide_par")}</dt><dd>{t("exploitation.carte.valide_par_detail", { compte: recu?.valide_par || moi, date: formaterDateHeure(recu?.valide_le || carte.termine_le) })}</dd>
+        <dt className="muted">{t("exploitation.carte.propose_par")}</dt><dd>{carte.propose_par || "-"}</dd>
       </dl>
-      <p className="muted note-petite">Écrit par Kikan au moment du clic. L'assistant reçoit seulement le statut et la référence, pas votre identité.</p>
+      <p className="muted note-petite">{t("exploitation.carte.note_recu")}</p>
     </>
   );
 }
@@ -181,15 +184,15 @@ export default function CarteConfirmation({ carte: initiale, onIntrouvable }) {
   const refuser = async () => {
     const choix = { signaler: false };
     const ok = await confirm({
-      title: "Refuser cette demande ?",
-      message: "Rien ne sera écrit. Vous n'avez pas à donner de motif.",
+      title: t("exploitation.carte.refuser_titre"),
+      message: t("exploitation.carte.refuser_msg"),
       details: (
         <label className="carte-kikan-case">
           <input type="checkbox" onChange={(e) => { choix.signaler = e.target.checked; }} />
-          <span>Je n'ai pas demandé cette action<br /><span className="muted note-petite">{AIDE_SIGNALER}</span></span>
+          <span>{t("exploitation.carte.non_demande")}<br /><span className="muted note-petite">{aideSignaler()}</span></span>
         </label>
       ),
-      confirmLabel: "Refuser la demande",
+      confirmLabel: t("exploitation.carte.refuser_confirmer"),
       danger: true,
     });
     if (!ok || verrou.current) return;
@@ -197,7 +200,7 @@ export default function CarteConfirmation({ carte: initiale, onIntrouvable }) {
     setMessage(null);
     try {
       setCarte(await api.post(`/confirmations/${carte.id}/refuser`, { signaler: choix.signaler }));
-      notify.ok(choix.signaler ? "Demande refusée : l'informatique est alertée." : "Demande refusée : rien n'a été écrit.");
+      notify.ok(choix.signaler ? t("exploitation.carte.notif_refusee_signalee") : t("exploitation.carte.notif_refusee"));
     } catch (e) {
       await apresRefusServeur(e);
     } finally {
@@ -213,26 +216,26 @@ export default function CarteConfirmation({ carte: initiale, onIntrouvable }) {
   return (
     <section className={classe} aria-labelledby={`carte-${carte.id}`} data-statut={statut}>
       <div className="carte-kikan-bandeau">
-        <span id={`carte-${carte.id}`}>Récapitulatif Kikan - {carte.libelle}</span>
+        <span id={`carte-${carte.id}`}>{t("exploitation.carte.bandeau_titre", { libelle: carte.libelle })}</span>
         <span className={etat.classe}>{etat.titre}</span>
       </div>
       <div className="carte-kikan-corps">
         {message && <p className="note-err" role="alert">{message}</p>}
         <p className="muted sans-marge-haut">
-          Proposé par <strong><bdi>{carte.propose_par || "un assistant"}</bdi></strong>, qui agit pour vous ({user.username})
-          {carte.entite ? <>, entité <strong><bdi>{carte.entite}</bdi></strong></> : null}, préparé à {heure(carte.cree_le)}.
+          {t("exploitation.carte.propose_par")}{" "}<strong><bdi>{carte.propose_par || t("exploitation.carte.un_assistant")}</bdi></strong>{t("exploitation.carte.agit_pour_vous", { compte: user.username })}
+          {carte.entite ? <>{t("exploitation.carte.entite_prefixe")}{" "}<strong><bdi>{carte.entite}</bdi></strong></> : null}{t("exploitation.carte.prepare_a", { heure: heure(carte.cree_le) })}
         </p>
         {statut === "en_attente" && (
           <>
             <Recapitulatif recapitulatif={carte.recapitulatif} operation={carte.operation} />
             <div className="row carte-kikan-actions">
-              <button type="button" onClick={valider} disabled={enCours}>{enCours ? "Validation en cours" : libelleBouton(carte.operation)}</button>
-              <button type="button" className="ghost" onClick={refuser} disabled={enCours}>Refuser</button>
+              <button type="button" onClick={valider} disabled={enCours}>{enCours ? t("exploitation.carte.validation_en_cours") : libelleBouton(carte.operation)}</button>
+              <button type="button" className="ghost" onClick={refuser} disabled={enCours}>{t("exploitation.carte.refuser")}</button>
               <span className={imminent ? "compte-rebours alerte" : "compte-rebours"} aria-live="off">
-                Expire dans {compteARebours(restantes)}{imminent ? " (imminent)" : ""}
+                {t("exploitation.carte.expire_dans", { temps: compteARebours(restantes) })}{imminent ? ` ${t("exploitation.carte.imminent")}` : ""}
               </span>
             </div>
-            <p className="muted note-petite">Kikan écrit exactement ce récapitulatif au moment de votre clic, et rien d'autre.</p>
+            <p className="muted note-petite">{t("exploitation.carte.note_exactitude")}</p>
           </>
         )}
         {statut === "validee" && <Recu carte={carte} recu={recu} moi={user.username} />}
