@@ -26,16 +26,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
-
-from app import (
-    apparence_chartes_api,
-    arrivees,
-    exploitation_actions,
-    parametrage_regles as regles,
-    parametrage_service,
-    pdf_template,
-)
+import app
 from app.codes_erreurs import (
     _alias_modules_importes,
     _constantes_chaines_de_module,
@@ -45,9 +36,10 @@ from app.codes_erreurs import (
     code_pour_message,
     extraire_appels_a_message_hors_v1,
 )
-from app.routers import mail_admin, parametres
-from app.scope import Scope
-from tests.test_codes_erreurs import DOSSIER_APP, MESSAGES_NON_LITTERAUX_EN_ATTENTE, _appeler_asgi
+from tests.test_codes_erreurs import MESSAGES_NON_LITTERAUX_EN_ATTENTE, _appeler_asgi
+
+# Utiliser le paquet installe (compatible runner ET conteneur pytest_backend ou tests/ est dans /tmp/ut).
+DOSSIER_APP = Path(app.__file__).resolve().parent
 
 
 def _extraire_messages_exception(fichier: Path, nom_exception: str) -> list[tuple[int, str]]:
@@ -106,6 +98,10 @@ def test_relais_l17c_retires_de_la_liste_dattente():
 
 def test_tous_les_logo_error_sont_au_registre_et_traduits():
     """Chaque LogoError de pdf_template.py est au registre et relaye sans fuite par les deux adaptateurs."""
+    os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
+    from app import apparence_chartes_api, arrivees, pdf_template
+    from app.routers import parametres
+
     occurrences = _extraire_messages_exception(DOSSIER_APP / "pdf_template.py", "LogoError")
     messages = sorted({msg for _, msg in occurrences})
     assert len(messages) >= 6
@@ -146,6 +142,10 @@ def test_tous_les_charte_error_sont_au_registre():
 
 def test_verifier_admin_statut_texte_et_neutralite():
     """Relai 1 : _verifier_admin renvoie toujours 403 et les memes constantes neutres."""
+    os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
+    from app import apparence_chartes_api, arrivees, parametrage_regles as regles
+    from app.scope import Scope
+
     scope_global = Scope(globale=True)
     scope_limite = Scope(globale=False, ids=frozenset({1}))
 
@@ -164,6 +164,9 @@ def test_verifier_admin_statut_texte_et_neutralite():
 
 def test_relais_tickets_parametrage_service_statut_et_texte():
     """Relai 7 : _valider_code_nature et _nettoyer_libelle_nature conservent 422 et le texte exact."""
+    os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
+    from app import arrivees, parametrage_service
+
     with pytest.raises(arrivees.Refus) as exc_code:
         parametrage_service._valider_code_nature("INVALID!")
     assert exc_code.value.code == 422
@@ -185,6 +188,10 @@ def test_relais_tickets_parametrage_service_statut_et_texte():
 
 def test_relais_mail_admin_exploitation_actions_statut_et_texte():
     """Relai 8 : _appliquer_reglages conserve le statut 409 et le texte exact des 4 refus mail_admin."""
+    os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
+    from app import arrivees, exploitation_actions
+    from app.routers import mail_admin
+
     cas = (
         ("Nom de serveur invalide", "mail_serveur_invalide"),
         ("Adresse d'exp\u00e9diteur invalide", "mail_expediteur_invalide"),
@@ -204,6 +211,7 @@ def test_refus_perimetre_corps_et_statut_hors_v1_vs_v1():
     """Critere 2 : un refus du perimetre garde statut et detail identiques ; code ajoute hors /v1, jamais sur /v1."""
     os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
     from app.main import http_exception_handler
+    from app.routers import parametres
 
     test_app = FastAPI()
     test_app.add_exception_handler(StarletteHTTPException, http_exception_handler)
