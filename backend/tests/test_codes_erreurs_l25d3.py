@@ -225,6 +225,8 @@ def test_ast_des_trois_routeurs_sans_trou_hors_liste_dattente():
                 trous.append(f"{occ.chemin}:{occ.ligne}: non resolu ({occ.raison_non_resolu})")
         elif occ.est_fstring_non_couverte:
             trous.append(f"{occ.chemin}:{occ.ligne}: f-string non couverte par CODES ni MOTIFS")
+        elif occ.relais_couvert:
+            continue  # relais pur (M1, lot L25d1) : ses sources sont prouvees couvertes par le test de test_codes_erreurs.py
         elif code_pour_message(occ.message) is None and cle not in MESSAGES_NON_LITTERAUX_EN_ATTENTE:
             trous.append(f"{occ.chemin}:{occ.ligne}: absent du registre ({occ.message!r})")
     assert not trous, "\n".join(trous)
