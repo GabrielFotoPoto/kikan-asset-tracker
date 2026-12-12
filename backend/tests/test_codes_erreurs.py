@@ -108,11 +108,15 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("connecteurs_actions.py", 179),  # str(exc.detail) relayant glpi_admin.appliquer_config (codes deja enregistres)
     ("connecteurs_actions.py", 271),  # constante webhooks_api.ENVOI_DESACTIVE deja enregistree
     ("connecteurs_actions.py", 274),  # constante webhooks_api.UN_TEST_PAR_MINUTE deja enregistree
-    ("confirmations.py", 863),  # variable non resolue
-    ("echeance_api.py", 53),  # attribut dynamique (ex. exc.motif)
+    # L16h5 (#539) : les entrees ci-dessous (fichiers hors des lots L16h1 a L16h4) ont ete revues une a une.
+    # Celles deja couvertes par un code existant (registre atteint via une fonction ou un attribut d'exception
+    # que l'AST ne traverse pas) le signalent ; les autres restent des messages reseau ou une valeur saisie,
+    # jamais enregistrables sans risquer de faire fuiter cette valeur dans le code.
+    ("confirmations.py", 863),  # dict MESSAGES[verdict.motif/code] : variable non resolue par l'AST
+    ("echeance_api.py", 53),  # exc.message (Refus de echeance_regles), deja couvert par codes/renouvellements.py
     ("exploitation_actions.py", 145),  # conversion str(exc.detail) - relai mail_admin.appliquer_config(verifier_hote=False), tous deja couverts
-    ("ldap_auth.py", 281),  # concatenation partielle (valeur dynamique)
-    ("lecture_minimisee.py", 46),  # variable non resolue
+    ("ldap_auth.py", 281),  # "..." + ", ".join(summary["manque"]) : liste dynamique, admin LDAP uniquement
+    ("lecture_minimisee.py", 46),  # message = parametre de la fonction, propre a chaque route appelante
     ("parametrage_service.py", 341),  # L16h3 : conversion str(exc.detail) - relai tickets.valider_code_nature / nettoyer_texte, tous deja couverts
     ("postes_api.py", 42),  # L16h1 : refus_admin()[1] (subscript) - 2 messages 403 enregistres (droits_insuffisants)
     ("postes_api.py", 47),  # L16h1 : exc.motif relais DemandeInterdite - couvert par codes/postes.py (droits_insuffisants)
@@ -126,7 +130,7 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("revues_rgpd_actions.py", 69),  # L16h2 : relai str(exc.detail) d'HTTPException de revue_acces/revue_periode (tous couverts)
     ("revues_rgpd_actions.py", 218),  # L16h2 : str(exc) de ValueError de revues_rgpd_actions_regles.conservation_demandee (4 messages couverts)
     ("revues_rgpd_actions.py", 226),  # L16h2 : getattr(exc, "detail", None) or "Duree refusee" (rgpd.appliquer_retention et repli couverts)
-    ("routers/assets.py", 121),  # variable non resolue
+    ("routers/assets.py", 121),  # regles_materiel.message_refus(data), deja couvert par codes/assets.py (3 messages)
     ("routers/assignments.py", 111),  # L16h1 : exc.message relais remise_service.creer_remise - tous messages couverts
     ("routers/assignments.py", 265),  # L16h1 : str(exc) relais SignatureImageError - 9 messages couverts par codes/assignments.py
     ("routers/assignments.py", 476),  # L16h1 : str(exc) relais SignatureImageError - 9 messages couverts par codes/assignments.py
@@ -134,12 +138,11 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/besoins.py", 122),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
     ("routers/besoins.py", 130),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
     ("routers/besoins.py", 232),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
-    ("routers/entites.py", 58),  # variable non resolue
-    ("routers/entites.py", 93),  # variable non resolue
-    ("routers/glpi_admin.py", 82),  # variable non resolue
-    ("routers/glpi_admin.py", 124),  # conversion str(...)
-    ("routers/glpi_admin.py", 128),  # conversion str(...)
-    ("routers/glpi_admin.py", 183),  # SYNCHRO_GLPI_EN_COURS (depot_verrou.py) resolue, non enregistree
+    ("routers/entites.py", 58),  # hierarchie_entites.motif_parent_invalide, deja couvert par codes/entites.py
+    ("routers/entites.py", 93),  # importer.refus_creation_entite, deja couvert par codes/commun.py (droits_insuffisants)
+    ("routers/glpi_admin.py", 82),  # glpi.url_problem -> netguard.probleme_hote, deja couvert par codes/commun.py
+    ("routers/glpi_admin.py", 124),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
+    ("routers/glpi_admin.py", 128),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
     ("routers/import_data.py", 552),  # str(exc) relayant xlsx_io.XlsxError (codes import_xlsx_* enregistres)
     ("routers/import_data.py", 569),  # concatenation dynamique couverte par MOTIFS (import_colonnes_obligatoires_absentes)
     ("routers/import_data.py", 652),  # concatenation dynamique couverte par MOTIFS (import_annulation_elements_utilises)
@@ -150,8 +153,8 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/lifecycle.py", 168),  # conversion str(...)
     ("routers/lifecycle.py", 261),  # attribut dynamique (ex. exc.motif)
     ("routers/lifecycle.py", 286),  # attribut dynamique (ex. exc.motif)
-    ("routers/mail_admin.py", 108),  # variable non resolue
-    ("routers/mail_admin.py", 135),  # conversion str(...)
+    ("routers/mail_admin.py", 108),  # netguard.probleme_hote, deja couvert par codes/commun.py (variable non tracee)
+    ("routers/mail_admin.py", 135),  # str(exc) MailError : detail reseau dynamique, admin informatique uniquement
     ("routers/parametres.py", 350),  # L16h3 : conversion str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
     ("routers/parametres.py", 364),  # L16h3 : conversion str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
     ("routers/policies.py", 110),  # L16h2 : str(exc) de charte.CharteError (charte.normalize et docx_convert, 20 messages couverts)
@@ -159,18 +162,17 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/postes.py", 112),  # variable non resolue
     ("routers/postes.py", 113),  # variable non resolue
     ("routers/postes.py", 239),  # attribut dynamique (ex. exc.motif)
-    ("routers/renouvellements.py", 127),  # attribut dynamique (ex. exc.motif)
+    ("routers/renouvellements.py", 127),  # exc.message (Refus de echeance_regles), deja couvert par codes/renouvellements.py
     ("routers/sso.py", 422),  # concatenation partielle (valeur dynamique)
     ("routers/sso.py", 447),  # concatenation partielle (valeur dynamique)
-    ("routers/storage_admin.py", 181),  # DEPOT_EN_COURS (depot_verrou.py) resolue, non enregistree
-    ("routers/user_apps.py", 87),  # attribut dynamique (ex. exc.motif)
-    ("routers/user_apps.py", 100),  # attribut dynamique (ex. exc.motif)
-    ("routers/users.py", 55),  # conversion str(...)
-    ("scope.py", 149),  # expression non litterale
+    ("routers/user_apps.py", 87),  # exc.message (Refus de acces_regles), deja couvert par codes/user_apps.py
+    ("routers/user_apps.py", 100),  # exc.message (Refus de acces_regles), deja couvert par codes/user_apps.py
+    ("routers/users.py", 55),  # str(exc) PosteInvalide : message peut inclure la valeur saisie (code de poste)
+    ("scope.py", 149),  # expression ternaire (2 issues fixes), deja couvertes par codes/scope.py
     ("suppressions_api.py", 116),  # L16h2 : variable raison de _raison_refus_salarie (couverte par suppression_salarie_utilise dans rules.py)
     ("suppressions_api.py", 265),  # L16h2 : variable raison de _raison_refus_suppression_materiel (2 messages couverts dans rgpd_suppressions.py)
-    ("tickets_securite_api.py", 160),  # conversion str(...)
-    ("tickets_securite_api.py", 224),  # conversion str(...)
+    ("tickets_securite_api.py", 160),  # str(exc.detail) : HTTPException re-levee, deja couverte a la source (tickets.py)
+    ("tickets_securite_api.py", 224),  # str(exc.detail) : HTTPException re-levee, deja couverte a la source (tickets.py)
 })
 
 

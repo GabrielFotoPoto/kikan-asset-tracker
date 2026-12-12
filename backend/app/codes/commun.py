@@ -31,4 +31,8 @@ CODES: dict[str, str] = {
     "Service momentanément surchargé : réessayez dans quelques secondes": "service_surcharge",
     MESSAGE_SATURATION: "service_sature",
     "Cette valeur est déjà utilisée (un autre enregistrement vient de la prendre)": "valeur_deja_utilisee",
+    # Lot L16h5 (#539) : netguard.probleme_hote (GLPI, e-mails, LDAP, SSO, webhooks, stockage), resultat d'une
+    # fonction donc non resolu par l'AST, mais message fixe (jamais l'adresse saisie) aux administrateurs.
+    "Adresse de serveur non autorisée": "serveur_adresse_non_autorisee",
+    "Adresse de serveur non autorisée (le nom pointe vers une adresse réservée)": "serveur_adresse_non_autorisee_dns",
 }

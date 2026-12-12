@@ -567,4 +567,10 @@ export default {
   "erreurs.code.logo_dimensions_trop_petites": "Dimensions trop petites",
   "erreurs.code.logo_trop_volumineux_apres_traitement": "Image trop volumineuse après traitement",
   "erreurs.code.horodatage_essai_trop_rapproche": "Un essai a eu lieu depuis moins de 10 s (ou est en cours) : patientez",
+
+  // L16h5
+  "erreurs.code.glpi_synchro_en_cours": "Une synchronisation GLPI est déjà en cours : réessayez dans quelques instants",
+  "erreurs.code.stockage_depot_en_cours": "Un dépôt vers le stockage est déjà en cours : réessayez dans quelques instants",
+  "erreurs.code.serveur_adresse_non_autorisee": "Adresse de serveur non autorisée",
+  "erreurs.code.serveur_adresse_non_autorisee_dns": "Adresse de serveur non autorisée (le nom pointe vers une adresse réservée)",
 };

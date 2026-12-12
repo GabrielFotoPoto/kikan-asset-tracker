@@ -26,4 +26,6 @@ CODES: dict[str, str] = {
     "Renseignez l'adresse du serveur GLPI": "glpi_adresse_requise",
     "Rien n'est sélectionné": "glpi_aucune_selection",
     "Un type ne peut pas être à la fois ordinateur et téléphone": "glpi_type_ordinateur_et_telephone",
+    # Lot L16h5 (#539) : constante de depot_verrou.py, revelee par la resolution AST de L16b2.
+    "Une synchronisation GLPI est déjà en cours : réessayez dans quelques instants": "glpi_synchro_en_cours",
 }

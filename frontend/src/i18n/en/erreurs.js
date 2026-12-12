@@ -567,4 +567,10 @@ export default {
   "erreurs.code.logo_dimensions_trop_petites": "Dimensions too small",
   "erreurs.code.logo_trop_volumineux_apres_traitement": "Image too large after processing",
   "erreurs.code.horodatage_essai_trop_rapproche": "A test was run less than 10 s ago (or is in progress): please wait",
+
+  // L16h5
+  "erreurs.code.glpi_synchro_en_cours": "A GLPI synchronisation is already in progress: try again shortly",
+  "erreurs.code.stockage_depot_en_cours": "A deposit to storage is already in progress: try again shortly",
+  "erreurs.code.serveur_adresse_non_autorisee": "Server address not allowed",
+  "erreurs.code.serveur_adresse_non_autorisee_dns": "Server address not allowed (the name points to a reserved address)",
 };
