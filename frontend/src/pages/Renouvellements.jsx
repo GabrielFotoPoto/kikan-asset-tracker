@@ -30,7 +30,8 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
-import { HORIZONS, identifiantMateriel, situationEcheance } from "../parc.js";
+import { t } from "../i18n.js";
+import { horizonsRenouvellement, identifiantMateriel, situationEcheance } from "../parc.js";
 
 const dansTroisMois = () => { const d = new Date(); d.setMonth(d.getMonth() + 3); return d.toISOString().slice(0, 10); };
 
@@ -61,7 +62,9 @@ export default function Renouvellements() {
     setErrReport(null); setMsg(null);
     try {
       await api.post(`/renouvellements/${report.materiel.id}/reporter`, { nouvelle, motif: report.motif.trim() || null });
-      setMsg(nouvelle ? `Échéance reportée au ${formaterDate(nouvelle)}.` : "Aucun renouvellement prévu : l'échéance est supprimée.");
+      setMsg(nouvelle
+        ? t("materiel.renouvellements.msg_reportee", { date: formaterDate(nouvelle) })
+        : t("materiel.renouvellements.msg_supprimee"));
       setReport(null);
       await charger();
       // Si la ligne sort de l'horizon, le bouton Reporter... qui reprenait le focus a disparu : le titre de la liste le reprend.
@@ -69,9 +72,10 @@ export default function Renouvellements() {
     } catch (ex) { setErrReport(errorText(ex)); }
   };
 
+  const aucuneDate = t("materiel.renouvellements.date_aucune");
   const colonnes = [
     {
-      cle: "echeance", titre: "Échéance", rendu: (i) => {
+      cle: "echeance", titre: t("materiel.renouvellements.col_echeance"), rendu: (i) => {
         const s = situationEcheance(i);
         return (
           <>
@@ -79,7 +83,11 @@ export default function Renouvellements() {
             <BadgeStatut ton={s.ton}>{s.libelle}</BadgeStatut>
             {i.dernier_report && (
               <div className="muted">
-                Échéance modifiée le {formaterDate(i.dernier_report.le)} ({formaterDate(i.dernier_report.ancienne, "aucune")} vers {formaterDate(i.dernier_report.nouvelle, "aucune")})
+                {t("materiel.renouvellements.dernier_report", {
+                  le: formaterDate(i.dernier_report.le),
+                  ancienne: formaterDate(i.dernier_report.ancienne, aucuneDate),
+                  nouvelle: formaterDate(i.dernier_report.nouvelle, aucuneDate),
+                })}
                 {i.dernier_report.motif ? ` : ${i.dernier_report.motif}` : ""}
               </div>
             )}
@@ -87,73 +95,72 @@ export default function Renouvellements() {
         );
       },
     },
-    { cle: "materiel", titre: "Matériel", rendu: (i) => <>{[i.type, i.marque, i.modele].filter(Boolean).join(" ")}<div className="k-id muted">{identifiantMateriel(i)}</div></> },
-    { cle: "detenteur", titre: "Détenteur", rendu: (i) => (i.detenteur ? i.detenteur.nom : <BadgeStatut domaine="materiel" code="stock" />) },
-    { cle: "entite", titre: "Entité", rendu: (i) => i.entite || "-" },
+    { cle: "materiel", titre: t("materiel.renouvellements.col_materiel"), rendu: (i) => <>{[i.type, i.marque, i.modele].filter(Boolean).join(" ")}<div className="k-id muted">{identifiantMateriel(i)}</div></> },
+    { cle: "detenteur", titre: t("materiel.renouvellements.col_detenteur"), rendu: (i) => (i.detenteur ? i.detenteur.nom : <BadgeStatut domaine="materiel" code="stock" />) },
+    { cle: "entite", titre: t("materiel.renouvellements.col_entite"), rendu: (i) => i.entite || "-" },
     {
-      cle: "actions", titre: "Actions", classe: "k-actions", rendu: (i) => (
+      cle: "actions", titre: t("materiel.renouvellements.col_actions"), classe: "k-actions", rendu: (i) => (
         <div className="k-rangee">
-          {i.detenteur && <Link to={`/renouveler?asset=${i.id}`} className="k-btn k-btn-secondaire k-btn-petit">Renouveler</Link>}
-          <Bouton petit onClick={() => ouvrirReport(i)}>Reporter…</Bouton>
+          {i.detenteur && <Link to={`/renouveler?asset=${i.id}`} className="k-btn k-btn-secondaire k-btn-petit">{t("materiel.renouvellements.renouveler")}</Link>}
+          <Bouton petit onClick={() => ouvrirReport(i)}>{t("materiel.renouvellements.reporter")}</Bouton>
         </div>
       ),
     },
   ];
 
-  const t = data?.totaux;
+  const totaux = data?.totaux;
   return (
     <div>
-      <h1>Renouvellements</h1>
-      <p className="k-intro">
-        Vous décidez quand renouveler : l'échéance n'est qu'un repère. Renouvelez avant ou après, ou reportez l'échéance d'un matériel qui peut encore servir.
-        Le renouvellement remet le nouveau matériel et récupère l'ancien en une seule opération, avec un seul document signé.
-      </p>
+      <h1>{t("materiel.renouvellements.titre")}</h1>
+      <p className="k-intro">{t("materiel.renouvellements.intro")}</p>
       <Feedback err={err} msg={msg} />
 
-      <section className="card k-filtres" aria-label="Filtres">
+      <section className="card k-filtres" aria-label={t("materiel.renouvellements.filtres_aria")}>
         <div className="k-champ">
-          <span className="k-libelle">Horizon</span>
-          <Segmente libelle="Horizon" options={HORIZONS} valeur={horizon} onChange={setHorizon} />
+          <span className="k-libelle">{t("materiel.renouvellements.horizon")}</span>
+          <Segmente libelle={t("materiel.renouvellements.horizon")} options={horizonsRenouvellement()} valeur={horizon} onChange={setHorizon} />
         </div>
-        <Champ libelle="Filiale / entité (sous-entités incluses)" element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
-          <option value="">Toutes</option>
+        <Champ libelle={t("materiel.renouvellements.entite")} element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
+          <option value="">{t("materiel.liste.toutes")}</option>
           {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
         </Champ>
       </section>
 
-      {t && (
-        <ul className="k-chiffres" aria-label="Chiffres clés">
-          <CarteChiffre valeur={t.en_retard} libelle="Échéances dépassées" alerte={t.en_retard > 0} aide={t.en_retard > 0 ? "En retard : à traiter" : undefined} />
-          <CarteChiffre valeur={t.ce_mois} libelle="Ce mois-ci" />
-          <CarteChiffre valeur={t.a_venir} libelle="À venir (dans l'horizon)" />
+      {totaux && (
+        <ul className="k-chiffres" aria-label={t("materiel.renouvellements.chiffres_aria")}>
+          <CarteChiffre valeur={totaux.en_retard} libelle={t("materiel.renouvellements.depassees")} alerte={totaux.en_retard > 0} aide={totaux.en_retard > 0 ? t("materiel.renouvellements.en_retard_aide") : undefined} />
+          <CarteChiffre valeur={totaux.ce_mois} libelle={t("materiel.renouvellements.ce_mois")} />
+          <CarteChiffre valeur={totaux.a_venir} libelle={t("materiel.renouvellements.a_venir")} />
         </ul>
       )}
 
       <section className="card" aria-labelledby="titre-liste-renouvellements">
-        <h2 id="titre-liste-renouvellements" ref={titreListe} tabIndex={-1}>Matériel à renouveler</h2>
-        {!data ? <Loading label="Chargement des renouvellements" /> : (
-          <Tableau legende="Matériel à renouveler, de l'échéance la plus ancienne à la plus lointaine" legendeMasquee colonnes={colonnes} lignes={data.items}
-                   vide="Aucun matériel à renouveler sur cet horizon." empilable />
+        <h2 id="titre-liste-renouvellements" ref={titreListe} tabIndex={-1}>{t("materiel.renouvellements.section")}</h2>
+        {!data ? <Loading label={t("materiel.renouvellements.chargement")} /> : (
+          <Tableau legende={t("materiel.renouvellements.legende")} legendeMasquee colonnes={colonnes} lignes={data.items}
+                   vide={t("materiel.renouvellements.vide")} empilable />
         )}
       </section>
 
       <Feuille ouverte={!!report} onFermer={() => setReport(null)}
-               titre={report ? `Reporter l'échéance de ${identifiantMateriel(report.materiel)}` : ""}>
+               titre={report ? t("materiel.renouvellements.feuille_titre", { identifiant: identifiantMateriel(report.materiel) }) : ""}>
         {report && (
           <form className="k-formulaire" onSubmit={(e) => { e.preventDefault(); reporter(report.nouvelle); }}>
             <p className="muted">
-              {[report.materiel.type, report.materiel.marque, report.materiel.modele].filter(Boolean).join(" ")}, échéance actuelle
-              le {formaterDate(report.materiel.echeance)}.
+              {t("materiel.renouvellements.echeance_actuelle", {
+                materiel: [report.materiel.type, report.materiel.marque, report.materiel.modele].filter(Boolean).join(" "),
+                date: formaterDate(report.materiel.echeance),
+              })}
             </p>
-            <Champ libelle="Nouvelle échéance" type="date" required value={report.nouvelle} min={data?.date}
+            <Champ libelle={t("materiel.renouvellements.nouvelle_echeance")} type="date" required value={report.nouvelle} min={data?.date}
                    onChange={(e) => setReport({ ...report, nouvelle: e.target.value })} />
-            <Champ libelle="Motif (facultatif)" value={report.motif} maxLength={200} placeholder="ex. matériel encore en bon état"
+            <Champ libelle={t("materiel.renouvellements.motif")} value={report.motif} maxLength={200} placeholder={t("materiel.renouvellements.motif_placeholder")}
                    onChange={(e) => setReport({ ...report, motif: e.target.value })} />
             {errReport && <p className="k-msg-erreur" role="alert">{`! ${errReport}`}</p>}
             <div className="k-rangee fin">
-              <Bouton onClick={() => setReport(null)}>Annuler</Bouton>
-              <Bouton onClick={() => reporter(null)}>Aucun renouvellement prévu</Bouton>
-              <Bouton variante="principal" type="submit" disabled={!report.nouvelle} raccourci="Ctrl Entrée">Enregistrer</Bouton>
+              <Bouton onClick={() => setReport(null)}>{t("commun.annuler")}</Bouton>
+              <Bouton onClick={() => reporter(null)}>{t("materiel.renouvellements.aucun_prevu")}</Bouton>
+              <Bouton variante="principal" type="submit" disabled={!report.nouvelle} raccourci="Ctrl Entrée">{t("commun.enregistrer")}</Bouton>
             </div>
           </form>
         )}
