@@ -471,6 +471,17 @@ def cloturees(session: Session) -> list[RevueAcces]:
     return session.exec(select(RevueAcces).where(RevueAcces.statut == "cloturee").order_by(RevueAcces.cloture_le.desc())).all()
 
 
+def visibles(session: Session, revues: list[RevueAcces], scope: Scope) -> list[RevueAcces]:
+    """Revues ayant au moins une ligne dans la portee (toutes pour une portee globale) : une autre est traitee comme absente,
+    comme dans lister_revues et le 404 neutre des revues (#595)."""
+    if scope.globale or not revues:
+        return revues
+    ids = {r.id for r in revues}
+    avec_ligne = set(session.exec(scope.where(select(RevueLigne.revue_id).where(RevueLigne.revue_id.in_(ids)).distinct(),
+                                              RevueLigne.entite_id)).all())
+    return [r for r in revues if r.id in avec_ligne]
+
+
 def applications_globales(session: Session) -> set[int]:
     """Applications qui suivent la periode globale (sans periode propre)."""
     return set(session.exec(select(Application.id).where(Application.revue_periode_mois.is_(None))).all())
@@ -507,8 +518,8 @@ def echeances_applications(session: Session, scope: Scope = GLOBAL, today: date 
     apps = session.exec(stmt).all()
     if not apps:
         return []
-    revues = cloturees(session)
-    ouverte = revue_ouverte(session)
+    revues = visibles(session, cloturees(session), scope)
+    ouverte = next(iter(visibles(session, [r for r in [revue_ouverte(session)] if r], scope)), None)
     avec_acces = set(session.exec(select(UserApplication.application_id).where(UserApplication.acces == True)).all())  # noqa: E712
     out = []
     for a in apps:
@@ -535,8 +546,9 @@ def situation_periodique(session: Session, today: date | None = None, scope: Sco
     propre visibles du compte (des noms d'applications, des dates et des durees, aucune donnee personnelle)."""
     today = today or jour_local()
     periode = periode_mois(session)
-    derniere = derniere_complete(session)
-    ouverte = revue_ouverte(session)
+    globales = applications_globales(session)
+    derniere = next((r for r in visibles(session, cloturees(session), scope) if revue_periode.est_complete(r.perimetre, globales)), None)
+    ouverte = next(iter(visibles(session, [r for r in [revue_ouverte(session)] if r], scope)), None)
     prochaine = revue_periode.echeance(heure_locale(derniere.cloture_le).date() if derniere else None, periode)
     en_cours = None
     if ouverte:

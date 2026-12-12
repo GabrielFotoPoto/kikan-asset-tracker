@@ -687,7 +687,7 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
 | `POST /v1/revues/{revue_id}/lignes/recherche` | `revues_lecture` | informatique, RH, lecture | Lignes filtrées (`q`, `decision`, `anomalies`, `limit`, `offset` dans le corps), lecture tracée |
 | `GET /v1/revues/acces` | `revues_acces_lecture` | informatique, RH, lecture | Qui a accès à quoi, paginé (`entite_id`, `application_id`, `limit` de 1 à 1000, `offset` ; `count` = total correspondant aux filtres), JSON seulement, lecture tracée |
 | `GET /v1/revues/anomalies` | `revues_acces_lecture` | informatique, RH, lecture | Accès actifs d'un salarié sorti, d'une date de sortie dépassée ou d'une application désactivée, lecture tracée |
-| `GET /v1/revues/periodique` | `revues_lecture` | informatique, RH, lecture | Période, dernière revue complète, échéances (aucune donnée personnelle) |
+| `GET /v1/revues/periodique` | `revues_lecture` | informatique, RH, lecture | Période, dernière revue complète, échéances (aucune donnée personnelle ; seules les revues du périmètre du compte sont visibles) |
 | `GET /v1/revues/retraits` | `revues_retraits_lecture` | informatique | Retraits d'accès à faire dans les applications, du périmètre, lecture tracée |
 | `GET /v1/parametres/revue-acces` | `revues_periode_lecture` | informatique | Réglage de la période de revue, aperçu et historique, portée globale |
 | `GET /v1/parametres/revue-acces/applications/{application_id}` | `revues_periode_lecture` | informatique | Période propre d'une application, portée globale |
