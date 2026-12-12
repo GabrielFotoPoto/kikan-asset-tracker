@@ -33,6 +33,17 @@ CODES: dict[str, str] = {
     "Un assistant exige au moins un rôle autorisé à lui confier une conversation": "jeton_assistant_role_delegant_requis",
     "Un jeton global n'a pas de liste d'entités": "jeton_global_sans_liste_entites",
     "Un jeton outil n'a pas de rôles délégants": "jeton_outil_sans_roles_delegants",
+    "Adresse IP ou réseau invalide (exemples : 10.0.0.12, 10.0.0.0/28, fd00::12)": "jeton_reseau_invalide",
+    "Réseau trop large : au plus un /16 en IPv4 et un /48 en IPv6": "jeton_reseau_trop_large",
+    "Au plus 20 adresses ou réseaux": "jeton_trop_de_reseaux",
+    "Hébergement inconnu": "jeton_hebergement_inconnu",
+    "Un jeton local exige au moins une adresse IP ou un réseau (serveur d'IA de l'organisation)": (
+        "jeton_local_sans_ip"
+    ),
+    "Durée de validité : 1 à 365 jours": "jeton_duree_hors_bornes",
+    "Ce changement élargirait l'accès du jeton (repasser en externe, ajouter ou élargir une adresse) : créez un nouveau jeton": (
+        "jeton_elargissement_reseau_interdit"
+    ),
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -43,5 +54,9 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(r"^Ces droits exigent un jeton outil \(jamais un assistant\) : [^\n]+$"),
         "jeton_droits_outil_requis",
+    ),
+    (
+        re.compile(r"^Droit inconnu : [^\n]+$"),
+        "jeton_droit_inconnu",
     ),
 )
