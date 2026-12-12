@@ -753,12 +753,20 @@ try:
         show(f"exception inattendue ({type(exc).__name__}) : type au journal, sans le texte de l'exception dans le message",
              any(type(exc).__name__ in ligne and DETAIL_INTERNE not in ligne for ligne in capture.lignes), capture.lignes)
 
+    MOTIF_INTERDIT = ("Vous ne pouvez pas traiter votre propre demande (y compris celle d'un jeton que vous avez "
+                      "cr\u00e9\u00e9 ou d\u00e9l\u00e9gu\u00e9) : un autre compte informatique doit le faire")
+    MOTIF_CONFLIT = "Demande d\u00e9j\u00e0 trait\u00e9e"
+    MOTIF_INVALIDE = "Libell\u00e9 : obligatoire"
     codes = [(postes_routeur._erreur(exc).status_code, postes_routeur._erreur(exc).detail) for exc in (
-        demandes_mod.DemandeInterdite("ZZPO interdit"), demandes_mod.TropDeDemandes("ZZPO trop"),
-        postes_mod.PosteConflit("ZZPO conflit"), postes_mod.PosteInvalide("ZZPO invalide"), ValueError(DETAIL_INTERNE))]
-    show("routeur : codes HTTP inchanges (403, 429, 409, 422, 422) et message neutre pour l'inattendu",
-         codes == [(403, "ZZPO interdit"), (429, "ZZPO trop"), (409, "ZZPO conflit"), (422, "ZZPO invalide"),
-                   (422, postes_mod.MOTIF_INATTENDU)], codes)
+        demandes_mod.DemandeInterdite(MOTIF_INTERDIT), demandes_mod.TropDeDemandes(demandes_mod.TROP_DE_DEMANDES),
+        postes_mod.PosteConflit(MOTIF_CONFLIT), postes_mod.PosteInvalide(MOTIF_INVALIDE), ValueError(DETAIL_INTERNE))]
+    show("routeur : codes HTTP inchanges (403, 429, 409, 422, 422) et motifs reels relayes tels quels",
+         codes == [(403, MOTIF_INTERDIT), (429, demandes_mod.TROP_DE_DEMANDES), (409, MOTIF_CONFLIT),
+                   (422, MOTIF_INVALIDE), (422, postes_mod.MOTIF_INATTENDU)], codes)
+    hors_liste = postes_routeur._erreur(postes_mod.PosteInvalide("ZZPO motif hors liste"))
+    show("routeur : un motif absent de la liste du relais devient le message neutre, meme statut",
+         (hors_liste.status_code, hors_liste.detail) == (422, postes_mod.MOTIF_INATTENDU),
+         (hors_liste.status_code, hors_liste.detail))
 
     creer_reel = postes_mod.creer
 
