@@ -431,7 +431,25 @@ export default {
   "erreurs.code.rgpd_audit_conservation_illimitee": "Audit log retention is unlimited (0): no purge possible",
   "erreurs.code.rgpd_quarantaine_non_restaurable": "Quarantined attachments cannot be restored",
 
-  // L16c
+  // Server error codes - tickets, attachments and assignments (L16e)
+  "erreurs.code.piece_jointe_image_invalide": "Invalid or rejected image",
+  "erreurs.code.piece_jointe_trop_volumineuse": "File too large",
+  "erreurs.code.piece_jointe_format_interdit": "File format not allowed",
+  "erreurs.code.piece_jointe_trop_volumineuse_apres_traitement": "File too large after processing",
+  "erreurs.code.piece_jointe_quota_atteint": "Attachment limit reached for this item",
+  "erreurs.code.champ_obligatoire": "A required field is empty",
+  "erreurs.code.champ_trop_long": "A field exceeds the maximum allowed length",
+  "erreurs.code.ticket_campagne_fenetre_hors_bornes": "The campaign grouping window is out of range (0 to disable)",
+  "erreurs.code.ticket_campagne_seuil_hors_bornes": "The campaign grouping threshold is out of range",
+  "erreurs.code.ticket_cloture_auto_hors_bornes": "The automatic closure delay is out of range",
+  "erreurs.code.ticket_delai_cible_hors_bornes": "The target time for a severity level is out of range",
+  "erreurs.code.ticket_pj_taille_max_hors_bornes": "The maximum attachment size is out of range",
+  "erreurs.code.ticket_pj_plafond_global_hors_bornes": "The overall attachment storage limit is out of range",
+  "erreurs.code.ticket_transition_interdite": "This status change is not allowed for this ticket",
+  "erreurs.code.ticket_securite_transition_interdite": "This security level change is not allowed for this ticket",
+  "erreurs.code.aucun_champ_a_modifier": "No fields to change",
+
+  // Server error codes - arrivals and HR (L16c)
   "erreurs.code.entite_perimetre_jeton_requise": "An entity within the API token's scope is required",
   "erreurs.code.entite_hors_perimetre_jeton": "Entity outside the API token's scope",
   "erreurs.code.id_externe_deja_utilise": "External identifier already in use",
