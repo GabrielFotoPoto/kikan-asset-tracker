@@ -20,10 +20,12 @@
 // Regles fixes de l'ecran d'accueil « Aujourd'hui » (refonte Nuit, lot C1) : actions frequentes par role (refus par
 // defaut), cartes d'attention non nulles, phrase de resume deterministe (aucune IA) et etat « Tout est a jour ».
 // Module pur sans JSX pour etre verifie directement par node --test.
-import { compter } from "./format.js";
+import { t, tn } from "./i18n.js";
 
 export const TITRE_ACCUEIL = "Aujourd'hui";
 export const TITRE_DOCUMENT_ACCUEIL = "Aujourd'hui - Kikan";
+export const titreAccueil = () => t("accueil.titre");
+export const titreDocumentAccueil = () => t("accueil.titre_document");
 
 const entier = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.trunc(v) : 0);
 
@@ -31,22 +33,22 @@ const entier = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Ma
 // reellement autorisee par le serveur pour ce role ; un role en lecture seule (ou inconnu) ne recoit aucune action.
 const ACTIONS_PAR_ROLE = {
   informatique: [
-    { cle: "arrivee", libelle: "Préparer une arrivée", vers: "/utilisateurs" },
-    { cle: "ticket", libelle: "Ouvrir un ticket", vers: "/tickets?nouveau=1" },
-    { cle: "remise", libelle: "Remettre du matériel", vers: "/remises" },
-    { cle: "depart", libelle: "Déclarer un départ", vers: "/sorties" },
+    { cle: "arrivee", cleLibelle: "accueil.action.arrivee", vers: "/utilisateurs" },
+    { cle: "ticket", cleLibelle: "accueil.action.ticket", vers: "/tickets?nouveau=1" },
+    { cle: "remise", cleLibelle: "accueil.action.remise", vers: "/remises" },
+    { cle: "depart", cleLibelle: "accueil.action.depart", vers: "/sorties" },
   ],
   rh: [
-    { cle: "arrivee", libelle: "Préparer une arrivée", vers: "/utilisateurs" },
-    { cle: "besoin", libelle: "Saisir un besoin", vers: "/besoins" },
-    { cle: "depart", libelle: "Déclarer un départ", vers: "/sorties" },
-    { cle: "revue", libelle: "Examiner les accès", vers: "/revues" },
+    { cle: "arrivee", cleLibelle: "accueil.action.arrivee", vers: "/utilisateurs" },
+    { cle: "besoin", cleLibelle: "accueil.action.besoin", vers: "/besoins" },
+    { cle: "depart", cleLibelle: "accueil.action.depart", vers: "/sorties" },
+    { cle: "revue", cleLibelle: "accueil.action.revue", vers: "/revues" },
   ],
 };
 
 export function actionsFrequentesAccueil(role) {
   const liste = ACTIONS_PAR_ROLE[role];
-  return liste ? liste.map((a) => ({ ...a })) : [];
+  return liste ? liste.map(({ cle, cleLibelle, vers }) => ({ cle, libelle: t(cleLibelle), vers })) : [];
 }
 
 // Cartes d'attention actives (valeur strictement positive) selon le role. Un tableau vide declenche « Tout est a jour ».
@@ -64,10 +66,10 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
       cartes.push({
         cle: "valider",
         n: validations,
-        label: "À valider",
-        court: compter(validations, "validation"),
-        aide: "Confirmations proposées par l'assistant en attente de décision",
-        action: "Examiner",
+        label: t("accueil.attention.valider.label"),
+        court: tn("accueil.attention.valider.court", validations),
+        aide: t("accueil.attention.valider.aide"),
+        action: t("accueil.attention.valider.action"),
         vers: "/a-valider",
         ton: "info",
       });
@@ -76,10 +78,10 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
       cartes.push({
         cle: "tickets",
         n: tickets,
-        label: "Nouveaux tickets",
-        court: compter(tickets, "nouveau ticket", "nouveaux tickets"),
-        aide: "Tickets ouverts en attente de prise en charge",
-        action: "Traiter les tickets",
+        label: t("accueil.attention.tickets.label"),
+        court: tn("accueil.attention.tickets.court", tickets),
+        aide: t("accueil.attention.tickets.aide"),
+        action: t("accueil.attention.tickets.action"),
         vers: "/tickets",
         ton: "danger",
       });
@@ -88,10 +90,10 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
       cartes.push({
         cle: "besoins",
         n: besoins,
-        label: "Besoins à préparer",
-        court: compter(besoins, "besoin à préparer", "besoins à préparer"),
-        aide: "Souhaits RH en attente de matériel",
-        action: "Préparer",
+        label: t("accueil.attention.besoins.label"),
+        court: tn("accueil.attention.besoins.court", besoins),
+        aide: t("accueil.attention.besoins.aide"),
+        action: t("accueil.attention.besoins.action"),
         vers: "/besoins",
         ton: "info",
       });
@@ -100,10 +102,10 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
       cartes.push({
         cle: "retard",
         n: retard,
-        label: "Renouvellements en retard",
-        court: compter(retard, "renouvellement en retard", "renouvellements en retard"),
-        aide: "Échéances dépassées, à arbitrer",
-        action: "Voir les échéances",
+        label: t("accueil.attention.retard.label"),
+        court: tn("accueil.attention.retard.court", retard),
+        aide: t("accueil.attention.retard.aide"),
+        action: t("accueil.attention.retard.action"),
         vers: "/materiel?vue=renouvellements",
         ton: "attention",
       });
@@ -112,10 +114,10 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
       cartes.push({
         cle: "anomalies",
         n: anomalies,
-        label: "Anomalies d'accès",
-        court: compter(anomalies, "anomalie d'accès", "anomalies d'accès"),
-        aide: "À traiter dans la revue des accès",
-        action: "Ouvrir la revue",
+        label: t("accueil.attention.anomalies.label"),
+        court: tn("accueil.attention.anomalies.court", anomalies),
+        aide: t("accueil.attention.anomalies.aide"),
+        action: t("accueil.attention.anomalies.action"),
         vers: "/revues",
         ton: "danger",
       });
@@ -129,10 +131,10 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
       cartes.push({
         cle: "valider",
         n: validations,
-        label: "À valider",
-        court: compter(validations, "validation"),
-        aide: "Confirmations proposées par l'assistant en attente de décision",
-        action: "Examiner",
+        label: t("accueil.attention.valider.label"),
+        court: tn("accueil.attention.valider.court", validations),
+        aide: t("accueil.attention.valider.aide"),
+        action: t("accueil.attention.valider.action"),
         vers: "/a-valider",
         ton: "info",
       });
@@ -141,10 +143,10 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
       cartes.push({
         cle: "departs",
         n: enDepart,
-        label: "Départs à suivre",
-        court: compter(enDepart, "départ à suivre", "départs à suivre"),
-        aide: "Salariés en cours de départ sur votre périmètre",
-        action: "Suivre les départs",
+        label: t("accueil.attention.departs.label"),
+        court: tn("accueil.attention.departs.court", enDepart),
+        aide: t("accueil.attention.departs.aide"),
+        action: t("accueil.attention.departs.action"),
         vers: "/sorties",
         ton: "attention",
       });
@@ -153,10 +155,10 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
       cartes.push({
         cle: "anomalies",
         n: anomalies,
-        label: "Anomalies d'accès",
-        court: compter(anomalies, "anomalie d'accès", "anomalies d'accès"),
-        aide: "À traiter dans la revue des accès",
-        action: "Ouvrir la revue",
+        label: t("accueil.attention.anomalies.label"),
+        court: tn("accueil.attention.anomalies.court", anomalies),
+        aide: t("accueil.attention.anomalies.aide"),
+        action: t("accueil.attention.anomalies.action"),
         vers: "/revues",
         ton: "danger",
       });
@@ -170,10 +172,10 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
       cartes.push({
         cle: "besoins",
         n: besoins,
-        label: "Besoins à préparer",
-        court: compter(besoins, "besoin en cours", "besoins en cours"),
-        aide: "Souhaits RH en attente de matériel (lecture seule)",
-        action: "Consulter",
+        label: t("accueil.attention.besoins.label"),
+        court: tn("accueil.attention.besoins_lecture.court", besoins),
+        aide: t("accueil.attention.besoins_lecture.aide"),
+        action: t("accueil.attention.consulter"),
         vers: "/besoins",
         ton: "info",
       });
@@ -182,10 +184,10 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
       cartes.push({
         cle: "anomalies",
         n: anomalies,
-        label: "Anomalies d'accès",
-        court: compter(anomalies, "anomalie d'accès", "anomalies d'accès"),
-        aide: "Anomalies relevées sur votre périmètre (lecture seule)",
-        action: "Consulter",
+        label: t("accueil.attention.anomalies.label"),
+        court: tn("accueil.attention.anomalies.court", anomalies),
+        aide: t("accueil.attention.anomalies_lecture.aide"),
+        action: t("accueil.attention.consulter"),
         vers: "/revues",
         ton: "danger",
       });
@@ -196,12 +198,12 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
   return [];
 }
 
-// Assemble une liste en francais : "a", "a et b", "a, b et c".
+// Assemble une liste dans la langue active : "a", "a et b", "a, b et c".
 export function listerEnFrancais(elements) {
   const propres = (Array.isArray(elements) ? elements : []).filter(Boolean);
   if (propres.length === 0) return "";
   if (propres.length === 1) return propres[0];
-  return `${propres.slice(0, -1).join(", ")} et ${propres[propres.length - 1]}`;
+  return t("accueil.liste_et", { debut: propres.slice(0, -1).join(", "), fin: propres[propres.length - 1] });
 }
 
 // Phrase de resume produite par regles fixes (aucune IA). Vide pendant le chargement ou en cas d'indisponibilite.
@@ -209,31 +211,31 @@ export function phraseResumeAccueil(role, attentions = [], { etat = "pret" } = {
   if (etat !== "pret") return "";
   const liste = Array.isArray(attentions) ? attentions : [];
   if (role === "lecture") {
-    if (!liste.length) return "Vous consultez Kikan en lecture seule : tout est à jour sur votre périmètre.";
-    return "Vous consultez Kikan en lecture seule : aucune action n'est attendue de votre part.";
+    if (!liste.length) return t("accueil.resume.lecture_a_jour");
+    return t("accueil.resume.lecture_aucune_action");
   }
   if (!liste.length) {
-    return "Tout est à jour sur votre périmètre. Vous pouvez préparer la suite sans urgence.";
+    return t("accueil.resume.tout_a_jour");
   }
   if (liste.length === 1) {
-    return `Un point demande votre attention : ${liste[0].court}.`;
+    return t("accueil.resume.un_point", { element: liste[0].court });
   }
-  return `${liste.length} points demandent votre attention : ${listerEnFrancais(liste.map((c) => c.court))}.`;
+  return t("accueil.resume.plusieurs_points", { n: liste.length, liste: listerEnFrancais(liste.map((c) => c.court)) });
 }
 
 export function titreSectionAttention(role) {
-  return role === "lecture" ? "Pour consulter" : "À traiter";
+  return role === "lecture" ? t("accueil.attention.section_consulter") : t("accueil.attention.section_traiter");
 }
 
 export function texteToutEstAJour(role) {
   if (role === "lecture") {
     return {
-      titre: "Tout est à jour",
-      phrase: "Aucun point à signaler sur votre périmètre. Les cartes réapparaissent dès qu'un élément mérite votre consultation.",
+      titre: t("accueil.tout_a_jour.titre"),
+      phrase: t("accueil.tout_a_jour.phrase_lecture"),
     };
   }
   return {
-    titre: "Tout est à jour",
-    phrase: "Aucun point en attente sur votre périmètre. Les cartes réapparaissent dès qu'un élément demande votre attention.",
+    titre: t("accueil.tout_a_jour.titre"),
+    phrase: t("accueil.tout_a_jour.phrase"),
   };
 }
