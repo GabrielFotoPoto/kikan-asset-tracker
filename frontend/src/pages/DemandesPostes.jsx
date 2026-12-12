@@ -27,9 +27,10 @@ import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
+import { t } from "../i18n.js";
 import { tonDemande } from "../parametrage.js";
 import {
-  AVERTISSEMENT_MOTIF, MAX_CODE, MAX_LIBELLE, MAX_MOTIF, STATUTS_DEMANDE, codeValide, compteurMotif, lireAlias, proposerCode,
+  MAX_CODE, MAX_LIBELLE, MAX_MOTIF, STATUTS_DEMANDE, avertissementMotif, codeValide, compteurMotif, lireAlias, proposerCode,
 } from "../postes.js";
 
 const Statut = ({ code }) => <BadgeStatut ton={tonDemande(code)}>{STATUTS_DEMANDE[code]}</BadgeStatut>;
@@ -59,15 +60,15 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
     setErr(null); setMsg(null); setErrFeuille(null);
     try {
       if (action.type === "accepter") {
-        if (!codeValide(code)) { setErrFeuille("Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus."); setChampErr(null); return; }
+        if (!codeValide(code)) { setErrFeuille(t("parcours.demandes_postes.erreur_code")); setChampErr(null); return; }
         const r = await api.post(`/parametres/postes/demandes/${d.id}/accepter`, {
           libelle: action.libelle, code, alias: lireAlias(action.alias), commentaire: action.commentaire || null,
         });
-        setMsg(`Demande acceptée : poste ${r.code_poste} créé. Le demandeur est prévenu.`);
+        setMsg(t("parcours.demandes_postes.msg_acceptee", { code: r.code_poste }));
         onPosteCree();
       } else {
         await api.post(`/parametres/postes/demandes/${d.id}/refuser`, { commentaire: action.commentaire || null });
-        setMsg(`Demande refusée : ${d.libelle_propose}. Le demandeur est prévenu.`);
+        setMsg(t("parcours.demandes_postes.msg_refusee", { libelle: d.libelle_propose }));
       }
       setAction(null);
       charger();
@@ -79,60 +80,59 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
   const miennes = attente.filter((d) => d.la_mienne).length;
 
   const colonnesAttente = [
-    { cle: "cree_le", titre: "Reçue le", rendu: (d) => formaterDate(d.cree_le) },
-    { cle: "libelle_propose", titre: "Libellé proposé" },
-    { cle: "motif", titre: "Motif", rendu: (d) => d.motif || "-" },
-    { cle: "demande_par", titre: "Demandée par", rendu: (d) => (d.la_mienne ? `vous (${d.demande_par})` : d.demande_par) },
-    { cle: "statut", titre: "Statut", rendu: (d) => <Statut code={d.statut} /> },
-    { cle: "actions", titre: "Actions", classe: "k-actions", rendu: (d) => (d.la_mienne
-      ? <span className="k-aide">Votre demande : un autre compte informatique doit la traiter.</span>
+    { cle: "cree_le", titre: t("parcours.demandes_postes.colonne.recue_le"), rendu: (d) => formaterDate(d.cree_le) },
+    { cle: "libelle_propose", titre: t("parcours.demandes_postes.colonne.libelle_propose") },
+    { cle: "motif", titre: t("parcours.demandes_postes.colonne.motif"), rendu: (d) => d.motif || "-" },
+    { cle: "demande_par", titre: t("parcours.demandes_postes.colonne.demandee_par"), rendu: (d) => (d.la_mienne ? t("parcours.demandes_postes.vous", { nom: d.demande_par }) : d.demande_par) },
+    { cle: "statut", titre: t("parcours.demandes_postes.colonne.statut"), rendu: (d) => <Statut code={d.statut} /> },
+    { cle: "actions", titre: t("parcours.demandes_postes.colonne.actions"), classe: "k-actions", rendu: (d) => (d.la_mienne
+      ? <span className="k-aide">{t("parcours.demandes_postes.votre_demande")}</span>
       : (
         <div className="k-rangee">
-          <Bouton petit aria-label={`Accepter la demande ${d.libelle_propose}`} onClick={() => ouvrir(d, "accepter")}>Accepter…</Bouton>
-          <Bouton petit aria-label={`Refuser la demande ${d.libelle_propose}`} onClick={() => ouvrir(d, "refuser")}>Refuser…</Bouton>
+          <Bouton petit aria-label={t("parcours.demandes_postes.aria_accepter", { libelle: d.libelle_propose })} onClick={() => ouvrir(d, "accepter")}>{t("parcours.demandes_postes.accepter")}</Bouton>
+          <Bouton petit aria-label={t("parcours.demandes_postes.aria_refuser", { libelle: d.libelle_propose })} onClick={() => ouvrir(d, "refuser")}>{t("parcours.demandes_postes.refuser")}</Bouton>
         </div>
       )) },
   ];
   const colonnesTraitees = [
-    { cle: "cree_le", titre: "Reçue le", rendu: (d) => formaterDate(d.cree_le) },
-    { cle: "libelle_propose", titre: "Libellé proposé" },
-    { cle: "demande_par", titre: "Demandée par" },
-    { cle: "statut", titre: "Statut", rendu: (d) => <Statut code={d.statut} /> },
-    { cle: "traite_par", titre: "Traitée par", rendu: (d) => d.traite_par || "-" },
-    { cle: "traite_le", titre: "Le", rendu: (d) => formaterDate(d.traite_le) },
-    { cle: "commentaire", titre: "Commentaire", rendu: (d) => [d.code_poste && `Créé : ${d.code_poste}`, d.commentaire].filter(Boolean).join(" - ") || "-" },
+    { cle: "cree_le", titre: t("parcours.demandes_postes.colonne.recue_le"), rendu: (d) => formaterDate(d.cree_le) },
+    { cle: "libelle_propose", titre: t("parcours.demandes_postes.colonne.libelle_propose") },
+    { cle: "demande_par", titre: t("parcours.demandes_postes.colonne.demandee_par") },
+    { cle: "statut", titre: t("parcours.demandes_postes.colonne.statut"), rendu: (d) => <Statut code={d.statut} /> },
+    { cle: "traite_par", titre: t("parcours.demandes_postes.colonne.traitee_par"), rendu: (d) => d.traite_par || "-" },
+    { cle: "traite_le", titre: t("parcours.demandes_postes.colonne.le"), rendu: (d) => formaterDate(d.traite_le) },
+    { cle: "commentaire", titre: t("parcours.demandes_postes.colonne.commentaire"), rendu: (d) => [d.code_poste && t("parcours.demandes_postes.cree_code", { code: d.code_poste }), d.commentaire].filter(Boolean).join(" - ") || "-" },
   ];
 
   return (
-    <GroupeReglages titre={`Demandes d'ajout (${attente.length} en attente)`}>
-      {miennes > 0 && <p className="muted">dont {miennes} de vous (un autre compte informatique doit la traiter)</p>}
+    <GroupeReglages titre={t("parcours.demandes_postes.groupe_titre", { n: attente.length })}>
+      {miennes > 0 && <p className="muted">{t("parcours.demandes_postes.dont_miennes", { n: miennes })}</p>}
       <p className="k-intro">
-        Une demande n'ajoute rien tant qu'elle n'est pas acceptée. Accepter crée le poste (actif). On ne traite pas sa propre demande.
-        Les demandes traitées sont effacées 12 mois après leur traitement.
+        {t("parcours.demandes_postes.intro")}
       </p>
-      <Tableau legende="Demandes d'ajout en attente" legendeMasquee colonnes={colonnesAttente} lignes={attente} empilable vide="Aucune demande en attente." />
-      <h4>Traitées (12 derniers mois)</h4>
-      <Tableau legende="Demandes d'ajout traitées" legendeMasquee colonnes={colonnesTraitees} lignes={traitees} empilable vide="Aucune demande traitée." />
+      <Tableau legende={t("parcours.demandes_postes.legende_attente")} legendeMasquee colonnes={colonnesAttente} lignes={attente} empilable vide={t("parcours.demandes_postes.vide_attente")} />
+      <h4>{t("parcours.demandes_postes.traitees_titre")}</h4>
+      <Tableau legende={t("parcours.demandes_postes.legende_traitees")} legendeMasquee colonnes={colonnesTraitees} lignes={traitees} empilable vide={t("parcours.demandes_postes.vide_traitees")} />
 
       <Feuille ouverte={!!action} onFermer={() => setAction(null)}
-               titre={action ? `${action.type === "accepter" ? "Accepter" : "Refuser"} la demande « ${action.demande.libelle_propose} »` : ""}>
+               titre={action ? t(action.type === "accepter" ? "parcours.demandes_postes.feuille_accepter" : "parcours.demandes_postes.feuille_refuser", { libelle: action.demande.libelle_propose }) : ""}>
         {action && (
           <form className="k-formulaire" onSubmit={valider}>
             {action.type === "accepter" && (
               <>
-                <Champ libelle="Libellé" value={action.libelle} maxLength={MAX_LIBELLE} onChange={(e) => setAction({ ...action, libelle: e.target.value })} />
-                <Champ libelle="Code" value={code} maxLength={MAX_CODE} onChange={(e) => setAction({ ...action, code: e.target.value.toUpperCase(), codeSaisi: true })} />
-                <Champ libelle="Alias (séparés par des virgules)" value={action.alias} onChange={(e) => setAction({ ...action, alias: e.target.value })} />
+                <Champ libelle={t("parcours.demandes_postes.champ_libelle")} value={action.libelle} maxLength={MAX_LIBELLE} onChange={(e) => setAction({ ...action, libelle: e.target.value })} />
+                <Champ libelle={t("parcours.demandes_postes.champ_code")} value={code} maxLength={MAX_CODE} onChange={(e) => setAction({ ...action, code: e.target.value.toUpperCase(), codeSaisi: true })} />
+                <Champ libelle={t("parcours.demandes_postes.champ_alias")} value={action.alias} onChange={(e) => setAction({ ...action, alias: e.target.value })} />
               </>
             )}
-            <Champ libelle="Commentaire (facultatif, visible du demandeur)" element="textarea" rows={2} maxLength={MAX_MOTIF} value={action.commentaire}
-                   aide={`${compteurMotif(action.commentaire)} caractères. ${AVERTISSEMENT_MOTIF}`}
+            <Champ libelle={t("parcours.demandes_postes.champ_commentaire")} element="textarea" rows={2} maxLength={MAX_MOTIF} value={action.commentaire}
+                   aide={t("parcours.demandes_postes.aide_commentaire", { compteur: compteurMotif(action.commentaire), avertissement: avertissementMotif() })}
                    onChange={(e) => setAction({ ...action, commentaire: e.target.value })} />
             {errFeuille && <p className="k-msg-erreur" role="alert">{`! ${errFeuille}`}</p>}
             <div className="k-rangee fin">
-              <Bouton onClick={() => setAction(null)}>Annuler</Bouton>
+              <Bouton onClick={() => setAction(null)}>{t("commun.annuler")}</Bouton>
               <Bouton type="submit" variante="principal">
-                {action.type === "accepter" ? "Créer le poste" : "Refuser la demande"}
+                {action.type === "accepter" ? t("parcours.demandes_postes.creer_poste") : t("parcours.demandes_postes.refuser_demande")}
               </Bouton>
             </div>
           </form>

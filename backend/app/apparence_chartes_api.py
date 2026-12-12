@@ -30,10 +30,10 @@ from sqlalchemy import func, text
 from sqlmodel import Session, select
 
 from . import acces_remise, arrivees, charte, parametrage_regles as regles, pdf_template
-from .audit import audit
+from .audit import audit, ecrire_dans_session
 from .confirmation_regles import empreinte_etat
 from .filestore import StorageError, delete_document, is_pending, read_document, sha256_hex, store_document
-from .langue import CLE_LANGUE, LANGUES, langue_instance
+from .langue import CLE_LANGUE, LANGUES, ecrire_langue, langue_instance
 from .models import Account, Entite, Policy, Setting
 from .pdfgen import build_receipt
 from .resultats import CREE, INCHANGE, MODIFIE, SUPPRIME
@@ -156,10 +156,11 @@ def definir_langue(session: Session, scope: Scope, langue: str, *,
     etat = empreinte_etat({"langue": avant})
     if avant == langue:
         return {"resultat": INCHANGE, "id": 0, "langue": avant, "etat": etat}
-    _set_setting(session, CLE_LANGUE, langue)
+    ecrire_langue(session, langue)
     session.flush()
     if ecrire_audit:
-        audit(acteur, "parametrage", target="parametres/langue", detail=f"langue de l'instance : {langue}")
+        ecrire_dans_session(session, acteur, "parametrage", target="parametres/langue",
+                            detail=f"langue de l'instance : {langue}")
     return {"resultat": MODIFIE, "id": 0, "langue": langue, "etat": etat}
 
 

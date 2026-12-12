@@ -22,7 +22,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Donnee } from "./donnee.js";
 import { chargerLangueInstance } from "./branding.js";
-import { LANGUE_DEFAUT, definirLangue, langueActive } from "./i18n.js";
+import { LANGUE_DEFAUT, definirLangue, langueActive, t } from "./i18n.js";
 
 afterEach(() => definirLangue(LANGUE_DEFAUT));
 
@@ -55,6 +55,7 @@ describe("chargement de la langue d'instance (criteres 1 et 6 de #539)", () => {
     await chargerLangueInstance(async () => ({ icone: null, langue: "en" }), doc);
     assert.equal(langueActive(), "en");
     assert.equal(doc.documentElement.lang, "en");
+    assert.equal(t("cadre.connexion.se_connecter"), "Sign in");
   });
 
   it("sans langue dans la reponse, valeur inattendue ou serveur injoignable : francais", async () => {

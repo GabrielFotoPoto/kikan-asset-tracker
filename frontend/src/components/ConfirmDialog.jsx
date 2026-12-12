@@ -18,6 +18,7 @@
  */
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { t } from "../i18n.js";
 
 // Fenetre de confirmation sur l'element natif <dialog> : le navigateur piege le focus, rend le reste
 // de la page inerte, gere Echap et rend le focus au declencheur. Remplace window.confirm.
@@ -74,14 +75,14 @@ export function ConfirmProvider({ children }) {
             {opts.details}
             {opts.requireText && (
               <label>
-                <span>Pour confirmer, tapez <code>{opts.requireText}</code></span>
+                <span>{t("cadre.confirmation.taper_debut")} <code>{opts.requireText}</code></span>
                 <input value={saisie} onChange={(e) => setSaisie(e.target.value)} autoComplete="off" aria-describedby="confirm-aide" />
-                <span id="confirm-aide" className="muted">Le bouton se débloque quand le mot est exact.</span>
+                <span id="confirm-aide" className="muted">{t("cadre.confirmation.aide_mot")}</span>
               </label>
             )}
             <div className="row confirm-actions">
-              <button type="button" className="k-btn k-btn-secondaire" data-initial onClick={() => finish(false)}>Annuler</button>
-              <button type="submit" className={opts.danger ? "k-btn k-btn-danger" : "k-btn k-btn-principal"} disabled={!autorise}>{opts.confirmLabel || "Confirmer"}</button>
+              <button type="button" className="k-btn k-btn-secondaire" data-initial onClick={() => finish(false)}>{t("commun.annuler")}</button>
+              <button type="submit" className={opts.danger ? "k-btn k-btn-danger" : "k-btn k-btn-principal"} disabled={!autorise}>{opts.confirmLabel || t("cadre.confirmation.confirmer")}</button>
             </div>
           </form>
         </dialog>

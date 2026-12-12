@@ -219,5 +219,35 @@ s, r = j("PUT", "/parametres/langue", {"langue": "fr"})
 s, b = call("GET", "/branding", None, None)
 show("remise a fr par le meme reglage", s == 200 and json.loads(b)["langue"] == "fr", b)
 
+print("== Premieres ecritures concurrentes (ligne absente) ==")
+import threading
+
+sys.path.insert(0, "/app")
+from sqlmodel import Session  # noqa: E402
+
+from app.db import engine  # noqa: E402
+from app.models import Setting  # noqa: E402
+
+for tour in range(3):
+    with Session(engine) as _s:
+        _ligne = _s.get(Setting, "langue_instance")
+        if _ligne:
+            _s.delete(_ligne)
+            _s.commit()
+    codes = []
+
+    def ecrire(valeur):
+        codes.append(j("PUT", "/parametres/langue", {"langue": valeur})[0])
+
+    fils = [threading.Thread(target=ecrire, args=("en" if i % 2 else "fr",)) for i in range(8)]
+    for f in fils:
+        f.start()
+    for f in fils:
+        f.join()
+    show("tour %d : 8 premieres ecritures simultanees, aucune erreur serveur" % (tour + 1), codes == [200] * 8, codes)
+    s, b = call("GET", "/branding", None, None)
+    show("tour %d : la langue finale est l'une des deux valeurs ecrites" % (tour + 1), json.loads(b)["langue"] in ("fr", "en"), b)
+j("PUT", "/parametres/langue", {"langue": "fr"})
+
 print("%d echec(s)" % fails)
 sys.exit(1 if fails else 0)

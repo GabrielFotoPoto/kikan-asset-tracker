@@ -19,7 +19,8 @@
 
 import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { ACCUEIL, A_VALIDER, SECTIONS, badgeSection, sectionDe, visible } from "../nav.js";
+import { ACCUEIL, A_VALIDER, SECTIONS, badgeSection, libelleEntree, libelleSection, sectionDe, visible } from "../nav.js";
+import { t } from "../i18n.js";
 import { aValiderVisible } from "../confirmations.js";
 import { useCompteurs } from "../compteurs.jsx";
 import IconeMenu from "./charte/IconeMenu.jsx";
@@ -55,7 +56,7 @@ export default function NavPrincipale({ role, introuvable }) {
   };
 
   return (
-    <nav aria-label="Navigation principale">
+    <nav aria-label={t("cadre.app.navigation_principale")}>
       <ul>
         <li>
           <NavLink to={ACCUEIL.to} end className="k-espace-lien">
@@ -71,7 +72,7 @@ export default function NavPrincipale({ role, introuvable }) {
               {compteurs.confirmations.en_attente > 0 && (
                 <span className="k-nb-menu alerte">
                   {compteurs.confirmations.en_attente}
-                  <span className="visually-hidden"> à valider</span>
+                  <span className="visually-hidden"> {t("cadre.nav.badge_a_valider")}</span>
                 </span>
               )}
             </NavLink>
@@ -88,11 +89,11 @@ export default function NavPrincipale({ role, introuvable }) {
               <li key={s.id}>
                 <NavLink to={cible.to} className="k-espace-lien">
                   <IconeMenu to={iconeEspace} />
-                  <span className="k-libelle-menu">{s.label}</span>
+                  <span className="k-libelle-menu">{libelleSection(s)}</span>
                   {n > 0 && (
                     <span className={cible.alerte ? "k-nb-menu alerte" : "k-nb-menu"}>
                       {n}
-                      <span className="visually-hidden"> à traiter</span>
+                      <span className="visually-hidden"> {t("cadre.nav.badge_a_traiter")}</span>
                     </span>
                   )}
                 </NavLink>
@@ -113,11 +114,11 @@ export default function NavPrincipale({ role, introuvable }) {
                 onClick={() => basculer(s)}
               >
                 <IconeMenu to={iconeEspace} />
-                <span className="k-libelle-menu">{s.label}</span>
+                <span className="k-libelle-menu">{libelleSection(s)}</span>
                 {badgeEspace && (
                   <span className={badgeEspace.alerte ? "k-nb-menu alerte" : "k-nb-menu"}>
                     {badgeEspace.total}
-                    <span className="visually-hidden"> à traiter</span>
+                    <span className="visually-hidden"> {t("cadre.nav.badge_a_traiter")}</span>
                   </span>
                 )}
                 <span aria-hidden="true" className="k-chevron">{"▾"}</span>
@@ -130,11 +131,11 @@ export default function NavPrincipale({ role, introuvable }) {
                       <li key={i.to}>
                         <NavLink to={i.to}>
                           <IconeMenu to={i.to} />
-                          <span className="k-libelle-menu">{i.label}</span>
+                          <span className="k-libelle-menu">{libelleEntree(i)}</span>
                           {n > 0 && (
                             <span className={i.alerte ? "k-nb-menu alerte" : "k-nb-menu"}>
                               {n}
-                              <span className="visually-hidden"> à traiter</span>
+                              <span className="visually-hidden"> {t("cadre.nav.badge_a_traiter")}</span>
                             </span>
                           )}
                         </NavLink>
@@ -149,7 +150,7 @@ export default function NavPrincipale({ role, introuvable }) {
         <li className="k-section">
           <NavLink to="/compte" className="k-espace-lien">
             <IconeMenu to="/compte" />
-            <span className="k-libelle-menu">Mon compte</span>
+            <span className="k-libelle-menu">{t("cadre.nav.mon_compte")}</span>
           </NavLink>
         </li>
       </ul>

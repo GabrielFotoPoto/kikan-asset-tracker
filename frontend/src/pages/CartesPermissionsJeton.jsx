@@ -19,7 +19,7 @@
 
 import { useId } from "react";
 import { IconeEtat } from "../components/charte/PastilleEtat.jsx";
-import { compter } from "../format.js";
+import { t, tn } from "../i18n.js";
 import { cartesPermissions } from "../jetons.js";
 
 function CarteGenre({ genre, icone, titre, compteur, explication, groupes, vide }) {
@@ -56,29 +56,27 @@ export default function CartesPermissionsJeton({ droits, usage = "assistant", ro
       <CarteGenre
         genre="lecture"
         icone="oeil"
-        titre="Lecture"
-        compteur={compter(cartes.lecture.total, "droit")}
-        explication={estAssistant ? "L'assistant consulte, il ne modifie rien." : "L'outil consulte, il ne modifie rien."}
+        titre={t("jetons.cartes.lecture_titre")}
+        compteur={tn("jetons.commun.droits", cartes.lecture.total)}
+        explication={estAssistant ? t("jetons.cartes.lecture_assistant") : t("jetons.cartes.lecture_outil")}
         groupes={cartes.lecture.groupes}
-        vide="Aucun droit de lecture attribué."
+        vide={t("jetons.cartes.lecture_vide")}
       />
       <CarteGenre
         genre="action"
         icone="main"
-        titre={estAssistant ? "Actions avec votre confirmation" : "Actions d'écriture directe"}
-        compteur={compter(cartes.action.total, "droit")}
-        explication={estAssistant
-          ? "Chaque action passe par une carte de confirmation que vous validez."
-          : "Cet outil automatique écrit directement dans ses droits et son périmètre."}
+        titre={estAssistant ? t("jetons.cartes.action_assistant_titre") : t("jetons.cartes.action_outil_titre")}
+        compteur={tn("jetons.commun.droits", cartes.action.total)}
+        explication={estAssistant ? t("jetons.cartes.action_assistant") : t("jetons.cartes.action_outil")}
         groupes={cartes.action.groupes}
-        vide="Aucune action attribuée pour ce profil."
+        vide={t("jetons.cartes.action_vide")}
       />
       <CarteGenre
         genre="jamais"
         icone="interdit"
-        titre="Jamais autorisé"
-        compteur="Toujours"
-        explication="Hors API pour tout jeton : signatures, décisions de revue, purges, comptes, jetons, connexion."
+        titre={t("jetons.cartes.jamais_titre")}
+        compteur={t("jetons.cartes.jamais_compteur")}
+        explication={t("jetons.cartes.jamais_explication")}
         groupes={cartes.jamais.groupes}
         vide=""
       />

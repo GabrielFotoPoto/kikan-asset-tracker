@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.42.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.44.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -74,6 +74,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/assets?limit=100&offset=0` | `assets_lecture` | Matériel du périmètre (500 par page au plus) |
 | `PUT /v1/assets/{id_externe}` | `assets_ecriture` | Crée, lie ou met à jour un matériel |
 | `POST /v1/assets/_batch` | `assets_ecriture` | Idem, jusqu'à 100 matériels |
+| `POST /v1/materiel/{asset_id}/duplication` | `assets_ecriture` | Duplique un matériel en 1 à 50 exemplaires (contrat 1.42.0, issue #554) : copie type, marque, modèle, date d'achat, fin de garantie et entité, statut `stock` ; `numero_serie` et `identifiant_interne` sont fournis par exemplaire (l'un des deux au moins), jamais copiés : id externe, échéance, affectation, historique, tickets ; notes copiées seulement si `copier_notes` est vrai. Tout ou rien : une ligne vide, une valeur déjà utilisée ou saisie deux fois répond `422` avec `lignes: [{ligne, champ, erreur}]` et rien n'est créé ; un détenteur hors périmètre du jeton n'est pas nommé. Jeton outil seulement (`403` pour un assistant), matériel hors périmètre : `404` |
 | `GET /v1/users?limit=100&offset=0&recherche=` | `users_lecture` | Salariés du périmètre ; `recherche` (2 caractères au moins) : nom, prénom, nom complet, matricule ou e-mail, sans accents ni casse |
 | `GET /v1/users/{id_externe}` | `users_lecture` | Fiche d'un salarié, avec `date_arrivee`, `date_sortie`, `acronyme` (`404` inconnu ou hors périmètre) |
 | `GET /v1/users/{id_externe}/arrivee` | `users_lecture` | Parcours d'arrivée : étapes, étape courante, prochaine action, besoins, journal |

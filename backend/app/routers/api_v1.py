@@ -51,7 +51,7 @@ from .. import exploitation_actions, exploitation_actions_regles as actions_regl
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
-from .. import suppressions_api, suppressions_regles
+from .. import duplication_materiel, suppressions_api, suppressions_regles
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, HorodatageUTC, PosteDemande, Ticket, TicketComment,
@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.42.0"
+API_V1_VERSION = "1.44.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -1645,6 +1645,45 @@ def put_asset(id_externe: str, data: AssetPut, dry_run: bool = False, auth: ApiA
     if resultat["resultat"] == "refuse" and resultat.get("message") in echeance_regles.SAISIE_INVALIDE:
         raise HTTPException(422, resultat["message"])   # echeance d'une creation : passee ou au-dela de 5 ans
     return resultat
+
+
+DUPLICATION_REFUSEE = ("Droit insuffisant pour ce jeton ; jeton assistant : la duplication est reservee aux jetons outil "
+                       "(creer le materiel par PUT /v1/assets/{id_externe} avec ?dry_run=true puis validation humaine)")
+_REPONSES_DUPLICATION = _erreurs({403: DUPLICATION_REFUSEE, 404: INTROUVABLE,
+                                  409: "Materiel modele sans type, ou valeur prise au meme instant par une autre requete",
+                                  422: "Donnees invalides, ou lignes refusees (corps : detail et lignes[{ligne, champ, erreur}]) : "
+                                       "rien n'est cree tant qu'une ligne est invalide"})
+_REPONSES_DUPLICATION[422]["model"] = duplication_materiel.ErreurLignes
+
+
+@router.post("/materiel/{asset_id}/duplication", response_model=duplication_materiel.DuplicationOut, status_code=201,
+             summary="Dupliquer un materiel en 1 a 50 exemplaires (tout ou rien)",
+             description=("Copie type, marque, modele, date d'achat, fin de garantie et entite du materiel modele ; les "
+                          "exemplaires arrivent en stock. Jamais copies : numero de serie, identifiant interne (a fournir par "
+                          "exemplaire : l'un des deux au moins), identifiant externe, echeance de renouvellement, affectation, "
+                          "historique, tickets. Les notes ne sont copiees que si copier_notes est vrai. Une seule transaction : "
+                          "une ligne invalide (champ vide, valeur deja utilisee ou saisie deux fois) refuse tout. Jeton outil "
+                          "seulement."),
+             responses=_REPONSES_DUPLICATION, openapi_extra=_droit("assets_ecriture"))
+def dupliquer_materiel_v1(request: Request, data: duplication_materiel.DuplicationIn,
+                          asset_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
+                          session: Session = Depends(get_session)):
+    auth.need("assets_ecriture")
+    if auth.assistant:
+        raise HTTPException(403, DUPLICATION_REFUSEE)
+    modele = assets_ui.visible_asset(session, auth.scope, asset_id)
+    try:
+        crees = duplication_materiel.dupliquer(session, modele, data, permet=auth.scope.allows, source=auth.systeme)
+        session.commit()
+    except duplication_materiel.LignesInvalides as exc:
+        session.rollback()
+        return duplication_materiel.refus_lignes(exc)
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(409, "Valeur déjà utilisée") from exc
+    audit(auth.actor, "api_materiel_duplication", target=f"assets/{modele.id}", ip=client_ip(request),
+          detail=duplication_materiel.trace(modele, crees, data.copier_notes))
+    return {"crees": [{"id": a.id, "numero_serie": a.numero_serie, "identifiant_interne": a.identifiant_interne} for a in crees]}
 
 
 @router.post("/users/_batch", response_model=LotOut, response_model_exclude_unset=True,
