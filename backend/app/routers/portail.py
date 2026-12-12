@@ -27,6 +27,8 @@ from sqlmodel import Session, select
 
 from .. import appsettings, mailer, sso_policy
 from ..audit import audit
+from ..i18n import tr
+from ..langue import langue_instance
 from ..detentions import actifs_detenus_salarie
 from ..auth import (
     audit_actor,
@@ -58,18 +60,15 @@ def _hash_token(token: str) -> str:
 
 
 def _envoyer_mail_activation(destinataire: str, lien: str, heures: int) -> None:
-    subject = "[Kikan] Activation de votre espace salarié"
-    body = (
-        "Bonjour,\n\n"
-        "Un compte d'accès à votre espace salarié Kikan (Mes tickets et Mon matériel) vient d'être créé.\n"
-        f"Définissez votre mot de passe via ce lien (valable {heures} heures) :\n{lien}\n\n"
-        "Si vous n'attendiez pas ce message, ignorez-le."
-    )
     try:
         # Tache de fond : la requete tient encore sa connexion. Lecture courte sur le pool annexe, envoi SMTP sans connexion.
         with Session(engine_annexe) as session:
             cfg = mailer.load_config(session)
+            langue = langue_instance(session)
         if cfg.actif and cfg.pret:
+            subject = tr("mails_securite.activation_portail.sujet", langue)
+            body = tr("mails_securite.activation_portail.corps", langue, echappement=mailer.echapper_parametre,
+                      heures=heures, lien=lien)
             mailer.send(cfg, [destinataire], subject, body)
     except Exception as exc:  # noqa: BLE001
         audit("systeme", "portail_mail_activation_echec", detail=type(exc).__name__)
