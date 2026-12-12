@@ -23,6 +23,7 @@ import { api, errorText } from "../api.js";
 import CarteConfirmation from "../components/CarteConfirmation.jsx";
 import PageIntrouvable from "../components/PageIntrouvable.jsx";
 import { ErrorState, Loading } from "../components/State.jsx";
+import { t } from "../i18n.js";
 
 // Page seule d'une confirmation (lot 0c-2), ouverte depuis "A valider" ou un lien de l'assistant. Une confirmation n'existe
 // que pour son delegant : pour tout autre compte, et pour un identifiant inconnu ou mal forme, la meme page 404.
@@ -45,13 +46,13 @@ export default function Confirmation() {
 
   if (introuvable) return <PageIntrouvable />;
   if (err) return <ErrorState message={err} onRetry={charger} />;
-  if (!carte) return <Loading label="Chargement de la demande" />;
+  if (!carte) return <Loading label={t("exploitation.confirmation.chargement")} />;
   return (
     <div>
-      <h1>Confirmation {carte.numero}</h1>
+      <h1>{t("exploitation.confirmation.titre", { numero: carte.numero })}</h1>
       <p className="muted">
-        Une action préparée par un assistant qui agit pour vous attend votre décision. Le récapitulatif ci-dessous est celui que Kikan
-        a enregistré : c'est exactement ce qui sera écrit si vous validez. <Link to="/a-valider">Toutes vos demandes à valider</Link>
+        {t("exploitation.confirmation.intro")}{" "}
+        <Link to="/a-valider">{t("exploitation.confirmation.lien_toutes")}</Link>
       </p>
       <CarteConfirmation carte={carte} onIntrouvable={() => setIntrouvable(true)} />
     </div>
