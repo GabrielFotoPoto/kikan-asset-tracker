@@ -18,6 +18,7 @@
  */
 
 import { nomServi } from "./fichiers.js";
+import { DICTIONNAIRES, LANGUE_DEFAUT, langueActive, t } from "./i18n.js";
 import { marquerSessionExpiree } from "./sessionChrono.js";
 
 const BASE = "/api";
@@ -54,7 +55,7 @@ export async function endSession(delaiMaxMs = ATTENTE_MAX_DECONNEXION_MS) {
 
 // Erreur de l'API : garde le code HTTP pour que l'appelant choisisse son message (ex. connexion refusee).
 function erreurApi(status, text) {
-  const e = new Error(text || `Erreur ${status}`);
+  const e = new Error(text || t("erreurs.api.erreur_http", { status }));
   e.status = status;   // code HTTP, pour les pages qui distinguent 401, 404, 409, 410...
   return e;
 }
@@ -79,13 +80,13 @@ async function req(path, opts = {}) {
 
   if (res.status === 401 && !ROUTES_SANS_SESSION.includes(path)) {
     if (path !== "/auth/session" && !rejoue && await sessionToujoursOuverte()) {
-      if (SANS_REJEU.includes(path)) throw Object.assign(erreurApi(401, "Session déjà prolongée."), { sessionOuverte: true });
+      if (SANS_REJEU.includes(path)) throw Object.assign(erreurApi(401, t("erreurs.api.session_prolongee")), { sessionOuverte: true });
       return req(path, { ...opts, rejoue: true });
     }
     setSession(false);
     marquerSessionExpiree();  // l'ecran de connexion dit « Session expirée »
     window.dispatchEvent(new Event("kikan-unauth"));
-    throw erreurApi(401, "Session expirée, reconnectez-vous.");
+    throw erreurApi(401, t("erreurs.api.session_expiree"));
   }
   if (!res.ok) throw erreurApi(res.status, await res.text());
   if (res.status === 204) return null;
@@ -102,9 +103,9 @@ export async function downloadFile(path, filename) {
   if (res.status === 401) {
     setSession(false);
     window.dispatchEvent(new Event("kikan-unauth"));
-    throw new Error("Session expirée, reconnectez-vous.");
+    throw new Error(t("erreurs.api.session_expiree"));
   }
-  if (!res.ok) throw new Error((await res.text()) || `Erreur ${res.status}`);
+  if (!res.ok) throw new Error((await res.text()) || t("erreurs.api.erreur_http", { status: res.status }));
   const blob = await res.blob();
   // Le nom propose par le serveur (en-tete Content-Disposition) prime sur le nom par defaut de l'appelant.
   const served = nomServi(res.headers.get("Content-Disposition"));
@@ -125,9 +126,9 @@ export async function postForm(path, form) {
   if (res.status === 401) {
     setSession(false);
     window.dispatchEvent(new Event("kikan-unauth"));
-    throw new Error("Session expirée, reconnectez-vous.");
+    throw new Error(t("erreurs.api.session_expiree"));
   }
-  if (!res.ok) throw new Error((await res.text()) || `Erreur ${res.status}`);
+  if (!res.ok) throw new Error((await res.text()) || t("erreurs.api.erreur_http", { status: res.status }));
   return res.json();
 }
 
@@ -135,53 +136,40 @@ export async function postForm(path, form) {
 export async function fetchDataUrl(path) {
   const headers = { ...CSRF };
   const res = await fetch(BASE + path, { headers });
-  if (!res.ok) throw new Error((await res.text()) || `Erreur ${res.status}`);
+  if (!res.ok) throw new Error((await res.text()) || t("erreurs.api.erreur_http", { status: res.status }));
   const blob = await res.blob();
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(r.result);
-    r.onerror = () => reject(new Error("Lecture de l'image impossible"));
+    r.onerror = () => reject(new Error(t("erreurs.api.image_illisible")));
     r.readAsDataURL(blob);
   });
 }
 
-// Message lisible a partir d'une erreur de l'API ({"detail": "..."}).
-// Un 422 porte une liste d'erreurs Pydantic : chaque entree devient une phrase en francais nommant le champ
+// Message lisible a partir d'une erreur de l'API ({"detail": "...", "code": "..."}).
+// En anglais, un code connu dans le dictionnaire "erreurs" est traduit ; un code absent retombe sur le detail francais.
+// Un 422 porte une liste d'erreurs Pydantic : chaque entree devient une phrase dans la langue active nommant le champ
 // quand son libelle est connu. L'entree "input" d'une erreur Pydantic peut contenir une donnee saisie (mot de
 // passe, donnee personnelle) : elle n'est jamais lue ni affichee. Un detail ni chaine ni liste connue donne un
 // message generique, jamais un objet rendu tel quel (qui ferait planter le rendu React).
 
-export const LIBELLES_CHAMPS = {
-  username: "Identifiant",
-  password: "Mot de passe",
-  ancien_mot_de_passe: "Ancien mot de passe",
-  nouveau_mot_de_passe: "Nouveau mot de passe",
-  confirmation: "Confirmation du mot de passe",
-  email: "E-mail",
-  nom_affiche: "Nom de la personne",
-  matricule: "Matricule",
-  prenom: "Prénom",
-  nom: "Nom",
-  service: "Service",
-  entite: "Filiale / entité",
-  numero_serie: "N° de série",
-  identifiant_interne: "Id interne",
-  type: "Type",
-  marque: "Marque",
-  modele: "Modèle",
-  titre: "Titre",
-  description: "Description",
-  criticite: "Criticité",
-  securite: "Sécurité",
-  application: "Application",
-  niveau: "Niveau / précision",
-  code: "Code",
-  libelle: "Libellé",
-  date_sortie: "Date de sortie",
-  upn: "Compte Microsoft 365",
-};
+const CHAMPS_CONNUS = [
+  "username", "password", "ancien_mot_de_passe", "nouveau_mot_de_passe", "confirmation",
+  "email", "nom_affiche", "matricule", "prenom", "nom", "service", "entite",
+  "numero_serie", "identifiant_interne", "type", "marque", "modele",
+  "titre", "description", "criticite", "securite", "application", "niveau",
+  "code", "libelle", "date_sortie", "upn",
+];
 
-const ERREUR_GENERIQUE = "La saisie est refusée, vérifiez les champs.";
+// Getters dynamiques sur le dictionnaire i18n : LIBELLES_CHAMPS[champ] suit la langue active
+// sans obliger les appelants (ex. State.jsx) a changer de contrat.
+export const LIBELLES_CHAMPS = {};
+for (const champ of CHAMPS_CONNUS) {
+  Object.defineProperty(LIBELLES_CHAMPS, champ, {
+    enumerable: true,
+    get: () => t(`erreurs.champ.${champ}`),
+  });
+}
 
 // loc d'une erreur Pydantic vaut par ex. ["body", "username"] : le champ est le dernier element,
 // sauf quand il ne designe que le conteneur ("body", "query"...).
@@ -192,24 +180,24 @@ function champDepuisLoc(loc) {
   return ["body", "query", "path", "header", "cookie"].includes(dernier) ? null : dernier;
 }
 
-// Phrase en francais pour un type Pydantic courant ; null sinon (retombe sur le message generique).
+// Phrase dans la langue active pour un type Pydantic courant ; null sinon (retombe sur le message generique).
 // Seuls msg, type et le contexte numerique (ctx) sont lus : jamais "input", jamais le pattern brut.
-// Un ctx absent ou non numérique ne doit jamais produire « undefined » dans la phrase.
+// Un ctx absent ou non numerique ne doit jamais produire « undefined » dans la phrase.
 function phraseErreur(e) {
   const ctx = e.ctx && typeof e.ctx === "object" ? e.ctx : {};
   const nombre = (v) => (typeof v === "number" && Number.isFinite(v) ? String(v) : null);
   switch (e.type) {
-    case "missing": return "champ obligatoire.";
-    case "string_too_short": { const n = nombre(ctx.min_length); return n === null ? "est trop court." : `doit contenir au moins ${n} caractères.`; }
-    case "string_too_long": { const n = nombre(ctx.max_length); return n === null ? "est trop long." : `doit contenir au plus ${n} caractères.`; }
-    case "string_pattern_mismatch": return "n'est pas au format attendu.";
-    case "int_parsing": return "doit être un nombre entier.";
-    case "greater_than_equal": { const n = nombre(ctx.ge); return n === null ? "doit être supérieur ou égal à un nombre." : `doit être supérieur ou égal à ${n}.`; }
-    case "greater_than": { const n = nombre(ctx.gt); return n === null ? "doit être supérieur à un nombre." : `doit être supérieur à ${n}.`; }
-    case "less_than_equal": { const n = nombre(ctx.le); return n === null ? "doit être inférieur ou égal à un nombre." : `doit être inférieur ou égal à ${n}.`; }
-    case "less_than": { const n = nombre(ctx.lt); return n === null ? "doit être inférieur à un nombre." : `doit être inférieur à ${n}.`; }
-    case "bool_parsing": return "doit être vrai ou faux.";
-    case "literal_error": return "n'est pas une valeur autorisée.";
+    case "missing": return t("erreurs.validation.obligatoire");
+    case "string_too_short": { const n = nombre(ctx.min_length); return n === null ? t("erreurs.validation.trop_court") : t("erreurs.validation.trop_court_n", { n }); }
+    case "string_too_long": { const n = nombre(ctx.max_length); return n === null ? t("erreurs.validation.trop_long") : t("erreurs.validation.trop_long_n", { n }); }
+    case "string_pattern_mismatch": return t("erreurs.validation.format_invalide");
+    case "int_parsing": return t("erreurs.validation.entier");
+    case "greater_than_equal": { const n = nombre(ctx.ge); return n === null ? t("erreurs.validation.superieur_egal") : t("erreurs.validation.superieur_egal_n", { n }); }
+    case "greater_than": { const n = nombre(ctx.gt); return n === null ? t("erreurs.validation.superieur") : t("erreurs.validation.superieur_n", { n }); }
+    case "less_than_equal": { const n = nombre(ctx.le); return n === null ? t("erreurs.validation.inferieur_egal") : t("erreurs.validation.inferieur_egal_n", { n }); }
+    case "less_than": { const n = nombre(ctx.lt); return n === null ? t("erreurs.validation.inferieur") : t("erreurs.validation.inferieur_n", { n }); }
+    case "bool_parsing": return t("erreurs.validation.booleen");
+    case "literal_error": return t("erreurs.validation.valeur_non_autorisee");
     case "value_error": {
       // Les validateurs metier du serveur levent des ValueError en francais : "Value error, ...".
       const m = String(e.msg || "").replace(/^Value error,\s*/i, "").trim();
@@ -219,24 +207,40 @@ function phraseErreur(e) {
   }
 }
 
+function texteParCode(code) {
+  if (typeof code !== "string" || !code || langueActive() === LANGUE_DEFAUT) return null;
+  const cle = `erreurs.code.${code}`;
+  const dico = DICTIONNAIRES[langueActive()];
+  if (dico && Object.hasOwn(dico, cle) && typeof dico[cle] === "string" && dico[cle] !== "") {
+    return dico[cle];
+  }
+  return null;
+}
+
 export function errorText(ex) {
-  let d;
-  try { d = JSON.parse(ex.message).detail; } catch { return ex.message; }
-  if (typeof d === "string") return d;
-  if (!Array.isArray(d)) return ERREUR_GENERIQUE;
+  let corps;
+  try { corps = JSON.parse(ex.message); } catch { return ex.message; }
+  if (!corps || typeof corps !== "object") return t("erreurs.validation.generique");
+  const d = corps.detail;
+  if (typeof d === "string") {
+    return texteParCode(corps.code) ?? d;
+  }
+  if (!Array.isArray(d)) return t("erreurs.validation.generique");
   const phrases = [];
   for (const e of d) {
     if (!e || typeof e !== "object") continue;
     const champ = champDepuisLoc(e.loc);
-    const libelle = champ ? LIBELLES_CHAMPS[champ] : undefined;
+    const libelle = champ && Object.hasOwn(LIBELLES_CHAMPS, champ) ? LIBELLES_CHAMPS[champ] : undefined;
     const phrase = phraseErreur(e);
     if (!phrase) continue;
     // Le message du serveur peut deja nommer le champ ("Identifiant invalide : ...") :
     // ne pas prefixer le libelle une seconde fois.
     const dejaNomme = libelle && phrase.toLowerCase().startsWith(libelle.toLowerCase());
-    phrases.push(libelle && !dejaNomme ? `${libelle} : ${phrase}` : phrase.charAt(0).toUpperCase() + phrase.slice(1));
+    phrases.push(libelle && !dejaNomme
+      ? t("erreurs.validation.champ_phrase", { champ: libelle, phrase })
+      : phrase.charAt(0).toUpperCase() + phrase.slice(1));
   }
-  return phrases.length ? phrases.join(" ") : ERREUR_GENERIQUE;
+  return phrases.length ? phrases.join(" ") : t("erreurs.validation.generique");
 }
 
 // Premier champ identifiable d'une erreur 422, pour y poser le focus apres un envoi refuse.
