@@ -637,7 +637,8 @@ s1, r1 = call("POST", "/delegations", {"token_id": VUE_REV["id"]}, cookie=COOKIE
 s2, r2 = call("POST", "/delegations", {"token_id": VUE_EXP["id"]}, cookie=COOKIE["sec_cf_rh"])
 s3, r3 = call("POST", "/delegations", {"token_id": 999999999}, cookie=COOKIE["sec_cf_rh"])
 show("assistant revoque ou expire entre la liste et le clic : 404 identique a un jeton inconnu, sans motif",
-     s1 == s2 == s3 == 404 and r1 == r2 == r3 == {"detail": "Assistant introuvable"}, (s1, r1, s2, r2, s3, r3))
+     s1 == s2 == s3 == 404 and r1 == r2 == r3 == {"detail": "Assistant introuvable", "code": "assistant_introuvable"},
+     (s1, r1, s2, r2, s3, r3))
 
 for chemin in ("/delegations/assistants", "/delegations", "/delegations/terminees"):
     s, r = call("GET", chemin)

@@ -38,6 +38,8 @@ from sqlalchemy import and_, delete, func, or_
 from sqlmodel import Session, select
 
 from . import mailer, postes
+from .i18n import tr
+from .langue import LANGUE_DEFAUT, langue_instance
 from .models import Account, ApiToken, PosteDemande, utcnow
 
 log = logging.getLogger("kikan.postes")
@@ -241,15 +243,15 @@ def vues_validateur(session: Session, demandes: list[PosteDemande], account: Acc
 
 # --- Prevenir le compte demandeur ---
 
-def message_traitement(d: PosteDemande) -> str:
+def message_traitement(d: PosteDemande, langue: str = LANGUE_DEFAUT) -> str:
     """Texte minimal (notification et e-mail) : libelle, decision, commentaire eventuel ; aucune donnee de salarie."""
     if d.statut == "acceptee":
-        texte = f"Votre demande de poste \"{d.libelle_propose}\" a été acceptée : poste {d.code_poste_cree} disponible dans la fiche salarié."
+        texte = tr("mails_exploitation.poste.msg_acceptee", langue, libelle=d.libelle_propose, code=d.code_poste_cree)
     elif d.statut == "annulee":
-        return f"Vous avez annulé votre demande de poste \"{d.libelle_propose}\"."
+        return tr("mails_exploitation.poste.msg_annulee", langue, libelle=d.libelle_propose)
     else:
-        texte = f"Votre demande de poste \"{d.libelle_propose}\" a été refusée."
-    return texte + (f" Commentaire : {d.commentaire}" if d.commentaire else "")
+        texte = tr("mails_exploitation.poste.msg_refusee", langue, libelle=d.libelle_propose)
+    return texte + (tr("mails_exploitation.poste.commentaire", langue, commentaire=d.commentaire) if d.commentaire else "")
 
 
 def envoyer_mail_traitement(demande_id: int) -> bool:
@@ -267,10 +269,16 @@ def envoyer_mail_traitement(demande_id: int) -> bool:
             cfg = mailer.load_config(session)
             if not cfg.actif or not cfg.pret:
                 return False
+            langue = langue_instance(session)
             base = (mailer.public_url() or "").strip().rstrip("/")
-            corps = "\n".join([message_traitement(d), "", f"Consulter dans Kikan : {base}/utilisateurs" if base else "",
-                               "Cet e-mail ne contient aucune donnée de salarié."])
-            sujet = f"[Kikan] Demande de poste {'acceptée' if d.statut == 'acceptee' else 'refusée'}"
+            corps = "\n".join([
+                message_traitement(d, langue=langue),
+                "",
+                tr("mails_exploitation.poste.consulter", langue, base=base) if base else "",
+                tr("mails_exploitation.poste.pied", langue),
+            ])
+            cle_sujet = "mails_exploitation.poste.sujet_acceptee" if d.statut == "acceptee" else "mails_exploitation.poste.sujet_refusee"
+            sujet = tr(cle_sujet, langue)
             adresse = compte.email.strip()
         mailer.send(cfg, [adresse], sujet, corps)
         return True
