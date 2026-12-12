@@ -35,6 +35,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
   - **Vérifié** : `frontend/src/i18n.test.js` (critères 6 à 10 de #539), `npm test` du frontend (772 tests), `vite build`.
   - **Non vérifié** : aucun texte anglais relu par un humain (décision du 2026-12-10) ; pas de test navigateur (e2e inchangés, en français) ; la page de connexion n'est pas encore traduite en dehors de trois libellés témoins (lot L4).
   - **RGPD (5 questions)** : *donnée* aucune (pas de donnée personnelle, pas de stockage) ; *pourquoi* préparer la traduction anglaise ; *qui la voit* personne, aucun écran ne change ; *combien de temps* sans objet ; *comment l'effacer* sans objet.
+- **Glossaire et conventions de traduction (issue #539, documentation interne, T0)** : `docs/i18n/glossaire.md` fixe les termes métier français vers anglais britannique (matériel, remise, salarié, entité, revue d'accès, retrait, ticket, jeton...), le style de l'anglais, les conventions de clés par domaine, `t()` / `tn()` / `tr()` et la procédure d'un lot d'interface. Rappelle que les PDF, les chartes, le journal d'audit, les en-têtes d'export et l'API `/v1` restent en français. Aucun code, aucun changement visible.
 
 ## [0.15.0] - 2026-12-11
 
