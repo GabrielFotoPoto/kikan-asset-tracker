@@ -26,6 +26,7 @@ materiel, besoins, charte) : l'API /v1 en fait l'empreinte comparee au clic d'un
 """
 from dataclasses import dataclass, field
 from datetime import datetime
+import re
 
 from fastapi import HTTPException
 from sqlmodel import Session, select
@@ -46,7 +47,9 @@ DONNEE_INVALIDE = 400   # code de l'ecran ; l'API /v1 repond 422 (remise_api)
 BESOIN_INVALIDE = "Besoin inconnu ou d'un autre salarié"
 MATERIEL_REQUIS = "Au moins un actif est requis"
 CHARTE_INVALIDE = "Charte inconnue ou archivée"
-MOTIF_INVALIDE = "Motif invalide : doit être parmi " + ", ".join(MOTIFS_NON_RESTITUTION)
+MOTIF_INVALIDE = (
+    "Motif invalide : doit être parmi perte, vol, refus_de_restituer, salarie_injoignable, autre"
+)
 NON_DETENU = "Matériel non détenu par ce salarié ou déjà traité"
 DOCUMENT_INTROUVABLE = "Document scellé introuvable"
 DOCUMENT_ALTERE = "Intégrité du document non vérifiée (empreinte différente)"
@@ -76,7 +79,7 @@ def _controler_besoins(session: Session, user: User, besoin_ids: list[int]) -> l
         if not besoin or besoin.user_id != user.id:
             raise Refus(DONNEE_INVALIDE, BESOIN_INVALIDE)
         if besoin.statut not in OUVERTS:
-            raise Refus(409, besoin_clos(bid))
+            raise Refus(409, f"Le besoin {bid} est déjà clos")
         besoins.append(besoin)
     return besoins
 
@@ -120,7 +123,12 @@ def _solder(session: Session, besoin_ids: list[int], user_id: int, assignment_id
     try:
         return settle(session, besoin_ids, user_id, assignment_id, acteur)
     except HTTPException as exc:
-        raise Refus(exc.status_code, exc.detail) from exc
+        if exc.status_code == 400:
+            raise Refus(DONNEE_INVALIDE, BESOIN_INVALIDE) from exc
+        correspondance = re.fullmatch(r"Le besoin (\d+) est déjà clos", str(exc.detail))
+        if correspondance:
+            raise Refus(409, f"Le besoin {correspondance.group(1)} est déjà clos") from exc
+        raise
 
 
 def salarie_vu(user: User) -> dict:
