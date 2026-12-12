@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Couverture prouvee des 6 relais RGPD / chartes / suppressions (issue #539, lot L17b).
+"""Couverture prouvee des 6 relais RGPD / chartes / suppressions (issue #539, lot L24b).
 
 Verifie sans base ni frontend/ :
 - exhaustivite des relais revues_rgpd_actions._refus, _situation_conservation, _appliquer_conservation ;
@@ -283,7 +283,7 @@ def test_suppressions_api_relais_salarie_et_materiel(monkeypatch):
 
 
 def test_refus_403_et_404_policies_identiques_hors_champ_code():
-    """Critere L17b : statut et corps 403/404 inchanges hors champ 'code', 404 neutre (absent == hors perimetre)."""
+    """Critere L24b : statut et corps 403/404 inchanges hors champ 'code', 404 neutre (absent == hors perimetre)."""
     test_app = FastAPI()
     test_app.add_exception_handler(StarletteHTTPException, http_exception_handler)
 
