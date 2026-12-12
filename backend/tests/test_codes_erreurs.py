@@ -127,9 +127,6 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("remise_service.py", 79),  # L16h1 : appel besoin_clos(bid) - couvert par MOTIFS (besoin_deja_clos)
     ("remise_service.py", 123),  # L16h1 : exc.detail relais routers/besoins.settle - 2 messages couverts
     ("remise_service.py", 229),  # L16h1 : MOTIF_INVALIDE construit par join() - message enregistre (remise_motif_non_restitution_invalide)
-    ("revues_rgpd_actions.py", 69),  # L16h2 : relai str(exc.detail) d'HTTPException de revue_acces/revue_periode (tous couverts)
-    ("revues_rgpd_actions.py", 218),  # L16h2 : str(exc) de ValueError de revues_rgpd_actions_regles.conservation_demandee (4 messages couverts)
-    ("revues_rgpd_actions.py", 226),  # L16h2 : getattr(exc, "detail", None) or "Duree refusee" (rgpd.appliquer_retention et repli couverts)
     ("routers/assets.py", 121),  # regles_materiel.message_refus(data), deja couvert par codes/assets.py (3 messages)
     ("routers/assignments.py", 111),  # L16h1 : exc.message relais remise_service.creer_remise - tous messages couverts
     ("routers/assignments.py", 265),  # L16h1 : str(exc) relais SignatureImageError - 9 messages couverts par codes/assignments.py
@@ -157,7 +154,6 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/mail_admin.py", 135),  # str(exc) MailError : detail reseau dynamique, admin informatique uniquement
     ("routers/parametres.py", 350),  # L16h3 : conversion str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
     ("routers/parametres.py", 364),  # L16h3 : conversion str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
-    ("routers/policies.py", 110),  # L16h2 : str(exc) de charte.CharteError (charte.normalize et docx_convert, 20 messages couverts)
     ("routers/postes.py", 110),  # variable non resolue
     ("routers/postes.py", 112),  # variable non resolue
     ("routers/postes.py", 113),  # variable non resolue
@@ -169,8 +165,6 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/user_apps.py", 100),  # exc.message (Refus de acces_regles), deja couvert par codes/user_apps.py
     ("routers/users.py", 55),  # str(exc) PosteInvalide : message peut inclure la valeur saisie (code de poste)
     ("scope.py", 149),  # expression ternaire (2 issues fixes), deja couvertes par codes/scope.py
-    ("suppressions_api.py", 116),  # L16h2 : variable raison de _raison_refus_salarie (couverte par suppression_salarie_utilise dans rules.py)
-    ("suppressions_api.py", 265),  # L16h2 : variable raison de _raison_refus_suppression_materiel (2 messages couverts dans rgpd_suppressions.py)
     ("tickets_securite_api.py", 160),  # str(exc.detail) : HTTPException re-levee, deja couverte a la source (tickets.py)
     ("tickets_securite_api.py", 224),  # str(exc.detail) : HTTPException re-levee, deja couverte a la source (tickets.py)
 })
