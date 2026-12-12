@@ -74,13 +74,17 @@ def _raison_refus_salarie(session: Session, user_id: int) -> tuple[dict[str, int
     return usages, raison
 
 
+_REFUS_MATERIEL_NON_RESTITUE = "Non restitué : conservé dans l'inventaire"
+_REFUS_MATERIEL_DEJA_REMIS = "Déjà remis : passez-le au statut réformé"
+
+
 def _raison_refus_suppression_materiel(session: Session, obj: Asset) -> tuple[int, str | None]:
     nb_aff = count(session, AssignmentAsset, AssignmentAsset.asset_id == obj.id)
     if not nb_aff:
         return 0, None
     if obj.statut == AssetStatus.non_restitue:
-        return nb_aff, "Non restitué : conservé dans l'inventaire"
-    return nb_aff, "Déjà remis : passez-le au statut réformé"
+        return nb_aff, _REFUS_MATERIEL_NON_RESTITUE
+    return nb_aff, _REFUS_MATERIEL_DEJA_REMIS
 
 
 def _raison_refus_reforme_materiel(obj: Asset) -> str | None:
@@ -113,7 +117,13 @@ def _preparer_salarie(session: Session, item: dict, scope) -> dict:
         raise arrivees.Refus(404, "Salarié introuvable")
     usages, raison = _raison_refus_salarie(session, obj.id)
     if raison:
-        raise arrivees.Refus(409, raison)
+        used = ", ".join(f"{n} {label}" for label, n in usages.items() if n)
+        raise arrivees.Refus(
+            409,
+            f"Suppression impossible : ce salarié est utilisé(e) par {used}. "
+            "Un salarié avec historique se conserve (statut sorti via la page Sorties) ; "
+            "son effacement définitif relève de la purge RGPD.",
+        )
     nb_tkt, nb_pj = _tickets_salarie_stats(session, obj.id)
     ents = _entites(session)
     entite_code = ents.get(obj.entite_id) if obj.entite_id is not None else None
@@ -262,7 +272,9 @@ def _preparer_materiel(session: Session, item: dict, scope) -> dict:
         raise arrivees.Refus(404, "Actif introuvable")
     nb_aff, raison = _raison_refus_suppression_materiel(session, obj)
     if raison:
-        raise arrivees.Refus(409, raison)
+        if obj.statut == AssetStatus.non_restitue:
+            raise arrivees.Refus(409, _REFUS_MATERIEL_NON_RESTITUE)
+        raise arrivees.Refus(409, _REFUS_MATERIEL_DEJA_REMIS)
     ents = _entites(session)
     entite_code = ents.get(obj.entite_id) if obj.entite_id is not None else None
     contenu = {

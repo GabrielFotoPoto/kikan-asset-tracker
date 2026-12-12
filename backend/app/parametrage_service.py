@@ -334,18 +334,27 @@ def supprimer_application(session: Session, application_id: int, *, profil: str,
 
 # --- Natures et parametres de tickets ---
 
-def _traduire_http(fn):
+def _valider_code_nature(code: str) -> str:
     try:
-        return fn()
+        return tickets_svc.valider_code_nature(code)
     except HTTPException as exc:
-        raise Refus(exc.status_code, str(exc.detail)) from exc
+        raise Refus(422, "Code nature invalide (snake_case, 2 à 40 caractères)") from exc
+
+
+def _nettoyer_libelle_nature(libelle: str) -> str:
+    try:
+        return tickets_svc.nettoyer_texte(libelle, 100, requis=True, champ="libelle")
+    except HTTPException as exc:
+        if exc.detail == "libelle obligatoire":
+            raise Refus(422, "libelle obligatoire") from exc
+        raise Refus(422, "libelle trop long (max 100 caractères)") from exc
 
 
 def creer_nature_ticket(session: Session, code: str, libelle: str, signale_securite: bool, actif: bool, ordre: int, *,
                         profil: str, portee_globale: bool = True) -> dict:
     lever(refus_admin(profil, portee_globale=portee_globale))
-    code_p = _traduire_http(lambda: tickets_svc.valider_code_nature(code))
-    lib_p = _traduire_http(lambda: tickets_svc.nettoyer_texte(libelle, 100, requis=True, champ="libelle"))
+    code_p = _valider_code_nature(code)
+    lib_p = _nettoyer_libelle_nature(libelle)
     if session.exec(select(TicketNature).where(TicketNature.code == code_p)).first():
         raise Refus(409, "Une nature avec ce code existe déjà")
     n = TicketNature(code=code_p, libelle=lib_p, signale_securite=bool(signale_securite), actif=bool(actif), ordre=int(ordre))
@@ -365,7 +374,7 @@ def modifier_nature_ticket(session: Session, nature_id: int, libelle: str | None
     situation = {"id": n.id, "code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite,
                  "actif": n.actif, "ordre": n.ordre}
     if libelle is not None:
-        n.libelle = _traduire_http(lambda: tickets_svc.nettoyer_texte(libelle, 100, requis=True, champ="libelle"))
+        n.libelle = _nettoyer_libelle_nature(libelle)
     if signale_securite is not None:
         n.signale_securite = bool(signale_securite)
     if actif is not None:
