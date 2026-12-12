@@ -56,5 +56,5 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         "rgpd_audit_retention_hors_bornes",
     ),
-    (re.compile(r"^Champ inconnu : [^\n]+$"), "rgpd_conservation_champ_inconnu"),
+    (re.compile(r"^Champ inconnu : .+$", re.DOTALL), "rgpd_conservation_champ_inconnu"),
 )

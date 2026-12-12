@@ -36,7 +36,7 @@ CODES: dict[str, str] = {
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^Image invalide ou refusée : \w+$"), "piece_jointe_image_invalide"),
     (re.compile(r"^Fichier trop volumineux \(max \d+ Mio\)$"), "piece_jointe_trop_volumineuse"),
-    (re.compile(r"^Format de fichier interdit \([^()\n]*\)$"), "piece_jointe_format_interdit"),
+    (re.compile(r"^Format de fichier interdit \([^()]*\)$"), "piece_jointe_format_interdit"),
     (
         re.compile(r"^Fichier trop volumineux après traitement \(max \d+ Mio\)$"),
         "piece_jointe_trop_volumineuse_apres_traitement",

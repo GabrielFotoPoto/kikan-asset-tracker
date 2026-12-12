@@ -73,8 +73,8 @@ CODES: dict[str, str] = {
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^Code déjà utilisé par le poste [A-Z0-9-]+$"), "poste_code_deja_utilise"),
-    (re.compile(r'^"[^"\n]+" est déjà porté par le poste [A-Z0-9-]+$'), "poste_nom_deja_porte"),
+    (re.compile(r'^"[^"]+" est déjà porté par le poste [A-Z0-9-]+$'), "poste_nom_deja_porte"),
     (re.compile(r"^Le nombre de salariés concernés a changé \(\d+\) : confirmez de nouveau$"), "poste_salaries_modifies"),
-    (re.compile(r"^Fichier illisible : [^\n]+$"), "postes_import_fichier_illisible"),
-    (re.compile(r"^Ce poste existe déjà : [^\n]+ \([A-Z0-9-]+\)$"), "poste_existe_deja"),
+    (re.compile(r"^Fichier illisible : .+$", re.DOTALL), "postes_import_fichier_illisible"),
+    (re.compile(r"^Ce poste existe déjà : .+ \([A-Z0-9-]+\)$", re.DOTALL), "poste_existe_deja"),
 )

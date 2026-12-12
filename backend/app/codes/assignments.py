@@ -57,7 +57,7 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^Actif -?\d+ introuvable$"), "actif_introuvable"),
     (re.compile(r"^Actif -?\d+ déjà affecté$"), "actif_deja_affecte"),
     (re.compile(r"^Actif -?\d+ réformé : il ne peut pas être remis$"), "actif_reforme_remise_impossible"),
-    (re.compile(r"^Matériel [^\n]+ non restitué : il ne peut pas être remis$"), "materiel_non_restitue_remise_impossible"),
+    (re.compile(r"^Matériel .+ non restitué : il ne peut pas être remis$", re.DOTALL), "materiel_non_restitue_remise_impossible"),
     (re.compile(r"^Le matériel -?\d+ n'est pas détenu par ce salarié$"), "materiel_non_detenu_par_salarie"),
     (re.compile(r"^Le besoin -?\d+ est déjà clos$"), "besoin_deja_clos"),
     (re.compile(r"^Deux devenirs différents pour le matériel -?\d+$"), "echange_devenirs_contradictoires"),
