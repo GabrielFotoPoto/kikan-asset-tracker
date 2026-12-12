@@ -22,7 +22,9 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from app.langue import CLE_LANGUE, LANGUE_DEFAUT, LANGUES, LangueIn, langue_instance
+from sqlalchemy.dialects import postgresql
+
+from app.langue import CLE_LANGUE, LANGUE_DEFAUT, LANGUES, LangueIn, langue_instance, requete_ecrire_langue
 
 
 class FauxSession:
@@ -67,6 +69,12 @@ def test_entree_valide(valeur):
 def test_entree_hors_liste_blanche_refusee(valeur):
     with pytest.raises(ValidationError):
         LangueIn(langue=valeur)
+
+
+def test_ecriture_en_upsert_atomique():
+    sql = str(requete_ecrire_langue("en").compile(dialect=postgresql.dialect()))
+    assert "ON CONFLICT (key) DO UPDATE" in sql
+    assert sql.startswith("INSERT INTO settings")
 
 
 def test_entree_sans_champ_refusee():

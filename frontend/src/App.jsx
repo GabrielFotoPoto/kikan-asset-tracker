@@ -57,6 +57,7 @@ import APropos from "./pages/APropos.jsx";
 import { useBranding } from "./branding.js";
 import PageIntrouvable from "./components/PageIntrouvable.jsx";
 import { routeVisible, titreEcran } from "./nav.js";
+import { t } from "./i18n.js";
 import Renouveler from "./pages/Renouveler.jsx";
 import Audit from "./pages/Audit.jsx";
 import Compte from "./pages/Compte.jsx";
@@ -70,7 +71,12 @@ import MesTickets from "./pages/MesTickets.jsx";
 import MonTicketDetail from "./pages/MonTicketDetail.jsx";
 import MonMateriel from "./pages/MonMateriel.jsx";
 
-const LIBELLE_ROLE = { informatique: "Informatique", rh: "Ressources humaines", lecture: "Lecture seule" };
+const CLE_ROLE = {
+  informatique: "cadre.roles.informatique",
+  rh: "cadre.roles.rh",
+  lecture: "cadre.roles.lecture",
+};
+const libelleRole = (role) => (CLE_ROLE[role] ? t(CLE_ROLE[role]) : role);
 
 const ROUTES_PORTAIL = [
   { path: "/", element: <Navigate to="/mes-tickets" replace /> },
@@ -214,20 +220,20 @@ export default function App() {
        <NotificationsProvider>
         <ConfirmProvider>
         <div className="k-app">
-          <a className="skip-link" href="#contenu">Aller au contenu</a>
+          <a className="skip-link" href="#contenu">{t("cadre.app.aller_contenu")}</a>
           <AvertissementSession onDeconnexion={logout} deconnexion={deconnexion} />
-          <BarreLaterale icone={icone} sousTitre="Mon espace salarié" entete ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} onFermer={() => setMenuOuvert(false)}>
-            <nav aria-label="Navigation principale">
+          <BarreLaterale icone={icone} sousTitre={t("cadre.app.espace_salarie")} entete ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} onFermer={() => setMenuOuvert(false)}>
+            <nav aria-label={t("cadre.app.navigation_principale")}>
               <ul>
-                <li><NavLink to="/mes-tickets"><IconeMenu to="/mes-tickets" /><span className="k-libelle-menu">Mes tickets</span></NavLink></li>
-                <li><NavLink to="/mon-materiel"><IconeMenu to="/mon-materiel" /><span className="k-libelle-menu">Mon matériel</span></NavLink></li>
-                <li><NavLink to="/compte"><IconeMenu to="/compte" /><span className="k-libelle-menu">Mon compte</span></NavLink></li>
+                <li><NavLink to="/mes-tickets"><IconeMenu to="/mes-tickets" /><span className="k-libelle-menu">{t("cadre.nav.mes_tickets")}</span></NavLink></li>
+                <li><NavLink to="/mon-materiel"><IconeMenu to="/mon-materiel" /><span className="k-libelle-menu">{t("cadre.nav.mon_materiel")}</span></NavLink></li>
+                <li><NavLink to="/compte"><IconeMenu to="/compte" /><span className="k-libelle-menu">{t("cadre.nav.mon_compte")}</span></NavLink></li>
               </ul>
             </nav>
             <div className="k-compte">
               <div className="qui">{user.username}</div>
-              <button type="button" className="k-btn k-btn-secondaire" onClick={logout} disabled={deconnexion} aria-busy={deconnexion || undefined}>Se déconnecter</button>
-              <NavLink className="k-compte-lien" to="/a-propos">À propos</NavLink>
+              <button type="button" className="k-btn k-btn-secondaire" onClick={logout} disabled={deconnexion} aria-busy={deconnexion || undefined}>{t("cadre.app.se_deconnecter")}</button>
+              <NavLink className="k-compte-lien" to="/a-propos">{t("cadre.app.a_propos")}</NavLink>
             </div>
           </BarreLaterale>
           <div className="k-principal">
@@ -249,7 +255,7 @@ export default function App() {
       <ConfirmProvider>
       <PaletteProvider>
       <div className={enSignature ? "k-app mode-signature" : "k-app"}>
-        <a className="skip-link" href="#contenu">Aller au contenu</a>
+        <a className="skip-link" href="#contenu">{t("cadre.app.aller_contenu")}</a>
           <AvertissementSession onDeconnexion={logout} deconnexion={deconnexion} />
         {enSignature && (
           <header className="barre-signature">
@@ -257,19 +263,19 @@ export default function App() {
               <img className="brand-icon" src={icone} alt="" />
               <strong>Kikan</strong>
             </div>
-            <Link to={pathname.startsWith("/signer/restitution") ? "/sorties" : "/remises"}>Quitter</Link>
+            <Link to={pathname.startsWith("/signer/restitution") ? "/sorties" : "/remises"}>{t("cadre.app.quitter")}</Link>
           </header>
         )}
-        <BarreLaterale icone={icone} sousTitre="Suivi des actifs" ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} onFermer={() => setMenuOuvert(false)}>
+        <BarreLaterale icone={icone} sousTitre={t("cadre.app.suivi_actifs")} ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} onFermer={() => setMenuOuvert(false)}>
           <NavPrincipale role={user.role} introuvable={introuvable} />
           <div className="k-compte">
             <div className="qui">{user.username}</div>
             <div className="role">
-              {LIBELLE_ROLE[user.role] || user.role}
-              {user.role !== "informatique" && portee && !portee.vide && (portee.globale ? ", toute l'organisation" : ", périmètre limité")}
+              {libelleRole(user.role)}
+              {user.role !== "informatique" && portee && !portee.vide && `, ${portee.globale ? t("cadre.app.portee_globale") : t("cadre.app.portee_limitee")}`}
             </div>
-            <button type="button" className="k-btn k-btn-secondaire" onClick={logout} disabled={deconnexion} aria-busy={deconnexion || undefined}>Se déconnecter</button>
-            <NavLink className="k-compte-lien" to="/a-propos">À propos</NavLink>
+            <button type="button" className="k-btn k-btn-secondaire" onClick={logout} disabled={deconnexion} aria-busy={deconnexion || undefined}>{t("cadre.app.se_deconnecter")}</button>
+            <NavLink className="k-compte-lien" to="/a-propos">{t("cadre.app.a_propos")}</NavLink>
           </div>
         </BarreLaterale>
         <div className="k-principal">
@@ -277,8 +283,8 @@ export default function App() {
         <main className="main" id="contenu" tabIndex={-1}>
           {portee?.vide && (
             <div className="card" role="alert">
-              <strong>Aucun périmètre n'est défini pour votre compte.</strong>{" "}
-              Vous ne voyez aucune donnée : demandez à un administrateur informatique de définir vos entités.
+              <strong>{t("cadre.app.sans_perimetre_titre")}</strong>{" "}
+              {t("cadre.app.sans_perimetre_texte")}
             </div>
           )}
           {(user.role === "rh" || user.role === "informatique") && <AvisDemandesPoste page={pathname} />}

@@ -26,9 +26,10 @@ import BadgeStatut from "../../components/charte/BadgeStatut.jsx";
 import Bouton from "../../components/charte/Bouton.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
 import {
-  MESSAGE_ECHEC_DESTINATAIRE, etatWebhooks, hoteLisible, instantLisible, libellesEvenements, messageErreurTest,
+  etatWebhooks, hoteLisible, instantLisible, libellesEvenements, messageEchecDestinataire, messageErreurTest,
   peutTester, motifLisible, resultatTestLisible,
 } from "../../evenementsSortants.js";
+import { t } from "../../i18n.js";
 import Glpi from "../Glpi.jsx";
 import ParametresJetons from "../ParametresJetons.jsx";
 
@@ -62,9 +63,9 @@ function EvenementsSortants() {
 
   const essayer = async () => {
     const ok = await confirm({
-      title: "Envoyer un événement de test ?",
-      message: "Un événement « test » signé part vers le destinataire configuré. Il ne contient aucune donnée réelle.",
-      confirmLabel: "Envoyer le test",
+      title: t("jetons.theme.confirm_test_titre"),
+      message: t("jetons.theme.confirm_test_msg"),
+      confirmLabel: t("jetons.theme.confirm_test_btn"),
     });
     if (!ok) return;
     setOccupe(true);
@@ -81,51 +82,51 @@ function EvenementsSortants() {
   };
 
   if (indisponible) {
-    return <MessageErreur>État des événements sortants indisponible pour le moment. Réessayez plus tard.</MessageErreur>;
+    return <MessageErreur>{t("jetons.theme.indisponible")}</MessageErreur>;
   }
-  if (!etat) return <Loading label="Chargement de l'état des événements sortants" />;
+  if (!etat) return <Loading label={t("jetons.theme.chargement")} />;
 
   const badge = etatWebhooks(etat.etat);
+  const aucun = t("jetons.webhooks.instant_aucun");
   return (
     <>
-      <CarteParametre titre="État"
-        aide="Kikan prévient un autre outil quand une remise est signée, une restitution signée ou un départ déclaré. Réglage par l'administrateur système (fichier d'environnement) : cet écran ne modifie rien.">
+      <CarteParametre titre={t("jetons.theme.carte_etat_titre")}
+        aide={t("jetons.theme.carte_etat_aide")}>
         <ListeProprietes lignes={[
-          ["État", <BadgeStatut ton={badge.ton}>{badge.libelle}</BadgeStatut>],
-          ["Destinataire", hoteLisible(etat.hote) || "Aucun"],
-          ["Secret de signature", etat.secret_defini ? "Défini" : "Non défini"],
-          ["Événements envoyés", libellesEvenements(etat.evenements).join(", ") || "Aucun"],
-          ["Dernier envoi réussi", instantLisible(etat.dernier_succes)],
-          ["Dernier échec", etat.dernier_echec ? `${instantLisible(etat.dernier_echec)} (${motifLisible(etat.derniere_erreur)})` : "Aucun"],
+          [t("jetons.theme.carte_etat_titre"), <BadgeStatut ton={badge.ton}>{badge.libelle}</BadgeStatut>],
+          [t("jetons.theme.destinataire"), hoteLisible(etat.hote) || aucun],
+          [t("jetons.theme.secret"), etat.secret_defini ? t("jetons.theme.secret_defini") : t("jetons.theme.secret_non_defini")],
+          [t("jetons.theme.evenements_envoyes"), libellesEvenements(etat.evenements).join(", ") || aucun],
+          [t("jetons.theme.dernier_succes"), instantLisible(etat.dernier_succes)],
+          [t("jetons.theme.dernier_echec"), etat.dernier_echec ? `${instantLisible(etat.dernier_echec)} (${motifLisible(etat.derniere_erreur)})` : aucun],
         ]} />
-        {etat.etat === "en_echec" && <p role="status" className="k-encadre danger">{MESSAGE_ECHEC_DESTINATAIRE}</p>}
+        {etat.etat === "en_echec" && <p role="status" className="k-encadre danger">{messageEchecDestinataire()}</p>}
       </CarteParametre>
 
-      <CarteParametre titre={`Depuis le démarrage de Kikan (${instantLisible(etat.depuis)})`}>
+      <CarteParametre titre={t("jetons.theme.depuis_demarrage", { depuis: instantLisible(etat.depuis) })}>
         <ListeProprietes lignes={[
-          ["Envoyés", etat.envoyes],
-          ["Échecs définitifs", etat.echecs_definitifs],
-          ["Abandonnés (file pleine)", etat.abandonnes],
-          ["En attente", `${etat.file} sur ${etat.file_max}`],
+          [t("jetons.theme.envoyes"), etat.envoyes],
+          [t("jetons.theme.echecs_definitifs"), etat.echecs_definitifs],
+          [t("jetons.theme.abandonnes"), etat.abandonnes],
+          [t("jetons.theme.en_attente"), t("jetons.theme.file_sur", { file: etat.file, max: etat.file_max })],
         ]} />
       </CarteParametre>
 
-      <CarteParametre titre="Essayer" aide="Envoie un événement « test » signé au destinataire. Il ne contient aucune donnée réelle.">
+      <CarteParametre titre={t("jetons.theme.essayer_titre")} aide={t("jetons.theme.essayer_aide")}>
         <div className="k-rangee">
-          <Bouton onClick={essayer} disabled={occupe || !peutTester(etat.etat)}>Envoyer un événement de test</Bouton>
+          <Bouton onClick={essayer} disabled={occupe || !peutTester(etat.etat)}>{t("jetons.theme.essayer_btn")}</Bouton>
         </div>
         <p role="status" className="muted">{resultat}</p>
       </CarteParametre>
 
-      <CarteParametre titre="Comment le régler">
+      <CarteParametre titre={t("jetons.theme.regler_titre")}>
         <p>
-          Le réglage se fait par les variables <code>KIKAN_WEBHOOK_*</code> du fichier d'environnement, puis un redémarrage
-          de Kikan (voir <code>docs/WEBHOOKS.md</code>).
+          {t("jetons.theme.regler_1")}<code>KIKAN_WEBHOOK_*</code>{t("jetons.theme.regler_2")}<code>docs/WEBHOOKS.md</code>{t("jetons.theme.regler_3")}
         </p>
         <p className="muted">
-          Les événements ne sont pas rejoués après un redémarrage ou une panne : prévoir un rattrapage par l'API.
+          {t("jetons.theme.regler_note")}
         </p>
-        {etat.motif_desactivation && <p>Motif : {etat.motif_desactivation}</p>}
+        {etat.motif_desactivation && <p>{t("jetons.theme.motif", { motif: etat.motif_desactivation })}</p>}
       </CarteParametre>
     </>
   );

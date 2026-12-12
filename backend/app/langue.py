@@ -22,9 +22,11 @@ inattendu retombe sur le francais plutot que de se propager dans une cle de dict
 from typing import Literal, get_args
 
 from pydantic import BaseModel
+from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session
 
 from . import appsettings
+from .models import Setting
 
 CLE_LANGUE = "langue_instance"
 Langue = Literal["fr", "en"]
@@ -34,6 +36,21 @@ LANGUE_DEFAUT: Langue = "fr"
 
 class LangueIn(BaseModel):
     langue: Langue
+
+
+def requete_ecrire_langue(valeur: str):
+    """INSERT ... ON CONFLICT DO UPDATE : deux premieres ecritures simultanees (ligne encore absente) ne se heurtent pas sur
+    la cle primaire (erreur 500) ; la derniere ecrit gagne. Ligne de rang 7 dans ordre_verrous.py."""
+    return insert(Setting).values(key=CLE_LANGUE, value=valeur).on_conflict_do_update(
+        index_elements=[Setting.key], set_={"value": valeur})
+
+
+def ecrire_langue(session: Session, valeur: str) -> None:
+    """Ecrit la langue sans lecture prealable de la ligne, puis oublie l'objet Setting deja charge dans la session."""
+    session.execute(requete_ecrire_langue(valeur))
+    for objet in list(session.identity_map.values()):
+        if isinstance(objet, Setting) and objet.key == CLE_LANGUE:
+            session.expire(objet)
 
 
 def langue_instance(session: Session) -> str:

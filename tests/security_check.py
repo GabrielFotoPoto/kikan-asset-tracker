@@ -120,6 +120,8 @@ for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/ac
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
 show("POST /webhooks/test sans jeton -> 401", s == 401, f"HTTP {s}")
+s, _, _ = call("POST", "/assets/1/duplication", {"exemplaires": [{"numero_serie": "ZZTEST-DUP"}]})
+show("POST /assets/1/duplication sans jeton -> 401", s == 401, f"HTTP {s}")
 
 print("== 2. Jetons falsifies ==")
 now = datetime.datetime.now(datetime.timezone.utc)
@@ -176,6 +178,10 @@ for name, tok in (("lecture", lect), ("rh", rh)):
     for method, body in (("GET", None), ("PUT", {"periode_mois": 1, "periode_actuelle": 12})):
         s, _, _ = call(method, "/parametres/revue-acces", body, tok)
         show(f"{name}: {method} /parametres/revue-acces -> 404", s == 404, f"HTTP {s}")
+    # Duplication de materiel (#554) : hors role informatique, la route ne revele pas son existence (404, meme pour un id inconnu).
+    for _id_dup in (1, 999999999):
+        s, _, _ = call("POST", f"/assets/{_id_dup}/duplication", {"exemplaires": [{"numero_serie": "ZZTEST-DUP"}]}, tok)
+        show(f"{name}: POST /assets/{_id_dup}/duplication -> 404", s == 404, f"HTTP {s}")
     # Evenements sortants (webhooks) : meme regle, hors role informatique les routes ne revelent pas leur existence.
     for method, path in (("GET", "/webhooks/etat"), ("POST", "/webhooks/test")):
         s, _, _ = call(method, path, None, tok)
@@ -258,10 +264,12 @@ try:
         # hors ALLOWED_FOR_DEMANDEUR, comme /parametres/revue-acces).
         show("demandeur: GET /webhooks/etat et POST /webhooks/test -> 404 (regle generale du portail)",
              _s_de == 404 and _s_dt == 404, f"HTTP {_s_de}/{_s_dt}")
-        _s_dl, _, _ = call("PUT", "/parametres/langue", {"langue": "en"}, _tok_dem) if _tok_dem else (0, b"", {})
+        _s_dl, _b_dl, _ = call("PUT", "/parametres/langue", {"langue": "en"}, _tok_dem) if _tok_dem else (0, b"", {})
+        _s_dli, _b_dli, _ = call("PUT", "/zz-route-inconnue", {"langue": "en"}, _tok_dem) if _tok_dem else (0, b"", {})
         _s_bl, _b_bl, _ = call("GET", "/branding")
-        show("demandeur: PUT /parametres/langue -> 404 (regle generale du portail), langue inchangee",
-             _s_dl == 404 and b'"langue":"fr"' in _b_bl.replace(b" ", b""), f"HTTP {_s_dl}")
+        show("demandeur: PUT /parametres/langue -> 404 au corps identique a une route inconnue, langue inchangee",
+             _s_dl == 404 and _s_dli == 404 and _b_dl == _b_dli and b'"langue":"fr"' in _b_bl.replace(b" ", b""),
+             f"HTTP {_s_dl}/{_s_dli}")
         # Delegation de conversation (#486) : le demandeur ne la voit pas et ne l'ouvre pas, comme une route inconnue.
         _rep_dd = [call(m, p, {"token_id": 1} if m == "POST" else None, token=_tok_dem) if _tok_dem else (0, b"", {})
                    for m, p in (("GET", "/delegations/assistants"), ("GET", "/delegations"), ("GET", "/delegations/terminees"),

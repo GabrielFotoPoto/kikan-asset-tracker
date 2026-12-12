@@ -163,7 +163,7 @@ test("page introuvable : titre de document unique, pose par la page elle-meme ap
   assert.equal(TITRE_INTROUVABLE, "Page introuvable - Kikan");
   assert.equal(titreEcran("/inconnu", { role: "informatique" }, true), TITRE_INTROUVABLE);
   const page = readFileSync(new URL("./components/PageIntrouvable.jsx", import.meta.url), "utf8");
-  assert.match(page, /document\.title = TITRE_INTROUVABLE/);
+  assert.match(page, /document\.title = titreIntrouvable\(\)/);
   const app = readFileSync(new URL("./App.jsx", import.meta.url), "utf8");
   assert.match(app, /useLayoutEffect\(\(\) => \{\s*document\.title = titreEcran/);
 });
