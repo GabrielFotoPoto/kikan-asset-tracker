@@ -187,7 +187,7 @@ def delegation_valide(session: Session, token: ApiToken, secret: str | None) -> 
 
 
 def jeton_assistant_utilisable(token: ApiToken | None, account: Account) -> bool:
-    return (token is not None and token.actif and token.confirmation_requise and token.expire_le >= jour_local()
+    return (token is not None and token.actif and token.confirmation_requise and token.expire_le >= jour_local(utcnow())
             and _role(account) in regles.roles_de(token.roles_delegants) and _role(account) in regles.ROLES_DELEGANTS)
 
 

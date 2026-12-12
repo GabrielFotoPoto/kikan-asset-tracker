@@ -5,6 +5,10 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Corrigé
+- **Deux tests échouaient chaque soir entre 23 h et minuit UTC (T1, aucun changement de comportement en production)** : `tests/jetons_duree_check.py` et `backend/tests/test_delegation_assistants_lecture.py` calculaient « aujourd'hui » en UTC alors que le code compare au jour de Paris. Ils utilisent maintenant `jour_local()`. Au passage, `jeton_assistant_utilisable` (`confirmations.py`) utilise l'horloge injectée comme `assistants_disponibles`. Nouveau test à 23 h 30 UTC.
+  - **Vérifié** : `pytest backend/tests/test_delegation_assistants_lecture.py` (19 tests). **Non vérifié** : `jetons_duree_check.py` (nécessite la pile Docker, joué par la CI).
+
 ### Ajouté
 - **Traduction anglaise (en-GB) du domaine Comptes et entités (issue #539, lot L7, T1, milestone 0.16, affichage français inchangé)** : dictionnaires `frontend/src/i18n/fr/comptes.js` et `en/comptes.js` et migration des écrans et modules `Users.jsx`, `Comptes.jsx`, `Entites.jsx`, `personnes.js` et `ficheSalarie.js` vers `t()` et `tn()` (remplacement de `compter()` et `pluriel()`). Aucune nouvelle dépendance, aucune modification serveur.
   - **Vérifié** : `npm test` du frontend (774 tests dont parité des clés `i18n.test.js` et tests en anglais dans `personnes.test.js` et `ficheSalarie.test.js`), `vite build`, `scripts/revue_mecanique.py`.
