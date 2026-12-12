@@ -15,7 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Codes d'erreur de l'import de donnees (issue #539, lot L17)."""
+"""Codes d'erreur de l'import de donnees (issue #539, lots L17 et L16g)."""
+import re
 
 CODES: dict[str, str] = {
     "Cet import est déjà annulé": "import_deja_annule",
@@ -24,3 +25,14 @@ CODES: dict[str, str] = {
     "Le fichier a changé depuis la simulation : relancez la simulation.": "import_fichier_modifie",
     "Le fichier ne contient aucune ligne de données": "import_fichier_sans_donnees",
 }
+
+MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^Type inconnu\. Attendu: [^\n]+$"), "import_type_inconnu"),
+    (re.compile(r"^Fichier trop volumineux \(maximum \d+ Mo\)$"), "import_fichier_trop_volumineux"),
+    (re.compile(r"^CSV illisible: .+$", re.DOTALL), "import_csv_illisible"),
+    (re.compile(r"^Trop de lignes \(maximum \d+\)$"), "import_trop_de_lignes"),
+    (
+        re.compile(r"^Import refusé : \d+ ligne\(s\) en erreur\. Corrigez le fichier puis relancez la simulation\.$"),
+        "import_refuse_lignes_en_erreur",
+    ),
+)
