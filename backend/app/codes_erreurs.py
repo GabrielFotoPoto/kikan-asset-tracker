@@ -23,11 +23,14 @@ Le code est ajoute a la reponse JSON hors /v1 seulement ; le detail francais res
 Un code ne contient jamais de valeur saisie ni d'identifiant (format strict snake_case ASCII).
 """
 import ast
+import functools
 import importlib
+import itertools
 import pkgutil
 import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 from . import codes as _paquet_codes
 
@@ -147,29 +150,169 @@ def extraire_http_exceptions_litterales(dossier_app: Path) -> list[tuple[str, in
 
 NOMS_EXCEPTIONS_A_MESSAGE = frozenset({"HTTPException", "Refus", "RefusDeRole"})
 
+_ECHANTILLONS_FSTRING: tuple[str, ...] = ("0", "x")
+_MAX_CHAMPS_FSTRING_COMBINES = 4
 
-def _constantes_chaines_de_module(arbre: ast.AST) -> dict[str, str]:
-    """Constantes de module (NOM = "litteral") utilisees pour resoudre un message passe par son nom."""
+
+class OccurrenceMessage(NamedTuple):
+    """Un appel HTTPException(...)/Refus(...)/RefusDeRole(...) hors /v1, et ce que le test AST en sait."""
+
+    chemin: str
+    ligne: int
+    message: str | None
+    est_fstring_non_couverte: bool
+    raison_non_resolu: str | None
+    squelette_fstring: str | None
+
+
+def _alias_modules_importes(arbre: ast.AST, fichier: Path) -> dict[str, Path]:
+    """Associe chaque alias local de `from . import module [as alias]` au fichier .py qu'il designe."""
+    alias_modules: dict[str, Path] = {}
+    for noeud in ast.iter_child_nodes(arbre):
+        if not isinstance(noeud, ast.ImportFrom) or noeud.module is not None or not noeud.level:
+            continue
+        base = fichier.parent
+        for _ in range(noeud.level - 1):
+            base = base.parent
+        for alias in noeud.names:
+            alias_modules[alias.asname or alias.name] = base / f"{alias.name}.py"
+    return alias_modules
+
+
+def _resoudre_valeur_chaine(noeud: ast.AST, constantes: dict[str, str], alias_modules: dict[str, Path]) -> str | None:
+    """Resout statiquement une valeur en chaine : litteral, constante de module (locale ou importee), attribut
+    d'un module importe (module.CONSTANTE) ou concatenation (+) de deux valeurs elles-memes resolvables.
+    None si l'expression depend d'une valeur connue seulement a l'execution."""
+    if isinstance(noeud, ast.Constant) and isinstance(noeud.value, str):
+        return noeud.value
+    if isinstance(noeud, ast.Name):
+        return constantes.get(noeud.id)
+    if isinstance(noeud, ast.Attribute) and isinstance(noeud.value, ast.Name):
+        chemin_module = alias_modules.get(noeud.value.id)
+        if chemin_module is not None:
+            return _charger_constantes_module(chemin_module).get(noeud.attr)
+        return None
+    if isinstance(noeud, ast.BinOp) and isinstance(noeud.op, ast.Add):
+        gauche = _resoudre_valeur_chaine(noeud.left, constantes, alias_modules)
+        droite = _resoudre_valeur_chaine(noeud.right, constantes, alias_modules)
+        if gauche is not None and droite is not None:
+            return gauche + droite
+        return None
+    return None
+
+
+def _constantes_importees_par_nom(arbre: ast.AST, fichier: Path) -> dict[str, str]:
+    """Resout les constantes importees par `from .module import NOM [as alias]`."""
     constantes: dict[str, str] = {}
     for noeud in ast.iter_child_nodes(arbre):
-        if (
-            isinstance(noeud, ast.Assign)
-            and len(noeud.targets) == 1
-            and isinstance(noeud.targets[0], ast.Name)
-            and isinstance(noeud.value, ast.Constant)
-            and isinstance(noeud.value.value, str)
-        ):
-            constantes[noeud.targets[0].id] = noeud.value.value
+        if not isinstance(noeud, ast.ImportFrom) or noeud.module is None or not noeud.level:
+            continue
+        base = fichier.parent
+        for _ in range(noeud.level - 1):
+            base = base.parent
+        chemin_module = base / f"{noeud.module.replace('.', '/')}.py"
+        constantes_module = _charger_constantes_module(chemin_module)
+        for alias in noeud.names:
+            valeur = constantes_module.get(alias.name)
+            if valeur is not None:
+                constantes[alias.asname or alias.name] = valeur
     return constantes
 
 
-def extraire_appels_a_message(source: str) -> list[tuple[int, str | None, bool]]:
-    """Extrait (ligne, message_resolu_ou_None, est_fstring) de chaque HTTPException(...)/Refus(...)/RefusDeRole(...)
-    d'un code source Python. Le message est resolu s'il est litteral ou une constante de module ; None sinon
-    (attribut comme exc.message, ou expression non resolue)."""
+def _constantes_chaines_de_module(
+    arbre: ast.AST, fichier: Path, constantes_initiales: dict[str, str] | None = None
+) -> dict[str, str]:
+    """Constantes de module (NOM = litteral, constante importee ou concatenation resolvable), dans l'ordre du
+    fichier, utilisees pour resoudre un message passe par son nom ou une concatenation."""
+    constantes: dict[str, str] = dict(constantes_initiales or {})
+    alias_modules = _alias_modules_importes(arbre, fichier)
+    for noeud in ast.iter_child_nodes(arbre):
+        if isinstance(noeud, ast.Assign) and len(noeud.targets) == 1 and isinstance(noeud.targets[0], ast.Name):
+            valeur = _resoudre_valeur_chaine(noeud.value, constantes, alias_modules)
+            if valeur is not None:
+                constantes[noeud.targets[0].id] = valeur
+    return constantes
+
+
+@functools.lru_cache(maxsize=None)
+def _charger_constantes_module(chemin_module: Path) -> dict[str, str]:
+    """Charge (et met en cache) les constantes chaine d'un module de app/, pour resoudre module.CONSTANTE."""
+    if not chemin_module.is_file():
+        return {}
+    arbre = ast.parse(chemin_module.read_text(encoding="utf-8"))
+    constantes_importees = _constantes_importees_par_nom(arbre, chemin_module)
+    return _constantes_chaines_de_module(arbre, chemin_module, constantes_importees)
+
+
+def _squelette_fstring(noeud: ast.JoinedStr) -> str:
+    """Squelette textuel d'une f-string : parties litterales conservees, chaque valeur dynamique remplacee par
+    "{}". Stable tant que le texte autour des valeurs ne change pas ; insensible au numero de ligne."""
+    morceaux: list[str] = []
+    for valeur in noeud.values:
+        if isinstance(valeur, ast.Constant):
+            morceaux.append(valeur.value)
+        elif isinstance(valeur, ast.FormattedValue):
+            morceaux.append("{}")
+    return "".join(morceaux)
+
+
+def _candidats_fstring(noeud: ast.JoinedStr) -> list[str]:
+    """Rend la f-string en remplacant chaque valeur dynamique par un echantillon ("0" ou "x"), pour toutes les
+    combinaisons (bornees), afin de confronter le resultat a un MOTIFS existant sans executer le code."""
+    champs = [v for v in noeud.values if isinstance(v, ast.FormattedValue)]
+    if not champs:
+        return [_squelette_fstring(noeud)]
+    echantillons = _ECHANTILLONS_FSTRING if len(champs) <= _MAX_CHAMPS_FSTRING_COMBINES else _ECHANTILLONS_FSTRING[:1]
+    candidats: list[str] = []
+    for combinaison in itertools.product(echantillons, repeat=len(champs)):
+        it = iter(combinaison)
+        morceaux = [next(it) if isinstance(v, ast.FormattedValue) else v.value for v in noeud.values]
+        candidats.append("".join(morceaux))
+    return candidats
+
+
+def _resoudre_fstring(noeud: ast.JoinedStr) -> str | None:
+    """Renvoie un exemple rendu de la f-string reconnu par le registre (CODES ou MOTIFS), ou None si aucun
+    echantillon ne correspond : la f-string reste alors signalee comme non couverte (critere 1 du lot L16b2)."""
+    for candidat in _candidats_fstring(noeud):
+        if code_pour_message(candidat) is not None:
+            return candidat
+    return None
+
+
+def _raison_non_resolu(noeud: ast.AST) -> str:
+    """Decrit pourquoi un message dynamique ne peut pas etre resolu statiquement, pour la liste d'attente
+    nominative (critere 2 du lot L16b2) plutot que de l'ignorer silencieusement."""
+    if isinstance(noeud, ast.BinOp) and isinstance(noeud.op, ast.Mod):
+        return "formatage %"
+    if isinstance(noeud, ast.BinOp) and isinstance(noeud.op, ast.Add):
+        return "concatenation partielle (valeur dynamique)"
+    if isinstance(noeud, ast.Call):
+        fn = noeud.func
+        if isinstance(fn, ast.Attribute) and fn.attr == "format":
+            return "methode .format"
+        if isinstance(fn, ast.Name) and fn.id == "str":
+            return "conversion str(...)"
+        return "appel de fonction"
+    if isinstance(noeud, ast.Attribute):
+        return "attribut dynamique (ex. exc.motif)"
+    if isinstance(noeud, ast.Name):
+        return "variable non resolue"
+    return "expression non litterale"
+
+
+def extraire_appels_a_message(
+    source: str, fichier: Path
+) -> list[tuple[int, str | None, bool, str | None, str | None]]:
+    """Extrait (ligne, message_resolu, est_fstring_non_couverte, raison_non_resolu, squelette_fstring) de chaque
+    HTTPException(...)/Refus(...)/RefusDeRole(...) d'un code source Python. Le message est resolu s'il est
+    litteral, une constante de module (locale ou importee), une concatenation de valeurs resolvables, ou une
+    f-string dont un echantillon correspond a un MOTIFS. `raison_non_resolu` documente pourquoi une expression
+    dynamique (str(exc), exc.attribut, %, .format, variable non resolue) n'a pas pu etre resolue."""
     arbre = ast.parse(source)
-    constantes = _constantes_chaines_de_module(arbre)
-    resultats: list[tuple[int, str | None, bool]] = []
+    alias_modules = _alias_modules_importes(arbre, fichier)
+    constantes = _constantes_chaines_de_module(arbre, fichier, _constantes_importees_par_nom(arbre, fichier))
+    resultats: list[tuple[int, str | None, bool, str | None, str | None]] = []
     for noeud in ast.walk(arbre):
         if not isinstance(noeud, ast.Call):
             continue
@@ -189,22 +332,29 @@ def extraire_appels_a_message(source: str) -> list[tuple[int, str | None, bool]]
         if detail is None:
             continue
         if isinstance(detail, ast.JoinedStr):
-            resultats.append((noeud.lineno, None, True))
-        elif isinstance(detail, ast.Constant) and isinstance(detail.value, str):
-            resultats.append((noeud.lineno, detail.value, False))
-        elif isinstance(detail, ast.Name) and detail.id in constantes:
-            resultats.append((noeud.lineno, constantes[detail.id], False))
-    return sorted(resultats)
+            squelette = _squelette_fstring(detail)
+            resolu = _resoudre_fstring(detail)
+            resultats.append((noeud.lineno, resolu, resolu is None, None, squelette))
+            continue
+        valeur = _resoudre_valeur_chaine(detail, constantes, alias_modules)
+        if valeur is not None:
+            resultats.append((noeud.lineno, valeur, False, None, None))
+        else:
+            resultats.append((noeud.lineno, None, False, _raison_non_resolu(detail), None))
+    resultats.sort(key=lambda t: t[0])
+    return resultats
 
 
-def extraire_appels_a_message_hors_v1(dossier_app: Path) -> list[tuple[str, int, str | None, bool]]:
-    """Parcourt backend/app (hors routers/api_v1.py) et liste (chemin_relatif, ligne, message, est_fstring)
-    pour chaque HTTPException(...)/Refus(...)/RefusDeRole(...) dont le message a pu etre resolu, ou est une f-string."""
-    resultats: list[tuple[str, int, str | None, bool]] = []
+def extraire_appels_a_message_hors_v1(dossier_app: Path) -> list[OccurrenceMessage]:
+    """Parcourt backend/app (hors routers/api_v1.py) et liste une OccurrenceMessage par HTTPException(...)/
+    Refus(...)/RefusDeRole(...)."""
+    resultats: list[OccurrenceMessage] = []
     for fichier in sorted(dossier_app.rglob("*.py")):
         relatif = fichier.relative_to(dossier_app).as_posix()
         if relatif in FICHIERS_EXCLUS_AST:
             continue
-        for ligne, message, est_fstring in extraire_appels_a_message(fichier.read_text(encoding="utf-8")):
-            resultats.append((relatif, ligne, message, est_fstring))
+        for ligne, message, est_fstring, raison, squelette in extraire_appels_a_message(
+            fichier.read_text(encoding="utf-8"), fichier
+        ):
+            resultats.append(OccurrenceMessage(relatif, ligne, message, est_fstring, raison, squelette))
     return resultats
