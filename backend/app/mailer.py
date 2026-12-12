@@ -52,6 +52,14 @@ class MailError(Exception):
     """Echec d'envoi, avec un message sans donnee sensible (ni mot de passe ni contenu)."""
 
 
+_CONTROLE_PARAM_RE = re.compile(r"[\r\n\x00\u2028\u2029]+")
+
+
+def echapper_parametre(valeur: str) -> str:
+    """Neutralise les sauts de ligne et octets nuls dans un parametre injecte dans un e-mail texte brut."""
+    return _CONTROLE_PARAM_RE.sub(" ", valeur)
+
+
 def valid_address(value: str | None) -> bool:
     return bool(value) and len(value) <= 254 and ADDR_RE.match(value) is not None
 

@@ -27,6 +27,8 @@ from .. import appsettings, mailer, netguard, reminders
 from ..audit import audit
 from ..auth import require_roles
 from ..db import get_session
+from ..i18n import tr
+from ..langue import LANGUE_DEFAUT, langue_instance
 from ..mailer import MailError
 from ..models import Account
 
@@ -133,10 +135,12 @@ def _fail(exc: MailError) -> HTTPException:
     return HTTPException(502, str(exc))
 
 
-def envoyer_test(cfg, destinataire: str) -> None:
+def envoyer_test(cfg, destinataire: str, langue: str = LANGUE_DEFAUT) -> None:
     """Message de test (ecran E-mails et /v1). MailError si l'envoi echoue."""
-    mailer.send(cfg, [destinataire], "[Kikan] Message de test",
-                "Bonjour,\n\nCe message confirme que Kikan peut envoyer des e-mails via %s:%d.\n" % (cfg.hote, cfg.port))
+    sujet = tr("mails_securite.test.sujet", langue)
+    corps = tr("mails_securite.test.corps", langue, echappement=mailer.echapper_parametre,
+               hote=cfg.hote, port=cfg.port)
+    mailer.send(cfg, [destinataire], sujet, corps)
 
 
 @router.post("/test")
@@ -147,7 +151,7 @@ def send_test(session: Session = Depends(get_session), admin: Account = Depends(
     if not mailer.valid_address(to):
         raise HTTPException(400, "Renseignez l'e-mail de votre compte (page Comptes) ou l'adresse de liste")
     try:
-        envoyer_test(cfg, to)
+        envoyer_test(cfg, to, langue_instance(session))
     except MailError as exc:
         audit(admin.username, "mail_test", status=502, detail="echec")
         raise _fail(exc) from exc

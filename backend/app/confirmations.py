@@ -1337,22 +1337,22 @@ def refuser(session: Session, conf_id: str, account: Account, *, signaler: bool,
 def alerter_signalement(conf_id: str, username: str, jeton: str, operation: str) -> bool:
     """E-mail a l'informatique (comptes informatique et adresse de liste) : aucune donnee de salarie ; tache de fond."""
     from .db import engine_annexe   # import tardif : la configuration (secret) n'est pas exigee par les tests unitaires
+    from .i18n import tr
+    from .langue import LANGUE_DEFAUT, langue_instance
     from .reminders import report_recipients
     try:
         # Tache de fond : la requete tient encore sa connexion. Lecture courte sur le pool annexe, envoi SMTP sans connexion.
         with Session(engine_annexe) as session:
             cfg = mailer.load_config(session)
             destinataires = report_recipients(session, cfg) if cfg.actif and cfg.pret else []
+            langue = langue_instance(session) if destinataires else LANGUE_DEFAUT
         if not destinataires:
             return False
-        corps = "\n".join([
-            f"Le compte {username} a refusé une action proposée par l'assistant \"{jeton}\" en indiquant ne pas l'avoir demandée.",
-            f"Confirmation {regles.numero(conf_id)}, opération {operation}. Rien n'a été écrit.",
-            "Signe possible d'une consigne injectée dans l'assistant : vérifier le journal d'audit (confirmation_signalee) "
-            "et, si besoin, révoquer le jeton dans Paramétrage > Intégrations.",
-            "", "Cet e-mail ne contient aucune donnée de salarié."])
+        sujet = tr("mails_securite.assistant_signalement.sujet", langue)
+        corps = tr("mails_securite.assistant_signalement.corps", langue, echappement=mailer.echapper_parametre,
+                   username=username, jeton=jeton, numero=regles.numero(conf_id), operation=operation)
         for adresse in destinataires:
-            mailer.send(cfg, [adresse], "[Kikan] Action d'assistant signalée", corps)
+            mailer.send(cfg, [adresse], sujet, corps)
         return True
     except Exception as exc:  # noqa: BLE001  (une alerte en echec ne change pas le refus, deja trace)
         log.warning("Alerte de confirmation signalee non envoyee : %s", type(exc).__name__)
