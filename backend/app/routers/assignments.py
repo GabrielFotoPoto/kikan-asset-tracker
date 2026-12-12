@@ -562,7 +562,9 @@ def get_document(assignment_id: int, type: str = Query("remise", pattern="^(remi
     try:
         data, sig = remise_service.document_scelle(session, assignment_id, type)
     except Refus as exc:
-        raise HTTPException(exc.code, exc.message) from exc
+        if exc.code == 404:
+            raise HTTPException(404, remise_service.DOCUMENT_INTROUVABLE) from exc
+        raise HTTPException(500, remise_service.DOCUMENT_ALTERE) from exc
     # Nom propose au telechargement : celui du fichier range (AAAA_MM_JJ_NOM_PRENOM_ACR_NNN.pdf), sinon l'ancien nom.
     stored = sig.ged_reference.rsplit("/", 1)[-1]
     filename = stored if re.fullmatch(r"[A-Za-z0-9_.\-]+\.pdf", stored) else f"{type}_{assignment_id}.pdf"
