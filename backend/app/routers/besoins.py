@@ -119,7 +119,7 @@ def known_type(session: Session, nom: str) -> str:
     try:
         return besoins_service.categorie_active(session, nom)
     except besoins_service.BesoinInvalide as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, besoins_service.CATEGORIE_INCONNUE) from exc
 
 
 def known_gamme(session: Session, type_: str, gamme: str | None) -> str | None:
@@ -127,7 +127,7 @@ def known_gamme(session: Session, type_: str, gamme: str | None) -> str | None:
     try:
         return besoins_service.gamme_de(session, type_, gamme)
     except besoins_service.BesoinInvalide as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, besoins_service.GAMME_INCONNUE) from exc
 
 
 def _out(session: Session, b: Besoin, users: dict[int, User] | None = None) -> dict:
@@ -229,7 +229,9 @@ def create_besoin(data: BesoinIn, session: Session = Depends(get_session), scope
         b = besoins_service.creer(session, user, categorie=data.type, gamme=data.gamme, quantite=data.quantite,
                                   commentaire=data.commentaire, date_souhaitee=data.date_souhaitee, cree_par=account.username)
     except besoins_service.BesoinInvalide as exc:
-        raise HTTPException(400, str(exc)) from exc
+        if str(exc) == besoins_service.CATEGORIE_INCONNUE:
+            raise HTTPException(400, besoins_service.CATEGORIE_INCONNUE) from exc
+        raise HTTPException(400, besoins_service.GAMME_INCONNUE) from exc
     session.commit()
     session.refresh(b)
     audit(account.username, "besoin_cree", target=str(b.id), detail=f"salarie {user.id}")

@@ -51,15 +51,33 @@ _VERROU_LANGUE = 4_100_004
 
 
 def _verifier_admin(profil: str, scope: Scope, *, lecture: bool = False) -> None:
-    if lecture:
-        if profil not in (regles.PROFIL_OUTIL, *regles.PROFILS_ADMIN):
-            raise arrivees.RefusDeRole(403, regles.ECRITURE_HUMAINE)
-        if not scope.globale:
-            raise arrivees.RefusDeRole(403, regles.PORTEE_GLOBALE_REQUISE)
-        return
-    refus = regles.refus_admin(profil, portee_globale=bool(scope.globale))
-    if refus:
-        raise arrivees.RefusDeRole(refus[0], refus[1])
+    autorises = (regles.PROFIL_OUTIL, *regles.PROFILS_ADMIN) if lecture else regles.PROFILS_ADMIN
+    if profil not in autorises:
+        raise arrivees.RefusDeRole(403, regles.ECRITURE_HUMAINE)
+    if not scope.globale:
+        raise arrivees.RefusDeRole(403, regles.PORTEE_GLOBALE_REQUISE)
+
+
+def _sanitizer_logo(image: str) -> tuple[bytes, dict]:
+    try:
+        return pdf_template.sanitize_logo(image)
+    except pdf_template.LogoError as exc:
+        msg = str(exc)
+        if msg == "Image trop volumineuse (300 Ko maximum)":
+            raise arrivees.Refus(422, "Image trop volumineuse (300 Ko maximum)") from exc
+        if msg == "Format attendu : PNG ou JPEG":
+            raise arrivees.Refus(422, "Format attendu : PNG ou JPEG") from exc
+        if msg == "Image illisible":
+            raise arrivees.Refus(422, "Image illisible") from exc
+        if msg == "Dimensions trop petites":
+            raise arrivees.Refus(422, "Dimensions trop petites") from exc
+        if msg == "Image trop volumineuse après traitement":
+            raise arrivees.Refus(422, "Image trop volumineuse après traitement") from exc
+        if msg == f"Dimensions trop grandes (maximum {pdf_template.MAX_W} x {pdf_template.MAX_H} pixels)":
+            raise arrivees.Refus(
+                422, f"Dimensions trop grandes (maximum {pdf_template.MAX_W} x {pdf_template.MAX_H} pixels)"
+            ) from exc
+        raise arrivees.Refus(422, "Image illisible") from exc  # fallback 422 sans exposer str(exc)
 
 
 def _verifier_ecriture_charte(profil: str) -> None:
@@ -114,10 +132,7 @@ def definir_icone(session: Session, scope: Scope, image: str, *,
     _verrouiller_reglages(session, _VERROU_ICONE, (ICON_KEY,))
     courante = icon_bytes(session)
     sha_avant = hashlib.sha256(courante).hexdigest() if courante else None
-    try:
-        png, meta = pdf_template.sanitize_logo(image)
-    except pdf_template.LogoError as exc:
-        raise arrivees.Refus(422, str(exc)) from exc
+    png, meta = _sanitizer_logo(image)
     if sha_avant == meta["sha256"]:
         return {"resultat": INCHANGE, "id": 0, **meta, "etat": empreinte_etat({"icone_sha256": sha_avant})}
     _set_setting(session, ICON_KEY, base64.b64encode(png).decode("ascii"))
@@ -220,10 +235,7 @@ def definir_logo_pdf(session: Session, scope: Scope, image: str, *,
     _verrouiller_reglages(session, _VERROU_MODELE_PDF, (pdf_template.LOGO_KEY,))
     courant = pdf_template.load_template(session)["logo"]
     sha_avant = hashlib.sha256(courant).hexdigest() if courant else None
-    try:
-        png, meta = pdf_template.sanitize_logo(image)
-    except pdf_template.LogoError as exc:
-        raise arrivees.Refus(422, str(exc)) from exc
+    png, meta = _sanitizer_logo(image)
     if sha_avant == meta["sha256"]:
         return {"resultat": INCHANGE, "id": 0, **meta, "etat": empreinte_etat({"logo_sha256": sha_avant})}
     _set_setting(session, pdf_template.LOGO_KEY, base64.b64encode(png).decode("ascii"))
