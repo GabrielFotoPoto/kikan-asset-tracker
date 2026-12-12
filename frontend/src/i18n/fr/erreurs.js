@@ -430,4 +430,21 @@ export default {
   "erreurs.code.rgpd_conservation_stats_inferieure": "La durée de conservation des statistiques de tickets ne peut pas être inférieure à celle des tickets clos",
   "erreurs.code.rgpd_audit_conservation_illimitee": "La conservation du journal d'audit est illimitée (0) : aucune purge possible",
   "erreurs.code.rgpd_quarantaine_non_restaurable": "Les pièces jointes en quarantaine ne peuvent pas être restaurées",
+
+  // L16f
+  "erreurs.code.element_deja_present": "Cet élément existe déjà",
+  "erreurs.code.ticket_cloture_auto_hors_bornes": "Délai de clôture automatique hors bornes",
+  "erreurs.code.ticket_delai_cible_hors_bornes": "Délai cible hors bornes (1 à 720 h)",
+  "erreurs.code.pj_taille_max_hors_bornes": "Taille maximale des pièces jointes hors bornes",
+  "erreurs.code.pj_plafond_global_hors_bornes": "Plafond global des pièces jointes hors bornes",
+  "erreurs.code.langue_inconnue": "Langue inconnue : fr ou en",
+  "erreurs.code.modele_pdf_champ_trop_long": "Champ du modèle PDF trop long",
+  "erreurs.code.charte_stockage_inaccessible": "Charte inaccessible sur le stockage",
+  "erreurs.code.charte_source_reservee_informatique": "Le fichier d'origine est réservé à un assistant informatique (utilisez /fichier pour le PDF normalisé)",
+  "erreurs.code.fichier_stockage_inaccessible": "Fichier inaccessible sur le stockage",
+  "erreurs.code.charte_fichier_trop_volumineux": "Fichier trop volumineux",
+  "erreurs.code.fichier_base64_invalide": "Fichier illisible (base64 invalide)",
+  "erreurs.code.nom_fichier_requis": "Nom de fichier requis",
+  "erreurs.code.charte_depot_impossible": "Dépôt de la charte impossible",
+  "erreurs.code.mail_destinataire_compte_requis": "Renseignez l'e-mail de votre compte (page Comptes) : l'e-mail de test part à cette adresse",
 };

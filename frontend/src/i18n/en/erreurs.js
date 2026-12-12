@@ -430,4 +430,21 @@ export default {
   "erreurs.code.rgpd_conservation_stats_inferieure": "The retention period for ticket statistics cannot be shorter than for closed tickets",
   "erreurs.code.rgpd_audit_conservation_illimitee": "Audit log retention is unlimited (0): no purge possible",
   "erreurs.code.rgpd_quarantaine_non_restaurable": "Quarantined attachments cannot be restored",
+
+  // L16f
+  "erreurs.code.element_deja_present": "This item already exists",
+  "erreurs.code.ticket_cloture_auto_hors_bornes": "Auto-closure delay is out of range",
+  "erreurs.code.ticket_delai_cible_hors_bornes": "Target response time is out of range (1 to 720 h)",
+  "erreurs.code.pj_taille_max_hors_bornes": "Maximum attachment size is out of range",
+  "erreurs.code.pj_plafond_global_hors_bornes": "Global attachment storage limit is out of range",
+  "erreurs.code.langue_inconnue": "Unknown language: fr or en",
+  "erreurs.code.modele_pdf_champ_trop_long": "PDF template field is too long",
+  "erreurs.code.charte_stockage_inaccessible": "Policy unavailable in storage",
+  "erreurs.code.charte_source_reservee_informatique": "The original file is restricted to an IT assistant (use /fichier for the normalised PDF)",
+  "erreurs.code.fichier_stockage_inaccessible": "File unavailable in storage",
+  "erreurs.code.charte_fichier_trop_volumineux": "File is too large",
+  "erreurs.code.fichier_base64_invalide": "Unreadable file (invalid base64)",
+  "erreurs.code.nom_fichier_requis": "Filename required",
+  "erreurs.code.charte_depot_impossible": "Cannot upload policy",
+  "erreurs.code.mail_destinataire_compte_requis": "Enter your account's email address (Accounts page): the test email is sent to this address",
 };
