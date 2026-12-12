@@ -22,6 +22,12 @@ CODES: dict[str, str] = {
     "Poste introuvable": "poste_introuvable",
     "Demande introuvable": "demande_introuvable",
     "Compte informatique requis": "droits_insuffisants",
+    # L16h1 : refus_admin (parametrage_regles) - 403 neutres
+    (
+        "Le paramétrage est réservé à l'informatique : dans l'interface, ou par un assistant dont la personne "
+        "valide la demande"
+    ): "droits_insuffisants",
+    "Le paramétrage global exige un jeton de portée globale": "droits_insuffisants",
     "Fournissez un fichier ou un texte CSV (pas les deux)": "postes_import_source_requise",
     "Le fichier a changé depuis la simulation": "postes_import_fichier_modifie",
 }
@@ -29,7 +35,7 @@ CODES: dict[str, str] = {
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(
-            r"^Caractères invisibles ou de contrôle refusés dans le CSV : ligne \d+, caractère U\+[0-9A-F]{4,}$"
+            r"^Caractères invisibles ou de contrôle refusés dans le CSV : ligne \d+, caractère U\+[0-9A-F]+$"
         ),
         "postes_import_caracteres_invisibles",
     ),
