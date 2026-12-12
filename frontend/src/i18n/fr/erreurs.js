@@ -307,6 +307,16 @@ export default {
   // Previsions de renouvellement (previsions.py)
   "erreurs.code.previsions_periode_trop_longue": "La période ne peut pas dépasser 60 mois",
 
+  // Report d'echeance de renouvellement (renouvellements.py, echeance_regles.py, lot L16b)
+  "erreurs.code.materiel_plus_a_renouveler": "Ce matériel n'est plus à renouveler (rendu ou réformé)",
+  "erreurs.code.echeance_dans_le_passe": "La nouvelle échéance ne peut pas être dans le passé",
+  "erreurs.code.echeance_trop_loin": "La nouvelle échéance ne peut pas dépasser 5 ans",
+  "erreurs.code.echeance_deja_celle_du_materiel": "Cette échéance est déjà celle du matériel",
+
+  // Acces applicatifs d'un salarie (user_apps.py, acces_regles.py, lot L16b)
+  "erreurs.code.acces_introuvable": "Accès introuvable",
+  "erreurs.code.acces_salarie_sorti": "Ce salarié est sorti : aucun accès ne peut lui être accordé",
+
   // Departs et restitutions (lifecycle.py)
   "erreurs.code.utilisateur_introuvable": "Utilisateur introuvable",
   "erreurs.code.restitution_aucun_materiel": "Aucun matériel à restituer pour ce salarié",

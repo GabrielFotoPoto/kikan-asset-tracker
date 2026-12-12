@@ -307,6 +307,16 @@ export default {
   // Renewal forecasts (previsions.py)
   "erreurs.code.previsions_periode_trop_longue": "The period cannot exceed 60 months",
 
+  // Renewal due date deferral (renouvellements.py, echeance_regles.py, batch L16b)
+  "erreurs.code.materiel_plus_a_renouveler": "This equipment is no longer due for renewal (returned or decommissioned)",
+  "erreurs.code.echeance_dans_le_passe": "The new due date cannot be in the past",
+  "erreurs.code.echeance_trop_loin": "The new due date cannot exceed 5 years",
+  "erreurs.code.echeance_deja_celle_du_materiel": "This is already the equipment's due date",
+
+  // Employee application access (user_apps.py, acces_regles.py, batch L16b)
+  "erreurs.code.acces_introuvable": "Access not found",
+  "erreurs.code.acces_salarie_sorti": "This employee has left: no access can be granted to them",
+
   // Departures and returns (lifecycle.py)
   "erreurs.code.utilisateur_introuvable": "Employee not found",
   "erreurs.code.restitution_aucun_materiel": "No equipment to return for this employee",
