@@ -20,9 +20,13 @@
 // Tests de la logique des parcours (arrivee et depart) et du fil d'Ariane : node --test frontend/src/parcours.test.js.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { texteTroncatureDeparts } from "./departs.js";
+import { LANGUE_DEFAUT, definirLangue, tn } from "./i18n.js";
 import { fil } from "./nav.js";
 import {
+  ETAT_LIBELLES,
   MOTIFS_NON_RESTITUTION,
+  QUI_LIBELLES,
   declencherAction,
   etapeEnRetard,
   formaterQuand,
@@ -32,6 +36,7 @@ import {
   resumeParcours,
   surtitreDepart,
 } from "./parcours.js";
+import { STATUTS_DEMANDE, messageChangementCode, resultatImport } from "./postes.js";
 
 const etapesDepartRh = [
   { cle: "depart", titre: "Départ déclaré", etat: "fait" },
@@ -159,4 +164,24 @@ test("étape en retard : jours de retard (rh, informatique) ou drapeau seul (lec
   assert.equal(etapeEnRetard({ en_retard: true }), true);
   assert.equal(etapeEnRetard({ detail: "2 matériels restants" }), false);
   assert.equal(etapeEnRetard(), false);
+});
+
+test("traduction anglaise (lot L8, parcours) : libelles, pluriels et modules JS", () => {
+  try {
+    definirLangue("en");
+    assert.equal(QUI_LIBELLES.informatique, "IT");
+    assert.equal(QUI_LIBELLES.rh, "HR");
+    assert.equal(ETAT_LIBELLES.fait, "done");
+    assert.equal(libelleMotif("vol"), "Reported stolen");
+    assert.equal(resumeParcours([], null, [], null).texte, "Journey completed");
+    assert.deepEqual(surtitreDepart({ date_sortie: "2026-12-15", service: "ZZ Ops" }), ["Scheduled departure on 15/12/2026", "ZZ Ops"]);
+    assert.match(texteTroncatureDeparts(50, 73), /^Showing the first 50 of 73/);
+    assert.match(messageChangementCode({ ancien: "A", nouveau: "B", salaries: 2 }), /2 linked employees will be updated/);
+    assert.equal(STATUTS_DEMANDE.en_attente, "pending");
+    assert.equal(resultatImport({ resultat: "ignore" }), "already exists, skipped");
+    assert.equal(tn("parcours.sorties.compteur", 0), "0 departures");
+    assert.equal(tn("parcours.sorties.compteur", 1), "1 departure");
+  } finally {
+    definirLangue(LANGUE_DEFAUT);
+  }
 });
