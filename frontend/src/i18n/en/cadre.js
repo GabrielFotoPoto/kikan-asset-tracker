@@ -213,4 +213,14 @@ export default {
   "cadre.compte.mdp_aide": "12 characters minimum.",
   "cadre.compte.mdp_confirmation": "Confirm password",
   "cadre.compte.mdp_succes": "Password changed. Your other open sessions have been closed.",
+
+  "cadre.pagination.sur.one": "of {n} {objet}",
+  "cadre.pagination.sur.other": "of {n} {objetPluriel}",
+  "cadre.pagination.resultat.one": "result",
+  "cadre.pagination.resultat.other": "results",
+  "cadre.pagination.lignes_par_page": "Rows per page",
+  "cadre.pagination.navigation": "Pagination",
+  "cadre.pagination.precedent": "Previous",
+  "cadre.pagination.suivant": "Next",
+  "cadre.pagination.page": "Page {n}",
 };
