@@ -86,11 +86,13 @@ test("chaque information essentielle de la liste blanche a un texte visible", ()
   // Users.jsx : sens de la colonne « Derniere activite Kikan » (date seule, sans contenu).
   assert.match(source("pages/Users.jsx"), /Dernière activité Kikan : la date du dernier événement, jamais son contenu\./);
 
-  // ParametresJetons.jsx : usage (assistant / outil) et mode (strict / souple) des jetons de la liste.
+  // ParametresJetons.jsx : usage (assistant / outil) et mode (strict / souple) des jetons de la liste (via i18n).
   const jetons = source("pages/ParametresJetons.jsx");
-  assert.match(jetons, /Usage : un assistant agit pour une personne connectée/);
-  assert.match(jetons, /Mode : strict refuse une valeur absente des listes,\s+souple l'ajoute\./);
+  const jetonsFr = source("i18n/fr/jetons.js");
+  assert.match(jetons, /t\("jetons\.liste\.aide_existants"\)/);
+  assert.match(jetonsFr, /Usage : un assistant agit pour une personne connectée/);
+  assert.match(jetonsFr, /Mode : strict refuse une valeur absente des listes,\s+souple l'ajoute\./);
 
   // AssistantNouveauJeton.jsx : libelle complet du droit sous le libelle court, dans « Personnaliser ».
-  assert.match(source("pages/AssistantNouveauJeton.jsx"), /\{court !== d\.libelle && <span className="k-aide">\{d\.libelle\}<\/span>\}/);
+  assert.match(source("pages/AssistantNouveauJeton.jsx"), /\{court !== libelle && <span className="k-aide">\{libelle\}<\/span>\}/);
 });

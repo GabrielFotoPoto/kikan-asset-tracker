@@ -24,6 +24,7 @@ import { Feedback } from "../components/Notifications.jsx";
 import { Empty, Loading } from "../components/State.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
+import { t } from "../i18n.js";
 import { identifiantMateriel, nomMateriel } from "../support.js";
 
 // Portail salarie, Mon materiel : materiel affecte au salarie, en lecture seule (cartes sur telephone) ; chaque ligne
@@ -39,15 +40,15 @@ export default function MonMateriel() {
   }, []);
 
   const colonnes = [
-    { cle: "nom", titre: "Matériel", rendu: (a) => <strong>{nomMateriel(a)}</strong> },
-    { cle: "type", titre: "Type", rendu: (a) => a.type || "-" },
-    { cle: "identifiant", titre: "Identifiant", rendu: (a) => <span className="k-id">{identifiantMateriel(a)}</span> },
-    { cle: "date_remise", titre: "Remis le", rendu: (a) => <span className="chiffres">{formaterDate(a.date_remise)}</span> },
+    { cle: "nom", titre: t("materiel.mon.col_materiel"), rendu: (a) => <strong>{nomMateriel(a)}</strong> },
+    { cle: "type", titre: t("materiel.mon.col_type"), rendu: (a) => a.type || "-" },
+    { cle: "identifiant", titre: t("materiel.mon.col_identifiant"), rendu: (a) => <span className="k-id">{identifiantMateriel(a)}</span> },
+    { cle: "date_remise", titre: t("materiel.mon.col_remis_le"), rendu: (a) => <span className="chiffres">{formaterDate(a.date_remise)}</span> },
     {
-      cle: "actions", titre: "Actions", classe: "k-actions", rendu: (a) => (
+      cle: "actions", titre: t("materiel.mon.col_actions"), classe: "k-actions", rendu: (a) => (
         <Link to={`/mes-tickets?nouveau=1&asset=${a.id}`} className="k-btn k-btn-secondaire k-btn-petit"
-              aria-label={`Signaler un problème : ${nomMateriel(a)} ${identifiantMateriel(a)}`}>
-          Signaler un problème
+              aria-label={t("materiel.mon.signaler_aria", { nom: nomMateriel(a), identifiant: identifiantMateriel(a) })}>
+          {t("materiel.mon.signaler")}
         </Link>
       ),
     },
@@ -55,14 +56,14 @@ export default function MonMateriel() {
 
   return (
     <div>
-      <h1>Mon matériel</h1>
-      <p className="k-intro">Le matériel qui vous est actuellement affecté, en lecture seule. Un problème ? Signalez-le depuis la ligne concernée.</p>
+      <h1>{t("materiel.mon.titre")}</h1>
+      <p className="k-intro">{t("materiel.mon.intro")}</p>
       <Feedback err={err} />
       <section className="card" aria-labelledby="titre-mon-materiel">
-        <h2 id="titre-mon-materiel">Matériel affecté</h2>
-        {items === null ? <Loading label="Chargement de votre matériel" />
-          : items.length === 0 ? <Empty title="Aucun matériel ne vous est affecté" hint="Le matériel qui vous sera remis apparaîtra ici." />
-          : <Tableau legende="Mon matériel" legendeMasquee colonnes={colonnes} lignes={items} empilable />}
+        <h2 id="titre-mon-materiel">{t("materiel.mon.section")}</h2>
+        {items === null ? <Loading label={t("materiel.mon.chargement")} />
+          : items.length === 0 ? <Empty title={t("materiel.mon.vide_titre")} hint={t("materiel.mon.vide_aide")} />
+          : <Tableau legende={t("materiel.mon.titre")} legendeMasquee colonnes={colonnes} lignes={items} empilable />}
       </section>
     </div>
   );

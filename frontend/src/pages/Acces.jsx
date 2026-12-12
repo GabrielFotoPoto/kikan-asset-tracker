@@ -30,6 +30,7 @@ import { useDialogueSuppression } from "../components/charte/DialogueSuppression
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
+import { t } from "../i18n.js";
 import { nomSalarie, tonDeClasse } from "../personnes.js";
 import { avertissementApplication, badgeEtatApplication, cleChoix, libellePeriode, libellePeriodeApplication } from "../revuePeriode.js";
 
@@ -41,7 +42,7 @@ function BadgeApplication({ etat }) {
   return <BadgeStatut ton={tonDeClasse(b.classe)}>{b.texte}</BadgeStatut>;
 }
 
-const echeanceTexte = (e) => (e ? formaterDate(e) : "dès maintenant");
+const echeanceTexte = (e) => (e ? formaterDate(e) : t("chartes.acces.des_maintenant"));
 
 // Acces applicatifs : acces d'un salarie (RH et informatique les modifient, lecture les consulte) et catalogue des
 // applications avec leur periode de revue (informatique).
@@ -89,7 +90,7 @@ export default function Acces() {
 
   // --- Catalogue des applications (informatique) ---
   const reloadApps = () => api.get("/applications").then(setApps);
-  const entiteNom = (id) => entites.find((e) => e.id === id)?.nom || "Toutes";
+  const entiteNom = (id) => entites.find((e) => e.id === id)?.nom || t("chartes.commun.toutes");
   const ouvrirAjout = () => { setAppEditing(null); setAppForm(VIDE); setErrFeuille(null); setFeuilleOuverte(true); };
   const ouvrirModification = (a) => {
     setAppEditing(a);
@@ -106,7 +107,7 @@ export default function Acces() {
     try {
       if (appEditing) await api.put(`/applications/${appEditing.id}`, payload);
       else await api.post("/applications", payload);
-      setMsg(`Application ${appForm.nom} ${appEditing ? "modifiée" : "ajoutée"}.`);
+      setMsg(t(appEditing ? "chartes.acces.msg_app_modifiee" : "chartes.acces.msg_app_ajoutee", { nom: appForm.nom }));
       fermerFeuille();
       await reloadApps();
     } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); } finally { setEnvoi(false); }
@@ -114,14 +115,14 @@ export default function Acces() {
   const supprimerApp = async (a) => {
     setErr(null); setMsg(null);
     const ok = await demanderSuppression({
-      quoi: "cette application",
+      quoi: t("chartes.acces.supp_quoi"),
       elements: [{ cle: a.id, libelle: a.nom }],
-      consequence: "Cette suppression est définitive. Une application qui porte encore des accès est refusée : désactivez-la plutôt.",
+      consequence: t("chartes.acces.supp_consequence"),
     });
     if (!ok) return;
     try {
       await api.del(`/applications/${a.id}`);
-      setMsg(`Application ${a.nom} supprimée.`);
+      setMsg(t("chartes.acces.msg_app_supprimee", { nom: a.nom }));
       await reloadApps();
     } catch (ex) { setErr(errorText(ex)); }
   };
@@ -149,42 +150,52 @@ export default function Acces() {
     const avant = vue.apercu[cleChoix(vue.periode_mois)];
     const apres = vue.apercu[cleChoix(choix)];
     const alerte = avertissementApplication(vue, choix);
-    const derniere = vue.derniere_revue ? `${vue.derniere_revue.titre}, clôturée le ${formaterDate(String(vue.derniere_revue.cloture_le).slice(0, 10))}` : "aucune";
+    const derniere = vue.derniere_revue
+      ? t("chartes.acces.derniere_revue", { titre: vue.derniere_revue.titre, date: formaterDate(String(vue.derniere_revue.cloture_le).slice(0, 10)) })
+      : t("chartes.commun.aucune");
     const saisie = { reference: "" };
     declencheur.focus();  // la boite rend le focus a l'element actif a son ouverture
     const ok = await confirm({
-      title: `Période de revue de ${a.nom} : ${libellePeriodeApplication(vue.periode_mois, vue.periode_globale)} -> ${libellePeriodeApplication(choix, vue.periode_globale)} ?`,
+      title: t("chartes.acces.confirm_periode_titre", {
+        nom: a.nom,
+        avant: libellePeriodeApplication(vue.periode_mois, vue.periode_globale),
+        apres: libellePeriodeApplication(choix, vue.periode_globale),
+      }),
       message: (
         <ul className="k-liste-puces muted">
-          <li>Période propre : l'échéance part de la dernière revue clôturée qui couvrait cette application pour toutes les entités ({derniere}).</li>
-          <li>Une application à période propre sort du cycle global : une revue complète n'a plus besoin de la cocher.</li>
-          <li>Globale : l'application suit la période réglée dans Paramétrage et la revue complète.</li>
+          <li>{t("chartes.acces.confirm_periode_1", { derniere })}</li>
+          <li>{t("chartes.acces.confirm_periode_2")}</li>
+          <li>{t("chartes.acces.confirm_periode_3")}</li>
         </ul>
       ),
       details: (
         <div className="k-pile">
           <table className="k-tableau k-comparatif">
-            <caption className="visually-hidden">Avant et après le changement</caption>
-            <thead><tr><td /><th scope="col">Avant</th><th scope="col">Après</th></tr></thead>
+            <caption className="visually-hidden">{t("chartes.acces.comparatif_caption")}</caption>
+            <thead><tr><td /><th scope="col">{t("chartes.acces.avant")}</th><th scope="col">{t("chartes.acces.apres")}</th></tr></thead>
             <tbody>
-              <tr><th scope="row">Période</th><td>{libellePeriodeApplication(vue.periode_mois, vue.periode_globale)}</td><td>{libellePeriodeApplication(choix, vue.periode_globale)}</td></tr>
-              <tr><th scope="row">Prochaine échéance</th><td>{echeanceTexte(avant.echeance)}</td><td>{echeanceTexte(apres.echeance)}</td></tr>
-              <tr><th scope="row">État</th><td><BadgeApplication etat={avant} /></td><td><BadgeApplication etat={apres} /></td></tr>
+              <tr><th scope="row">{t("chartes.acces.periode")}</th><td>{libellePeriodeApplication(vue.periode_mois, vue.periode_globale)}</td><td>{libellePeriodeApplication(choix, vue.periode_globale)}</td></tr>
+              <tr><th scope="row">{t("chartes.acces.prochaine_echeance")}</th><td>{echeanceTexte(avant.echeance)}</td><td>{echeanceTexte(apres.echeance)}</td></tr>
+              <tr><th scope="row">{t("chartes.acces.etat")}</th><td><BadgeApplication etat={avant} /></td><td><BadgeApplication etat={apres} /></td></tr>
             </tbody>
           </table>
           {alerte && <p className={`k-encadre ${alerte.niveau === "err" ? "danger" : "attention"}`}>{alerte.texte}</p>}
-          <Champ libelle={`Référence de la décision SMSI (facultatif, ${vue.reference_max} caractères au plus)`} maxLength={vue.reference_max}
-                 placeholder="ex. PSSI v4, section 5.18" autoComplete="off" onChange={(e) => { saisie.reference = e.target.value; }}
-                 aide="N'indiquez pas de nom de personne. Cette référence est conservée dans le journal d'audit." />
+          <Champ libelle={t("chartes.acces.ref_smsi_libelle", { max: vue.reference_max })} maxLength={vue.reference_max}
+                 placeholder={t("chartes.acces.ref_smsi_placeholder")} autoComplete="off" onChange={(e) => { saisie.reference = e.target.value; }}
+                 aide={t("chartes.acces.ref_smsi_aide")} />
         </div>
       ),
-      confirmLabel: "Confirmer le changement",
+      confirmLabel: t("chartes.acces.confirmer_changement"),
       danger: alerte?.niveau === "err",
     });
     if (!ok) { oublierChoix(a.id); return; }
     try {
       const d = await api.put(`/parametres/revue-acces/applications/${a.id}`, { periode_mois: choix, periode_actuelle: vue.periode_mois, reference: saisie.reference.trim() || null });
-      setMsg(`Période de revue de ${a.nom} enregistrée : ${libellePeriodeApplication(d.periode_mois, d.periode_globale)}. Prochaine échéance : ${echeanceTexte(d.apercu[cleChoix(d.periode_mois)].echeance)}.`);
+      setMsg(t("chartes.acces.msg_periode_enregistree", {
+        nom: a.nom,
+        periode: libellePeriodeApplication(d.periode_mois, d.periode_globale),
+        echeance: echeanceTexte(d.apercu[cleChoix(d.periode_mois)].echeance),
+      }));
     } catch (e) { setErr(errorText(e)); } // 409 : valeur changee entre-temps, la liste rechargee montre la valeur a jour
     await reloadApps();
     oublierChoix(a.id);
@@ -198,56 +209,56 @@ export default function Acces() {
     const cur = state[a.id] || { acces: false, note: "" };
     try {
       await api.post(`/users/${userId}/applications`, { application_id: a.id, acces: !!cur.acces, note: cur.note || null });
-      setMsg(`Accès à ${a.nom} enregistré.`);
+      setMsg(t("chartes.acces.msg_acces_enregistre", { nom: a.nom }));
       await loadAcces(userId);
     } catch (e) { setErr(errorText(e)); }
   };
 
   const salarie = users.find((u) => String(u.id) === String(userId));
   const colonnesAcces = [
-    { cle: "nom", titre: "Application" },
+    { cle: "nom", titre: t("chartes.commun.application") },
     {
-      cle: "acces", titre: "Accès", rendu: (a) => (
-        <input type="checkbox" className="k-coche" aria-label={`Accès à ${a.nom}`} checked={!!state[a.id]?.acces} disabled={!writable}
+      cle: "acces", titre: t("chartes.acces.col_acces"), rendu: (a) => (
+        <input type="checkbox" className="k-coche" aria-label={t("chartes.acces.aria_acces", { nom: a.nom })} checked={!!state[a.id]?.acces} disabled={!writable}
                onChange={(e) => setField(a.id, "acces", e.target.checked)} />
       ),
     },
     {
-      cle: "note", titre: "Note (niveau)", rendu: (a) => (
-        <input className="k-saisie" aria-label={`Note (niveau) pour ${a.nom}`} value={state[a.id]?.note || ""} disabled={!writable}
-               placeholder="ex. admin, mêmes droits que..." onChange={(e) => setField(a.id, "note", e.target.value)} />
+      cle: "note", titre: t("chartes.acces.col_note"), rendu: (a) => (
+        <input className="k-saisie" aria-label={t("chartes.acces.aria_note", { nom: a.nom })} value={state[a.id]?.note || ""} disabled={!writable}
+               placeholder={t("chartes.acces.placeholder_note")} onChange={(e) => setField(a.id, "note", e.target.value)} />
       ),
     },
     ...(writable ? [{
-      cle: "enregistrer", titre: "Action", classe: "k-actions", rendu: (a) => (
-        <Bouton petit aria-label={`Enregistrer l'accès à ${a.nom}`} onClick={() => save(a)}>Enregistrer</Bouton>
+      cle: "enregistrer", titre: t("chartes.commun.action"), classe: "k-actions", rendu: (a) => (
+        <Bouton petit aria-label={t("chartes.acces.aria_enregistrer", { nom: a.nom })} onClick={() => save(a)}>{t("chartes.commun.enregistrer")}</Bouton>
       ),
     }] : []),
   ];
   const colonnesCatalogue = [
-    { cle: "nom", titre: "Application" },
-    { cle: "description", titre: "Description", rendu: (a) => a.description || "-" },
-    { cle: "entite", titre: "Entité", rendu: (a) => entiteNom(a.entite_id) },
-    { cle: "actif", titre: "État", rendu: (a) => <BadgeStatut ton={a.actif ? "ok" : "neutre"}>{a.actif ? "Active" : "Inactive"}</BadgeStatut> },
+    { cle: "nom", titre: t("chartes.commun.application") },
+    { cle: "description", titre: t("chartes.acces.col_description"), rendu: (a) => a.description || "-" },
+    { cle: "entite", titre: t("chartes.commun.entite"), rendu: (a) => entiteNom(a.entite_id) },
+    { cle: "actif", titre: t("chartes.acces.etat"), rendu: (a) => <BadgeStatut ton={a.actif ? "ok" : "neutre"}>{a.actif ? t("chartes.acces.active") : t("chartes.acces.inactive")}</BadgeStatut> },
     {
-      cle: "periode", titre: "Période de revue", rendu: (a) => (
+      cle: "periode", titre: t("chartes.acces.col_periode_revue"), rendu: (a) => (
         <div className="k-rangee">
-          <select className="k-saisie" aria-label={`Période de revue de ${a.nom}`}
+          <select className="k-saisie" aria-label={t("chartes.acces.aria_periode_revue", { nom: a.nom })}
                   value={periodesChoisies[a.id] ?? cleChoix(a.revue_periode_mois)} disabled={periodeGlobale === null}
                   onChange={(e) => { const valeur = e.target.value; setPeriodesChoisies((c) => ({ ...c, [a.id]: valeur })); }}>
-            <option value="globale">{periodeGlobale === null ? "Globale" : libellePeriodeApplication(null, periodeGlobale)}</option>
+            <option value="globale">{periodeGlobale === null ? t("chartes.acces.globale") : libellePeriodeApplication(null, periodeGlobale)}</option>
             {PERIODES.map((p) => <option key={p} value={String(p)}>{libellePeriodeApplication(p, periodeGlobale)}</option>)}
           </select>
-          <Bouton petit aria-label={`Appliquer la période de revue de ${a.nom}`} disabled={periodeGlobale === null}
-                  onClick={(e) => appliquerPeriode(a, periodesChoisies[a.id] ?? cleChoix(a.revue_periode_mois), e.currentTarget)}>Appliquer</Bouton>
+          <Bouton petit aria-label={t("chartes.acces.aria_appliquer_periode", { nom: a.nom })} disabled={periodeGlobale === null}
+                  onClick={(e) => appliquerPeriode(a, periodesChoisies[a.id] ?? cleChoix(a.revue_periode_mois), e.currentTarget)}>{t("chartes.acces.appliquer")}</Bouton>
         </div>
       ),
     },
     {
-      cle: "actions", titre: "Actions", classe: "k-actions", rendu: (a) => (
+      cle: "actions", titre: t("chartes.commun.actions"), classe: "k-actions", rendu: (a) => (
         <div className="k-rangee">
-          <Bouton petit aria-label={`Modifier l'application ${a.nom}`} onClick={() => ouvrirModification(a)}>Modifier…</Bouton>
-          <Bouton petit variante="danger-discret" aria-label={`Supprimer l'application ${a.nom}`} onClick={() => supprimerApp(a)}>Supprimer…</Bouton>
+          <Bouton petit aria-label={t("chartes.acces.aria_modifier_app", { nom: a.nom })} onClick={() => ouvrirModification(a)}>{t("chartes.commun.modifier")}</Bouton>
+          <Bouton petit variante="danger-discret" aria-label={t("chartes.acces.aria_supprimer_app", { nom: a.nom })} onClick={() => supprimerApp(a)}>{t("chartes.commun.supprimer")}</Bouton>
         </div>
       ),
     },
@@ -256,31 +267,30 @@ export default function Acces() {
   return (
     <div>
       <div className="k-entete-page">
-        <h1>Accès applicatifs</h1>
-        {isIT && <Bouton variante="principal" onClick={ouvrirAjout}>Ajouter une application…</Bouton>}
+        <h1>{t("chartes.acces.titre_page")}</h1>
+        {isIT && <Bouton variante="principal" onClick={ouvrirAjout}>{t("chartes.acces.ajouter_app_btn")}</Bouton>}
       </div>
       <Feedback err={err} msg={msg} />
 
       <section className="card k-pile" aria-labelledby="titre-acces-salarie">
-        <h2 id="titre-acces-salarie">Accès d'un salarié</h2>
-        <Champ libelle="Salarié" element="select" className="k-champ-moyen" value={userId} onChange={(e) => setUserId(e.target.value)}>
-          <option value="">Choisissez un salarié</option>
+        <h2 id="titre-acces-salarie">{t("chartes.acces.titre_acces_salarie")}</h2>
+        <Champ libelle={t("chartes.acces.salarie")} element="select" className="k-champ-moyen" value={userId} onChange={(e) => setUserId(e.target.value)}>
+          <option value="">{t("chartes.acces.choisir_salarie")}</option>
           {users.map((u) => <option key={u.id} value={u.id}>{nomSalarie(u)}</option>)}
         </Champ>
         {userId && (apps.length === 0
-          ? <p className="muted">Aucune application dans le catalogue.</p>
-          : <Tableau legende={`Applications de ${salarie ? nomSalarie(salarie) : "ce salarié"}`} colonnes={colonnesAcces} lignes={apps} empilable />)}
+          ? <p className="muted">{t("chartes.acces.aucune_app_catalogue")}</p>
+          : <Tableau legende={t("chartes.acces.legende_apps_salarie", { nom: salarie ? nomSalarie(salarie) : t("chartes.acces.ce_salarie") })} colonnes={colonnesAcces} lignes={apps} empilable />)}
       </section>
 
       {isIT && (
         <section className="card k-pile" aria-labelledby="titre-catalogue">
-          <h2 id="titre-catalogue">Catalogue des applications</h2>
-          {apps.length === 0 ? <p className="muted">Aucune application : ajoutez la première.</p> : (
+          <h2 id="titre-catalogue">{t("chartes.acces.titre_catalogue")}</h2>
+          {apps.length === 0 ? <p className="muted">{t("chartes.acces.aucune_app_ajouter")}</p> : (
             <>
-              <Tableau legende="Applications du catalogue" legendeMasquee colonnes={colonnesCatalogue} lignes={apps} empilable />
+              <Tableau legende={t("chartes.acces.legende_catalogue")} legendeMasquee colonnes={colonnesCatalogue} lignes={apps} empilable />
               <p className="k-aide">
-                « Globale » suit la période de revue réglée dans Paramétrage, Revue des accès{periodeGlobale ? ` (actuellement ${libellePeriode(periodeGlobale)})` : ""}.
-                Une période propre, plus courte ou plus longue, remplace la période globale pour cette application ; chaque changement est confirmé et tracé dans le journal d'audit.
+                {t("chartes.acces.aide_catalogue_1")}{periodeGlobale ? t("chartes.acces.aide_catalogue_actuelle", { periode: libellePeriode(periodeGlobale) }) : ""}{t("chartes.acces.aide_catalogue_2")}
               </p>
             </>
           )}
@@ -288,7 +298,7 @@ export default function Acces() {
       )}
 
       {isIT && (
-        <Feuille ouverte={feuilleOuverte} onFermer={fermerFeuille} titre={appEditing ? `Modifier l'application ${appEditing.nom}` : "Ajouter une application"}>
+        <Feuille ouverte={feuilleOuverte} onFermer={fermerFeuille} titre={appEditing ? t("chartes.acces.feuille_modifier", { nom: appEditing.nom }) : t("chartes.acces.feuille_ajouter")}>
           <FormulaireApplication form={appForm} setForm={setAppForm} editing={appEditing} entites={entites}
                                  erreur={errFeuille} envoi={envoi} onSubmit={enregistrerApp} onAnnuler={fermerFeuille} />
         </Feuille>
@@ -301,19 +311,19 @@ function FormulaireApplication({ form, setForm, editing, entites, erreur, envoi,
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   return (
     <form className="k-formulaire" onSubmit={onSubmit}>
-      <Champ libelle="Nom" value={form.nom} onChange={set("nom")} required />
-      <Champ libelle="Description" value={form.description} onChange={set("description")} />
-      <Champ libelle="Entité concernée" element="select" value={form.entite_id} onChange={set("entite_id")}>
-        <option value="">Toutes</option>
+      <Champ libelle={t("chartes.acces.champ_nom")} value={form.nom} onChange={set("nom")} required />
+      <Champ libelle={t("chartes.acces.col_description")} value={form.description} onChange={set("description")} />
+      <Champ libelle={t("chartes.acces.champ_entite_concernee")} element="select" value={form.entite_id} onChange={set("entite_id")}>
+        <option value="">{t("chartes.commun.toutes")}</option>
         {entites.map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}
       </Champ>
       <label className="k-case">
-        <input type="checkbox" checked={form.actif} onChange={(e) => setForm({ ...form, actif: e.target.checked })} />Active
+        <input type="checkbox" checked={form.actif} onChange={(e) => setForm({ ...form, actif: e.target.checked })} />{t("chartes.acces.active")}
       </label>
       {erreur && <p className="k-msg-erreur" role="alert">{`! ${erreur}`}</p>}
       <div className="k-rangee fin">
-        <Bouton onClick={onAnnuler}>Annuler</Bouton>
-        <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>{editing ? "Enregistrer" : "Ajouter"}</Bouton>
+        <Bouton onClick={onAnnuler}>{t("chartes.commun.annuler")}</Bouton>
+        <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>{editing ? t("chartes.commun.enregistrer") : t("chartes.commun.ajouter")}</Bouton>
       </div>
     </form>
   );

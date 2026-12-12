@@ -19,12 +19,15 @@
 
 // Ecran « Evenements sortants » du parametrage (lot P16b) : logique d'affichage pure, testee ici. L'ecran est en lecture
 // seule : il ne montre que l'etat renvoye par GET /webhooks/etat, jamais l'adresse complete ni le secret.
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import {
   MESSAGE_ECHEC_DESTINATAIRE, etatWebhooks, hoteLisible, instantLisible, libellesEvenements, messageErreurTest,
   peutTester, motifLisible, resultatTestLisible,
 } from "./evenementsSortants.js";
+
+afterEach(() => definirLangue(LANGUE_DEFAUT));
 
 test("etats : libelle et ton, un code inconnu reste lisible", () => {
   assert.deepEqual(etatWebhooks("normal"), { libelle: "Normal", ton: "ok" });
@@ -112,4 +115,13 @@ test("bouton de test : actif seulement quand l'envoi peut partir", () => {
 test("message de l'etat en echec : reprise puis abandon", () => {
   assert.match(MESSAGE_ECHEC_DESTINATAIRE, /ne répond pas/);
   assert.match(MESSAGE_ECHEC_DESTINATAIRE, /abandonnés/);
+});
+
+test("en anglais, etats, evenements et motifs des webhooks passent en anglais", () => {
+  definirLangue("en");
+  assert.deepEqual(etatWebhooks("en_echec"), { libelle: "Failing", ton: "danger" });
+  assert.deepEqual(libellesEvenements(["remise.signee"]), ["Handover signed"]);
+  assert.equal(instantLisible(null), "None");
+  assert.equal(motifLisible("timeout"), "timed out");
+  assert.equal(resultatTestLisible({ resultat: "ok", code_http: 200, duree_ms: 50 }), "Received (code 200, 50 ms)");
 });

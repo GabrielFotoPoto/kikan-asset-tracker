@@ -140,6 +140,13 @@ async function feuilleAjoutMateriel(page) {
   await page.getByRole("dialog", { name: "Ajouter du matériel" }).waitFor();
 }
 
+async function feuilleDuplicationMateriel(page) {
+  await inspecteurMateriel(page);
+  await page.getByRole("button", { name: "Dupliquer…" }).click();
+  await page.getByRole("dialog", { name: /^Dupliquer / }).waitFor();
+  await page.getByLabel("Nombre d'exemplaires").fill("3");
+}
+
 async function feuilleReport(page) {
   await page.getByRole("button", { name: "12 mois" }).click();
   await page.getByRole("button", { name: "Reporter…" }).first().click();
@@ -383,6 +390,7 @@ export const ECRANS = [
   // Domaine Parc (lot 5)
   { nom: "parc-materiel-inspecteur", chemin: "/materiel", preparer: inspecteurMateriel },
   { nom: "parc-materiel-feuille-ajout", chemin: "/materiel", preparer: feuilleAjoutMateriel },
+  { nom: "parc-materiel-feuille-duplication", chemin: "/materiel", preparer: feuilleDuplicationMateriel },
   { nom: "parc-renouvellements-feuille-report", chemin: "/materiel?vue=renouvellements", preparer: feuilleReport },
   { nom: "parc-besoins-320px", chemin: "/besoins", largeur: 320 },
   { nom: "parc-previsions-320px", chemin: "/materiel?vue=previsions", largeur: 320 },

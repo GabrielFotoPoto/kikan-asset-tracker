@@ -19,6 +19,7 @@
 
 import { useState } from "react";
 import { api, errorText, setSession } from "../api.js";
+import { t } from "../i18n.js";
 import { MessageErreur } from "../components/State.jsx";
 
 // Ecran affiche seul tant que le mot de passe est provisoire : rien d'autre n'est accessible avant.
@@ -33,7 +34,7 @@ export default function ForcePassword({ user, onDone, onLogout, deconnexion = fa
     e.preventDefault();
     if (deconnexion) return;
     setErr(null);
-    if (newPw !== confirm) { setErr("Les deux nouveaux mots de passe sont différents."); return; }
+    if (newPw !== confirm) { setErr(t("cadre.mdp_provisoire.erreur_differents")); return; }
     setBusy(true);
     try {
       const res = await api.post("/auth/change-password", { old_password: oldPw, new_password: newPw });
@@ -51,21 +52,21 @@ export default function ForcePassword({ user, onDone, onLogout, deconnexion = fa
       <form className="card login" onSubmit={submit}>
         <h1 className="login-titre">Kikan</h1>
         <p className="sans-marge-haut">
-          Bonjour <b>{user.username}</b>. Votre mot de passe est provisoire : choisissez-en un nouveau pour continuer.
+          {t("cadre.mdp_provisoire.bonjour")} <b>{user.username}</b>. {t("cadre.mdp_provisoire.invite")}
         </p>
         <MessageErreur>{err}</MessageErreur>
-        <label>Mot de passe provisoire
+        <label>{t("cadre.mdp_provisoire.actuel")}
           <input type="password" value={oldPw} autoComplete="current-password" onChange={(e) => setOldPw(e.target.value)} autoFocus required />
         </label>
-        <label>Nouveau mot de passe (12 caractères minimum)
+        <label>{t("cadre.mdp_provisoire.nouveau")}
           <input type="password" value={newPw} autoComplete="new-password" onChange={(e) => setNewPw(e.target.value)} minLength={12} required />
         </label>
-        <label>Confirmation
+        <label>{t("cadre.mdp_provisoire.confirmation")}
           <input type="password" value={confirm} autoComplete="new-password" onChange={(e) => setConfirm(e.target.value)} minLength={12} required />
         </label>
         <div className="row login-actions">
-          <button type="submit" disabled={busy || deconnexion}>{busy ? "Enregistrement..." : "Enregistrer et continuer"}</button>
-          <button type="button" className="ghost" onClick={onLogout} disabled={deconnexion} aria-busy={deconnexion || undefined}>Se déconnecter</button>
+          <button type="submit" disabled={busy || deconnexion}>{busy ? t("cadre.mdp_provisoire.enregistrement") : t("cadre.mdp_provisoire.enregistrer")}</button>
+          <button type="button" className="ghost" onClick={onLogout} disabled={deconnexion} aria-busy={deconnexion || undefined}>{t("cadre.app.se_deconnecter")}</button>
         </div>
       </form>
     </main>

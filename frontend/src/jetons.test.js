@@ -17,9 +17,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
+
+afterEach(() => definirLangue(LANGUE_DEFAUT));
 import {
   AIDE_ASSISTANT, AIDE_DUREE, AIDE_MODIFICATION, CATALOGUE_DROITS, CONVERSION_SANS_DROIT,
   DOMAINES_DROITS, DROITS_API, DROITS_PAR_DEFAUT, DUREE_MAX_JOURS, INTERDICTIONS_PERMANENTES,
@@ -352,5 +355,14 @@ describe("decisions non regressees : mode strict, usage, duree 365 j, hebergemen
       assert.doesNotMatch(src, /[\u2013\u2014]/, `tiret long interdit dans ${f}`);
       if (f.endsWith(".jsx")) assert.doesNotMatch(src, /\bstyle=/, `style en ligne interdit dans ${f}`);
     }
+  });
+
+  it("en anglais, les libelles des droits, profils et validations passent en anglais", () => {
+    definirLangue("en");
+    assert.equal(libelleDroits(["referentiels_lecture"]), "Read reference lists");
+    assert.equal(libelleDroit("users_ecriture", undefined, "assistant"), "Write employees (subject to human approval)");
+    assert.match(erreurEtapeJeton(formulaireInitialJeton(), 1), /3 to 60 characters/);
+    assert.equal(verifierPreparationJeton(formulaireInitialJeton()).mot, "Incomplete");
+    assert.equal(libelleReseau({ hebergement: "local", ips_autorisees: [] }), "local, any address");
   });
 });

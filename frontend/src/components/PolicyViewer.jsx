@@ -20,10 +20,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, fetchDataUrl } from "../api.js";
+import { t } from "../i18n.js";
 import Bouton from "./charte/Bouton.jsx";
 import { MessageErreur } from "./State.jsx";
 import {
-  MESSAGE_TRONQUE, PHRASE_AIDE, TITRE_BLOC, altPage, empreinteCourte, messagePage, messageStatut, repereTexte,
+  altPage, empreinteCourte, messagePage, messageStatut, messageTronque, phraseAide, repereTexte, titreBloc,
 } from "../texteCharte.js";
 
 // Affiche les pages d'une charte (images rendues par le serveur), page apres page, dans une zone defilable de hauteur bornee
@@ -78,20 +79,20 @@ export default function PolicyViewer({ policyId, nbPages }) {
 
   return (
     <>
-      <div className="k-visionneuse" tabIndex={0} role="region" aria-label="Pages de la charte, défilable">
+      <div className="k-visionneuse" tabIndex={0} role="region" aria-label={t("chartes.viewer.aria_pages")}>
         {pages.map((src, i) => (
           <img key={i} src={src} alt={altPage(i + 1, nbPages, texte)} className="k-visionneuse-page" />
         ))}
-        {pages.length < nbPages && !err && <p className="muted">Chargement des pages…</p>}
+        {pages.length < nbPages && !err && <p className="muted">{t("chartes.viewer.chargement_pages")}</p>}
         <MessageErreur>{err}</MessageErreur>
       </div>
       <details className="k-charte-texte-bloc" key={policyId} onToggle={auBasculement}>
-        <summary>{TITRE_BLOC}</summary>
-        {etatTexte === "chargement" && <p role="status" className="muted">Chargement du texte…</p>}
+        <summary>{titreBloc()}</summary>
+        {etatTexte === "chargement" && <p role="status" className="muted">{t("chartes.viewer.chargement_texte")}</p>}
         {etatTexte === "erreur" && (
           <div>
-            <MessageErreur>Le texte de la charte n'a pas pu être chargé.</MessageErreur>
-            <Bouton onClick={chargerTexte}>Réessayer</Bouton>
+            <MessageErreur>{t("chartes.viewer.erreur_texte")}</MessageErreur>
+            <Bouton onClick={chargerTexte}>{t("chartes.viewer.reessayer")}</Bouton>
           </div>
         )}
         {etatTexte === "ok" && texte && <TexteCharte texte={texte} nbPages={nbPages} />}
@@ -103,19 +104,19 @@ export default function PolicyViewer({ policyId, nbPages }) {
 function TexteCharte({ texte, nbPages }) {
   const remplacement = messageStatut(texte);
   return (
-    <div lang="fr">
-      <p className="muted">{PHRASE_AIDE}</p>
+    <div>
+      <p className="muted">{phraseAide()}</p>
       {remplacement && <p>{remplacement}</p>}
       {!remplacement && texte.pages.map((p) => (
         <div key={p.page}>
           <p className="k-charte-texte-repere">{repereTexte(p.page, nbPages)}</p>
           {messagePage(p)
             ? <p className="muted">{messagePage(p)}</p>
-            : <div className="k-texte-charte" tabIndex={0} role="region" aria-label={`Texte de la charte, page ${p.page}`}>{p.texte}</div>}
+            : <div className="k-texte-charte" lang="fr" tabIndex={0} role="region" aria-label={t("chartes.viewer.aria_texte_page", { page: p.page })}>{p.texte}</div>}
         </div>
       ))}
-      {!remplacement && texte.tronque && <p className="muted">{MESSAGE_TRONQUE}</p>}
-      {texte.sha256 && <p className="muted">Empreinte du document : {empreinteCourte(texte.sha256)}</p>}
+      {!remplacement && texte.tronque && <p className="muted">{messageTronque()}</p>}
+      {texte.sha256 && <p className="muted">{t("chartes.viewer.empreinte_doc", { empreinte: empreinteCourte(texte.sha256) })}</p>}
     </div>
   );
 }

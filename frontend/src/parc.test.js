@@ -19,15 +19,18 @@
 
 // Domaine Parc (lot 5 de la charte) : libelles et mises en forme, et absence de style en ligne dans ses ecrans
 // (preparation du retrait de 'unsafe-inline' de la CSP).
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import {
-  choixStatutMateriel, HORIZONS, identifiantMateriel, largeurBarre, mentionRetour, nomMateriel, situationEcheance, statutFige,
+  choixStatutMateriel, HORIZONS, horizonsRenouvellement, identifiantMateriel, largeurBarre, mentionRetour, nomMateriel, situationEcheance, statutFige,
 } from "./parc.js";
 import { codesStatut, statut } from "./statuts.js";
+
+afterEach(() => definirLangue(LANGUE_DEFAUT));
 
 test("statut du formulaire : stock et réformé à la saisie, rendu gardé, affecté et non restitué figés", () => {
   assert.deepEqual(choixStatutMateriel(null), [["stock", "En stock"], ["reforme", "Réformé"]]);
@@ -85,6 +88,18 @@ test("statuts des besoins : libellé et ton pour chaque code, dans l'ordre du pa
   assert.deepEqual(statut("besoin", "en_preparation"), { libelle: "En préparation", ton: "attention" });
   assert.deepEqual(statut("besoin", "annule"), { libelle: "Annulé", ton: "neutre" });
   assert.deepEqual(codesStatut("inconnu"), []);
+});
+
+test("en anglais, statuts, identifiants, retours, echeances et horizons passent en en-GB", () => {
+  definirLangue("en");
+  assert.deepEqual(choixStatutMateriel(null), [["stock", "In stock"], ["reforme", "Decommissioned"]]);
+  assert.equal(nomMateriel({}), "Equipment");
+  assert.equal(identifiantMateriel({ id: 7 }), "no. 7");
+  assert.equal(mentionRetour("2026-03-12"), "Previously assigned, returned on 12/03/2026");
+  assert.deepEqual(situationEcheance({ jours: -5, situation: "en_retard" }), { libelle: "Overdue by 5 d", ton: "danger" });
+  assert.deepEqual(situationEcheance({ jours: 0, situation: "ce_mois" }), { libelle: "Today", ton: "attention" });
+  assert.equal(horizonsRenouvellement()[0][1], "Overdue");
+  assert.equal(statut("besoin", "annule").libelle, "Cancelled");
 });
 
 // Ecrans et composants du domaine Parc migres a la charte : aucun style en ligne (attribut style de React) ni classe
