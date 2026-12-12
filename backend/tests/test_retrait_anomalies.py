@@ -242,20 +242,33 @@ def test_perimetre_public_retire_la_sentinelle_hors_perimetre_support():
     entite). revue_periode.est_complete, lui, continue de lire le perimetre BRUT (non filtre)."""
     sentinelle = revue_acces.ENTITE_HORS_PERIMETRE_SUPPORT
     perimetre = {"entites": [sentinelle], "applications": [7]}
-    assert revue_acces.perimetre_public(perimetre) == {"entites": [], "applications": [7]}
-    perimetre_mixte = {"entites": [3, sentinelle, 5], "applications": []}
-    assert revue_acces.perimetre_public(perimetre_mixte) == {"entites": [3, 5], "applications": []}
+    # Liste vide = "toutes les entites" pour un lecteur : le drapeau sans_entite dit que ce n'est pas le cas.
+    assert revue_acces.perimetre_public(perimetre) == {"entites": [], "applications": [7], "sans_entite": True}
+    perimetre_normal = {"entites": [3, 5], "applications": []}
+    assert revue_acces.perimetre_public(perimetre_normal) == {"entites": [3, 5], "applications": [], "sans_entite": False}
     assert revue_acces.perimetre_public(None) is None
     assert revue_acces.perimetre_public({}) == {}
 
 
 def test_perimetre_libelle_n_affiche_jamais_la_sentinelle():
     """Revue PR #571 : la carte d'une revue "support" (retrait direct depuis Anomalies, salaries sans entite) ne montre
-    jamais "#-1" comme entite."""
+    jamais "#-1" comme entite, ni "toutes entites" (REGRESSION, revue PR #571) : elle ne touche aucune entite."""
     from app.routers.revues import _perimetre_libelle
 
     sentinelle = revue_acces.ENTITE_HORS_PERIMETRE_SUPPORT
     perimetre = {"entites": [sentinelle], "applications": []}
     libelle = _perimetre_libelle(perimetre, complete=False, entites={}, applications={})
     assert f"#{sentinelle}" not in libelle
-    assert libelle == "toutes applications, toutes entit" + chr(0xe9) + "s"
+    assert libelle == "toutes applications, salari" + chr(0xe9) + "s sans entit" + chr(0xe9)
+    assert _perimetre_libelle({"entites": [], "applications": []}, complete=False, entites={}, applications={}) == (
+        "toutes applications, toutes entit" + chr(0xe9) + "s")
+
+
+def test_perimetre_revue_out_expose_sans_entite():
+    """/v1 : le drapeau est un champ additif du schema (defaut False), pas une entite fictive."""
+    from app.audit_revues_api import PerimetreRevueOut
+
+    lu = PerimetreRevueOut(**revue_acces.perimetre_public({"entites": [revue_acces.ENTITE_HORS_PERIMETRE_SUPPORT],
+                                                              "applications": [7]}))
+    assert lu.entites == [] and lu.sans_entite is True
+    assert PerimetreRevueOut().sans_entite is False

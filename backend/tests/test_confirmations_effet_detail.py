@@ -107,3 +107,32 @@ def test_vue_assistant_masque_le_rapport_tant_que_non_validee(monkeypatch):
     out = confirmations.vue_assistant(_SessionLecture(), conf.id, token, delegation)
 
     assert out["retires"] is None and out["refuses"] is None
+
+
+class _SessionCarte:
+    def __init__(self, conf):
+        self._conf = conf
+
+    def get(self, _modele, _id):
+        return None   # ni jeton ni entite : la carte les affiche "-"
+
+
+def _vue_carte(monkeypatch, conf):
+    monkeypatch.setattr(confirmations, "_de_ce_compte", lambda *_a, **_k: conf)
+    monkeypatch.setattr(confirmations, "_a_jour", lambda *_a, **_k: None)
+    return confirmations.vue_carte(_SessionCarte(conf), conf.id, account=None)
+
+
+def test_vue_carte_relit_le_rapport_par_ligne_apres_rechargement(monkeypatch):
+    """A CORRIGER (revue PR #571) : le recu a l'ecran, apres rechargement de la carte, montre le meme rapport par ligne."""
+    conf = _conf(statut="validee", resultat="modifie", reference="0",
+                 effet_detail={"retires": [501], "refuses": [{"acces_id": 502, "raison": "deja retire"}]})
+    out = _vue_carte(monkeypatch, conf)
+    assert out["retires"] == [501]
+    assert out["refuses"] == [{"acces_id": 502, "raison": "deja retire"}]
+
+
+def test_vue_carte_masque_le_rapport_tant_que_non_validee(monkeypatch):
+    conf = _conf(statut="refusee", effet_detail={"retires": [501], "refuses": []})
+    out = _vue_carte(monkeypatch, conf)
+    assert out["retires"] is None and out["refuses"] is None

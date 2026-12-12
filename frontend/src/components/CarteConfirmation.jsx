@@ -24,7 +24,7 @@ import { useAuth } from "../auth.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import {
   AIDE_SIGNALER, ALERTE_SECONDES, NON_RENSEIGNE, compteARebours, empreinteLisible, estModification, etatCarte, heure,
-  libelleBouton, lienReference, motifIgnoree, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
+  libelleBouton, lienReference, lignesRapport, motifIgnoree, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
 } from "../confirmations.js";
 import { formaterDateHeure } from "../format.js";
 import { useConfirm } from "./ConfirmDialog.jsx";
@@ -119,9 +119,11 @@ function Pied({ carte }) {
 function Recu({ carte, recu, moi }) {
   const reference = recu?.reference || carte.reference;
   const lien = lienReference(carte.operation, reference);
+  const rapport = recu ? lignesRapport(recu.retires, recu.refuses) : lignesRapport(carte.retires, carte.refuses);
   return (
     <>
       <p><strong>{texteRecu(carte.operation, recu?.resultat || carte.resultat, reference)}</strong>{lien && <> <Link to={lien.to}>{lien.texte}</Link></>}</p>
+      {rapport.length > 0 && <ul>{rapport.map((ligne) => <li key={ligne}>{ligne}</li>)}</ul>}
       <dl className="carte-kikan-dl">
         <dt className="muted">Validé par</dt><dd>vous ({recu?.valide_par || moi}), le {formaterDateHeure(recu?.valide_le || carte.termine_le)}</dd>
         <dt className="muted">Proposé par</dt><dd>{carte.propose_par || "-"}</dd>

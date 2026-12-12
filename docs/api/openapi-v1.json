@@ -8386,6 +8386,11 @@
             },
             "title": "Entites",
             "type": "array"
+          },
+          "sans_entite": {
+            "default": false,
+            "title": "Sans Entite",
+            "type": "boolean"
           }
         },
         "title": "PerimetreRevueOut",

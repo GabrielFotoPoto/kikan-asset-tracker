@@ -162,7 +162,8 @@ def _perimetre_libelle(perimetre: dict | None, complete: bool, entites: dict, ap
     Jamais la sentinelle technique ENTITE_HORS_PERIMETRE_SUPPORT (revue_acces.perimetre_public)."""
     perimetre = revue_acces.perimetre_public(perimetre) or {}
     apps = ", ".join(applications.get(i, f"#{i}") for i in perimetre.get("applications", [])) or "toutes applications"
-    ents = ", ".join(entites.get(i, f"#{i}") for i in perimetre.get("entites", [])) or "toutes entités"
+    ents = "salariés sans entité" if perimetre.get("sans_entite") else (
+        ", ".join(entites.get(i, f"#{i}") for i in perimetre.get("entites", [])) or "toutes entités")
     return "" if complete else f"{apps}, {ents}"
 
 

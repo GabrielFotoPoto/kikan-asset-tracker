@@ -86,6 +86,7 @@ class RevueResumeOut(CompteursRevueOut):
 class PerimetreRevueOut(BaseModel):
     entites: list[int] = []
     applications: list[int] = []
+    sans_entite: bool = False   # revue de retrait direct ne touchant que des salaries sans entite (entites vide ne veut pas dire "toutes")
 
 
 class RevueDetailOut(CompteursRevueOut):

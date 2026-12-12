@@ -790,6 +790,7 @@ def vue_carte(session: Session, conf_id: str, account: Account) -> dict:
     token = session.get(ApiToken, conf.token_id)
     entite = session.get(Entite, conf.entite_id) if conf.entite_id else None
     recap = None
+    detail = (conf.effet_detail or {}) if conf.statut == "validee" else {}
     if conf.statut == "en_attente":
         avant = _avant(session, conf, token, account)
         recap = regles.recapitulatif(conf.operation, conf.contenu or {}, avant, pris=_pris(session, conf, avant),
@@ -803,6 +804,7 @@ def vue_carte(session: Session, conf_id: str, account: Account) -> dict:
         "recapitulatif": recap,
         "resultat": conf.resultat if conf.statut == "validee" else None,
         "reference": conf.reference if conf.statut == "validee" else None,
+        "retires": detail.get("retires"), "refuses": detail.get("refuses"),
     }
 
 

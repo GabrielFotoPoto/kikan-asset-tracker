@@ -46,7 +46,8 @@ departs, clotures, remises, constats de non-restitution, suppressions de salarie
 (confirmations._verrouiller_avant_confirmation). Le retrait direct depuis Anomalies (retrait_anomalies) ne touche a aucun
 compte mais verrouille de la meme maniere les lignes User des acces vises (rang 3), car son ecriture (revue_acces.retirer_anomalies)
 relit ces memes lignes sous verrou : les prendre apres la ligne Confirmation inverserait l'ordre pour une transaction concurrente
-qui, elle, verrouille d'abord ce User (par exemple un depart). Les autres genres ne touchent a aucun compte ni a aucun User : leur
+qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ecran suit la meme sequence
+(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). Les autres genres ne touchent a aucun compte ni a aucun User : leur
 ligne Confirmation est la premiere et la seule verrouillee.
 
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Les etapes de lecture sans verrou (appartenance,

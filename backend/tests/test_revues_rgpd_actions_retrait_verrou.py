@@ -115,3 +115,34 @@ def test_preparer_ne_verrouille_jamais(engine_memoire, monkeypatch):
         ua_id = _peupler(session)
         actions.preparer(session, actions.regles.RETRAIT_ANOMALIES, {"acces_ids": [ua_id]}, GLOBAL, profil="informatique")
     assert appels == [False]
+
+
+def _verrous(requetes: list[str]) -> list[str]:
+    """Requetes FOR UPDATE, reduites a ce qu'elles verrouillent : table principale et clause FOR UPDATE."""
+    out = []
+    for r in requetes:
+        if "FOR UPDATE" not in r:
+            continue
+        table = r.split("FROM ", 1)[1].split()[0]
+        out.append(f"{table} {r[r.index('FOR UPDATE'):].strip()}")
+    return out
+
+
+def test_retrait_ecran_et_clic_api_verrouillent_dans_le_meme_ordre(engine_memoire):
+    """BLOQUANT (revue PR #571) : le retrait a l'ecran et le clic /v1 prennent les memes verrous dans l'ordre de
+    app/ordre_verrous.py : lignes User (rang 3) puis comptes (rang 4), puis les seules lignes UserApplication (rang 7) par
+    identifiant croissant ; jamais un verrou sur la jointure qui prendrait User, Application et acces dans un ordre libre."""
+    from app import revue_acces
+    with Session(engine_memoire) as session:
+        ua_id = _peupler(session)
+        espion = _SessionEspionne(session)
+        actions._situation_retrait(espion, {"acces_ids": [ua_id]}, GLOBAL, verrouiller=True)
+        api = _verrous(espion.requetes)
+        espion.requetes.clear()
+        account = Account(username="it_test", hashed_password="x", role=Role.informatique, actif=True)
+        revue_acces.retirer_anomalies(espion, account, [ua_id], GLOBAL)
+        ecran = _verrous(espion.requetes)
+    assert api == ecran
+    assert api[0].startswith("users ")
+    assert api[-1].startswith("user_applications ") and api[-1].endswith("FOR UPDATE OF user_applications")
+    assert not any(v.startswith("applications ") for v in api)

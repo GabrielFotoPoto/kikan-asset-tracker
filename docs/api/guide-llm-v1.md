@@ -231,7 +231,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ParcoursArriveeOut : id_externe:str, statut:str, date_arrivee:date?, etapes:[EtapeParcoursOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, besoins:[BesoinParcoursOut], journal:[JournalParcoursOut]
 - ParcoursDepartOut : id_externe:str, statut:str, date_sortie:date?, etapes:[EtapeDepartOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, nb_materiels_detenus:int, acces_restants:int, reserves:[str], journal:[JournalParcoursOut]
 - PassageGlpiOut : id:int, sens:str, debut:date-time, fin:date-time?, resume:{str:int}, erreur:bool
-- PerimetreRevueOut : entites:[int], applications:[int]
+- PerimetreRevueOut : entites:[int], applications:[int], sans_entite:bool
 - PeriodeOut : du:date, au:date
 - PieceJointeOut : id:int, nom:str, mime_type:str, taille:int, cree_le:date-time
 - PiecesJointesStockageOut : active:str, par_backend:{str:int}, total:int, en_attente_de_depot:int, volume_octets:int, plafond_octets:int, espace_libre_octets:int

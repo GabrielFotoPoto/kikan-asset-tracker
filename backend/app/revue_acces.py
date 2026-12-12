@@ -40,7 +40,7 @@ from reportlab.platypus import Paragraph, Spacer
 from sqlalchemy import and_, or_
 from sqlmodel import Session, func, select
 
-from . import appsettings, depot_verrou, revue_periode
+from . import appsettings, depot_verrou, ordre_verrous, revue_periode
 from .audit import audit, ecrire_dans_session
 from .docname import heure_locale, jour_local
 from .filestore import meta_for, sha256_hex, store_document
@@ -65,11 +65,14 @@ DECISIONS = ("a_traiter", "maintenu", "a_retirer")
 
 def perimetre_public(perimetre: dict | None) -> dict | None:
     """Perimetre expose a l'ecran et dans l'API (/v1) : jamais ENTITE_HORS_PERIMETRE_SUPPORT, qui n'est pas une entite
-    reelle et ne doit jamais s'afficher (revue PR #571). revue_periode.est_complete/couvre_application lisent le
-    perimetre BRUT (avec la sentinelle) : ne jamais leur passer ce perimetre filtre."""
+    reelle et ne doit jamais s'afficher (revue PR #571). Une liste d'entites vide se lit "toutes les entites" : sans_entite
+    dit qu'il s'agit au contraire d'une revue qui ne touche que des salaries sans entite. revue_periode.est_complete et
+    couvre_application lisent le perimetre BRUT (avec la sentinelle) : ne jamais leur passer ce perimetre filtre."""
     if not perimetre:
         return perimetre
-    return {**perimetre, "entites": [e for e in perimetre.get("entites") or [] if e != ENTITE_HORS_PERIMETRE_SUPPORT]}
+    entites = perimetre.get("entites") or []
+    return {**perimetre, "entites": [e for e in entites if e != ENTITE_HORS_PERIMETRE_SUPPORT],
+            "sans_entite": ENTITE_HORS_PERIMETRE_SUPPORT in entites}
 ECHEANCE_PREAVIS_JOURS = 7
 RETRAIT_DELAI_JOURS = 7
 
@@ -136,20 +139,31 @@ def anomalies(session: Session, scope: Scope, today: date | None = None) -> list
     return out
 
 
-def _retirer_dans_session(session: Session, account: Account, acces_ids: list[int], scope: Scope = GLOBAL) -> dict:
-    """Ecrit le retrait sans valider la transaction (flush) ; rend le rapport ("retires", "refuses"). Un identifiant
-    inconnu OU hors de la portee (`scope`) refuse tout le lot avec le meme 404 uniforme, comme suppression-lot : jamais
-    de difference observable entre "n'existe pas" et "hors perimetre". Verrouille les lignes visees (SELECT FOR UPDATE,
-    rang 7 de app/ordre_verrous.py : lignes metier, apres les comptes deja verrouilles par confirmations.valider pour ce
-    genre) pour qu'un double retrait simultane du meme acces ne cree jamais deux taches "a_faire" : le second lit l'etat
-    ecrit par le premier une fois son verrou relache."""
-    wanted = list(dict.fromkeys(acces_ids))
+def lire_acces_vises(session: Session, acces_ids: list[int], *, verrouiller: bool) -> list:
+    """Lignes (acces, salarie, application) visees par un retrait direct. verrouiller=True : ordre unique de
+    app/ordre_verrous.py, commun a l'ecran et au clic /v1 : salaries (rang 3) puis leurs comptes (rang 4), puis les seules
+    lignes UserApplication (rang 7) par identifiant croissant. Jamais de verrou sur la jointure entiere, qui prendrait
+    User, Application et acces dans un ordre libre et pourrait interbloquer deux retraits concurrents (revue PR #571)."""
     stmt = (select(UserApplication, User, Application)
             .join(User, User.id == UserApplication.user_id)
             .join(Application, Application.id == UserApplication.application_id)
-            .where(UserApplication.id.in_(wanted))
-            .with_for_update())
-    rows = session.exec(stmt).all()
+            .where(UserApplication.id.in_(acces_ids))
+            .order_by(UserApplication.id))
+    if verrouiller:
+        salaries = session.exec(select(UserApplication.user_id).where(UserApplication.id.in_(acces_ids))).all()
+        ordre_verrous.verrouiller_salaries_et_comptes(session, salaries)
+        stmt = stmt.with_for_update(of=UserApplication).execution_options(populate_existing=True)
+    return session.exec(stmt).all()
+
+
+def _retirer_dans_session(session: Session, account: Account, acces_ids: list[int], scope: Scope = GLOBAL) -> dict:
+    """Ecrit le retrait sans valider la transaction (flush) ; rend le rapport ("retires", "refuses"). Un identifiant
+    inconnu OU hors de la portee (`scope`) refuse tout le lot avec le meme 404 uniforme, comme suppression-lot : jamais
+    de difference observable entre "n'existe pas" et "hors perimetre". Verrouille les lignes visees (lire_acces_vises,
+    meme ordre que le clic /v1) pour qu'un double retrait simultane du meme acces ne cree jamais deux taches "a_faire" : le second lit l'etat
+    ecrit par le premier une fois son verrou relache."""
+    wanted = list(dict.fromkeys(acces_ids))
+    rows = lire_acces_vises(session, wanted, verrouiller=True)
     if len(rows) != len(wanted) or any(not scope.allows(u.entite_id) for _, u, _ in rows):
         raise HTTPException(404, ACCES_INTROUVABLE)
     today = jour_local()

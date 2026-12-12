@@ -39,7 +39,7 @@ from . import revues_rgpd_actions_regles as regles
 from .confirmation_regles import empreinte_etat
 from .audit import ecrire_dans_session
 from .docname import jour_local
-from .models import Account, Application, Entite, Setting, User, UserApplication
+from .models import Account, Application, Entite, Setting
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE
 from .routers import revue_periode as periode_ui, rgpd as rgpd_ui
@@ -133,13 +133,7 @@ def _situation_retrait(session: Session, item: dict, scope, *, verrouiller: bool
         raise arrivees.Refus(422, "Aucun accès à retirer")
     if len(ids) > regles.MAX_LOT_RETRAIT:
         raise arrivees.Refus(422, f"Au plus {regles.MAX_LOT_RETRAIT} accès par lot")
-    stmt = (select(UserApplication, User, Application)
-            .join(User, User.id == UserApplication.user_id)
-            .join(Application, Application.id == UserApplication.application_id)
-            .where(UserApplication.id.in_(ids)))
-    if verrouiller:
-        stmt = stmt.with_for_update()   # rang 7 de app/ordre_verrous.py (lignes metier), apres le verrou consultatif de _verrouiller
-    rows = session.exec(stmt).all()
+    rows = revue_acces.lire_acces_vises(session, ids, verrouiller=verrouiller)
     if len(rows) != len(ids) or any(not scope.allows(u.entite_id) for _, u, _ in rows):
         raise arrivees.Refus(404, "Accès introuvable")
     today = jour_local()
