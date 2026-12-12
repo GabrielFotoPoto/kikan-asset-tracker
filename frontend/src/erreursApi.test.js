@@ -157,3 +157,32 @@ test("422 Pydantic et LIBELLES_CHAMPS sont traduits en anglais britannique (en-G
     "The input was rejected. Check the fields.",
   );
 });
+
+test("lot L15 : codes authentification, droits, confirmations et RGPD en fr et en-GB", () => {
+  const cas = [
+    ["Identifiants invalides", "identifiants_invalides", "Invalid credentials"],
+    [
+      "Lien invalide ou expiré : refaites une demande de réinitialisation",
+      "lien_reinitialisation_invalide",
+      "Invalid or expired link: request a new password reset",
+    ],
+    ["Entité hors de votre périmètre", "entite_hors_perimetre", "Entity outside your scope"],
+    [
+      "Cette demande a expiré : demandez à l'assistant de la préparer à nouveau",
+      "confirmation_expiree",
+      "This request has expired: ask the assistant to prepare it again",
+    ],
+    [
+      "Les pièces jointes en quarantaine ne peuvent pas être restaurées",
+      "rgpd_quarantaine_non_restaurable",
+      "Quarantined attachments cannot be restored",
+    ],
+  ];
+  for (const [fr, code] of cas) {
+    assert.equal(errorText(exJson(fr, { code })), fr);
+  }
+  definirLangue("en");
+  for (const [fr, code, en] of cas) {
+    assert.equal(errorText(exJson(fr, { code })), en);
+  }
+});

@@ -57,7 +57,8 @@ test("L16 (critere 11) : en francais le detail reste identique octet pour octet 
 test("L16 : aucun code d'erreur anglais ne contient de parametre non interpole ni de tiret long", () => {
   for (const [cle, valeur] of Object.entries(enErreurs)) {
     if (!cle.startsWith("erreurs.code.")) continue;
-    assert.doesNotMatch(valeur, /\{\w+\}/, `parametre dans un code statique : ${cle}`);
+    // Un segment de chemin d'URL (ex. /users/{id}/...) cite dans un message de L15 n'est pas un parametre du dictionnaire.
+    assert.doesNotMatch(valeur.replace(/\/\{\w+\}/g, ""), /\{\w+\}/, `parametre dans un code statique : ${cle}`);
     assert.doesNotMatch(valeur, /[\u2013\u2014]/, `tiret long dans ${cle}`);
   }
 });
