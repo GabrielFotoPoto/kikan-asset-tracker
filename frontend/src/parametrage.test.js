@@ -163,10 +163,10 @@ for (const fichier of ECRANS_PARAMETRAGE) {
 
 test("Parametrage : les sections sont des liens de l'adresse ?onglet=, avec la section courante annoncee", () => {
   const source = readFileSync(join(ici, "pages/Parametres.jsx"), "utf-8");
-  assert.ok(/aria-label=\{`Sections du paramétrage/.test(source), "liste des sections nommee");
+  assert.ok(/aria-label=\{t\("parametrage\.page\.sections_aria"/.test(source), "liste des sections nommee");
   assert.ok(/aria-current=\{section === k \? "page" : undefined\}/.test(source), "section courante annoncee");
   assert.ok(/<Link to=\{adresseSection\(k\)\}/.test(source), "section en lien");
-  assert.ok(/<Onglets libelle="Thèmes du paramétrage"/.test(source), "themes en onglets");
+  assert.ok(/<Onglets libelle=\{t\("parametrage\.page\.themes_libelle"\)\}/.test(source), "themes en onglets");
 });
 
 test("Parametrage : un jeton ou un secret n'est jamais reaffiche apres sa creation", () => {

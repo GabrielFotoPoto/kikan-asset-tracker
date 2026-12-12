@@ -28,7 +28,8 @@ import Bouton from "../../components/charte/Bouton.jsx";
 import Champ from "../../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../../components/charte/DialogueSuppression.jsx";
 import Tableau from "../../components/charte/Tableau.jsx";
-import { compter, pluriel } from "../../format.js";
+import { Donnee } from "../../donnee.js";
+import { t, tn } from "../../i18n.js";
 import { empreinte, estModifie, fusionnerCles } from "../../parametrage.js";
 import { ligneChaine, ligneHorloge, ligneHorodatage } from "../../scellement.js";
 import ParametresRevue from "../ParametresRevue.jsx";
@@ -46,10 +47,10 @@ function PdfTemplate({ setErr, setMsg }) {
   const [version, setVersion] = useState(0);
 
   const load = async () => {
-    const t = await api.get("/parametres/pdf");
-    setForm({ organisation: t.organisation, mentions: t.mentions, pied: t.pied, inclure_acces: !!t.inclure_acces });
-    setRef(empreinte({ organisation: t.organisation, mentions: t.mentions, pied: t.pied, inclure_acces: !!t.inclure_acces }));
-    setLogo(t.logo ? await fetchDataUrl("/parametres/pdf/logo") : null);
+    const tpl = await api.get("/parametres/pdf");
+    setForm({ organisation: tpl.organisation, mentions: tpl.mentions, pied: tpl.pied, inclure_acces: !!tpl.inclure_acces });
+    setRef(empreinte({ organisation: tpl.organisation, mentions: tpl.mentions, pied: tpl.pied, inclure_acces: !!tpl.inclure_acces }));
+    setLogo(tpl.logo ? await fetchDataUrl("/parametres/pdf/logo") : null);
   };
   useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
   useEffect(() => { fetchDataUrl("/parametres/pdf/apercu?format=png").then(setApercu).catch(() => setApercu(null)); }, [version]);
@@ -60,7 +61,7 @@ function PdfTemplate({ setErr, setMsg }) {
     try {
       await api.put("/parametres/pdf", form);
       setRef(empreinte(form));
-      setMsg("Modèle enregistré. Il s'applique aux prochains documents.");
+      setMsg(t("parametrage.pdf.msg_modele"));
       setVersion((v) => v + 1);
     } catch (ex) { setErr(errorText(ex)); }
   };
@@ -75,7 +76,7 @@ function PdfTemplate({ setErr, setMsg }) {
     reader.onload = async () => {
       try {
         await api.post("/parametres/pdf/logo", { image: reader.result });
-        setMsg("Logo enregistré.");
+        setMsg(t("parametrage.pdf.msg_logo"));
         await load();
         setVersion((v) => v + 1);
       } catch (ex) { setErr(errorText(ex)); }
@@ -85,43 +86,42 @@ function PdfTemplate({ setErr, setMsg }) {
 
   const removeLogo = async () => {
     setErr(null); setMsg(null);
-    if (!(await demanderSuppression({ quoi: "le logo des documents", consequence: "Les prochains documents n'auront plus de logo. Les documents déjà signés ne changent pas." }))) return;
-    try { await api.del("/parametres/pdf/logo"); setLogo(null); setMsg("Logo supprimé."); setVersion((v) => v + 1); } catch (ex) { setErr(errorText(ex)); }
+    if (!(await demanderSuppression({ quoi: t("parametrage.pdf.supprimer_logo_quoi"), consequence: t("parametrage.pdf.supprimer_logo_consequence") }))) return;
+    try { await api.del("/parametres/pdf/logo"); setLogo(null); setMsg(t("parametrage.pdf.msg_logo_supprime")); setVersion((v) => v + 1); } catch (ex) { setErr(errorText(ex)); }
   };
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   return (
     <>
-      <CarteParametre titre="Textes des documents"
-        aide="S'applique à l'accusé de remise, à l'accusé de restitution et au rapport PDF. Chaque document signé conserve le modèle en vigueur le jour de la signature (empreinte enregistrée) : modifier ce modèle ne change aucun document existant."
+      <CarteParametre titre={t("parametrage.pdf.textes_titre")} aide={t("parametrage.pdf.textes_aide")}
         modifie={estModifie(ref, form)} onEnregistrer={save} onAnnuler={annuler}>
         <div className="k-grille-form">
-          <Champ libelle="Nom de l'organisation (en-tête)" value={form.organisation} maxLength={120} onChange={set("organisation")} />
-          <Champ libelle="Pied de page (une ligne)" value={form.pied} maxLength={300} onChange={set("pied")} />
-          <Champ className="k-pleine" libelle="Mentions légales" element="textarea" rows={4} value={form.mentions} maxLength={1500} onChange={set("mentions")} />
+          <Champ libelle={t("parametrage.pdf.champ_organisation")} value={form.organisation} maxLength={120} onChange={set("organisation")} />
+          <Champ libelle={t("parametrage.pdf.champ_pied")} value={form.pied} maxLength={300} onChange={set("pied")} />
+          <Champ className="k-pleine" libelle={t("parametrage.pdf.champ_mentions")} element="textarea" rows={4} value={form.mentions} maxLength={1500} onChange={set("mentions")} />
           <label className="k-case k-pleine">
             <input type="checkbox" checked={form.inclure_acces} onChange={(e) => setForm({ ...form, inclure_acces: e.target.checked })} />
-            <span>Inclure les accès applicatifs du salarié dans l'accusé de remise (liste figée au moment de la signature)</span>
+            <span>{t("parametrage.pdf.inclure_acces")}</span>
           </label>
         </div>
       </CarteParametre>
 
-      <CarteParametre titre="Logo" aide="PNG ou JPEG, 300 Ko et 1000 x 400 pixels au maximum. L'image est contrôlée et re-encodée par le serveur.">
-        {logo && <img className="k-apercu-logo" src={logo} alt="Logo actuel" />}
+      <CarteParametre titre={t("parametrage.pdf.logo_titre")} aide={t("parametrage.pdf.logo_aide")}>
+        {logo && <img className="k-apercu-logo" src={logo} alt={t("parametrage.pdf.logo_alt")} />}
         <div className="k-rangee">
           <label className="k-btn k-btn-secondaire k-depot">
             <input type="file" className="visually-hidden" accept="image/png,image/jpeg" onChange={upload} />
-            Déposer un logo (PNG ou JPEG)…
+            {t("parametrage.pdf.deposer_logo")}
           </label>
-          {logo && <Bouton variante="danger-discret" onClick={removeLogo}>Supprimer le logo…</Bouton>}
+          {logo && <Bouton variante="danger-discret" onClick={removeLogo}>{t("parametrage.pdf.supprimer_logo_btn")}</Bouton>}
         </div>
       </CarteParametre>
 
-      <CarteParametre titre="Aperçu" aide="Exemplaire factice, non signé, avec le modèle enregistré.">
-        {apercu && <img className="k-apercu-pdf" src={apercu} alt="Aperçu de l'accusé" />}
+      <CarteParametre titre={t("parametrage.pdf.apercu_titre")} aide={t("parametrage.pdf.apercu_aide")}>
+        {apercu && <img className="k-apercu-pdf" src={apercu} alt={t("parametrage.pdf.apercu_alt")} />}
         <div className="k-rangee">
-          <Bouton onClick={() => downloadFile("/parametres/pdf/apercu?format=pdf", "apercu.pdf")}>Télécharger l'aperçu en PDF</Bouton>
+          <Bouton onClick={() => downloadFile("/parametres/pdf/apercu?format=pdf", "apercu.pdf")}>{t("parametrage.pdf.telecharger_apercu")}</Bouton>
         </div>
       </CarteParametre>
     </>
@@ -139,51 +139,48 @@ function Etat({ setErr }) {
     try {
       const horodatage = await api.post("/parametres/horodatage/essai", {});
       setEtat((precedent) => ({ ...precedent, horodatage }));
-      setMessage(horodatage.statut === "ok" ? "Essai réussi : l'autorité a répondu." : `Essai échoué : ${ligneHorodatage(horodatage).texte}`);
+      setMessage(horodatage.statut === "ok" ? t("parametrage.etat.essai_ok") : t("parametrage.etat.essai_echec", { texte: ligneHorodatage(horodatage).texte }));
     } catch (e) {
       setErr(errorText(e));
     } finally {
       setOccupe(false);
     }
   };
-  if (!etat) return <Loading label="Chargement de l'état du scellement" />;
+  if (!etat) return <Loading label={t("parametrage.etat.chargement")} />;
   const c = etat.certificat;
   const chaine = ligneChaine(etat.chaine);
   const horloge = ligneHorloge(etat.horloge);
   const horodatage = ligneHorodatage(etat.horodatage);
   return (
     <>
-      <CarteParametre titre="Certificat de scellement">
+      <CarteParametre titre={t("parametrage.etat.certificat_titre")}>
         <ListeProprietes lignes={[
-          ["Sujet", c.sujet],
-          ["Émetteur", <>{c.emetteur} {c.auto_signe && <BadgeStatut>auto-signé</BadgeStatut>}</>],
-          ["Chaîne de certification", chaine && <>{chaine.alerte && <BadgeStatut ton="danger">{chaine.etiquette}</BadgeStatut>} {chaine.texte}</>],
-          ["Validité", `du ${c.valide_du} au ${c.valide_au} (${c.jours_restants} jours restants)`],
-          ["Empreinte SHA-256", <span className="k-id k-coupe">{c.empreinte_sha256}</span>],
-          ["Autorité de temps", etat.autorite_de_temps || "non configurée"],
-          ["Horodatage RFC 3161", horodatage && <>{horodatage.alerte && <BadgeStatut ton="danger">{horodatage.etiquette}</BadgeStatut>} {horodatage.texte}</>],
-          ["Horloge du serveur", horloge && <>{horloge.alerte && <BadgeStatut ton="danger">{horloge.etiquette}</BadgeStatut>} {horloge.texte}</>],
-          ["Serveurs de temps interrogés", horloge && horloge.serveurs.length > 0 && horloge.serveurs.join(" ; ")],
+          [t("parametrage.etat.prop_sujet"), c.sujet],
+          [t("parametrage.etat.prop_emetteur"), <>{c.emetteur} {c.auto_signe && <BadgeStatut>{t("parametrage.etat.auto_signe")}</BadgeStatut>}</>],
+          [t("parametrage.etat.prop_chaine"), chaine && <>{chaine.alerte && <BadgeStatut ton="danger">{chaine.etiquette}</BadgeStatut>} {chaine.texte}</>],
+          [t("parametrage.etat.prop_validite"), t("parametrage.etat.validite_valeur", { du: c.valide_du, au: c.valide_au, jours: c.jours_restants })],
+          [t("parametrage.etat.prop_empreinte"), <span className="k-id k-coupe">{c.empreinte_sha256}</span>],
+          [t("parametrage.etat.prop_tsa"), etat.autorite_de_temps || t("parametrage.etat.tsa_non_configuree")],
+          [t("parametrage.etat.prop_rfc3161"), horodatage && <>{horodatage.alerte && <BadgeStatut ton="danger">{horodatage.etiquette}</BadgeStatut>} {horodatage.texte}</>],
+          [t("parametrage.etat.prop_horloge"), horloge && <>{horloge.alerte && <BadgeStatut ton="danger">{horloge.etiquette}</BadgeStatut>} {horloge.texte}</>],
+          [t("parametrage.etat.prop_serveurs_temps"), horloge && horloge.serveurs.length > 0 && horloge.serveurs.join(" ; ")],
         ]} />
         {etat.autorite_de_temps && (
           <div className="k-rangee">
-            <Bouton onClick={essayer} disabled={occupe}>Tester l'autorité de temps</Bouton>
-            <span className="muted">Horodate une empreinte aléatoire : aucun document n'est envoyé.</span>
+            <Bouton onClick={essayer} disabled={occupe}>{t("parametrage.etat.tester_tsa")}</Bouton>
+            <span className="muted">{t("parametrage.etat.tester_tsa_aide")}</span>
           </div>
         )}
         <p role="status" className="muted">{message}</p>
       </CarteParametre>
-      <CarteParametre titre="Réglages de déploiement">
+      <CarteParametre titre={t("parametrage.etat.deploiement_titre")}>
         <ListeProprietes lignes={[
-          ["Signature manuscrite obligatoire", etat.signature_manuscrite_obligatoire ? "oui" : "non (simple confirmation acceptée)"],
-          ["Stockage des documents", `${etat.stockage} (voir la page Stockage)`],
-          ["Import", `${etat.limites.import_mo} Mo, ${etat.limites.import_lignes} lignes`],
-          ["Chartes", `${etat.limites.charte_mo} Mo, ${etat.limites.charte_pages} pages`],
+          [t("parametrage.etat.prop_signature"), etat.signature_manuscrite_obligatoire ? t("parametrage.etat.signature_oui") : t("parametrage.etat.signature_non")],
+          [t("parametrage.etat.prop_stockage"), t("parametrage.etat.stockage_valeur", { stockage: etat.stockage })],
+          [t("parametrage.etat.prop_import"), t("parametrage.etat.import_valeur", { mo: etat.limites.import_mo, lignes: etat.limites.import_lignes })],
+          [t("parametrage.etat.prop_chartes"), t("parametrage.etat.chartes_valeur", { mo: etat.limites.charte_mo, pages: etat.limites.charte_pages })],
         ]} />
-        <p className="muted">
-          Ces réglages ne se modifient pas depuis l'interface : ils touchent à la valeur probante des documents et se changent
-          par le déploiement (fichier .env, voir SECURITY.md).
-        </p>
+        <p className="muted">{t("parametrage.etat.deploiement_aide")}</p>
       </CarteParametre>
     </>
   );
@@ -239,7 +236,7 @@ function Courriel({ setErr, setMsg }) {
     try { const r = await fn(); if (okMsg) setMsg(typeof okMsg === "function" ? okMsg(r) : okMsg); return r; } catch (ex) { setErr(errorText(ex)); }
   };
 
-  if (!data || !f) return <Loading label="Chargement des réglages d'e-mail" />;
+  if (!data || !f) return <Loading label={t("parametrage.mail.chargement")} />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const setN = (k) => (e) => setF({ ...f, [k]: Number(e.target.value) });
   const save = (cles) => (e) => {
@@ -249,7 +246,7 @@ function Courriel({ setErr, setMsg }) {
       setData(d);
       setF((courant) => fusionnerCles(courant, d.config, cles));
       return d;
-    }, "Réglages enregistrés.");
+    }, t("parametrage.mail.msg_reglages"));
   };
   const modifieCarte = (cles) => cles.some((k) => f[k] !== data.config[k]);
   const piedCarte = (cles) => ({
@@ -259,14 +256,18 @@ function Courriel({ setErr, setMsg }) {
   });
   const summary = (r) => {
     const x = r.resultat || {};
-    const parts = Object.entries(x).map(([k, v]) => `${k === "rapport" ? "rapport" : "rappels"} : ${compter(v.envoyes, "message")}${v.erreurs.length ? `, ${compter(v.erreurs.length, "erreur")}` : ""}`);
-    return parts.length ? "Exécution terminée - " + parts.join(" ; ") : "Rien à envoyer pour le moment.";
+    const parts = Object.entries(x).map(([k, v]) => {
+      const nom = k === "rapport" ? t("parametrage.mail.exec_rapport") : t("parametrage.mail.exec_rappels");
+      const err = v.erreurs.length ? `, ${tn("parametrage.mail.nb_erreurs", v.erreurs.length)}` : "";
+      return `${nom} : ${tn("parametrage.mail.nb_messages", v.envoyes)}${err}`;
+    });
+    return parts.length ? t("parametrage.mail.exec_terminee", { detail: parts.join(" ; ") }) : t("parametrage.mail.rien_a_envoyer");
   };
   const envoyer = async (rappels) => {
     const ok = await confirm({
-      title: rappels ? "Envoyer les rappels maintenant ?" : "Envoyer le rapport mensuel maintenant ?",
-      message: "Les messages partent tout de suite, avec les réglages enregistrés.",
-      confirmLabel: "Confirmer l'envoi",
+      title: t(rappels ? "parametrage.mail.envoyer_rappels_titre" : "parametrage.mail.envoyer_rapport_titre"),
+      message: t("parametrage.mail.envoyer_message"),
+      confirmLabel: t("parametrage.mail.envoyer_confirmer"),
     });
     if (!ok) return;
     await run(() => api.post("/mail/executer", { rappels, rapport: !rappels }), summary);
@@ -274,108 +275,113 @@ function Courriel({ setErr, setMsg }) {
   };
 
   const colonnesApercu = [
-    { cle: "destinataire", titre: "Destinataire" },
-    ...[["renouv", "Renouvellements"], ["depart", "Départs"], ["nonrestit", "Non restitué"], ["besoins", "Besoins"], ["purge", "Purge RGPD"], ["revue", "Revue des accès"]]
-      .map(([cle, titre]) => ({ cle, titre, classe: "k-nombre", rendu: (d) => d.elements[cle] || 0 })),
+    { cle: "destinataire", titre: t("parametrage.mail.col_destinataire") },
+    ...[
+      ["renouv", t("parametrage.mail.col_renouv")],
+      ["depart", t("parametrage.mail.col_depart")],
+      ["nonrestit", t("parametrage.mail.col_nonrestit")],
+      ["besoins", t("parametrage.mail.col_besoins")],
+      ["purge", t("parametrage.mail.col_purge")],
+      ["revue", t("parametrage.mail.col_revue")],
+    ].map(([cle, titre]) => ({ cle, titre, classe: "k-nombre", rendu: (d) => d.elements[cle] || 0 })),
   ];
 
   return (
     <>
-      <CarteParametre titre="Serveur de messagerie (SMTP)"
-        aide="Kikan n'embarque aucun serveur de messagerie : indiquez celui de votre entreprise. Un serveur interne sans authentification ni chiffrement est possible (sécurité « aucune ») ; préférez STARTTLS ou SSL dès qu'il les propose."
-        {...piedCarte(CLES_SMTP)}>
+      <CarteParametre titre={t("parametrage.mail.smtp_titre")} aide={t("parametrage.mail.smtp_aide")} {...piedCarte(CLES_SMTP)}>
         <div className="k-grille-form">
-          <Champ libelle="Serveur" value={f.hote} onChange={set("hote")} placeholder="smtp.entreprise.local" />
-          <Champ libelle="Port" type="number" min="1" max="65535" value={f.port} onChange={setN("port")} />
-          <Champ libelle="Sécurité" element="select" value={f.securite} onChange={set("securite")}>
-            <option value="aucune">Aucune (réseau interne)</option>
+          <Champ libelle={t("parametrage.mail.champ_serveur")} value={f.hote} onChange={set("hote")} placeholder="smtp.entreprise.local" />
+          <Champ libelle={t("parametrage.mail.champ_port")} type="number" min="1" max="65535" value={f.port} onChange={setN("port")} />
+          <Champ libelle={t("parametrage.mail.champ_securite")} element="select" value={f.securite} onChange={set("securite")}>
+            <option value="aucune">{t("parametrage.mail.securite_aucune")}</option>
             <option value="starttls">STARTTLS</option>
             <option value="ssl">SSL / TLS</option>
           </Champ>
-          <Champ libelle="Identifiant (si le serveur en exige un)" value={f.utilisateur} onChange={set("utilisateur")} autoComplete="off" />
-          <Champ libelle="Adresse d'expédition" value={f.expediteur} onChange={set("expediteur")} placeholder="kikan@entreprise.local" />
-          <Champ libelle="Adresse de liste (en plus des comptes, reçoit tout)" value={f.liste} onChange={set("liste")} placeholder="informatique@entreprise.local" />
+          <Champ libelle={t("parametrage.mail.champ_identifiant")} value={f.utilisateur} onChange={set("utilisateur")} autoComplete="off" />
+          <Champ libelle={t("parametrage.mail.champ_expediteur")} value={f.expediteur} onChange={set("expediteur")} placeholder="kikan@entreprise.local" />
+          <Champ libelle={t("parametrage.mail.champ_liste")} value={f.liste} onChange={set("liste")} placeholder="informatique@entreprise.local" />
           <label className="k-case k-pleine"><input type="checkbox" checked={f.verifier_cert} onChange={set("verifier_cert")} />
-            <span>Vérifier le certificat du serveur (STARTTLS et SSL)</span></label>
+            <span>{t("parametrage.mail.verifier_cert")}</span></label>
         </div>
         <div className="k-secret">
-          <span>Mot de passe SMTP :</span>
-          {data.mot_de_passe_defini ? <BadgeStatut ton="ok">défini</BadgeStatut> : <BadgeStatut>non défini</BadgeStatut>}
-          <span className="muted">variable <code>KIKAN_SMTP_PASSWORD</code> du fichier .env, jamais stocké en base ni affiché.</span>
+          <span>{t("parametrage.mail.mdp_libelle")}</span>
+          {data.mot_de_passe_defini ? <BadgeStatut ton="ok">{t("parametrage.mail.mdp_defini")}</BadgeStatut> : <BadgeStatut>{t("parametrage.mail.mdp_non_defini")}</BadgeStatut>}
+          <span className="muted">{t("parametrage.mail.mdp_note_avant")}<code>KIKAN_SMTP_PASSWORD</code>{t("parametrage.mail.mdp_note_apres")}</span>
         </div>
-        {!data.lien_defini && <p className="muted">La variable KIKAN_PUBLIC_URL n'est pas définie : les e-mails n'auront pas de lien vers Kikan.</p>}
+        {!data.lien_defini && <p className="muted">{t("parametrage.mail.lien_absent")}</p>}
       </CarteParametre>
 
-      <CarteParametre titre="Rappels automatiques"
-        aide="Un récapitulatif par personne et par jour, à l'heure choisie. L'informatique et l'adresse de liste reçoivent tout ; une RH ne reçoit que les salariés de son périmètre. Un rappel déjà envoyé n'est renvoyé qu'à l'échéance de relance."
-        {...piedCarte(CLES_RAPPELS)}>
+      <CarteParametre titre={t("parametrage.mail.rappels_titre")} aide={t("parametrage.mail.rappels_aide")} {...piedCarte(CLES_RAPPELS)}>
         <ul className="k-liste-cases">
           <Rappel coche={f.renouv} onCoche={set("renouv")}
-            avant="Renouvellements : matériel dont l'échéance tombe dans les "
-            champ={<NombreCourt libelle="Renouvellements : délai en jours" min="1" max="730" value={f.renouv_jours} onChange={setN("renouv_jours")} />}
-            apres=" jours (informatique, relance tous les 30 jours)" />
+            avant={t("parametrage.mail.rappel_renouv_avant")}
+            champ={<NombreCourt libelle={t("parametrage.mail.rappel_renouv_champ")} min="1" max="730" value={f.renouv_jours} onChange={setN("renouv_jours")} />}
+            apres={t("parametrage.mail.rappel_renouv_apres")} />
           <Rappel coche={f.depart} onCoche={set("depart")}
-            avant="Départs à venir : sortie dans les "
-            champ={<NombreCourt libelle="Départs à venir : délai en jours" min="1" max="90" value={f.depart_jours} onChange={setN("depart_jours")} />}
-            apres=" jours avec du matériel encore détenu (relance chaque semaine)" />
+            avant={t("parametrage.mail.rappel_depart_avant")}
+            champ={<NombreCourt libelle={t("parametrage.mail.rappel_depart_champ")} min="1" max="90" value={f.depart_jours} onChange={setN("depart_jours")} />}
+            apres={t("parametrage.mail.rappel_depart_apres")} />
           <Rappel coche={f.nonrestit} onCoche={set("nonrestit")}
-            avant="Matériel non restitué après la date de sortie, relance toutes les "
-            champ={<NombreCourt libelle="Matériel non restitué : relance en semaines" min="1" max="12" value={f.nonrestit_sem} onChange={setN("nonrestit_sem")} />}
-            apres={` ${pluriel(f.nonrestit_sem, "semaine")}`} />
+            avant={t("parametrage.mail.rappel_nonrestit_avant")}
+            champ={<NombreCourt libelle={t("parametrage.mail.rappel_nonrestit_champ")} min="1" max="12" value={f.nonrestit_sem} onChange={setN("nonrestit_sem")} />}
+            apres={tn("parametrage.mail.rappel_semaines", f.nonrestit_sem)} />
           <Rappel coche={f.besoins} onCoche={set("besoins")}
-            avant="Besoins de matériel non traités pour des arrivées dans les "
-            champ={<NombreCourt libelle="Besoins non traités : délai en jours" min="1" max="90" value={f.besoins_jours} onChange={setN("besoins_jours")} />}
-            apres=" jours (informatique, relance chaque semaine)" />
+            avant={t("parametrage.mail.rappel_besoins_avant")}
+            champ={<NombreCourt libelle={t("parametrage.mail.rappel_besoins_champ")} min="1" max="90" value={f.besoins_jours} onChange={setN("besoins_jours")} />}
+            apres={t("parametrage.mail.rappel_besoins_apres")} />
           <Rappel coche={f.purge} onCoche={set("purge")}
-            avant="Purge RGPD en retard ou non terminée (informatique), relance toutes les "
-            champ={<NombreCourt libelle="Purge RGPD : relance en semaines" min="1" max="12" value={f.purge_sem} onChange={setN("purge_sem")} />}
-            apres={` ${pluriel(f.purge_sem, "semaine")}`} />
+            avant={t("parametrage.mail.rappel_purge_avant")}
+            champ={<NombreCourt libelle={t("parametrage.mail.rappel_purge_champ")} min="1" max="12" value={f.purge_sem} onChange={setN("purge_sem")} />}
+            apres={tn("parametrage.mail.rappel_semaines", f.purge_sem)} />
           <Rappel coche={f.revue} onCoche={set("revue")}
-            avant="Revue des droits d'accès : revue périodique à lancer (7 jours avant l'échéance, puis en retard), échéance de la revue en cours, retraits à confirmer, allongement de la période (informatique, relance chaque semaine ; période réglée dans la section Revue des accès)" />
+            avant={t("parametrage.mail.rappel_revue")} />
         </ul>
         <p className="k-rangee k-espace-haut">
-          <label className="k-libelle" htmlFor="heure-envoi">Heure d'envoi :</label>
-          <NombreCourt id="heure-envoi" min="0" max="23" value={f.heure} onChange={setN("heure")} /> h (heure de l'organisation : fuseau KIKAN_TIMEZONE, Europe/Paris par défaut)
+          <label className="k-libelle" htmlFor="heure-envoi">{t("parametrage.mail.heure_libelle")}</label>
+          <NombreCourt id="heure-envoi" min="0" max="23" value={f.heure} onChange={setN("heure")} />{t("parametrage.mail.heure_apres")}
         </p>
       </CarteParametre>
 
-      <CarteParametre titre="Rapport mensuel"
-        aide="Un récapitulatif du parc, des remises et restitutions du mois, du matériel non restitué et des renouvellements, envoyé à l'informatique et à l'adresse de liste, avec un lien vers les rapports de Kikan."
-        {...piedCarte(CLES_RAPPORT)}>
+      <CarteParametre titre={t("parametrage.mail.rapport_titre")} aide={t("parametrage.mail.rapport_aide")} {...piedCarte(CLES_RAPPORT)}>
         <ul className="k-liste-cases">
           <Rappel coche={f.rapport} onCoche={set("rapport")}
-            avant="Envoyer le rapport chaque mois, à partir du jour "
-            champ={<NombreCourt libelle="Rapport mensuel : jour d'envoi" min="1" max="28" value={f.rapport_jour} onChange={setN("rapport_jour")} />} />
+            avant={t("parametrage.mail.rapport_avant")}
+            champ={<NombreCourt libelle={t("parametrage.mail.rapport_champ")} min="1" max="28" value={f.rapport_jour} onChange={setN("rapport_jour")} />} />
         </ul>
-        <Champ className="k-champ-moyen k-espace-haut" libelle="Pièce jointe" element="select" value={f.rapport_pj} onChange={set("rapport_pj")}>
-          <option value="aucune">Aucune (lien seulement, recommandé)</option>
-          <option value="xlsx">Excel (détentions par salarié)</option>
-          <option value="pdf">PDF (détentions par salarié)</option>
+        <Champ className="k-champ-moyen k-espace-haut" libelle={t("parametrage.mail.rapport_pj")} element="select" value={f.rapport_pj} onChange={set("rapport_pj")}>
+          <option value="aucune">{t("parametrage.mail.pj_aucune")}</option>
+          <option value="xlsx">{t("parametrage.mail.pj_xlsx")}</option>
+          <option value="pdf">{t("parametrage.mail.pj_pdf")}</option>
         </Champ>
       </CarteParametre>
 
-      <CarteParametre titre="Envoi" {...piedCarte(CLES_ENVOI)}>
+      <CarteParametre titre={t("parametrage.mail.envoi_titre")} {...piedCarte(CLES_ENVOI)}>
         <label className="k-case"><input type="checkbox" checked={f.actif} onChange={set("actif")} />
-          <strong>Activer l'envoi d'e-mails</strong></label>
+          <strong>{t("parametrage.mail.activer_envoi")}</strong></label>
         <div className="k-rangee k-espace-haut">
-          <Bouton onClick={() => run(() => api.post("/mail/test", {}), (r) => `Message de test envoyé à ${r.destinataire}.`)}>Envoyer un e-mail de test</Bouton>
-          <Bouton onClick={async () => { const r = await run(() => api.get("/mail/apercu")); if (r) setApercu(r); }}>Voir ce qui serait envoyé</Bouton>
-          <Bouton onClick={() => envoyer(true)}>Envoyer les rappels maintenant…</Bouton>
-          <Bouton onClick={() => envoyer(false)}>Envoyer le rapport maintenant…</Bouton>
+          <Bouton onClick={() => run(() => api.post("/mail/test", {}), (r) => t("parametrage.mail.msg_test_envoye", { destinataire: r.destinataire }))}>{t("parametrage.mail.btn_test")}</Bouton>
+          <Bouton onClick={async () => { const r = await run(() => api.get("/mail/apercu")); if (r) setApercu(r); }}>{t("parametrage.mail.btn_apercu")}</Bouton>
+          <Bouton onClick={() => envoyer(true)}>{t("parametrage.mail.btn_rappels")}</Bouton>
+          <Bouton onClick={() => envoyer(false)}>{t("parametrage.mail.btn_rapport")}</Bouton>
         </div>
         <p className="muted">
-          Le test est envoyé à l'e-mail de votre compte (page Comptes), à défaut à l'adresse de liste. Enregistrez avant de tester.
-          {" "}Dernière exécution : {data.derniere_execution ? data.derniere_execution.replace("T", " ") : "jamais"}
-          {data.dernier_resultat ? ` (${data.dernier_resultat})` : ""}.
+          {t("parametrage.mail.note_test", {
+            date: data.derniere_execution ? data.derniere_execution.replace("T", " ") : t("parametrage.mail.jamais"),
+            resultat: data.dernier_resultat ? ` (${data.dernier_resultat})` : "",
+          })}
         </p>
-        {data.derniere_erreur && <p className="k-encadre danger">Dernière erreur : {data.derniere_erreur}</p>}
+        {data.derniere_erreur && <p className="k-encadre danger">{t("parametrage.mail.derniere_erreur", { erreur: data.derniere_erreur })}</p>}
       </CarteParametre>
 
       {apercu && (
-        <CarteParametre titre="Aperçu des envois">
-          <Tableau legende="Rappels à envoyer par destinataire" colonnes={colonnesApercu} lignes={apercu.rappels} cleLigne={(d) => d.destinataire}
-                   empilable vide="Aucun rappel à envoyer pour le moment." />
-          <p className="muted">Rapport mensuel : {apercu.rapport.length ? apercu.rapport.join(", ") : "aucun destinataire (renseignez l'e-mail d'un compte informatique ou l'adresse de liste)"}.</p>
+        <CarteParametre titre={t("parametrage.mail.apercu_titre")}>
+          <Tableau legende={t("parametrage.mail.apercu_legende")} colonnes={colonnesApercu} lignes={apercu.rappels} cleLigne={(d) => d.destinataire}
+                   empilable vide={t("parametrage.mail.apercu_vide")} />
+          <p className="muted">
+            {t("parametrage.mail.apercu_rapport", {
+              destinataires: apercu.rapport.length ? apercu.rapport.join(", ") : t("parametrage.mail.apercu_aucun_dest"),
+            })}
+          </p>
         </CarteParametre>
       )}
     </>
@@ -421,7 +427,7 @@ function TicketsSettings({ setErr, setMsg }) {
       const r = await api.put("/parametres/tickets", corps());
       setCfg(r);
       setRef(empreinte(r));
-      setMsg("Paramètres tickets enregistrés.");
+      setMsg(t("parametrage.tickets.msg_enregistres"));
     } catch (e2) { setErr(errorText(e2)); }
   };
 
@@ -430,7 +436,7 @@ function TicketsSettings({ setErr, setMsg }) {
     try {
       await api.put(`/tickets/natures/${n.id}`, patch);
       await load();
-      setMsg("Nature mise à jour.");
+      setMsg(t("parametrage.tickets.msg_nature_maj"));
     } catch (e2) { setErr(errorText(e2)); }
   };
 
@@ -441,63 +447,62 @@ function TicketsSettings({ setErr, setMsg }) {
       await api.post("/tickets/natures", { ...nouvelle, ordre: Number(nouvelle.ordre) });
       setNouvelle({ code: "", libelle: "", signale_securite: false, ordre: 90 });
       await load();
-      setMsg("Nature ajoutée.");
+      setMsg(t("parametrage.tickets.msg_nature_ajoutee"));
     } catch (e2) { setErr(errorText(e2)); }
   };
 
   const colonnesNatures = [
-    { cle: "code", titre: "Code", rendu: (n) => <span className="k-id">{n.code}</span> },
-    { cle: "libelle", titre: "Libellé" },
-    { cle: "securite", titre: "Auto-sécurité", rendu: (n) => (
-      <input type="checkbox" className="k-coche" aria-label={`Auto-sécurité : ${n.libelle}`} checked={n.signale_securite}
+    { cle: "code", titre: t("parametrage.tickets.col_code"), rendu: (n) => <span className="k-id">{n.code}</span> },
+    { cle: "libelle", titre: t("parametrage.tickets.col_libelle"), rendu: (n) => <Donnee>{n.libelle}</Donnee> },
+    { cle: "securite", titre: t("parametrage.tickets.col_securite"), rendu: (n) => (
+      <input type="checkbox" className="k-coche" aria-label={t("parametrage.tickets.securite_aria", { libelle: n.libelle })} checked={n.signale_securite}
              onChange={(e) => toggleNature(n, { signale_securite: e.target.checked })} />
     ) },
-    { cle: "actif", titre: "Actif", rendu: (n) => (
-      <input type="checkbox" className="k-coche" aria-label={`Actif : ${n.libelle}`} checked={n.actif} onChange={(e) => toggleNature(n, { actif: e.target.checked })} />
+    { cle: "actif", titre: t("parametrage.tickets.col_actif"), rendu: (n) => (
+      <input type="checkbox" className="k-coche" aria-label={t("parametrage.tickets.actif_aria", { libelle: n.libelle })} checked={n.actif} onChange={(e) => toggleNature(n, { actif: e.target.checked })} />
     ) },
   ];
 
   return (
     <>
-      <CarteParametre titre="Clôture, délais cibles et regroupement des campagnes"
-        aide="Les délais cibles sont en heures calendaires (indicatifs). La clôture automatique (0 = désactivée) ne s'applique jamais aux tickets de sécurité."
+      <CarteParametre titre={t("parametrage.tickets.cloture_titre")} aide={t("parametrage.tickets.cloture_aide")}
         modifie={estModifie(ref, corps())} onEnregistrer={saveCfg} onAnnuler={() => setCfg(JSON.parse(ref))}>
         <div className="k-grille-form">
-          <Champ libelle="Clôture automatique après résolution (jours, 0 = désactivée)" type="number" min="0" max="90" value={cfg.cloture_auto_jours}
+          <Champ libelle={t("parametrage.tickets.champ_cloture")} type="number" min="0" max="90" value={cfg.cloture_auto_jours}
                  onChange={(e) => setCfg({ ...cfg, cloture_auto_jours: e.target.value })} />
-          <Champ libelle="Taille max par pièce jointe (1 à 10 Mio)" type="number" min="1" max="10" value={cfg.pj_taille_max_mio ?? 5}
+          <Champ libelle={t("parametrage.tickets.champ_pj_max")} type="number" min="1" max="10" value={cfg.pj_taille_max_mio ?? 5}
                  onChange={(e) => setCfg({ ...cfg, pj_taille_max_mio: e.target.value })} />
-          <Champ libelle="Plafond global pièces jointes (Mio sur /archive)" type="number" min="10" max="51200" value={cfg.pj_plafond_global_mio ?? 2048}
+          <Champ libelle={t("parametrage.tickets.champ_pj_plafond")} type="number" min="10" max="51200" value={cfg.pj_plafond_global_mio ?? 2048}
                  onChange={(e) => setCfg({ ...cfg, pj_plafond_global_mio: e.target.value })} />
           <div />
           {["critique", "haute", "moyenne", "faible"].map((c) => (
-            <Champ key={c} libelle={`Délai cible ${c} (heures)`} type="number" min="1" max="720" value={cfg.delais_cibles_heures[c] ?? ""}
+            <Champ key={c} libelle={t(`parametrage.tickets.delai_${c}`)} type="number" min="1" max="720" value={cfg.delais_cibles_heures[c] ?? ""}
                    onChange={(e) => setCfg({ ...cfg, delais_cibles_heures: { ...cfg.delais_cibles_heures, [c]: e.target.value } })} />
           ))}
-          <Champ libelle="Regroupement des mails d'une même campagne" element="select" value={cfg.campagne_fenetre_heures ?? 48}
+          <Champ libelle={t("parametrage.tickets.champ_campagne")} element="select" value={cfg.campagne_fenetre_heures ?? 48}
                  onChange={(e) => setCfg({ ...cfg, campagne_fenetre_heures: e.target.value })}
-                 aide="Des mails de même objet, de même entité et de même domaine d'expéditeur, reçus par e-mail dans cette durée, finissent dans le premier ticket au lieu d'en créer un chacun. Les signalements de sécurité gardent leur propre ticket.">
-            <option value="0">Désactivé</option>
-            <option value="24">24 heures</option>
-            <option value="48">48 heures (défaut)</option>
-            <option value="72">72 heures</option>
+                 aide={t("parametrage.tickets.aide_campagne")}>
+            <option value="0">{t("parametrage.tickets.campagne_0")}</option>
+            <option value="24">{t("parametrage.tickets.campagne_24")}</option>
+            <option value="48">{t("parametrage.tickets.campagne_48")}</option>
+            <option value="72">{t("parametrage.tickets.campagne_72")}</option>
           </Champ>
-          <Champ libelle="Seuil de regroupement (tickets, 1 à 50)" type="number" min="1" max="50" required value={cfg.campagne_seuil ?? 5}
+          <Champ libelle={t("parametrage.tickets.champ_seuil")} type="number" min="1" max="50" required value={cfg.campagne_seuil ?? 5}
                  onChange={(e) => setCfg({ ...cfg, campagne_seuil: e.target.value })}
-                 aide="Sous ce nombre de tickets identiques, chaque mail garde le sien (5 par défaut). À partir du seuil, les mails suivants sont regroupés dans le premier ticket de la campagne." />
+                 aide={t("parametrage.tickets.aide_seuil")} />
         </div>
       </CarteParametre>
 
-      <CarteParametre titre="Catalogue des natures de tickets">
-        <Tableau legende="Natures de tickets" legendeMasquee colonnes={colonnesNatures} lignes={natures} empilable vide="Aucune nature." />
+      <CarteParametre titre={t("parametrage.tickets.natures_titre")}>
+        <Tableau legende={t("parametrage.tickets.natures_legende")} legendeMasquee colonnes={colonnesNatures} lignes={natures} empilable vide={t("parametrage.tickets.natures_vide")} />
         <form className="k-grille-form k-espace-haut" onSubmit={addNature}>
-          <Champ libelle="Nouveau code (snake_case)" value={nouvelle.code} onChange={(e) => setNouvelle({ ...nouvelle, code: e.target.value })} placeholder="ex: telephonie" required />
-          <Champ libelle="Libellé" value={nouvelle.libelle} onChange={(e) => setNouvelle({ ...nouvelle, libelle: e.target.value })} placeholder="Téléphonie" required />
+          <Champ libelle={t("parametrage.tickets.nouveau_code")} value={nouvelle.code} onChange={(e) => setNouvelle({ ...nouvelle, code: e.target.value })} placeholder={t("parametrage.tickets.placeholder_code")} required />
+          <Champ libelle={t("parametrage.tickets.col_libelle")} value={nouvelle.libelle} onChange={(e) => setNouvelle({ ...nouvelle, libelle: e.target.value })} placeholder={t("parametrage.tickets.placeholder_libelle")} required />
           <label className="k-case k-pleine">
             <input type="checkbox" checked={nouvelle.signale_securite} onChange={(e) => setNouvelle({ ...nouvelle, signale_securite: e.target.checked })} />
-            <span>Coche le signalement de sécurité d'office</span>
+            <span>{t("parametrage.tickets.signale_securite")}</span>
           </label>
-          <div className="k-rangee k-pleine"><Bouton type="submit">Ajouter la nature</Bouton></div>
+          <div className="k-rangee k-pleine"><Bouton type="submit">{t("parametrage.tickets.ajouter_nature")}</Bouton></div>
         </form>
       </CarteParametre>
     </>

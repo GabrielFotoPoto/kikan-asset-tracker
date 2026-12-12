@@ -27,15 +27,15 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { Donnee } from "../donnee.js";
+import { t, tn } from "../i18n.js";
 import DemandesPostes from "./DemandesPostes.jsx";
 import ImportPostes from "./ImportPostes.jsx";
-import { compter } from "../format.js";
 import {
   MAX_ALIAS, MAX_CODE, MAX_LIBELLE, codeValide, ecrireAlias, filtrerPostes, lireAlias, messageChangementCode, proposerCode,
 } from "../postes.js";
 
 const FORMULAIRE_VIDE = { libelle: "", code: "", codeSaisi: false, alias: "" };
-const CODE_INVALIDE = "Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus.";
 
 // Parametrage > Postes (lot 0b-2) : liste fermee des postes, reservee au role informatique. On desactive, on ne supprime pas.
 // Modifier un poste et changer son code se font dans une feuille (charte Clarte).
@@ -59,11 +59,11 @@ export default function ParametresPostes({ setErr, setMsg }) {
   const ajouter = async (e) => {
     e.preventDefault();
     setErr(null); setMsg(null);
-    if (!codeValide(code)) { setErr(CODE_INVALIDE); return; }
+    if (!codeValide(code)) { setErr(t("parametrage.postes.code_invalide")); return; }
     try {
       const p = await api.post("/parametres/postes", { libelle: form.libelle, code, alias: lireAlias(form.alias) });
       setForm(FORMULAIRE_VIDE);
-      setMsg(`Poste ajouté : ${p.libelle} (${p.code}).`);
+      setMsg(t("parametrage.postes.msg_ajoute", { libelle: p.libelle, code: p.code }));
       charger();
     } catch (ex) { setErr(errorText(ex)); }
   };
@@ -73,8 +73,8 @@ export default function ParametresPostes({ setErr, setMsg }) {
     setErr(null); setMsg(null);
     try {
       const r = await api.put(`/parametres/postes/${p.id}`, { libelle: p.libelle, alias: p.alias, actif: p.actif, ...patch });
-      if (patch.actif !== undefined) setMsg(`${r.libelle} ${r.actif ? "réactivé" : "désactivé"}.`);
-      else setMsg(`Poste modifié : ${r.libelle}.`);
+      if (patch.actif !== undefined) setMsg(t(r.actif ? "parametrage.postes.msg_reactive" : "parametrage.postes.msg_desactive", { libelle: r.libelle }));
+      else setMsg(t("parametrage.postes.msg_modifie", { libelle: r.libelle }));
       charger();
       return null;
     } catch (ex) { return { texte: errorText(ex), champ: champErreur(ex) }; }
@@ -99,35 +99,40 @@ export default function ParametresPostes({ setErr, setMsg }) {
     const p = nouveauCode.poste;
     setErr(null); setMsg(null); setErrFeuille(null);
     const saisi = (nouveauCode.code || "").trim().toUpperCase();
-    if (!codeValide(saisi)) { setErrFeuille(CODE_INVALIDE); setChampErr(null); return; }
+    if (!codeValide(saisi)) { setErrFeuille(t("parametrage.postes.code_invalide")); setChampErr(null); return; }
     try {
       const apercu = await api.put(`/parametres/postes/${p.id}/code`, { code: saisi, apercu: true });
       const ok = await confirm({
-        title: `Changer le code du poste ${p.libelle}`,
+        title: t("parametrage.postes.changer_code_titre", { libelle: p.libelle }),
         message: messageChangementCode(apercu),
-        confirmLabel: "Changer le code",
+        confirmLabel: t("parametrage.postes.changer_code_confirmer"),
         danger: true,
       });
       if (!ok) return;
       const r = await api.put(`/parametres/postes/${p.id}/code`, { code: saisi, salaries: apercu.salaries });
       setNouveauCode(null);
-      setMsg(`Code changé : ${r.ancien} -> ${r.nouveau} ; ${compter(r.salaries, "salarié")} mis à jour, ancien code gardé en alias.`);
+      setMsg(t("parametrage.postes.msg_code_change", {
+        ancien: r.ancien,
+        nouveau: r.nouveau,
+        salaries: tn("parametrage.postes.nb_salaries", r.salaries),
+      }));
       charger();
     } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); }
   };
 
   const visibles = filtrerPostes(postes, recherche, avecDesactives);
   const colonnes = [
-    { cle: "code", titre: "Code", rendu: (p) => <span className="k-id">{p.code}</span> },
-    { cle: "libelle", titre: "Libellé" },
-    { cle: "alias", titre: "Alias", rendu: (p) => ecrireAlias(p.alias) || "-" },
-    { cle: "actif", titre: "État", rendu: (p) => <BadgeStatut ton={p.actif ? "ok" : "neutre"}>{p.actif ? "actif" : "désactivé"}</BadgeStatut> },
-    { cle: "salaries", titre: "Salariés", classe: "k-nombre" },
-    { cle: "actions", titre: "Actions", classe: "k-actions", rendu: (p) => (
+    { cle: "code", titre: t("parametrage.postes.col_code"), rendu: (p) => <span className="k-id">{p.code}</span> },
+    { cle: "libelle", titre: t("parametrage.postes.col_libelle"), rendu: (p) => <Donnee>{p.libelle}</Donnee> },
+    { cle: "alias", titre: t("parametrage.postes.col_alias"), rendu: (p) => (p.alias?.length ? <Donnee>{ecrireAlias(p.alias)}</Donnee> : "-") },
+    { cle: "actif", titre: t("parametrage.postes.col_etat"), rendu: (p) => <BadgeStatut ton={p.actif ? "ok" : "neutre"}>{p.actif ? t("parametrage.postes.etat_actif") : t("parametrage.postes.etat_desactive")}</BadgeStatut> },
+    { cle: "salaries", titre: t("parametrage.postes.col_salaries"), classe: "k-nombre" },
+    { cle: "actions", titre: t("parametrage.postes.col_actions"), classe: "k-actions", rendu: (p) => (
       <div className="k-rangee">
-        <Bouton petit aria-label={`Modifier le poste ${p.code}`} onClick={() => ouvrirEdition(p)}>Modifier…</Bouton>
-        <Bouton petit aria-label={`Changer le code du poste ${p.code}`} onClick={() => ouvrirCode(p)}>Changer le code…</Bouton>
-        <Bouton petit aria-label={`${p.actif ? "Désactiver" : "Réactiver"} le poste ${p.code}`} onClick={() => basculerActif(p)}>{p.actif ? "Désactiver" : "Réactiver"}</Bouton>
+        <Bouton petit aria-label={t("parametrage.postes.modifier_aria", { code: p.code })} onClick={() => ouvrirEdition(p)}>{t("parametrage.postes.modifier_btn")}</Bouton>
+        <Bouton petit aria-label={t("parametrage.postes.changer_code_aria", { code: p.code })} onClick={() => ouvrirCode(p)}>{t("parametrage.postes.changer_code_btn")}</Bouton>
+        <Bouton petit aria-label={t(p.actif ? "parametrage.postes.desactiver_aria" : "parametrage.postes.reactiver_aria", { code: p.code })}
+                onClick={() => basculerActif(p)}>{p.actif ? t("parametrage.postes.desactiver_btn") : t("parametrage.postes.reactiver_btn")}</Bouton>
       </div>
     ) },
   ];
@@ -135,67 +140,57 @@ export default function ParametresPostes({ setErr, setMsg }) {
 
   return (
     <>
-      <GroupeReglages titre="Référentiel des postes"
-        aide={<>
-          Postes proposés dans la fiche salarié. Liste propre à cette installation : Kikan est livré sans poste.
-          Liste fermée : un poste absent de la liste se demande (voir Demandes d'ajout), il n'est jamais créé à la saisie ni par l'API.
-          Désactiver un poste le retire des choix sans toucher aux fiches qui le portent.
-          Le code sert aux échanges avec les autres outils (API, script AD) : seul le rôle informatique peut le changer ;
-          les salariés rattachés suivent et l'ancien code reste reconnu comme alias.
-        </>}>
+      <GroupeReglages titre={t("parametrage.postes.titre")} aide={t("parametrage.postes.aide")}>
         <form className="k-ligne-ajout" onSubmit={ajouter}>
-          <Champ libelle="Libellé" value={form.libelle} maxLength={MAX_LIBELLE} required placeholder="Ex. Agent de silo"
+          <Champ libelle={t("parametrage.postes.champ_libelle")} value={form.libelle} maxLength={MAX_LIBELLE} required placeholder={t("parametrage.postes.placeholder_libelle")}
                  onChange={(e) => setForm({ ...form, libelle: e.target.value })} />
-          <Champ libelle="Code (proposé, modifiable avant création)" value={code} maxLength={MAX_CODE} required
-                 erreur={code && !codeValide(code) ? "Majuscules, chiffres et - seulement." : undefined}
+          <Champ libelle={t("parametrage.postes.champ_code")} value={code} maxLength={MAX_CODE} required
+                 erreur={code && !codeValide(code) ? t("parametrage.postes.erreur_code_format") : undefined}
                  onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase(), codeSaisi: true })} />
-          <Champ libelle="Alias (séparés par des virgules)" value={form.alias} maxLength={(MAX_ALIAS + 2) * 20} placeholder="Ex. Opérateur silo"
+          <Champ libelle={t("parametrage.postes.champ_alias")} value={form.alias} maxLength={(MAX_ALIAS + 2) * 20} placeholder={t("parametrage.postes.placeholder_alias")}
                  onChange={(e) => setForm({ ...form, alias: e.target.value })} />
-          <Bouton type="submit" variante="principal">Ajouter</Bouton>
+          <Bouton type="submit" variante="principal">{t("commun.ajouter")}</Bouton>
         </form>
         <div className="k-filtres k-espace-haut">
-          <Champ className="k-filtre-large" libelle="Rechercher un poste" type="search" value={recherche} placeholder="Libellé, code, alias"
+          <Champ className="k-filtre-large" libelle={t("parametrage.postes.rechercher")} type="search" value={recherche} placeholder={t("parametrage.postes.placeholder_recherche")}
                  onChange={(e) => setRecherche(e.target.value)} />
           <label className="k-case k-filtre-case">
             <input type="checkbox" checked={avecDesactives} onChange={(e) => setAvecDesactives(e.target.checked)} />
-            <span>Afficher les postes désactivés</span>
+            <span>{t("parametrage.postes.afficher_desactives")}</span>
           </label>
         </div>
         {postes && postes.length === 0 ? (
-          <p className="muted">
-            Aucun poste paramétré. Ajoutez les postes de votre organisation ci-dessus, ou importez une liste (CSV, plus bas).
-            Tant que la liste est vide, le champ Poste de la fiche salarié affiche « Aucun poste paramétré ».
-          </p>
+          <p className="muted">{t("parametrage.postes.aucun_parametre")}</p>
         ) : (
-          <Tableau legende="Postes" legendeMasquee colonnes={colonnes} lignes={visibles} empilable
-                   vide={postes ? "Aucun poste ne correspond à la recherche." : "Chargement…"} />
+          <Tableau legende={t("parametrage.postes.legende")} legendeMasquee colonnes={colonnes} lignes={visibles} empilable
+                   vide={postes ? t("parametrage.postes.vide_recherche") : t("parametrage.postes.chargement")} />
         )}
       </GroupeReglages>
 
-      <Feuille ouverte={!!edition} onFermer={() => setEdition(null)} titre={edition ? `Modifier le poste ${edition.poste.code}` : ""}>
+      <Feuille ouverte={!!edition} onFermer={() => setEdition(null)} titre={edition ? t("parametrage.postes.feuille_modifier", { code: edition.poste.code }) : ""}>
         {edition && (
           <form className="k-formulaire" onSubmit={validerEdition}>
-            <Champ libelle="Libellé" value={edition.libelle} maxLength={MAX_LIBELLE} required onChange={(e) => setEdition({ ...edition, libelle: e.target.value })} />
-            <Champ libelle="Alias (séparés par des virgules)" value={edition.alias} onChange={(e) => setEdition({ ...edition, alias: e.target.value })} />
+            <Champ libelle={t("parametrage.postes.champ_libelle")} value={edition.libelle} maxLength={MAX_LIBELLE} required onChange={(e) => setEdition({ ...edition, libelle: e.target.value })} />
+            <Champ libelle={t("parametrage.postes.champ_alias")} value={edition.alias} onChange={(e) => setEdition({ ...edition, alias: e.target.value })} />
             {erreurFeuille}
             <div className="k-rangee fin">
-              <Bouton onClick={() => setEdition(null)}>Annuler</Bouton>
-              <Bouton type="submit" variante="principal" raccourci="Ctrl Entrée">Enregistrer</Bouton>
+              <Bouton onClick={() => setEdition(null)}>{t("commun.annuler")}</Bouton>
+              <Bouton type="submit" variante="principal" raccourci={t("parametrage.raccourci.enregistrer")}>{t("commun.enregistrer")}</Bouton>
             </div>
           </form>
         )}
       </Feuille>
 
-      <Feuille ouverte={!!nouveauCode} onFermer={() => setNouveauCode(null)} titre={nouveauCode ? `Changer le code du poste ${nouveauCode.poste.libelle}` : ""}>
+      <Feuille ouverte={!!nouveauCode} onFermer={() => setNouveauCode(null)} titre={nouveauCode ? t("parametrage.postes.changer_code_titre", { libelle: nouveauCode.poste.libelle }) : ""}>
         {nouveauCode && (
           <form className="k-formulaire" onSubmit={changerCode}>
-            <Champ libelle="Nouveau code" value={nouveauCode.code} maxLength={MAX_CODE} required
-                   aide={`Code actuel : ${nouveauCode.poste.code}. Les salariés rattachés suivent ; l'ancien code reste reconnu comme alias.`}
+            <Champ libelle={t("parametrage.postes.champ_nouveau_code")} value={nouveauCode.code} maxLength={MAX_CODE} required
+                   aide={t("parametrage.postes.aide_nouveau_code", { code: nouveauCode.poste.code })}
                    onChange={(e) => setNouveauCode({ ...nouveauCode, code: e.target.value.toUpperCase() })} />
             {erreurFeuille}
             <div className="k-rangee fin">
-              <Bouton onClick={() => setNouveauCode(null)}>Annuler</Bouton>
-              <Bouton type="submit" variante="principal">Changer le code…</Bouton>
+              <Bouton onClick={() => setNouveauCode(null)}>{t("commun.annuler")}</Bouton>
+              <Bouton type="submit" variante="principal">{t("parametrage.postes.changer_code_btn")}</Bouton>
             </div>
           </form>
         )}

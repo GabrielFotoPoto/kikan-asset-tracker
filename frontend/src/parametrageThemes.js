@@ -21,13 +21,29 @@
 // themes lisibles, un theme par fichier de cartes (pages/parametres/Theme*.jsx). Logique d'affichage pure, testee
 // (parametrageThemes.test.js) : aucune section du parametrage n'est orpheline ni rangee deux fois.
 
-// Themes du parametrage : cle, libelle et resume affiches au-dessus des cartes.
-export const THEMES_PARAMETRAGE = [
-  ["referentiels", "Référentiels métier", "Types, catégories, services, postes, marques et coûts que Kikan propose partout."],
-  ["support", "Support et conformité", "Tickets, revue des accès, e-mails, documents et scellement."],
-  ["connexion", "Connexion et annuaire", "Comment les personnes se connectent à Kikan, et l'icône de l'application."],
-  ["jetons", "Jetons et assistant", "Le connecteur GLPI, l'accès limité donné aux assistants externes et les événements envoyés à d'autres outils."],
-];
+import { t } from "./i18n.js";
+
+const CLES_THEMES = ["referentiels", "support", "connexion", "jetons"];
+
+function entreeTheme(cle) {
+  return [
+    cle,
+    getLibelle(cle),
+    getResume(cle),
+  ];
+}
+
+const getLibelle = (cle) => t(`parametrage.theme.${cle}.libelle`);
+const getResume = (cle) => t(`parametrage.theme.${cle}.resume`);
+
+// Themes du parametrage : cle, libelle et resume affiches au-dessus des cartes (evalues dans la langue active).
+export const THEMES_PARAMETRAGE = CLES_THEMES.map((cle) => {
+  const ligne = [cle];
+  Object.defineProperty(ligne, 1, { get: () => getLibelle(cle), enumerable: true });
+  Object.defineProperty(ligne, 2, { get: () => getResume(cle), enumerable: true });
+  ligne.length = 3;
+  return ligne;
+});
 
 // Sections du parametrage rangees dans chaque theme (cles de parametrage.js).
 export const SECTIONS_PAR_THEME = {
@@ -39,14 +55,14 @@ export const SECTIONS_PAR_THEME = {
 
 // Theme qui porte une section du parametrage ; undefined pour une cle inconnue.
 export function themeDeSection(cle) {
-  return THEMES_PARAMETRAGE.map(([theme]) => theme).find((theme) => SECTIONS_PAR_THEME[theme].includes(cle));
+  return CLES_THEMES.find((theme) => SECTIONS_PAR_THEME[theme].includes(cle));
 }
 
 export const sectionsDuTheme = (theme) => SECTIONS_PAR_THEME[theme] || [];
 
-export const libelleTheme = (theme) => THEMES_PARAMETRAGE.find(([cle]) => cle === theme)?.[1] || "";
+export const libelleTheme = (theme) => (CLES_THEMES.includes(theme) ? entreeTheme(theme)[1] : "");
 
-export const resumeTheme = (theme) => THEMES_PARAMETRAGE.find(([cle]) => cle === theme)?.[2] || "";
+export const resumeTheme = (theme) => (CLES_THEMES.includes(theme) ? entreeTheme(theme)[2] : "");
 
 // Theme ouvert par defaut : celui de la premiere section du parametrage.
 export const THEME_PAR_DEFAUT = "referentiels";
