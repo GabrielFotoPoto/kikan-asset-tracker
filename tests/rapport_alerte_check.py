@@ -245,8 +245,9 @@ def verifier_relecture_en_boucle(revue_id, jeton, adresses):
 def verifier_ecran(revue_id, admin, deja_recues):
     statut, corps = appel("GET", f"/revues/{revue_id}/rapport", cookie=admin)
     detections = traces(revue_id, rapport_alerte.ACTION_DETECTION)
+    attendu_ecran = {**NEUTRE, "code": "revue_rapport_integrite_compromise"}
     verifier("ecran : meme 409 neutre, detection tracee au nom du compte, pas de nouvel e-mail",
-             (statut, corps) == (409, NEUTRE) and len(detections) == 6
+             (statut, corps) == (409, attendu_ecran) and len(detections) == 6
              and detections[-1].actor == os.environ.get("TEST_ADMIN_USER", "admin")
              and len(attendre_alertes(revue_id, deja_recues + 1, delai=2.0)) == deja_recues)
 
