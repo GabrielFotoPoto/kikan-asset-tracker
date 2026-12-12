@@ -45,6 +45,6 @@ test("L16e (critere 3) : fr identique octet pour octet, en traduit en en-GB", ()
     const texteEn = errorText(exCode(detailFr, code));
     assert.notEqual(texteEn, detailFr, `code non traduit : ${code}`);
     assert.match(texteEn, motifEn);
-    assert.doesNotMatch(texteEn, /[–—]/);
+    assert.doesNotMatch(texteEn, /[\u2013\u2014]/);
   }
 });
