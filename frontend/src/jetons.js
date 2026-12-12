@@ -22,6 +22,7 @@
 // le profil (PROFIL_OUTIL) et les roles delegants ; l'interface ne propose que les droits reellement exercables sur /v1
 // (parite verifiee automatiquement par jetons.test.js et backend/tests/test_jetons_catalogue.py).
 
+import { t } from "./i18n.js";
 import { MOTIF_SOURCE_JETON } from "./motifs.js";
 
 const REGEX_SOURCE_JETON = new RegExp(`^${MOTIF_SOURCE_JETON}$`, "v");
@@ -257,20 +258,33 @@ export const CATALOGUE_DROITS = [
 const DROIT_PAR_CLE = new Map(CATALOGUE_DROITS.map((d) => [d.cle, d]));
 const DOMAINE_PAR_ID = new Map(DOMAINES_DROITS.map((d) => [d.id, d.nom]));
 
+export const droitLibelle = (cle) => {
+  const d = DROIT_PAR_CLE.get(cle);
+  return d ? t(`jetons.droit.${cle}.libelle`) : cle;
+};
+
+export const droitCourt = (cle) => {
+  const d = DROIT_PAR_CLE.get(cle);
+  if (!d) return cle;
+  return d.court !== d.libelle ? t(`jetons.droit.${cle}.court`) : t(`jetons.droit.${cle}.libelle`);
+};
+
+export const domainesDroits = () => DOMAINES_DROITS.map((d) => ({ ...d, nom: t(`jetons.domaine.${d.id}`) }));
+
 export const DROITS_API = CATALOGUE_DROITS.map((d) => (
   d.court !== d.libelle ? [d.cle, d.libelle, d.court] : [d.cle, d.libelle]
 ));
 
 // Actions reservees a un humain dans l'interface Kikan (docs/api/couverture-v1.yml : exclu / hors /v1).
 export const INTERDICTIONS_PERMANENTES = [
-  { domaine: "salaries", court: "Créer un compte du portail salarié" },
-  { domaine: "remises", court: "Signer une remise, une restitution ou un échange" },
-  { domaine: "acces", court: "Décider une ligne de revue d'accès" },
-  { domaine: "acces", court: "Clôturer une revue d'accès" },
-  { domaine: "acces", court: "Valider ou refuser une carte de confirmation" },
-  { domaine: "journal", court: "Purger définitivement (RGPD)" },
-  { domaine: "parametrage", court: "Créer ou modifier un jeton d'API" },
-  { domaine: "parametrage", court: "Créer un compte, réinitialiser un mot de passe ou modifier la connexion" },
+  { domaine: "salaries", cle: "compte_portail", court: "Créer un compte du portail salarié" },
+  { domaine: "remises", cle: "signer_remise", court: "Signer une remise, une restitution ou un échange" },
+  { domaine: "acces", cle: "decider_revue", court: "Décider une ligne de revue d'accès" },
+  { domaine: "acces", cle: "cloturer_revue", court: "Clôturer une revue d'accès" },
+  { domaine: "acces", cle: "valider_confirmation", court: "Valider ou refuser une carte de confirmation" },
+  { domaine: "journal", cle: "purger_rgpd", court: "Purger définitivement (RGPD)" },
+  { domaine: "parametrage", cle: "creer_jeton", court: "Créer ou modifier un jeton d'API" },
+  { domaine: "parametrage", cle: "creer_compte", court: "Créer un compte, réinitialiser un mot de passe ou modifier la connexion" },
 ];
 
 export const DROITS_PAR_DEFAUT = ["assets_lecture", "assets_ecriture", "referentiels_lecture"];
@@ -351,26 +365,58 @@ export const DUREES_PROPOSEES = [
   { cle: "autre", jours: null, titre: "Autre durée (1 à 365 jours)", aide: "Choisissez le nombre exact de jours." },
 ];
 
-export const cleMode = (strict) => (strict ? "strict" : "souple");
+export const cleMode = (strict) => t(strict ? "jetons.mode.strict" : "jetons.mode.souple");
 
-export const libelleDroits = (droits) => (droits || []).map((cle) => {
-  const droit = DROIT_PAR_CLE.get(cle);
-  return droit ? droit.court : cle;
-}).join(", ");
+export const modeJeton = (m) => ({
+  titre: t(`jetons.mode.${m}.titre`),
+  aide: t(`jetons.mode.${m}.aide`),
+});
+
+export const profilJeton = (id) => {
+  const p = PROFILS_JETON[id] || PROFILS_JETON.mesure;
+  return { ...p, titre: t(`jetons.profil.${p.id}.titre`), description: t(`jetons.profil.${p.id}.description`) };
+};
+
+export const dureesProposees = () => DUREES_PROPOSEES.map((d) => ({
+  ...d,
+  titre: t(`jetons.duree.${d.cle}.titre`),
+  aide: t(`jetons.duree.${d.cle}.aide`),
+}));
+
+export const usageJeton = (u) => ({
+  titre: t(`jetons.usage.${u}.titre`),
+  aide: t(`jetons.usage.${u}.aide`),
+});
+
+export const rolesDelegants = () => ROLES_DELEGANTS.map(([r]) => [r, t(`jetons.role.${r}`)]);
+
+export const hebergementJeton = (h) => ({
+  titre: t(`jetons.heberg.${h}.titre`),
+  aide: t(`jetons.heberg.${h}.aide`),
+});
+
+export const aideModification = () => t("jetons.aide.modification");
+export const aideDuree = () => t("jetons.duree.aide");
+export const aideAssistant = () => t("jetons.aide.assistant");
+export const aideSensUnique = () => t("jetons.aide.sens_unique");
+export const aideAdresses = () => t("jetons.aide.adresses");
+export const conversionSansDroit = () => t("jetons.conversion_sans_droit");
+
+export const libelleDroits = (droits) => (droits || []).map((cle) => droitCourt(cle)).join(", ");
 
 export function confirmationMode(nom, versStrict) {
   if (versStrict) {
     return {
-      title: `Passer le jeton « ${nom} » en mode strict ?`,
-      message: `${MODES.strict.aide} L'outil qui utilise ce jeton verra refusées les valeurs qu'il ajoutait jusqu'ici aux listes.`,
-      confirmLabel: "Passer en strict",
+      title: t("jetons.confirm_mode.strict.titre", { nom }),
+      message: t("jetons.confirm_mode.strict.msg", { aide: t("jetons.mode.strict.aide") }),
+      confirmLabel: t("jetons.confirm_mode.strict.btn"),
       danger: false,
     };
   }
   return {
-    title: `Passer le jeton « ${nom} » en mode souple ?`,
-    message: `${MODES.souple.aide} L'outil qui utilise ce jeton pourra donc créer des services et des types de matériel sans contrôle.`,
-    confirmLabel: "Passer en souple",
+    title: t("jetons.confirm_mode.souple.titre", { nom }),
+    message: t("jetons.confirm_mode.souple.msg", { aide: t("jetons.mode.souple.aide") }),
+    confirmLabel: t("jetons.confirm_mode.souple.btn"),
     danger: true,
   };
 }
@@ -427,26 +473,27 @@ export const droitsUtilisables = (droits, usage, roles = null) => (droits || [])
 export function libelleDroit(cle, libelle, usage) {
   const droit = DROIT_PAR_CLE.get(cle);
   if (cle === "tickets_interne" && usage === "assistant" && !libelle) {
-    return "Lire les notes internes des tickets";
+    return t("jetons.droit.tickets_interne_assistant");
   }
-  const base = libelle || droit?.libelle || cle;
+  const base = libelle || (droit ? droitLibelle(cle) : cle);
   if (usage !== "assistant") return base;
-  if (droit?.modeAssistant === "confirmation") return `${base} (sous validation humaine)`;
-  if (droit?.modeAssistant === "interdit") return `${base} (impossible pour un assistant)`;
+  if (droit?.modeAssistant === "confirmation") return t("jetons.droit.suffixe_validation", { libelle: base });
+  if (droit?.modeAssistant === "interdit") return t("jetons.droit.suffixe_interdit_assistant", { libelle: base });
   return base;
 }
 
 export function libelleCaseDroit(droit, usage) {
   if (droit.cle === "tickets_interne" && usage === "outil") {
-    return "Lire les notes internes (et en ajouter avec Écrire les tickets)";
+    return t("jetons.droit.tickets_interne_outil_case");
   }
+  const court = droitCourt(droit.cle);
   if (usage === "assistant" && droit.modeAssistant === "confirmation") {
-    return `${droit.court} (sous validation humaine)`;
+    return t("jetons.droit.suffixe_validation", { libelle: court });
   }
   if (usage === "assistant" && droit.modeAssistant === "demande") {
-    return `${droit.court} (validé ensuite par l'informatique)`;
+    return t("jetons.droit.suffixe_demande", { libelle: court });
   }
-  return droit.court;
+  return court;
 }
 
 // Regroupe une liste d'elements { domaine, court } par domaine dans l'ordre metier.
@@ -459,7 +506,7 @@ function grouperParDomaine(elements) {
   }
   return DOMAINES_DROITS
     .filter((d) => parDomaine.has(d.id))
-    .map((d) => ({ id: d.id, nom: d.nom, droits: parDomaine.get(d.id) }));
+    .map((d) => ({ id: d.id, nom: t(`jetons.domaine.${d.id}`), droits: parDomaine.get(d.id) }));
 }
 
 export function cartesPermissions(droits, usage = "assistant", roles = null) {
@@ -471,20 +518,22 @@ export function cartesPermissions(droits, usage = "assistant", roles = null) {
   const actions = [];
   for (const d of CATALOGUE_DROITS) {
     if (!effectifs.has(d.cle)) continue;
+    const traduit = { ...d, libelle: droitLibelle(d.cle), court: droitCourt(d.cle) };
     if (d.cle === "tickets_interne" && outilEcritNotesInternes) {
-      actions.push({ ...d, genre: "action", court: "Lire et ajouter des notes internes" });
+      actions.push({ ...traduit, genre: "action", court: t("jetons.droit.tickets_interne_action") });
     } else if (d.genre === "lecture") {
-      lectures.push(d);
+      lectures.push(traduit);
     } else {
-      actions.push(d);
+      actions.push(traduit);
     }
   }
+  const interdits = INTERDICTIONS_PERMANENTES.map((i) => ({ ...i, court: t(`jetons.interdit.${i.cle}`) }));
   return {
     lecture: { total: lectures.length, groupes: grouperParDomaine(lectures), droits: lectures },
     action: { total: actions.length, groupes: grouperParDomaine(actions), droits: actions },
     jamais: {
-      groupes: grouperParDomaine(INTERDICTIONS_PERMANENTES),
-      droits: INTERDICTIONS_PERMANENTES,
+      groupes: grouperParDomaine(interdits),
+      droits: interdits,
     },
   };
 }
@@ -572,45 +621,45 @@ export function verifierPreparationJeton(form) {
   const items = [
     {
       id: "role",
-      libelle: "Rôle choisi et jeton nommé",
+      libelle: t("jetons.verif.role"),
       ok: roleOk,
       requis: true,
     },
     {
       id: "perim",
-      libelle: "Périmètre défini : au moins une entité ou toute l'organisation",
+      libelle: t("jetons.verif.perim"),
       ok: perimOk,
       requis: true,
     },
     {
       id: "droits",
-      libelle: `Droits limités à l'essentiel (${nb} sur 20 au plus)`,
+      libelle: t("jetons.verif.droits", { nb }),
       ok: droitsRequisOk && nb <= 20,
       requis: !droitsRequisOk,
     },
     {
       id: "confirm",
       libelle: form.usage === "assistant"
-        ? "Aucune écriture sans votre confirmation (mode strict imposé)"
-        : "Mode strict et aucune écriture directe sans contrôle humain",
+        ? t("jetons.verif.confirm_assistant")
+        : t("jetons.verif.confirm_outil"),
       ok: form.usage === "assistant" || (Boolean(form.strict) && actions.length === 0),
       requis: false,
     },
     {
       id: "heberg",
-      libelle: "Hébergement local, sur votre réseau",
+      libelle: t("jetons.verif.heberg"),
       ok: form.hebergement === "local",
       requis: false,
     },
     {
       id: "reseau",
-      libelle: "Accès limité à une liste d'adresses IP ou plages CIDR",
+      libelle: t("jetons.verif.reseau"),
       ok: ips.length > 0,
       requis: form.hebergement === "local" && ips.length === 0,
     },
     {
       id: "duree",
-      libelle: "Durée de 90 jours au plus (365 jours maximum)",
+      libelle: t("jetons.verif.duree"),
       ok: dureeOk && Number(form.jours) <= 90,
       requis: !dureeOk,
     },
@@ -619,9 +668,9 @@ export function verifierPreparationJeton(form) {
   const nbValides = items.filter((x) => x.ok).length;
   const score = Math.round((nbValides / items.length) * 100);
   const requisOk = roleOk && perimOk && droitsRequisOk && reseauRequisOk && dureeOk;
-  let mot = "À compléter";
-  if (requisOk && score >= 85) mot = "Prêt à créer";
-  else if (requisOk && score >= 60) mot = "Presque prêt";
+  let mot = t("jetons.verif.mot_incomplet");
+  if (requisOk && score >= 85) mot = t("jetons.verif.mot_pret");
+  else if (requisOk && score >= 60) mot = t("jetons.verif.mot_presque");
 
   return { items, nbValides, score, mot, requisOk };
 }
@@ -631,33 +680,33 @@ export function erreurEtapeJeton(form, etape) {
   const source = String(form.source || "api").trim();
   if (etape === 1) {
     if (nom.length < 3 || nom.length > 60) {
-      return "Donnez un nom de 3 à 60 caractères au jeton pour l'identifier dans le journal d'audit.";
+      return t("jetons.err.nom");
     }
     if (!REGEX_SOURCE_JETON.test(source) || source.length < 2 || source.length > 30) {
-      return "Indiquez un identifiant système de 2 à 30 caractères (minuscules, chiffres, tirets).";
+      return t("jetons.err.source");
     }
     if (form.usage === "assistant" && (!form.roles || form.roles.length === 0)) {
-      return "Choisissez au moins un rôle autorisé à confier une conversation à cet assistant.";
+      return t("jetons.err.roles");
     }
   }
   if (etape === 2 && !form.globale && (!form.entites || form.entites.length === 0)) {
-    return "Choisissez au moins une entité ou cochez « Toute l'organisation ».";
+    return t("jetons.err.perimetre");
   }
   if (etape === 3) {
     const roles = form.usage === "assistant" ? form.roles : null;
     const effectifs = droitsUtilisables(form.droits, form.usage, roles);
     if (effectifs.length === 0) {
-      return "Cochez au moins un droit attribuable dans « Personnaliser ».";
+      return t("jetons.err.droits_vide");
     }
     if (lectureExigeDroitComplementaire(form.usage, form.roles, effectifs)) {
-      return "Le rôle lecture exige au moins un droit de lecture complémentaire (statistiques, prévisions, détentions ou revues).";
+      return t("jetons.err.droits_lecture");
     }
   }
   if (etape === 4 && form.hebergement === "local" && adressesDepuisTexte(form.ips).length === 0) {
-    return "Indiquez au moins une adresse IP ou plage CIDR autorisée pour un hébergement local, ou choisissez « Externe ».";
+    return t("jetons.err.ips");
   }
   if (etape === 5 && !joursValides(form.jours)) {
-    return `Indiquez une durée comprise entre 1 et ${DUREE_MAX_JOURS} jours.`;
+    return t("jetons.err.duree", { max: DUREE_MAX_JOURS });
   }
   return null;
 }
@@ -666,12 +715,12 @@ export function simulerActionJeton(form, cas) {
   if (cas === "interdit") {
     return {
       pastilles: [
-        { genre: "simulation", texte: "Simulation" },
-        { genre: "refus", texte: "Refusé : jamais autorisé" },
+        { genre: "simulation", texte: t("jetons.sim.pastille_simulation") },
+        { genre: "refus", texte: t("jetons.sim.pastille_refus_interdit") },
       ],
-      action: "Purger définitivement (RGPD)",
-      domaine: "Journal et rapports",
-      message: "Cette action est réservée à une personne connectée dans Kikan ; elle n'est jamais ouverte à un jeton d'API, quel que soit le profil choisi.",
+      action: t("jetons.interdit.purger_rgpd"),
+      domaine: t("jetons.domaine.journal"),
+      message: t("jetons.sim.msg_interdit"),
     };
   }
   const cartes = cartesPermissions(form.droits, form.usage, form.usage === "assistant" ? form.roles : null);
@@ -679,35 +728,35 @@ export function simulerActionJeton(form, cas) {
   if (!premiere) {
     return {
       pastilles: [
-        { genre: "simulation", texte: "Simulation" },
-        { genre: "refus", texte: "Refusé : droit non attribué" },
+        { genre: "simulation", texte: t("jetons.sim.pastille_simulation") },
+        { genre: "refus", texte: t("jetons.sim.pastille_refus_droit") },
       ],
       action: null,
       domaine: null,
-      message: "Ce profil ne comporte aucune action d'écriture : toute demande de modification est refusée par le serveur.",
+      message: t("jetons.sim.msg_lecture"),
     };
   }
-  const nomDomaine = DOMAINE_PAR_ID.get(premiere.domaine) || premiere.domaine;
+  const nomDomaine = t(`jetons.domaine.${premiere.domaine}`) || DOMAINE_PAR_ID.get(premiere.domaine) || premiere.domaine;
   if (form.usage === "assistant") {
     return {
       pastilles: [
-        { genre: "simulation", texte: "Simulation" },
-        { genre: "confirm", texte: "Nécessite votre confirmation" },
-        { genre: "apercu", texte: "Aperçu seulement" },
+        { genre: "simulation", texte: t("jetons.sim.pastille_simulation") },
+        { genre: "confirm", texte: t("jetons.sim.pastille_confirm") },
+        { genre: "apercu", texte: t("jetons.sim.pastille_apercu") },
       ],
       action: premiere.court,
       domaine: nomDomaine,
-      message: "Kikan présente une carte de confirmation valable 5 minutes à la personne connectée (délégation de 30 minutes au plus) ; rien n'est exécuté sans son accord et l'empreinte est relue sous verrou.",
+      message: t("jetons.sim.msg_assistant"),
     };
   }
   return {
     pastilles: [
-      { genre: "simulation", texte: "Simulation" },
-      { genre: "apercu", texte: "Aperçu seulement" },
+      { genre: "simulation", texte: t("jetons.sim.pastille_simulation") },
+      { genre: "apercu", texte: t("jetons.sim.pastille_apercu") },
     ],
     action: premiere.court,
     domaine: nomDomaine,
-    message: `Ce jeton est un outil automatique en mode ${cleMode(form.strict)} : cette écriture s'exécute directement dans son périmètre sans carte de confirmation.`,
+    message: t("jetons.sim.msg_outil", { mode: cleMode(form.strict) }),
   };
 }
 
@@ -726,14 +775,21 @@ export const AIDE_ADRESSES = "Adresses IP ou réseaux autorisés, séparés par 
   + "192.0.2.0/28, fd00::12). Obligatoire pour un jeton local. Une fois enregistrés, l'hébergement et les adresses ne peuvent "
   + "qu'être restreints : pour élargir, créez un nouveau jeton.";
 
-export const libelleReseau = (t) => (t.ips_autorisees?.length
-  ? `${t.hebergement} : ${t.ips_autorisees.join(", ")}` : `${t.hebergement}, toute adresse`);
+export const libelleReseau = (jeton) => {
+  const heb = jeton.hebergement === "local"
+    ? t("jetons.heberg.local_court")
+    : jeton.hebergement === "externe"
+      ? t("jetons.heberg.externe_court")
+      : jeton.hebergement;
+  return jeton.ips_autorisees?.length
+    ? t("jetons.reseau.avec_ips", { hebergement: heb, ips: jeton.ips_autorisees.join(", ") })
+    : t("jetons.reseau.toute_adresse", { hebergement: heb });
+};
 
 export const confirmationReseau = (nom) => ({
-  title: `Restreindre l'accès réseau du jeton « ${nom} » ?`,
-  message: "Le jeton sera refusé depuis toute autre adresse, dès maintenant. Ce changement ne se défait pas : pour élargir "
-    + "à nouveau, il faudra créer un nouveau jeton.",
-  confirmLabel: "Restreindre",
+  title: t("jetons.confirm_reseau.titre", { nom }),
+  message: t("jetons.confirm_reseau.msg"),
+  confirmLabel: t("jetons.confirm_reseau.btn"),
 });
 
 export const CONVERSION_SANS_DROIT = "Ce jeton n'aurait plus aucun droit utilisable par un assistant : créez plutôt un nouveau jeton assistant.";
@@ -748,22 +804,27 @@ export function bilanConversion(droits) {
 // Roles delegants reellement autorises par le serveur pour convertir un jeton existant (integrations._verifier_usage).
 export function rolesDelegantsPermis(droits) {
   const utilisables = droitsUtilisables(droits, "assistant", ["informatique"]);
-  return ROLES_DELEGANTS.filter(([role]) => {
+  return rolesDelegants().filter(([role]) => {
     if (role !== "lecture") return true;
     return CATALOGUE_DROITS.some((d) => d.rolesAssistant.includes("lecture") && utilisables.includes(d.cle));
   });
 }
 
-export const libelleRoles = (roles) => (roles || []).map((r) => (r === "rh" ? "RH" : r)).join(", ");
+export const libelleRoles = (roles) => (roles || [])
+  .map((r) => (["rh", "informatique", "lecture"].includes(r) ? t(`jetons.role_court.${r}`) : r))
+  .join(", ");
 
 export function confirmationUsage(nom, etaitSouple, droitsPerdus = []) {
   const perdus = droitsPerdus.length
-    ? ` Droit inopérant pour un assistant, qui ne sera plus exercé : ${libelleDroits(droitsPerdus)}.` : "";
+    ? t("jetons.confirm_usage.perdus", { droits: libelleDroits(droitsPerdus) }) : "";
   return {
-    title: `Exiger la validation humaine pour le jeton « ${nom} » ?`,
-    message: `Le jeton devient un assistant : ${USAGES.assistant.aide} Ce passage est définitif (un assistant ne redevient jamais outil)`
-      + (etaitSouple ? " et le mode strict est imposé." : ".") + perdus,
-    confirmLabel: "Exiger la validation humaine",
+    title: t("jetons.confirm_usage.titre", { nom }),
+    message: t("jetons.confirm_usage.msg", {
+      aide: t("jetons.usage.assistant.aide"),
+      suite: etaitSouple ? t("jetons.confirm_usage.suite_strict") : t("jetons.confirm_usage.suite_point"),
+      perdus,
+    }),
+    confirmLabel: t("jetons.confirm_usage.btn"),
     danger: false,
   };
 }
