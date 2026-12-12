@@ -28,6 +28,7 @@ from fastapi.responses import Response
 from sqlmodel import Session
 
 from ..db import get_session
+from ..langue import langue_instance
 from ..models import Setting
 
 router = APIRouter(prefix="/branding", tags=["branding"])
@@ -42,9 +43,10 @@ def icon_bytes(session: Session) -> bytes | None:
 
 @router.get("")
 def branding(session: Session = Depends(get_session)):
-    """Empreinte courte de l'icone (sert a rafraichir l'affichage) ou null si aucune icone n'est definie."""
+    """Empreinte courte de l'icone (sert a rafraichir l'affichage) ou null si aucune icone n'est definie, et langue de
+    l'instance (fr ou en : le code seul, necessaire a la page de connexion qui n'a pas de session)."""
     png = icon_bytes(session)
-    return {"icone": hashlib.sha256(png).hexdigest()[:16] if png else None}
+    return {"icone": hashlib.sha256(png).hexdigest()[:16] if png else None, "langue": langue_instance(session)}
 
 
 @router.get("/icone")

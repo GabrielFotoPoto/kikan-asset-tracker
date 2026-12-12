@@ -20,9 +20,24 @@
 // Icone de l'application : logo Kikan par defaut, remplace par l'icone deposee (Parametrage, Apparence) quand il y en a une.
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import { appliquerLangue, definirLangue } from "./i18n.js";
 
 export const ICONE_DEFAUT = "/icon-192.png";
 export const iconUrl = (hash) => (hash ? `/api/branding/icone?v=${hash}` : null);
+
+// Langue de l'instance, lue avant le premier rendu (GET /branding est public : la page de connexion n'a pas de session).
+// Toute erreur ou valeur inattendue laisse le francais ; la langue ne change qu'au rechargement de la page.
+// Une reponse qui tarde plus de DELAI_LANGUE_MS ne bloque pas l'affichage : francais.
+export const DELAI_LANGUE_MS = 3000;
+export async function chargerLangueInstance(lire = () => api.get("/branding"), doc = globalThis.document, delaiMs = DELAI_LANGUE_MS) {
+  let reponse = null;
+  let minuteur;
+  const delaiEcoule = new Promise((resolve) => { minuteur = setTimeout(resolve, delaiMs, null); });
+  try { reponse = await Promise.race([lire(), delaiEcoule]); } catch { /* serveur injoignable : francais */ }
+  clearTimeout(minuteur);
+  definirLangue(reponse?.langue);
+  appliquerLangue(doc);
+}
 
 // Declenche le rechargement de l'icone partout (apres un depot ou une suppression).
 export const brandingChanged = () => window.dispatchEvent(new Event("kikan-branding"));
