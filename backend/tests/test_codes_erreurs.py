@@ -51,27 +51,9 @@ RACINE_DEPOT = Path(__file__).resolve().parents[2]
 DOSSIER_APP = Path(__file__).resolve().parents[1] / "app"
 CLE_CODE_JS = re.compile(r'"erreurs\.code\.([a-z][a-z0-9_]*)"\s*:')
 
-# Liste justifiee des fichiers non encore migres (lots L16 et L17 de #539).
+# Liste justifiee des fichiers non encore migres (vide depuis la fin des lots L15 a L17 de #539).
 # Chaque lot retire ses fichiers en meme temps qu'il ajoute ses modules dans backend/app/codes/.
 FICHIERS_EN_ATTENTE_LOTS: dict[str, str] = {
-    # Lot L17 : tickets, GLPI, revues, import, parametrage
-    "anti_flood.py": "Lot L17 (#539)",
-    "attachments.py": "Lot L17 (#539)",
-    "revue_acces.py": "Lot L17 (#539)",
-    "routers/branding.py": "Lot L17 (#539)",
-    "routers/glpi_admin.py": "Lot L17 (#539)",
-    "routers/import_data.py": "Lot L17 (#539)",
-    "routers/integrations.py": "Lot L17 (#539)",
-    "routers/mail_admin.py": "Lot L17 (#539)",
-    "routers/parametres.py": "Lot L17 (#539)",
-    "routers/policies.py": "Lot L17 (#539)",
-    "routers/reports.py": "Lot L17 (#539)",
-    "routers/revue_periode.py": "Lot L17 (#539)",
-    "routers/revues.py": "Lot L17 (#539)",
-    "routers/stats.py": "Lot L17 (#539)",
-    "routers/tickets.py": "Lot L17 (#539)",
-    "routers/webhooks_api.py": "Lot L17 (#539)",
-    "tickets.py": "Lot L17 (#539)",
 }
 
 
@@ -199,6 +181,18 @@ def _construire_app_test() -> FastAPI:
     def route_v1_sature():
         raise ServiceSature()
 
+    @test_app.get("/demo/l17-notes-interdites")
+    def route_l17_notes_interdites():
+        raise HTTPException(403, "Notes internes r\u00e9serv\u00e9es \u00e0 l'informatique")
+
+    @test_app.get("/demo/l17-ticket-introuvable")
+    def route_l17_ticket_introuvable():
+        raise HTTPException(404, "Ticket introuvable")
+
+    @test_app.get("/v1/demo/l17-ticket-introuvable")
+    def route_v1_l17_ticket_introuvable():
+        raise HTTPException(404, "Ticket introuvable")
+
     return test_app
 
 
@@ -313,3 +307,26 @@ def test_contrat_openapi_v1_inchange():
 
     reference = fichier_ref.read_text(encoding="utf-8")
     assert json.loads(texte_v1()) == json.loads(reference)
+
+
+def test_l17_codes_droits_et_introuvable_hors_v1_vs_v1():
+    """Lot L17 : 403/404 L17 enrichis d'un code hors /v1, sans code sur /v1."""
+    app_test = _construire_app_test()
+
+    statut, _, corps = _appeler_asgi(app_test, "/demo/l17-notes-interdites")
+    assert statut == 403
+    assert json.loads(corps) == {
+        "detail": "Notes internes r\u00e9serv\u00e9es \u00e0 l'informatique",
+        "code": "ticket_notes_internes_informatique",
+    }
+
+    statut, _, corps = _appeler_asgi(app_test, "/demo/l17-ticket-introuvable")
+    assert statut == 404
+    assert json.loads(corps) == {
+        "detail": "Ticket introuvable",
+        "code": "ticket_introuvable",
+    }
+
+    statut, _, corps = _appeler_asgi(app_test, "/v1/demo/l17-ticket-introuvable")
+    assert statut == 404
+    assert json.loads(corps) == {"detail": "Ticket introuvable"}
