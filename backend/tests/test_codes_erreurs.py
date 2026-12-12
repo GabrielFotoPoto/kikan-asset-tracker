@@ -146,7 +146,7 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/besoins.py", 122),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
     ("routers/besoins.py", 130),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
     ("routers/besoins.py", 232),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
-    ("routers/entites.py", 58),  # hierarchie_entites.motif_parent_invalide : corrige en L25d1 (M2) - un retour est f"Entité parente inconnue : {code_parent}" (valeur saisie), donc non entierement prouvable ; pas le "deja couvert" estime par le cadrage precedent
+    ("routers/entites.py", 58),  # hierarchie_entites.motif_parent_invalide : corrige en L25d1 (M2) - un retour est f"Entite parente inconnue : {code_parent}" (valeur saisie), donc non entierement prouvable ; pas le "deja couvert" estime par le cadrage precedent
     ("routers/glpi_admin.py", 82),  # glpi.url_problem -> _url_syntax_problem/netguard.probleme_hote : M2 (L25d1) revele que les 3 messages de _url_syntax_problem ne sont pas encore enregistres ; a enregistrer dans un lot L25d2/d3 (aucun code ajoute dans ce lot)
     ("routers/glpi_admin.py", 124),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
     ("routers/glpi_admin.py", 128),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
@@ -519,6 +519,8 @@ def test_liste_en_attente_sans_entree_orpheline():
     """Lot L25d1, M3 : chaque entree de MESSAGES_NON_LITTERAUX_EN_ATTENTE doit correspondre a un site reel
     (HTTPException/Refus/RefusDeRole encore present a ce fichier:ligne) ; sinon, echec nomme (entree orpheline,
     code deja migre ou numero de ligne perime)."""
+    if not DOSSIER_APP.is_dir():
+        pytest.skip("backend/app absent de ce conteneur (job docker pytest_backend : seul backend/tests est copie)")
     occurrences = extraire_appels_a_message_hors_v1(DOSSIER_APP)
     sites_connus = {(occ.chemin, occ.ligne) for occ in occurrences}
     orphelines = [
