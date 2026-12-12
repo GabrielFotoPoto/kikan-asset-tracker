@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Tests du lot L17a (#539) : couverture prouvable des relais RH, postes, besoins et remises.
+"""Tests du lot L24a (#539) : couverture prouvable des relais RH, postes, besoins et remises.
 
 Verifie :
 - les 15 entrees retirees ne sont plus dans MESSAGES_NON_LITTERAUX_EN_ATTENTE ;
@@ -65,7 +65,7 @@ FICHIERS_L17A = frozenset({
 
 def test_l17a_entrees_en_attente_reduites_aux_seuls_relais_dynamiques():
     """GIVEN les 15 relais resolus WHEN on inspecte MESSAGES_NON_LITTERAUX_EN_ATTENTE
-    THEN seules les 6 entrees multi-messages/dynamiques restent pour le perimetre L17a."""
+    THEN seules les 6 entrees multi-messages/dynamiques restent pour le perimetre L24a."""
     restantes = {(c, l) for c, l in MESSAGES_NON_LITTERAUX_EN_ATTENTE if c in FICHIERS_L17A}
     fichiers_zero = {
         "arrivees.py",
@@ -77,7 +77,7 @@ def test_l17a_entrees_en_attente_reduites_aux_seuls_relais_dynamiques():
     assert {c for c, _ in restantes}.isdisjoint(fichiers_zero), (
         f"Entrees inattendues encore en attente : {sorted(restantes)}"
     )
-    assert len(restantes) == 6, f"Attendu 6 entrees restantes dans le perimetre L17a, trouve {sorted(restantes)}"
+    assert len(restantes) == 6, f"Attendu 6 entrees restantes dans le perimetre L24a, trouve {sorted(restantes)}"
 
 
 def test_l17a_constantes_relais_identiques_aux_sources():
@@ -149,7 +149,7 @@ def test_l17a_signature_image_error_tous_au_registre():
 
 
 def test_l17a_refus_403_404_perimetre_statut_et_corps_inchanges():
-    """GIVEN un refus 403/404 du perimetre L17a WHEN il est renvoye
+    """GIVEN un refus 403/404 du perimetre L24a WHEN il est renvoye
     THEN statut et corps sont identiques a avant hors champ code (et sans code sur /v1)."""
     from starlette.exceptions import HTTPException as StarletteHTTPException
     from app.main import http_exception_handler
