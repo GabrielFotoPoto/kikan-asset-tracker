@@ -498,6 +498,38 @@ export default {
   "erreurs.code.webhook_un_test_par_minute": "Un test par minute au plus",
   "erreurs.code.revue_rapport_indisponible": "Rapport momentanément indisponible",
 
+  // L16h1
+  "erreurs.code.arrivee_service_hors_referentiel": "Valeur hors referentiel : service",
+  "erreurs.code.arrivee_poste_hors_referentiel": "Valeur hors referentiel : code_poste",
+  "erreurs.code.acronyme_trois_lettres_requis": "L'acronyme doit comporter exactement 3 lettres",
+  "erreurs.code.jeton_auto_revocation_interdite": "Un jeton ne se révoque pas lui-même par l'API : la révocation terminerait la délégation qui porte la confirmation. Révoquez-le à l'écran Intégrations, ou terminez la délégation.",
+  "erreurs.code.jeton_deja_revoque": "Jeton déjà révoqué",
+  "erreurs.code.compte_deja_desactive": "Compte déjà désactivé",
+  "erreurs.code.remise_motif_non_restitution_invalide": "Motif invalide : doit être parmi perte, vol, refus_de_restituer, salarie_injoignable, autre",
+
+  // L16h4 - connecteurs, jetons d'intégration et import de données
+  "erreurs.code.connecteur_glpi_injoignable": "GLPI inactif, mal réglé ou injoignable : vérifiez le connecteur à l'écran",
+  "erreurs.code.connecteur_fichier_refuse": "Fichier refusé : format illisible ou colonnes obligatoires absentes (voir GET /v1/import/specs)",
+  "erreurs.code.jeton_reseau_invalide": "Adresse IP ou réseau invalide (exemples : 10.0.0.12, 10.0.0.0/28, fd00::12)",
+  "erreurs.code.jeton_reseau_trop_large": "Réseau trop large : au plus un /16 en IPv4 et un /48 en IPv6",
+  "erreurs.code.jeton_trop_de_reseaux": "Au plus 20 adresses ou réseaux",
+  "erreurs.code.jeton_hebergement_inconnu": "Hébergement inconnu",
+  "erreurs.code.jeton_local_sans_ip": "Un jeton local exige au moins une adresse IP ou un réseau (serveur d'IA de l'organisation)",
+  "erreurs.code.jeton_duree_hors_bornes": "Durée de validité : 1 à 365 jours",
+  "erreurs.code.jeton_droit_inconnu": "Droit inconnu",
+  "erreurs.code.jeton_elargissement_reseau_interdit": "Ce changement élargirait l'accès du jeton (repasser en externe, ajouter ou élargir une adresse) : créez un nouveau jeton",
+  "erreurs.code.import_xlsx_format_ancien_ou_protege": "Format Excel ancien (.xls) ou classeur protégé par mot de passe : enregistrez-le en .xlsx sans mot de passe, ou en CSV.",
+  "erreurs.code.import_xlsx_archive_trop_volumineuse": "Classeur refusé (archive anormalement volumineuse).",
+  "erreurs.code.import_xlsx_format_invalide": "Ce fichier n'est pas un classeur Excel (.xlsx).",
+  "erreurs.code.import_xlsx_macros_refusees": "Les classeurs avec macros sont refusés : enregistrez-les en .xlsx sans macro, ou en CSV.",
+  "erreurs.code.import_xlsx_liens_externes_refuses": "Le classeur contient des liens vers d'autres fichiers : collez les valeurs puis enregistrez-le.",
+  "erreurs.code.import_xlsx_aucune_feuille_visible": "Le classeur ne contient aucune feuille visible.",
+  "erreurs.code.import_xlsx_feuille_vide": "La feuille est vide.",
+  "erreurs.code.import_xlsx_entetes_absents": "La première ligne de la feuille doit contenir les en-têtes de colonnes.",
+  "erreurs.code.import_colonnes_obligatoires_absentes": "Colonnes obligatoires absentes dans le fichier d'import",
+  "erreurs.code.import_annulation_hors_perimetre": "Annulation impossible : cet import contient des éléments hors de votre périmètre. Seul un compte dont le périmètre couvre tout l'import peut l'annuler.",
+  "erreurs.code.import_annulation_elements_utilises": "Annulation impossible : certains éléments de cet import sont déjà utilisés. Annulez d'abord ce qui en dépend, ou conservez-les.",
+
   // L16h2
   "erreurs.code.revue_lancement_en_cours": "Un lancement de revue est déjà en cours : réessayez dans quelques instants",
   "erreurs.code.rgpd_conservation_baisse_interdite": "Une baisse de durée de conservation se fait à l'écran RGPD (elle rend des données purgeables plus tôt) : l'API ne fait qu'allonger",

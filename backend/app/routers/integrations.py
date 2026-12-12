@@ -96,11 +96,11 @@ def _verifier_usage(usage: str, roles: list[str], mode_strict: bool, droits: lis
             raise HTTPException(422, "Un jeton outil n'a pas de rôles délégants")
         interdits = sorted(DROITS_RESERVES_ASSISTANT.intersection(droits))
         if interdits:
-            raise HTTPException(422, f"{DROITS_ASSISTANT_SEULEMENT} : {', '.join(interdits)}")
+            raise HTTPException(422, f"Ces droits exigent un jeton assistant avec validation humaine : {', '.join(interdits)}")
         return None
     interdits_outil = sorted(DROITS_RESERVES_OUTIL.intersection(droits))
     if interdits_outil:
-        raise HTTPException(422, f"{DROITS_OUTIL_SEULEMENT} : {', '.join(interdits_outil)}")
+        raise HTTPException(422, f"Ces droits exigent un jeton outil (jamais un assistant) : {', '.join(interdits_outil)}")
     if not roles:
         raise HTTPException(422, "Un assistant exige au moins un rôle autorisé à lui confier une conversation")
     if not mode_strict:

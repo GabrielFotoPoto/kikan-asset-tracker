@@ -527,6 +527,12 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 
 ![Page de connexion avec le logo Kikan par défaut](captures/icone-connexion.png)
 
+**Langue de l'application** (informatique) : sous l'icône, la carte *Langue de l'application* propose **Français** (par défaut) ou **English**. C'est **une seule langue pour toute l'instance** :
+le choix s'applique à tous les comptes, il n'existe pas de réglage par personne ni par navigateur. Un message de confirmation précède le changement, puis la page se recharge (les modifications non
+enregistrées de l'écran sont perdues). L'interface, les messages d'erreur et les e-mails envoyés par Kikan suivent la langue choisie ; la version anglaise est en anglais britannique (en-GB : dates, nombres et tri).
+Restent **toujours en français** : les PDF (remises, rapports) et les chartes, le journal d'audit, les en-têtes des exports, les messages de l'API `/v1` et cette documentation. Les **données saisies**
+(noms, désignations, titres, notes) ne sont jamais traduites. Quelques messages d'erreur rares s'affichent encore en français en mode anglais. Le texte anglais n'a pas été relu par l'équipe.
+
 ### 7.4 Paramétrage des tickets, de l'authentification (SSO / AD LDAP) et des intégrations
 
 L'écran **Paramétrage** range ses quinze sections en **quatre thèmes** (Référentiels métier, Support et conformité, Connexion et annuaire, Jetons et assistant) : les onglets du haut changent de thème, la liste de gauche ouvre une section du thème. Une carte s'enregistre seule avec son bouton **Enregistrer**, actif seulement si quelque chose a changé, et revient à l'état enregistré avec **Annuler** ; quitter une section ou un thème dont une carte est modifiée demande confirmation (*Modifications non enregistrées : quitter sans enregistrer ?*) et répondre **Annuler** garde la saisie. La même garde couvre le navigateur lui-même : recharger la page (F5), fermer l'onglet ou utiliser le bouton **précédent** pendant qu'une carte est modifiée demande confirmation (pour le rechargement et la fermeture, la question vient du navigateur et son texte n'est pas personnalisable) ; répondre **Annuler** garde la page et la saisie sur place, et sans aucune modification le navigateur sort sans question. Les quatre cartes d'**E-mails** partagent un même réglage : enregistrer l'une n'envoie et ne reprend que ses propres champs, les brouillons des autres cartes restent en place.

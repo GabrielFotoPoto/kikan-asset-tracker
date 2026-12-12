@@ -101,7 +101,7 @@ for libelle, modele in (("outil", OUTIL), ("assistant", ASSISTANT)):
     corps = json.dumps(r, ensure_ascii=False)
     show(f"{libelle} : 366 jours refuse (422)", s == 422, s)
     show(f"{libelle} : refus neutre (message fixe, sans la valeur recue)",
-         r == {"detail": DUREE_HORS_BORNES} and "366" not in corps, corps)
+         r == {"detail": DUREE_HORS_BORNES, "code": "jeton_duree_hors_bornes"} and "366" not in corps, corps)
     s, r = creer(f"{libelle} 365", 365, modele)
     show(f"{libelle} : 365 jours accepte (201)", s == 201, s)
     if s == 201:
@@ -110,7 +110,8 @@ for libelle, modele in (("outil", OUTIL), ("assistant", ASSISTANT)):
              r["expire_le"])
 for jours in (0, 730, 100000):
     s, r = creer(f"refus {jours}", jours)
-    show(f"{jours} jours refuse (422 neutre)", s == 422 and r == {"detail": DUREE_HORS_BORNES}, s)
+    show(f"{jours} jours refuse (422 neutre)",
+         s == 422 and r == {"detail": DUREE_HORS_BORNES, "code": "jeton_duree_hors_bornes"}, s)
 s, r = creer("defaut", None)
 show("valeur absente (null) refusee", s == 422, s)
 s, r = j("POST", "/integrations/tokens", {"nom": f"{MARQUEUR} sans duree", **OUTIL})

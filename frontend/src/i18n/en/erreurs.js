@@ -498,6 +498,38 @@ export default {
   "erreurs.code.webhook_un_test_par_minute": "At most one test per minute",
   "erreurs.code.revue_rapport_indisponible": "Report temporarily unavailable",
 
+  // L16h1
+  "erreurs.code.arrivee_service_hors_referentiel": "Value not in reference list: department",
+  "erreurs.code.arrivee_poste_hors_referentiel": "Value not in reference list: job role",
+  "erreurs.code.acronyme_trois_lettres_requis": "The acronym must contain exactly 3 letters",
+  "erreurs.code.jeton_auto_revocation_interdite": "An API token cannot revoke itself via the API: revoking it would end the delegation carrying the confirmation. Revoke it on the Integrations screen, or end the delegation.",
+  "erreurs.code.jeton_deja_revoque": "Token already revoked",
+  "erreurs.code.compte_deja_desactive": "Account already disabled",
+  "erreurs.code.remise_motif_non_restitution_invalide": "Invalid reason: must be one of perte, vol, refus_de_restituer, salarie_injoignable, autre",
+
+  // L16h4 - connectors, integration tokens and data import
+  "erreurs.code.connecteur_glpi_injoignable": "GLPI is inactive, misconfigured or unreachable: check the connector on screen",
+  "erreurs.code.connecteur_fichier_refuse": "File rejected: unreadable format or missing required columns (see GET /v1/import/specs)",
+  "erreurs.code.jeton_reseau_invalide": "Invalid IP address or network (examples: 10.0.0.12, 10.0.0.0/28, fd00::12)",
+  "erreurs.code.jeton_reseau_trop_large": "Network too broad: at most /16 for IPv4 and /48 for IPv6",
+  "erreurs.code.jeton_trop_de_reseaux": "At most 20 addresses or networks",
+  "erreurs.code.jeton_hebergement_inconnu": "Unknown hosting type",
+  "erreurs.code.jeton_local_sans_ip": "A local token requires at least one IP address or network (organisation AI server)",
+  "erreurs.code.jeton_duree_hors_bornes": "Validity period: 1 to 365 days",
+  "erreurs.code.jeton_droit_inconnu": "Unknown permission",
+  "erreurs.code.jeton_elargissement_reseau_interdit": "This change would broaden the token's access (switching to external, adding or widening an address): create a new token",
+  "erreurs.code.import_xlsx_format_ancien_ou_protege": "Legacy Excel format (.xls) or password-protected workbook: save it as .xlsx without a password, or as CSV.",
+  "erreurs.code.import_xlsx_archive_trop_volumineuse": "Workbook rejected (unusually large archive).",
+  "erreurs.code.import_xlsx_format_invalide": "This file is not an Excel workbook (.xlsx).",
+  "erreurs.code.import_xlsx_macros_refusees": "Workbooks with macros are rejected: save them as .xlsx without macros, or as CSV.",
+  "erreurs.code.import_xlsx_liens_externes_refuses": "The workbook contains links to other files: paste values and save it again.",
+  "erreurs.code.import_xlsx_aucune_feuille_visible": "The workbook contains no visible sheet.",
+  "erreurs.code.import_xlsx_feuille_vide": "The sheet is empty.",
+  "erreurs.code.import_xlsx_entetes_absents": "The first row of the sheet must contain the column headers.",
+  "erreurs.code.import_colonnes_obligatoires_absentes": "Required columns are missing from the import file",
+  "erreurs.code.import_annulation_hors_perimetre": "Cannot cancel: this import contains items outside your scope. Only an account whose scope covers the entire import can cancel it.",
+  "erreurs.code.import_annulation_elements_utilises": "Cannot cancel: some items from this import are already in use. Cancel what depends on them first, or keep them.",
+
   // L16h2
   "erreurs.code.revue_lancement_en_cours": "A review launch is already in progress: try again in a few moments",
   "erreurs.code.rgpd_conservation_baisse_interdite": "Reducing a retention period must be done on the GDPR screen (it makes data eligible for purging sooner): the API can only extend retention",

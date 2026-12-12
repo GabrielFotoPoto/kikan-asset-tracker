@@ -28,4 +28,8 @@ CODES: dict[str, str] = {
     "Matériel non détenu par ce salarié ou déjà traité": "materiel_non_detenu_ou_deja_traite",
     "Document scellé introuvable": "document_scelle_introuvable",
     "Intégrité du document non vérifiée (empreinte différente)": "document_integrite_non_verifiee",
+    # L16h1 : motif de non-restitution (remise_service.MOTIF_INVALIDE)
+    "Motif invalide : doit être parmi perte, vol, refus_de_restituer, salarie_injoignable, autre": (
+        "remise_motif_non_restitution_invalide"
+    ),
 }

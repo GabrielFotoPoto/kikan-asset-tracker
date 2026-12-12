@@ -29,6 +29,12 @@ CODES: dict[str, str] = {
     "Configuration Microsoft 365 incomplète : à compléter dans l'environnement": (
         "sso_configuration_incomplete_env"
     ),
+    "GLPI inactif, mal réglé ou injoignable : vérifiez le connecteur à l'écran": (
+        "connecteur_glpi_injoignable"
+    ),
+    "Fichier refusé : format illisible ou colonnes obligatoires absentes (voir GET /v1/import/specs)": (
+        "connecteur_fichier_refuse"
+    ),
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
