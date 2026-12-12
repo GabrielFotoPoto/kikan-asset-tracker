@@ -91,8 +91,8 @@ FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset({
     # L16d : revues_rgpd_actions.py et revue_acces.py, idem
     "revues_rgpd_actions.py", "revue_acces.py",
     "routers/assignments.py", "routers/besoins.py",
-    "parametrage_service.py", "connecteurs_actions.py", "apparence_chartes_api.py",
-    "routers/parametres.py", "routers/policies.py",
+    "connecteurs_actions.py",
+    "routers/policies.py",
     "routers/integrations.py", "routers/import_data.py", "routers/previsions.py",
     "routers/revue_periode.py",
 })
@@ -105,6 +105,10 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     # Lots L16c a L16f (#539) : messages reveles par le suivi etendu de L16b2 (module.CONSTANTE, concatenation,
     # str(...), attribut dynamique) sur des fichiers deja retires de FICHIERS_EN_ATTENTE_SUIVI_REFUS. A traiter
     # par un futur lot (enregistrement ou resolution complementaire).
+    ("apparence_chartes_api.py", 62),  # relai regles.refus_admin (ECRITURE_HUMAINE / PORTEE_GLOBALE_REQUISE, couverts L16h3)
+    ("apparence_chartes_api.py", 120),  # conversion str(LogoError) - tous les messages pdf_template.LogoError couverts L16h3
+    ("apparence_chartes_api.py", 226),  # conversion str(LogoError) - tous les messages pdf_template.LogoError couverts L16h3
+    ("apparence_chartes_api.py", 375),  # conversion str(CharteError) - tous les messages charte.py et docx_convert.py couverts L16h3
     ("arrivees.py", 114),  # integration.HORS_REFERENTIEL + "service" resolue, non enregistree
     ("arrivees.py", 129),  # integration.HORS_REFERENTIEL + "code_poste" resolue, non enregistree
     ("arrivees.py", 136),  # expression non litterale
@@ -117,9 +121,10 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("comptes_entites_actions.py", 187),  # regles.DEJA_INACTIF resolue, non enregistree
     ("confirmations.py", 863),  # variable non resolue
     ("echeance_api.py", 53),  # attribut dynamique (ex. exc.motif)
-    ("exploitation_actions.py", 145),  # conversion str(...)
+    ("exploitation_actions.py", 145),  # conversion str(exc.detail) - relai mail_admin.appliquer_config(verifier_hote=False), tous deja couverts
     ("ldap_auth.py", 281),  # concatenation partielle (valeur dynamique)
     ("lecture_minimisee.py", 46),  # variable non resolue
+    ("parametrage_service.py", 341),  # conversion str(exc.detail) - relai tickets.valider_code_nature / nettoyer_texte, tous deja couverts
     ("remise_api.py", 45),  # attribut dynamique (ex. exc.motif)
     ("routers/assets.py", 121),  # variable non resolue
     ("routers/entites.py", 58),  # variable non resolue
@@ -134,6 +139,8 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/lifecycle.py", 286),  # attribut dynamique (ex. exc.motif)
     ("routers/mail_admin.py", 108),  # variable non resolue
     ("routers/mail_admin.py", 135),  # conversion str(...)
+    ("routers/parametres.py", 350),  # conversion str(LogoError) - tous les messages pdf_template.LogoError couverts L16h3
+    ("routers/parametres.py", 364),  # conversion str(LogoError) - tous les messages pdf_template.LogoError couverts L16h3
     ("routers/postes.py", 110),  # variable non resolue
     ("routers/postes.py", 112),  # variable non resolue
     ("routers/postes.py", 113),  # variable non resolue
