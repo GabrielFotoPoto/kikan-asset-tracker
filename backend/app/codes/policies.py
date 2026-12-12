@@ -15,8 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Codes d'erreur des chartes informatiques (issue #539, lots L17 et L16g)."""
-import re
+"""Codes d'erreur des chartes informatiques (issue #539, lot L17)."""
 
 CODES: dict[str, str] = {
     "Cette charte est déjà archivée": "charte_deja_archivee",
@@ -29,9 +28,3 @@ CODES: dict[str, str] = {
     "Une portée globale est requise pour archiver une charte globale": "charte_globale_archivage_portee_requise",
     "Une portée globale est requise pour déposer une charte globale": "charte_globale_depot_portee_requise",
 }
-
-MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"^Charte inaccessible sur le stockage : .+$", re.DOTALL), "charte_stockage_inaccessible"),
-    (re.compile(r"^Dépôt de la charte impossible : .+$", re.DOTALL), "charte_depot_impossible"),
-    (re.compile(r"^Fichier inaccessible sur le stockage : .+$", re.DOTALL), "fichier_stockage_inaccessible"),
-)

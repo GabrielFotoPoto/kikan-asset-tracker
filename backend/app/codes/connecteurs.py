@@ -22,7 +22,6 @@ CODES: dict[str, str] = {
     "fichier : base64 invalide": "connecteur_fichier_base64_invalide",
     "fichier : vide": "connecteur_fichier_vide",
     "Type d'import inconnu (voir GET /v1/import/specs)": "import_type_inconnu_api",
-    "situation modifiee": "connecteur_situation_modifiee",
     "Renseignez l'adresse du serveur GLPI à l'écran": "glpi_adresse_serveur_requise",
     "Configuration de l'annuaire LDAP incomplète : à compléter dans l'environnement": (
         "ldap_configuration_incomplete_env"

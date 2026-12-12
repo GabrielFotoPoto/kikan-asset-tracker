@@ -15,7 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Codes d'erreur des pieces jointes (issue #539, lot L17)."""
+"""Codes d'erreur des pieces jointes (issue #539, lots L17 et L16e)."""
+import re
 
 CODES: dict[str, str] = {
     "Contenu HTML/SVG interdit": "piece_jointe_html_svg_interdit",
@@ -29,3 +30,16 @@ CODES: dict[str, str] = {
     "Plafond global de stockage des pièces jointes atteint": "piece_jointe_plafond_stockage_atteint",
     "Type de fichier non autorisé (PNG, JPEG, WEBP, PDF, TXT ou LOG uniquement)": "piece_jointe_type_non_autorise",
 }
+
+# Messages dynamiques d'attachments.py (lot L16e) : la valeur (Mio, extension, nombre, nom d'exception) n'entre jamais
+# dans le code. Regex lineaires (classes de caracteres bornees, aucun quantificateur imbrique).
+MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^Image invalide ou refusée : \w+$"), "piece_jointe_image_invalide"),
+    (re.compile(r"^Fichier trop volumineux \(max \d+ Mio\)$"), "piece_jointe_trop_volumineuse"),
+    (re.compile(r"^Format de fichier interdit \([^()\n]*\)$"), "piece_jointe_format_interdit"),
+    (
+        re.compile(r"^Fichier trop volumineux après traitement \(max \d+ Mio\)$"),
+        "piece_jointe_trop_volumineuse_apres_traitement",
+    ),
+    (re.compile(r"^Quota atteint \(\d+ pièces jointes maximum\)$"), "piece_jointe_quota_atteint"),
+)

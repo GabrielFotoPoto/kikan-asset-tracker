@@ -36,7 +36,7 @@ CAS_L16G: tuple[tuple[str, str], ...] = (
     ("fichier : vide", "connecteur_fichier_vide"),
     ("Fichier trop volumineux par l'API (maximum 10 Mo)", "import_fichier_trop_volumineux_api"),
     ("Type d'import inconnu (voir GET /v1/import/specs)", "import_type_inconnu_api"),
-    ("situation modifiee", "connecteur_situation_modifiee"),
+    ("situation modifiee", "confirmation_situation_modifiee"),
     ("Renseignez l'adresse du serveur GLPI \u00e0 l'\u00e9cran", "glpi_adresse_serveur_requise"),
     (
         "Configuration de l'annuaire LDAP incompl\u00e8te : \u00e0 compl\u00e9ter dans l'environnement",
@@ -48,7 +48,7 @@ CAS_L16G: tuple[tuple[str, str], ...] = (
     ),
     # routers/import_data.py
     ("Type inconnu. Attendu: salaries, materiel", "import_type_inconnu"),
-    ("Fichier trop volumineux (maximum 5 Mo)", "import_fichier_trop_volumineux"),
+    ("Fichier trop volumineux (maximum 5 Mo)", "charte_fichier_trop_volumineux"),
     ("CSV illisible: encodage invalide", "import_csv_illisible"),
     ("Trop de lignes (maximum 2000)", "import_trop_de_lignes"),
     (

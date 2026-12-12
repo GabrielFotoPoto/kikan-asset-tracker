@@ -28,7 +28,6 @@ CODES: dict[str, str] = {
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^Type inconnu\. Attendu: [^\n]+$"), "import_type_inconnu"),
-    (re.compile(r"^Fichier trop volumineux \(maximum \d+ Mo\)$"), "import_fichier_trop_volumineux"),
     (re.compile(r"^CSV illisible: .+$", re.DOTALL), "import_csv_illisible"),
     (re.compile(r"^Trop de lignes \(maximum \d+\)$"), "import_trop_de_lignes"),
     (
