@@ -20,7 +20,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { resumeIntegrite } from "../auditIntegrite.js";
-import { compter } from "../format.js";
+import { t } from "../i18n.js";
 import { horodatageAudit } from "../pilotage.js";
 import { etatChaine, phraseChaine, recusDepuis } from "../recus.js";
 import { pagination } from "../tableau.js";
@@ -38,30 +38,32 @@ import Tableau from "./charte/Tableau.jsx";
 // Reutilisable tel quel dans une autre page (lot E1) : il ne depend d'aucune propriete.
 const TAILLE_PAGE = 20;
 
-const colonnes = [
-  {
-    cle: "demande",
-    titre: "Demande",
-    rendu: (r) => (
-      <span className="k-recu-demande">
-        <b>{r.type}</b>
-        <span className="k-recu-sous">{r.action}{r.cible ? ` (${r.cible})` : ""} - {r.acteur}</span>
-      </span>
-    ),
-  },
-  { cle: "resultat", titre: "Résultat", rendu: (r) => <BadgeStatut ton={r.ton}>{r.libelle}</BadgeStatut> },
-  { cle: "date", titre: "Date (UTC)", rendu: (r) => <span className="k-id">{horodatageAudit(r.ts)}</span> },
-  {
-    cle: "empreinte",
-    titre: "Empreinte",
-    rendu: (r) => (
-      <span className="k-recu-empreinte">
-        {r.empreinte}
-        <span className="k-recu-sous">précédent {r.empreintePrecedente}</span>
-      </span>
-    ),
-  },
-];
+function construireColonnes() {
+  return [
+    {
+      cle: "demande",
+      titre: t("exploitation.recus.col_demande"),
+      rendu: (r) => (
+        <span className="k-recu-demande">
+          <b>{r.type}</b>
+          <span className="k-recu-sous">{r.action}{r.cible ? ` (${r.cible})` : ""} - {r.acteur}</span>
+        </span>
+      ),
+    },
+    { cle: "resultat", titre: t("exploitation.recus.col_resultat"), rendu: (r) => <BadgeStatut ton={r.ton}>{r.libelle}</BadgeStatut> },
+    { cle: "date", titre: t("exploitation.recus.col_date"), rendu: (r) => <span className="k-id">{horodatageAudit(r.ts)}</span> },
+    {
+      cle: "empreinte",
+      titre: t("exploitation.recus.col_empreinte"),
+      rendu: (r) => (
+        <span className="k-recu-empreinte">
+          {r.empreinte}
+          <span className="k-recu-sous">{t("exploitation.recus.precedent", { empreinte: r.empreintePrecedente })}</span>
+        </span>
+      ),
+    },
+  ];
+}
 
 export default function PanneauRecus() {
   const [recus, setRecus] = useState(null);
@@ -113,19 +115,17 @@ export default function PanneauRecus() {
   const vue = resumeIntegrite(integrite);
   const etat = etatChaine(vue);
   const lignes = recusDepuis(recus);
+  const colonnes = construireColonnes();
 
   return (
     <section className="card" aria-labelledby="titre-recus-assistant">
       <div className="k-entete-liste k-entete-recus">
         <div>
-          <h2 id="titre-recus-assistant">Reçus</h2>
-          <p className="k-recu-phrase">
-            Chaque demande d'un assistant laisse un reçu, relié au précédent par son empreinte : on ne peut ni en retirer
-            ni en modifier un sans casser la chaîne.
-          </p>
+          <h2 id="titre-recus-assistant">{t("exploitation.recus.titre")}</h2>
+          <p className="k-recu-phrase">{t("exploitation.recus.phrase")}</p>
         </div>
         <Bouton onClick={verifierChaine} disabled={verification}>
-          {verification ? "Vérification en cours..." : "Vérifier la chaîne"}
+          {verification ? t("exploitation.recus.verification_en_cours") : t("exploitation.recus.verifier_chaine")}
         </Bouton>
       </div>
 
@@ -138,25 +138,23 @@ export default function PanneauRecus() {
           <span className="muted" role={etat.alerte ? "alert" : undefined}>{phraseChaine(vue)}</span>
         </p>
       ) : (
-        <p className="muted" role="status">Vérification de la chaîne en cours...</p>
+        <p className="muted" role="status">{t("exploitation.recus.verification_chaine")}</p>
       )}
       <MessageErreur>{errIntegrite}</MessageErreur>
 
-      <h3 className="k-recu-soustitre">Demandes d'assistant</h3>
-      <p className="muted k-recu-note">
-        Empreintes SHA-256 du journal, tronquées à 8 caractères. Aucun secret, aucun jeton et aucune donnée personnelle
-        au-delà du compte technique de l'assistant.
-      </p>
+      <h3 className="k-recu-soustitre">{t("exploitation.recus.sous_titre")}</h3>
+      <p className="muted k-recu-note">{t("exploitation.recus.note")}</p>
       <MessageErreur>{err}</MessageErreur>
-      {recus === null ? <Loading label="Chargement des reçus" />
+      {recus === null ? <Loading label={t("exploitation.recus.chargement")} />
         : recus.length === 0 ? (
-          <Empty illustration="recu" title="Aucune demande d'assistant"
-                 hint="Les lectures, les écritures proposées par un jeton d'API et leur confirmation ou leur refus apparaîtront ici." />
+          <Empty illustration="recu" title={t("exploitation.recus.vide_titre")}
+                 hint={t("exploitation.recus.vide_aide")} />
         ) : (
           <>
-            <Tableau legende="Reçus des demandes d'assistant, page affichée" legendeMasquee colonnes={colonnes}
+            <Tableau legende={t("exploitation.recus.legende")} legendeMasquee colonnes={colonnes}
                      lignes={lignes} cleLigne={(l) => l.id} empilable />
-            <Pagination pag={pag} taille={taille} objet="reçu" onPage={setPage}
+            <Pagination pag={pag} taille={taille} objet={t("exploitation.recus.pagination_objet")}
+                        objetPluriel={t("exploitation.recus.pagination_objet_pluriel")} onPage={setPage}
                         onTaille={(n) => { setTaille(n); setPage(1); }} />
           </>
         )}

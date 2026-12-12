@@ -86,6 +86,7 @@ Source : issue #539 (milestone 0.16) et ses commentaires. Ce fichier est la réf
 | horodatage | timestamp | |
 | empreinte | fingerprint | *hash* si le texte français dit « sha256 » |
 | revue d'accès, revue des accès | access review | menu « Accès et revues » : **Access and reviews** |
+| période de revue des droits d'accès | access rights review period | titre de section Paramétrage : **Access rights review period** |
 | campagne (de revue) | review campaign | « En cours » : *In progress* ; « Clôturée » : *Closed* |
 | anomalie | anomaly | |
 | maintenu | kept | décision de revue ; « À traiter » : *To review* |
@@ -139,6 +140,7 @@ Source : issue #539 (milestone 0.16) et ses commentaires. Ce fichier est la réf
 | thème clair / Nuit | light theme / Night | « Nuit » reste un nom propre de thème |
 | lignes par page | rows per page | |
 | état vide | empty state | « Aucun résultat » : *No results* |
+| envoi (de mail, titre de section Paramétrage) | Delivery | section e-mail de Paramétrage |
 
 ### Mots d'interface courants (domaine `commun`, déjà fournis par L1 : ne pas ajouter de clé)
 Annuler : Cancel. Enregistrer : Save. Fermer : Close. Supprimer : Delete. Modifier : Edit. Ajouter : Add. Rechercher : Search. Chargement... : Loading... Oui / Non : Yes / No. « {n} résultat(s) » : « {n} result(s) ».
