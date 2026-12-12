@@ -28,7 +28,6 @@ controles et ne passent pas par ici.
 from typing import Protocol
 
 ACTIONNABLES = ("numero_serie", "identifiant_interne", "id_externe")
-MESSAGE = "Champs obligatoires manquants : {}"
 
 
 class Saisie(Protocol):
@@ -53,5 +52,12 @@ def champs_manquants(data: Saisie) -> list[str]:
 
 
 def message_refus(data: Saisie) -> str | None:
-    manquants = champs_manquants(data)
-    return MESSAGE.format(" ; ".join(manquants)) if manquants else None
+    manque_type = not _rempli(data.type)
+    manque_id = not any(_rempli(getattr(data, champ)) for champ in ACTIONNABLES)
+    if manque_type and manque_id:
+        return "Champs obligatoires manquants : type ; numéro de série ou identifiant interne"
+    if manque_type:
+        return "Champs obligatoires manquants : type"
+    if manque_id:
+        return "Champs obligatoires manquants : numéro de série ou identifiant interne"
+    return None
