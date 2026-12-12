@@ -341,13 +341,32 @@ def set_pdf_template(data: PdfIn, session: Session = Depends(get_session),
             "inclure_acces": acces_remise.include_access(session)}
 
 
+def _sanitizer_logo(image: str) -> tuple[bytes, dict]:
+    try:
+        return pdf_template.sanitize_logo(image)
+    except pdf_template.LogoError as exc:
+        msg = str(exc)
+        if msg == "Image trop volumineuse (300 Ko maximum)":
+            raise HTTPException(400, "Image trop volumineuse (300 Ko maximum)") from exc
+        if msg == "Format attendu : PNG ou JPEG":
+            raise HTTPException(400, "Format attendu : PNG ou JPEG") from exc
+        if msg == "Image illisible":
+            raise HTTPException(400, "Image illisible") from exc
+        if msg == "Dimensions trop petites":
+            raise HTTPException(400, "Dimensions trop petites") from exc
+        if msg == "Image trop volumineuse après traitement":
+            raise HTTPException(400, "Image trop volumineuse après traitement") from exc
+        if msg == f"Dimensions trop grandes (maximum {pdf_template.MAX_W} x {pdf_template.MAX_H} pixels)":
+            raise HTTPException(
+                400, f"Dimensions trop grandes (maximum {pdf_template.MAX_W} x {pdf_template.MAX_H} pixels)"
+            ) from exc
+        raise
+
+
 @router.post("/pdf/logo")
 def upload_logo(data: LogoIn, session: Session = Depends(get_session),
                 account: Account = Depends(get_current_account)):
-    try:
-        png, meta = pdf_template.sanitize_logo(data.image)
-    except pdf_template.LogoError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    png, meta = _sanitizer_logo(data.image)
     _set_setting(session, pdf_template.LOGO_KEY, base64.b64encode(png).decode())
     session.commit()
     audit(account.username, "parametrage", target="parametres/pdf",
@@ -358,10 +377,7 @@ def upload_logo(data: LogoIn, session: Session = Depends(get_session),
 @router.put("/icone")
 def set_icone(data: LogoIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
     """Icone de l'application (affichee sans connexion sur la page de connexion) : meme verification que le logo des PDF."""
-    try:
-        png, meta = pdf_template.sanitize_logo(data.image)
-    except pdf_template.LogoError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    png, meta = _sanitizer_logo(data.image)
     _set_setting(session, ICON_KEY, base64.b64encode(png).decode())
     session.commit()
     audit(account.username, "parametrage", target="parametres/icone",
