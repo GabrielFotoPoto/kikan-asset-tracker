@@ -20,6 +20,7 @@
 // Logique d'affichage du domaine Parc (Materiel, Besoins, Renouvellements, Previsions) : fonctions pures, testees par
 // parc.test.js. Les regles metier restent au serveur ; ici, seulement des libelles et des mises en forme.
 import { formaterDate } from "./format.js";
+import { t } from "./i18n.js";
 import { statut } from "./statuts.js";
 
 // Les statuts affecte et rendu viennent de la remise et de la restitution, jamais d'une saisie manuelle.
@@ -36,23 +37,32 @@ export function choixStatutMateriel(statutActuel) {
 export const statutFige = (code) => code === "affecte" || code === "non_restitue";
 
 // Nom court d'un materiel : marque et modele, sinon son type.
-export const nomMateriel = (a) => [a.marque, a.modele].filter(Boolean).join(" ") || a.type || "Matériel";
+export const nomMateriel = (a) => [a.marque, a.modele].filter(Boolean).join(" ") || a.type || t("materiel.defaut");
 
 // Identifiant lisible d'un materiel : id interne, sinon numero de serie, sinon numero technique.
-export const identifiantMateriel = (a) => a.identifiant_interne || a.numero_serie || `n° ${a.id}`;
+export const identifiantMateriel = (a) => a.identifiant_interne || a.numero_serie || t("materiel.numero_id", { id: a.id });
 
 // Mention d'un retour en stock (materiel deja remis puis restitue) ; null sans retour.
-export const mentionRetour = (date) => (date ? `Déjà remis, retour du ${formaterDate(String(date).slice(0, 10))}` : null);
+export const mentionRetour = (date) => (date ? t("materiel.retour_stock", { date: formaterDate(String(date).slice(0, 10)) }) : null);
 
 // Situation d'une echeance de renouvellement : texte et ton du badge (le texte porte l'information, la couleur la renforce).
 const TON_SITUATION = { en_retard: "danger", ce_mois: "attention", a_venir: "info" };
 export function situationEcheance({ jours, situation }) {
-  const libelle = jours < 0 ? `Dépassée de ${-jours} j` : jours === 0 ? "Aujourd'hui" : `Dans ${jours} j`;
+  const libelle = jours < 0 ? t("materiel.echeance.depassee", { jours: -jours })
+    : jours === 0 ? t("materiel.echeance.aujourdhui")
+      : t("materiel.echeance.dans_jours", { jours });
   return { libelle, ton: TON_SITUATION[situation] || "neutre" };
 }
 
 // Horizons de la page Renouvellements (controle segmente) : [mois, libelle court], 0 = echeances depassees seulement.
 export const HORIZONS = [[0, "Dépassées"], [1, "1 mois"], [3, "3 mois"], [6, "6 mois"], [12, "12 mois"]];
+export const horizonsRenouvellement = () => [
+  [0, t("materiel.horizon.depassees")],
+  [1, t("materiel.horizon.mois", { n: 1 })],
+  [3, t("materiel.horizon.mois", { n: 3 })],
+  [6, t("materiel.horizon.mois", { n: 6 })],
+  [12, t("materiel.horizon.mois", { n: 12 })],
+];
 
 // Largeur d'une barre du graphique Par mois, en pourcentage du mois le plus charge : entre 0 et 100, au moins 1 % pour
 // un montant non nul (la barre reste visible), 0 pour un montant nul ou un maximum invalide.

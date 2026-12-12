@@ -20,11 +20,11 @@
 // Logique d'affichage du domaine Pilotage et administration (Rapports, Statistiques, RGPD, Import, Comptes, Stockage,
 // Sauvegarde, Journal d'audit) : fonctions pures, testees par pilotage.test.js. Les regles metier et les droits restent au
 // serveur ; ici, des libelles, des mises en forme et la forme des donnees envoyees (inchangee).
-import { compter, pluriel } from "./format.js";
+import { t, tn } from "./i18n.js";
 import { largeurBarre } from "./parc.js";
 
 // Horodatage du serveur (UTC, "AAAA-MM-JJTHH:MM:SS") tronque a la minute, comme avant la charte.
-export const horodatage = (d, vide = "jamais") => (d ? String(d).replace("T", " ").slice(0, 16) : vide);
+export const horodatage = (d, vide) => (d ? String(d).replace("T", " ").slice(0, 16) : (vide ?? t("accueil.pilotage.jamais")));
 
 // ---- Rapports ----
 
@@ -48,13 +48,12 @@ export function requeteStats(chemin, format, filtres = {}) {
   return `${chemin}?${p}`;
 }
 
-// Mois court en français (« 2026-12 » devient « déc. 26 ») pour l'axe de la courbe ; un mois inconnu reste tel quel.
-const MOIS_COURBE = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
-
+// Mois court (« 2026-12 » devient « déc. 26 » en fr, « Dec 26 » en en) pour l'axe de la courbe ; un mois inconnu reste tel quel.
 export const libelleMois = (mois) => {
   const m = /^(\d{4})-(\d{2})$/.exec(String(mois || ""));
-  const court = m ? MOIS_COURBE[Number(m[2]) - 1] : undefined;
-  return court ? `${court} ${m[1].slice(2)}` : String(mois || "-");
+  const num = m ? Number(m[2]) : 0;
+  if (num < 1 || num > 12) return String(mois || "-");
+  return `${t(`accueil.pilotage.mois.${m[2]}`)} ${m[1].slice(2)}`;
 };
 
 // Geometrie de la courbe « crees et resolus par mois » (vue Tickets, refonte Nuit lot F) : echelle arrondie au multiple de
@@ -93,14 +92,16 @@ export function courbeTickets(evolution = []) {
 
 // ---- Sauvegarde ----
 
-export const horodatageUtc = (d) => (d ? `${horodatage(d)} (UTC)` : "jamais");
+export const horodatageUtc = (d) => (d ? `${horodatage(d)} (UTC)` : t("accueil.pilotage.jamais"));
 
 export function tailleSauvegarde(n) {
   if (n == null) return "-";
   return n > 1048576 ? `${(n / 1048576).toFixed(1)} Mio` : `${Math.max(1, Math.round(n / 1024))} Kio`;
 }
 
-export const etatSauvegarde = (s) => (s?.alerte ? { libelle: "À vérifier", ton: "danger" } : { libelle: "À jour", ton: "ok" });
+export const etatSauvegarde = (s) => (s?.alerte
+  ? { libelle: t("accueil.pilotage.sauvegarde_verifier"), ton: "danger" }
+  : { libelle: t("accueil.pilotage.sauvegarde_a_jour"), ton: "ok" });
 
 // ---- Stockage ----
 
@@ -111,34 +112,50 @@ export const EMPLACEMENTS = {
   sharepoint: "SharePoint Online",
   docuware: "DocuWare",
 };
-const DESCRIPTIONS = { site: "Site", bibliotheque: "Bibliothèque", dossier: "Dossier", armoire: "Armoire", champs_associes: "Champs d'index associés" };
+const DESCRIPTIONS_CLES = {
+  site: "accueil.pilotage.desc.site",
+  bibliotheque: "accueil.pilotage.desc.bibliotheque",
+  dossier: "accueil.pilotage.desc.dossier",
+  armoire: "accueil.pilotage.desc.armoire",
+  champs_associes: "accueil.pilotage.desc.champs_associes",
+};
 
-export const libelleEmplacement = (code) => EMPLACEMENTS[code] || code;
+export const libelleEmplacement = (code) => (Object.hasOwn(EMPLACEMENTS, code) ? t(`accueil.pilotage.emplacement.${code}`) : code);
 
 // Description d'un emplacement (site, bibliotheque...) : paires libelle / valeur, jamais de secret (le serveur n'en renvoie pas).
 export function descriptionEmplacement(description) {
-  return Object.entries(description || {}).map(([k, v]) => ({ cle: k, libelle: DESCRIPTIONS[k] || k, valeur: Array.isArray(v) ? v.join(", ") : String(v) }));
+  return Object.entries(description || {}).map(([k, v]) => ({
+    cle: k,
+    libelle: DESCRIPTIONS_CLES[k] ? t(DESCRIPTIONS_CLES[k]) : k,
+    valeur: Array.isArray(v) ? v.join(", ") : String(v),
+  }));
 }
 
-export const resultatTest = (t) => `${t.ok ? "OK" : "Échec"} - ${libelleEmplacement(t.backend)} : ${t.detail} (${t.latency_ms} ms)`;
+export const resultatTest = (r) => t("accueil.pilotage.resultat_test", {
+  statut: r.ok ? t("accueil.pilotage.test_ok") : t("accueil.pilotage.test_echec"),
+  backend: libelleEmplacement(r.backend),
+  detail: r.detail,
+  ms: r.latency_ms,
+});
 
 export const mio = (octets) => `${((octets || 0) / (1024 * 1024)).toFixed(1)} Mio`;
 
 // ---- Comptes ----
 
 export const ROLES_COMPTE = [["informatique", "Informatique"], ["rh", "RH"], ["lecture", "Lecture seule"]];
-export const libelleRole = (role) => ROLES_COMPTE.find(([v]) => v === role)?.[1] || role;
+const ROLES_CONNUS = new Set(["informatique", "rh", "lecture"]);
+export const libelleRole = (role) => (ROLES_CONNUS.has(role) ? t(`accueil.pilotage.role.${role}`) : role);
 
 export function libellePerimetre(compte, entites = []) {
-  if (compte.role === "informatique" || compte.portee_globale) return "Toute l'organisation";
-  if (!compte.entites?.length) return "Aucune (à définir)";
+  if (compte.role === "informatique" || compte.portee_globale) return t("accueil.pilotage.perimetre_global");
+  if (!compte.entites?.length) return t("accueil.pilotage.perimetre_aucun");
   return compte.entites.map((id) => entites.find((e) => e.id === id)?.nom || "?").join(", ");
 }
 
 export function origineCompte(compte) {
   if (compte.source_auth === "sso") return "Microsoft 365";
   if (compte.source_auth === "ldap") return "AD / LDAP";
-  return compte.sso_lie ? "local + Microsoft 365" : "local";
+  return compte.sso_lie ? t("accueil.pilotage.origine_local_sso") : t("accueil.pilotage.origine_local");
 }
 
 // Actions offertes sur un compte (les droits restent verifies par le serveur) : memes conditions qu'avant la charte.
@@ -176,17 +193,24 @@ export const editionCompte = (a) => ({
 // ---- Import ----
 
 export function etatLotImport(lot) {
-  return lot.statut === "annule" ? { libelle: `Annulé le ${horodatage(lot.annule_le, "")}`, ton: "neutre" } : { libelle: "Actif", ton: "ok" };
+  return lot.statut === "annule"
+    ? { libelle: t("accueil.pilotage.lot_annule", { date: horodatage(lot.annule_le, "") }), ton: "neutre" }
+    : { libelle: t("accueil.pilotage.lot_actif"), ton: "ok" };
 }
 
-export const actionLigneImport = (action, termine) => (action === "creer" ? (termine ? "Créée" : "Sera créée") : "Ignorée");
+export const actionLigneImport = (action, termine) => (action === "creer"
+  ? (termine ? t("accueil.pilotage.ligne_creee") : t("accueil.pilotage.ligne_sera_creee"))
+  : t("accueil.pilotage.ligne_ignoree"));
 
 export function formatFichierImport(r) {
   if (r.feuille) {
-    const autres = r.feuilles_ignorees ? ` (${compter(r.feuilles_ignorees, "autre")} ${pluriel(r.feuilles_ignorees, "feuille")} ${pluriel(r.feuilles_ignorees, "ignorée")})` : "";
-    return `Classeur Excel, feuille « ${r.feuille} »${autres}.`;
+    const autres = r.feuilles_ignorees ? tn("accueil.pilotage.import_autres_feuilles", r.feuilles_ignorees) : "";
+    return t("accueil.pilotage.import_excel", { feuille: r.feuille, autres });
   }
-  return `Encodage ${r.encodage}, séparateur ${r.separateur === ";" ? "point-virgule" : "virgule"}.`;
+  return t("accueil.pilotage.import_csv", {
+    encodage: r.encodage,
+    separateur: r.separateur === ";" ? t("accueil.pilotage.sep_point_virgule") : t("accueil.pilotage.sep_virgule"),
+  });
 }
 
 // ---- RGPD ----
@@ -195,13 +219,13 @@ export function formatFichierImport(r) {
 export function aTraiterRgpd(etat, echus = 0) {
   if (!etat) return [];
   return [
-    etat.candidats > 0 && `${compter(etat.candidats, "salarié")} à purger.`,
-    etat.tickets_clos > 0 && `${compter(etat.tickets_clos, "ticket")} clos à anonymiser.`,
-    etat.tickets_stats > 0 && `${compter(etat.tickets_stats, "ticket")} ${pluriel(etat.tickets_stats, "anonymisé")} ${pluriel(etat.tickets_stats, "échu", "échus")} à supprimer.`,
-    etat.audit > 0 && `${compter(etat.audit, "entrée")} du journal d'audit à purger.`,
-    echus > 0 && `${compter(echus, "document")} en quarantaine dont le délai de grâce est écoulé.`,
-    etat.ged_echus > 0 && `${compter(etat.ged_echus, "document")} à faire supprimer par l'équipe de la GED.`,
-    etat.a_deplacer > 0 && `${compter(etat.a_deplacer, "document")} pas encore ${pluriel(etat.a_deplacer, "rangé")} en quarantaine (partage indisponible).`,
+    etat.candidats > 0 && tn("accueil.pilotage.rgpd_candidats", etat.candidats),
+    etat.tickets_clos > 0 && tn("accueil.pilotage.rgpd_tickets_clos", etat.tickets_clos),
+    etat.tickets_stats > 0 && tn("accueil.pilotage.rgpd_tickets_stats", etat.tickets_stats),
+    etat.audit > 0 && tn("accueil.pilotage.rgpd_audit", etat.audit),
+    echus > 0 && tn("accueil.pilotage.rgpd_echus", echus),
+    etat.ged_echus > 0 && tn("accueil.pilotage.rgpd_ged", etat.ged_echus),
+    etat.a_deplacer > 0 && tn("accueil.pilotage.rgpd_a_deplacer", etat.a_deplacer),
   ].filter(Boolean);
 }
 
@@ -217,7 +241,7 @@ export function corpsRetention(reg) {
   };
 }
 
-export const typeDocumentRgpd = (d) => (d.type_doc === "piece_jointe" ? "Pièce jointe" : "PDF scellé");
+export const typeDocumentRgpd = (d) => (d.type_doc === "piece_jointe" ? t("accueil.pilotage.type_piece_jointe") : t("accueil.pilotage.type_pdf_scelle"));
 
 // ---- Journal d'audit ----
 

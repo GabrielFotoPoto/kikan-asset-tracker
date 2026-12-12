@@ -27,17 +27,18 @@
 
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth.jsx";
+import { t } from "../i18n.js";
 import { ROLES_VUES } from "../nav.js";
 import Segmente from "../components/charte/Segmente.jsx";
 import Assets from "./Assets.jsx";
 import Previsions from "./Previsions.jsx";
 import Renouvellements from "./Renouvellements.jsx";
 
-// [cle, libelle, roles] : une vue avec des roles n'est offerte qu'aux roles concernes.
+// [cle, cleI18n, roles] : une vue avec des roles n'est offerte qu'aux roles concernes.
 const VUES = [
-  ["inventaire", "Inventaire"],
-  ["renouvellements", "À renouveler", ROLES_VUES["/renouvellements"]],
-  ["previsions", "Prévisions"],
+  ["inventaire", "materiel.vues.inventaire"],
+  ["renouvellements", "materiel.vues.renouvellements", ROLES_VUES["/renouvellements"]],
+  ["previsions", "materiel.vues.previsions"],
 ];
 
 export default function Materiel() {
@@ -57,7 +58,7 @@ export default function Materiel() {
 
   return (
     <div>
-      <Segmente libelle="Vue du parc" options={vues.map(([v, l]) => [v, l])} valeur={vue} onChange={changerVue} className="k-vues" />
+      <Segmente libelle={t("materiel.vues.libelle")} options={vues.map(([v, cle]) => [v, t(cle)])} valeur={vue} onChange={changerVue} className="k-vues" />
       {vue === "inventaire" && <Assets />}
       {vue === "renouvellements" && <Renouvellements />}
       {vue === "previsions" && <Previsions />}

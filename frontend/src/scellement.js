@@ -17,38 +17,42 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { t, tn } from "./i18n.js";
+
 // Ligne « Chaine de certification » de l'ecran Etat du scellement, a partir du champ `chaine` de GET /parametres/etat.
 // Une chaine invalide est ignoree par le serveur (PDF scelles avec le certificat seul) : elle est signalee comme une alerte.
 
 export function ligneChaine(chaine) {
   if (!chaine) return null;
-  if (chaine.etat === "absente") return { texte: "absente", alerte: false };
+  if (chaine.etat === "absente") return { texte: t("chartes.scellement.chaine_absente"), alerte: false };
   if (chaine.etat === "valide") {
     const n = Number(chaine.certificats) || 0;
-    return { texte: `présente (${n} certificat${n > 1 ? "s" : ""})`, alerte: false };
+    return { texte: tn("chartes.scellement.chaine_presente", n), alerte: false };
   }
-  return { etiquette: "invalide", texte: chaine.message || "motif non précisé", alerte: true };
+  return { etiquette: t("chartes.scellement.chaine_invalide"), texte: chaine.message || t("chartes.scellement.motif_non_precise"), alerte: true };
 }
 
 // Ligne « Horloge du serveur » : champ `horloge` de GET /parametres/etat (controle SNTP, lecture seule). Une derive ou un
 // echec de mesure est une alerte, jamais un blocage ; ce controle ne remplace pas un horodatage opposable (RFC 3161).
 export function ligneHorloge(horloge) {
   if (!horloge) return null;
-  const mesure = horloge.mesure_le ? ` - mesuré le ${horloge.mesure_le.replace("T", " ").slice(0, 16)} UTC` : "";
+  const mesure = horloge.mesure_le
+    ? t("chartes.scellement.horloge_mesure", { date: horloge.mesure_le.replace("T", " ").slice(0, 16) })
+    : "";
   const serveurs = (horloge.serveurs || []).map((s) => `${s.hote} : ${s.erreur || `${s.ecart_ms} ms`}`);
   switch (horloge.statut) {
     case "desactive":
-      return { texte: "non surveillée (aucun serveur de temps indiqué)", alerte: false, serveurs };
+      return { texte: t("chartes.scellement.horloge_desactive"), alerte: false, serveurs };
     case "en_attente":
-      return { texte: "première mesure en cours", alerte: false, serveurs };
+      return { texte: t("chartes.scellement.horloge_en_attente"), alerte: false, serveurs };
     case "ok":
-      return { texte: `écart de ${horloge.ecart_ms} ms, sous le seuil de ${horloge.seuil_ms} ms${mesure}`, alerte: false, serveurs };
+      return { texte: t("chartes.scellement.horloge_ok", { ecart: horloge.ecart_ms, seuil: horloge.seuil_ms, mesure }), alerte: false, serveurs };
     case "derive":
-      return { etiquette: "dérive", texte: `écart de ${horloge.ecart_ms} ms, au-dessus du seuil de ${horloge.seuil_ms} ms${mesure}`, alerte: true, serveurs };
+      return { etiquette: t("chartes.scellement.horloge_derive_etiquette"), texte: t("chartes.scellement.horloge_derive", { ecart: horloge.ecart_ms, seuil: horloge.seuil_ms, mesure }), alerte: true, serveurs };
     case "injoignable":
-      return { etiquette: "injoignable", texte: `aucun serveur de temps n'a répondu valablement${mesure}`, alerte: true, serveurs };
+      return { etiquette: t("chartes.scellement.horloge_injoignable_etiquette"), texte: t("chartes.scellement.horloge_injoignable", { mesure }), alerte: true, serveurs };
     default:
-      return { etiquette: "inconnu", texte: "état de l'horloge non reconnu", alerte: true, serveurs };
+      return { etiquette: t("chartes.scellement.inconnu_etiquette"), texte: t("chartes.scellement.horloge_inconnu"), alerte: true, serveurs };
   }
 }
 
@@ -56,21 +60,23 @@ export function ligneHorloge(horloge) {
 // repli (autorite injoignable ou reponse invalide), les PDF sont scelles SANS horodatage, ce qui est signale comme une alerte.
 export function ligneHorodatage(horodatage) {
   if (!horodatage) return null;
-  const date = horodatage.derniere_tentative ? ` (dernière tentative le ${horodatage.derniere_tentative.replace("T", " ").slice(0, 16)} UTC)` : "";
+  const date = horodatage.derniere_tentative
+    ? t("chartes.scellement.horodatage_date", { date: horodatage.derniere_tentative.replace("T", " ").slice(0, 16) })
+    : "";
   const n = Number(horodatage.scelles_sans_horodatage) || 0;
-  const sans = n > 0 ? ` - ${n} PDF scellé${n > 1 ? "s" : ""} sans horodatage depuis le démarrage` : "";
+  const sans = n > 0 ? tn("chartes.scellement.horodatage_sans", n) : "";
   switch (horodatage.statut) {
     case "desactive":
-      return { texte: "désactivé (aucune autorité d'horodatage configurée)", alerte: false };
+      return { texte: t("chartes.scellement.horodatage_desactive"), alerte: false };
     case "non_verifie":
-      return { texte: "configuré, pas encore utilisé", alerte: false };
+      return { texte: t("chartes.scellement.horodatage_non_verifie"), alerte: false };
     case "ok":
-      return { texte: `actif${date}${sans} - sans ancres de confiance (KIKAN_TSA_CA_BUNDLE) la chaîne n'est pas vérifiée`, alerte: false };
+      return { texte: t("chartes.scellement.horodatage_ok", { date, sans }), alerte: false };
     case "repli":
-      return { etiquette: "repli", texte: `PDF scellés sans horodatage : ${horodatage.motif || "motif non précisé"}${date}${sans}`, alerte: true };
+      return { etiquette: t("chartes.scellement.horodatage_repli_etiquette"), texte: t("chartes.scellement.horodatage_repli", { motif: horodatage.motif || t("chartes.scellement.motif_non_precise"), date, sans }), alerte: true };
     case "invalide":
-      return { etiquette: "adresse invalide", texte: `${horodatage.motif || "adresse de l'autorité invalide"} - PDF scellés sans horodatage${sans}`, alerte: true };
+      return { etiquette: t("chartes.scellement.horodatage_invalide_etiquette"), texte: t("chartes.scellement.horodatage_invalide", { motif: horodatage.motif || t("chartes.scellement.horodatage_invalide_motif_defaut"), sans }), alerte: true };
     default:
-      return { etiquette: "inconnu", texte: "état de l'horodatage non reconnu", alerte: true };
+      return { etiquette: t("chartes.scellement.inconnu_etiquette"), texte: t("chartes.scellement.horodatage_inconnu"), alerte: true };
   }
 }

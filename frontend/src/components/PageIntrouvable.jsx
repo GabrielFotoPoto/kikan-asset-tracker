@@ -20,7 +20,8 @@
 import { useAuth } from "../auth.jsx";
 import { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { TITRE_INTROUVABLE } from "../nav.js";
+import { titreIntrouvable } from "../nav.js";
+import { t } from "../i18n.js";
 
 // Page 404 unique : meme texte pour une adresse inconnue et pour un element qui existe mais n'est pas le votre
 // (une confirmation d'un autre compte, par exemple) ; rien ne permet de distinguer les deux cas.
@@ -28,13 +29,13 @@ export default function PageIntrouvable() {
   const portail = useAuth().user.role === "demandeur";
   const { pathname } = useLocation();
   // Une page qui se declare introuvable de l'interieur (confirmation inconnue) garde le titre « Page introuvable », pas celui de sa route.
-  useEffect(() => { document.title = TITRE_INTROUVABLE; }, [pathname]);
+  useEffect(() => { document.title = titreIntrouvable(); }, [pathname]);
   return (
     <div className="card page-introuvable">
       <p className="code" aria-hidden="true">404</p>
-      <h1>Page introuvable</h1>
-      <p className="muted">Cette adresse n'existe pas ou n'est plus disponible.</p>
-      <Link to={portail ? "/mes-tickets" : "/"}>{portail ? "Retour à mes tickets" : "Retour à Aujourd'hui"}</Link>
+      <h1>{t("cadre.introuvable.titre")}</h1>
+      <p className="muted">{t("cadre.introuvable.texte")}</p>
+      <Link to={portail ? "/mes-tickets" : "/"}>{portail ? t("cadre.introuvable.retour_tickets") : t("cadre.introuvable.retour_accueil")}</Link>
     </div>
   );
 }

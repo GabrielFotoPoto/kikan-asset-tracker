@@ -26,22 +26,23 @@ import Bouton from "../components/charte/Bouton.jsx";
 import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { compter, formaterDate, formaterMontant, pluriel } from "../format.js";
+import { formaterDate, formaterMontant } from "../format.js";
+import { t, tn } from "../i18n.js";
 import { largeurBarre } from "../parc.js";
 
 const montant = (v) => <span className="chiffres">{formaterMontant(v)}</span>;
 
-function Repartition({ id, titre, items, cle, label }) {
+function Repartition({ id, titre, legende, items, cle, label }) {
   const colonnes = [
     { cle, titre: label },
-    { cle: "nombre", titre: "Matériels", classe: "k-nombre", rendu: (i) => <span className="chiffres">{i.nombre}</span> },
-    { cle: "montant", titre: "Budget estimé", classe: "k-nombre", rendu: (i) => montant(i.montant) },
-    { cle: "sans_estimation", titre: "Sans estimation", classe: "k-nombre", rendu: (i) => i.sans_estimation || "-" },
+    { cle: "nombre", titre: t("accueil.previsions.col_materiels"), classe: "k-nombre", rendu: (i) => <span className="chiffres">{i.nombre}</span> },
+    { cle: "montant", titre: t("accueil.previsions.budget_estime"), classe: "k-nombre", rendu: (i) => montant(i.montant) },
+    { cle: "sans_estimation", titre: t("accueil.previsions.col_sans_estimation"), classe: "k-nombre", rendu: (i) => i.sans_estimation || "-" },
   ];
   return (
     <section className="card" aria-labelledby={id}>
       <h2 id={id}>{titre}</h2>
-      <Tableau legende={`Budget estimé ${titre.toLowerCase()}`} legendeMasquee colonnes={colonnes} lignes={items} cleLigne={(i) => i[cle]} vide="Aucune échéance." empilable />
+      <Tableau legende={legende} legendeMasquee colonnes={colonnes} lignes={items} cleLigne={(i) => i[cle]} vide={t("accueil.previsions.aucune_echeance")} empilable />
     </section>
   );
 }
@@ -82,90 +83,87 @@ export default function Previsions() {
   };
 
   const filtres = (
-    <section className="card k-pile" aria-label="Période et exports">
+    <section className="card k-pile" aria-label={t("accueil.previsions.periode_exports")}>
       <div className="k-filtres">
-        <Champ libelle="Filiale / entité (sous-entités incluses)" element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
-          <option value="">Toutes</option>
+        <Champ libelle={t("accueil.previsions.filtre_entite")} element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
+          <option value="">{t("accueil.previsions.toutes")}</option>
           {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
         </Champ>
-        <Champ libelle="Échéances du" type="date" value={du} max={au || undefined} onChange={(e) => setDu(e.target.value)} />
-        <Champ libelle="Jusqu'au" type="date" value={au} min={du || undefined} onChange={(e) => setAu(e.target.value)} />
-        {(du || au) && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => { setDu(""); setAu(""); }}>Revenir aux 12 mois à venir</Bouton></div>}
+        <Champ libelle={t("accueil.previsions.echeances_du")} type="date" value={du} max={au || undefined} onChange={(e) => setDu(e.target.value)} />
+        <Champ libelle={t("accueil.previsions.jusqu_au")} type="date" value={au} min={du || undefined} onChange={(e) => setAu(e.target.value)} />
+        {(du || au) && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => { setDu(""); setAu(""); }}>{t("accueil.previsions.revenir_12_mois")}</Bouton></div>}
       </div>
       <div className="k-rangee" role="group" aria-labelledby="libelle-exporter">
-        <span className="k-libelle" id="libelle-exporter">Exporter :</span>
+        <span className="k-libelle" id="libelle-exporter">{t("accueil.previsions.exporter")}</span>
         <Bouton petit onClick={() => dl("csv")}>CSV</Bouton>
         <Bouton petit onClick={() => dl("xlsx")}>Excel</Bouton>
         <Bouton petit onClick={() => dl("pdf")}>PDF</Bouton>
       </div>
-      <p className="muted">
-        Budget estimé = somme des coûts de remplacement du matériel dont l'échéance de renouvellement tombe dans la période
-        (matériel réformé exclu). Sans période : du mois en cours aux 12 mois suivants.
-      </p>
+      <p className="muted">{t("accueil.previsions.aide_budget")}</p>
     </section>
   );
 
   if (!p) return (
-    <div><h1>Prévisions de renouvellement</h1>{filtres}
+    <div><h1>{t("accueil.previsions.titre")}</h1>{filtres}
       {err ? <ErrorState message={err} onRetry={charger} /> : <Loading />}</div>
   );
-  const t = p.total;
+  const tot = p.total;
   const maxMois = Math.max(1, ...p.par_mois.map((m) => m.montant));
   const colonnesMois = [
-    { cle: "mois", titre: "Mois" },
-    { cle: "nombre", titre: "Matériels", classe: "k-nombre", rendu: (m) => <span className="chiffres">{m.nombre}</span> },
+    { cle: "mois", titre: t("accueil.previsions.col_mois") },
+    { cle: "nombre", titre: t("accueil.previsions.col_materiels"), classe: "k-nombre", rendu: (m) => <span className="chiffres">{m.nombre}</span> },
     {
-      cle: "montant", titre: "Budget estimé", classe: "k-nombre", rendu: (m) => (
-        <>{montant(m.montant)}{m.sans_estimation > 0 && <span className="muted"> (+{m.sans_estimation} sans coût)</span>}</>
+      cle: "montant", titre: t("accueil.previsions.budget_estime"), classe: "k-nombre", rendu: (m) => (
+        <>{montant(m.montant)}{m.sans_estimation > 0 && <span className="muted">{t("accueil.previsions.plus_sans_cout", { n: m.sans_estimation })}</span>}</>
       ),
     },
-    { cle: "barre", titre: "Part du mois le plus chargé", classe: "k-col-barre", rendu: (m) => <Barre pourcentage={largeurBarre(m.montant, maxMois)} /> },
+    { cle: "barre", titre: t("accueil.previsions.col_part_mois"), classe: "k-col-barre", rendu: (m) => <Barre pourcentage={largeurBarre(m.montant, maxMois)} /> },
   ];
   const colonnesDetail = [
-    { cle: "echeance", titre: "Échéance", rendu: (i) => <span className="chiffres">{formaterDate(i.echeance)}</span> },
-    { cle: "entite", titre: "Entité" },
-    { cle: "identifiant_interne", titre: "Id interne", rendu: (i) => (i.identifiant_interne ? <span className="k-id">{i.identifiant_interne}</span> : "-") },
-    { cle: "type", titre: "Type" },
-    { cle: "marque", titre: "Marque" },
-    { cle: "modele", titre: "Modèle" },
+    { cle: "echeance", titre: t("accueil.previsions.col_echeance"), rendu: (i) => <span className="chiffres">{formaterDate(i.echeance)}</span> },
+    { cle: "entite", titre: t("accueil.previsions.col_entite") },
+    { cle: "identifiant_interne", titre: t("accueil.previsions.col_id_interne"), rendu: (i) => (i.identifiant_interne ? <span className="k-id">{i.identifiant_interne}</span> : "-") },
+    { cle: "type", titre: t("accueil.previsions.col_type") },
+    { cle: "marque", titre: t("accueil.previsions.col_marque") },
+    { cle: "modele", titre: t("accueil.previsions.col_modele") },
     {
-      cle: "cout", titre: "Coût estimé", classe: "k-nombre", rendu: (i) => (
-        <>{i.cout === null ? <span className="muted">non renseigné</span> : montant(i.cout)}
-          {i.source_cout === "modele" && <span className="muted"> (modèle)</span>}</>
+      cle: "cout", titre: t("accueil.previsions.col_cout_estime"), classe: "k-nombre", rendu: (i) => (
+        <>{i.cout === null ? <span className="muted">{t("accueil.previsions.non_renseigne")}</span> : montant(i.cout)}
+          {i.source_cout === "modele" && <span className="muted">{t("accueil.previsions.source_modele")}</span>}</>
       ),
     },
   ];
 
   return (
     <div>
-      <h1>Prévisions de renouvellement</h1>
+      <h1>{t("accueil.previsions.titre")}</h1>
       <Feedback err={err} />
       {filtres}
-      <ul className="k-chiffres k-chiffres-montants" aria-label="Chiffres clés">
-        <CarteChiffre valeur={formaterMontant(t.montant)} libelle="Budget estimé" aide={`Du ${formaterDate(p.periode.du)} au ${formaterDate(p.periode.au)}`} />
-        <CarteChiffre valeur={t.nombre} libelle="Matériels à renouveler" />
-        <CarteChiffre valeur={t.sans_estimation} libelle="Sans estimation de coût" />
-        <CarteChiffre valeur={p.en_retard.nombre} libelle="Échéances dépassées avant la période" aide={formaterMontant(p.en_retard.montant)} />
+      <ul className="k-chiffres k-chiffres-montants" aria-label={t("accueil.previsions.chiffres_cles")}>
+        <CarteChiffre valeur={formaterMontant(tot.montant)} libelle={t("accueil.previsions.budget_estime")} aide={t("accueil.previsions.du_au", { du: formaterDate(p.periode.du), au: formaterDate(p.periode.au) })} />
+        <CarteChiffre valeur={tot.nombre} libelle={t("accueil.previsions.materiels_renouveler")} />
+        <CarteChiffre valeur={tot.sans_estimation} libelle={t("accueil.previsions.sans_estimation_cout")} />
+        <CarteChiffre valeur={p.en_retard.nombre} libelle={t("accueil.previsions.echeances_depassees")} aide={formaterMontant(p.en_retard.montant)} />
       </ul>
-      {(t.sans_estimation > 0 || p.couts_renseignes === 0) && (
+      {(tot.sans_estimation > 0 || p.couts_renseignes === 0) && (
         <div className="card" role="status">
-          {p.couts_renseignes === 0 ? "Aucun coût de remplacement n'est renseigné : le budget est à zéro. " : `${compter(t.sans_estimation, "matériel")} ${pluriel(t.sans_estimation, "n'a pas de coût et n'est pas", "n'ont pas de coût et ne sont pas")} dans le budget. `}
-          {user.role === "informatique" ? "Renseignez-les dans Paramétrage, onglet Coûts de remplacement." : "L'informatique peut les renseigner dans le Paramétrage."}
+          {p.couts_renseignes === 0 ? t("accueil.previsions.aucun_cout") : tn("accueil.previsions.sans_cout_hors_budget", tot.sans_estimation)}{" "}
+          {user.role === "informatique" ? t("accueil.previsions.renseigner_it") : t("accueil.previsions.renseigner_autre")}
         </div>
       )}
 
       <section className="card" aria-labelledby="titre-par-mois">
-        <h2 id="titre-par-mois">Par mois</h2>
-        <Tableau legende="Budget estimé par mois" legendeMasquee colonnes={colonnesMois} lignes={p.par_mois} cleLigne={(m) => m.mois} vide="Aucune échéance." empilable />
+        <h2 id="titre-par-mois">{t("accueil.previsions.par_mois")}</h2>
+        <Tableau legende={t("accueil.previsions.legende_par_mois")} legendeMasquee colonnes={colonnesMois} lignes={p.par_mois} cleLigne={(m) => m.mois} vide={t("accueil.previsions.aucune_echeance")} empilable />
       </section>
 
-      <Repartition id="titre-par-annee" titre="Par année" items={p.par_annee} cle="annee" label="Année" />
-      <Repartition id="titre-par-type" titre="Par type de matériel" items={p.par_type} cle="type" label="Type" />
-      <Repartition id="titre-par-entite" titre="Par entité" items={p.par_entite} cle="entite" label="Entité" />
+      <Repartition id="titre-par-annee" titre={t("accueil.previsions.par_annee")} legende={t("accueil.previsions.legende_par_annee")} items={p.par_annee} cle="annee" label={t("accueil.previsions.col_annee")} />
+      <Repartition id="titre-par-type" titre={t("accueil.previsions.par_type")} legende={t("accueil.previsions.legende_par_type")} items={p.par_type} cle="type" label={t("accueil.previsions.col_type")} />
+      <Repartition id="titre-par-entite" titre={t("accueil.previsions.par_entite")} legende={t("accueil.previsions.legende_par_entite")} items={p.par_entite} cle="entite" label={t("accueil.previsions.col_entite")} />
 
       <section className="card" aria-labelledby="titre-detail-previsions">
-        <h2 id="titre-detail-previsions">Détail des matériels à renouveler</h2>
-        <Tableau legende="Matériels à renouveler sur la période" legendeMasquee colonnes={colonnesDetail} lignes={p.items} vide="Aucune échéance sur la période." empilable />
+        <h2 id="titre-detail-previsions">{t("accueil.previsions.detail_titre")}</h2>
+        <Tableau legende={t("accueil.previsions.detail_legende")} legendeMasquee colonnes={colonnesDetail} lignes={p.items} vide={t("accueil.previsions.aucune_echeance_periode")} empilable />
       </section>
     </div>
   );
