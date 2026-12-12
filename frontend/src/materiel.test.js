@@ -5,14 +5,23 @@
  * Licence GPLv3 (voir LICENSE).
  */
 
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import { manquantsMateriel, messageMateriel } from "./materiel.js";
+
+afterEach(() => definirLangue(LANGUE_DEFAUT));
 
 test("formulaire vide : type et identifiant manquants, meme message que le serveur", () => {
   assert.deepEqual(manquantsMateriel({}), ["type", "numéro de série ou identifiant interne"]);
   assert.equal(messageMateriel({ type: "", numero_serie: "", identifiant_interne: "" }),
     "Champs obligatoires manquants : type ; numéro de série ou identifiant interne");
+});
+
+test("en anglais, les messages de validation sont traduits", () => {
+  definirLangue("en");
+  assert.deepEqual(manquantsMateriel({}), ["type", "serial number or internal ID"]);
+  assert.equal(messageMateriel({}), "Missing required fields: type ; serial number or internal ID");
 });
 
 test("type et un identifiant suffisent", () => {
