@@ -77,7 +77,8 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "cout_remplacement": "cout", "cout_suppression": "cout",
          "poste_demande_acceptation": "poste", "poste_demande_refus": "poste_demande",
          "poste_creation": "poste", "poste_modification": "poste", "poste_code": "poste", "postes_import": "poste",
-         "icone_modification": "parametre", "icone_suppression": "parametre", "pdf_modele": "parametre",
+         "icone_modification": "parametre", "icone_suppression": "parametre", "langue_modification": "parametre",
+         "pdf_modele": "parametre",
          "pdf_logo_modification": "parametre", "pdf_logo_suppression": "parametre",
          "charte_depot": "charte", "charte_archivage": "charte",
          "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket",
@@ -96,7 +97,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "cout_remplacement": CoutRemplacement, "cout_suppression": CoutRemplacement,
           "poste_demande_acceptation": PosteDemande, "poste_demande_refus": PosteDemande,
           "poste_creation": Poste, "poste_modification": Poste, "poste_code": Poste, "postes_import": None,
-          "icone_modification": None, "icone_suppression": None, "pdf_modele": None,
+          "icone_modification": None, "icone_suppression": None, "langue_modification": None, "pdf_modele": None,
           "pdf_logo_modification": None, "pdf_logo_suppression": None,
           "charte_depot": Policy, "charte_archivage": Policy,
           "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket,
@@ -187,7 +188,7 @@ def delegation_valide(session: Session, token: ApiToken, secret: str | None) -> 
 
 
 def jeton_assistant_utilisable(token: ApiToken | None, account: Account) -> bool:
-    return (token is not None and token.actif and token.confirmation_requise and token.expire_le >= jour_local()
+    return (token is not None and token.actif and token.confirmation_requise and token.expire_le >= jour_local(utcnow())
             and _role(account) in regles.roles_de(token.roles_delegants) and _role(account) in regles.ROLES_DELEGANTS)
 
 
@@ -416,6 +417,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "postes_import": {},
           "icone_modification": {},
           "icone_suppression": {},
+          "langue_modification": {},
           "pdf_modele": {"organisation": 120, "pied": 300},
           "pdf_logo_modification": {},
           "pdf_logo_suppression": {},
@@ -790,6 +792,7 @@ def vue_carte(session: Session, conf_id: str, account: Account) -> dict:
     token = session.get(ApiToken, conf.token_id)
     entite = session.get(Entite, conf.entite_id) if conf.entite_id else None
     recap = None
+    detail = (conf.effet_detail or {}) if conf.statut == "validee" else {}
     if conf.statut == "en_attente":
         avant = _avant(session, conf, token, account)
         recap = regles.recapitulatif(conf.operation, conf.contenu or {}, avant, pris=_pris(session, conf, avant),
@@ -803,6 +806,7 @@ def vue_carte(session: Session, conf_id: str, account: Account) -> dict:
         "recapitulatif": recap,
         "resultat": conf.resultat if conf.statut == "validee" else None,
         "reference": conf.reference if conf.statut == "validee" else None,
+        "retires": detail.get("retires"), "refuses": detail.get("refuses"),
     }
 
 
@@ -826,15 +830,19 @@ def a_valider(session: Session, account: Account) -> list[dict]:
 
 
 def vue_assistant(session: Session, conf_id: str, token: ApiToken, delegation: ApiDelegation | None) -> dict:
-    """Statut pour l'assistant : jamais le compte qui a clique ni le contenu ; reference de l'element si validee."""
+    """Statut pour l'assistant : jamais le compte qui a clique ni le contenu ; reference de l'element si validee.
+    retrait_anomalies (seul genre a le remplir) : rapport par ligne (retires, refuses) tant que validee, meme longtemps
+    apres (effet_detail n'est jamais efface, contrairement a contenu)."""
     conf = session.get(Confirmation, conf_id)
     if conf is None or delegation is None or conf.token_id != token.id or conf.delegation_id != delegation.id:
         raise HTTPException(404, "Confirmation introuvable ou d'une autre conversation")
     _a_jour(session, conf)
     validee = conf.statut == "validee"
+    detail = (conf.effet_detail or {}) if validee else {}
     return {"id": conf.id, "operation": conf.operation, "statut": conf.statut, "motif": conf.motif, "expire_le": conf.expire_le,
             **(resultats.relu(conf.resultat) if validee else resultats.relu(None)),
-            "reference": conf.reference if validee else None}
+            "reference": conf.reference if validee else None,
+            "retires": detail.get("retires"), "refuses": detail.get("refuses")}
 
 
 # --- Clic de la personne ---
@@ -939,7 +947,7 @@ def _nettoyer_refs_stockees(session: Session) -> None:
 
 def _ecrire_apparence_chartes(session: Session, genre: str, contenu: dict, portee, account: Account, profil: str,
                               acteur: str, *, etat_attendu: str | None = None) -> dict:
-    from .routers.api_v1 import CharteDepotIn, ImageParametreIn, ModelePdfIn
+    from .routers.api_v1 import CharteDepotIn, ImageParametreIn, LangueParametreIn, ModelePdfIn
 
     if genre == "icone_modification":
         item = ImageParametreIn.model_validate({"image": contenu.get("image")}).model_dump()
@@ -947,6 +955,10 @@ def _ecrire_apparence_chartes(session: Session, genre: str, contenu: dict, porte
                                                    ecrire_audit=True)
     if genre == "icone_suppression":
         return apparence_chartes_api.supprimer_icone(session, portee, profil=profil, acteur=acteur, ecrire_audit=True)
+    if genre == "langue_modification":
+        item = LangueParametreIn.model_validate({"langue": contenu.get("langue")}).model_dump()
+        return apparence_chartes_api.definir_langue(session, portee, item["langue"], profil=profil, acteur=acteur,
+                                                    ecrire_audit=True)
     if genre == "pdf_modele":
         item = ModelePdfIn.model_validate({c: contenu.get(c) for c in ModelePdfIn.model_fields}).model_dump()
         return apparence_chartes_api.modifier_modele_pdf(session, portee, item, profil=profil, acteur=acteur,
@@ -1172,9 +1184,14 @@ def _verrou_du_clic(genre: str):
 
 
 def _salaries_vises(session: Session, genre: str, conf: Confirmation) -> list[int]:
-    """Salaries dont l'action de ce genre peut desactiver ou supprimer le compte de connexion (lecture SANS verrou : la
-    ligne Confirmation n'est pas encore prise, et chaque action relit et recontrole l'etat une fois les verrous acquis)."""
+    """Salaries dont l'action de ce genre peut desactiver ou supprimer le compte de connexion, ou dont une ligne User est
+    relue par l'ecriture elle-meme (retrait_anomalies) : dans tous les cas, verrouilles AVANT la ligne Confirmation pour
+    respecter l'ordre unique de app/ordre_verrous.py (rang 3 avant rang 6). Lecture SANS verrou : la ligne Confirmation
+    n'est pas encore prise, et chaque action relit et recontrole l'etat une fois les verrous acquis."""
     contenu = conf.contenu or {}
+    if genre == regles.revues_rgpd.RETRAIT_ANOMALIES:
+        ids = [int(i) for i in contenu.get("acces_ids") or ()]
+        return list(session.exec(select(UserApplication.user_id).where(UserApplication.id.in_(ids))).all()) if ids else []
     if genre in regles.GENRES_DEPART:
         return [conf.objet_id] if conf.objet_id else []
     if genre == "non_restitutions":
@@ -1209,6 +1226,9 @@ def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirma
         ordre_verrous.verrouiller_salaries_et_comptes(session, salaries, comptes_ids=[account.id])
 
 
+RAPPORT_PAR_LIGNE = ("retires", "refuses")   # retrait_anomalies : jamais de donnee personnelle (ids techniques, raisons neutres)
+
+
 def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, account: Account) -> dict:
     """Execute l'operation sous verrou deja acquis le cas echeant, marque la confirmation validee et valide en base."""
     resultat = _executer(session, conf, token, account)
@@ -1216,6 +1236,9 @@ def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, 
         _nettoyer_refs_stockees(session)
         _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
     conf.statut, conf.resultat, conf.reference = "validee", resultat["resultat"], str(resultat["id"])
+    # Rapport par ligne (retires/refuses) : contrairement a `contenu`, effet_detail survit a _effacer pour que la
+    # relecture /v1 et le recu du clic le montrent aussi longtemps apres l'ecriture (revue PR #571).
+    conf.effet_detail = {c: resultat[c] for c in RAPPORT_PAR_LIGNE if c in resultat} or None
     _effacer(conf)
     session.add(conf)
     try:
@@ -1289,7 +1312,8 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     return {"id": conf.id, "numero": regles.numero(conf.id), "statut": conf.statut, "operation": conf.operation,
             "libelle": regles.OPERATIONS.get(conf.operation, conf.operation), "resultat": conf.resultat,
             "reference": conf.reference, "valide_par": account.username, "valide_le": conf.termine_le,
-            "propose_par": token.nom, "empreinte": conf.empreinte, "empreinte_courte": regles.forme_courte(conf.empreinte)}
+            "propose_par": token.nom, "empreinte": conf.empreinte, "empreinte_courte": regles.forme_courte(conf.empreinte),
+            "retires": resultat.get("retires"), "refuses": resultat.get("refuses")}
 
 
 def refuser(session: Session, conf_id: str, account: Account, *, signaler: bool, ip: str | None = None) -> dict:

@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.42.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.44.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -627,8 +627,9 @@ Toutes leurs écritures exigent un jeton **assistant** sous confirmation humaine
   - `POST /v1/parametres/postes`, `PUT /v1/parametres/postes/{poste_id}` (`parametrage_ecriture`) : création et modification (libellé, alias, actif) ;
   - `PUT /v1/parametres/postes/{poste_id}/code` (`postes_code_ecriture`) : changement de code avec verrouillage des salariés concernés (`salaries` facultatif en entrée, ensemble et nombre contrôlés sous verrou au clic : `409 situation_modifiee` si modifiés), ancien code conservé en alias ;
   - `POST /v1/parametres/postes/import` (`parametrage_ecriture`) : import CSV en création seulement (`fichier` base64 ou `contenu` texte, jamais les deux ; caractères invisibles `C*` refusés `422` ; carte détaillant les postes à créer et les lignes refusées avec plafond ; empreinte vérifiée entre simulation et clic).
-- **Habillage et modèle PDF (`/v1/branding*`, `/v1/parametres/icone`, `/v1/parametres/pdf*`)** :
-  - `GET /v1/branding` et `GET /v1/branding/icone` : accessibles à tout jeton authentifié (empreinte courte et PNG de l'icône, `404` si absente) ;
+- **Habillage, langue et modèle PDF (`/v1/branding*`, `/v1/parametres/icone`, `/v1/parametres/langue`, `/v1/parametres/pdf*`)** :
+  - `GET /v1/branding` et `GET /v1/branding/icone` : accessibles à tout jeton authentifié (empreinte courte et PNG de l'icône, `404` si absente ; `GET /v1/branding` renvoie aussi `langue`, `fr` ou `en`) ;
+  - `PUT /v1/parametres/langue` (`parametrage_ecriture`, corps `{"langue": "fr" | "en"}`) : langue de toute l'instance (interface et mails ; les PDF, les chartes, le journal d'audit et les messages de cette API restent en français), sous confirmation prouvée, idempotent (`inchange` si la langue est déjà celle-là), `422` hors liste ;
   - `PUT /v1/parametres/icone` (`parametrage_ecriture`) et `DELETE /v1/parametres/icone` (`parametrage_suppression`) : définition / suppression de l'icône (PNG/JPEG nettoyé en PNG), idempotent si l'image est déjà en place ou absente ;
   - `GET /v1/parametres/pdf`, `GET /v1/parametres/pdf/logo`, `GET /v1/parametres/pdf/apercu?format=png|pdf` (`parametrage_lecture`, portée globale) : réglages texte + `inclure_acces`, logo PNG (`404` si absent) et aperçu factice non signé ;
   - `PUT /v1/parametres/pdf`, `POST /v1/parametres/pdf/logo` (`parametrage_ecriture`) et `DELETE /v1/parametres/pdf/logo` (`parametrage_suppression`) : sous confirmation prouvée avec empreinte d'état (vérifiée au clic).

@@ -53,9 +53,10 @@ def test_droits_chartes_par_role():
     assert r.droits_effectifs(droits, "lecture", "rh,lecture") == frozenset()
 
 
-def test_sept_routes_confirmables_et_droits_associes():
+def test_huit_routes_confirmables_et_droits_associes():
     attendus = {
         ("PUT", "/v1/parametres/icone"): ("icone_modification", "parametrage_ecriture"),
+        ("PUT", "/v1/parametres/langue"): ("langue_modification", "parametrage_ecriture"),
         ("DELETE", "/v1/parametres/icone"): ("icone_suppression", "parametrage_suppression"),
         ("PUT", "/v1/parametres/pdf"): ("pdf_modele", "parametrage_ecriture"),
         ("POST", "/v1/parametres/pdf/logo"): ("pdf_logo_modification", "parametrage_ecriture"),
@@ -73,6 +74,7 @@ def test_sept_routes_confirmables_et_droits_associes():
 def test_operations_cibles_espaces_et_actions_audit():
     assert r.operation_de("icone_modification", "modifie") == "icone_modification.modifier"
     assert r.operation_de("icone_suppression", "supprime") == "icone_suppression.supprimer"
+    assert r.operation_de("langue_modification", "modifie") == "langue_modification.modifier"
     assert r.operation_de("pdf_modele", "modifie") == "pdf_modele.modifier"
     assert r.operation_de("pdf_logo_modification", "modifie") == "pdf_logo_modification.modifier"
     assert r.operation_de("pdf_logo_suppression", "supprime") == "pdf_logo_suppression.supprimer"
@@ -81,6 +83,7 @@ def test_operations_cibles_espaces_et_actions_audit():
 
     assert r.cible_de("icone_modification", {}) == "parametres/icone"
     assert r.cible_de("icone_suppression", {}) == "parametres/icone"
+    assert r.cible_de("langue_modification", {}) == "parametres/langue"
     assert r.cible_de("pdf_modele", {}) == "parametres/pdf"
     assert r.cible_de("pdf_logo_modification", {}) == "parametres/pdf/logo"
     assert r.cible_de("pdf_logo_suppression", {}) == "parametres/pdf/logo"
@@ -92,6 +95,8 @@ def test_operations_cibles_espaces_et_actions_audit():
     assert r.meme_espace("icone_modification", "icone_suppression")
     assert r.meme_espace("pdf_logo_modification", "pdf_logo_suppression")
     assert not r.meme_espace("icone_modification", "pdf_logo_modification")
+    assert not r.meme_espace("langue_modification", "icone_modification")
+    assert [l["champ"] for l in r.recapitulatif("langue_modification.modifier", {"langue": "en"})] == ["langue"]
     assert not r.meme_espace("pdf_modele", "pdf_logo_modification")
     assert not r.meme_espace("charte_depot", "charte_archivage")
 

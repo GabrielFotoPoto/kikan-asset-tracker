@@ -393,9 +393,8 @@ routes:
     v1: "PUT /v1/parametres/icone"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (0c, 1a)."
   "PUT /parametres/langue":
-    exclusion:
-      categorie: technique
-      motif: "Langue de l'interface (puis des mails et des PDF) de toute l'instance, fr ou en : choix d'administration pris par l'humain dans l'interface ; aucun besoin d'API identifié pour une brique, à rouvrir si un usage apparaît (#539, L2)."
+    v1: "PUT /v1/parametres/langue"
+    note: "Droit parametrage_ecriture : informatique, portée globale, jeton assistant sous confirmation prouvée (0c) ; idempotent ; GET /v1/branding renvoie aussi la langue (#539, L2b)."
   "DELETE /parametres/icone":
     v1: "DELETE /v1/parametres/icone"
     note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
@@ -661,6 +660,9 @@ routes:
   "GET /revues/anomalies":
     v1: "GET /v1/revues/anomalies"
     note: "Les revues d'accès restent couvertes (anomalies, accès, liste, lancement et clôture avec confirmation 0c, rapport, retraits) pour qu'une IA puisse analyser et signaler les anomalies ; seule la décision de revue (POST /revues/{revue_id}/decisions) est exclue : elle reste une attestation humaine."
+  "POST /revues/anomalies/retirer":
+    v1: "POST /v1/revues/anomalies/retirer"
+    note: "Retrait direct depuis Anomalies (issue #558), réservé au rôle informatique (comme le lancement d'une revue). Droit revues_action. Jeton assistant sous confirmation prouvée (0c), agit dans la portée du jeton (portée globale non exigée) ; jeton outil 403 ; identifiant inconnu ou hors portée refuse tout le lot (404), un accès déjà retiré ou actif sans anomalie est listé sur la carte avec son motif sans bloquer le reste."
   # Periode de la revue periodique (#238, routers/revue_periode.py et GET /revues/periodique) : routes nouvelles, seuil monte de
   # 168 a 171 (meme regle que les postes en 0b-2), a couvrir en 1f avec la confirmation humaine prouvee de 0c.
   "GET /revues/periodique":
