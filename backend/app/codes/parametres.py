@@ -15,7 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Codes d'erreur du parametrage (issue #539, lot L17)."""
+"""Codes d'erreur du parametrage (issue #539, lots L17 et L16f)."""
+import re
 
 CODES: dict[str, str] = {
     "Aucun logo": "logo_absent",
@@ -26,7 +27,20 @@ CODES: dict[str, str] = {
     "La marque est obligatoire": "marque_obligatoire",
     "Le nom est obligatoire": "nom_obligatoire",
     "Type inconnu : ajoutez-le d'abord dans l'onglet Types": "type_materiel_inconnu",
+    "Type inconnu : ajoutez-le d'abord dans les types de matériel": "type_materiel_inconnu",
     "Une exception vise un modèle précis : indiquez la marque et le modèle (ou ni l'un ni l'autre)": "exception_marque_modele_incoherents",
     "Une gamme ne peut pas dépasser 40 caractères": "gamme_trop_longue",
+    "Une nature avec ce code existe déjà": "ticket_nature_code_existant",
     "Élément introuvable": "element_introuvable",
 }
+
+MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^Déjà présent : [^\n]+$"), "element_deja_present"),
+    (
+        re.compile(
+            r"^Suppression impossible : \d+ accès attribué\(s\) utilisent encore cette application\. "
+            r"Désactivez l'application \(actif = non\) plutôt que de la supprimer\.$"
+        ),
+        "suppression_application_utilisee",
+    ),
+)
