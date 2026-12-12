@@ -497,4 +497,13 @@ export default {
   "erreurs.code.webhook_envoi_desactive": "Envoi des événements désactivé",
   "erreurs.code.webhook_un_test_par_minute": "Un test par minute au plus",
   "erreurs.code.revue_rapport_indisponible": "Rapport momentanément indisponible",
+
+  // L16h1
+  "erreurs.code.arrivee_service_hors_referentiel": "Valeur hors referentiel : service",
+  "erreurs.code.arrivee_poste_hors_referentiel": "Valeur hors referentiel : code_poste",
+  "erreurs.code.acronyme_trois_lettres_requis": "L'acronyme doit comporter exactement 3 lettres",
+  "erreurs.code.jeton_auto_revocation_interdite": "Un jeton ne se révoque pas lui-même par l'API : la révocation terminerait la délégation qui porte la confirmation. Révoquez-le à l'écran Intégrations, ou terminez la délégation.",
+  "erreurs.code.jeton_deja_revoque": "Jeton déjà révoqué",
+  "erreurs.code.compte_deja_desactive": "Compte déjà désactivé",
+  "erreurs.code.remise_motif_non_restitution_invalide": "Motif invalide : doit être parmi perte, vol, refus_de_restituer, salarie_injoignable, autre",
 };
