@@ -19,6 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, setSession } from "../api.js";
+import { t } from "../i18n.js";
 import { decompte, delaiAvantProchaineLectureMs, delaiReessaiMs, heureFin, marquerSessionExpiree, phaseSession } from "../sessionChrono.js";
 import Bouton from "./charte/Bouton.jsx";
 import { useCompteurs } from "../compteurs.jsx";
@@ -119,12 +120,12 @@ export default function AvertissementSession({ onDeconnexion, deconnexion = fals
       const lecture = await api.post("/auth/session/prolonger");
       appliquer(lecture);
       prevenirAutresOnglets(String(Date.now()));
-      notify.ok(`Session prolongée jusqu'à ${heureFin(new Date(), lecture.restant_s)}.`);
+      notify.ok(t("cadre.session.prolongee", { fin: heureFin(new Date(), lecture.restant_s) }));
     } catch (ex) {
-      if (ex.status === 409) { setErreur("La session ne peut plus être prolongée."); relire(); }
-      else if (ex.status === 429) setErreur("Trop de demandes, réessayez dans un instant.");
+      if (ex.status === 409) { setErreur(t("cadre.session.erreur_max")); relire(); }
+      else if (ex.status === 429) setErreur(t("cadre.session.erreur_429"));
       else if (ex.sessionOuverte) relire();   // prolongee dans un autre onglet : on relit, on ne deconnecte pas
-      else if (ex.status !== 401) setErreur("La prolongation a échoué, réessayez.");
+      else if (ex.status !== 401) setErreur(t("cadre.session.erreur_echec"));
     } finally {
       setOccupe(false);
     }
@@ -145,27 +146,27 @@ export default function AvertissementSession({ onDeconnexion, deconnexion = fals
     >
       {ouverte && (
         <div className="k-session-corps">
-          <h2 id="session-fin-titre">{etat.peut_prolonger ? "Votre session va se terminer" : "Votre session se termine bientôt"}</h2>
+          <h2 id="session-fin-titre">{etat.peut_prolonger ? t("cadre.session.titre_prolongeable") : t("cadre.session.titre_fin")}</h2>
           <p id="session-fin-detail" className="confirm-detail">
             {etat.peut_prolonger
-              ? `Sans action de votre part, vous serez déconnecté à ${fin}. Prolonger la session ne recharge pas la page : vos saisies en cours sont conservées.`
-              : `Votre session se termine à ${fin}, enregistrez votre travail. Elle ne peut plus être prolongée : la durée maximale de session est atteinte.`}
+              ? t("cadre.session.detail_prolongeable", { fin })
+              : t("cadre.session.detail_fin", { fin })}
           </p>
           {confirmationsEnAttente && (
-            <p className="confirm-detail">Une demande de l'assistant attend votre confirmation : elle sera annulée à la fin de la session, et aussi si vous la prolongez. Traitez-la avant.</p>
+            <p className="confirm-detail">{t("cadre.session.confirmation_en_attente")}</p>
           )}
-          <p className="k-session-restant" role="timer">Temps restant : <strong>{decompte(restant)}</strong></p>
+          <p className="k-session-restant" role="timer">{t("cadre.session.temps_restant")} <strong>{decompte(restant)}</strong></p>
           <MessageErreur>{erreur}</MessageErreur>
           <div className="row confirm-actions">
             {etat.peut_prolonger ? (
               <>
-                <Bouton variante="secondaire" onClick={onDeconnexion} disabled={deconnexion}>Se déconnecter</Bouton>
-                <Bouton variante="principal" data-initial onClick={prolonger} disabled={occupe} aria-busy={occupe || undefined}>Prolonger la session</Bouton>
+                <Bouton variante="secondaire" onClick={onDeconnexion} disabled={deconnexion}>{t("cadre.app.se_deconnecter")}</Bouton>
+                <Bouton variante="principal" data-initial onClick={prolonger} disabled={occupe} aria-busy={occupe || undefined}>{t("cadre.session.prolonger")}</Bouton>
               </>
             ) : (
               <>
-                <Bouton variante="secondaire" onClick={onDeconnexion} disabled={deconnexion}>Se déconnecter</Bouton>
-                <Bouton variante="principal" data-initial onClick={() => setFermee(true)}>Fermer</Bouton>
+                <Bouton variante="secondaire" onClick={onDeconnexion} disabled={deconnexion}>{t("cadre.app.se_deconnecter")}</Bouton>
+                <Bouton variante="principal" data-initial onClick={() => setFermee(true)}>{t("commun.fermer")}</Bouton>
               </>
             )}
           </div>

@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.41.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.42.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -56,8 +56,10 @@ Entrees (* = requis, =valeur par defaut) :
 - CycleEmailsIn : rappels:bool=true, rapport:bool
 - DemandePosteIn : libelle*:str, motif:str?
 - DepartIn : date_sortie*:date
+- DuplicationIn : exemplaires*:[ExemplaireIn], copier_notes:bool
 - EntiteCreationIn : code*:str, nom*:str, code_parent:str?, actif:bool=true
 - EntiteModificationIn : nom:str?, actif:bool?
+- ExemplaireIn : numero_serie:str?, identifiant_interne:str?
 - ExportIn : user_ids*:[int]
 - FusionMarquesIn : sources*:[str], cible*:str
 - FusionModelesIn : marque*:str, sources*:[str], cible*:str
@@ -164,6 +166,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - DocumentPurgeOut : id:int, statut:a_deplacer|quarantaine|ged_a_supprimer, type_doc:str, moteur:str, echeance:date, echu:bool, empreinte:str?
 - DocumentsPurgeOut : aujourdhui:date, total:int, documents:[DocumentPurgeOut]
 - DocumentsStockageOut : par_backend:{str:int}, en_attente_de_depot:int, references_illisibles:int
+- DuplicationOut : crees:[ExemplaireCree]
 - EcheanceApplicationOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, application_id:int, nom:str, periode_mois:int, acces_actifs:bool, derniere_revue:RevueRefOut?, echeance:date?
 - EcritureEntiteOut : simulation:bool, resultat:str, operation:str, apercu:{str:str|bool?}, confirmation:ConfirmationProposeeOut?
 - EcritureRevueRgpdOut : simulation:bool, resultat:str, operation:str, apercu:{str:int|str|bool?}, confirmation:ConfirmationProposeeOut?
@@ -180,6 +183,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EtatSsoOut : configure:bool, secret_present:bool, manque:[str], reglages:ReglagesSsoOut, actif:bool, dernier_test:DernierTestSsoOut?, comptes_secours:int, avertissement:str?
 - EtatWebhooksOut : actif:bool, etat:str, motif_desactivation:str?, hote_defini:bool, evenements:[str], envoyes:int, echecs_definitifs:int, abandonnes:int, file:int, file_max:int, dernier_succes:str?, dernier_echec:str?, derniere_erreur:str?, tentatives_max:int, delai_sec:num, secret_defini:bool, depuis:str
 - EvolutionTicketsOut : mois:str, crees:int, resolus:int
+- ExemplaireCree : id:int, numero_serie:str?, identifiant_interne:str?
 - FiabiliteParcOut : par_nature:[NatureTotalOut], top_materiels:[ModeleFiabiliteOut]
 - FicheMaterielOut : id:int, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, statut:AssetStatus, entite_id:int?, date_achat:date?, fin_garantie:date?, echeance_renouvellement:date?
 - FiltreEntiteOut : entite_id:int?
@@ -363,6 +367,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/materiel/suppression-lot | materiel_suppression | ?dry_run:bool=false LotIdsIn | 200 SuppressionMaterielLotOut | 401 403 404 422 429 503 : Supprimer definitivement plusieurs materiels jamais remis en lot, apres validation. Jeton assistant (informatique), ?dry_run=true puis validation humaine. Si un seul identifiant est inexistant ou hors perimetre, tout le lot est refuse avec 404. Les materiels deja remis ou non restitues sont listes dans refuses ; s'il ne reste rien a supprimer, resultat = inchange sans confirmation.
 - DELETE /v1/materiel/{asset_id} | materiel_suppression | ?dry_run:bool=false | 200 SuppressionMaterielOut | 401 403 404 409 422 429 503 : Supprimer definitivement un materiel jamais remis, apres validation. Jeton assistant (informatique), ?dry_run=true puis validation humaine. Refuse (409) si le materiel a deja ete remis ou est non restitue.
 - GET /v1/materiel/{asset_id} | fiche_materiel_lecture | - | 200 FicheMaterielOut | 401 403 404 422 429 503 : Lire une fiche materiel et tracer la lecture. Identifiant Kikan du materiel. Dates pour les assistants informatique et RH.
+- POST /v1/materiel/{asset_id}/duplication | assets_ecriture | DuplicationIn | 201 DuplicationOut | 401 403 404 409 422 429 503 : Dupliquer un materiel en 1 a 50 exemplaires (tout ou rien). Copie type, marque, modele, date d'achat, fin de garantie et entite du materiel modele ; les exemplaires arrivent en stock. Jamais copies : numero de serie, identifiant interne (a fournir par exemplaire : l'un des deux au moins), identifiant externe, echeance de renouvellement, affectation, historique, tickets. Les notes ne sont copiees que si copier_notes est vrai. Une seule transaction : une ligne invalide (champ vide, valeur deja utilisee ou saisie deux fois) refuse tout. Jeton outil seulement.
 - GET /v1/me | tout jeton | - | 200 MeOut | 401 422 429 503 : Identite, droits et perimetre du jeton
 - POST /v1/parametres/categories-besoin | parametrage_ecriture | ?dry_run:bool=false ListeElementIn | 200 ListeElementEcritOut | 401 403 409 422 429 503 : Ajouter un element au referentiel categories de besoin. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - DELETE /v1/parametres/categories-besoin/{item_id} | parametrage_suppression | ?dry_run:bool=false | 200 ListeElementSupprimeOut | 401 403 404 409 422 429 503 : Supprimer un categorie de besoin non utilise. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.

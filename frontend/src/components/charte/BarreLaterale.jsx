@@ -18,6 +18,7 @@
  */
 
 import { useRef } from "react";
+import { t } from "../../i18n.js";
 
 // Barre laterale de la coque : marque, navigation a sections (enfants) et pied (compte). Translucide quand le navigateur
 // sait flouter, opaque sinon (styles.css). Sous 760 px, elle devient une barre du haut et le bouton Menu ouvre son corps ;
@@ -30,7 +31,7 @@ export default function BarreLaterale({ icone, sousTitre, ouvert, onBasculer, on
   const Barre = entete ? "div" : "aside";
   const Tete = entete ? "header" : "div";
   return (
-    <Barre className={ouvert ? "k-laterale ouvert" : "k-laterale"} aria-label={entete ? undefined : "Menu"}
+    <Barre className={ouvert ? "k-laterale ouvert" : "k-laterale"} aria-label={entete ? undefined : t("cadre.app.menu")}
            onKeyDown={(e) => {
              if (ouvert && e.key === "Escape") {
                e.stopPropagation();
@@ -46,7 +47,7 @@ export default function BarreLaterale({ icone, sousTitre, ouvert, onBasculer, on
             <span className="k-marque-sous">{sousTitre}</span>
           </span>
         </div>
-        <button ref={boutonRef} type="button" className="k-bouton-menu" aria-label="Menu" aria-expanded={ouvert} aria-controls="menu-principal" onClick={onBasculer}>
+        <button ref={boutonRef} type="button" className="k-bouton-menu" aria-label={t("cadre.app.menu")} aria-expanded={ouvert} aria-controls="menu-principal" onClick={onBasculer}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         </button>
       </Tete>
