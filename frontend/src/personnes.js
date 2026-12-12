@@ -21,11 +21,12 @@
 // testees par personnes.test.js. Les droits et les regles metier restent au serveur ; ici, seulement des libelles, la
 // recherche locale et le choix de ce qu'un ecran montre a chaque role (minimisation).
 import { formaterDate } from "./format.js";
+import { t } from "./i18n.js";
 import { filtrerSalaries } from "./rechercheSalaries.js";
 import { statut } from "./statuts.js";
 
 // Nom affiche d'un salarie : prenom puis nom.
-export const nomSalarie = (u) => [u.prenom, u.nom].filter(Boolean).join(" ") || `Salarié n° ${u.id}`;
+export const nomSalarie = (u) => [u.prenom, u.nom].filter(Boolean).join(" ") || t("comptes.personnes.salarie_id", { id: u.id });
 
 // Recherche locale des salaries : une seule regle, partagee avec les tests de rechercheSalaries.js.
 export { filtrerSalaries };
@@ -34,18 +35,29 @@ export { filtrerSalaries };
 // la page. Sans le service, le poste et la date d'arrivee, le role lecture ne trie que sur ce qu'il recoit ; la colonne
 // derniere_activite n'existe que pour informatique et rh quand le serveur la renvoie. Une valeur de tri retiree reste
 // dans l'adresse mais est ignoree (useTableau).
-const COLONNES_SALARIES = [["matricule", "Matricule"], ["nom_tri", "Nom"], ["filiale", "Filiale"], ["service", "Service"],
-  ["poste", "Poste"], ["statut", "Statut"], ["date_arrivee", "Arrivée"], ["derniere_activite", "Dernière activité Kikan"]];
+const COLONNES_SALARIES = [
+  ["matricule", "comptes.personnes.col_matricule"],
+  ["nom_tri", "comptes.personnes.col_nom"],
+  ["filiale", "comptes.personnes.col_filiale"],
+  ["service", "comptes.personnes.col_service"],
+  ["poste", "comptes.personnes.col_poste"],
+  ["statut", "comptes.personnes.col_statut"],
+  ["date_arrivee", "comptes.personnes.col_arrivee"],
+  ["derniere_activite", "comptes.personnes.col_derniere_activite"],
+];
 const COLONNES_DETAILLEES = new Set(["service", "poste", "date_arrivee"]);
-export const colonnesTriSalaries = (detaille, avecActivite = false) => COLONNES_SALARIES.filter(([c]) => {
-  if (c === "derniere_activite") return Boolean(detaille && avecActivite);
-  return detaille || !COLONNES_DETAILLEES.has(c);
-});
+export const colonnesTriSalaries = (detaille, avecActivite = false) => COLONNES_SALARIES
+  .filter(([c]) => {
+    if (c === "derniere_activite") return Boolean(detaille && avecActivite);
+    return detaille || !COLONNES_DETAILLEES.has(c);
+  })
+  .map(([c, cle]) => [c, t(cle)]);
 
 export const INFO_DERNIERE_ACTIVITE = "Date du dernier événement Kikan, sans contenu";
+export const infoDerniereActivite = () => t("comptes.personnes.info_derniere_activite");
 
 export function formaterDerniereActivite(valeur) {
-  if (valeur === null || valeur === undefined || valeur === "") return "Pas encore";
+  if (valeur === null || valeur === undefined || valeur === "") return t("comptes.personnes.pas_encore");
   return formaterDate(valeur);
 }
 
@@ -89,34 +101,34 @@ export function statsStatutsSalaries(items, { detaille = false } = {}) {
     tuiles: [
       {
         code: "actif",
-        libelle: "Actifs",
+        libelle: t("comptes.personnes.tuile_actifs"),
         valeur: actifs,
         denominateur: presents,
         pct: pourcentage(actifs, presents),
         ton: "brand",
-        aide: presents > 0 ? "présents dans votre périmètre" : "aucun salarié présent",
+        aide: presents > 0 ? t("comptes.personnes.tuile_actifs_presents") : t("comptes.personnes.tuile_actifs_aucun"),
       },
       {
         code: "prevu",
-        libelle: "Arrivées prévues",
+        libelle: t("comptes.personnes.tuile_prevus"),
         valeur: prevus,
         denominateur: presents,
         pct: pourcentage(prevus, presents),
         ton: "brand",
         aide: detaille && prochaineArrivee
-          ? `prochaine le ${formaterDate(prochaineArrivee)}`
-          : prevus > 0 && !detaille ? "dans votre périmètre" : "aucune à venir",
+          ? t("comptes.personnes.tuile_prochaine_le", { date: formaterDate(prochaineArrivee) })
+          : prevus > 0 && !detaille ? t("comptes.personnes.tuile_dans_perimetre") : t("comptes.personnes.tuile_aucune_avenir"),
       },
       {
         code: "en_depart",
-        libelle: "Départs à suivre",
+        libelle: t("comptes.personnes.tuile_departs"),
         valeur: enDepart,
         denominateur: presents,
         pct: pourcentage(enDepart, presents),
         ton: "accent",
         aide: detaille && prochainDepart
-          ? `prochain le ${formaterDate(prochainDepart)}`
-          : enDepart > 0 && !detaille ? "dans votre périmètre" : "aucun à venir",
+          ? t("comptes.personnes.tuile_prochain_le", { date: formaterDate(prochainDepart) })
+          : enDepart > 0 && !detaille ? t("comptes.personnes.tuile_dans_perimetre") : t("comptes.personnes.tuile_aucun_avenir"),
       },
     ],
   };
@@ -139,10 +151,10 @@ export function pucesFiltresSalaries({ entiteId = "", service = "", afficherSort
   const puces = [];
   if (estEtroit && entiteId !== "" && entiteId !== null && entiteId !== undefined) {
     const nom = entites.find((e) => String(e.id) === String(entiteId))?.nom || String(entiteId);
-    puces.push({ cle: "entite", libelle: `Entité : ${nom}` });
+    puces.push({ cle: "entite", libelle: t("comptes.personnes.puce_entite", { nom }) });
   }
-  if (detaille && service) puces.push({ cle: "service", libelle: `Service : ${service}` });
-  if (afficherSortis) puces.push({ cle: "sortis", libelle: "Sortis inclus" });
+  if (detaille && service) puces.push({ cle: "service", libelle: t("comptes.personnes.puce_service", { service }) });
+  if (afficherSortis) puces.push({ cle: "sortis", libelle: t("comptes.personnes.puce_sortis") });
   return puces;
 }
 

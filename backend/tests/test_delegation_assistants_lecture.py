@@ -27,9 +27,10 @@ import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
+from app.docname import jour_local
 from app.models import Account, ApiDelegation, ApiToken, Confirmation, RevokedToken, Role, utcnow
 
-AUJOURDHUI = datetime.date.today()
+AUJOURDHUI = jour_local()   # jour de Paris, comme le code (date.today() est en UTC : faux entre 23h et minuit UTC)
 
 
 @pytest.fixture
@@ -127,6 +128,15 @@ def test_un_jeton_qui_expire_aujourdhui_reste_propose(confirmations, session):
     rh = _compte(session, "rh")
     jeton = _assistant(session, "DEMO-ASSIST-RH", expire_le=AUJOURDHUI)
     assert confirmations.assistants_disponibles(session, rh) == [{"id": jeton.id, "nom": "DEMO-ASSIST-RH"}]
+
+
+def test_a_23h30_utc_le_jour_est_celui_de_paris_pas_celui_d_utc(confirmations, session, monkeypatch):
+    """Entre 23h et minuit UTC, Paris est deja le lendemain : un jeton qui expirait hier (a Paris) n'est plus propose."""
+    monkeypatch.setattr(confirmations, "utcnow", lambda: datetime.datetime(2026, 7, 1, 23, 30))
+    rh = _compte(session, "rh")
+    _assistant(session, "DEMO-ASSIST-HIER", expire_le=datetime.date(2026, 7, 1))
+    jeton = _assistant(session, "DEMO-ASSIST-AUJOURDHUI", expire_le=datetime.date(2026, 7, 2))
+    assert confirmations.assistants_disponibles(session, rh) == [{"id": jeton.id, "nom": "DEMO-ASSIST-AUJOURDHUI"}]
 
 
 def test_la_liste_est_triee_par_nom(confirmations, session):
