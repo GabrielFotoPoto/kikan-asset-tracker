@@ -22,7 +22,9 @@ Couvre :
   revues_rgpd_actions.py et revue_acces.py dispose d'un code stable ;
 - aucune valeur saisie ni identifiant n'entre dans le code ;
 - en fr hors /v1 : detail identique octet pour octet + champ code ;
-- 404/403 neutres sans fuite d'existence ;
+- neutralite en simulation sur les chemins reels (suppressions_api.preparer et
+  revues_rgpd_actions.preparer) : cible inexistante vs hors perimetre (404),
+  et refus de role / portee (403) sans fuite d'existence ;
 - /v1 ne recoit jamais de champ code ;
 - coherence des codes L16d (CODES et MOTIFS) avec frontend/src/i18n/{fr,en}/erreurs.js.
 """
@@ -32,11 +34,18 @@ import os
 import re
 from pathlib import Path
 
+os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
+
 import pytest
 from fastapi import FastAPI, HTTPException
+from sqlmodel import Session, SQLModel, create_engine
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app import arrivees, parametrage_regles, revues_rgpd_actions, revues_rgpd_actions_regles
+from app import suppressions_api, suppressions_regles
 from app.codes_erreurs import FORMAT_CODE, TOUS_LES_CODES, code_pour_message
+from app.models import Application, EmployeeStatus, Entite, User, UserApplication
+from app.scope import Scope
 
 RACINE_DEPOT = Path(__file__).resolve().parents[2]
 CLE_CODE_JS = re.compile(r'"erreurs\.code\.([a-z][a-z0-9_]*)"\s*:')
@@ -49,12 +58,8 @@ def _construire_app_l16d() -> FastAPI:
     test_app = FastAPI()
     test_app.add_exception_handler(StarletteHTTPException, http_exception_handler)
 
-    @test_app.get("/demo/l16d-entite-app-inexistante")
-    def route_entite_app_inexistante():
-        raise HTTPException(404, "Entit\u00e9 ou application introuvable")
-
-    @test_app.get("/demo/l16d-entite-app-hors-perimetre")
-    def route_entite_app_hors_perimetre():
+    @test_app.get("/demo/l16d-entite-app")
+    def route_entite_app():
         raise HTTPException(404, "Entit\u00e9 ou application introuvable")
 
     @test_app.get("/demo/l16d-hors-perimetre")
@@ -163,15 +168,13 @@ def test_l16d_motifs_refusent_valeurs_non_numeriques():
     )
 
 
-def test_l16d_fr_identique_plus_code_et_neutralite_404():
-    """Criteres 2 et 4 : hors /v1, detail fr identique octet pour octet + code ; 404 neutre sans fuite."""
+def test_l16d_fr_identique_plus_code():
+    """Critere 2 : hors /v1, detail fr identique octet pour octet + champ code."""
     app_test = _construire_app_l16d()
 
-    s1, b1 = _appeler_asgi(app_test, "/demo/l16d-entite-app-inexistante")
-    s2, b2 = _appeler_asgi(app_test, "/demo/l16d-entite-app-hors-perimetre")
-    assert s1 == s2 == 404
-    assert b1 == b2
-    assert json.loads(b1) == {
+    s, b = _appeler_asgi(app_test, "/demo/l16d-entite-app")
+    assert s == 404
+    assert json.loads(b) == {
         "detail": "Entit\u00e9 ou application introuvable",
         "code": "entite_ou_application_introuvable",
     }
@@ -201,6 +204,147 @@ def test_l16d_fr_identique_plus_code_et_neutralite_404():
         "detail": "3 acc\u00e8s restent \u00e0 traiter : toutes les lignes doivent \u00eatre d\u00e9cid\u00e9es avant la cl\u00f4ture.",
         "code": "revue_acces_restants_a_traiter",
     }
+
+
+def _serialiser_refus(fn) -> tuple[int, bytes, dict]:
+    """Execute un appel reel de simulation et serialise son arrivees.Refus via http_exception_handler."""
+    os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
+    from app.main import http_exception_handler
+
+    test_app = FastAPI()
+    test_app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+
+    @test_app.get("/simulation/reel")
+    async def route_reelle():
+        try:
+            fn()
+        except arrivees.Refus as exc:
+            raise HTTPException(exc.code, exc.message) from exc
+        raise AssertionError("Un arrivees.Refus etait attendu")
+
+    statut, corps = _appeler_asgi(test_app, "/simulation/reel")
+    return statut, corps, json.loads(corps)
+
+
+def test_l16d_neutralite_simulation_chemin_reel_404_et_403():
+    """Critere 4 (simulation) : sur les chemins reels suppressions_api.preparer et revues_rgpd_actions.preparer,
+    cible inexistante et cible hors perimetre donnent le meme statut, le meme detail et le meme code (404 et 403)."""
+    eng = create_engine("sqlite:///:memory:")
+    SQLModel.metadata.create_all(eng)
+    with Session(eng) as session:
+        ent_a = Entite(code="DEMO-ENT-A", nom="Entite A")
+        ent_b = Entite(code="DEMO-ENT-B", nom="Entite B")
+        session.add_all([ent_a, ent_b])
+        session.flush()
+
+        app_erp = Application(nom="DEMO-ERP")
+        u_hors = User(
+            matricule="DEMO-L16D-01",
+            nom="Durand",
+            prenom="Alex",
+            entite_id=ent_b.id,
+            statut=EmployeeStatus.sorti,
+        )
+        session.add_all([app_erp, u_hors])
+        session.flush()
+
+        ua_hors = UserApplication(user_id=u_hors.id, application_id=app_erp.id, acces=True)
+        session.add(ua_hors)
+        session.commit()
+
+        scope_a = Scope(False, frozenset({ent_a.id}))
+
+        # 1) Simulation suppression salarie unitaire : inexistant vs hors perimetre -> meme 404 + detail + code
+        s_inex, b_inex, j_inex = _serialiser_refus(
+            lambda: suppressions_api.preparer(
+                session, suppressions_regles.SALARIE_SUPPRESSION, {"user_id": 999999}, scope_a, profil="informatique"
+            )
+        )
+        s_hors, b_hors, j_hors = _serialiser_refus(
+            lambda: suppressions_api.preparer(
+                session, suppressions_regles.SALARIE_SUPPRESSION, {"user_id": u_hors.id}, scope_a, profil="informatique"
+            )
+        )
+        assert s_inex == s_hors == 404
+        assert b_inex == b_hors
+        assert j_inex == j_hors == {"detail": "Salari\u00e9 introuvable", "code": "salarie_introuvable"}
+
+        # 2) Simulation suppression salaries en lot : inexistant vs hors perimetre -> meme 404 + detail + code
+        s_inex, b_inex, j_inex = _serialiser_refus(
+            lambda: suppressions_api.preparer(
+                session, suppressions_regles.SALARIES_SUPPRESSION_LOT, {"ids": [999999]}, scope_a, profil="informatique"
+            )
+        )
+        s_hors, b_hors, j_hors = _serialiser_refus(
+            lambda: suppressions_api.preparer(
+                session, suppressions_regles.SALARIES_SUPPRESSION_LOT, {"ids": [u_hors.id]}, scope_a, profil="informatique"
+            )
+        )
+        assert s_inex == s_hors == 404
+        assert b_inex == b_hors
+        assert j_inex == j_hors == {"detail": "Salari\u00e9 introuvable", "code": "salarie_introuvable"}
+
+        # 3) Simulation retrait anomalies : inexistant vs hors perimetre -> meme 404 + detail + code
+        s_inex, b_inex, j_inex = _serialiser_refus(
+            lambda: revues_rgpd_actions.preparer(
+                session, revues_rgpd_actions_regles.RETRAIT_ANOMALIES, {"acces_ids": [999999]}, scope_a, profil="informatique"
+            )
+        )
+        s_hors, b_hors, j_hors = _serialiser_refus(
+            lambda: revues_rgpd_actions.preparer(
+                session, revues_rgpd_actions_regles.RETRAIT_ANOMALIES, {"acces_ids": [ua_hors.id]}, scope_a, profil="informatique"
+            )
+        )
+        assert s_inex == s_hors == 404
+        assert b_inex == b_hors
+        assert j_inex == j_hors == {"detail": "Acc\u00e8s introuvable", "code": "acces_introuvable"}
+
+        # 4) Refus 403 (role insuffisant) sur suppressions_api.preparer : neutre entre inexistant et hors perimetre
+        s_inex, b_inex, j_inex = _serialiser_refus(
+            lambda: suppressions_api.preparer(
+                session, suppressions_regles.SALARIE_SUPPRESSION, {"user_id": 999999}, scope_a, profil="rh"
+            )
+        )
+        s_hors, b_hors, j_hors = _serialiser_refus(
+            lambda: suppressions_api.preparer(
+                session, suppressions_regles.SALARIE_SUPPRESSION, {"user_id": u_hors.id}, scope_a, profil="rh"
+            )
+        )
+        assert s_inex == s_hors == 403
+        assert b_inex == b_hors
+        assert j_inex == j_hors == {"detail": suppressions_regles.RESERVE_INFORMATIQUE}
+        assert j_inex.get("code") == j_hors.get("code") is None
+
+        # 5) Refus 403 (role insuffisant et portee non globale) sur revues_rgpd_actions.preparer
+        s_inex, b_inex, j_inex = _serialiser_refus(
+            lambda: revues_rgpd_actions.preparer(
+                session, revues_rgpd_actions_regles.RETRAIT_ANOMALIES, {"acces_ids": [999999]}, scope_a, profil="rh"
+            )
+        )
+        s_hors, b_hors, j_hors = _serialiser_refus(
+            lambda: revues_rgpd_actions.preparer(
+                session, revues_rgpd_actions_regles.RETRAIT_ANOMALIES, {"acces_ids": [ua_hors.id]}, scope_a, profil="rh"
+            )
+        )
+        assert s_inex == s_hors == 403
+        assert b_inex == b_hors
+        assert j_inex == j_hors == {"detail": parametrage_regles.ECRITURE_HUMAINE}
+        assert j_inex.get("code") == j_hors.get("code") is None
+
+        s_inex, b_inex, j_inex = _serialiser_refus(
+            lambda: revues_rgpd_actions.preparer(
+                session, revues_rgpd_actions_regles.REVUE_CREATION, {"entite_ids": [999999]}, scope_a, profil="informatique"
+            )
+        )
+        s_hors, b_hors, j_hors = _serialiser_refus(
+            lambda: revues_rgpd_actions.preparer(
+                session, revues_rgpd_actions_regles.REVUE_CREATION, {"entite_ids": [ent_b.id]}, scope_a, profil="informatique"
+            )
+        )
+        assert s_inex == s_hors == 403
+        assert b_inex == b_hors
+        assert j_inex == j_hors == {"detail": parametrage_regles.PORTEE_GLOBALE_REQUISE}
+        assert j_inex.get("code") == j_hors.get("code") is None
 
 
 def test_l16d_v1_jamais_de_code():

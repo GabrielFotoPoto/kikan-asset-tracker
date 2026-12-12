@@ -31,11 +31,11 @@ test("L16d : en francais detail inchange ; en anglais chaque code L16d affiche l
   const cas = [
     ["Entité ou application introuvable", "entite_ou_application_introuvable", /entity or application not found/i],
     ["Aucun accès à retirer", "revue_aucun_acces_a_retirer", /no access to remove/i],
-    ["Au plus 200 accès par lot", "revue_lot_retrait_trop_grand", /too many access.*batch/i],
+    ["Au plus 200 accès par lot", "revue_lot_retrait_trop_grand", /batch size limit exceeded/i],
     [
       "3 accès restent à traiter : toutes les lignes doivent être décidées avant la clôture.",
       "revue_acces_restants_a_traiter",
-      /access.*review.*decided before closing/i,
+      /unreviewed access items remain.*decided before closing/i,
     ],
     ["situation modifiee", "confirmation_situation_modifiee", /situation changed/i],
     ["hors perimetre", "confirmation_hors_perimetre", /outside your scope/i],
