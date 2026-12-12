@@ -37,6 +37,7 @@ from fastapi import FastAPI, HTTPException
 from sqlalchemy.exc import IntegrityError, TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+import app
 from app.charte import MESSAGE_SATURATION, ServiceSature
 from app.codes_erreurs import (
     FORMAT_CODE,
@@ -50,7 +51,7 @@ from app.codes_erreurs import (
 )
 
 RACINE_DEPOT = Path(__file__).resolve().parents[2]
-DOSSIER_APP = Path(__file__).resolve().parents[1] / "app"
+DOSSIER_APP = Path(app.__file__).resolve().parent
 CLE_CODE_JS = re.compile(r'"erreurs\.code\.([a-z][a-z0-9_]*)"\s*:')
 
 # Liste justifiee des fichiers non encore migres (vide depuis la fin des lots L15 a L17 de #539).
@@ -519,8 +520,6 @@ def test_liste_en_attente_sans_entree_orpheline():
     """Lot L25d1, M3 : chaque entree de MESSAGES_NON_LITTERAUX_EN_ATTENTE doit correspondre a un site reel
     (HTTPException/Refus/RefusDeRole encore present a ce fichier:ligne) ; sinon, echec nomme (entree orpheline,
     code deja migre ou numero de ligne perime)."""
-    if not DOSSIER_APP.is_dir():
-        pytest.skip("backend/app absent de ce conteneur (job docker pytest_backend : seul backend/tests est copie)")
     occurrences = extraire_appels_a_message_hors_v1(DOSSIER_APP)
     sites_connus = {(occ.chemin, occ.ligne) for occ in occurrences}
     orphelines = [
