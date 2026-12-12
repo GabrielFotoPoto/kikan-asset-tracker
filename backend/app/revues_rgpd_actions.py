@@ -29,6 +29,7 @@ changement de periode n'est pas acceptee par l'API.
 """
 from contextlib import nullcontext
 from datetime import date
+import re
 
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -65,8 +66,56 @@ def _verrouiller(session: Session, genre: str) -> None:
                      .order_by(Setting.key).with_for_update()).all()
 
 
+_REFUS_REVUE_EN_COURS = "Une revue est déjà en cours : clôturez-la avant d'en lancer une autre."
+_REFUS_AUCUN_ACCES_ACTIF = "Aucun accès actif à revoir pour ce périmètre."
+_REFUS_LANCEMENT_EN_COURS = "Un lancement de revue est déjà en cours : réessayez dans quelques instants"
+_REFUS_ACCES_INTROUVABLE = "Accès introuvable"
+_REFUS_APPLICATION_INTROUVABLE = "Application introuvable"
+_REFUS_PERIODE_APP_GLOBALE = (
+    "La période de cette application a été modifiée entre-temps "
+    "(valeur actuelle : période globale) : rechargez la page."
+)
+_RE_PERIODE_MODIFIEE = re.compile(
+    r"^La période a été modifiée entre-temps \(valeur actuelle : (\d+) mois\) : rechargez la page\.$"
+)
+_RE_PERIODE_APP_MODIFIEE = re.compile(
+    r"^La période de cette application a été modifiée entre-temps \(valeur actuelle : (\d+) mois\) : rechargez la page\.$"
+)
+_REFUS_STATS_INFERIEURE = (
+    "La durée de conservation des statistiques de tickets ne peut pas être inférieure à celle des tickets clos"
+)
+_REFUS_DUREE = "Durée refusée"
+
+
 def _refus(exc: HTTPException) -> arrivees.Refus:
-    return arrivees.Refus(409 if exc.status_code in (400, 409) else exc.status_code, str(exc.detail))
+    """Convertit un HTTPException connu de revue_acces/revue_periode en Refus tracable par l'AST (ferme par defaut)."""
+    code = 409 if exc.status_code in (400, 409) else exc.status_code
+    detail = str(exc.detail)
+    if detail == _REFUS_REVUE_EN_COURS:
+        return arrivees.Refus(code, _REFUS_REVUE_EN_COURS)
+    if detail == _REFUS_AUCUN_ACCES_ACTIF:
+        return arrivees.Refus(code, _REFUS_AUCUN_ACCES_ACTIF)
+    if detail == _REFUS_LANCEMENT_EN_COURS:
+        return arrivees.Refus(code, _REFUS_LANCEMENT_EN_COURS)
+    if detail == _REFUS_ACCES_INTROUVABLE:
+        return arrivees.Refus(code, _REFUS_ACCES_INTROUVABLE)
+    if detail == _REFUS_APPLICATION_INTROUVABLE:
+        return arrivees.Refus(code, _REFUS_APPLICATION_INTROUVABLE)
+    if detail == _REFUS_PERIODE_APP_GLOBALE:
+        return arrivees.Refus(code, _REFUS_PERIODE_APP_GLOBALE)
+    m = _RE_PERIODE_MODIFIEE.match(detail)
+    if m:
+        return arrivees.Refus(
+            code,
+            f"La période a été modifiée entre-temps (valeur actuelle : {m.group(1)} mois) : rechargez la page.",
+        )
+    m = _RE_PERIODE_APP_MODIFIEE.match(detail)
+    if m:
+        return arrivees.Refus(
+            code,
+            f"La période de cette application a été modifiée entre-temps (valeur actuelle : {m.group(1)} mois) : rechargez la page.",
+        )
+    return arrivees.Refus(code, "situation modifiee")
 
 
 def _tracer(session: Session, acteur: str, action: str, *, target: str | None, detail: str | None, confirme_par: str) -> None:
@@ -215,15 +264,40 @@ def _situation_conservation(session: Session, item: dict) -> tuple[dict, dict, l
     try:
         nouvelles, champs = regles.conservation_demandee({c: actuelles[c] for c in regles.CHAMPS_CONSERVATION}, item)
     except ValueError as exc:
-        raise arrivees.Refus(422, str(exc)) from exc
+        msg = str(exc)
+        if msg == regles.AUDIT_ILLIMITE_A_L_ECRAN:
+            raise arrivees.Refus(
+                422,
+                "L'API ne peut jamais régler la rétention du journal d'audit sur illimitée (0) : "
+                f"indiquez une durée bornée entre {regles.AUDIT_RETENTION_MIN} et {regles.AUDIT_RETENTION_MAX} mois, "
+                "ou utilisez l'écran RGPD",
+            ) from exc
+        if msg == regles.AUDIT_BORNES_API:
+            raise arrivees.Refus(
+                422,
+                f"La rétention du journal d'audit par l'API doit être comprise entre {regles.AUDIT_RETENTION_MIN} "
+                f"et {regles.AUDIT_RETENTION_MAX} mois (jamais illimitée)",
+            ) from exc
+        if msg == regles.BAISSE_A_L_ECRAN:
+            raise arrivees.Refus(422, regles.BAISSE_A_L_ECRAN) from exc
+        inconnus = sorted(set(item) - set(regles.CHAMPS_CONSERVATION))
+        if inconnus:
+            noms_inconnus = ", ".join(inconnus)
+            if msg == f"Champ inconnu : {noms_inconnus}":
+                raise arrivees.Refus(422, f"Champ inconnu : {noms_inconnus}") from exc
+        raise arrivees.Refus(422, _REFUS_DUREE) from exc
     return actuelles, nouvelles, champs
 
 
 def _appliquer_conservation(session: Session, nouvelles: dict) -> tuple[dict, dict]:
     try:
         return rgpd_ui.appliquer_retention(session, rgpd_ui.RetentionSetting(**nouvelles))
-    except (HTTPException, ValueError) as exc:
-        raise arrivees.Refus(422, getattr(exc, "detail", None) or "Durée refusée") from exc
+    except HTTPException as exc:
+        if exc.detail == _REFUS_STATS_INFERIEURE:
+            raise arrivees.Refus(422, _REFUS_STATS_INFERIEURE) from exc
+        raise arrivees.Refus(422, _REFUS_DUREE) from exc
+    except ValueError as exc:
+        raise arrivees.Refus(422, _REFUS_DUREE) from exc
 
 
 def _executer_conservation(session, contenu, account, acteur, etat_attendu) -> dict:

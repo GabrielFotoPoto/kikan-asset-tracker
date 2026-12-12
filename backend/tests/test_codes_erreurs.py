@@ -104,26 +104,17 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     # Lots L16c a L16f (#539) : messages reveles par le suivi etendu de L16b2 (module.CONSTANTE, concatenation,
     # str(...), attribut dynamique) sur des fichiers deja retires de FICHIERS_EN_ATTENTE_SUIVI_REFUS. A traiter
     # par un futur lot (enregistrement ou resolution complementaire).
-    ("apparence_chartes_api.py", 62),  # L16h3 : relai regles.refus_admin (ECRITURE_HUMAINE / PORTEE_GLOBALE_REQUISE -> droits_insuffisants)
-    ("apparence_chartes_api.py", 120),  # L16h3 : str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
-    ("apparence_chartes_api.py", 226),  # L16h3 : str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
-    ("apparence_chartes_api.py", 375),  # L16h3 : str(CharteError) - tous les messages charte.py et docx_convert.py couverts dans codes/policies.py
+    ("apparence_chartes_api.py", 387),  # L24c : str(CharteError) (20 messages de charte.py/docx_convert.py, hors perimetre ; prouve par test_codes_erreurs_l24c.py)
     ("comptes_entites_actions.py", 57),  # L24a : relais HTTPException multi-sources de entites_ui.valeurs_creation (403/400/404/409, couverts a la source)
-
     # L16h5 (#539) : les entrees ci-dessous (fichiers hors des lots L16h1 a L16h4) ont ete revues une a une.
     # Celles deja couvertes par un code existant (registre atteint via une fonction ou un attribut d'exception
     # que l'AST ne traverse pas) le signalent ; les autres restent des messages reseau ou une valeur saisie,
     # jamais enregistrables sans risquer de faire fuiter cette valeur dans le code.
     ("confirmations.py", 863),  # dict MESSAGES[verdict.motif/code] : variable non resolue par l'AST (fichier sensible, non suivi par M2 dans ce lot)
-    ("exploitation_actions.py", 145),  # conversion str(exc.detail) - relai mail_admin.appliquer_config(verifier_hote=False), tous deja couverts
     ("ldap_auth.py", 281),  # "..." + ", ".join(summary["manque"]) : liste dynamique, admin LDAP uniquement
     ("lecture_minimisee.py", 46),  # message = parametre de la fonction, propre a chaque route appelante
-    ("parametrage_service.py", 341),  # L16h3 : conversion str(exc.detail) - relai tickets.valider_code_nature / nettoyer_texte, tous deja couverts
     ("postes_api.py", 57),  # L24a : relais PosteConflit (messages dynamiques avec code/libelle/compteur de postes.py et postes_demandes.py, couverts par codes/postes.py)
     ("postes_api.py", 60),  # L24a : relais PosteInvalide/RefusPrevu/ValueError (messages dynamiques avec champ/taille/erreur de lecture, couverts par codes/postes.py)
-    ("revues_rgpd_actions.py", 69),  # L16h2 : relai str(exc.detail) d'HTTPException de revue_acces/revue_periode (tous couverts)
-    ("revues_rgpd_actions.py", 218),  # L16h2 : str(exc) de ValueError de revues_rgpd_actions_regles.conservation_demandee (4 messages couverts)
-    ("revues_rgpd_actions.py", 226),  # L16h2 : getattr(exc, "detail", None) or "Duree refusee" (rgpd.appliquer_retention et repli couverts)
     ("routers/assets.py", 121),  # regles_materiel.message_refus(data), deja couvert par codes/assets.py (3 messages)
     ("routers/assignments.py", 111),  # L24a : relais Refus de remise_service.creer_remise (messages dynamiques avec id/identifiant, verifies par l'AST a la source)
     ("routers/assignments.py", 265),  # L24a : relais SignatureImageError (9 messages de signature_image.py, prouves au registre par test AST dans test_l17a_relais_rh.py)
@@ -134,9 +125,6 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/glpi_admin.py", 128),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
     ("routers/lifecycle.py", 168),  # conversion str(SignatureImageError) : contenu de l'erreur de signature, pas un relais pur Refus/HTTPException (M1 ne s'applique pas)
     ("routers/mail_admin.py", 135),  # str(exc) MailError : detail reseau dynamique, admin informatique uniquement
-    ("routers/parametres.py", 350),  # L16h3 : conversion str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
-    ("routers/parametres.py", 364),  # L16h3 : conversion str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
-    ("routers/policies.py", 110),  # L16h2 : str(exc) de charte.CharteError (charte.normalize et docx_convert, 20 messages couverts)
     ("routers/postes.py", 110),  # variable non resolue
     ("routers/postes.py", 112),  # variable non resolue
     ("routers/postes.py", 113),  # variable non resolue
@@ -144,8 +132,6 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/sso.py", 422),  # concatenation partielle (valeur dynamique)
     ("routers/sso.py", 447),  # concatenation partielle (valeur dynamique)
     ("routers/users.py", 55),  # str(exc) PosteInvalide : message peut inclure la valeur saisie (code de poste)
-    ("suppressions_api.py", 116),  # L16h2 : variable raison de _raison_refus_salarie (couverte par suppression_salarie_utilise dans rules.py)
-    ("suppressions_api.py", 265),  # L16h2 : variable raison de _raison_refus_suppression_materiel (2 messages couverts dans rgpd_suppressions.py)
 })
 
 # Fichiers des lots paralleles L24a a L24d (Gemini, en cours) : leurs entrees de MESSAGES_NON_LITTERAUX_EN_ATTENTE

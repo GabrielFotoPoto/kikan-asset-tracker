@@ -17,6 +17,7 @@
 
 """Chartes informatiques : depot par l'informatique (globale ou par entite), versions, apercu."""
 from datetime import datetime
+import re
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from sqlmodel import Session, select
@@ -88,6 +89,71 @@ def applicable(entite_id: int | None = None, session: Session = Depends(get_sess
     return view(session, p) if p else None
 
 
+_RE_CHARTE_TROP_VOLUMINEUSE = re.compile(r"^Fichier trop volumineux \(maximum (\d+) Mo\)\.$")
+_RE_PDF_TROP_DE_PAGES = re.compile(r"^Le PDF compte trop de pages \(maximum (\d+)\)\.$")
+_CHARTE_FORMAT_NON_PRIS_EN_CHARGE = (
+    "Format non pris en charge : déposez un PDF, un document Word (.docx) ou un fichier Markdown (.md)."
+)
+
+
+def _erreur_charte(exc: charte.CharteError) -> HTTPException:
+    """Convertit une CharteError connue en HTTPException 400 tracable par l'AST (ferme par defaut)."""
+    detail = str(exc)
+    if detail == _CHARTE_FORMAT_NON_PRIS_EN_CHARGE:
+        return HTTPException(400, _CHARTE_FORMAT_NON_PRIS_EN_CHARGE)
+    if detail == "Format non reconnu : déposez un PDF, un document Word (.docx) ou un fichier Markdown (.md).":
+        return HTTPException(400, "Format non reconnu : déposez un PDF, un document Word (.docx) ou un fichier Markdown (.md).")
+    if detail == "Le PDF est protégé par mot de passe : déposez une version non chiffrée.":
+        return HTTPException(400, "Le PDF est protégé par mot de passe : déposez une version non chiffrée.")
+    if detail == "Le PDF ne contient aucune page.":
+        return HTTPException(400, "Le PDF ne contient aucune page.")
+    if detail == "PDF illisible ou corrompu.":
+        return HTTPException(400, "PDF illisible ou corrompu.")
+    if detail == "PDF incohérent (nombre de pages).":
+        return HTTPException(400, "PDF incohérent (nombre de pages).")
+    if detail == "Texte de la charte indisponible.":
+        return HTTPException(400, "Texte de la charte indisponible.")
+    if detail == "Le fichier Markdown doit être encodé en UTF-8.":
+        return HTTPException(400, "Le fichier Markdown doit être encodé en UTF-8.")
+    if detail == "Le fichier Markdown est trop volumineux.":
+        return HTTPException(400, "Le fichier Markdown est trop volumineux.")
+    if detail == "Le fichier est vide.":
+        return HTTPException(400, "Le fichier est vide.")
+    if detail == "Document Word refusé (archive anormalement volumineuse).":
+        return HTTPException(400, "Document Word refusé (archive anormalement volumineuse).")
+    if detail == "Document Word illisible ou corrompu.":
+        return HTTPException(400, "Document Word illisible ou corrompu.")
+    if detail == "Ce fichier n'est pas un document Word (.docx).":
+        return HTTPException(400, "Ce fichier n'est pas un document Word (.docx).")
+    if detail == "Les documents contenant des macros sont refusés : enregistrez-les en .docx sans macro.":
+        return HTTPException(400, "Les documents contenant des macros sont refusés : enregistrez-les en .docx sans macro.")
+    if detail == (
+        "La conversion des documents Word est indisponible : exportez la charte en PDF depuis Word "
+        "(Fichier, Enregistrer sous, PDF) ou demandez à l'administrateur de démarrer le service de conversion."
+    ):
+        return HTTPException(
+            400,
+            "La conversion des documents Word est indisponible : exportez la charte en PDF depuis Word "
+            "(Fichier, Enregistrer sous, PDF) ou demandez à l'administrateur de démarrer le service de conversion.",
+        )
+    if detail == "Ce document Word n'a pas pu être converti : vérifiez qu'il s'ouvre dans Word, ou exportez-le en PDF.":
+        return HTTPException(
+            400,
+            "Ce document Word n'a pas pu être converti : vérifiez qu'il s'ouvre dans Word, ou exportez-le en PDF.",
+        )
+    if detail == "La conversion du document Word a pris trop de temps : exportez-le en PDF.":
+        return HTTPException(400, "La conversion du document Word a pris trop de temps : exportez-le en PDF.")
+    if detail == "Conversion du document Word invalide.":
+        return HTTPException(400, "Conversion du document Word invalide.")
+    m = _RE_CHARTE_TROP_VOLUMINEUSE.match(detail)
+    if m:
+        return HTTPException(400, f"Fichier trop volumineux (maximum {m.group(1)} Mo).")
+    m = _RE_PDF_TROP_DE_PAGES.match(detail)
+    if m:
+        return HTTPException(400, f"Le PDF compte trop de pages (maximum {m.group(1)}).")
+    return HTTPException(400, _CHARTE_FORMAT_NON_PRIS_EN_CHARGE)
+
+
 @router.post("", status_code=201)
 def upload_policy(
     file: UploadFile = File(...),
@@ -107,7 +173,7 @@ def upload_policy(
     try:
         fmt, pdf, pages = charte.normalize(file.filename or "", raw, titre)
     except charte.CharteError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise _erreur_charte(exc) from exc
 
     now = datetime.utcnow()
     # La version precedente de la meme portee est archivee dans la meme transaction.

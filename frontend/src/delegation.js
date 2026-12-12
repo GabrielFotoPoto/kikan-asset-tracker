@@ -18,6 +18,7 @@
  */
 
 import { instantUtc, secondesRestantes } from "./confirmations.js";
+import { t, tn } from "./i18n.js";
 
 // Regles pures de l'ecran "Confier a un assistant" (issue #486) : seuils d'annonce, temps restant, motif de fin.
 // Le code de delegation n'apparait ici nulle part : il ne vit que dans l'etat du composant, jamais dans ces fonctions.
@@ -40,8 +41,7 @@ export function seuilFranchi(avantSecondes, apresSecondes) {
 }
 
 export function phraseSeuil(minutes, nomAssistant) {
-  const duree = minutes === 1 ? "1 minute" : `${minutes} minutes`;
-  return `Il reste ${duree} avant la fin de la délégation de ${nomAssistant}.`;
+  return tn("parcours.delegation.seuil", minutes, { nom: nomAssistant });
 }
 
 // Temps restant lisible : "24 min 10 s", "45 s".
@@ -126,36 +126,24 @@ export function finsAuRechargement(terminees, actives) {
 }
 
 const MESSAGES_FIN = {
-  expiree: {
-    titre: (nom) => `La délégation de « ${nom} » a pris fin.`,
-    texte: "Les 30 minutes sont écoulées (ou votre session s'est terminée). L'assistant ne peut plus rien lire pour vous ; ses demandes non validées sont annulées.",
-    attention: false,
-  },
-  coupee: {
-    titre: (nom) => `La délégation de « ${nom} » a été coupée.`,
-    texte: "Votre session s'est terminée ou l'assistant a été révoqué. Rien n'a été écrit sans votre clic.",
-    attention: true,
-  },
-  terminee: {
-    titre: (nom) => `Vous avez mis fin à la délégation de « ${nom} ».`,
-    texte: "L'assistant ne peut plus rien lire pour vous. Les demandes qu'il avait préparées et qui attendaient votre clic sont annulées.",
-    attention: false,
-  },
+  expiree: { titre: "parcours.delegation.fin_expiree_titre", texte: "parcours.delegation.fin_expiree_texte", attention: false },
+  coupee: { titre: "parcours.delegation.fin_coupee_titre", texte: "parcours.delegation.fin_coupee_texte", attention: true },
+  terminee: { titre: "parcours.delegation.fin_terminee_titre", texte: "parcours.delegation.fin_terminee_texte", attention: false },
 };
 
 export function messageFin(fin) {
   const m = MESSAGES_FIN[fin.genre];
-  return { titre: m.titre(fin.nom), texte: m.texte, attention: m.attention };
+  return { titre: t(m.titre, { nom: fin.nom }), texte: t(m.texte), attention: m.attention };
 }
 
 export const MESSAGE_INDISPONIBLE = {
-  titre: "Cet assistant n'est pas disponible.",
-  texte: "Il a peut-être été révoqué, être arrivé à échéance ou ne plus être autorisé pour votre profil. Choisissez-en un autre ou contactez l'informatique.",
+  get titre() { return t("parcours.delegation.indisponible_titre"); },
+  get texte() { return t("parcours.delegation.indisponible_texte"); },
 };
 
 export const MESSAGE_AUCUN_ASSISTANT = {
-  titre: "Aucun assistant n'est disponible pour votre profil.",
-  texte: "Demandez à l'informatique d'autoriser un assistant pour votre rôle (page Intégrations, jetons assistant).",
+  get titre() { return t("parcours.delegation.aucun_titre"); },
+  get texte() { return t("parcours.delegation.aucun_texte"); },
 };
 
-export const AVERTISSEMENT_ECRAN = "Ne partagez pas votre écran et ne le photographiez pas.";
+export const avertissementEcran = () => t("parcours.delegation.avertissement_ecran");
