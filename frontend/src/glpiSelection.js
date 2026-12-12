@@ -20,13 +20,15 @@
 // Filtrage et selection des salaries dans l'apercu d'import GLPI. Fonctions pures testees sans navigateur
 // (node --test frontend/src/glpiSelection.test.js).
 
+import { localeActive } from "./i18n.js";
+
 export const FILTRES_U_VIDES = { q: "", entite: "", sauf: false, etat: "" };
 export const ETATS_IMPORT_U = ["nouveau", "correspondance", "homonyme", "incomplet", "deja_lie"];
 
 export const sansAccent = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 export function entitesSalaries(salaries) {
-  return [...new Set((salaries || []).map((u) => u.entite_glpi).filter(Boolean))].sort((x, y) => x.localeCompare(y));
+  return [...new Set((salaries || []).map((u) => u.entite_glpi).filter(Boolean))].sort((x, y) => x.localeCompare(y, localeActive()));
 }
 
 export function filtrerSalaries(salaries, fu = FILTRES_U_VIDES) {
