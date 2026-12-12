@@ -29,7 +29,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { formaterDate, formaterDateHeure } from "../format.js";
+import { compter, formaterDate, formaterDateHeure, pluriel } from "../format.js";
 import { t, tn } from "../i18n.js";
 import { tonDeClasse } from "../personnes.js";
 import {
