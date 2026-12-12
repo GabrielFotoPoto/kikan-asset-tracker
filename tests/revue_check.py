@@ -405,7 +405,7 @@ show("reglage : 12 mois par defaut, liste fermee 1/3/6/12", s == 200 and reg["si
 for name, tok in (("RH", RHA), ("RH sans perimetre", RH0), ("lecture", LECA)):
     s1, r1 = j("GET", P, token=tok)
     s2, r2 = j("PUT", P, {"periode_mois": 1, "periode_actuelle": 12}, tok)
-    show(f"{name} : reglage introuvable en lecture et en ecriture (404)", s1 == 404 and s2 == 404 and r1 == {"detail": "Not Found"}, (s1, s2, r1))
+    show(f"{name} : reglage introuvable en lecture et en ecriture (404)", s1 == 404 and s2 == 404 and r1 == {"detail": "Not Found", "code": "introuvable"}, (s1, s2, r1))
 s, _, _ = call("GET", P)
 show("reglage sans jeton -> 401", s == 401, s)
 from app.apitoken import DROITS  # noqa: E402
@@ -565,7 +565,7 @@ show("catalogue : periode de revue vide (globale) par defaut", s == 200 and {a["
 for name, tok in (("RH", RHA), ("RH sans perimetre", RH0), ("lecture", LECA)):
     s1, r1 = j("GET", PA(ERP), token=tok)
     s2, r2 = j("PUT", PA(ERP), {"periode_mois": 1, "periode_actuelle": None}, tok)
-    show(f"{name} : periode d'une application introuvable en lecture et en ecriture (404)", s1 == 404 and s2 == 404 and r1 == {"detail": "Not Found"}, (s1, s2, r1))
+    show(f"{name} : periode d'une application introuvable en lecture et en ecriture (404)", s1 == 404 and s2 == 404 and r1 == {"detail": "Not Found", "code": "introuvable"}, (s1, s2, r1))
 s, tk = j("POST", "/integrations/tokens", {"nom": "ZZRV jeton etape 2", "source": "zzrv-test",
                                            "droits": list(set(DROITS) - DROITS_RESERVES_OUTIL),
                                            "usage": "assistant", "roles_delegants": ["informatique"], "portee_globale": True, "jours": 1})

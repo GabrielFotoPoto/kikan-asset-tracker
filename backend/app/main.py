@@ -185,11 +185,12 @@ async def validation_handler(request: Request, exc: RequestValidationError):
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(_filtrer_erreurs_validation(exc.errors()))})
 
 
-def _reponse_erreur(request: Request, status_code: int, detail, headers: dict | None = None) -> JSONResponse:
+def _reponse_erreur(request: Request | None, status_code: int, detail, headers: dict | None = None) -> JSONResponse:
     """Reponse d'erreur JSON : ajoute le code stable hors /v1 si le message est enregistre.
     Le detail francais reste inchange ; /v1 ne recoit jamais de champ code (contrat v1)."""
     contenu: dict = {"detail": detail}
-    if not _est_v1(request.url.path) and isinstance(detail, str):
+    chemin = getattr(getattr(request, "url", None), "path", "") or ""
+    if not _est_v1(chemin) and isinstance(detail, str):
         code = code_pour_message(detail)
         if code is not None:
             contenu["code"] = code

@@ -48,7 +48,7 @@ from app.codes_erreurs import (
 )
 
 RACINE_DEPOT = Path(__file__).resolve().parents[2]
-DOSSIER_APP = RACINE_DEPOT / "backend" / "app"
+DOSSIER_APP = Path(__file__).resolve().parents[1] / "app"
 CLE_CODE_JS = re.compile(r'"erreurs\.code\.([a-z][a-z0-9_]*)"\s*:')
 
 # Liste justifiee des fichiers non encore migres (lots L15, L16 et L17 de #539).
@@ -159,9 +159,12 @@ def test_ast_couverture_http_exceptions_hors_v1():
 
 def test_coherence_codes_backend_et_dictionnaires_frontend():
     """Chaque code du registre backend possede sa cle erreurs.code.<code> en fr et en en."""
+    dossier_i18n = RACINE_DEPOT / "frontend" / "src" / "i18n"
+    if not dossier_i18n.is_dir():
+        pytest.skip("frontend/ absent dans l'image backend (couvert par le job pytest du runner)")
     codes_backend = set(REGISTRE.values())
     for langue in ("fr", "en"):
-        fichier = RACINE_DEPOT / "frontend" / "src" / "i18n" / langue / "erreurs.js"
+        fichier = dossier_i18n / langue / "erreurs.js"
         cles_js = set(CLE_CODE_JS.findall(fichier.read_text(encoding="utf-8")))
         absents = sorted(codes_backend - cles_js)
         assert not absents, f"Codes absents de i18n/{langue}/erreurs.js : {absents}"
@@ -325,8 +328,11 @@ def test_neutralite_404_et_403_pas_de_fuite_existence():
 
 def test_contrat_openapi_v1_inchange():
     """Critere 12 : docs/api/openapi-v1.json reste identique a l'export genere."""
+    fichier_ref = RACINE_DEPOT / "docs" / "api" / "openapi-v1.json"
+    if not fichier_ref.is_file():
+        pytest.skip("docs/api/openapi-v1.json absent dans l'image backend (couvert par le job pytest du runner)")
     os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
     from app.openapi_v1 import texte_v1
 
-    reference = (RACINE_DEPOT / "docs" / "api" / "openapi-v1.json").read_text(encoding="utf-8")
+    reference = fichier_ref.read_text(encoding="utf-8")
     assert json.loads(texte_v1()) == json.loads(reference)
