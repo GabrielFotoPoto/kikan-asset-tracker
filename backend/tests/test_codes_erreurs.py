@@ -26,6 +26,7 @@ Verifie :
 - coherence entre les codes du registre backend et frontend/src/i18n/{fr,en}/erreurs.js ;
 - contrat OpenAPI /v1 inchange par rapport a docs/api/openapi-v1.json (critere 12).
 """
+import asyncio
 import json
 import os
 import re
@@ -33,7 +34,6 @@ from pathlib import Path
 
 import pytest
 from fastapi import FastAPI, HTTPException
-from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError, TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -222,69 +222,105 @@ def _construire_app_test() -> FastAPI:
     return test_app
 
 
+def _appeler_asgi(app: FastAPI, path: str, method: str = "GET") -> tuple[int, dict[str, str], bytes]:
+    """Appelle une application ASGI sans dependre de httpx/TestClient."""
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("ascii"),
+        "query_string": b"",
+        "headers": [],
+        "server": ("testserver", 80),
+        "client": ("127.0.0.1", 12345),
+    }
+    statut = 0
+    entetes: dict[str, str] = {}
+    morceaux: list[bytes] = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        nonlocal statut
+        if message["type"] == "http.response.start":
+            statut = message["status"]
+            for k, v in message.get("headers", ()):
+                entetes[k.decode("latin-1").lower()] = v.decode("latin-1")
+        elif message["type"] == "http.response.body":
+            morceaux.append(message.get("body", b""))
+
+    asyncio.run(app(scope, receive, send))
+    return statut, entetes, b"".join(morceaux)
+
+
 def test_handler_ajoute_code_hors_v1_et_preserve_detail_et_entetes():
     """Critere 11 : hors /v1, detail francais inchange + code stable + en-tetes conserves."""
-    client = TestClient(_construire_app_test())
+    app_test = _construire_app_test()
 
-    r = client.get("/demo/interdit")
-    assert r.status_code == 403
-    assert r.json() == {"detail": "Droits insuffisants", "code": "droits_insuffisants"}
+    statut, _, corps = _appeler_asgi(app_test, "/demo/interdit")
+    assert statut == 403
+    assert json.loads(corps) == {"detail": "Droits insuffisants", "code": "droits_insuffisants"}
 
-    r_hdr = client.get("/demo/headers")
-    assert r_hdr.status_code == 401
-    assert r_hdr.headers.get("www-authenticate") == "Bearer"
-    assert r_hdr.json() == {"detail": "Authentification requise", "code": "authentification_requise"}
+    statut, hdrs, corps = _appeler_asgi(app_test, "/demo/headers")
+    assert statut == 401
+    assert hdrs.get("www-authenticate") == "Bearer"
+    assert json.loads(corps) == {"detail": "Authentification requise", "code": "authentification_requise"}
 
-    r_surcharge = client.get("/demo/surcharge")
-    assert r_surcharge.status_code == 503
-    assert r_surcharge.json()["code"] == "service_surcharge"
+    statut, _, corps = _appeler_asgi(app_test, "/demo/surcharge")
+    assert statut == 503
+    assert json.loads(corps)["code"] == "service_surcharge"
 
-    r_sature = client.get("/demo/sature")
-    assert r_sature.status_code == 503
-    assert r_sature.json() == {"detail": MESSAGE_SATURATION, "code": "service_sature"}
+    statut, _, corps = _appeler_asgi(app_test, "/demo/sature")
+    assert statut == 503
+    assert json.loads(corps) == {"detail": MESSAGE_SATURATION, "code": "service_sature"}
 
 
 def test_handler_sans_code_si_message_non_enregistre():
     """Un message non enregistre reste fonctionnel : detail seul, sans champ code."""
-    client = TestClient(_construire_app_test())
-    r = client.get("/demo/non-enregistre")
-    assert r.status_code == 400
-    assert r.json() == {"detail": "Message temporaire non encore enregistre"}
-    assert "code" not in r.json()
+    app_test = _construire_app_test()
+    statut, _, corps = _appeler_asgi(app_test, "/demo/non-enregistre")
+    assert statut == 400
+    data = json.loads(corps)
+    assert data == {"detail": "Message temporaire non encore enregistre"}
+    assert "code" not in data
 
 
 def test_handler_v1_jamais_de_code():
     """Critere 12 : sur /v1 (y compris //v1/...), aucun champ code n'est ajoute."""
-    client = TestClient(_construire_app_test())
+    app_test = _construire_app_test()
 
-    for chemin in ("/v1/demo/interdit", "/v1/inconnue", "http://testserver//v1/inconnue"):
-        r = client.get(chemin)
-        corps = r.json()
-        assert "detail" in corps
-        assert "code" not in corps, f"Champ code present sur {chemin} : {corps}"
+    for chemin in ("/v1/demo/interdit", "/v1/inconnue", "//v1/inconnue"):
+        _, _, corps = _appeler_asgi(app_test, chemin)
+        data = json.loads(corps)
+        assert "detail" in data
+        assert "code" not in data, f"Champ code present sur {chemin} : {data}"
 
-    r_sature = client.get("/v1/demo/sature")
-    assert r_sature.status_code == 503
-    assert r_sature.json() == {"detail": MESSAGE_SATURATION}
+    statut, _, corps = _appeler_asgi(app_test, "/v1/demo/sature")
+    assert statut == 503
+    assert json.loads(corps) == {"detail": MESSAGE_SATURATION}
 
 
 def test_neutralite_404_et_403_pas_de_fuite_existence():
     """Critere 15 : 404 route inconnue == 404 refus neutre (corps identique) ;
     403 droits insuffisants partage le meme code neutre."""
-    client = TestClient(_construire_app_test())
+    app_test = _construire_app_test()
 
-    r_inconnue = client.get("/route-qui-nexiste-pas")
-    r_refus = client.get("/demo/refus-404")
-    assert r_inconnue.status_code == 404
-    assert r_refus.status_code == 404
-    assert r_inconnue.content == r_refus.content
-    assert r_refus.json() == {"detail": "Not Found", "code": "introuvable"}
+    s_inconnue, _, b_inconnue = _appeler_asgi(app_test, "/route-qui-nexiste-pas")
+    s_refus, _, b_refus = _appeler_asgi(app_test, "/demo/refus-404")
+    assert s_inconnue == 404
+    assert s_refus == 404
+    assert b_inconnue == b_refus
+    assert json.loads(b_refus) == {"detail": "Not Found", "code": "introuvable"}
 
-    r_403_a = client.get("/demo/interdit")
-    r_403_b = client.get("/demo/interdit-action")
-    assert r_403_a.status_code == 403
-    assert r_403_b.status_code == 403
-    assert r_403_a.json()["code"] == r_403_b.json()["code"] == "droits_insuffisants"
+    s_403_a, _, b_403_a = _appeler_asgi(app_test, "/demo/interdit")
+    s_403_b, _, b_403_b = _appeler_asgi(app_test, "/demo/interdit-action")
+    assert s_403_a == 403
+    assert s_403_b == 403
+    assert json.loads(b_403_a)["code"] == json.loads(b_403_b)["code"] == "droits_insuffisants"
 
 
 def test_contrat_openapi_v1_inchange():
