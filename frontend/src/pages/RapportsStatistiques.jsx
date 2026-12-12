@@ -21,6 +21,7 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import { routeVisible } from "../nav.js";
+import { t } from "../i18n.js";
 import Reports from "./Reports.jsx";
 import Stats from "./Stats.jsx";
 
@@ -30,8 +31,8 @@ import Stats from "./Stats.jsx";
 // titre et les droits de sa page : une vue non permise au role n'existe pas dans la page (filtre par la navigation,
 // source unique des droits).
 const VUES = [
-  { vue: "statistiques", libelle: "Statistiques", chemin: "/statistiques" },
-  { vue: "rapports", libelle: "Rapports", chemin: "/rapports" },
+  { vue: "statistiques", cleLibelle: "accueil.rapports.vue_statistiques", chemin: "/statistiques" },
+  { vue: "rapports", cleLibelle: "accueil.rapports.vue_rapports", chemin: "/rapports" },
 ];
 
 export default function RapportsStatistiques() {
@@ -54,7 +55,7 @@ export default function RapportsStatistiques() {
   return (
     <div>
       {permises.length > 1 && (
-        <Segmente libelle="Vue des rapports et statistiques" options={permises.map((v) => [v.vue, v.libelle])}
+        <Segmente libelle={t("accueil.rapports.vue_libelle")} options={permises.map((v) => [v.vue, t(v.cleLibelle)])}
                   valeur={vue} onChange={changerVue} className="k-vues" />
       )}
       {vue === "rapports" ? <Reports /> : <Stats />}
