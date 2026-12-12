@@ -20,122 +20,94 @@
 // Confirmation prouvee (lot 0c-2) : textes et calculs de la carte rendue par Kikan, de la liste "A valider" et du recu.
 // Le serveur fait foi (statut, motif, empreinte, contenu) ; ces fonctions ne font qu'expliquer ce qu'il renvoie.
 
+import { langueActive, t } from "./i18n.js";
+
 export const DUREE_CONFIRMATION_MIN = 5;
 export const DUREE_DELEGATION_MIN = 30;
 export const ALERTE_SECONDES = 60;
 
 // Libelle du bouton = son effet (jamais "OK").
-const BOUTONS = {
-  "users.creer": "Valider et créer le salarié",
-  "users.completer": "Valider et compléter la fiche",
-  "assets.creer": "Valider et créer le matériel",
-  "assets.modifier": "Valider et modifier le matériel",
-  "users.lier": "Valider et lier la fiche salarié",
-  "assets.lier": "Valider et lier le matériel",
-  "arrivees.creer": "Valider et enregistrer l'arrivée",
-  "corrections.salarie": "Valider et corriger la fiche",
-  "besoins.creer": "Valider et créer le besoin",
-  "statuts.besoin": "Valider et changer le statut",
-  "departs.declarer": "Valider et déclarer le départ",
-  "clotures.depart": "Valider et clôturer le départ",
-  "remises.creer": "Valider et créer la remise",
-  "non_restitutions.constater": "Valider et constater la non-restitution",
-  "acces.attribuer": "Valider et enregistrer l'accès",
-  "retraits_acces.retirer": "Valider et retirer l'accès",
-  "echeances.reporter": "Valider et reporter l'échéance",
-  "application_creation.creer": "Valider et créer l'application",
-  "application_modification.modifier": "Valider et modifier l'application",
-  "application_suppression.supprimer": "Valider et supprimer l'application",
-  "nature_creation.creer": "Valider et créer la nature",
-  "nature_modification.modifier": "Valider et modifier la nature",
-  "parametres_tickets.modifier": "Valider et enregistrer les paramètres",
-  "liste_creation.creer": "Valider et ajouter au référentiel",
-  "liste_modification.modifier": "Valider et modifier le référentiel",
-  "liste_suppression.supprimer": "Valider et supprimer du référentiel",
-  "categorie_gammes.modifier": "Valider et enregistrer les gammes",
-  "fusion_catalogue.fusionner": "Valider et fusionner le catalogue",
-  "cout_remplacement.enregistrer": "Valider et enregistrer le coût",
-  "cout_suppression.supprimer": "Valider et supprimer le coût",
-  "poste_demande_acceptation.accepter": "Valider et accepter la demande de poste",
-  "poste_demande_refus.refuser": "Valider et refuser la demande de poste",
-  "poste_creation.creer": "Valider et créer le poste",
-  "poste_modification.modifier": "Valider et modifier le poste",
-  "poste_code.changer": "Valider et changer le code du poste",
-  "postes_import.importer": "Valider et importer les postes",
-  "icone_modification.modifier": "Valider et enregistrer l'icône",
-  "icone_suppression.supprimer": "Valider et supprimer l'icône",
-  "pdf_modele.modifier": "Valider et enregistrer le modèle PDF",
-  "pdf_logo_modification.modifier": "Valider et enregistrer le logo PDF",
-  "pdf_logo_suppression.supprimer": "Valider et supprimer le logo PDF",
-  "charte_depot.deposer": "Valider et déposer la charte",
-  "charte_archivage.archiver": "Valider et archiver la charte",
-  "ticket_securite_niveau.qualifier": "Valider et qualifier la sécurité du ticket",
-  "ticket_securite_dossier.modifier": "Valider et mettre à jour le dossier sécurité",
-  "stockage_test.tester": "Valider et tester le stockage",
-  "stockage_pj_test.tester": "Valider et tester le stockage des pièces jointes",
-  "horodatage_test.lancer": "Valider et lancer le test de l'autorité de temps",
-  "stockage_sync.lancer": "Valider et déposer les documents en attente",
-  "stockage_pj_sync.lancer": "Valider et déposer les pièces jointes en attente",
-  "emails_reglages.modifier": "Valider et modifier les rappels",
-  "emails_test.envoyer": "Valider et m'envoyer un e-mail de test",
-  "emails_cycle.lancer": "Valider et lancer l'envoi des e-mails",
-  "import_fichier.importer": "Valider et importer le fichier",
-  "import_annulation.annuler": "Valider et annuler l'import",
-  "glpi_reglages.modifier": "Valider et modifier le connecteur GLPI",
-  "glpi_test.tester": "Valider et tester la connexion à GLPI",
-  "glpi_import.lancer": "Valider et importer depuis GLPI",
-  "glpi_export.lancer": "Valider et exporter vers GLPI",
-  "ldap_test.tester": "Valider et tester l'annuaire LDAP",
-  "webhooks_test.tester": "Valider et envoyer un événement de test",
-  "sso_test.tester": "Valider et tester la configuration Microsoft 365",
-  "revue_creation.lancer": "Valider et lancer la revue des accès",
-  "revue_periode.modifier": "Valider et modifier la période de revue",
-  "revue_periode_application.modifier": "Valider et modifier la période de l'application",
-  "rgpd_conservation.allonger": "Valider et allonger les durées de conservation",
-  "entite_creation.creer": "Valider et créer l'entité",
-  "salarie_suppression.supprimer": "Valider et supprimer le salarié",
-  "salaries_suppression_lot.supprimer": "Valider et supprimer les salariés",
-  "materiel_suppression.supprimer": "Valider et supprimer le matériel",
-  "materiel_suppression_lot.supprimer": "Valider et supprimer les matériels",
-  "materiel_reforme_lot.reformer": "Valider et réformer les matériels",
-  "piece_jointe_suppression.supprimer": "Valider et supprimer la pièce jointe",
-  "entite_modification.modifier": "Valider et modifier l'entité",
-  "jeton_revocation.revoquer": "Valider et révoquer le jeton (définitif)",
-  "compte_desactivation.desactiver": "Valider et désactiver le compte",
-};
+const OPERATIONS_BOUTONS = new Set([
+  "users.creer", "users.completer", "assets.creer", "assets.modifier", "users.lier", "assets.lier",
+  "arrivees.creer", "corrections.salarie", "besoins.creer", "statuts.besoin", "departs.declarer", "clotures.depart",
+  "remises.creer", "non_restitutions.constater", "acces.attribuer", "retraits_acces.retirer", "echeances.reporter",
+  "application_creation.creer", "application_modification.modifier", "application_suppression.supprimer",
+  "nature_creation.creer", "nature_modification.modifier", "parametres_tickets.modifier",
+  "liste_creation.creer", "liste_modification.modifier", "liste_suppression.supprimer",
+  "categorie_gammes.modifier", "fusion_catalogue.fusionner",
+  "cout_remplacement.enregistrer", "cout_suppression.supprimer",
+  "poste_demande_acceptation.accepter", "poste_demande_refus.refuser",
+  "poste_creation.creer", "poste_modification.modifier", "poste_code.changer", "postes_import.importer",
+  "icone_modification.modifier", "icone_suppression.supprimer",
+  "pdf_modele.modifier", "pdf_logo_modification.modifier", "pdf_logo_suppression.supprimer",
+  "charte_depot.deposer", "charte_archivage.archiver",
+  "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier",
+  "stockage_test.tester", "stockage_pj_test.tester", "horodatage_test.lancer",
+  "stockage_sync.lancer", "stockage_pj_sync.lancer",
+  "emails_reglages.modifier", "emails_test.envoyer", "emails_cycle.lancer",
+  "import_fichier.importer", "import_annulation.annuler",
+  "glpi_reglages.modifier", "glpi_test.tester", "glpi_import.lancer", "glpi_export.lancer",
+  "ldap_test.tester", "webhooks_test.tester", "sso_test.tester",
+  "revue_creation.lancer", "revue_periode.modifier", "revue_periode_application.modifier",
+  "rgpd_conservation.allonger", "entite_creation.creer",
+  "salarie_suppression.supprimer", "salaries_suppression_lot.supprimer",
+  "materiel_suppression.supprimer", "materiel_suppression_lot.supprimer", "materiel_reforme_lot.reformer",
+  "piece_jointe_suppression.supprimer", "entite_modification.modifier",
+  "jeton_revocation.revoquer", "compte_desactivation.desactiver",
+]);
 
 export function libelleBouton(operation) {
-  return BOUTONS[operation] || "Valider et enregistrer";
+  return OPERATIONS_BOUTONS.has(operation)
+    ? t(`exploitation.confirmations.btn.${operation}`)
+    : t("exploitation.confirmations.btn.defaut");
 }
 
 // Message de la carte une fois la demande traitee : rien n'a ete ecrit, sauf pour "validee".
-const MOTIFS = {
-  remplacee: "Cette demande a été remplacée par une demande corrigée : ouvrez la plus récente.",
-  delegation_terminee: "La conversation avec l'assistant est terminée : demandez-lui de préparer à nouveau la demande.",
-  session_fermee: "Cette demande a été préparée dans une autre session : demandez à l'assistant de la préparer à nouveau.",
-  empreinte_differente: "Le contenu a changé depuis son affichage : demandez à l'assistant de la préparer à nouveau.",
-  droit_retire: "Vous n'avez plus le droit de faire cette action.",
-  perimetre_retire: "Cet élément est hors de votre périmètre.",
-  situation_modifiee: "La situation a changé depuis la préparation : demandez à l'assistant de la préparer à nouveau.",
-  action_echouee: "L'action a échoué (stockage ou serveur d'e-mails injoignable, par exemple) : vérifiez la configuration à l'écran.",
-};
+const MOTIFS_CONNUS = new Set([
+  "remplacee", "delegation_terminee", "session_fermee", "empreinte_differente",
+  "droit_retire", "perimetre_retire", "situation_modifiee", "action_echouee",
+]);
 
 // Etat affiche dans le bandeau de la carte. Classe propre au bandeau (etat-carte), pas les badges generiques : ceux-ci
 // prennent la couleur du fond du bandeau et ne s'en distinguent plus (contraste WCAG 1.4.3 et 1.4.11, voir styles.css).
 export function etatCarte(statut, motif) {
   switch (statut) {
     case "en_attente":
-      return { titre: "En attente de votre décision", classe: "etat-carte en-attente", texte: null };
+      return { titre: t("exploitation.confirmations.etat.en_attente.titre"), classe: "etat-carte en-attente", texte: null };
     case "validee":
-      return { titre: "Validée", classe: "etat-carte validee", texte: "Écrit par Kikan au moment du clic." };
+      return {
+        titre: t("exploitation.confirmations.etat.validee.titre"),
+        classe: "etat-carte validee",
+        texte: t("exploitation.confirmations.etat.validee.texte"),
+      };
     case "refusee":
-      return { titre: "Refusée", classe: "etat-carte refusee", texte: "Vous avez refusé cette demande. Rien n'a été écrit." };
+      return {
+        titre: t("exploitation.confirmations.etat.refusee.titre"),
+        classe: "etat-carte refusee",
+        texte: t("exploitation.confirmations.etat.refusee.texte"),
+      };
     case "expiree":
-      return { titre: "Expirée", classe: "etat-carte expiree", texte: "Cette demande a expiré : demandez à l'assistant de la préparer à nouveau. Rien n'a été écrit." };
-    case "annulee":
-      return { titre: "Annulée", classe: "etat-carte annulee", texte: `${MOTIFS[motif] || "Cette demande a été annulée."} Rien n'a été écrit.` };
+      return {
+        titre: t("exploitation.confirmations.etat.expiree.titre"),
+        classe: "etat-carte expiree",
+        texte: t("exploitation.confirmations.etat.expiree.texte"),
+      };
+    case "annulee": {
+      const texteMotif = MOTIFS_CONNUS.has(motif)
+        ? t(`exploitation.confirmations.motif.${motif}`)
+        : t("exploitation.confirmations.motif.defaut");
+      return {
+        titre: t("exploitation.confirmations.etat.annulee.titre"),
+        classe: "etat-carte annulee",
+        texte: `${texteMotif} ${t("exploitation.confirmations.rien_ecrit")}`,
+      };
+    }
     default:
-      return { titre: statut || "Inconnue", classe: "etat-carte", texte: "Rien n'a été écrit." };
+      return {
+        titre: statut || t("exploitation.confirmations.etat.inconnue"),
+        classe: "etat-carte",
+        texte: t("exploitation.confirmations.rien_ecrit"),
+      };
   }
 }
 
@@ -165,13 +137,14 @@ export function compteARebours(secondes) {
 
 // Heure locale HH:MM:SS d'un horodatage du serveur.
 export function heure(valeur) {
-  const t = instantUtc(valeur);
-  if (Number.isNaN(t)) return "-";
-  const d = new Date(t);
+  const tMs = instantUtc(valeur);
+  if (Number.isNaN(tMs)) return "-";
+  const d = new Date(tMs);
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
 }
 
 export const NON_RENSEIGNE = "non renseigné";
+export const nonRenseigne = () => t("exploitation.confirmations.non_renseigne");
 
 // Caracteres invisibles qui pourraient changer la lecture d'une valeur : controles C0 et C1 (sauts de ligne, tabulations...),
 // marques et forcages de sens d'ecriture (U+200E, U+200F, U+061C, U+202A a U+202E, U+2066 a U+2069), espaces et jointures
@@ -203,14 +176,14 @@ export function separerChamps(recapitulatif) {
 // Titre du groupe des valeurs proposees non ecrites : un materiel est lie tel quel ; une fiche salarie n'est que completee.
 // Une ligne avec un motif du serveur (e-mail deja utilise par une autre fiche) : titre general, motif sur chaque ligne.
 export function titreIgnorees(operation, lignes = []) {
-  if (operation === "assets.lier") return "Valeurs proposées non écrites : le matériel existant est lié sans modification";
+  if (operation === "assets.lier") return t("exploitation.confirmations.ignorees_assets_lier");
   return lignes.some((l) => l.motif)
-    ? "Valeurs proposées non écrites : la fiche garde sa valeur"
-    : "Valeurs proposées non écrites : champ déjà renseigné, la fiche garde sa valeur";
+    ? t("exploitation.confirmations.ignorees_avec_motif")
+    : t("exploitation.confirmations.ignorees_deja_renseigne");
 }
 
 export function motifIgnoree(ligne) {
-  return ligne.motif || "Champ déjà renseigné";
+  return ligne.motif || t("exploitation.confirmations.champ_deja_renseigne");
 }
 
 // Empreinte groupee par 4 pour la lecture (forme courte du serveur : 8 premiers ... 4 derniers).
@@ -232,97 +205,70 @@ const GENRES_PARAMETRAGE = new Set(["application_creation", "application_modific
 // Lien vers l'element ecrit (aucune donnee personnelle dans l'adresse : seulement l'identifiant Kikan).
 export function lienReference(operation, reference) {
   if (!reference) return null;
-  if (operation === "users.creer" || operation === "arrivees.creer") return { to: `/arrivee/${reference}`, texte: "Ouvrir le parcours d'arrivée" };
-  if (operation && operation.startsWith("assets.")) return { to: `/materiel?asset=${reference}`, texte: "Ouvrir la fiche du matériel" };
-  if (operation && (operation.startsWith("users.") || operation.startsWith("corrections."))) return { to: "/utilisateurs", texte: "Ouvrir la liste des salariés" };
-  if (operation === "besoins.creer" || operation === "statuts.besoin") return { to: "/besoins", texte: "Ouvrir la page Besoins" };
-  if (operation === "departs.declarer" || operation === "clotures.depart") return { to: `/depart/${reference}`, texte: "Ouvrir le parcours de départ" };
-  if (operation === "remises.creer" || operation === "non_restitutions.constater") return { to: "/remises", texte: "Ouvrir la page Remises" };
-  if (operation === "acces.attribuer" || operation === "retraits_acces.retirer") return { to: "/acces", texte: "Ouvrir la page Accès" };
-  if (operation === "echeances.reporter") return { to: "/materiel?vue=renouvellements", texte: "Ouvrir la vue À renouveler" };
+  if (operation === "users.creer" || operation === "arrivees.creer") return { to: `/arrivee/${reference}`, texte: t("exploitation.confirmations.lien.arrivee") };
+  if (operation && operation.startsWith("assets.")) return { to: `/materiel?asset=${reference}`, texte: t("exploitation.confirmations.lien.fiche_materiel") };
+  if (operation && (operation.startsWith("users.") || operation.startsWith("corrections."))) return { to: "/utilisateurs", texte: t("exploitation.confirmations.lien.salaries") };
+  if (operation === "besoins.creer" || operation === "statuts.besoin") return { to: "/besoins", texte: t("exploitation.confirmations.lien.besoins") };
+  if (operation === "departs.declarer" || operation === "clotures.depart") return { to: `/depart/${reference}`, texte: t("exploitation.confirmations.lien.depart") };
+  if (operation === "remises.creer" || operation === "non_restitutions.constater") return { to: "/remises", texte: t("exploitation.confirmations.lien.remises") };
+  if (operation === "acces.attribuer" || operation === "retraits_acces.retirer") return { to: "/acces", texte: t("exploitation.confirmations.lien.acces") };
+  if (operation === "echeances.reporter") return { to: "/materiel?vue=renouvellements", texte: t("exploitation.confirmations.lien.renouvellements") };
   const genre = String(operation || "").split(".")[0];
-  if (genre === "salarie_suppression" || genre === "salaries_suppression_lot") return { to: "/utilisateurs", texte: "Ouvrir la liste des salariés" };
+  if (genre === "salarie_suppression" || genre === "salaries_suppression_lot") return { to: "/utilisateurs", texte: t("exploitation.confirmations.lien.salaries") };
   if (genre === "materiel_suppression" || genre === "materiel_suppression_lot" || genre === "materiel_reforme_lot") {
-    return { to: "/materiel", texte: "Ouvrir la liste du matériel" };
+    return { to: "/materiel", texte: t("exploitation.confirmations.lien.liste_materiel") };
   }
-  if (genre === "piece_jointe_suppression") return { to: "/tickets", texte: "Ouvrir la liste des tickets" };
-  if (genre === "ticket_securite_niveau" || genre === "ticket_securite_dossier") return { to: `/tickets/${reference}`, texte: "Ouvrir le ticket" };
-  if (GENRES_EXPLOITATION.has(genre) || GENRES_CONNECTEURS.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
-  if (genre === "import_fichier" || genre === "import_annulation") return { to: "/import", texte: "Ouvrir la page Import" };
-  if (genre === "revue_creation") return { to: "/revues", texte: "Ouvrir la revue des accès" };
-  if (genre === "rgpd_conservation") return { to: "/rgpd", texte: "Ouvrir la page RGPD" };
-  if (genre === "entite_creation" || genre === "entite_modification") return { to: "/entites", texte: "Ouvrir la page Entités" };
-  if (genre === "jeton_revocation") return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
-  if (genre === "compte_desactivation") return { to: "/comptes", texte: "Ouvrir la page Comptes" };
-  if (genre === "revue_periode" || genre === "revue_periode_application") return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
-  if (GENRES_PARAMETRAGE.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
+  if (genre === "piece_jointe_suppression") return { to: "/tickets", texte: t("exploitation.confirmations.lien.tickets") };
+  if (genre === "ticket_securite_niveau" || genre === "ticket_securite_dossier") return { to: `/tickets/${reference}`, texte: t("exploitation.confirmations.lien.ticket") };
+  if (GENRES_EXPLOITATION.has(genre) || GENRES_CONNECTEURS.has(genre)) return { to: "/parametres", texte: t("exploitation.confirmations.lien.parametres") };
+  if (genre === "import_fichier" || genre === "import_annulation") return { to: "/import", texte: t("exploitation.confirmations.lien.import") };
+  if (genre === "revue_creation") return { to: "/revues", texte: t("exploitation.confirmations.lien.revues") };
+  if (genre === "rgpd_conservation") return { to: "/rgpd", texte: t("exploitation.confirmations.lien.rgpd") };
+  if (genre === "entite_creation" || genre === "entite_modification") return { to: "/entites", texte: t("exploitation.confirmations.lien.entites") };
+  if (genre === "jeton_revocation") return { to: "/parametres", texte: t("exploitation.confirmations.lien.parametres") };
+  if (genre === "compte_desactivation") return { to: "/comptes", texte: t("exploitation.confirmations.lien.comptes") };
+  if (genre === "revue_periode" || genre === "revue_periode_application") return { to: "/parametres", texte: t("exploitation.confirmations.lien.parametres") };
+  if (GENRES_PARAMETRAGE.has(genre)) return { to: "/parametres", texte: t("exploitation.confirmations.lien.parametres") };
   return null;
 }
 
-const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", corrections: "Fiche salarié", besoins: "Besoin",
-  statuts: "Statut du besoin", departs: "Départ", clotures: "Départ", remises: "Remise",
-  non_restitutions: "Non-restitution", acces: "Accès applicatif", retraits_acces: "Accès applicatif", echeances: "Échéance",
-  application_creation: "Application", application_modification: "Application", application_suppression: "Application",
-  nature_creation: "Nature de ticket", nature_modification: "Nature de ticket", parametres_tickets: "Paramètres des tickets",
-  liste_creation: "Élément de référentiel", liste_modification: "Élément de référentiel",
-  liste_suppression: "Élément de référentiel", categorie_gammes: "Gammes de la catégorie",
-  fusion_catalogue: "Catalogue matériel", cout_remplacement: "Coût de remplacement", cout_suppression: "Coût de remplacement",
-  poste_demande_acceptation: "Demande de poste", poste_demande_refus: "Demande de poste",
-  poste_creation: "Poste", poste_modification: "Poste", poste_code: "Code du poste", postes_import: "Import de postes",
-  ticket_securite_niveau: "Sécurité du ticket", ticket_securite_dossier: "Dossier de sécurité du ticket",
-  stockage_test: "Stockage", stockage_pj_test: "Stockage des pièces jointes", horodatage_test: "Autorité de temps", stockage_sync: "Stockage",
-  stockage_pj_sync: "Stockage des pièces jointes", emails_reglages: "Rappels par e-mail", emails_test: "E-mail de test",
-  emails_cycle: "Envoi des e-mails", import_fichier: "Import", import_annulation: "Import", glpi_reglages: "Connecteur GLPI",
-  glpi_test: "Connecteur GLPI", glpi_import: "Import GLPI", glpi_export: "Export GLPI", ldap_test: "Annuaire LDAP",
-  sso_test: "Microsoft 365", webhooks_test: "Envoi des webhooks",
-  revue_creation: "Revue des accès", revue_periode: "Période de revue", revue_periode_application: "Période de revue",
-  rgpd_conservation: "Durées de conservation", entite_creation: "Entité",
-  salarie_suppression: "Salarié", salaries_suppression_lot: "Salariés",
-  materiel_suppression: "Matériel", materiel_suppression_lot: "Matériels",
-  materiel_reforme_lot: "Matériels", piece_jointe_suppression: "Pièce jointe",
-  entite_modification: "Entité", jeton_revocation: "Jeton d'API", compte_desactivation: "Compte" };
+const OBJETS_CONNUS = new Set([
+  "users", "assets", "arrivees", "corrections", "besoins", "statuts", "departs", "clotures", "remises",
+  "non_restitutions", "acces", "retraits_acces", "echeances",
+  "application_creation", "application_modification", "application_suppression",
+  "nature_creation", "nature_modification", "parametres_tickets",
+  "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
+  "fusion_catalogue", "cout_remplacement", "cout_suppression",
+  "poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification", "poste_code", "postes_import",
+  "ticket_securite_niveau", "ticket_securite_dossier",
+  "stockage_test", "stockage_pj_test", "horodatage_test", "stockage_sync", "stockage_pj_sync",
+  "emails_reglages", "emails_test", "emails_cycle", "import_fichier", "import_annulation",
+  "glpi_reglages", "glpi_test", "glpi_import", "glpi_export", "ldap_test", "sso_test", "webhooks_test",
+  "revue_creation", "revue_periode", "revue_periode_application", "rgpd_conservation", "entite_creation",
+  "salarie_suppression", "salaries_suppression_lot", "materiel_suppression", "materiel_suppression_lot",
+  "materiel_reforme_lot", "piece_jointe_suppression", "entite_modification", "jeton_revocation", "compte_desactivation",
+]);
 
-const RESULTATS = { cree: "créé", modifie: "modifié", supprime: "supprimé", lie: "lié", inchange: "inchangé" };
+const RESULTATS_CONNUS = new Set(["cree", "modifie", "supprime", "lie", "inchange"]);
 // Accord du participe avec un objet feminin (une arrivee, une fiche, une remise, une application, une nature, une piece jointe).
 const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitutions",
   "application_creation", "application_modification", "application_suppression",
   "nature_creation", "nature_modification", "entite_creation", "piece_jointe_suppression", "entite_modification"]);
 // Recu dont le participe generique ne convient pas (un constat n'est pas "modifie", un retrait ni un report non plus).
-const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "retraits_acces.retirer": "Accès applicatif retiré",
-  "echeances.reporter": "Échéance reportée", "parametres_tickets.modifier": "Paramètres des tickets enregistrés",
-  "categorie_gammes.modifier": "Gammes enregistrées", "fusion_catalogue.fusionner": "Catalogue matériel fusionné",
-  "poste_demande_acceptation.accepter": "Demande de poste acceptée",
-  "poste_demande_refus.refuser": "Demande de poste refusée",
-  "poste_code.changer": "Code du poste modifié",
-  "postes_import.importer": "Postes importés",
-  "ticket_securite_niveau.qualifier": "Niveau de sécurité du ticket enregistré",
-  "ticket_securite_dossier.modifier": "Dossier de sécurité du ticket modifié",
-  "stockage_test.tester": "Stockage testé avec succès",
-  "stockage_pj_test.tester": "Stockage des pièces jointes testé avec succès",
-  "horodatage_test.lancer": "Test de l'autorité de temps lancé (résultat dans l'état du scellement)",
-  "stockage_sync.lancer": "Dépôt des documents lancé",
-  "stockage_pj_sync.lancer": "Dépôt des pièces jointes lancé",
-  "emails_reglages.modifier": "Réglages des rappels modifiés",
-  "emails_test.envoyer": "E-mail de test envoyé à l'adresse de votre compte",
-  "emails_cycle.lancer": "Envoi des e-mails lancé",
-  "import_fichier.importer": "Fichier importé",
-  "import_annulation.annuler": "Import annulé",
-  "glpi_reglages.modifier": "Réglages du connecteur GLPI modifiés",
-  "glpi_test.tester": "Connexion à GLPI réussie",
-  "glpi_import.lancer": "Import depuis GLPI lancé",
-  "glpi_export.lancer": "Export vers GLPI lancé",
-  "ldap_test.tester": "Connexion à l'annuaire LDAP réussie",
-  "sso_test.tester": "Configuration Microsoft 365 joignable",
-  "webhooks_test.tester": "Événement de test envoyé aux webhooks",
-  "revue_creation.lancer": "Revue des accès lancée",
-  "revue_periode.modifier": "Période de revue modifiée",
-  "revue_periode_application.modifier": "Période de revue de l'application modifiée",
-  "rgpd_conservation.allonger": "Durées de conservation allongées",
-  "salaries_suppression_lot.supprimer": "Salariés supprimés",
-  "materiel_suppression_lot.supprimer": "Matériels supprimés",
-  "materiel_reforme_lot.reformer": "Matériels réformés",
-  "jeton_revocation.revoquer": "Jeton d'API révoqué",
-  "compte_desactivation.desactiver": "Compte désactivé" };
+const RECUS_CONNUS = new Set([
+  "non_restitutions.constater", "retraits_acces.retirer", "echeances.reporter", "parametres_tickets.modifier",
+  "categorie_gammes.modifier", "fusion_catalogue.fusionner",
+  "poste_demande_acceptation.accepter", "poste_demande_refus.refuser", "poste_code.changer", "postes_import.importer",
+  "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier",
+  "stockage_test.tester", "stockage_pj_test.tester", "horodatage_test.lancer", "stockage_sync.lancer", "stockage_pj_sync.lancer",
+  "emails_reglages.modifier", "emails_test.envoyer", "emails_cycle.lancer",
+  "import_fichier.importer", "import_annulation.annuler",
+  "glpi_reglages.modifier", "glpi_test.tester", "glpi_import.lancer", "glpi_export.lancer", "ldap_test.tester",
+  "sso_test.tester", "webhooks_test.tester",
+  "revue_creation.lancer", "revue_periode.modifier", "revue_periode_application.modifier", "rgpd_conservation.allonger",
+  "salaries_suppression_lot.supprimer", "materiel_suppression_lot.supprimer", "materiel_reforme_lot.reformer",
+  "jeton_revocation.revoquer", "compte_desactivation.desactiver",
+]);
 
 // Actions sous confirmation des lots 1h, 1g, 1f (partie 3) et lots de suppression/reforme (1b) : quand rien n'est cree
 // (test, depot, reglage, duree, lot), le serveur renvoie la reference 0 ; le recu ne cite alors aucune reference.
@@ -332,12 +278,22 @@ const GENRES_SANS_REFERENCE_NULLE = new Set([...GENRES_EXPLOITATION, ...GENRES_C
 export function texteRecu(operation, resultat, reference) {
   const genre = String(operation || "").split(".")[0];
   if (GENRES_SANS_REFERENCE_NULLE.has(genre) && (!reference || String(reference) === "0")) {
-    return `${RECUS[operation] || "Action effectuée"}.`;
+    const action = RECUS_CONNUS.has(operation)
+      ? t(`exploitation.confirmations.recu.${operation}`)
+      : t("exploitation.confirmations.recu.defaut");
+    return t("exploitation.confirmations.recu_sans_ref", { action });
   }
-  if (RECUS[operation]) return `${RECUS[operation]} : référence Kikan ${reference}.`;
-  const objet = OBJETS[genre] || "Élément";
-  const participe = RESULTATS[resultat] || resultat || "enregistré";
-  return `${objet} ${FEMININS.has(genre) ? `${participe}e` : participe} : référence Kikan ${reference}.`;
+  if (RECUS_CONNUS.has(operation)) {
+    return t("exploitation.confirmations.recu_avec_ref", { action: t(`exploitation.confirmations.recu.${operation}`), reference });
+  }
+  const objet = OBJETS_CONNUS.has(genre)
+    ? t(`exploitation.confirmations.objet.${genre}`)
+    : t("exploitation.confirmations.objet.defaut");
+  const accord = FEMININS.has(genre) ? "f" : "m";
+  const participe = RESULTATS_CONNUS.has(resultat)
+    ? t(`exploitation.confirmations.resultat.${resultat}.${accord}`)
+    : (resultat ? (FEMININS.has(genre) && langueActive() === "fr" ? `${resultat}e` : resultat) : t(`exploitation.confirmations.resultat.defaut.${accord}`));
+  return t("exploitation.confirmations.recu_objet_ref", { objet, participe, reference });
 }
 
 // Rapport par ligne d'un retrait direct depuis Anomalies (seule operation qui le renvoie) : identifiants techniques
@@ -353,6 +309,7 @@ export function lignesRapport(retires, refuses) {
 
 // Fenetre de refus : pas de motif saisi (minimisation), case facultative de signalement.
 export const AIDE_SIGNALER = "Cochez si vous n'êtes pas à l'origine de cette demande : l'informatique est alertée et le refus est tracé.";
+export const aideSignaler = () => t("exploitation.confirmations.aide_signaler");
 
 // Entree "A valider" du menu : pour un compte qui a une confirmation en attente, une delegation active ou au moins un
 // assistant a qui confier sa conversation (sans quoi le bouton "Confier" serait introuvable).
@@ -369,7 +326,7 @@ export function listeADiminue(avant, apres) {
 
 // Nom accessible du lien "Ouvrir" d'une ligne : numero et operation, jamais de donnee du salarie (minimisation).
 export function libelleOuvrir(ligne) {
-  return `Ouvrir la demande ${ligne.numero} : ${ligne.libelle}`;
+  return t("exploitation.confirmations.ouvrir_demande", { numero: ligne.numero, libelle: ligne.libelle });
 }
 
 // Ligne rouge du journal d'audit : tentative refusee (code 4xx ou 5xx) ou demande signalee par la personne.
