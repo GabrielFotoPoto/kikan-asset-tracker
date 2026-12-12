@@ -15,7 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Codes d'erreur des revues d'acces et periodes de revue (issue #539, lot L17)."""
+"""Codes d'erreur des revues d'acces et periodes de revue (issue #539, lots L17 et L16g)."""
+import re
 
 CODES: dict[str, str] = {
     "Application introuvable": "application_introuvable",
@@ -31,3 +32,18 @@ CODES: dict[str, str] = {
     "Revue introuvable": "revue_introuvable",
     "Une revue est déjà en cours : clôturez-la avant d'en lancer une autre.": "revue_deja_en_cours",
 }
+
+MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(
+            r"^La période de cette application a été modifiée entre-temps "
+            r"\(valeur actuelle : (?:période globale|\d+ mois)\) : rechargez la page\.$"
+        ),
+        "revue_periode_application_conflit_modification",
+    ),
+    (
+        re.compile(r"^La période a été modifiée entre-temps \(valeur actuelle : \d+ mois\) : rechargez la page\.$"),
+        "revue_periode_conflit_modification",
+    ),
+    (re.compile(r"^Rapport momentanément indisponible : .+$", re.DOTALL), "revue_rapport_indisponible"),
+)

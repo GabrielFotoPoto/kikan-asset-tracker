@@ -43,6 +43,7 @@ from app.codes_erreurs import (
     REGISTRE,
     assembler_registres,
     code_pour_message,
+    extraire_appels_a_message,
     extraire_appels_a_message_hors_v1,
     extraire_http_exceptions_code,
     extraire_http_exceptions_litterales,
@@ -59,11 +60,13 @@ FICHIERS_EN_ATTENTE_LOTS: dict[str, str] = {
 
 # Messages dynamiques LDAP/SSO reserves aux administrateurs (hote, annuaire, erreur de connexion Microsoft) :
 # jamais saisis par un utilisateur final, jamais dans le registre (lot L16b, #539).
-EXCEPTIONS_LDAP_SSO_DYNAMIQUES: frozenset[tuple[str, int]] = frozenset({
-    ("ldap_auth.py", 194),
-    ("ldap_auth.py", 305),
-    ("routers/sso.py", 428),
-    ("routers/sso.py", 438),
+# Exemption par squelette de message (lot L16b2) plutot que par numero de ligne (fragile face aux 5 lots
+# paralleles qui modifient ces memes fichiers) : "{}" represente chaque valeur dynamique de la f-string.
+EXCEPTIONS_LDAP_SSO_DYNAMIQUES: frozenset[str] = frozenset({
+    "Hote LDAP refus\xe9 ({}) : {}",
+    "Annuaire LDAP injoignable ou refus\xe9 ({})",
+    "Microsoft injoignable ou configuration refus\xe9e ({} : {})",
+    "Test impossible ({})",
 })
 
 # Fichiers ou le test etendu (suivi de Refus/RefusDeRole et f-strings, lot L16b) trouve des trous : 146 messages
@@ -79,15 +82,74 @@ EXCEPTIONS_LDAP_SSO_DYNAMIQUES: frozenset[tuple[str, int]] = frozenset({
 # - L16g (auth/integrations/import) : auth.py, routers/integrations.py, routers/import_data.py,
 #   routers/applications.py, routers/previsions.py, routers/revue_periode.py, routers/revues.py
 # Chaque lot retire ses fichiers de cette liste en meme temps qu'il ajoute ses codes.
+# Un nom par ligne (lot L16b2) : moins de conflits de fusion entre les 5 lots paralleles qui retirent chacun
+# leurs fichiers.
 FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset({
-    # L16c : postes_api.py et remise_service.py couverts par MOTIFS, restent ici jusqu'a L16b2
+    # L16c : postes_api.py et remise_service.py couverts par MOTIFS pour partie seulement, messages restants
+    # non resolus statiquement ou non enregistres (voir rapport de la PR L16b2)
     "remise_service.py", "postes_api.py",
-    "suppressions_api.py", "revues_rgpd_actions.py", "revue_acces.py", "tickets.py",
-    "attachments.py", "routers/assignments.py", "routers/besoins.py",
+    # L16d : revues_rgpd_actions.py et revue_acces.py, idem
+    "revues_rgpd_actions.py", "revue_acces.py",
+    "routers/assignments.py", "routers/besoins.py",
     "parametrage_service.py", "connecteurs_actions.py", "apparence_chartes_api.py",
-    "routers/parametres.py", "routers/policies.py", "routers/webhooks_api.py", "rules.py", "auth.py",
-    "routers/integrations.py", "routers/import_data.py", "routers/applications.py", "routers/previsions.py",
-    "routers/revue_periode.py", "routers/revues.py",
+    "routers/parametres.py", "routers/policies.py",
+    "routers/integrations.py", "routers/import_data.py", "routers/previsions.py",
+    "routers/revue_periode.py",
+})
+
+# Messages hors /v1 reveles par la resolution etendue du lot L16b2 (constantes importees d'un autre module,
+# attribut de module, concatenation) que l'on ne peut ni resoudre entierement ni enregistrer dans ce lot court
+# (aucun nouveau fichier de registre) : visibles nominativement plutot qu'ignores silencieusement. A traiter par
+# un futur lot (enregistrement ou resolution complementaire), signales fichier:ligne dans la PR de ce lot.
+MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
+    # Lots L16c a L16f (#539) : messages reveles par le suivi etendu de L16b2 (module.CONSTANTE, concatenation,
+    # str(...), attribut dynamique) sur des fichiers deja retires de FICHIERS_EN_ATTENTE_SUIVI_REFUS. A traiter
+    # par un futur lot (enregistrement ou resolution complementaire).
+    ("arrivees.py", 114),  # integration.HORS_REFERENTIEL + "service" resolue, non enregistree
+    ("arrivees.py", 129),  # integration.HORS_REFERENTIEL + "code_poste" resolue, non enregistree
+    ("arrivees.py", 136),  # expression non litterale
+    ("arrivees.py", 143),  # conversion str(...)
+    ("arrivees.py", 153),  # conversion str(...)
+    ("besoins_api.py", 102),  # conversion str(...)
+    ("comptes_entites_actions.py", 57),  # conversion str(...)
+    ("comptes_entites_actions.py", 147),  # regles.AUTO_REVOCATION resolue, non enregistree
+    ("comptes_entites_actions.py", 149),  # regles.DEJA_REVOQUE resolue, non enregistree
+    ("comptes_entites_actions.py", 187),  # regles.DEJA_INACTIF resolue, non enregistree
+    ("confirmations.py", 863),  # variable non resolue
+    ("echeance_api.py", 53),  # attribut dynamique (ex. exc.motif)
+    ("exploitation_actions.py", 145),  # conversion str(...)
+    ("ldap_auth.py", 281),  # concatenation partielle (valeur dynamique)
+    ("lecture_minimisee.py", 46),  # variable non resolue
+    ("remise_api.py", 45),  # attribut dynamique (ex. exc.motif)
+    ("routers/assets.py", 121),  # variable non resolue
+    ("routers/entites.py", 58),  # variable non resolue
+    ("routers/entites.py", 93),  # variable non resolue
+    ("routers/glpi_admin.py", 82),  # variable non resolue
+    ("routers/glpi_admin.py", 124),  # conversion str(...)
+    ("routers/glpi_admin.py", 128),  # conversion str(...)
+    ("routers/glpi_admin.py", 183),  # SYNCHRO_GLPI_EN_COURS (depot_verrou.py) resolue, non enregistree
+    ("routers/lifecycle.py", 113),  # attribut dynamique (ex. exc.motif)
+    ("routers/lifecycle.py", 168),  # conversion str(...)
+    ("routers/lifecycle.py", 261),  # attribut dynamique (ex. exc.motif)
+    ("routers/lifecycle.py", 286),  # attribut dynamique (ex. exc.motif)
+    ("routers/mail_admin.py", 108),  # variable non resolue
+    ("routers/mail_admin.py", 135),  # conversion str(...)
+    ("routers/postes.py", 110),  # variable non resolue
+    ("routers/postes.py", 112),  # variable non resolue
+    ("routers/postes.py", 113),  # variable non resolue
+    ("routers/postes.py", 239),  # attribut dynamique (ex. exc.motif)
+    ("routers/renouvellements.py", 127),  # attribut dynamique (ex. exc.motif)
+    ("routers/sso.py", 422),  # concatenation partielle (valeur dynamique)
+    ("routers/sso.py", 447),  # concatenation partielle (valeur dynamique)
+    ("routers/storage_admin.py", 181),  # DEPOT_EN_COURS (depot_verrou.py) resolue, non enregistree
+    ("routers/user_apps.py", 87),  # attribut dynamique (ex. exc.motif)
+    ("routers/user_apps.py", 100),  # attribut dynamique (ex. exc.motif)
+    ("routers/users.py", 55),  # conversion str(...)
+    ("scope.py", 149),  # expression non litterale
+    ("suppressions_api.py", 116),  # variable non resolue
+    ("suppressions_api.py", 265),  # variable non resolue
+    ("tickets_securite_api.py", 160),  # conversion str(...)
+    ("tickets_securite_api.py", 224),  # conversion str(...)
 })
 
 
@@ -151,20 +213,118 @@ def test_ast_couverture_http_exceptions_hors_v1():
 
 
 def test_ast_suit_refus_jusqu_au_message_et_liste_les_fstrings_non_couvertes():
-    """Lot L16b : suit HTTPException(x.code, x.message) jusqu'au message litteral ou a la constante de module de
-    la classe Refus/RefusDeRole ; liste toute f-string de HTTPException/Refus hors /v1 ni dans CODES ni couverte
-    par un MOTIFS, sauf les messages dynamiques LDAP/SSO reserves aux administrateurs (admis hors registre)."""
+    """Lot L16b, durci en L16b2 : suit HTTPException(x.code, x.message) jusqu'au message litteral, a la constante
+    de module (locale, importee ou via module.CONSTANTE) ou a une concatenation resolvable. Une f-string n'est
+    signalee que si aucun de ses echantillons ne correspond a un MOTIFS existant (critere 1). Les messages
+    dynamiques LDAP/SSO sont exemptes par squelette de message (critere 3). Les messages non resolus
+    statiquement (str(exc), exc.attribut, %, .format, variable) restent visibles via une liste d'attente
+    nominative plutot que d'etre ignores silencieusement (critere 2)."""
     occurrences = extraire_appels_a_message_hors_v1(DOSSIER_APP)
     manquants = []
-    for chemin, ligne, message, est_fstring in occurrences:
-        if (chemin, ligne) in EXCEPTIONS_LDAP_SSO_DYNAMIQUES or chemin in FICHIERS_EN_ATTENTE_SUIVI_REFUS:
+    for occ in occurrences:
+        if occ.chemin in FICHIERS_EN_ATTENTE_SUIVI_REFUS:
             continue
-        if est_fstring:
-            manquants.append(f"{chemin}:{ligne}: f-string non couverte par CODES ni par un MOTIFS")
+        if occ.squelette_fstring is not None and occ.squelette_fstring in EXCEPTIONS_LDAP_SSO_DYNAMIQUES:
             continue
-        if code_pour_message(message) is None:
-            manquants.append(f"{chemin}:{ligne}: {message!r}")
+        cle = (occ.chemin, occ.ligne)
+        if occ.raison_non_resolu is not None:
+            if cle not in MESSAGES_NON_LITTERAUX_EN_ATTENTE:
+                manquants.append(
+                    f"{occ.chemin}:{occ.ligne}: message non resolu statiquement ({occ.raison_non_resolu}), "
+                    "a ajouter a la liste d'attente ou a resoudre"
+                )
+            continue
+        if occ.est_fstring_non_couverte:
+            manquants.append(f"{occ.chemin}:{occ.ligne}: f-string non couverte par CODES ni par un MOTIFS")
+            continue
+        if code_pour_message(occ.message) is None and cle not in MESSAGES_NON_LITTERAUX_EN_ATTENTE:
+            manquants.append(f"{occ.chemin}:{occ.ligne}: {occ.message!r}")
     assert not manquants, "Messages Refus/HTTPException hors /v1 absents du registre :\n" + "\n".join(manquants)
+
+
+def test_ast_fstring_couverte_par_motif_nest_plus_signalee(tmp_path):
+    """Lot L16b2, critere 1 : une f-string dont un echantillon de valeurs correspond a un MOTIFS existant
+    (ex. lifecycle.py, "il reste N materiel(s) affecte(s)") n'est plus un angle mort de la couverture."""
+    fichier = tmp_path / "demo.py"
+    fichier.write_text(
+        "from fastapi import HTTPException\n"
+        "def f(n):\n"
+        "    raise HTTPException(409, f\"Impossible de cl\xf4turer : il reste {n} mat\xe9riel(s) affect\xe9(s)\")\n",
+        encoding="utf-8",
+    )
+    ligne, message, est_fstring, raison, squelette = extraire_appels_a_message(
+        fichier.read_text(encoding="utf-8"), fichier
+    )[0]
+    assert est_fstring is False
+    assert raison is None
+    assert code_pour_message(message) == "depart_cloture_materiel_restant"
+    assert squelette == "Impossible de cl\xf4turer : il reste {} mat\xe9riel(s) affect\xe9(s)"
+
+
+def test_ast_fstring_sans_motif_couvrant_reste_signalee(tmp_path):
+    """Une f-string dont aucun MOTIFS ne reconnait un echantillon reste signalee (pas de faux negatif)."""
+    fichier = tmp_path / "demo.py"
+    fichier.write_text(
+        "from fastapi import HTTPException\n"
+        "def f(x):\n"
+        "    raise HTTPException(400, f'Dynamique totalement inconnu {x}')\n",
+        encoding="utf-8",
+    )
+    _, message, est_fstring, raison, _ = extraire_appels_a_message(fichier.read_text(encoding="utf-8"), fichier)[0]
+    assert message is None
+    assert est_fstring is True
+    assert raison is None
+
+
+def test_ast_resout_constante_dun_autre_module_et_concatenation(tmp_path):
+    """Lot L16b2, critere 2 : module.CONSTANTE, from module import CONSTANTE et une concatenation de deux valeurs
+    resolvables sont suivies jusqu'au message, au lieu d'etre ignorees silencieusement."""
+    (tmp_path / "constantes.py").write_text("BASE = 'Valeur hors referentiel : '\n", encoding="utf-8")
+    fichier = tmp_path / "demo.py"
+    fichier.write_text(
+        "from fastapi import HTTPException\n"
+        "from . import constantes\n"
+        "from .constantes import BASE\n"
+        "def f():\n"
+        "    raise HTTPException(422, constantes.BASE + 'service')\n"
+        "def g():\n"
+        "    raise HTTPException(422, BASE + 'code_poste')\n",
+        encoding="utf-8",
+    )
+    resultats = extraire_appels_a_message(fichier.read_text(encoding="utf-8"), fichier)
+    assert [m for _, m, _, _, _ in resultats] == [
+        "Valeur hors referentiel : service",
+        "Valeur hors referentiel : code_poste",
+    ]
+
+
+def test_ast_liste_en_attente_les_messages_non_resolus_au_lieu_de_les_ignorer(tmp_path):
+    """Lot L16b2, critere 2 : str(exc), exc.attribut, %, .format et variable non resolue restent visibles avec
+    une raison, au lieu d'etre ignores sans bruit comme avant ce lot."""
+    fichier = tmp_path / "demo.py"
+    fichier.write_text(
+        "from fastapi import HTTPException\n"
+        "def f(exc):\n"
+        "    raise HTTPException(400, str(exc))\n"
+        "def g(exc):\n"
+        "    raise HTTPException(400, exc.motif)\n"
+        "def h(x):\n"
+        "    raise HTTPException(400, 'Erreur : %s' % x)\n"
+        "def i(x):\n"
+        "    raise HTTPException(400, 'Erreur : {}'.format(x))\n"
+        "def j(x):\n"
+        "    raise HTTPException(400, x)\n",
+        encoding="utf-8",
+    )
+    resultats = extraire_appels_a_message(fichier.read_text(encoding="utf-8"), fichier)
+    assert [m for _, m, _, _, _ in resultats] == [None] * 5
+    assert [r for _, _, _, r, _ in resultats] == [
+        "conversion str(...)",
+        "attribut dynamique (ex. exc.motif)",
+        "formatage %",
+        "methode .format",
+        "variable non resolue",
+    ]
 
 
 def test_coherence_codes_backend_et_dictionnaires_frontend():

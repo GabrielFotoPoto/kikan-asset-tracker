@@ -471,4 +471,30 @@ export default {
   "erreurs.code.nom_fichier_requis": "Nom de fichier requis",
   "erreurs.code.charte_depot_impossible": "Dépôt de la charte impossible",
   "erreurs.code.mail_destinataire_compte_requis": "Renseignez l'e-mail de votre compte (page Comptes) : l'e-mail de test part à cette adresse",
+
+  // Codes d'erreur serveur - suppressions et revues RGPD (lot L16d)
+  "erreurs.code.entite_ou_application_introuvable": "Entité ou application introuvable",
+  "erreurs.code.revue_aucun_acces_a_retirer": "Aucun accès à retirer",
+  "erreurs.code.revue_lot_retrait_trop_grand": "Trop d'accès dans ce lot",
+  "erreurs.code.revue_acces_restants_a_traiter": "Des accès restent à traiter : toutes les lignes doivent être décidées avant la clôture.",
+
+  // Codes d'erreur serveur - connecteurs, authentification, import, revues, webhooks (lot L16g)
+  "erreurs.code.connecteur_fichier_base64_invalide": "fichier : base64 invalide",
+  "erreurs.code.connecteur_fichier_vide": "fichier : vide",
+  "erreurs.code.import_fichier_trop_volumineux_api": "Fichier trop volumineux par l'API (limite dépassée)",
+  "erreurs.code.import_type_inconnu_api": "Type d'import inconnu (voir GET /v1/import/specs)",
+  "erreurs.code.glpi_adresse_serveur_requise": "Renseignez l'adresse du serveur GLPI à l'écran",
+  "erreurs.code.ldap_configuration_incomplete_env": "Configuration de l'annuaire LDAP incomplète : à compléter dans l'environnement",
+  "erreurs.code.sso_configuration_incomplete_env": "Configuration Microsoft 365 incomplète : à compléter dans l'environnement",
+  "erreurs.code.import_type_inconnu": "Type d'import inconnu",
+  "erreurs.code.import_csv_illisible": "Fichier CSV illisible",
+  "erreurs.code.import_trop_de_lignes": "Trop de lignes dans le fichier",
+  "erreurs.code.import_refuse_lignes_en_erreur": "Import refusé : des lignes sont en erreur. Corrigez le fichier puis relancez la simulation.",
+  "erreurs.code.jeton_droits_assistant_requis": "Ces droits exigent un jeton assistant avec validation humaine",
+  "erreurs.code.jeton_droits_outil_requis": "Ces droits exigent un jeton outil (jamais un assistant)",
+  "erreurs.code.jeton_assistant_mode_souple_interdit": "Mode souple impossible pour un assistant : une IA ne crée jamais de valeur de liste",
+  "erreurs.code.revue_periode_application_conflit_modification": "La période de cette application a été modifiée entre-temps : rechargez la page.",
+  "erreurs.code.webhook_envoi_desactive": "Envoi des événements désactivé",
+  "erreurs.code.webhook_un_test_par_minute": "Un test par minute au plus",
+  "erreurs.code.revue_rapport_indisponible": "Rapport momentanément indisponible",
 };

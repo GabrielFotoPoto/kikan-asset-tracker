@@ -15,12 +15,13 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Codes d'erreur de l'authentification et des comptes (issue #539, lot L15).
+"""Codes d'erreur de l'authentification et des comptes (issue #539, lots L15 et L16g).
 
 Couvre backend/app/auth.py et backend/app/routers/auth.py.
 Les reponses uniformes de connexion et de reinitialisation partagent un code unique
 pour ne jamais distinguer compte inconnu, mot de passe faux ou compte desactive.
 """
+import re
 
 CODES: dict[str, str] = {
     "Mot de passe trop long (72 octets maximum)": "mot_de_passe_trop_long",
@@ -63,3 +64,8 @@ CODES: dict[str, str] = {
     "Ce compte a été créé par Microsoft 365 : désactivez-le plutôt que de le délier": "compte_m365_non_deliable",
     "Ce compte n'est pas lié à Microsoft 365": "compte_non_lie_m365",
 }
+
+MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^Mot de passe trop long \(\d+ octets maximum\)$"), "mot_de_passe_trop_long"),
+    (re.compile(r"^Mot de passe trop court \(\d+ caractères minimum\)$"), "mot_de_passe_trop_court"),
+)
