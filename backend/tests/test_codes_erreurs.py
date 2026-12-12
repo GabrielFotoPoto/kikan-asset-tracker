@@ -97,7 +97,6 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     # jamais enregistrables sans risquer de faire fuiter cette valeur dans le code.
     ("confirmations.py", 863),  # dict MESSAGES[verdict.motif/code] : variable non resolue par l'AST
     ("echeance_api.py", 53),  # exc.message (Refus de echeance_regles), deja couvert par codes/renouvellements.py
-    ("exploitation_actions.py", 145),  # conversion str(exc.detail) - relai mail_admin.appliquer_config(verifier_hote=False), tous deja couverts
     ("lecture_minimisee.py", 46),  # message = parametre de la fonction, propre a chaque route appelante
     ("postes_api.py", 57),  # L24a : relais PosteConflit (messages dynamiques avec code/libelle/compteur de postes.py et postes_demandes.py, couverts par codes/postes.py)
     ("postes_api.py", 60),  # L24a : relais PosteInvalide/RefusPrevu/ValueError (messages dynamiques avec champ/taille/erreur de lecture, couverts par codes/postes.py)
