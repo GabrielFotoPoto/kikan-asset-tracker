@@ -80,7 +80,22 @@ def _reseaux(hebergement: str, entrees: list[str]) -> tuple[str, ...]:
         reseaux = jetons_reseau.analyser_reseaux(entrees)
         jetons_reseau.verifier_creation(hebergement, reseaux)
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from None
+        msg = str(exc)
+        if msg == "Réseau trop large : au plus un /16 en IPv4 et un /48 en IPv6":
+            raise HTTPException(422, "Réseau trop large : au plus un /16 en IPv4 et un /48 en IPv6") from None
+        if msg == "Au plus 20 adresses ou réseaux":
+            raise HTTPException(422, "Au plus 20 adresses ou réseaux") from None
+        if msg == "Hébergement inconnu":
+            raise HTTPException(422, "Hébergement inconnu") from None
+        if msg == "Un jeton local exige au moins une adresse IP ou un réseau (serveur d'IA de l'organisation)":
+            raise HTTPException(
+                422,
+                "Un jeton local exige au moins une adresse IP ou un réseau (serveur d'IA de l'organisation)",
+            ) from None
+        raise HTTPException(
+            422,
+            "Adresse IP ou réseau invalide (exemples : 10.0.0.12, 10.0.0.0/28, fd00::12)",
+        ) from None
     return reseaux
 
 
@@ -183,10 +198,11 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
     try:
         expire_le = jetons_duree.echeance(maintenant, data.jours)
     except jetons_duree.EcheanceInterdite:
-        raise HTTPException(422, jetons_duree.DUREE_HORS_BORNES) from None
+        raise HTTPException(422, "Durée de validité : 1 à 365 jours") from None
     bad = [d for d in data.droits if d not in DROITS]
     if bad:
-        raise HTTPException(422, "Droit inconnu : " + ", ".join(bad))
+        inconnus = ", ".join(bad)
+        raise HTTPException(422, f"Droit inconnu : {inconnus}")
     if data.portee_globale and data.entites:
         raise HTTPException(400, "Un jeton global n'a pas de liste d'entités")
     if not data.portee_globale:
