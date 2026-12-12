@@ -117,13 +117,7 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/glpi_admin.py", 82),  # glpi.url_problem -> _url_syntax_problem/netguard.probleme_hote : M2 (L25d1) revele que les 3 messages de _url_syntax_problem ne sont pas encore enregistres ; a enregistrer dans un lot L25d2/d3 (aucun code ajoute dans ce lot)
     ("routers/glpi_admin.py", 124),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
     ("routers/glpi_admin.py", 128),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
-    ("routers/lifecycle.py", 168),  # conversion str(SignatureImageError) : contenu de l'erreur de signature, pas un relais pur Refus/HTTPException (M1 ne s'applique pas)
     ("routers/mail_admin.py", 135),  # str(exc) MailError : detail reseau dynamique, admin informatique uniquement
-    ("routers/postes.py", 110),  # variable non resolue
-    ("routers/postes.py", 112),  # variable non resolue
-    ("routers/postes.py", 113),  # variable non resolue
-    ("routers/postes.py", 239),  # attribut dynamique (ex. exc.motif)
-    ("routers/users.py", 55),  # str(exc) PosteInvalide : message peut inclure la valeur saisie (code de poste)
 })
 
 # Fichiers des lots paralleles L24a a L24d (Gemini, en cours) : leurs entrees de MESSAGES_NON_LITTERAUX_EN_ATTENTE
@@ -159,13 +153,7 @@ CATEGORIES_EN_ATTENTE: dict[tuple[str, int], str] = {
     ("routers/glpi_admin.py", 82): "relais_non_suivi",
     ("routers/glpi_admin.py", 124): "reseau_tiers",
     ("routers/glpi_admin.py", 128): "reseau_tiers",
-    ("routers/lifecycle.py", 168): "relais_non_suivi",
     ("routers/mail_admin.py", 135): "reseau_tiers",
-    ("routers/postes.py", 110): "relais_non_suivi",
-    ("routers/postes.py", 112): "relais_non_suivi",
-    ("routers/postes.py", 113): "relais_non_suivi",
-    ("routers/postes.py", 239): "relais_non_suivi",
-    ("routers/users.py", 55): "valeur_saisie",
 }
 
 

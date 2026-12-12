@@ -20,6 +20,8 @@
 Ajout, modification (libelle, alias, activation), changement de code avec apercu du nombre de salaries concernes.
 Jamais de suppression. Chaque ecriture est tracee dans le journal d'audit (codes et champs, jamais de nom de salarie).
 """
+import re
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, select
@@ -103,14 +105,118 @@ class RefusIn(BaseModel):
     commentaire: str | None = Field(default=None, max_length=_TEXTE)
 
 
-def _erreur(exc: Exception) -> HTTPException:
-    """Refus a renvoyer : le motif d'un refus prevu, un message neutre pour toute autre exception (detail au journal)."""
-    motif = postes.motif_affichable(exc)
+def _statut_refus(exc: Exception) -> int:
+    """Statut HTTP du refus : 403 (demande interdite), 429 (plafond de demandes), 409 (conflit), 422 sinon."""
     if isinstance(exc, postes_demandes.DemandeInterdite):
-        return HTTPException(403, motif)
+        return 403
     if isinstance(exc, postes_demandes.TropDeDemandes):
-        return HTTPException(429, motif)
-    return HTTPException(409 if isinstance(exc, postes.PosteConflit) else 422, motif)
+        return 429
+    return 409 if isinstance(exc, postes.PosteConflit) else 422
+
+
+def _erreur(exc: Exception) -> HTTPException:
+    """Refus a renvoyer : le motif d'un refus prevu, un message neutre pour toute autre exception (detail au journal).
+
+    Chaque motif possible est relaye par un texte litteral, ou par une f-string reconnue par un MOTIFS du registre
+    des codes d'erreur : l'analyse statique (issue #539, lot L25d3) prouve ainsi que chaque refus a un code stable,
+    sans relayer une valeur non controlee. Un motif absent de cette liste serait remplace par le message neutre :
+    le test tests/test_codes_erreurs_l25d3.py compare cette liste aux motifs leves par postes.py et
+    postes_demandes.py, et echoue si l'un manque.
+    """
+    motif = postes.motif_affichable(exc)
+    statut = _statut_refus(exc)
+    if motif == "Libellé : texte attendu":
+        return HTTPException(statut, "Libellé : texte attendu")
+    if motif == "Libellé : caractères de contrôle refusés":
+        return HTTPException(statut, "Libellé : caractères de contrôle refusés")
+    if motif == "Libellé : obligatoire":
+        return HTTPException(statut, "Libellé : obligatoire")
+    if motif == "Libellé : 100 caractères maximum":
+        return HTTPException(statut, "Libellé : 100 caractères maximum")
+    if motif == "Code : texte attendu":
+        return HTTPException(statut, "Code : texte attendu")
+    if motif == "Code : caractères de contrôle refusés":
+        return HTTPException(statut, "Code : caractères de contrôle refusés")
+    if motif == "Code : obligatoire":
+        return HTTPException(statut, "Code : obligatoire")
+    if motif == "Code : 30 caractères maximum":
+        return HTTPException(statut, "Code : 30 caractères maximum")
+    if motif == "Alias : texte attendu":
+        return HTTPException(statut, "Alias : texte attendu")
+    if motif == "Alias : caractères de contrôle refusés":
+        return HTTPException(statut, "Alias : caractères de contrôle refusés")
+    if motif == "Alias : obligatoire":
+        return HTTPException(statut, "Alias : obligatoire")
+    if motif == "Alias : 50 caractères maximum":
+        return HTTPException(statut, "Alias : 50 caractères maximum")
+    if motif == "Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus":
+        return HTTPException(statut, "Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus")
+    if motif == "Alias : liste attendue":
+        return HTTPException(statut, "Alias : liste attendue")
+    if motif == "Alias : 20 au plus":
+        return HTTPException(statut, "Alias : 20 au plus")
+    if motif == "Code impossible à proposer depuis ce libellé : saisissez-le":
+        return HTTPException(statut, "Code impossible à proposer depuis ce libellé : saisissez-le")
+    if motif == "Le nouveau code est identique au code actuel":
+        return HTTPException(statut, "Le nouveau code est identique au code actuel")
+    if motif == "Poste inconnu ou désactivé : choisissez un poste de la liste (Paramétrage > Postes)":
+        return HTTPException(statut, "Poste inconnu ou désactivé : choisissez un poste de la liste (Paramétrage > Postes)")
+    if motif == "Fichier mal transmis (base64 invalide)":
+        return HTTPException(statut, "Fichier mal transmis (base64 invalide)")
+    if motif == "Fichier trop gros : 400000 octets au plus":
+        return HTTPException(statut, "Fichier trop gros : 400000 octets au plus")
+    if motif == "Fichier vide":
+        return HTTPException(statut, "Fichier vide")
+    if motif == "Fichier trop gros : 200000 caractères au plus":
+        return HTTPException(statut, "Fichier trop gros : 200000 caractères au plus")
+    if motif == "En-tête attendue : code;libelle;alias":
+        return HTTPException(statut, "En-tête attendue : code;libelle;alias")
+    if motif == "Trop de lignes : 1000 au plus":
+        return HTTPException(statut, "Trop de lignes : 1000 au plus")
+    if motif == "Motif : texte attendu":
+        return HTTPException(statut, "Motif : texte attendu")
+    if motif == "Motif : caractères de contrôle refusés":
+        return HTTPException(statut, "Motif : caractères de contrôle refusés")
+    if motif == "Motif : 200 caractères maximum":
+        return HTTPException(statut, "Motif : 200 caractères maximum")
+    if motif == "Commentaire : texte attendu":
+        return HTTPException(statut, "Commentaire : texte attendu")
+    if motif == "Commentaire : caractères de contrôle refusés":
+        return HTTPException(statut, "Commentaire : caractères de contrôle refusés")
+    if motif == "Commentaire : 200 caractères maximum":
+        return HTTPException(statut, "Commentaire : 200 caractères maximum")
+    if motif == "Trop de demandes en attente : attendez leur traitement avant d'en faire une autre":
+        return HTTPException(statut, "Trop de demandes en attente : attendez leur traitement avant d'en faire une autre")
+    if motif == "Une demande est déjà en attente pour ce libellé":
+        return HTTPException(statut, "Une demande est déjà en attente pour ce libellé")
+    if motif == "Demande déjà traitée":
+        return HTTPException(statut, "Demande déjà traitée")
+    if motif == "Vous ne pouvez pas traiter votre propre demande (y compris celle d'un jeton que vous avez créé ou délégué) : un autre compte informatique doit le faire":
+        return HTTPException(statut, "Vous ne pouvez pas traiter votre propre demande (y compris celle d'un jeton que vous avez créé ou délégué) : un autre compte informatique doit le faire")
+    if motif == "Confirmation requise : indiquez le nombre de salariés annonce par l'aperçu":
+        return HTTPException(statut, "Confirmation requise : indiquez le nombre de salariés annonce par l'aperçu")
+
+    correspondance = re.fullmatch(r"Code déjà utilisé par le poste ([A-Z0-9-]+)", motif)
+    if correspondance:
+        return HTTPException(statut, f"Code déjà utilisé par le poste {correspondance.group(1)}")
+
+    correspondance = re.fullmatch(r'"([^"\n]+)" est déjà porté par le poste ([A-Z0-9-]+)', motif)
+    if correspondance:
+        return HTTPException(statut, f'"{correspondance.group(1)}" est déjà porté par le poste {correspondance.group(2)}')
+
+    correspondance = re.fullmatch(r"Le nombre de salariés concernés a changé \((\d+)\) : confirmez de nouveau", motif)
+    if correspondance:
+        return HTTPException(statut, f"Le nombre de salariés concernés a changé ({correspondance.group(1)}) : confirmez de nouveau")
+
+    correspondance = re.fullmatch(r"Fichier illisible : ([^\n]+)", motif)
+    if correspondance:
+        return HTTPException(statut, f"Fichier illisible : {correspondance.group(1)}")
+
+    correspondance = re.fullmatch(r"Ce poste existe déjà : ([^\n]+) \(([A-Z0-9-]+)\)", motif)
+    if correspondance:
+        return HTTPException(statut, f"Ce poste existe déjà : {correspondance.group(1)} ({correspondance.group(2)})")
+
+    return HTTPException(statut, postes.MOTIF_INATTENDU)
 
 
 def _poste(session: Session, poste_id: int) -> Poste:
@@ -236,7 +342,7 @@ def importer(data: ImportIn, session: Session = Depends(get_session), account: A
             raise HTTPException(409, "Le fichier a changé depuis la simulation : simulez de nouveau")
         rapport = postes.importer(session, texte, data.simulation)
     except postes.PosteInvalide as exc:
-        raise HTTPException(422, exc.motif) from exc
+        raise _erreur(exc) from exc
     if encodage:
         rapport["encodage"] = encodage
         mention = mention_encodage(encodage)

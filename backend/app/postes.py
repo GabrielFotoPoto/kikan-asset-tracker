@@ -49,6 +49,7 @@ MAX_ALIAS = 50
 MAX_NB_ALIAS = 20
 MOTIF_CODE = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,29}$")
 MOTIF_INATTENDU = "Refus inattendu : consultez le journal du serveur"
+MOTIF_POSTE_INCONNU = "Poste inconnu ou désactivé : choisissez un poste de la liste (Paramétrage > Postes)"
 
 log = logging.getLogger("kikan.postes")
 
@@ -258,7 +259,7 @@ def code_saisi(session: Session, valeur, actuel: str | None) -> str | None:
         return actuel
     poste = resoudre(session, valeur)
     if poste is None:
-        raise PosteInvalide("Poste inconnu ou désactivé : choisissez un poste de la liste (Paramétrage > Postes)")
+        raise PosteInvalide(MOTIF_POSTE_INCONNU)
     return poste.code
 
 
