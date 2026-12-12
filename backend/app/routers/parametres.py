@@ -30,12 +30,12 @@ from sqlalchemy import func, update
 from sqlmodel import Session, select
 
 from .. import acces_remise, charte, horloge, horodatage, pdf_template, signature_image, signing
-from ..audit import audit
+from ..audit import audit, ecrire_dans_session
 from ..auth import get_current_account, require_roles
 from ..catalogs import MAX_NAME, homonyme
 from ..db import get_session
 from ..filestore import active_name
-from ..langue import CLE_LANGUE, LangueIn
+from ..langue import LangueIn, ecrire_langue
 from .branding import ICON_KEY
 from ..models import Account, Asset, AssetType, Besoin, BesoinCategorie, CoutRemplacement, Service, Setting, User, utcnow
 from ..pdfgen import build_receipt
@@ -379,9 +379,10 @@ def delete_icone(session: Session = Depends(get_session), account: Account = Dep
 @router.put("/langue")
 def set_langue(data: LangueIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
     """Langue de toute l'instance (fr ou en), lue sans session par GET /branding. Valeur hors liste blanche : 422."""
-    _set_setting(session, CLE_LANGUE, data.langue)
+    ecrire_langue(session, data.langue)
+    ecrire_dans_session(session, account.username, "parametrage", target="parametres/langue",
+                        detail=f"langue de l'instance : {data.langue}")
     session.commit()
-    audit(account.username, "parametrage", target="parametres/langue", detail=f"langue de l'instance : {data.langue}")
     return {"langue": data.langue}
 
 
