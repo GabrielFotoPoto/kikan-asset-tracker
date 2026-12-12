@@ -77,7 +77,7 @@ def _sanitizer_logo(image: str) -> tuple[bytes, dict]:
             raise arrivees.Refus(
                 422, f"Dimensions trop grandes (maximum {pdf_template.MAX_W} x {pdf_template.MAX_H} pixels)"
             ) from exc
-        raise
+        raise arrivees.Refus(422, "Image illisible") from exc  # fallback 422 sans exposer str(exc)
 
 
 def _verifier_ecriture_charte(profil: str) -> None:

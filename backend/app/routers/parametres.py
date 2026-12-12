@@ -360,7 +360,7 @@ def _sanitizer_logo(image: str) -> tuple[bytes, dict]:
             raise HTTPException(
                 400, f"Dimensions trop grandes (maximum {pdf_template.MAX_W} x {pdf_template.MAX_H} pixels)"
             ) from exc
-        raise
+        raise HTTPException(400, "Image illisible") from exc  # fallback 400 sans exposer str(exc)
 
 
 @router.post("/pdf/logo")

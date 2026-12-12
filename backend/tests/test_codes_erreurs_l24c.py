@@ -247,3 +247,40 @@ def test_refus_perimetre_corps_et_statut_hors_v1_vs_v1():
     statut_mv1, _, corps_mv1 = _appeler_asgi(test_app, "/v1/demo/mail")
     assert statut_mv1 == 409
     assert json.loads(corps_mv1) == {"detail": "Nom de serveur invalide"}
+
+
+def test_logo_error_inconnu_garde_statut_et_masque_details():
+    """GIVEN un LogoError au message inconnu WHEN on depose le logo THEN statut 422/400 conserve, message generique code et sans str(exc)."""
+    os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
+    from app import apparence_chartes_api, arrivees, pdf_template
+    from app.main import http_exception_handler
+    from app.routers import parametres
+
+    secret_interne = "erreur PIL interne non repertoriee"
+    with patch.object(pdf_template, "sanitize_logo", side_effect=pdf_template.LogoError(secret_interne)):
+        with pytest.raises(arrivees.Refus) as exc_api:
+            apparence_chartes_api._sanitizer_logo("x")
+        assert exc_api.value.code == 422
+        assert exc_api.value.message == "Image illisible"
+        assert code_pour_message(exc_api.value.message) == "logo_illisible"
+        assert secret_interne not in exc_api.value.message
+
+        with pytest.raises(HTTPException) as exc_web:
+            parametres._sanitizer_logo("x")
+        assert exc_web.value.status_code == 400
+        assert exc_web.value.detail == "Image illisible"
+        assert code_pour_message(exc_web.value.detail) == "logo_illisible"
+        assert secret_interne not in exc_web.value.detail
+
+        test_app = FastAPI()
+        test_app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+
+        @test_app.get("/demo/logo-inconnu")
+        def route_logo_inconnu():
+            parametres._sanitizer_logo("x")
+
+        statut, _, corps = _appeler_asgi(test_app, "/demo/logo-inconnu")
+        assert statut == 400
+        assert json.loads(corps) == {"detail": "Image illisible", "code": "logo_illisible"}
+        assert secret_interne.encode() not in corps
+
