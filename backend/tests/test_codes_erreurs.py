@@ -51,21 +51,9 @@ RACINE_DEPOT = Path(__file__).resolve().parents[2]
 DOSSIER_APP = Path(__file__).resolve().parents[1] / "app"
 CLE_CODE_JS = re.compile(r'"erreurs\.code\.([a-z][a-z0-9_]*)"\s*:')
 
-# Liste justifiee des fichiers non encore migres (lots L15, L16 et L17 de #539).
+# Liste justifiee des fichiers non encore migres (lots L16 et L17 de #539).
 # Chaque lot retire ses fichiers en meme temps qu'il ajoute ses modules dans backend/app/codes/.
 FICHIERS_EN_ATTENTE_LOTS: dict[str, str] = {
-    # Lot L15 : authentification, droits, RGPD
-    "apitoken.py": "Lot L15 (#539)",
-    "auth.py": "Lot L15 (#539)",
-    "confirmations.py": "Lot L15 (#539)",
-    "purge.py": "Lot L15 (#539)",
-    "routers/auth.py": "Lot L15 (#539)",
-    "routers/confirmations.py": "Lot L15 (#539)",
-    "routers/ldap_admin.py": "Lot L15 (#539)",
-    "routers/rgpd.py": "Lot L15 (#539)",
-    "routers/sso.py": "Lot L15 (#539)",
-    "routers/users.py": "Lot L15 (#539)",
-    "scope.py": "Lot L15 (#539)",
     # Lot L16 : materiel, personnes, postes
     "besoins_regles.py": "Lot L16 (#539)",
     "routers/applications.py": "Lot L16 (#539)",
