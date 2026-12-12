@@ -99,11 +99,7 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("apparence_chartes_api.py", 226),  # L16h3 : str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
     ("apparence_chartes_api.py", 375),  # L16h3 : str(CharteError) - tous les messages charte.py et docx_convert.py couverts dans codes/policies.py
     ("comptes_entites_actions.py", 57),  # L24a : relais HTTPException multi-sources de entites_ui.valeurs_creation (403/400/404/409, couverts a la source)
-    ("connecteurs_actions.py", 82),  # str(exc.detail) sur 413 (import_trop_de_lignes deja enregistre)
-    ("connecteurs_actions.py", 83),  # parametre message_neutre (GLPI_INJOIGNABLE / FICHIER_REFUSE enregistres)
-    ("connecteurs_actions.py", 179),  # str(exc.detail) relayant glpi_admin.appliquer_config (codes deja enregistres)
-    ("connecteurs_actions.py", 271),  # constante webhooks_api.ENVOI_DESACTIVE deja enregistree
-    ("connecteurs_actions.py", 274),  # constante webhooks_api.UN_TEST_PAR_MINUTE deja enregistree
+
     # L16h5 (#539) : les entrees ci-dessous (fichiers hors des lots L16h1 a L16h4) ont ete revues une a une.
     # Celles deja couvertes par un code existant (registre atteint via une fonction ou un attribut d'exception
     # que l'AST ne traverse pas) le signalent ; les autres restent des messages reseau ou une valeur saisie,
@@ -128,12 +124,6 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/glpi_admin.py", 82),  # glpi.url_problem -> netguard.probleme_hote, deja couvert par codes/commun.py
     ("routers/glpi_admin.py", 124),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
     ("routers/glpi_admin.py", 128),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
-    ("routers/import_data.py", 552),  # str(exc) relayant xlsx_io.XlsxError (codes import_xlsx_* enregistres)
-    ("routers/import_data.py", 569),  # concatenation dynamique couverte par MOTIFS (import_colonnes_obligatoires_absentes)
-    ("routers/import_data.py", 652),  # concatenation dynamique couverte par MOTIFS (import_annulation_elements_utilises)
-    ("routers/integrations.py", 83),  # str(exc) relayant jetons_reseau.ValueError (codes jeton_* enregistres)
-    ("routers/integrations.py", 186),  # constante jetons_duree.DUREE_HORS_BORNES enregistree
-    ("routers/integrations.py", 189),  # concatenation dynamique couverte par MOTIFS (jeton_droit_inconnu)
     ("routers/lifecycle.py", 113),  # attribut dynamique (ex. exc.motif)
     ("routers/lifecycle.py", 168),  # conversion str(...)
     ("routers/lifecycle.py", 261),  # attribut dynamique (ex. exc.motif)

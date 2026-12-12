@@ -219,7 +219,7 @@ show("recherche : un salarie d'une autre entite reste invisible (0 ligne)", s ==
 s, lq = j("POST", RECHERCHE, {"q": "ZZRVtrois"}, token=RHB)
 show("recherche : le meme terme trouve la ligne dans le perimetre de RH B", s == 200 and lq["total"] == 1, (s, lq))
 s, lq = j("POST", RECHERCHE, {"q": "ZZRVdeux"}, token=RH0)
-show("recherche : RH sans perimetre ne voit aucune ligne", s == 200 and lq["total"] == 0, (s, lq))
+show("recherche : RH sans perimetre : revue introuvable (404, #595)", s == 404, (s, lq))
 s, lq = j("POST", RECHERCHE, {"q": "ZZRVdeux"}, token=LECA)
 show("recherche : le role lecture cherche dans son perimetre (POST de lecture, sans garde d'ecriture)", s == 200 and lq["total"] == 1, (s, lq))
 s, lq = j("POST", RECHERCHE, {"q": "ZZRVdeux", "decision": "a_traiter", "limit": 1, "offset": 0}, token=RHA)
@@ -330,6 +330,17 @@ s, _ = j("POST", f"/revues/{RID}/decisions", {"ids": [byk[("ZZRV-a2", "ZZRV-ERP"
 show("plus de decision apres la cloture (409)", s == 409, s)
 s, _ = j("POST", f"/revues/{RID}/cloturer")
 show("double cloture refusee (409)", s == 409, s)
+print("== Neutralite 404 : revue cloturee hors perimetre (#595) ==")
+ABSENTE = 2147483647
+DEC = {"ids": [byk[("ZZRV-a2", "ZZRV-ERP")]], "decision": "a_retirer"}
+for libelle, chemin, corps in [("decision", "decisions", DEC), ("recherche des lignes", "lignes/recherche", {})]:
+    s1, r1 = j("POST", f"/revues/{RID}/{chemin}", corps, RH0)
+    s2, r2 = j("POST", f"/revues/{ABSENTE}/{chemin}", corps, RH0)
+    show(f"RH hors perimetre, revue cloturee : {libelle} -> 404 identique a une revue absente", s1 == 404 and (s1, r1) == (s2, r2), (s1, s2, r1, r2))
+s, _ = j("POST", f"/revues/{RID}/decisions", DEC, RHB)
+show("RH B (une ligne dans la revue), revue cloturee : decision -> 409 inchange", s == 409, s)
+s, r = j("POST", f"/revues/{RID}/lignes/recherche", {}, RHA)
+show("RH A, revue cloturee : recherche des lignes -> 200 inchange", s == 200 and r["total"] == 4, s)
 s, one = j("GET", f"/revues/{RID}")
 show("revue cloturee : statut, cloturee par, rapport", one["statut"] == "cloturee" and one["rapport"] is True and one["cloture_par"], one)
 s, an = j("GET", "/revues/anomalies")
