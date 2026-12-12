@@ -430,4 +430,10 @@ export default {
   "erreurs.code.rgpd_conservation_stats_inferieure": "The retention period for ticket statistics cannot be shorter than for closed tickets",
   "erreurs.code.rgpd_audit_conservation_illimitee": "Audit log retention is unlimited (0): no purge possible",
   "erreurs.code.rgpd_quarantaine_non_restaurable": "Quarantined attachments cannot be restored",
+
+  // L16d
+  "erreurs.code.entite_ou_application_introuvable": "Entity or application not found",
+  "erreurs.code.revue_aucun_acces_a_retirer": "No access to remove",
+  "erreurs.code.revue_lot_retrait_trop_grand": "Too many access items in this batch",
+  "erreurs.code.revue_acces_restants_a_traiter": "Some access items still need review: all rows must be decided before closing.",
 };

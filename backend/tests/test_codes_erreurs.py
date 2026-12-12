@@ -81,7 +81,7 @@ EXCEPTIONS_LDAP_SSO_DYNAMIQUES: frozenset[tuple[str, int]] = frozenset({
 # Chaque lot retire ses fichiers de cette liste en meme temps qu'il ajoute ses codes.
 FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset({
     "arrivees.py", "besoins_api.py", "remise_api.py", "remise_service.py", "comptes_entites_actions.py",
-    "postes_api.py", "suppressions_api.py", "revues_rgpd_actions.py", "revue_acces.py", "tickets.py",
+    "postes_api.py", "revues_rgpd_actions.py", "revue_acces.py", "tickets.py",
     "tickets_securite_api.py", "attachments.py", "routers/assignments.py", "routers/besoins.py",
     "parametrage_service.py", "connecteurs_actions.py", "apparence_chartes_api.py", "exploitation_actions.py",
     "routers/parametres.py", "routers/policies.py", "routers/webhooks_api.py", "rules.py", "auth.py",

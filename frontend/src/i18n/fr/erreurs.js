@@ -430,4 +430,10 @@ export default {
   "erreurs.code.rgpd_conservation_stats_inferieure": "La durée de conservation des statistiques de tickets ne peut pas être inférieure à celle des tickets clos",
   "erreurs.code.rgpd_audit_conservation_illimitee": "La conservation du journal d'audit est illimitée (0) : aucune purge possible",
   "erreurs.code.rgpd_quarantaine_non_restaurable": "Les pièces jointes en quarantaine ne peuvent pas être restaurées",
+
+  // L16d
+  "erreurs.code.entite_ou_application_introuvable": "Entité ou application introuvable",
+  "erreurs.code.revue_aucun_acces_a_retirer": "Aucun accès à retirer",
+  "erreurs.code.revue_lot_retrait_trop_grand": "Trop d'accès dans ce lot",
+  "erreurs.code.revue_acces_restants_a_traiter": "Des accès restent à traiter : toutes les lignes doivent être décidées avant la clôture.",
 };
