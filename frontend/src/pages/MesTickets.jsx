@@ -27,7 +27,8 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { CRITICITE_TICKET_LABELS, compter, formaterDateHeure } from "../format.js";
+import { CRITICITE_TICKET_LABELS, formaterDateHeure } from "../format.js";
+import { t, tn } from "../i18n.js";
 import { identifiantMateriel, materielPreselectionne, nomMateriel } from "../support.js";
 import { grouperParType } from "../ticketsMateriel.js";
 
@@ -52,8 +53,8 @@ export default function MesTickets() {
 
   const load = useCallback(async () => {
     try {
-      const [t, n, m] = await Promise.all([api.get("/tickets"), api.get("/tickets/natures"), api.get("/mon-espace/materiel")]);
-      setItems(t.items || []);
+      const [liste, n, m] = await Promise.all([api.get("/tickets"), api.get("/tickets/natures"), api.get("/mon-espace/materiel")]);
+      setItems(liste.items || []);
       setNatures(n || []);
       setMateriel(m || []);
     } catch (e) {
@@ -113,77 +114,77 @@ export default function MesTickets() {
 
   const colonnes = [
     {
-      cle: "objet", titre: "Objet", rendu: (t) => (
+      cle: "objet", titre: t("tickets.portail.colonne.objet"), rendu: (tk) => (
         <div className="k-pile k-serre">
-          <Link to={`/mes-tickets/${t.id}`}><strong>{t.titre}</strong></Link>
-          <span className="muted">{t.nature_libelle}</span>
+          <Link to={`/mes-tickets/${tk.id}`}><strong>{tk.titre}</strong></Link>
+          <span className="muted">{tk.nature_libelle}</span>
         </div>
       ),
     },
-    { cle: "reference", titre: "Référence", rendu: (t) => <span className="k-id">{t.reference}</span> },
+    { cle: "reference", titre: t("tickets.portail.colonne.reference"), rendu: (tk) => <span className="k-id">{tk.reference}</span> },
     {
-      cle: "statut", titre: "Statut", rendu: (t) => (
+      cle: "statut", titre: t("tickets.portail.colonne.statut"), rendu: (tk) => (
         <span className="k-badges">
-          <BadgeStatut domaine="ticket" code={t.statut} />
-          {t.signalement_securite && <BadgeStatut ton="info">Signalement de sécurité pris en compte</BadgeStatut>}
+          <BadgeStatut domaine="ticket" code={tk.statut} />
+          {tk.signalement_securite && <BadgeStatut ton="info">{t("tickets.portail.badge_signalement")}</BadgeStatut>}
         </span>
       ),
     },
-    { cle: "maj", titre: "Dernière mise à jour", rendu: (t) => <span className="chiffres">{formaterDateHeure(t.maj_publique_le)}</span> },
+    { cle: "maj", titre: t("tickets.portail.colonne.maj"), rendu: (tk) => <span className="chiffres">{formaterDateHeure(tk.maj_publique_le)}</span> },
   ];
 
   return (
     <div>
       <div className="k-entete-page">
-        <h1>Mes tickets</h1>
-        <Bouton variante="principal" onClick={() => ouvrir()}>Ouvrir un ticket…</Bouton>
+        <h1>{t("tickets.portail.titre")}</h1>
+        <Bouton variante="principal" onClick={() => ouvrir()}>{t("tickets.portail.ouvrir_bouton")}</Bouton>
       </div>
       <Feedback err={err} />
 
       <section className="card" aria-labelledby="titre-mes-tickets">
         <div className="k-entete-liste">
-          <h2 id="titre-mes-tickets">Vos demandes</h2>
-          {items && items.length > 0 && <p className="muted">{compter(items.length, "ticket")}</p>}
+          <h2 id="titre-mes-tickets">{t("tickets.portail.section_titre")}</h2>
+          {items && items.length > 0 && <p className="muted">{tn("tickets.liste.compteur", items.length)}</p>}
         </div>
-        {items === null ? <Loading label="Chargement de vos tickets" />
-          : items.length === 0 ? <Empty title="Vous n'avez aucun ticket pour le moment" hint="Ouvrez un ticket pour signaler un problème ou faire une demande à l'informatique." />
-          : <Tableau legende="Mes tickets" legendeMasquee colonnes={colonnes} lignes={items} empilable onOuvrir={(t) => navigate(`/mes-tickets/${t.id}`)} />}
+        {items === null ? <Loading label={t("tickets.portail.chargement")} />
+          : items.length === 0 ? <Empty title={t("tickets.portail.vide_titre")} hint={t("tickets.portail.vide_aide")} />
+          : <Tableau legende={t("tickets.portail.titre")} legendeMasquee colonnes={colonnes} lignes={items} empilable onOuvrir={(tk) => navigate(`/mes-tickets/${tk.id}`)} />}
       </section>
 
-      <Feuille ouverte={feuilleOuverte} onFermer={fermer} titre="Ouvrir un ticket">
+      <Feuille ouverte={feuilleOuverte} onFermer={fermer} titre={t("tickets.portail.feuille_titre")}>
         <form className="k-formulaire k-grille-form" onSubmit={envoyer}>
-          <p className="k-aide k-pleine">Ne saisissez jamais de mot de passe ni de donnée personnelle non nécessaire.</p>
-          <Champ libelle="Nature de la demande" element="select" value={form.nature_code} onChange={choisirNature} required>
-            <option value="">Choisir…</option>
+          <p className="k-aide k-pleine">{t("tickets.portail.feuille_aide")}</p>
+          <Champ libelle={t("tickets.portail.champ_nature")} element="select" value={form.nature_code} onChange={choisirNature} required>
+            <option value="">{t("tickets.liste.choisir")}</option>
             {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
           </Champ>
-          <Champ libelle="Urgence ressentie" element="select" value={form.criticite} onChange={set("criticite")}>
+          <Champ libelle={t("tickets.portail.champ_urgence")} element="select" value={form.criticite} onChange={set("criticite")}>
             {Object.entries(CRITICITE_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Champ>
-          <Champ libelle="Matériel concerné" aide="Parmi le matériel qui vous est affecté." element="select" className="k-pleine"
+          <Champ libelle={t("tickets.portail.champ_materiel")} aide={t("tickets.portail.champ_materiel_aide")} element="select" className="k-pleine"
                  value={form.asset_id} onChange={set("asset_id")}>
-            <option value="">Aucun matériel en particulier</option>
+            <option value="">{t("tickets.portail.materiel_aucun")}</option>
             {grouperParType(materiel).map((g) => (
               <optgroup key={g.type} label={g.type}>
                 {g.actifs.map((a) => <option key={a.id} value={a.id}>{a.type} - {nomMateriel(a)} ({identifiantMateriel(a)})</option>)}
               </optgroup>
             ))}
           </Champ>
-          <Champ libelle="Objet" className="k-pleine" value={form.titre} onChange={set("titre")} maxLength={200} required />
-          <Champ libelle="Description" element="textarea" rows={3} className="k-pleine" value={form.description} onChange={set("description")} maxLength={5000} />
+          <Champ libelle={t("tickets.portail.champ_objet")} className="k-pleine" value={form.titre} onChange={set("titre")} maxLength={200} required />
+          <Champ libelle={t("tickets.portail.champ_description")} element="textarea" rows={3} className="k-pleine" value={form.description} onChange={set("description")} maxLength={5000} />
           <label className="k-case k-pleine">
             <input type="checkbox" checked={form.signaler_securite} onChange={(e) => setForm((f) => ({ ...f, signaler_securite: e.target.checked }))} />
-            Cela concerne un événement de sécurité (hameçonnage, perte ou vol, accès suspect…)
+            {t("tickets.portail.case_securite")}
           </label>
           {form.signaler_securite && (
             <p className="k-encadre attention k-pleine">
-              En cas d'urgence (perte ou vol immédiat, suspicion de compromission), appelez directement l'astreinte informatique. Ne collez aucun mot de passe.
+              {t("tickets.portail.urgence_securite")}
             </p>
           )}
           {errFeuille && <p className="k-msg-erreur k-pleine" role="alert">{`! ${errFeuille}`}</p>}
           <div className="k-rangee fin k-pleine">
-            <Bouton onClick={fermer}>Annuler</Bouton>
-            <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>Envoyer le ticket</Bouton>
+            <Bouton onClick={fermer}>{t("commun.annuler")}</Bouton>
+            <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>{t("tickets.portail.envoyer_ticket")}</Bouton>
           </div>
         </form>
       </Feuille>

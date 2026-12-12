@@ -32,15 +32,11 @@ import { useDialogueSuppression } from "../components/charte/DialogueSuppression
 import Segmente from "../components/charte/Segmente.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, formaterDateHeure, libelleCanalTicket, libelleCriticiteTicket, libelleSecuriteTicket } from "../format.js";
+import { t } from "../i18n.js";
 import {
-  MESSAGE_SUSPICION_ECARTEE, actionsSecurite, descriptionSuspicion, estCampagne, estFinal, etatSuspicion, formatDuree, messageNiveauSecurite,
-  messageTransition, peutEcarterSuspicion, securiteActive, texteDelai72h, libelleMails, transitionsTicket, versSaisieLocale,
+  actionsSecurite, descriptionSuspicion, estCampagne, estFinal, etatSuspicion, formatDuree, messageNiveauSecurite,
+  messageSuspicionEcartee, messageTransition, peutEcarterSuspicion, securiteActive, texteDelai72h, libelleMails, transitionsTicket, versSaisieLocale,
 } from "../support.js";
-
-const SOUS_CATEGORIES = [
-  ["phishing", "Phishing"], ["perte_vol_materiel", "Perte / vol de matériel"], ["malware", "Malware"],
-  ["acces_non_autorise", "Accès non autorisé"], ["fuite_donnees", "Fuite de données"], ["autre", "Autre"],
-];
 
 const DOSSIER_VIDE = {
   sous_categorie: "", violation_donnees_potentielle: false, date_decouverte_violation: "", notification_dpo_le: "",
@@ -86,17 +82,17 @@ export default function TicketDetail() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [t, n, sec] = await Promise.all([
+      const [tk, n, sec] = await Promise.all([
         api.get(`/tickets/${id}`),
         api.get("/tickets/natures?inclure_inactives=true"),
         api.get(`/tickets/${id}/securite`),
       ]);
-      setTicket(t);
-      setNatures((n || []).filter((x) => x.actif || x.code === t.nature_code));
+      setTicket(tk);
+      setNatures((n || []).filter((x) => x.actif || x.code === tk.nature_code));
       const avecDossier = sec && sec.dossier !== null;
       setSecurite(avecDossier ? sec : null);
       if (avecDossier) setDossier(dossierDepuis(sec));
-      const images = (t.pieces_jointes || []).filter((p) => p.mime_type.startsWith("image/"));
+      const images = (tk.pieces_jointes || []).filter((p) => p.mime_type.startsWith("image/"));
       const map = {};
       await Promise.all(images.map(async (p) => {
         try { map[p.id] = await fetchDataUrl(`/tickets/${id}/pieces-jointes/${p.id}`); } catch { /* vignette facultative */ }
@@ -136,29 +132,29 @@ export default function TicketDetail() {
 
   const transition = async (a) => {
     if (a.confirmer && !(await confirmer({
-      title: "Annuler ce ticket ?", message: "Un ticket annulé ne peut plus être modifié.", confirmLabel: "Annuler le ticket", danger: true,
+      title: t("tickets.detail.confirm_annuler_titre"), message: t("tickets.detail.confirm_annuler_message"), confirmLabel: t("tickets.detail.confirm_annuler_bouton"), danger: true,
     }))) return;
     await agir(() => api.post(`/tickets/${id}/statut`, { statut: a.statut }), messageTransition(a.statut), { compteurs: true });
   };
 
-  const qualifier = (patch) => agir(() => api.put(`/tickets/${id}`, patch), "Ticket mis à jour.");
+  const qualifier = (patch) => agir(() => api.put(`/tickets/${id}`, patch), t("tickets.detail.msg_mis_a_jour"));
 
   const changerNiveau = (niveau) =>
     agir(() => api.post(`/tickets/${id}/securite/niveau`, { niveau_securite: niveau }), messageNiveauSecurite(niveau), { compteurs: true });
 
   const ecarterSuspicion = async () => {
     if (!(await confirmer({
-      title: `Écarter la suspicion « ${etatSuspicion(ticket).libelle} » ?`,
-      message: <>Ticket <span className="k-id">{ticket.reference}</span>. La suspicion est retirée et le ticket quitte « Sécurité à qualifier ».</>,
+      title: t("tickets.detail.confirm_ecarter_titre", { libelle: etatSuspicion(ticket).libelle }),
+      message: <>{t("tickets.detail.confirm_ecarter_prefixe")} <span className="k-id">{ticket.reference}</span>{t("tickets.detail.confirm_ecarter_suite")}</>,
       details: (
         <ul className="k-liste-puces">
-          <li>L'analyse du mail ne la reposera pas, même pour les prochains mails de la même campagne.</li>
-          <li>L'action est enregistrée au journal d'audit.</li>
+          <li>{t("tickets.detail.confirm_ecarter_detail_1")}</li>
+          <li>{t("tickets.detail.confirm_ecarter_detail_2")}</li>
         </ul>
       ),
-      confirmLabel: "Écarter la suspicion",
+      confirmLabel: t("tickets.detail.ecarter_suspicion"),
     }))) return;
-    const ok = await agir(() => api.del(`/tickets/${id}/securite/suspicion`), MESSAGE_SUSPICION_ECARTEE, { compteurs: true });
+    const ok = await agir(() => api.del(`/tickets/${id}/securite/suspicion`), messageSuspicionEcartee(), { compteurs: true });
     if (ok) setFocusApresEcartement(true);
   };
 
@@ -166,7 +162,7 @@ export default function TicketDetail() {
     e.preventDefault();
     if (!contenu.trim()) return;
     const ok = await agir(() => api.post(`/tickets/${id}/commentaires`, { contenu, interne }),
-      interne ? "Note interne ajoutée." : "Réponse publique publiée.");
+      interne ? t("tickets.detail.msg_note_ajoutee") : t("tickets.detail.msg_reponse_publiee"));
     if (ok) setContenu("");
   };
 
@@ -177,13 +173,13 @@ export default function TicketDetail() {
     setEnvoi(true);
     const fd = new FormData();
     fd.append("file", fichier);
-    await agir(() => postForm(`/tickets/${id}/pieces-jointes`, fd), "Pièce jointe ajoutée.");
+    await agir(() => postForm(`/tickets/${id}/pieces-jointes`, fd), t("tickets.detail.msg_pj_ajoutee"));
     setEnvoi(false);
   };
 
   const supprimerPiece = async (pj) => {
-    if (!(await supprimer({ quoi: "cette pièce jointe", elements: [{ cle: pj.id, libelle: pj.display_name }] }))) return;
-    await agir(() => api.del(`/tickets/${id}/pieces-jointes/${pj.id}`), "Pièce jointe supprimée.");
+    if (!(await supprimer({ quoi: t("tickets.detail.supprimer_pj_quoi"), elements: [{ cle: pj.id, libelle: pj.display_name }] }))) return;
+    await agir(() => api.del(`/tickets/${id}/pieces-jointes/${pj.id}`), t("tickets.detail.msg_pj_supprimee"));
   };
 
   const sauverDossier = (e) => {
@@ -197,16 +193,16 @@ export default function TicketDetail() {
       confine_le: versIso(dossier.confine_le),
       cause_racine: dossier.cause_racine || null,
       actions_correctives: dossier.actions_correctives || null,
-    }), "Dossier sécurité enregistré.");
+    }), t("tickets.detail.msg_dossier_enregistre"));
   };
 
-  if (loading && !ticket) return <Loading label="Chargement du ticket" />;
+  if (loading && !ticket) return <Loading label={t("tickets.detail.chargement")} />;
   if (!ticket) {
     return (
       <div>
-        <h1>Ticket introuvable</h1>
+        <h1>{t("tickets.detail.introuvable")}</h1>
         <Feedback err={err} />
-        <Link to="/tickets">Retour aux tickets</Link>
+        <Link to="/tickets">{t("tickets.detail.retour")}</Link>
       </div>
     );
   }
@@ -215,20 +211,28 @@ export default function TicketDetail() {
   const transitions = transitionsTicket(ticket.statut);
   const suspicion = etatSuspicion(ticket);
   const champ = (cle) => (e) => setDossier({ ...dossier, [cle]: e.target.value });
+  const sousCategories = [
+    ["phishing", t("tickets.detail.sc_phishing")],
+    ["perte_vol_materiel", t("tickets.detail.sc_perte_vol")],
+    ["malware", t("tickets.detail.sc_malware")],
+    ["acces_non_autorise", t("tickets.detail.sc_acces_non_autorise")],
+    ["fuite_donnees", t("tickets.detail.sc_fuite_donnees")],
+    ["autre", t("tickets.detail.sc_autre")],
+  ];
 
   return (
     <div>
       <EnteteTicket
         ticket={ticket}
-        retour={{ vers: "/tickets", texte: "Retour aux tickets" }}
+        retour={{ vers: "/tickets", texte: t("tickets.detail.retour") }}
         badges={<>
           <BadgeStatut domaine="ticket" code={ticket.statut} />
-          <BadgeStatut domaine="ticket_criticite" code={ticket.criticite}>Criticité : {libelleCriticiteTicket(ticket.criticite)}</BadgeStatut>
+          <BadgeStatut domaine="ticket_criticite" code={ticket.criticite}>{t("tickets.detail.badge_criticite", { valeur: libelleCriticiteTicket(ticket.criticite) })}</BadgeStatut>
           <BadgeSuspicion ticket={ticket} />
           {ticket.niveau_securite !== "aucun" && (
-            <BadgeStatut domaine="ticket_securite" code={ticket.niveau_securite}>Sécurité : {libelleSecuriteTicket(ticket.niveau_securite)}</BadgeStatut>
+            <BadgeStatut domaine="ticket_securite" code={ticket.niveau_securite}>{t("tickets.detail.badge_securite", { valeur: libelleSecuriteTicket(ticket.niveau_securite) })}</BadgeStatut>
           )}
-          <BadgeStatut>Canal : {libelleCanalTicket(ticket.canal)}</BadgeStatut>
+          <BadgeStatut>{t("tickets.detail.badge_canal", { valeur: libelleCanalTicket(ticket.canal) })}</BadgeStatut>
         </>}
         actions={transitions.length > 0 && (
           <div className="k-rangee">
@@ -242,22 +246,22 @@ export default function TicketDetail() {
 
       {!ticket.demandeur_verifie && (
         <p className="k-encadre attention k-encadre-ticket">
-          <span><strong>Expéditeur non vérifié :</strong> ce ticket provient d'un canal externe ({libelleCanalTicket(ticket.canal)}).</span>
-          {!clos && <Bouton petit onClick={() => qualifier({ demandeur_verifie: true })}>Confirmer le demandeur</Bouton>}
+          <span><strong>{t("tickets.detail.expediteur_non_verifie_titre")}</strong> {t("tickets.detail.expediteur_non_verifie_texte", { canal: libelleCanalTicket(ticket.canal) })}</span>
+          {!clos && <Bouton petit onClick={() => qualifier({ demandeur_verifie: true })}>{t("tickets.detail.confirmer_demandeur")}</Bouton>}
         </p>
       )}
 
       {estCampagne(ticket) && (
         <section className="k-encadre k-encadre-ticket" aria-labelledby="titre-campagne">
           <div className="k-pile k-serre">
-            <h2 id="titre-campagne" className="k-titre-encadre">Campagne : {libelleMails(ticket.nb_mails)} regroupés dans ce ticket</h2>
+            <h2 id="titre-campagne" className="k-titre-encadre">{t("tickets.detail.campagne_titre", { mails: libelleMails(ticket.nb_mails) })}</h2>
             <dl className="k-liste-def">
-              <dt>Premier mail</dt><dd>{formaterDateHeure(ticket.cree_le)}</dd>
-              <dt>Regroupement</dt><dd>Fenêtre et seuil réglés dans Paramétrage, onglet Tickets. Les mails suivants n'ont pas de ticket propre : chacun laisse une note interne.</dd>
-              <dt>Après la résolution</dt><dd>Un nouveau mail identique ouvre un nouveau ticket.</dd>
-              <dt>Sécurité</dt><dd>Une campagne compte pour 1 dans « Sécurité à qualifier », quel que soit le nombre de mails.</dd>
+              <dt>{t("tickets.detail.campagne_premier_mail")}</dt><dd>{formaterDateHeure(ticket.cree_le)}</dd>
+              <dt>{t("tickets.detail.campagne_regroupement")}</dt><dd>{t("tickets.detail.campagne_regroupement_texte")}</dd>
+              <dt>{t("tickets.detail.campagne_apres_resolution")}</dt><dd>{t("tickets.detail.campagne_apres_resolution_texte")}</dd>
+              <dt>{t("tickets.detail.campagne_securite")}</dt><dd>{t("tickets.detail.campagne_securite_texte")}</dd>
             </dl>
-            <p className="k-aide">Le regroupement ne change ni la nature, ni la criticité, ni le niveau de sécurité de ce ticket.</p>
+            <p className="k-aide">{t("tickets.detail.campagne_aide")}</p>
           </div>
         </section>
       )}
@@ -265,23 +269,23 @@ export default function TicketDetail() {
       <div className="k-fiche-ticket">
         <div className="k-pile">
           <section className="card" aria-labelledby="titre-description">
-            <h2 id="titre-description">Description</h2>
-            <p className="k-message-texte">{ticket.description || <span className="muted">Aucune description.</span>}</p>
+            <h2 id="titre-description">{t("tickets.detail.description_titre")}</h2>
+            <p className="k-message-texte">{ticket.description || <span className="muted">{t("tickets.detail.description_vide")}</span>}</p>
           </section>
 
           <section className="card" aria-labelledby="titre-echanges">
-            <h2 id="titre-echanges">Échanges et notes internes</h2>
-            <ListeMessages commentaires={ticket.commentaires} vide="Aucun commentaire pour le moment." avecMention />
+            <h2 id="titre-echanges">{t("tickets.detail.echanges_titre")}</h2>
+            <ListeMessages commentaires={ticket.commentaires} vide={t("tickets.detail.echanges_vide")} avecMention />
             {!clos && (
               <form className="k-pile k-compositeur" onSubmit={publier}>
-                <Segmente libelle="Type de message" valeur={interne ? "interne" : "public"} onChange={(v) => setInterne(v === "interne")}
-                          options={[["public", "Réponse publique"], ["interne", "Note interne IT"]]} />
-                <Champ element="textarea" rows={4} libelle={interne ? "Note interne" : "Réponse publique"} value={contenu}
+                <Segmente libelle={t("tickets.detail.type_message")} valeur={interne ? "interne" : "public"} onChange={(v) => setInterne(v === "interne")}
+                          options={[["public", t("tickets.detail.reponse_publique")], ["interne", t("tickets.detail.note_interne_it")]]} />
+                <Champ element="textarea" rows={4} libelle={interne ? t("tickets.detail.note_interne") : t("tickets.detail.reponse_publique")} value={contenu}
                        onChange={(e) => setContenu(e.target.value)} maxLength={4000} required
-                       aide={interne ? "Invisible du salarié, aucun e-mail envoyé." : "Texte brut, visible du salarié."} />
+                       aide={interne ? t("tickets.detail.aide_interne") : t("tickets.detail.aide_public")} />
                 <div className="k-rangee fin">
                   <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée">
-                    {interne ? "Enregistrer la note interne" : "Publier la réponse"}
+                    {interne ? t("tickets.detail.enregistrer_note") : t("tickets.detail.publier_reponse")}
                   </Bouton>
                 </div>
               </form>
@@ -291,21 +295,21 @@ export default function TicketDetail() {
 
         <div className="k-pile">
           <section className="card" aria-labelledby="titre-informations">
-            <h2 id="titre-informations">Informations et qualification</h2>
+            <h2 id="titre-informations">{t("tickets.detail.informations_titre")}</h2>
             <dl className="k-liste-def">
-              <dt>Salarié</dt><dd>{ticket.user_nom || "Interne IT"}</dd>
-              <dt>Entité</dt><dd>{ticket.entite_nom || "-"}</dd>
-              <dt>Matériel</dt><dd>{ticket.materiel_modele ? `${ticket.materiel_marque || ""} ${ticket.materiel_modele}`.trim() : "-"}</dd>
-              <dt>Assigné à</dt><dd>{ticket.assigne_a ? <span className="k-id">{ticket.assigne_a}</span> : "-"}</dd>
-              <dt>MTTA</dt><dd className="chiffres">{formatDuree(ticket.mtta_sec)}</dd>
-              <dt>MTTR net</dt><dd className="chiffres">{formatDuree(ticket.mttr_sec)}</dd>
+              <dt>{t("tickets.detail.info_salarie")}</dt><dd>{ticket.user_nom || t("tickets.liste.interne_it")}</dd>
+              <dt>{t("tickets.detail.info_entite")}</dt><dd>{ticket.entite_nom || "-"}</dd>
+              <dt>{t("tickets.detail.info_materiel")}</dt><dd>{ticket.materiel_modele ? `${ticket.materiel_marque || ""} ${ticket.materiel_modele}`.trim() : "-"}</dd>
+              <dt>{t("tickets.detail.info_assigne")}</dt><dd>{ticket.assigne_a ? <span className="k-id">{ticket.assigne_a}</span> : "-"}</dd>
+              <dt>{t("tickets.detail.info_mtta")}</dt><dd className="chiffres">{formatDuree(ticket.mtta_sec)}</dd>
+              <dt>{t("tickets.detail.info_mttr")}</dt><dd className="chiffres">{formatDuree(ticket.mttr_sec)}</dd>
             </dl>
             {!clos && (
               <div className="k-pile k-qualification">
-                <Champ libelle="Nature" element="select" value={ticket.nature_code} onChange={(e) => qualifier({ nature_code: e.target.value })}>
+                <Champ libelle={t("tickets.liste.filtre_nature")} element="select" value={ticket.nature_code} onChange={(e) => qualifier({ nature_code: e.target.value })}>
                   {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
                 </Champ>
-                <Champ libelle="Criticité qualifiée" element="select" value={ticket.criticite} onChange={(e) => qualifier({ criticite: e.target.value })}>
+                <Champ libelle={t("tickets.detail.champ_criticite_qualifiee")} element="select" value={ticket.criticite} onChange={(e) => qualifier({ criticite: e.target.value })}>
                   {Object.entries(CRITICITE_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </Champ>
               </div>
@@ -314,21 +318,21 @@ export default function TicketDetail() {
 
           <section className={securiteActive(ticket.niveau_securite) ? "card k-pile k-carte-alerte" : "card k-pile"} aria-labelledby="titre-securite">
             <div className="k-entete-liste">
-              <h2 id="titre-securite">Sécurité et dossier d'investigation</h2>
-              <BadgeStatut domaine="ticket_securite" code={ticket.niveau_securite}>Niveau : {libelleSecuriteTicket(ticket.niveau_securite)}</BadgeStatut>
+              <h2 id="titre-securite">{t("tickets.detail.securite_titre")}</h2>
+              <BadgeStatut domaine="ticket_securite" code={ticket.niveau_securite}>{t("tickets.detail.badge_niveau", { valeur: libelleSecuriteTicket(ticket.niveau_securite) })}</BadgeStatut>
             </div>
-            <p className="k-aide">Réservé à l'informatique.</p>
+            <p className="k-aide">{t("tickets.detail.reserve_it")}</p>
             {suspicion && (
               <section className={suspicion.etat === "posee" ? "k-encadre attention" : "k-encadre neutre"} aria-labelledby="titre-suspicion">
                 <div className="k-texte-encadre">
                   <h3 id="titre-suspicion" ref={titreSuspicion} tabIndex={-1} className="k-titre-encadre k-avec-icone">
                     <IconeSuspicion ecartee={suspicion.etat === "ecartee"} />
-                    {suspicion.etat === "posee" ? `Suspicion : ${suspicion.libelle}` : "Suspicion écartée"}
+                    {suspicion.etat === "posee" ? t("tickets.detail.suspicion_titre", { libelle: suspicion.libelle }) : t("tickets.detail.suspicion_ecartee")}
                   </h3>
                   <p>{descriptionSuspicion(ticket)}</p>
                 </div>
                 {peutEcarterSuspicion(ticket) && (
-                  <Bouton petit aria-describedby="titre-suspicion" onClick={ecarterSuspicion}>Écarter la suspicion</Bouton>
+                  <Bouton petit aria-describedby="titre-suspicion" onClick={ecarterSuspicion}>{t("tickets.detail.ecarter_suspicion")}</Bouton>
                 )}
               </section>
             )}
@@ -341,39 +345,39 @@ export default function TicketDetail() {
             )}
             {securite && (
               <form className="k-pile" onSubmit={sauverDossier}>
-                <Champ libelle="Sous-catégorie" element="select" value={dossier.sous_categorie} onChange={champ("sous_categorie")}>
-                  <option value="">Non précisée</option>
-                  {SOUS_CATEGORIES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                <Champ libelle={t("tickets.detail.sous_categorie")} element="select" value={dossier.sous_categorie} onChange={champ("sous_categorie")}>
+                  <option value="">{t("tickets.detail.non_precisee")}</option>
+                  {sousCategories.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </Champ>
-                <Champ libelle="Confinement terminé le" type="datetime-local" value={dossier.confine_le} onChange={champ("confine_le")} />
+                <Champ libelle={t("tickets.detail.confinement")} type="datetime-local" value={dossier.confine_le} onChange={champ("confine_le")} />
                 <label className="k-case">
                   <input type="checkbox" checked={dossier.violation_donnees_potentielle}
                          onChange={(e) => setDossier({ ...dossier, violation_donnees_potentielle: e.target.checked })} />
-                  Violation potentielle de données personnelles (suivi du délai de 72 h, RGPD art. 33)
+                  {t("tickets.detail.violation_case")}
                 </label>
                 {dossier.violation_donnees_potentielle && (
                   <>
                     {securite.date_decouverte_violation && (
                       <p className="k-encadre attention">
-                        <span><strong>Suivi RGPD art. 33 (72 h) :</strong> {texteDelai72h(securite.date_decouverte_violation)}</span>
+                        <span><strong>{t("tickets.detail.suivi_rgpd_prefixe")}</strong> {texteDelai72h(securite.date_decouverte_violation)}</span>
                       </p>
                     )}
-                    <Champ libelle="Date de découverte de la violation" aide="Obligatoire." type="datetime-local" required
+                    <Champ libelle={t("tickets.detail.date_decouverte")} aide={t("tickets.detail.obligatoire")} type="datetime-local" required
                            value={dossier.date_decouverte_violation} onChange={champ("date_decouverte_violation")} />
-                    <Champ libelle="Notification au DPO le" type="datetime-local" value={dossier.notification_dpo_le} onChange={champ("notification_dpo_le")} />
-                    <Champ libelle="Notification CNIL requise" element="select" value={dossier.notification_cnil_requise} onChange={champ("notification_cnil_requise")}>
-                      <option value="a_evaluer">À évaluer (bloque la clôture)</option>
-                      <option value="oui">Oui</option>
-                      <option value="non">Non</option>
+                    <Champ libelle={t("tickets.detail.notification_dpo")} type="datetime-local" value={dossier.notification_dpo_le} onChange={champ("notification_dpo_le")} />
+                    <Champ libelle={t("tickets.detail.notification_cnil")} element="select" value={dossier.notification_cnil_requise} onChange={champ("notification_cnil_requise")}>
+                      <option value="a_evaluer">{t("tickets.detail.cnil_a_evaluer")}</option>
+                      <option value="oui">{t("commun.oui")}</option>
+                      <option value="non">{t("commun.non")}</option>
                     </Champ>
                   </>
                 )}
-                <Champ libelle="Cause racine" element="textarea" rows={2} aide="Rédigez sans nommer aucune personne."
+                <Champ libelle={t("tickets.detail.cause_racine")} element="textarea" rows={2} aide={t("tickets.detail.aide_sans_nom")}
                        value={dossier.cause_racine} onChange={champ("cause_racine")} maxLength={3000} />
-                <Champ libelle="Actions correctives" element="textarea" rows={2} aide="Rédigez sans nommer aucune personne."
+                <Champ libelle={t("tickets.detail.actions_correctives")} element="textarea" rows={2} aide={t("tickets.detail.aide_sans_nom")}
                        value={dossier.actions_correctives} onChange={champ("actions_correctives")} maxLength={3000} />
                 <div className="k-rangee fin">
-                  <Bouton variante="principal" type="submit">Enregistrer le dossier sécurité</Bouton>
+                  <Bouton variante="principal" type="submit">{t("tickets.detail.enregistrer_dossier")}</Bouton>
                 </div>
               </form>
             )}
@@ -381,7 +385,7 @@ export default function TicketDetail() {
 
           <CartePiecesJointes
             ticket={ticket} vignettes={vignettes} envoi={envoi} onDeposer={deposer}
-            aide="Formats autorisés : PNG, JPEG, WEBP (réencodés sans métadonnées EXIF), PDF, TXT, LOG."
+            aide={t("tickets.detail.aide_pj")}
             onTelecharger={(pj) => downloadFile(`/tickets/${id}/pieces-jointes/${pj.id}`, pj.display_name).catch((e) => setErr(errorText(e)))}
             onSupprimer={clos ? undefined : supprimerPiece}
           />
