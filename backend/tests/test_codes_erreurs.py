@@ -62,12 +62,7 @@ FICHIERS_EN_ATTENTE_LOTS: dict[str, str] = {
 # jamais saisis par un utilisateur final, jamais dans le registre (lot L16b, #539).
 # Exemption par squelette de message (lot L16b2) plutot que par numero de ligne (fragile face aux 5 lots
 # paralleles qui modifient ces memes fichiers) : "{}" represente chaque valeur dynamique de la f-string.
-EXCEPTIONS_LDAP_SSO_DYNAMIQUES: frozenset[str] = frozenset({
-    "Hote LDAP refus\xe9 ({}) : {}",
-    "Annuaire LDAP injoignable ou refus\xe9 ({})",
-    "Microsoft injoignable ou configuration refus\xe9e ({} : {})",
-    "Test impossible ({})",
-})
+EXCEPTIONS_LDAP_SSO_DYNAMIQUES: frozenset[str] = frozenset()
 
 # Fichiers ou le test etendu (suivi de Refus/RefusDeRole et f-strings, lot L16b) trouve des trous : 146 messages
 # repartis sur 29 fichiers, trop pour une seule PR lisible. Decoupage propose (lots suivants de l'issue #539) :
@@ -115,7 +110,6 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("confirmations.py", 863),  # dict MESSAGES[verdict.motif/code] : variable non resolue par l'AST
     ("echeance_api.py", 53),  # exc.message (Refus de echeance_regles), deja couvert par codes/renouvellements.py
     ("exploitation_actions.py", 145),  # conversion str(exc.detail) - relai mail_admin.appliquer_config(verifier_hote=False), tous deja couverts
-    ("ldap_auth.py", 281),  # "..." + ", ".join(summary["manque"]) : liste dynamique, admin LDAP uniquement
     ("lecture_minimisee.py", 46),  # message = parametre de la fonction, propre a chaque route appelante
     ("parametrage_service.py", 341),  # L16h3 : conversion str(exc.detail) - relai tickets.valider_code_nature / nettoyer_texte, tous deja couverts
     ("postes_api.py", 42),  # L16h1 : refus_admin()[1] (subscript) - 2 messages 403 enregistres (droits_insuffisants)
@@ -163,8 +157,6 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/postes.py", 113),  # variable non resolue
     ("routers/postes.py", 239),  # attribut dynamique (ex. exc.motif)
     ("routers/renouvellements.py", 127),  # exc.message (Refus de echeance_regles), deja couvert par codes/renouvellements.py
-    ("routers/sso.py", 422),  # concatenation partielle (valeur dynamique)
-    ("routers/sso.py", 447),  # concatenation partielle (valeur dynamique)
     ("routers/user_apps.py", 87),  # exc.message (Refus de acces_regles), deja couvert par codes/user_apps.py
     ("routers/user_apps.py", 100),  # exc.message (Refus de acces_regles), deja couvert par codes/user_apps.py
     ("routers/users.py", 55),  # str(exc) PosteInvalide : message peut inclure la valeur saisie (code de poste)
