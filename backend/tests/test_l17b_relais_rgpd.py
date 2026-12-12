@@ -95,7 +95,7 @@ def _extraire_messages_exception(chemin: Path, nom_exc: str, fonctions: set[str]
         if isinstance(noeud, ast.Name) and noeud.id in constantes:
             return constantes[noeud.id]
         if isinstance(noeud, ast.Attribute) and noeud.attr == "REVUE_LANCEMENT_EN_COURS":
-            return "Un lancement de revue est déjà en cours : réessayez dans quelques instants"
+            return "Un lancement de revue est d\xe9j\xe0 en cours : r\xe9essayez dans quelques instants"
         if isinstance(noeud, ast.BinOp) and isinstance(noeud.op, ast.Add):
             return _resoudre(noeud.left) + _resoudre(noeud.right)
         if isinstance(noeud, ast.JoinedStr):
@@ -160,7 +160,7 @@ def test_refus_revues_couvre_tous_les_http_exception_sources_et_echoue_ferme():
     )
     assert messages
     for msg in messages:
-        statut_source = 404 if "introuvable" in msg.lower() else (400 if "Aucun accès actif" in msg else 409)
+        statut_source = 404 if "introuvable" in msg.lower() else (400 if "Aucun acc\xe8s actif" in msg else 409)
         refus = revues_rgpd_actions._refus(HTTPException(statut_source, msg))
         assert refus.code == (409 if statut_source in (400, 409) else statut_source)
         assert refus.message == msg
@@ -199,12 +199,12 @@ def test_situation_conservation_relaye_les_4_refus_et_echoue_ferme(monkeypatch):
     with pytest.raises(Refus) as exc_info:
         revues_rgpd_actions._situation_conservation(None, {"mois": 24})
     assert exc_info.value.code == 422
-    assert exc_info.value.message == "Durée refusée"
+    assert exc_info.value.message == "Dur\xe9e refus\xe9e"
     assert code_pour_message(exc_info.value.message) == "rgpd_conservation_duree_refusee"
 
 
 def test_appliquer_conservation_relaye_stats_inferieure_et_echoue_ferme(monkeypatch):
-    msg_stats = "La durée de conservation des statistiques de tickets ne peut pas être inférieure à celle des tickets clos"
+    msg_stats = "La dur\xe9e de conservation des statistiques de tickets ne peut pas \xeatre inf\xe9rieure \xe0 celle des tickets clos"
     monkeypatch.setattr(
         revues_rgpd_actions.rgpd_ui,
         "appliquer_retention",
@@ -220,7 +220,7 @@ def test_appliquer_conservation_relaye_stats_inferieure_et_echoue_ferme(monkeypa
     with pytest.raises(Refus) as exc_info:
         revues_rgpd_actions._appliquer_conservation(None, {"mois": -1})
     assert exc_info.value.code == 422
-    assert exc_info.value.message == "Durée refusée"
+    assert exc_info.value.message == "Dur\xe9e refus\xe9e"
     assert code_pour_message(exc_info.value.message) == "rgpd_conservation_duree_refusee"
 
     # HTTPException inattendu -> fermeture par defaut sans fuite
@@ -232,7 +232,7 @@ def test_appliquer_conservation_relaye_stats_inferieure_et_echoue_ferme(monkeypa
     with pytest.raises(Refus) as exc_info:
         revues_rgpd_actions._appliquer_conservation(None, {"mois": 12})
     assert exc_info.value.code == 422
-    assert exc_info.value.message == "Durée refusée"
+    assert exc_info.value.message == "Dur\xe9e refus\xe9e"
 
 
 def test_suppressions_api_relais_salarie_et_materiel(monkeypatch):
@@ -245,7 +245,7 @@ def test_suppressions_api_relais_salarie_et_materiel(monkeypatch):
     with pytest.raises(Refus) as exc_info:
         suppressions_api._preparer_salarie(fake_session, {"user_id": 1}, scope_ko)
     assert exc_info.value.code == 404
-    assert exc_info.value.message == "Salarié introuvable"
+    assert exc_info.value.message == "Salari\xe9 introuvable"
 
     # 409 salarie utilise
     monkeypatch.setattr(suppressions_api.users_ui, "_usages_user", lambda _s, _uid: {"remises": 2})
@@ -253,9 +253,9 @@ def test_suppressions_api_relais_salarie_et_materiel(monkeypatch):
         suppressions_api._preparer_salarie(fake_session, {"user_id": 1}, scope_ok)
     assert exc_info.value.code == 409
     assert exc_info.value.message == (
-        "Suppression impossible : ce salarié est utilisé(e) par 2 remises. "
-        "Un salarié avec historique se conserve (statut sorti via la page Sorties) ; "
-        "son effacement définitif relève de la purge RGPD."
+        "Suppression impossible : ce salari\xe9 est utilis\xe9(e) par 2 remises. "
+        "Un salari\xe9 avec historique se conserve (statut sorti via la page Sorties) ; "
+        "son effacement d\xe9finitif rel\xe8ve de la purge RGPD."
     )
     assert code_pour_message(exc_info.value.message) == "suppression_salarie_utilise"
 
@@ -272,13 +272,13 @@ def test_suppressions_api_relais_salarie_et_materiel(monkeypatch):
     with pytest.raises(Refus) as exc_info:
         suppressions_api._preparer_materiel(SimpleNamespace(get=lambda _m, _id: asset_nr), {"asset_id": 2}, scope_ok)
     assert exc_info.value.code == 409
-    assert exc_info.value.message == "Non restitué : conservé dans l'inventaire"
+    assert exc_info.value.message == "Non restitu\xe9 : conserv\xe9 dans l'inventaire"
     assert code_pour_message(exc_info.value.message) == "suppression_materiel_non_restitue_conserve"
 
     with pytest.raises(Refus) as exc_info:
         suppressions_api._preparer_materiel(SimpleNamespace(get=lambda _m, _id: asset_ok), {"asset_id": 3}, scope_ok)
     assert exc_info.value.code == 409
-    assert exc_info.value.message == "Déjà remis : passez-le au statut réformé"
+    assert exc_info.value.message == "D\xe9j\xe0 remis : passez-le au statut r\xe9form\xe9"
     assert code_pour_message(exc_info.value.message) == "suppression_materiel_deja_remis_reformer"
 
 
@@ -321,11 +321,11 @@ def test_refus_403_et_404_policies_identiques_hors_champ_code():
     st_403, corps_403 = _appeler_asgi(test_app, "/policies-403", method="POST")
     assert st_403 == 403
     assert corps_403 == {
-        "detail": "Une portée globale est requise pour déposer une charte globale",
+        "detail": "Une port\xe9e globale est requise pour d\xe9poser une charte globale",
         "code": "charte_globale_depot_portee_requise",
     }
 
     st_abs, corps_abs = _appeler_asgi(test_app, "/policies-404-absent", method="POST")
     st_hp, corps_hp = _appeler_asgi(test_app, "/policies-404-hors-perimetre", method="POST")
     assert st_abs == st_hp == 404
-    assert corps_abs == corps_hp == {"detail": "Entité introuvable", "code": "entite_introuvable"}
+    assert corps_abs == corps_hp == {"detail": "Entit\xe9 introuvable", "code": "entite_introuvable"}
