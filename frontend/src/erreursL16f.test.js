@@ -30,10 +30,10 @@ const exCode = (detail, code) => new Error(JSON.stringify({ detail, code }));
 test("L16f : en francais le detail reste identique octet pour octet ; en anglais chaque code L16f est traduit (en-GB)", () => {
   const cas = [
     ["Déjà présent : DEMO-TYPE", "element_deja_present", /item already exists/i],
-    ["Délai de clôture auto hors bornes (0 à 365 jours)", "ticket_cloture_auto_hors_bornes", /auto-closure delay.*out of range/i],
-    ["Délai cible 'haute' hors bornes (1 à 720 h)", "ticket_delai_cible_hors_bornes", /target response time.*1 to 720 h/i],
-    ["Taille max PJ hors bornes (1 à 50 Mio)", "pj_taille_max_hors_bornes", /maximum attachment size.*out of range/i],
-    ["Plafond global PJ hors bornes (100 à 102400 Mio)", "pj_plafond_global_hors_bornes", /global attachment storage limit.*out of range/i],
+    ["Délai de clôture auto hors bornes (0 à 365 jours)", "ticket_cloture_auto_hors_bornes", /automatic closure delay.*out of range/i],
+    ["Délai cible 'haute' hors bornes (1 à 720 h)", "ticket_delai_cible_hors_bornes", /target time.*out of range/i],
+    ["Taille max PJ hors bornes (1 à 50 Mio)", "ticket_pj_taille_max_hors_bornes", /maximum attachment size.*out of range/i],
+    ["Plafond global PJ hors bornes (100 à 102400 Mio)", "ticket_pj_plafond_global_hors_bornes", /overall attachment storage limit.*out of range/i],
     ["Langue inconnue : fr ou en", "langue_inconnue", /unknown language: fr or en/i],
     ["Champ titre trop long (maximum 120 caractères)", "modele_pdf_champ_trop_long", /PDF template field.*too long/i],
     ["Charte inaccessible sur le stockage : indisponible", "charte_stockage_inaccessible", /policy unavailable in storage/i],

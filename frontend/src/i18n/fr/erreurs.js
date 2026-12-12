@@ -431,12 +431,36 @@ export default {
   "erreurs.code.rgpd_audit_conservation_illimitee": "La conservation du journal d'audit est illimitée (0) : aucune purge possible",
   "erreurs.code.rgpd_quarantaine_non_restaurable": "Les pièces jointes en quarantaine ne peuvent pas être restaurées",
 
-  // L16f
+  // Codes d'erreur serveur - tickets, pièces jointes et affectations (lot L16e)
+  "erreurs.code.piece_jointe_image_invalide": "Image invalide ou refusée",
+  "erreurs.code.piece_jointe_trop_volumineuse": "Fichier trop volumineux",
+  "erreurs.code.piece_jointe_format_interdit": "Format de fichier interdit",
+  "erreurs.code.piece_jointe_trop_volumineuse_apres_traitement": "Fichier trop volumineux après traitement",
+  "erreurs.code.piece_jointe_quota_atteint": "Quota de pièces jointes atteint pour cet élément",
+  "erreurs.code.champ_obligatoire": "Un champ obligatoire est vide",
+  "erreurs.code.champ_trop_long": "Un champ dépasse la longueur maximale autorisée",
+  "erreurs.code.ticket_campagne_fenetre_hors_bornes": "La fenêtre de regroupement de campagne est hors bornes (0 pour désactiver)",
+  "erreurs.code.ticket_campagne_seuil_hors_bornes": "Le seuil de regroupement de campagne est hors bornes",
+  "erreurs.code.ticket_cloture_auto_hors_bornes": "Le délai de clôture automatique est hors bornes",
+  "erreurs.code.ticket_delai_cible_hors_bornes": "Le délai cible d'une criticité est hors bornes",
+  "erreurs.code.ticket_pj_taille_max_hors_bornes": "La taille maximale des pièces jointes est hors bornes",
+  "erreurs.code.ticket_pj_plafond_global_hors_bornes": "Le plafond global des pièces jointes est hors bornes",
+  "erreurs.code.ticket_transition_interdite": "Transition de statut interdite pour ce ticket",
+  "erreurs.code.ticket_securite_transition_interdite": "Transition de niveau de sécurité interdite pour ce ticket",
+  "erreurs.code.aucun_champ_a_modifier": "Aucun champ à modifier",
+
+  // Codes d'erreur serveur - arrivées et RH (lot L16c)
+  "erreurs.code.entite_perimetre_jeton_requise": "Une entité du périmètre du jeton est requise",
+  "erreurs.code.entite_hors_perimetre_jeton": "Entité hors périmètre du jeton",
+  "erreurs.code.id_externe_deja_utilise": "Identifiant externe déjà utilisé",
+  "erreurs.code.arrivee_nom_prenom_requis": "Le nom et le prénom ne peuvent pas être vides",
+  "erreurs.code.arrivee_homonyme_detecte": "Un salarié porte déjà ce nom et ce prénom : envoyer homonyme = creer pour créer une autre fiche, ou lier la fiche existante par PUT /v1/users/{id_externe}",
+  "erreurs.code.salarie_compte_identifiant_interface_uniquement": "E-mail ou matricule d'un salarié qui a un compte Kikan : à modifier dans l'interface, pas par l'API",
+  "erreurs.code.arrivee_statut_parcours_dedie": "Ce statut ne se change pas ici : le départ et la sortie suivent leur propre parcours",
+  "erreurs.code.postes_import_caracteres_invisibles": "Caractères invisibles ou de contrôle refusés dans le CSV",
+
+  // Codes d'erreur serveur - paramétrage, apparence et exploitation (lot L16f)
   "erreurs.code.element_deja_present": "Cet élément existe déjà",
-  "erreurs.code.ticket_cloture_auto_hors_bornes": "Délai de clôture automatique hors bornes",
-  "erreurs.code.ticket_delai_cible_hors_bornes": "Délai cible hors bornes (1 à 720 h)",
-  "erreurs.code.pj_taille_max_hors_bornes": "Taille maximale des pièces jointes hors bornes",
-  "erreurs.code.pj_plafond_global_hors_bornes": "Plafond global des pièces jointes hors bornes",
   "erreurs.code.langue_inconnue": "Langue inconnue : fr ou en",
   "erreurs.code.modele_pdf_champ_trop_long": "Champ du modèle PDF trop long",
   "erreurs.code.charte_stockage_inaccessible": "Charte inaccessible sur le stockage",

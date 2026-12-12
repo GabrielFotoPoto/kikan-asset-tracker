@@ -43,8 +43,4 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         "suppression_application_utilisee",
     ),
-    (re.compile(r"^Délai de clôture auto hors bornes \(0 à \d+ jours\)$"), "ticket_cloture_auto_hors_bornes"),
-    (re.compile(r"^Délai cible '[^'\n]+' hors bornes \(1 à 720 h\)$"), "ticket_delai_cible_hors_bornes"),
-    (re.compile(r"^Taille max PJ hors bornes \(\d+ à \d+ Mio\)$"), "pj_taille_max_hors_bornes"),
-    (re.compile(r"^Plafond global PJ hors bornes \(\d+ à \d+ Mio\)$"), "pj_plafond_global_hors_bornes"),
 )

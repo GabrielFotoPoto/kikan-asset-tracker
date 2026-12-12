@@ -431,12 +431,36 @@ export default {
   "erreurs.code.rgpd_audit_conservation_illimitee": "Audit log retention is unlimited (0): no purge possible",
   "erreurs.code.rgpd_quarantaine_non_restaurable": "Quarantined attachments cannot be restored",
 
-  // L16f
+  // Server error codes - tickets, attachments and assignments (L16e)
+  "erreurs.code.piece_jointe_image_invalide": "Invalid or rejected image",
+  "erreurs.code.piece_jointe_trop_volumineuse": "File too large",
+  "erreurs.code.piece_jointe_format_interdit": "File format not allowed",
+  "erreurs.code.piece_jointe_trop_volumineuse_apres_traitement": "File too large after processing",
+  "erreurs.code.piece_jointe_quota_atteint": "Attachment limit reached for this item",
+  "erreurs.code.champ_obligatoire": "A required field is empty",
+  "erreurs.code.champ_trop_long": "A field exceeds the maximum allowed length",
+  "erreurs.code.ticket_campagne_fenetre_hors_bornes": "The campaign grouping window is out of range (0 to disable)",
+  "erreurs.code.ticket_campagne_seuil_hors_bornes": "The campaign grouping threshold is out of range",
+  "erreurs.code.ticket_cloture_auto_hors_bornes": "The automatic closure delay is out of range",
+  "erreurs.code.ticket_delai_cible_hors_bornes": "The target time for a severity level is out of range",
+  "erreurs.code.ticket_pj_taille_max_hors_bornes": "The maximum attachment size is out of range",
+  "erreurs.code.ticket_pj_plafond_global_hors_bornes": "The overall attachment storage limit is out of range",
+  "erreurs.code.ticket_transition_interdite": "This status change is not allowed for this ticket",
+  "erreurs.code.ticket_securite_transition_interdite": "This security level change is not allowed for this ticket",
+  "erreurs.code.aucun_champ_a_modifier": "No fields to change",
+
+  // Server error codes - arrivals and HR (L16c)
+  "erreurs.code.entite_perimetre_jeton_requise": "An entity within the API token's scope is required",
+  "erreurs.code.entite_hors_perimetre_jeton": "Entity outside the API token's scope",
+  "erreurs.code.id_externe_deja_utilise": "External identifier already in use",
+  "erreurs.code.arrivee_nom_prenom_requis": "Last name and first name cannot be empty",
+  "erreurs.code.arrivee_homonyme_detecte": "An employee already has this first and last name: send homonyme = creer to create another record, or link the existing record with PUT /v1/users/{id_externe}",
+  "erreurs.code.salarie_compte_identifiant_interface_uniquement": "Email or Employee ID of an employee with a Kikan account: edit in the interface, not via the API",
+  "erreurs.code.arrivee_statut_parcours_dedie": "This status cannot be changed here: departures and leavers follow their own workflow",
+  "erreurs.code.postes_import_caracteres_invisibles": "Invisible or control characters are not allowed in the CSV",
+
+  // Server error codes - settings, appearance and operations (L16f)
   "erreurs.code.element_deja_present": "This item already exists",
-  "erreurs.code.ticket_cloture_auto_hors_bornes": "Auto-closure delay is out of range",
-  "erreurs.code.ticket_delai_cible_hors_bornes": "Target response time is out of range (1 to 720 h)",
-  "erreurs.code.pj_taille_max_hors_bornes": "Maximum attachment size is out of range",
-  "erreurs.code.pj_plafond_global_hors_bornes": "Global attachment storage limit is out of range",
   "erreurs.code.langue_inconnue": "Unknown language: fr or en",
   "erreurs.code.modele_pdf_champ_trop_long": "PDF template field is too long",
   "erreurs.code.charte_stockage_inaccessible": "Policy unavailable in storage",

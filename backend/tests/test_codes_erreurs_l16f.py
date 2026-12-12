@@ -61,8 +61,8 @@ CAS_L16F: tuple[tuple[str, str], ...] = (
         "D\u00e9lai cible 'haute' hors bornes (1 \u00e0 720 h)",
         "ticket_delai_cible_hors_bornes",
     ),
-    ("Taille max PJ hors bornes (1 \u00e0 50 Mio)", "pj_taille_max_hors_bornes"),
-    ("Plafond global PJ hors bornes (100 \u00e0 102400 Mio)", "pj_plafond_global_hors_bornes"),
+    ("Taille max PJ hors bornes (1 \u00e0 50 Mio)", "ticket_pj_taille_max_hors_bornes"),
+    ("Plafond global PJ hors bornes (100 \u00e0 102400 Mio)", "ticket_pj_plafond_global_hors_bornes"),
     # apparence_chartes_api.py
     ("Langue inconnue : fr ou en", "langue_inconnue"),
     ("Champ titre trop long (maximum 120 caract\u00e8res)", "modele_pdf_champ_trop_long"),
