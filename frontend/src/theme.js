@@ -21,8 +21,15 @@
 // styles.css). Un choix explicite (Mon compte) est memorise par navigateur et rejoue au chargement par
 // public/theme-init.js (meme cle, memes valeurs) ; il pose data-theme sur <html>.
 
+import { t } from "./i18n.js";
+
 export const CLE_THEME = "kikan_theme";
 export const CHOIX_THEME = [["systeme", "Système"], ["clair", "Clair"], ["sombre", "Nuit"]];
+export const choixTheme = () => [
+  ["systeme", t("cadre.compte.theme.systeme")],
+  ["clair", t("cadre.compte.theme.clair")],
+  ["sombre", t("cadre.compte.theme.sombre")],
+];
 const ATTRIBUT = { clair: "light", sombre: "dark" };
 
 export function lireTheme(stockage = globalThis.localStorage) {

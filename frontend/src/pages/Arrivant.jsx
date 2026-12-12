@@ -27,21 +27,10 @@ import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { etapesArrivee } from "../cycle.js";
 import { formaterDate } from "../format.js";
+import { t } from "../i18n.js";
 
 // Parcours d'arrivee d'un salarie : les cinq etapes, de la fiche RH a la remise signee et aux acces. Meme vue pour les
 // RH (qui suivent) et l'informatique (qui agit) ; l'avancement est calcule par le serveur (GET /arrivee/{id}).
-const ACTIONS = {
-  besoins: "Saisir les besoins",
-  preparation: "Préparer le matériel",
-  remise: "Ouvrir la remise",
-  acces: "Accorder les accès",
-};
-
-const COLONNES_BESOINS = [
-  { cle: "type", titre: "Matériel", rendu: (b) => <>{b.type}{b.gamme ? ` (${b.gamme})` : ""}{b.quantite > 1 ? ` x${b.quantite}` : ""}</> },
-  { cle: "statut", titre: "Statut", rendu: (b) => <BadgeStatut domaine="besoin" code={b.statut} /> },
-];
-
 export default function Arrivant() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -49,44 +38,56 @@ export default function Arrivant() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
 
+  const actions = {
+    besoins: t("parcours.arrivee.action.besoins"),
+    preparation: t("parcours.arrivee.action.preparation"),
+    remise: t("parcours.arrivee.action.remise"),
+    acces: t("parcours.arrivee.action.acces"),
+  };
+
+  const colonnesBesoins = [
+    { cle: "type", titre: t("parcours.arrivee.colonne.materiel"), rendu: (b) => <>{b.type}{b.gamme ? ` (${b.gamme})` : ""}{b.quantite > 1 ? ` x${b.quantite}` : ""}</> },
+    { cle: "statut", titre: t("parcours.arrivee.colonne.statut"), rendu: (b) => <BadgeStatut domaine="besoin" code={b.statut} /> },
+  ];
+
   const load = () => {
     setErr(null);
     api.get(`/arrivee/${id}`).then(setData).catch((e) => setErr(errorText(e)));
   };
   useEffect(() => { setData(null); load(); }, [id]);
 
-  if (err) return <div><h1>Parcours d'arrivée</h1><ErrorState message={err} onRetry={load} /></div>;
-  if (!data) return <div><h1>Parcours d'arrivée</h1><Loading label="Chargement du parcours" /></div>;
+  if (err) return <div><h1>{t("parcours.arrivee.titre")}</h1><ErrorState message={err} onRetry={load} /></div>;
+  if (!data) return <div><h1>{t("parcours.arrivee.titre")}</h1><Loading label={t("parcours.arrivee.chargement")} /></div>;
 
   const s = data.salarie;
   const surtitre = [
-    s.date_arrivee && `Arrivée le ${formaterDate(s.date_arrivee)}`,
+    s.date_arrivee && t("parcours.arrivee.surtitre_date", { date: formaterDate(s.date_arrivee) }),
     s.service,
-    s.matricule && <>Matricule <span className="k-id">{s.matricule}</span></>,
+    s.matricule && <>{t("parcours.arrivee.surtitre_matricule")} <span className="k-id">{s.matricule}</span></>,
   ];
 
   return (
     <div>
-      <EnteteParcours surtitre={surtitre} titre={`Arrivée de ${s.prenom} ${s.nom}`} etapes={data.etapes}
+      <EnteteParcours surtitre={surtitre} titre={t("parcours.arrivee.titre_salarie", { prenom: s.prenom, nom: s.nom })} etapes={data.etapes}
                       badges={<PastilleParcours etapes={data.etapes} etapeCourante={data.etape_courante} />} />
 
       <EncartProchaineAction
         action={data.prochaine_action}
         role={user.role}
-        libellesBouton={ACTIONS}
+        libellesBouton={actions}
         onNaviguer={navigate}
-        texteTermine="remise signée et accès accordés."
+        texteTermine={t("parcours.arrivee.termine")}
       />
 
       <div className="k-parcours">
         <EtapesParcours etapes={etapesArrivee(data.etapes)} etapeCourante={data.etape_courante} />
         <div>
           <section className="card" aria-labelledby="titre-besoins-arrivee">
-            <h2 id="titre-besoins-arrivee">Matériel demandé</h2>
-            <Tableau legende="Détail du matériel demandé" legendeMasquee colonnes={COLONNES_BESOINS} lignes={data.besoins}
-                     vide="Aucun besoin saisi pour ce salarié." empilable />
+            <h2 id="titre-besoins-arrivee">{t("parcours.arrivee.materiel_demande")}</h2>
+            <Tableau legende={t("parcours.arrivee.legende_materiel")} legendeMasquee colonnes={colonnesBesoins} lignes={data.besoins}
+                     vide={t("parcours.arrivee.vide_besoins")} empilable />
             {canWrite(user.role, "besoins") && s.statut !== "sorti" && (
-              <p><Link to={`/besoins?user=${s.id}`}>Ajouter ou corriger les besoins</Link></p>
+              <p><Link to={`/besoins?user=${s.id}`}>{t("parcours.arrivee.lien_besoins")}</Link></p>
             )}
           </section>
           <JournalParcours journal={data.journal} />

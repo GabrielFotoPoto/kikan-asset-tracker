@@ -20,15 +20,16 @@
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
+import { t } from "../i18n.js";
 import { routeVisible } from "../nav.js";
 import Acces from "./Acces.jsx";
 import Revues from "./Revues.jsx";
 
-// Vues de la destination : cle de l'adresse, libelle, ancienne adresse. Les pages Acces et Revues sont reprises telles
+// Vues de la destination : cle de l'adresse, cle i18n du libelle, ancienne adresse. Les pages Acces et Revues sont reprises telles
 // quelles (chacune garde son titre et son contenu) : seule leur adresse change de forme.
 const VUES = [
-  ["acces", "Accès applicatifs", "/acces"],
-  ["revues", "Revue des accès", "/revues"],
+  ["acces", "chartes.acces_revues.vue_acces", "/acces"],
+  ["revues", "chartes.acces_revues.vue_revues", "/revues"],
 ];
 
 // Acces applicatifs et Revue des acces : deux vues d'une meme destination de l'espace Personnes (refonte Nuit, lot B4).
@@ -52,7 +53,7 @@ export default function AccesRevues() {
   return (
     <div>
       {permises.length > 1 && (
-        <Segmente libelle="Vue des accès et des revues" options={permises.map(([cle, libelle]) => [cle, libelle])}
+        <Segmente libelle={t("chartes.acces_revues.libelle")} options={permises.map(([cle, cleLibelle]) => [cle, t(cleLibelle)])}
                   valeur={vue} onChange={changerVue} className="k-vues" />
       )}
       {vue === "revues" ? <Revues /> : <Acces />}

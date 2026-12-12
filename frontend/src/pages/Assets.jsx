@@ -23,6 +23,7 @@ import { api, champErreur, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import Autocomplete from "../components/Autocomplete.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
+import DupliquerMateriel from "../components/DupliquerMateriel.jsx";
 import { Feedback, useNotify } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
@@ -33,6 +34,7 @@ import { useDialogueSuppression } from "../components/charte/DialogueSuppression
 import Feuille from "../components/charte/Feuille.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { adresseNouveaux, idsNouveaux } from "../dupliquer.js";
 import { formaterDate } from "../format.js";
 import { localeActive, t, tn } from "../i18n.js";
 import { messageMateriel } from "../materiel.js";
@@ -71,6 +73,7 @@ export default function Assets() {
   const filtreTypeSauf = params.get("typesauf") === "1";   // vrai : tous les types sauf celui choisi
   const filtreRetour = params.get("retour") === "1";       // vrai : seulement les retours en stock (deja remis, restitues)
   const filtreEntite = params.get("entite") || "";
+  const nouveaux = useMemo(() => new Set(idsNouveaux(params.get("nouveaux"))), [params]);   // materiels qui viennent d'etre dupliques
   const idCible = Number(params.get("asset")) || null;
   // Tri, sens, nombre de lignes et page vivent dans l'adresse (voir useTableau.js) ; les filtres ci-dessus aussi.
   const { tri, sens, taille, page, setParam, changerTri, choisirTri, inverserSens, changerTaille, changerPage } =
@@ -83,6 +86,7 @@ export default function Assets() {
   const [msg, setMsg] = useState(null);
   const [detailId, setDetailId] = useState(null);     // materiel ouvert dans l'inspecteur
   const [feuilleOuverte, setFeuilleOuverte] = useState(false);
+  const [aDupliquer, setADupliquer] = useState(null);  // materiel modele de la feuille « Dupliquer » (null : fermee)
   const [editing, setEditing] = useState(null);       // materiel en modification dans la feuille (null : ajout)
   const [form, setForm] = useState(VIDE);
   const [errFeuille, setErrFeuille] = useState(null);
@@ -132,6 +136,21 @@ export default function Assets() {
       fermerFeuille();
       load();
     } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); }
+  };
+
+  // ---- Duplication (inspecteur) : retour a la liste filtree sur les nouveaux materiels ----
+  const apresDuplication = async (ids) => {
+    setADupliquer(null); setErr(null);
+    await load();   // la liste filtree doit deja contenir les nouveaux materiels
+    poussee.current = ""; setSaisie("");
+    setParams((prev) => {
+      const p = new URLSearchParams(prev);
+      ["q", "statut", "type", "typesauf", "retour", "entite", "page"].forEach((k) => p.delete(k));
+      p.set("nouveaux", adresseNouveaux(ids));
+      return p;
+    }, { replace: true });
+    setMsg(tn("materiel.dupliquer.succes", ids.length));
+    requestAnimationFrame(() => titreListe.current?.focus());
   };
 
   // ---- Suppression d'un materiel (inspecteur) ----
@@ -215,7 +234,7 @@ export default function Assets() {
     poussee.current = ""; setSaisie("");
     setParams((prev) => {
       const p = new URLSearchParams(prev);
-      ["q", "statut", "type", "typesauf", "retour", "entite", "page"].forEach((k) => p.delete(k));
+      ["q", "statut", "type", "typesauf", "retour", "entite", "nouveaux", "page"].forEach((k) => p.delete(k));
       return p;
     }, { replace: true });
   };
@@ -233,11 +252,12 @@ export default function Assets() {
       if (filtreType && (a.type === filtreType) === filtreTypeSauf) return false;
       if (filtreEntite && String(a.entite_id ?? "") !== filtreEntite) return false;
       if (filtreRetour && !retours[a.id]) return false;
+      if (nouveaux.size && !nouveaux.has(a.id)) return false;
       if (!termes.length) return true;
       const meule = fold([a.identifiant_interne, a.type, a.marque, a.modele, a.numero_serie, a.notes].filter(Boolean).join(" "));
       return termes.every((terme) => meule.includes(terme));
     });
-  }, [items, saisie, filtre, filtreType, filtreTypeSauf, filtreEntite, filtreRetour, retours]);
+  }, [items, saisie, filtre, filtreType, filtreTypeSauf, filtreEntite, filtreRetour, nouveaux, retours]);
   // Tri puis decoupage en pages : seules les lignes de la page affichee sont rendues (la recherche et les filtres,
   // eux, portent sur toute la liste). Le tri par defaut montre les derniers ajoutes en premier.
   const triees = useMemo(() => (tri ? trier(visibles, tri, sens) : trier(visibles, "id", "desc")), [visibles, tri, sens]);
@@ -249,6 +269,7 @@ export default function Assets() {
     filtre && { cle: "statut", texte: t("materiel.liste.puce_statut", { statut: libelleStatut(filtre) }) },
     filtreType && { cle: "type", texte: t(filtreTypeSauf ? "materiel.liste.puce_type_sauf" : "materiel.liste.puce_type", { type: filtreType }) },
     filtreRetour && { cle: "retour", texte: t("materiel.liste.puce_retours") },
+    nouveaux.size > 0 && { cle: "nouveaux", texte: t("materiel.dupliquer.filtre", { n: nouveaux.size }) },
     filtreEntite && { cle: "entite", texte: t("materiel.liste.puce_entite", { entite: entites.find((e) => String(e.id) === filtreEntite)?.nom || filtreEntite }) },
   ].filter(Boolean);
 
@@ -400,10 +421,11 @@ export default function Assets() {
         </section>
         {detail && (
           <Inspecteur key={detail.id} a={detail} retour={retours[detail.id]} entite={nomEntite(detail.entite_id)} writable={writable}
-                      onFermer={() => setDetailId(null)} onModifier={ouvrirModification} onSupprimer={supprimer} />
+                      onFermer={() => setDetailId(null)} onModifier={ouvrirModification} onDupliquer={setADupliquer} onSupprimer={supprimer} />
         )}
       </div>
 
+      {writable && <DupliquerMateriel modele={aDupliquer} onFermer={() => setADupliquer(null)} onCrees={apresDuplication} />}
       {writable && (
         <Feuille ouverte={feuilleOuverte} onFermer={fermerFeuille}
                  titre={editing
@@ -418,7 +440,7 @@ export default function Assets() {
 }
 
 // Inspecteur d'un materiel : toutes ses informations et ses actions, a cote de la liste.
-function Inspecteur({ a, retour, entite, writable, onFermer, onModifier, onSupprimer }) {
+function Inspecteur({ a, retour, entite, writable, onFermer, onModifier, onDupliquer, onSupprimer }) {
   return (
     <PanneauDetail titre={nomMateriel(a)} onFermer={onFermer}
                    pied={writable && a.statut !== "non_restitue" ? <Bouton variante="danger-discret" onClick={() => onSupprimer(a)}>{t("materiel.inspecteur.supprimer")}</Bouton> : null}>
@@ -448,6 +470,7 @@ function Inspecteur({ a, retour, entite, writable, onFermer, onModifier, onSuppr
       {writable && (
         <div className="k-rangee">
           <Bouton onClick={() => onModifier(a)}>{t("materiel.inspecteur.modifier")}</Bouton>
+          <Bouton variante="principal" onClick={() => onDupliquer(a)}>{t("materiel.dupliquer.bouton")}</Bouton>
           {a.statut === "affecte" && <Link to={`/renouveler?asset=${a.id}`} className="k-btn k-btn-secondaire">{t("materiel.inspecteur.renouveler")}</Link>}
         </div>
       )}
