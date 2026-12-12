@@ -19,6 +19,7 @@
 
 import { Link } from "react-router-dom";
 import { formaterDateHeure } from "../format.js";
+import { t } from "../i18n.js";
 import { FORMATS_PIECES_JOINTES, PIECES_JOINTES_MAX, mentionMessage, peutAjouterPieceJointe, tailleFichier } from "../support.js";
 import BadgeStatut from "./charte/BadgeStatut.jsx";
 import Bouton from "./charte/Bouton.jsx";
@@ -41,13 +42,13 @@ export function EnteteTicket({ ticket, retour, badges, actions }) {
 export function ListeMessages({ commentaires = [], vide, avecMention = false }) {
   if (!commentaires.length) return <p className="muted">{vide}</p>;
   return (
-    <ol className="k-messages" aria-label="Échanges">
+    <ol className="k-messages" aria-label={t("tickets.fiche.aria_echanges")}>
       {commentaires.map((c) => {
         const mention = mentionMessage(c);
         return (
           <li key={c.id} className={c.interne ? "k-message interne" : "k-message"}>
             <div className="k-message-tete">
-              <strong>{c.auteur || "Informatique"}</strong>
+              <strong>{c.auteur || t("tickets.fiche.auteur_it")}</strong>
               {avecMention && <BadgeStatut ton={mention.ton}>{mention.texte}</BadgeStatut>}
               <span className="muted chiffres">{formaterDateHeure(c.cree_le)}</span>
             </div>
@@ -65,16 +66,16 @@ export function CartePiecesJointes({ ticket, vignettes, envoi, onDeposer, onTele
   return (
     <section className="card" aria-labelledby="titre-pieces-jointes">
       <div className="k-entete-liste">
-        <h2 id="titre-pieces-jointes">Pièces jointes ({pieces.length} / {PIECES_JOINTES_MAX})</h2>
+        <h2 id="titre-pieces-jointes">{t("tickets.fiche.pj_titre", { n: pieces.length, max: PIECES_JOINTES_MAX })}</h2>
         {peutAjouterPieceJointe(ticket) && (
           <label className="k-btn k-btn-secondaire k-btn-petit k-depot">
             <input type="file" className="visually-hidden" onChange={onDeposer} disabled={envoi} accept={FORMATS_PIECES_JOINTES} />
-            {envoi ? "Envoi…" : "Ajouter un fichier"}
+            {envoi ? t("tickets.fiche.pj_envoi") : t("tickets.fiche.pj_ajouter")}
           </label>
         )}
       </div>
       {aide && <p className="k-aide">{aide}</p>}
-      {pieces.length === 0 ? <p className="muted">Aucune pièce jointe.</p> : (
+      {pieces.length === 0 ? <p className="muted">{t("tickets.fiche.pj_vide")}</p> : (
         <ul className="k-pieces">
           {pieces.map((pj) => (
             <li key={pj.id} className="k-piece">
@@ -84,9 +85,9 @@ export function CartePiecesJointes({ ticket, vignettes, envoi, onDeposer, onTele
                 <span className="muted">{pj.mime_type} - {tailleFichier(pj.size_bytes)}</span>
               </div>
               <div className="k-rangee">
-                <Bouton petit onClick={() => onTelecharger(pj)} aria-label={`Télécharger ${pj.display_name}`}>Télécharger</Bouton>
+                <Bouton petit onClick={() => onTelecharger(pj)} aria-label={t("tickets.fiche.pj_aria_telecharger", { nom: pj.display_name })}>{t("tickets.fiche.pj_telecharger")}</Bouton>
                 {onSupprimer && (
-                  <Bouton petit variante="danger-discret" onClick={() => onSupprimer(pj)} aria-label={`Supprimer ${pj.display_name}…`}>Supprimer…</Bouton>
+                  <Bouton petit variante="danger-discret" onClick={() => onSupprimer(pj)} aria-label={t("tickets.fiche.pj_aria_supprimer", { nom: pj.display_name })}>{t("tickets.fiche.pj_supprimer")}</Bouton>
                 )}
               </div>
             </li>
