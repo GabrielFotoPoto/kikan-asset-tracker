@@ -138,7 +138,7 @@ def _situation_retrait(session: Session, item: dict, scope, *, verrouiller: bool
             .join(Application, Application.id == UserApplication.application_id)
             .where(UserApplication.id.in_(ids)))
     if verrouiller:
-        stmt = stmt.with_for_update()
+        stmt = stmt.with_for_update()   # rang 7 de app/ordre_verrous.py (lignes metier), apres le verrou consultatif de _verrouiller
     rows = session.exec(stmt).all()
     if len(rows) != len(ids) or any(not scope.allows(u.entite_id) for _, u, _ in rows):
         raise arrivees.Refus(404, "Accès introuvable")
