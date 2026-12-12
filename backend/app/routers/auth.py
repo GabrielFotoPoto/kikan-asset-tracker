@@ -32,6 +32,8 @@ from sqlalchemy.exc import DBAPIError
 from sqlmodel import Session, select
 
 from ..audit import audit
+from ..i18n import tr
+from ..langue import langue_instance
 from ..auth import (
     acteur_saisi,
     audit_actor,
@@ -427,10 +429,11 @@ def _send_reset_mail(to: str, link: str) -> None:
     try:   # tache de fond : la requete tient encore sa connexion, lecture courte sur le pool annexe
         with Session(engine_annexe) as session:
             cfg = mailer.load_config(session)
-        mailer.send(cfg, [to], "[Kikan] Réinitialisation de votre mot de passe",
-                    "Bonjour,\n\nUne réinitialisation du mot de passe de votre compte Kikan a été demandée.\n\n"
-                    f"Pour choisir un nouveau mot de passe (lien valable {RESET_TTL_MIN} minutes, usage unique) :\n{link}\n\n"
-                    "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre mot de passe reste inchangé.\n")
+            langue = langue_instance(session)
+        subject = tr("mails_securite.reinitialisation.sujet", langue)
+        body = tr("mails_securite.reinitialisation.corps", langue, echappement=mailer.echapper_parametre,
+                  duree=RESET_TTL_MIN, lien=link)
+        mailer.send(cfg, [to], subject, body)
     except Exception as exc:  # noqa: BLE001  (jamais d'echec visible : la reponse est deja partie)
         audit("systeme", "reset_mail_echec", detail=type(exc).__name__)
 
