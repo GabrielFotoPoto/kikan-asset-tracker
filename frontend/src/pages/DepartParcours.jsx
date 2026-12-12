@@ -29,18 +29,12 @@ import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { descriptionMateriel, recapConstat } from "../cycle.js";
-import { compter, pluriel } from "../format.js";
+import { t, tn } from "../i18n.js";
 import { MOTIFS_NON_RESTITUTION, formaterQuand, libelleMotif, surtitreDepart } from "../parcours.js";
 
 // Parcours de depart d'un salarie (SPEC.md 6.3bis) : parcours calcule par GET /parcours/depart/{id}.
 // Voies d'exception, chacune dans une feuille : constat de non-restitution (informatique) et cloture sans materiel
 // (RH ou informatique). La feuille piege le focus, se ferme par Echap et rend le focus au declencheur.
-const ACTIONS_DEPART = {
-  depart: "Déclarer le départ",
-  restitution: "Restituer et signer",
-  sorti: "Clôturer le départ…",
-};
-
 function Identifiants({ a }) {
   if (!a.numero_serie && !a.identifiant_interne) return "-";
   return (
@@ -51,24 +45,30 @@ function Identifiants({ a }) {
   );
 }
 
-const COLONNES_A_RECUPERER = [
-  { cle: "materiel", titre: "Matériel", rendu: descriptionMateriel },
-  { cle: "identifiants", titre: "N° de série, id interne", rendu: (a) => <Identifiants a={a} /> },
-];
-
-const COLONNES_NON_RESTITUES = [
-  { cle: "materiel", titre: "Matériel", rendu: (a) => <>{descriptionMateriel(a)}{a.numero_serie && <div className="k-id muted">{a.numero_serie}</div>}</> },
-  { cle: "motif", titre: "Motif", rendu: (a) => libelleMotif(a.motif) },
-  { cle: "constate", titre: "Constaté le", rendu: (a) => <span className="chiffres">{formaterQuand(a.constate_le) || "-"}</span> },
-  { cle: "statut", titre: "Statut", rendu: () => <BadgeStatut domaine="materiel" code="non_restitue" /> },
-];
-
 export default function DepartParcours() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
+
+  const actionsDepart = {
+    depart: t("parcours.depart.action.depart"),
+    restitution: t("parcours.depart.action.restitution"),
+    sorti: t("parcours.depart.action.sorti"),
+  };
+
+  const colonnesARecuperer = [
+    { cle: "materiel", titre: t("parcours.depart.colonne.materiel"), rendu: descriptionMateriel },
+    { cle: "identifiants", titre: t("parcours.depart.colonne.identifiants"), rendu: (a) => <Identifiants a={a} /> },
+  ];
+
+  const colonnesNonRestitues = [
+    { cle: "materiel", titre: t("parcours.depart.colonne.materiel"), rendu: (a) => <>{descriptionMateriel(a)}{a.numero_serie && <div className="k-id muted">{a.numero_serie}</div>}</> },
+    { cle: "motif", titre: t("parcours.depart.colonne.motif"), rendu: (a) => libelleMotif(a.motif) },
+    { cle: "constate", titre: t("parcours.depart.colonne.constate"), rendu: (a) => <span className="chiffres">{formaterQuand(a.constate_le) || "-"}</span> },
+    { cle: "statut", titre: t("parcours.depart.colonne.statut"), rendu: () => <BadgeStatut domaine="materiel" code="non_restitue" /> },
+  ];
 
   // Constat de non-restitution (informatique)
   const [constatOpen, setConstatOpen] = useState(false);
@@ -89,8 +89,8 @@ export default function DepartParcours() {
   };
   useEffect(() => { setData(null); load(); }, [id]);
 
-  if (err) return <div><h1>Parcours de départ</h1><ErrorState message={err} onRetry={load} /></div>;
-  if (!data) return <div><h1>Parcours de départ</h1><Loading label="Chargement du parcours" /></div>;
+  if (err) return <div><h1>{t("parcours.depart.titre")}</h1><ErrorState message={err} onRetry={load} /></div>;
+  if (!data) return <div><h1>{t("parcours.depart.titre")}</h1><Loading label={t("parcours.depart.chargement")} /></div>;
 
   const s = data.salarie;
   const mats = data.materiel_a_recuperer || [];
@@ -154,7 +154,7 @@ export default function DepartParcours() {
     <div>
       <EnteteParcours
         surtitre={surtitre}
-        titre={`Départ de ${s.prenom} ${s.nom}`}
+        titre={t("parcours.depart.titre_salarie", { prenom: s.prenom, nom: s.nom })}
         etapes={data.etapes}
         badges={(
           <>
@@ -167,11 +167,11 @@ export default function DepartParcours() {
       <EncartProchaineAction
         action={data.prochaine_action}
         role={user.role}
-        libellesBouton={ACTIONS_DEPART}
+        libellesBouton={actionsDepart}
         onNaviguer={navigate}
         onAction={(actId) => { if (actId === "cloturer_depart") ouvrirCloture(); }}
         reserves={data.reserves}
-        texteTermine="matériel restitué et salarié sorti."
+        texteTermine={t("parcours.depart.termine")}
       />
 
       <div className="k-parcours">
@@ -179,27 +179,27 @@ export default function DepartParcours() {
         <div>
           <section className="card" aria-labelledby="titre-a-recuperer">
             <div className="k-entete-liste">
-              <h2 id="titre-a-recuperer">Matériel à récupérer ({mats.length})</h2>
-              {peutConstater && <Bouton petit onClick={ouvrirConstat}>Constater une non-restitution…</Bouton>}
+              <h2 id="titre-a-recuperer">{t("parcours.depart.a_recuperer_titre", { n: mats.length })}</h2>
+              {peutConstater && <Bouton petit onClick={ouvrirConstat}>{t("parcours.depart.bouton_constater")}</Bouton>}
             </div>
-            <Tableau legende="Matériel à récupérer" legendeMasquee colonnes={COLONNES_A_RECUPERER} lignes={mats}
-                     vide="Aucun matériel actuellement détenu par ce salarié." empilable />
+            <Tableau legende={t("parcours.depart.legende_a_recuperer")} legendeMasquee colonnes={colonnesARecuperer} lignes={mats}
+                     vide={t("parcours.depart.vide_a_recuperer")} empilable />
             <p className="muted">
               {data.acces_restants > 0 ? (
                 <>
-                  <strong>{compter(data.acces_restants, "accès applicatif")} {pluriel(data.acces_restants, "actif")}</strong> à retirer (étape informative) -{" "}
-                  <Link to="/acces">ouvrir Accès applicatifs</Link>.
+                  <strong>{tn("parcours.depart.acces_actifs", data.acces_restants)}</strong> {t("parcours.depart.acces_a_retirer")}{" "}
+                  <Link to="/acces">{t("parcours.depart.ouvrir_acces")}</Link>.
                 </>
               ) : (
-                "Aucun accès applicatif actif."
+                t("parcours.depart.aucun_acces")
               )}
             </p>
           </section>
 
           {user.role === "informatique" && nr.length > 0 && (
             <section className="card" aria-labelledby="titre-non-restitues">
-              <h2 id="titre-non-restitues">Matériel non restitué ({nr.length})</h2>
-              <Tableau legende="Matériel non restitué" legendeMasquee colonnes={COLONNES_NON_RESTITUES} lignes={nr} empilable />
+              <h2 id="titre-non-restitues">{t("parcours.depart.non_restitue_titre", { n: nr.length })}</h2>
+              <Tableau legende={t("parcours.depart.legende_non_restitue")} legendeMasquee colonnes={colonnesNonRestitues} lignes={nr} empilable />
             </section>
           )}
 
@@ -207,28 +207,27 @@ export default function DepartParcours() {
         </div>
       </div>
 
-      <Feuille ouverte={clotureOpen} onFermer={fermerCloture} titre={`Clôturer le départ de ${s.prenom} ${s.nom} ?`}>
+      <Feuille ouverte={clotureOpen} onFermer={fermerCloture} titre={t("parcours.depart.cloture_titre", { prenom: s.prenom, nom: s.nom })}>
         <form className="k-formulaire" onSubmit={validerCloture}>
-          <p>Ce salarié ne détient plus aucun matériel. La clôture passera définitivement son statut à Sorti.</p>
+          <p>{t("parcours.depart.cloture_texte")}</p>
           {errCloture && <p className="k-msg-erreur" role="alert">{`! ${errCloture}`}</p>}
           <div className="k-rangee fin">
-            <Bouton onClick={fermerCloture} disabled={busyCloture}>Annuler</Bouton>
+            <Bouton onClick={fermerCloture} disabled={busyCloture}>{t("commun.annuler")}</Bouton>
             <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={busyCloture} aria-busy={busyCloture}>
-              {busyCloture ? "Clôture en cours…" : "Clôturer le départ"}
+              {busyCloture ? t("parcours.depart.cloture_en_cours") : t("parcours.depart.cloture_bouton")}
             </Bouton>
           </div>
         </form>
       </Feuille>
 
       {peutConstater && (
-        <Feuille ouverte={constatOpen} onFermer={fermerConstat} titre="Constater une non-restitution">
+        <Feuille ouverte={constatOpen} onFermer={fermerConstat} titre={t("parcours.depart.constat_titre")}>
           <form className="k-formulaire" onSubmit={validerConstat}>
             <p className="muted">
-              Action exceptionnelle, réservée à l'informatique, pour un salarié parti avec du matériel qui ne sera pas récupéré.
-              Le matériel passe au statut Non restitué et sort des renouvellements.
+              {t("parcours.depart.constat_intro")}
             </p>
             <fieldset className="k-groupe-cases">
-              <legend>Matériel non restitué</legend>
+              <legend>{t("parcours.depart.constat_legende")}</legend>
               {mats.map((a) => (
                 <label key={a.id} className="k-case">
                   <input type="checkbox" checked={selAssets.has(a.id)} onChange={() => toggleAsset(a.id)} />
@@ -240,23 +239,23 @@ export default function DepartParcours() {
                 </label>
               ))}
             </fieldset>
-            <Champ libelle="Motif de non-restitution" element="select" required value={motif} onChange={(e) => setMotif(e.target.value)}>
-              <option value="">Choisir…</option>
+            <Champ libelle={t("parcours.depart.constat_motif")} element="select" required value={motif} onChange={(e) => setMotif(e.target.value)}>
+              <option value="">{t("parcours.depart.constat_choisir")}</option>
               {MOTIFS_NON_RESTITUTION.map((m) => <option key={m.code} value={m.code}>{m.label}</option>)}
             </Champ>
             <p className="k-encadre attention">
-              <span><strong>Récapitulatif :</strong> {compter(selAssets.size, "matériel")} {pluriel(selAssets.size, "sélectionné")}. {recapConstat(selAssets.size, mats.length)}</span>
+              <span><strong>{t("parcours.depart.constat_recap_prefixe")}</strong> {tn("parcours.depart.materiel_selectionne", selAssets.size)}. {recapConstat(selAssets.size, mats.length)}</span>
             </p>
             <label className="k-case">
               <input type="checkbox" checked={confirmeConstat} onChange={(e) => setConfirmeConstat(e.target.checked)} />
-              <span>Je confirme le constat d'impossibilité de restitution pour {pluriel(selAssets.size, "ce matériel", "ces matériels")}. Cette action est irréversible et consignée au journal d'audit.</span>
+              <span>{tn("parcours.depart.constat_confirmation", selAssets.size)}</span>
             </label>
             {errConstat && <p className="k-msg-erreur" role="alert">{`! ${errConstat}`}</p>}
             <div className="k-rangee fin">
-              <Bouton onClick={fermerConstat} disabled={busyConstat}>Annuler</Bouton>
+              <Bouton onClick={fermerConstat} disabled={busyConstat}>{t("commun.annuler")}</Bouton>
               <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" aria-busy={busyConstat}
                       disabled={selAssets.size === 0 || !confirmeConstat || busyConstat}>
-                {busyConstat ? "Enregistrement en cours…" : "Valider le constat"}
+                {busyConstat ? t("parcours.depart.constat_en_cours") : t("parcours.depart.constat_valider")}
               </Bouton>
             </div>
           </form>

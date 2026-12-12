@@ -20,6 +20,7 @@
 // Composants visuels partages entre le parcours d'arrivee (/arrivee/:id) et le parcours de depart (/depart/:id) : en-tete
 // (surtitre, nom, avancement), frise verticale des etapes, journal et prochaine action. Maquette Clarte, ecran « parcours ».
 import { avancementParcours, texteAvancement } from "../cycle.js";
+import { t } from "../i18n.js";
 import { QUI_LIBELLES, declencherAction, etapeEnRetard, formaterQuand, libelleEtatEtape, peutAgir, resumeParcours } from "../parcours.js";
 import BadgeStatut from "./charte/BadgeStatut.jsx";
 import Bouton from "./charte/Bouton.jsx";
@@ -61,7 +62,7 @@ export function EnteteParcours({ surtitre = [], titre, etapes, badges }) {
 // orange (graphique seulement) et aria-current ; son etat est ecrit pour les lecteurs d'ecran.
 export function EtapesParcours({ etapes = [], etapeCourante = null }) {
   return (
-    <ol className="k-frise" aria-label="Avancement du parcours">
+    <ol className="k-frise" aria-label={t("parcours.etapes.aria_frise")}>
       {etapes.map((e, i) => {
         const courante = e.cle === etapeCourante;
         const jalon = e.etat === "fait" ? "✓" : e.etat === "sans_objet" ? "-" : i + 1;
@@ -71,7 +72,7 @@ export function EtapesParcours({ etapes = [], etapeCourante = null }) {
             <span className="k-jalon" aria-hidden="true">{jalon}</span>
             <div className="k-etape">
               <span className="k-etape-quoi">
-                <span className="visually-hidden">{`Étape ${i + 1} (${libelleEtatEtape(e.etat, courante)}) : `}</span>
+                <span className="visually-hidden">{t("parcours.etapes.sr_etape", { index: i + 1, etat: libelleEtatEtape(e.etat, courante) })}</span>
                 {e.titre}
               </span>
               {e.detail && <span className={etapeEnRetard(e) ? "k-etape-detail retard" : "k-etape-detail"}>{e.detail}</span>}
@@ -87,8 +88,8 @@ export function EtapesParcours({ etapes = [], etapeCourante = null }) {
 export function JournalParcours({ journal = [] }) {
   return (
     <section className="card" aria-labelledby="titre-journal-parcours">
-      <h2 id="titre-journal-parcours">Journal du parcours</h2>
-      {journal.length === 0 ? <p className="muted">Rien pour l'instant.</p> : (
+      <h2 id="titre-journal-parcours">{t("parcours.journal.titre")}</h2>
+      {journal.length === 0 ? <p className="muted">{t("parcours.journal.vide")}</p> : (
         <ol className="k-journal">
           {journal.map((j, i) => (
             <li key={i}>
@@ -109,29 +110,30 @@ export function EncartProchaineAction({
   libellesBouton = {},
   onNaviguer,
   onAction,
-  texteTermine = "Le parcours est terminé.",
+  texteTermine,
   reserves = [],
 }) {
+  const texteFin = texteTermine ?? t("parcours.prochaine_action.termine_defaut");
   const libQui = action ? (QUI_LIBELLES[action.qui] || action.qui) : "";
   const autorise = action ? peutAgir(action, role) : false;
   const ton = action ? "info" : reserves && reserves.length > 0 ? "attention" : "ok";
   return (
-    <div className={`k-encadre k-prochaine ${ton}`} role="region" aria-label="Prochaine action">
+    <div className={`k-encadre k-prochaine ${ton}`} role="region" aria-label={t("parcours.prochaine_action.aria")}>
       {action ? (
         <>
-          <span><strong>Prochaine action ({libQui}) :</strong> {action.texte}</span>
+          <span><strong>{t("parcours.prochaine_action.prefixe", { qui: libQui })}</strong> {action.texte}</span>
           {autorise ? (
             <Bouton variante="principal" onClick={() => declencherAction(action, { onAction, onNaviguer })}>
-              {libellesBouton[action.etape] || (action.action_id === "cloturer_depart" ? "Clôturer le départ…" : "Ouvrir")}
+              {libellesBouton[action.etape] || (action.action_id === "cloturer_depart" ? t("parcours.prochaine_action.cloturer_depart") : t("parcours.prochaine_action.ouvrir"))}
             </Bouton>
           ) : (
-            <span>En attente de {libQui}.</span>
+            <span>{t("parcours.prochaine_action.en_attente", { qui: libQui })}</span>
           )}
         </>
       ) : reserves && reserves.length > 0 ? (
-        <span><strong>Parcours terminé avec réserve :</strong> {reserves.join(" - ")}.</span>
+        <span><strong>{t("parcours.prochaine_action.termine_reserve_prefixe")}</strong> {reserves.join(" - ")}.</span>
       ) : (
-        <span><strong>Le parcours est terminé :</strong> {texteTermine}</span>
+        <span><strong>{t("parcours.prochaine_action.termine_prefixe")}</strong> {texteFin}</span>
       )}
     </div>
   );
