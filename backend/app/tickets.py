@@ -39,6 +39,8 @@ from .charte import assainir_texte
 from .db import engine_annexe
 from .detentions import detenteur_actuel_actif
 from .docname import heure_locale, jour_local
+from .i18n import tr, trn
+from .langue import LANGUE_DEFAUT, langue_instance
 from .models import (
     Account, Asset, Assignment, Role, Ticket, TicketComment, TicketCompteur, TicketMailRegroupe, TicketNature, TicketSecurityDetail, User, utcnow,
 )
@@ -1016,6 +1018,25 @@ def _base_url() -> str:
     return (mailer.public_url() or "").strip().rstrip("/")
 
 
+_CLES_CRITICITE = {
+    "faible": "mails_exploitation.ticket.criticite.faible",
+    "moyenne": "mails_exploitation.ticket.criticite.moyenne",
+    "haute": "mails_exploitation.ticket.criticite.haute",
+    "critique": "mails_exploitation.ticket.criticite.critique",
+}
+_CLES_EVENEMENT = {
+    "Ticket créé": "mails_exploitation.ticket.evt.cree",
+    "Ticket résolu": "mails_exploitation.ticket.evt.resolu",
+    "Nouvelle réponse de l'informatique": "mails_exploitation.ticket.evt.reponse_it",
+    "Nouvelle réponse du salarié": "mails_exploitation.ticket.evt.reponse_salarie",
+    "Ticket ouvert par l'informatique": "mails_exploitation.ticket.evt.ouvert_it",
+    EVT_SIGNALE: "mails_exploitation.ticket.evt.securite_signale",
+    EVT_INCIDENT: "mails_exploitation.ticket.evt.incident_confirme",
+    "Signalement sécurité": "mails_exploitation.ticket.evt.signalement_securite",
+    "Signalement sécurité (API)": "mails_exploitation.ticket.evt.signalement_securite_api",
+}
+
+
 def envoyer_notification_ticket(
     ticket_id: int,
     reference: str,
@@ -1040,6 +1061,7 @@ def envoyer_notification_ticket(
         # Tache de fond : la requete tient encore sa connexion. Lecture courte sur le pool annexe, envoi SMTP sans connexion.
         with Session(engine_annexe) as session:
             cfg = mailer.load_config(session)
+            langue = langue_instance(session) if hasattr(session, "get") else LANGUE_DEFAUT
         if not cfg.actif or not cfg.pret:
             return False
         categorie = categorie or (anti_flood.BRUIT_IT if est_it else anti_flood.SALARIE)
@@ -1048,19 +1070,21 @@ def envoyer_notification_ticket(
 
         base = _base_url()
         lien = f"{base}/tickets/{ticket_id}" if base else f"/tickets/{ticket_id}"
-        subject = f"[Kikan] Ticket {reference} - {evenement}"
+        cle_evt = _CLES_EVENEMENT.get(evenement)
+        evt_tr = tr(cle_evt, langue) if cle_evt else evenement
+        cle_crit = _CLES_CRITICITE.get(criticite)
+        crit_tr = tr(cle_crit, langue) if cle_crit else criticite
+        subject = tr("mails_exploitation.ticket.sujet", langue, reference=reference, evenement=evt_tr)
         lignes = [
-            f"Référence : {reference}",
-            f"Événement : {evenement}",
-            f"Criticité : {criticite}",
-            f"Consulter dans Kikan : {lien}",
+            tr("mails_exploitation.ticket.reference", langue, reference=reference),
+            tr("mails_exploitation.ticket.evenement", langue, evenement=evt_tr),
+            tr("mails_exploitation.ticket.criticite", langue, criticite=crit_tr),
+            tr("mails_exploitation.ticket.consulter", langue, lien=lien),
         ]
         if cloture_jours and cloture_jours > 0:
-            lignes.append(
-                f"Sans réponse de votre part sous {cloture_jours} jour(s), ce ticket sera clos automatiquement."
-            )
+            lignes.append(trn("mails_exploitation.ticket.cloture", cloture_jours, langue))
         lignes.append("")
-        lignes.append("Pour votre confidentialité, cet e-mail ne contient aucun détail de la demande.")
+        lignes.append(tr("mails_exploitation.ticket.pied", langue))
         body = "\n".join(lignes)
         mailer.send(cfg, [dest], subject, body)
         return True
