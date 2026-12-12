@@ -471,4 +471,10 @@ export default {
   "erreurs.code.nom_fichier_requis": "Filename required",
   "erreurs.code.charte_depot_impossible": "Cannot upload policy",
   "erreurs.code.mail_destinataire_compte_requis": "Enter your account's email address (Accounts page): the test email is sent to this address",
+
+  // Server error codes - deletions and GDPR reviews (L16d)
+  "erreurs.code.entite_ou_application_introuvable": "Entity or application not found",
+  "erreurs.code.revue_aucun_acces_a_retirer": "No access to remove",
+  "erreurs.code.revue_lot_retrait_trop_grand": "Batch size limit exceeded: too many access items selected",
+  "erreurs.code.revue_acces_restants_a_traiter": "Unreviewed access items remain: all rows must be decided before closing.",
 };
