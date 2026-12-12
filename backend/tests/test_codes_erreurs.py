@@ -98,11 +98,8 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("apparence_chartes_api.py", 120),  # L16h3 : str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
     ("apparence_chartes_api.py", 226),  # L16h3 : str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
     ("apparence_chartes_api.py", 375),  # L16h3 : str(CharteError) - tous les messages charte.py et docx_convert.py couverts dans codes/policies.py
-    ("arrivees.py", 136),  # L16h1 : integration.DEJA_UTILISE[champ] (subscript) - 4 valeurs enregistrees dans codes/arrivees.py
-    ("arrivees.py", 143),  # L16h1 : str(exc) relais normaliser_acronyme - message enregistre dans codes/arrivees.py
-    ("arrivees.py", 153),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
-    ("besoins_api.py", 102),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
-    ("comptes_entites_actions.py", 57),  # L16h1 : str(exc.detail) relais entites_ui.valeurs_creation - messages couverts par codes/entites.py et codes/rules.py
+    ("comptes_entites_actions.py", 57),  # L24a : relais HTTPException multi-sources de entites_ui.valeurs_creation (403/400/404/409, couverts a la source)
+
     # L16h5 (#539) : les entrees ci-dessous (fichiers hors des lots L16h1 a L16h4) ont ete revues une a une.
     # Celles deja couvertes par un code existant (registre atteint via une fonction ou un attribut d'exception
     # que l'AST ne traverse pas) le signalent ; les autres restent des messages reseau ou une valeur saisie,
@@ -113,26 +110,15 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("ldap_auth.py", 281),  # "..." + ", ".join(summary["manque"]) : liste dynamique, admin LDAP uniquement
     ("lecture_minimisee.py", 46),  # message = parametre de la fonction, propre a chaque route appelante
     ("parametrage_service.py", 341),  # L16h3 : conversion str(exc.detail) - relai tickets.valider_code_nature / nettoyer_texte, tous deja couverts
-    ("postes_api.py", 42),  # L16h1 : refus_admin()[1] (subscript) - 2 messages 403 enregistres (droits_insuffisants)
-    ("postes_api.py", 47),  # L16h1 : exc.motif relais DemandeInterdite - couvert par codes/postes.py (droits_insuffisants)
-    ("postes_api.py", 49),  # L16h1 : exc.motif relais DemandeIntrouvable - couvert par codes/postes.py
-    ("postes_api.py", 51),  # L16h1 : exc.motif relais PosteConflit - tous messages couverts par codes/postes.py
-    ("postes_api.py", 54),  # L16h1 : motif relais PosteInvalide/RefusPrevu/ValueError - tous messages couverts par codes/postes.py
-    ("remise_api.py", 45),  # L16h1 : exc.message relais remise_service - tous messages couverts par codes/remise_service.py et codes/assignments.py
-    ("remise_service.py", 79),  # L16h1 : appel besoin_clos(bid) - couvert par MOTIFS (besoin_deja_clos)
-    ("remise_service.py", 123),  # L16h1 : exc.detail relais routers/besoins.settle - 2 messages couverts
-    ("remise_service.py", 229),  # L16h1 : MOTIF_INVALIDE construit par join() - message enregistre (remise_motif_non_restitution_invalide)
+    ("postes_api.py", 57),  # L24a : relais PosteConflit (messages dynamiques avec code/libelle/compteur de postes.py et postes_demandes.py, couverts par codes/postes.py)
+    ("postes_api.py", 60),  # L24a : relais PosteInvalide/RefusPrevu/ValueError (messages dynamiques avec champ/taille/erreur de lecture, couverts par codes/postes.py)
     ("revues_rgpd_actions.py", 69),  # L16h2 : relai str(exc.detail) d'HTTPException de revue_acces/revue_periode (tous couverts)
     ("revues_rgpd_actions.py", 218),  # L16h2 : str(exc) de ValueError de revues_rgpd_actions_regles.conservation_demandee (4 messages couverts)
     ("revues_rgpd_actions.py", 226),  # L16h2 : getattr(exc, "detail", None) or "Duree refusee" (rgpd.appliquer_retention et repli couverts)
     ("routers/assets.py", 121),  # regles_materiel.message_refus(data), deja couvert par codes/assets.py (3 messages)
-    ("routers/assignments.py", 111),  # L16h1 : exc.message relais remise_service.creer_remise - tous messages couverts
-    ("routers/assignments.py", 265),  # L16h1 : str(exc) relais SignatureImageError - 9 messages couverts par codes/assignments.py
-    ("routers/assignments.py", 476),  # L16h1 : str(exc) relais SignatureImageError - 9 messages couverts par codes/assignments.py
-    ("routers/assignments.py", 565),  # L16h1 : exc.message relais remise_service.document_scelle - 2 messages couverts
-    ("routers/besoins.py", 122),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
-    ("routers/besoins.py", 130),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
-    ("routers/besoins.py", 232),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
+    ("routers/assignments.py", 111),  # L24a : relais Refus de remise_service.creer_remise (messages dynamiques avec id/identifiant, verifies par l'AST a la source)
+    ("routers/assignments.py", 265),  # L24a : relais SignatureImageError (9 messages de signature_image.py, prouves au registre par test AST dans test_l17a_relais_rh.py)
+    ("routers/assignments.py", 476),  # L24a : relais SignatureImageError (9 messages de signature_image.py, prouves au registre par test AST dans test_l17a_relais_rh.py)
     ("routers/entites.py", 58),  # hierarchie_entites.motif_parent_invalide, deja couvert par codes/entites.py
     ("routers/entites.py", 93),  # importer.refus_creation_entite, deja couvert par codes/commun.py (droits_insuffisants)
     ("routers/glpi_admin.py", 82),  # glpi.url_problem -> netguard.probleme_hote, deja couvert par codes/commun.py
