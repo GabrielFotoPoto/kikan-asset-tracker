@@ -91,9 +91,9 @@ FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset({
     # L16d : revues_rgpd_actions.py et revue_acces.py, idem
     "revues_rgpd_actions.py", "revue_acces.py",
     "routers/assignments.py", "routers/besoins.py",
-    "parametrage_service.py", "connecteurs_actions.py", "apparence_chartes_api.py",
+    "parametrage_service.py", "apparence_chartes_api.py",
     "routers/parametres.py", "routers/policies.py",
-    "routers/integrations.py", "routers/import_data.py", "routers/previsions.py",
+    "routers/previsions.py",
     "routers/revue_periode.py",
 })
 
@@ -115,6 +115,11 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("comptes_entites_actions.py", 147),  # regles.AUTO_REVOCATION resolue, non enregistree
     ("comptes_entites_actions.py", 149),  # regles.DEJA_REVOQUE resolue, non enregistree
     ("comptes_entites_actions.py", 187),  # regles.DEJA_INACTIF resolue, non enregistree
+    ("connecteurs_actions.py", 82),  # str(exc.detail) sur 413 (import_trop_de_lignes deja enregistre)
+    ("connecteurs_actions.py", 83),  # parametre message_neutre (GLPI_INJOIGNABLE / FICHIER_REFUSE enregistres)
+    ("connecteurs_actions.py", 179),  # str(exc.detail) relayant glpi_admin.appliquer_config (codes deja enregistres)
+    ("connecteurs_actions.py", 271),  # constante webhooks_api.ENVOI_DESACTIVE deja enregistree
+    ("connecteurs_actions.py", 274),  # constante webhooks_api.UN_TEST_PAR_MINUTE deja enregistree
     ("confirmations.py", 863),  # variable non resolue
     ("echeance_api.py", 53),  # attribut dynamique (ex. exc.motif)
     ("exploitation_actions.py", 145),  # conversion str(...)
@@ -128,6 +133,12 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/glpi_admin.py", 124),  # conversion str(...)
     ("routers/glpi_admin.py", 128),  # conversion str(...)
     ("routers/glpi_admin.py", 183),  # SYNCHRO_GLPI_EN_COURS (depot_verrou.py) resolue, non enregistree
+    ("routers/import_data.py", 552),  # str(exc) relayant xlsx_io.XlsxError (codes import_xlsx_* enregistres)
+    ("routers/import_data.py", 569),  # concatenation dynamique couverte par MOTIFS (import_colonnes_obligatoires_absentes)
+    ("routers/import_data.py", 652),  # concatenation dynamique couverte par MOTIFS (import_annulation_elements_utilises)
+    ("routers/integrations.py", 83),  # str(exc) relayant jetons_reseau.ValueError (codes jeton_* enregistres)
+    ("routers/integrations.py", 186),  # constante jetons_duree.DUREE_HORS_BORNES enregistree
+    ("routers/integrations.py", 189),  # concatenation dynamique couverte par MOTIFS (jeton_droit_inconnu)
     ("routers/lifecycle.py", 113),  # attribut dynamique (ex. exc.motif)
     ("routers/lifecycle.py", 168),  # conversion str(...)
     ("routers/lifecycle.py", 261),  # attribut dynamique (ex. exc.motif)
