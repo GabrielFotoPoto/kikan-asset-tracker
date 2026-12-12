@@ -178,21 +178,21 @@ def alerter_refus_reseau(token_id: int, nom: str) -> bool:
     """E-mail a l'informatique (comptes informatique et adresse de liste), sans l'adresse vue (elle est dans le journal)."""
     from . import mailer
     from .db import engine_annexe   # import tardif : la configuration (secret) n'est pas exigee par les tests unitaires
+    from .i18n import tr
+    from .langue import LANGUE_DEFAUT, langue_instance
     from .reminders import report_recipients
     try:
         with Session(engine_annexe) as session:
             cfg = mailer.load_config(session)
             destinataires = report_recipients(session, cfg) if cfg.actif and cfg.pret else []
+            langue = langue_instance(session) if destinataires else LANGUE_DEFAUT
         if not destinataires:
             return False
-        corps = "\n".join([
-            f"Le jeton d'API \"{nom}\" (numéro {token_id}) a été présenté depuis une adresse hors de sa liste. Il a été refusé.",
-            "Le secret présenté était le bon : le jeton a peut-être été copié ou volé.",
-            "Vérifier le journal d'audit (jeton_api_adresse_refusee) et, si ce n'est pas attendu, révoquer le jeton dans "
-            "Paramétrage > Intégrations.",
-            "", "Prochaine alerte pour ce jeton : pas avant 24 h. Cet e-mail ne contient aucune donnée de salarié."])
+        sujet = tr("mails_securite.jeton_adresse_refusee.sujet", langue)
+        corps = tr("mails_securite.jeton_adresse_refusee.corps", langue, echappement=mailer.echapper_parametre,
+                   nom=nom, token_id=token_id)
         for adresse in destinataires:
-            mailer.send(cfg, [adresse], "[Kikan] Jeton d'API présenté depuis une adresse non autorisée", corps)
+            mailer.send(cfg, [adresse], sujet, corps)
         return True
     except Exception as exc:  # noqa: BLE001  (une alerte en echec ne change pas le refus, deja trace)
         log.warning("Alerte de jeton hors liste non envoyee : %s", type(exc).__name__)

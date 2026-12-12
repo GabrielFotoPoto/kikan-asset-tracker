@@ -36,6 +36,8 @@ from . import appsettings, journal_securise, mailer, purge, revue_acces, revue_p
 from .audit import audit
 from .db import engine
 from .docname import fuseau, heure_locale, jour_local
+from .i18n import tr, trn
+from .langue import LANGUE_DEFAUT, LANGUES, langue_instance
 from .mailer import MailConfig, MailError
 from .models import (Account, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, EmployeeStatus,
                      ReminderSent, Role, User)
@@ -120,11 +122,15 @@ def overdue(u: User, today: date) -> bool:
     return u.statut != EmployeeStatus.prevu and u.date_sortie is not None and u.date_sortie < today
 
 
-def _fmt(d: date) -> str:
-    return d.strftime("%d/%m/%Y")
+FORMAT_DATE = {"fr": "%d/%m/%Y", "en": "%d/%m/%Y"}
 
 
-def _dpo_alerts(session: Session, now: datetime | None = None) -> list[dict]:
+def _fmt(d: date, langue: str = LANGUE_DEFAUT) -> str:
+    langue = langue if langue in LANGUES else LANGUE_DEFAUT
+    return d.strftime(FORMAT_DATE[langue])
+
+
+def _dpo_alerts(session: Session, now: datetime | None = None, langue: str = LANGUE_DEFAUT) -> list[dict]:
     """Incidents avec violation de donnees potentielle sans notification DPO (delai indicatif 72 h RGPD art. 33)."""
     from .models import Ticket, TicketSecurityDetail
     now_utc = (now or datetime.now(timezone.utc))
@@ -147,46 +153,52 @@ def _dpo_alerts(session: Session, now: datetime | None = None) -> list[dict]:
             ref_dt = ref_dt.astimezone(timezone.utc).replace(tzinfo=None)
         elapsed_h = int((now_utc - ref_dt).total_seconds() // 3600) if ref_dt else 0
         rem_h = 72 - elapsed_h
-        delai = f"restant {rem_h} h" if rem_h >= 0 else f"dépassé de {abs(rem_h)} h"
+        delai = (tr("mails_exploitation.rappel.dpo_restant", langue, heures=rem_h) if rem_h >= 0
+                 else tr("mails_exploitation.rappel.dpo_depasse", langue, heures=abs(rem_h)))
         items.append({
             "cle": f"ticket_dpo:{t.id}",
             "entite_id": t.entite_id,
-            "ligne": f"- {t.reference} : violation potentielle, notification DPO en attente (délai indicatif 72 h RGPD art. 33 : {delai})",
+            "ligne": tr("mails_exploitation.rappel.dpo_ligne", langue, reference=t.reference, delai=delai),
         })
     return items
 
 
-def _ligne_periodique(echeance: date | None, periode: int, today: date) -> dict:
+def _ligne_periodique(echeance: date | None, periode: int, today: date, langue: str = LANGUE_DEFAUT) -> dict:
     """Revue periodique a lancer : 7 jours avant l'echeance, puis en retard (cle propre a l'echeance : une nouvelle periode relance)."""
+    periode_txt = trn("mails_exploitation.rappel.periode_mois", periode, langue)
     if echeance is None:
-        texte = "aucune revue complète des droits d'accès clôturée (période : %d mois)" % periode
+        texte = tr("mails_exploitation.rappel.periodique_aucune", langue, periode=periode_txt)
     elif echeance >= today:
-        texte = "revue périodique des droits d'accès due le %s (période : %d mois)" % (_fmt(echeance), periode)
+        texte = tr("mails_exploitation.rappel.periodique_due", langue, date=_fmt(echeance, langue), periode=periode_txt)
     else:
-        texte = "revue périodique des droits d'accès en retard depuis le %s (période : %d mois)" % (_fmt(echeance), periode)
+        texte = tr("mails_exploitation.rappel.periodique_retard", langue, date=_fmt(echeance, langue), periode=periode_txt)
     return {"cle": "revue:periodique:%s" % (echeance.isoformat() if echeance else "aucune"), "entite_id": None,
-            "ligne": "- %s : à lancer (page Revue des accès)" % texte}
+            "ligne": tr("mails_exploitation.rappel.periodique_ligne", langue, texte=texte)}
 
 
-def _etat_application(a: dict, today: date) -> str:
+def _etat_application(a: dict, today: date, langue: str = LANGUE_DEFAUT) -> str:
     echeance = a["echeance"]
+    nom = clean(a["nom"])
     if echeance is None:
-        return "%s (aucune revue la couvrant)" % clean(a["nom"])
+        return tr("mails_exploitation.rappel.app_aucune", langue, nom=nom)
     if echeance < today:
-        return "%s (en retard depuis le %s)" % (clean(a["nom"]), _fmt(echeance))
+        return tr("mails_exploitation.rappel.app_retard", langue, nom=nom, date=_fmt(echeance, langue))
     jours = (echeance - today).days
-    return "%s (due le %s, %s)" % (clean(a["nom"]), _fmt(echeance), "aujourd'hui" if jours == 0 else "dans %d jour(s)" % jours)
+    date_txt = _fmt(echeance, langue)
+    if jours == 0:
+        return tr("mails_exploitation.rappel.app_aujourd_hui", langue, nom=nom, date=date_txt)
+    return trn("mails_exploitation.rappel.app_dans_jours", jours, langue, nom=nom, date=date_txt)
 
 
-def _ligne_applications(dues: list[dict], today: date) -> dict:
+def _ligne_applications(dues: list[dict], today: date, langue: str = LANGUE_DEFAUT) -> dict:
     """Applications a periode propre dont la revue est due (#238, etape 2) : noms d'applications et dates seulement."""
     cle = ",".join("%d@%s" % (a["application_id"], a["echeance"].isoformat() if a["echeance"] else "aucune") for a in dues)
+    details = ", ".join(_etat_application(a, today, langue) for a in dues)
     return {"cle": "revue:applications:" + cle, "entite_id": None,
-            "ligne": "- revue des droits d'accès due pour %d application(s) : %s (page Revue des accès)" % (
-                len(dues), ", ".join(_etat_application(a, today) for a in dues))}
+            "ligne": trn("mails_exploitation.rappel.apps_dues", len(dues), langue, details=details)}
 
 
-def _allongement_application_recent(session: Session, today: date) -> dict | None:
+def _allongement_application_recent(session: Session, today: date, langue: str = LANGUE_DEFAUT) -> dict | None:
     """Allongement recent de la periode de revue d'une application : comme _allongement_recent, avec le nom de l'application."""
     a = revue_periode.lire_allongement_application(appsettings.get(session, revue_periode.CLE_ALLONGEMENT_APPLICATION))
     if a is None or (today - jour_local(a["le"])).days > ALLONGEMENT_SIGNALE_JOURS:
@@ -197,11 +209,11 @@ def _allongement_application_recent(session: Session, today: date) -> dict | Non
     compte = session.exec(select(Account).where(Account.username == a["auteur"])).first()
     return {"cle": ALLONGEMENT_CLE + "application:" + a["le"].isoformat(timespec="seconds"), "entite_id": None,
             "exclure": (compte.email or "").strip().lower() if compte else None,
-            "ligne": "- période de revue des droits d'accès de l'application %s allongée le %s : %d mois -> %d mois (journal d'audit)" % (
-                clean(app.nom), _fmt(jour_local(a["le"])), a["ancienne"], a["nouvelle"])}
+            "ligne": tr("mails_exploitation.rappel.allongement_app", langue, nom=clean(app.nom),
+                        date=_fmt(jour_local(a["le"]), langue), ancienne=a["ancienne"], nouvelle=a["nouvelle"])}
 
 
-def _allongement_recent(session: Session, today: date) -> dict | None:
+def _allongement_recent(session: Session, today: date, langue: str = LANGUE_DEFAUT) -> dict | None:
     """Allongement recent de la periode de revue : une ligne, une seule fois, pour les autres comptes informatique (pas son auteur)."""
     a = revue_periode.lire_allongement(appsettings.get(session, revue_periode.CLE_ALLONGEMENT))
     if a is None or (today - jour_local(a["le"])).days > ALLONGEMENT_SIGNALE_JOURS:
@@ -209,75 +221,92 @@ def _allongement_recent(session: Session, today: date) -> dict | None:
     compte = session.exec(select(Account).where(Account.username == a["auteur"])).first()
     return {"cle": ALLONGEMENT_CLE + a["le"].isoformat(timespec="seconds"), "entite_id": None,
             "exclure": (compte.email or "").strip().lower() if compte else None,
-            "ligne": "- période de revue des droits d'accès allongée le %s : %d mois -> %d mois (journal d'audit)" % (
-                _fmt(jour_local(a["le"])), a["ancienne"], a["nouvelle"])}
+            "ligne": tr("mails_exploitation.rappel.allongement", langue, date=_fmt(jour_local(a["le"]), langue),
+                        ancienne=a["ancienne"], nouvelle=a["nouvelle"])}
 
 
-def collect(session: Session, cfg: MailConfig, today: date) -> dict[str, list[dict]]:
+def collect(session: Session, cfg: MailConfig, today: date, langue: str = LANGUE_DEFAUT) -> dict[str, list[dict]]:
     """Elements a signaler, par type : {cle, entite_id, ligne}."""
     out: dict[str, list[dict]] = {
         "renouv": [], "depart": [], "nonrestit": [], "besoins": [], "purge": [], "revue": [], "securite_dpo": [],
     }
-    out["securite_dpo"] = _dpo_alerts(session)
+    out["securite_dpo"] = _dpo_alerts(session, langue=langue)
     if cfg.purge:  # purge RGPD en retard ou non terminee (informatique) : nombres seulement, jamais de nom
         st = purge.etat(session, today)
-        late = [("candidats", st["candidats"], "salarié(s) sorti(s) depuis plus longtemps que la durée de conservation : purge à lancer (page RGPD)"),
-                ("quarantaine", st["quarantaine_echus"], "document(s) en quarantaine dont le délai de grâce est écoulé : suppression définitive à lancer (page RGPD)"),
-                ("ged", st["ged_echus"], "document(s) à faire supprimer par l'équipe de la GED (SharePoint, DocuWare), puis à confirmer dans Kikan (page RGPD)"),
-                ("deplacement", st["a_deplacer"], "document(s) n'ont pas pu être rangés en quarantaine (partage indisponible) : à réessayer (page RGPD)")]
-        for cle, n, texte in late:
+        late = [("candidats", st["candidats"], "mails_exploitation.rappel.purge_candidats"),
+                ("quarantaine", st["quarantaine_echus"], "mails_exploitation.rappel.purge_quarantaine"),
+                ("ged", st["ged_echus"], "mails_exploitation.rappel.purge_ged"),
+                ("deplacement", st["a_deplacer"], "mails_exploitation.rappel.purge_deplacement")]
+        for cle, n, cle_i18n in late:
             if n:
-                out["purge"].append({"cle": "purge:" + cle, "entite_id": None, "ligne": "- %d %s" % (n, texte)})
+                out["purge"].append({"cle": "purge:" + cle, "entite_id": None, "ligne": trn(cle_i18n, n, langue)})
     if cfg.besoins:
         horizon = today + timedelta(days=cfg.besoins_jours)
         rows = session.exec(select(Besoin, User).join(User, User.id == Besoin.user_id)
                             .where(Besoin.statut.in_(("demande", "en_preparation")))).all()
+        sans_matricule = tr("mails_exploitation.rappel.sans_matricule", langue)
+        depassee_txt = tr("mails_exploitation.rappel.date_depassee", langue)
         for b, u in rows:
             due = b.date_souhaitee or u.date_arrivee
             if due is None or due > horizon:
                 continue
             late = due < today
-            out["besoins"].append({"cle": "besoin:%d" % b.id, "entite_id": u.entite_id, "ligne":
-                                   "- %s %s (%s) : %d x %s, souhaité le %s%s [%s]" % (
-                                       clean(u.prenom), clean(u.nom), clean(u.matricule) or "sans matricule", b.quantite,
-                                       clean(b.type) + (" (" + clean(b.gamme) + ")" if b.gamme else ""), _fmt(due), " (date dépassée)" if late else "",
-                                       "en préparation" if b.statut == "en_preparation" else "à traiter")})
+            type_gamme = clean(b.type) + (" (" + clean(b.gamme) + ")" if b.gamme else "")
+            statut = tr("mails_exploitation.rappel.besoin_en_preparation" if b.statut == "en_preparation"
+                        else "mails_exploitation.rappel.besoin_a_traiter", langue)
+            out["besoins"].append({"cle": "besoin:%d" % b.id, "entite_id": u.entite_id, "ligne": tr(
+                "mails_exploitation.rappel.besoin_ligne", langue,
+                prenom=clean(u.prenom), nom=clean(u.nom), matricule=clean(u.matricule) or sans_matricule,
+                quantite=b.quantite, type_gamme=type_gamme, date=_fmt(due, langue),
+                retard=depassee_txt if late else "", statut=statut,
+            )})
     if cfg.revue:  # revue des droits d'acces : echeance, retraits, revue periodique, allongement (informatique ; dates et nombres seulement)
         st = revue_acces.etat_rappels(session, today)
         if st["echeance_proche"]:
-            out["revue"].append({"cle": "revue:echeance", "entite_id": None, "ligne": "- %d accès restent à traiter dans la revue en cours : échéance proche ou dépassée (page Revue des accès)" % st["a_traiter"]})
+            out["revue"].append({"cle": "revue:echeance", "entite_id": None,
+                                 "ligne": trn("mails_exploitation.rappel.revue_echeance", st["a_traiter"], langue)})
         if st["retraits_en_attente"]:
-            out["revue"].append({"cle": "revue:retraits", "entite_id": None, "ligne": "- %d retrait(s) d'accès à confirmer dans les applications concernées (page Revue des accès)" % st["retraits_en_attente"]})
+            out["revue"].append({"cle": "revue:retraits", "entite_id": None,
+                                 "ligne": trn("mails_exploitation.rappel.revue_retraits", st["retraits_en_attente"], langue)})
         if st["periodique"]:
-            out["revue"].append(_ligne_periodique(st["echeance_periodique"], st["periode_mois"], today))
+            out["revue"].append(_ligne_periodique(st["echeance_periodique"], st["periode_mois"], today, langue))
         if st["applications_dues"]:
-            out["revue"].append(_ligne_applications(st["applications_dues"], today))
-        for allongement in (_allongement_recent(session, today), _allongement_application_recent(session, today)):
+            out["revue"].append(_ligne_applications(st["applications_dues"], today, langue))
+        for allongement in (_allongement_recent(session, today, langue), _allongement_application_recent(session, today, langue)):
             if allongement:
                 out["revue"].append(allongement)
     if cfg.renouv:
         horizon = today + timedelta(days=cfg.renouv_jours)
+        renouv_depassee = tr("mails_exploitation.rappel.renouv_depassee", langue)
         for a in session.exec(select(Asset).where(Asset.echeance_renouvellement.is_not(None),
                                                   Asset.echeance_renouvellement <= horizon,
                                                   Asset.statut.in_((AssetStatus.stock, AssetStatus.affecte)))).all():
             late = a.echeance_renouvellement < today
-            out["renouv"].append({"cle": "asset:%d" % a.id, "entite_id": a.entite_id, "ligne": "- %s : échéance %s%s" % (
-                _asset_label(a), _fmt(a.echeance_renouvellement), " (dépassée)" if late else "")})
+            out["renouv"].append({"cle": "asset:%d" % a.id, "entite_id": a.entite_id, "ligne": tr(
+                "mails_exploitation.rappel.renouv_ligne", langue,
+                label=_asset_label(a), date=_fmt(a.echeance_renouvellement, langue),
+                retard=renouv_depassee if late else "",
+            )})
     if cfg.depart or cfg.nonrestit:
         held = _holdings(session)
         users = session.exec(select(User).where(User.id.in_(list(held)))).all() if held else []
+        materiel_defaut = tr("mails_exploitation.rappel.materiel_defaut", langue)
+        sans_matricule = tr("mails_exploitation.rappel.sans_matricule", langue)
+        date_inconnue = tr("mails_exploitation.rappel.date_inconnue", langue)
         for u in users:
-            kinds = ", ".join(sorted({clean(a.type) or "materiel" for a in held[u.id]}))
-            who = "%s %s (%s)" % (clean(u.prenom), clean(u.nom), clean(u.matricule) or "sans matricule")
+            kinds = ", ".join(sorted({clean(a.type) or materiel_defaut for a in held[u.id]}))
+            who = "%s %s (%s)" % (clean(u.prenom), clean(u.nom), clean(u.matricule) or sans_matricule)
             n = len(held[u.id])
             if (cfg.depart and u.statut in (EmployeeStatus.actif, EmployeeStatus.en_depart) and u.date_sortie
                     and today <= u.date_sortie <= today + timedelta(days=cfg.depart_jours)):
-                out["depart"].append({"cle": "user:%d" % u.id, "entite_id": u.entite_id, "ligne":
-                                      "- %s : sortie le %s, %d matériel(s) à récupérer : %s" % (who, _fmt(u.date_sortie), n, kinds)})
+                out["depart"].append({"cle": "user:%d" % u.id, "entite_id": u.entite_id, "ligne": trn(
+                    "mails_exploitation.rappel.depart_ligne", n, langue, who=who, date=_fmt(u.date_sortie, langue), kinds=kinds,
+                )})
             if cfg.nonrestit and overdue(u, today):
-                since = _fmt(u.date_sortie) if u.date_sortie else "date inconnue"
-                out["nonrestit"].append({"cle": "user:%d" % u.id, "entite_id": u.entite_id, "ligne":
-                                         "- %s : sortie le %s, %d matériel(s) non restitué(s) : %s" % (who, since, n, kinds)})
+                since = _fmt(u.date_sortie, langue) if u.date_sortie else date_inconnue
+                out["nonrestit"].append({"cle": "user:%d" % u.id, "entite_id": u.entite_id, "ligne": trn(
+                    "mails_exploitation.rappel.nonrestit_ligne", n, langue, who=who, since=since, kinds=kinds,
+                )})
     return out
 
 
@@ -293,7 +322,8 @@ TITRES = {
 
 
 def digests(session: Session, cfg: MailConfig, now: datetime) -> list[Digest]:
-    items = collect(session, cfg, jour_local(now))
+    langue = langue_instance(session)
+    items = collect(session, cfg, jour_local(now), langue=langue)
     if not any(items.values()):
         return []
     sent: dict[tuple, datetime] = {}
@@ -325,15 +355,16 @@ def digests(session: Session, cfg: MailConfig, now: datetime) -> list[Digest]:
                 marks.append((kind, it["cle"]))
             if lines:
                 counts[kind] = len(lines)
-                extra = ["- ... et %d autre(s) : voir Kikan" % (len(lines) - MAX_LINES)] if len(lines) > MAX_LINES else []
-                sections.append("%s (%d)\n%s" % (TITRES[kind], len(lines), "\n".join(lines[:MAX_LINES] + extra)))
+                extra = [trn("mails_exploitation.rappel.extra", len(lines) - MAX_LINES, langue)] if len(lines) > MAX_LINES else []
+                titre = tr(f"mails_exploitation.rappel.titre.{kind}", langue)
+                sections.append("%s (%d)\n%s" % (titre, len(lines), "\n".join(lines[:MAX_LINES] + extra)))
         if not sections:
             continue
-        body = "Bonjour,\n\nRécapitulatif automatique de Kikan :\n\n" + "\n\n".join(sections)
+        body = tr("mails_exploitation.rappel.intro", langue) + "\n\n".join(sections)
         if link:
-            body += "\n\nAccès à Kikan : %s" % link
-        body += "\n\nCe message est généré automatiquement.\n"
-        result.append(Digest(rcp.email, "[Kikan] Rappels : %d élément(s) à traiter" % len(marks), body, marks, counts))
+            body += tr("mails_exploitation.rappel.acces", langue, link=link)
+        body += tr("mails_exploitation.rappel.pied", langue)
+        result.append(Digest(rcp.email, trn("mails_exploitation.rappel.sujet", len(marks), langue), body, marks, counts))
     return result
 
 
@@ -374,21 +405,32 @@ def build_report(session: Session, cfg: MailConfig, now: datetime) -> tuple[str,
         if (sec := tickets_svc.calculer_mttr_sec(t)) is not None
     ]
     tkt_mttr_med = "%.1f h" % statistics.median(tkt_mttr) if tkt_mttr else "-"
+    langue = langue_instance(session)
     mois_local = heure_locale(now)
     mois = "%02d/%d" % (mois_local.month, mois_local.year)
-    body = ("Bonjour,\n\nRapport mensuel Kikan (%s) :\n\n"
-            "- Parc : %d matériel(s) (en stock : %d, affectés : %d, rendus : %d, non restitués : %d, réformés : %d)\n"
-            "- Remises ce mois : %d\n- Restitutions ce mois : %d\n"
-            "- Matériel non restitué après la date de sortie : %d\n"
-            "- Renouvellements dans les 12 prochains mois : %d\n"
-            "- Tickets ce mois : %d ouvert(s), %d résolu(s), délai médian de résolution : %s\n") % (
-        mois, len(assets), by_status.get("stock", 0), by_status.get("affecte", 0), by_status.get("rendu", 0),
-        by_status.get("non_restitue", 0), by_status.get("reforme", 0), remises, restitutions, non_restitues, renouv,
-        tkt_ouverts, len(tkt_resolus_rows), tkt_mttr_med)
+    total_txt = trn("mails_exploitation.rapport.total_materiel", len(assets), langue)
+    body = tr(
+        "mails_exploitation.rapport.corps",
+        langue,
+        mois=mois,
+        total_txt=total_txt,
+        stock=by_status.get("stock", 0),
+        affecte=by_status.get("affecte", 0),
+        rendu=by_status.get("rendu", 0),
+        non_restitue=by_status.get("non_restitue", 0),
+        reforme=by_status.get("reforme", 0),
+        remises=remises,
+        restitutions=restitutions,
+        non_restitues=non_restitues,
+        renouv=renouv,
+        tkt_ouverts=tkt_ouverts,
+        tkt_resolus=len(tkt_resolus_rows),
+        tkt_mttr_med=tkt_mttr_med,
+    )
     link = mailer.public_url()
     if link:
-        body += "\nRapports détaillés et exports : %s/rapports\n" % link
-    body += "\nCe message est généré automatiquement.\n"
+        body += tr("mails_exploitation.rapport.lien", langue, link=link)
+    body += tr("mails_exploitation.rapport.pied", langue)
     attachments = []
     if cfg.rapport_pj != "aucune":
         rows = reports.lignes_detention(session, None, None, GLOBAL)
@@ -404,7 +446,7 @@ def build_report(session: Session, cfg: MailConfig, now: datetime) -> tuple[str,
             from .pdf_template import load_template
             attachments.append(("kikan-detentions-%s.pdf" % jour, "application/pdf",
                                 reports._pdf(rows, jour, load_template(session))))
-    return "[Kikan] Rapport mensuel %s" % mois, body, attachments
+    return tr("mails_exploitation.rapport.sujet", langue, mois=mois), body, attachments
 
 
 def report_recipients(session: Session, cfg: MailConfig) -> list[str]:
