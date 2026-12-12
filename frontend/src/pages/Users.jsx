@@ -21,7 +21,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, champErreur, errorText } from "../api.js";
 import { acronymePropose } from "../translitteration.js";
-import { localeActive } from "../i18n.js";
+import { localeActive, t, tn } from "../i18n.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import Autocomplete from "../components/Autocomplete.jsx";
 import { libellePoste, optionsPoste } from "../postes.js";
@@ -45,11 +45,11 @@ import {
 } from "../ficheSalarie.js";
 import { etapesArrivee } from "../cycle.js";
 import { EtapesParcours, JournalParcours, PastilleParcours } from "../components/EtapesParcours.jsx";
-import { compter, formaterDate, pluriel } from "../format.js";
+import { formaterDate } from "../format.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
 import {
-  INFO_DERNIERE_ACTIVITE, choixStatutSalarie, colonnesTriSalaries,
-  filtrerListeSalaries, formaterDerniereActivite, nomSalarie, nombreFiltresActifs, pucesFiltresSalaries,
+  choixStatutSalarie, colonnesTriSalaries,
+  filtrerListeSalaries, formaterDerniereActivite, infoDerniereActivite, nomSalarie, nombreFiltresActifs, pucesFiltresSalaries,
   salarieVerrouille, statsStatutsSalaries,
 } from "../personnes.js";
 import { paginer, trier } from "../tableau.js";
@@ -230,7 +230,7 @@ export default function Users() {
     setLectureFiche(null);
     if (r.etat !== "ok") {
       setFeuilleOuverte(false);
-      setErr(r.etat === "erreur" ? errorText(r.erreur) : "Fiche incomplète : modification impossible sans risque d'effacer des champs.");
+      setErr(r.etat === "erreur" ? errorText(r.erreur) : t("comptes.users.fiche_incomplete"));
       return;
     }
     setEditing(r.fiche);
@@ -261,13 +261,13 @@ export default function Users() {
         setEnvoi(true);
         await api.put(`/users/${editing.id}`, payload);
         fermerFeuille();
-        setMsg(`Fiche de ${form.prenom} ${form.nom} modifiée.`);
+        setMsg(t("comptes.users.modifie", { prenom: form.prenom, nom: form.nom }));
       } else {
         const homonyme = (items || []).find((u) => cle(u.nom) === cle(form.nom) && cle(u.prenom) === cle(form.prenom));
         if (homonyme && !(await confirm({
-          title: "Un salarié du même nom existe déjà",
-          message: `${nomSalarie(homonyme)} existe déjà (${entiteNom(homonyme.entite_id) || "sans entité"}). Créer quand même ? Dans ce cas, pensez à différencier l'acronyme.`,
-          confirmLabel: "Créer quand même",
+          title: t("comptes.users.homonyme_titre"),
+          message: t("comptes.users.homonyme_msg", { nom: nomSalarie(homonyme), entite: entiteNom(homonyme.entite_id) || t("comptes.users.sans_entite") }),
+          confirmLabel: t("comptes.users.creer_quand_meme"),
         }))) return;
         setEnvoi(true);
         const cree = await api.post("/users", payload);
@@ -278,8 +278,10 @@ export default function Users() {
         }
         const ok = souhaits.length - echecs.length;
         fermerFeuille();
-        setMsg(`${form.prenom} ${form.nom} ajouté${ok ? `, ${compter(ok, "souhait")} de matériel ${pluriel(ok, "enregistré")}` : ""}.`);
-        if (echecs.length) setErr(`Souhait non enregistré (${echecs.join(", ")}) : signalez-le à l'informatique.`);
+        setMsg(ok
+          ? tn("comptes.users.ajoute_souhaits", ok, { prenom: form.prenom, nom: form.nom })
+          : t("comptes.users.ajoute", { prenom: form.prenom, nom: form.nom }));
+        if (echecs.length) setErr(t("comptes.users.souhait_echec", { liste: echecs.join(", ") }));
       }
       load();
     } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); } finally { setEnvoi(false); }
@@ -290,15 +292,15 @@ export default function Users() {
   const supprimer = async (u) => {
     setErr(null); setMsg(null);
     const ok = await demanderSuppression({
-      quoi: "cette fiche salarié",
+      quoi: t("comptes.users.supprimer_quoi"),
       elements: [{ cle: u.id, libelle: nomSalarie(u), detail: u.matricule || undefined }],
-      consequence: "Cette suppression est définitive. Un salarié avec historique se conserve (statut Sorti, page Sorties) ; son effacement relève de la purge RGPD.",
-      motAConfirmer: u.matricule || "SUPPRIMER",
+      consequence: t("comptes.users.supprimer_consequence"),
+      motAConfirmer: u.matricule || t("comptes.users.mot_suppression"),
     });
     if (!ok) return;
     try {
       await api.del(`/users/${u.id}`);
-      setMsg(`Fiche de ${nomSalarie(u)} supprimée.`);
+      setMsg(t("comptes.users.supprime", { nom: nomSalarie(u) }));
       setDetailId(null);
       await load();
       // La ligne supprimee a disparu avec le focus qu'on lui rendait : le titre de la liste le reprend.
@@ -321,7 +323,8 @@ export default function Users() {
     try {
       const r = await api.post("/users/comptes-demandeurs-lot", { ids: [...sel], mode: "mot_de_passe" });
       setPortailRes(r);
-      setMsg(`${compter(r.crees.length, "compte")} portail ${pluriel(r.crees.length, "créé")}${r.ignores.length ? `, ${compter(r.ignores.length, "ignoré")}` : ""}.`);
+      const ignores = r.ignores.length ? t("comptes.users.lot_ignores", { nb: tn("comptes.nb.ignore", r.ignores.length) }) : "";
+      setMsg(tn("comptes.users.portail_lot_cree", r.crees.length, { ignores }));
       setSel(new Set());
       requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
     } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
@@ -333,21 +336,24 @@ export default function Users() {
     try {
       const apercu = await api.post("/users/suppression-lot", { ids: [...sel], simulation: true });
       if (apercu.supprimes.length === 0) {
-        setErr(`Aucun salarié à supprimer : ${apercu.refuses.map((x) => `n° ${x.id} (${x.raison})`).slice(0, 5).join(" ; ")}`);
+        const refuses = apercu.refuses.map((x) => `${t("comptes.users.lot_num_id", { id: x.id })} (${x.raison})`).slice(0, 5).join(" ; ");
+        setErr(t("comptes.users.lot_aucun_supprimer", { refuses }));
         return;
       }
       const nSup = apercu.supprimes.length;
+      const nbSup = tn("comptes.nb.salarie", nSup);
       const valide = await confirm({
-        title: `Supprimer ${compter(nSup, "salarié")} ?`,
-        message: "Cette suppression est définitive. Un salarié avec historique se conserve (statut Sorti, page Sorties) ; son effacement relève de la purge RGPD.",
+        title: t("comptes.users.lot_supprimer_titre", { nb: nbSup }),
+        message: t("comptes.users.supprimer_consequence"),
         details: <ApercuSuppression apercu={apercu} />,
-        confirmLabel: `Confirmer : supprimer ${compter(nSup, "salarié")}`,
+        confirmLabel: t("comptes.users.lot_supprimer_confirmer", { nb: nbSup }),
         danger: true,
-        requireText: "SUPPRIMER",  // suppression de masse : mot a taper (charte)
+        requireText: t("comptes.users.mot_suppression"),  // suppression de masse : mot a taper (charte)
       });
       if (!valide) return;
       const r = await api.post("/users/suppression-lot", { ids: [...sel], simulation: false });
-      setMsg(`${compter(r.supprimes.length, "salarié")} ${pluriel(r.supprimes.length, "supprimé")}${r.refuses.length ? `, ${compter(r.refuses.length, "refusé")}` : ""}.`);
+      const refuses = r.refuses.length ? t("comptes.users.lot_ignores", { nb: tn("comptes.nb.refuse", r.refuses.length) }) : "";
+      setMsg(tn("comptes.users.lot_supprime_msg", r.supprimes.length, { refuses }));
       if (detailId && r.supprimes.includes(detailId)) setDetailId(null);
       setSel(new Set()); await load();
       requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
@@ -358,22 +364,23 @@ export default function Users() {
   const aAutresFiltres = filtreStatut !== "" || filtreEntite !== "" || (detaille && filtreService !== "") || afficherSortis;
   const estFiltre = saisie.trim() !== "" || aAutresFiltres;
 
+  const infoActivite = infoDerniereActivite();
   const colonnes = [
-    { cle: "matricule", titre: "Matricule", triable: true, rendu: (u) => (u.matricule ? <span className="k-id">{u.matricule}</span> : "-") },
-    { cle: "nom_tri", titre: "Nom", triable: true, rendu: nomSalarie },
-    { cle: "filiale", titre: "Filiale", triable: true, rendu: (u) => u.filiale || "-" },
-    detaille && { cle: "service", titre: "Service", triable: true, rendu: (u) => u.service || "-" },
-    detaille && { cle: "poste", titre: "Poste", triable: true },
-    { cle: "statut", titre: "Statut", triable: true, rendu: (u) => <BadgeStatut domaine="salarie" code={u.statut} /> },
-    detaille && { cle: "date_arrivee", titre: "Arrivée", triable: true, classe: "chiffres", rendu: (u) => formaterDate(u.date_arrivee) },
+    { cle: "matricule", titre: t("comptes.personnes.col_matricule"), triable: true, rendu: (u) => (u.matricule ? <span className="k-id">{u.matricule}</span> : "-") },
+    { cle: "nom_tri", titre: t("comptes.personnes.col_nom"), triable: true, rendu: nomSalarie },
+    { cle: "filiale", titre: t("comptes.personnes.col_filiale"), triable: true, rendu: (u) => u.filiale || "-" },
+    detaille && { cle: "service", titre: t("comptes.personnes.col_service"), triable: true, rendu: (u) => u.service || "-" },
+    detaille && { cle: "poste", titre: t("comptes.personnes.col_poste"), triable: true },
+    { cle: "statut", titre: t("comptes.personnes.col_statut"), triable: true, rendu: (u) => <BadgeStatut domaine="salarie" code={u.statut} /> },
+    detaille && { cle: "date_arrivee", titre: t("comptes.personnes.col_arrivee"), triable: true, classe: "chiffres", rendu: (u) => formaterDate(u.date_arrivee) },
     voitActivite && {
       cle: "derniere_activite",
-      titre: "Dernière activité Kikan",
+      titre: t("comptes.personnes.col_derniere_activite"),
       triable: true,
       classe: "chiffres k-col-activite",
-      infoBulle: INFO_DERNIERE_ACTIVITE,
+      infoBulle: infoActivite,
       rendu: (u) => (
-        <span className={u.derniere_activite ? undefined : "muted"} title={INFO_DERNIERE_ACTIVITE}>
+        <span className={u.derniere_activite ? undefined : "muted"} title={infoActivite}>
           {formaterDerniereActivite(u.derniere_activite)}
         </span>
       ),
@@ -383,28 +390,28 @@ export default function Users() {
   return (
     <div>
       <div className="k-entete-page">
-        <h1>Utilisateurs</h1>
-        {writable && <Bouton variante="principal" onClick={ouvrirAjout}>Ajouter un salarié…</Bouton>}
+        <h1>{t("comptes.users.titre")}</h1>
+        {writable && <Bouton variante="principal" onClick={ouvrirAjout}>{t("comptes.users.ajouter_btn")}</Bouton>}
       </div>
       <Feedback err={err} msg={msg} />
 
       {items !== null && (
-        <ul className="k-chiffres k-chiffres-salaries" aria-label="Synthèse par statut">
-          {stats.tuiles.map((t) => (
-            <CarteChiffre key={t.code} libelle={t.libelle} valeur={t.valeur} denominateur={t.denominateur}
-                          aide={t.aide} anneau={{ pct: t.pct, ton: t.ton }}
-                          actif={filtreStatut === t.code} onClick={() => basculerTuileStatut(t.code)} />
+        <ul className="k-chiffres k-chiffres-salaries" aria-label={t("comptes.users.synthese_aria")}>
+          {stats.tuiles.map((tuile) => (
+            <CarteChiffre key={tuile.code} libelle={tuile.libelle} valeur={tuile.valeur} denominateur={tuile.denominateur}
+                          aide={tuile.aide} anneau={{ pct: tuile.pct, ton: tuile.ton }}
+                          actif={filtreStatut === tuile.code} onClick={() => basculerTuileStatut(tuile.code)} />
           ))}
         </ul>
       )}
 
-      <section className="card" aria-label="Recherche et filtres">
+      <section className="card" aria-label={t("comptes.users.filtres_aria")}>
         <div className="k-outils-salaries">
-          <Champ libelle="Rechercher un salarié" type="search" value={saisie} onChange={(e) => chercher(e.target.value)}
-                 placeholder="Nom, prénom ou matricule" className="k-champ-recherche-salaries" />
+          <Champ libelle={t("comptes.users.rechercher_libelle")} type="search" value={saisie} onChange={(e) => chercher(e.target.value)}
+                 placeholder={t("comptes.users.rechercher_placeholder")} className="k-champ-recherche-salaries" />
           {entites.length > 0 && (
-            <div className="k-defile-puces k-bureau-seulement" role="group" aria-label="Filtrer par entité">
-              <Bouton className="k-puce" aria-pressed={filtreEntite === ""} onClick={() => choisirEntite("")}>Toutes les entités</Bouton>
+            <div className="k-defile-puces k-bureau-seulement" role="group" aria-label={t("comptes.users.filtrer_entite_aria")}>
+              <Bouton className="k-puce" aria-pressed={filtreEntite === ""} onClick={() => choisirEntite("")}>{t("comptes.users.toutes_entites")}</Bouton>
               {entites.map((ent) => (
                 <Bouton key={ent.id} className="k-puce" aria-pressed={String(filtreEntite) === String(ent.id)}
                         onClick={() => choisirEntite(String(ent.id))}>
@@ -417,11 +424,11 @@ export default function Users() {
                   aria-haspopup={estEtroit ? "dialog" : undefined}
                   aria-controls={!estEtroit ? "panneau-filtres-salaries" : undefined}
                   onClick={ouvrirBoutonFiltres}>
-            Filtres
+            {t("comptes.users.filtres_btn")}
             {nbFiltres > 0 && (
               <>
                 <span className="k-compteur-filtre">{nbFiltres}</span>
-                <span className="visually-hidden"> {pluriel(nbFiltres, "actif", "actifs")}</span>
+                <span className="visually-hidden"> {tn("comptes.users.filtre_actif_sr", nbFiltres)}</span>
               </>
             )}
           </Bouton>
@@ -429,25 +436,25 @@ export default function Users() {
 
         <div id="panneau-filtres-salaries" className="k-panneau-filtres k-bureau-seulement" hidden={!panneauFiltresOuvert}>
           {detaille && (
-            <Champ libelle="Service" element="select" value={filtreService} onChange={(e) => choisirService(e.target.value)}>
-              <option value="">Tous les services</option>
+            <Champ libelle={t("comptes.personnes.col_service")} element="select" value={filtreService} onChange={(e) => choisirService(e.target.value)}>
+              <option value="">{t("comptes.users.tous_services")}</option>
               {servicesDispos.map((s) => <option key={s} value={s}>{s}</option>)}
             </Champ>
           )}
           <label className="k-case k-filtre-case">
             <input type="checkbox" checked={afficherSortis} onChange={(e) => basculerSortis(e.target.checked)} />
-            Afficher les salariés sortis
+            {t("comptes.users.afficher_sortis")}
           </label>
           <div className="k-panneau-filtres-actions">
-            <Bouton variante="discret" onClick={effacerFiltres}>Effacer les filtres</Bouton>
+            <Bouton variante="discret" onClick={effacerFiltres}>{t("comptes.users.effacer_filtres")}</Bouton>
           </div>
         </div>
 
         {pucesActives.length > 0 && (
-          <ul className="k-rangee k-puces k-puces-liste" aria-label="Filtres actifs">
+          <ul className="k-rangee k-puces k-puces-liste" aria-label={t("comptes.users.filtres_actifs_aria")}>
             {pucesActives.map((p) => (
               <li key={p.cle}>
-                <Bouton petit className="k-puce" aria-label={`Retirer le filtre : ${p.libelle}`} onClick={() => retirerPuce(p.cle)}>
+                <Bouton petit className="k-puce" aria-label={t("comptes.users.retirer_filtre", { libelle: p.libelle })} onClick={() => retirerPuce(p.cle)}>
                   {p.libelle} <span className="k-puce-x" aria-hidden="true">×</span>
                 </Bouton>
               </li>
@@ -459,68 +466,69 @@ export default function Users() {
       <div className={detail ? "k-avec-panneau" : undefined}>
         <section className="card" aria-labelledby="titre-liste-salaries">
           <div className="k-entete-liste">
-            <h2 id="titre-liste-salaries" ref={titreListe} tabIndex={-1}>Liste des salariés</h2>
+            <h2 id="titre-liste-salaries" ref={titreListe} tabIndex={-1}>{t("comptes.users.section_titre")}</h2>
             {items && (
               <p className="muted" role="status">
-                <strong>{compter(visibles.length, "résultat")}</strong>
-                {estFiltre && ` sur ${compter(items.length, "salarié")}`}
+                <strong>{tn("comptes.nb.resultat", visibles.length)}</strong>
+                {estFiltre && t("comptes.users.sur_total", { total: tn("comptes.nb.salarie", items.length) })}
               </p>
             )}
           </div>
           {informatique && items && visibles.length > 0 && (
             <div className="k-rangee k-barre-selection">
               <Bouton petit onClick={() => cocher(triees, !filtreToute)}>
-                {filtreToute ? `Tout décocher (${triees.length})` : `Tout cocher (${triees.length})`}
+                {filtreToute ? t("comptes.users.tout_decocher", { n: triees.length }) : t("comptes.users.tout_cocher", { n: triees.length })}
               </Bouton>
               {selNb > 0 && <>
-                <strong>{compter(selNb, "sélectionné")}</strong>
-                <Bouton variante="discret" onClick={() => setSel(new Set())}>Vider la sélection</Bouton>
-                <Bouton petit onClick={creerComptesPortailLot} disabled={selNb > LOT_PORTAIL_MAX}>Créer les comptes portail</Bouton>
-                <Bouton petit onClick={supprimerLot} disabled={selNb > LOT_SUPPRESSION_MAX}>Supprimer la sélection…</Bouton>
-                {selNb > LOT_PORTAIL_MAX && <span className="k-msg-erreur" role="alert">{`! ${LOT_PORTAIL_MAX} comptes portail au plus par lot, ${LOT_SUPPRESSION_MAX} salariés au plus par suppression.`}</span>}
+                <strong>{tn("comptes.nb.selectionne", selNb)}</strong>
+                <Bouton variante="discret" onClick={() => setSel(new Set())}>{t("comptes.users.vider_selection")}</Bouton>
+                <Bouton petit onClick={creerComptesPortailLot} disabled={selNb > LOT_PORTAIL_MAX}>{t("comptes.users.creer_portail_lot")}</Bouton>
+                <Bouton petit onClick={supprimerLot} disabled={selNb > LOT_SUPPRESSION_MAX}>{t("comptes.users.supprimer_selection")}</Bouton>
+                {selNb > LOT_PORTAIL_MAX && <span className="k-msg-erreur" role="alert">{t("comptes.users.limite_lot", { maxPortail: LOT_PORTAIL_MAX, maxSup: LOT_SUPPRESSION_MAX })}</span>}
               </>}
             </div>
           )}
-          {items === null ? <Loading label="Chargement des salariés" />
-            : items.length === 0 ? <Empty title="Aucun salarié enregistré" hint={writable ? "Ajoutez un salarié ou importez un fichier." : "Les salariés sont saisis par les RH ou l'informatique."} />
+          {items === null ? <Loading label={t("comptes.users.chargement")} />
+            : items.length === 0 ? <Empty title={t("comptes.users.vide_titre")} hint={writable ? t("comptes.users.vide_aide_ecriture") : t("comptes.users.vide_aide_lecture")} />
             : visibles.length === 0 ? (
               !aAutresFiltres && saisie.trim() !== "" ? (
-                <Empty title="Aucun salarié ne correspond" hint="Vérifiez l'orthographe ou effacez la recherche.">
-                  <Bouton onClick={() => chercher("")}>Effacer la recherche</Bouton>
+                <Empty title={t("comptes.users.aucun_recherche_titre")} hint={t("comptes.users.aucun_recherche_aide")}>
+                  <Bouton onClick={() => chercher("")}>{t("comptes.users.effacer_recherche")}</Bouton>
                 </Empty>
               ) : !aAutresFiltres ? (
-                <Empty title="Aucun salarié actif ou à venir" hint="Tous les salariés de votre périmètre sont sortis.">
-                  <Bouton onClick={() => basculerSortis(true)}>Afficher les salariés sortis</Bouton>
+                <Empty title={t("comptes.users.aucun_actif_titre")} hint={t("comptes.users.aucun_actif_aide")}>
+                  <Bouton onClick={() => basculerSortis(true)}>{t("comptes.users.afficher_sortis")}</Bouton>
                 </Empty>
               ) : (
-                <Empty title="Aucun salarié ne correspond" hint="Essayez d'élargir la recherche ou de retirer un filtre.">
-                  <Bouton onClick={effacerFiltres}>Effacer les filtres</Bouton>
+                <Empty title={t("comptes.users.aucun_recherche_titre")} hint={t("comptes.users.aucun_filtre_aide")}>
+                  <Bouton onClick={effacerFiltres}>{t("comptes.users.effacer_filtres")}</Bouton>
                 </Empty>
               )
             ) : (
               <>
-                <p className="muted">Entrée ou un clic ouvre la fiche d'une ligne.</p>
+                <p className="muted">{t("comptes.users.aide_ouvrir")}</p>
                 {voitActivite && (
-                  <p className="muted">Dernière activité Kikan : la date du dernier événement, jamais son contenu.</p>
+                  <p className="muted">{t("comptes.users.aide_activite")}</p>
                 )}
                 {/* Sur petit ecran, les en-tetes de colonnes sont masques : le tri se choisit ici. */}
                 <div className="k-tri-mobile">
-                  <Champ libelle="Trier par" element="select" value={tri} onChange={(e) => choisirTri(e.target.value)}>
-                    <option value="">Derniers ajoutés</option>
+                  <Champ libelle={t("comptes.tri.libelle")} element="select" value={tri} onChange={(e) => choisirTri(e.target.value)}>
+                    <option value="">{t("comptes.tri.defaut")}</option>
                     {colonnesTri.map(([c, libelle]) => <option key={c} value={c}>{libelle}</option>)}
                   </Champ>
                   {tri && (
-                    <Bouton onClick={inverserSens} aria-label={sens === "asc" ? "Tri croissant, cliquer pour inverser" : "Tri décroissant, cliquer pour inverser"}>
-                      <span aria-hidden="true">{sens === "asc" ? "▲ " : "▼ "}</span>{sens === "asc" ? "Croissant" : "Décroissant"}
+                    <Bouton onClick={inverserSens} aria-label={sens === "asc" ? t("comptes.tri.croissant_aria") : t("comptes.tri.decroissant_aria")}>
+                      <span aria-hidden="true">{sens === "asc" ? "▲ " : "▼ "}</span>{sens === "asc" ? t("comptes.tri.croissant") : t("comptes.tri.decroissant")}
                     </Bouton>
                   )}
                 </div>
-                <Tableau legende="Salariés, page affichée" legendeMasquee colonnes={colonnes} lignes={pag.tranche} empilable
+                <Tableau legende={t("comptes.users.tableau_legende")} legendeMasquee colonnes={colonnes} lignes={pag.tranche} empilable
                          tri={{ tri, sens, onTri: changerTri }} onOuvrir={(u) => setDetailId(u.id)}
                          onModifier={writable ? ouvrirModification : undefined} onActualiser={load}
                          ligneActive={detailId ?? undefined} idLigne={(u) => `salarie-${u.id}`}
                          selection={informatique ? { choisis: sel, basculer, cocherTout: (v) => cocher(pag.tranche, v), libelle: nomSalarie } : undefined} />
-                <Pagination pag={pag} taille={taille} objet="salarié" onTaille={changerTaille} onPage={changerPage} />
+                <Pagination pag={pag} taille={taille} objet={t("comptes.pagination.salarie.one")}
+                            objetPluriel={t("comptes.pagination.salarie.other")} onTaille={changerTaille} onPage={changerPage} />
               </>
             )}
         </section>
@@ -530,16 +538,16 @@ export default function Users() {
         )}
       </div>
 
-      <Feuille ouverte={estEtroit && feuilleFiltresOuverte} onFermer={() => setFeuilleFiltresOuverte(false)} titre="Filtres">
+      <Feuille ouverte={estEtroit && feuilleFiltresOuverte} onFermer={() => setFeuilleFiltresOuverte(false)} titre={t("comptes.users.filtres_btn")}>
         <form className="k-formulaire k-filtres-feuille" onSubmit={appliquerBrouillonFiltres}>
-          <p className="k-aide">Affinez la liste des salariés.</p>
+          <p className="k-aide">{t("comptes.users.feuille_filtres_aide")}</p>
           {entites.length > 0 && (
             <div className="k-champ">
-              <span className="k-libelle" id="etq-fd-entite">Entité</span>
+              <span className="k-libelle" id="etq-fd-entite">{t("comptes.users.entite")}</span>
               <div className="k-defile-puces" role="group" aria-labelledby="etq-fd-entite">
                 <Bouton className="k-puce" aria-pressed={brouillonFiltres.entiteId === ""}
                         onClick={() => setBrouillonFiltres((f) => ({ ...f, entiteId: "" }))}>
-                  Toutes
+                  {t("comptes.users.toutes")}
                 </Bouton>
                 {entites.map((ent) => (
                   <Bouton key={ent.id} className="k-puce"
@@ -552,22 +560,22 @@ export default function Users() {
             </div>
           )}
           {detaille && (
-            <Champ libelle="Service" element="select" value={brouillonFiltres.service}
+            <Champ libelle={t("comptes.personnes.col_service")} element="select" value={brouillonFiltres.service}
                    onChange={(e) => setBrouillonFiltres((f) => ({ ...f, service: e.target.value }))}>
-              <option value="">Tous les services</option>
+              <option value="">{t("comptes.users.tous_services")}</option>
               {servicesDispos.map((s) => <option key={s} value={s}>{s}</option>)}
             </Champ>
           )}
           <label className="k-case">
             <input type="checkbox" checked={brouillonFiltres.afficherSortis}
                    onChange={(e) => setBrouillonFiltres((f) => ({ ...f, afficherSortis: e.target.checked }))} />
-            Afficher les salariés sortis
+            {t("comptes.users.afficher_sortis")}
           </label>
           <div className="k-rangee fin">
-            <Bouton variante="discret" onClick={effacerBrouillonFiltres}>Effacer</Bouton>
-            <Bouton onClick={() => setFeuilleFiltresOuverte(false)}>Annuler</Bouton>
+            <Bouton variante="discret" onClick={effacerBrouillonFiltres}>{t("comptes.users.effacer")}</Bouton>
+            <Bouton onClick={() => setFeuilleFiltresOuverte(false)}>{t("commun.annuler")}</Bouton>
             <Bouton variante="principal" type="submit" aria-live="polite">
-              {`Afficher ${compter(nbResultatsBrouillon, "résultat")}`}
+              {t("comptes.users.afficher_resultats", { nb: tn("comptes.nb.resultat", nbResultatsBrouillon) })}
             </Bouton>
           </div>
         </form>
@@ -575,11 +583,11 @@ export default function Users() {
 
       {writable && (
         <Feuille ouverte={feuilleOuverte} onFermer={fermerFeuille}
-                 titre={editing || lectureFiche ? `Modifier la fiche de ${nomSalarie(editing || lectureFiche)}` : "Ajouter un salarié"}>
+                 titre={editing || lectureFiche ? t("comptes.users.feuille_modifier", { nom: nomSalarie(editing || lectureFiche) }) : t("comptes.users.feuille_ajouter")}>
           {lectureFiche ? (
             <div className="k-formulaire">
-              <Loading label="Chargement de la fiche" />
-              <div className="k-rangee fin"><Bouton onClick={fermerFeuille}>Annuler</Bouton></div>
+              <Loading label={t("comptes.users.chargement_fiche")} />
+              <div className="k-rangee fin"><Bouton onClick={fermerFeuille}>{t("commun.annuler")}</Bouton></div>
             </div>
           ) : (
             <FormulaireSalarie form={form} setForm={setForm} editing={editing} entites={entites} services={services}
@@ -591,7 +599,7 @@ export default function Users() {
 
       {/* Mots de passe montres une seule fois : Echap ne ferme pas, seul le bouton « J'ai noté » le fait. */}
       <Feuille ouverte={!!portailRes} onFermer={() => setPortailRes(null)} echapFerme={false}
-               titre={`Comptes portail créés (${portailRes?.crees.length ?? 0})`}>
+               titre={t("comptes.users.portail_titre", { n: portailRes?.crees.length ?? 0 })}>
         {portailRes && <ComptesPortailCrees resultat={portailRes} onFermer={() => setPortailRes(null)} />}
       </Feuille>
     </div>
@@ -639,7 +647,7 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
       : err ? (
         <div>
           <p className="k-msg-erreur" role="alert">{`! ${err}`}</p>
-          <div className="k-rangee"><Bouton onClick={reessayer}>Réessayer</Bouton></div>
+          <div className="k-rangee"><Bouton onClick={reessayer}>{t("comptes.fiche.reessayer")}</Bouton></div>
         </div>
       ) : null;
   const action = actionPrincipaleFiche(u, role);
@@ -648,13 +656,13 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
     <>
       {action?.type === "lien" && <Link className="k-btn k-btn-principal" to={action.to}>{action.libelle}</Link>}
       {action?.type === "modifier" && <Bouton variante="principal" onClick={() => onModifier(u)}>{action.libelle}</Bouton>}
-      {ecrit && action?.type !== "modifier" && <Bouton onClick={() => onModifier(u)}>Modifier…</Bouton>}
+      {ecrit && action?.type !== "modifier" && <Bouton onClick={() => onModifier(u)}>{t("comptes.fiche.modifier")}</Bouton>}
     </>
   ) : null;
   return (
     <PanneauDetail titre={nomSalarie(u)} onFermer={onFermer} pied={pied}>
       <div className="k-badges"><BadgeStatut domaine="salarie" code={u.statut} /></div>
-      <Onglets libelle="Sections de la fiche" options={onglets.map((cle) => [cle, libelleOngletFiche(cle)])}
+      <Onglets libelle={t("comptes.fiche.sections_aria")} options={onglets.map((cle) => [cle, libelleOngletFiche(cle)])}
                valeur={onglet} onChange={setOnglet} idPrefix={`fiche-${u.id}`} />
       <div role="tabpanel" id={`fiche-${u.id}-panneau`} aria-labelledby={`fiche-${u.id}-tab-${onglet}`} tabIndex={0}
            className="k-panneau-corps">
@@ -665,23 +673,23 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
                 <div key={libelle}><dt>{libelle}</dt><dd className={identifiant ? "k-id" : undefined}>{valeur}</dd></div>
               ))}
             </dl>
-            {salarieVerrouille(u.statut) && <p className="muted">Ce salarié est en départ ou sorti : son statut se gère depuis la page Sorties.</p>}
+            {salarieVerrouille(u.statut) && <p className="muted">{t("comptes.fiche.verrouille_aide")}</p>}
             {role === "informatique" && (
               <div className="k-zone-discrete">
-                <p className="muted">La suppression efface la fiche et ses accès. Elle est tracée dans le journal d'audit.</p>
-                <Bouton variante="danger-discret" onClick={() => onSupprimer(u)}>Supprimer le salarié…</Bouton>
+                <p className="muted">{t("comptes.fiche.suppression_aide")}</p>
+                <Bouton variante="danger-discret" onClick={() => onSupprimer(u)}>{t("comptes.fiche.supprimer_btn")}</Bouton>
               </div>
             )}
           </>
         )}
-        {onglet === "materiel" && (chargement(materiel, errMateriel, reessayerMateriel, "Chargement du matériel") || (
-          materiel.length === 0 ? <Empty title="Aucun matériel remis" hint="Ce salarié n'a pas encore de matériel." />
+        {onglet === "materiel" && (chargement(materiel, errMateriel, reessayerMateriel, t("comptes.fiche.chargement_materiel")) || (
+          materiel.length === 0 ? <Empty title={t("comptes.fiche.materiel_vide_titre")} hint={t("comptes.fiche.materiel_vide_aide")} />
             : (
               <ul className="k-liste-fiche">
                 {materiel.map((m) => (
                   <li key={m.id}>
                     <span className="k-ligne-materiel">
-                      <strong>{[m.marque, m.modele].filter(Boolean).join(" ") || `Matériel n° ${m.id}`}</strong>
+                      <strong>{[m.marque, m.modele].filter(Boolean).join(" ") || t("comptes.fiche.materiel_id", { id: m.id })}</strong>
                       <span className="muted"><span className="k-id">{m.identifiant_interne || `#${m.id}`}</span></span>
                     </span>
                     <BadgeStatut domaine="materiel" code={m.statut} />
@@ -690,15 +698,15 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
               </ul>
             )
         ))}
-        {onglet === "acces" && (chargement(acces, errAcces, reessayerAcces, "Chargement des accès") || (
-          acces.length === 0 ? <Empty title="Aucun accès" hint="Ce salarié n'a aucun accès applicatif." />
+        {onglet === "acces" && (chargement(acces, errAcces, reessayerAcces, t("comptes.fiche.chargement_acces")) || (
+          acces.length === 0 ? <Empty title={t("comptes.fiche.acces_vide_titre")} hint={t("comptes.fiche.acces_vide_aide")} />
             : (
               <ul className="k-liste-fiche">
                 {acces.map((a) => (
                   <li key={a.id}>
                     <span className="k-ligne-materiel">
                       <strong>{a.application_nom}</strong>
-                      <span className="muted">{a.acces ? "Accordé" : "Retiré"}{a.note ? ` - ${a.note}` : ""}</span>
+                      <span className="muted">{a.acces ? t("comptes.fiche.acces_accorde") : t("comptes.fiche.acces_retire")}{a.note ? ` - ${a.note}` : ""}</span>
                     </span>
                     <span className="muted">{[a.attribue_par, a.date_maj ? formaterDate(a.date_maj) : ""].filter(Boolean).join(" · ")}</span>
                   </li>
@@ -706,7 +714,7 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
               </ul>
             )
         ))}
-        {onglet === "parcours" && (chargement(parcours, errParcours, reessayerParcours, "Chargement du parcours") || (
+        {onglet === "parcours" && (chargement(parcours, errParcours, reessayerParcours, t("comptes.fiche.chargement_parcours")) || (
           <>
             <PastilleParcours etapes={parcours.etapes || []} etapeCourante={parcours.etape_courante}
                               reserves={parcours.reserves} />
@@ -715,25 +723,27 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
             {(parcours.journal || []).length > 0 && <JournalParcours journal={parcours.journal} />}
           </>
         ))}
-        {onglet === "tickets" && (chargement(tickets, errTickets, reessayerTickets, "Chargement des tickets") || (
-          tickets.items.length === 0 ? <Empty title="Aucun ticket" hint="Aucun ticket pour ce salarié." />
+        {onglet === "tickets" && (chargement(tickets, errTickets, reessayerTickets, t("comptes.fiche.chargement_tickets")) || (
+          tickets.items.length === 0 ? <Empty title={t("comptes.fiche.tickets_vide_titre")} hint={t("comptes.fiche.tickets_vide_aide")} />
             : (
               <>
                 {tickets.items.length < tickets.total && (
-                  <p className="muted" role="status">{compter(tickets.items.length, "ticket")} sur {compter(tickets.total, "ticket")}</p>
+                  <p className="muted" role="status">
+                    {t("comptes.fiche.tickets_sur_total", { affiches: tn("comptes.nb.ticket", tickets.items.length), total: tn("comptes.nb.ticket", tickets.total) })}
+                  </p>
                 )}
                 <ul className="k-liste-fiche">
-                {tickets.items.map((t) => (
-                  <li key={t.id}>
+                {tickets.items.map((tk) => (
+                  <li key={tk.id}>
                     <span className="k-ligne-materiel">
-                      <Link to={`/tickets/${t.id}`} className="k-id">{t.reference}</Link>
-                      <strong>{t.titre}</strong>
+                      <Link to={`/tickets/${tk.id}`} className="k-id">{tk.reference}</Link>
+                      <strong>{tk.titre}</strong>
                     </span>
                     <span className="k-badges">
-                      <BadgeStatut domaine="ticket" code={t.statut} />
-                      {t.niveau_securite && t.niveau_securite !== "aucun" && <BadgeStatut domaine="ticket_securite" code={t.niveau_securite} />}
+                      <BadgeStatut domaine="ticket" code={tk.statut} />
+                      {tk.niveau_securite && tk.niveau_securite !== "aucun" && <BadgeStatut domaine="ticket_securite" code={tk.niveau_securite} />}
                     </span>
-                    <span className="muted">{[t.nature_libelle, formaterDate(t.cree_le)].filter(Boolean).join(" - ")}</span>
+                    <span className="muted">{[tk.nature_libelle, formaterDate(tk.cree_le)].filter(Boolean).join(" - ")}</span>
                   </li>
                 ))}
               </ul>
@@ -751,54 +761,54 @@ function FormulaireSalarie({ form, setForm, editing, entites, services, postes, 
   const [demandePoste, setDemandePoste] = useState(false);  // fenetre « Demander un nouveau poste »
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const verrouille = editing && salarieVerrouille(editing.statut);
-  const basculerBesoin = (t) => setBesoins((cur) => {
-    if (t in cur) { const { [t]: _retire, ...reste } = cur; return reste; }
-    return { ...cur, [t]: "" };
+  const basculerBesoin = (type) => setBesoins((cur) => {
+    if (type in cur) { const { [type]: _retire, ...reste } = cur; return reste; }
+    return { ...cur, [type]: "" };
   });
   const postesDispos = postes.some((p) => p.actif) || form.code_poste;
   return (
     <>
       <form className="k-formulaire k-grille-form" onSubmit={onSubmit}>
-        <Champ libelle="Matricule" value={form.matricule} onChange={set("matricule")} />
-        <Champ libelle="Acronyme (3 lettres)" value={form.acronyme} maxLength={3} placeholder={acronymePropose(form.prenom, form.nom)}
+        <Champ libelle={t("comptes.fiche.champ_matricule")} value={form.matricule} onChange={set("matricule")} />
+        <Champ libelle={t("comptes.form.acronyme")} value={form.acronyme} maxLength={3} placeholder={acronymePropose(form.prenom, form.nom)}
                onChange={(e) => setForm({ ...form, acronyme: e.target.value.toUpperCase() })} />
-        <Champ libelle="Nom" value={form.nom} onChange={set("nom")} required />
-        <Champ libelle="Prénom" value={form.prenom} onChange={set("prenom")} required />
-        <Champ libelle="E-mail" type="email" value={form.email} onChange={set("email")} />
-        <Champ libelle="Filiale / entité" element="select" value={form.entite_id} onChange={set("entite_id")}>
+        <Champ libelle={t("comptes.form.nom")} value={form.nom} onChange={set("nom")} required />
+        <Champ libelle={t("comptes.form.prenom")} value={form.prenom} onChange={set("prenom")} required />
+        <Champ libelle={t("comptes.fiche.champ_email")} type="email" value={form.email} onChange={set("email")} />
+        <Champ libelle={t("comptes.fiche.champ_entite")} element="select" value={form.entite_id} onChange={set("entite_id")}>
           <option value="">-</option>
           {entites.map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}
         </Champ>
         <div className="k-champ">
-          <label className="k-libelle" htmlFor="salarie-service">Service</label>
-          <Autocomplete className="k-saisie" id="salarie-service" value={form.service} items={services} nouveau="Nouveau service"
+          <label className="k-libelle" htmlFor="salarie-service">{t("comptes.fiche.champ_service")}</label>
+          <Autocomplete className="k-saisie" id="salarie-service" value={form.service} items={services} nouveau={t("comptes.form.nouveau_service")}
                         onChange={(v) => setForm({ ...form, service: v })} />
         </div>
         <div className="k-champ">
           {postesDispos ? (
             <>
-              <Champ libelle="Filtrer les postes" type="search" value={filtrePoste} placeholder="Libellé ou alias"
+              <Champ libelle={t("comptes.form.filtrer_postes")} type="search" value={filtrePoste} placeholder={t("comptes.form.filtrer_postes_placeholder")}
                      onChange={(e) => setFiltrePoste(e.target.value)} />
-              <Champ libelle="Poste" element="select" value={form.code_poste} onChange={set("code_poste")}>
-                <option value="">Aucun poste</option>
+              <Champ libelle={t("comptes.fiche.champ_poste")} element="select" value={form.code_poste} onChange={set("code_poste")}>
+                <option value="">{t("comptes.form.aucun_poste")}</option>
                 {optionsPoste(postes, filtrePoste, form.code_poste).map((o) => <option key={o.code} value={o.code}>{o.libelle}</option>)}
               </Champ>
             </>
           ) : (
-            <Champ libelle="Poste" element="select" disabled><option>Aucun poste paramétré</option></Champ>
+            <Champ libelle={t("comptes.fiche.champ_poste")} element="select" disabled><option>{t("comptes.form.aucun_poste_parametre")}</option></Champ>
           )}
-          <p className="k-aide">Poste absent de la liste ? <Bouton variante="discret" onClick={() => setDemandePoste(true)}>Demander un nouveau poste</Bouton></p>
+          <p className="k-aide">{t("comptes.form.poste_absent")} <Bouton variante="discret" onClick={() => setDemandePoste(true)}>{t("comptes.form.demander_poste")}</Bouton></p>
         </div>
-        <Champ libelle="Statut" element="select" value={form.statut} disabled={verrouille} onChange={set("statut")}
-               aide={verrouille ? "En départ ou sorti : le statut se gère depuis la page Sorties." : undefined}>
+        <Champ libelle={t("comptes.personnes.col_statut")} element="select" value={form.statut} disabled={verrouille} onChange={set("statut")}
+               aide={verrouille ? t("comptes.form.statut_verrouille") : undefined}>
           {choixStatutSalarie(verrouille ? editing.statut : null).map(([c, l]) => <option key={c} value={c}>{l}</option>)}
         </Champ>
-        <Champ libelle="Date d'arrivée" type="date" value={form.date_arrivee} onChange={set("date_arrivee")} />
-        <Champ libelle="Date de sortie" type="date" value={form.date_sortie} onChange={set("date_sortie")} />
+        <Champ libelle={t("comptes.form.date_arrivee")} type="date" value={form.date_arrivee} onChange={set("date_arrivee")} />
+        <Champ libelle={t("comptes.form.date_sortie")} type="date" value={form.date_sortie} onChange={set("date_sortie")} />
         {!editing && choix.length > 0 && (
           <fieldset className="k-groupe-cases k-pleine">
-            <legend>Matériel souhaité</legend>
-            <p className="k-aide">Indiquez ce dont le salarié a besoin ; précisez la gamme si elle est proposée. L'informatique choisira le matériel exact.</p>
+            <legend>{t("comptes.form.materiel_souhaite")}</legend>
+            <p className="k-aide">{t("comptes.form.materiel_souhaite_aide")}</p>
             <ul className="k-liste-cases">
               {choix.map((c) => (
                 <li key={c.nom} className="k-pile">
@@ -806,9 +816,9 @@ function FormulaireSalarie({ form, setForm, editing, entites, services, postes, 
                     <input type="checkbox" checked={c.nom in besoins} onChange={() => basculerBesoin(c.nom)} />{c.nom}
                   </label>
                   {c.nom in besoins && c.gammes.length > 0 && (
-                    <select className="k-saisie k-retrait" aria-label={`Gamme : ${c.nom}`} value={besoins[c.nom]}
+                    <select className="k-saisie k-retrait" aria-label={t("comptes.form.gamme_aria", { nom: c.nom })} value={besoins[c.nom]}
                             onChange={(e) => setBesoins({ ...besoins, [c.nom]: e.target.value })}>
-                      <option value="">Gamme : non précisée</option>
+                      <option value="">{t("comptes.form.gamme_non_precisee")}</option>
                       {c.gammes.map((g) => <option key={g} value={g}>{g}</option>)}
                     </select>
                   )}
@@ -819,8 +829,8 @@ function FormulaireSalarie({ form, setForm, editing, entites, services, postes, 
         )}
         {erreur && <p className="k-msg-erreur k-pleine" role="alert">{`! ${erreur}`}</p>}
         <div className="k-rangee fin k-pleine">
-          <Bouton onClick={onAnnuler}>Annuler</Bouton>
-          <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>{editing ? "Enregistrer" : "Ajouter"}</Bouton>
+          <Bouton onClick={onAnnuler}>{t("commun.annuler")}</Bouton>
+          <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>{editing ? t("commun.enregistrer") : t("commun.ajouter")}</Bouton>
         </div>
       </form>
       {/* Hors du formulaire de la fiche : la fenetre a son propre formulaire (jamais de formulaires imbriques). */}
@@ -833,25 +843,25 @@ function FormulaireSalarie({ form, setForm, editing, entites, services, postes, 
 function ComptesPortailCrees({ resultat, onFermer }) {
   return (
     <form className="k-formulaire" onSubmit={(e) => { e.preventDefault(); onFermer(); }}>
-      <p className="k-aide">Les mots de passe provisoires ne sont affichés qu'une seule fois : notez-les maintenant. Ils devront être changés à la première connexion.</p>
+      <p className="k-aide">{t("comptes.users.portail_aide")}</p>
       {resultat.crees.length > 0 && (
-        <div className="k-defile" tabIndex={0} role="region" aria-label="Comptes créés">
+        <div className="k-defile" tabIndex={0} role="region" aria-label={t("comptes.users.portail_aria")}>
           <table className="k-tableau">
-            <caption className="visually-hidden">Comptes créés</caption>
-            <thead><tr><th scope="col">Identifiant</th><th scope="col">Mot de passe provisoire</th></tr></thead>
+            <caption className="visually-hidden">{t("comptes.users.portail_aria")}</caption>
+            <thead><tr><th scope="col">{t("comptes.users.portail_col_identifiant")}</th><th scope="col">{t("comptes.users.portail_col_mdp")}</th></tr></thead>
             <tbody>
               {resultat.crees.map((c) => (
-                <tr key={c.account_id}><td className="k-id">{c.username}</td><td className="k-id">{c.mot_de_passe_provisoire || "(lien envoyé)"}</td></tr>
+                <tr key={c.account_id}><td className="k-id">{c.username}</td><td className="k-id">{c.mot_de_passe_provisoire || t("comptes.users.portail_lien_envoye")}</td></tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
       {resultat.ignores?.length > 0 && (
-        <p className="muted">{compter(resultat.ignores.length, "salarié")} {pluriel(resultat.ignores.length, "ignoré")} : compte déjà existant ou salarié non actif.</p>
+        <p className="muted">{tn("comptes.users.portail_ignores", resultat.ignores.length)}</p>
       )}
       <div className="k-rangee fin">
-        <Bouton variante="principal" type="submit">J'ai noté les mots de passe</Bouton>
+        <Bouton variante="principal" type="submit">{t("comptes.users.portail_note_btn")}</Bouton>
       </div>
     </form>
   );
@@ -863,15 +873,15 @@ function ApercuSuppression({ apercu }) {
     <>
       {apercu.refuses.length > 0 && (
         <div>
-          <strong>{compter(apercu.refuses.length, "refusé")} :</strong>
-          <ul>{apercu.refuses.map((r) => <li key={r.id}>n° {r.id} : {r.raison}</li>)}</ul>
+          <strong>{t("comptes.users.lot_refuses_entete", { nb: tn("comptes.nb.refuse", apercu.refuses.length) })}</strong>
+          <ul>{apercu.refuses.map((r) => <li key={r.id}>{t("comptes.users.lot_num_id", { id: r.id })} : {r.raison}</li>)}</ul>
         </div>
       )}
       {apercu.apercu.length > 0 && (
-        <div className="k-defile apercu-lot" tabIndex={0} role="region" aria-label="Fiches concernées">
+        <div className="k-defile apercu-lot" tabIndex={0} role="region" aria-label={t("comptes.users.lot_fiches_aria")}>
           <table className="k-tableau">
-            <caption className="visually-hidden">Fiches concernées</caption>
-            <thead><tr><th scope="col">Matricule</th><th scope="col">Nom</th><th scope="col">Prénom</th></tr></thead>
+            <caption className="visually-hidden">{t("comptes.users.lot_fiches_aria")}</caption>
+            <thead><tr><th scope="col">{t("comptes.fiche.champ_matricule")}</th><th scope="col">{t("comptes.form.nom")}</th><th scope="col">{t("comptes.form.prenom")}</th></tr></thead>
             <tbody>{apercu.apercu.map((u) => (
               <tr key={u.id}><td className="k-id">{u.matricule || "-"}</td><td>{u.nom || "-"}</td><td>{u.prenom || "-"}</td></tr>
             ))}</tbody>

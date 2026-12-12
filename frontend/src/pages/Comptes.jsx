@@ -30,7 +30,7 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Interrupteur from "../components/charte/Interrupteur.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { compter } from "../format.js";
+import { t, tn } from "../i18n.js";
 import {
   actionsCompte, corpsCreationCompte, corpsModificationCompte, editionCompte, horodatage, libellePerimetre, libelleRole, origineCompte,
   ROLES_COMPTE,
@@ -80,7 +80,7 @@ export default function Comptes() {
       setForm(VIDE);
       setCreation(false);
       showSecret(r.username, r.mot_de_passe_provisoire);
-      setMsg(`Compte ${r.username} créé.`);
+      setMsg(t("comptes.acces.cree", { username: r.username }));
       load();
     });
   };
@@ -89,7 +89,7 @@ export default function Comptes() {
     e.preventDefault();
     envoyer(async () => {
       await api.put(`/auth/accounts/${edition.id}`, corpsModificationCompte(edition));
-      setMsg(`Compte ${edition.username} modifié.`);
+      setMsg(t("comptes.acces.modifie", { username: edition.username }));
       setEdition(null);
       load();
     });
@@ -106,16 +106,16 @@ export default function Comptes() {
 
   const reset = async (a) => {
     const ok = await confirmer({
-      title: `Réinitialiser le mot de passe de ${a.username} ?`,
-      message: "Un mot de passe provisoire est généré et ses sessions ouvertes sont fermées.",
-      confirmLabel: "Confirmer la réinitialisation",
+      title: t("comptes.acces.reset_titre", { username: a.username }),
+      message: t("comptes.acces.reset_msg"),
+      confirmLabel: t("comptes.acces.reset_confirmer"),
     });
     if (!ok) return;
     clear();
     try {
       const r = await api.post(`/auth/accounts/${a.id}/reset-password`, {});
       showSecret(a.username, r.mot_de_passe_provisoire);
-      setMsg(`Mot de passe de ${a.username} réinitialisé : ses sessions ouvertes sont fermées.`);
+      setMsg(t("comptes.acces.reset_ok", { username: a.username }));
       load();
     } catch (ex) { setErr(errorText(ex)); }
   };
@@ -125,7 +125,7 @@ export default function Comptes() {
     const { compte, upn } = liaison;
     envoyer(async () => {
       await api.post(`/auth/accounts/${compte.id}/lier-sso`, { upn });
-      setMsg(`Liaison préparée : la première connexion Microsoft 365 de ${upn} sera rattachée au compte ${compte.username}.`);
+      setMsg(t("comptes.acces.liaison_ok", { upn, username: compte.username }));
       setLiaison(null);
       load();
     });
@@ -133,22 +133,22 @@ export default function Comptes() {
 
   const unlink = async (a) => {
     const ok = await confirmer({
-      title: `Délier ${a.username} de Microsoft 365 ?`,
-      message: "Le compte ne pourra plus se connecter par Microsoft 365 tant qu'il n'est pas lié à nouveau.",
-      confirmLabel: "Confirmer",
+      title: t("comptes.acces.delier_titre", { username: a.username }),
+      message: t("comptes.acces.delier_msg"),
+      confirmLabel: t("comptes.acces.delier_confirmer"),
     });
     if (!ok) return;
     clear();
-    try { await api.post(`/auth/accounts/${a.id}/delier-sso`, {}); setMsg(`Compte ${a.username} délié de Microsoft 365.`); load(); } catch (ex) { setErr(errorText(ex)); }
+    try { await api.post(`/auth/accounts/${a.id}/delier-sso`, {}); setMsg(t("comptes.acces.delier_ok", { username: a.username })); load(); } catch (ex) { setErr(errorText(ex)); }
   };
 
   const desactiver = async (a) => {
     const ok = await confirmer({
-      title: `Désactiver le compte ${a.username} ?`,
-      message: "Ses sessions ouvertes sont fermées immédiatement. Le compte reste dans les journaux et peut être réactivé.",
-      confirmLabel: "Confirmer la désactivation",
+      title: t("comptes.acces.desactiver_titre", { username: a.username }),
+      message: t("comptes.acces.desactiver_msg"),
+      confirmLabel: t("comptes.acces.desactiver_confirmer"),
     });
-    if (ok) update(a, { actif: false }, `Compte ${a.username} désactivé.`);
+    if (ok) update(a, { actif: false }, t("comptes.acces.desactiver_ok", { username: a.username }));
   };
 
   const copy = async () => {
@@ -159,45 +159,39 @@ export default function Comptes() {
 
   const colonnes = [
     {
-      cle: "username", titre: "Identifiant", rendu: (a) => (
-        <span className="k-badges"><span className="k-id">{a.username}</span>{a.username === user.username && <BadgeStatut ton="info">Vous</BadgeStatut>}</span>
+      cle: "username", titre: t("comptes.acces.col_identifiant"), rendu: (a) => (
+        <span className="k-badges"><span className="k-id">{a.username}</span>{a.username === user.username && <BadgeStatut ton="info">{t("comptes.acces.vous")}</BadgeStatut>}</span>
       ),
     },
-    { cle: "nom_affiche", titre: "Nom", rendu: (a) => a.nom_affiche || "-" },
-    { cle: "role", titre: "Rôle", rendu: (a) => libelleRole(a.role) },
-    { cle: "perimetre", titre: "Périmètre", rendu: (a) => libellePerimetre(a, entites) },
-    { cle: "origine", titre: "Origine", rendu: (a) => <BadgeStatut ton="neutre">{origineCompte(a)}</BadgeStatut> },
-    { cle: "etat", titre: "État", rendu: (a) => <EtatCompte compte={a} /> },
-    { cle: "derniere_connexion", titre: "Dernière connexion", rendu: (a) => <span className="chiffres">{horodatage(a.derniere_connexion)}</span> },
+    { cle: "nom_affiche", titre: t("comptes.acces.col_nom"), rendu: (a) => a.nom_affiche || "-" },
+    { cle: "role", titre: t("comptes.acces.col_role"), rendu: (a) => libelleRole(a.role) },
+    { cle: "perimetre", titre: t("comptes.acces.col_perimetre"), rendu: (a) => libellePerimetre(a, entites) },
+    { cle: "origine", titre: t("comptes.acces.col_origine"), rendu: (a) => <BadgeStatut ton="neutre">{origineCompte(a)}</BadgeStatut> },
+    { cle: "etat", titre: t("comptes.acces.col_etat"), rendu: (a) => <EtatCompte compte={a} /> },
+    { cle: "derniere_connexion", titre: t("comptes.acces.col_derniere_connexion"), rendu: (a) => <span className="chiffres">{horodatage(a.derniere_connexion)}</span> },
   ];
 
   return (
     <div>
       <div className="k-entete-page">
-        <h1>Comptes</h1>
-        <Bouton variante="principal" onClick={() => { clear(); setForm(VIDE); setCreation(true); }}>Nouveau compte…</Bouton>
+        <h1>{t("comptes.acces.titre")}</h1>
+        <Bouton variante="principal" onClick={() => { clear(); setForm(VIDE); setCreation(true); }}>{t("comptes.acces.nouveau_btn")}</Bouton>
       </div>
-      <p className="k-intro">
-        Les comptes ne se suppriment pas (les journaux d'audit y font référence) : on les désactive. Changer le rôle, réinitialiser
-        le mot de passe ou désactiver un compte ferme immédiatement ses sessions ouvertes.
-      </p>
+      <p className="k-intro">{t("comptes.acces.intro")}</p>
       <Feedback err={err} msg={msg} />
 
       {generic && (
-        <p className="k-encadre attention k-marge-bas">
-          Le compte générique « admin » existe encore. Créez des comptes nominatifs (un par personne), puis désactivez-le
-          depuis un autre compte informatique.
-        </p>
+        <p className="k-encadre attention k-marge-bas">{t("comptes.acces.alerte_admin")}</p>
       )}
 
       <div className={detail ? "k-avec-panneau" : undefined}>
         <section className="card" aria-labelledby="titre-liste-comptes">
           <div className="k-entete-liste">
-            <h2 id="titre-liste-comptes">Liste des comptes</h2>
-            <p className="muted">{compter(items.length, "compte")}</p>
+            <h2 id="titre-liste-comptes">{t("comptes.acces.section_titre")}</h2>
+            <p className="muted">{tn("comptes.nb.compte", items.length)}</p>
           </div>
-          <p className="muted">Entrée ou un clic ouvre le détail d'un compte.</p>
-          <Tableau legende="Comptes" legendeMasquee colonnes={colonnes} lignes={items} empilable vide="Aucun compte."
+          <p className="muted">{t("comptes.acces.aide_ouvrir")}</p>
+          <Tableau legende={t("comptes.acces.titre")} legendeMasquee colonnes={colonnes} lignes={items} empilable vide={t("comptes.acces.vide")}
                    onOuvrir={(a) => setDetailId(a.id)} onActualiser={load} ligneActive={detailId ?? undefined} idLigne={(a) => `compte-${a.id}`} />
         </section>
         {detail && (
@@ -208,50 +202,49 @@ export default function Comptes() {
                             onLier={() => { clear(); setLiaison({ compte: detail, upn: detail.sso_upn || "" }); }}
                             onDelier={() => unlink(detail)}
                             onDesactiver={() => desactiver(detail)}
-                            onReactiver={() => update(detail, { actif: true }, `Compte ${detail.username} réactivé.`)}
-                            onSecours={(v) => update(detail, { secours: v }, `Compte ${detail.username} : secours ${v ? "activé" : "retiré"}.`)} />
+                            onReactiver={() => update(detail, { actif: true }, t("comptes.acces.reactiver_ok", { username: detail.username }))}
+                            onSecours={(v) => update(detail, { secours: v }, t(v ? "comptes.acces.secours_active" : "comptes.acces.secours_retire", { username: detail.username }))} />
         )}
       </div>
 
-      <Feuille ouverte={creation} onFermer={() => setCreation(false)} titre="Nouveau compte">
+      <Feuille ouverte={creation} onFermer={() => setCreation(false)} titre={t("comptes.acces.feuille_nouveau")}>
         <FormulaireCompte valeur={form} onChange={setForm} entites={entites} creation erreur={errFeuille} envoi={envoi}
                           onSubmit={create} onAnnuler={() => setCreation(false)} />
       </Feuille>
 
-      <Feuille ouverte={!!edition} onFermer={() => setEdition(null)} titre={edition ? `Modifier le compte ${edition.username}` : "Modifier le compte"}>
+      <Feuille ouverte={!!edition} onFermer={() => setEdition(null)} titre={edition ? t("comptes.acces.feuille_modifier", { username: edition.username }) : t("comptes.acces.feuille_modifier_defaut")}>
         {edition && (
           <FormulaireCompte valeur={edition} onChange={setEdition} entites={entites} roleVerrouille={edition.sso_lie} erreur={errFeuille} envoi={envoi}
                             onSubmit={enregistrerModification} onAnnuler={() => setEdition(null)} />
         )}
       </Feuille>
 
-      <Feuille ouverte={!!liaison} onFermer={() => setLiaison(null)} titre={liaison ? `Lier ${liaison.compte.username} à Microsoft 365` : "Lier à Microsoft 365"}>
+      <Feuille ouverte={!!liaison} onFermer={() => setLiaison(null)} titre={liaison ? t("comptes.acces.feuille_lier", { username: liaison.compte.username }) : t("comptes.acces.feuille_lier_defaut")}>
         {liaison && (
           <form className="k-formulaire" onSubmit={link}>
-            <Champ libelle="Compte Microsoft 365" value={liaison.upn} placeholder="prenom.nom@domaine" required spellCheck={false}
-                   aide="La première connexion Microsoft 365 de ce compte sera rattachée au compte Kikan."
+            <Champ libelle={t("comptes.acces.m365_libelle")} value={liaison.upn} placeholder={t("comptes.acces.m365_placeholder")} required spellCheck={false}
+                   aide={t("comptes.acces.m365_aide")}
                    onChange={(e) => setLiaison({ ...liaison, upn: e.target.value })} />
             {errFeuille && <p className="k-msg-erreur" role="alert">{`! ${errFeuille}`}</p>}
             <div className="k-rangee fin">
-              <Bouton onClick={() => setLiaison(null)}>Annuler</Bouton>
-              <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>Lier</Bouton>
+              <Bouton onClick={() => setLiaison(null)}>{t("commun.annuler")}</Bouton>
+              <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>{t("comptes.acces.lier_btn")}</Bouton>
             </div>
           </form>
         )}
       </Feuille>
 
       {/* Mot de passe montre une seule fois : Echap ne ferme pas, seul le bouton « J'ai noté » le fait. */}
-      <Feuille ouverte={!!secret} onFermer={() => setSecret(null)} echapFerme={false} titre="Mot de passe provisoire">
+      <Feuille ouverte={!!secret} onFermer={() => setSecret(null)} echapFerme={false} titre={t("comptes.acces.mdp_titre")}>
         {secret && (
           <form className="k-formulaire" onSubmit={(e) => { e.preventDefault(); setSecret(null); }}>
             <p>
-              Mot de passe provisoire de <strong className="k-id">{secret.username}</strong> : il <strong>n'est affiché qu'une seule fois</strong>.
-              Transmettez-le à la personne ; elle devra le remplacer à sa première connexion.
+              {t("comptes.acces.mdp_intro_avant")}<strong className="k-id">{secret.username}</strong>{t("comptes.acces.mdp_intro_milieu")}<strong>{t("comptes.acces.mdp_une_fois")}</strong>{t("comptes.acces.mdp_intro_apres")}
             </p>
             <p className="k-secret-affiche"><code className="k-id">{secret.pwd}</code></p>
             <div className="k-rangee fin">
-              <Bouton onClick={copy}>{copied ? "Copié" : "Copier"}</Bouton>
-              <Bouton variante="principal" type="submit">J'ai noté le mot de passe</Bouton>
+              <Bouton onClick={copy}>{copied ? t("comptes.acces.copie") : t("comptes.acces.copier")}</Bouton>
+              <Bouton variante="principal" type="submit">{t("comptes.acces.mdp_note_btn")}</Bouton>
             </div>
           </form>
         )}
@@ -263,8 +256,8 @@ export default function Comptes() {
 function EtatCompte({ compte }) {
   return (
     <span className="k-badges">
-      <BadgeStatut ton={compte.actif ? "ok" : "danger"}>{compte.actif ? "Actif" : "Désactivé"}</BadgeStatut>
-      {compte.must_change_password && <BadgeStatut ton="attention">Mot de passe à changer</BadgeStatut>}
+      <BadgeStatut ton={compte.actif ? "ok" : "danger"}>{compte.actif ? t("comptes.acces.etat_actif") : t("comptes.acces.etat_desactive")}</BadgeStatut>
+      {compte.must_change_password && <BadgeStatut ton="attention">{t("comptes.acces.etat_mdp_changer")}</BadgeStatut>}
     </span>
   );
 }
@@ -276,25 +269,25 @@ function InspecteurCompte({ compte, entites, moi, onFermer, onModifier, onReinit
     <PanneauDetail titre={compte.nom_affiche || compte.username} onFermer={onFermer}>
       <EtatCompte compte={compte} />
       <dl className="k-liste-def">
-        <dt>Identifiant</dt><dd className="k-id">{compte.username}</dd>
-        <dt>E-mail</dt><dd>{compte.email || "-"}</dd>
-        <dt>Rôle</dt><dd>{libelleRole(compte.role)}</dd>
-        <dt>Périmètre</dt><dd>{libellePerimetre(compte, entites)}</dd>
-        <dt>Origine</dt><dd>{origineCompte(compte)}</dd>
-        {compte.sso_upn && <><dt>Microsoft 365</dt><dd><span className="k-id k-coupe">{compte.sso_upn}</span>{compte.sso_lie ? "" : " (liaison en attente)"}</dd></>}
-        <dt>Dernière connexion</dt><dd className="chiffres">{horodatage(compte.derniere_connexion)}</dd>
+        <dt>{t("comptes.acces.col_identifiant")}</dt><dd className="k-id">{compte.username}</dd>
+        <dt>{t("comptes.fiche.champ_email")}</dt><dd>{compte.email || "-"}</dd>
+        <dt>{t("comptes.acces.col_role")}</dt><dd>{libelleRole(compte.role)}</dd>
+        <dt>{t("comptes.acces.col_perimetre")}</dt><dd>{libellePerimetre(compte, entites)}</dd>
+        <dt>{t("comptes.acces.col_origine")}</dt><dd>{origineCompte(compte)}</dd>
+        {compte.sso_upn && <><dt>Microsoft 365</dt><dd><span className="k-id k-coupe">{compte.sso_upn}</span>{compte.sso_lie ? "" : t("comptes.acces.m365_en_attente")}</dd></>}
+        <dt>{t("comptes.acces.col_derniere_connexion")}</dt><dd className="chiffres">{horodatage(compte.derniere_connexion)}</dd>
       </dl>
       {actions.secours && (
-        <Interrupteur libelle="Compte de secours" coche={compte.secours} onChange={onSecours}
-                      aide="Connexion par mot de passe autorisée quand le SSO est actif." />
+        <Interrupteur libelle={t("comptes.acces.secours_libelle")} coche={compte.secours} onChange={onSecours}
+                      aide={t("comptes.acces.secours_aide")} />
       )}
       <div className="k-rangee">
-        <Bouton onClick={onModifier}>Modifier…</Bouton>
-        {actions.reinitialiser && <Bouton onClick={onReinitialiser}>Réinitialiser le mot de passe…</Bouton>}
-        {actions.lier && <Bouton onClick={onLier}>Lier à Microsoft 365…</Bouton>}
-        {actions.delier && <Bouton onClick={onDelier}>Délier de Microsoft 365…</Bouton>}
-        {actions.desactiver && <Bouton onClick={onDesactiver}>Désactiver…</Bouton>}
-        {actions.reactiver && <Bouton onClick={onReactiver}>Réactiver</Bouton>}
+        <Bouton onClick={onModifier}>{t("comptes.fiche.modifier")}</Bouton>
+        {actions.reinitialiser && <Bouton onClick={onReinitialiser}>{t("comptes.acces.reset_btn")}</Bouton>}
+        {actions.lier && <Bouton onClick={onLier}>{t("comptes.acces.lier_action")}</Bouton>}
+        {actions.delier && <Bouton onClick={onDelier}>{t("comptes.acces.delier_action")}</Bouton>}
+        {actions.desactiver && <Bouton onClick={onDesactiver}>{t("comptes.acces.desactiver_action")}</Bouton>}
+        {actions.reactiver && <Bouton onClick={onReactiver}>{t("comptes.acces.reactiver_action")}</Bouton>}
       </div>
     </PanneauDetail>
   );
@@ -307,13 +300,13 @@ function FormulaireCompte({ valeur, onChange, entites, creation = false, roleVer
     <form className="k-formulaire" onSubmit={onSubmit}>
       <div className="k-grille-form">
         {creation && (
-          <Champ libelle="Identifiant" value={valeur.username} onChange={set("username")} placeholder="prenom.nom" required spellCheck={false}
-                 aide="3 à 64 caractères, minuscules, chiffres et . _ - @ (non modifiable ensuite). Un mot de passe provisoire est généré." className="k-pleine" />
+          <Champ libelle={t("comptes.acces.col_identifiant")} value={valeur.username} onChange={set("username")} placeholder={t("comptes.acces.identifiant_placeholder")} required spellCheck={false}
+                 aide={t("comptes.acces.identifiant_aide")} className="k-pleine" />
         )}
-        <Champ libelle="Nom de la personne" value={valeur.nom_affiche} maxLength={120} onChange={set("nom_affiche")} />
-        <Champ libelle="E-mail" type="email" value={valeur.email} onChange={set("email")} />
-        <Champ libelle="Rôle" element="select" value={valeur.role} onChange={set("role")} disabled={roleVerrouille}
-               aide={roleVerrouille ? "Rôle géré par Microsoft 365." : undefined}>
+        <Champ libelle={t("comptes.acces.nom_personne")} value={valeur.nom_affiche} maxLength={120} onChange={set("nom_affiche")} />
+        <Champ libelle={t("comptes.fiche.champ_email")} type="email" value={valeur.email} onChange={set("email")} />
+        <Champ libelle={t("comptes.acces.col_role")} element="select" value={valeur.role} onChange={set("role")} disabled={roleVerrouille}
+               aide={roleVerrouille ? t("comptes.acces.role_verrouille_aide") : undefined}>
           {ROLES_COMPTE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </Champ>
         {valeur.role !== "informatique" && (
@@ -324,8 +317,8 @@ function FormulaireCompte({ valeur, onChange, entites, creation = false, roleVer
       </div>
       {erreur && <p className="k-msg-erreur" role="alert">{`! ${erreur}`}</p>}
       <div className="k-rangee fin">
-        <Bouton onClick={onAnnuler}>Annuler</Bouton>
-        <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>{creation ? "Créer le compte" : "Enregistrer"}</Bouton>
+        <Bouton onClick={onAnnuler}>{t("commun.annuler")}</Bouton>
+        <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>{creation ? t("comptes.acces.creer_btn") : t("commun.enregistrer")}</Bouton>
       </div>
     </form>
   );
@@ -338,12 +331,12 @@ function ChoixPerimetre({ valeur, entites, onChange }) {
   const basculer = (id) => onChange({ globale: false, ids: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] });
   return (
     <fieldset className="k-groupe-cases">
-      <legend>Périmètre</legend>
-      <label className="k-case"><input type="radio" name={nom} checked={globale} onChange={() => onChange({ globale: true, ids: [] })} />Toute l'organisation</label>
-      <label className="k-case"><input type="radio" name={nom} checked={!globale} onChange={() => onChange({ globale: false, ids })} />Entités choisies (sous-entités incluses)</label>
+      <legend>{t("comptes.acces.col_perimetre")}</legend>
+      <label className="k-case"><input type="radio" name={nom} checked={globale} onChange={() => onChange({ globale: true, ids: [] })} />{t("comptes.acces.perimetre_toute")}</label>
+      <label className="k-case"><input type="radio" name={nom} checked={!globale} onChange={() => onChange({ globale: false, ids })} />{t("comptes.acces.perimetre_choisies")}</label>
       {!globale && (
         entites.length === 0
-          ? <p className="k-aide k-retrait">Aucune entité : créez-en dans la page Entités.</p>
+          ? <p className="k-aide k-retrait">{t("comptes.acces.perimetre_aucune_entite")}</p>
           : (
             <ul className="k-liste-cases k-retrait k-colonnes-cases">
               {entites.map((e) => (
