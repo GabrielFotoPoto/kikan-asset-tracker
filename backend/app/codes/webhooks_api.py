@@ -15,8 +15,10 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Codes d'erreur des webhooks (issue #539, lot L17)."""
+"""Codes d'erreur des webhooks (issue #539, lots L17 et L16g)."""
 
 CODES: dict[str, str] = {
+    "Envoi des événements désactivé": "webhook_envoi_desactive",
     "File d'envoi pleine : test non envoyé": "webhook_file_envoi_pleine",
+    "Un test par minute au plus": "webhook_un_test_par_minute",
 }

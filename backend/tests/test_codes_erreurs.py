@@ -86,7 +86,7 @@ FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset({
     "revues_rgpd_actions.py", "revue_acces.py", "tickets.py",
     "attachments.py", "routers/assignments.py", "routers/besoins.py",
     "parametrage_service.py", "connecteurs_actions.py", "apparence_chartes_api.py",
-    "routers/parametres.py", "routers/policies.py", "routers/webhooks_api.py", "rules.py", "auth.py",
+    "routers/parametres.py", "routers/policies.py", "rules.py", "auth.py",
     "routers/integrations.py", "routers/import_data.py", "routers/applications.py", "routers/previsions.py",
     "routers/revue_periode.py", "routers/revues.py",
 })
