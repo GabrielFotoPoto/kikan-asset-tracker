@@ -52,7 +52,7 @@ def _poste(session: Session, valeur: str | None, actuel: str | None) -> str | No
     try:
         return postes.code_saisi(session, valeur, actuel)
     except postes.PosteInvalide as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, postes.MOTIF_POSTE_INCONNU) from exc
 
 
 router = APIRouter(

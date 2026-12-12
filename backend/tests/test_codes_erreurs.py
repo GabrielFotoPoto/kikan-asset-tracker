@@ -139,7 +139,6 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/glpi_admin.py", 124),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
     ("routers/glpi_admin.py", 128),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
     ("routers/lifecycle.py", 113),  # attribut dynamique (ex. exc.motif)
-    ("routers/lifecycle.py", 168),  # conversion str(...)
     ("routers/lifecycle.py", 261),  # attribut dynamique (ex. exc.motif)
     ("routers/lifecycle.py", 286),  # attribut dynamique (ex. exc.motif)
     ("routers/mail_admin.py", 108),  # netguard.probleme_hote, deja couvert par codes/commun.py (variable non tracee)
@@ -147,16 +146,11 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/parametres.py", 350),  # L16h3 : conversion str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
     ("routers/parametres.py", 364),  # L16h3 : conversion str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
     ("routers/policies.py", 110),  # L16h2 : str(exc) de charte.CharteError (charte.normalize et docx_convert, 20 messages couverts)
-    ("routers/postes.py", 110),  # variable non resolue
-    ("routers/postes.py", 112),  # variable non resolue
-    ("routers/postes.py", 113),  # variable non resolue
-    ("routers/postes.py", 239),  # attribut dynamique (ex. exc.motif)
     ("routers/renouvellements.py", 127),  # exc.message (Refus de echeance_regles), deja couvert par codes/renouvellements.py
     ("routers/sso.py", 422),  # concatenation partielle (valeur dynamique)
     ("routers/sso.py", 447),  # concatenation partielle (valeur dynamique)
     ("routers/user_apps.py", 87),  # exc.message (Refus de acces_regles), deja couvert par codes/user_apps.py
     ("routers/user_apps.py", 100),  # exc.message (Refus de acces_regles), deja couvert par codes/user_apps.py
-    ("routers/users.py", 55),  # str(exc) PosteInvalide : message peut inclure la valeur saisie (code de poste)
     ("scope.py", 149),  # expression ternaire (2 issues fixes), deja couvertes par codes/scope.py
     ("suppressions_api.py", 116),  # L16h2 : variable raison de _raison_refus_salarie (couverte par suppression_salarie_utilise dans rules.py)
     ("suppressions_api.py", 265),  # L16h2 : variable raison de _raison_refus_suppression_materiel (2 messages couverts dans rgpd_suppressions.py)

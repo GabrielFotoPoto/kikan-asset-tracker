@@ -165,7 +165,7 @@ def restituer(
     try:
         signature_png, image_meta, methode = prepare_signature(data.consent, data.signature_image)
     except SignatureImageError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise _erreur_signature(exc) from exc
     signataire = f"{user.prenom} {user.nom}".strip()  # deduit de la fiche, jamais saisi librement
 
     entite = session.get(Entite, user.entite_id) if user.entite_id else None
@@ -293,3 +293,33 @@ def cloturer_depart(
         "user_id": user.id,
         "statut": statut_str,
     }
+
+
+def _erreur_signature(exc: SignatureImageError) -> HTTPException:
+    """Refus 400 d'une signature : chaque message possible de signature_image.py est relaye par un texte litteral.
+
+    L'analyse statique des codes d'erreur (issue #539, lot L25d3) prouve ainsi que chaque refus a un code stable.
+    Un message absent de cette liste serait remplace par le message neutre : le test
+    tests/test_codes_erreurs_l25d3.py compare cette liste aux messages leves par signature_image.py et echoue
+    si l'un manque.
+    """
+    message = str(exc)
+    if message == "Format attendu : PNG":
+        return HTTPException(400, "Format attendu : PNG")
+    if message == "Signature manquante":
+        return HTTPException(400, "Signature manquante")
+    if message == "Image de signature trop volumineuse":
+        return HTTPException(400, "Image de signature trop volumineuse")
+    if message == "Image de signature illisible":
+        return HTTPException(400, "Image de signature illisible")
+    if message == "Dimensions de la signature trop grandes":
+        return HTTPException(400, "Dimensions de la signature trop grandes")
+    if message == "Dimensions de la signature trop petites":
+        return HTTPException(400, "Dimensions de la signature trop petites")
+    if message == "Signature vide ou trop courte":
+        return HTTPException(400, "Signature vide ou trop courte")
+    if message == "L'acceptation du document est requise":
+        return HTTPException(400, "L'acceptation du document est requise")
+    if message == "La signature manuscrite est obligatoire":
+        return HTTPException(400, "La signature manuscrite est obligatoire")
+    return HTTPException(400, "Image de signature illisible")
