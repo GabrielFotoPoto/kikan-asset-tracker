@@ -39,6 +39,7 @@ from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.jetons_duree import DUREE_HORS_BORNES, EcheanceInterdite  # noqa: E402
 from app.models import ApiToken, AuditLog  # noqa: E402
 
@@ -93,7 +94,7 @@ def expire_le(token_id):
 
 
 print("== Creation : 365 jours au plus, outil et assistant ==")
-aujourdhui = datetime.now(timezone.utc).date()
+aujourdhui = jour_local()   # jour de Paris : l'API calcule l'echeance sur le jour de l'organisation, pas sur le jour UTC
 crees = {}
 for libelle, modele in (("outil", OUTIL), ("assistant", ASSISTANT)):
     s, r = creer(f"{libelle} 366", 366, modele)

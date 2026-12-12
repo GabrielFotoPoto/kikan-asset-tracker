@@ -275,6 +275,29 @@ show("supprimer l'acces d'un salarie hors portee -> 404", s == 404)
 s, r = j("DELETE", "/user-applications/%d" % ua, token=RA)
 show("supprimer un acces dans la portee", s == 204)
 
+print("== Retrait direct depuis Anomalies (#558) : informatique seul, sans restriction de portee ==")
+# Anomalie construite comme en production : acces accorde tant que le salarie est encore actif (attribuer refuse
+# l'octroi a un salarie deja sorti, BLOQUANT integrite), puis depart sans materiel (cloture immediate, sans restitution).
+s, r = j("POST", "/users", {"matricule": "ZZSC-SORTI-B", "nom": "ZZSCSortiB", "prenom": "ZZSC", "entite_id": EB})
+u_sorti_b = r["id"]
+s, r = j("POST", "/users/%d/applications" % u_sorti_b, {"application_id": apps["B"]["id"], "acces": True})
+ua_b = r["id"]
+s, r = j("POST", "/lifecycle/depart/%d" % u_sorti_b, {"date_sortie": "2026-01-01"})
+show("declarer le depart du salarie de l'anomalie", s == 200, r)
+s, r = j("POST", "/lifecycle/depart/%d/cloturer" % u_sorti_b)
+show("cloturer le depart sans materiel (salarie sorti)", s == 200, r)
+s, r = j("POST", "/revues/anomalies/retirer", {"ids": [ua_b]}, token=RA)
+show("retrait depuis Anomalies refuse a rh, meme dans sa propre portee", s == 403, s)
+s, r = j("POST", "/users/%d/applications" % users["B"]["id"], {"application_id": apps["B"]["id"], "acces": True})
+ua_b_sans_anomalie = r["id"]
+s, r = j("POST", "/revues/anomalies/retirer", {"ids": [ua_b_sans_anomalie]})
+show("informatique : acces actif sans anomalie refuse (BLOQUANT integrite)",
+     s == 200 and r["retires"] == [] and r["refuses"] and r["refuses"][0]["acces_id"] == ua_b_sans_anomalie, r)
+s, r = j("POST", "/revues/anomalies/retirer", {"ids": [ua_b]})
+show("informatique retire un acces en anomalie d'une filiale hors de toute portee (toujours global)", s == 200 and r["retires"] == [ua_b], r)
+s, r = j("POST", "/revues/anomalies/retirer", {"ids": [ua]})
+show("identifiant deja supprime -> lot refuse en 404", s == 404, r)
+
 print("== Entites et chartes ==")
 s, rows = j("GET", "/entites", token=RA)
 show("liste des entites RH A : A et son site", ids_of(rows) == {EA, EA1}, sorted(ids_of(rows)))

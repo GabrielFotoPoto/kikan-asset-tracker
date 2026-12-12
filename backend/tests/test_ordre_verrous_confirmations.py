@@ -267,16 +267,20 @@ def test_terminer_delegation_ordonne_les_confirmations_par_identifiant(modules):
 class _SessionSalarie(_SessionEspionne):
     """Ajoute les salaries et les comptes de connexion a l'espion : seules les requetes de verrouillage sont enregistrees."""
 
-    def __init__(self, *, ids_comptes_salarie=(), ids_comptes_apres=None, remise=None, lot=None, **kw):
+    def __init__(self, *, ids_comptes_salarie=(), ids_comptes_apres=None, remise=None, lot=None, acces_user_ids=None, **kw):
         super().__init__(**kw)
         self.ids_comptes_salarie = list(ids_comptes_salarie)
         self.ids_comptes_apres = self.ids_comptes_salarie if ids_comptes_apres is None else list(ids_comptes_apres)
         self.remise = remise
         self.lot = lot
+        self.acces_user_ids = list(acces_user_ids or [])
         self.lectures_comptes = 0
 
     def exec(self, stmt):
         sql = _sql_pg(stmt)
+        if "FROM user_applications" in sql:
+            self.journal.append(("user_applications", "FOR UPDATE" in sql))
+            return _ResultatListe(self.acces_user_ids)
         if "FROM users" in sql:
             self.journal.append(("users", "FOR UPDATE" in sql, "ORDER BY users.id" in sql, sql))
             return _ResultatListe([])
@@ -336,6 +340,31 @@ def test_valider_depart_sans_compte_de_connexion_verrouille_quand_meme_le_delega
     assert len(comptes) == 1 and _ids_verrouilles(comptes[0][4]) == {10}
 
 
+def test_valider_retrait_anomalies_verrouille_salarie_avant_confirmation(modules):
+    """BLOQUANT (revue PR #571) : le retrait direct depuis Anomalies verrouille les lignes User des acces vises
+    (rang 3) AVANT la ligne Confirmation (rang 6), jamais l'inverse (ordre_verrous.py, point 3 puis 6)."""
+    confirmations, _, _ = modules
+    contenu = {"acces_ids": [501, 502], "etat_attendu": "e1"}
+    account, token, delegation, conf = _objets_test("retrait_anomalies.retirer", "revues/anomalies", contenu)
+    conf.statut = "annulee"   # arret propre juste apres la sequence de verrouillage
+    session = _SessionSalarie(conf=conf, account=account, token=token, delegation=delegation,
+                              ids_comptes_salarie=[40], acces_user_ids=[25])
+
+    with pytest.raises(HTTPException) as exc:
+        confirmations.valider(session, conf.id, confirmations.Clic(account=account, jti="jti-1", empreinte=conf.empreinte))
+
+    assert exc.value.status_code == 409
+    assert [e[0] for e in session.journal] == [
+        "confirmations", "user_applications", "users", "comptes_du_salarie", "accounts", "comptes_du_salarie",
+        "confirmations"]
+    assert session.journal[0] == ("confirmations", False, False, False)   # lecture sans verrou
+    assert session.journal[1] == ("user_applications", False)             # lecture sans verrou (resout les user_id)
+    assert session.journal[2][:3] == ("users", True, True)                # le salarie, FOR UPDATE ORDER BY users.id
+    assert session.journal[4][:4] == ("accounts", True, True, True)       # les comptes ensemble, ORDER BY accounts.id
+    assert _ids_verrouilles(session.journal[4][4]) == {10, 40}            # le delegant ET le compte du salarie
+    assert session.journal[6] == ("confirmations", True, False, True)     # la ligne Confirmation vient apres tout
+
+
 def test_compte_rattache_pendant_l_attente_est_verrouille_a_son_tour(modules):
     confirmations, _, _ = modules
     from app import ordre_verrous
@@ -356,7 +385,8 @@ def test_salaries_vises_par_genre(modules, monkeypatch):
     account, token, delegation, conf = _objets_test("departs.declarer", "users/25", {})
     session = _SessionSalarie(conf=conf, account=account, token=token, delegation=delegation,
                               remise=Assignment(id=25, user_id=31),
-                              lot=ImportLot(id=3, kind="salaries", elements={"ids": {"salarie": [7, 9], "actif": [1]}}))
+                              lot=ImportLot(id=3, kind="salaries", elements={"ids": {"salarie": [7, 9], "actif": [1]}}),
+                              acces_user_ids=[61, 62])
 
     def vises(genre, contenu=None, objet_id=25):
         conf.contenu, conf.objet_id = contenu or {}, objet_id
@@ -372,4 +402,6 @@ def test_salaries_vises_par_genre(modules, monkeypatch):
     assert vises("salarie_suppression", {"user_id": 12}) == [12]
     assert vises("salaries_suppression_lot", {"ids": [3, 5]}) == [3, 5]
     assert vises("import_annulation", {"lot_id": 3}) == [7, 9]
+    assert vises("retrait_anomalies", {"acces_ids": [501, 502]}) == [61, 62]
+    assert vises("retrait_anomalies", {"acces_ids": []}) == []
     assert vises("besoins") == [] and vises("statuts") == [] and vises("users_creation") == []

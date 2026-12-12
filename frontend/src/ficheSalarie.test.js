@@ -19,11 +19,14 @@
 
 // Tests du formulaire de modification d'un salarie : node --test frontend/src/ficheSalarie.test.js (aucune dependance).
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
+import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import {
   CHAMPS_FORMULAIRE, actionPrincipaleFiche, chargeurDeFiche, ficheComplete, formulaireSalarie, libelleOngletFiche,
   lignesResumeFiche, ongletsFiche, routeParcoursFiche,
 } from "./ficheSalarie.js";
+
+afterEach(() => definirLangue(LANGUE_DEFAUT));
 
 const complete = {
   id: 4, matricule: "ZZ-004", acronyme: "ZZF", nom: "Fictif", prenom: "Alex", entite_id: 2, service: "Compta",
@@ -174,4 +177,15 @@ test("résumé de la fiche : champ absent de la ligne non affiché (pas de faux 
   assert.ok(avecActivite.includes("Dernière activité Kikan"));
   const lecture = lignesResumeFiche({ ...ligneRh, derniere_activite: "2026-11-30" }, { role: "lecture", entite: "", poste: "" }).map(([l]) => l);
   assert.ok(!lecture.includes("Dernière activité Kikan"));
+});
+
+test("en anglais, onglets, action principale et resume de la fiche 360 passent en en-GB", () => {
+  definirLangue("en");
+  assert.equal(libelleOngletFiche("resume"), "Summary");
+  assert.equal(libelleOngletFiche("materiel"), "Equipment");
+  assert.equal(actionPrincipaleFiche({ id: 5, statut: "actif" }, "informatique").libelle, "Hand over equipment");
+  assert.equal(actionPrincipaleFiche({ id: 5, statut: "prevu" }, "rh").libelle, "Continue onboarding");
+  const lignes = lignesResumeFiche({ id: 9, matricule: "M-9", service: "Payroll", statut: "actif", date_arrivee: "2026-01-05", date_sortie: null, derniere_activite: null }, { role: "rh", entite: "North", poste: "Analyst" });
+  assert.deepEqual(lignes.map(([l]) => l), ["Employee ID", "Subsidiary / entity", "Department", "Role", "Start date", "Leave date", "Last Kikan activity"]);
+  assert.equal(lignes[6][1], "Not yet");
 });

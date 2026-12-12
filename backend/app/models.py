@@ -901,6 +901,10 @@ class Confirmation(SQLModel, table=True):
     resultat: Optional[str] = Field(default=None, max_length=16)
     objet_id: Optional[int] = None   # element existant designe par la simulation (salarie ou materiel), None pour une creation
     reference: Optional[str] = Field(default=None, max_length=50)
+    # Rapport par ligne de l'ecriture (retrait_anomalies : "retires"/"refuses"), jamais de donnee personnelle (identifiants
+    # techniques et raisons neutres seulement) ; contrairement a `contenu`, persiste apres l'effacement (_effacer) pour que
+    # la relecture /v1 (vue_assistant) et le recu du clic montrent le meme rapport qu'au moment de l'ecriture.
+    effet_detail: Optional[dict] = Field(default=None, sa_column=Column(JSON))
     cree_le: NaiveDatetime = Field(default_factory=utcnow, index=True)
     expire_le: NaiveDatetime
     termine_le: Optional[NaiveDatetime] = None

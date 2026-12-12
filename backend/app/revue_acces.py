@@ -40,7 +40,7 @@ from reportlab.platypus import Paragraph, Spacer
 from sqlalchemy import and_, or_
 from sqlmodel import Session, func, select
 
-from . import appsettings, depot_verrou, revue_periode
+from . import appsettings, depot_verrou, ordre_verrous, revue_periode
 from .audit import audit, ecrire_dans_session
 from .docname import heure_locale, jour_local
 from .filestore import meta_for, sha256_hex, store_document
@@ -50,11 +50,29 @@ from .models import (
 from .pdf_balise import DocBalise, TableBalisee, ajouter_structure
 from .pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
 from .scope import GLOBAL, Scope, expand_scope
+
+ACCES_INTROUVABLE = "Accès introuvable"
+# Identifiant d'entite qui n'existe jamais en base : sentinelle du perimetre d'une revue "support" (retrait direct
+# depuis Anomalies) qui ne touche que des salaries sans entite, pour qu'il ne soit jamais pris pour "toutes les
+# entites" (liste vide) par revue_periode.est_complete.
+ENTITE_HORS_PERIMETRE_SUPPORT = -1
 from .theme import BLEU_MARQUE
 from .signing import seal_pdf
 from .polices_pdf import feuille_de_styles, style_tableau
 
 DECISIONS = ("a_traiter", "maintenu", "a_retirer")
+
+
+def perimetre_public(perimetre: dict | None) -> dict | None:
+    """Perimetre expose a l'ecran et dans l'API (/v1) : jamais ENTITE_HORS_PERIMETRE_SUPPORT, qui n'est pas une entite
+    reelle et ne doit jamais s'afficher (revue PR #571). Une liste d'entites vide se lit "toutes les entites" : sans_entite
+    dit qu'il s'agit au contraire d'une revue qui ne touche que des salaries sans entite. revue_periode.est_complete et
+    couvre_application lisent le perimetre BRUT (avec la sentinelle) : ne jamais leur passer ce perimetre filtre."""
+    if not perimetre:
+        return perimetre
+    entites = perimetre.get("entites") or []
+    return {**perimetre, "entites": [e for e in entites if e != ENTITE_HORS_PERIMETRE_SUPPORT],
+            "sans_entite": ENTITE_HORS_PERIMETRE_SUPPORT in entites}
 ECHEANCE_PREAVIS_JOURS = 7
 RETRAIT_DELAI_JOURS = 7
 
@@ -119,6 +137,90 @@ def anomalies(session: Session, scope: Scope, today: date | None = None) -> list
             out.append({"user_id": u.id, "matricule": u.matricule, "salarie": _libelle(u), "entite": noms.get(u.entite_id),
                         "application": a.nom, "anomalie": raison, "acces_id": ua.id})
     return out
+
+
+def lire_acces_vises(session: Session, acces_ids: list[int], *, verrouiller: bool) -> list:
+    """Lignes (acces, salarie, application) visees par un retrait direct. verrouiller=True : ordre unique de
+    app/ordre_verrous.py, commun a l'ecran et au clic /v1 : salaries (rang 3) puis leurs comptes (rang 4), puis les seules
+    lignes UserApplication (rang 7) par identifiant croissant. Jamais de verrou sur la jointure entiere, qui prendrait
+    User, Application et acces dans un ordre libre et pourrait interbloquer deux retraits concurrents (revue PR #571)."""
+    stmt = (select(UserApplication, User, Application)
+            .join(User, User.id == UserApplication.user_id)
+            .join(Application, Application.id == UserApplication.application_id)
+            .where(UserApplication.id.in_(acces_ids))
+            .order_by(UserApplication.id))
+    if verrouiller:
+        salaries = session.exec(select(UserApplication.user_id).where(UserApplication.id.in_(acces_ids))).all()
+        ordre_verrous.verrouiller_salaries_et_comptes(session, salaries)
+        stmt = stmt.with_for_update(of=UserApplication).execution_options(populate_existing=True)
+    return session.exec(stmt).all()
+
+
+def _retirer_dans_session(session: Session, account: Account, acces_ids: list[int], scope: Scope = GLOBAL) -> dict:
+    """Ecrit le retrait sans valider la transaction (flush) ; rend le rapport ("retires", "refuses"). Un identifiant
+    inconnu OU hors de la portee (`scope`) refuse tout le lot avec le meme 404 uniforme, comme suppression-lot : jamais
+    de difference observable entre "n'existe pas" et "hors perimetre". Verrouille les lignes visees (lire_acces_vises,
+    meme ordre que le clic /v1) pour qu'un double retrait simultane du meme acces ne cree jamais deux taches "a_faire" : le second lit l'etat
+    ecrit par le premier une fois son verrou relache."""
+    wanted = list(dict.fromkeys(acces_ids))
+    rows = lire_acces_vises(session, wanted, verrouiller=True)
+    if len(rows) != len(wanted) or any(not scope.allows(u.entite_id) for _, u, _ in rows):
+        raise HTTPException(404, ACCES_INTROUVABLE)
+    today = jour_local()
+    now = datetime.utcnow()
+    retires: list[int] = []
+    refuses: list[dict] = []
+    a_retirer = []
+    for ua, u, a in rows:
+        if not ua.acces:
+            refuses.append({"acces_id": ua.id, "raison": "accès déjà retiré"})
+        elif not _anomalie(u, a, today):
+            refuses.append({"acces_id": ua.id, "raison": "accès actif sans anomalie"})
+        else:
+            a_retirer.append((ua, u, a))
+    if a_retirer:
+        entites = {u.entite_id for _, u, _ in a_retirer if u.entite_id is not None}
+        # Perimetre jamais vide : une liste vide signifierait "toutes les entites" pour revue_periode.est_complete, et
+        # cette revue "support" (pas une campagne) ne doit jamais etre comptee comme une revue complete qui repousse
+        # l'echeance periodique, meme quand le lot ne touche que des salaries sans entite.
+        entites_perimetre = sorted(entites) if entites else [ENTITE_HORS_PERIMETRE_SUPPORT]
+        revue = RevueAcces(titre=f"Retrait direct depuis Anomalies du {today:%d/%m/%Y}", statut="cloturee",
+                           cree_par=account.username, cloture_par=account.username, cloture_le=now,
+                           perimetre={"entites": entites_perimetre, "applications": sorted({a.id for _, _, a in a_retirer})})
+        session.add(revue)
+        session.flush()
+        for ua, u, a in a_retirer:
+            ua.acces = False
+            ua.date_maj = now
+            session.add(ua)
+            session.add(RevueLigne(revue_id=revue.id, user_id=u.id, user_application_id=ua.id, entite_id=u.entite_id,
+                                   matricule=u.matricule, application=a.nom, anomalie=_anomalie(u, a, today),
+                                   decision="a_retirer", decide_par=account.username, decide_le=now, retrait="a_faire"))
+            retires.append(ua.id)
+        session.flush()
+    return {"retires": retires, "refuses": refuses}
+
+
+def retirer_anomalies(session: Session, account: Account, acces_ids: list[int], scope: Scope = GLOBAL,
+                      *, commit: bool = True) -> dict:
+    """Retire directement un ou plusieurs acces en anomalie (onglet Anomalies). Un identifiant inconnu ou hors de
+    `scope` refuse tout le lot (404, comme suppression-lot). Un acces deja retire, ou actif mais sans anomalie, est
+    liste dans "refuses" avec sa raison, sans bloquer le reste du lot (rapport par ligne). Reutilise le mecanisme de
+    retrait existant (RevueLigne.retrait = "a_faire", lu par GET /revues/retraits) via une revue "support" cloturee
+    sans rapport PDF (ce n'est pas une campagne) : GET/POST /revues/retraits* et la purge RGPD s'appliquent sans
+    modification.
+
+    commit=False (clic d'une confirmation /v1) : rien n'est valide ni trace ici ; revues_rgpd_actions trace dans le meme
+    point de sauvegarde que l'ecran, apres avoir elle-meme compare la situation attendue."""
+    if not commit:
+        return _retirer_dans_session(session, account, acces_ids, scope)
+    rapport = _retirer_dans_session(session, account, acces_ids, scope)
+    if rapport["retires"]:
+        # Trace dans la MEME transaction que l'ecriture (jamais de retrait sans sa trace, ni l'inverse).
+        ecrire_dans_session(session, account.username, "revue_retrait_anomalie", target="revues/anomalies",
+                            detail=f"{len(rapport['retires'])} acces retiré(s), {len(rapport['refuses'])} refusé(s)")
+    session.commit()
+    return rapport
 
 
 def _filtrer_acces(stmt, scope: Scope, entite_id: int | None = None, application_id: int | None = None):

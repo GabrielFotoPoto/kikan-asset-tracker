@@ -104,6 +104,15 @@ def get_anomalies(session: Session = Depends(get_session), scope: Scope = Depend
     return {"count": len(rows), "anomalies": rows}
 
 
+@router.post("/anomalies/retirer", dependencies=[Depends(require_roles("informatique"))])
+def post_retirer_anomalie(data: IdsIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account),
+                          scope: Scope = Depends(scope_dep)):
+    """Retire un ou plusieurs acces en anomalie, directement depuis Anomalies : reserve au role informatique, dans son
+    perimetre. Un identifiant inconnu ou hors perimetre refuse tout le lot (404 neutre) ; un acces deja retire, ou actif
+    sans anomalie, est liste dans "refuses" sans bloquer le reste du lot."""
+    return revue_acces.retirer_anomalies(session, account, data.ids, scope)
+
+
 def lire_acces(session: Session, scope: Scope, role, entite_id: int | None, application_id: int | None,
                *, limit: int | None = None, offset: int = 0) -> tuple[int, list[dict]]:
     """Rapport "qui a acces a quoi" du perimetre (ecran et /v1) ; entite hors perimetre : 404. Role lecture : sans le service."""
@@ -149,10 +158,12 @@ def get_periodique(session: Session = Depends(get_session), scope: Scope = Depen
 
 
 def _perimetre_libelle(perimetre: dict | None, complete: bool, entites: dict, applications: dict) -> str:
-    """Chaine vide pour une revue complete ; sinon les applications et entites retenues, par exemple : ERP, toutes entites."""
-    perimetre = perimetre or {}
+    """Chaine vide pour une revue complete ; sinon les applications et entites retenues, par exemple : ERP, toutes entites.
+    Jamais la sentinelle technique ENTITE_HORS_PERIMETRE_SUPPORT (revue_acces.perimetre_public)."""
+    perimetre = revue_acces.perimetre_public(perimetre) or {}
     apps = ", ".join(applications.get(i, f"#{i}") for i in perimetre.get("applications", [])) or "toutes applications"
-    ents = ", ".join(entites.get(i, f"#{i}") for i in perimetre.get("entites", [])) or "toutes entités"
+    ents = "salariés sans entité" if perimetre.get("sans_entite") else (
+        ", ".join(entites.get(i, f"#{i}") for i in perimetre.get("entites", [])) or "toutes entités")
     return "" if complete else f"{apps}, {ents}"
 
 
@@ -207,7 +218,8 @@ def revue_visible(session: Session, scope: Scope, revue_id: int) -> tuple[RevueA
 def get_revue(revue_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
     r, c = revue_visible(session, scope, revue_id)
     return {"id": r.id, "titre": r.titre, "statut": r.statut, "cree_le": r.cree_le, "cree_par": r.cree_par, "echeance": r.echeance, "cloture_le": r.cloture_le,
-            "cloture_par": r.cloture_par, "perimetre": r.perimetre, "rapport": bool(r.rapport_ref), "empreinte": r.rapport_empreinte, **c}
+            "cloture_par": r.cloture_par, "perimetre": revue_acces.perimetre_public(r.perimetre), "rapport": bool(r.rapport_ref),
+            "empreinte": r.rapport_empreinte, **c}
 
 
 def chercher_lignes(session: Session, scope: Scope, revue_id: int, data: RechercheLignesIn) -> tuple[int, list]:
