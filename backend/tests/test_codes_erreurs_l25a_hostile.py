@@ -95,7 +95,10 @@ ECHANTILLONS_HOSTILES = ("0", "", "a\nb\r\tc\x00\x1f\n")
 
 
 def _fstrings_de_messages(chemin: str) -> list[ast.JoinedStr]:
-    source = (DOSSIER_APP / chemin).read_text(encoding="utf-8")
+    fichier = DOSSIER_APP / chemin
+    if not fichier.is_file():
+        pytest.skip("sources de app/ absentes (conteneur de tests sans le code de l'API) : couvert par le job pytest")
+    source = fichier.read_text(encoding="utf-8")
     trouves = []
     for n in ast.walk(ast.parse(source)):
         if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "HTTPException" and len(n.args) >= 2:
