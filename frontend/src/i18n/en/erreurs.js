@@ -498,6 +498,15 @@ export default {
   "erreurs.code.webhook_un_test_par_minute": "At most one test per minute",
   "erreurs.code.revue_rapport_indisponible": "Report temporarily unavailable",
 
+  // L16h1
+  "erreurs.code.arrivee_service_hors_referentiel": "Value not in reference list: department",
+  "erreurs.code.arrivee_poste_hors_referentiel": "Value not in reference list: job role",
+  "erreurs.code.acronyme_trois_lettres_requis": "The acronym must contain exactly 3 letters",
+  "erreurs.code.jeton_auto_revocation_interdite": "An API token cannot revoke itself via the API: revoking it would end the delegation carrying the confirmation. Revoke it on the Integrations screen, or end the delegation.",
+  "erreurs.code.jeton_deja_revoque": "Token already revoked",
+  "erreurs.code.compte_deja_desactive": "Account already disabled",
+  "erreurs.code.remise_motif_non_restitution_invalide": "Invalid reason: must be one of perte, vol, refus_de_restituer, salarie_injoignable, autre",
+
   // L16h4 - connectors, integration tokens and data import
   "erreurs.code.connecteur_glpi_injoignable": "GLPI is inactive, misconfigured or unreachable: check the connector on screen",
   "erreurs.code.connecteur_fichier_refuse": "File rejected: unreadable format or missing required columns (see GET /v1/import/specs)",

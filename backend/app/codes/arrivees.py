@@ -35,4 +35,12 @@ CODES: dict[str, str] = {
     "Ce statut ne se change pas ici : le départ et la sortie suivent leur propre parcours": (
         "arrivee_statut_parcours_dedie"
     ),
+    # L16h1 : referentiel, unicite (integration.DEJA_UTILISE) et acronyme
+    "Valeur hors referentiel : service": "arrivee_service_hors_referentiel",
+    "Valeur hors referentiel : code_poste": "arrivee_poste_hors_referentiel",
+    "Matricule déjà utilisé": "matricule_deja_utilise",
+    "E-mail déjà utilisé": "email_deja_utilise",
+    "Numéro de série déjà utilisé": "numero_serie_deja_utilise",
+    "Identifiant interne déjà utilisé": "identifiant_interne_deja_utilise",
+    "L'acronyme doit comporter exactement 3 lettres": "acronyme_trois_lettres_requis",
 }
