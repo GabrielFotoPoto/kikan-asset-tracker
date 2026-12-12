@@ -20,13 +20,16 @@
 // Texte extrait de la charte (RGAA 1.1 et 1.8, lot P5-1) : textes d'interface et noms accessibles (fonctions pures).
 // Le rendu du texte (echappement React, aucune injection) est verifie par la statique (accessibiliteStatique.test.js)
 // et par le parcours E2E (tests/e2e/parcours/20-charte-texte.spec.js) : le depot n'a ni jsdom ni testing-library.
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import {
-  PHRASE_AIDE, TITRE_BLOC, altPage, empreinteCourte, messagePage, messageStatut, repereTexte,
+  PHRASE_AIDE, TITRE_BLOC, altPage, empreinteCourte, messagePage, messageStatut, phraseAide, repereTexte, titreBloc,
 } from "./texteCharte.js";
+
+afterEach(() => definirLangue(LANGUE_DEFAUT));
 
 const pages = [{ page: 1, texte: "DEMO-ALPHA" }, { page: 2, texte: "" }];
 
@@ -76,4 +79,13 @@ test("le composant n'injecte jamais de HTML : texte rendu comme enfant React, sa
   const source = readFileSync(fileURLToPath(new URL("./components/PolicyViewer.jsx", import.meta.url)), "utf8");
   assert.doesNotMatch(source, /dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML|marked|markdown/i);
   assert.match(source, /\{\s*p\.texte\s*\}/);
+});
+
+test("en anglais, les libelles d'aide de PolicyViewer passent en anglais", () => {
+  definirLangue("en");
+  assert.equal(titreBloc(), "Policy text (reading aid)");
+  assert.match(phraseAide(), /The signed document is the policy PDF/);
+  assert.equal(altPage(1, 2, null), "Policy, page 1 of 2");
+  assert.equal(repereTexte(2, 5), "Page 2 of 5");
+  assert.match(messageStatut({ statut: "absent" }), /not available/);
 });

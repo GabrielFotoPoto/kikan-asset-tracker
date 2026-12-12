@@ -19,10 +19,12 @@
 
 // Logique d'affichage du domaine Cycle de vie (Remises, Sorties, Chartes, signature, parcours d'arrivee et de depart) :
 // fonctions pures, testees par cycle.test.js. Les regles metier restent au serveur ; ici, des libelles et des mises en forme.
-import { formaterDate, libelleStatutSalarie } from "./format.js";
+import { formaterDate } from "./format.js";
+import { t, tn } from "./i18n.js";
+import { statut } from "./statuts.js";
 
 // Description courte d'un materiel : type, marque et modele.
-export const descriptionMateriel = (a) => [a.type, a.marque, a.modele].filter(Boolean).join(" ") || "Matériel";
+export const descriptionMateriel = (a) => [a.type, a.marque, a.modele].filter(Boolean).join(" ") || t("materiel.defaut");
 
 // Avancement d'un parcours : etapes faites sur etapes concernees (une etape sans objet ne compte pas).
 export function avancementParcours(etapes = []) {
@@ -34,12 +36,12 @@ export function avancementParcours(etapes = []) {
 // Etapes du parcours d'arrivee a afficher : le detail de l'etape « Fiche créée » est le code du statut du salarie
 // (prevu, actif...), montre avec son libelle. L'API v1 garde le code tel quel.
 export function etapesArrivee(etapes = []) {
-  return (Array.isArray(etapes) ? etapes : []).map((e) => (e.cle === "fiche" ? { ...e, detail: libelleStatutSalarie(e.detail) } : e));
+  return (Array.isArray(etapes) ? etapes : []).map((e) => (e.cle === "fiche" ? { ...e, detail: statut("salarie", e.detail).libelle } : e));
 }
 
 export function texteAvancement({ faites, total }) {
-  if (!total) return "Aucune étape à suivre.";
-  return faites > 1 ? `${faites} étapes sur ${total} sont faites.` : `${faites} étape sur ${total} est faite.`;
+  if (!total) return t("materiel.cycle.aucune_etape");
+  return tn("materiel.cycle.avancement", faites, { total });
 }
 
 // Charte jointe a une remise : choix du formulaire (auto, none ou id d'une charte) vers les champs envoyes au serveur.
@@ -54,9 +56,9 @@ export const libelleCharte = (p) => (p ? `${p.titre} ${p.version} (${p.portee})`
 // Besoin ouvert propose a la remise : « 1 x PC portable - gamme Standard (precision) - souhaité le 04/01/2027 ».
 export function libelleBesoin(b) {
   return `${b.quantite} x ${b.type}`
-    + (b.gamme ? ` - gamme ${b.gamme}` : "")
+    + (b.gamme ? t("materiel.cycle.besoin_gamme", { gamme: b.gamme }) : "")
     + (b.commentaire ? ` (${b.commentaire})` : "")
-    + (b.date_souhaitee ? ` - souhaité le ${formaterDate(b.date_souhaitee)}` : "");
+    + (b.date_souhaitee ? t("materiel.cycle.besoin_souhaite", { date: formaterDate(b.date_souhaitee) }) : "");
 }
 
 // PDF scelle d'une remise ou d'un echange : adresse et nom du fichier telecharge.
@@ -73,18 +75,18 @@ export const peutSigner = (a, ecrit) => Boolean(ecrit && a.type !== "echange" &&
 
 // Phrase que le salarie coche avant de signer (reprise dans le document signe cote serveur).
 export function declarationSignature(restitution, recap) {
-  if (restitution) return "Je reconnais avoir restitué le matériel ci-dessus.";
+  if (restitution) return t("materiel.cycle.declaration_restitution");
   const acces = Boolean(recap?.acces_remise);
-  return "Je reconnais avoir reçu le matériel ci-dessus"
-    + (acces ? " et avoir pris connaissance des accès applicatifs qui m'ont été accordés" : "")
-    + (recap?.charte ? (acces ? "," : "") + " et j'accepte la charte informatique ci-dessus." : ".");
+  return t("materiel.cycle.declaration_recu")
+    + (acces ? t("materiel.cycle.declaration_acces") : "")
+    + (recap?.charte ? (acces ? "," : "") + t("materiel.cycle.declaration_charte") : ".");
 }
 
 // Recapitulatif du constat de non-restitution, selon le nombre de materiels coches.
 export function recapConstat(choisis, total) {
-  if (choisis === 0) return "Cochez au moins un matériel à constater non restitué.";
-  if (choisis === total) return "Tous les matériels étant traités, le salarié passera automatiquement au statut Sorti avec réserve.";
-  return "Il restera du matériel affecté à ce salarié.";
+  if (choisis === 0) return t("materiel.cycle.constat_aucun");
+  if (choisis === total) return t("materiel.cycle.constat_tous");
+  return t("materiel.cycle.constat_partiel");
 }
 
 // Salarie a preselectionner dans la feuille « Nouvelle remise » depuis le lien ?user= (page Besoins, parcours d'arrivee) :

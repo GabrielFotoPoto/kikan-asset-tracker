@@ -19,28 +19,29 @@
 
 // Logique pure des parcours guides en etapes (arrivee et depart), sans dependance React.
 import { formaterDate, formaterDateHeure } from "./format.js";
+import { t } from "./i18n.js";
 
 export const QUI_LIBELLES = {
-  rh: "RH",
-  informatique: "Informatique",
-  rh_ou_informatique: "RH ou Informatique",
+  get rh() { return t("parcours.qui.rh"); },
+  get informatique() { return t("parcours.qui.informatique"); },
+  get rh_ou_informatique() { return t("parcours.qui.rh_ou_informatique"); },
 };
 
 export const ETAT_LIBELLES = {
-  fait: "fait",
-  courante: "en cours",
-  en_cours: "en cours",
-  a_venir: "à venir",
-  a_faire: "à venir",
-  sans_objet: "sans objet",
+  get fait() { return t("parcours.etat.fait"); },
+  get courante() { return t("parcours.etat.courante"); },
+  get en_cours() { return t("parcours.etat.courante"); },
+  get a_venir() { return t("parcours.etat.a_venir"); },
+  get a_faire() { return t("parcours.etat.a_venir"); },
+  get sans_objet() { return t("parcours.etat.sans_objet"); },
 };
 
 export const MOTIFS_NON_RESTITUTION = [
-  { code: "perte", label: "Perte signalée" },
-  { code: "vol", label: "Vol déclaré" },
-  { code: "refus_de_restituer", label: "Refus de restituer" },
-  { code: "salarie_injoignable", label: "Salarié injoignable" },
-  { code: "autre", label: "Autre motif" },
+  { code: "perte", get label() { return t("parcours.motif.perte"); } },
+  { code: "vol", get label() { return t("parcours.motif.vol"); } },
+  { code: "refus_de_restituer", get label() { return t("parcours.motif.refus_de_restituer"); } },
+  { code: "salarie_injoignable", get label() { return t("parcours.motif.salarie_injoignable"); } },
+  { code: "autre", get label() { return t("parcours.motif.autre"); } },
 ];
 
 export function libelleMotif(code) {
@@ -50,7 +51,7 @@ export function libelleMotif(code) {
 
 // Libelle d'etat lu par les lecteurs d'ecran (en complement de la puce aria-hidden et de la couleur).
 export function libelleEtatEtape(etat, courante = false) {
-  if (courante && etat !== "fait") return "en cours";
+  if (courante && etat !== "fait") return t("parcours.etat.courante");
   return ETAT_LIBELLES[etat] || String(etat || "");
 }
 
@@ -87,11 +88,11 @@ export function resumeParcours(etapes = [], etapeCourante = null, reserves = [],
       termine: false,
       avecReserve: false,
       ton: "attention",
-      texte: `Étape ${indice + 1} sur ${liste.length} : ${liste[indice].titre}`,
+      texte: t("parcours.resume.etape", { index: indice + 1, total: liste.length, titre: liste[indice].titre }),
     };
   }
   if (action && action.action_id) {
-    return { termine: false, avecReserve: false, ton: "attention", texte: "Clôture du départ en attente" };
+    return { termine: false, avecReserve: false, ton: "attention", texte: t("parcours.resume.cloture_attente") };
   }
   const nbReserves = Array.isArray(reserves) ? reserves.length : 0;
   if (nbReserves > 0) {
@@ -99,14 +100,14 @@ export function resumeParcours(etapes = [], etapeCourante = null, reserves = [],
       termine: true,
       avecReserve: true,
       ton: "attention",
-      texte: `Parcours terminé (avec réserve : ${reserves.join(", ")})`,
+      texte: t("parcours.resume.termine_reserve", { reserves: reserves.join(", ") }),
     };
   }
   return {
     termine: true,
     avecReserve: false,
     ton: "ok",
-    texte: "Parcours terminé",
+    texte: t("parcours.resume.termine"),
   };
 }
 
@@ -119,7 +120,7 @@ export function formaterQuand(iso) {
 // pas (GET /parcours/depart minimise) : sans cle, rien n'est affiche, surtout pas « Aucune date de sortie déclarée ».
 export function surtitreDepart(s = {}) {
   return [
-    "date_sortie" in s && (s.date_sortie ? `Sortie prévue le ${formaterDate(s.date_sortie)}` : "Aucune date de sortie déclarée"),
+    "date_sortie" in s && (s.date_sortie ? t("parcours.depart.sortie_prevue", { date: formaterDate(s.date_sortie) }) : t("parcours.depart.aucune_date_sortie")),
     s.service,
   ].filter(Boolean);
 }

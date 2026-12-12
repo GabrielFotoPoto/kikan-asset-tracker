@@ -18,6 +18,9 @@ import { PASSAGE, apiGet, apiPost } from "../lib/session.js";
 
 const MENU = (page) => page.getByRole("navigation", { name: "Navigation principale" });
 const BLOC = (page) => page.getByRole("region", { name: "Votre assistant" });
+// Le libelle suit les fins recentes lues du serveur (#546) : "Confier de nouveau" des qu'une delegation a pris fin il y a moins de
+// 10 minutes, "Confier à un assistant" sinon. Un test qui n'a pas la main sur ces fins ne doit pas dependre de la lecture en cours.
+const BOUTON_CONFIER = /^Confier (à un assistant|de nouveau)$/;
 const CHAMP_CODE = (page) => page.getByLabel("Code de délégation (à coller dans votre assistant)");
 
 async function creerAssistant(page, nom, roles = ["informatique"]) {
@@ -28,7 +31,7 @@ async function creerAssistant(page, nom, roles = ["informatique"]) {
 }
 
 async function confier(page, nom) {
-  await BLOC(page).getByRole("button", { name: /^Confier (à un assistant|de nouveau)$/ }).click();
+  await BLOC(page).getByRole("button", { name: BOUTON_CONFIER }).click();
   await page.getByRole("radio", { name: nom }).check();
   await page.getByRole("button", { name: "Générer le code" }).click();
 }
@@ -192,7 +195,7 @@ test("Assistant révoqué entre la liste et le clic : message vague, aucun code"
   const nom = `Assistant fictif révoqué ${PASSAGE}`;
   const jeton = await creerAssistant(page, nom);
   await page.goto("/a-valider");
-  await BLOC(page).getByRole("button", { name: "Confier à un assistant" }).click();
+  await BLOC(page).getByRole("button", { name: BOUTON_CONFIER }).click();
   await page.getByRole("radio", { name: nom }).check();
   await apiPost(page.request, `/integrations/tokens/${jeton.id}/revoquer`, {});
   await page.getByRole("button", { name: "Générer le code" }).click();
