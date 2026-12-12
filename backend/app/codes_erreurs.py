@@ -55,8 +55,27 @@ def assembler_registres(modules: Iterable[tuple[str, Mapping[str, str]]]) -> dic
     return registre
 
 
-def _charger_modules_codes() -> list[tuple[str, Mapping[str, str]]]:
+def assembler_motifs(
+    modules: Iterable[tuple[str, Iterable[tuple[re.Pattern[str], str]]]],
+) -> tuple[tuple[re.Pattern[str], str], ...]:
+    """Assemble et valide les couples (expression reguliere, code) optionnels des modules."""
+    motifs: list[tuple[re.Pattern[str], str]] = []
+    for nom_module, entrees in modules:
+        for patron, code in entrees:
+            if not isinstance(patron, re.Pattern):
+                raise ValueError(f"Motif non compile dans {nom_module} : {patron!r}")
+            if not isinstance(code, str) or not FORMAT_CODE.match(code):
+                raise ValueError(f"Code d'erreur invalide dans {nom_module} : {code!r}")
+            motifs.append((patron, code))
+    return tuple(motifs)
+
+
+def _charger_modules_codes() -> tuple[
+    list[tuple[str, Mapping[str, str]]],
+    list[tuple[str, Iterable[tuple[re.Pattern[str], str]]]],
+]:
     trouves: list[tuple[str, Mapping[str, str]]] = []
+    motifs_trouves: list[tuple[str, Iterable[tuple[re.Pattern[str], str]]]] = []
     for info in sorted(pkgutil.iter_modules(_paquet_codes.__path__), key=lambda m: m.name):
         if info.name.startswith("_"):
             continue
@@ -65,17 +84,29 @@ def _charger_modules_codes() -> list[tuple[str, Mapping[str, str]]]:
         if not isinstance(table, Mapping):
             raise ValueError(f"Le module {module.__name__} doit exposer un dictionnaire CODES")
         trouves.append((info.name, table))
-    return trouves
+        motifs_mod = getattr(module, "MOTIFS", ())
+        if motifs_mod:
+            motifs_trouves.append((info.name, motifs_mod))
+    return trouves, motifs_trouves
 
 
-REGISTRE: dict[str, str] = assembler_registres(_charger_modules_codes())
+_MODULES_CODES, _MODULES_MOTIFS = _charger_modules_codes()
+REGISTRE: dict[str, str] = assembler_registres(_MODULES_CODES)
+MOTIFS_REGISTRE: tuple[tuple[re.Pattern[str], str], ...] = assembler_motifs(_MODULES_MOTIFS)
+TOUS_LES_CODES: frozenset[str] = frozenset(REGISTRE.values()) | frozenset(c for _, c in MOTIFS_REGISTRE)
 
 
 def code_pour_message(message: str) -> str | None:
-    """Renvoie le code stable associe a un message francais exact, ou None s'il n'est pas enregistre."""
+    """Renvoie le code stable associe a un message francais (exact ou motif), ou None s'il n'est pas enregistre."""
     if not isinstance(message, str):
         return None
-    return REGISTRE.get(message)
+    exact = REGISTRE.get(message)
+    if exact is not None:
+        return exact
+    for patron, code in MOTIFS_REGISTRE:
+        if patron.fullmatch(message):
+            return code
+    return None
 
 
 def extraire_http_exceptions_code(source: str) -> list[tuple[int, str]]:

@@ -66,17 +66,6 @@ FICHIERS_EN_ATTENTE_LOTS: dict[str, str] = {
     "routers/sso.py": "Lot L15 (#539)",
     "routers/users.py": "Lot L15 (#539)",
     "scope.py": "Lot L15 (#539)",
-    # Lot L16 : materiel, personnes, postes
-    "besoins_regles.py": "Lot L16 (#539)",
-    "routers/applications.py": "Lot L16 (#539)",
-    "routers/assets.py": "Lot L16 (#539)",
-    "routers/assignments.py": "Lot L16 (#539)",
-    "routers/besoins.py": "Lot L16 (#539)",
-    "routers/entites.py": "Lot L16 (#539)",
-    "routers/lifecycle.py": "Lot L16 (#539)",
-    "routers/portail.py": "Lot L16 (#539)",
-    "routers/postes.py": "Lot L16 (#539)",
-    "routers/previsions.py": "Lot L16 (#539)",
     # Lot L17 : tickets, GLPI, revues, import, parametrage
     "anti_flood.py": "Lot L17 (#539)",
     "attachments.py": "Lot L17 (#539)",
