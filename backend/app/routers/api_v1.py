@@ -4790,6 +4790,8 @@ def tester_webhooks_v1(request: Request, dry_run: bool = False, auth: ApiAuth = 
 # apres avoir relu la situation sous verrou (409 sinon). Restent a l'ecran : purges, quarantaine, GED, cloture scellee,
 # retraits, decisions de revue, baisse d'une duree de conservation. Aucun texte libre de l'assistant n'est enregistre.
 ECRITURE_REVUES_RGPD = (ECRITURE_REFUSEE + " ; ou jeton outil, role autre qu'informatique, ou portee limitee")
+# Retrait direct depuis Anomalies : agit dans la portee du jeton, donc pas de refus pour portee limitee.
+ECRITURE_RETRAIT_ANOMALIES = (ECRITURE_REFUSEE + " ; ou jeton outil, ou role autre qu'informatique")
 
 
 class EcritureRevueRgpdOut(BaseModel):
@@ -4892,7 +4894,7 @@ def lancer_revue_v1(request: Request, data: RevueCreationIn, dry_run: bool = Fal
                           "famille a ne pas exiger une portee globale) : un identifiant inexistant ou hors de la portee "
                           "refuse tout le lot avec le meme 404 neutre ; un acces deja retire ou actif sans anomalie est "
                           "liste dans la carte sans bloquer le reste du lot."),
-             responses=_erreurs({403: ECRITURE_REVUES_RGPD, 404: "Accès introuvable", 429: TROP_EN_ATTENTE}),
+             responses=_erreurs({403: ECRITURE_RETRAIT_ANOMALIES, 404: "Accès introuvable", 429: TROP_EN_ATTENTE}),
              openapi_extra=_droit("revues_action"))
 def retirer_anomalies_v1(request: Request, data: RetraitAnomaliesLotIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
                          session: Session = Depends(get_session)):

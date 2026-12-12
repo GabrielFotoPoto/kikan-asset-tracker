@@ -659,7 +659,7 @@ routes:
     note: "Les revues d'accès restent couvertes (anomalies, accès, liste, lancement et clôture avec confirmation 0c, rapport, retraits) pour qu'une IA puisse analyser et signaler les anomalies ; seule la décision de revue (POST /revues/{revue_id}/decisions) est exclue : elle reste une attestation humaine."
   "POST /revues/anomalies/retirer":
     v1: "POST /v1/revues/anomalies/retirer"
-    note: "Retrait direct depuis Anomalies (issue #558), réservé au rôle informatique (comme le lancement d'une revue). Droit revues_action. Jeton assistant sous confirmation prouvée (0c), portée globale ; jeton outil 403 ; identifiant inconnu refuse tout le lot (404), un accès déjà retiré est listé sur la carte sans bloquer le reste."
+    note: "Retrait direct depuis Anomalies (issue #558), réservé au rôle informatique (comme le lancement d'une revue). Droit revues_action. Jeton assistant sous confirmation prouvée (0c), agit dans la portée du jeton (portée globale non exigée) ; jeton outil 403 ; identifiant inconnu ou hors portée refuse tout le lot (404), un accès déjà retiré ou actif sans anomalie est listé sur la carte avec son motif sans bloquer le reste."
   # Periode de la revue periodique (#238, routers/revue_periode.py et GET /revues/periodique) : routes nouvelles, seuil monte de
   # 168 a 171 (meme regle que les postes en 0b-2), a couvrir en 1f avec la confirmation humaine prouvee de 0c.
   "GET /revues/periodique":

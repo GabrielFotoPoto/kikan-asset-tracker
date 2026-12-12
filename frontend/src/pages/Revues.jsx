@@ -29,7 +29,8 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { compter, formaterDate, formaterDateHeure, pluriel } from "../format.js";
+import { formaterDate, formaterDateHeure, pluriel } from "../format.js";
+import { messageRetrait } from "../retraitAnomalies.js";
 import { t, tn } from "../i18n.js";
 import { tonDeClasse } from "../personnes.js";
 import {
@@ -93,9 +94,7 @@ function Anomalies({ setErr, setMsg }) {
     setErr(null); setMsg(null);
     try {
       const r = await api.post("/revues/anomalies/retirer", { ids });
-      const phrases = [`${compter(r.retires.length, "accès")} ${pluriel(r.retires.length, "retiré")}.`];
-      if (r.refuses.length) phrases.push(`${compter(r.refuses.length, "accès")} déjà ${pluriel(r.refuses.length, "retiré")}, ignoré${r.refuses.length > 1 ? "s" : ""}.`);
-      setMsg(phrases.join(" "));
+      setMsg(messageRetrait(r));
       load();
     } catch (e) { setErr(errorText(e)); }
   };
