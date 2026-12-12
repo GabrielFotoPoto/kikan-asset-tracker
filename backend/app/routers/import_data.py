@@ -549,7 +549,40 @@ def _importer(kind: str, raw: bytes, dry_run: bool, strict: bool, attendu: str |
         try:
             rows, headers, info = xlsx_io.read_xlsx(raw, MAX_IMPORT_ROWS)
         except xlsx_io.XlsxError as exc:
-            raise HTTPException(400, str(exc)) from exc
+            msg = str(exc)
+            if msg == (
+                "Format Excel ancien (.xls) ou classeur protégé par mot de passe : "
+                "enregistrez-le en .xlsx sans mot de passe, ou en CSV."
+            ):
+                raise HTTPException(
+                    400,
+                    "Format Excel ancien (.xls) ou classeur protégé par mot de passe : "
+                    "enregistrez-le en .xlsx sans mot de passe, ou en CSV.",
+                ) from exc
+            if msg == "Classeur refusé (archive anormalement volumineuse).":
+                raise HTTPException(400, "Classeur refusé (archive anormalement volumineuse).") from exc
+            if msg == "Ce fichier n'est pas un classeur Excel (.xlsx).":
+                raise HTTPException(400, "Ce fichier n'est pas un classeur Excel (.xlsx).") from exc
+            if msg == "Les classeurs avec macros sont refusés : enregistrez-les en .xlsx sans macro, ou en CSV.":
+                raise HTTPException(
+                    400,
+                    "Les classeurs avec macros sont refusés : enregistrez-les en .xlsx sans macro, ou en CSV.",
+                ) from exc
+            if msg == "Le classeur contient des liens vers d'autres fichiers : collez les valeurs puis enregistrez-le.":
+                raise HTTPException(
+                    400,
+                    "Le classeur contient des liens vers d'autres fichiers : collez les valeurs puis enregistrez-le.",
+                ) from exc
+            if msg == "Le classeur ne contient aucune feuille visible.":
+                raise HTTPException(400, "Le classeur ne contient aucune feuille visible.") from exc
+            if msg == "La feuille est vide.":
+                raise HTTPException(400, "La feuille est vide.") from exc
+            if msg == "La première ligne de la feuille doit contenir les en-têtes de colonnes.":
+                raise HTTPException(
+                    400,
+                    "La première ligne de la feuille doit contenir les en-têtes de colonnes.",
+                ) from exc
+            raise HTTPException(400, "Classeur Excel illisible ou corrompu.") from exc
         except Exception as exc:  # noqa: BLE001  (XML invalide, archive tronquee...)
             raise HTTPException(400, "Classeur Excel illisible ou corrompu.") from exc
     else:
@@ -566,8 +599,12 @@ def _importer(kind: str, raw: bytes, dry_run: bool, strict: bool, attendu: str |
     rows, headers = aligner_entetes(rows, headers, known)
     missing = [c["nom"] for c in spec["colonnes"] if c["obligatoire"] and c["nom"] not in headers]
     if missing:
-        raise HTTPException(400, "Colonnes obligatoires absentes : " + ", ".join(missing)
-                            + ". Colonnes trouvées : " + (", ".join(headers) or "aucune"))
+        absentes = ", ".join(missing)
+        trouvees = ", ".join(headers) or "aucune"
+        raise HTTPException(
+            400,
+            f"Colonnes obligatoires absentes : {absentes}. Colonnes trouvées : {trouvees}",
+        )
     if not rows:
         raise HTTPException(400, "Le fichier ne contient aucune ligne de données")
 
@@ -649,8 +686,11 @@ def undo_import(lot_id: int, session: Session = Depends(get_session), account: A
     plan = import_undo.analyser(session, lot, scope)
     if plan["bloquants"]:
         audit(account.username, "import_annulation_refusee", target=f"lot/{lot.id}", status=409, detail=lot.kind)
-        raise HTTPException(409, "Annulation impossible : " + " ; ".join(plan["bloquants"])
-                            + ". Ces éléments sont déjà utilisés : annulez d'abord ce qui en dépend, ou conservez-les.")
+        bloquants = " ; ".join(plan["bloquants"])
+        raise HTTPException(
+            409,
+            f"Annulation impossible : {bloquants}. Ces éléments sont déjà utilisés : annulez d'abord ce qui en dépend, ou conservez-les.",
+        )
     result = import_undo.annuler(session, lot, account.username)
     audit(account.username, "import_annule", target=f"lot/{lot.id}", detail=f"{lot.kind} : {result['supprimes']} ligne(s) supprimee(s)")
     return {**result, "id": lot.id}
