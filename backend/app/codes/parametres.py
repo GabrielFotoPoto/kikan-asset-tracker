@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Codes d'erreur du parametrage (issue #539, lots L17 et L16f)."""
+"""Codes d'erreur du parametrage (issue #539, lots L17, L16f et L16h3)."""
 import re
 
 CODES: dict[str, str] = {
@@ -24,8 +24,14 @@ CODES: dict[str, str] = {
     "Aucune valeur à fusionner": "fusion_aucune_valeur",
     "Catégorie introuvable": "categorie_introuvable",
     "Coût introuvable": "cout_introuvable",
+    "Dimensions trop petites": "logo_dimensions_trop_petites",
+    "Format attendu : PNG ou JPEG": "logo_format_invalide",
+    "Image illisible": "logo_illisible",
+    "Image trop volumineuse (300 Ko maximum)": "logo_trop_volumineux",
+    "Image trop volumineuse après traitement": "logo_trop_volumineux_apres_traitement",
     "La marque est obligatoire": "marque_obligatoire",
     "Le nom est obligatoire": "nom_obligatoire",
+    "Liste de paramétrage inconnue": "parametrage_liste_inconnue",
     "Type inconnu : ajoutez-le d'abord dans l'onglet Types": "type_materiel_inconnu",
     "Type inconnu : ajoutez-le d'abord dans les types de matériel": "type_materiel_inconnu",
     "Une exception vise un modèle précis : indiquez la marque et le modèle (ou ni l'un ni l'autre)": "exception_marque_modele_incoherents",
@@ -36,11 +42,16 @@ CODES: dict[str, str] = {
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^Déjà présent : [^\n]+$"), "element_deja_present"),
+    (re.compile(r"^Dimensions trop grandes \(maximum \d+ x \d+ pixels\)$"), "logo_dimensions_trop_grandes"),
     (
         re.compile(
             r"^Suppression impossible : \d+ accès attribué\(s\) utilisent encore cette application\. "
             r"Désactivez l'application \(actif = non\) plutôt que de la supprimer\.$"
         ),
         "suppression_application_utilisee",
+    ),
+    (
+        re.compile(r"^Un essai a eu lieu depuis moins de \d+ s \(ou est en cours\) : patientez$"),
+        "horodatage_essai_trop_rapproche",
     ),
 )

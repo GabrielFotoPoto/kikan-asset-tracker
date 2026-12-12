@@ -557,4 +557,14 @@ export default {
   "erreurs.code.charte_word_conversion_impossible": "This Word document could not be converted: check that it opens in Word, or export it as a PDF.",
   "erreurs.code.charte_word_conversion_delai_depasse": "Word document conversion timed out: export it as a PDF.",
   "erreurs.code.charte_word_conversion_invalide": "Invalid Word document conversion.",
+
+  // L16h3
+  "erreurs.code.parametrage_liste_inconnue": "Unknown settings list",
+  "erreurs.code.logo_trop_volumineux": "Image too large (300 KB maximum)",
+  "erreurs.code.logo_format_invalide": "Expected format: PNG or JPEG",
+  "erreurs.code.logo_illisible": "Unreadable image",
+  "erreurs.code.logo_dimensions_trop_grandes": "Dimensions too large (maximum 1000 x 400 pixels)",
+  "erreurs.code.logo_dimensions_trop_petites": "Dimensions too small",
+  "erreurs.code.logo_trop_volumineux_apres_traitement": "Image too large after processing",
+  "erreurs.code.horodatage_essai_trop_rapproche": "A test was run less than 10 s ago (or is in progress): please wait",
 };

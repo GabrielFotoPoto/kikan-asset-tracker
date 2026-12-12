@@ -557,4 +557,14 @@ export default {
   "erreurs.code.charte_word_conversion_impossible": "Ce document Word n'a pas pu être converti : vérifiez qu'il s'ouvre dans Word, ou exportez-le en PDF.",
   "erreurs.code.charte_word_conversion_delai_depasse": "La conversion du document Word a pris trop de temps : exportez-le en PDF.",
   "erreurs.code.charte_word_conversion_invalide": "Conversion du document Word invalide.",
+
+  // L16h3
+  "erreurs.code.parametrage_liste_inconnue": "Liste de paramétrage inconnue",
+  "erreurs.code.logo_trop_volumineux": "Image trop volumineuse (300 Ko maximum)",
+  "erreurs.code.logo_format_invalide": "Format attendu : PNG ou JPEG",
+  "erreurs.code.logo_illisible": "Image illisible",
+  "erreurs.code.logo_dimensions_trop_grandes": "Dimensions trop grandes (maximum 1000 x 400 pixels)",
+  "erreurs.code.logo_dimensions_trop_petites": "Dimensions trop petites",
+  "erreurs.code.logo_trop_volumineux_apres_traitement": "Image trop volumineuse après traitement",
+  "erreurs.code.horodatage_essai_trop_rapproche": "Un essai a eu lieu depuis moins de 10 s (ou est en cours) : patientez",
 };

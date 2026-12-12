@@ -84,10 +84,7 @@ EXCEPTIONS_LDAP_SSO_DYNAMIQUES: frozenset[str] = frozenset({
 # Chaque lot retire ses fichiers de cette liste en meme temps qu'il ajoute ses codes.
 # Un nom par ligne (lot L16b2) : moins de conflits de fusion entre les 5 lots paralleles qui retirent chacun
 # leurs fichiers.
-FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset({
-    "parametrage_service.py", "apparence_chartes_api.py",
-    "routers/parametres.py",
-})
+FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset()
 
 # Messages hors /v1 reveles par la resolution etendue du lot L16b2 (constantes importees d'un autre module,
 # attribut de module, concatenation) que l'on ne peut ni resoudre entierement ni enregistrer dans ce lot court
@@ -97,6 +94,10 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     # Lots L16c a L16f (#539) : messages reveles par le suivi etendu de L16b2 (module.CONSTANTE, concatenation,
     # str(...), attribut dynamique) sur des fichiers deja retires de FICHIERS_EN_ATTENTE_SUIVI_REFUS. A traiter
     # par un futur lot (enregistrement ou resolution complementaire).
+    ("apparence_chartes_api.py", 62),  # L16h3 : relai regles.refus_admin (ECRITURE_HUMAINE / PORTEE_GLOBALE_REQUISE -> droits_insuffisants)
+    ("apparence_chartes_api.py", 120),  # L16h3 : str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
+    ("apparence_chartes_api.py", 226),  # L16h3 : str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
+    ("apparence_chartes_api.py", 375),  # L16h3 : str(CharteError) - tous les messages charte.py et docx_convert.py couverts dans codes/policies.py
     ("arrivees.py", 136),  # L16h1 : integration.DEJA_UTILISE[champ] (subscript) - 4 valeurs enregistrees dans codes/arrivees.py
     ("arrivees.py", 143),  # L16h1 : str(exc) relais normaliser_acronyme - message enregistre dans codes/arrivees.py
     ("arrivees.py", 153),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
@@ -109,9 +110,10 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("connecteurs_actions.py", 274),  # constante webhooks_api.UN_TEST_PAR_MINUTE deja enregistree
     ("confirmations.py", 863),  # variable non resolue
     ("echeance_api.py", 53),  # attribut dynamique (ex. exc.motif)
-    ("exploitation_actions.py", 145),  # conversion str(...)
+    ("exploitation_actions.py", 145),  # conversion str(exc.detail) - relai mail_admin.appliquer_config(verifier_hote=False), tous deja couverts
     ("ldap_auth.py", 281),  # concatenation partielle (valeur dynamique)
     ("lecture_minimisee.py", 46),  # variable non resolue
+    ("parametrage_service.py", 341),  # L16h3 : conversion str(exc.detail) - relai tickets.valider_code_nature / nettoyer_texte, tous deja couverts
     ("postes_api.py", 42),  # L16h1 : refus_admin()[1] (subscript) - 2 messages 403 enregistres (droits_insuffisants)
     ("postes_api.py", 47),  # L16h1 : exc.motif relais DemandeInterdite - couvert par codes/postes.py (droits_insuffisants)
     ("postes_api.py", 49),  # L16h1 : exc.motif relais DemandeIntrouvable - couvert par codes/postes.py
@@ -150,6 +152,8 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/lifecycle.py", 286),  # attribut dynamique (ex. exc.motif)
     ("routers/mail_admin.py", 108),  # variable non resolue
     ("routers/mail_admin.py", 135),  # conversion str(...)
+    ("routers/parametres.py", 350),  # L16h3 : conversion str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
+    ("routers/parametres.py", 364),  # L16h3 : conversion str(LogoError) - tous les messages pdf_template.LogoError couverts dans codes/parametres.py
     ("routers/policies.py", 110),  # L16h2 : str(exc) de charte.CharteError (charte.normalize et docx_convert, 20 messages couverts)
     ("routers/postes.py", 110),  # variable non resolue
     ("routers/postes.py", 112),  # variable non resolue

@@ -438,7 +438,10 @@ def essayer_horodatage(admin: Account = Depends(require_roles("informatique"))):
     try:
         etat = horodatage.essayer(signing.TSA_URL)
     except horodatage.EssaiTropRapproche:
-        raise HTTPException(429, "Un essai a eu lieu depuis moins de %d s (ou est en cours) : patientez" % horodatage.ESSAI_INTERVALLE_SEC) from None
+        raise HTTPException(
+            429,
+            f"Un essai a eu lieu depuis moins de {int(horodatage.ESSAI_INTERVALLE_SEC)} s (ou est en cours) : patientez",
+        ) from None
     audit(admin.username, "horodatage_essai", status=200 if etat["statut"] == "ok" else 502,
           detail=None if etat["statut"] == "ok" else "echec")
     return etat
