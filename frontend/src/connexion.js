@@ -17,11 +17,13 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { t } from "./i18n.js";
+
 export const IDENTIFIANTS_REFUSES = "Identifiant ou mot de passe incorrect.";
 
 // Message d'un echec de connexion. Le serveur repond le meme 401 pour un compte inconnu, un mot de passe faux ou un
 // compte desactive : l'ecran affiche donc un seul message, qui ne revele jamais si le compte existe.
 export function messageConnexion(status, texteServeur) {
-  if (status === 401) return IDENTIFIANTS_REFUSES;
+  if (status === 401) return t("cadre.connexion.identifiants_refuses");
   return texteServeur;
 }

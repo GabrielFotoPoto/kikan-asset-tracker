@@ -48,6 +48,7 @@ from .routers import (
     apropos,
     applications,
     assets,
+    assets_duplication,
     assignments,
     audit_log,
     auth,
@@ -313,6 +314,7 @@ app.include_router(postes.router_demandes)
 app.include_router(sso.router)
 app.include_router(users.router)
 app.include_router(assets.router)
+app.include_router(assets_duplication.router)
 app.include_router(applications.router)
 app.include_router(assignments.router)
 app.include_router(import_data.router)

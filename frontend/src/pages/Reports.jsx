@@ -24,24 +24,23 @@ import { Feedback } from "../components/Notifications.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { compter } from "../format.js";
+import { t, tn } from "../i18n.js";
 import { colonnesPourRole } from "../lectureMinimisee.js";
 import { lignesNumerotees } from "../pilotage.js";
-
-const COLONNES = [
-  { cle: "entite", titre: "Entité" },
-  { cle: "service", titre: "Service" },
-  { cle: "salarie", titre: "Salarié", rendu: (r) => `${r.prenom || ""} ${r.nom || ""}`.trim() },
-  { cle: "type", titre: "Type" },
-  { cle: "marque", titre: "Marque" },
-  { cle: "modele", titre: "Modèle" },
-  { cle: "numero_serie", titre: "N° de série", rendu: (r) => (r.numero_serie ? <span className="k-id">{r.numero_serie}</span> : "-") },
-  { cle: "date_remise", titre: "Remise" },
-];
 
 // Detentions a l'instant T : qui detient quel materiel, filtre par entite, exports CSV, Excel et PDF.
 export default function Reports() {
   const { user } = useAuth();
+  const COLONNES = [
+    { cle: "entite", titre: t("accueil.previsions.col_entite") },
+    { cle: "service", titre: t("accueil.rapports.col_service") },
+    { cle: "salarie", titre: t("accueil.dashboard.col_salarie"), rendu: (r) => `${r.prenom || ""} ${r.nom || ""}`.trim() },
+    { cle: "type", titre: t("accueil.previsions.col_type") },
+    { cle: "marque", titre: t("accueil.previsions.col_marque") },
+    { cle: "modele", titre: t("accueil.previsions.col_modele") },
+    { cle: "numero_serie", titre: t("accueil.rapports.col_serie"), rendu: (r) => (r.numero_serie ? <span className="k-id">{r.numero_serie}</span> : "-") },
+    { cle: "date_remise", titre: t("accueil.rapports.col_remise") },
+  ];
   // Role lecture : ni colonne Service a l'ecran ni dans les exports (le serveur la retire aussi des fichiers).
   const colonnes = colonnesPourRole(COLONNES, user.role, ["service"]);
   const [entites, setEntites] = useState([]);
@@ -64,28 +63,28 @@ export default function Reports() {
   return (
     <div>
       <div className="k-entete-page">
-        <h1>Rapports - détentions à l'instant T</h1>
+        <h1>{t("accueil.rapports.titre")}</h1>
       </div>
-      <p className="k-intro">Le matériel remis et pas encore restitué, salarié par salarié. Les exports reprennent le filtre choisi.</p>
+      <p className="k-intro">{t("accueil.rapports.intro")}</p>
       <Feedback err={err} />
       <section className="card" aria-labelledby="titre-detentions">
         <div className="k-entete-liste">
-          <h2 id="titre-detentions">Détentions</h2>
-          <p className="muted" role="status">{compter(data.count, "ligne")} - édité le {data.date}</p>
+          <h2 id="titre-detentions">{t("accueil.rapports.detentions")}</h2>
+          <p className="muted" role="status">{t("accueil.rapports.edite_le", { lignes: tn("accueil.rapports.lignes", data.count), date: data.date })}</p>
         </div>
         <div className="k-filtres k-espace-haut">
-          <Champ libelle="Filiale / entité" element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
-            <option value="">Toutes</option>
+          <Champ libelle={t("accueil.rapports.filtre_entite")} element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
+            <option value="">{t("accueil.previsions.toutes")}</option>
             {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
           </Champ>
         </div>
         <div className="k-rangee k-exports">
-          <Bouton onClick={() => dl("csv")}>Exporter CSV</Bouton>
-          <Bouton onClick={() => dl("xlsx")}>Exporter Excel</Bouton>
-          <Bouton onClick={() => dl("pdf")}>Exporter PDF</Bouton>
+          <Bouton onClick={() => dl("csv")}>{t("accueil.rapports.exporter_csv")}</Bouton>
+          <Bouton onClick={() => dl("xlsx")}>{t("accueil.rapports.exporter_xlsx")}</Bouton>
+          <Bouton onClick={() => dl("pdf")}>{t("accueil.rapports.exporter_pdf")}</Bouton>
         </div>
-        <Tableau legende="Détentions à l'instant T" legendeMasquee colonnes={colonnes} lignes={lignesNumerotees(data.rows)}
-                 cleLigne={(r) => r._rang} vide="Aucun matériel détenu." empilable />
+        <Tableau legende={t("accueil.rapports.legende")} legendeMasquee colonnes={colonnes} lignes={lignesNumerotees(data.rows)}
+                 cleLigne={(r) => r._rang} vide={t("accueil.rapports.vide")} empilable />
       </section>
     </div>
   );

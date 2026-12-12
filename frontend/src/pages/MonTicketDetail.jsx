@@ -27,6 +27,7 @@ import { Loading } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
+import { t } from "../i18n.js";
 import { estFinal, transitionsTicket } from "../support.js";
 
 // Portail salarie, fiche d'un de ses tickets : description, echanges publics (le serveur ne renvoie jamais les notes
@@ -45,9 +46,9 @@ export default function MonTicketDetail() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const t = await api.get(`/tickets/${id}`);
-      setTicket(t);
-      const images = (t.pieces_jointes || []).filter((p) => p.mime_type.startsWith("image/"));
+      const tk = await api.get(`/tickets/${id}`);
+      setTicket(tk);
+      const images = (tk.pieces_jointes || []).filter((p) => p.mime_type.startsWith("image/"));
       const map = {};
       await Promise.all(images.map(async (p) => {
         try { map[p.id] = await fetchDataUrl(`/tickets/${id}/pieces-jointes/${p.id}`); } catch { /* vignette facultative */ }
@@ -77,15 +78,15 @@ export default function MonTicketDetail() {
 
   const transition = async (a) => {
     if (a.confirmer && !(await confirmer({
-      title: "Annuler ce ticket ?", message: "L'informatique ne traitera pas un ticket annulé.", confirmLabel: "Annuler le ticket", danger: true,
+      title: t("tickets.detail.confirm_annuler_titre"), message: t("tickets.portail.confirm_annuler_message"), confirmLabel: t("tickets.detail.confirm_annuler_bouton"), danger: true,
     }))) return;
-    await agir(() => api.post(`/tickets/${id}/statut`, { statut: a.statut }), "Ticket mis à jour.");
+    await agir(() => api.post(`/tickets/${id}/statut`, { statut: a.statut }), t("tickets.detail.msg_mis_a_jour"));
   };
 
   const publier = async (e) => {
     e.preventDefault();
     if (!contenu.trim()) return;
-    if (await agir(() => api.post(`/tickets/${id}/commentaires`, { contenu, interne: false }), "Réponse envoyée.")) setContenu("");
+    if (await agir(() => api.post(`/tickets/${id}/commentaires`, { contenu, interne: false }), t("tickets.portail.msg_reponse"))) setContenu("");
   };
 
   const deposer = async (e) => {
@@ -95,17 +96,17 @@ export default function MonTicketDetail() {
     setEnvoi(true);
     const fd = new FormData();
     fd.append("file", fichier);
-    await agir(() => postForm(`/tickets/${id}/pieces-jointes`, fd), "Pièce jointe ajoutée.");
+    await agir(() => postForm(`/tickets/${id}/pieces-jointes`, fd), t("tickets.detail.msg_pj_ajoutee"));
     setEnvoi(false);
   };
 
-  if (loading && !ticket) return <Loading label="Chargement du ticket" />;
+  if (loading && !ticket) return <Loading label={t("tickets.detail.chargement")} />;
   if (!ticket) {
     return (
       <div>
-        <h1>Ticket introuvable</h1>
+        <h1>{t("tickets.detail.introuvable")}</h1>
         <Feedback err={err} />
-        <Link to="/mes-tickets">Retour à Mes tickets</Link>
+        <Link to="/mes-tickets">{t("tickets.portail.retour")}</Link>
       </div>
     );
   }
@@ -117,10 +118,10 @@ export default function MonTicketDetail() {
     <div>
       <EnteteTicket
         ticket={ticket}
-        retour={{ vers: "/mes-tickets", texte: "Retour à Mes tickets" }}
+        retour={{ vers: "/mes-tickets", texte: t("tickets.portail.retour") }}
         badges={<>
           <BadgeStatut domaine="ticket" code={ticket.statut} />
-          {ticket.signalement_securite && <BadgeStatut ton="info">Signalement de sécurité pris en compte</BadgeStatut>}
+          {ticket.signalement_securite && <BadgeStatut ton="info">{t("tickets.portail.badge_signalement")}</BadgeStatut>}
         </>}
         actions={transitions.length > 0 && (
           <div className="k-rangee">
@@ -135,19 +136,19 @@ export default function MonTicketDetail() {
       <div className="k-fiche-ticket">
         <div className="k-pile">
           <section className="card" aria-labelledby="titre-description">
-            <h2 id="titre-description">Description</h2>
-            <p className="k-message-texte">{ticket.description || <span className="muted">Aucune description.</span>}</p>
+            <h2 id="titre-description">{t("tickets.detail.description_titre")}</h2>
+            <p className="k-message-texte">{ticket.description || <span className="muted">{t("tickets.detail.description_vide")}</span>}</p>
           </section>
 
           <section className="card" aria-labelledby="titre-echanges">
-            <h2 id="titre-echanges">Échanges</h2>
-            <ListeMessages commentaires={ticket.commentaires} vide="Aucun échange pour le moment." />
+            <h2 id="titre-echanges">{t("tickets.portail.echanges_titre")}</h2>
+            <ListeMessages commentaires={ticket.commentaires} vide={t("tickets.portail.echanges_vide")} />
             {!clos && (
               <form className="k-pile k-compositeur" onSubmit={publier}>
-                <Champ element="textarea" rows={3} libelle="Ajouter une précision" value={contenu}
+                <Champ element="textarea" rows={3} libelle={t("tickets.portail.champ_precision")} value={contenu}
                        onChange={(e) => setContenu(e.target.value)} maxLength={4000} required />
                 <div className="k-rangee fin">
-                  <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée">Envoyer</Bouton>
+                  <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée">{t("tickets.portail.envoyer")}</Bouton>
                 </div>
               </form>
             )}

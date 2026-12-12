@@ -24,9 +24,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LANGUE_DEFAUT, definirLangue, t, tn } from "./i18n.js";
 import { statut } from "./statuts.js";
 import {
-  actionsSecurite, estFinal, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
+  actionsSecurite, descriptionSuspicion, estFinal, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
   corpsRechercheTickets, estCampagne, filtresSansResultatPossible, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
   SUSPICIONS_FILTRE, transitionsTicket, versSaisieLocale,
 } from "./support.js";
@@ -164,13 +165,34 @@ test("filtre Suspicion : l'explication ne concerne que les combinaisons toujours
 
 test("Tickets : un champ « Suspicion » étiqueté, Toutes d'abord, cinq options dans l'ordre validé", () => {
   const source = readFileSync(join(ici, "pages/Tickets.jsx"), "utf-8");
-  const champ = source.match(/<Champ libelle="Suspicion"[\s\S]*?<\/Champ>/);
+  const champ = source.match(/<Champ libelle=\{t\("tickets\.liste\.filtre_suspicion"\)\}[\s\S]*?<\/Champ>/);
   assert.ok(champ, "champ Suspicion absent");
+  assert.equal(t("tickets.liste.filtre_suspicion"), "Suspicion");
   assert.ok(/element="select"/.test(champ[0]) && /value=\{filtres\.suspicion\}/.test(champ[0]), "select lié au filtre");
-  assert.ok(/<option value="">Toutes<\/option>/.test(champ[0]), "option Toutes");
+  assert.ok(/<option value="">\{t\("tickets\.liste\.filtre_toutes"\)\}<\/option>/.test(champ[0]), "option Toutes");
+  assert.equal(t("tickets.liste.filtre_toutes"), "Toutes");
   assert.deepEqual(SUSPICIONS_FILTRE.map(([k]) => k), ["active", "phishing", "vol", "ecartee"]);
   assert.deepEqual(SUSPICIONS_FILTRE.map(([, v]) => v), ["Active", "Hameçonnage", "Vol", "Écartée"]);
-  assert.ok(source.indexOf('libelle="Sécurité"') < source.indexOf('libelle="Suspicion"'), "Suspicion à côté de Sécurité");
+  assert.ok(source.indexOf('libelle={t("tickets.liste.filtre_securite")}') < source.indexOf('libelle={t("tickets.liste.filtre_suspicion")}'), "Suspicion à côté de Sécurité");
+});
+
+test("traduction anglaise (lot L9, tickets) : libelles, pluriels et support.js", () => {
+  try {
+    definirLangue("en");
+    assert.equal(transitionsTicket("nouveau")[0].label, "Take on");
+    assert.equal(actionsSecurite("aucun")[0].label, "Report security event");
+    assert.equal(descriptionSuspicion({ statut: "nouveau", niveau_securite: "aucun", suspicion_securite: "phishing" }),
+      "Flagged by automatic email analysis. No security level is applied: classify the ticket, or dismiss the suspicion if the email is legitimate.");
+    assert.deepEqual(SUSPICIONS_FILTRE.map(([, v]) => v), ["Active", "Phishing", "Theft", "Dismissed"]);
+    assert.equal(libelleMails(0), "0 emails");
+    assert.equal(libelleMails(1), "1 email");
+    assert.equal(texteCampagnesSecurite({ securite_campagnes: 1, securite_campagnes_mails: 3 }), "including 1 campaign of 3 emails");
+    assert.equal(mentionMessage({ interne: true }).texte, "IT internal note - hidden from employee");
+    assert.equal(tn("tickets.liste.compteur", 0), "0 tickets");
+    assert.equal(tn("tickets.liste.compteur", 1), "1 ticket");
+  } finally {
+    definirLangue(LANGUE_DEFAUT);
+  }
 });
 
 // Le seul « suspicion » du portail est la phrase d'urgence (suspicion de compromission, dite par le salarié lui-même) : rien du

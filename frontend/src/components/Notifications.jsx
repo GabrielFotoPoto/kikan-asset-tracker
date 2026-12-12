@@ -18,6 +18,7 @@
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { t as tr } from "../i18n.js";
 
 // Notifications en bas a droite. Succes et infos : annoncees poliment puis retirees apres 6 s.
 // Erreurs : annoncees tout de suite (role alert) et conservees jusqu'a la fermeture.
@@ -57,7 +58,7 @@ export function NotificationsProvider({ children }) {
     <div key={t.id} className={"toast " + t.kind}>
       <span className="toast-ico" aria-hidden="true">{ICONES[t.kind]}</span>
       <span className="toast-text">{t.text}</span>
-      <button type="button" className="toast-close" aria-label="Fermer la notification" onClick={() => close(t.id)}>
+      <button type="button" className="toast-close" aria-label={tr("cadre.app.fermer_notification")} onClick={() => close(t.id)}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
       </button>
     </div>
