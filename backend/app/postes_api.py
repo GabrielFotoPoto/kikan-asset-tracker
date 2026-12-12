@@ -32,6 +32,10 @@ from .scope import Scope
 
 POSTE_INTROUVABLE = "Poste introuvable"
 DEMANDE_INTROUVABLE = "Demande introuvable"
+DEMANDE_PROPRE_INTERDITE = (
+    "Vous ne pouvez pas traiter votre propre demande (y compris celle d'un jeton que vous avez créé "
+    "ou délégué) : un autre compte informatique doit le faire"
+)
 IMPORT_SOURCE_UNIQUE = "Fournissez un fichier ou un texte CSV (pas les deux)"
 CSV_CARACTERES_INTERDITS = "Caractères invisibles ou de contrôle refusés dans le CSV"
 
@@ -39,14 +43,16 @@ CSV_CARACTERES_INTERDITS = "Caractères invisibles ou de contrôle refusés dans
 def _verifier_admin(profil: str, scope: Scope) -> None:
     refus = regles.refus_admin(profil, portee_globale=bool(scope.globale))
     if refus:
-        raise arrivees.RefusDeRole(refus[0], refus[1])
+        if refus[1] == regles.ECRITURE_HUMAINE:
+            raise arrivees.RefusDeRole(403, regles.ECRITURE_HUMAINE)
+        raise arrivees.RefusDeRole(403, regles.PORTEE_GLOBALE_REQUISE)
 
 
 def _traduire_erreur(exc: Exception) -> None:
     if isinstance(exc, postes_demandes.DemandeInterdite):
-        raise arrivees.RefusDeRole(403, exc.motif) from exc
+        raise arrivees.RefusDeRole(403, DEMANDE_PROPRE_INTERDITE) from exc
     if isinstance(exc, postes_demandes.DemandeIntrouvable):
-        raise arrivees.Refus(404, exc.motif) from exc
+        raise arrivees.Refus(404, DEMANDE_INTROUVABLE) from exc
     if isinstance(exc, postes.PosteConflit):
         raise arrivees.Refus(409, exc.motif) from exc
     if isinstance(exc, (postes.PosteInvalide, postes.RefusPrevu, ValueError)):

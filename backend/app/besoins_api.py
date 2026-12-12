@@ -99,7 +99,9 @@ def _creer_besoin(session: Session, systeme: str, scope: Scope, item: dict, *, a
                                        quantite=item.get("quantite") or 1, commentaire=integration.clean(item.get("commentaire")),
                                        date_souhaitee=item.get("date_souhaitee"), cree_par=acteur)
     except besoins_service.BesoinInvalide as exc:
-        raise Refus(422, str(exc)) from exc
+        if str(exc) == besoins_service.CATEGORIE_INCONNUE:
+            raise Refus(422, besoins_service.CATEGORIE_INCONNUE) from exc
+        raise Refus(422, besoins_service.GAMME_INCONNUE) from exc
     session.add(ExternalLink(systeme=systeme, objet=OBJET, kikan_id=besoin.id, externe_id=item["id_externe"]))
     session.flush()
     return {"resultat": CREE, "id": besoin.id, "statut": besoin.statut, "date_souhaitee": besoin.date_souhaitee,

@@ -42,7 +42,17 @@ ID_EXTERNE_PRIS = "Identifiant externe déjà utilisé"
 
 def _contrat_v1(exc: Refus) -> Refus:
     """Donnees invalides : 400 a l'ecran, 422 dans le contrat /v1 (meme message)."""
-    return Refus(422, exc.message) if exc.code == remise_service.DONNEE_INVALIDE else exc
+    if exc.code != remise_service.DONNEE_INVALIDE:
+        return exc
+    if exc.message == remise_service.BESOIN_INVALIDE:
+        return Refus(422, remise_service.BESOIN_INVALIDE)
+    if exc.message == remise_service.CHARTE_INVALIDE:
+        return Refus(422, remise_service.CHARTE_INVALIDE)
+    if exc.message == remise_service.MATERIEL_REQUIS:
+        return Refus(422, remise_service.MATERIEL_REQUIS)
+    if exc.message == remise_service.MOTIF_INVALIDE:
+        return Refus(422, remise_service.MOTIF_INVALIDE)
+    return exc
 
 
 def remise_visible(session: Session, scope: Scope, remise_id: int) -> tuple[Assignment, User]:
