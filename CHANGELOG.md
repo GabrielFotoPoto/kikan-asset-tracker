@@ -5,6 +5,8 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.16.0] - 2026-12-12
+
 ### Corrigé
 - **L'analyse AST M2 (`backend/app/codes_erreurs.py`) ne confond plus un paramètre ou une variable locale homonyme avec un dictionnaire de module dans `DICT.get(...)` (issue #539, T1)** : `_resoudre_candidats` vérifie l'absence du nom dans `locales` et les noms locaux/paramètres de la fonction englobante, et `backend/tests/test_codes_erreurs_l25d2.py` fige les 6 cas négatifs (terme `or` absent, dict à valeur dynamique, défaut ou terme `or` dynamique, `return` mixte, homonyme local/paramètre).
 - **Les motifs regex de `backend/app/codes/*.py` dont la partie dynamique peut contenir un saut de ligne conservent leur code stable (issue #539, T1)** : 11 motifs dans 9 modules (`applications`, `assignments`, `attachments`, `entites`, `import_data`, `integrations`, `parametres`, `postes`, `rgpd_suppressions`) utilisent `re.DOTALL` (ou `[^()]*` / `[^"]+`) avec ancrage `fullmatch` inchangé ; 11 autres motifs à valeurs statiques ou déjà protégés restent inchangés.
