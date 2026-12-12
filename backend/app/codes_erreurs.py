@@ -143,3 +143,68 @@ def extraire_http_exceptions_litterales(dossier_app: Path) -> list[tuple[str, in
         for ligne, message in extraire_http_exceptions_code(fichier.read_text(encoding="utf-8")):
             resultats.append((relatif, ligne, message))
     return resultats
+
+
+NOMS_EXCEPTIONS_A_MESSAGE = frozenset({"HTTPException", "Refus", "RefusDeRole"})
+
+
+def _constantes_chaines_de_module(arbre: ast.AST) -> dict[str, str]:
+    """Constantes de module (NOM = "litteral") utilisees pour resoudre un message passe par son nom."""
+    constantes: dict[str, str] = {}
+    for noeud in ast.iter_child_nodes(arbre):
+        if (
+            isinstance(noeud, ast.Assign)
+            and len(noeud.targets) == 1
+            and isinstance(noeud.targets[0], ast.Name)
+            and isinstance(noeud.value, ast.Constant)
+            and isinstance(noeud.value.value, str)
+        ):
+            constantes[noeud.targets[0].id] = noeud.value.value
+    return constantes
+
+
+def extraire_appels_a_message(source: str) -> list[tuple[int, str | None, bool]]:
+    """Extrait (ligne, message_resolu_ou_None, est_fstring) de chaque HTTPException(...)/Refus(...)/RefusDeRole(...)
+    d'un code source Python. Le message est resolu s'il est litteral ou une constante de module ; None sinon
+    (attribut comme exc.message, ou expression non resolue)."""
+    arbre = ast.parse(source)
+    constantes = _constantes_chaines_de_module(arbre)
+    resultats: list[tuple[int, str | None, bool]] = []
+    for noeud in ast.walk(arbre):
+        if not isinstance(noeud, ast.Call):
+            continue
+        fn = noeud.func
+        nom = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else None)
+        if nom not in NOMS_EXCEPTIONS_A_MESSAGE:
+            continue
+        detail = None
+        if len(noeud.args) >= 2:
+            detail = noeud.args[1]
+        else:
+            cle = "detail" if nom == "HTTPException" else "message"
+            for kw in noeud.keywords:
+                if kw.arg == cle:
+                    detail = kw.value
+                    break
+        if detail is None:
+            continue
+        if isinstance(detail, ast.JoinedStr):
+            resultats.append((noeud.lineno, None, True))
+        elif isinstance(detail, ast.Constant) and isinstance(detail.value, str):
+            resultats.append((noeud.lineno, detail.value, False))
+        elif isinstance(detail, ast.Name) and detail.id in constantes:
+            resultats.append((noeud.lineno, constantes[detail.id], False))
+    return sorted(resultats)
+
+
+def extraire_appels_a_message_hors_v1(dossier_app: Path) -> list[tuple[str, int, str | None, bool]]:
+    """Parcourt backend/app (hors routers/api_v1.py) et liste (chemin_relatif, ligne, message, est_fstring)
+    pour chaque HTTPException(...)/Refus(...)/RefusDeRole(...) dont le message a pu etre resolu, ou est une f-string."""
+    resultats: list[tuple[str, int, str | None, bool]] = []
+    for fichier in sorted(dossier_app.rglob("*.py")):
+        relatif = fichier.relative_to(dossier_app).as_posix()
+        if relatif in FICHIERS_EXCLUS_AST:
+            continue
+        for ligne, message, est_fstring in extraire_appels_a_message(fichier.read_text(encoding="utf-8")):
+            resultats.append((relatif, ligne, message, est_fstring))
+    return resultats

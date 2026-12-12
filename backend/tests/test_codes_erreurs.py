@@ -43,6 +43,7 @@ from app.codes_erreurs import (
     REGISTRE,
     assembler_registres,
     code_pour_message,
+    extraire_appels_a_message_hors_v1,
     extraire_http_exceptions_code,
     extraire_http_exceptions_litterales,
 )
@@ -55,6 +56,38 @@ CLE_CODE_JS = re.compile(r'"erreurs\.code\.([a-z][a-z0-9_]*)"\s*:')
 # Chaque lot retire ses fichiers en meme temps qu'il ajoute ses modules dans backend/app/codes/.
 FICHIERS_EN_ATTENTE_LOTS: dict[str, str] = {
 }
+
+# Messages dynamiques LDAP/SSO reserves aux administrateurs (hote, annuaire, erreur de connexion Microsoft) :
+# jamais saisis par un utilisateur final, jamais dans le registre (lot L16b, #539).
+EXCEPTIONS_LDAP_SSO_DYNAMIQUES: frozenset[tuple[str, int]] = frozenset({
+    ("ldap_auth.py", 194),
+    ("ldap_auth.py", 305),
+    ("routers/sso.py", 428),
+    ("routers/sso.py", 438),
+})
+
+# Fichiers ou le test etendu (suivi de Refus/RefusDeRole et f-strings, lot L16b) trouve des trous : 146 messages
+# repartis sur 29 fichiers, trop pour une seule PR lisible. Decoupage propose (lots suivants de l'issue #539) :
+# - L16c (arrivees/RH) : arrivees.py, besoins_api.py, remise_api.py, remise_service.py,
+#   comptes_entites_actions.py, postes_api.py
+# - L16d (RGPD/suppressions) : suppressions_api.py, revues_rgpd_actions.py, revue_acces.py
+# - L16e (tickets/pieces jointes) : tickets.py, tickets_securite_api.py, attachments.py,
+#   routers/assignments.py, routers/besoins.py
+# - L16f (parametrage/connecteurs/apparence) : parametrage_service.py, connecteurs_actions.py,
+#   apparence_chartes_api.py, exploitation_actions.py, routers/parametres.py, routers/policies.py,
+#   routers/webhooks_api.py, rules.py
+# - L16g (auth/integrations/import) : auth.py, routers/integrations.py, routers/import_data.py,
+#   routers/applications.py, routers/previsions.py, routers/revue_periode.py, routers/revues.py
+# Chaque lot retire ses fichiers de cette liste en meme temps qu'il ajoute ses codes.
+FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset({
+    "arrivees.py", "besoins_api.py", "remise_api.py", "remise_service.py", "comptes_entites_actions.py",
+    "postes_api.py", "suppressions_api.py", "revues_rgpd_actions.py", "revue_acces.py", "tickets.py",
+    "tickets_securite_api.py", "attachments.py", "routers/assignments.py", "routers/besoins.py",
+    "parametrage_service.py", "connecteurs_actions.py", "apparence_chartes_api.py", "exploitation_actions.py",
+    "routers/parametres.py", "routers/policies.py", "routers/webhooks_api.py", "rules.py", "auth.py",
+    "routers/integrations.py", "routers/import_data.py", "routers/applications.py", "routers/previsions.py",
+    "routers/revue_periode.py", "routers/revues.py",
+})
 
 
 def test_format_strict_des_codes_du_registre():
@@ -114,6 +147,23 @@ def test_ast_couverture_http_exceptions_hors_v1():
         if code_pour_message(message) is None:
             manquants.append(f"{chemin}:{ligne}: {message!r}")
     assert not manquants, "HTTPException hors /v1 absents du registre :\n" + "\n".join(manquants)
+
+
+def test_ast_suit_refus_jusqu_au_message_et_liste_les_fstrings_non_couvertes():
+    """Lot L16b : suit HTTPException(x.code, x.message) jusqu'au message litteral ou a la constante de module de
+    la classe Refus/RefusDeRole ; liste toute f-string de HTTPException/Refus hors /v1 ni dans CODES ni couverte
+    par un MOTIFS, sauf les messages dynamiques LDAP/SSO reserves aux administrateurs (admis hors registre)."""
+    occurrences = extraire_appels_a_message_hors_v1(DOSSIER_APP)
+    manquants = []
+    for chemin, ligne, message, est_fstring in occurrences:
+        if (chemin, ligne) in EXCEPTIONS_LDAP_SSO_DYNAMIQUES or chemin in FICHIERS_EN_ATTENTE_SUIVI_REFUS:
+            continue
+        if est_fstring:
+            manquants.append(f"{chemin}:{ligne}: f-string non couverte par CODES ni par un MOTIFS")
+            continue
+        if code_pour_message(message) is None:
+            manquants.append(f"{chemin}:{ligne}: {message!r}")
+    assert not manquants, "Messages Refus/HTTPException hors /v1 absents du registre :\n" + "\n".join(manquants)
 
 
 def test_coherence_codes_backend_et_dictionnaires_frontend():
