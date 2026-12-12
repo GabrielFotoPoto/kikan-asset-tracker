@@ -274,7 +274,8 @@ def main():
     inventaire = routes_a_inventorier(app)
     show(f"Inventaire : au moins {INVENTAIRE_MINIMUM} routes vues ({len(inventaire)})", len(inventaire) >= INVENTAIRE_MINIMUM)
     st_inconnue, corps_inconnue = call("GET", "/zz-route-inconnue", token=tok_a)
-    show("Route inconnue pour un salarie : 404 {'detail': 'Not Found'}", st_inconnue == 404 and corps_inconnue == {"detail": "Not Found"},
+    show("Route inconnue pour un salarie : 404 {'detail': 'Not Found', 'code': 'introuvable'}",
+         st_inconnue == 404 and corps_inconnue == {"detail": "Not Found", "code": "introuvable"},
          f"{st_inconnue} {corps_inconnue}")
     with Session(engine) as s:
         avant_refus = len(s.exec(select(AuditLog).where(AuditLog.actor == f"dem-{pa['account_id']}", AuditLog.status == 404)).all())

@@ -9,12 +9,15 @@
 // errorText transforme une liste d'erreurs Pydantic en phrases en francais nommant le champ,
 // sans jamais relire l'entree "input" (donnee saisie, mot de passe) ; champErreur renvoie le
 // premier champ identifiable pour le focus. Aucun objet n'est jamais retourne tel quel.
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { champErreur, errorText } from "./api.js";
+import { LIBELLES_CHAMPS, champErreur, errorText } from "./api.js";
+import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 
-const exJson = (detail) => new Error(JSON.stringify({ detail }));
+afterEach(() => definirLangue(LANGUE_DEFAUT));
+
+const exJson = (detail, extra = {}) => new Error(JSON.stringify({ detail, ...extra }));
 
 test("un detail chaine (message serveur en francais) est repris tel quel", () => {
   assert.equal(errorText(exJson("Session expirée, reconnectez-vous.")), "Session expirée, reconnectez-vous.");
@@ -107,4 +110,50 @@ test("champErreur renvoie le premier champ identifiable de la liste", () => {
   assert.equal(champErreur(exJson("texte")), null);
   assert.equal(champErreur(exJson([{ loc: ["body"], msg: "x", type: "value_error" }])), null);
   assert.equal(champErreur(new Error("pas du JSON")), null);
+});
+
+test("critere 11 : en anglais, un code enregistre affiche sa traduction anglaise", () => {
+  const ex = exJson("Droits insuffisants", { code: "droits_insuffisants" });
+  // En francais, le detail serveur reste inchange octet pour octet.
+  assert.equal(errorText(ex), "Droits insuffisants");
+  definirLangue("en");
+  assert.equal(errorText(ex), "Insufficient permissions");
+});
+
+test("critere 13 : un code absent du dictionnaire ou herite d'Object retombe sur le detail francais", () => {
+  definirLangue("en");
+  for (const code of ["code_inexistant_xyz", "", "constructor", "__proto__", "toString"]) {
+    assert.equal(
+      errorText(exJson("Message français du serveur", { code })),
+      "Message français du serveur",
+      `code=${code}`,
+    );
+  }
+});
+
+test("422 Pydantic et LIBELLES_CHAMPS sont traduits en anglais britannique (en-GB)", () => {
+  definirLangue("en");
+  assert.equal(LIBELLES_CHAMPS.matricule, "Employee ID");
+  assert.equal(LIBELLES_CHAMPS.service, "Department");
+  assert.equal(LIBELLES_CHAMPS.marque, "Make");
+  assert.equal(
+    errorText(exJson([{ loc: ["body", "username"], msg: "Field required", type: "missing" }])),
+    "Username: required field.",
+  );
+  assert.equal(
+    errorText(exJson([{ loc: ["body", "password"], msg: "String should have at least 12 characters", type: "string_too_short", ctx: { min_length: 12 } }])),
+    "Password: must contain at least 12 characters.",
+  );
+  assert.equal(
+    errorText(exJson([{ loc: ["body", "email"], msg: "String should match pattern", type: "string_pattern_mismatch" }])),
+    "Email: is not in the expected format.",
+  );
+  assert.equal(
+    errorText(exJson([{ loc: ["body", "limit"], msg: "Input should be greater than or equal to 1", type: "greater_than_equal", ctx: { ge: 1 } }])),
+    "Must be greater than or equal to 1.",
+  );
+  assert.equal(
+    errorText(exJson({ inconnu: true })),
+    "The input was rejected. Check the fields.",
+  );
 });
