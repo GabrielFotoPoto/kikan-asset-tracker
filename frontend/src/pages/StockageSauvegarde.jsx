@@ -28,10 +28,8 @@ import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { compter, pluriel } from "../format.js";
+import { t, tn } from "../i18n.js";
 import { descriptionEmplacement, EMPLACEMENTS, etatSauvegarde, horodatageUtc, libelleEmplacement, mio, resultatTest, tailleSauvegarde } from "../pilotage.js";
-
-const VUES = [["stockage", "Stockage"], ["sauvegarde", "Sauvegarde"]];
 
 // Pages jumelles fusionnees en vues (refonte Nuit, lot B5) : une destination « Stockage et sauvegarde » dans l'espace
 // Administration. L'ancienne adresse /sauvegarde redirige vers la vue Sauvegarde (App.jsx) ; la vue vit dans l'adresse
@@ -42,8 +40,13 @@ export default function StockageSauvegarde() {
   const vue = searchParams.get("vue") === "sauvegarde" ? "sauvegarde" : "stockage";
 
   if (user.role !== "informatique") {
-    return <div><h1>Stockage et sauvegarde</h1><p className="muted">Réservé au rôle informatique.</p></div>;
+    return <div><h1>{t("exploitation.stockage.titre")}</h1><p className="muted">{t("exploitation.stockage.reserve_it")}</p></div>;
   }
+
+  const vues = [
+    ["stockage", t("exploitation.stockage.vue_stockage")],
+    ["sauvegarde", t("exploitation.stockage.vue_sauvegarde")],
+  ];
 
   const changerVue = (v) => {
     const p = new URLSearchParams(searchParams);
@@ -55,9 +58,9 @@ export default function StockageSauvegarde() {
   return (
     <div>
       <div className="k-entete-page">
-        <h1>Stockage et sauvegarde</h1>
+        <h1>{t("exploitation.stockage.titre")}</h1>
       </div>
-      <Segmente libelle="Vue du stockage et de la sauvegarde" options={VUES} valeur={vue} onChange={changerVue} className="k-vues" />
+      <Segmente libelle={t("exploitation.stockage.vue_aria")} options={vues} valeur={vue} onChange={changerVue} className="k-vues" />
       {vue === "stockage" ? <VueStockage /> : <VueSauvegarde />}
     </div>
   );
@@ -107,9 +110,9 @@ function VueStockage() {
   const doCopy = (dry) => run(async () => { setCopy(await api.post(`/storage/migrer?dry_run=${dry}`, {})); if (!dry) await load(); });
   const copierMaintenant = async () => {
     const ok = await confirmer({
-      title: "Copier les documents vers le stockage actif ?",
-      message: "Chaque copie est relue et comparée à l'empreinte enregistrée ; rien n'est supprimé de l'ancien emplacement.",
-      confirmLabel: "Confirmer la copie",
+      title: t("exploitation.stockage.copier_confirm_titre"),
+      message: t("exploitation.stockage.copier_confirm_msg"),
+      confirmLabel: t("exploitation.stockage.copier_confirm_btn"),
     });
     if (ok) doCopy(false);
   };
@@ -125,57 +128,67 @@ function VueStockage() {
 
       {status && (
         <section className="card" aria-labelledby="titre-stockage-actif">
-          <h2 id="titre-stockage-actif">Stockage actif : {libelleEmplacement(status.active)}</h2>
+          <h2 id="titre-stockage-actif">{t("exploitation.stockage.actif_titre", { emplacement: libelleEmplacement(status.active) })}</h2>
           <p className="k-aide">
-            Les PDF scellés sont rangés par année (AAAA/). La configuration se fait dans le fichier .env
-            du serveur (KIKAN_STORAGE_BACKEND et variables associées), jamais dans l'interface.
+            {t("exploitation.stockage.actif_aide")}
           </p>
           {status.documents_seulement && (
             <p className="k-aide">
-              Ce service ne reçoit que les <strong>PDF scellés</strong> (remises et restitutions) ; les chartes restent dans le volume local de Kikan.
+              {t("exploitation.stockage.docs_seulement_avant")}{" "}<strong>{t("exploitation.stockage.docs_seulement_gras")}</strong>{t("exploitation.stockage.docs_seulement_apres")}
             </p>
           )}
           <Description description={status.description} />
-          <Tableau legende="Documents par emplacement" colonnes={[
-            { cle: "emplacement", titre: "Emplacement", rendu: (l) => libelleEmplacement(l.id) },
-            { cle: "nombre", titre: "Documents", classe: "k-nombre" },
+          <Tableau legende={t("exploitation.stockage.legende_emplacements")} colonnes={[
+            { cle: "emplacement", titre: t("exploitation.stockage.col_emplacement"), rendu: (l) => libelleEmplacement(l.id) },
+            { cle: "nombre", titre: t("exploitation.stockage.col_documents"), classe: "k-nombre" },
           ]} lignes={lignesEmplacements} />
           {pending > 0 && (
             <p className="k-encadre attention k-espace-haut">
-              {compter(pending, "document")} en attente de dépôt sur le partage ({pluriel(pending, "conservé")} en local).
+              {tn("exploitation.stockage.attente_depot", pending)}
             </p>
           )}
         </section>
       )}
 
       <section className="card" aria-labelledby="titre-actions-stockage">
-        <h2 id="titre-actions-stockage">Actions</h2>
+        <h2 id="titre-actions-stockage">{t("exploitation.stockage.actions_titre")}</h2>
         <div className="k-rangee">
-          <Bouton variante="principal" onClick={doTest} disabled={busy}>Tester la connexion</Bouton>
-          <Bouton onClick={doSync} disabled={busy || pending === 0}>Reprendre les dépôts en attente</Bouton>
+          <Bouton variante="principal" onClick={doTest} disabled={busy}>{t("exploitation.stockage.tester_connexion")}</Bouton>
+          <Bouton onClick={doSync} disabled={busy || pending === 0}>{t("exploitation.stockage.reprendre_depots")}</Bouton>
         </div>
         <ResultatTest test={test} />
         {sync && (
           <p className="k-aide k-espace-haut" role="status">
-            Reprise : {sync.synced} {pluriel(sync.synced, "déposé")}, {compter(sync.failed, "échec")} sur {sync.pending} en attente.
+            {t("exploitation.stockage.reprise_resultat", {
+              deposes: tn("exploitation.stockage.n_deposes", sync.synced),
+              echecs: tn("exploitation.stockage.n_echecs", sync.failed),
+              pending: sync.pending,
+            })}
             {sync.errors?.map((e, i) => <span key={i} className="k-msg-erreur"> [{e.signature_id || e.attachment_id}: {e.detail}]</span>)}
           </p>
         )}
         {status && status.active !== "local" && (
           <div className="k-pile k-espace-haut">
-            <h3>Copier vers le stockage actif</h3>
+            <h3>{t("exploitation.stockage.copier_titre")}</h3>
             <p className="k-aide">
-              Copie les documents rangés sur un autre emplacement distant (SMB, WebDAV...) vers le stockage actif. Chaque copie est relue et
-              comparée à l'empreinte enregistrée ; rien n'est supprimé de l'ancien emplacement. Les anciens emplacements doivent rester configurés.
+              {t("exploitation.stockage.copier_aide")}
             </p>
             <div className="k-rangee">
-              <Bouton onClick={() => doCopy(true)} disabled={busy}>Voir ce qui serait copié</Bouton>
-              <Bouton onClick={copierMaintenant} disabled={busy}>Copier maintenant…</Bouton>
+              <Bouton onClick={() => doCopy(true)} disabled={busy}>{t("exploitation.stockage.voir_copie")}</Bouton>
+              <Bouton onClick={copierMaintenant} disabled={busy}>{t("exploitation.stockage.copier_maintenant")}</Bouton>
             </div>
             {copy && (
               <p className={copy.echecs ? "k-encadre danger" : "k-aide"} role="status">
-                {copy.simulation ? `Simulation : ${compter(copy.a_copier, "document")} à copier.` : `Copie : ${compter(copy.copies, "document")} ${pluriel(copy.copies, "copié")}, ${compter(copy.echecs, "échec")} sur ${copy.a_copier}.`}
-                {copy.erreurs?.map((e, i) => <span key={i}> [{e.signature_id ? `signature ${e.signature_id} : ` : ""}{e.detail}]</span>)}
+                {copy.simulation
+                  ? tn("exploitation.stockage.copie_simulation", copy.a_copier)
+                  : t("exploitation.stockage.copie_resultat", {
+                      copies: tn("exploitation.stockage.n_docs_copies", copy.copies),
+                      echecs: tn("exploitation.stockage.n_echecs", copy.echecs),
+                      total: copy.a_copier,
+                    })}
+                {copy.erreurs?.map((e, i) => (
+                  <span key={i}> [{e.signature_id ? t("exploitation.stockage.erreur_signature", { id: e.signature_id, detail: e.detail }) : e.detail}]</span>
+                ))}
               </p>
             )}
           </div>
@@ -184,23 +197,27 @@ function VueStockage() {
 
       {pj && (
         <section className="card" aria-labelledby="titre-stockage-pj">
-          <h2 id="titre-stockage-pj">Stockage des pièces jointes : {libelleEmplacement(pj.active)}</h2>
+          <h2 id="titre-stockage-pj">{t("exploitation.stockage.pj_titre", { emplacement: libelleEmplacement(pj.active) })}</h2>
           <p className="k-aide">
-            Configuré indépendamment par <code>KIKAN_ATTACHMENTS_BACKEND</code> et <code>KIKAN_ATTACHMENTS_*</code> dans le fichier .env
-            (local, SMB, WebDAV, SharePoint ou DocuWare). Volume utilisé : <strong>{mio(pj.volume_octets)}</strong> / <strong>{mio(pj.plafond_octets)}</strong> ({compter(pj.total, "fichier")}).
+            {t("exploitation.stockage.pj_aide_1")}{" "}<code>KIKAN_ATTACHMENTS_BACKEND</code>{" "}{t("exploitation.stockage.pj_aide_2")}{" "}<code>KIKAN_ATTACHMENTS_*</code>{" "}
+            {t("exploitation.stockage.pj_aide_3")}{" "}<strong>{mio(pj.volume_octets)}</strong> / <strong>{mio(pj.plafond_octets)}</strong> ({tn("exploitation.stockage.n_fichiers", pj.total)}).
           </p>
           <Description description={pj.description} />
           {pjPending > 0 && (
-            <p className="k-encadre attention k-espace-haut">{compter(pjPending, "pièce")} {pluriel(pjPending, "jointe")} en attente de dépôt sur le partage ({pluriel(pjPending, "conservée")} dans le tampon local).</p>
+            <p className="k-encadre attention k-espace-haut">{tn("exploitation.stockage.pj_attente", pjPending)}</p>
           )}
           <div className="k-rangee k-espace-haut">
-            <Bouton onClick={doPjTest} disabled={busy}>Tester la connexion PJ</Bouton>
-            <Bouton onClick={doPjSync} disabled={busy || pjPending === 0}>Reprendre les dépôts PJ</Bouton>
+            <Bouton onClick={doPjTest} disabled={busy}>{t("exploitation.stockage.pj_tester")}</Bouton>
+            <Bouton onClick={doPjSync} disabled={busy || pjPending === 0}>{t("exploitation.stockage.pj_reprendre")}</Bouton>
           </div>
           <ResultatTest test={pjTest} />
           {pjSync && (
             <p className="k-aide k-espace-haut" role="status">
-              Reprise PJ : {pjSync.synced} {pluriel(pjSync.synced, "déposé")}, {compter(pjSync.failed, "échec")} sur {pjSync.pending} en attente.
+              {t("exploitation.stockage.pj_reprise_resultat", {
+                deposes: tn("exploitation.stockage.n_deposes", pjSync.synced),
+                echecs: tn("exploitation.stockage.n_echecs", pjSync.failed),
+                pending: pjSync.pending,
+              })}
             </p>
           )}
         </section>
@@ -219,32 +236,35 @@ function VueSauvegarde() {
   return (
     <div>
       <Feedback err={err} />
-      {!s && !err && <Loading label="Chargement de l'état de la sauvegarde" />}
+      {!s && !err && <Loading label={t("exploitation.sauvegarde.chargement")} />}
       {s && (
         <section className="card" aria-labelledby="titre-sauvegarde">
           <div className="k-entete-liste">
-            <h2 id="titre-sauvegarde">Dernière sauvegarde</h2>
+            <h2 id="titre-sauvegarde">{t("exploitation.sauvegarde.titre")}</h2>
             <BadgeStatut ton={etat.ton}>{etat.libelle}</BadgeStatut>
           </div>
           {!s.configure ? (
             <p className="k-encadre danger k-espace-haut">{s.message}</p>
           ) : (
             <dl className="k-liste-def k-espace-haut">
-              <dt>Dernière sauvegarde réussie</dt>
-              <dd>{horodatageUtc(s.dernier_succes)}{s.age_heures != null && ` - il y a ${s.age_heures} h`}</dd>
-              <dt>Fichier</dt><dd><span className="k-id k-coupe">{s.fichier || "-"}</span> ({tailleSauvegarde(s.taille)})</dd>
-              <dt>Destination</dt><dd>{s.destination || "-"}</dd>
-              <dt>Rétention</dt><dd>{s.retention || "-"} ; {s.conserves ?? "-"} {pluriel(s.conserves, "sauvegarde")} {pluriel(s.conserves, "conservée")}</dd>
-              <dt>Durée</dt><dd>{s.duree_s != null ? `${s.duree_s} s` : "-"}</dd>
+              <dt>{t("exploitation.sauvegarde.dernier_succes")}</dt>
+              <dd>{horodatageUtc(s.dernier_succes)}{s.age_heures != null && ` - ${t("exploitation.sauvegarde.il_y_a_heures", { h: s.age_heures })}`}</dd>
+              <dt>{t("exploitation.sauvegarde.fichier")}</dt><dd><span className="k-id k-coupe">{s.fichier || "-"}</span> ({tailleSauvegarde(s.taille)})</dd>
+              <dt>{t("exploitation.sauvegarde.destination")}</dt><dd>{s.destination || "-"}</dd>
+              <dt>{t("exploitation.sauvegarde.retention")}</dt>
+              <dd>{t("exploitation.sauvegarde.retention_valeur", {
+                retention: s.retention || "-",
+                conserves: s.conserves != null ? tn("exploitation.sauvegarde.n_conservees", s.conserves) : t("exploitation.sauvegarde.conservees_inconnu"),
+              })}</dd>
+              <dt>{t("exploitation.sauvegarde.duree")}</dt><dd>{s.duree_s != null ? `${s.duree_s} s` : "-"}</dd>
               {s.dernier_echec && (
-                <><dt>Dernier échec</dt><dd><BadgeStatut ton="danger">Échec</BadgeStatut> {horodatageUtc(s.dernier_echec)} : {s.message}</dd></>
+                <><dt>{t("exploitation.sauvegarde.dernier_echec")}</dt><dd><BadgeStatut ton="danger">{t("exploitation.sauvegarde.badge_echec")}</BadgeStatut> {t("exploitation.sauvegarde.echec_detail", { date: horodatageUtc(s.dernier_echec), message: s.message })}</dd></>
               )}
             </dl>
           )}
           <p className="k-aide k-espace-haut">
-            Alerte si la dernière sauvegarde date de plus de {s.seuil_heures} h ou si la dernière tentative a échoué. Kikan ne lance pas les
-            sauvegardes : elles sont planifiées sur le serveur (docs/SAUVEGARDE.md). La clé privée de déchiffrement doit être conservée
-            <strong> hors du serveur</strong> : sans elle, aucune sauvegarde ne peut être restaurée.
+            {t("exploitation.sauvegarde.aide_avant", { h: s.seuil_heures })}{" "}
+            <strong>{t("exploitation.sauvegarde.aide_gras")}</strong>{t("exploitation.sauvegarde.aide_apres")}
           </p>
         </section>
       )}
