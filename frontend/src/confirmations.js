@@ -53,7 +53,7 @@ const OPERATIONS_BOUTONS = new Set([
   "salarie_suppression.supprimer", "salaries_suppression_lot.supprimer",
   "materiel_suppression.supprimer", "materiel_suppression_lot.supprimer", "materiel_reforme_lot.reformer",
   "piece_jointe_suppression.supprimer", "entite_modification.modifier",
-  "jeton_revocation.revoquer", "compte_desactivation.desactiver",
+  "jeton_revocation.revoquer", "compte_desactivation.desactiver", "langue_modification.modifier",
 ]);
 
 export function libelleBouton(operation) {
@@ -294,6 +294,17 @@ export function texteRecu(operation, resultat, reference) {
     ? t(`exploitation.confirmations.resultat.${resultat}.${accord}`)
     : (resultat ? (FEMININS.has(genre) && langueActive() === "fr" ? `${resultat}e` : resultat) : t(`exploitation.confirmations.resultat.defaut.${accord}`));
   return t("exploitation.confirmations.recu_objet_ref", { objet, participe, reference });
+}
+
+// Rapport par ligne d'un retrait direct depuis Anomalies (seule operation qui le renvoie) : identifiants techniques
+// des acces et raisons neutres, jamais de donnee de salarie.
+export function lignesRapport(retires, refuses) {
+  if (!Array.isArray(retires) && !Array.isArray(refuses)) return [];
+  const faits = retires || [];
+  return [
+    faits.length ? `Accès retirés : ${faits.map((id) => `#${id}`).join(", ")}` : "Aucun accès retiré",
+    ...(refuses || []).map((r) => `Accès #${r.acces_id} non retiré : ${r.raison}`),
+  ];
 }
 
 // Fenetre de refus : pas de motif saisi (minimisation), case facultative de signalement.

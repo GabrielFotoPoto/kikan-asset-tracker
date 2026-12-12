@@ -19,6 +19,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  lignesRapport,
   aValiderVisible, compteARebours, empreinteLisible, estModification, etatCarte, instantUtc, libelleBouton, libelleOuvrir,
   lienReference, ligneAuditAlerte, listeADiminue, motifIgnoree, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
 } from "./confirmations.js";
@@ -46,6 +47,7 @@ describe("libelleBouton", () => {
     assert.equal(libelleBouton("echeances.reporter"), "Valider et reporter l'échéance");
     assert.equal(libelleBouton("icone_modification.modifier"), "Valider et enregistrer l'icône");
     assert.equal(libelleBouton("icone_suppression.supprimer"), "Valider et supprimer l'icône");
+    assert.equal(libelleBouton("langue_modification.modifier"), "Valider et changer la langue");
     assert.equal(libelleBouton("pdf_modele.modifier"), "Valider et enregistrer le modèle PDF");
     assert.equal(libelleBouton("pdf_logo_modification.modifier"), "Valider et enregistrer le logo PDF");
     assert.equal(libelleBouton("pdf_logo_suppression.supprimer"), "Valider et supprimer le logo PDF");
@@ -335,5 +337,24 @@ describe("valeurAffichee (isolation BiDi, relecture Gemini-Neon de 0c-1)", () =>
   it("texte ordinaire inchange, accents et ecritures droite-a-gauche legitimes compris", () => {
     for (const t of ["Dupont", "Écran 27 pouces", "Hélène Œuvre", "\u0645\u062D\u0645\u062F", "2027-01-04"]) assert.equal(valeurAffichee(t), t);
     assert.equal(valeurAffichee(42), "42");
+  });
+});
+
+describe("lignesRapport (retrait direct depuis Anomalies)", () => {
+  it("ne montre rien sans rapport par ligne (autres operations)", () => {
+    assert.deepEqual(lignesRapport(null, null), []);
+    assert.deepEqual(lignesRapport(undefined, undefined), []);
+  });
+  it("liste les acces retires puis chaque refus avec sa raison", () => {
+    assert.deepEqual(lignesRapport([501, 503], [{ acces_id: 502, raison: "accès déjà retiré" }]), [
+      "Accès retirés : #501, #503",
+      "Accès #502 non retiré : accès déjà retiré",
+    ]);
+  });
+  it("dit qu'aucun acces n'a ete retire quand tout est refuse", () => {
+    assert.deepEqual(lignesRapport([], [{ acces_id: 7, raison: "accès actif sans anomalie" }]), [
+      "Aucun accès retiré",
+      "Accès #7 non retiré : accès actif sans anomalie",
+    ]);
   });
 });

@@ -24,7 +24,7 @@ import { useAuth } from "../auth.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import {
   ALERTE_SECONDES, aideSignaler, compteARebours, empreinteLisible, estModification, etatCarte, heure,
-  libelleBouton, lienReference, motifIgnoree, nonRenseigne, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
+  libelleBouton, lienReference, lignesRapport, motifIgnoree, nonRenseigne, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
 } from "../confirmations.js";
 import { formaterDateHeure } from "../format.js";
 import { t } from "../i18n.js";
@@ -122,9 +122,11 @@ function Pied({ carte }) {
 function Recu({ carte, recu, moi }) {
   const reference = recu?.reference || carte.reference;
   const lien = lienReference(carte.operation, reference);
+  const rapport = recu ? lignesRapport(recu.retires, recu.refuses) : lignesRapport(carte.retires, carte.refuses);
   return (
     <>
       <p><strong>{texteRecu(carte.operation, recu?.resultat || carte.resultat, reference)}</strong>{lien && <> <Link to={lien.to}>{lien.texte}</Link></>}</p>
+      {rapport.length > 0 && <ul>{rapport.map((ligne) => <li key={ligne}>{ligne}</li>)}</ul>}
       <dl className="carte-kikan-dl">
         <dt className="muted">{t("exploitation.carte.valide_par")}</dt><dd>{t("exploitation.carte.valide_par_detail", { compte: recu?.valide_par || moi, date: formaterDateHeure(recu?.valide_le || carte.termine_le) })}</dd>
         <dt className="muted">{t("exploitation.carte.propose_par")}</dt><dd>{carte.propose_par || "-"}</dd>

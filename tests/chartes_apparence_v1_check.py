@@ -20,6 +20,7 @@
 Couvre :
 - GET /v1/branding et GET /v1/branding/icone (tout jeton authentifie) ;
 - PUT /v1/parametres/icone et DELETE /v1/parametres/icone (informatique portee globale, 0c, idempotence) ;
+- langue de l'instance : GET /v1/branding (langue) et PUT /v1/parametres/langue (informatique portee globale, 0c, idempotence) ;
 - GET /v1/parametres/pdf, PUT /v1/parametres/pdf, GET /v1/parametres/pdf/apercu (png + pdf),
   GET/POST/DELETE /v1/parametres/pdf/logo (informatique portee globale, 0c, TOCTOU -> 409) ;
 - GET /v1/chartes (minimise sans depose_par), POST /v1/chartes (globale et entite, simulation sans ecriture disque, 0c),
@@ -49,13 +50,14 @@ from app.db import engine  # noqa: E402
 from app.filestore import delete_document  # noqa: E402
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, AuditLog,  # noqa: E402
                         Confirmation, Entite, Policy, Setting)
+from app.langue import CLE_LANGUE  # noqa: E402
 from app.routers.branding import ICON_KEY  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 PW = "Sec-Test-Passw0rd-2026"
-SETTINGS_KEYS = (ICON_KEY, *pdf_template.TEXT_KEYS.values(), pdf_template.LOGO_KEY, acces_remise.KEY)
+SETTINGS_KEYS = (ICON_KEY, CLE_LANGUE, *pdf_template.TEXT_KEYS.values(), pdf_template.LOGO_KEY, acces_remise.KEY)
 fails = 0
 
 
@@ -247,7 +249,7 @@ def main():
         # 1. Branding lecture ouverte a tout jeton authentifie (meme sans droit parametrage)
         restore_settings({k: None for k in SETTINGS_KEYS})
         s, b = call("GET", "/v1/branding", bearer=tok_min)
-        show("GET /v1/branding sans icone (tout jeton)", s == 200 and b == {"icone": None}, (s, b))
+        show("GET /v1/branding sans icone (tout jeton)", s == 200 and b == {"icone": None, "langue": "fr"}, (s, b))
         s, _ = call("GET", "/v1/branding/icone", bearer=tok_min)
         show("GET /v1/branding/icone absent -> 404", s == 404, s)
 
@@ -294,6 +296,36 @@ def main():
         s, _ = valider_confirmation(adm, conf_del)
         s_after, _ = call("GET", "/v1/branding/icone", bearer=tok_min)
         show("DELETE /v1/parametres/icone validee -> 404 ensuite", s == 200 and s_after == 404, (s, s_after))
+
+        # 3b. Langue de l'instance (#539) : lue dans /v1/branding ; ecriture assistant informatique sous 0c seulement
+        s, b = call("GET", "/v1/branding", bearer=tok_min)
+        show("GET /v1/branding : langue fr par defaut", s == 200 and b.get("langue") == "fr", (s, b))
+        for etiquette, tok, deleg in (("outil", tok_outil, None), ("RH", tok_ass, del_rh), ("portee limitee", tok_lim, del_lim)):
+            s, _ = call("PUT", "/v1/parametres/langue?dry_run=true", {"langue": "en"}, bearer=tok, delegation=deleg)
+            show("PUT /v1/parametres/langue %s refuse 403" % etiquette, s == 403, s)
+        for valeur in ("de", "", None, "EN"):
+            s, _ = call("PUT", "/v1/parametres/langue?dry_run=true", {"langue": valeur}, bearer=tok_ass, delegation=del_adm)
+            show("PUT /v1/parametres/langue %r refuse 422" % (valeur,), s == 422, s)
+        s, _ = call("PUT", "/v1/parametres/langue?dry_run=true", {"langue": "en", "autre": 1}, bearer=tok_ass, delegation=del_adm)
+        show("PUT /v1/parametres/langue champ inconnu refuse 422", s == 422, s)
+        s, b = call("PUT", "/v1/parametres/langue?dry_run=true", {"langue": "en"}, bearer=tok_ass, delegation=del_adm)
+        conf_langue = b.get("confirmation", {}).get("id") if isinstance(b, dict) else None
+        show("PUT /v1/parametres/langue simulation assistant",
+             s == 200 and b["resultat"] == "modifie" and b["langue"] == "en" and bool(conf_langue), (s, b))
+        s, b = call("GET", "/v1/branding", bearer=tok_min)
+        show("La simulation n'ecrit pas la langue", s == 200 and b.get("langue") == "fr", (s, b))
+        s, carte = call("GET", "/confirmations/" + conf_langue, cookie=adm)
+        show("Carte langue : un seul champ, la langue", s == 200 and [l["champ"] for l in carte.get("recapitulatif", [])] == ["langue"], carte)
+        s, _ = valider_confirmation(adm, conf_langue)
+        show("Validation langue 0c", s == 200, s)
+        s, b = call("GET", "/v1/branding", bearer=tok_min)
+        show("GET /v1/branding apres validation : langue en", s == 200 and b.get("langue") == "en", (s, b))
+        s, b = call("GET", "/branding")
+        show("GET /branding (page de connexion) : langue en", s == 200 and b.get("langue") == "en", (s, b))
+        s, b_idem = call("PUT", "/v1/parametres/langue?dry_run=true", {"langue": "en"}, bearer=tok_ass, delegation=del_adm)
+        show("PUT /v1/parametres/langue idempotent (inchange, sans confirmation)",
+             s == 200 and b_idem["resultat"] == "inchange" and "confirmation" not in b_idem, (s, b_idem))
+        restore_settings({CLE_LANGUE: None})
 
         # 4. Modele PDF : lecture (outil global ok, limitee 403, RH 403), modification 0c, TOCTOU, apercu PNG+PDF, logo
         s, b_pdf = call("GET", "/v1/parametres/pdf", bearer=tok_outil)
