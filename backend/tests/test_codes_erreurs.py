@@ -54,17 +54,6 @@ CLE_CODE_JS = re.compile(r'"erreurs\.code\.([a-z][a-z0-9_]*)"\s*:')
 # Liste justifiee des fichiers non encore migres (lots L16 et L17 de #539).
 # Chaque lot retire ses fichiers en meme temps qu'il ajoute ses modules dans backend/app/codes/.
 FICHIERS_EN_ATTENTE_LOTS: dict[str, str] = {
-    # Lot L16 : materiel, personnes, postes
-    "besoins_regles.py": "Lot L16 (#539)",
-    "routers/applications.py": "Lot L16 (#539)",
-    "routers/assets.py": "Lot L16 (#539)",
-    "routers/assignments.py": "Lot L16 (#539)",
-    "routers/besoins.py": "Lot L16 (#539)",
-    "routers/entites.py": "Lot L16 (#539)",
-    "routers/lifecycle.py": "Lot L16 (#539)",
-    "routers/portail.py": "Lot L16 (#539)",
-    "routers/postes.py": "Lot L16 (#539)",
-    "routers/previsions.py": "Lot L16 (#539)",
     # Lot L17 : tickets, GLPI, revues, import, parametrage
     "anti_flood.py": "Lot L17 (#539)",
     "attachments.py": "Lot L17 (#539)",
