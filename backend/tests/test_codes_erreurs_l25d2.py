@@ -94,6 +94,109 @@ def test_ast_m2_resout_dict_de_module_et_or_sans_faux_negatif(tmp_path):
     assert res_ko[0][5] is False
 
 
+def test_ast_m2_refuse_cas_negatifs_dict_or_et_return(tmp_path):
+    """M2 refuse : dernier terme d'un or absent, dict a valeur dynamique, defaut/terme dynamique, return mixte."""
+    # (a) dernier terme d'un `or` absent du registre
+    f_or = tmp_path / "or_manquant.py"
+    f_or.write_text(
+        "from fastapi import HTTPException\n"
+        "MESSAGES = {404: 'Ticket introuvable'}\n"
+        "def f(k):\n"
+        "    raise HTTPException(400, MESSAGES.get(k) or 'Message absent du registre')\n",
+        encoding="utf-8",
+    )
+    res_or = extraire_appels_a_message(f_or.read_text(encoding="utf-8"), f_or)
+    assert len(res_or) == 1
+    assert res_or[0][1] == "Message absent du registre"
+    assert res_or[0][5] is False
+
+    # (b) dict de module avec une valeur dynamique (appel de fonction)
+    f_dyn_dict = tmp_path / "dict_dynamique.py"
+    f_dyn_dict.write_text(
+        "from fastapi import HTTPException\n"
+        "def calcul(x):\n"
+        "    return str(x)\n"
+        "MESSAGES = {404: 'Ticket introuvable', 500: calcul(1)}\n"
+        "def f(k):\n"
+        "    raise HTTPException(400, MESSAGES.get(k, 'Actif introuvable'))\n",
+        encoding="utf-8",
+    )
+    res_dyn_dict = extraire_appels_a_message(f_dyn_dict.read_text(encoding="utf-8"), f_dyn_dict)
+    assert len(res_dyn_dict) == 1
+    assert res_dyn_dict[0][3] is not None
+    assert res_dyn_dict[0][5] is False
+
+    # (c) .get(k, d) avec un defaut dynamique
+    f_get_def = tmp_path / "get_defaut_dynamique.py"
+    f_get_def.write_text(
+        "from fastapi import HTTPException\n"
+        "MESSAGES = {404: 'Ticket introuvable'}\n"
+        "def f(k, d):\n"
+        "    raise HTTPException(400, MESSAGES.get(k, d))\n",
+        encoding="utf-8",
+    )
+    res_get_def = extraire_appels_a_message(f_get_def.read_text(encoding="utf-8"), f_get_def)
+    assert len(res_get_def) == 1
+    assert res_get_def[0][3] is not None
+    assert res_get_def[0][5] is False
+
+    # (d) .get(k) or d avec un terme dynamique
+    f_or_dyn = tmp_path / "or_terme_dynamique.py"
+    f_or_dyn.write_text(
+        "from fastapi import HTTPException\n"
+        "MESSAGES = {404: 'Ticket introuvable'}\n"
+        "def f(k, d):\n"
+        "    raise HTTPException(400, MESSAGES.get(k) or d)\n",
+        encoding="utf-8",
+    )
+    res_or_dyn = extraire_appels_a_message(f_or_dyn.read_text(encoding="utf-8"), f_or_dyn)
+    assert len(res_or_dyn) == 1
+    assert res_or_dyn[0][3] is not None
+    assert res_or_dyn[0][5] is False
+
+    # (e) return mixte, un couvert et un non
+    (tmp_path / "regles_mixte.py").write_text(
+        "def motif(x):\n"
+        "    if x:\n"
+        "        return 'Actif introuvable'\n"
+        "    return 'Message absent du registre'\n",
+        encoding="utf-8",
+    )
+    f_mixte = tmp_path / "appel_mixte.py"
+    f_mixte.write_text(
+        "from fastapi import HTTPException\n"
+        "from . import regles_mixte\n"
+        "def f(v):\n"
+        "    m = regles_mixte.motif(v)\n"
+        "    raise HTTPException(400, m)\n",
+        encoding="utf-8",
+    )
+    res_mixte = extraire_appels_a_message(f_mixte.read_text(encoding="utf-8"), f_mixte)
+    assert len(res_mixte) == 1
+    assert res_mixte[0][1] == "Message absent du registre"
+    assert res_mixte[0][5] is False
+
+
+def test_ast_m2_refuse_dict_masque_par_parametre_ou_locale(tmp_path):
+    """(f) Un parametre ou une variable locale homonyme d'un dict de module ne doit pas etre prouve."""
+    fichier = tmp_path / "homonyme.py"
+    fichier.write_text(
+        "from fastapi import HTTPException\n"
+        "MESSAGES = {404: 'Ticket introuvable'}\n"
+        "def f(k, MESSAGES):\n"
+        "    raise HTTPException(400, MESSAGES.get(k))\n"
+        "def g(k, autre):\n"
+        "    MESSAGES = autre\n"
+        "    raise HTTPException(400, MESSAGES.get(k))\n",
+        encoding="utf-8",
+    )
+    res = extraire_appels_a_message(fichier.read_text(encoding="utf-8"), fichier)
+    assert len(res) == 2
+    for occ in res:
+        assert occ[3] is not None
+        assert occ[5] is False
+
+
 def test_ast_m2_resout_fstring_couverte_par_motif_dans_return_fonction(tmp_path):
     """M2 accepte un return f-string couvert par un MOTIFS existant et refuse une f-string non couverte."""
     (tmp_path / "regles_ok.py").write_text(

@@ -384,6 +384,20 @@ def _dicts_chaines_de_module(
     return dicts
 
 
+def _noms_locaux_fonction(fonction: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
+    """Parametres et variables locales assignees dans la fonction (masquent un dict de module homonyme)."""
+    args = fonction.args
+    noms = {a.arg for a in (*args.posonlyargs, *args.args, *args.kwonlyargs)}
+    if args.vararg:
+        noms.add(args.vararg.arg)
+    if args.kwarg:
+        noms.add(args.kwarg.arg)
+    for noeud in _parcourir_sans_imbrication(fonction):
+        if isinstance(noeud, ast.Name) and isinstance(noeud.ctx, ast.Store):
+            noms.add(noeud.id)
+    return frozenset(noms)
+
+
 def _resoudre_candidats(
     noeud: ast.AST,
     constantes: dict[str, str],
@@ -391,6 +405,7 @@ def _resoudre_candidats(
     alias_fonctions: dict[str, Path],
     locales: dict[str, ast.AST],
     dicts: dict[str, list[str]],
+    noms_locaux: frozenset[str],
     profondeur: int,
     visites: frozenset[tuple[Path, str]],
 ) -> list[str | None] | None:
@@ -411,7 +426,15 @@ def _resoudre_candidats(
     if isinstance(noeud, ast.Name):
         if noeud.id in locales:
             return _resoudre_candidats(
-                locales[noeud.id], constantes, alias_modules, alias_fonctions, locales, dicts, profondeur + 1, visites
+                locales[noeud.id],
+                constantes,
+                alias_modules,
+                alias_fonctions,
+                locales,
+                dicts,
+                noms_locaux,
+                profondeur + 1,
+                visites,
             )
         valeur = constantes.get(noeud.id)
         return [valeur] if valeur is not None else None
@@ -423,10 +446,10 @@ def _resoudre_candidats(
         return [valeur] if valeur is not None else None
     if isinstance(noeud, ast.BinOp) and isinstance(noeud.op, ast.Add):
         gauche = _resoudre_candidats(
-            noeud.left, constantes, alias_modules, alias_fonctions, locales, dicts, profondeur + 1, visites
+            noeud.left, constantes, alias_modules, alias_fonctions, locales, dicts, noms_locaux, profondeur + 1, visites
         )
         droite = _resoudre_candidats(
-            noeud.right, constantes, alias_modules, alias_fonctions, locales, dicts, profondeur + 1, visites
+            noeud.right, constantes, alias_modules, alias_fonctions, locales, dicts, noms_locaux, profondeur + 1, visites
         )
         if gauche is None or droite is None:
             return None
@@ -441,7 +464,7 @@ def _resoudre_candidats(
         combines: list[str | None] = []
         for idx, terme in enumerate(noeud.values):
             sous = _resoudre_candidats(
-                terme, constantes, alias_modules, alias_fonctions, locales, dicts, profondeur + 1, visites
+                terme, constantes, alias_modules, alias_fonctions, locales, dicts, noms_locaux, profondeur + 1, visites
             )
             if sous is None:
                 return None
@@ -452,17 +475,24 @@ def _resoudre_candidats(
         return combines
     if isinstance(noeud, ast.IfExp):
         corps = _resoudre_candidats(
-            noeud.body, constantes, alias_modules, alias_fonctions, locales, dicts, profondeur + 1, visites
+            noeud.body, constantes, alias_modules, alias_fonctions, locales, dicts, noms_locaux, profondeur + 1, visites
         )
         sinon = _resoudre_candidats(
-            noeud.orelse, constantes, alias_modules, alias_fonctions, locales, dicts, profondeur + 1, visites
+            noeud.orelse, constantes, alias_modules, alias_fonctions, locales, dicts, noms_locaux, profondeur + 1, visites
         )
         if corps is None or sinon is None:
             return None
         return corps + sinon
     if isinstance(noeud, ast.Call):
         fn = noeud.func
-        if isinstance(fn, ast.Attribute) and fn.attr == "get" and isinstance(fn.value, ast.Name) and fn.value.id in dicts:
+        if (
+            isinstance(fn, ast.Attribute)
+            and fn.attr == "get"
+            and isinstance(fn.value, ast.Name)
+            and fn.value.id in dicts
+            and fn.value.id not in locales
+            and fn.value.id not in noms_locaux
+        ):
             defaut_noeud: ast.AST | None = noeud.args[1] if len(noeud.args) >= 2 else None
             if defaut_noeud is None:
                 for kw in noeud.keywords:
@@ -472,7 +502,15 @@ def _resoudre_candidats(
             if defaut_noeud is None:
                 return [*dicts[fn.value.id], None]
             defaut_candidats = _resoudre_candidats(
-                defaut_noeud, constantes, alias_modules, alias_fonctions, locales, dicts, profondeur + 1, visites
+                defaut_noeud,
+                constantes,
+                alias_modules,
+                alias_fonctions,
+                locales,
+                dicts,
+                noms_locaux,
+                profondeur + 1,
+                visites,
             )
             if defaut_candidats is None:
                 return None
@@ -516,6 +554,7 @@ def _candidats_retours_fonction(
     alias_modules = _alias_modules_importes(arbre, chemin_module)
     alias_fonctions = _alias_fonctions_importees(arbre, chemin_module)
     dicts = _dicts_chaines_de_module(arbre, constantes, alias_modules)
+    noms_locaux = _noms_locaux_fonction(fonction)
     locales: dict[str, ast.AST] = {}
     for stmt in fonction.body:
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
@@ -527,7 +566,9 @@ def _candidats_retours_fonction(
         if noeud.value is None:
             candidats.append(None)
             continue
-        sous = _resoudre_candidats(noeud.value, constantes, alias_modules, alias_fonctions, locales, dicts, profondeur, visites)
+        sous = _resoudre_candidats(
+            noeud.value, constantes, alias_modules, alias_fonctions, locales, dicts, noms_locaux, profondeur, visites
+        )
         if sous is None:
             return None
         candidats.extend(sous)
@@ -554,21 +595,27 @@ def extraire_appels_a_message(
     dicts = _dicts_chaines_de_module(arbre, constantes, alias_modules)
     resultats: list[tuple[int, str | None, bool, str | None, str | None, bool]] = []
 
-    def traiter(noeud: ast.AST, locales: dict[str, ast.AST], relais_actifs: frozenset[str]) -> None:
+    def traiter(
+        noeud: ast.AST,
+        locales: dict[str, ast.AST],
+        relais_actifs: frozenset[str],
+        noms_locaux: frozenset[str],
+    ) -> None:
         if isinstance(noeud, (ast.FunctionDef, ast.AsyncFunctionDef)):
             nouvelles_locales = dict(locales)
+            nouveaux_noms_locaux = noms_locaux | _noms_locaux_fonction(noeud)
             for stmt in noeud.body:
                 if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
                     nouvelles_locales[stmt.targets[0].id] = stmt.value
             for enfant in noeud.body:
-                traiter(enfant, nouvelles_locales, relais_actifs)
+                traiter(enfant, nouvelles_locales, relais_actifs, nouveaux_noms_locaux)
             return
         if isinstance(noeud, ast.ExceptHandler):
             relais_etendus = relais_actifs
             if noeud.name and (_noms_type_exception(noeud.type) & NOMS_EXCEPTIONS_A_MESSAGE):
                 relais_etendus = relais_actifs | {noeud.name}
             for enfant in noeud.body:
-                traiter(enfant, locales, relais_etendus)
+                traiter(enfant, locales, relais_etendus, noms_locaux)
             return
         if isinstance(noeud, ast.Call):
             fn = noeud.func
@@ -584,11 +631,11 @@ def extraire_appels_a_message(
                             detail = kw.value
                             break
                 if detail is not None:
-                    _traiter_detail(noeud.lineno, detail, locales, relais_actifs, resultats)
+                    _traiter_detail(noeud.lineno, detail, locales, relais_actifs, noms_locaux, resultats)
         for enfant in ast.iter_child_nodes(noeud):
-            traiter(enfant, locales, relais_actifs)
+            traiter(enfant, locales, relais_actifs, noms_locaux)
 
-    def _traiter_detail(ligne: int, detail: ast.AST, locales, relais_actifs, resultats) -> None:
+    def _traiter_detail(ligne: int, detail: ast.AST, locales, relais_actifs, noms_locaux, resultats) -> None:
         if isinstance(detail, ast.JoinedStr):
             squelette = _squelette_fstring(detail)
             resolu = _resoudre_fstring(detail)
@@ -597,7 +644,9 @@ def extraire_appels_a_message(
         if _est_relais_pur(detail, relais_actifs):
             resultats.append((ligne, None, False, None, None, True))
             return
-        candidats = _resoudre_candidats(detail, constantes, alias_modules, alias_fonctions, locales, dicts, 0, frozenset())
+        candidats = _resoudre_candidats(
+            detail, constantes, alias_modules, alias_fonctions, locales, dicts, noms_locaux, 0, frozenset()
+        )
         if candidats is None:
             resultats.append((ligne, None, False, _raison_non_resolu(detail), None, False))
             return
@@ -611,7 +660,7 @@ def extraire_appels_a_message(
         else:
             resultats.append((ligne, None, False, None, None, True))
 
-    traiter(arbre, {}, frozenset())
+    traiter(arbre, {}, frozenset(), frozenset())
     resultats.sort(key=lambda t: t[0])
     return resultats
 
