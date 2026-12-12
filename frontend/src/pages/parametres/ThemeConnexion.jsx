@@ -27,8 +27,10 @@ import { Loading } from "../../components/State.jsx";
 import BadgeStatut from "../../components/charte/BadgeStatut.jsx";
 import Bouton from "../../components/charte/Bouton.jsx";
 import Champ from "../../components/charte/Champ.jsx";
+import Segmente from "../../components/charte/Segmente.jsx";
 import { useDialogueSuppression } from "../../components/charte/DialogueSuppression.jsx";
 import { compter, formaterDateHeure, pluriel } from "../../format.js";
+import { langueActive } from "../../i18n.js";
 import { empreinte, estModifie } from "../../parametrage.js";
 
 // Theme « Connexion et annuaire » : icone de l'application, connexion Microsoft 365 (SSO) et annuaire Active Directory
@@ -95,6 +97,36 @@ function Apparence({ setErr, setMsg }) {
         </figure>
       </div>
       {!url && <p className="muted">Aucune icône personnalisée : le logo Kikan par défaut est utilisé.</p>}
+    </CarteParametre>
+  );
+}
+
+// Langue de toute l'instance (interface, puis mails et PDF au fil des lots) : un seul choix pour tous les comptes.
+// Le changement recharge la page, la langue etant lue au demarrage.
+function LangueInstance({ setErr, setMsg }) {
+  const confirm = useConfirm();
+  const [langue, setLangue] = useState(langueActive());
+  const [enCours, setEnCours] = useState(false);
+  const choisir = async (valeur) => {
+    if (valeur === langue || enCours) return;
+    setErr(null); setMsg(null);
+    const ok = await confirm({
+      title: "Changer la langue de l'application ?",
+      message: "La langue change pour tous les comptes et la page se recharge : les modifications non enregistrées de cet écran seront perdues.",
+      confirmLabel: "Changer la langue",
+    });
+    if (!ok) return;
+    setEnCours(true);
+    try {
+      await api.put("/parametres/langue", { langue: valeur });
+      setLangue(valeur);
+      window.location.reload();
+    } catch (ex) { setErr(errorText(ex)); setEnCours(false); }
+  };
+  return (
+    <CarteParametre titre="Langue de l'application"
+      aide="Langue unique pour toute l'instance : français (par défaut) ou anglais. Les données saisies (noms, désignations, notes) ne sont jamais traduites. La page se recharge après le changement.">
+      <Segmente libelle="Langue de l'application" options={[["fr", "Français"], ["en", "English"]]} valeur={langue} onChange={choisir} />
     </CarteParametre>
   );
 }
@@ -316,7 +348,7 @@ export default function ThemeConnexion({ cle, setErr, setMsg }) {
   const p = { setErr, setMsg };
   switch (cle) {
     case "auth": return <AuthSso {...p} />;
-    case "apparence": return <Apparence {...p} />;
+    case "apparence": return <><Apparence {...p} /><LangueInstance {...p} /></>;
     default: return null;
   }
 }

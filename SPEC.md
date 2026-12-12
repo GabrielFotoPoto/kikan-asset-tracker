@@ -692,7 +692,7 @@ Points d'attention :
 Le détail des mesures, des risques acceptés et de la liste de contrôle de production figure dans
 `SECURITY.md`. Principes retenus :
 
-- **Icône publique** : `GET /branding` et `GET /branding/icone` sont lisibles **sans session** (la page de connexion n'en a pas) ; c'est la seule image servie
+- **Icône publique** : `GET /branding` (qui renvoie aussi la langue de l'instance, `fr` ou `en`) et `GET /branding/icone` sont lisibles **sans session** (la page de connexion n'en a pas) ; c'est la seule image servie
   ainsi. Le dépôt est réservé à l'informatique, l'image est vérifiée par son contenu, bornée en taille et en dimensions, puis réécrite en PNG (aucune métadonnée, aucun SVG).
 
 - **Comptes nominatifs** (un par personne) ; authentification et rôles (§5ter). Cible : SSO
