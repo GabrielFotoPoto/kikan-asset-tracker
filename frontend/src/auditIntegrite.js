@@ -17,16 +17,16 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { compter, pluriel } from "./format.js";
+import { t, tn } from "./i18n.js";
 
 const MOTIFS_RUPTURE = {
-  empreinte_invalide: "empreinte non conforme (ligne modifiée)",
-  lien_rompu: "lien rompu avec l'entrée précédente",
-  sequence_rompue: "séquence interrompue (suppression ou insertion détectée)",
-  ligne_non_chainee: "entrée non chaînée insérée après le démarrage",
-  colonnes_incompletes: "données de chaînage incomplètes",
-  ancre_alteree: "ancre de purge altérée",
-  journal_vide_apres_ancre: "journal vidé après une ancre de purge",
+  empreinte_invalide: () => t("exploitation.integrite.motif_empreinte_invalide"),
+  lien_rompu: () => t("exploitation.integrite.motif_lien_rompu"),
+  sequence_rompue: () => t("exploitation.integrite.motif_sequence_rompue"),
+  ligne_non_chainee: () => t("exploitation.integrite.motif_ligne_non_chainee"),
+  colonnes_incompletes: () => t("exploitation.integrite.motif_colonnes_incompletes"),
+  ancre_alteree: () => t("exploitation.integrite.motif_ancre_alteree"),
+  journal_vide_apres_ancre: () => t("exploitation.integrite.motif_journal_vide_apres_ancre"),
 };
 
 /**
@@ -40,34 +40,35 @@ export function resumeIntegrite(rapport) {
   if (siem && siem.actif) {
     const proto = (siem.protocole || "").toUpperCase();
     const incidents = [];
-    if (siem.echecs > 0) incidents.push(compter(siem.echecs, "échec"));
-    if (siem.abandonnes > 0) incidents.push(compter(siem.abandonnes, "abandon"));
+    if (siem.echecs > 0) incidents.push(tn("exploitation.integrite.siem_echecs", siem.echecs));
+    if (siem.abandonnes > 0) incidents.push(tn("exploitation.integrite.siem_abandons", siem.abandonnes));
     siemTexte = incidents.length > 0
-      ? `Export SIEM actif (${proto}, ${incidents.join(", ")})`
-      : `Export SIEM actif (${proto})`;
+      ? t("exploitation.integrite.siem_actif_incidents", { proto, incidents: incidents.join(", ") })
+      : t("exploitation.integrite.siem_actif", { proto });
   }
 
   if (rapport.statut === "rupture") {
-    const motif = MOTIFS_RUPTURE[rapport.motif_rupture] || "anomalie d'intégrité";
+    const fnMotif = MOTIFS_RUPTURE[rapport.motif_rupture];
+    const motif = fnMotif ? fnMotif() : t("exploitation.integrite.motif_defaut");
     const cible = rapport.premiere_rupture_id != null
-      ? `Première rupture détectée à l'entrée #${rapport.premiere_rupture_id} (${motif}).`
-      : `Rupture détectée (${motif}).`;
-    return { ton: "danger", libelle: "Rupture détectée", detail: cible, alerte: true, siemTexte };
+      ? t("exploitation.integrite.rupture_entree", { id: rapport.premiere_rupture_id, motif })
+      : t("exploitation.integrite.rupture_generique", { motif });
+    return { ton: "danger", libelle: t("exploitation.integrite.statut_rupture"), detail: cible, alerte: true, siemTexte };
   }
 
   if (rapport.statut === "non_chaine") {
     const detail = rapport.total > 0
-      ? `${compter(rapport.total, "entrée")} ${pluriel(rapport.total, "antérieure")} au démarrage du chaînage.`
-      : "Aucune entrée chaînée pour le moment.";
-    return { ton: "neutre", libelle: "Non chaîné", detail, alerte: false, siemTexte };
+      ? tn("exploitation.integrite.non_chaine_entrees", rapport.total)
+      : t("exploitation.integrite.aucune_entree");
+    return { ton: "neutre", libelle: t("exploitation.integrite.statut_non_chaine"), detail, alerte: false, siemTexte };
   }
 
-  const parties = [`${compter(rapport.chainees, "entrée")} ${pluriel(rapport.chainees, "vérifiée")}`];
+  const parties = [tn("exploitation.integrite.entrees_verifiees", rapport.chainees)];
   if (rapport.non_chainees_avant > 0) {
-    parties.push(`${rapport.non_chainees_avant} ${pluriel(rapport.non_chainees_avant, "antérieure")} au démarrage du chaînage`);
+    parties.push(tn("exploitation.integrite.anterieures", rapport.non_chainees_avant));
   }
   if (rapport.ancres_purge > 0) {
-    parties.push(`${compter(rapport.ancres_purge, "ancre")} de purge`);
+    parties.push(tn("exploitation.integrite.ancres_purge", rapport.ancres_purge));
   }
-  return { ton: "ok", libelle: "Chaîne intègre", detail: `${parties.join(", ")}.`, alerte: false, siemTexte };
+  return { ton: "ok", libelle: t("exploitation.integrite.statut_ok"), detail: `${parties.join(", ")}.`, alerte: false, siemTexte };
 }
