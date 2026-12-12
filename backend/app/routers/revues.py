@@ -256,7 +256,7 @@ def rechercher_lignes(revue_id: int, data: RechercheLignesIn, session: Session =
     """Lignes de la revue dans le perimetre, filtrees (decision, anomalies, nom, prenom, matricule ou application) et paginees.
     POST pour que le terme de recherche reste dans le corps : il ne passe ni dans les journaux d'acces (Nginx, uvicorn) ni dans
     l'historique du navigateur. Remplace GET /revues/{id}/lignes?q=, avec les memes droits."""
-    _revue(session, revue_id)
+    revue_visible(session, scope, revue_id)
     total, rows = chercher_lignes(session, scope, revue_id, data)
     return {"total": total, "lignes": [
         {"id": l.id, "matricule": l.matricule, "salarie": libelle_salarie(u), "application": l.application, "note": l.note,
@@ -267,7 +267,7 @@ def rechercher_lignes(revue_id: int, data: RechercheLignesIn, session: Session =
 @router.post("/{revue_id}/decisions")
 def post_decisions(revue_id: int, data: DecisionIn, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
                    account: Account = Depends(get_current_account)):
-    r = _revue(session, revue_id)
+    r, _ = revue_visible(session, scope, revue_id)
     return {"mises_a_jour": revue_acces.decider(session, account, scope, r, data.ids, data.decision, data.commentaire)}
 
 

@@ -6,6 +6,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 ## [Non publié]
 
 ### Corrigé
+- **Un RH à portée limitée ne peut plus déduire l'existence d'une revue d'accès hors de son périmètre (issue #595, T2, contrat `/v1` inchangé)** : `POST /revues/{id}/decisions` testait le statut (409) avant le périmètre, et `POST /revues/{id}/lignes/recherche` répondait 200 vide ; les deux passent maintenant par `revue_visible` (404 « Revue introuvable » identique à une revue absente, y compris le code). Dans le périmètre, une revue clôturée garde le 409. Autres routes : `cloturer` et `rapport` sont réservées à l'informatique (portée toujours globale), `/v1` passe déjà par `revue_visible` et n'a pas de route de décision.
+  - **Vérifié** : `tests/run_all.sh revue_check scope_check security_check revues_rgpd_actions_v1_check pytest_backend` (175, 157, 292, 62 et 2684 tests verts).
+  - **RGPD (5 questions)** : aucune donnée ni traitement nouveau ; la réponse révèle moins (existence d'une revue hors périmètre).
 - **Deux tests échouaient chaque soir entre 23 h et minuit UTC (T1, aucun changement de comportement en production)** : `tests/jetons_duree_check.py` et `backend/tests/test_delegation_assistants_lecture.py` calculaient « aujourd'hui » en UTC alors que le code compare au jour de Paris. Ils utilisent maintenant `jour_local()`. Au passage, `jeton_assistant_utilisable` (`confirmations.py`) utilise l'horloge injectée comme `assistants_disponibles`. Nouveau test à 23 h 30 UTC.
   - **Vérifié** : `pytest backend/tests/test_delegation_assistants_lecture.py` (19 tests). **Non vérifié** : `jetons_duree_check.py` (nécessite la pile Docker, joué par la CI).
 
