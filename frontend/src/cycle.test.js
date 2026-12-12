@@ -19,16 +19,19 @@
 
 // Domaine Cycle de vie (lot 5 de la charte) : libelles et mises en forme, et absence de style en ligne dans ses ecrans
 // (preparation du retrait de 'unsafe-inline' de la CSP). Donnees fictives.
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import {
   avancementParcours, champsCharte, declarationSignature, descriptionMateriel, documentRemise, etapesArrivee, libelleBesoin,
   libelleCharte, peutSigner, recapConstat, salariePreselectionne, texteAvancement,
 } from "./cycle.js";
 import { statut } from "./statuts.js";
+
+afterEach(() => definirLangue(LANGUE_DEFAUT));
 
 test("avancement d'un parcours : une étape sans objet ne compte pas", () => {
   const etapes = [
@@ -131,6 +134,19 @@ test("description d'un matériel et statuts du cycle de vie en libellés", () =>
   assert.deepEqual(statut("remise", "restitue"), { libelle: "Restituée", ton: "neutre" });
   assert.deepEqual(statut("charte", "active"), { libelle: "Active", ton: "ok" });
   assert.deepEqual(statut("charte", "archivee"), { libelle: "Archivée", ton: "neutre" });
+});
+
+test("en anglais, les libelles du cycle de vie et le pluriel 0/1 passent en en-GB", () => {
+  definirLangue("en");
+  assert.equal(texteAvancement({ faites: 0, total: 5 }), "0 of 5 steps are done.");
+  assert.equal(texteAvancement({ faites: 1, total: 5 }), "1 of 5 step is done.");
+  assert.equal(texteAvancement({ faites: 0, total: 0 }), "No steps to track.");
+  assert.equal(descriptionMateriel({}), "Equipment");
+  assert.equal(etapesArrivee([{ cle: "fiche", detail: "prevu" }])[0].detail, "Planned");
+  assert.equal(libelleBesoin({ quantite: 1, type: "Laptop", gamme: "Standard", date_souhaitee: "2027-01-04" }),
+    "1 x Laptop - Standard range - requested for 04/01/2027");
+  assert.equal(declarationSignature(true, {}), "I confirm that I have returned the equipment listed above.");
+  assert.equal(recapConstat(0, 2), "Select at least one item to record as unreturned.");
 });
 
 // Ecrans du domaine Cycle de vie migres a la charte : aucun style en ligne (attribut style de React) ni classe d'avant
