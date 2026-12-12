@@ -121,7 +121,7 @@ def signaler(session: Session, revue_id: int, acteur: str, detail: str | None = 
         journal_securise.erreur(log, "Alerte de rapport altere impossible a preparer (revue %s, %s)", revue_id,
                                 type(exc).__name__, exc=exc)
         return False
-    langue = langue_instance(session) if session is not None else LANGUE_DEFAUT
+    langue = langue_instance(session) if hasattr(session, "get") else LANGUE_DEFAUT
     sujet, corps = message(revue_id, maintenant, mailer.public_url(), langue=langue)
     threading.Thread(target=_envoyer, args=(cfg, destinataires, sujet, corps, revue_id), daemon=True,
                      name="kikan-alerte-rapport").start()

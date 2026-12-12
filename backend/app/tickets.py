@@ -40,7 +40,7 @@ from .db import engine_annexe
 from .detentions import detenteur_actuel_actif
 from .docname import heure_locale, jour_local
 from .i18n import tr, trn
-from .langue import langue_instance
+from .langue import LANGUE_DEFAUT, langue_instance
 from .models import (
     Account, Asset, Assignment, Role, Ticket, TicketComment, TicketCompteur, TicketMailRegroupe, TicketNature, TicketSecurityDetail, User, utcnow,
 )
@@ -1061,7 +1061,7 @@ def envoyer_notification_ticket(
         # Tache de fond : la requete tient encore sa connexion. Lecture courte sur le pool annexe, envoi SMTP sans connexion.
         with Session(engine_annexe) as session:
             cfg = mailer.load_config(session)
-            langue = langue_instance(session)
+            langue = langue_instance(session) if hasattr(session, "get") else LANGUE_DEFAUT
         if not cfg.actif or not cfg.pret:
             return False
         categorie = categorie or (anti_flood.BRUIT_IT if est_it else anti_flood.SALARIE)
