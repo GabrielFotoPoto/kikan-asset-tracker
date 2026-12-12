@@ -25,5 +25,5 @@ CODES: dict[str, str] = {
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"^Application déjà présente : [^\n]+$"), "application_deja_presente"),
+    (re.compile(r"^Application déjà présente : .+$", re.DOTALL), "application_deja_presente"),
 )

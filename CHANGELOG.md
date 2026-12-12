@@ -6,6 +6,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 ## [Non publié]
 
 ### Corrigé
+- **Les motifs regex de `backend/app/codes/*.py` dont la partie dynamique peut contenir un saut de ligne conservent leur code stable (issue #539, T1)** : 11 motifs dans 9 modules (`applications`, `assignments`, `attachments`, `entites`, `import_data`, `integrations`, `parametres`, `postes`, `rgpd_suppressions`) utilisent `re.DOTALL` (ou `[^()]*` / `[^"]+`) avec ancrage `fullmatch` inchangé ; 11 autres motifs à valeurs statiques ou déjà protégés restent inchangés.
 - **`GET /revues/periodique` et `GET /v1/revues/periodique` ne révèlent plus l'id ni le titre d'une revue hors périmètre (T2, contrat `/v1` inchangé : mêmes champs et mêmes types)** : un RH à portée limitée recevait l'id et le titre de la revue ouverte, de la dernière revue complète clôturée et, par application, de la dernière revue couvrante, même sans aucune ligne dans son périmètre. Ces revues sont maintenant traitées comme absentes (même règle que `lister_revues` et le 404 de #598) : la réponse est identique à celle d'une base sans cette revue, donc ne distingue pas « absente » de « hors périmètre ». Portée globale (informatique) inchangée.
   - **Effet à connaître** : pour un compte limité, l'échéance et l'état se calculent sur les revues de son périmètre (sans revue visible : « jamais revue »). Le rappel e-mail et le tableau de bord (`etat_rappels`) restent globaux.
   - **Vérifié** : `pytest backend/tests/test_revue_periodique_visibilite.py` (4 tests, rouge puis vert).

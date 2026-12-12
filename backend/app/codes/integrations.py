@@ -56,7 +56,7 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
         "jeton_droits_outil_requis",
     ),
     (
-        re.compile(r"^Droit inconnu : [^\n]+$"),
+        re.compile(r"^Droit inconnu : .+$", re.DOTALL),
         "jeton_droit_inconnu",
     ),
 )

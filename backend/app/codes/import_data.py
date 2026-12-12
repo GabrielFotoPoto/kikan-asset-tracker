@@ -52,7 +52,7 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
         "import_refuse_lignes_en_erreur",
     ),
     (
-        re.compile(r"^Colonnes obligatoires absentes : [^\n]+\. Colonnes trouvées : [^\n]+$"),
+        re.compile(r"^Colonnes obligatoires absentes : [^\n]+\. Colonnes trouvées : .+$", re.DOTALL),
         "import_colonnes_obligatoires_absentes",
     ),
     (
