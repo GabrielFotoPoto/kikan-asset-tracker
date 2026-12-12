@@ -28,6 +28,13 @@ CODES: dict[str, str] = {
     "hors perimetre": "confirmation_hors_perimetre",
     "Entité ou application introuvable": "entite_ou_application_introuvable",
     "Aucun accès à retirer": "revue_aucun_acces_a_retirer",
+    "Durée refusée": "rgpd_conservation_duree_refusee",
+    (
+        "Une baisse de durée de conservation se fait à l'écran RGPD "
+        "(elle rend des données purgeables plus tôt) : l'API ne fait qu'allonger"
+    ): "rgpd_conservation_baisse_interdite",
+    "Non restitué : conservé dans l'inventaire": "suppression_materiel_non_restitue_conserve",
+    "Déjà remis : passez-le au statut réformé": "suppression_materiel_deja_remis_reformer",
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -36,4 +43,18 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"^\d+ accès restent à traiter : toutes les lignes doivent être décidées avant la clôture\.$"),
         "revue_acces_restants_a_traiter",
     ),
+    (
+        re.compile(
+            r"^L'API ne peut jamais régler la rétention du journal d'audit sur illimitée \(0\) : "
+            r"indiquez une durée bornée entre \d+ et \d+ mois, ou utilisez l'écran RGPD$"
+        ),
+        "rgpd_audit_illimite_api_interdit",
+    ),
+    (
+        re.compile(
+            r"^La rétention du journal d'audit par l'API doit être comprise entre \d+ et \d+ mois \(jamais illimitée\)$"
+        ),
+        "rgpd_audit_retention_hors_bornes",
+    ),
+    (re.compile(r"^Champ inconnu : [^\n]+$"), "rgpd_conservation_champ_inconnu"),
 )

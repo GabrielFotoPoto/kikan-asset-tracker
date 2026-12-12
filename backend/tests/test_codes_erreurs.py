@@ -88,13 +88,10 @@ FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset({
     # L16c : postes_api.py et remise_service.py couverts par MOTIFS pour partie seulement, messages restants
     # non resolus statiquement ou non enregistres (voir rapport de la PR L16b2)
     "remise_service.py", "postes_api.py",
-    # L16d : revues_rgpd_actions.py et revue_acces.py, idem
-    "revues_rgpd_actions.py", "revue_acces.py",
     "routers/assignments.py", "routers/besoins.py",
     "parametrage_service.py", "connecteurs_actions.py", "apparence_chartes_api.py",
-    "routers/parametres.py", "routers/policies.py",
+    "routers/parametres.py",
     "routers/integrations.py", "routers/import_data.py", "routers/previsions.py",
-    "routers/revue_periode.py",
 })
 
 # Messages hors /v1 reveles par la resolution etendue du lot L16b2 (constantes importees d'un autre module,
@@ -121,6 +118,9 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("ldap_auth.py", 281),  # concatenation partielle (valeur dynamique)
     ("lecture_minimisee.py", 46),  # variable non resolue
     ("remise_api.py", 45),  # attribut dynamique (ex. exc.motif)
+    ("revues_rgpd_actions.py", 69),  # L16h2 : relai str(exc.detail) d'HTTPException de revue_acces/revue_periode (tous couverts)
+    ("revues_rgpd_actions.py", 218),  # L16h2 : str(exc) de ValueError de revues_rgpd_actions_regles.conservation_demandee (4 messages couverts)
+    ("revues_rgpd_actions.py", 226),  # L16h2 : getattr(exc, "detail", None) or "Duree refusee" (rgpd.appliquer_retention et repli couverts)
     ("routers/assets.py", 121),  # variable non resolue
     ("routers/entites.py", 58),  # variable non resolue
     ("routers/entites.py", 93),  # variable non resolue
@@ -134,6 +134,7 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/lifecycle.py", 286),  # attribut dynamique (ex. exc.motif)
     ("routers/mail_admin.py", 108),  # variable non resolue
     ("routers/mail_admin.py", 135),  # conversion str(...)
+    ("routers/policies.py", 110),  # L16h2 : str(exc) de charte.CharteError (charte.normalize et docx_convert, 20 messages couverts)
     ("routers/postes.py", 110),  # variable non resolue
     ("routers/postes.py", 112),  # variable non resolue
     ("routers/postes.py", 113),  # variable non resolue
@@ -146,8 +147,8 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/user_apps.py", 100),  # attribut dynamique (ex. exc.motif)
     ("routers/users.py", 55),  # conversion str(...)
     ("scope.py", 149),  # expression non litterale
-    ("suppressions_api.py", 116),  # variable non resolue
-    ("suppressions_api.py", 265),  # variable non resolue
+    ("suppressions_api.py", 116),  # L16h2 : variable raison de _raison_refus_salarie (couverte par suppression_salarie_utilise dans rules.py)
+    ("suppressions_api.py", 265),  # L16h2 : variable raison de _raison_refus_suppression_materiel (2 messages couverts dans rgpd_suppressions.py)
     ("tickets_securite_api.py", 160),  # conversion str(...)
     ("tickets_securite_api.py", 224),  # conversion str(...)
 })
