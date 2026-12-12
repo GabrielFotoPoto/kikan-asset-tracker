@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Preuve de couverture des 8 relais parametrage / apparence / exploitation (issue #539, lot L17c)."""
+"""Preuve de couverture des 8 relais parametrage / apparence / exploitation (issue #539, lot L24c)."""
 import ast
 import json
 import os
@@ -69,7 +69,7 @@ def _extraire_messages_exception(fichier: Path, nom_exception: str) -> list[tupl
     return resultats
 
 
-def test_relais_l17c_retires_de_la_liste_dattente():
+def test_relais_l24c_retires_de_la_liste_dattente():
     """Critere 1 : les 7 relais resolus ne sont plus en attente et sont couverts par l'AST ;
     seul le relai CharteError d'apparence_chartes_api.py reste en attente (prouve par test exhaustif)."""
     fichiers_sans_attente = {

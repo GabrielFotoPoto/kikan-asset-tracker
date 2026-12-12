@@ -94,7 +94,7 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     # Lots L16c a L16f (#539) : messages reveles par le suivi etendu de L16b2 (module.CONSTANTE, concatenation,
     # str(...), attribut dynamique) sur des fichiers deja retires de FICHIERS_EN_ATTENTE_SUIVI_REFUS. A traiter
     # par un futur lot (enregistrement ou resolution complementaire).
-    ("apparence_chartes_api.py", 387),  # L17c : str(CharteError) (20 messages de charte.py/docx_convert.py, hors perimetre ; prouve par test_codes_erreurs_l17c.py)
+    ("apparence_chartes_api.py", 387),  # L24c : str(CharteError) (20 messages de charte.py/docx_convert.py, hors perimetre ; prouve par test_codes_erreurs_l24c.py)
     ("arrivees.py", 136),  # L16h1 : integration.DEJA_UTILISE[champ] (subscript) - 4 valeurs enregistrees dans codes/arrivees.py
     ("arrivees.py", 143),  # L16h1 : str(exc) relais normaliser_acronyme - message enregistre dans codes/arrivees.py
     ("arrivees.py", 153),  # L16h1 : str(exc) relais BesoinInvalide - 2 messages couverts par codes/besoins.py
