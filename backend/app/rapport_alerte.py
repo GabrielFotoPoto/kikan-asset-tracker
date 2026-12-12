@@ -32,6 +32,8 @@ from sqlmodel import Session, func, select
 from . import journal_securise, mailer, tickets
 from .audit import audit, ecrire_dans_session
 from .docname import heure_locale
+from .i18n import tr
+from .langue import LANGUE_DEFAUT, LANGUES, langue_instance
 from .models import AuditLog, utcnow
 
 log = logging.getLogger("kikan.rapport_alerte")
@@ -52,24 +54,27 @@ def alerte_due(derniere_alerte: datetime | None, maintenant: datetime) -> bool:
     return derniere_alerte is None or maintenant - derniere_alerte >= ANTI_RAFALE
 
 
-def message(revue_id: int, detecte_le: datetime, base_url: str) -> tuple[str, str]:
+FORMAT_DATE_HEURE = {"fr": "%d/%m/%Y %H:%M", "en": "%d/%m/%Y %H:%M"}
+
+
+def message(revue_id: int, detecte_le: datetime, base_url: str, langue: str = LANGUE_DEFAUT) -> tuple[str, str]:
     """Sujet et corps de l'e-mail : numero de revue, date de detection et lien, rien d'autre (ni titre libre, ni salarie)."""
+    langue = langue if langue in LANGUES else LANGUE_DEFAUT
     lien = f"{base_url}/revues" if base_url else "/revues"
-    quand = heure_locale(detecte_le).strftime("%d/%m/%Y %H:%M")
-    sujet = f"[Kikan] Rapport de revue d'accès altéré - revue n° {revue_id}"
+    quand = heure_locale(detecte_le).strftime(FORMAT_DATE_HEURE[langue])
+    heures = int(ANTI_RAFALE.total_seconds() // 3600)
+    sujet = tr("mails_exploitation.alerte_rapport.sujet", langue, revue_id=revue_id)
     corps = "\n".join([
-        f"Le PDF scellé du rapport de la revue d'accès n° {revue_id} ne correspond plus à son empreinte : "
-        "il a été modifié ou remplacé dans le stockage.",
+        tr("mails_exploitation.alerte_rapport.intro", langue, revue_id=revue_id),
         "",
-        f"Revue : n° {revue_id}",
-        f"Détecté le : {quand} (heure de l'organisation)",
-        f"Consulter dans Kikan : {lien}",
+        tr("mails_exploitation.alerte_rapport.revue", langue, revue_id=revue_id),
+        tr("mails_exploitation.alerte_rapport.detecte_le", langue, quand=quand),
+        tr("mails_exploitation.alerte_rapport.consulter", langue, lien=lien),
         "",
-        "Kikan ne sert plus ce rapport (écran et API) tant que le document d'origine n'est pas restauré, par exemple depuis "
-        "une sauvegarde. Le journal d'audit indique qui l'a lu au moment de la détection.",
-        f"Au plus une alerte par revue toutes les {int(ANTI_RAFALE.total_seconds() // 3600)} heures.",
+        tr("mails_exploitation.alerte_rapport.detail", langue),
+        tr("mails_exploitation.alerte_rapport.frequence", langue, heures=heures),
         "",
-        "Cet e-mail ne contient aucune donnée de salarié.",
+        tr("mails_exploitation.alerte_rapport.pied", langue),
     ])
     return sujet, corps
 
@@ -116,7 +121,8 @@ def signaler(session: Session, revue_id: int, acteur: str, detail: str | None = 
         journal_securise.erreur(log, "Alerte de rapport altere impossible a preparer (revue %s, %s)", revue_id,
                                 type(exc).__name__, exc=exc)
         return False
-    sujet, corps = message(revue_id, maintenant, mailer.public_url())
+    langue = langue_instance(session) if hasattr(session, "get") else LANGUE_DEFAUT
+    sujet, corps = message(revue_id, maintenant, mailer.public_url(), langue=langue)
     threading.Thread(target=_envoyer, args=(cfg, destinataires, sujet, corps, revue_id), daemon=True,
                      name="kikan-alerte-rapport").start()
     return True
