@@ -458,4 +458,17 @@ export default {
   "erreurs.code.salarie_compte_identifiant_interface_uniquement": "Email or Employee ID of an employee with a Kikan account: edit in the interface, not via the API",
   "erreurs.code.arrivee_statut_parcours_dedie": "This status cannot be changed here: departures and leavers follow their own workflow",
   "erreurs.code.postes_import_caracteres_invisibles": "Invisible or control characters are not allowed in the CSV",
+
+  // Server error codes - settings, appearance and operations (L16f)
+  "erreurs.code.element_deja_present": "This item already exists",
+  "erreurs.code.langue_inconnue": "Unknown language: fr or en",
+  "erreurs.code.modele_pdf_champ_trop_long": "PDF template field is too long",
+  "erreurs.code.charte_stockage_inaccessible": "Policy unavailable in storage",
+  "erreurs.code.charte_source_reservee_informatique": "The original file is restricted to an IT assistant (use /fichier for the normalised PDF)",
+  "erreurs.code.fichier_stockage_inaccessible": "File unavailable in storage",
+  "erreurs.code.charte_fichier_trop_volumineux": "File is too large",
+  "erreurs.code.fichier_base64_invalide": "Unreadable file (invalid base64)",
+  "erreurs.code.nom_fichier_requis": "Filename required",
+  "erreurs.code.charte_depot_impossible": "Cannot upload policy",
+  "erreurs.code.mail_destinataire_compte_requis": "Enter your account's email address (Accounts page): the test email is sent to this address",
 };

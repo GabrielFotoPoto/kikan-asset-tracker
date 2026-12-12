@@ -458,4 +458,17 @@ export default {
   "erreurs.code.salarie_compte_identifiant_interface_uniquement": "E-mail ou matricule d'un salarié qui a un compte Kikan : à modifier dans l'interface, pas par l'API",
   "erreurs.code.arrivee_statut_parcours_dedie": "Ce statut ne se change pas ici : le départ et la sortie suivent leur propre parcours",
   "erreurs.code.postes_import_caracteres_invisibles": "Caractères invisibles ou de contrôle refusés dans le CSV",
+
+  // Codes d'erreur serveur - paramétrage, apparence et exploitation (lot L16f)
+  "erreurs.code.element_deja_present": "Cet élément existe déjà",
+  "erreurs.code.langue_inconnue": "Langue inconnue : fr ou en",
+  "erreurs.code.modele_pdf_champ_trop_long": "Champ du modèle PDF trop long",
+  "erreurs.code.charte_stockage_inaccessible": "Charte inaccessible sur le stockage",
+  "erreurs.code.charte_source_reservee_informatique": "Le fichier d'origine est réservé à un assistant informatique (utilisez /fichier pour le PDF normalisé)",
+  "erreurs.code.fichier_stockage_inaccessible": "Fichier inaccessible sur le stockage",
+  "erreurs.code.charte_fichier_trop_volumineux": "Fichier trop volumineux",
+  "erreurs.code.fichier_base64_invalide": "Fichier illisible (base64 invalide)",
+  "erreurs.code.nom_fichier_requis": "Nom de fichier requis",
+  "erreurs.code.charte_depot_impossible": "Dépôt de la charte impossible",
+  "erreurs.code.mail_destinataire_compte_requis": "Renseignez l'e-mail de votre compte (page Comptes) : l'e-mail de test part à cette adresse",
 };
