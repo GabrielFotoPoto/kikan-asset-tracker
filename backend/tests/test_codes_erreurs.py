@@ -115,41 +115,43 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("comptes_entites_actions.py", 147),  # regles.AUTO_REVOCATION resolue, non enregistree
     ("comptes_entites_actions.py", 149),  # regles.DEJA_REVOQUE resolue, non enregistree
     ("comptes_entites_actions.py", 187),  # regles.DEJA_INACTIF resolue, non enregistree
-    ("confirmations.py", 863),  # variable non resolue
-    ("echeance_api.py", 53),  # attribut dynamique (ex. exc.motif)
+    # L16h5 (#539) : les entrees ci-dessous (fichiers hors des lots L16h1 a L16h4) ont ete revues une a une.
+    # Celles deja couvertes par un code existant (registre atteint via une fonction ou un attribut d'exception
+    # que l'AST ne traverse pas) le signalent ; les autres restent des messages reseau ou une valeur saisie,
+    # jamais enregistrables sans risquer de faire fuiter cette valeur dans le code.
+    ("confirmations.py", 863),  # dict MESSAGES[verdict.motif/code] : variable non resolue par l'AST
+    ("echeance_api.py", 53),  # exc.message (Refus de echeance_regles), deja couvert par codes/renouvellements.py
     ("exploitation_actions.py", 145),  # conversion str(...)
-    ("ldap_auth.py", 281),  # concatenation partielle (valeur dynamique)
-    ("lecture_minimisee.py", 46),  # variable non resolue
+    ("ldap_auth.py", 281),  # "..." + ", ".join(summary["manque"]) : liste dynamique, admin LDAP uniquement
+    ("lecture_minimisee.py", 46),  # message = parametre de la fonction, propre a chaque route appelante
     ("remise_api.py", 45),  # attribut dynamique (ex. exc.motif)
-    ("routers/assets.py", 121),  # variable non resolue
-    ("routers/entites.py", 58),  # variable non resolue
-    ("routers/entites.py", 93),  # variable non resolue
-    ("routers/glpi_admin.py", 82),  # variable non resolue
-    ("routers/glpi_admin.py", 124),  # conversion str(...)
-    ("routers/glpi_admin.py", 128),  # conversion str(...)
-    ("routers/glpi_admin.py", 183),  # SYNCHRO_GLPI_EN_COURS (depot_verrou.py) resolue, non enregistree
+    ("routers/assets.py", 121),  # regles_materiel.message_refus(data), deja couvert par codes/assets.py (3 messages)
+    ("routers/entites.py", 58),  # hierarchie_entites.motif_parent_invalide, deja couvert par codes/entites.py
+    ("routers/entites.py", 93),  # importer.refus_creation_entite, deja couvert par codes/commun.py (droits_insuffisants)
+    ("routers/glpi_admin.py", 82),  # glpi.url_problem -> netguard.probleme_hote, deja couvert par codes/commun.py
+    ("routers/glpi_admin.py", 124),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
+    ("routers/glpi_admin.py", 128),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
     ("routers/lifecycle.py", 113),  # attribut dynamique (ex. exc.motif)
     ("routers/lifecycle.py", 168),  # conversion str(...)
     ("routers/lifecycle.py", 261),  # attribut dynamique (ex. exc.motif)
     ("routers/lifecycle.py", 286),  # attribut dynamique (ex. exc.motif)
-    ("routers/mail_admin.py", 108),  # variable non resolue
-    ("routers/mail_admin.py", 135),  # conversion str(...)
+    ("routers/mail_admin.py", 108),  # netguard.probleme_hote, deja couvert par codes/commun.py (variable non tracee)
+    ("routers/mail_admin.py", 135),  # str(exc) MailError : detail reseau dynamique, admin informatique uniquement
     ("routers/postes.py", 110),  # variable non resolue
     ("routers/postes.py", 112),  # variable non resolue
     ("routers/postes.py", 113),  # variable non resolue
     ("routers/postes.py", 239),  # attribut dynamique (ex. exc.motif)
-    ("routers/renouvellements.py", 127),  # attribut dynamique (ex. exc.motif)
+    ("routers/renouvellements.py", 127),  # exc.message (Refus de echeance_regles), deja couvert par codes/renouvellements.py
     ("routers/sso.py", 422),  # concatenation partielle (valeur dynamique)
     ("routers/sso.py", 447),  # concatenation partielle (valeur dynamique)
-    ("routers/storage_admin.py", 181),  # DEPOT_EN_COURS (depot_verrou.py) resolue, non enregistree
-    ("routers/user_apps.py", 87),  # attribut dynamique (ex. exc.motif)
-    ("routers/user_apps.py", 100),  # attribut dynamique (ex. exc.motif)
-    ("routers/users.py", 55),  # conversion str(...)
-    ("scope.py", 149),  # expression non litterale
+    ("routers/user_apps.py", 87),  # exc.message (Refus de acces_regles), deja couvert par codes/user_apps.py
+    ("routers/user_apps.py", 100),  # exc.message (Refus de acces_regles), deja couvert par codes/user_apps.py
+    ("routers/users.py", 55),  # str(exc) PosteInvalide : message peut inclure la valeur saisie (code de poste)
+    ("scope.py", 149),  # expression ternaire (2 issues fixes), deja couvertes par codes/scope.py
     ("suppressions_api.py", 116),  # variable non resolue
     ("suppressions_api.py", 265),  # variable non resolue
-    ("tickets_securite_api.py", 160),  # conversion str(...)
-    ("tickets_securite_api.py", 224),  # conversion str(...)
+    ("tickets_securite_api.py", 160),  # str(exc.detail) : HTTPException re-levee, deja couverte a la source (tickets.py)
+    ("tickets_securite_api.py", 224),  # str(exc.detail) : HTTPException re-levee, deja couverte a la source (tickets.py)
 })
 
 

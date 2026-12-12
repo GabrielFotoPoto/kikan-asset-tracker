@@ -497,4 +497,10 @@ export default {
   "erreurs.code.webhook_envoi_desactive": "Event delivery is disabled",
   "erreurs.code.webhook_un_test_par_minute": "At most one test per minute",
   "erreurs.code.revue_rapport_indisponible": "Report temporarily unavailable",
+
+  // L16h5
+  "erreurs.code.glpi_synchro_en_cours": "A GLPI synchronisation is already in progress: try again shortly",
+  "erreurs.code.stockage_depot_en_cours": "A deposit to storage is already in progress: try again shortly",
+  "erreurs.code.serveur_adresse_non_autorisee": "Server address not allowed",
+  "erreurs.code.serveur_adresse_non_autorisee_dns": "Server address not allowed (the name points to a reserved address)",
 };

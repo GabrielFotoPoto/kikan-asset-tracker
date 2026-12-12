@@ -497,4 +497,10 @@ export default {
   "erreurs.code.webhook_envoi_desactive": "Envoi des événements désactivé",
   "erreurs.code.webhook_un_test_par_minute": "Un test par minute au plus",
   "erreurs.code.revue_rapport_indisponible": "Rapport momentanément indisponible",
+
+  // L16h5
+  "erreurs.code.glpi_synchro_en_cours": "Une synchronisation GLPI est déjà en cours : réessayez dans quelques instants",
+  "erreurs.code.stockage_depot_en_cours": "Un dépôt vers le stockage est déjà en cours : réessayez dans quelques instants",
+  "erreurs.code.serveur_adresse_non_autorisee": "Adresse de serveur non autorisée",
+  "erreurs.code.serveur_adresse_non_autorisee_dns": "Adresse de serveur non autorisée (le nom pointe vers une adresse réservée)",
 };
