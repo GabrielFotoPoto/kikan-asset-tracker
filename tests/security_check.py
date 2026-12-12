@@ -120,6 +120,8 @@ for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/ac
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
 show("POST /webhooks/test sans jeton -> 401", s == 401, f"HTTP {s}")
+s, _, _ = call("POST", "/assets/1/duplication", {"exemplaires": [{"numero_serie": "ZZTEST-DUP"}]})
+show("POST /assets/1/duplication sans jeton -> 401", s == 401, f"HTTP {s}")
 
 print("== 2. Jetons falsifies ==")
 now = datetime.datetime.now(datetime.timezone.utc)
@@ -177,6 +179,10 @@ for name, tok in (("lecture", lect), ("rh", rh)):
     for method, body in (("GET", None), ("PUT", {"periode_mois": 1, "periode_actuelle": 12})):
         s, _, _ = call(method, "/parametres/revue-acces", body, tok)
         show(f"{name}: {method} /parametres/revue-acces -> 404", s == 404, f"HTTP {s}")
+    # Duplication de materiel (#554) : hors role informatique, la route ne revele pas son existence (404, meme pour un id inconnu).
+    for _id_dup in (1, 999999999):
+        s, _, _ = call("POST", f"/assets/{_id_dup}/duplication", {"exemplaires": [{"numero_serie": "ZZTEST-DUP"}]}, tok)
+        show(f"{name}: POST /assets/{_id_dup}/duplication -> 404", s == 404, f"HTTP {s}")
     # Evenements sortants (webhooks) : meme regle, hors role informatique les routes ne revelent pas leur existence.
     for method, path in (("GET", "/webhooks/etat"), ("POST", "/webhooks/test")):
         s, _, _ = call(method, path, None, tok)
