@@ -1,3 +1,19 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """Lot L25a (correctif de revue) : un detail variable hostile (saut de ligne, retour chariot, tabulation,
 caracteres de controle, vide) doit quand meme recevoir son code, au niveau HTTP et du controle AST."""
 import ast
@@ -26,7 +42,7 @@ def test_sso_microsoft_injoignable_detail_hostile_garde_son_code(monkeypatch, v)
     statut, corps = _appeler(_app_admin("informatique"), "/auth/sso/admin/tester-config")
     assert statut == 502
     assert corps["code"] == "sso_microsoft_injoignable"
-    assert corps["detail"] == f"Microsoft injoignable ou configuration refusée (echange : {v})"
+    assert corps["detail"] == f"Microsoft injoignable ou configuration refus\u00e9e (echange : {v})"
 
 
 @pytest.mark.parametrize("v", HOSTILES_VIDES)
@@ -60,7 +76,7 @@ def test_ldap_hote_refuse_detail_hostile_garde_son_code(monkeypatch, v):
 
 @pytest.mark.parametrize("v", HOSTILES_VIDES)
 def test_motifs_ldap_et_sso_acceptent_tout_contenu(v):
-    e, g = "é", "è"
+    e, g = "\u00e9", "\u00e8"
     messages = {
         f"Hote LDAP refus{e} ({v}) : {v}": "ldap_hote_refuse",
         f"Annuaire LDAP injoignable ou refus{e} ({v})": "ldap_annuaire_injoignable",
