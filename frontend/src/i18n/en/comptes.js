@@ -208,7 +208,7 @@ export default {
   "comptes.form.date_arrivee": "Start date",
   "comptes.form.date_sortie": "Leave date",
   "comptes.form.materiel_souhaite": "Requested equipment",
-  "comptes.form.materiel_souhaite_aide": "Specify what the employee needs; choose a tier if offered. IT will select the exact hardware.",
+  "comptes.form.materiel_souhaite_aide": "Specify what the employee needs; choose a tier if offered. IT will select the exact equipment.",
   "comptes.form.gamme_aria": "Tier: {nom}",
   "comptes.form.gamme_non_precisee": "Tier: not specified",
 
