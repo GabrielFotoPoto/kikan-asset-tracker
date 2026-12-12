@@ -448,4 +448,14 @@ export default {
   "erreurs.code.ticket_transition_interdite": "Transition de statut interdite pour ce ticket",
   "erreurs.code.ticket_securite_transition_interdite": "Transition de niveau de sécurité interdite pour ce ticket",
   "erreurs.code.aucun_champ_a_modifier": "Aucun champ à modifier",
+
+  // Codes d'erreur serveur - arrivées et RH (lot L16c)
+  "erreurs.code.entite_perimetre_jeton_requise": "Une entité du périmètre du jeton est requise",
+  "erreurs.code.entite_hors_perimetre_jeton": "Entité hors périmètre du jeton",
+  "erreurs.code.id_externe_deja_utilise": "Identifiant externe déjà utilisé",
+  "erreurs.code.arrivee_nom_prenom_requis": "Le nom et le prénom ne peuvent pas être vides",
+  "erreurs.code.arrivee_homonyme_detecte": "Un salarié porte déjà ce nom et ce prénom : envoyer homonyme = creer pour créer une autre fiche, ou lier la fiche existante par PUT /v1/users/{id_externe}",
+  "erreurs.code.salarie_compte_identifiant_interface_uniquement": "E-mail ou matricule d'un salarié qui a un compte Kikan : à modifier dans l'interface, pas par l'API",
+  "erreurs.code.arrivee_statut_parcours_dedie": "Ce statut ne se change pas ici : le départ et la sortie suivent leur propre parcours",
+  "erreurs.code.postes_import_caracteres_invisibles": "Caractères invisibles ou de contrôle refusés dans le CSV",
 };

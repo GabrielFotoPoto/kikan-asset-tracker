@@ -448,4 +448,14 @@ export default {
   "erreurs.code.ticket_transition_interdite": "This status change is not allowed for this ticket",
   "erreurs.code.ticket_securite_transition_interdite": "This security level change is not allowed for this ticket",
   "erreurs.code.aucun_champ_a_modifier": "No fields to change",
+
+  // Server error codes - arrivals and HR (L16c)
+  "erreurs.code.entite_perimetre_jeton_requise": "An entity within the API token's scope is required",
+  "erreurs.code.entite_hors_perimetre_jeton": "Entity outside the API token's scope",
+  "erreurs.code.id_externe_deja_utilise": "External identifier already in use",
+  "erreurs.code.arrivee_nom_prenom_requis": "Last name and first name cannot be empty",
+  "erreurs.code.arrivee_homonyme_detecte": "An employee already has this first and last name: send homonyme = creer to create another record, or link the existing record with PUT /v1/users/{id_externe}",
+  "erreurs.code.salarie_compte_identifiant_interface_uniquement": "Email or Employee ID of an employee with a Kikan account: edit in the interface, not via the API",
+  "erreurs.code.arrivee_statut_parcours_dedie": "This status cannot be changed here: departures and leavers follow their own workflow",
+  "erreurs.code.postes_import_caracteres_invisibles": "Invisible or control characters are not allowed in the CSV",
 };
