@@ -280,9 +280,11 @@ def _situation_conservation(session: Session, item: dict) -> tuple[dict, dict, l
             ) from exc
         if msg == regles.BAISSE_A_L_ECRAN:
             raise arrivees.Refus(422, regles.BAISSE_A_L_ECRAN) from exc
-        if msg.startswith("Champ inconnu : "):
-            inconnus = msg.removeprefix("Champ inconnu : ")
-            raise arrivees.Refus(422, f"Champ inconnu : {inconnus}") from exc
+        inconnus = sorted(set(item) - set(regles.CHAMPS_CONSERVATION))
+        if inconnus:
+            noms_inconnus = ", ".join(inconnus)
+            if msg == f"Champ inconnu : {noms_inconnus}":
+                raise arrivees.Refus(422, f"Champ inconnu : {noms_inconnus}") from exc
         raise arrivees.Refus(422, _REFUS_DUREE) from exc
     return actuelles, nouvelles, champs
 

@@ -27,6 +27,7 @@ Verifie sans base ni frontend/ :
 import ast
 import asyncio
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -38,7 +39,15 @@ import pytest
 from fastapi import FastAPI, HTTPException, UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import charte, docx_convert, revues_rgpd_actions, revues_rgpd_actions_regles as rgpd_regles, suppressions_api
+from app import (
+    charte,
+    depot_verrou,
+    docx_convert,
+    revue_periode,
+    revues_rgpd_actions,
+    revues_rgpd_actions_regles as rgpd_regles,
+    suppressions_api,
+)
 from app.arrivees import Refus
 from app.codes_erreurs import code_pour_message
 from app.main import http_exception_handler
@@ -80,8 +89,17 @@ def _appeler_asgi(app: FastAPI, path: str, method: str = "GET") -> tuple[int, di
     return statut, json.loads(b"".join(morceaux).decode("utf-8"))
 
 
-def _extraire_messages_exception(chemin: Path, nom_exc: str, fonctions: set[str] | None = None) -> list[str]:
-    """Extrait tous les messages passes a `nom_exc(...)` dans un module (ou un sous-ensemble de fonctions)."""
+def _extraire_appels_exception(
+    chemin: Path,
+    nom_exc: str,
+    *,
+    fonctions: set[str] | None = None,
+    interpolations: dict[str, tuple[str, ...]] | None = None,
+) -> list[tuple[int | None, str]]:
+    """Extrait `(statut_source, message)` de tous les `nom_exc(...)` d'un module ou d'un sous-ensemble de fonctions.
+
+    Toute interpolation f-string doit etre declaree dans `interpolations` avec l'ensemble exact de ses valeurs possibles.
+    """
     arbre = ast.parse(chemin.read_text(encoding="utf-8"))
     constantes: dict[str, str] = {}
     for noeud in ast.iter_child_nodes(arbre):
@@ -89,20 +107,29 @@ def _extraire_messages_exception(chemin: Path, nom_exc: str, fonctions: set[str]
             if isinstance(noeud.value, ast.Constant) and isinstance(noeud.value.value, str):
                 constantes[noeud.targets[0].id] = noeud.value.value
 
-    def _resoudre(noeud: ast.AST) -> str:
+    def _resoudre(noeud: ast.AST) -> list[str]:
         if isinstance(noeud, ast.Constant) and isinstance(noeud.value, str):
-            return noeud.value
+            return [noeud.value]
         if isinstance(noeud, ast.Name) and noeud.id in constantes:
-            return constantes[noeud.id]
+            return [constantes[noeud.id]]
         if isinstance(noeud, ast.Attribute) and noeud.attr == "REVUE_LANCEMENT_EN_COURS":
-            return "Un lancement de revue est d\xe9j\xe0 en cours : r\xe9essayez dans quelques instants"
+            return [depot_verrou.REVUE_LANCEMENT_EN_COURS]
         if isinstance(noeud, ast.BinOp) and isinstance(noeud.op, ast.Add):
-            return _resoudre(noeud.left) + _resoudre(noeud.right)
+            return [g + d for g in _resoudre(noeud.left) for d in _resoudre(noeud.right)]
         if isinstance(noeud, ast.JoinedStr):
-            return "".join(
-                v.value if isinstance(v, ast.Constant) else "12"
-                for v in noeud.values
-            )
+            parties: list[tuple[str, ...]] = []
+            for v in noeud.values:
+                if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                    parties.append((v.value,))
+                elif isinstance(v, ast.FormattedValue):
+                    expr = ast.unparse(v.value)
+                    valeurs = (interpolations or {}).get(expr)
+                    if not valeurs:
+                        raise AssertionError(f"Interpolation non prevue dans {chemin.name}: {expr}")
+                    parties.append(valeurs)
+                else:
+                    raise AssertionError(f"Element JoinedStr non resolu dans {chemin.name}: {ast.dump(v)}")
+            return ["".join(comb) for comb in itertools.product(*parties)]
         raise AssertionError(f"Expression non resolue dans {chemin.name}: {ast.dump(noeud)}")
 
     racines = (
@@ -110,7 +137,7 @@ def _extraire_messages_exception(chemin: Path, nom_exc: str, fonctions: set[str]
         if fonctions is not None
         else [arbre]
     )
-    messages: list[str] = []
+    appels: list[tuple[int | None, str]] = []
     for racine in racines:
         for noeud in ast.walk(racine):
             if not isinstance(noeud, ast.Call):
@@ -119,19 +146,37 @@ def _extraire_messages_exception(chemin: Path, nom_exc: str, fonctions: set[str]
             nom = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else None)
             if nom != nom_exc:
                 continue
-            arg = noeud.args[1] if nom_exc == "HTTPException" else noeud.args[0]
-            messages.append(_resoudre(arg))
-    return messages
+            if nom_exc == "HTTPException":
+                kw = {k.arg: k.value for k in noeud.keywords}
+                statut_node = noeud.args[0] if len(noeud.args) >= 1 else kw.get("status_code")
+                detail_node = noeud.args[1] if len(noeud.args) >= 2 else kw.get("detail")
+                if not (isinstance(statut_node, ast.Constant) and isinstance(statut_node.value, int)):
+                    raise AssertionError(f"Statut HTTPException non resolu dans {chemin.name}: {ast.dump(noeud)}")
+                if detail_node is None:
+                    raise AssertionError(f"Detail HTTPException absent dans {chemin.name}: {ast.dump(noeud)}")
+                for msg in _resoudre(detail_node):
+                    appels.append((statut_node.value, msg))
+            else:
+                for msg in _resoudre(noeud.args[0]):
+                    appels.append((None, msg))
+    return appels
 
 
 def test_erreur_charte_couvre_tous_les_charte_error_et_echoue_ferme():
     """Tous les CharteError de charte.py et docx_convert.py conservent leur texte exact et ont un code."""
-    messages = (
-        _extraire_messages_exception(DOSSIER_APP / "charte.py", "CharteError")
-        + _extraire_messages_exception(DOSSIER_APP / "docx_convert.py", "CharteError")
+    appels = (
+        _extraire_appels_exception(
+            DOSSIER_APP / "charte.py",
+            "CharteError",
+            interpolations={
+                "MAX_PAGES": (str(charte.MAX_PAGES),),
+                "MAX_BYTES // 1024 // 1024": (str(charte.MAX_BYTES // 1024 // 1024),),
+            },
+        )
+        + _extraire_appels_exception(DOSSIER_APP / "docx_convert.py", "CharteError", interpolations={})
     )
-    assert messages
-    for msg in messages:
+    assert appels
+    for _, msg in appels:
         exc = policies_ui._erreur_charte(charte.CharteError(msg))
         assert exc.status_code == 400
         assert exc.detail == msg
@@ -145,22 +190,32 @@ def test_erreur_charte_couvre_tous_les_charte_error_et_echoue_ferme():
 
 
 def test_refus_revues_couvre_tous_les_http_exception_sources_et_echoue_ferme():
-    """Tous les HTTPException relayes par revues_rgpd_actions._refus conservent texte et statut (400 -> 409)."""
-    messages = (
-        _extraire_messages_exception(
+    """Tous les HTTPException relayes par revues_rgpd_actions._refus conservent texte et statut reel (400 -> 409)."""
+    periodes = tuple(str(p) for p in revue_periode.PERIODES_MOIS)
+    sources = (
+        _extraire_appels_exception(
             DOSSIER_APP / "revue_acces.py",
             "HTTPException",
             fonctions={"_creer_dans_session", "creer", "_retirer_dans_session"},
+            interpolations={},
         )
-        + _extraire_messages_exception(
+        + _extraire_appels_exception(
             DOSSIER_APP / "routers" / "revue_periode.py",
             "HTTPException",
             fonctions={"_application", "appliquer_periode", "appliquer_periode_application"},
+            interpolations={"actuelle": periodes},
         )
     )
-    assert messages
-    for msg in messages:
-        statut_source = 404 if "introuvable" in msg.lower() else (400 if "Aucun acc\xe8s actif" in msg else 409)
+    assert sources
+    assert {statut for statut, _ in sources} == {400, 404, 409}
+    for statut_source, msg in sources:
+        assert statut_source in {400, 404, 409}
+        if "introuvable" in msg.lower():
+            assert statut_source == 404
+        elif msg == revues_rgpd_actions._REFUS_AUCUN_ACCES_ACTIF:
+            assert statut_source == 400
+        else:
+            assert statut_source == 409
         refus = revues_rgpd_actions._refus(HTTPException(statut_source, msg))
         assert refus.code == (409 if statut_source in (400, 409) else statut_source)
         assert refus.message == msg
@@ -179,6 +234,7 @@ def test_situation_conservation_relaye_les_4_refus_et_echoue_ferme(monkeypatch):
 
     cas = [
         ({"champ_inconnu": 24}, "Champ inconnu : champ_inconnu", "rgpd_conservation_champ_inconnu"),
+        ({"champ_b": 1, "champ_a": 2}, "Champ inconnu : champ_a, champ_b", "rgpd_conservation_champ_inconnu"),
         ({"retention_audit_mois": 0}, rgpd_regles.AUDIT_ILLIMITE_A_L_ECRAN, "rgpd_audit_illimite_api_interdit"),
         ({"retention_audit_mois": 3}, rgpd_regles.AUDIT_BORNES_API, "rgpd_audit_retention_hors_bornes"),
         ({"mois": 6}, rgpd_regles.BAISSE_A_L_ECRAN, "rgpd_conservation_baisse_interdite"),
@@ -190,17 +246,24 @@ def test_situation_conservation_relaye_les_4_refus_et_echoue_ferme(monkeypatch):
         assert exc_info.value.message == attendu
         assert code_pour_message(exc_info.value.message) == code_attendu
 
-    # ValueError inattendu -> fermeture par defaut sans fuite.
-    monkeypatch.setattr(
-        revues_rgpd_actions.regles,
-        "conservation_demandee",
-        lambda _a, _d: (_ for _ in ()).throw(ValueError("detail interne secret")),
-    )
-    with pytest.raises(Refus) as exc_info:
-        revues_rgpd_actions._situation_conservation(None, {"mois": 24})
-    assert exc_info.value.code == 422
-    assert exc_info.value.message == "Dur\xe9e refus\xe9e"
-    assert code_pour_message(exc_info.value.message) == "rgpd_conservation_duree_refusee"
+    # ValueError inattendu (y compris avec prefixe "Champ inconnu : ") -> fermeture par defaut sans fuite.
+    for msg_interne, entree in (
+        ("detail interne secret", {"mois": 24}),
+        ("Champ inconnu : detail interne fictif", {"mois": 24}),
+        ("Champ inconnu : detail interne fictif", {"champ_inconnu": 24}),
+    ):
+        monkeypatch.setattr(
+            revues_rgpd_actions.regles,
+            "conservation_demandee",
+            lambda _a, _d, _m=msg_interne: (_ for _ in ()).throw(ValueError(_m)),
+        )
+        with pytest.raises(Refus) as exc_info:
+            revues_rgpd_actions._situation_conservation(None, entree)
+        assert exc_info.value.code == 422
+        assert exc_info.value.message == "Dur\xe9e refus\xe9e"
+        assert "fictif" not in exc_info.value.message
+        assert "secret" not in exc_info.value.message
+        assert code_pour_message(exc_info.value.message) == "rgpd_conservation_duree_refusee"
 
 
 def test_appliquer_conservation_relaye_stats_inferieure_et_echoue_ferme(monkeypatch):
