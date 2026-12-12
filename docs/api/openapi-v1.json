@@ -4359,6 +4359,48 @@
         "title": "DocumentsStockageOut",
         "type": "object"
       },
+      "DuplicationIn": {
+        "additionalProperties": false,
+        "properties": {
+          "copier_notes": {
+            "default": false,
+            "description": "Copier aussi les notes du modele (faux par defaut : RGPD)",
+            "title": "Copier Notes",
+            "type": "boolean"
+          },
+          "exemplaires": {
+            "description": "Un element par exemplaire a creer (1 a 50)",
+            "items": {
+              "$ref": "#/components/schemas/ExemplaireIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Exemplaires",
+            "type": "array"
+          }
+        },
+        "required": [
+          "exemplaires"
+        ],
+        "title": "DuplicationIn",
+        "type": "object"
+      },
+      "DuplicationOut": {
+        "properties": {
+          "crees": {
+            "items": {
+              "$ref": "#/components/schemas/ExemplaireCree"
+            },
+            "title": "Crees",
+            "type": "array"
+          }
+        },
+        "required": [
+          "crees"
+        ],
+        "title": "DuplicationOut",
+        "type": "object"
+      },
       "EcheanceApplicationOut": {
         "properties": {
           "acces_actifs": {
@@ -4761,6 +4803,29 @@
           "detail"
         ],
         "title": "Erreur",
+        "type": "object"
+      },
+      "ErreurLignes": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "lignes": {
+            "description": "Une entree par ligne refusee : ligne (depuis 1), champ, erreur",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Lignes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail",
+          "lignes"
+        ],
+        "title": "ErreurLignes",
         "type": "object"
       },
       "EtapeDepartOut": {
@@ -5319,6 +5384,72 @@
           "resolus"
         ],
         "title": "EvolutionTicketsOut",
+        "type": "object"
+      },
+      "ExemplaireCree": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "identifiant_interne": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifiant Interne"
+          },
+          "numero_serie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero Serie"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ExemplaireCree",
+        "type": "object"
+      },
+      "ExemplaireIn": {
+        "additionalProperties": false,
+        "properties": {
+          "identifiant_interne": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifiant Interne"
+          },
+          "numero_serie": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero Serie"
+          }
+        },
+        "title": "ExemplaireIn",
         "type": "object"
       },
       "ExportIn": {
@@ -14158,7 +14289,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.41.0"
+    "version": "1.42.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -22448,6 +22579,156 @@
           "api-v1"
         ],
         "x-kikan-droit": "fiche_materiel_lecture"
+      }
+    },
+    "/v1/materiel/{asset_id}/duplication": {
+      "post": {
+        "description": "Copie type, marque, modele, date d'achat, fin de garantie et entite du materiel modele ; les exemplaires arrivent en stock. Jamais copies : numero de serie, identifiant interne (a fournir par exemplaire : l'un des deux au moins), identifiant externe, echeance de renouvellement, affectation, historique, tickets. Les notes ne sont copiees que si copier_notes est vrai. Une seule transaction : une ligne invalide (champ vide, valeur deja utilisee ou saisie deux fois) refuse tout. Jeton outil seulement.",
+        "operationId": "dupliquer_materiel_v1_v1_materiel__asset_id__duplication_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Asset Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : la duplication est reservee aux jetons outil (creer le materiel par PUT /v1/assets/{id_externe} avec ?dry_run=true puis validation humaine)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Materiel modele sans type, ou valeur prise au meme instant par une autre requete"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErreurLignes"
+                }
+              }
+            },
+            "description": "Donnees invalides, ou lignes refusees (corps : detail et lignes[{ligne, champ, erreur}]) : rien n'est cree tant qu'une ligne est invalide"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Dupliquer un materiel en 1 a 50 exemplaires (tout ou rien)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "assets_ecriture"
       }
     },
     "/v1/me": {
