@@ -18,9 +18,12 @@
 """Codes d'erreur du connecteur GLPI (issue #539, lot L17)."""
 
 CODES: dict[str, str] = {
+    "Adresse invalide : http(s)://serveur attendu": "glpi_adresse_invalide",
     "Correspondance de champ invalide": "glpi_correspondance_champ_invalide",
     "Entité Kikan inconnue": "glpi_entite_kikan_inconnue",
+    "HTTPS est exige en production (les jetons ne doivent pas circuler en clair)": "glpi_https_exige_production",
     "L'adresse du serveur GLPI est requise pour activer le connecteur": "glpi_adresse_requise_activation",
+    "L'adresse ne doit contenir ni identifiants ni paramètres": "glpi_adresse_identifiants_parametres_interdits",
     "Le connecteur GLPI n'est pas activé (Paramétrage, Intégrations)": "glpi_connecteur_desactive",
     "Nom de type invalide": "glpi_nom_type_invalide",
     "Renseignez l'adresse du serveur GLPI": "glpi_adresse_requise",

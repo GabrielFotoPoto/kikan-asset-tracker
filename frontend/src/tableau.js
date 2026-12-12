@@ -20,7 +20,7 @@
 // Tri et pagination des listes, cote navigateur. Fonctions pures : elles se testent sans navigateur
 // (node --test frontend/src/tableau.test.js).
 
-import { parLocale } from "./i18n.js";
+import { parLocale, t, tn } from "./i18n.js";
 
 export const TAILLES = [10, 20, 50];
 export const TAILLE_DEFAUT = 20;
@@ -97,6 +97,12 @@ export function pagesAffichees(page, pages) {
     out.push(n);
   });
   return out;
+}
+
+export function libelleTotalPagination(total, objet, objetPluriel) {
+  const singulier = objet ?? t("cadre.pagination.resultat.one");
+  const pluriel = objetPluriel ?? (objet ? `${objet}s` : t("cadre.pagination.resultat.other"));
+  return tn("cadre.pagination.sur", Number(total) || 0, { objet: singulier, objetPluriel: pluriel });
 }
 
 // Selection multiple d'identifiants (Set immuable) : bascule un element, coche/decoche une liste, teste si une liste est toute cochee.

@@ -17,30 +17,30 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { compter } from "../format.js";
-import { TAILLES, pagesAffichees } from "../tableau.js";
+import { t } from "../i18n.js";
+import { TAILLES, libelleTotalPagination, pagesAffichees } from "../tableau.js";
 import Bouton from "./charte/Bouton.jsx";
 
 // Barre de pagination d'une liste : plage affichee, nombre de lignes par page, precedent / numeros / suivant.
 // `pag` vient de paginer() (tableau.js) ; la page courante et la taille sont gardees par la page, dans l'adresse.
-export default function Pagination({ pag, taille, onPage, onTaille, objet = "résultat", objetPluriel }) {
+export default function Pagination({ pag, taille, onPage, onTaille, objet, objetPluriel }) {
   if (pag.total === 0) return null;
   return (
     <div className="pagination">
       <p className="muted" role="status">
-        <strong>{pag.de}-{pag.a}</strong> sur {compter(pag.total, objet, objetPluriel)}
+        <strong>{pag.de}-{pag.a}</strong> {libelleTotalPagination(pag.total, objet, objetPluriel)}
       </p>
-      <label className="pagination-taille">Lignes par page
+      <label className="pagination-taille">{t("cadre.pagination.lignes_par_page")}
         <select className="k-saisie" value={taille} onChange={(e) => onTaille(Number(e.target.value))}>
-          {TAILLES.map((t) => <option key={t} value={t}>{t}</option>)}
+          {TAILLES.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
       </label>
       {pag.pages > 1 && (
-        <nav aria-label="Pagination">
+        <nav aria-label={t("cadre.pagination.navigation")}>
           <ul>
             <li>
               <Bouton petit disabled={pag.page <= 1} onClick={() => onPage(pag.page - 1)}>
-                <span aria-hidden="true">{"‹"}</span>Précédent
+                <span aria-hidden="true">{"‹"}</span>{t("cadre.pagination.precedent")}
               </Bouton>
             </li>
             {pagesAffichees(pag.page, pag.pages).map((n, i) => (
@@ -49,13 +49,13 @@ export default function Pagination({ pag, taille, onPage, onTaille, objet = "ré
                   ? <span className="pagination-trou" aria-hidden="true">{n}</span>
                   : (
                     <Bouton petit aria-current={n === pag.page ? "page" : undefined}
-                            aria-label={`Page ${n}`} onClick={() => onPage(n)}>{n}</Bouton>
+                            aria-label={t("cadre.pagination.page", { n })} onClick={() => onPage(n)}>{n}</Bouton>
                   )}
               </li>
             ))}
             <li>
               <Bouton petit disabled={pag.page >= pag.pages} onClick={() => onPage(pag.page + 1)}>
-                Suivant<span aria-hidden="true">{"›"}</span>
+                {t("cadre.pagination.suivant")}<span aria-hidden="true">{"›"}</span>
               </Bouton>
             </li>
           </ul>
