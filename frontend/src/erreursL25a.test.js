@@ -53,7 +53,7 @@ test("L25a : en anglais, message traduit suivi du detail technique (hote, erreur
   for (const [detail, code, attendu] of CAS) {
     const texte = errorText(ex(detail, code));
     assert.equal(texte, attendu, code);
-    assert.doesNotMatch(texte, /[–—]/);
+    assert.doesNotMatch(texte, /[\u2013\u2014]/);
   }
 });
 
