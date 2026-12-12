@@ -85,35 +85,16 @@ EXCEPTIONS_LDAP_SSO_DYNAMIQUES: frozenset[str] = frozenset({
 # Un nom par ligne (lot L16b2) : moins de conflits de fusion entre les 5 lots paralleles qui retirent chacun
 # leurs fichiers.
 FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset({
-    "arrivees.py",
-    "besoins_api.py",
-    "remise_api.py",
-    "remise_service.py",
-    "comptes_entites_actions.py",
-    "postes_api.py",
-    "suppressions_api.py",
-    "revues_rgpd_actions.py",
-    "revue_acces.py",
-    "tickets.py",
-    "tickets_securite_api.py",
-    "attachments.py",
-    "routers/assignments.py",
-    "routers/besoins.py",
-    "parametrage_service.py",
-    "connecteurs_actions.py",
-    "apparence_chartes_api.py",
-    "exploitation_actions.py",
-    "routers/parametres.py",
-    "routers/policies.py",
-    "routers/webhooks_api.py",
-    "rules.py",
-    "auth.py",
-    "routers/integrations.py",
-    "routers/import_data.py",
-    "routers/applications.py",
-    "routers/previsions.py",
+    # L16c : postes_api.py et remise_service.py couverts par MOTIFS pour partie seulement, messages restants
+    # non resolus statiquement ou non enregistres (voir rapport de la PR L16b2)
+    "remise_service.py", "postes_api.py",
+    # L16d : revues_rgpd_actions.py et revue_acces.py, idem
+    "revues_rgpd_actions.py", "revue_acces.py",
+    "routers/assignments.py", "routers/besoins.py",
+    "parametrage_service.py", "connecteurs_actions.py", "apparence_chartes_api.py",
+    "routers/parametres.py", "routers/policies.py",
+    "routers/integrations.py", "routers/import_data.py", "routers/previsions.py",
     "routers/revue_periode.py",
-    "routers/revues.py",
 })
 
 # Messages hors /v1 reveles par la resolution etendue du lot L16b2 (constantes importees d'un autre module,
@@ -121,10 +102,25 @@ FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset({
 # (aucun nouveau fichier de registre) : visibles nominativement plutot qu'ignores silencieusement. A traiter par
 # un futur lot (enregistrement ou resolution complementaire), signales fichier:ligne dans la PR de ce lot.
 MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
+    # Lots L16c a L16f (#539) : messages reveles par le suivi etendu de L16b2 (module.CONSTANTE, concatenation,
+    # str(...), attribut dynamique) sur des fichiers deja retires de FICHIERS_EN_ATTENTE_SUIVI_REFUS. A traiter
+    # par un futur lot (enregistrement ou resolution complementaire).
+    ("arrivees.py", 114),  # integration.HORS_REFERENTIEL + "service" resolue, non enregistree
+    ("arrivees.py", 129),  # integration.HORS_REFERENTIEL + "code_poste" resolue, non enregistree
+    ("arrivees.py", 136),  # expression non litterale
+    ("arrivees.py", 143),  # conversion str(...)
+    ("arrivees.py", 153),  # conversion str(...)
+    ("besoins_api.py", 102),  # conversion str(...)
+    ("comptes_entites_actions.py", 57),  # conversion str(...)
+    ("comptes_entites_actions.py", 147),  # regles.AUTO_REVOCATION resolue, non enregistree
+    ("comptes_entites_actions.py", 149),  # regles.DEJA_REVOQUE resolue, non enregistree
+    ("comptes_entites_actions.py", 187),  # regles.DEJA_INACTIF resolue, non enregistree
     ("confirmations.py", 863),  # variable non resolue
     ("echeance_api.py", 53),  # attribut dynamique (ex. exc.motif)
+    ("exploitation_actions.py", 145),  # conversion str(...)
     ("ldap_auth.py", 281),  # concatenation partielle (valeur dynamique)
     ("lecture_minimisee.py", 46),  # variable non resolue
+    ("remise_api.py", 45),  # attribut dynamique (ex. exc.motif)
     ("routers/assets.py", 121),  # variable non resolue
     ("routers/entites.py", 58),  # variable non resolue
     ("routers/entites.py", 93),  # variable non resolue
@@ -150,6 +146,10 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/user_apps.py", 100),  # attribut dynamique (ex. exc.motif)
     ("routers/users.py", 55),  # conversion str(...)
     ("scope.py", 149),  # expression non litterale
+    ("suppressions_api.py", 116),  # variable non resolue
+    ("suppressions_api.py", 265),  # variable non resolue
+    ("tickets_securite_api.py", 160),  # conversion str(...)
+    ("tickets_securite_api.py", 224),  # conversion str(...)
 })
 
 
