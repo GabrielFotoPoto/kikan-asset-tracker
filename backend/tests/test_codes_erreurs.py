@@ -105,15 +105,12 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     # Celles deja couvertes par un code existant (registre atteint via une fonction ou un attribut d'exception
     # que l'AST ne traverse pas) le signalent ; les autres restent des messages reseau ou une valeur saisie,
     # jamais enregistrables sans risquer de faire fuiter cette valeur dans le code.
-    ("confirmations.py", 863),  # dict MESSAGES[verdict.motif/code] : variable non resolue par l'AST (fichier sensible, non suivi par M2 dans ce lot)
     ("lecture_minimisee.py", 46),  # message = parametre de la fonction, propre a chaque route appelante
     ("postes_api.py", 57),  # L24a : relais PosteConflit (messages dynamiques avec code/libelle/compteur de postes.py et postes_demandes.py, couverts par codes/postes.py)
     ("postes_api.py", 60),  # L24a : relais PosteInvalide/RefusPrevu/ValueError (messages dynamiques avec champ/taille/erreur de lecture, couverts par codes/postes.py)
-    ("routers/assets.py", 121),  # regles_materiel.message_refus(data), deja couvert par codes/assets.py (3 messages)
     ("routers/assignments.py", 111),  # L24a : relais Refus de remise_service.creer_remise (messages dynamiques avec id/identifiant, verifies par l'AST a la source)
     ("routers/assignments.py", 265),  # L24a : relais SignatureImageError (9 messages de signature_image.py, prouves au registre par test AST dans test_l17a_relais_rh.py)
     ("routers/assignments.py", 476),  # L24a : relais SignatureImageError (9 messages de signature_image.py, prouves au registre par test AST dans test_l17a_relais_rh.py)
-    ("routers/entites.py", 58),  # hierarchie_entites.motif_parent_invalide : corrige en L25d1 (M2) - un retour est f"Entite parente inconnue : {code_parent}" (valeur saisie), donc non entierement prouvable ; pas le "deja couvert" estime par le cadrage precedent
     ("routers/glpi_admin.py", 82),  # glpi.url_problem -> _url_syntax_problem/netguard.probleme_hote : M2 (L25d1) revele que les 3 messages de _url_syntax_problem ne sont pas encore enregistres ; a enregistrer dans un lot L25d2/d3 (aucun code ajoute dans ce lot)
     ("routers/glpi_admin.py", 124),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
     ("routers/glpi_admin.py", 128),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
@@ -146,10 +143,7 @@ CATEGORIES_VALIDES: frozenset[str] = frozenset({
     "valeur_saisie", "reseau_tiers", "parametre_fonction", "concatenation_interne", "relais_non_suivi",
 })
 CATEGORIES_EN_ATTENTE: dict[tuple[str, int], str] = {
-    ("confirmations.py", 863): "relais_non_suivi",
     ("lecture_minimisee.py", 46): "parametre_fonction",
-    ("routers/assets.py", 121): "concatenation_interne",
-    ("routers/entites.py", 58): "valeur_saisie",
     ("routers/glpi_admin.py", 82): "relais_non_suivi",
     ("routers/glpi_admin.py", 124): "reseau_tiers",
     ("routers/glpi_admin.py", 128): "reseau_tiers",
