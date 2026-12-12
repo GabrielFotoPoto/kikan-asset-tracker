@@ -16,8 +16,13 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Codes d'erreur des previsions de renouvellement (routers/previsions.py, issue #539, lot L16)."""
+import re
 
 CODES: dict[str, str] = {
     "La date de début est postérieure à la date de fin": "date_debut_apres_fin",
     "La période ne peut pas dépasser 60 mois": "previsions_periode_trop_longue",
 }
+
+MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^La période ne peut pas dépasser \d+ mois$"), "previsions_periode_trop_longue"),
+)

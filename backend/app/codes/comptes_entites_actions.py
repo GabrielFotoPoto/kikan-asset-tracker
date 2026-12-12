@@ -22,4 +22,11 @@ CODES: dict[str, str] = {
     "Compte introuvable": "compte_introuvable",
     "Entité introuvable": "entite_introuvable",
     "situation modifiee": "confirmation_situation_modifiee",
+    # L16h1 : revocation de jeton et desactivation de compte (comptes_entites_regles)
+    (
+        "Un jeton ne se révoque pas lui-même par l'API : la révocation terminerait la délégation qui porte la "
+        "confirmation. Révoquez-le à l'écran Intégrations, ou terminez la délégation."
+    ): "jeton_auto_revocation_interdite",
+    "Jeton déjà révoqué": "jeton_deja_revoque",
+    "Compte déjà désactivé": "compte_deja_desactive",
 }

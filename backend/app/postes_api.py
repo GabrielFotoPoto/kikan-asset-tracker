@@ -202,7 +202,7 @@ def _verifier_csv_sans_invisibles(texte: str) -> None:
     for numero, ligne in enumerate(postes.decouper_lignes_csv(sans_bom), start=1):
         for caractere in ligne:
             if caractere != "\t" and cr.invisible(caractere):
-                raise arrivees.Refus(422, f"{CSV_CARACTERES_INTERDITS} : ligne {numero}, caractère U+{ord(caractere):04X}")
+                raise arrivees.Refus(422, f"Caractères invisibles ou de contrôle refusés dans le CSV : ligne {numero}, caractère U+{ord(caractere):04X}")
 
 
 def preparer_csv_import(fichier: str | None, contenu: str | None) -> tuple[str, dict]:

@@ -30,6 +30,7 @@ CODES: dict[str, str] = {
     "Le rapport stocké ne correspond plus à son empreinte : document altéré": "revue_rapport_integrite_compromise",
     "Ligne de revue introuvable": "revue_ligne_introuvable",
     "Revue introuvable": "revue_introuvable",
+    "Un lancement de revue est déjà en cours : réessayez dans quelques instants": "revue_lancement_en_cours",
     "Une revue est déjà en cours : clôturez-la avant d'en lancer une autre.": "revue_deja_en_cours",
 }
 
