@@ -21,9 +21,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { heure, secondesRestantes } from "../confirmations.js";
 import {
-  AVERTISSEMENT_ECRAN, DUREE_DELEGATION_MIN, MESSAGE_AUCUN_ASSISTANT, MESSAGE_INDISPONIBLE, PROCHE_SECONDES,
-  RELECTURE_DELEGATIONS_MS, choixApresRelecture, creerGardeLectures, finsAuRechargement, limiteeParLaSession, messageFin, partRestante, phraseSeuil, rapprocher, seuilFranchi, tempsRestant,
+  DUREE_DELEGATION_MIN, MESSAGE_AUCUN_ASSISTANT, MESSAGE_INDISPONIBLE, PROCHE_SECONDES,
+  RELECTURE_DELEGATIONS_MS, avertissementEcran, choixApresRelecture, creerGardeLectures, finsAuRechargement, limiteeParLaSession, messageFin, partRestante, phraseSeuil, rapprocher, seuilFranchi, tempsRestant,
 } from "../delegation.js";
+import { t, tn } from "../i18n.js";
+import { Donnee } from "../donnee.js";
 import Bouton from "./charte/Bouton.jsx";
 
 // Bloc "Votre assistant" de la page "A valider" (issue #486, option A) : confier la conversation a un assistant, voir le code
@@ -242,11 +244,11 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
   const copier = async () => {
     try {
       await navigator.clipboard.writeText(code.valeur);
-      setStatutCopie("Code copié. Collez-le dans votre assistant.");
+      setStatutCopie(t("parcours.delegation.copie_ok"));
     } catch {
       champCode.current?.focus();
       champCode.current?.select();
-      setStatutCopie("La copie automatique n'a pas abouti : le code est sélectionné, faites Ctrl+C.");
+      setStatutCopie(t("parcours.delegation.copie_echec"));
     }
   };
 
@@ -284,36 +286,34 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
 
   return (
     <section className="card k-deleg" aria-labelledby="deleg-titre">
-      <h2 id="deleg-titre">Votre assistant</h2>
+      <h2 id="deleg-titre">{t("parcours.delegation.titre")}</h2>
       {erreurLecture && <p className="k-encadre danger" role="alert">{erreurLecture}</p>}
       {erreurAssistants && <p className="k-encadre danger" role="alert">{erreurAssistants}</p>}
       <p className="visually-hidden" role="status" id="deleg-annonce">{annonce}</p>
 
       {code && (
         <div className="k-pile k-deleg-code" role="group" aria-labelledby="deleg-code-titre">
-          <h3 id="deleg-code-titre">Votre code de délégation pour « {code.nom} »</h3>
-          <Message ton="attention" titre={AVERTISSEMENT_ECRAN} role="note">
-            Ce code donne la main à l'assistant pendant {DUREE_DELEGATION_MIN} minutes au plus. Il n'est affiché <strong>qu'une seule fois</strong> :
-            si vous fermez ou rechargez la page, il disparaît et vous devrez en générer un autre.
+          <h3 id="deleg-code-titre">{t("parcours.delegation.code_titre", { nom: code.nom })}</h3>
+          <Message ton="attention" titre={avertissementEcran()} role="note">
+            {t("parcours.delegation.code_avertissement_1", { minutes: DUREE_DELEGATION_MIN })}<strong>{t("parcours.delegation.code_avertissement_une_fois")}</strong>{t("parcours.delegation.code_avertissement_2")}
           </Message>
-          <label htmlFor="deleg-code" className="visually-hidden">Code de délégation (à coller dans votre assistant)</label>
+          <label htmlFor="deleg-code" className="visually-hidden">{t("parcours.delegation.code_label")}</label>
           <textarea id="deleg-code" ref={champCode} className="k-deleg-champ" rows={2} readOnly spellCheck={false}
             autoComplete="off" value={code.valeur} />
           <ol className="k-liste-puces">
-            <li>Copiez le code.</li>
-            <li>Collez-le dans le champ « Code de délégation » de votre assistant.</li>
-            <li>Revenez ici : les demandes de l'assistant arrivent plus bas, vous les validez d'un clic.</li>
+            <li>{t("parcours.delegation.etape_copier")}</li>
+            <li>{t("parcours.delegation.etape_coller")}</li>
+            <li>{t("parcours.delegation.etape_revenir")}</li>
           </ol>
           <div className="k-rangee">
-            <Bouton variante="principal" onClick={copier}>Copier le code</Bouton>
-            <Bouton onClick={masquer}>Masquer le code</Bouton>
+            <Bouton variante="principal" onClick={copier}>{t("parcours.delegation.copier")}</Bouton>
+            <Bouton onClick={masquer}>{t("parcours.delegation.masquer")}</Bouton>
           </div>
           <p className="visually-hidden" role="status">{statutCopie}</p>
           {statutCopie && <p className="k-aide" aria-hidden="true">{statutCopie}</p>}
           <p className="k-aide">
-            Le code expire avec la délégation, à <strong>{heureMinute(code.expireLe)}</strong>
-            {code.session ? " (fin de votre session)" : ` (dans ${DUREE_DELEGATION_MIN} minutes)`}. Ni l'adresse de la page, ni le
-            stockage du navigateur, ni un journal ne le contiennent : Kikan n'en garde que l'empreinte.
+            {t("parcours.delegation.code_expire_1")}<strong>{heureMinute(code.expireLe)}</strong>
+            {code.session ? t("parcours.delegation.code_expire_session") : t("parcours.delegation.code_expire_dans", { minutes: DUREE_DELEGATION_MIN })}{t("parcours.delegation.code_expire_2")}
           </p>
         </div>
       )}
@@ -321,9 +321,9 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
       <div role="status">
         {codeMasque && !code && (
           <>
-            <h3 ref={titreMasque} tabIndex={-1}>Code masqué</h3>
-            <Message ton="ok" titre="Le code n'est plus affiché.">
-              Il a été effacé de la page. Pour en obtenir un autre, confiez de nouveau la conversation : l'ancien code cessera de fonctionner.
+            <h3 ref={titreMasque} tabIndex={-1}>{t("parcours.delegation.code_masque_titre")}</h3>
+            <Message ton="ok" titre={t("parcours.delegation.code_masque_msg_titre")}>
+              {t("parcours.delegation.code_masque_msg_texte")}
             </Message>
           </>
         )}
@@ -335,46 +335,45 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
         const titreId = `deleg-${d.id}`;
         return (
           <article key={d.id} className="k-pile k-deleg-active" aria-labelledby={titreId}>
-            <h3 id={titreId}>{d.assistant.nom} <span className="k-badge ok">Délégation active</span></h3>
+            <h3 id={titreId}><Donnee>{d.assistant.nom}</Donnee> <span className="k-badge ok">{t("parcours.delegation.badge_active")}</span></h3>
             <dl className="k-deleg-faits">
-              <dt>Agit pour vous jusqu'à</dt><dd><strong>{heureMinute(d.expire_le)}</strong></dd>
-              <dt>Temps restant</dt>
+              <dt>{t("parcours.delegation.agit_jusqua")}</dt><dd><strong>{heureMinute(d.expire_le)}</strong></dd>
+              <dt>{t("parcours.delegation.temps_restant")}</dt>
               <dd>
                 <span className={proche ? "k-deleg-reste proche" : "k-deleg-reste"} role="timer"
-                  aria-label={`Temps restant avant la fin de la délégation de ${d.assistant.nom}`}>{tempsRestant(restantes)}</span>
+                  aria-label={t("parcours.delegation.temps_restant_aria", { nom: d.assistant.nom })}>{tempsRestant(restantes)}</span>
               </dd>
             </dl>
             <progress className={proche ? "k-deleg-barre proche" : "k-deleg-barre"} max={100} value={partRestante(restantes)}
               aria-hidden="true" />
             {proche && (
-              <Message ton="attention" titre="Moins de 5 minutes.">
-                La délégation se termine bientôt ; les demandes non validées seront annulées. Pour continuer, confiez de nouveau la
-                conversation (nouveau code).
+              <Message ton="attention" titre={t("parcours.delegation.proche_titre")}>
+                {t("parcours.delegation.proche_texte")}
               </Message>
             )}
             {enAttente > 0 && (
               <p className="k-aide">
-                {enAttente === 1 ? "1 demande en attente de votre clic" : `${enAttente} demandes en attente de votre clic`} dans la liste ci-dessous.
+                {tn("parcours.delegation.attente", enAttente)}{t("parcours.delegation.attente_suite")}
               </p>
             )}
             {finEnAttente === d.id ? (
               <div role="alertdialog" aria-labelledby={`${titreId}-fin-t`} aria-describedby={`${titreId}-fin-d`}>
-                <Message ton="danger" titre="Mettre fin à la délégation ?" id={`${titreId}-fin`}>
+                <Message ton="danger" titre={t("parcours.delegation.fin_titre")} id={`${titreId}-fin`}>
                   <span id={`${titreId}-fin-d`}>
-                    L'assistant ne pourra plus rien lire pour vous et les demandes qu'il a préparées, en attente de votre clic, seront annulées.
+                    {t("parcours.delegation.fin_texte")}
                   </span>
                 </Message>
-                <span id={`${titreId}-fin-t`} className="visually-hidden">Mettre fin à la délégation ?</span>
+                <span id={`${titreId}-fin-t`} className="visually-hidden">{t("parcours.delegation.fin_titre")}</span>
                 <div className="k-rangee">
-                  <Bouton variante="danger" ref={boutonConfirmerFin} onClick={() => confirmerFin(d)}>Oui, mettre fin</Bouton>
-                  <Bouton onClick={() => garder(d.id)}>Garder la délégation</Bouton>
+                  <Bouton variante="danger" ref={boutonConfirmerFin} onClick={() => confirmerFin(d)}>{t("parcours.delegation.fin_oui")}</Bouton>
+                  <Bouton onClick={() => garder(d.id)}>{t("parcours.delegation.fin_garder")}</Bouton>
                 </div>
                 {erreurFin && <p className="k-encadre danger" role="alert">{erreurFin}</p>}
               </div>
             ) : (
               <div className="k-rangee">
                 <Bouton variante="danger-discret" ref={(el) => { if (el) boutonsFin.current.set(d.id, el); }}
-                  onClick={() => { setErreurFin(null); setFinEnAttente(d.id); }}>Mettre fin</Bouton>
+                  onClick={() => { setErreurFin(null); setFinEnAttente(d.id); }}>{t("parcours.delegation.fin_bouton")}</Bouton>
               </div>
             )}
           </article>
@@ -387,7 +386,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
           return (
             <div key={f.cle}>
               <h3 ref={(el) => { if (el) titresFin.current.set(f.cle, el); }} tabIndex={-1}>
-                {f.genre === "coupee" ? "La délégation a été coupée" : "La délégation a pris fin"}
+                {f.genre === "coupee" ? t("parcours.delegation.fin_coupee_h3") : t("parcours.delegation.fin_prise_h3")}
               </h3>
               <Message ton={m.attention ? "attention" : ""} titre={m.titre}>{m.texte}</Message>
             </div>
@@ -397,18 +396,18 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
 
       {etape === "choix" && (
         <form className="k-pile" onSubmit={generer} aria-labelledby="deleg-choix-titre">
-          <h3 id="deleg-choix-titre">Confier la conversation</h3>
+          <h3 id="deleg-choix-titre">{t("parcours.delegation.confier_titre")}</h3>
           {(assistants || []).length > 0 && (
             <fieldset className="k-deleg-groupe">
-              <legend>Choisissez l'assistant</legend>
+              <legend>{t("parcours.delegation.choisir_legend")}</legend>
               {(assistants || []).map((a, i) => (
                 <div className="k-deleg-choix" key={a.id}>
                   <input type="radio" name="assistant" id={`deleg-a${a.id}`} checked={choix === a.id}
                     ref={i === 0 ? premierChoix : undefined} onChange={() => setChoix(a.id)} aria-describedby="deleg-droits" />
-                  <label htmlFor={`deleg-a${a.id}`}>{a.nom}</label>
+                  <label htmlFor={`deleg-a${a.id}`}><Donnee>{a.nom}</Donnee></label>
                 </div>
               ))}
-              <p className="k-aide" id="deleg-droits">L'assistant agit avec vos droits, jamais plus.</p>
+              <p className="k-aide" id="deleg-droits">{t("parcours.delegation.droits_aide")}</p>
             </fieldset>
           )}
           {aucunAssistant && <Message titre={MESSAGE_AUCUN_ASSISTANT.titre}>{MESSAGE_AUCUN_ASSISTANT.texte}</Message>}
@@ -418,19 +417,18 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
             </p>
           )}
           {erreurOuverture && <p className="k-encadre danger" role="alert">{erreurOuverture}</p>}
-          <Message titre="Avant de continuer">
-            Durée : <strong>{DUREE_DELEGATION_MIN} minutes au plus</strong>, et jamais au-delà de votre session. La délégation s'arrête à votre
-            déconnexion. Si cet assistant avait déjà une délégation ouverte, elle prend fin et son ancien code ne marche plus.
+          <Message titre={t("parcours.delegation.avant_continuer_titre")}>
+            {t("parcours.delegation.avant_continuer_1")}<strong>{t("parcours.delegation.avant_continuer_duree", { minutes: DUREE_DELEGATION_MIN })}</strong>{t("parcours.delegation.avant_continuer_2")}
           </Message>
           <div className="k-rangee">
-            {!aucunAssistant && <Bouton type="submit" variante="principal" disabled={envoi || choix === null}>Générer le code</Bouton>}
-            <Bouton onClick={() => setEtape("repos")}>Annuler</Bouton>
+            {!aucunAssistant && <Bouton type="submit" variante="principal" disabled={envoi || choix === null}>{t("parcours.delegation.generer")}</Bouton>}
+            <Bouton onClick={() => setEtape("repos")}>{t("parcours.delegation.annuler")}</Bouton>
           </div>
         </form>
       )}
 
       {etape === "repos" && !code && actives.length === 0 && fins.length === 0 && !codeMasque && delegations !== null && !aucunAssistant && (
-        <p>Aucun assistant n'agit pour vous en ce moment.</p>
+        <p>{t("parcours.delegation.repos_vide")}</p>
       )}
       {etape === "repos" && aucunAssistant && actives.length === 0 && !code && (
         <Message titre={MESSAGE_AUCUN_ASSISTANT.titre}>{MESSAGE_AUCUN_ASSISTANT.texte}</Message>
@@ -438,11 +436,10 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
       {etape === "repos" && !code && !aucunAssistant && assistants !== null && (
         <>
           <p className="k-aide">
-            Vous confiez votre conversation à un assistant pour {DUREE_DELEGATION_MIN} minutes au plus. Il lit et prépare avec vos droits,
-            jamais plus ; chaque écriture attend votre clic ici.
+            {t("parcours.delegation.repos_aide", { minutes: DUREE_DELEGATION_MIN })}
           </p>
           <div className="k-rangee">
-            <Bouton variante="principal" onClick={ouvrirChoix}>{fins.length > 0 ? "Confier de nouveau" : "Confier à un assistant"}</Bouton>
+            <Bouton variante="principal" onClick={ouvrirChoix}>{fins.length > 0 ? t("parcours.delegation.confier_de_nouveau") : t("parcours.delegation.confier")}</Bouton>
           </div>
         </>
       )}

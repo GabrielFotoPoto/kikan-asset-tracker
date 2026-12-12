@@ -43,6 +43,9 @@ ID_EXTERNE_PRIS = "Identifiant externe déjà utilisé"
 HOMONYME = ("Un salarié porte déjà ce nom et ce prénom : envoyer homonyme = creer pour créer une autre fiche, ou lier la "
             "fiche existante par PUT /v1/users/{id_externe}")
 NOM_REQUIS = "Le nom et le prénom ne peuvent pas être vides"
+MATRICULE_DEJA_UTILISE = "Matricule déjà utilisé"
+EMAIL_DEJA_UTILISE = "E-mail déjà utilisé"
+ACRONYME_INVALIDE = "L'acronyme doit comporter exactement 3 lettres"
 STATUT_FIGE = "Ce statut ne se change pas ici : le départ et la sortie suivent leur propre parcours"
 # Un compte (SSO, LDAP, portail) est rattache a la fiche par son e-mail ou son matricule, recopies a chaque connexion :
 # les changer par machine pourrait rattacher la fiche a une autre identite. Reserve a l'interface.
@@ -133,14 +136,16 @@ def _poste(session: Session, valeur: str | None, strict: bool, actuel: str | Non
 def _deja_pris(session: Session, champ: str, valeur: str | None, sauf: int | None = None) -> None:
     """Unicite du matricule et de l'e-mail dans tout Kikan : meme message que la fiche soit dans le perimetre ou non."""
     if integration.identifiant_pris(session, champ, valeur, sauf=sauf):
-        raise Refus(409, integration.DEJA_UTILISE[champ])
+        if champ == "matricule":
+            raise Refus(409, MATRICULE_DEJA_UTILISE)
+        raise Refus(409, EMAIL_DEJA_UTILISE)
 
 
 def _acronyme(valeur: str | None, prenom: str, nom: str) -> str:
     try:
         return normaliser_acronyme(valeur) or acronyme_defaut(prenom, nom)
     except ValueError as exc:
-        raise Refus(422, str(exc)) from exc
+        raise Refus(422, ACRONYME_INVALIDE) from exc
 
 
 def _valider_besoins(session: Session, besoins: list[dict]) -> None:
@@ -148,9 +153,12 @@ def _valider_besoins(session: Session, besoins: list[dict]) -> None:
     for besoin in besoins:
         try:
             categorie = besoins_service.categorie_active(session, besoin["categorie"])
+        except besoins_service.BesoinInvalide as exc:
+            raise Refus(422, besoins_service.CATEGORIE_INCONNUE) from exc
+        try:
             besoins_service.gamme_de(session, categorie, besoin.get("gamme"))
         except besoins_service.BesoinInvalide as exc:
-            raise Refus(422, str(exc)) from exc
+            raise Refus(422, besoins_service.GAMME_INCONNUE) from exc
 
 
 def creer_arrivee(session: Session, systeme: str, scope: Scope, item: dict, *, strict: bool, acteur: str) -> dict:

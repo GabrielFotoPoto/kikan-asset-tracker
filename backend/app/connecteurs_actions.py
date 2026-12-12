@@ -47,6 +47,7 @@ from .models import Account, ImportLot, Setting
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE, SUPPRIME
 from .routers import glpi_admin, import_data, sso as sso_ui, webhooks_api
+from .routers.webhooks_api import ENVOI_DESACTIVE, UN_TEST_PAR_MINUTE
 from .depot_verrou import VERROU_SYNCHRO_GLPI, verrou_unique   # meme verrou que l'ecran GLPI
 
 log = logging.getLogger("kikan.connecteurs_actions")
@@ -75,12 +76,9 @@ def _verrouiller(session: Session, genre: str) -> None:
                      .order_by(Setting.key).with_for_update()).all()
 
 
-def _refus_ecran(exc: HTTPException, message_neutre: str) -> arrivees.Refus:
-    """Refus d'une fonction de l'ecran avec un message neutre : son texte peut citer un serveur, une adresse ou le contenu
-    du fichier. Seules les limites de taille gardent le leur. 400 -> 422, 409 -> 409, 413 -> 413, autre -> 502."""
-    if exc.status_code == 413:
-        return arrivees.Refus(413, str(exc.detail))
-    return arrivees.Refus({400: 422, 409: 409}.get(exc.status_code, 502), message_neutre)
+def _statut_refus_ecran(exc: HTTPException) -> int:
+    """Conversion neutre des statuts d'une fonction de l'ecran : 400 -> 422, 409 -> 409, autre -> 502."""
+    return {400: 422, 409: 409}.get(exc.status_code, 502)
 
 
 # --- Import d'un fichier ---
@@ -105,7 +103,9 @@ def _importer(session: Session, item: dict, scope, account: Account, *, simulati
         return import_data._importer(item["kind"], _fichier(item), simulation, bool(item.get("strict")), attendu, session,
                                      account, scope, acteur=acteur, confirme_par=confirme_par, commit=simulation)
     except HTTPException as exc:
-        raise _refus_ecran(exc, FICHIER_REFUSE) from exc
+        if exc.status_code == 413:
+            raise arrivees.Refus(413, f"Trop de lignes (maximum {import_data.MAX_IMPORT_ROWS})") from exc
+        raise arrivees.Refus(_statut_refus_ecran(exc), FICHIER_REFUSE) from exc
 
 
 def _preparer_import(session, item, scope, account, acteur) -> dict:
@@ -171,12 +171,30 @@ def _situation_reglages_glpi(session, valeurs: dict) -> tuple[dict, dict, list[s
     return config, nouveaux, champs
 
 
+GLPI_URL_REQUISE = "L'adresse du serveur GLPI est requise pour activer le connecteur"
+GLPI_TYPE_CONFLIT = "Un type ne peut pas être à la fois ordinateur et téléphone"
+GLPI_TYPE_INVALIDE = "Nom de type invalide"
+GLPI_ENTITE_INCONNUE = "Entité Kikan inconnue"
+GLPI_CHAMP_INVALIDE = "Correspondance de champ invalide"
+
+
 def _appliquer_reglages_glpi(session, config: dict, nouveaux: dict) -> None:
     donnees = glpi_admin.GlpiConfigIn(url=config["url"], verifier_cert=config["verifier_cert"], **nouveaux)
     try:
         glpi_admin.appliquer_config(session, donnees, verifier_url=False)
     except HTTPException as exc:
-        raise arrivees.Refus(409, str(exc.detail)) from exc
+        detail = str(exc.detail)
+        if detail == GLPI_URL_REQUISE:
+            raise arrivees.Refus(409, GLPI_URL_REQUISE) from exc
+        if detail == GLPI_TYPE_CONFLIT:
+            raise arrivees.Refus(409, GLPI_TYPE_CONFLIT) from exc
+        if detail == GLPI_TYPE_INVALIDE:
+            raise arrivees.Refus(409, GLPI_TYPE_INVALIDE) from exc
+        if detail == GLPI_ENTITE_INCONNUE:
+            raise arrivees.Refus(409, GLPI_ENTITE_INCONNUE) from exc
+        if detail == GLPI_CHAMP_INVALIDE:
+            raise arrivees.Refus(409, GLPI_CHAMP_INVALIDE) from exc
+        raise arrivees.Refus(409, GLPI_INJOIGNABLE) from exc
 
 
 def _preparer_reglages_glpi(session, item) -> dict:
@@ -203,7 +221,7 @@ def lire_glpi(session: Session):
     try:
         return glpi_admin.lire_glpi(session)
     except HTTPException as exc:
-        raise _refus_ecran(exc, GLPI_INJOIGNABLE) from exc
+        raise arrivees.Refus(_statut_refus_ecran(exc), GLPI_INJOIGNABLE) from exc
 
 
 def _etats_import(session, selection: dict) -> dict:
@@ -268,10 +286,10 @@ def _situation_essai(session, genre) -> dict:
     if genre == regles.WEBHOOKS_TEST:
         etat = webhooks_api.etat_expediteur()   # jamais l'URL, son chemin ni le secret
         if etat["etat"] in ("desactive", "configuration_refusee"):
-            raise arrivees.Refus(409, webhooks_api.ENVOI_DESACTIVE)
+            raise arrivees.Refus(409, ENVOI_DESACTIVE)
         reste = webhooks_api.creneau_test_restant()   # meme limite que l'ecran : un test par minute
         if reste > 0:
-            raise arrivees.Refus(429, webhooks_api.UN_TEST_PAR_MINUTE, headers=webhooks_api.entete_retry_after(reste))
+            raise arrivees.Refus(429, UN_TEST_PAR_MINUTE, headers=webhooks_api.entete_retry_after(reste))
         return {c: etat[c] for c in ("actif", "etat", "hote", "evenements")}
     if not sso.configured():
         raise arrivees.Refus(409, "Configuration Microsoft 365 incomplète : à compléter dans l'environnement")
