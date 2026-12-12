@@ -117,7 +117,8 @@ REGLES_LLM = (
     "globale, jeton assistant sous validation humaine) : demandes `GET /v1/parametres/postes/demandes` (`parametrage_lecture`), "
     "accepter/refuser (`postes_validation`, jamais sa propre demande), creer/modifier/importer CSV (`parametrage_ecriture`), "
     "changer le code (`postes_code_ecriture`, mise a jour en cascade des salaries).",
-    "Apparence, modele PDF et chartes : `GET /v1/branding` et `/branding/icone` (tout jeton) ; icone et modele PDF "
+    "Apparence, modele PDF et chartes : `GET /v1/branding` (icone et langue de l'instance) et `/branding/icone` (tout jeton) ; "
+    "icone, langue (`PUT /v1/parametres/langue`, fr ou en) et modele PDF "
     "(`/v1/parametres/icone`, `/v1/parametres/pdf*`, droits `parametrage_*`, portee globale) ; chartes `GET /v1/chartes`, "
     "`/fichier`, `/source` (`chartes_lecture`, lecture tracee), `POST /v1/chartes` et `/archiver` (`chartes_ecriture`). "
     "Ecritures : informatique, jeton assistant sous validation humaine.",

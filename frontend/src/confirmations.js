@@ -53,7 +53,7 @@ const OPERATIONS_BOUTONS = new Set([
   "salarie_suppression.supprimer", "salaries_suppression_lot.supprimer",
   "materiel_suppression.supprimer", "materiel_suppression_lot.supprimer", "materiel_reforme_lot.reformer",
   "piece_jointe_suppression.supprimer", "entite_modification.modifier",
-  "jeton_revocation.revoquer", "compte_desactivation.desactiver",
+  "jeton_revocation.revoquer", "compte_desactivation.desactiver", "langue_modification.modifier",
 ]);
 
 export function libelleBouton(operation) {

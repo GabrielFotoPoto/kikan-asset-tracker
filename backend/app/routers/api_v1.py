@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.43.0"
+API_V1_VERSION = "1.44.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -3300,6 +3300,7 @@ def importer_postes_v1(request: Request, data: PosteImportIn, dry_run: bool = Fa
 
 class BrandingOut(BaseModel):
     icone: str | None = Field(description="Empreinte courte SHA-256 de l'icone ou null si aucune icone definie")
+    langue: Literal["fr", "en"] = Field(description="Langue de l'instance (interface et mails) : fr par defaut")
 
 
 class ImageParametreIn(BaseModel):
@@ -3315,6 +3316,18 @@ class ImageParametreOut(BaseModel):
     hauteur: int
     octets: int
     sha256: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class LangueParametreIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    langue: Literal["fr", "en"] = Field(description="Langue de toute l'instance : fr (defaut) ou en (en-GB)")
+
+
+class LangueParametreOut(BaseModel):
+    simulation: bool
+    resultat: str
+    langue: Literal["fr", "en"]
     confirmation: ConfirmationProposeeOut | None = None
 
 
@@ -3422,6 +3435,27 @@ def definir_icone_v1(request: Request, data: ImageParametreIn, dry_run: bool = F
                    "sha256": resultat["sha256"], "image": data.image}
         reponse["confirmation"] = _proposer(session, auth, "icone_modification", contenu, resultats.MODIFIE, None,
                                             resultat["etat"])
+    return reponse
+
+
+@router.put("/parametres/langue", response_model=LangueParametreOut, response_model_exclude_unset=True,
+            summary="Definir la langue de l'instance (fr ou en : interface et mails ; PDF et chartes restent en francais)",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Langue hors liste (fr, en)", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def definir_langue_v1(request: Request, data: LangueParametreIn, dry_run: bool = False,
+                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: apparence_chartes_api.definir_langue(
+        session, auth.scope, data.langue, profil=profil, acteur=auth.actor), dry_run)
+    audit(auth.actor, "api_langue_modification_simulation" if dry_run else "api_langue_modification",
+          target="parametres/langue", ip=client_ip(request), detail=resultat["resultat"] + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "langue": resultat["langue"]}
+    if auth.assistant and resultat["resultat"] == resultats.MODIFIE:
+        reponse["confirmation"] = _proposer(session, auth, "langue_modification", {"langue": resultat["langue"]},
+                                            resultats.MODIFIE, None, resultat["etat"])
     return reponse
 
 

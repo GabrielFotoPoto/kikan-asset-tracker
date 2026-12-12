@@ -116,6 +116,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/parametres/postes/import"): "postes_import",
                 ("PUT", "/v1/parametres/icone"): "icone_modification",
                 ("DELETE", "/v1/parametres/icone"): "icone_suppression",
+                ("PUT", "/v1/parametres/langue"): "langue_modification",
                 ("PUT", "/v1/parametres/pdf"): "pdf_modele",
                 ("POST", "/v1/parametres/pdf/logo"): "pdf_logo_modification",
                 ("DELETE", "/v1/parametres/pdf/logo"): "pdf_logo_suppression",
@@ -175,6 +176,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "poste_creation": "parametrage_ecriture", "poste_modification": "parametrage_ecriture",
                   "poste_code": "postes_code_ecriture", "postes_import": "parametrage_ecriture",
                   "icone_modification": "parametrage_ecriture", "icone_suppression": "parametrage_suppression",
+                  "langue_modification": "parametrage_ecriture",
                   "pdf_modele": "parametrage_ecriture", "pdf_logo_modification": "parametrage_ecriture",
                   "pdf_logo_suppression": "parametrage_suppression",
                   "charte_depot": "chartes_ecriture", "charte_archivage": "chartes_ecriture",
@@ -188,7 +190,8 @@ GENRES_REMISE = ("remises", "non_restitutions")
 GENRES_ACCES = ("acces", "retraits_acces")
 GENRES_POSTES = ("poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification",
                  "poste_code", "postes_import")
-GENRES_APPARENCE_CHARTES = ("icone_modification", "icone_suppression", "pdf_modele", "pdf_logo_modification",
+GENRES_APPARENCE_CHARTES = ("icone_modification", "icone_suppression", "langue_modification", "pdf_modele",
+                            "pdf_logo_modification",
                             "pdf_logo_suppression", "charte_depot", "charte_archivage")
 GENRES_TICKETS_SECURITE = ("ticket_securite_niveau", "ticket_securite_dossier")
 GENRES_EXPLOITATION = exploitation.GENRES
@@ -258,6 +261,7 @@ OPERATIONS = {
     "postes_import.importer": "Import CSV de postes (création seulement)",
     "icone_modification.modifier": "Modification de l'icône de l'application",
     "icone_suppression.supprimer": "Suppression de l'icône de l'application",
+    "langue_modification.modifier": "Modification de la langue de l'instance (interface et mails)",
     "pdf_modele.modifier": "Modification du modèle PDF des accusés",
     "pdf_logo_modification.modifier": "Modification du logo du modèle PDF",
     "pdf_logo_suppression.supprimer": "Suppression du logo du modèle PDF",
@@ -351,6 +355,7 @@ CHAMPS = {
     "icone_modification": (("largeur", "Largeur (px)"), ("hauteur", "Hauteur (px)"), ("octets", "Taille (octets)"),
                            ("sha256", "Empreinte SHA-256")),
     "icone_suppression": (("sha256_precedent", "Empreinte actuelle"),),
+    "langue_modification": (("langue", "Langue de l'instance"),),
     "pdf_modele": (("organisation", "Organisation"), ("mentions", "Mentions légales"), ("pied", "Pied de page"),
                    ("inclure_acces", "Inclure les accès applicatifs")),
     "pdf_logo_modification": (("largeur", "Largeur (px)"), ("hauteur", "Hauteur (px)"), ("octets", "Taille (octets)"),
@@ -488,6 +493,7 @@ _OPERATIONS_FIXES = {
     "postes_import": "postes_import.importer",
     "icone_modification": "icone_modification.modifier",
     "icone_suppression": "icone_suppression.supprimer",
+    "langue_modification": "langue_modification.modifier",
     "pdf_modele": "pdf_modele.modifier",
     "pdf_logo_modification": "pdf_logo_modification.modifier",
     "pdf_logo_suppression": "pdf_logo_suppression.supprimer",
@@ -539,6 +545,7 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "poste_creation": "poste_creation", "poste_modification": "poste",
                 "poste_code": "poste", "postes_import": "postes_import",
                 "icone_modification": "parametres_icone", "icone_suppression": "parametres_icone",
+                "langue_modification": "parametres_langue",
                 "pdf_modele": "parametres_pdf", "pdf_logo_modification": "parametres_pdf_logo",
                 "pdf_logo_suppression": "parametres_pdf_logo",
                 "charte_depot": "charte_depot", "charte_archivage": "charte",
@@ -563,6 +570,7 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
                "poste_creation": "api_poste_creation", "poste_modification": "api_poste_modification",
                "poste_code": "api_poste_code_change", "postes_import": "api_postes_import",
                "icone_modification": "api_icone_modification", "icone_suppression": "api_icone_suppression",
+               "langue_modification": "api_langue_modification",
                "pdf_modele": "api_pdf_modele", "pdf_logo_modification": "api_pdf_logo_modification",
                "pdf_logo_suppression": "api_pdf_logo_suppression",
                "charte_depot": "api_charte_depot", "charte_archivage": "api_charte_archivage",
@@ -623,6 +631,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"postes/import/{contenu['empreinte'][:16]}"
     if genre in ("icone_modification", "icone_suppression"):
         return "parametres/icone"
+    if genre == "langue_modification":
+        return "parametres/langue"
     if genre == "pdf_modele":
         return "parametres/pdf"
     if genre in ("pdf_logo_modification", "pdf_logo_suppression"):

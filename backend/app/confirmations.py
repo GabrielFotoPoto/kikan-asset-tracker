@@ -77,7 +77,8 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "cout_remplacement": "cout", "cout_suppression": "cout",
          "poste_demande_acceptation": "poste", "poste_demande_refus": "poste_demande",
          "poste_creation": "poste", "poste_modification": "poste", "poste_code": "poste", "postes_import": "poste",
-         "icone_modification": "parametre", "icone_suppression": "parametre", "pdf_modele": "parametre",
+         "icone_modification": "parametre", "icone_suppression": "parametre", "langue_modification": "parametre",
+         "pdf_modele": "parametre",
          "pdf_logo_modification": "parametre", "pdf_logo_suppression": "parametre",
          "charte_depot": "charte", "charte_archivage": "charte",
          "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket",
@@ -96,7 +97,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "cout_remplacement": CoutRemplacement, "cout_suppression": CoutRemplacement,
           "poste_demande_acceptation": PosteDemande, "poste_demande_refus": PosteDemande,
           "poste_creation": Poste, "poste_modification": Poste, "poste_code": Poste, "postes_import": None,
-          "icone_modification": None, "icone_suppression": None, "pdf_modele": None,
+          "icone_modification": None, "icone_suppression": None, "langue_modification": None, "pdf_modele": None,
           "pdf_logo_modification": None, "pdf_logo_suppression": None,
           "charte_depot": Policy, "charte_archivage": Policy,
           "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket,
@@ -416,6 +417,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "postes_import": {},
           "icone_modification": {},
           "icone_suppression": {},
+          "langue_modification": {},
           "pdf_modele": {"organisation": 120, "pied": 300},
           "pdf_logo_modification": {},
           "pdf_logo_suppression": {},
@@ -945,7 +947,7 @@ def _nettoyer_refs_stockees(session: Session) -> None:
 
 def _ecrire_apparence_chartes(session: Session, genre: str, contenu: dict, portee, account: Account, profil: str,
                               acteur: str, *, etat_attendu: str | None = None) -> dict:
-    from .routers.api_v1 import CharteDepotIn, ImageParametreIn, ModelePdfIn
+    from .routers.api_v1 import CharteDepotIn, ImageParametreIn, LangueParametreIn, ModelePdfIn
 
     if genre == "icone_modification":
         item = ImageParametreIn.model_validate({"image": contenu.get("image")}).model_dump()
@@ -953,6 +955,10 @@ def _ecrire_apparence_chartes(session: Session, genre: str, contenu: dict, porte
                                                    ecrire_audit=True)
     if genre == "icone_suppression":
         return apparence_chartes_api.supprimer_icone(session, portee, profil=profil, acteur=acteur, ecrire_audit=True)
+    if genre == "langue_modification":
+        item = LangueParametreIn.model_validate({"langue": contenu.get("langue")}).model_dump()
+        return apparence_chartes_api.definir_langue(session, portee, item["langue"], profil=profil, acteur=acteur,
+                                                    ecrire_audit=True)
     if genre == "pdf_modele":
         item = ModelePdfIn.model_validate({c: contenu.get(c) for c in ModelePdfIn.model_fields}).model_dump()
         return apparence_chartes_api.modifier_modele_pdf(session, portee, item, profil=profil, acteur=acteur,
