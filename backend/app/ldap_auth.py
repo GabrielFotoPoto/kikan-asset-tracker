@@ -278,7 +278,7 @@ def test_connection() -> dict:
     """Teste la connexion de service (bind + lecture base DN) sans jamais exposer le secret."""
     summary = config_summary()
     if not summary["configure"]:
-        raise HTTPException(409, "Configuration LDAP incomplète : " + ", ".join(summary["manque"]))
+        raise HTTPException(409, f"Configuration LDAP incomplète : {', '.join(summary['manque'])}")
     hosts = _validate_hosts(summary["hosts"], expose_detail=True)
     base_dn = _base_dn()
     last_err = "injoignable"

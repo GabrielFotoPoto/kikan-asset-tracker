@@ -17,6 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { suffixeDetailTechnique } from "./erreursDetail.js";
 import { nomServi } from "./fichiers.js";
 import { DICTIONNAIRES, LANGUE_DEFAUT, langueActive, t } from "./i18n.js";
 import { marquerSessionExpiree } from "./sessionChrono.js";
@@ -223,7 +224,8 @@ export function errorText(ex) {
   if (!corps || typeof corps !== "object") return t("erreurs.validation.generique");
   const d = corps.detail;
   if (typeof d === "string") {
-    return texteParCode(corps.code) ?? d;
+    const traduit = texteParCode(corps.code);
+    return traduit === null ? d : traduit + suffixeDetailTechnique(corps.code, d);
   }
   if (!Array.isArray(d)) return t("erreurs.validation.generique");
   const phrases = [];

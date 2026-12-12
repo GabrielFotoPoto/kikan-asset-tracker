@@ -63,12 +63,7 @@ FICHIERS_EN_ATTENTE_LOTS: dict[str, str] = {
 # jamais saisis par un utilisateur final, jamais dans le registre (lot L16b, #539).
 # Exemption par squelette de message (lot L16b2) plutot que par numero de ligne (fragile face aux 5 lots
 # paralleles qui modifient ces memes fichiers) : "{}" represente chaque valeur dynamique de la f-string.
-EXCEPTIONS_LDAP_SSO_DYNAMIQUES: frozenset[str] = frozenset({
-    "Hote LDAP refus\xe9 ({}) : {}",
-    "Annuaire LDAP injoignable ou refus\xe9 ({})",
-    "Microsoft injoignable ou configuration refus\xe9e ({} : {})",
-    "Test impossible ({})",
-})
+EXCEPTIONS_LDAP_SSO_DYNAMIQUES: frozenset[str] = frozenset()
 
 # Fichiers ou le test etendu (suivi de Refus/RefusDeRole et f-strings, lot L16b) trouve des trous : 146 messages
 # repartis sur 29 fichiers, trop pour une seule PR lisible. Decoupage propose (lots suivants de l'issue #539) :
@@ -111,7 +106,6 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     # que l'AST ne traverse pas) le signalent ; les autres restent des messages reseau ou une valeur saisie,
     # jamais enregistrables sans risquer de faire fuiter cette valeur dans le code.
     ("confirmations.py", 863),  # dict MESSAGES[verdict.motif/code] : variable non resolue par l'AST (fichier sensible, non suivi par M2 dans ce lot)
-    ("ldap_auth.py", 281),  # "..." + ", ".join(summary["manque"]) : liste dynamique, admin LDAP uniquement
     ("lecture_minimisee.py", 46),  # message = parametre de la fonction, propre a chaque route appelante
     ("postes_api.py", 57),  # L24a : relais PosteConflit (messages dynamiques avec code/libelle/compteur de postes.py et postes_demandes.py, couverts par codes/postes.py)
     ("postes_api.py", 60),  # L24a : relais PosteInvalide/RefusPrevu/ValueError (messages dynamiques avec champ/taille/erreur de lecture, couverts par codes/postes.py)
@@ -129,8 +123,6 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/postes.py", 112),  # variable non resolue
     ("routers/postes.py", 113),  # variable non resolue
     ("routers/postes.py", 239),  # attribut dynamique (ex. exc.motif)
-    ("routers/sso.py", 422),  # concatenation partielle (valeur dynamique)
-    ("routers/sso.py", 447),  # concatenation partielle (valeur dynamique)
     ("routers/users.py", 55),  # str(exc) PosteInvalide : message peut inclure la valeur saisie (code de poste)
 })
 
@@ -161,7 +153,6 @@ CATEGORIES_VALIDES: frozenset[str] = frozenset({
 })
 CATEGORIES_EN_ATTENTE: dict[tuple[str, int], str] = {
     ("confirmations.py", 863): "relais_non_suivi",
-    ("ldap_auth.py", 281): "concatenation_interne",
     ("lecture_minimisee.py", 46): "parametre_fonction",
     ("routers/assets.py", 121): "concatenation_interne",
     ("routers/entites.py", 58): "valeur_saisie",
@@ -174,8 +165,6 @@ CATEGORIES_EN_ATTENTE: dict[tuple[str, int], str] = {
     ("routers/postes.py", 112): "relais_non_suivi",
     ("routers/postes.py", 113): "relais_non_suivi",
     ("routers/postes.py", 239): "relais_non_suivi",
-    ("routers/sso.py", 422): "concatenation_interne",
-    ("routers/sso.py", 447): "concatenation_interne",
     ("routers/users.py", 55): "valeur_saisie",
 }
 

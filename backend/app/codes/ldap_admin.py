@@ -16,8 +16,17 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Codes d'erreur de l'administration LDAP (issue #539, lot L15)."""
+import re
 
 CODES: dict[str, str] = {
     "Attribut de correspondance invalide (mail, userPrincipalName ou sAMAccountName)": "ldap_attribut_invalide",
     "Activation impossible : configuration LDAP incomplète dans l'environnement": "ldap_configuration_incomplete",
 }
+
+# Messages dynamiques reserves aux administrateurs informatique (lot L25a) : le code est statique, la valeur
+# (hote, erreur, noms de variables) reste dans le detail francais et n'entre jamais dans le code.
+MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"Hote LDAP refusé \(.*\) : .*", re.DOTALL), "ldap_hote_refuse"),
+    (re.compile(r"Annuaire LDAP injoignable ou refusé \(.*\)", re.DOTALL), "ldap_annuaire_injoignable"),
+    (re.compile(r"Configuration LDAP incomplète : .*", re.DOTALL), "ldap_configuration_incomplete_champs"),
+)

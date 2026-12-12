@@ -419,7 +419,7 @@ def admin_settings(data: Reglages, session: Session = Depends(get_session),
 def admin_test_config():
     """Verifie que la decouverte et les cles de signature de Microsoft sont joignables avec cette configuration."""
     if not sso.configured():
-        raise HTTPException(409, "Configuration incomplète : " + ", ".join(sso.config_summary()["manque"] or ["autorite"]))
+        raise HTTPException(409, f"Configuration incomplète : {', '.join(sso.config_summary()['manque'] or ['autorite'])}")
     try:
         sso.reset_caches()
         doc = sso.discovery(force=True)
@@ -444,7 +444,7 @@ def admin_test_start(response: Response, admin: Account = Depends(require_roles(
 def admin_activate(session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     blockers = sso_policy.activation_blockers(session, admin.username)
     if blockers:
-        raise HTTPException(409, "Activation impossible : " + " ; ".join(blockers))
+        raise HTTPException(409, f"Activation impossible : {' ; '.join(blockers)}")
     appsettings.put(session, sso_policy.KEYS["actif"], "1")
     session.commit()
     audit(admin.username, "sso_active")
