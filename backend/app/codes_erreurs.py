@@ -152,6 +152,7 @@ NOMS_EXCEPTIONS_A_MESSAGE = frozenset({"HTTPException", "Refus", "RefusDeRole"})
 
 _ECHANTILLONS_FSTRING: tuple[str, ...] = ("0", "x")
 _MAX_CHAMPS_FSTRING_COMBINES = 4
+_PROFONDEUR_MAX_SUIVI_RETOURS = 6
 
 
 class OccurrenceMessage(NamedTuple):
@@ -163,6 +164,7 @@ class OccurrenceMessage(NamedTuple):
     est_fstring_non_couverte: bool
     raison_non_resolu: str | None
     squelette_fstring: str | None
+    relais_couvert: bool = False
 
 
 def _alias_modules_importes(arbre: ast.AST, fichier: Path) -> dict[str, Path]:
@@ -301,46 +303,257 @@ def _raison_non_resolu(noeud: ast.AST) -> str:
     return "expression non litterale"
 
 
+def _alias_fonctions_importees(arbre: ast.AST, fichier: Path) -> dict[str, Path]:
+    """Associe chaque alias local de `from .module import fonction [as alias]` au fichier .py qui definit la
+    fonction. Limite assumee (aucune occurrence actuelle ne la viole) : la fonction garde son nom d'origine dans
+    le fichier cible, meme si elle est importee sous un alias local different."""
+    alias: dict[str, Path] = {}
+    for noeud in ast.iter_child_nodes(arbre):
+        if not isinstance(noeud, ast.ImportFrom) or noeud.module is None or not noeud.level:
+            continue
+        base = fichier.parent
+        for _ in range(noeud.level - 1):
+            base = base.parent
+        chemin_module = base / f"{noeud.module.replace('.', '/')}.py"
+        for alias_import in noeud.names:
+            alias[alias_import.asname or alias_import.name] = chemin_module
+    return alias
+
+
+def _noms_type_exception(type_noeud: ast.AST | None) -> set[str]:
+    """Noms d'exception references par le type d'un `except` (Name, Attribute du type module.Exc, ou Tuple)."""
+    if isinstance(type_noeud, ast.Name):
+        return {type_noeud.id}
+    if isinstance(type_noeud, ast.Attribute):
+        return {type_noeud.attr}
+    if isinstance(type_noeud, ast.Tuple):
+        noms: set[str] = set()
+        for elt in type_noeud.elts:
+            noms |= _noms_type_exception(elt)
+        return noms
+    return set()
+
+
+def _est_relais_pur(detail: ast.AST, relais_actifs: frozenset[str]) -> bool:
+    """M1 : vrai si `detail` relaie directement un attribut (ou `str(...)` d'un attribut) de la variable d'une
+    exception capturee par un `except Refus/RefusDeRole/HTTPException as <variable>` englobant. Un relais pur
+    n'introduit aucun nouveau message : la source (tout `Refus(...)`/`HTTPException(...)`/`RefusDeRole(...)`
+    litteral du depot) est deja controlee ailleurs par ce meme test AST."""
+    cible = detail
+    if (
+        isinstance(cible, ast.Call)
+        and isinstance(cible.func, ast.Name)
+        and cible.func.id == "str"
+        and len(cible.args) == 1
+        and not cible.keywords
+    ):
+        cible = cible.args[0]
+    return isinstance(cible, ast.Attribute) and isinstance(cible.value, ast.Name) and cible.value.id in relais_actifs
+
+
+def _parcourir_sans_imbrication(noeud: ast.AST):
+    """Descendants de `noeud`, sans entrer dans une fonction, une lambda ou une classe imbriquee (portee propre,
+    non melangee avec celle de l'appelant)."""
+    for enfant in ast.iter_child_nodes(noeud):
+        if isinstance(enfant, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+            continue
+        yield enfant
+        yield from _parcourir_sans_imbrication(enfant)
+
+
+def _resoudre_candidats(
+    noeud: ast.AST,
+    constantes: dict[str, str],
+    alias_modules: dict[str, Path],
+    alias_fonctions: dict[str, Path],
+    locales: dict[str, ast.AST],
+    profondeur: int,
+    visites: frozenset[tuple[Path, str]],
+) -> list[str | None] | None:
+    """M2 : resout une expression en la liste de TOUS ses messages candidats (None si la branche ne produit pas
+    de message), en suivant en plus de `_resoudre_valeur_chaine` : une variable locale affectee une seule fois
+    dans la fonction (`locales`), un `if/else` (les deux branches), et un appel a une fonction du depot (tous ses
+    `return`, recursivement). None si une partie de l'expression reste dynamique a l'execution."""
+    if profondeur > _PROFONDEUR_MAX_SUIVI_RETOURS:
+        return None
+    if isinstance(noeud, ast.Constant):
+        if noeud.value is None:
+            return [None]
+        return [noeud.value] if isinstance(noeud.value, str) else None
+    if isinstance(noeud, ast.Name):
+        if noeud.id in locales:
+            return _resoudre_candidats(
+                locales[noeud.id], constantes, alias_modules, alias_fonctions, locales, profondeur + 1, visites
+            )
+        valeur = constantes.get(noeud.id)
+        return [valeur] if valeur is not None else None
+    if isinstance(noeud, ast.Attribute) and isinstance(noeud.value, ast.Name):
+        chemin_module = alias_modules.get(noeud.value.id)
+        if chemin_module is None:
+            return None
+        valeur = _charger_constantes_module(chemin_module).get(noeud.attr)
+        return [valeur] if valeur is not None else None
+    if isinstance(noeud, ast.BinOp) and isinstance(noeud.op, ast.Add):
+        gauche = _resoudre_candidats(
+            noeud.left, constantes, alias_modules, alias_fonctions, locales, profondeur + 1, visites
+        )
+        droite = _resoudre_candidats(
+            noeud.right, constantes, alias_modules, alias_fonctions, locales, profondeur + 1, visites
+        )
+        if gauche is None or droite is None:
+            return None
+        resultats: list[str | None] = []
+        for g in gauche:
+            for d in droite:
+                if g is None or d is None:
+                    return None
+                resultats.append(g + d)
+        return resultats
+    if isinstance(noeud, ast.IfExp):
+        corps = _resoudre_candidats(
+            noeud.body, constantes, alias_modules, alias_fonctions, locales, profondeur + 1, visites
+        )
+        sinon = _resoudre_candidats(
+            noeud.orelse, constantes, alias_modules, alias_fonctions, locales, profondeur + 1, visites
+        )
+        if corps is None or sinon is None:
+            return None
+        return corps + sinon
+    if isinstance(noeud, ast.Call):
+        fn = noeud.func
+        chemin_cible: Path | None = None
+        nom_cible: str | None = None
+        if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name):
+            chemin_cible = alias_modules.get(fn.value.id)
+            nom_cible = fn.attr
+        elif isinstance(fn, ast.Name) and fn.id in alias_fonctions:
+            chemin_cible = alias_fonctions[fn.id]
+            nom_cible = fn.id
+        if chemin_cible is None or nom_cible is None:
+            return None
+        cle_visite = (chemin_cible, nom_cible)
+        if cle_visite in visites:
+            return None
+        return _candidats_retours_fonction(chemin_cible, nom_cible, profondeur + 1, visites | {cle_visite})
+    return None
+
+
+def _candidats_retours_fonction(
+    chemin_module: Path, nom_fonction: str, profondeur: int, visites: frozenset[tuple[Path, str]]
+) -> list[str | None] | None:
+    """Tous les messages candidats des `return` d'une fonction du depot (None si un seul `return` reste
+    dynamique : la fonction entiere n'est alors pas prouvee, par prudence)."""
+    if not chemin_module.is_file():
+        return None
+    arbre = ast.parse(chemin_module.read_text(encoding="utf-8"))
+    fonction = next(
+        (
+            n
+            for n in ast.iter_child_nodes(arbre)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == nom_fonction
+        ),
+        None,
+    )
+    if fonction is None:
+        return None
+    constantes = _constantes_chaines_de_module(arbre, chemin_module, _constantes_importees_par_nom(arbre, chemin_module))
+    alias_modules = _alias_modules_importes(arbre, chemin_module)
+    alias_fonctions = _alias_fonctions_importees(arbre, chemin_module)
+    locales: dict[str, ast.AST] = {}
+    for stmt in fonction.body:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+            locales[stmt.targets[0].id] = stmt.value
+    candidats: list[str | None] = []
+    for noeud in _parcourir_sans_imbrication(fonction):
+        if not isinstance(noeud, ast.Return):
+            continue
+        if noeud.value is None:
+            candidats.append(None)
+            continue
+        sous = _resoudre_candidats(noeud.value, constantes, alias_modules, alias_fonctions, locales, profondeur, visites)
+        if sous is None:
+            return None
+        candidats.extend(sous)
+    return candidats or None
+
+
 def extraire_appels_a_message(
     source: str, fichier: Path
-) -> list[tuple[int, str | None, bool, str | None, str | None]]:
-    """Extrait (ligne, message_resolu, est_fstring_non_couverte, raison_non_resolu, squelette_fstring) de chaque
-    HTTPException(...)/Refus(...)/RefusDeRole(...) d'un code source Python. Le message est resolu s'il est
-    litteral, une constante de module (locale ou importee), une concatenation de valeurs resolvables, ou une
-    f-string dont un echantillon correspond a un MOTIFS. `raison_non_resolu` documente pourquoi une expression
-    dynamique (str(exc), exc.attribut, %, .format, variable non resolue) n'a pas pu etre resolue."""
+) -> list[tuple[int, str | None, bool, str | None, str | None, bool]]:
+    """Extrait (ligne, message_resolu, est_fstring_non_couverte, raison_non_resolu, squelette_fstring,
+    relais_couvert) de chaque HTTPException(...)/Refus(...)/RefusDeRole(...) d'un code source Python.
+
+    Le message est resolu s'il est litteral, une constante de module (locale ou importee), une variable locale
+    affectee une seule fois, une concatenation ou un if/else de valeurs resolvables, un appel a une fonction du
+    depot dont tous les `return` sont resolvables (M2), ou une f-string dont un echantillon correspond a un
+    MOTIFS. `relais_couvert` est vrai pour un relais structurel (M1, `except ... as exc: raise ...(exc.attribut)`)
+    ou pour un appel dont tous les messages candidats (M2) sont deja enregistres : le test n'a alors rien de plus
+    a verifier pour cette occurrence. `raison_non_resolu` documente pourquoi une expression dynamique (str(exc),
+    exc.attribut, %, .format, variable non resolue) n'a pas pu etre resolue du tout."""
     arbre = ast.parse(source)
     alias_modules = _alias_modules_importes(arbre, fichier)
+    alias_fonctions = _alias_fonctions_importees(arbre, fichier)
     constantes = _constantes_chaines_de_module(arbre, fichier, _constantes_importees_par_nom(arbre, fichier))
-    resultats: list[tuple[int, str | None, bool, str | None, str | None]] = []
-    for noeud in ast.walk(arbre):
-        if not isinstance(noeud, ast.Call):
-            continue
-        fn = noeud.func
-        nom = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else None)
-        if nom not in NOMS_EXCEPTIONS_A_MESSAGE:
-            continue
-        detail = None
-        if len(noeud.args) >= 2:
-            detail = noeud.args[1]
-        else:
-            cle = "detail" if nom == "HTTPException" else "message"
-            for kw in noeud.keywords:
-                if kw.arg == cle:
-                    detail = kw.value
-                    break
-        if detail is None:
-            continue
+    resultats: list[tuple[int, str | None, bool, str | None, str | None, bool]] = []
+
+    def traiter(noeud: ast.AST, locales: dict[str, ast.AST], relais_actifs: frozenset[str]) -> None:
+        if isinstance(noeud, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            nouvelles_locales = dict(locales)
+            for stmt in noeud.body:
+                if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+                    nouvelles_locales[stmt.targets[0].id] = stmt.value
+            for enfant in noeud.body:
+                traiter(enfant, nouvelles_locales, relais_actifs)
+            return
+        if isinstance(noeud, ast.ExceptHandler):
+            relais_etendus = relais_actifs
+            if noeud.name and (_noms_type_exception(noeud.type) & NOMS_EXCEPTIONS_A_MESSAGE):
+                relais_etendus = relais_actifs | {noeud.name}
+            for enfant in noeud.body:
+                traiter(enfant, locales, relais_etendus)
+            return
+        if isinstance(noeud, ast.Call):
+            fn = noeud.func
+            nom = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else None)
+            if nom in NOMS_EXCEPTIONS_A_MESSAGE:
+                detail = None
+                if len(noeud.args) >= 2:
+                    detail = noeud.args[1]
+                else:
+                    cle = "detail" if nom == "HTTPException" else "message"
+                    for kw in noeud.keywords:
+                        if kw.arg == cle:
+                            detail = kw.value
+                            break
+                if detail is not None:
+                    _traiter_detail(noeud.lineno, detail, locales, relais_actifs, resultats)
+        for enfant in ast.iter_child_nodes(noeud):
+            traiter(enfant, locales, relais_actifs)
+
+    def _traiter_detail(ligne: int, detail: ast.AST, locales, relais_actifs, resultats) -> None:
         if isinstance(detail, ast.JoinedStr):
             squelette = _squelette_fstring(detail)
             resolu = _resoudre_fstring(detail)
-            resultats.append((noeud.lineno, resolu, resolu is None, None, squelette))
-            continue
-        valeur = _resoudre_valeur_chaine(detail, constantes, alias_modules)
-        if valeur is not None:
-            resultats.append((noeud.lineno, valeur, False, None, None))
+            resultats.append((ligne, resolu, resolu is None, None, squelette, False))
+            return
+        if _est_relais_pur(detail, relais_actifs):
+            resultats.append((ligne, None, False, None, None, True))
+            return
+        candidats = _resoudre_candidats(detail, constantes, alias_modules, alias_fonctions, locales, 0, frozenset())
+        if candidats is None:
+            resultats.append((ligne, None, False, _raison_non_resolu(detail), None, False))
+            return
+        non_vides = [c for c in candidats if c is not None]
+        if len(candidats) == 1 and len(non_vides) == 1:
+            resultats.append((ligne, non_vides[0], False, None, None, False))
+            return
+        manquants = [c for c in non_vides if code_pour_message(c) is None]
+        if manquants:
+            resultats.append((ligne, manquants[0], False, None, None, False))
         else:
-            resultats.append((noeud.lineno, None, False, _raison_non_resolu(detail), None))
+            resultats.append((ligne, None, False, None, None, True))
+
+    traiter(arbre, {}, frozenset())
     resultats.sort(key=lambda t: t[0])
     return resultats
 
@@ -353,8 +566,10 @@ def extraire_appels_a_message_hors_v1(dossier_app: Path) -> list[OccurrenceMessa
         relatif = fichier.relative_to(dossier_app).as_posix()
         if relatif in FICHIERS_EXCLUS_AST:
             continue
-        for ligne, message, est_fstring, raison, squelette in extraire_appels_a_message(
+        for ligne, message, est_fstring, raison, squelette, relais_couvert in extraire_appels_a_message(
             fichier.read_text(encoding="utf-8"), fichier
         ):
-            resultats.append(OccurrenceMessage(relatif, ligne, message, est_fstring, raison, squelette))
+            resultats.append(
+                OccurrenceMessage(relatif, ligne, message, est_fstring, raison, squelette, relais_couvert)
+            )
     return resultats
