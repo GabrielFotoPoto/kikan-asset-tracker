@@ -28,7 +28,7 @@ from app.codes_erreurs import code_pour_message, extraire_appels_a_message_hors_
 from app.routers import import_data, integrations
 from tests.test_codes_erreurs import DOSSIER_APP, MESSAGES_NON_LITTERAUX_EN_ATTENTE
 
-FICHIERS_PERIMETRE_L17D = frozenset({
+FICHIERS_PERIMETRE_L24D = frozenset({
     "connecteurs_actions.py",
     "routers/import_data.py",
     "routers/integrations.py",
@@ -36,21 +36,21 @@ FICHIERS_PERIMETRE_L17D = frozenset({
 })
 
 
-def test_aucune_entree_en_attente_sur_perimetre_l17d():
+def test_aucune_entree_en_attente_sur_perimetre_l24d():
     """Critere 1 : plus aucune entree en attente pour les 4 fichiers du perimetre L24d."""
     restantes = sorted(
         (fichier, ligne)
         for fichier, ligne in MESSAGES_NON_LITTERAUX_EN_ATTENTE
-        if fichier in FICHIERS_PERIMETRE_L17D
+        if fichier in FICHIERS_PERIMETRE_L24D
     )
     assert not restantes, f"Entrees toujours en attente sur L24d : {restantes}"
 
 
-def test_ast_perimetre_l17d_integralement_resolu():
+def test_ast_perimetre_l24d_integralement_resolu():
     """Critere 1 : chaque HTTPException/Refus/RefusDeRole des 4 fichiers est resolu et au registre."""
     erreurs = []
     for occ in extraire_appels_a_message_hors_v1(DOSSIER_APP):
-        if occ.chemin not in FICHIERS_PERIMETRE_L17D:
+        if occ.chemin not in FICHIERS_PERIMETRE_L24D:
             continue
         if occ.raison_non_resolu is not None:
             erreurs.append(f"{occ.chemin}:{occ.ligne}: non resolu ({occ.raison_non_resolu})")
