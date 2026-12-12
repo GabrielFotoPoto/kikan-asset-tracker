@@ -296,6 +296,17 @@ export function texteRecu(operation, resultat, reference) {
   return t("exploitation.confirmations.recu_objet_ref", { objet, participe, reference });
 }
 
+// Rapport par ligne d'un retrait direct depuis Anomalies (seule operation qui le renvoie) : identifiants techniques
+// des acces et raisons neutres, jamais de donnee de salarie.
+export function lignesRapport(retires, refuses) {
+  if (!Array.isArray(retires) && !Array.isArray(refuses)) return [];
+  const faits = retires || [];
+  return [
+    faits.length ? `Accès retirés : ${faits.map((id) => `#${id}`).join(", ")}` : "Aucun accès retiré",
+    ...(refuses || []).map((r) => `Accès #${r.acces_id} non retiré : ${r.raison}`),
+  ];
+}
+
 // Fenetre de refus : pas de motif saisi (minimisation), case facultative de signalement.
 export const AIDE_SIGNALER = "Cochez si vous n'êtes pas à l'origine de cette demande : l'informatique est alertée et le refus est tracé.";
 export const aideSignaler = () => t("exploitation.confirmations.aide_signaler");

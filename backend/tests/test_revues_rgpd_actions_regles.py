@@ -125,3 +125,11 @@ def test_motif_refus_conservation_sans_donnee_personnelle(message, attendu):
     motif = regles.motif_refus_conservation(message)
     assert motif == attendu and "@" not in motif
 
+
+def test_libelle_nb_refuses_ne_pretend_pas_que_tout_etait_deja_retire():
+    """Revue PR #571 : un acces actif sans anomalie (jamais retire) n'est pas "deja retire" ; le libelle de la carte ne
+    doit pas affirmer un motif qui n'est pas toujours le bon."""
+    libelles = dict(regles.CHAMPS[regles.RETRAIT_ANOMALIES])
+    deja_retire = "d" + chr(0xe9) + "j" + chr(0xe0) + " retir" + chr(0xe9)
+    assert "sans anomalie" in libelles["nb_refuses"] and deja_retire in libelles["nb_refuses"]
+

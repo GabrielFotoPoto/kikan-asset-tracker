@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.42.0"
+API_V1_VERSION = "1.43.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -238,6 +238,11 @@ class ConfirmationProposeeOut(BaseModel):
     recapitulatif: list[ChampRecapitulatif] = Field(description="Tous les champs de l'operation tels que Kikan les montrera")
 
 
+class RetraitAnomalieRefusOut(BaseModel):
+    acces_id: int
+    raison: str
+
+
 class ConfirmationStatutOut(BaseModel):
     id: str
     operation: str = Field(description="Valeurs : " + ", ".join(regles.OPERATIONS))
@@ -251,6 +256,12 @@ class ConfirmationStatutOut(BaseModel):
     effet: Literal[resultats.EFFETS] | None = Field(default=None, description=(
         "Validee seulement : ce que Kikan a ecrit (supprime : retrait d'un acces applicatif). Contrat 1.12.0"))
     reference: str | None = Field(description="Validee seulement : identifiant Kikan de l'element ecrit (meme valeur a chaque relecture)")
+    retires: list[int] | None = Field(default=None, description=(
+        "retrait_anomalies validee seulement : identifiants des acces retires (rapport par ligne, null pour les autres "
+        "operations). Contrat 1.43.0"))
+    refuses: list[RetraitAnomalieRefusOut] | None = Field(default=None, description=(
+        "retrait_anomalies validee seulement : acces non retires (deja retires ou sans anomalie) avec leur raison, null "
+        "pour les autres operations. Contrat 1.43.0"))
 
 
 class ResultatElement(BaseModel):
@@ -4093,7 +4104,7 @@ def revue_v1(revue_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depen
     auth.need("revues_lecture")
     r, compteurs = revues_ui.revue_visible(session, auth.scope, revue_id)
     return {"id": r.id, "titre": r.titre, "statut": r.statut, "cree_le": r.cree_le, "echeance": r.echeance,
-            "cloture_le": r.cloture_le, "perimetre": r.perimetre, "rapport": bool(r.rapport_ref),
+            "cloture_le": r.cloture_le, "perimetre": revue_acces.perimetre_public(r.perimetre), "rapport": bool(r.rapport_ref),
             "empreinte": r.rapport_empreinte, **compteurs}
 
 
@@ -4779,6 +4790,8 @@ def tester_webhooks_v1(request: Request, dry_run: bool = False, auth: ApiAuth = 
 # apres avoir relu la situation sous verrou (409 sinon). Restent a l'ecran : purges, quarantaine, GED, cloture scellee,
 # retraits, decisions de revue, baisse d'une duree de conservation. Aucun texte libre de l'assistant n'est enregistre.
 ECRITURE_REVUES_RGPD = (ECRITURE_REFUSEE + " ; ou jeton outil, role autre qu'informatique, ou portee limitee")
+# Retrait direct depuis Anomalies : agit dans la portee du jeton, donc pas de refus pour portee limitee.
+ECRITURE_RETRAIT_ANOMALIES = (ECRITURE_REFUSEE + " ; ou jeton outil, ou role autre qu'informatique")
 
 
 class EcritureRevueRgpdOut(BaseModel):
@@ -4795,6 +4808,12 @@ class RevueCreationIn(BaseModel):
     echeance: date | None = None
     entite_ids: list[Annotated[int, Field(ge=1, le=2_147_483_647)]] = Field(default_factory=list, max_length=200)
     application_ids: list[Annotated[int, Field(ge=1, le=2_147_483_647)]] = Field(default_factory=list, max_length=200)
+
+
+class RetraitAnomaliesLotIn(BaseModel):
+    """Identifiants des acces (UserApplication) a retirer, un ou plusieurs (GET /v1/revues/anomalies)."""
+    model_config = ConfigDict(extra="forbid")
+    acces_ids: list[Annotated[int, Field(ge=1, le=2_147_483_647)]] = Field(min_length=1, max_length=500)
 
 
 class PeriodeRevueIn(BaseModel):
@@ -4830,7 +4849,10 @@ def _preparer_revue_rgpd(request: Request, session: Session, auth: ApiAuth, genr
     if not auth.assistant:
         raise HTTPException(403, ECRITURE_REVUES_RGPD)
     _refuser_assistant_hors_simulation(auth, dry_run)
-    _exiger_portee_globale(auth)
+    # Le retrait direct depuis Anomalies agit dans la portee du jeton (comme l'ecran) ; les autres genres (lancer une
+    # revue, regler une periode, allonger une conservation) restent reserves a une portee globale.
+    if genre != revues_rgpd_regles.RETRAIT_ANOMALIES:
+        _exiger_portee_globale(auth)
     try:
         prep = revues_rgpd_actions.preparer(session, genre, item, auth.scope,
                                             profil=_profil(auth, parametrage_regles.PROFIL_OUTIL))
@@ -4862,6 +4884,22 @@ def lancer_revue_v1(request: Request, data: RevueCreationIn, dry_run: bool = Fal
                     session: Session = Depends(get_session)):
     auth.need("revues_action")
     return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.REVUE_CREATION, data.model_dump(mode="json"),
+                                dry_run)
+
+
+@router.post("/revues/anomalies/retirer", response_model=EcritureRevueRgpdOut, response_model_exclude_unset=True,
+             summary="Retirer un ou plusieurs acces en anomalie, apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. Reserve au role informatique (comme a "
+                          "l'ecran) : rh et lecture sont refuses. Agit dans la portee du jeton (seul genre de cette "
+                          "famille a ne pas exiger une portee globale) : un identifiant inexistant ou hors de la portee "
+                          "refuse tout le lot avec le meme 404 neutre ; un acces deja retire ou actif sans anomalie est "
+                          "liste dans la carte sans bloquer le reste du lot."),
+             responses=_erreurs({403: ECRITURE_RETRAIT_ANOMALIES, 404: "Accès introuvable", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("revues_action"))
+def retirer_anomalies_v1(request: Request, data: RetraitAnomaliesLotIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                         session: Session = Depends(get_session)):
+    auth.need("revues_action")
+    return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.RETRAIT_ANOMALIES, data.model_dump(mode="json"),
                                 dry_run)
 
 

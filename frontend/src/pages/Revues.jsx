@@ -29,7 +29,8 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { formaterDate, formaterDateHeure } from "../format.js";
+import { formaterDate, formaterDateHeure, pluriel } from "../format.js";
+import { messageRetrait } from "../retraitAnomalies.js";
 import { t, tn } from "../i18n.js";
 import { tonDeClasse } from "../personnes.js";
 import {
@@ -67,7 +68,7 @@ export default function Revues() {
       </p>
       <Segmente libelle={t("chartes.revues.libelle_vues")} options={tabs} valeur={tab} onChange={go} className="k-vues" />
       <Feedback err={err} msg={msg} />
-      {tab === "anomalies" && <Anomalies setErr={setErr} />}
+      {tab === "anomalies" && <Anomalies setErr={setErr} setMsg={setMsg} />}
       {tab === "acces" && <AccesRapport setErr={setErr} />}
       {tab === "revues" && <Campagnes it={it} setErr={setErr} setMsg={setMsg} />}
       {tab === "retraits" && it && <Retraits setErr={setErr} setMsg={setMsg} />}
@@ -79,17 +80,75 @@ const colMatricule = () => ({ cle: "matricule", titre: t("chartes.revues.col_mat
 const colSalarie = () => ({ cle: "salarie", titre: t("chartes.revues.col_salarie"), rendu: (l) => l.salarie || "-" });
 const colAnomalie = () => ({ cle: "anomalie", titre: t("chartes.revues.col_anomalie"), rendu: (l) => (l.anomalie ? <BadgeStatut ton="danger">{l.anomalie}</BadgeStatut> : "-") });
 
-function Anomalies({ setErr }) {
+function Anomalies({ setErr, setMsg }) {
+  const { user } = useAuth();
+  const it = user.role === "informatique";
+  const confirm = useConfirm();
   const [data, setData] = useState(null);
-  useEffect(() => { api.get("/revues/anomalies").then(setData).catch((e) => setErr(errorText(e))); }, []);
+  const [picked, setPicked] = useState(() => new Set());
+  const load = () => api.get("/revues/anomalies").then((r) => { setData(r); setPicked(new Set()); }).catch((e) => setErr(errorText(e)));
+  useEffect(() => { load(); }, []);
+  const basculer = (a) => setPicked((cur) => { const n = new Set(cur); if (n.has(a.acces_id)) n.delete(a.acces_id); else n.add(a.acces_id); return n; });
+  const cocherTout = (valeur) => setPicked(valeur ? new Set((data?.anomalies || []).map((a) => a.acces_id)) : new Set());
+  const retirer = async (ids) => {
+    setErr(null); setMsg(null);
+    try {
+      const r = await api.post("/revues/anomalies/retirer", { ids });
+      setMsg(messageRetrait(r));
+      load();
+    } catch (e) { setErr(errorText(e)); }
+  };
+  const retirerUn = async (a) => {
+    const ok = await confirm({
+      title: "Retirer l'accès ?",
+      message: `L'accès de ${a.salarie || a.matricule || "ce salarié"} à ${a.application} passera à « non ». L'historique est conservé et une tâche sera créée dans Retraits pour confirmer que le droit a bien été coupé dans l'application.`,
+      confirmLabel: "Retirer l'accès",
+      danger: true,
+    });
+    if (ok) retirer([a.acces_id]);
+  };
+  const retirerLot = async () => {
+    const ids = [...picked];
+    const ok = await confirm({
+      title: `Retirer ${ids.length} accès ?`,
+      message: "Ces accès passeront à « non ». L'historique est conservé et une tâche sera créée dans Retraits pour chacun.",
+      confirmLabel: `Retirer les ${ids.length} accès`,
+      danger: true,
+    });
+    if (ok) retirer(ids);
+  };
   if (!data) return <Loading label={t("chartes.revues.chargement_anomalies")} />;
-  const colonnes = [colMatricule(), colSalarie(), { cle: "entite", titre: t("chartes.commun.entite"), rendu: (a) => a.entite || "-" }, { cle: "application", titre: t("chartes.commun.application") }, colAnomalie()];
+  const colSalarieLien = {
+    cle: "salarie", titre: t("chartes.revues.col_salarie"),
+    rendu: (a) => (a.salarie ? <Link to="/utilisateurs" state={{ q: a.matricule || a.salarie }}>{a.salarie}</Link> : "-"),
+  };
+  const colonnes = [
+    colMatricule(), colSalarieLien,
+    { cle: "entite", titre: t("chartes.commun.entite"), rendu: (a) => a.entite || "-" }, { cle: "application", titre: t("chartes.commun.application") }, colAnomalie(),
+    ...(it ? [{
+      cle: "action", titre: "Action",
+      rendu: (a) => <Bouton petit variante="danger" onClick={() => retirerUn(a)}>Retirer l'accès…</Bouton>,
+    }] : []),
+  ];
   return (
     <section className="card k-pile" aria-labelledby="titre-anomalies">
       <h2 id="titre-anomalies">{t("chartes.revues.titre_anomalies", { count: data.count })}</h2>
       <p className="muted">{t("chartes.revues.desc_anomalies")}</p>
-      {data.count === 0 ? <p className="muted">{t("chartes.revues.aucune_anomalie")}</p>
-        : <Tableau legende={t("chartes.revues.legende_anomalies")} legendeMasquee colonnes={colonnes} lignes={data.anomalies} cleLigne={(a) => a.acces_id} empilable />}
+      {data.count === 0 ? <p className="muted">{t("chartes.revues.aucune_anomalie")}</p> : (
+        <>
+          {it && (
+            <div className="k-rangee">
+              <strong role="status">{picked.size} {pluriel(picked.size, "sélectionné")}</strong>
+              <Bouton variante="danger" disabled={!picked.size} onClick={retirerLot}>Retirer les accès sélectionnés ({picked.size})</Bouton>
+              <Bouton variante="discret" onClick={() => cocherTout(picked.size !== data.anomalies.length)}>
+                {picked.size === data.anomalies.length ? "Tout décocher" : "Tout cocher"}
+              </Bouton>
+            </div>
+          )}
+          <Tableau legende={t("chartes.revues.legende_anomalies")} legendeMasquee colonnes={colonnes} lignes={data.anomalies} cleLigne={(a) => a.acces_id} empilable
+                   selection={it ? { choisis: picked, basculer, cocherTout, libelle: (a) => `${a.salarie || a.matricule || a.acces_id} - ${a.application}` } : undefined} />
+        </>
+      )}
     </section>
   );
 }

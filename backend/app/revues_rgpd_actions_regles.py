@@ -32,20 +32,26 @@ REVUE_CREATION = "revue_creation"
 REVUE_PERIODE = "revue_periode"
 REVUE_PERIODE_APPLICATION = "revue_periode_application"
 RGPD_CONSERVATION = "rgpd_conservation"
-GENRES = (REVUE_CREATION, REVUE_PERIODE, REVUE_PERIODE_APPLICATION, RGPD_CONSERVATION)
+RETRAIT_ANOMALIES = "retrait_anomalies"
+GENRES = (REVUE_CREATION, REVUE_PERIODE, REVUE_PERIODE_APPLICATION, RGPD_CONSERVATION, RETRAIT_ANOMALIES)
 DROIT_DU_GENRE = {REVUE_CREATION: DROIT_REVUES, REVUE_PERIODE: DROIT_REVUES, REVUE_PERIODE_APPLICATION: DROIT_REVUES,
-                  RGPD_CONSERVATION: DROIT_RGPD}
+                  RGPD_CONSERVATION: DROIT_RGPD, RETRAIT_ANOMALIES: DROIT_REVUES}
+
+MAX_LOT_RETRAIT = 500
 
 OPERATIONS = {
     f"{REVUE_CREATION}.lancer": "Lancement d'une revue des droits d'accès",
     f"{REVUE_PERIODE}.modifier": "Modification de la période de la revue des accès",
     f"{REVUE_PERIODE_APPLICATION}.modifier": "Modification de la période de revue d'une application",
     f"{RGPD_CONSERVATION}.allonger": "Allongement de durées de conservation RGPD",
+    f"{RETRAIT_ANOMALIES}.retirer": "Retrait direct d'accès en anomalie",
 }
 OPERATION_DU_GENRE = {op.split(".", 1)[0]: op for op in OPERATIONS}
 CHAMPS = {
     REVUE_CREATION: (("titre", "Titre"), ("echeance", "Date limite"), ("entites", "Entités"), ("applications", "Applications"),
                      ("acces", "Accès à revoir"), ("anomalies", "Anomalies signalées")),
+    RETRAIT_ANOMALIES: (("nb_retires", "Accès à retirer"),
+                        ("nb_refuses", "Accès non retirés (déjà retirés ou actifs sans anomalie, ignorés)")),
     REVUE_PERIODE: (("periode_actuelle", "Période actuelle (mois)"), ("periode_mois", "Nouvelle période (mois)"),
                     ("allongement", "Allongement (la prochaine revue sera plus tardive)")),
     REVUE_PERIODE_APPLICATION: (("application_id", "Application (numéro)"), ("application", "Application"),
