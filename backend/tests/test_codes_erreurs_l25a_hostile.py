@@ -24,7 +24,8 @@ import pytest
 
 from app import ldap_auth, netguard, sso, sso_policy
 from app.codes_erreurs import code_pour_message
-from tests.test_codes_erreurs_l25a import RACINE_DEPOT, _app_admin, _appeler
+from tests.test_codes_erreurs import DOSSIER_APP
+from tests.test_codes_erreurs_l25a import _app_admin, _appeler
 
 HOSTILES = ["a\nb", "a\rb", "a\tb", "a\x00\x1f\x7fb", "\n", "x\n"]
 HOSTILES_VIDES = HOSTILES + [""]
@@ -94,7 +95,7 @@ ECHANTILLONS_HOSTILES = ("0", "", "a\nb\r\tc\x00\x1f\n")
 
 
 def _fstrings_de_messages(chemin: str) -> list[ast.JoinedStr]:
-    source = (RACINE_DEPOT / chemin).read_text(encoding="utf-8")
+    source = (DOSSIER_APP / chemin).read_text(encoding="utf-8")
     trouves = []
     for n in ast.walk(ast.parse(source)):
         if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "HTTPException" and len(n.args) >= 2:
@@ -103,7 +104,7 @@ def _fstrings_de_messages(chemin: str) -> list[ast.JoinedStr]:
     return trouves
 
 
-@pytest.mark.parametrize("chemin", ["backend/app/routers/sso.py", "backend/app/ldap_auth.py"])
+@pytest.mark.parametrize("chemin", ["routers/sso.py", "ldap_auth.py"])
 def test_controle_ast_chaque_fstring_ldap_sso_accepte_tout_echantillon_hostile(chemin):
     """Contrairement a codes_erreurs._resoudre_fstring (un seul echantillon suffit), ici TOUTES les combinaisons
     d'echantillons hostiles (vide, saut de ligne, controle) doivent recevoir un code."""
