@@ -18,15 +18,19 @@
 """Tests du lot L24d (#539) : couverture prouvable des relais dans
 connecteurs_actions.py, routers/import_data.py, routers/integrations.py et routers/webhooks_api.py."""
 import ast
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 
+import app
 from app import arrivees, connecteurs_actions, jetons_duree, jetons_reseau, xlsx_io
 from app.codes_erreurs import code_pour_message, extraire_appels_a_message_hors_v1
 from app.routers import import_data, integrations
-from tests.test_codes_erreurs import DOSSIER_APP, MESSAGES_NON_LITTERAUX_EN_ATTENTE
+from tests.test_codes_erreurs import MESSAGES_NON_LITTERAUX_EN_ATTENTE
+
+DOSSIER_APP_INSTALLE = Path(app.__file__).resolve().parent
 
 FICHIERS_PERIMETRE_L24D = frozenset({
     "connecteurs_actions.py",
@@ -49,7 +53,7 @@ def test_aucune_entree_en_attente_sur_perimetre_l24d():
 def test_ast_perimetre_l24d_integralement_resolu():
     """Critere 1 : chaque HTTPException/Refus/RefusDeRole des 4 fichiers est resolu et au registre."""
     erreurs = []
-    for occ in extraire_appels_a_message_hors_v1(DOSSIER_APP):
+    for occ in extraire_appels_a_message_hors_v1(DOSSIER_APP_INSTALLE):
         if occ.chemin not in FICHIERS_PERIMETRE_L24D:
             continue
         if occ.raison_non_resolu is not None:
@@ -118,7 +122,7 @@ def test_connecteurs_actions_refus_ecran_statuts_et_messages(monkeypatch):
 
 def test_connecteurs_actions_appliquer_reglages_glpi_exhaustif(monkeypatch):
     """Tous les refus possibles de glpi_admin.appliquer_config(verifier_url=False) sont relayes a l'identique."""
-    glpi_admin_path = DOSSIER_APP / "routers" / "glpi_admin.py"
+    glpi_admin_path = DOSSIER_APP_INSTALLE / "routers" / "glpi_admin.py"
     arbre = ast.parse(glpi_admin_path.read_text(encoding="utf-8"))
     fn = next(
         n for n in ast.walk(arbre) if isinstance(n, ast.FunctionDef) and n.name == "appliquer_config"
@@ -162,7 +166,7 @@ def test_connecteurs_actions_appliquer_reglages_glpi_exhaustif(monkeypatch):
 
 def test_import_data_xlsx_error_exhaustif(monkeypatch):
     """Tous les messages XlsxError de xlsx_io.py sont relayes en 400 a l'identique et au registre."""
-    xlsx_path = DOSSIER_APP / "xlsx_io.py"
+    xlsx_path = DOSSIER_APP_INSTALLE / "xlsx_io.py"
     arbre = ast.parse(xlsx_path.read_text(encoding="utf-8"))
     messages_xlsx = {
         n.args[0].value
