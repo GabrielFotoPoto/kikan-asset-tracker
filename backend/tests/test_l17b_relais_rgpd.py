@@ -46,7 +46,7 @@ from app.models import AssetStatus
 from app.routers import policies as policies_ui
 from app.scope import Scope
 
-DOSSIER_APP = Path(__file__).resolve().parents[1] / "app"
+DOSSIER_APP = Path(charte.__file__).resolve().parent
 
 
 def _appeler_asgi(app: FastAPI, path: str, method: str = "GET") -> tuple[int, dict]:
