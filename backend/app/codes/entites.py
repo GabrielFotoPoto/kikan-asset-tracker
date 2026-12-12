@@ -31,5 +31,5 @@ CODES: dict[str, str] = {
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"^Entité parente inconnue : [^\n]+$"), "entite_parente_inconnue"),
+    (re.compile(r"^Entité parente inconnue : .+$", re.DOTALL), "entite_parente_inconnue"),
 )

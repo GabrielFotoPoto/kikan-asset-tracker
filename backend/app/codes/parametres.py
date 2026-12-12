@@ -41,7 +41,7 @@ CODES: dict[str, str] = {
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"^Déjà présent : [^\n]+$"), "element_deja_present"),
+    (re.compile(r"^Déjà présent : .+$", re.DOTALL), "element_deja_present"),
     (re.compile(r"^Dimensions trop grandes \(maximum \d+ x \d+ pixels\)$"), "logo_dimensions_trop_grandes"),
     (
         re.compile(
