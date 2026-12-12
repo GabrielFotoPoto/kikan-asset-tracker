@@ -1,0 +1,296 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Socle des codes d'erreur (issue #539, lot L14, criteres 11 a 15).
+
+Verifie :
+- registre message -> code assemble depuis backend/app/codes/*.py, format strict des codes ;
+- test AST (critere 14) : tout HTTPException a texte litteral hors /v1 est dans le registre,
+  sauf les fichiers explicitement en attente des lots L15 a L17 ;
+- gestionnaire d'exceptions (criteres 11, 12, 15) : ajoute "code" hors /v1, jamais sur /v1,
+  corps 404 identique entre route inconnue et refus neutre ;
+- coherence entre les codes du registre backend et frontend/src/i18n/{fr,en}/erreurs.js ;
+- contrat OpenAPI /v1 inchange par rapport a docs/api/openapi-v1.json (critere 12).
+"""
+import json
+import os
+import re
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError, TimeoutError as PoolTimeoutError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.charte import MESSAGE_SATURATION, ServiceSature
+from app.codes_erreurs import (
+    FORMAT_CODE,
+    REGISTRE,
+    assembler_registres,
+    code_pour_message,
+    extraire_http_exceptions_code,
+    extraire_http_exceptions_litterales,
+)
+
+RACINE_DEPOT = Path(__file__).resolve().parents[2]
+DOSSIER_APP = RACINE_DEPOT / "backend" / "app"
+CLE_CODE_JS = re.compile(r'"erreurs\.code\.([a-z][a-z0-9_]*)"\s*:')
+
+# Liste justifiee des fichiers non encore migres (lots L15, L16 et L17 de #539).
+# Chaque lot retire ses fichiers en meme temps qu'il ajoute ses modules dans backend/app/codes/.
+FICHIERS_EN_ATTENTE_LOTS: dict[str, str] = {
+    # Lot L15 : authentification, droits, RGPD
+    "apitoken.py": "Lot L15 (#539)",
+    "auth.py": "Lot L15 (#539)",
+    "confirmations.py": "Lot L15 (#539)",
+    "purge.py": "Lot L15 (#539)",
+    "routers/auth.py": "Lot L15 (#539)",
+    "routers/confirmations.py": "Lot L15 (#539)",
+    "routers/ldap_admin.py": "Lot L15 (#539)",
+    "routers/rgpd.py": "Lot L15 (#539)",
+    "routers/sso.py": "Lot L15 (#539)",
+    "routers/users.py": "Lot L15 (#539)",
+    "scope.py": "Lot L15 (#539)",
+    # Lot L16 : materiel, personnes, postes
+    "besoins_regles.py": "Lot L16 (#539)",
+    "routers/applications.py": "Lot L16 (#539)",
+    "routers/assets.py": "Lot L16 (#539)",
+    "routers/assignments.py": "Lot L16 (#539)",
+    "routers/besoins.py": "Lot L16 (#539)",
+    "routers/entites.py": "Lot L16 (#539)",
+    "routers/lifecycle.py": "Lot L16 (#539)",
+    "routers/portail.py": "Lot L16 (#539)",
+    "routers/postes.py": "Lot L16 (#539)",
+    "routers/previsions.py": "Lot L16 (#539)",
+    # Lot L17 : tickets, GLPI, revues, import, parametrage
+    "anti_flood.py": "Lot L17 (#539)",
+    "attachments.py": "Lot L17 (#539)",
+    "revue_acces.py": "Lot L17 (#539)",
+    "routers/branding.py": "Lot L17 (#539)",
+    "routers/glpi_admin.py": "Lot L17 (#539)",
+    "routers/import_data.py": "Lot L17 (#539)",
+    "routers/integrations.py": "Lot L17 (#539)",
+    "routers/mail_admin.py": "Lot L17 (#539)",
+    "routers/parametres.py": "Lot L17 (#539)",
+    "routers/policies.py": "Lot L17 (#539)",
+    "routers/reports.py": "Lot L17 (#539)",
+    "routers/revue_periode.py": "Lot L17 (#539)",
+    "routers/revues.py": "Lot L17 (#539)",
+    "routers/stats.py": "Lot L17 (#539)",
+    "routers/tickets.py": "Lot L17 (#539)",
+    "routers/webhooks_api.py": "Lot L17 (#539)",
+    "tickets.py": "Lot L17 (#539)",
+}
+
+
+def test_format_strict_des_codes_du_registre():
+    """Aucun code ne peut contenir d'espace, de majuscule, de parametre ou d'identifiant."""
+    assert REGISTRE, "Le registre du socle ne doit pas etre vide"
+    for message, code in REGISTRE.items():
+        assert isinstance(message, str) and message.strip(), f"Message vide pour {code}"
+        assert isinstance(code, str) and FORMAT_CODE.match(code), f"Code invalide : {code!r}"
+
+
+def test_collision_entre_modules_refusee():
+    """Deux modules ne peuvent pas associer deux codes differents au meme message."""
+    with pytest.raises(ValueError, match="Conflit"):
+        assembler_registres([
+            ("module_a", {"Erreur A": "code_a"}),
+            ("module_b", {"Erreur A": "code_b"}),
+        ])
+    # Meme code pour le meme message : autorise (idempotent).
+    fusion = assembler_registres([
+        ("module_a", {"Erreur A": "code_a"}),
+        ("module_b", {"Erreur A": "code_a"}),
+    ])
+    assert fusion == {"Erreur A": "code_a"}
+
+
+def test_code_invalide_refuse_a_lassemblage():
+    with pytest.raises(ValueError, match="invalide"):
+        assembler_registres([("module_x", {"Msg": "Code Invalide!"})])
+
+
+def test_ast_detecte_http_exception_non_enregistre():
+    """Critere 14 : l'analyseur AST repere les HTTPException litteraux positionnels et nommes."""
+    source = (
+        "from fastapi import HTTPException\n"
+        "def f():\n"
+        "    raise HTTPException(400, 'Message oublie positionnel')\n"
+        "def g():\n"
+        "    raise HTTPException(status_code=403, detail='Message oublie nomme')\n"
+        "def h(x):\n"
+        "    raise HTTPException(400, f'Dynamique {x}')\n"
+    )
+    trouves = extraire_http_exceptions_code(source)
+    messages = [msg for _, msg in trouves]
+    assert messages == ["Message oublie positionnel", "Message oublie nomme"]
+    manquants = [msg for msg in messages if code_pour_message(msg) is None]
+    assert len(manquants) == 2
+
+
+def test_ast_couverture_http_exceptions_hors_v1():
+    """Critere 14 : chaque HTTPException a texte litteral hors /v1 figure dans le registre,
+    sauf les fichiers explicitement en attente de L15 a L17."""
+    occurrences = extraire_http_exceptions_litterales(DOSSIER_APP)
+    manquants = []
+    for chemin, ligne, message in occurrences:
+        if chemin in FICHIERS_EN_ATTENTE_LOTS:
+            continue
+        if code_pour_message(message) is None:
+            manquants.append(f"{chemin}:{ligne}: {message!r}")
+    assert not manquants, "HTTPException hors /v1 absents du registre :\n" + "\n".join(manquants)
+
+
+def test_coherence_codes_backend_et_dictionnaires_frontend():
+    """Chaque code du registre backend possede sa cle erreurs.code.<code> en fr et en en."""
+    codes_backend = set(REGISTRE.values())
+    for langue in ("fr", "en"):
+        fichier = RACINE_DEPOT / "frontend" / "src" / "i18n" / langue / "erreurs.js"
+        cles_js = set(CLE_CODE_JS.findall(fichier.read_text(encoding="utf-8")))
+        absents = sorted(codes_backend - cles_js)
+        assert not absents, f"Codes absents de i18n/{langue}/erreurs.js : {absents}"
+
+
+def _construire_app_test() -> FastAPI:
+    """Application minimale utilisant exactement les gestionnaires de app.main."""
+    os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
+    from app.main import (
+        http_exception_handler,
+        integrity_error_handler,
+        pool_timeout_handler,
+        service_sature_handler,
+    )
+
+    test_app = FastAPI()
+    test_app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+    test_app.add_exception_handler(PoolTimeoutError, pool_timeout_handler)
+    test_app.add_exception_handler(ServiceSature, service_sature_handler)
+    test_app.add_exception_handler(IntegrityError, integrity_error_handler)
+
+    @test_app.get("/demo/interdit")
+    def route_interdit():
+        raise HTTPException(403, "Droits insuffisants")
+
+    @test_app.get("/demo/interdit-action")
+    def route_interdit_action():
+        raise HTTPException(403, "Droits insuffisants pour cette action")
+
+    @test_app.get("/demo/refus-404")
+    def route_refus_404():
+        raise HTTPException(404, "Not Found")
+
+    @test_app.get("/demo/non-enregistre")
+    def route_non_enregistre():
+        raise HTTPException(400, "Message temporaire non encore enregistre")
+
+    @test_app.get("/demo/headers")
+    def route_headers():
+        raise HTTPException(401, "Authentification requise", headers={"WWW-Authenticate": "Bearer"})
+
+    @test_app.get("/demo/surcharge")
+    def route_surcharge():
+        raise PoolTimeoutError("timeout")
+
+    @test_app.get("/demo/sature")
+    def route_sature():
+        raise ServiceSature()
+
+    @test_app.get("/v1/demo/interdit")
+    def route_v1_interdit():
+        raise HTTPException(403, "Droits insuffisants")
+
+    @test_app.get("/v1/demo/sature")
+    def route_v1_sature():
+        raise ServiceSature()
+
+    return test_app
+
+
+def test_handler_ajoute_code_hors_v1_et_preserve_detail_et_entetes():
+    """Critere 11 : hors /v1, detail francais inchange + code stable + en-tetes conserves."""
+    client = TestClient(_construire_app_test())
+
+    r = client.get("/demo/interdit")
+    assert r.status_code == 403
+    assert r.json() == {"detail": "Droits insuffisants", "code": "droits_insuffisants"}
+
+    r_hdr = client.get("/demo/headers")
+    assert r_hdr.status_code == 401
+    assert r_hdr.headers.get("www-authenticate") == "Bearer"
+    assert r_hdr.json() == {"detail": "Authentification requise", "code": "authentification_requise"}
+
+    r_surcharge = client.get("/demo/surcharge")
+    assert r_surcharge.status_code == 503
+    assert r_surcharge.json()["code"] == "service_surcharge"
+
+    r_sature = client.get("/demo/sature")
+    assert r_sature.status_code == 503
+    assert r_sature.json() == {"detail": MESSAGE_SATURATION, "code": "service_sature"}
+
+
+def test_handler_sans_code_si_message_non_enregistre():
+    """Un message non enregistre reste fonctionnel : detail seul, sans champ code."""
+    client = TestClient(_construire_app_test())
+    r = client.get("/demo/non-enregistre")
+    assert r.status_code == 400
+    assert r.json() == {"detail": "Message temporaire non encore enregistre"}
+    assert "code" not in r.json()
+
+
+def test_handler_v1_jamais_de_code():
+    """Critere 12 : sur /v1 (y compris //v1/...), aucun champ code n'est ajoute."""
+    client = TestClient(_construire_app_test())
+
+    for chemin in ("/v1/demo/interdit", "/v1/inconnue", "http://testserver//v1/inconnue"):
+        r = client.get(chemin)
+        corps = r.json()
+        assert "detail" in corps
+        assert "code" not in corps, f"Champ code present sur {chemin} : {corps}"
+
+    r_sature = client.get("/v1/demo/sature")
+    assert r_sature.status_code == 503
+    assert r_sature.json() == {"detail": MESSAGE_SATURATION}
+
+
+def test_neutralite_404_et_403_pas_de_fuite_existence():
+    """Critere 15 : 404 route inconnue == 404 refus neutre (corps identique) ;
+    403 droits insuffisants partage le meme code neutre."""
+    client = TestClient(_construire_app_test())
+
+    r_inconnue = client.get("/route-qui-nexiste-pas")
+    r_refus = client.get("/demo/refus-404")
+    assert r_inconnue.status_code == 404
+    assert r_refus.status_code == 404
+    assert r_inconnue.content == r_refus.content
+    assert r_refus.json() == {"detail": "Not Found", "code": "introuvable"}
+
+    r_403_a = client.get("/demo/interdit")
+    r_403_b = client.get("/demo/interdit-action")
+    assert r_403_a.status_code == 403
+    assert r_403_b.status_code == 403
+    assert r_403_a.json()["code"] == r_403_b.json()["code"] == "droits_insuffisants"
+
+
+def test_contrat_openapi_v1_inchange():
+    """Critere 12 : docs/api/openapi-v1.json reste identique a l'export genere."""
+    os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
+    from app.openapi_v1 import texte_v1
+
+    reference = (RACINE_DEPOT / "docs" / "api" / "openapi-v1.json").read_text(encoding="utf-8")
+    assert json.loads(texte_v1()) == json.loads(reference)

@@ -21,14 +21,16 @@ import threading
 from contextlib import asynccontextmanager
 
 import anyio.to_thread
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.utils import is_body_allowed_for_status_code
 from sqlalchemy.exc import IntegrityError, TimeoutError as PoolTimeoutError
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .audit import audit
 from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
@@ -39,6 +41,7 @@ from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .limite_corps import LimiteCorpsMiddleware
 from .charte import MESSAGE_SATURATION, RETRY_AFTER_S, ServiceSature
+from .codes_erreurs import code_pour_message
 from .audit_revues_regles import RECHERCHE_LIGNES_V1
 from .connecteurs_actions_regles import APERCUS_GLPI_V1
 from .lectures_regles import RECHERCHE_V1
@@ -182,9 +185,28 @@ async def validation_handler(request: Request, exc: RequestValidationError):
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(_filtrer_erreurs_validation(exc.errors()))})
 
 
+def _reponse_erreur(request: Request, status_code: int, detail, headers: dict | None = None) -> JSONResponse:
+    """Reponse d'erreur JSON : ajoute le code stable hors /v1 si le message est enregistre.
+    Le detail francais reste inchange ; /v1 ne recoit jamais de champ code (contrat v1)."""
+    contenu: dict = {"detail": detail}
+    if not _est_v1(request.url.path) and isinstance(detail, str):
+        code = code_pour_message(detail)
+        if code is not None:
+            contenu["code"] = code
+    return JSONResponse(status_code=status_code, content=contenu, headers=headers)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+    headers = getattr(exc, "headers", None)
+    if not is_body_allowed_for_status_code(exc.status_code):
+        return Response(status_code=exc.status_code, headers=headers)
+    return _reponse_erreur(request, exc.status_code, exc.detail, headers=headers)
+
+
 @app.exception_handler(StorageError)
 async def storage_error_handler(request: Request, exc: StorageError):
-    return JSONResponse(status_code=503, content={"detail": str(exc)})
+    return _reponse_erreur(request, 503, str(exc))
 
 
 # Pool de connexions a la base epuise pendant KIKAN_DB_POOL_TIMEOUT secondes : surcharge passagere, pas une erreur du
@@ -197,8 +219,8 @@ async def pool_timeout_handler(request: Request, exc: PoolTimeoutError):
     # Gabarit de la route, jamais le chemin reel (un identifiant externe peut y etre nominatif).
     log.warning("Pool de connexions a la base epuise : 503 renvoye (%s %s)", request.method,
                 getattr(request.scope.get("route"), "path", "route inconnue"))
-    return JSONResponse(status_code=503, headers={"Retry-After": str(SURCHARGE_RETRY_AFTER_SEC)},
-                        content={"detail": "Service momentanément surchargé : réessayez dans quelques secondes"})
+    return _reponse_erreur(request, 503, "Service momentanément surchargé : réessayez dans quelques secondes",
+                           headers={"Retry-After": str(SURCHARGE_RETRY_AFTER_SEC)})
 
 
 # PDFium occupe (places de traitement ou verrou de rendu) : meme reponse que la surcharge, jamais un refus de fichier (400, 422)
@@ -206,7 +228,7 @@ async def pool_timeout_handler(request: Request, exc: PoolTimeoutError):
 @app.exception_handler(ServiceSature)
 async def service_sature_handler(request: Request, exc: ServiceSature):
     log.warning("PDFium occupe : 503 renvoye (%s)", getattr(getattr(request, "scope", {}).get("route"), "path", "route inconnue"))
-    return JSONResponse(status_code=503, headers={"Retry-After": RETRY_AFTER_S}, content={"detail": MESSAGE_SATURATION})
+    return _reponse_erreur(request, 503, MESSAGE_SATURATION, headers={"Retry-After": RETRY_AFTER_S})
 
 
 @app.exception_handler(IntegrityError)
@@ -214,7 +236,7 @@ async def integrity_error_handler(request: Request, exc: IntegrityError):
     """Filet de securite : deux requetes simultanees peuvent passer le controle applicatif ; l'index unique de la base
     tranche alors, et la perdante recoit un 409 clair au lieu d'une erreur 500. Les autres violations restent des erreurs."""
     if getattr(exc.orig, "pgcode", None) == "23505":
-        return JSONResponse(status_code=409, content={"detail": "Cette valeur est déjà utilisée (un autre enregistrement vient de la prendre)"})
+        return _reponse_erreur(request, 409, "Cette valeur est déjà utilisée (un autre enregistrement vient de la prendre)")
     raise exc
 
 
