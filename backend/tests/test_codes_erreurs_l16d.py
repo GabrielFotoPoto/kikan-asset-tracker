@@ -328,10 +328,8 @@ def test_l16d_neutralite_simulation_chemin_reel_404_et_403():
         )
         assert s_inex == s_hors == 403
         assert b_inex == b_hors
-        assert j_inex == j_hors == {
-            "detail": parametrage_regles.ECRITURE_HUMAINE,
-            "code": "parametrage_reserve_informatique",
-        }
+        assert j_inex == j_hors == {"detail": parametrage_regles.ECRITURE_HUMAINE, "code": "droits_insuffisants"}
+        assert j_inex.get("code") == j_hors.get("code") == "droits_insuffisants"
 
         s_inex, b_inex, j_inex = _serialiser_refus(
             lambda: revues_rgpd_actions.preparer(
@@ -345,10 +343,8 @@ def test_l16d_neutralite_simulation_chemin_reel_404_et_403():
         )
         assert s_inex == s_hors == 403
         assert b_inex == b_hors
-        assert j_inex == j_hors == {
-            "detail": parametrage_regles.PORTEE_GLOBALE_REQUISE,
-            "code": "parametrage_portee_globale_requise",
-        }
+        assert j_inex == j_hors == {"detail": parametrage_regles.PORTEE_GLOBALE_REQUISE, "code": "droits_insuffisants"}
+        assert j_inex.get("code") == j_hors.get("code") == "droits_insuffisants"
 
 
 def test_l16d_v1_jamais_de_code():

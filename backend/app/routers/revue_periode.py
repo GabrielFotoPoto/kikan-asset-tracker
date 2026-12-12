@@ -166,8 +166,15 @@ def appliquer_periode_application(session: Session, auteur: str, application_id:
     app = _application(session, application_id, verrou=True)
     actuelle = revue_periode.lire_periode_application(app.revue_periode_mois)
     if periode_actuelle != actuelle:
-        libelle = f"{actuelle} mois" if actuelle else "période globale"
-        raise HTTPException(409, f"La période de cette application a été modifiée entre-temps (valeur actuelle : {libelle}) : rechargez la page.")
+        if actuelle:
+            raise HTTPException(
+                409,
+                f"La période de cette application a été modifiée entre-temps (valeur actuelle : {actuelle} mois) : rechargez la page.",
+            )
+        raise HTTPException(
+            409,
+            "La période de cette application a été modifiée entre-temps (valeur actuelle : période globale) : rechargez la page.",
+        )
     if periode_mois == actuelle:
         return app, actuelle
     globale = revue_acces.periode_mois(session)

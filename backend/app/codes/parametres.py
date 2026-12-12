@@ -31,8 +31,6 @@ CODES: dict[str, str] = {
     "Image trop volumineuse après traitement": "logo_trop_volumineux_apres_traitement",
     "La marque est obligatoire": "marque_obligatoire",
     "Le nom est obligatoire": "nom_obligatoire",
-    "Le paramétrage est réservé à l'informatique : dans l'interface, ou par un assistant dont la personne valide la demande": "parametrage_reserve_informatique",
-    "Le paramétrage global exige un jeton de portée globale": "parametrage_portee_globale_requise",
     "Liste de paramétrage inconnue": "parametrage_liste_inconnue",
     "Type inconnu : ajoutez-le d'abord dans l'onglet Types": "type_materiel_inconnu",
     "Type inconnu : ajoutez-le d'abord dans les types de matériel": "type_materiel_inconnu",

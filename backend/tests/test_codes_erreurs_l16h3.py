@@ -41,11 +41,11 @@ CAS_L16H3: tuple[tuple[str, str], ...] = (
     (
         "Le param\u00e9trage est r\u00e9serv\u00e9 \u00e0 l'informatique : dans l'interface, "
         "ou par un assistant dont la personne valide la demande",
-        "parametrage_reserve_informatique",
+        "droits_insuffisants",
     ),
     (
         "Le param\u00e9trage global exige un jeton de port\u00e9e globale",
-        "parametrage_portee_globale_requise",
+        "droits_insuffisants",
     ),
     # pdf_template.LogoError (apparence_chartes_api.py:120,226, routers/parametres.py:350,364)
     ("Image trop volumineuse (300 Ko maximum)", "logo_trop_volumineux"),
@@ -84,33 +84,33 @@ CAS_L16H3: tuple[tuple[str, str], ...] = (
     ("Le fichier Markdown est trop volumineux.", "charte_markdown_trop_volumineux"),
     ("Le fichier est vide.", "charte_fichier_vide"),
     ("Fichier trop volumineux (maximum 10 Mo).", "charte_fichier_trop_volumineux"),
-    # docx_convert.CharteError (apparence_chartes_api.py:375)
+    # docx_convert.CharteError (apparence_chartes_api.py:375, couverts dans codes/policies.py)
     (
         "Document Word refus\u00e9 (archive anormalement volumineuse).",
-        "charte_docx_archive_trop_volumineuse",
+        "charte_word_archive_trop_volumineuse",
     ),
-    ("Document Word illisible ou corrompu.", "charte_docx_illisible"),
-    ("Ce fichier n'est pas un document Word (.docx).", "charte_docx_invalide"),
+    ("Document Word illisible ou corrompu.", "charte_word_illisible"),
+    ("Ce fichier n'est pas un document Word (.docx).", "charte_word_format_invalide"),
     (
         "Les documents contenant des macros sont refus\u00e9s : "
         "enregistrez-les en .docx sans macro.",
-        "charte_docx_macros_refusees",
+        "charte_word_macros_refusees",
     ),
     (
         "La conversion des documents Word est indisponible : exportez la charte en PDF depuis Word "
         "(Fichier, Enregistrer sous, PDF) ou demandez \u00e0 l'administrateur de d\u00e9marrer le service de conversion.",
-        "charte_docx_conversion_indisponible",
+        "charte_word_conversion_indisponible",
     ),
     (
         "Ce document Word n'a pas pu \u00eatre converti : v\u00e9rifiez qu'il s'ouvre dans Word, "
         "ou exportez-le en PDF.",
-        "charte_docx_conversion_echouee",
+        "charte_word_conversion_impossible",
     ),
     (
         "La conversion du document Word a pris trop de temps : exportez-le en PDF.",
-        "charte_docx_conversion_delai_depasse",
+        "charte_word_conversion_delai_depasse",
     ),
-    ("Conversion du document Word invalide.", "charte_docx_conversion_invalide"),
+    ("Conversion du document Word invalide.", "charte_word_conversion_invalide"),
     # routers/parametres.py:441 (horodatage)
     (
         "Un essai a eu lieu depuis moins de 10 s (ou est en cours) : patientez",
@@ -180,7 +180,7 @@ def test_l16h3_reponses_hors_v1_et_v1_droits_et_neutralite():
 
     statut, _, corps = _appeler_asgi(app_test, "/demo/l16h3-403-admin")
     assert statut == 403
-    assert json.loads(corps) == {"detail": msg_403_admin, "code": "parametrage_reserve_informatique"}
+    assert json.loads(corps) == {"detail": msg_403_admin, "code": "droits_insuffisants"}
 
     statut, _, corps = _appeler_asgi(app_test, "/v1/demo/l16h3-403-admin")
     assert statut == 403
@@ -188,7 +188,7 @@ def test_l16h3_reponses_hors_v1_et_v1_droits_et_neutralite():
 
     statut, _, corps = _appeler_asgi(app_test, "/demo/l16h3-403-portee")
     assert statut == 403
-    assert json.loads(corps) == {"detail": msg_403_portee, "code": "parametrage_portee_globale_requise"}
+    assert json.loads(corps) == {"detail": msg_403_portee, "code": "droits_insuffisants"}
 
     statut, _, corps = _appeler_asgi(app_test, "/demo/l16h3-429")
     assert statut == 429
