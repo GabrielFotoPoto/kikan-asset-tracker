@@ -472,6 +472,12 @@ export default {
   "erreurs.code.charte_depot_impossible": "Dépôt de la charte impossible",
   "erreurs.code.mail_destinataire_compte_requis": "Renseignez l'e-mail de votre compte (page Comptes) : l'e-mail de test part à cette adresse",
 
+  // Codes d'erreur serveur - suppressions et revues RGPD (lot L16d)
+  "erreurs.code.entite_ou_application_introuvable": "Entité ou application introuvable",
+  "erreurs.code.revue_aucun_acces_a_retirer": "Aucun accès à retirer",
+  "erreurs.code.revue_lot_retrait_trop_grand": "Trop d'accès dans ce lot",
+  "erreurs.code.revue_acces_restants_a_traiter": "Des accès restent à traiter : toutes les lignes doivent être décidées avant la clôture.",
+
   // Codes d'erreur serveur - connecteurs, authentification, import, revues, webhooks (lot L16g)
   "erreurs.code.connecteur_fichier_base64_invalide": "fichier : base64 invalide",
   "erreurs.code.connecteur_fichier_vide": "fichier : vide",

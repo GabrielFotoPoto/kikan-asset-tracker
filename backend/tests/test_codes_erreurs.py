@@ -82,7 +82,8 @@ EXCEPTIONS_LDAP_SSO_DYNAMIQUES: frozenset[tuple[str, int]] = frozenset({
 FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset({
     # L16c : postes_api.py et remise_service.py couverts par MOTIFS, restent ici jusqu'a L16b2
     "remise_service.py", "postes_api.py",
-    "suppressions_api.py", "revues_rgpd_actions.py", "revue_acces.py", "tickets.py",
+    # L16d : revues_rgpd_actions.py et revue_acces.py couverts par MOTIFS, restent ici jusqu'a L16b2
+    "revues_rgpd_actions.py", "revue_acces.py", "tickets.py",
     "attachments.py", "routers/assignments.py", "routers/besoins.py",
     "parametrage_service.py", "connecteurs_actions.py", "apparence_chartes_api.py",
     "routers/parametres.py", "routers/policies.py", "rules.py", "auth.py",
