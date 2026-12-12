@@ -5,6 +5,10 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Corrigé
+- **Deux tests échouaient chaque soir entre 23 h et minuit UTC (T1, aucun changement de comportement en production)** : `tests/jetons_duree_check.py` et `backend/tests/test_delegation_assistants_lecture.py` calculaient « aujourd'hui » en UTC alors que le code compare au jour de Paris. Ils utilisent maintenant `jour_local()`. Au passage, `jeton_assistant_utilisable` (`confirmations.py`) utilise l'horloge injectée comme `assistants_disponibles`. Nouveau test à 23 h 30 UTC.
+  - **Vérifié** : `pytest backend/tests/test_delegation_assistants_lecture.py` (19 tests). **Non vérifié** : `jetons_duree_check.py` (nécessite la pile Docker, joué par la CI).
+
 ### Ajouté
 - **Traduction anglaise (en-GB) du cadre, de la navigation et de la connexion (issue #539, lot L4, T1, milestone 0.16, aucun changement visible en français)** : tous les libellés du cadre (`App.jsx`, `NavPrincipale`, `nav.js`, `Breadcrumb`, `BarreLaterale`, `BarreOutils`, `Notifications`), de l'authentification (`Login`, `connexion.js`, `ForcePassword`, `ResetPassword`, `SsoReturn`), de la page 404 (`PageIntrouvable`), des dialogues (`ConfirmDialog`, `AvertissementSession`), de la palette (`Palette`, `palette.js` avec `tn()` pour le pluriel) et de Mon compte (`Compte`, `theme.js`) passent par le dictionnaire du domaine `cadre` (`frontend/src/i18n/{fr,en}/cadre.js`, termes alignés sur `docs/i18n/glossaire.md`). En français, chaque texte reste identique à l'actuel ; la structure statique `SECTIONS` de `nav.js` reste alignée avec `backend/tests/test_palette_registre.py`. Aucune migration, aucune nouvelle dépendance.
   - **Vérifié** : `frontend/src/cadreI18n.test.js`, `frontend/src/i18n.test.js` (parité des clés et paramètres), `npm test` (776 tests), `npx vite build`.
