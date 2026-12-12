@@ -15,7 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Codes d'erreur des tickets et anti-flood mail (issue #539, lot L17)."""
+"""Codes d'erreur des tickets et anti-flood mail (issue #539, lots L17 et L16e)."""
+import re
 
 CODES: dict[str, str] = {
     "Trop de tickets créés par e-mail pour cet expéditeur : réessayez plus tard": "ticket_anti_flood_mail",
@@ -52,5 +53,31 @@ CODES: dict[str, str] = {
     "Un ticket fermé ou annulé ne peut plus être modifié": "ticket_clos_modification",
     "Une suspicion de sécurité n'est posée que par l'analyse d'un mail (canal email)": "ticket_suspicion_canal_email_requis",
     "Une violation potentielle de données ne peut être déclarée que sur un incident confirmé": "ticket_violation_incident_requis",
+    "La qualification et l'instruction sécurité d'un ticket exigent une validation humaine par un compte "
+    "informatique (jeton assistant sous délégation)": "droits_insuffisants",
+    "Aucun champ à modifier": "aucun_champ_a_modifier",
     "date_decouverte_violation est obligatoire quand une violation potentielle est cochée": "ticket_violation_date_obligatoire",
 }
+
+# Messages dynamiques de tickets.py (lot L16e) : champs, bornes et statuts n'entrent jamais dans le code.
+# Regex lineaires (classes de caracteres bornees, aucun quantificateur imbrique).
+MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^[a-z_]+ obligatoire$"), "champ_obligatoire"),
+    (re.compile(r"^[a-z_]+ trop long \(max \d+ caractères\)$"), "champ_trop_long"),
+    (
+        re.compile(
+            r"^Fenêtre de regroupement de campagne hors bornes \(0 pour désactiver, ou \d+ à \d+ h\)$"
+        ),
+        "ticket_campagne_fenetre_hors_bornes",
+    ),
+    (
+        re.compile(r"^Seuil de regroupement de campagne hors bornes \(\d+ à \d+ mails\)$"),
+        "ticket_campagne_seuil_hors_bornes",
+    ),
+    (re.compile(r"^Délai de clôture auto hors bornes \(0 à \d+ jours\)$"), "ticket_cloture_auto_hors_bornes"),
+    (re.compile(r"^Délai cible '[a-z_]+' hors bornes \(1 à \d+ h\)$"), "ticket_delai_cible_hors_bornes"),
+    (re.compile(r"^Taille max PJ hors bornes \(\d+ à \d+ Mio\)$"), "ticket_pj_taille_max_hors_bornes"),
+    (re.compile(r"^Plafond global PJ hors bornes \(\d+ à \d+ Mio\)$"), "ticket_pj_plafond_global_hors_bornes"),
+    (re.compile(r"^Transition interdite : [a-z_]+ -> [a-z_]+$"), "ticket_transition_interdite"),
+    (re.compile(r"^Transition sécurité interdite : [a-z_]+ -> [a-z_]+$"), "ticket_securite_transition_interdite"),
+)

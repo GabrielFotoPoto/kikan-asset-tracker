@@ -430,4 +430,22 @@ export default {
   "erreurs.code.rgpd_conservation_stats_inferieure": "La durée de conservation des statistiques de tickets ne peut pas être inférieure à celle des tickets clos",
   "erreurs.code.rgpd_audit_conservation_illimitee": "La conservation du journal d'audit est illimitée (0) : aucune purge possible",
   "erreurs.code.rgpd_quarantaine_non_restaurable": "Les pièces jointes en quarantaine ne peuvent pas être restaurées",
+
+  // Codes d'erreur serveur - tickets, pièces jointes et affectations (lot L16e)
+  "erreurs.code.piece_jointe_image_invalide": "Image invalide ou refusée",
+  "erreurs.code.piece_jointe_trop_volumineuse": "Fichier trop volumineux",
+  "erreurs.code.piece_jointe_format_interdit": "Format de fichier interdit",
+  "erreurs.code.piece_jointe_trop_volumineuse_apres_traitement": "Fichier trop volumineux après traitement",
+  "erreurs.code.piece_jointe_quota_atteint": "Quota de pièces jointes atteint pour cet élément",
+  "erreurs.code.champ_obligatoire": "Un champ obligatoire est vide",
+  "erreurs.code.champ_trop_long": "Un champ dépasse la longueur maximale autorisée",
+  "erreurs.code.ticket_campagne_fenetre_hors_bornes": "La fenêtre de regroupement de campagne est hors bornes (0 pour désactiver)",
+  "erreurs.code.ticket_campagne_seuil_hors_bornes": "Le seuil de regroupement de campagne est hors bornes",
+  "erreurs.code.ticket_cloture_auto_hors_bornes": "Le délai de clôture automatique est hors bornes",
+  "erreurs.code.ticket_delai_cible_hors_bornes": "Le délai cible d'une criticité est hors bornes",
+  "erreurs.code.ticket_pj_taille_max_hors_bornes": "La taille maximale des pièces jointes est hors bornes",
+  "erreurs.code.ticket_pj_plafond_global_hors_bornes": "Le plafond global des pièces jointes est hors bornes",
+  "erreurs.code.ticket_transition_interdite": "Transition de statut interdite pour ce ticket",
+  "erreurs.code.ticket_securite_transition_interdite": "Transition de niveau de sécurité interdite pour ce ticket",
+  "erreurs.code.aucun_champ_a_modifier": "Aucun champ à modifier",
 };
