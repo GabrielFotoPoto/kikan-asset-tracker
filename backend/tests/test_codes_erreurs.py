@@ -37,6 +37,7 @@ from fastapi import FastAPI, HTTPException
 from sqlalchemy.exc import IntegrityError, TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+import app
 from app.charte import MESSAGE_SATURATION, ServiceSature
 from app.codes_erreurs import (
     FORMAT_CODE,
@@ -50,7 +51,7 @@ from app.codes_erreurs import (
 )
 
 RACINE_DEPOT = Path(__file__).resolve().parents[2]
-DOSSIER_APP = Path(__file__).resolve().parents[1] / "app"
+DOSSIER_APP = Path(app.__file__).resolve().parent
 CLE_CODE_JS = re.compile(r'"erreurs\.code\.([a-z][a-z0-9_]*)"\s*:')
 
 # Liste justifiee des fichiers non encore migres (vide depuis la fin des lots L15 a L17 de #539).
@@ -85,6 +86,15 @@ FICHIERS_EN_ATTENTE_SUIVI_REFUS: frozenset[str] = frozenset()
 # attribut de module, concatenation) que l'on ne peut ni resoudre entierement ni enregistrer dans ce lot court
 # (aucun nouveau fichier de registre) : visibles nominativement plutot qu'ignores silencieusement. A traiter par
 # un futur lot (enregistrement ou resolution complementaire), signales fichier:ligne dans la PR de ce lot.
+#
+# Lot L25d1 (#539) : le socle AST reconnait desormais par structure le relais pur d'un Refus/HTTPException
+# capture (M1 : except Refus/RefusDeRole/HTTPException as exc, relais via exc.attribut ou str(exc.attribut), y
+# compris dans un if/else) et suit une variable locale ou un appel a une fonction/un module du depot jusqu'a ses
+# `return` litteraux (M2). Les entrees que ces deux mecanismes prouvent deja couvertes sont retirees de cette
+# liste (voir CHANGELOG.md). Aucun site n'est migre dans ce lot (pas de nouveau fichier backend/app/codes/*.py) :
+# seules les entrees prouvees par M1/M2 disparaissent, le reste garde sa place. Les fichiers des lots L24a a
+# L24d (Gemini, en cours en parallele) ne sont pas touches : leurs entrees restent identiques, sans categorie
+# pour l'instant (CATEGORIES_EN_ATTENTE ne couvre que les fichiers hors de ce perimetre).
 MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     # Lots L16c a L16f (#539) : messages reveles par le suivi etendu de L16b2 (module.CONSTANTE, concatenation,
     # str(...), attribut dynamique) sur des fichiers deja retires de FICHIERS_EN_ATTENTE_SUIVI_REFUS. A traiter
@@ -95,8 +105,7 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     # Celles deja couvertes par un code existant (registre atteint via une fonction ou un attribut d'exception
     # que l'AST ne traverse pas) le signalent ; les autres restent des messages reseau ou une valeur saisie,
     # jamais enregistrables sans risquer de faire fuiter cette valeur dans le code.
-    ("confirmations.py", 863),  # dict MESSAGES[verdict.motif/code] : variable non resolue par l'AST
-    ("echeance_api.py", 53),  # exc.message (Refus de echeance_regles), deja couvert par codes/renouvellements.py
+    ("confirmations.py", 863),  # dict MESSAGES[verdict.motif/code] : variable non resolue par l'AST (fichier sensible, non suivi par M2 dans ce lot)
     ("lecture_minimisee.py", 46),  # message = parametre de la fonction, propre a chaque route appelante
     ("postes_api.py", 57),  # L24a : relais PosteConflit (messages dynamiques avec code/libelle/compteur de postes.py et postes_demandes.py, couverts par codes/postes.py)
     ("postes_api.py", 60),  # L24a : relais PosteInvalide/RefusPrevu/ValueError (messages dynamiques avec champ/taille/erreur de lecture, couverts par codes/postes.py)
@@ -104,29 +113,60 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/assignments.py", 111),  # L24a : relais Refus de remise_service.creer_remise (messages dynamiques avec id/identifiant, verifies par l'AST a la source)
     ("routers/assignments.py", 265),  # L24a : relais SignatureImageError (9 messages de signature_image.py, prouves au registre par test AST dans test_l17a_relais_rh.py)
     ("routers/assignments.py", 476),  # L24a : relais SignatureImageError (9 messages de signature_image.py, prouves au registre par test AST dans test_l17a_relais_rh.py)
-    ("routers/entites.py", 58),  # hierarchie_entites.motif_parent_invalide, deja couvert par codes/entites.py
-    ("routers/entites.py", 93),  # importer.refus_creation_entite, deja couvert par codes/commun.py (droits_insuffisants)
-    ("routers/glpi_admin.py", 82),  # glpi.url_problem -> netguard.probleme_hote, deja couvert par codes/commun.py
+    ("routers/entites.py", 58),  # hierarchie_entites.motif_parent_invalide : corrige en L25d1 (M2) - un retour est f"Entite parente inconnue : {code_parent}" (valeur saisie), donc non entierement prouvable ; pas le "deja couvert" estime par le cadrage precedent
+    ("routers/glpi_admin.py", 82),  # glpi.url_problem -> _url_syntax_problem/netguard.probleme_hote : M2 (L25d1) revele que les 3 messages de _url_syntax_problem ne sont pas encore enregistres ; a enregistrer dans un lot L25d2/d3 (aucun code ajoute dans ce lot)
     ("routers/glpi_admin.py", 124),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
     ("routers/glpi_admin.py", 128),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
-    ("routers/lifecycle.py", 113),  # attribut dynamique (ex. exc.motif)
-    ("routers/lifecycle.py", 168),  # conversion str(...)
-    ("routers/lifecycle.py", 261),  # attribut dynamique (ex. exc.motif)
-    ("routers/lifecycle.py", 286),  # attribut dynamique (ex. exc.motif)
-    ("routers/mail_admin.py", 108),  # netguard.probleme_hote, deja couvert par codes/commun.py (variable non tracee)
+    ("routers/lifecycle.py", 168),  # conversion str(SignatureImageError) : contenu de l'erreur de signature, pas un relais pur Refus/HTTPException (M1 ne s'applique pas)
     ("routers/mail_admin.py", 135),  # str(exc) MailError : detail reseau dynamique, admin informatique uniquement
     ("routers/postes.py", 110),  # variable non resolue
     ("routers/postes.py", 112),  # variable non resolue
     ("routers/postes.py", 113),  # variable non resolue
     ("routers/postes.py", 239),  # attribut dynamique (ex. exc.motif)
-    ("routers/renouvellements.py", 127),  # exc.message (Refus de echeance_regles), deja couvert par codes/renouvellements.py
-    ("routers/user_apps.py", 87),  # exc.message (Refus de acces_regles), deja couvert par codes/user_apps.py
-    ("routers/user_apps.py", 100),  # exc.message (Refus de acces_regles), deja couvert par codes/user_apps.py
     ("routers/users.py", 55),  # str(exc) PosteInvalide : message peut inclure la valeur saisie (code de poste)
-    ("scope.py", 149),  # expression ternaire (2 issues fixes), deja couvertes par codes/scope.py
-    ("tickets_securite_api.py", 160),  # str(exc.detail) : HTTPException re-levee, deja couverte a la source (tickets.py)
-    ("tickets_securite_api.py", 224),  # str(exc.detail) : HTTPException re-levee, deja couverte a la source (tickets.py)
 })
+
+# Fichiers des lots paralleles L24a a L24d (Gemini, en cours) : leurs entrees de MESSAGES_NON_LITTERAUX_EN_ATTENTE
+# ne sont pas categorisees dans ce lot (L25d1) pour ne pas toucher leurs lignes et limiter les conflits de
+# fusion ; chaque lot qui ferme ses propres entrees y ajoute sa categorie. Fichiers de L16h1 a L16h4, repris par
+# Codync pour L24a a L24d.
+FICHIERS_LOTS_PARALLELES_L24: frozenset[str] = frozenset({
+    "arrivees.py", "besoins_api.py", "routers/besoins.py", "comptes_entites_actions.py", "postes_api.py",
+    "remise_api.py", "remise_service.py", "routers/assignments.py", "revues_rgpd_actions.py",
+    "routers/policies.py", "suppressions_api.py", "apparence_chartes_api.py", "routers/parametres.py",
+    "parametrage_service.py", "exploitation_actions.py", "connecteurs_actions.py", "routers/integrations.py",
+    "routers/import_data.py", "webhooks_api.py",
+})
+
+# M3 (lot L25d1, #539) : categorie justifiee de chaque entree restante de MESSAGES_NON_LITTERAUX_EN_ATTENTE,
+# pour les fichiers hors de FICHIERS_LOTS_PARALLELES_L24. Categories :
+# - valeur_saisie : le message peut contenir une valeur tapee par l'utilisateur (jamais enregistrable sans
+#   risquer de la faire fuiter dans le code des erreurs).
+# - reseau_tiers : detail reseau ou service tiers (hote, erreur de connexion), reserve a l'informatique.
+# - parametre_fonction : le message est recu en parametre, propre a chaque route appelante.
+# - concatenation_interne : liste de champs ou de motifs internes (jamais saisis), assembles dynamiquement.
+# - relais_non_suivi : relais d'une exception/d'un attribut que l'AST ne suit pas encore (dict, meme fichier,
+#   ou fonction dont un retour reste dynamique) ; les messages source sont deja enregistres, sauf mention
+#   contraire dans le commentaire de l'entree.
+CATEGORIES_VALIDES: frozenset[str] = frozenset({
+    "valeur_saisie", "reseau_tiers", "parametre_fonction", "concatenation_interne", "relais_non_suivi",
+})
+CATEGORIES_EN_ATTENTE: dict[tuple[str, int], str] = {
+    ("confirmations.py", 863): "relais_non_suivi",
+    ("lecture_minimisee.py", 46): "parametre_fonction",
+    ("routers/assets.py", 121): "concatenation_interne",
+    ("routers/entites.py", 58): "valeur_saisie",
+    ("routers/glpi_admin.py", 82): "relais_non_suivi",
+    ("routers/glpi_admin.py", 124): "reseau_tiers",
+    ("routers/glpi_admin.py", 128): "reseau_tiers",
+    ("routers/lifecycle.py", 168): "relais_non_suivi",
+    ("routers/mail_admin.py", 135): "reseau_tiers",
+    ("routers/postes.py", 110): "relais_non_suivi",
+    ("routers/postes.py", 112): "relais_non_suivi",
+    ("routers/postes.py", 113): "relais_non_suivi",
+    ("routers/postes.py", 239): "relais_non_suivi",
+    ("routers/users.py", 55): "valeur_saisie",
+}
 
 
 def test_format_strict_des_codes_du_registre():
@@ -200,6 +240,9 @@ def test_ast_suit_refus_jusqu_au_message_et_liste_les_fstrings_non_couvertes():
     for occ in occurrences:
         if occ.chemin in FICHIERS_EN_ATTENTE_SUIVI_REFUS:
             continue
+        if occ.relais_couvert:
+            # M1 (relais structurel) ou M2 (tous les messages candidats deja enregistres) : rien a verifier de plus.
+            continue
         if occ.squelette_fstring is not None and occ.squelette_fstring in EXCEPTIONS_LDAP_SSO_DYNAMIQUES:
             continue
         cle = (occ.chemin, occ.ligne)
@@ -228,11 +271,12 @@ def test_ast_fstring_couverte_par_motif_nest_plus_signalee(tmp_path):
         "    raise HTTPException(409, f\"Impossible de cl\xf4turer : il reste {n} mat\xe9riel(s) affect\xe9(s)\")\n",
         encoding="utf-8",
     )
-    ligne, message, est_fstring, raison, squelette = extraire_appels_a_message(
+    ligne, message, est_fstring, raison, squelette, relais_couvert = extraire_appels_a_message(
         fichier.read_text(encoding="utf-8"), fichier
     )[0]
     assert est_fstring is False
     assert raison is None
+    assert relais_couvert is False
     assert code_pour_message(message) == "depart_cloture_materiel_restant"
     assert squelette == "Impossible de cl\xf4turer : il reste {} mat\xe9riel(s) affect\xe9(s)"
 
@@ -246,10 +290,13 @@ def test_ast_fstring_sans_motif_couvrant_reste_signalee(tmp_path):
         "    raise HTTPException(400, f'Dynamique totalement inconnu {x}')\n",
         encoding="utf-8",
     )
-    _, message, est_fstring, raison, _ = extraire_appels_a_message(fichier.read_text(encoding="utf-8"), fichier)[0]
+    _, message, est_fstring, raison, _, relais_couvert = extraire_appels_a_message(
+        fichier.read_text(encoding="utf-8"), fichier
+    )[0]
     assert message is None
     assert est_fstring is True
     assert raison is None
+    assert relais_couvert is False
 
 
 def test_ast_resout_constante_dun_autre_module_et_concatenation(tmp_path):
@@ -268,7 +315,7 @@ def test_ast_resout_constante_dun_autre_module_et_concatenation(tmp_path):
         encoding="utf-8",
     )
     resultats = extraire_appels_a_message(fichier.read_text(encoding="utf-8"), fichier)
-    assert [m for _, m, _, _, _ in resultats] == [
+    assert [m for _, m, _, _, _, _ in resultats] == [
         "Valeur hors referentiel : service",
         "Valeur hors referentiel : code_poste",
     ]
@@ -293,14 +340,142 @@ def test_ast_liste_en_attente_les_messages_non_resolus_au_lieu_de_les_ignorer(tm
         encoding="utf-8",
     )
     resultats = extraire_appels_a_message(fichier.read_text(encoding="utf-8"), fichier)
-    assert [m for _, m, _, _, _ in resultats] == [None] * 5
-    assert [r for _, _, _, r, _ in resultats] == [
+    assert [m for _, m, _, _, _, _ in resultats] == [None] * 5
+    assert [r for _, _, _, r, _, _ in resultats] == [
         "conversion str(...)",
         "attribut dynamique (ex. exc.motif)",
         "formatage %",
         "methode .format",
         "variable non resolue",
     ]
+    assert [c for *_, c in resultats] == [False] * 5
+
+
+def test_ast_relais_pur_reconnu_par_structure(tmp_path):
+    """Lot L25d1, M1 (critere F1) : un relais pur `except Refus as exc: raise HTTPException(exc.code,
+    exc.message)` (ou via str(...), ou dans un if/else) est reconnu par sa structure seule : la source est deja
+    controlee ailleurs par ce meme test (tout Refus(...) litteral du depot)."""
+    fichier = tmp_path / "demo.py"
+    fichier.write_text(
+        "from fastapi import HTTPException\n"
+        "class Refus(Exception):\n"
+        "    def __init__(self, code, message):\n"
+        "        self.code = code\n"
+        "        self.message = message\n"
+        "def f():\n"
+        "    try:\n"
+        "        pass\n"
+        "    except Refus as exc:\n"
+        "        raise HTTPException(exc.code, exc.message) from exc\n"
+        "def g():\n"
+        "    try:\n"
+        "        pass\n"
+        "    except HTTPException as exc:\n"
+        "        raise Refus(exc.status_code, str(exc.detail)) from exc\n"
+        "def h():\n"
+        "    try:\n"
+        "        pass\n"
+        "    except Refus as exc:\n"
+        "        raise (Refus(422, exc.message) if exc.code == 1 else exc) from exc\n",
+        encoding="utf-8",
+    )
+    resultats = extraire_appels_a_message(fichier.read_text(encoding="utf-8"), fichier)
+    assert [r[1] for r in resultats] == [None, None, None]  # aucun message propre : relais pur
+    assert [r[3] for r in resultats] == [None, None, None]  # pas de raison_non_resolu
+    assert [r[5] for r in resultats] == [True, True, True]  # relais_couvert
+
+
+def test_ast_relais_pur_nempeche_pas_de_signaler_la_source_non_couverte(tmp_path):
+    """Lot L25d1, M1 : le relais ne masque pas une source non enregistree. Le raise Refus(...) d'origine reste
+    un message litteral normal, verifie comme n'importe quel autre (critere : echec nomme fichier:ligne)."""
+    fichier = tmp_path / "demo.py"
+    fichier.write_text(
+        "from fastapi import HTTPException\n"
+        "class Refus(Exception):\n"
+        "    def __init__(self, code, message):\n"
+        "        self.code = code\n"
+        "        self.message = message\n"
+        "def f():\n"
+        "    raise Refus(400, 'Message jamais enregistre pour ce test')\n"
+        "def g():\n"
+        "    try:\n"
+        "        f()\n"
+        "    except Refus as exc:\n"
+        "        raise HTTPException(exc.code, exc.message) from exc\n",
+        encoding="utf-8",
+    )
+    resultats = extraire_appels_a_message(fichier.read_text(encoding="utf-8"), fichier)
+    # f() : message litteral normal, non enregistre -> code_pour_message(...) est None (le test principal le
+    # signalerait comme manquant s'il n'etait pas dans la liste d'attente).
+    source = [r for r in resultats if r[1] == "Message jamais enregistre pour ce test"]
+    assert len(source) == 1
+    assert code_pour_message(source[0][1]) is None
+    # g() : relais pur, rien a verifier directement sur cette ligne.
+    relais = [r for r in resultats if r[0] > source[0][0]]
+    assert relais and relais[0][5] is True
+
+
+def test_ast_suit_variable_locale_et_appel_de_fonction_du_depot(tmp_path):
+    """Lot L25d1, M2 (critere F2) : une variable locale affectee une seule fois, et un appel a une fonction du
+    depot (module.fonction ou fonction importee), sont suivis jusqu'a leurs `return` litteraux."""
+    (tmp_path / "regles.py").write_text(
+        "MOTIF = 'Motif enregistre'\n"
+        "def motif_refus(valeur):\n"
+        "    return MOTIF if valeur else None\n",
+        encoding="utf-8",
+    )
+    fichier = tmp_path / "demo.py"
+    fichier.write_text(
+        "from fastapi import HTTPException\n"
+        "from . import regles\n"
+        "from .regles import motif_refus\n"
+        "def f(valeur):\n"
+        "    motif = regles.motif_refus(valeur)\n"
+        "    if motif:\n"
+        "        raise HTTPException(400, motif)\n"
+        "def g(valeur):\n"
+        "    motif = motif_refus(valeur)\n"
+        "    if motif:\n"
+        "        raise HTTPException(400, motif)\n",
+        encoding="utf-8",
+    )
+    resultats = extraire_appels_a_message(fichier.read_text(encoding="utf-8"), fichier)
+    # Non enregistre dans le registre REGISTRE/MOTIFS du depot reel : chaque occurrence resout bien la valeur
+    # candidate manquante (pas de relais_couvert), ce qui prouve que la variable locale et l'appel sont suivis.
+    assert [r[1] for r in resultats] == ["Motif enregistre", "Motif enregistre"]
+    assert [r[5] for r in resultats] == [False, False]
+
+
+def test_categories_en_attente_valides_et_coherentes():
+    """Lot L25d1, M3 : chaque categorie de CATEGORIES_EN_ATTENTE est une des categories justifiees, et chaque
+    entree categorisee existe bien dans MESSAGES_NON_LITTERAUX_EN_ATTENTE (critere : entree ajoutee sans
+    categorie valide -> echec)."""
+    for cle, categorie in CATEGORIES_EN_ATTENTE.items():
+        assert cle in MESSAGES_NON_LITTERAUX_EN_ATTENTE, f"{cle[0]}:{cle[1]} categorise mais absent de la liste"
+        assert categorie in CATEGORIES_VALIDES, f"{cle[0]}:{cle[1]} : categorie invalide {categorie!r}"
+
+
+def test_categories_en_attente_couvrent_les_fichiers_hors_lots_paralleles():
+    """Lot L25d1, M3 : toute entree de MESSAGES_NON_LITTERAUX_EN_ATTENTE hors des fichiers des lots paralleles
+    L24a a L24d doit porter une categorie (critere : entree ajoutee sans categorie -> echec)."""
+    manquantes = [
+        f"{chemin}:{ligne}"
+        for chemin, ligne in MESSAGES_NON_LITTERAUX_EN_ATTENTE
+        if chemin not in FICHIERS_LOTS_PARALLELES_L24 and (chemin, ligne) not in CATEGORIES_EN_ATTENTE
+    ]
+    assert not manquantes, "Entrees sans categorie (hors lots paralleles L24a-d) :\n" + "\n".join(manquantes)
+
+
+def test_liste_en_attente_sans_entree_orpheline():
+    """Lot L25d1, M3 : chaque entree de MESSAGES_NON_LITTERAUX_EN_ATTENTE doit correspondre a un site reel
+    (HTTPException/Refus/RefusDeRole encore present a ce fichier:ligne) ; sinon, echec nomme (entree orpheline,
+    code deja migre ou numero de ligne perime)."""
+    occurrences = extraire_appels_a_message_hors_v1(DOSSIER_APP)
+    sites_connus = {(occ.chemin, occ.ligne) for occ in occurrences}
+    orphelines = [
+        f"{chemin}:{ligne}" for chemin, ligne in MESSAGES_NON_LITTERAUX_EN_ATTENTE if (chemin, ligne) not in sites_connus
+    ]
+    assert not orphelines, "Entrees orphelines (aucun site correspondant) :\n" + "\n".join(orphelines)
 
 
 def test_coherence_codes_backend_et_dictionnaires_frontend():
