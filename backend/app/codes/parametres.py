@@ -1,0 +1,32 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Codes d'erreur du parametrage (issue #539, lot L17)."""
+
+CODES: dict[str, str] = {
+    "Aucun logo": "logo_absent",
+    "Aucune autorité de temps n'est configurée (KIKAN_TSA_URL)": "tsa_non_configuree",
+    "Aucune valeur à fusionner": "fusion_aucune_valeur",
+    "Catégorie introuvable": "categorie_introuvable",
+    "Coût introuvable": "cout_introuvable",
+    "La marque est obligatoire": "marque_obligatoire",
+    "Le nom est obligatoire": "nom_obligatoire",
+    "Type inconnu : ajoutez-le d'abord dans l'onglet Types": "type_materiel_inconnu",
+    "Une exception vise un modèle précis : indiquez la marque et le modèle (ou ni l'un ni l'autre)": "exception_marque_modele_incoherents",
+    "Une gamme ne peut pas dépasser 40 caractères": "gamme_trop_longue",
+    "Élément introuvable": "element_introuvable",
+}
