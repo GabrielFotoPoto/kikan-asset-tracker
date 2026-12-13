@@ -23,6 +23,7 @@ from sqlmodel import Session, func, select
 
 from ..auth import get_current_account, writer_guard
 from ..asset_catalog import AssetCatalog
+from ..plafond_recherche import plafond_recherche
 from ..audit import audit
 from .. import integration
 from ..catalogs import canonical_type
@@ -71,7 +72,7 @@ def retours_stock(session: Session = Depends(get_session), scope: Scope = Depend
     return [{"asset_id": asset_id, "retour_le": retour.isoformat()} for asset_id, retour in session.exec(stmt).all()]
 
 
-@router.get("/catalogue/marques")
+@router.get("/catalogue/marques", dependencies=[Depends(plafond_recherche)])
 def catalogue_marques(
     q: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=50),
@@ -93,7 +94,7 @@ def catalogue_types(session: Session = Depends(get_session)):
     return sorted(rows, key=str.lower)
 
 
-@router.get("/catalogue/modeles")
+@router.get("/catalogue/modeles", dependencies=[Depends(plafond_recherche)])
 def catalogue_modeles(
     marque: str | None = None,
     type: str | None = None,

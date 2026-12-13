@@ -406,6 +406,7 @@ export default {
   // Server error codes - API tokens, scope and employees (L15)
   "erreurs.code.jeton_droit_insuffisant": "Insufficient permission for this API token",
   "erreurs.code.jeton_trop_de_requetes": "Too many requests: try again in a minute",
+  "erreurs.code.recherches_trop_nombreuses": "Too many searches: try again in a few moments",
   "erreurs.code.jeton_api_requis": "API token required",
   "erreurs.code.jeton_api_invalide": "Invalid, revoked or expired API token",
   "erreurs.code.confirmation_requise": "Confirmation required: an assistant token cannot write directly",
