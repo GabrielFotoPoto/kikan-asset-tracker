@@ -248,3 +248,157 @@ test("Support et portail : aucun style en ligne, pas de défilement horizontal �
     await contexte.close();
   }
 });
+
+async function creerLotTickets(request, nb, fabriquer) {
+  const crees = [];
+  for (let i = 0; i < nb; i += 10) {
+    const tranche = [];
+    for (let j = i; j < Math.min(i + 10, nb); j += 1) {
+      tranche.push(ticketInterne(request, fabriquer(j)));
+    }
+    crees.push(...(await Promise.all(tranche)));
+  }
+  return crees;
+}
+
+test("Pagination Mes tickets (portail) : 120 tickets, droits A/B, erreur page 2 et ?page=99", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const tag = suffixe();
+  const a = await salarieDuPortail(page, browser);
+  const b = await salarieDuPortail(page, browser);
+  try {
+    await creerLotTickets(page.request, 120, (i) => ({
+      user_id: a.user.id,
+      titre: `PagA-${tag}-${String(i + 1).padStart(3, "0")}`,
+    }));
+    await creerLotTickets(page.request, 25, (i) => ({
+      user_id: b.user.id,
+      titre: `PagB-${tag}-${String(i + 1).padStart(2, "0")}`,
+    }));
+
+    // Critere 1 : 120 tickets, 20 plus recents, "1-20 sur 120 tickets", page 2 appelle GET /tickets?limit=20&offset=20 sans doublon.
+    const appels = [];
+    a.vue.on("request", (r) => {
+      if (r.method() === "GET" && new URL(r.url()).pathname === "/api/tickets") appels.push(r.url());
+    });
+    await a.vue.goto("/mes-tickets");
+    const statutA = a.vue.locator(".pagination [role='status']");
+    await expect(statutA).toHaveText("1-20 sur 120 tickets");
+    await expect(a.vue.locator("tbody tr")).toHaveCount(20);
+    const refsP1 = await a.vue.locator("tbody .k-id").allTextContents();
+    expect(new Set(refsP1).size).toBe(20);
+
+    await a.vue.getByRole("button", { name: "Suivant" }).click();
+    await expect(statutA).toHaveText("21-40 sur 120 tickets");
+    await expect(a.vue.locator("tbody tr")).toHaveCount(20);
+    expect(appels.some((u) => /\/api\/tickets\?limit=20&offset=20$/.test(u)), "GET /tickets?limit=20&offset=20").toBe(true);
+    const refsP2 = await a.vue.locator("tbody .k-id").allTextContents();
+    expect(refsP2.filter((r) => refsP1.includes(r)), "aucun doublon entre page 1 et page 2").toEqual([]);
+
+    // Critere 2 (droits) : A parcourt toutes ses pages sans jamais voir un ticket de B ; total = 120.
+    const vusA = new Set([...refsP1, ...refsP2]);
+    for (let p = 3; p <= 6; p += 1) {
+      await a.vue.getByRole("button", { name: "Suivant" }).click();
+      await expect(statutA).toHaveText(`${(p - 1) * 20 + 1}-${p * 20} sur 120 tickets`);
+      const textes = await a.vue.locator("tbody tr").allTextContents();
+      expect(textes.some((txt) => txt.includes(`PagB-${tag}`)), `aucun ticket de B en page ${p}`).toBe(false);
+      for (const r of await a.vue.locator("tbody .k-id").allTextContents()) vusA.add(r);
+    }
+    expect(vusA.size, "120 tickets distincts pour A").toBe(120);
+
+    // Salarie B : 25 tickets (20 + 5), jamais un ticket de A.
+    await b.vue.goto("/mes-tickets");
+    const statutB = b.vue.locator(".pagination [role='status']");
+    await expect(statutB).toHaveText("1-20 sur 25 tickets");
+    const vusB = new Set(await b.vue.locator("tbody .k-id").allTextContents());
+    expect((await b.vue.locator("tbody tr").allTextContents()).some((txt) => txt.includes(`PagA-${tag}`))).toBe(false);
+    await b.vue.getByRole("button", { name: "Suivant" }).click();
+    await expect(statutB).toHaveText("21-25 sur 25 tickets");
+    await expect(b.vue.locator("tbody tr")).toHaveCount(5);
+    for (const r of await b.vue.locator("tbody .k-id").allTextContents()) vusB.add(r);
+    expect(vusB.size, "25 tickets distincts pour B").toBe(25);
+    expect([...vusB].filter((r) => vusA.has(r)), "aucun ticket commun entre A et B").toEqual([]);
+
+    // Critere 3 : echec API en passant a la page 2 -> message d'erreur, page 1 reste visible.
+    await a.vue.goto("/mes-tickets");
+    await expect(statutA).toHaveText("1-20 sur 120 tickets");
+    const avantErreur = await a.vue.locator("tbody .k-id").allTextContents();
+    const bloquerPage2 = (route) => route.fulfill({
+      status: 500, contentType: "application/json", body: JSON.stringify({ detail: "Erreur serveur fictive" }),
+    });
+    await a.vue.route("**/api/tickets?limit=20&offset=20", bloquerPage2);
+    await a.vue.getByRole("button", { name: "Suivant" }).click();
+    await expect(a.vue.getByRole("alert")).toBeVisible();
+    await expect(statutA).toHaveText("1-20 sur 120 tickets");
+    expect(await a.vue.locator("tbody .k-id").allTextContents()).toEqual(avantErreur);
+    await a.vue.unroute("**/api/tickets?limit=20&offset=20", bloquerPage2);
+
+    // Critere 4 : ?page=99 affiche la derniere page (page 6), pas une liste vide.
+    await a.vue.goto("/mes-tickets?page=99");
+    await expect(statutA).toHaveText("101-120 sur 120 tickets");
+    await expect(a.vue.locator("tbody tr")).toHaveCount(20);
+    await expect(a.vue).toHaveURL(/page=6/);
+  } finally {
+    await a.contexte.close();
+    await b.contexte.close();
+  }
+});
+
+test("Pagination Tickets (informatique) : 120 tickets, filtres, ?page=99 et recherche q dans le corps POST", async ({ page }) => {
+  test.setTimeout(120_000);
+  const tag = suffixe();
+  const terme = `PagIT${tag}`;
+  await creerLotTickets(page.request, 120, (i) => ({
+    criticite: i >= 100 ? "critique" : "moyenne",
+    titre: `${terme}-${String(i + 1).padStart(3, "0")}`,
+  }));
+
+  const adresses = [];
+  const corpsPost = [];
+  page.on("request", (r) => {
+    adresses.push(r.url());
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/tickets/recherche") corpsPost.push(r.postDataJSON());
+  });
+
+  // Critere 5 : 20 lignes avec le total, page 2 donne les suivantes, changer un filtre ramene a la page 1.
+  await page.goto("/tickets");
+  const statutPag = page.locator(".pagination [role='status']");
+  await expect(statutPag).toContainText(/^1-20 sur \d+ résultats?$/);
+  await expect(page.locator("tbody tr")).toHaveCount(20);
+  const refsP1 = await page.locator("tbody .k-id").allTextContents();
+
+  await page.getByRole("button", { name: "Suivant" }).click();
+  await expect(statutPag).toContainText(/^21-40 sur \d+ résultats?$/);
+  await expect(page).toHaveURL(/page=2/);
+  const refsP2 = await page.locator("tbody .k-id").allTextContents();
+  expect(refsP2.filter((r) => refsP1.includes(r)), "aucun doublon entre page 1 et page 2").toEqual([]);
+
+  await page.getByLabel("Criticité").selectOption("critique");
+  await expect(page).not.toHaveURL(/page=2/);
+  await expect(statutPag).toContainText(/^1-/);
+
+  // Critere 6 : recherche q + changement de page -> q part dans POST /tickets/recherche, jamais dans l'adresse.
+  await page.getByLabel("Criticité").selectOption("");
+  await page.getByRole("searchbox", { name: "Rechercher" }).fill(terme);
+  await expect(statutPag).toHaveText("1-20 sur 120 résultats");
+  const refsRechP1 = await page.locator("tbody .k-id").allTextContents();
+
+  await page.getByRole("button", { name: "Suivant" }).click();
+  await expect(statutPag).toHaveText("21-40 sur 120 résultats");
+  const refsRechP2 = await page.locator("tbody .k-id").allTextContents();
+  expect(refsRechP2.filter((r) => refsRechP1.includes(r)), "aucun doublon en recherche paginee").toEqual([]);
+  expect(corpsPost.some((c) => c?.q === terme && c?.limit === 20 && c?.offset === 20), "q + limit + offset dans POST").toBe(true);
+  expect(adresses.filter((u) => /([?&])q=/.test(u) || decodeURIComponent(u).includes(terme)), "q absent de toute adresse").toEqual([]);
+  expect(decodeURIComponent(page.url())).not.toContain(terme);
+
+  // Changer q ramene a la page 1.
+  await page.getByRole("searchbox", { name: "Rechercher" }).fill(`${terme}-001`);
+  await expect(page).not.toHaveURL(/page=2/);
+  await expect(statutPag).toHaveText("1-1 sur 1 résultat");
+
+  // Critere 4 cote IT : ?page=99 affiche la derniere page, pas une liste vide.
+  await page.goto("/tickets?page=99");
+  await expect(page.locator("tbody tr")).not.toHaveCount(0);
+  await expect(statutPag).toContainText(/sur \d+ résultats?$/);
+  await expect(page).not.toHaveURL(/page=99/);
+});

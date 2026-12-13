@@ -17,10 +17,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, champErreur, errorText } from "../api.js";
 import { Feedback } from "../components/Notifications.jsx";
+import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import BadgeSuspicion from "../components/charte/BadgeSuspicion.jsx";
@@ -32,8 +33,10 @@ import Tableau from "../components/charte/Tableau.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, libelleCanalTicket } from "../format.js";
 import { t, tn } from "../i18n.js";
-import { SUSPICIONS_FILTRE, corpsRechercheTickets, estCampagne, etatSuspicion, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, texteCampagnesSecurite } from "../support.js";
+import { SUSPICIONS_FILTRE, corpsRechercheTickets, dernierePageDepassee, estCampagne, etatSuspicion, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, pageValide, texteCampagnesSecurite } from "../support.js";
+import { pagination } from "../tableau.js";
 import { conserverAssetPourSalarie, listeMaterielProposee, grouperParType } from "../ticketsMateriel.js";
+import { useTableau } from "../useTableau.js";
 
 const FORMULAIRE_VIDE = {
   nature_code: "", criticite: "moyenne", user_id: "", asset_id: "", materiel_hors_affectation: false,
@@ -45,10 +48,15 @@ const FORMULAIRE_VIDE = {
 export default function Tickets() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { taille, page, changerTaille, changerPage } = useTableau(searchParams, setSearchParams, []);
+  const pageDemandee = pageValide(page);
   const { recharger: rechargerCompteurs } = useCompteurs();
 
   const [items, setItems] = useState(null);
   const [total, setTotal] = useState(0);
+  const [pageAffichee, setPageAffichee] = useState(pageDemandee);
+  const [tailleAffichee, setTailleAffichee] = useState(taille);
+  const [tentative, setTentative] = useState(0);
   const [compteurs, setCompteurs] = useState(null);
   const [natures, setNatures] = useState([]);
   const [users, setUsers] = useState([]);
@@ -62,23 +70,51 @@ export default function Tickets() {
   const [champErr, setChampErr] = useState(null);
   useFocusErreur(errFeuille, champErr);
   const [envoi, setEnvoi] = useState(false);
+  const demande = useRef(0);
 
   useEffect(() => { if (searchParams.get("nouveau") === "1") setFeuilleOuverte(true); }, [searchParams]);
 
+  const chargerCompteurs = useCallback(() => {
+    api.get("/tickets/compteurs").then(setCompteurs).catch(() => {});
+  }, []);
+
+  useEffect(() => { chargerCompteurs(); }, [chargerCompteurs]);
+
   const load = useCallback(async () => {
+    // Une reponse tardive d'une ancienne demande ne doit pas ecraser la plus recente.
+    const numero = ++demande.current;
     try {
       // POST : le terme cherche (souvent un nom de salarie) reste dans le corps, hors de l'adresse et des journaux d'acces.
-      const [liste, cpt] = await Promise.all([api.post("/tickets/recherche", corpsRechercheTickets(filtres)), api.get("/tickets/compteurs")]);
+      const liste = await api.post("/tickets/recherche", corpsRechercheTickets({
+        ...filtres, limit: taille, offset: (pageDemandee - 1) * taille,
+      }));
+      if (numero !== demande.current) return;
+      const n = Number(liste.total) || 0;
+      const derniere = dernierePageDepassee(n, pageDemandee, taille);
+      if (derniere !== null) {
+        changerPage(derniere);
+        return;
+      }
       setItems(liste.items || []);
-      setTotal(liste.total || 0);
-      setCompteurs(cpt);
+      setTotal(n);
+      setPageAffichee(pageDemandee);
+      setTailleAffichee(taille);
+      setErr(null);
     } catch (e) {
+      if (numero !== demande.current) return;
       setErr(errorText(e));
       setItems((x) => x ?? []);
     }
-  }, [filtres]);
+  }, [filtres, taille, pageDemandee, tentative]);
 
   useEffect(() => { load(); }, [load]);
+
+  const actualiser = () => { chargerCompteurs(); load(); };
+  const allerPage = (n) => {
+    if (n === pageDemandee) setTentative((c) => c + 1);
+    else changerPage(n);
+  };
+  const pag = pagination(total, pageAffichee, tailleAffichee);
 
   useEffect(() => {
     Promise.all([api.get("/tickets/natures"), api.get("/users?limit=500"), api.get("/assets?limit=500")])
@@ -108,7 +144,10 @@ export default function Tickets() {
     return () => { annule = true; };
   }, [form.user_id]);
 
-  const filtrer = (cle) => (e) => setFiltres((f) => ({ ...f, [cle]: e.target.value }));
+  const filtrer = (cle) => (e) => {
+    setFiltres((f) => ({ ...f, [cle]: e.target.value }));
+    if (pageDemandee !== 1) changerPage(1);
+  };
   const set = (cle) => (e) => setForm((f) => ({ ...f, [cle]: e.target.value }));
 
   const choisirSalarie = (e) => {
@@ -282,7 +321,8 @@ export default function Tickets() {
             <>
               <p className="muted">{t("tickets.liste.aide_ouverture")}</p>
               <Tableau legende={t("tickets.liste.titre")} legendeMasquee colonnes={colonnes} lignes={items} empilable
-                       onOuvrir={(tk) => navigate(`/tickets/${tk.id}`)} onActualiser={load} />
+                       onOuvrir={(tk) => navigate(`/tickets/${tk.id}`)} onActualiser={actualiser} />
+              <Pagination pag={pag} taille={tailleAffichee} onTaille={changerTaille} onPage={allerPage} />
             </>
           )}
       </section>

@@ -74,6 +74,8 @@ export default {
 
   // pages/Tickets.jsx
   "tickets.liste.titre": "Tickets",
+  "tickets.pagination.ticket.one": "ticket",
+  "tickets.pagination.ticket.other": "tickets",
   "tickets.liste.nouveau_bouton": "New ticket...",
   "tickets.liste.aria_chiffres": "Support metrics",
   "tickets.liste.chiffre_nouveaux": "New",
