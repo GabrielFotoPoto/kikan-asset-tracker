@@ -31,6 +31,9 @@ export const horodatage = (d, vide) => (d ? String(d).replace("T", " ").slice(0,
 // Les lignes du rapport n'ont pas d'identifiant : leur rang sert de cle de ligne.
 export const lignesNumerotees = (lignes = []) => lignes.map((l, i) => ({ ...l, _rang: i }));
 
+// Adresse de lecture et d'export des detentions (sans parametre de pagination : les exports restent complets).
+export const urlDetentions = (format, entiteId = "") => `/reports/holdings?format=${format}${entiteId ? `&entite_id=${entiteId}` : ""}`;
+
 // ---- Statistiques ----
 
 // Repartition en barres : chaque ligne garde son libelle et son nombre, la barre (dessin) est proportionnelle au plus grand.

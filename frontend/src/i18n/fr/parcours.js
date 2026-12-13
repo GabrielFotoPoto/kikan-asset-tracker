@@ -222,6 +222,8 @@ export default {
   "parcours.besoins.voir_tous_salaries": "Voir tous les salariés",
   "parcours.besoins.vide_titre": "Aucun besoin pour ce filtre",
   "parcours.besoins.vide_aide": "Les demandes de matériel saisies par les RH apparaîtront ici.",
+  "parcours.besoins.pagination.one": "besoin",
+  "parcours.besoins.pagination.other": "besoins",
 
   // pages/DemandesPostes.jsx
   "parcours.demandes_postes.erreur_code": "Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus.",
