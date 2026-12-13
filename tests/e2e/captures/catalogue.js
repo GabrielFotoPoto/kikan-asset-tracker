@@ -261,8 +261,8 @@ async function feuilleTicketAvecSalarie(page) {
   const avecMateriel = items.find((t) => t.user_id && t.materiel_modele);
   if (!avecMateriel) throw new Error("aucun ticket sur du materiel dans le jeu de demonstration");
   const salarie = feuille.getByRole("combobox", { name: /^Salarié/ });
-  await salarie.locator(`option[value="${avecMateriel.user_id}"]`).waitFor({ state: "attached" });
-  await salarie.selectOption(String(avecMateriel.user_id));
+  await salarie.fill(avecMateriel.user_nom);
+  await feuille.getByRole("option").first().click();
   const materiel = feuille.getByRole("combobox", { name: /^Matériel concerné/ });
   await materiel.locator("option").nth(1).waitFor({ state: "attached" });
   await materiel.selectOption({ index: 1 });

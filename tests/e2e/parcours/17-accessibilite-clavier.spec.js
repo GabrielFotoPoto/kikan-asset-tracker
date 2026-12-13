@@ -584,12 +584,18 @@ test("periode de revue : une double activation pendant l'apercu n'ouvre qu'une c
   await page.keyboard.press("Escape");
 });
 
-test("nouveau ticket : le materiel concerne est regroupe par type", async ({ page }) => {
+test("nouveau ticket : le materiel concerne se cherche a la frappe et se choisit au clavier", async ({ page }) => {
   await creerMaterielG2(page, "T1", "Écran");
   await creerMaterielG2(page, "T2", "Smartphone");
   await page.goto("/tickets");
   await page.getByRole("button", { name: "Nouveau ticket…" }).click();
-  const liste = page.getByRole("dialog", { name: "Nouveau ticket" }).getByLabel("Matériel concerné (tout le parc)");
-  await expect(liste.locator('optgroup[label="Écran"] option', { hasText: `${MARQUE_G2}-T1` })).toHaveCount(1);
-  await expect(liste.locator('optgroup[label="Smartphone"] option', { hasText: `${MARQUE_G2}-T2` })).toHaveCount(1);
+  const feuille = page.getByRole("dialog", { name: "Nouveau ticket" });
+  const champ = feuille.getByRole("combobox", { name: "Matériel concerné (tout le parc)" });
+  await champ.fill(`${MARQUE_G2}-T1`);
+  const option = feuille.getByRole("option", { name: new RegExp(`${MARQUE_G2}-T1`) });
+  await expect(option).toHaveCount(1);
+  await expect(feuille.getByRole("option", { name: new RegExp(`${MARQUE_G2}-T2`) })).toHaveCount(0);
+  await champ.press("ArrowDown");
+  await champ.press("Enter");
+  await expect(champ).toHaveValue(new RegExp(`${MARQUE_G2}-T1`));
 });
