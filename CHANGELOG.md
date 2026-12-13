@@ -5,6 +5,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Ajouté
+- **Pagination des listes de tickets (lot listes B, T1, API inchangée)** : les écrans `Mes tickets` (portail salarié, `MesTickets.jsx`) et `Tickets` (informatique, `Tickets.jsx`) réutilisent désormais `Pagination` et `useTableau` (20 lignes par page par défaut) en interrogeant l'API existante (`GET /tickets?limit=&offset=` côté portail, `POST /tickets/recherche` avec `limit` et `offset` dans le corps côté informatique, le terme `q` restant hors de l'adresse). Une page demandée au-delà de la fin (`?page=99`) redirige vers la dernière page existante au lieu d'afficher une liste vide ; en cas d'échec API lors d'un changement de page, un message d'erreur s'affiche et la page courante reste visible ; changer un filtre ou `q` côté informatique ramène à la page 1. Parité i18n FR/EN (`tickets.pagination.ticket.{one,other}`). Aucune nouvelle dépendance, aucune modification de l'API ni des rôles.
+
 ## [0.16.0] - 2026-12-12
 
 ### Corrigé
