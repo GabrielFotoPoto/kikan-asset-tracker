@@ -17,20 +17,26 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, downloadFile } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import Pagination from "../components/Pagination.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { t, tn } from "../i18n.js";
 import { colonnesPourRole } from "../lectureMinimisee.js";
-import { lignesNumerotees } from "../pilotage.js";
+import { lignesNumerotees, urlDetentions } from "../pilotage.js";
+import { paginer } from "../tableau.js";
+import { useTableau } from "../useTableau.js";
 
 // Detentions a l'instant T : qui detient quel materiel, filtre par entite, exports CSV, Excel et PDF.
 export default function Reports() {
   const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const { taille, page, changerTaille, changerPage } = useTableau(params, setParams, []);
   const COLONNES = [
     { cle: "entite", titre: t("accueil.previsions.col_entite") },
     { cle: "service", titre: t("accueil.rapports.col_service") },
@@ -48,15 +54,20 @@ export default function Reports() {
   const [data, setData] = useState({ date: "", count: 0, rows: [] });
   const [err, setErr] = useState(null);
 
-  const query = () => (entiteId ? `&entite_id=${entiteId}` : "");
-  const load = () => api.get(`/reports/holdings?format=json${query()}`).then(setData).catch((e) => setErr(e.message));
+  const load = () => api.get(urlDetentions("json", entiteId))
+    .then((d) => { setData(d); setErr(null); })
+    .catch((e) => { setErr(e.message); setData({ date: "", count: 0, rows: [] }); });
   useEffect(() => { api.get("/entites").then(setEntites); }, []);
   useEffect(() => { load(); }, [entiteId]);
+
+  const changerEntite = (valeur) => { setEntiteId(valeur); changerPage(1); };
+  const lignes = useMemo(() => lignesNumerotees(data.rows), [data.rows]);
+  const pag = useMemo(() => paginer(lignes, page, taille), [lignes, page, taille]);
 
   const dl = async (fmt) => {
     setErr(null);
     try {
-      await downloadFile(`/reports/holdings?format=${fmt}${query()}`, `kikan-detentions.${fmt}`);
+      await downloadFile(urlDetentions(fmt, entiteId), `kikan-detentions.${fmt}`);
     } catch (e) { setErr(e.message); }
   };
 
@@ -73,7 +84,7 @@ export default function Reports() {
           <p className="muted" role="status">{t("accueil.rapports.edite_le", { lignes: tn("accueil.rapports.lignes", data.count), date: data.date })}</p>
         </div>
         <div className="k-filtres k-espace-haut">
-          <Champ libelle={t("accueil.rapports.filtre_entite")} element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
+          <Champ libelle={t("accueil.rapports.filtre_entite")} element="select" value={entiteId} onChange={(e) => changerEntite(e.target.value)}>
             <option value="">{t("accueil.previsions.toutes")}</option>
             {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
           </Champ>
@@ -83,8 +94,10 @@ export default function Reports() {
           <Bouton onClick={() => dl("xlsx")}>{t("accueil.rapports.exporter_xlsx")}</Bouton>
           <Bouton onClick={() => dl("pdf")}>{t("accueil.rapports.exporter_pdf")}</Bouton>
         </div>
-        <Tableau legende={t("accueil.rapports.legende")} legendeMasquee colonnes={colonnes} lignes={lignesNumerotees(data.rows)}
+        <Tableau legende={t("accueil.rapports.legende")} legendeMasquee colonnes={colonnes} lignes={pag.tranche}
                  cleLigne={(r) => r._rang} vide={t("accueil.rapports.vide")} empilable />
+        <Pagination pag={pag} taille={taille} objet={t("accueil.rapports.pagination.one")}
+                    objetPluriel={t("accueil.rapports.pagination.other")} onTaille={changerTaille} onPage={changerPage} />
       </section>
     </div>
   );
