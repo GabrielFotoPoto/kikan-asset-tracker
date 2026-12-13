@@ -5,6 +5,8 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.17.0] - 2026-12-13
+
 ### Ajouté
 - **Plafond de recherches côté interface (lot 3a, PR2, T1, critère C8)** : `api.js` lit désormais l'en-tête `Retry-After` (entier positif en secondes) sur les réponses d'erreur (`lireRetryAfter`, `messagePlafondRecherche`) et `Palette.jsx` comme `Autocomplete.jsx` (`choixRecherche.js`) affichent un état distinct sur un statut HTTP `429` (« Trop de recherches, réessayez dans N s », avec repli « Trop de recherches, réessayez dans un instant » si l'en-tête est absent), sans dépendre du code d'erreur serveur, tout en conservant la saisie intacte et sans erreur non gérée. Parité i18n FR/EN dans `frontend/src/i18n/{fr,en}/erreurs.js` (`erreurs.api.trop_de_recherches`, `erreurs.api.trop_de_recherches_court`). Aucune nouvelle dépendance, aucune modification d'API.
   - **RGPD (5 questions)** : aucune donnée personnelle ni traitement nouveau ; aucun terme cherché n'est stocké ni journalisé côté interface.
