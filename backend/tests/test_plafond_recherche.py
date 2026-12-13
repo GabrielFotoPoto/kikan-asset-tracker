@@ -284,6 +284,19 @@ def test_c5_la_route_de_ligne_de_revue_hors_perimetre_donne_404_pas_429(client_a
     assert statut == 404
 
 
+def test_c5_revue_existante_hors_du_perimetre_du_compte_donne_404_pas_429(client_asgi):
+    """Revue EXISTANTE mais sans ligne dans la portee d'un compte non global au plafond : 404, jamais 429."""
+    from app.models import RevueAcces
+    from app.db import get_session
+    from app.main import app
+    ses = next(app.dependency_overrides[get_session]())
+    ses.add(RevueAcces(id=6, titre="DEMO revue hors portee"))
+    ses.commit()
+    _saturer(81)
+    statut, _ = client_asgi("demandeur", 81, "POST", "/revues/6/lignes/recherche", {"q": "demo"})
+    assert statut == 404
+
+
 def test_la_route_de_ligne_de_revue_dans_le_perimetre_est_bien_plafonnee(client_asgi):
     from app.models import RevueAcces
     from app.db import get_session
