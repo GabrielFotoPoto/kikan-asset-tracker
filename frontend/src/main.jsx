@@ -21,6 +21,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App.jsx";
+import BandeauNouvelleVersion from "./components/BandeauNouvelleVersion.jsx";
 import { chargerLangueInstance } from "./branding.js";
 import "./styles.css";
 
@@ -29,6 +30,7 @@ chargerLangueInstance().then(() => {
   ReactDOM.createRoot(document.getElementById("root")).render(
     <React.StrictMode>
       <BrowserRouter>
+        <BandeauNouvelleVersion />
         <App />
       </BrowserRouter>
     </React.StrictMode>
