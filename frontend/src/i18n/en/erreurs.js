@@ -23,6 +23,8 @@ export default {
   "erreurs.api.session_prolongee": "Session already extended.",
   "erreurs.api.session_expiree": "Session expired, sign in again.",
   "erreurs.api.image_illisible": "Unable to read image",
+  "erreurs.api.trop_de_recherches": "Too many searches, try again in {secondes} s",
+  "erreurs.api.trop_de_recherches_court": "Too many searches, try again in a moment",
 
   // Field labels (Pydantic 422 and error focus)
   "erreurs.champ.username": "Username",

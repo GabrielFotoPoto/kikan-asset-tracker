@@ -18,6 +18,7 @@
  */
 
 import { useEffect, useId, useRef, useState } from "react";
+import { messagePlafondRecherche } from "../api.js";
 import { creerSequenceur, etatSaisieChoix, recherchePossible } from "../choixRecherche.js";
 import { compter } from "../format.js";
 
@@ -52,6 +53,7 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
   const [loaded, setLoaded] = useState(false);
   const [active, setActive] = useState(-1);
   const [erreur, setErreur] = useState(false);
+  const [plafond, setPlafond] = useState(null);
   const focused = useRef(false);
   const timer = useRef(null);
   const sequence = useRef(creerSequenceur()).current;
@@ -63,12 +65,19 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
     sequence.invalider();
     timer.current = setTimeout(async () => {
       const mine = sequence.demarrer();
-      if (choix && !recherchePossible(q)) { setList([]); setLoaded(false); setErreur(false); return; }
+      if (choix && !recherchePossible(q)) { setList([]); setLoaded(false); setErreur(false); setPlafond(null); return; }
       try {
         const { fetcher: f, items: local } = latest.current;
         const res = f ? await f(q) : rankLocal(local || [], q);
-        if (sequence.courante(mine)) { setList(res); setLoaded(true); setErreur(false); setActive(-1); }
-      } catch { if (sequence.courante(mine)) { setList([]); setLoaded(true); setErreur(true); } }
+        if (sequence.courante(mine)) { setList(res); setLoaded(true); setErreur(false); setPlafond(null); setActive(-1); }
+      } catch (ex) {
+        if (sequence.courante(mine)) {
+          setList([]);
+          setLoaded(true);
+          setErreur(true);
+          setPlafond(ex?.status === 429 ? { secondes: ex.retryAfter ?? null } : null);
+        }
+      }
     }, delay);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -98,9 +107,12 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
   };
 
   const typed = value || "";
-  const etat = choix ? etatSaisieChoix({ texte: typed, charge: loaded, erreur, nb: list.length }) : "";
-  const near = !choix && typed.trim() && loaded ? list.find((s) => fold(s.nom) === fold(typed) && s.nom !== typed) : null;
-  const isNew = !choix && typed.trim() && loaded && !list.some((s) => fold(s.nom) === fold(typed));
+  const etat = choix ? etatSaisieChoix({ texte: typed, charge: loaded, erreur, plafond: Boolean(plafond), nb: list.length }) : "";
+  const messageStatut = etat === "plafond"
+    ? messagePlafondRecherche(plafond?.secondes)
+    : (etat ? messages[etat] : (!choix && plafond ? messagePlafondRecherche(plafond.secondes) : ""));
+  const near = !choix && typed.trim() && loaded && !plafond ? list.find((s) => fold(s.nom) === fold(typed) && s.nom !== typed) : null;
+  const isNew = !choix && typed.trim() && loaded && !plafond && !list.some((s) => fold(s.nom) === fold(typed));
 
   return (
     <div className="ac-wrap">
@@ -142,7 +154,7 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
           ))}
         </ul>
       )}
-      {etat && <small className="muted" role="status">{messages[etat]}</small>}
+      {messageStatut && <small className="muted" role="status">{messageStatut}</small>}
       {near && !open && (
         <small className="muted">Proche de <b>{near.nom}</b> : <button type="button" className="lien" onClick={() => pick(near)}>utiliser {near.nom}</button></small>
       )}

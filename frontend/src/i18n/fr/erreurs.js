@@ -23,6 +23,8 @@ export default {
   "erreurs.api.session_prolongee": "Session déjà prolongée.",
   "erreurs.api.session_expiree": "Session expirée, reconnectez-vous.",
   "erreurs.api.image_illisible": "Lecture de l'image impossible",
+  "erreurs.api.trop_de_recherches": "Trop de recherches, réessayez dans {secondes} s",
+  "erreurs.api.trop_de_recherches_court": "Trop de recherches, réessayez dans un instant",
 
   // Libelles de champs (422 Pydantic et focus erreur)
   "erreurs.champ.username": "Identifiant",

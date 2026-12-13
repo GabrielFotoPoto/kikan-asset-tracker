@@ -54,10 +54,26 @@ export async function endSession(delaiMaxMs = ATTENTE_MAX_DECONNEXION_MS) {
   try { await Promise.race([requete, delai]); } finally { clearTimeout(minuteur); }
 }
 
-// Erreur de l'API : garde le code HTTP pour que l'appelant choisisse son message (ex. connexion refusee).
-function erreurApi(status, text) {
+// En-tete Retry-After (secondes) : entier strictement positif ou null si absent ou illisible.
+export function lireRetryAfter(valeur) {
+  if (valeur == null) return null;
+  const texte = String(valeur).trim();
+  if (!/^\d+$/.test(texte)) return null;
+  const secondes = Number(texte);
+  return Number.isSafeInteger(secondes) && secondes > 0 ? secondes : null;
+}
+
+// Libelle FR/EN affiche dans Palette et Autocomplete sur un 429 (repli sans nombre si Retry-After est absent).
+export function messagePlafondRecherche(secondes) {
+  const n = lireRetryAfter(secondes);
+  return n ? t("erreurs.api.trop_de_recherches", { secondes: n }) : t("erreurs.api.trop_de_recherches_court");
+}
+
+// Erreur de l'API : garde le code HTTP (et Retry-After si present) pour que l'appelant choisisse son message.
+function erreurApi(status, text, retryAfter = null) {
   const e = new Error(text || t("erreurs.api.erreur_http", { status }));
-  e.status = status;   // code HTTP, pour les pages qui distinguent 401, 404, 409, 410...
+  e.status = status;   // code HTTP, pour les pages qui distinguent 401, 404, 409, 410, 429...
+  if (retryAfter != null) e.retryAfter = retryAfter;
   return e;
 }
 
@@ -89,7 +105,7 @@ async function req(path, opts = {}) {
     window.dispatchEvent(new Event("kikan-unauth"));
     throw erreurApi(401, t("erreurs.api.session_expiree"));
   }
-  if (!res.ok) throw erreurApi(res.status, await res.text());
+  if (!res.ok) throw erreurApi(res.status, await res.text(), lireRetryAfter(res.headers.get("Retry-After")));
   if (res.status === 204) return null;
   const ct = res.headers.get("content-type") || "";
   const data = ct.includes("application/json") ? await res.json() : res;

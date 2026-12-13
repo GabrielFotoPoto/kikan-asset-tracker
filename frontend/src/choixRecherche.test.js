@@ -20,8 +20,12 @@
 // Recherche pour choisir (formulaire de ticket) : node --test frontend/src/choixRecherche.test.js (aucune dependance).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
+import { api, lireRetryAfter, messagePlafondRecherche } from "./api.js";
 import { choixCorrespond, corpsRechercheChoix, creerSequenceur, etatSaisieChoix, libelleSalarieChoix, recherchePossible } from "./choixRecherche.js";
+import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
+
+afterEach(() => definirLangue(LANGUE_DEFAUT));
 
 test("la recherche ne part qu'a partir de 2 caracteres utiles, espaces et accents ignores", () => {
   assert.equal(recherchePossible(""), false);
@@ -84,4 +88,67 @@ test("une reponse arrivee apres une nouvelle frappe est ignoree, meme avant le d
 test("l'autocompletion invalide la reponse precedente des la frappe, pas au depart du delai", () => {
   const source = readFileSync(new URL("./components/Autocomplete.jsx", import.meta.url), "utf8");
   assert.match(source, /const search = \(q, delay = 150\) => \{\s*clearTimeout\(timer\.current\);\s*sequence\.invalider\(\);/);
+});
+
+test("etat sous le champ : plafond 429 distinct de indisponible", () => {
+  assert.equal(etatSaisieChoix({ texte: "mar", charge: true, erreur: true, plafond: true, nb: 0 }), "plafond");
+  assert.equal(etatSaisieChoix({ texte: "mar", charge: true, erreur: true, plafond: false, nb: 0 }), "indisponible");
+  assert.equal(etatSaisieChoix({ texte: "m", charge: true, erreur: true, plafond: true, nb: 0 }), "court");
+  assert.equal(etatSaisieChoix({ texte: "mar", charge: false, erreur: true, plafond: true, nb: 0 }), "");
+});
+
+test("lireRetryAfter extrait un entier strictement positif en secondes, sinon null", () => {
+  assert.equal(lireRetryAfter("42"), 42);
+  assert.equal(lireRetryAfter(" 7 "), 7);
+  assert.equal(lireRetryAfter(15), 15);
+  assert.equal(lireRetryAfter(null), null);
+  assert.equal(lireRetryAfter(""), null);
+  assert.equal(lireRetryAfter("0"), null);
+  assert.equal(lireRetryAfter("-5"), null);
+  assert.equal(lireRetryAfter("1.5"), null);
+  assert.equal(lireRetryAfter("Wed, 21 Oct 2026 07:28:00 GMT"), null);
+});
+
+test("messagePlafondRecherche affiche N s avec Retry-After et un repli sans en-tete, en FR et EN", () => {
+  assert.equal(messagePlafondRecherche(30), "Trop de recherches, réessayez dans 30 s");
+  assert.equal(messagePlafondRecherche(null), "Trop de recherches, réessayez dans un instant");
+  assert.equal(messagePlafondRecherche(0), "Trop de recherches, réessayez dans un instant");
+
+  definirLangue("en");
+  assert.equal(messagePlafondRecherche(30), "Too many searches, try again in 30 s");
+  assert.equal(messagePlafondRecherche(null), "Too many searches, try again in a moment");
+});
+
+test("api.post propage status 429 et retryAfter depuis l'en-tete Retry-After (ou undefined sans en-tete)", async () => {
+  const fetchOrig = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({ detail: "Trop de recherches" }), {
+      status: 429,
+      headers: { "Content-Type": "application/json", "Retry-After": "25" },
+    });
+    await assert.rejects(
+      () => api.post("/palette", { q: "demo" }),
+      (err) => err.status === 429 && err.retryAfter === 25,
+    );
+
+    globalThis.fetch = async () => new Response(JSON.stringify({ detail: "Trop de recherches" }), {
+      status: 429,
+      headers: { "Content-Type": "application/json" },
+    });
+    await assert.rejects(
+      () => api.post("/palette", { q: "demo" }),
+      (err) => err.status === 429 && err.retryAfter === undefined,
+    );
+  } finally {
+    globalThis.fetch = fetchOrig;
+  }
+});
+
+test("Palette et Autocomplete distinguent le statut 429 sans dependre d'un code d'erreur", () => {
+  const pal = readFileSync(new URL("./components/Palette.jsx", import.meta.url), "utf8");
+  const ac = readFileSync(new URL("./components/Autocomplete.jsx", import.meta.url), "utf8");
+  assert.match(pal, /status === 429/);
+  assert.match(pal, /messagePlafondRecherche/);
+  assert.match(ac, /status === 429/);
+  assert.match(ac, /messagePlafondRecherche/);
 });

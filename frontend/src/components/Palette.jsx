@@ -19,7 +19,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api.js";
+import { api, messagePlafondRecherche } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { annonceResultats, groupesPalette, optionSuivante } from "../palette.js";
 import { estOuverturePalette, libelleTouche } from "../raccourcis.js";
@@ -38,6 +38,7 @@ export function useRecherchePalette({ active, initialiserVide = true, prefixeId 
   const navigate = useNavigate();
   const [saisie, setSaisie] = useState("");
   const [reponse, setReponse] = useState(null);
+  const [plafond, setPlafond] = useState(null);
   const [chargement, setChargement] = useState(false);
   const [actif, setActif] = useState(0);
   const requete = useRef(0);
@@ -51,6 +52,7 @@ export function useRecherchePalette({ active, initialiserVide = true, prefixeId 
     entreeEnAttente.current = false;
     setSaisie("");
     setReponse(null);
+    setPlafond(null);
     setChargement(false);
     setActif(0);
   }, []);
@@ -61,15 +63,20 @@ export function useRecherchePalette({ active, initialiserVide = true, prefixeId 
       requete.current += 1;
       entreeEnAttente.current = false;
       setChargement(false);
-      if (!terme && !initialiserVide) setReponse(null);
+      if (!terme && !initialiserVide) { setReponse(null); setPlafond(null); }
       return undefined;
     }
     const n = ++requete.current;
     setChargement(true);
     const minuteur = setTimeout(() => {
       api.post("/palette", { q: terme, limit: 5 })
-        .then((r) => { if (n === requete.current) setReponse(r); })
-        .catch(() => { if (n === requete.current) setReponse({ pages: [], actions: [], resultats: {} }); })
+        .then((r) => { if (n === requete.current) { setPlafond(null); setReponse(r); } })
+        .catch((ex) => {
+          if (n === requete.current) {
+            setPlafond(ex?.status === 429 ? { secondes: ex.retryAfter ?? null } : null);
+            setReponse({ pages: [], actions: [], resultats: {} });
+          }
+        })
         .finally(() => { if (n === requete.current) setChargement(false); });
     }, terme ? DELAI_MS : 0);
     return () => clearTimeout(minuteur);
@@ -129,6 +136,7 @@ export function useRecherchePalette({ active, initialiserVide = true, prefixeId 
     setSaisie,
     terme,
     reponse,
+    messagePlafond: plafond ? messagePlafondRecherche(plafond.secondes) : "",
     chargement,
     attente: chargement && !reponse,
     actif,
@@ -201,7 +209,7 @@ export function RecherchePaletteIntegree({
   const fermerListe = useCallback(() => { setOuvert(false); }, []);
 
   const {
-    saisie, setSaisie, terme, reponse, chargement, attente, actif, setActif, groupes, aplati, choisir, surTouche,
+    saisie, setSaisie, terme, reponse, messagePlafond, chargement, attente, actif, setActif, groupes, aplati, choisir, surTouche,
   } = useRecherchePalette({
     active: ouvert,
     initialiserVide: false,
@@ -266,7 +274,7 @@ export function RecherchePaletteIntegree({
           surChoix={choisir}
           etiquetteListe={t("cadre.palette.etiquette_liste_recherche")}
         />
-        {!aplati.length && !attente && <div className="palette-vide">{annonceResultats(0, terme)}</div>}
+        {!aplati.length && !attente && <div className="palette-vide">{messagePlafond || annonceResultats(0, terme)}</div>}
         <div className="palette-pied">
           <span><kbd>{"↑"}</kbd> <kbd>{"↓"}</kbd> {t("cadre.palette.pied_parcourir")}</span>
           <span><kbd>{t("cadre.palette.touche_entree")}</kbd> {t("cadre.palette.pied_ouvrir")}</span>
@@ -275,7 +283,7 @@ export function RecherchePaletteIntegree({
         </div>
       </div>
       <div role="status" aria-live="polite" className="visually-hidden">
-        {listeVisible && reponse && !chargement ? annonceResultats(aplati.length, terme) : ""}
+        {listeVisible && reponse && !chargement ? (messagePlafond || annonceResultats(aplati.length, terme)) : ""}
       </div>
     </div>
   );
@@ -290,7 +298,7 @@ export function PaletteProvider({ children }) {
   const fermer = useCallback(() => { dialogRef.current?.close(); setOuverte(false); }, []);
 
   const {
-    saisie, setSaisie, terme, reponse, chargement, attente, actif, setActif, groupes, aplati, choisir, surTouche, reinitialiser,
+    saisie, setSaisie, terme, reponse, messagePlafond, chargement, attente, actif, setActif, groupes, aplati, choisir, surTouche, reinitialiser,
   } = useRecherchePalette({
     active: ouverte,
     initialiserVide: true,
@@ -355,9 +363,9 @@ export function PaletteProvider({ children }) {
             surChoix={choisir}
             etiquetteListe={t("cadre.palette.etiquette_liste")}
           />
-          {!aplati.length && !attente && <div className="palette-vide">{annonceResultats(0, terme)}</div>}
+          {!aplati.length && !attente && <div className="palette-vide">{messagePlafond || annonceResultats(0, terme)}</div>}
           {/* Zone presente des l'ouverture et vide jusqu'a la premiere reponse : l'annonce suivante est bien lue. */}
-          <div role="status" className="visually-hidden">{reponse && !chargement ? annonceResultats(aplati.length, terme) : ""}</div>
+          <div role="status" className="visually-hidden">{reponse && !chargement ? (messagePlafond || annonceResultats(aplati.length, terme)) : ""}</div>
           <div className="palette-pied">
             <span><kbd>{"↑"}</kbd> <kbd>{"↓"}</kbd> {t("cadre.palette.pied_parcourir")}</span>
             <span><kbd>{t("cadre.palette.touche_entree")}</kbd> {t("cadre.palette.pied_ouvrir")}</span>
