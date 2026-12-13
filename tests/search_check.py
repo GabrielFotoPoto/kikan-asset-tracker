@@ -298,18 +298,19 @@ if s == 201:
     show("demandeur : POST /palette refuse (404)", s == 404, s)
     s, log = j("GET", "/audit?limit=300", token=IT)
     log = log if isinstance(log, list) else (log or {}).get("items", [])
-    show("ce refus reste trace au journal (POST /palette, 404, acteur dem-<id>)",
-         any(x.get("action") == "POST /palette" and x.get("status") == 404 and str(x.get("actor")).startswith("dem-") for x in log))
-    # 401 : jeton revoque par la deconnexion, acteur = le compte fictif (neuf, donc hors du plafond des refus anonymes).
+    refus_404 = [x for x in log if x.get("action") == "POST /palette" and x.get("status") == 404 and str(x.get("actor")).startswith("dem-")]
+    show("ce refus reste trace au journal (POST /palette, 404, acteur dem-<id>)", bool(refus_404))
+    acteur_dem = refus_404[0]["actor"] if refus_404 else None  # meme compte fictif pour les refus 403 et 401 ci-dessous
+    # 401 : jeton revoque par la deconnexion, acteur dem-<id> (un compte neuf, donc hors du plafond des refus anonymes).
     s, _ = j("POST", "/auth/logout", token=ch["access_token"])
     s, _ = palette("zzsr", ch["access_token"])
     show("jeton revoque : POST /palette refuse (401)", s == 401, s)
     s, log = j("GET", "/audit?limit=300", token=IT)
     log = log if isinstance(log, list) else (log or {}).get("items", [])
-    show("le refus 401 reste trace (POST /palette, 401, acteur = compte fictif)",
-         any(x.get("action") == "POST /palette" and x.get("status") == 401 and x.get("actor") == cpt["username"] for x in log))
-    show("le refus 403 reste trace (POST /palette, 403, acteur = compte fictif)",
-         any(x.get("action") == "POST /palette" and x.get("status") == 403 and x.get("actor") == cpt["username"] for x in log))
+    show("le refus 401 reste trace (POST /palette, 401, meme acteur dem-<id>)",
+         any(x.get("action") == "POST /palette" and x.get("status") == 401 and x.get("actor") == acteur_dem for x in log))
+    show("le refus 403 reste trace (POST /palette, 403, meme acteur dem-<id>)",
+         any(x.get("action") == "POST /palette" and x.get("status") == 403 and x.get("actor") == acteur_dem for x in log))
 
 # Ecriture reussie : toujours tracee (seule la recherche est une lecture).
 s, tk = j("POST", "/tickets", {"nature_code": "panne_materiel", "titre": "ZZSR ticket audit", "user_id": users["A"]["id"]}, token=IT)
