@@ -64,6 +64,24 @@ def test_duree_max_creee_a_23h_utc_passe_la_garde_du_modele(cree_le):
         s.commit()
 
 
+@pytest.mark.parametrize("cree_le, jour_local", [(ETE, date(2026, 6, 16)), (HIVER, date(2026, 1, 16))])
+def test_modification_a_366_jours_refusee_a_23h_utc_sur_le_jour_local(cree_le, jour_local):
+    """La borne de la garde de modification se compte sur le jour local : creation + 366 jours locaux est refuse,
+    et date UTC de creation + 366 jours (= jour local + 365) reste dans la borne."""
+    moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(moteur, tables=[Account.__table__, ApiToken.__table__, ApiDelegation.__table__, Confirmation.__table__])
+    with Session(moteur) as s:
+        jeton = ApiToken(nom="DEMO-ASSIST-MODIF", token_hash="2" * 64, prefixe="kik_test", source="api", droits="assets_lecture",
+                         expire_le=jour_local + timedelta(days=jd.DUREE_MAX_JOURS), cree_le=cree_le)
+        s.add(jeton)
+        s.commit()
+        jeton.expire_le = jour_local + timedelta(days=jd.DUREE_MAX_JOURS + 1)
+        with pytest.raises(jd.EcheanceInterdite):
+            s.commit()
+        s.rollback()
+        assert cree_le.date() + timedelta(days=jd.DUREE_MAX_JOURS + 1) == jour_local + timedelta(days=jd.DUREE_MAX_JOURS)
+
+
 def test_duree_hors_bornes_toujours_refusee():
     with pytest.raises(jd.EcheanceInterdite):
         jd.echeance(ETE, 366)

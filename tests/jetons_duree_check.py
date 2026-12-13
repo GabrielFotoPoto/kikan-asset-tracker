@@ -40,7 +40,7 @@ from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.jetons_duree import DUREE_HORS_BORNES, EcheanceInterdite  # noqa: E402
+from app.jetons_duree import DUREE_HORS_BORNES, DUREE_MAX_JOURS, EcheanceInterdite  # noqa: E402
 from app.models import ApiToken, AuditLog  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -93,6 +93,21 @@ def expire_le(token_id):
         return session.get(ApiToken, token_id).expire_le
 
 
+def verifier_garde(libelle, token_id):
+    """La garde du modele refuse creation + 366 jours, comptes sur le jour de l'organisation (celui de la garde)."""
+    avant = expire_le(token_id)
+    with Session(engine) as session:
+        jeton = session.get(ApiToken, token_id)
+        jeton.expire_le = jour_local(jeton.cree_le) + timedelta(days=DUREE_MAX_JOURS + 1)
+        try:
+            session.commit()
+            show(f"{libelle} : modification au-dela de creation + 365 jours refusee", False, "acceptee")
+        except EcheanceInterdite:
+            session.rollback()
+            show(f"{libelle} : modification au-dela de creation + 365 jours refusee", True)
+    show(f"{libelle} : echeance inchangee en base", expire_le(token_id) == avant, expire_le(token_id))
+
+
 print("== Creation : 365 jours au plus, outil et assistant ==")
 aujourdhui = jour_local()   # jour de Paris : l'API calcule l'echeance sur le jour de l'organisation, pas sur le jour UTC
 crees = {}
@@ -136,16 +151,18 @@ if outil:
     show("changement de mode sans echeance : accepte, echeance inchangee", s == 200 and expire_le(outil["id"]) == avant, s)
 
     print("== Garde du modele (toute route, PostgreSQL) ==")
-    with Session(engine) as session:
-        jeton = session.get(ApiToken, outil["id"])
-        jeton.expire_le = jeton.cree_le.date() + timedelta(days=366)
-        try:
+    verifier_garde("jeton cree maintenant", outil["id"])
+    # Horloge fixee a 23h30 UTC (deja le lendemain a Paris) : le jour UTC et le jour de l'organisation different.
+    for saison, cree_le in (("ete", datetime(2026, 6, 15, 23, 30)), ("hiver", datetime(2026, 1, 15, 23, 30))):
+        with Session(engine) as session:
+            fixe = ApiToken(nom=f"{MARQUEUR} garde 23h30 {saison}", token_hash=f"zzjd-garde-{saison}-" + "0" * 40, prefixe="kik_zzjd",
+                            source="zzjd", droits="assets_lecture", cree_le=cree_le,
+                            expire_le=jour_local(cree_le) + timedelta(days=DUREE_MAX_JOURS))
+            session.add(fixe)
             session.commit()
-            show("modification au-dela de creation + 365 jours refusee", False, "acceptee")
-        except EcheanceInterdite:
-            session.rollback()
-            show("modification au-dela de creation + 365 jours refusee", True)
-    show("echeance inchangee en base", expire_le(outil["id"]) == avant, expire_le(outil["id"]))
+            fixe_id = fixe.id
+        show(f"23h30 UTC ({saison}) : 365 jours a partir du jour de Paris accepte a la creation", fixe_id is not None, fixe_id)
+        verifier_garde(f"jeton cree a 23h30 UTC ({saison})", fixe_id)
 
     print("== Un porteur de jeton /v1 ne cree ni ne modifie de jeton ==")
     for methode, chemin, corps in (("POST", "/integrations/tokens", {"nom": f"{MARQUEUR} par jeton", "jours": 366, **OUTIL}),
