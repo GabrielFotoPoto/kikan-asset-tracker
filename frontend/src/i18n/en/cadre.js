@@ -88,6 +88,9 @@ export default {
   "cadre.app.rechercher_ou_aller": "Search or go to...",
   "cadre.app.fil_ariane": "Breadcrumb",
   "cadre.app.fermer_notification": "Close notification",
+  "cadre.version.message": "A new version of Kikan is available. Save what you are typing, then reload the page.",
+  "cadre.version.recharger": "Reload",
+  "cadre.version.plus_tard": "Later",
 
   "cadre.nav.accueil": "Today",
   "cadre.nav.a_valider": "To approve",
