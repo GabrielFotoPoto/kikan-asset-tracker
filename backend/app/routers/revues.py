@@ -33,7 +33,7 @@ from .. import filestore, rapport_alerte, revue_acces, revue_periode, xlsx_io
 from ..accents import echapper_like, replier, sql_replier
 from ..auth import get_current_account, require_roles, writer_guard
 from ..csv_io import ecrire_csv
-from ..plafond_recherche import plafond_recherche
+from ..plafond_recherche import appliquer_plafond
 from ..db import get_session
 from ..docname import jour_local
 from ..lecture_minimisee import sans_champs, voit_service_et_dates
@@ -252,12 +252,14 @@ def libelle_salarie(u: User | None) -> str | None:
     return f"{u.prenom} {u.nom}".strip() if u else None
 
 
-@router_recherche.post("/{revue_id}/lignes/recherche", dependencies=[Depends(plafond_recherche)])
-def rechercher_lignes(revue_id: int, data: RechercheLignesIn, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+@router_recherche.post("/{revue_id}/lignes/recherche")
+def rechercher_lignes(revue_id: int, data: RechercheLignesIn, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+                      account: Account = Depends(get_current_account)):
     """Lignes de la revue dans le perimetre, filtrees (decision, anomalies, nom, prenom, matricule ou application) et paginees.
     POST pour que le terme de recherche reste dans le corps : il ne passe ni dans les journaux d'acces (Nginx, uvicorn) ni dans
     l'historique du navigateur. Remplace GET /revues/{id}/lignes?q=, avec les memes droits."""
     revue_visible(session, scope, revue_id)
+    appliquer_plafond(account)  # apres la portee : une revue hors perimetre reste un 404, jamais un 429
     total, rows = chercher_lignes(session, scope, revue_id, data)
     return {"total": total, "lignes": [
         {"id": l.id, "matricule": l.matricule, "salarie": libelle_salarie(u), "application": l.application, "note": l.note,

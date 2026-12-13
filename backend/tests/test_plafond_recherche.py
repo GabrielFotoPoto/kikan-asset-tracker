@@ -18,8 +18,12 @@
 """Lot 3a : plafond de recherches par compte (criteres C1 a C7 et C9 cote serveur). Fichier ASCII.
 
 Le compteur est unique par compte et partage par les 5 routes de recherche de l'interface ; les imports ne le touchent pas."""
+import asyncio
+import json
 import os
 import secrets
+import sys
+import threading
 from types import SimpleNamespace
 
 os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
@@ -131,22 +135,173 @@ def test_c6_le_corps_du_refus_est_constant_et_a_un_code_stable():
     assert code_pour_message(pr.TROP_DE_RECHERCHES) == "recherches_trop_nombreuses"
 
 
+def _lignes_journal(etat):
+    return [j for j in etat.journal if j[1] == "recherche_plafond"]
+
+
 def test_c7_une_ligne_de_journal_par_heure_et_par_compte_sans_terme(etat_propre):
-    for _ in range(300):
-        pr.plafond_recherche(AGENT)
-    for _ in range(5):
-        _refus(AGENT)
-    pr.plafond_recherche(RH)
-    lignes = [j for j in etat_propre.journal if j[1] == "recherche_plafond"]
-    assert len(lignes) == 1
-    assert lignes[0][2]["target"] == "compte#11"
-    assert "DEMO" not in str(lignes[0])
+    for compte in (AGENT, RH):
+        for _ in range(300):
+            pr.plafond_recherche(compte)
+        for _ in range(5):
+            _refus(compte)
+    lignes = _lignes_journal(etat_propre)
+    assert sorted(l[2]["target"] for l in lignes) == ["compte#11", "compte#12"]
+    assert "DEMO" not in str(lignes)
     etat_propre.horloge.t += 3601  # monotonic de tracer_plafond : on rejoue apres une heure
-    anti_flood._TRACES[("recherche_plafond", "compte#11")] = (anti_flood._TRACES[("recherche_plafond", "compte#11")][0] - 3601, 0)
+    for cible in ("compte#11", "compte#12"):
+        anti_flood._TRACES[("recherche_plafond", cible)] = (anti_flood._TRACES[("recherche_plafond", cible)][0] - 3601, 0)
+    for compte in (AGENT, RH):
+        for _ in range(300):
+            pr.plafond_recherche(compte)
+        _refus(compte)
+    assert len(_lignes_journal(etat_propre)) == 4
+
+
+def test_concurrence_jamais_plus_que_le_seuil_d_appels_acceptes(monkeypatch):
+    """Verifier et compter sont une seule operation : N appels simultanes au seuil n'en laissent passer que `seuil`."""
+    monkeypatch.setenv("KIKAN_RECHERCHES_MAX_PAR_MINUTE", "20")
+    ancien = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        for _ in range(5):
+            pr.reinitialiser()
+            barriere = threading.Barrier(120)
+            acceptes, refuses = [], []
+
+            def appel():
+                barriere.wait()
+                try:
+                    pr.plafond_recherche(AGENT)
+                    acceptes.append(1)
+                except HTTPException:
+                    refuses.append(1)
+
+            fils = [threading.Thread(target=appel) for _ in range(120)]
+            for f in fils:
+                f.start()
+            for f in fils:
+                f.join()
+            assert len(acceptes) == 20 and len(refuses) == 100
+    finally:
+        sys.setswitchinterval(ancien)
+
+
+def test_memoire_bornee_les_comptes_inactifs_sont_purges(etat_propre):
+    for ident in range(200):
+        pr.plafond_recherche(SimpleNamespace(id=1000 + ident, role="informatique"))
+    assert pr.nombre_comptes_suivis() == 200
+    etat_propre.horloge.t += 3601  # au-dela de la fenetre d'une heure
+    pr.plafond_recherche(AGENT)
+    assert pr.nombre_comptes_suivis() == 1
+
+
+def test_aucun_compteur_global_une_seule_entree_par_compte():
+    for compte in (AGENT, RH):
+        pr.plafond_recherche(compte)
+    assert pr.nombre_comptes_suivis() == 2
+
+
+# --- Comportement de bout en bout (application reelle, base en memoire) ---
+
+@pytest.fixture
+def client_asgi():
+    from sqlalchemy.pool import StaticPool
+    from sqlmodel import Session, SQLModel, create_engine
+    from app.auth import get_current_account
+    from app.db import get_session
+    from app.main import app
+    from app.models import Account
+
+    moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(moteur)
+    comptes = {}
+
+    def session():
+        with Session(moteur) as ses:
+            yield ses
+
+    def compte_courant():
+        return comptes["courant"]
+
+    app.dependency_overrides[get_session] = session
+    app.dependency_overrides[get_current_account] = compte_courant
+
+    def appeler(compte_role, ident, methode, chemin, corps=None):
+        comptes["courant"] = Account(id=ident, username=f"demo{ident}", role=compte_role, actif=True)
+        return _appeler_asgi(app, methode, chemin, corps)
+
+    yield appeler
+    app.dependency_overrides.pop(get_session, None)
+    app.dependency_overrides.pop(get_current_account, None)
+
+
+def _appeler_asgi(app, methode, chemin, corps=None):
+    brut = json.dumps(corps).encode() if corps is not None else b""
+    chemin_seul, _, requete = chemin.partition("?")
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": methode, "scheme": "http",
+             "path": chemin_seul, "raw_path": chemin_seul.encode(), "query_string": requete.encode(),
+             "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(brut)).encode())],
+             "server": ("testserver", 80), "client": ("127.0.0.1", 12345)}
+    reponse = {"statut": 0, "corps": []}
+
+    async def receive():
+        return {"type": "http.request", "body": brut, "more_body": False}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            reponse["statut"] = message["status"]
+        elif message["type"] == "http.response.body":
+            reponse["corps"].append(message.get("body", b""))
+
+    asyncio.run(app(scope, receive, send))
+    return reponse["statut"], b"".join(reponse["corps"])
+
+
+def _saturer(ident):
+    compte = SimpleNamespace(id=ident, role="rh")
     for _ in range(300):
-        pr.plafond_recherche(AGENT)
-    _refus(AGENT)
-    assert len([j for j in etat_propre.journal if j[1] == "recherche_plafond"]) == 2
+        pr.plafond_recherche(compte)
+
+
+ROUTES_A_CONTROLE_DE_ROLE = [
+    ("POST", "/palette", {"q": "demo", "limit": 5}),
+    ("POST", "/tickets/recherche", {"q": "demo"}),
+]
+
+
+@pytest.mark.parametrize("methode,chemin,corps", ROUTES_A_CONTROLE_DE_ROLE)
+def test_c5_compte_sans_droit_au_plafond_recoit_son_refus_de_role_jamais_429(client_asgi, methode, chemin, corps):
+    _saturer(77)
+    statut, _ = client_asgi("demandeur", 77, methode, chemin, corps)
+    assert statut in (403, 404)
+
+
+def test_c5_la_route_de_ligne_de_revue_hors_perimetre_donne_404_pas_429(client_asgi):
+    """Le plafond s'applique apres la verification de portee : revue inexistante ou hors perimetre = 404 meme au plafond."""
+    _saturer(78)
+    statut, _ = client_asgi("informatique", 78, "POST", "/revues/999999/lignes/recherche", {"q": "demo"})
+    assert statut == 404
+
+
+def test_la_route_de_ligne_de_revue_dans_le_perimetre_est_bien_plafonnee(client_asgi):
+    from app.models import RevueAcces
+    from app.db import get_session
+    from app.main import app
+    ses = next(app.dependency_overrides[get_session]())
+    ses.add(RevueAcces(id=5, titre="DEMO revue"))
+    ses.commit()
+    _saturer(79)
+    statut, _ = client_asgi("informatique", 79, "POST", "/revues/5/lignes/recherche", {"q": "demo"})
+    assert statut == 429
+
+
+def test_les_routes_catalogue_n_ont_pas_de_garde_de_role_mais_restent_plafonnees(client_asgi):
+    """Pas de garde de role sur le catalogue (donnees du perimetre du compte) : un compte au plafond recoit 429."""
+    _saturer(80)
+    for chemin in ("/assets/catalogue/marques?q=de", "/assets/catalogue/modeles?q=de"):
+        statut, _ = client_asgi("lecture", 80, "GET", chemin)
+        assert statut == 429, chemin
 
 
 def _routes_de(app):
@@ -168,20 +323,5 @@ def test_seules_les_cinq_routes_de_recherche_portent_le_plafond():
     """C9 : aucune route d'import (GLPI, CSV, XLSX, /v1) ne passe par le compteur."""
     from app.main import app
     portent = {(m, r.path) for m, r in _routes_de(app) if pr.plafond_recherche in set(_appels(r.dependant))}
-    assert portent == ROUTES_PLAFONNEES
-
-
-def test_c5_la_garde_de_role_s_execute_avant_le_plafond():
-    """Un compte sans droit recoit le refus de role (404 ou 403) avant tout 429 : le plafond ne l'atteint pas."""
-    from app.main import app
-    for m, r in _routes_de(app):
-        if (m, r.path) not in ROUTES_PLAFONNEES:
-            continue
-        ordre = [d.call for d in r.dependant.dependencies]
-        i_plafond = ordre.index(pr.plafond_recherche)
-        noms = [getattr(c, "__qualname__", "") for c in ordre[:i_plafond]]
-        assert any(n.startswith(("require_roles", "writer_guard", "get_current_account")) for n in noms), (m, r.path, noms)
-    palette = next(r for m, r in _routes_de(app) if r.path == "/palette")
-    noms = [getattr(d.call, "__qualname__", "") for d in palette.dependant.dependencies]
-    assert noms.index(next(n for n in noms if n.startswith("require_roles_or_404"))) < \
-        [d.call for d in palette.dependant.dependencies].index(pr.plafond_recherche)
+    # la route de lignes de revue appelle appliquer_plafond apres la portee (couverte par les tests de comportement)
+    assert portent == ROUTES_PLAFONNEES - {("POST", "/revues/{revue_id}/lignes/recherche")}

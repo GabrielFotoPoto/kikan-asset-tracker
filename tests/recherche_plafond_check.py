@@ -44,8 +44,12 @@ def show(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (" | " + str(detail)[:150] if detail else ""))
 
 
-def call(method, path, body=None, token=None, raw=None, ctype="application/json"):
+def call(method, path, body=None, token=None, raw=None, ctype="application/json", cookie=None, delegation=None):
     h = {"Content-Type": ctype}
+    if delegation:
+        h["X-Kikan-Delegation"] = delegation
+    if cookie:
+        h.update({"Cookie": "kikan_session=" + cookie, "X-Kikan-Request": "1"})
     if token:
         h["Authorization"] = "Bearer " + token
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
@@ -83,26 +87,72 @@ def palette(token):
     return call("POST", "/palette", {"q": TERME, "limit": 5}, token)
 
 
-def import_csv(token):
+def multipart(nom_fichier, type_mime, contenu):
     bd = "----kikanPL"
-    corps = (f'--{bd}\r\nContent-Disposition: form-data; name="file"; filename="x.csv"\r\n'
-             "Content-Type: text/csv\r\n\r\n").encode() + b"code;nom\r\nZZPL;ZZ Plafond\r\n" + f"\r\n--{bd}--\r\n".encode()
-    return call("POST", "/import/entites?dry_run=true", token=token, raw=corps, ctype="multipart/form-data; boundary=" + bd)
+    entete = (f"--{bd}\r\nContent-Disposition: form-data; name=" + chr(34) + "file" + chr(34) + f"; filename=" + chr(34) + nom_fichier + chr(34)
+              + f"\r\nContent-Type: {type_mime}\r\n\r\n").encode()
+    return entete + contenu + f"\r\n--{bd}--\r\n".encode(), "multipart/form-data; boundary=" + bd
+
+
+def import_reel(token, nom_fichier, type_mime, contenu):
+    """Import REEL d'une entite fictive ZZPL* : renvoie (statut, rapport JSON)."""
+    corps, ctype = multipart(nom_fichier, type_mime, contenu)
+    s, b, _ = call("POST", "/import/entites", token=token, raw=corps, ctype=ctype)
+    try:
+        return s, json.loads(b)
+    except ValueError:
+        return s, {}
+
+
+def csv_entite(code):
+    return f"code;nom\n{code};ZZ Plafond {code}\n".encode()
+
+
+def xlsx_entite(code):
+    import io
+    import openpyxl
+    classeur = openpyxl.Workbook()
+    classeur.active.append(["code", "nom"])
+    classeur.active.append([code, "ZZ Plafond " + code])
+    tampon = io.BytesIO()
+    classeur.save(tampon)
+    return tampon.getvalue()
+
+
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def import_v1_simulation(jeton, delegation, code):
+    import base64
+    fichier = base64.b64encode(csv_entite(code)).decode()
+    s, b, _ = call("POST", "/v1/import/entites?dry_run=true", {"fichier": fichier}, jeton, delegation=delegation)
+    return s, (json.loads(b) if b[:1] == b"{" else {})
+
+
+def jeton_v1_import():
+    s, b, _ = call("POST", "/integrations/tokens", {"nom": "ZZ plafond recherche", "droits": ["import_action"], "usage": "assistant",
+                                                    "roles_delegants": ["informatique"], "jours": 1, "portee_globale": True}, cookie=ADM)
+    if s != 201:
+        return None, None
+    r = json.loads(b)
+    return r["id"], r["jeton"]
 
 
 id_it1, it1 = compte("sec_plaf_it1", "informatique")
 id_it2, it2 = compte("sec_plaf_it2", "informatique")
 _, rh = compte("sec_plaf_rh", "rh")
+_, rh_plafond = compte("sec_plaf_rh2", "rh")
+for _ in range(PLAFOND):
+    palette(rh_plafond)
 
 print("== C1 : 300 recherches passent ==")
 statuts = [palette(it1)[0] for _ in range(PLAFOND)]
 show("300 recherches /palette en 200", statuts.count(200) == PLAFOND, set(statuts))
 
-print("== C2, C6 : la 301e est refusee sur les 5 routes, corps constant ==")
+print("== C2, C6 : la 301e est refusee sur 4 routes (la 5e, lignes de revue, est testee en backend : une revue exige des acces reels), corps constant ==")
 essais = {
     "/palette": lambda t: palette(t),
     "/tickets/recherche": lambda t: call("POST", "/tickets/recherche", {"q": TERME}, t),
-    "/revues/1/lignes/recherche": lambda t: call("POST", "/revues/1/lignes/recherche", {"q": TERME}, t),
     "/assets/catalogue/marques": lambda t: call("GET", "/assets/catalogue/marques?q=" + TERME, token=t),
     "/assets/catalogue/modeles": lambda t: call("GET", "/assets/catalogue/modeles?q=" + TERME, token=t),
 }
@@ -112,9 +162,15 @@ for chemin, appel in essais.items():
     show(f"{chemin} -> 429 avec Retry-After", s == 429 and int(h.get("Retry-After", 0)) > 0, f"HTTP {s}")
     show(f"{chemin} : aucun echo du terme", TERME.encode() not in b)
     corps.add(b)
-show("corps du 429 identique sur les 5 routes", len(corps) == 1)
+show("corps du 429 identique sur les 4 routes", len(corps) == 1)
 s, b, _ = call("POST", "/palette", {"q": "autre terme", "limit": 5}, it1)
 show("corps du 429 identique quel que soit le terme", s == 429 and b in corps)
+
+print("== C5 : au plafond, une revue hors perimetre ou inexistante reste un 404 (jamais 429) ==")
+s_abs, _, _ = call("POST", "/revues/999999/lignes/recherche", {"q": TERME}, it1)
+show("compte au plafond, revue inexistante -> 404", s_abs == 404, f"HTTP {s_abs}")
+s_rh, _, _ = call("POST", "/revues/999999/lignes/recherche", {"q": TERME}, rh_plafond)
+show("compte RH au plafond, revue inexistante -> 404", s_rh == 404, f"HTTP {s_rh}")
 
 print("== C3 : un autre compte n'est pas touche ==")
 show("rh cherche -> 200", palette(rh)[0] == 200)
@@ -128,16 +184,34 @@ lignes = [e for e in json.loads(b) if e.get("action") == "recherche_plafond" and
 show("une seule ligne recherche_plafond pour ce compte", len(lignes) == 1, f"HTTP {s}, {len(lignes)} lignes")
 show("journal sans terme cherche", TERME not in json.dumps(lignes))
 
-print("== C9 : les imports ne sont ni refuses ni comptes ==")
+print("== C9 : les imports reussissent vraiment, meme au plafond, et ne sont pas comptes ==")
 for _ in range(PLAFOND - 1):
     palette(it2)
-s, _, _ = import_csv(it2)
-show("import CSV (simulation) au bord du plafond : pas de 429", s != 429, f"HTTP {s}")
-for chemin in ("/import/specs", "/import/lots?limit=5", "/glpi/historique"):
-    show(f"GET {chemin} : pas de 429", call("GET", chemin, token=it1)[0] != 429)
-show("import CSV compte it1 (plafond atteint) : pas de 429", import_csv(it1)[0] != 429)
-show("la 300e recherche d'it2 passe (l'import n'a rien compte)", palette(it2)[0] == 200)
-show("la 301e est refusee", palette(it2)[0] == 429)
+palette_refus = palette(it1)[0]
+show("precondition : it1 est bien au plafond (429)", palette_refus == 429, f"HTTP {palette_refus}")
+id_jeton, jeton = jeton_v1_import()
+show("jeton /v1 import_action cree", bool(jeton), f"id={id_jeton}")
 
-print(f"\n{'ECHEC' if fails else 'OK'} : {fails} echec(s)")
+for compte_nom, jeton_session, suffixe in (("it1 (au plafond)", it1, "A"), ("it2 (a 299)", it2, "B")):
+    s, rapport = import_reel(jeton_session, "x.csv", "text/csv", csv_entite("ZZPL" + suffixe + "C"))
+    show(f"import CSV reel {compte_nom} : 200 et 1 ligne creee", s == 200 and rapport.get("imported") == 1, f"HTTP {s} {rapport.get('imported')}")
+    s, rapport = import_reel(jeton_session, "x.xlsx", XLSX_TYPE, xlsx_entite("ZZPL" + suffixe + "X"))
+    show(f"import XLSX reel {compte_nom} : 200 et 1 ligne creee", s == 200 and rapport.get("imported") == 1, f"HTTP {s} {rapport.get('imported')}")
+if jeton:
+    sd, bd, _ = call("POST", "/delegations", {"token_id": id_jeton}, cookie=ADM)
+    delegation = json.loads(bd)["delegation"] if sd == 201 else None
+    s, simulation = import_v1_simulation(jeton, delegation, "ZZPLV1")
+    show("import /v1 (simulation, jeton assistant) : 200 avec carte de confirmation", s == 200 and "confirmation" in simulation, f"HTTP {s}")
+for chemin in ("/import/specs", "/import/lots?limit=5", "/glpi/historique"):
+    show(f"GET {chemin} (it1 au plafond) : pas de 429", call("GET", chemin, token=it1)[0] != 429)
+show("it1 toujours au plafond apres les imports (compteur inchange)", palette(it1)[0] == 429)
+show("la 300e recherche d'it2 passe (les imports n'ont rien compte)", palette(it2)[0] == 200)
+show("la 301e est refusee", palette(it2)[0] == 429)
+if id_jeton:
+    call("POST", f"/integrations/tokens/{id_jeton}/revoquer", {}, cookie=ADM)
+
+print("NON COUVERT ICI : l'import GLPI (il exige le faux GLPI de tests/glpi_check.py et son override de pile) ;")
+print("il n'appelle aucune route plafonnee (test backend qui liste les routes), mais n'est pas rejoue dans ce script.")
+
+print(f"{chr(10)}{'ECHEC' if fails else 'OK'} : {fails} echec(s)")
 sys.exit(1 if fails else 0)
