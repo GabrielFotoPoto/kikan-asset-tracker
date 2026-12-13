@@ -158,7 +158,7 @@ export const mentionMessage = (c) => (c.interne
 
 // Filtres de la liste des tickets vers le corps de POST /tickets/recherche (seuls les filtres remplis partent). Le terme,
 // souvent un nom de salarie, reste dans le corps : jamais dans l'adresse, les journaux d'acces ni l'historique du navigateur.
-export function corpsRechercheTickets({ statut, nature, criticite, securite, suspicion, q } = {}) {
+export function corpsRechercheTickets({ statut, nature, criticite, securite, suspicion, q, limit, offset } = {}) {
   const corps = {};
   if (statut) corps.statut = statut;
   if (nature) corps.nature = nature;
@@ -166,7 +166,29 @@ export function corpsRechercheTickets({ statut, nature, criticite, securite, sus
   if (securite) corps.niveau_securite = securite;
   if (suspicion) corps.suspicion_securite = suspicion;
   if (q && q.trim()) corps.q = q.trim();
+  if (limit !== undefined) corps.limit = limit;
+  if (offset !== undefined) corps.offset = offset;
   return corps;
+}
+
+// Numero de page valide (>= 1) pour eviter un decalage negatif envoye a l'API depuis une adresse modifiee a la main.
+export const pageValide = (page) => Math.max(1, Math.floor(Number(page)) || 1);
+
+// Adresse de GET /tickets paginee (portail salarie).
+export function urlListeTickets({ limit, offset } = {}) {
+  const p = new URLSearchParams();
+  if (limit !== undefined) p.set("limit", String(limit));
+  if (offset !== undefined) p.set("offset", String(offset));
+  const qs = p.toString();
+  return qs ? `/tickets?${qs}` : "/tickets";
+}
+
+// Si la page demandee depasse la derniere page existante (ex. ?page=99), renvoie cette derniere page pour rediriger
+// plutot que d'afficher une liste vide ; sinon null.
+export function dernierePageDepassee(total, page, taille) {
+  if (!total || total <= 0) return null;
+  const derniere = Math.max(1, Math.ceil(total / taille));
+  return page > derniere ? derniere : null;
 }
 
 // Filtre « Suspicion » de la liste (informatique) : « active » (hameconnage ou vol) est une valeur du serveur, jamais stockee ; les autres

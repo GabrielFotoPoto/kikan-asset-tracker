@@ -17,10 +17,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, champErreur, errorText } from "../api.js";
 import { Feedback } from "../components/Notifications.jsx";
+import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
@@ -29,8 +30,10 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { CRITICITE_TICKET_LABELS, formaterDateHeure } from "../format.js";
 import { t, tn } from "../i18n.js";
-import { identifiantMateriel, materielPreselectionne, nomMateriel } from "../support.js";
+import { dernierePageDepassee, identifiantMateriel, materielPreselectionne, nomMateriel, pageValide, urlListeTickets } from "../support.js";
+import { TAILLE_DEFAUT, pagination } from "../tableau.js";
 import { grouperParType } from "../ticketsMateriel.js";
+import { useTableau } from "../useTableau.js";
 
 const FORMULAIRE_VIDE = { nature_code: "", criticite: "moyenne", asset_id: "", titre: "", description: "", signaler_securite: false };
 
@@ -40,7 +43,12 @@ const FORMULAIRE_VIDE = { nature_code: "", criticite: "moyenne", asset_id: "", t
 export default function MesTickets() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { page, changerPage } = useTableau(searchParams, setSearchParams, []);
+  const pageDemandee = pageValide(page);
   const [items, setItems] = useState(null);
+  const [total, setTotal] = useState(0);
+  const [pageAffichee, setPageAffichee] = useState(pageDemandee);
+  const [tentative, setTentative] = useState(0);
   const [natures, setNatures] = useState([]);
   const [materiel, setMateriel] = useState(null);
   const [err, setErr] = useState(null);
@@ -50,21 +58,49 @@ export default function MesTickets() {
   const [champErr, setChampErr] = useState(null);
   useFocusErreur(errFeuille, champErr);
   const [envoi, setEnvoi] = useState(false);
+  const demande = useRef(0);
 
-  const load = useCallback(async () => {
-    try {
-      const [liste, n, m] = await Promise.all([api.get("/tickets"), api.get("/tickets/natures"), api.get("/mon-espace/materiel")]);
-      setItems(liste.items || []);
-      setNatures(n || []);
-      setMateriel(m || []);
-    } catch (e) {
-      setErr(errorText(e));
-      setItems((x) => x ?? []);
-      setMateriel((x) => x ?? []);
-    }
+  useEffect(() => {
+    // Une reponse tardive d'une ancienne demande ne doit pas ecraser la plus recente.
+    const numero = ++demande.current;
+    api.get(urlListeTickets({ limit: TAILLE_DEFAUT, offset: (pageDemandee - 1) * TAILLE_DEFAUT }))
+      .then((liste) => {
+        if (numero !== demande.current) return;
+        const n = Number(liste.total) || 0;
+        const derniere = dernierePageDepassee(n, pageDemandee, TAILLE_DEFAUT);
+        if (derniere !== null) {
+          changerPage(derniere);
+          return;
+        }
+        setItems(liste.items || []);
+        setTotal(n);
+        setPageAffichee(pageDemandee);
+        setErr(null);
+      })
+      .catch((e) => {
+        if (numero !== demande.current) return;
+        setErr(errorText(e));
+        setItems((x) => x ?? []);
+      });
+  }, [pageDemandee, tentative]);
+
+  useEffect(() => {
+    Promise.all([api.get("/tickets/natures"), api.get("/mon-espace/materiel")])
+      .then(([n, m]) => {
+        setNatures(n || []);
+        setMateriel(m || []);
+      })
+      .catch(() => {
+        setMateriel((x) => x ?? []);
+      });
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  const allerPage = (n) => {
+    if (n === pageDemandee) setTentative((c) => c + 1);
+    else changerPage(n);
+  };
+
+  const pag = pagination(total, pageAffichee, TAILLE_DEFAUT);
 
   const ouvrir = (assetId = "") => { setForm({ ...FORMULAIRE_VIDE, asset_id: assetId }); setErrFeuille(null); setFeuilleOuverte(true); };
 
@@ -77,7 +113,14 @@ export default function MesTickets() {
   const fermer = () => {
     setFeuilleOuverte(false);
     setErrFeuille(null);
-    if (nouveau) setSearchParams({});
+    if (nouveau) {
+      setSearchParams((prev) => {
+        const p = new URLSearchParams(prev);
+        p.delete("nouveau");
+        p.delete("asset");
+        return p;
+      }, { replace: true });
+    }
   };
 
   const set = (cle) => (e) => setForm((f) => ({ ...f, [cle]: e.target.value }));
@@ -144,11 +187,16 @@ export default function MesTickets() {
       <section className="card" aria-labelledby="titre-mes-tickets">
         <div className="k-entete-liste">
           <h2 id="titre-mes-tickets">{t("tickets.portail.section_titre")}</h2>
-          {items && items.length > 0 && <p className="muted">{tn("tickets.liste.compteur", items.length)}</p>}
+          {items && total > 0 && <p className="muted">{tn("tickets.liste.compteur", total)}</p>}
         </div>
         {items === null ? <Loading label={t("tickets.portail.chargement")} />
           : items.length === 0 ? <Empty title={t("tickets.portail.vide_titre")} hint={t("tickets.portail.vide_aide")} />
-          : <Tableau legende={t("tickets.portail.titre")} legendeMasquee colonnes={colonnes} lignes={items} empilable onOuvrir={(tk) => navigate(`/mes-tickets/${tk.id}`)} />}
+          : (
+            <>
+              <Tableau legende={t("tickets.portail.titre")} legendeMasquee colonnes={colonnes} lignes={items} empilable onOuvrir={(tk) => navigate(`/mes-tickets/${tk.id}`)} />
+              <Pagination pag={pag} objet={t("tickets.pagination.ticket.one")} objetPluriel={t("tickets.pagination.ticket.other")} onPage={allerPage} />
+            </>
+          )}
       </section>
 
       <Feuille ouverte={feuilleOuverte} onFermer={fermer} titre={t("tickets.portail.feuille_titre")}>

@@ -30,11 +30,13 @@ export default function Pagination({ pag, taille, onPage, onTaille, objet, objet
       <p className="muted" role="status">
         <strong>{pag.de}-{pag.a}</strong> {libelleTotalPagination(pag.total, objet, objetPluriel)}
       </p>
-      <label className="pagination-taille">{t("cadre.pagination.lignes_par_page")}
-        <select className="k-saisie" value={taille} onChange={(e) => onTaille(Number(e.target.value))}>
-          {TAILLES.map((n) => <option key={n} value={n}>{n}</option>)}
-        </select>
-      </label>
+      {onTaille && (
+        <label className="pagination-taille">{t("cadre.pagination.lignes_par_page")}
+          <select className="k-saisie" value={taille} onChange={(e) => onTaille(Number(e.target.value))}>
+            {TAILLES.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+      )}
       {pag.pages > 1 && (
         <nav aria-label={t("cadre.pagination.navigation")}>
           <ul>

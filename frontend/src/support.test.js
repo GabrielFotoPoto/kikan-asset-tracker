@@ -211,7 +211,7 @@ test("Tickets : la recherche ne passe jamais dans une adresse", () => {
   const source = readFileSync(join(ici, "pages/Tickets.jsx"), "utf-8");
   assert.ok(!/\/tickets\?[^"`]*q=/.test(source), "GET /tickets?q= trouvé");
   assert.ok(!/URLSearchParams/.test(source), "filtres mis dans une adresse");
-  assert.ok(/api\.post\("\/tickets\/recherche", corpsRechercheTickets\(filtres\)\)/.test(source), "recherche par POST attendue");
+  assert.ok(/api\.post\("\/tickets\/recherche", corpsRechercheTickets\(/.test(source), "recherche par POST attendue");
   const support = readFileSync(join(ici, "support.js"), "utf-8");
   assert.ok(!/qs\.set\("q"/.test(support), "terme mis dans une adresse par support.js");
 });
