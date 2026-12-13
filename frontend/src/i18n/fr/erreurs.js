@@ -404,6 +404,7 @@ export default {
   // Codes d'erreur serveur - jetons d'API, portee et salaries (lot L15)
   "erreurs.code.jeton_droit_insuffisant": "Droit insuffisant pour ce jeton",
   "erreurs.code.jeton_trop_de_requetes": "Trop de requêtes : réessayez dans une minute",
+  "erreurs.code.recherches_trop_nombreuses": "Trop de recherches : réessayez dans quelques instants",
   "erreurs.code.jeton_api_requis": "Jeton d'API requis",
   "erreurs.code.jeton_api_invalide": "Jeton d'API invalide, révoqué ou expiré",
   "erreurs.code.confirmation_requise": "Confirmation requise : un jeton assistant ne peut pas écrire directement",

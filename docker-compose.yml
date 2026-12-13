@@ -50,6 +50,8 @@ services:
       KIKAN_ALERTES_BRUIT_MAX_PAR_HEURE: ${KIKAN_ALERTES_BRUIT_MAX_PAR_HEURE:-30}
       KIKAN_ALERTES_SIGNALE_MAX_PAR_HEURE: ${KIKAN_ALERTES_SIGNALE_MAX_PAR_HEURE:-30}
       KIKAN_ALERTES_INCIDENT_MAX_PAR_HEURE: ${KIKAN_ALERTES_INCIDENT_MAX_PAR_HEURE:-30}
+      KIKAN_RECHERCHES_MAX_PAR_MINUTE: ${KIKAN_RECHERCHES_MAX_PAR_MINUTE:-300}
+      KIKAN_RECHERCHES_MAX_PAR_HEURE: ${KIKAN_RECHERCHES_MAX_PAR_HEURE:-3000}
       # Proxys dont l'API accepte X-Real-IP. Vide = le seul conteneur web de cette pile (nginx), retrouve par son nom.
       KIKAN_TRUSTED_PROXIES: ${KIKAN_TRUSTED_PROXIES:-}
       # Plafond de creations de tickets par jeton d'API et par heure (0 = pas de plafond ; vide = valeur par defaut du code) : voir .env.example.
