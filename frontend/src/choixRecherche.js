@@ -43,12 +43,13 @@ export const libelleSalarieChoix = (u) => {
 // Le choix reste valable tant que le texte du champ est celui de la suggestion choisie.
 export const choixCorrespond = (texte, choix) => Boolean(choix) && texte === choix.libelle;
 
-// Message sous le champ : "court" (moins de 2 caracteres, aucun appel), "indisponible" (la recherche a echoue), "aucun" (rien
-// trouve), sinon vide. Une panne n'empeche jamais de creer un ticket sans salarie.
-export function etatSaisieChoix({ texte, charge, erreur, nb }) {
+// Message sous le champ : "court" (moins de 2 caracteres, aucun appel), "plafond" (429 limite atteinte),
+// "indisponible" (autre erreur de recherche), "aucun" (rien trouve), sinon vide. Une panne n'empeche jamais de creer un ticket.
+export function etatSaisieChoix({ texte, charge, erreur, plafond = false, nb }) {
   if (!String(texte ?? "").trim()) return "";
   if (!recherchePossible(texte)) return "court";
   if (!charge) return "";
+  if (plafond) return "plafond";
   if (erreur) return "indisponible";
   return nb === 0 ? "aucun" : "";
 }
