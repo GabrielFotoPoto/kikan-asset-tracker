@@ -19,35 +19,21 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { conserverAssetPourSalarie, grouperParType, listeMaterielProposee } from "./ticketsMateriel.js";
+import { conserverAssetPourSalarie, grouperParType, menuMaterielAffecte } from "./ticketsMateriel.js";
 
 describe("ticketsMateriel", () => {
-  const parc = [
-    { id: 1, identifiant_interne: "PC-01" },
-    { id: 2, identifiant_interne: "PC-02" },
-    { id: 3, identifiant_interne: "IMP-01" },
-  ];
   const salarieA = [{ id: 2, identifiant_interne: "PC-02" }];
 
-  it("sans salarie : renvoie tout le parc", () => {
-    assert.deepEqual(
-      listeMaterielProposee({ userId: "", assetsParc: parc, assetsSalarie: salarieA, horsAffectation: false }),
-      parc,
-    );
+  it("sans salarie : recherche sur tout le parc, pas de menu", () => {
+    assert.equal(menuMaterielAffecte({ userId: "", horsAffectation: false }), false);
   });
 
-  it("avec salarie et horsAffectation=false : renvoie uniquement ses actifs affectes", () => {
-    assert.deepEqual(
-      listeMaterielProposee({ userId: "10", assetsParc: parc, assetsSalarie: salarieA, horsAffectation: false }),
-      salarieA,
-    );
+  it("avec salarie et horsAffectation=false : menu de ses actifs affectes (inchange)", () => {
+    assert.equal(menuMaterielAffecte({ userId: "10", horsAffectation: false }), true);
   });
 
-  it("avec salarie et horsAffectation=true : rouvre tout le parc", () => {
-    assert.deepEqual(
-      listeMaterielProposee({ userId: "10", assetsParc: parc, assetsSalarie: salarieA, horsAffectation: true }),
-      parc,
-    );
+  it("avec salarie et horsAffectation=true : recherche sur tout le parc", () => {
+    assert.equal(menuMaterielAffecte({ userId: "10", horsAffectation: true }), false);
   });
 
   it("changement de salarie : vide assetId si absent des actifs du nouveau salarie", () => {

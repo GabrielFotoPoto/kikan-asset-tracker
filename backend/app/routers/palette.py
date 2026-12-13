@@ -22,6 +22,8 @@ Route interne de l'interface. La recherche est aussi disponible via /v1/recherch
 Le portail salarie (role demandeur) n'a pas de palette : sa liste blanche le refuse (404 journalise, auth.py) ; tout autre
 role hors TOUS_LES_AGENTS recoit 404.
 """
+from typing import Literal
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session
@@ -31,7 +33,7 @@ from ..auth import require_roles_or_404
 from ..db import get_session
 from ..models import Account
 from ..palette_registre import TOUS_LES_AGENTS, entrees_autorisees
-from ..recherche import rechercher, termes_de
+from ..recherche import rechercher, rechercher_pour_choisir, termes_de
 from ..scope import Scope, scope_dep
 
 router = APIRouter(prefix="/palette", tags=["palette"])
@@ -41,6 +43,8 @@ class DemandePalette(BaseModel):
     model_config = ConfigDict(extra="forbid")
     q: str = Field(default="", max_length=80)
     limit: int = Field(default=5, ge=1, le=10)
+    # Recherche pour choisir (formulaire de ticket) : seuls ces groupes sont cherches et renvoyes, sans pages, actions ni tickets.
+    groupes: list[Literal["utilisateurs", "materiel"]] | None = Field(default=None, min_length=1, max_length=2)
 
 
 @router.post("")
@@ -50,6 +54,8 @@ def palette(
     session: Session = Depends(get_session),
     scope: Scope = Depends(scope_dep),
 ):
+    if demande.groupes is not None:
+        return {"resultats": rechercher_pour_choisir(session, scope, termes_de(demande.q), demande.limit, set(demande.groupes))}
     role = getattr(account.role, "value", account.role)
     termes = [t for t in fold(demande.q).split(" ") if t]  # les pages se filtrent des la premiere lettre
     return {

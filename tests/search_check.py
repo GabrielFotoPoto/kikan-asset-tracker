@@ -232,6 +232,53 @@ if RHA_ID:
 else:
     show("compte RH A recupere", False)
 
+print("== Recherche pour choisir (groupes) : formulaire de ticket ==")
+s, r = palette("zzsrnom", IT, groupes=["utilisateurs"], limit=10)
+res = r.get("resultats", {}) if s == 200 else {}
+show("groupes=[utilisateurs] : seul ce groupe, sans tickets, pages ni actions",
+     s == 200 and set(r) == {"resultats"} and set(res) == {"utilisateurs"}, r if s != 200 else sorted(res))
+show("utilisateurs : les 3 salaries de test, seulement id, nom, prenom et matricule",
+     seen(res.get("utilisateurs", []), users) == {"A", "B", "N"}
+     and all(set(u) == {"id", "nom", "prenom", "matricule"} for u in res.get("utilisateurs", [])), res)
+s, r = palette("zzsr-sn", IT, groupes=["materiel"], limit=10)
+res = r.get("resultats", {}) if s == 200 else {}
+show("groupes=[materiel] : actifs sans statut ni autre champ",
+     s == 200 and set(res) == {"materiel"} and seen(res["materiel"], assets) == {"A", "A1", "B", "N"}
+     and all(set(a) == {"id", "type", "marque", "modele", "numero_serie", "identifiant_interne"} for a in res["materiel"]), r)
+s, r = palette("zzsr", IT, groupes=["utilisateurs", "materiel"])
+show("deux groupes demandes : les deux, jamais de tickets",
+     s == 200 and set(r["resultats"]) == {"utilisateurs", "materiel"}, r if s != 200 else sorted(r["resultats"]))
+s, r = palette("z", IT, groupes=["utilisateurs"])
+show("un seul caractere : groupe vide", s == 200 and r["resultats"] == {"utilisateurs": []}, r)
+s, r = palette("zzsr", IT, groupes=["utilisateurs"], limit=1)
+show("limit borne la liste", s == 200 and len(r["resultats"]["utilisateurs"]) == 1, r)
+for valeur in (["tickets"], ["utilisateurs", "inconnu"], [], "utilisateurs"):
+    s, r = palette("zzsr", IT, groupes=valeur)
+    show("groupes invalide %r : 422" % (valeur,), s == 422, s)
+s, r_sans = palette("zzsrnom", IT)
+show("sans groupes : forme actuelle (pages, actions, tickets, totaux)",
+     s == 200 and {"pages", "actions", "resultats"} <= set(r_sans)
+     and {"materiel", "utilisateurs", "tickets", "total_utilisateurs"} <= set(r_sans["resultats"]), sorted(r_sans))
+for who, tok, attendu in [("RH A", RA, {"A"}), ("RH B", RB, {"B"}), ("lecture A", LA, {"A"})]:
+    s, r = palette("zzsr", tok, groupes=["utilisateurs", "materiel"])
+    res = r.get("resultats", {}) if s == 200 else {}
+    show("portee - " + who + " : salaries de son entite seulement, jamais ceux d'une autre",
+         s == 200 and seen(res.get("utilisateurs", []), users) == attendu, r if s != 200 else sorted(seen(res["utilisateurs"], users)))
+s, r = palette("zzsr", RA, groupes=["materiel"])
+show("portee - RH A : aucun actif de l'entite B ni sans entite",
+     s == 200 and seen(r["resultats"]["materiel"], assets) == {"A", "A1"}, r if s != 200 else sorted(seen(r["resultats"]["materiel"], assets)))
+s, r = palette("zzsrnom", R0, groupes=["utilisateurs"])
+show("portee - RH sans portee : aucune suggestion", s == 200 and r["resultats"]["utilisateurs"] == [], r)
+
+print("== Creation de ticket : un salarie hors portee reste refuse ==")
+body = {"nature_code": "panne_materiel", "titre": "ZZSR ticket hors portee", "user_id": users["B"]["id"]}
+s, r = j("POST", "/tickets", body, token=RA)
+show("compte RH limite a l'entite A : POST /tickets refuse (403), meme avec un salarie de B", s == 403, s)
+s, r = j("POST", "/tickets", body, token=LA)
+show("compte lecture limite a l'entite A : POST /tickets refuse (403)", s == 403, s)
+s, r = j("POST", "/tickets", {**body, "user_id": 999999}, token=RA)
+show("meme refus pour un salarie inexistant (rien ne revele son existence)", s == 403, s)
+
 print("")
 print("ECHECS: %d" % fails)
 sys.exit(1 if fails else 0)

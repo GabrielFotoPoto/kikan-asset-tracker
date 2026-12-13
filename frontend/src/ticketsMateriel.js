@@ -21,16 +21,11 @@ import { localeActive, t } from "./i18n.js";
 
 /**
  * Regles de selection du materiel dans le formulaire de creation de ticket IT.
- * - Sans salarie choisi : tout le parc est propose.
- * - Avec salarie choisi : seuls ses actifs affectes par defaut, sauf si horsAffectation est coche.
+ * - Sans salarie choisi : recherche sur tout le parc (champ de recherche, groupe materiel).
+ * - Avec salarie choisi : menu de ses seuls actifs affectes, sauf si horsAffectation est coche (recherche sur tout le parc).
  * - Au changement de salarie : le materiel selectionne est vide s'il n'appartient pas au nouveau salarie.
  */
-export function listeMaterielProposee({ userId, assetsParc, assetsSalarie, horsAffectation }) {
-  const parc = Array.isArray(assetsParc) ? assetsParc : [];
-  const affectes = Array.isArray(assetsSalarie) ? assetsSalarie : [];
-  if (!userId || horsAffectation) return parc;
-  return affectes;
-}
+export const menuMaterielAffecte = ({ userId, horsAffectation }) => Boolean(userId) && !horsAffectation;
 
 export function conserverAssetPourSalarie(assetId, assetsSalarie) {
   if (!assetId) return "";
