@@ -313,12 +313,16 @@ if s == 201:
          any(x.get("action") == "POST /palette" and x.get("status") == 403 and x.get("actor") == acteur_dem for x in log))
 
 # Ecriture reussie : toujours tracee (seule la recherche est une lecture).
+def lire_journal(limit=300):
+    _, journal = j("GET", "/audit?limit=%d" % limit, token=IT)
+    return journal if isinstance(journal, list) else (journal or {}).get("items", [])
+
+# Repere : plus grand id du journal avant l'appel. Seule une entree posterieure prouve que CET appel est trace.
+repere = max([x.get("id") or 0 for x in lire_journal()] or [0])
 s, tk = j("POST", "/tickets", {"nature_code": "panne_materiel", "titre": "ZZSR ticket audit", "user_id": users["A"]["id"]}, token=IT)
 show("POST /tickets par le compte informatique (201)", s == 201, s)
-s, log = j("GET", "/audit?limit=300", token=IT)
-log = log if isinstance(log, list) else (log or {}).get("items", [])
-show("cette ecriture reussie reste tracee (POST /tickets, 201)",
-     any(x.get("action") == "POST /tickets" and x.get("status") == 201 for x in log))
+show("cette ecriture reussie reste tracee (POST /tickets, 201, entree posterieure au repere)",
+     any(x.get("action") == "POST /tickets" and x.get("status") == 201 and (x.get("id") or 0) > repere for x in lire_journal()))
 
 print("")
 print("ECHECS: %d" % fails)
