@@ -330,6 +330,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .toast.err .toast-ico { background: var(--danger-fill); color: var(--on-danger); }
 .toast-text { flex: 1; overflow-wrap: anywhere; }
 .toast-close { background: transparent; color: inherit; padding: 0; min-width: 28px; min-height: 28px; display: inline-flex; align-items: center; justify-content: center; }
+.bandeau-version { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4); background: var(--info-bg); color: var(--soft-ink); border-bottom: 1px solid var(--info-line); font-size: 14px; }
+.bandeau-version-ico { flex: 0 0 22px; height: 22px; border-radius: 50%; background: var(--brand); color: var(--on-brand); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
+.bandeau-version-texte { flex: 1 1 260px; }
 .toast-close:hover { background: rgba(0, 0, 0, 0.08); opacity: 1; }
 
 /* Fenetre de confirmation (components/ConfirmDialog.jsx) */
