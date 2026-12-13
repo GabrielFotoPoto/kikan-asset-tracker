@@ -279,6 +279,13 @@ show("compte lecture limite a l'entite A : POST /tickets refuse (403)", s == 403
 s, r = j("POST", "/tickets", {**body, "user_id": 999999}, token=RA)
 show("meme refus pour un salarie inexistant (rien ne revele son existence)", s == 403, s)
 
+print("== Journal d'audit : la recherche est une lecture, les refus restent traces ==")
+s, log = j("GET", "/audit?limit=300", token=IT)
+log = log if isinstance(log, list) else (log or {}).get("items", [])
+lignes = [x for x in log if x.get("action") == "POST /palette"]
+show("aucune ligne POST /palette pour une recherche aboutie (200)", s == 200 and not [x for x in lignes if x.get("status") == 200], lignes[:3])
+show("un refus d'acces (sans jeton) reste trace au journal", any(x.get("status") in (401, 403) for x in lignes), lignes[:3])
+
 print("")
 print("ECHECS: %d" % fails)
 sys.exit(1 if fails else 0)

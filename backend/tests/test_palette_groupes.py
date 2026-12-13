@@ -18,7 +18,8 @@
 """Palette Ctrl K : champ optionnel `groupes` (formulaire de ticket) : validation et groupes lus (app/routers/palette.py).
 
 Sans base de donnees. La portee par entite et la forme de la reponse sont couvertes
-par tests/search_check.py (pile de test). Le journal d'audit de /palette n'est pas modifie (decision en attente).
+par tests/search_check.py (pile de test). La recherche est une lecture : /palette est dans LECTURES_PAR_POST (main.py), donc absente du journal d'audit ;
+les refus d'acces (401/403, 404 du portail) y restent traces (middleware audit_and_headers, main.py).
 """
 import os
 import secrets
@@ -78,3 +79,8 @@ def test_terme_trop_court_ne_lit_rien():
     session = _SessionEspion()
     assert rechercher_pour_choisir(session, GLOBAL, [], 5, {"utilisateurs", "materiel"}) == {"utilisateurs": [], "materiel": []}
     assert session.tables == set()
+
+
+def test_la_recherche_de_la_palette_est_une_lecture_absente_du_journal_d_audit():
+    from app.main import LECTURES_PAR_POST
+    assert "/palette" in LECTURES_PAR_POST
