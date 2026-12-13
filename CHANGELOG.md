@@ -5,6 +5,11 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Ajouté
+- **Un bandeau propose de recharger la page quand une nouvelle version de l'interface est en ligne (T1)** : après une mise à jour du serveur, l'onglet resté ouvert gardait l'ancienne interface. Toutes les 5 minutes (onglet visible seulement) et au retour sur l'onglet (au plus une fois par minute), l'interface relit `/index.html` (revalidé à chaque visite, `frontend/nginx.conf`) et compare ses fichiers à empreinte (`/assets/...`) à ceux de la page chargée. Si l'un manque, le bandeau « Une nouvelle version de Kikan est disponible » apparaît avec « Recharger » et « Plus tard » (masqué 30 minutes). Jamais de rechargement automatique : une saisie en cours serait perdue. Aucun point d'API, aucune dépendance, aucune variable de build ; texte en français et en anglais.
+  - **Vérifié** : `node --test frontend/src/versionInterface.test.js`.
+  - **RGPD (5 questions)** : aucune donnée personnelle traitée ; la vérification lit un fichier statique public (requête sans cookie, sans identifiant), rien n'est stocké ni journalisé, rien à effacer.
+
 ## [0.16.0] - 2026-12-12
 
 ### Corrigé

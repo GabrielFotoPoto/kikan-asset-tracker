@@ -88,6 +88,9 @@ export default {
   "cadre.app.rechercher_ou_aller": "Rechercher ou aller à…",
   "cadre.app.fil_ariane": "Fil d'Ariane",
   "cadre.app.fermer_notification": "Fermer la notification",
+  "cadre.version.message": "Une nouvelle version de Kikan est disponible. Enregistrez votre saisie en cours, puis rechargez la page.",
+  "cadre.version.recharger": "Recharger",
+  "cadre.version.plus_tard": "Plus tard",
 
   "cadre.nav.accueil": "Aujourd'hui",
   "cadre.nav.a_valider": "À valider",
