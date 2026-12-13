@@ -32,6 +32,7 @@ from ..asset_catalog import fold
 from ..auth import require_roles_or_404
 from ..db import get_session
 from ..models import Account
+from ..plafond_recherche import plafond_recherche
 from ..palette_registre import TOUS_LES_AGENTS, entrees_autorisees
 from ..recherche import rechercher, rechercher_pour_choisir, termes_de
 from ..scope import Scope, scope_dep
@@ -51,6 +52,7 @@ class DemandePalette(BaseModel):
 def palette(
     demande: DemandePalette,
     account: Account = Depends(require_roles_or_404(*TOUS_LES_AGENTS)),
+    _plafond: None = Depends(plafond_recherche),  # apres la garde de role : un compte sans droit garde son 404
     session: Session = Depends(get_session),
     scope: Scope = Depends(scope_dep),
 ):

@@ -36,6 +36,7 @@ from ..detentions import actifs_detenus_salarie
 from ..lectures_regles import TICKET_SENSIBLE
 from ..models import Account, Asset, Attachment, Entite, Role, Ticket, TicketComment, TicketNature, TicketSecurityDetail, User, utcnow
 from ..noms_fichiers import content_disposition
+from ..plafond_recherche import plafond_recherche
 from ..scope import GLOBAL, Scope, scope_dep, visible_user
 
 router = APIRouter(tags=["tickets"])
@@ -375,7 +376,7 @@ def list_tickets(
     return _lister_tickets(filtres, ctx, session)
 
 
-@router.post("/tickets/recherche", dependencies=[Depends(require_roles("informatique"))])
+@router.post("/tickets/recherche", dependencies=[Depends(require_roles("informatique")), Depends(plafond_recherche)])
 def rechercher_tickets(
     data: RechercheTicketsIn,
     ctx=Depends(demandeur_dep),

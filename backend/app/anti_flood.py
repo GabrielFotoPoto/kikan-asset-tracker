@@ -83,6 +83,8 @@ REGLAGES = {
     BRUIT_IT: ("KIKAN_ALERTES_BRUIT_MAX_PAR_HEURE", 30, 1, 10000),
     SIGNALE: ("KIKAN_ALERTES_SIGNALE_MAX_PAR_HEURE", 30, 1, 10000),
     INCIDENT: ("KIKAN_ALERTES_INCIDENT_MAX_PAR_HEURE", 30, 1, 10000),
+    "recherches_minute": ("KIKAN_RECHERCHES_MAX_PAR_MINUTE", 300, 0, 100000),  # par compte, 0 = pas de plafond (lot 3a)
+    "recherches_heure": ("KIKAN_RECHERCHES_MAX_PAR_HEURE", 3000, 0, 1000000),  # par compte, 0 = pas de plafond (lot 3a)
 }
 
 _VERROU = threading.Lock()
