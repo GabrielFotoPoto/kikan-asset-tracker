@@ -284,7 +284,19 @@ s, log = j("GET", "/audit?limit=300", token=IT)
 log = log if isinstance(log, list) else (log or {}).get("items", [])
 lignes = [x for x in log if x.get("action") == "POST /palette"]
 show("aucune ligne POST /palette pour une recherche aboutie (200)", s == 200 and not [x for x in lignes if x.get("status") == 200], lignes[:3])
-show("un refus d'acces (sans jeton) reste trace au journal", any(x.get("status") in (401, 403) for x in lignes), lignes[:3])
+# Refus du portail salarie : 404 trace sous l'acteur pseudonyme dem-<id> (un refus sans jeton est plafonne par acteur anonyme).
+s, cpt = j("POST", "/users/%d/compte-demandeur" % users["A"]["id"], {"mode": "mot_de_passe"}, token=IT)
+show("compte portail fictif cree", s == 201 and isinstance(cpt, dict) and cpt.get("username"), s)
+if s == 201:
+    s, lg = j("POST", "/auth/login", {"username": cpt["username"], "password": cpt["mot_de_passe_provisoire"]})
+    s, ch = j("POST", "/auth/change-password", {"old_password": cpt["mot_de_passe_provisoire"], "new_password": "Zzsr-Portail-2026!"},
+              token=lg["access_token"])
+    s, _ = palette("zzsr", ch["access_token"])
+    show("demandeur : POST /palette refuse (404)", s == 404, s)
+    s, log = j("GET", "/audit?limit=300", token=IT)
+    log = log if isinstance(log, list) else (log or {}).get("items", [])
+    show("ce refus reste trace au journal (POST /palette, 404, acteur dem-<id>)",
+         any(x.get("action") == "POST /palette" and x.get("status") == 404 and str(x.get("actor")).startswith("dem-") for x in log))
 
 print("")
 print("ECHECS: %d" % fails)
