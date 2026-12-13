@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
@@ -25,6 +25,7 @@ import { colonnesPourRole } from "../lectureMinimisee.js";
 import { peutAnnuler, peutCorriger } from "../besoins.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import Pagination from "../components/Pagination.jsx";
 import { Empty } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
@@ -33,6 +34,8 @@ import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
 import { t } from "../i18n.js";
 import { codesStatut, statut as statutDe } from "../statuts.js";
+import { paginer } from "../tableau.js";
+import { useTableau } from "../useTableau.js";
 
 const VIDE = { user_id: "", type: "", gamme: "", quantite: 1, commentaire: "", date_souhaitee: "" };
 
@@ -41,7 +44,9 @@ const VIDE = { user_id: "", type: "", gamme: "", quantite: 1, commentaire: "", d
 export default function Besoins() {
   const { user } = useAuth();
   const confirm = useConfirm();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  // Pagination dans l'adresse, sans tri cote navigateur (l'ordre serveur du role lecture ne doit pas etre modifie).
+  const { taille, page, changerTaille, changerPage } = useTableau(params, setParams, []);
   const writable = canWrite(user.role, "besoins");
   const it = user.role === "informatique";
   const [items, setItems] = useState([]);
@@ -61,7 +66,13 @@ export default function Besoins() {
     const [b, u, c] = await Promise.all([api.get("/besoins?" + q), api.get("/users"), api.get("/besoins/choix")]);
     setItems(b); setUsers(u); setChoix(c);
   };
-  useEffect(() => { load().catch((e) => setErr(errorText(e))); }, [filtre, forUser]);
+  useEffect(() => {
+    load().then(() => setErr(null)).catch((e) => { setErr(errorText(e)); setItems([]); });
+  }, [filtre, forUser]);
+
+  const changerFiltre = (valeur) => { setFiltre(valeur); changerPage(1); };
+  const changerSalarie = (valeur) => { setForUser(valeur); changerPage(1); };
+  const pag = useMemo(() => paginer(items, page, taille), [items, page, taille]);
 
   const run = async (fn, ok) => {
     setErr(null); setMsg(null);
@@ -183,15 +194,19 @@ export default function Besoins() {
       <section className="card" aria-labelledby="titre-liste-besoins">
         <h2 id="titre-liste-besoins">{t("parcours.besoins.liste_titre")}</h2>
         <div className="k-filtres">
-          <Champ libelle={t("parcours.besoins.afficher")} element="select" value={filtre} onChange={(e) => setFiltre(e.target.value)}>
+          <Champ libelle={t("parcours.besoins.afficher")} element="select" value={filtre} onChange={(e) => changerFiltre(e.target.value)}>
             <option value="ouverts">{t("parcours.besoins.filtre_ouverts")}</option>
             <option value="">{t("parcours.besoins.filtre_tous")}</option>
             {codesStatut("besoin").map((k) => <option key={k} value={k}>{statutDe("besoin", k).libelle}</option>)}
           </Champ>
-          {forUser && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => setForUser("")}>{t("parcours.besoins.voir_tous_salaries")}</Bouton></div>}
+          {forUser && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => changerSalarie("")}>{t("parcours.besoins.voir_tous_salaries")}</Bouton></div>}
         </div>
         {items.length === 0 ? <Empty title={t("parcours.besoins.vide_titre")} hint={t("parcours.besoins.vide_aide")} /> : (
-          <Tableau legende={t("parcours.besoins.titre")} legendeMasquee colonnes={colonnes} lignes={items} empilable />
+          <>
+            <Tableau legende={t("parcours.besoins.titre")} legendeMasquee colonnes={colonnes} lignes={pag.tranche} empilable />
+            <Pagination pag={pag} taille={taille} objet={t("parcours.besoins.pagination.one")}
+                        objetPluriel={t("parcours.besoins.pagination.other")} onTaille={changerTaille} onPage={changerPage} />
+          </>
         )}
       </section>
     </div>

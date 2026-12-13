@@ -186,6 +186,8 @@ export default {
   "accueil.rapports.col_service": "Department",
   "accueil.rapports.col_serie": "Serial number",
   "accueil.rapports.col_remise": "Handover",
+  "accueil.rapports.pagination.one": "holding",
+  "accueil.rapports.pagination.other": "holdings",
 
   "accueil.stats.titre_parc": "Estate statistics",
   "accueil.stats.titre_tickets": "Statistics",

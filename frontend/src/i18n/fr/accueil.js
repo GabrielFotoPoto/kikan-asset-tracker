@@ -186,6 +186,8 @@ export default {
   "accueil.rapports.col_service": "Service",
   "accueil.rapports.col_serie": "N° de série",
   "accueil.rapports.col_remise": "Remise",
+  "accueil.rapports.pagination.one": "détention",
+  "accueil.rapports.pagination.other": "détentions",
 
   "accueil.stats.titre_parc": "Statistiques du parc",
   "accueil.stats.titre_tickets": "Statistiques",

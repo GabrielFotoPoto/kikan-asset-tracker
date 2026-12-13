@@ -5,6 +5,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Ajouté
+- **Pagination côté navigateur sur les listes Besoins et Rapport des détentions (lot « listes A », T1, interface seule)** : `Besoins.jsx` et `Reports.jsx` réutilisent `useTableau`, `paginer()` et `Pagination` (10, 20 ou 50 lignes par page, 20 par défaut) pour borner le rendu dans le navigateur, sans modification d'API ni pagination serveur. Les changements de filtre reviennent à la page 1, les pages hors limites (`?page=99`) affichent la dernière page, les erreurs API masquent la barre de pagination, l'ordre serveur des besoins est conservé sans retri côté navigateur (rôle `lecture`), l'en-tête des détentions garde le total complet, la colonne Service reste absente pour le rôle `lecture` sur toutes les pages et les exports CSV/Excel/PDF restent complets (`/reports/holdings?format=...`). Clés i18n FR/EN ajoutées (`parcours.besoins.pagination.*`, `accueil.rapports.pagination.*`). Aucune nouvelle dépendance.
+
 ## [0.16.0] - 2026-12-12
 
 ### Corrigé

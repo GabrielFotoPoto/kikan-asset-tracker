@@ -222,6 +222,8 @@ export default {
   "parcours.besoins.voir_tous_salaries": "View all employees",
   "parcours.besoins.vide_titre": "No needs for this filter",
   "parcours.besoins.vide_aide": "Equipment needs entered by HR will appear here.",
+  "parcours.besoins.pagination.one": "need",
+  "parcours.besoins.pagination.other": "needs",
 
   // pages/DemandesPostes.jsx
   "parcours.demandes_postes.erreur_code": "Invalid code: uppercase letters, digits and - only, 30 characters maximum.",
