@@ -598,4 +598,25 @@ test("nouveau ticket : le materiel concerne se cherche a la frappe et se choisit
   await champ.press("ArrowDown");
   await champ.press("Enter");
   await expect(champ).toHaveValue(new RegExp(`${MARQUE_G2}-T1`));
+
+  // T2 se trouve par sa propre recherche
+  await champ.fill(`${MARQUE_G2}-T2`);
+  await expect(feuille.getByRole("option", { name: new RegExp(`${MARQUE_G2}-T2`) })).toHaveCount(1);
+  await expect(feuille.getByRole("option", { name: new RegExp(`${MARQUE_G2}-T1`) })).toHaveCount(0);
+});
+
+test("nouveau ticket : le menu du materiel affecte au salarie reste groupe par type", async ({ page }) => {
+  const nom = `Groupe${PASSAGE}`;
+  const salarie = await apiPost(page.request, "/users", { nom, prenom: "Alex", matricule: `G2-${PASSAGE}`, email: `alex.g2.${PASSAGE.toLowerCase()}@exemple.test` });
+  const t1 = await creerMaterielG2(page, "G1", "Écran");
+  const t2 = await creerMaterielG2(page, "G2", "Smartphone");
+  await apiPost(page.request, "/assignments", { user_id: salarie.id, asset_ids: [t1.id, t2.id], cree_par: "informatique", sans_charte: true });
+  await page.goto("/tickets");
+  await page.getByRole("button", { name: "Nouveau ticket…" }).click();
+  const feuille = page.getByRole("dialog", { name: "Nouveau ticket" });
+  await feuille.getByRole("combobox", { name: "Salarié" }).fill(nom);
+  await feuille.getByRole("option", { name: new RegExp(nom) }).click();
+  const liste = feuille.getByLabel("Matériel concerné (affecté à ce salarié)");
+  await expect(liste.locator('optgroup[label="Écran"] option', { hasText: `${MARQUE_G2}-G1` })).toHaveCount(1);
+  await expect(liste.locator('optgroup[label="Smartphone"] option', { hasText: `${MARQUE_G2}-G2` })).toHaveCount(1);
 });

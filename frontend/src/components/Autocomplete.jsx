@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useId, useRef, useState } from "react";
-import { etatSaisieChoix, recherchePossible } from "../choixRecherche.js";
+import { creerSequenceur, etatSaisieChoix, recherchePossible } from "../choixRecherche.js";
 import { compter } from "../format.js";
 
 // Meme cle de comparaison que le serveur : sans accents, sans casse, espaces uniques.
@@ -54,20 +54,21 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
   const [erreur, setErreur] = useState(false);
   const focused = useRef(false);
   const timer = useRef(null);
-  const seq = useRef(0);
+  const sequence = useRef(creerSequenceur()).current;
   const latest = useRef({ fetcher, items });
   latest.current = { fetcher, items };
 
   const search = (q, delay = 150) => {
     clearTimeout(timer.current);
+    sequence.invalider();
     timer.current = setTimeout(async () => {
-      const mine = ++seq.current;
+      const mine = sequence.demarrer();
       if (choix && !recherchePossible(q)) { setList([]); setLoaded(false); setErreur(false); return; }
       try {
         const { fetcher: f, items: local } = latest.current;
         const res = f ? await f(q) : rankLocal(local || [], q);
-        if (mine === seq.current) { setList(res); setLoaded(true); setErreur(false); setActive(-1); }
-      } catch { if (mine === seq.current) { setList([]); setLoaded(true); setErreur(true); } }
+        if (sequence.courante(mine)) { setList(res); setLoaded(true); setErreur(false); setActive(-1); }
+      } catch { if (sequence.courante(mine)) { setList([]); setLoaded(true); setErreur(true); } }
     }, delay);
   };
   useEffect(() => () => clearTimeout(timer.current), []);

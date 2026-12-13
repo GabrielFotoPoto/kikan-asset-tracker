@@ -27,6 +27,12 @@ export const SUGGESTIONS_MAX = 10;
 // Meme regle que le serveur (recherche.termes_de) : au moins 2 caracteres hors espaces, accents et casse ignores.
 export const recherchePossible = (texte) => fold(texte).replace(/\s/g, "").length >= MIN_CARACTERES_CHOIX;
 
+// Ordre des recherches : seule la plus recente peut afficher ses suggestions ; invalider() ecarte aussi celle encore en vol.
+export function creerSequenceur() {
+  let n = 0;
+  return { demarrer: () => ++n, invalider: () => { n += 1; }, courante: (id) => id === n };
+}
+
 export const corpsRechercheChoix = (groupe, texte) => ({ q: String(texte ?? "").trim(), groupes: [groupe], limit: SUGGESTIONS_MAX });
 
 export const libelleSalarieChoix = (u) => {

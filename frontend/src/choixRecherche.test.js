@@ -21,7 +21,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { choixCorrespond, corpsRechercheChoix, etatSaisieChoix, libelleSalarieChoix, recherchePossible } from "./choixRecherche.js";
+import { choixCorrespond, corpsRechercheChoix, creerSequenceur, etatSaisieChoix, libelleSalarieChoix, recherchePossible } from "./choixRecherche.js";
 
 test("la recherche ne part qu'a partir de 2 caracteres utiles, espaces et accents ignores", () => {
   assert.equal(recherchePossible(""), false);
@@ -68,4 +68,20 @@ test("le formulaire de ticket ne charge plus les listes completes /users et /ass
 test("en mode choix, une frappe vide les suggestions precedentes avant la nouvelle recherche", () => {
   const source = readFileSync(new URL("./components/Autocomplete.jsx", import.meta.url), "utf8");
   assert.match(source, /onChange=\{\(e\) => \{[^}]*if \(choix\) \{ setList\(\[\]\); setLoaded\(false\); \}/);
+});
+
+test("une reponse arrivee apres une nouvelle frappe est ignoree, meme avant le depart de la requete suivante", () => {
+  const seq = creerSequenceur();
+  const premiere = seq.demarrer();
+  assert.equal(seq.courante(premiere), true);
+  seq.invalider();  // frappe : la reponse de la requete en vol ne doit plus etre affichee
+  assert.equal(seq.courante(premiere), false);
+  const seconde = seq.demarrer();
+  assert.equal(seq.courante(premiere), false);
+  assert.equal(seq.courante(seconde), true);
+});
+
+test("l'autocompletion invalide la reponse precedente des la frappe, pas au depart du delai", () => {
+  const source = readFileSync(new URL("./components/Autocomplete.jsx", import.meta.url), "utf8");
+  assert.match(source, /const search = \(q, delay = 150\) => \{\s*clearTimeout\(timer\.current\);\s*sequence\.invalider\(\);/);
 });
