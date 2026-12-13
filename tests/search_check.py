@@ -232,6 +232,98 @@ if RHA_ID:
 else:
     show("compte RH A recupere", False)
 
+print("== Recherche pour choisir (groupes) : formulaire de ticket ==")
+s, r = palette("zzsrnom", IT, groupes=["utilisateurs"], limit=10)
+res = r.get("resultats", {}) if s == 200 else {}
+show("groupes=[utilisateurs] : seul ce groupe, sans tickets, pages ni actions",
+     s == 200 and set(r) == {"resultats"} and set(res) == {"utilisateurs"}, r if s != 200 else sorted(res))
+show("utilisateurs : les 3 salaries de test, seulement id, nom, prenom et matricule",
+     seen(res.get("utilisateurs", []), users) == {"A", "B", "N"}
+     and all(set(u) == {"id", "nom", "prenom", "matricule"} for u in res.get("utilisateurs", [])), res)
+s, r = palette("zzsr-sn", IT, groupes=["materiel"], limit=10)
+res = r.get("resultats", {}) if s == 200 else {}
+show("groupes=[materiel] : actifs sans statut ni autre champ",
+     s == 200 and set(res) == {"materiel"} and seen(res["materiel"], assets) == {"A", "A1", "B", "N"}
+     and all(set(a) == {"id", "type", "marque", "modele", "numero_serie", "identifiant_interne"} for a in res["materiel"]), r)
+s, r = palette("zzsr", IT, groupes=["utilisateurs", "materiel"])
+show("deux groupes demandes : les deux, jamais de tickets",
+     s == 200 and set(r["resultats"]) == {"utilisateurs", "materiel"}, r if s != 200 else sorted(r["resultats"]))
+s, r = palette("z", IT, groupes=["utilisateurs"])
+show("un seul caractere : groupe vide", s == 200 and r["resultats"] == {"utilisateurs": []}, r)
+s, r = palette("zzsr", IT, groupes=["utilisateurs"], limit=1)
+show("limit borne la liste", s == 200 and len(r["resultats"]["utilisateurs"]) == 1, r)
+for valeur in (["tickets"], ["utilisateurs", "inconnu"], [], "utilisateurs"):
+    s, r = palette("zzsr", IT, groupes=valeur)
+    show("groupes invalide %r : 422" % (valeur,), s == 422, s)
+s, r_sans = palette("zzsrnom", IT)
+show("sans groupes : forme actuelle (pages, actions, tickets, totaux)",
+     s == 200 and {"pages", "actions", "resultats"} <= set(r_sans)
+     and {"materiel", "utilisateurs", "tickets", "total_utilisateurs"} <= set(r_sans["resultats"]), sorted(r_sans))
+for who, tok, attendu in [("RH A", RA, {"A"}), ("RH B", RB, {"B"}), ("lecture A", LA, {"A"})]:
+    s, r = palette("zzsr", tok, groupes=["utilisateurs", "materiel"])
+    res = r.get("resultats", {}) if s == 200 else {}
+    show("portee - " + who + " : salaries de son entite seulement, jamais ceux d'une autre",
+         s == 200 and seen(res.get("utilisateurs", []), users) == attendu, r if s != 200 else sorted(seen(res["utilisateurs"], users)))
+s, r = palette("zzsr", RA, groupes=["materiel"])
+show("portee - RH A : aucun actif de l'entite B ni sans entite",
+     s == 200 and seen(r["resultats"]["materiel"], assets) == {"A", "A1"}, r if s != 200 else sorted(seen(r["resultats"]["materiel"], assets)))
+s, r = palette("zzsrnom", R0, groupes=["utilisateurs"])
+show("portee - RH sans portee : aucune suggestion", s == 200 and r["resultats"]["utilisateurs"] == [], r)
+
+print("== Creation de ticket : un salarie hors portee reste refuse ==")
+body = {"nature_code": "panne_materiel", "titre": "ZZSR ticket hors portee", "user_id": users["B"]["id"]}
+s, r = j("POST", "/tickets", body, token=RA)
+show("compte RH limite a l'entite A : POST /tickets refuse (403), meme avec un salarie de B", s == 403, s)
+s, r = j("POST", "/tickets", body, token=LA)
+show("compte lecture limite a l'entite A : POST /tickets refuse (403)", s == 403, s)
+s, r = j("POST", "/tickets", {**body, "user_id": 999999}, token=RA)
+show("meme refus pour un salarie inexistant (rien ne revele son existence)", s == 403, s)
+
+print("== Journal d'audit : la recherche est une lecture, les refus restent traces ==")
+s, log = j("GET", "/audit?limit=300", token=IT)
+log = log if isinstance(log, list) else (log or {}).get("items", [])
+lignes = [x for x in log if x.get("action") == "POST /palette"]
+show("aucune ligne POST /palette pour une recherche aboutie (200)", s == 200 and not [x for x in lignes if x.get("status") == 200], lignes[:3])
+# Refus du portail salarie : 404 trace sous l'acteur pseudonyme dem-<id> (un refus sans jeton est plafonne par acteur anonyme).
+s, cpt = j("POST", "/users/%d/compte-demandeur" % users["A"]["id"], {"mode": "mot_de_passe"}, token=IT)
+show("compte portail fictif cree", s == 201 and isinstance(cpt, dict) and cpt.get("username"), s)
+if s == 201:
+    s, lg = j("POST", "/auth/login", {"username": cpt["username"], "password": cpt["mot_de_passe_provisoire"]})
+    # 403 : mot de passe provisoire non change (seul cas de 403 sur /palette : require_roles_or_404 repond 404 hors droits, auth.py:655-664).
+    s, _ = palette("zzsr", lg["access_token"])
+    show("mot de passe provisoire : POST /palette refuse (403)", s == 403, s)
+    s, ch = j("POST", "/auth/change-password", {"old_password": cpt["mot_de_passe_provisoire"], "new_password": "Zzsr-Portail-2026!"},
+              token=lg["access_token"])
+    s, _ = palette("zzsr", ch["access_token"])
+    show("demandeur : POST /palette refuse (404)", s == 404, s)
+    s, log = j("GET", "/audit?limit=300", token=IT)
+    log = log if isinstance(log, list) else (log or {}).get("items", [])
+    refus_404 = [x for x in log if x.get("action") == "POST /palette" and x.get("status") == 404 and str(x.get("actor")).startswith("dem-")]
+    show("ce refus reste trace au journal (POST /palette, 404, acteur dem-<id>)", bool(refus_404))
+    acteur_dem = refus_404[0]["actor"] if refus_404 else None  # meme compte fictif pour les refus 403 et 401 ci-dessous
+    # 401 : jeton revoque par la deconnexion, acteur dem-<id> (un compte neuf, donc hors du plafond des refus anonymes).
+    s, _ = j("POST", "/auth/logout", token=ch["access_token"])
+    s, _ = palette("zzsr", ch["access_token"])
+    show("jeton revoque : POST /palette refuse (401)", s == 401, s)
+    s, log = j("GET", "/audit?limit=300", token=IT)
+    log = log if isinstance(log, list) else (log or {}).get("items", [])
+    show("le refus 401 reste trace (POST /palette, 401, meme acteur dem-<id>)",
+         any(x.get("action") == "POST /palette" and x.get("status") == 401 and x.get("actor") == acteur_dem for x in log))
+    show("le refus 403 reste trace (POST /palette, 403, meme acteur dem-<id>)",
+         any(x.get("action") == "POST /palette" and x.get("status") == 403 and x.get("actor") == acteur_dem for x in log))
+
+# Ecriture reussie : toujours tracee (seule la recherche est une lecture).
+def lire_journal(limit=300):
+    _, journal = j("GET", "/audit?limit=%d" % limit, token=IT)
+    return journal if isinstance(journal, list) else (journal or {}).get("items", [])
+
+# Repere : plus grand id du journal avant l'appel. Seule une entree posterieure prouve que CET appel est trace.
+repere = max([x.get("id") or 0 for x in lire_journal()] or [0])
+s, tk = j("POST", "/tickets", {"nature_code": "panne_materiel", "titre": "ZZSR ticket audit", "user_id": users["A"]["id"]}, token=IT)
+show("POST /tickets par le compte informatique (201)", s == 201, s)
+show("cette ecriture reussie reste tracee (POST /tickets, 201, entree posterieure au repere)",
+     any(x.get("action") == "POST /tickets" and x.get("status") == 201 and (x.get("id") or 0) > repere for x in lire_journal()))
+
 print("")
 print("ECHECS: %d" % fails)
 sys.exit(1 if fails else 0)

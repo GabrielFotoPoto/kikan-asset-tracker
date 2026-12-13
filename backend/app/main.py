@@ -93,7 +93,7 @@ from .routers import (
 log = logging.getLogger("kikan.main")
 
 # Recherches envoyees en POST pour garder le terme hors de l'adresse : des lectures, absentes du journal d'audit comme un GET.
-LECTURES_PAR_POST = (revues.LECTURES_PAR_POST | tickets_router.LECTURES_PAR_POST | {RECHERCHE_V1, RECHERCHE_LIGNES_V1}
+LECTURES_PAR_POST = (revues.LECTURES_PAR_POST | tickets_router.LECTURES_PAR_POST | {RECHERCHE_V1, RECHERCHE_LIGNES_V1, "/palette"}
                      | set(APERCUS_GLPI_V1))
 
 

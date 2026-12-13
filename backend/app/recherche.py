@@ -104,3 +104,20 @@ def rechercher(session: Session, scope: Scope, role: str, termes: list[str], lim
         ]
         out["total_tickets"] = len(tickets_rows)
     return out
+
+
+def rechercher_pour_choisir(session: Session, scope: Scope, termes: list[str], limit: int, groupes: set[str]) -> dict:
+    """Suggestions d'un champ de choix (salarie, materiel) : seuls les groupes demandes, jamais de tickets, et seulement les
+    champs utiles a l'affichage (ni statut, ni total). Meme portee et meme classement que `rechercher`."""
+    res: dict = {}
+    if "utilisateurs" in groupes:
+        salaries = _trouver(session.exec(scope.users(select(User))).all(), termes, ("nom", "prenom", "matricule"),
+                            lambda u: f"{u.nom or ''} {u.prenom or ''}") if termes else []
+        res["utilisateurs"] = [{"id": u.id, "nom": u.nom, "prenom": u.prenom, "matricule": u.matricule} for u in salaries[:limit]]
+    if "materiel" in groupes:
+        actifs = _trouver(session.exec(scope.where(select(Asset), Asset.entite_id)).all(), termes,
+                          ("identifiant_interne", "type", "marque", "modele", "numero_serie"),
+                          lambda a: f"{a.marque or ''} {a.modele or ''} {a.numero_serie or ''}") if termes else []
+        res["materiel"] = [{"id": a.id, "type": a.type, "marque": a.marque, "modele": a.modele,
+                            "numero_serie": a.numero_serie, "identifiant_interne": a.identifiant_interne} for a in actifs[:limit]]
+    return res

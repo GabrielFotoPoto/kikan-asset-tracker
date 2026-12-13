@@ -18,6 +18,7 @@
  */
 
 import { useEffect, useId, useRef, useState } from "react";
+import { creerSequenceur, etatSaisieChoix, recherchePossible } from "../choixRecherche.js";
 import { compter } from "../format.js";
 
 // Meme cle de comparaison que le serveur : sans accents, sans casse, espaces uniques.
@@ -38,36 +39,46 @@ function rankLocal(items, value, limit = 20) {
 /**
  * Saisie assistee. Source des suggestions : `fetcher(q)` (serveur, renvoie [{nom, count}])
  * ou `items` (liste locale de noms). La valeur reste libre : une valeur inedite est acceptee.
+ *
+ * Mode `choix` : la valeur doit etre une suggestion. `fetcher(q)` renvoie [{id, nom, ...}] (aucun appel sous 2 caracteres), le
+ * choix remonte par `onChoisir(item)` ; `onChange(texte)` signale seulement la frappe (le parent annule alors le choix en cours).
+ * `messages` : textes deja traduits { court, indisponible, aucun } affiches sous le champ.
  */
 // id : a relier a un <label htmlFor> place hors du composant (un <label> qui engloberait la liste capterait ses clics).
-export default function Autocomplete({ id, value, onChange, fetcher, items, placeholder, nouveau = "Nouvelle valeur", required, disabled, className }) {
+export default function Autocomplete({ id, value, onChange, fetcher, items, placeholder, nouveau = "Nouvelle valeur", required, disabled, className, choix = false, onChoisir, messages = {} }) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [list, setList] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [active, setActive] = useState(-1);
+  const [erreur, setErreur] = useState(false);
   const focused = useRef(false);
   const timer = useRef(null);
-  const seq = useRef(0);
+  const sequence = useRef(creerSequenceur()).current;
   const latest = useRef({ fetcher, items });
   latest.current = { fetcher, items };
 
   const search = (q, delay = 150) => {
     clearTimeout(timer.current);
+    sequence.invalider();
     timer.current = setTimeout(async () => {
-      const mine = ++seq.current;
+      const mine = sequence.demarrer();
+      if (choix && !recherchePossible(q)) { setList([]); setLoaded(false); setErreur(false); return; }
       try {
         const { fetcher: f, items: local } = latest.current;
         const res = f ? await f(q) : rankLocal(local || [], q);
-        if (mine === seq.current) { setList(res); setLoaded(true); setActive(-1); }
-      } catch { if (mine === seq.current) { setList([]); setLoaded(true); } }
+        if (sequence.courante(mine)) { setList(res); setLoaded(true); setErreur(false); setActive(-1); }
+      } catch { if (sequence.courante(mine)) { setList([]); setLoaded(true); setErreur(true); } }
     }, delay);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   // Les listes locales changent quand le serveur repond : on recalcule si le champ est actif.
   useEffect(() => { if (focused.current) search(value, 0); }, [items]);
 
-  const pick = (nom) => { onChange(nom); setOpen(false); setActive(-1); };
+  const pick = (item) => {
+    if (choix) onChoisir(item); else onChange(item.nom);
+    setOpen(false); setActive(-1);
+  };
 
   const onKeyDown = (e) => {
     if (e.key === "ArrowDown") {
@@ -79,7 +90,7 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
       setActive((a) => Math.max(a - 1, 0));
     } else if (e.key === "Enter" && open && active >= 0 && list[active]) {
       e.preventDefault();  // ne valide pas le formulaire : on choisit la suggestion
-      pick(list[active].nom);
+      pick(list[active]);
     } else if (e.key === "Escape" && open && list.length > 0) {
       e.preventDefault();  // ferme la liste seulement ; sans liste visible, Echap ferme la feuille qui contient le champ
       setOpen(false);
@@ -87,8 +98,9 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
   };
 
   const typed = value || "";
-  const near = typed.trim() && loaded ? list.find((s) => fold(s.nom) === fold(typed) && s.nom !== typed) : null;
-  const isNew = typed.trim() && loaded && !list.some((s) => fold(s.nom) === fold(typed));
+  const etat = choix ? etatSaisieChoix({ texte: typed, charge: loaded, erreur, nb: list.length }) : "";
+  const near = !choix && typed.trim() && loaded ? list.find((s) => fold(s.nom) === fold(typed) && s.nom !== typed) : null;
+  const isNew = !choix && typed.trim() && loaded && !list.some((s) => fold(s.nom) === fold(typed));
 
   return (
     <div className="ac-wrap">
@@ -107,21 +119,21 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
         disabled={disabled}
         onFocus={() => { focused.current = true; setOpen(true); search(typed, 0); }}
         onBlur={() => { focused.current = false; setTimeout(() => setOpen(false), 120); }}
-        onChange={(e) => { onChange(e.target.value); setOpen(true); search(e.target.value); }}
+        onChange={(e) => { onChange(e.target.value); if (choix) { setList([]); setLoaded(false); } setOpen(true); search(e.target.value); }}
         onKeyDown={onKeyDown}
       />
       {open && list.length > 0 && (
         <ul id={listId} role="listbox" className="ac-list">
           {list.map((s, i) => (
             <li
-              key={s.nom}
+              key={choix ? s.id : s.nom}
               id={`${listId}-${i}`}
               role="option"
               aria-selected={i === active}
               className="ac-item"
               // le champ garde le focus a l'appui ; le choix attend le relachement, donc reste annulable (RGAA 13.11)
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => pick(s.nom)}
+              onClick={() => pick(list[i])}
               onMouseEnter={() => setActive(i)}
             >
               <span>{s.nom}</span>
@@ -130,8 +142,9 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
           ))}
         </ul>
       )}
+      {etat && <small className="muted" role="status">{messages[etat]}</small>}
       {near && !open && (
-        <small className="muted">Proche de <b>{near.nom}</b> : <button type="button" className="lien" onClick={() => pick(near.nom)}>utiliser {near.nom}</button></small>
+        <small className="muted">Proche de <b>{near.nom}</b> : <button type="button" className="lien" onClick={() => pick(near)}>utiliser {near.nom}</button></small>
       )}
       {isNew && !open && <small className="muted">{nouveau} : elle sera ajoutée au catalogue.</small>}
     </div>

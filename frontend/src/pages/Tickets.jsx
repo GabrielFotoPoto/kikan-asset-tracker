@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, champErreur, errorText } from "../api.js";
+import Autocomplete from "../components/Autocomplete.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
@@ -30,18 +31,23 @@ import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { choixCorrespond, corpsRechercheChoix, libelleSalarieChoix } from "../choixRecherche.js";
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, libelleCanalTicket } from "../format.js";
 import { t, tn } from "../i18n.js";
 import { SUSPICIONS_FILTRE, corpsRechercheTickets, dernierePageDepassee, estCampagne, etatSuspicion, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, pageValide, texteCampagnesSecurite } from "../support.js";
 import { pagination } from "../tableau.js";
-import { conserverAssetPourSalarie, listeMaterielProposee, grouperParType } from "../ticketsMateriel.js";
+import { conserverAssetPourSalarie, grouperParType, menuMaterielAffecte } from "../ticketsMateriel.js";
 import { useTableau } from "../useTableau.js";
 
 const FORMULAIRE_VIDE = {
   nature_code: "", criticite: "moyenne", user_id: "", asset_id: "", materiel_hors_affectation: false,
+  salarie_texte: "", salarie_libelle: "", materiel_texte: "", materiel_libelle: "",
   titre: "", description: "", signaler_securite: false,
 };
+
+// Sans materiel retenu, le texte du champ de recherche materiel est vide lui aussi.
+const sansMaterielAbsent = (f) => (f.asset_id ? f : { ...f, materiel_texte: "", materiel_libelle: "" });
 
 // Tickets (informatique) : chiffres du support, filtres, liste navigable au clavier (Entree ouvre la fiche) ; un ticket
 // se cree dans une feuille (bouton principal, ou lien ?nouveau=1 de la palette) et la creation ouvre sa fiche.
@@ -59,8 +65,6 @@ export default function Tickets() {
   const [tentative, setTentative] = useState(0);
   const [compteurs, setCompteurs] = useState(null);
   const [natures, setNatures] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [assets, setAssets] = useState([]);
   const [assetsSalarie, setAssetsSalarie] = useState([]);
   const [err, setErr] = useState(null);
   const [filtres, setFiltres] = useState({ statut: "", nature: "", criticite: "", securite: "", suspicion: "", q: "" });
@@ -117,13 +121,8 @@ export default function Tickets() {
   const pag = pagination(total, pageAffichee, tailleAffichee);
 
   useEffect(() => {
-    Promise.all([api.get("/tickets/natures"), api.get("/users?limit=500"), api.get("/assets?limit=500")])
-      .then(([n, u, a]) => {
-        setNatures(n || []);
-        setUsers(Array.isArray(u) ? u : (u.items || []));
-        setAssets(Array.isArray(a) ? a : (a.items || []));
-      })
-      .catch(() => {});
+    // Seules les natures sont chargees : salaries et materiel se cherchent a la frappe (POST /palette, un seul groupe).
+    api.get("/tickets/natures").then((n) => setNatures(n || [])).catch(() => {});
   }, []);
 
   // Materiel affecte au salarie choisi : la liste proposee s'y limite, sauf « Autre matériel » (ticketsMateriel.js).
@@ -138,7 +137,7 @@ export default function Tickets() {
         const liste = Array.isArray(rows) ? rows : [];
         setAssetsSalarie(liste);
         setForm((f) => (String(f.user_id) !== String(demande) || f.materiel_hors_affectation
-          ? f : { ...f, asset_id: conserverAssetPourSalarie(f.asset_id, liste) }));
+          ? f : sansMaterielAbsent({ ...f, asset_id: conserverAssetPourSalarie(f.asset_id, liste) })));
       })
       .catch(() => { if (!annule) setAssetsSalarie([]); });
     return () => { annule = true; };
@@ -150,13 +149,22 @@ export default function Tickets() {
   };
   const set = (cle) => (e) => setForm((f) => ({ ...f, [cle]: e.target.value }));
 
-  const choisirSalarie = (e) => {
-    const userId = e.target.value;
-    setForm((f) => ({
-      ...f, user_id: userId,
-      asset_id: f.materiel_hors_affectation ? f.asset_id : "",
-      materiel_hors_affectation: userId ? f.materiel_hors_affectation : false,
-    }));
+  // Changer de salarie (ou l'effacer) vide le materiel, sauf « hors affectation » deja coche ; sans salarie, la case retombe.
+  const avecSalarie = (f, userId) => sansMaterielAbsent({
+    ...f, user_id: userId,
+    asset_id: f.materiel_hors_affectation ? f.asset_id : "",
+    materiel_hors_affectation: userId ? f.materiel_hors_affectation : false,
+  });
+  // Modifier le texte apres un choix annule ce choix : jamais de salarie ou de materiel pris sur un texte libre.
+  const saisirSalarie = (texte) => setForm((f) => (f.user_id && texte !== f.salarie_libelle
+    ? { ...avecSalarie(f, ""), salarie_texte: texte, salarie_libelle: "" } : { ...f, salarie_texte: texte }));
+  const choisirSalarie = (item) => setForm((f) => ({ ...avecSalarie(f, String(item.id)), salarie_texte: item.nom, salarie_libelle: item.nom }));
+  const saisirMateriel = (texte) => setForm((f) => (f.asset_id && texte !== f.materiel_libelle
+    ? { ...f, asset_id: "", materiel_texte: texte, materiel_libelle: "" } : { ...f, materiel_texte: texte }));
+  const choisirMateriel = (item) => setForm((f) => ({ ...f, asset_id: String(item.id), materiel_texte: item.nom, materiel_libelle: item.nom }));
+  const chercher = (groupe, libelle) => async (q) => {
+    const rep = await api.post("/palette", corpsRechercheChoix(groupe, q));
+    return (rep.resultats?.[groupe] || []).map((x) => ({ id: x.id, nom: libelle(x) }));
   };
 
   const choisirNature = (e) => {
@@ -167,7 +175,7 @@ export default function Tickets() {
 
   const basculerHorsAffectation = (e) => {
     const coche = e.target.checked;
-    setForm((f) => ({ ...f, materiel_hors_affectation: coche, asset_id: coche ? f.asset_id : conserverAssetPourSalarie(f.asset_id, assetsSalarie) }));
+    setForm((f) => sansMaterielAbsent({ ...f, materiel_hors_affectation: coche, asset_id: coche ? f.asset_id : conserverAssetPourSalarie(f.asset_id, assetsSalarie) }));
   };
 
   const fermer = () => {
@@ -177,10 +185,20 @@ export default function Tickets() {
   };
   const ouvrir = () => { setForm(FORMULAIRE_VIDE); setErrFeuille(null); setFeuilleOuverte(true); };
 
+  const menuAffecte = menuMaterielAffecte({ userId: form.user_id, horsAffectation: form.materiel_hors_affectation });
+  // Un texte tape sans suggestion choisie n'est jamais transforme en salarie ou en materiel : on demande de choisir.
+  const choixManquant = () => {
+    if (form.salarie_texte.trim() && !(form.user_id && choixCorrespond(form.salarie_texte, { libelle: form.salarie_libelle }))) return t("tickets.liste.salarie_a_choisir");
+    if (!menuAffecte && form.materiel_texte.trim() && !(form.asset_id && choixCorrespond(form.materiel_texte, { libelle: form.materiel_libelle }))) return t("tickets.liste.materiel_a_choisir");
+    return null;
+  };
+
   const creer = async (e) => {
     e.preventDefault();
     if (envoi) return;
     setErrFeuille(null);
+    const refus = choixManquant();
+    if (refus) { setErrFeuille(refus); return; }
     setEnvoi(true);
     try {
       const cree = await api.post("/tickets", {
@@ -204,9 +222,9 @@ export default function Tickets() {
     }
   };
 
-  const materielPropose = listeMaterielProposee({
-    userId: form.user_id, assetsParc: assets, assetsSalarie, horsAffectation: form.materiel_hors_affectation,
-  });
+  const messagesRecherche = {
+    court: t("tickets.liste.recherche_court"), indisponible: t("tickets.liste.recherche_indisponible"), aucun: t("tickets.liste.recherche_aucun"),
+  };
   const libelleMateriel = !form.user_id ? t("tickets.liste.materiel_tout_parc")
     : form.materiel_hors_affectation ? t("tickets.liste.materiel_hors_affectation") : t("tickets.liste.materiel_affecte");
 
@@ -337,19 +355,30 @@ export default function Tickets() {
           <Champ libelle={t("tickets.liste.filtre_criticite")} element="select" value={form.criticite} onChange={set("criticite")}>
             {Object.entries(CRITICITE_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Champ>
-          <Champ libelle={t("tickets.liste.champ_salarie")} aide={t("tickets.liste.champ_salarie_aide")} element="select"
-                 value={form.user_id} onChange={choisirSalarie}>
-            <option value="">{t("tickets.liste.salarie_aucun")}</option>
-            {users.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom}{u.matricule ? ` (${u.matricule})` : ""}</option>)}
-          </Champ>
-          <Champ libelle={libelleMateriel} element="select" value={form.asset_id} onChange={set("asset_id")}>
-            <option value="">{t("tickets.liste.materiel_aucun")}</option>
-            {grouperParType(materielPropose).map((g) => (
-              <optgroup key={g.type} label={g.type}>
-                {g.actifs.map((a) => <option key={a.id} value={a.id}>{identifiantMateriel(a)} - {nomMateriel(a)}</option>)}
-              </optgroup>
-            ))}
-          </Champ>
+          <div className="k-champ">
+            <label className="k-libelle" htmlFor="ticket-salarie">{t("tickets.liste.champ_salarie")}</label>
+            <Autocomplete className="k-saisie" id="ticket-salarie" choix value={form.salarie_texte} placeholder={t("tickets.liste.salarie_aucun")}
+                          messages={messagesRecherche} fetcher={chercher("utilisateurs", libelleSalarieChoix)}
+                          onChange={saisirSalarie} onChoisir={choisirSalarie} />
+            <small className="k-aide">{t("tickets.liste.champ_salarie_aide")}</small>
+          </div>
+          {menuAffecte ? (
+            <Champ libelle={libelleMateriel} element="select" value={form.asset_id} onChange={set("asset_id")}>
+              <option value="">{t("tickets.liste.materiel_aucun")}</option>
+              {grouperParType(assetsSalarie).map((g) => (
+                <optgroup key={g.type} label={g.type}>
+                  {g.actifs.map((a) => <option key={a.id} value={a.id}>{identifiantMateriel(a)} - {nomMateriel(a)}</option>)}
+                </optgroup>
+              ))}
+            </Champ>
+          ) : (
+            <div className="k-champ">
+              <label className="k-libelle" htmlFor="ticket-materiel">{libelleMateriel}</label>
+              <Autocomplete className="k-saisie" id="ticket-materiel" choix value={form.materiel_texte} placeholder={t("tickets.liste.materiel_aucun")}
+                            messages={messagesRecherche} fetcher={chercher("materiel", (a) => `${identifiantMateriel(a)} - ${nomMateriel(a)}`)}
+                            onChange={saisirMateriel} onChoisir={choisirMateriel} />
+            </div>
+          )}
           {form.user_id && (
             <label className="k-case k-pleine">
               <input type="checkbox" checked={form.materiel_hors_affectation} onChange={basculerHorsAffectation} />
