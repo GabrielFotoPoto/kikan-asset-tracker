@@ -31,7 +31,7 @@ import Tableau from "../components/charte/Tableau.jsx";
 import { CRITICITE_TICKET_LABELS, formaterDateHeure } from "../format.js";
 import { t, tn } from "../i18n.js";
 import { dernierePageDepassee, identifiantMateriel, materielPreselectionne, nomMateriel, pageValide, urlListeTickets } from "../support.js";
-import { pagination } from "../tableau.js";
+import { TAILLE_DEFAUT, pagination } from "../tableau.js";
 import { grouperParType } from "../ticketsMateriel.js";
 import { useTableau } from "../useTableau.js";
 
@@ -43,12 +43,11 @@ const FORMULAIRE_VIDE = { nature_code: "", criticite: "moyenne", asset_id: "", t
 export default function MesTickets() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { taille, page, changerTaille, changerPage } = useTableau(searchParams, setSearchParams, []);
+  const { page, changerPage } = useTableau(searchParams, setSearchParams, []);
   const pageDemandee = pageValide(page);
   const [items, setItems] = useState(null);
   const [total, setTotal] = useState(0);
   const [pageAffichee, setPageAffichee] = useState(pageDemandee);
-  const [tailleAffichee, setTailleAffichee] = useState(taille);
   const [tentative, setTentative] = useState(0);
   const [natures, setNatures] = useState([]);
   const [materiel, setMateriel] = useState(null);
@@ -64,11 +63,11 @@ export default function MesTickets() {
   useEffect(() => {
     // Une reponse tardive d'une ancienne demande ne doit pas ecraser la plus recente.
     const numero = ++demande.current;
-    api.get(urlListeTickets({ limit: taille, offset: (pageDemandee - 1) * taille }))
+    api.get(urlListeTickets({ limit: TAILLE_DEFAUT, offset: (pageDemandee - 1) * TAILLE_DEFAUT }))
       .then((liste) => {
         if (numero !== demande.current) return;
         const n = Number(liste.total) || 0;
-        const derniere = dernierePageDepassee(n, pageDemandee, taille);
+        const derniere = dernierePageDepassee(n, pageDemandee, TAILLE_DEFAUT);
         if (derniere !== null) {
           changerPage(derniere);
           return;
@@ -76,7 +75,6 @@ export default function MesTickets() {
         setItems(liste.items || []);
         setTotal(n);
         setPageAffichee(pageDemandee);
-        setTailleAffichee(taille);
         setErr(null);
       })
       .catch((e) => {
@@ -84,7 +82,7 @@ export default function MesTickets() {
         setErr(errorText(e));
         setItems((x) => x ?? []);
       });
-  }, [pageDemandee, taille, tentative]);
+  }, [pageDemandee, tentative]);
 
   useEffect(() => {
     Promise.all([api.get("/tickets/natures"), api.get("/mon-espace/materiel")])
@@ -102,7 +100,7 @@ export default function MesTickets() {
     else changerPage(n);
   };
 
-  const pag = pagination(total, pageAffichee, tailleAffichee);
+  const pag = pagination(total, pageAffichee, TAILLE_DEFAUT);
 
   const ouvrir = (assetId = "") => { setForm({ ...FORMULAIRE_VIDE, asset_id: assetId }); setErrFeuille(null); setFeuilleOuverte(true); };
 
@@ -196,7 +194,7 @@ export default function MesTickets() {
           : (
             <>
               <Tableau legende={t("tickets.portail.titre")} legendeMasquee colonnes={colonnes} lignes={items} empilable onOuvrir={(tk) => navigate(`/mes-tickets/${tk.id}`)} />
-              <Pagination pag={pag} taille={tailleAffichee} objet={t("tickets.pagination.ticket.one")} objetPluriel={t("tickets.pagination.ticket.other")} onTaille={changerTaille} onPage={allerPage} />
+              <Pagination pag={pag} objet={t("tickets.pagination.ticket.one")} objetPluriel={t("tickets.pagination.ticket.other")} onPage={allerPage} />
             </>
           )}
       </section>

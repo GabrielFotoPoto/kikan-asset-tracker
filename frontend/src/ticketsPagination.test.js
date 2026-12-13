@@ -109,4 +109,19 @@ describe("pagination des tickets : i18n FR / EN et integration dans les pages", 
     assert.doesNotMatch(tickets, /searchParams\.get\(\s*["']q["']\s*\)/);
     assert.doesNotMatch(tickets, /setParam\(\s*["']q["']/);
   });
+
+  it("MesTickets.jsx n'affiche aucun combobox (taille fixe a 20, sans selecteur de taille dans Pagination)", () => {
+    const paginationSrc = lireSource("./components/Pagination.jsx");
+    const mesTickets = lireSource("./pages/MesTickets.jsx");
+    // Pagination n'affiche le selecteur de taille de page (<select>) que si onTaille est fourni
+    assert.match(paginationSrc, /\{onTaille\s*&&\s*\(\s*<label className="pagination-taille">/);
+    // MesTickets utilise la taille fixe TAILLE_DEFAUT (20) et ne passe pas onTaille a Pagination
+    assert.match(mesTickets, /\bTAILLE_DEFAUT\b/);
+    const balisePagination = mesTickets.match(/<Pagination\b[^>]*>/);
+    assert.ok(balisePagination, "balise <Pagination> attendue dans MesTickets.jsx");
+    assert.doesNotMatch(balisePagination[0], /\bonTaille\b/);
+    // Aucun <select> ni role="combobox" dans la vue principale de MesTickets (avant la <Feuille> de creation)
+    const avantFeuille = mesTickets.split("<Feuille")[0];
+    assert.doesNotMatch(avantFeuille, /<select\b|element="select"|role="combobox"/);
+  });
 });
