@@ -5,6 +5,26 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.17.1] - 2026-12-14
+
+Version de dépendances seulement : aucun changement fonctionnel, aucune route ni migration nouvelle, contrat `/v1` inchangé.
+
+### À savoir avant la mise à jour
+- **Sauvegarde recommandée** avant toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+- **Aucune migration de base** (elles restent jusqu'à `0046`), **aucune variable d'environnement nouvelle**, contrat `/v1` inchangé.
+- **Procédure** : renseigner `KIKAN_VERSION=0.17.1` dans `.env`, puis `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull` et `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up -d --no-build` ([INSTALLATION.md](docs/INSTALLATION.md)). Retour arrière : remettre `KIKAN_VERSION=0.17.0` et relancer la seconde commande (aucune migration à défaire).
+- Les images `latest` pointent désormais sur la `0.17.1`.
+
+### Modifié
+- **Dépendances Python (PR #624 et #626)** : `cryptography` 50.0.2 vers 51.0.1 (#624) ; neuf montées mineures ou correctives (#626) : `bcrypt` 5.0.0 vers 5.1.0, `idna` 3.20 vers 3.21, `opentelemetry-api` 1.45.2 vers 1.46.1, `pydantic-settings` 2.16.3 vers 2.16.4, `pypdf` 7.2.0 vers 7.3.0, `pyspnego` 0.12.4 vers 0.13.0, `reportlab` 5.1.2 vers 5.1.3, `SQLAlchemy` 2.1.9 vers 2.1.10, `uritools` 7.0.1 vers 7.0.2. `fastapi` reste en 0.165.0 : la 0.165.2 ajoute `format: binary` au contrat OpenAPI `/v1` (suivi dans l'issue #627).
+- **Outils de construction de l'interface (PR #621 et #622)** : `vite` 8.4.0 vers 8.4.1 (#621) et `@vitejs/plugin-react` 6.3.0 vers 6.3.1 (#622).
+- **Intégration continue (PR #620)** : `actions/setup-node` 7.1.0 vers 7.2.0.
+
+### Corrigé
+- **Test instable `test_limitation_de_debit_par_compte` (PR #626, aucun changement en production)** : deux jetons de test émis à une seconde d'écart pouvaient avoir le même identifiant (`jti`) et le second était alors déjà révoqué (401 au lieu de 200 puis 429). Les identifiants de test sont désormais distincts par âge, avec un test de garde à horloge simulée.
+
+**Vérifié** : intégration continue complète verte sur chaque PR et sur `main` (pile Docker, tests backend, interface, e2e) ; `docs/api/openapi-v1.json` identique à la 0.17.0 ; suite backend locale de la PR #626 : 2865 réussis, 5 ignorés, 1 échec (`test_siem_tls_reel`, TLS sous Windows, sans rapport). **Non vérifié** : `test_siem_tls_reel` hors intégration continue ; aucun essai manuel de l'interface construite avec vite 8.4.1 au-delà des tests automatisés.
+
 ## [0.17.0] - 2026-12-13
 
 ### Ajouté
