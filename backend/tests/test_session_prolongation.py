@@ -191,9 +191,21 @@ def _jeton(auth, age_s=H, origine_il_y_a_s=None):
     maintenant = int(time.time())
     iat = maintenant - age_s
     oiat = maintenant - (origine_il_y_a_s if origine_il_y_a_s is not None else age_s)
-    charge = {"sub": "zz-test-admin", "act": "zz-test-admin", "role": "informatique", "te": 3, "jti": f"zz-jti-{iat}-{oiat}",
+    charge = {"sub": "zz-test-admin", "act": "zz-test-admin", "role": "informatique", "te": 3, "jti": f"zz-jti-{age_s}-{iat}-{oiat}",
               "iat": iat, "oiat": oiat, "exp": min(iat + 4 * H, oiat + PLAFOND)}
     return jwt.encode(charge, auth.SECRET, algorithm=auth.ALGO)
+
+
+def test_jetons_d_ages_distincts_ont_des_jti_distincts_meme_si_l_horloge_avance_d_une_seconde(auth_mod, monkeypatch):
+    """Garde du test de debit : l'horloge peut changer de seconde entre deux jetons d'age H et H + 1 (meme iat) ; sans
+    jti distincts, le second serait deja revoque (401 au lieu de 200 puis 429), un echec aleatoire."""
+    auth, _ = auth_mod
+    horloge = iter([1_000_000.0, 1_000_001.0])
+    monkeypatch.setattr(time, "time", lambda: next(horloge))
+    premier, second = _jeton(auth, age_s=H), _jeton(auth, age_s=H + 1)
+    lire = lambda jeton: jwt.decode(jeton, options={"verify_signature": False})  # horloge simulee : pas de controle d'echeance
+    assert lire(premier)["iat"] == lire(second)["iat"]
+    assert lire(premier)["jti"] != lire(second)["jti"]
 
 
 def _prolonger(auth, auth_router, moteur, jeton):
