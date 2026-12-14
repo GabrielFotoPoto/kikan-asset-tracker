@@ -22,6 +22,7 @@
 """
 import asyncio
 import json
+import json as json_mod
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -311,15 +312,47 @@ def test_422_hors_v1_inchange(main_mod):
 
 # --- collisions : une cle libre qui porte le nom d'un champ declare ailleurs ---
 
+class _ClientASGI:
+    """Client minimal qui appelle l'application ASGI directement (sans httpx ni TestClient)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    def put(self, chemin, json):
+        corps = json_mod.dumps(json).encode("utf-8")
+        envoyes = []
+        livre = False
+
+        async def receive():
+            nonlocal livre
+            if livre:
+                return {"type": "http.disconnect"}
+            livre = True
+            return {"type": "http.request", "body": corps, "more_body": False}
+
+        async def send(message):
+            envoyes.append(message)
+
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "PUT",
+            "scheme": "http", "path": chemin, "raw_path": chemin.encode("ascii"), "query_string": b"",
+            "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(corps)).encode())],
+            "client": ("127.0.0.1", 50000), "server": ("testserver", 80),
+        }
+        asyncio.run(self.app(scope, receive, send))
+        statut = next(m["status"] for m in envoyes if m["type"] == "http.response.start")
+        brut = b"".join(m.get("body", b"") for m in envoyes if m["type"] == "http.response.body")
+        return SimpleNamespace(status_code=statut, text=brut.decode("utf-8"), json=lambda: json_mod.loads(brut))
+
+
 @pytest.fixture
 def client_v1(main_mod):
     """Vraies requetes sur les vraies routes : seuls l'authentification et la session sont remplaces."""
-    from fastapi.testclient import TestClient
     from app.apitoken import api_auth
     from app.db import get_session
     main_mod.app.dependency_overrides[api_auth] = lambda: SimpleNamespace(need=lambda *_: None)
     main_mod.app.dependency_overrides[get_session] = lambda: None
-    yield TestClient(main_mod.app, raise_server_exceptions=False)
+    yield _ClientASGI(main_mod.app)
     main_mod.app.dependency_overrides.clear()
 
 
