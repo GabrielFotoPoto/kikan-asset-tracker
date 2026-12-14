@@ -22,6 +22,7 @@
 """
 import asyncio
 import json
+import json as json_mod
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -253,3 +254,167 @@ def test_nginx_csp_contient_script_src_self():
     script_dir = next((d.strip() for d in csp.split(";") if d.strip().startswith("script-src")), "")
     assert "unsafe-inline" not in script_dir
     assert "unsafe-eval" not in script_dir
+
+
+# --- #625 : loc des 422 /v1 hors recherche : jamais une cle choisie par le client ---
+
+ROUTE_REVUE_V1 = "/v1/parametres/revue-acces"
+CLES_HOSTILES = [
+    "jean.dupont@exemple.test",
+    "DEMO-" + "A" * 5000,
+    "<script>alert(1)</script>'\"; DROP TABLE x;--",
+    "ZZ-TEST-0001\n\u202e",
+]
+
+
+def _route(main_mod, chemin):
+    from app.routers import api_v1
+    return next(r for r in api_v1.router.routes if getattr(r, "path", None) == chemin and "PUT" in r.methods)
+
+
+def _validation_v1(main_mod, erreurs):
+    route = _route(main_mod, ROUTE_REVUE_V1)
+    req = _fake_request(ROUTE_REVUE_V1, method="PUT", route_path=ROUTE_REVUE_V1)
+    req.scope["route"] = route
+    resp = asyncio.run(main_mod.validation_handler(req, RequestValidationError(erreurs)))
+    assert resp.status_code == 422
+    return resp.body.decode("utf-8"), json.loads(resp.body)["detail"]
+
+
+@pytest.mark.parametrize("cle", CLES_HOSTILES)
+def test_422_v1_ne_reflechit_pas_une_cle_hostile(main_mod, cle):
+    txt, detail = _validation_v1(main_mod, [
+        {"type": "extra_forbidden", "loc": ("body", cle), "msg": "Extra inputs are not permitted", "input": "x"},
+        {"type": "int_type", "loc": ("body", "periode_mois", cle), "msg": "invalide", "input": "x"},
+    ])
+    assert cle not in txt
+    assert "DEMO-" not in txt and "exemple.test" not in txt and "script" not in txt
+    assert detail[0]["loc"] == ["body", "(champ inconnu)"]
+    assert detail[1]["loc"] == ["body", "periode_mois", "(champ inconnu)"]
+    assert len(txt) < 1000
+
+
+def test_422_v1_conserve_les_champs_declares_et_les_indices(main_mod):
+    _, detail = _validation_v1(main_mod, [
+        {"type": "missing", "loc": ("body", "periode_mois"), "msg": "Field required", "input": {}},
+        {"type": "int_type", "loc": ("body", "periode_mois", 0), "msg": "invalide"},
+    ])
+    assert detail[0]["loc"] == ["body", "periode_mois"]
+    assert detail[0]["msg"] == "Field required" and detail[0]["type"] == "missing"
+    assert detail[1]["loc"] == ["body", "periode_mois", 0]
+
+
+def test_422_hors_v1_inchange(main_mod):
+    exc = RequestValidationError([{"type": "extra_forbidden", "loc": ("body", "champ_libre"), "msg": "m"}])
+    req = _fake_request("/auth/login", method="POST", route_path="/auth/login")
+    resp = asyncio.run(main_mod.validation_handler(req, exc))
+    assert json.loads(resp.body)["detail"][0]["loc"] == ["body", "champ_libre"]
+
+# --- collisions : une cle libre qui porte le nom d'un champ declare ailleurs ---
+
+class _ClientASGI:
+    """Client minimal qui appelle l'application ASGI directement (sans httpx ni TestClient)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    def put(self, chemin, json):
+        corps = json_mod.dumps(json).encode("utf-8")
+        envoyes = []
+        livre = False
+
+        async def receive():
+            nonlocal livre
+            if livre:
+                return {"type": "http.disconnect"}
+            livre = True
+            return {"type": "http.request", "body": corps, "more_body": False}
+
+        async def send(message):
+            envoyes.append(message)
+
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "PUT",
+            "scheme": "http", "path": chemin, "raw_path": chemin.encode("ascii"), "query_string": b"",
+            "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(corps)).encode())],
+            "client": ("127.0.0.1", 50000), "server": ("testserver", 80),
+        }
+        asyncio.run(self.app(scope, receive, send))
+        statut = next(m["status"] for m in envoyes if m["type"] == "http.response.start")
+        brut = b"".join(m.get("body", b"") for m in envoyes if m["type"] == "http.response.body")
+        return SimpleNamespace(status_code=statut, text=brut.decode("utf-8"), json=lambda: json_mod.loads(brut))
+
+
+@pytest.fixture
+def client_v1(main_mod):
+    """Vraies requetes sur les vraies routes : seuls l'authentification et la session sont remplaces."""
+    from app.apitoken import api_auth
+    from app.db import get_session
+    main_mod.app.dependency_overrides[api_auth] = lambda: SimpleNamespace(need=lambda *_: None)
+    main_mod.app.dependency_overrides[get_session] = lambda: None
+    yield _ClientASGI(main_mod.app)
+    main_mod.app.dependency_overrides.clear()
+
+
+def _locs(reponse):
+    assert reponse.status_code == 422
+    return [e["loc"] for e in reponse.json()["detail"]]
+
+
+def test_422_reel_cle_de_dict_nommee_comme_un_champ_declare(client_v1):
+    # delais_cibles_heures est un dict[str, int] : "cloture_auto_jours" y est une cle libre, pas le champ racine.
+    rep = client_v1.put("/v1/parametres/tickets", json={
+        "cloture_auto_jours": 1,
+        "delais_cibles_heures": {"cloture_auto_jours": "x", "jean.dupont@exemple.test": "y"}})
+    locs = _locs(rep)
+    assert locs == [["body", "delais_cibles_heures", "(champ inconnu)"]] * 2
+    assert "exemple.test" not in rep.text and "cloture_auto_jours" not in rep.text
+
+
+def test_422_reel_cles_de_dicts_glpi_nommees_comme_des_champs_declares(client_v1):
+    rep = client_v1.put("/v1/glpi/config", json={"entites": {"profil": "x"}, "champs": {"entite_glpi": 1}})
+    assert _locs(rep) == [["body", "entites", "(champ inconnu)"], ["body", "champs", "(champ inconnu)"]]
+    assert "profil" not in rep.text and "entite_glpi" not in rep.text
+
+
+def test_422_reel_champ_declare_conserve_et_extra_a_la_racine_masque(client_v1):
+    rep = client_v1.put("/v1/parametres/tickets",
+                        json={"cloture_auto_jours": "x", "delais_cibles_heures": {}, "profil": 1})
+    locs = _locs(rep)
+    assert ["body", "cloture_auto_jours"] in locs
+    assert ["body", "(champ inconnu)"] in locs   # "profil" n'est declare que dans un autre modele
+    assert "profil" not in rep.text
+
+
+def test_loc_sur_suit_le_chemin_dans_un_modele_imbrique_avec_alias():
+    from typing import Any
+    from pydantic import BaseModel, ConfigDict, Field
+    from app.erreurs_validation_v1 import loc_sur
+
+    class Interne(BaseModel):
+        model_config = ConfigDict(populate_by_name=True)
+        valeur_interne: int = Field(alias="valeurInterne")
+        libre: dict[str, Any] = {}
+
+    class Racine(BaseModel):
+        enfant: Interne
+        liste: list[Interne] = []
+        valeur_interne: int = 0
+
+    racines = {"body": Racine}
+    assert loc_sur(("body", "enfant", "valeurInterne"), racines) == ["body", "enfant", "valeurInterne"]
+    assert loc_sur(("body", "liste", 2, "valeurInterne"), racines) == ["body", "liste", 2, "valeurInterne"]
+    # l'alias de Interne n'est pas un champ de Racine, et rien n'est declare sous une cle libre
+    assert loc_sur(("body", "valeurInterne"), racines) == ["body", "(champ inconnu)"]
+    assert loc_sur(("body", "enfant", "libre", "valeur_interne"), racines) == ["body", "enfant", "libre", "(champ inconnu)"]
+    assert loc_sur(("body", "enfant", "libre", "valeur_interne", "enfant"), racines) == \
+        ["body", "enfant", "libre", "(champ inconnu)", "(champ inconnu)"]
+    assert loc_sur(("body", "enfant", "enfant"), racines) == ["body", "enfant", "(champ inconnu)"]
+
+
+def test_loc_sur_parametres_de_requete_et_origine_inconnue():
+    from app.erreurs_validation_v1 import loc_sur
+    racines = {"query": {"dry_run": bool}, "body": None}
+    assert loc_sur(("query", "dry_run"), racines) == ["query", "dry_run"]
+    assert loc_sur(("query", "autre"), racines) == ["query", "(champ inconnu)"]
+    assert loc_sur(("jean.dupont@exemple.test", "dry_run"), racines)[0] == "(champ inconnu)"
