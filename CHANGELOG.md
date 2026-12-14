@@ -5,12 +5,24 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.17.2] - 2026-12-14
+
+Version de correctifs : une correction de sécurité sur les erreurs 422 de `/v1`, une montée de `fastapi` et un renommage dans la navigation. Aucune route ni migration nouvelle.
+
+### À savoir avant la mise à jour
+- **Sauvegarde recommandée** avant toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+- **Aucune migration de base** (elles restent jusqu'à `0046`), **aucune variable d'environnement nouvelle**. Contrat `/v1` : seul `"format": "binary"` s'ajoute sur le champ multipart `file` de `POST /v1/tickets/{reference}/pieces-jointes`, sans effet sur les clients HTTP.
+- **Procédure** : renseigner `KIKAN_VERSION=0.17.2` dans `.env`, puis `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull` et `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up -d --no-build` ([INSTALLATION.md](docs/INSTALLATION.md)). Retour arrière : remettre `KIKAN_VERSION=0.17.1` et relancer la seconde commande (aucune migration à défaire).
+- Les images `latest` pointent désormais sur la `0.17.2`.
+
 ### Sécurité
 - **422 de validation sur `/v1`** : le champ `loc` ne reprend plus une clé choisie par le client (champ inconnu, clé de dictionnaire) ; seuls les noms de champs déclarés par la route sont conservés, sinon la valeur neutre fixe `(champ inconnu)`. Contrat OpenAPI `/v1` inchangé (#625).
 
 ### Modifié
 - **Contrat API `/v1` et dépendance `fastapi` (issue #627)** : ajout d'une liste blanche étroite et documentée (`CHANGEMENTS_SANS_EFFET_CLIENT`) dans `scripts/contrat_api_v1.py` pour accepter l'ajout de `"format": "binary"` sur le champ multipart `file` de `POST /v1/tickets/{reference}/pieces-jointes` (sans effet sur les clients HTTP, sans passage en 2.0.0) tout en continuant de refuser toute vraie rupture ; montée de `fastapi` de 0.165.0 vers 0.165.2 et régénération de `docs/api/openapi-v1.json`.
 - **Navigation (menu Personnes et palette Ctrl K)** : l'entrée « Arrivées et départs » (`/sorties`) est renommée en « Départs » (en anglais : *Departures*) pour correspondre à l'écran affiché (les arrivées prévues étant gérées dans *Salariés*, qui porte le compteur des arrivées et désormais les synonymes de recherche `arrivee`/`arrivees` dans la palette). Guide utilisateur et glossaire i18n mis à jour.
+
+**Vérifié** : intégration continue complète verte sur chaque PR (#629, #630, #631) et sur `main` ; essai de la version sur l'instance de développement (images construites depuis `main`, migration `0046`, `/health` et sauvegarde réussis). **Non vérifié** : aucun essai manuel d'un client externe contre le nouveau `format: binary` au-delà des tests automatisés.
 
 ## [0.17.1] - 2026-12-14
 
