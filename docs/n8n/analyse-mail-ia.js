@@ -23,7 +23,7 @@
 
 const CONFIG_IA = {
   urlDefaut: 'http://127.0.0.1:11434',
-  modeleDefaut: 'gemma4:26b', // parametre modifiable ici ou via la variable d'environnement OLLAMA_MODEL
+  modeleDefaut: 'gemma4:26b', // parametres Ollama modifiables ici (urlDefaut, modeleDefaut, delaiMaxMs)
   delaiMaxMs: 120000,
   keepAlive: '10m',
   limites: {

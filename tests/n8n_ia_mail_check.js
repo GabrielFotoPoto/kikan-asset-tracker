@@ -70,14 +70,13 @@ function chargerFlux() {
   return JSON.parse(fs.readFileSync(FICHIER_FLUX, 'utf8'));
 }
 
-// Simule le runner JS securise de n8n (sans URL, fetch, require ni process) sur le jsCode reel du JSON.
-function executerNoeudCodeN8n(flux, nomNoeud, { inputJson, noeuds = {}, env = {} }) {
+// Simule le runner JS securise de n8n (N8N_BLOCK_ENV_ACCESS_IN_NODE=true : sans $env, URL, fetch, require ni process) sur le jsCode reel du JSON.
+function executerNoeudCodeN8n(flux, nomNoeud, { inputJson, noeuds = {} }) {
   const noeud = flux.nodes.find((n) => n.name === nomNoeud);
   assert.ok(noeud, `noeud manquant : ${nomNoeud}`);
   const code = noeud.parameters.jsCode;
   const sandbox = {
     $input: { item: { json: inputJson } },
-    $env: env,
     $: (nom) => ({ item: { json: noeuds[nom] } }),
   };
   return vm.runInNewContext(`(function () {\n${code}\n})()`, sandbox, { timeout: 2000 });
@@ -124,34 +123,45 @@ test('C4 : modeles abliterated refuses, URL publiques refusees et execution VM s
   const defautVm = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
     inputJson: baseNoeuds['Ticket cree avec note ?'],
     noeuds: baseNoeuds,
-    env: {},
   });
   assert.equal(defautVm.json.autorise, true);
   assert.equal(defautVm.json.url, 'http://127.0.0.1:11434/api/chat');
   assert.equal(defautVm.json.timeoutMs, 120000);
   assert.deepEqual([...defautVm.json.naturesAutorisees], CONFIG_IA.natures);
 
+  const timeoutPersoNoeud = {
+    ...baseNoeuds['Ticket cree avec note ?'],
+    ollamaUrl: 'http://host.docker.internal:11434',
+    ollamaTimeoutMs: 90000,
+  };
   const timeoutPersoVm = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
-    inputJson: baseNoeuds['Ticket cree avec note ?'],
-    noeuds: baseNoeuds,
-    env: { OLLAMA_URL: 'http://host.docker.internal:11434', OLLAMA_TIMEOUT_MS: '90000' },
+    inputJson: timeoutPersoNoeud,
+    noeuds: { 'Ticket cree avec note ?': timeoutPersoNoeud },
   });
   assert.equal(timeoutPersoVm.json.autorise, true);
   assert.equal(timeoutPersoVm.json.url, 'http://host.docker.internal:11434/api/chat');
   assert.equal(timeoutPersoVm.json.timeoutMs, 90000);
 
+  const refusModeleNoeud = {
+    ...baseNoeuds['Ticket cree avec note ?'],
+    ollamaUrl: 'http://127.0.0.1:11434',
+    ollamaModele: 'llama3-abliterated:8b',
+  };
   const refusModele = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
-    inputJson: baseNoeuds['Ticket cree avec note ?'],
-    noeuds: baseNoeuds,
-    env: { OLLAMA_URL: 'http://127.0.0.1:11434', OLLAMA_MODEL: 'llama3-abliterated:8b' },
+    inputJson: refusModeleNoeud,
+    noeuds: { 'Ticket cree avec note ?': refusModeleNoeud },
   });
   assert.equal(refusModele.json.autorise, false);
   assert.equal(refusModele.json.raison, 'modele_refuse');
 
+  const refusUrlNoeud = {
+    ...baseNoeuds['Ticket cree avec note ?'],
+    ollamaUrl: 'https://api.openai.com',
+    ollamaModele: 'gemma4:26b',
+  };
   const refusUrl = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
-    inputJson: baseNoeuds['Ticket cree avec note ?'],
-    noeuds: baseNoeuds,
-    env: { OLLAMA_URL: 'https://api.openai.com', OLLAMA_MODEL: 'gemma4:26b' },
+    inputJson: refusUrlNoeud,
+    noeuds: { 'Ticket cree avec note ?': refusUrlNoeud },
   });
   assert.equal(refusUrl.json.autorise, false);
   assert.equal(refusUrl.json.raison, 'url_non_locale');
@@ -385,9 +395,19 @@ test('C5 : flux n8n IA - historique desactive, redirections coupees, sans new UR
   assert.equal(note.onError, 'continueRegularOutput');
   assert.notEqual(note.retryOnFail, true);
 
+  for (const nomKikan of ['Creer ticket Kikan', 'Ajouter la note interne IA']) {
+    const k = noeud(nomKikan);
+    assert.equal(k.parameters.authentication, 'genericCredentialType');
+    assert.equal(k.parameters.genericAuthType, 'httpHeaderAuth');
+    assert.equal(k.parameters.headerParameters, undefined);
+    assert.ok(k.credentials && k.credentials.httpHeaderAuth, `${nomKikan} doit porter un identifiant httpHeaderAuth`);
+  }
+
   assert.equal(noeud('Lire natures Kikan'), undefined);
   const texteFlux = JSON.stringify(flux);
   assert.doesNotMatch(texteFlux, /\/v1\/users|materiel-detenu|\/v1\/tickets\/natures/);
+  assert.doesNotMatch(texteFlux, /\$env\b/);
+  assert.doesNotMatch(source, /\$env\b/);
 });
 
 test('Natures IA identiques a la migration Kikan (0025_tickets_socle.py)', () => {
