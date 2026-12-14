@@ -97,6 +97,8 @@ test('C4 : modeles abliterated refuses, URL publiques refusees et execution VM s
 
   assert.equal(estUrlLocale('http://127.0.0.1:11434'), true);
   assert.equal(estUrlLocale('http://localhost:11434'), true);
+  assert.equal(estUrlLocale('http://host.docker.internal:11434'), true);
+  assert.equal(estUrlLocale('http://host.docker.internal.evil.com:11434'), false);
   assert.equal(estUrlLocale('http://[::1]:11434'), true);
   assert.equal(estUrlLocale('http://ollama:11434'), true);
   assert.equal(estUrlLocale('http://ollama.local:11434'), true);
@@ -126,7 +128,17 @@ test('C4 : modeles abliterated refuses, URL publiques refusees et execution VM s
   });
   assert.equal(defautVm.json.autorise, true);
   assert.equal(defautVm.json.url, 'http://127.0.0.1:11434/api/chat');
+  assert.equal(defautVm.json.timeoutMs, 120000);
   assert.deepEqual([...defautVm.json.naturesAutorisees], CONFIG_IA.natures);
+
+  const timeoutPersoVm = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
+    inputJson: baseNoeuds['Ticket cree avec note ?'],
+    noeuds: baseNoeuds,
+    env: { OLLAMA_URL: 'http://host.docker.internal:11434', OLLAMA_TIMEOUT_MS: '90000' },
+  });
+  assert.equal(timeoutPersoVm.json.autorise, true);
+  assert.equal(timeoutPersoVm.json.url, 'http://host.docker.internal:11434/api/chat');
+  assert.equal(timeoutPersoVm.json.timeoutMs, 90000);
 
   const refusModele = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
     inputJson: baseNoeuds['Ticket cree avec note ?'],
@@ -162,7 +174,7 @@ test('C6 : chaque borne de taille (sujet, corps, titre, note) est respectee sepa
   });
   assert.equal(reqSujetLong.autorise, true);
   assert.equal(reqSujetLong.timeoutMs, CONFIG_IA.delaiMaxMs);
-  assert.ok(reqSujetLong.timeoutMs > 0 && reqSujetLong.timeoutMs <= 30000);
+  assert.equal(reqSujetLong.timeoutMs, 120000);
   const msgSujetLong = reqSujetLong.body.messages.find((m) => m.role === 'user').content;
   const [, sujetExtrait, corpsCourtExtrait] = msgSujetLong.match(/^Sujet: (.*)\n\nCorps:\n([\s\S]*)$/);
   assert.equal(sujetExtrait.length, CONFIG_IA.limites.sujet);
@@ -184,6 +196,8 @@ test('C6 : chaque borne de taille (sujet, corps, titre, note) est respectee sepa
   assert.equal(corpsExtrait, 'B'.repeat(CONFIG_IA.limites.corps));
   assert.doesNotMatch(msgCorpsLong, /[\u202E\u0007]/);
   assert.equal(reqCorpsLong.body.stream, false);
+  assert.equal(reqCorpsLong.body.think, false);
+  assert.equal(reqCorpsLong.body.keep_alive, '10m');
   assert.ok(reqCorpsLong.body.format && reqCorpsLong.body.format.type === 'object');
 
   const repTitreLong = {
@@ -363,7 +377,7 @@ test('C5 : flux n8n IA - historique desactive, redirections coupees, sans new UR
   const appelOllama = noeud('Appeler Ollama');
   assert.equal(appelOllama.onError, 'continueRegularOutput');
   assert.notEqual(appelOllama.retryOnFail, true);
-  assert.ok(appelOllama.parameters.options.timeout <= 30000);
+  assert.equal(appelOllama.parameters.options.timeout, '={{ $json.timeoutMs }}');
   assert.equal(appelOllama.parameters.options.redirect?.redirect?.followRedirects, false);
   assert.deepEqual(appelOllama.parameters.options.response.response, { fullResponse: true, neverError: true });
 

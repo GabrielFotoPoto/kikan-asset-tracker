@@ -24,7 +24,8 @@
 const CONFIG_IA = {
   urlDefaut: 'http://127.0.0.1:11434',
   modeleDefaut: 'gemma4:26b', // parametre modifiable ici ou via la variable d'environnement OLLAMA_MODEL
-  delaiMaxMs: 15000,
+  delaiMaxMs: 120000,
+  keepAlive: '10m',
   limites: {
     sujet: 200,
     corps: 4000,
@@ -89,7 +90,7 @@ function estUrlLocale(brut) {
     if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
   }
 
-  if (hote === '127.0.0.1' || hote === 'localhost' || hote === '::1' || hote === '0:0:0:0:0:0:0:1') return true;
+  if (hote === '127.0.0.1' || hote === 'localhost' || hote === 'host.docker.internal' || hote === '::1' || hote === '0:0:0:0:0:0:0:1') return true;
   if (hote.endsWith('.local') && hote.length > 6 && !hote.startsWith('.') && /^[a-z0-9.-]+$/.test(hote)) return true;
   if (!hote.includes('.') && /^[a-z0-9-]+$/.test(hote)) return true;
 
@@ -125,9 +126,13 @@ function construireSchemaOllama(naturesAutorisees = CONFIG_IA.natures) {
   };
 }
 
-function preparerRequeteOllama({ sujet, corps, url, modele, naturesAutorisees = CONFIG_IA.natures }) {
+function preparerRequeteOllama({ sujet, corps, url, modele, timeoutMs, naturesAutorisees = CONFIG_IA.natures }) {
   const urlFinale = String(url || CONFIG_IA.urlDefaut).trim().replace(/\/+$/, '');
   const modeleFinal = String(modele || CONFIG_IA.modeleDefaut).trim();
+  const delaiBrut = Number(timeoutMs);
+  const delaiFinal = Number.isFinite(delaiBrut) && delaiBrut >= 1000
+    ? Math.min(Math.trunc(delaiBrut), 600000)
+    : CONFIG_IA.delaiMaxMs;
   if (!estUrlLocale(urlFinale)) {
     return { autorise: false, raison: 'url_non_locale' };
   }
@@ -157,10 +162,12 @@ function preparerRequeteOllama({ sujet, corps, url, modele, naturesAutorisees = 
   return {
     autorise: true,
     url: `${urlFinale}/api/chat`,
-    timeoutMs: CONFIG_IA.delaiMaxMs,
+    timeoutMs: delaiFinal,
     body: {
       model: modeleFinal,
       stream: false,
+      think: false,
+      keep_alive: CONFIG_IA.keepAlive,
       format: schema,
       options: { temperature: 0 },
       messages: [
