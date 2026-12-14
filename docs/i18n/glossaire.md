@@ -66,8 +66,8 @@ Source : issue #539 (milestone 0.16) et ses commentaires. Ce fichier est la réf
 |---|---|---|
 | salarié | employee | menu « Salariés » : **Employees** |
 | entité | entity | menu « Entités » : **Entities** ; « périmètre » : *scope* |
-| arrivée, arrivant | arrival, joiner | menu « Arrivées et départs » : **Joiners and leavers** |
-| départ, sortant | departure, leaver | « Sorti » : *Left* ; « En départ » : *Leaving* ; « Prévu » : *Expected* ; « Actif » : *Active* |
+| arrivée, arrivant | arrival, joiner | |
+| départ, sortant | departure, leaver | menu « Départs » : **Departures** ; « Sorti » : *Left* ; « En départ » : *Leaving* ; « Prévu » : *Expected* ; « Actif » : *Active* |
 | compte | account | menu « Comptes » : **Accounts** |
 | rôle | role | |
 | informatique (rôle) | IT | |

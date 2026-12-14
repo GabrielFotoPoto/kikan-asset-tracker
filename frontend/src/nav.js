@@ -46,7 +46,7 @@ export const SECTIONS = [
     { to: "/utilisateurs", label: "Salariés", badge: "arrivees" },
     { to: "/entites", label: "Entités" },
     { to: "/acces", label: "Accès et revues", vues: ["/revues"], badge: "anomalies", alerte: true },
-    { to: "/sorties", label: "Arrivées et départs", badge: "departs" },
+    { to: "/sorties", label: "Départs", badge: "departs" },
     { to: "/chartes", label: "Chartes" },
   ] },
   { id: "support", label: "Support", direct: true, items: [

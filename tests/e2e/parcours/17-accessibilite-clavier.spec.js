@@ -193,7 +193,7 @@ test("menu en 5 espaces : droits par role, pastille agregee sur espace replie et
     await expect(btnParc).toHaveAttribute("aria-expanded", "true");
     await expect(btnPersonnes).toHaveAttribute("aria-expanded", "true");
     await expect(nav.locator('a[href="/utilisateurs"] .k-libelle-menu')).toHaveText("Salariés");
-    await expect(nav.locator('a[href="/sorties"] .k-libelle-menu')).toHaveText("Arrivées et départs");
+    await expect(nav.locator('a[href="/sorties"] .k-libelle-menu')).toHaveText("Départs");
 
     if (role === "informatique") {
       await expect(nav.locator('a[href="/tickets"] .k-libelle-menu')).toHaveText("Support");

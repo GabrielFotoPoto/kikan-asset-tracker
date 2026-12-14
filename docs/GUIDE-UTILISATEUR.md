@@ -45,7 +45,7 @@ Le menu de gauche est organisé en **5 espaces** selon votre rôle :
 
 - **Aujourd'hui** : écran d'accueil opérationnel (anciennement *Tableau de bord*) ;
 - **Parc** : *Matériel* en trois vues (sélecteur en haut de page) : *Inventaire*, *À renouveler* (informatique, avec compteur de retard) et *Prévisions* ; puis *Besoins* (compteur pour informatique et lecture), *Remises*, *Rapports et statistiques* ;
-- **Personnes** : *Salariés* (compteur des arrivées prévues pour informatique et RH), *Entités*, *Accès et revues* (compteur d'anomalies), *Arrivées et départs* (compteur des départs en cours pour informatique et RH), *Chartes* ;
+- **Personnes** : *Salariés* (compteur des arrivées prévues pour informatique et RH), *Entités*, *Accès et revues* (compteur d'anomalies), *Départs* (compteur des départs en cours pour informatique et RH), *Chartes* ;
 - **Support** (informatique uniquement) : accès direct aux tickets de support avec compteur des tickets ouverts ;
 - **Administration** (informatique uniquement, replié par défaut) : *Paramétrage*, *Comptes*, *RGPD*, *Import*, *Journal d'audit*, *Stockage et sauvegarde*.
 
