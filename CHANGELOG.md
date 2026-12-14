@@ -6,6 +6,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 ## [Non publié]
 
 ### Modifié
+- **Contrat API `/v1` et dépendance `fastapi` (issue #627)** : ajout d'une liste blanche étroite et documentée (`CHANGEMENTS_SANS_EFFET_CLIENT`) dans `scripts/contrat_api_v1.py` pour accepter l'ajout de `"format": "binary"` sur le champ multipart `file` de `POST /v1/tickets/{reference}/pieces-jointes` (sans effet sur les clients HTTP, sans passage en 2.0.0) tout en continuant de refuser toute vraie rupture ; montée de `fastapi` de 0.165.0 vers 0.165.2 et régénération de `docs/api/openapi-v1.json`.
 - **Navigation (menu Personnes et palette Ctrl K)** : l'entrée « Arrivées et départs » (`/sorties`) est renommée en « Départs » (en anglais : *Departures*) pour correspondre à l'écran affiché (les arrivées prévues étant gérées dans *Salariés*, qui porte le compteur des arrivées et désormais les synonymes de recherche `arrivee`/`arrivees` dans la palette). Guide utilisateur et glossaire i18n mis à jour.
 
 ## [0.17.1] - 2026-12-14
