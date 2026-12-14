@@ -5,6 +5,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Sécurité
+- **422 de validation sur `/v1`** : le champ `loc` ne reprend plus une clé choisie par le client (champ inconnu, clé de dictionnaire) ; seuls les noms de champs déclarés par la route sont conservés, sinon la valeur neutre fixe `(champ inconnu)`. Contrat OpenAPI `/v1` inchangé (#625).
+
 ### Modifié
 - **Navigation (menu Personnes et palette Ctrl K)** : l'entrée « Arrivées et départs » (`/sorties`) est renommée en « Départs » (en anglais : *Departures*) pour correspondre à l'écran affiché (les arrivées prévues étant gérées dans *Salariés*, qui porte le compteur des arrivées et désormais les synonymes de recherche `arrivee`/`arrivees` dans la palette). Guide utilisateur et glossaire i18n mis à jour.
 

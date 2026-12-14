@@ -45,6 +45,7 @@ from .codes_erreurs import code_pour_message
 from .audit_revues_regles import RECHERCHE_LIGNES_V1
 from .connecteurs_actions_regles import APERCUS_GLPI_V1
 from .lectures_regles import RECHERCHE_V1
+from .erreurs_validation_v1 import assainir_loc
 from .recherche_erreurs import detail_recherche
 from .routers import (
     accueil,
@@ -182,7 +183,10 @@ async def validation_handler(request: Request, exc: RequestValidationError):
         # Le contenu d'une recherche invalide peut aussi être nominatif : jamais la valeur envoyee,
         # ni un nom de champ choisi par le client. Seul un champ declare du modele est designe.
         return JSONResponse(status_code=422, content={"detail": detail_recherche(route, exc.errors())})
-    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(_filtrer_erreurs_validation(exc.errors()))})
+    erreurs = _filtrer_erreurs_validation(exc.errors())
+    if _est_v1(request.url.path):
+        erreurs = assainir_loc(request.scope.get("route"), erreurs)   # jamais une cle choisie par le client
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(erreurs)})
 
 
 def _reponse_erreur(request: Request | None, status_code: int, detail, headers: dict | None = None) -> JSONResponse:

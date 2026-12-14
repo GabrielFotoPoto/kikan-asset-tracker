@@ -253,3 +253,58 @@ def test_nginx_csp_contient_script_src_self():
     script_dir = next((d.strip() for d in csp.split(";") if d.strip().startswith("script-src")), "")
     assert "unsafe-inline" not in script_dir
     assert "unsafe-eval" not in script_dir
+
+
+# --- #625 : loc des 422 /v1 hors recherche : jamais une cle choisie par le client ---
+
+ROUTE_REVUE_V1 = "/v1/parametres/revue-acces"
+CLES_HOSTILES = [
+    "jean.dupont@exemple.test",
+    "DEMO-" + "A" * 5000,
+    "<script>alert(1)</script>'\"; DROP TABLE x;--",
+    "ZZ-TEST-0001\n‮",
+]
+
+
+def _route(main_mod, chemin):
+    from app.routers import api_v1
+    return next(r for r in api_v1.router.routes if getattr(r, "path", None) == chemin and "PUT" in r.methods)
+
+
+def _validation_v1(main_mod, erreurs):
+    route = _route(main_mod, ROUTE_REVUE_V1)
+    req = _fake_request(ROUTE_REVUE_V1, method="PUT", route_path=ROUTE_REVUE_V1)
+    req.scope["route"] = route
+    resp = asyncio.run(main_mod.validation_handler(req, RequestValidationError(erreurs)))
+    assert resp.status_code == 422
+    return resp.body.decode("utf-8"), json.loads(resp.body)["detail"]
+
+
+@pytest.mark.parametrize("cle", CLES_HOSTILES)
+def test_422_v1_ne_reflechit_pas_une_cle_hostile(main_mod, cle):
+    txt, detail = _validation_v1(main_mod, [
+        {"type": "extra_forbidden", "loc": ("body", cle), "msg": "Extra inputs are not permitted", "input": "x"},
+        {"type": "int_type", "loc": ("body", "periode_mois", cle), "msg": "invalide", "input": "x"},
+    ])
+    assert cle not in txt
+    assert "DEMO-" not in txt and "exemple.test" not in txt and "script" not in txt
+    assert detail[0]["loc"] == ["body", "(champ inconnu)"]
+    assert detail[1]["loc"] == ["body", "periode_mois", "(champ inconnu)"]
+    assert len(txt) < 1000
+
+
+def test_422_v1_conserve_les_champs_declares_et_les_indices(main_mod):
+    _, detail = _validation_v1(main_mod, [
+        {"type": "missing", "loc": ("body", "periode_mois"), "msg": "Field required", "input": {}},
+        {"type": "int_type", "loc": ("body", "periode_mois", 0), "msg": "invalide"},
+    ])
+    assert detail[0]["loc"] == ["body", "periode_mois"]
+    assert detail[0]["msg"] == "Field required" and detail[0]["type"] == "missing"
+    assert detail[1]["loc"] == ["body", "periode_mois", 0]
+
+
+def test_422_hors_v1_inchange(main_mod):
+    exc = RequestValidationError([{"type": "extra_forbidden", "loc": ("body", "champ_libre"), "msg": "m"}])
+    req = _fake_request("/auth/login", method="POST", route_path="/auth/login")
+    resp = asyncio.run(main_mod.validation_handler(req, exc))
+    assert json.loads(resp.body)["detail"][0]["loc"] == ["body", "champ_libre"]
