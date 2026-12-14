@@ -5,6 +5,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Modifié
+- **Navigation (menu Personnes et palette Ctrl K)** : l'entrée « Arrivées et départs » (`/sorties`) est renommée en « Départs » (en anglais : *Departures*) pour correspondre à l'écran affiché (les arrivées prévues étant gérées dans *Salariés*, qui porte le compteur des arrivées et désormais les synonymes de recherche `arrivee`/`arrivees` dans la palette). Guide utilisateur et glossaire i18n mis à jour.
+
 ## [0.17.1] - 2026-12-14
 
 Version de dépendances seulement : aucun changement fonctionnel, aucune route ni migration nouvelle, contrat `/v1` inchangé.

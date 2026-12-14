@@ -13,7 +13,7 @@ test("titre de l'onglet : page puis Kikan", () => {
   assert.equal(titreDocument("/"), "Aujourd'hui - Kikan");
   assert.equal(titreDocument("/materiel"), "Matériel - Kikan");
   assert.equal(titreDocument("/utilisateurs"), "Salariés - Kikan");
-  assert.equal(titreDocument("/sorties"), "Arrivées et départs - Kikan");
+  assert.equal(titreDocument("/sorties"), "Départs - Kikan");
   assert.equal(titreDocument("/parametres"), "Paramétrage - Kikan");
   assert.equal(titreDocument("/journal"), "Journal d'audit - Kikan");
 });

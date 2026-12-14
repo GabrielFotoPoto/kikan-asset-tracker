@@ -42,7 +42,7 @@ describe("i18n cadre (lot L4)", () => {
     assert.equal(A_VALIDER.label, "To approve");
     assert.equal(libelleSection(SECTIONS[0]), "Equipment");
     assert.equal(libelleEntree(SECTIONS[0].items[0]), "Equipment");
-    assert.deepEqual(fil("/sorties"), [{ label: "People" }, { label: "Joiners and leavers" }]);
+    assert.deepEqual(fil("/sorties"), [{ label: "People" }, { label: "Departures" }]);
     assert.deepEqual(fil("/signer/remise/1"), [{ label: "Equipment" }, { label: "Handovers", to: "/remises" }, { label: "Signature" }]);
     assert.equal(titreDocument("/"), "Today - Kikan");
     assert.equal(titreDocument("/journal"), "Audit log - Kikan");

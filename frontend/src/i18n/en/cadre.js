@@ -110,7 +110,7 @@ export default {
   "cadre.nav.item.utilisateurs": "Employees",
   "cadre.nav.item.entites": "Entities",
   "cadre.nav.item.acces": "Access and reviews",
-  "cadre.nav.item.sorties": "Joiners and leavers",
+  "cadre.nav.item.sorties": "Departures",
   "cadre.nav.item.chartes": "Policies",
   "cadre.nav.item.tickets": "Tickets",
   "cadre.nav.item.parametres": "Settings",
