@@ -32,6 +32,16 @@ const CONFIG_IA = {
     note: 4000,
   },
   criticites: ['faible', 'moyenne', 'haute', 'critique'],
+  natures: [
+    'panne_materiel',
+    'perte_vol_materiel',
+    'incident_logiciel',
+    'reseau',
+    'acces_compte',
+    'message_suspect',
+    'demande_service',
+    'autre',
+  ],
   naturesSecurite: ['perte_vol_materiel', 'message_suspect'],
 };
 
@@ -98,8 +108,9 @@ function modeleAutorise(modele) {
   return Boolean(m) && !/abliterated/i.test(m);
 }
 
-function construireSchemaOllama(naturesAutorisees) {
-  const codesNatures = (Array.isArray(naturesAutorisees) ? naturesAutorisees : [])
+function construireSchemaOllama(naturesAutorisees = CONFIG_IA.natures) {
+  const liste = Array.isArray(naturesAutorisees) && naturesAutorisees.length ? naturesAutorisees : CONFIG_IA.natures;
+  const codesNatures = liste
     .map((n) => String(n && n.code ? n.code : n || '').trim())
     .filter(Boolean);
   return {
@@ -114,7 +125,7 @@ function construireSchemaOllama(naturesAutorisees) {
   };
 }
 
-function preparerRequeteOllama({ sujet, corps, url, modele, naturesAutorisees }) {
+function preparerRequeteOllama({ sujet, corps, url, modele, naturesAutorisees = CONFIG_IA.natures }) {
   const urlFinale = String(url || CONFIG_IA.urlDefaut).trim().replace(/\/+$/, '');
   const modeleFinal = String(modele || CONFIG_IA.modeleDefaut).trim();
   if (!estUrlLocale(urlFinale)) {
@@ -125,9 +136,12 @@ function preparerRequeteOllama({ sujet, corps, url, modele, naturesAutorisees })
   }
   const sujetBorne = nettoyerTexte(sujet, CONFIG_IA.limites.sujet, true);
   const corpsBorne = nettoyerTexte(corps, CONFIG_IA.limites.corps, false);
-  const schema = construireSchemaOllama(naturesAutorisees);
-  const naturesTexte = (Array.isArray(naturesAutorisees) ? naturesAutorisees : [])
-    .map((n) => (n && n.code ? `${n.code}${n.signale_securite ? ' (securite)' : ''}` : String(n || '')))
+  const listeNatures = Array.isArray(naturesAutorisees) && naturesAutorisees.length ? naturesAutorisees : CONFIG_IA.natures;
+  const schema = construireSchemaOllama(listeNatures);
+  const naturesTexte = listeNatures
+    .map((n) => (n && n.code
+      ? `${n.code}${n.signale_securite ? ' (securite)' : ''}`
+      : `${n}${CONFIG_IA.naturesSecurite.includes(n) ? ' (securite)' : ''}`))
     .filter(Boolean)
     .join(', ');
 
@@ -189,12 +203,13 @@ function construireNoteIA(proposition) {
   return couperPoints(`Proposition IA, à vérifier.\n${lignes.join('\n')}`, CONFIG_IA.limites.note);
 }
 
-function validerPropositionIA(reponseHttp, { naturesAutorisees }) {
+function validerPropositionIA(reponseHttp, { naturesAutorisees = CONFIG_IA.natures } = {}) {
   const brut = extraireContenuJson(reponseHttp);
   if (!brut) return { valide: false, proposition: null, note: '' };
 
+  const listeNatures = Array.isArray(naturesAutorisees) && naturesAutorisees.length ? naturesAutorisees : CONFIG_IA.natures;
   const tableNatures = new Map();
-  for (const n of Array.isArray(naturesAutorisees) ? naturesAutorisees : []) {
+  for (const n of listeNatures) {
     if (n && n.code) tableNatures.set(String(n.code), Boolean(n.signale_securite));
     else if (typeof n === 'string' && n) tableNatures.set(n, CONFIG_IA.naturesSecurite.includes(n));
   }

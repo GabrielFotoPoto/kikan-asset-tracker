@@ -117,20 +117,19 @@ test('C4 : modeles abliterated refuses, URL publiques refusees et execution VM s
   const flux = chargerFlux();
   const baseNoeuds = {
     'Ticket cree avec note ?': { titre: 'Ecran noir', desc: 'Mon ecran ne s allume plus.', reference: 'TK-1', idExterne: 'mail-1' },
-    'Lire natures Kikan': { statusCode: 200, body: NATURES_FICTIVES },
   };
-  const matOk = { statusCode: 200, body: [{ identifiant_interne: 'DEMO-PC-0001' }] };
 
   const defautVm = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
-    inputJson: matOk,
+    inputJson: baseNoeuds['Ticket cree avec note ?'],
     noeuds: baseNoeuds,
     env: {},
   });
   assert.equal(defautVm.json.autorise, true);
   assert.equal(defautVm.json.url, 'http://127.0.0.1:11434/api/chat');
+  assert.deepEqual([...defautVm.json.naturesAutorisees], CONFIG_IA.natures);
 
   const refusModele = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
-    inputJson: matOk,
+    inputJson: baseNoeuds['Ticket cree avec note ?'],
     noeuds: baseNoeuds,
     env: { OLLAMA_URL: 'http://127.0.0.1:11434', OLLAMA_MODEL: 'llama3-abliterated:8b' },
   });
@@ -138,7 +137,7 @@ test('C4 : modeles abliterated refuses, URL publiques refusees et execution VM s
   assert.equal(refusModele.json.raison, 'modele_refuse');
 
   const refusUrl = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
-    inputJson: matOk,
+    inputJson: baseNoeuds['Ticket cree avec note ?'],
     noeuds: baseNoeuds,
     env: { OLLAMA_URL: 'https://api.openai.com', OLLAMA_MODEL: 'gemma4:26b' },
   });
@@ -280,7 +279,7 @@ test('C1 : schema JSON impose et validation stricte contre listes fermees (natur
 
 test('C2 : si Ollama est lent, en erreur ou injoignable, aucune note n est ecrite dans le flux', () => {
   const flux = chargerFlux();
-  assert.deepEqual(ciblesConnexion(flux, 'Ticket cree avec note ?', 0), ['Lire natures Kikan']);
+  assert.deepEqual(ciblesConnexion(flux, 'Ticket cree avec note ?', 0), ['Preparer requete Ollama']);
   assert.deepEqual(ciblesConnexion(flux, 'Appeler Ollama'), ['Valider proposition IA']);
   assert.deepEqual(ciblesConnexion(flux, 'Valider proposition IA'), ['Note IA valide ?']);
   assert.deepEqual(ciblesConnexion(flux, 'Note IA valide ?', 0), ['Ajouter la note interne IA']);
@@ -372,6 +371,31 @@ test('C5 : flux n8n IA - historique desactive, redirections coupees, sans new UR
   assert.equal(note.onError, 'continueRegularOutput');
   assert.notEqual(note.retryOnFail, true);
 
+  assert.equal(noeud('Lire natures Kikan'), undefined);
   const texteFlux = JSON.stringify(flux);
-  assert.doesNotMatch(texteFlux, /\/v1\/users|materiel-detenu/);
+  assert.doesNotMatch(texteFlux, /\/v1\/users|materiel-detenu|\/v1\/tickets\/natures/);
+});
+
+test('Natures IA identiques a la migration Kikan (0025_tickets_socle.py)', () => {
+  const dossierMigrations = path.join(RACINE, 'backend', 'migrations', 'versions');
+  const autresMigrations = fs.readdirSync(dossierMigrations)
+    .filter((f) => f.endsWith('.py') && f !== '0025_tickets_socle.py')
+    .filter((f) => /ticket_natures/.test(fs.readFileSync(path.join(dossierMigrations, f), 'utf8')));
+  assert.deepEqual(autresMigrations, [], 'une autre migration touche ticket_natures : mettre a jour CONFIG_IA.natures');
+
+  const contenu = fs.readFileSync(path.join(dossierMigrations, '0025_tickets_socle.py'), 'utf8');
+  const bloc = contenu.match(/NATURES_INITIALES\s*=\s*\[([\s\S]*?)\n\]/);
+  assert.ok(bloc, 'NATURES_INITIALES introuvable dans 0025_tickets_socle.py');
+
+  const entrees = [];
+  for (const ligne of bloc[1].split(/\r?\n/)) {
+    const code = ligne.match(/"code"\s*:\s*"([^"]+)"/);
+    if (!code) continue;
+    const actif = /"actif"\s*:\s*True/.test(ligne);
+    const securite = /"signale_securite"\s*:\s*True/.test(ligne);
+    entrees.push({ code: code[1], actif, securite });
+  }
+  assert.ok(entrees.length > 0, 'aucune nature extraite de NATURES_INITIALES');
+  assert.deepEqual(CONFIG_IA.natures, entrees.filter((e) => e.actif).map((e) => e.code));
+  assert.deepEqual(CONFIG_IA.naturesSecurite, entrees.filter((e) => e.actif && e.securite).map((e) => e.code));
 });
