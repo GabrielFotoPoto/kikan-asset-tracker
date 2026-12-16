@@ -394,26 +394,32 @@ from app import reminders  # noqa: E402
 reset_sent()
 INBOX.clear()
 cfg(rapport=True, rapport_pj="aucune", rapport_jour=5, heure=7)
-def _utc_local(annee, mois, jour, heure):
-    return datetime(annee, mois, jour, heure, 0, tzinfo=fuseau()).astimezone(timezone.utc).replace(tzinfo=None)
+def _utc_local(jour, heure):
+    return datetime(jour.year, jour.month, jour.day, heure, 0, tzinfo=fuseau()).astimezone(timezone.utc).replace(tzinfo=None)
 
 
-early = _utc_local(2026, 11, 10, 4)
-late = _utc_local(2026, 11, 10, 10)
+# Dates relatives a TODAY (alignees sur les donnees de test) : le 10 du mois suivant garantit jour >= rapport_jour (5),
+# jour+1 dans le meme mois, et UX (date_sortie = TODAY - 20 j) deja echu (nonrestit >= 1) toute l'annee.
+m1 = (TODAY.replace(day=1) + timedelta(days=32)).replace(day=1)
+m2 = (m1 + timedelta(days=32)).replace(day=1)
+jour_j = m1.replace(day=10)
+
+early = _utc_local(jour_j, 4)
+late = _utc_local(jour_j, 10)
 show("avant l'heure choisie : rien", reminders.tick(early) == {} or reminders.tick(early) is None and not INBOX)
 show("avant l'heure choisie : aucun message", not INBOX)
 res = reminders.tick(late)
 show("apres l'heure : rappels et rapport partent", res and res["rappels"]["envoyes"] >= 1 and res["rapport"]["envoyes"] == 2, res)
 n = len(INBOX)
-res = reminders.tick(_utc_local(2026, 11, 10, 11))
+res = reminders.tick(_utc_local(jour_j, 11))
 show("meme jour : rien de plus", not res and len(INBOX) == n, res)
-res = reminders.tick(_utc_local(2026, 11, 11, 10))
+res = reminders.tick(_utc_local(m1.replace(day=11), 10))
 show("jour suivant : pas de rapport en double dans le mois", not res or "rapport" not in res, res)
-res = reminders.tick(_utc_local(2026, 12, 6, 10))
+res = reminders.tick(_utc_local(m2.replace(day=6), 10))
 show("mois suivant (jour >= 5) : nouveau rapport", res and "rapport" in res and res["rapport"]["envoyes"] == 2, res)
 reset_sent()
 INBOX.clear()
-res = reminders.tick(_utc_local(2026, 12, 3, 10))
+res = reminders.tick(_utc_local(m2.replace(day=3), 10))
 show("rapport pas avant le jour choisi", not res or "rapport" not in res, res)
 
 print("== Donnees saisies hostiles ==")
