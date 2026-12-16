@@ -193,7 +193,7 @@ s, b = call("GET", "/parametres/etat", token=ADM)
 etat_http = json.loads(b) if s == 200 else {}
 show("etat HTTP : secret present et concordant, aucune cle en clair",
      s == 200 and etat_http.get("secret") == {"etat": "present", "certificat_correspond": True, "cle_en_clair": False},
-     etat_http.get("secret"))
+     f"HTTP {s}")
 PW = "Cle-Test-Passw0rd-2026"
 nom = "sec_cle_rh"
 s, b = call("POST", "/auth/accounts", {"username": nom, "password": PW, "role": "rh", "portee_globale": True}, ADM)

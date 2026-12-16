@@ -59,34 +59,49 @@ def _refuser(message: str) -> ErreurCleScellement:
     return ErreurCleScellement(MESSAGE_SCELLEMENT_INDISPONIBLE)
 
 
+def _refuser_code(code: int) -> ErreurCleScellement:
+    """Journalise un motif fixe a partir d'un code, sans jamais journaliser de valeur issue du secret."""
+    if code == 1:
+        return _refuser("phrase de passe du scellement absente ou illisible")
+    if code == 2:
+        return _refuser("phrase de passe du scellement trop longue")
+    if code == 3:
+        return _refuser("phrase de passe du scellement vide")
+    if code == 4:
+        return _refuser("cle de scellement absente ou illisible")
+    if code == 5:
+        return _refuser("cle de scellement non chiffree, illisible ou phrase de passe incorrecte")
+    return _refuser("configuration du scellement invalide")
+
+
 def _inspecter_secret():
-    """Lit la phrase et la cle une seule fois ; rend (cle, motif) sans journaliser ni exposer de secret."""
+    """Lit la phrase et la cle une seule fois ; rend (cle, code d'echec) sans journaliser ni exposer de secret."""
     try:
         with open(KEY_PASSPHRASE_FILE, "rb") as f:
             brut = f.read(4097)
     except OSError:
-        return None, "phrase de passe du scellement absente ou illisible"
+        return None, 1
     if len(brut) > 4096:
-        return None, "phrase de passe du scellement trop longue"
+        return None, 2
     phrase = brut.rstrip(b"\r\n")
     if not phrase:
-        return None, "phrase de passe du scellement vide"
+        return None, 3
     try:
         with open(KEY_PATH, "rb") as f:
             contenu = f.read()
     except OSError:
-        return None, "cle de scellement absente ou illisible"
+        return None, 4
     try:
-        return serialization.load_pem_private_key(contenu, password=phrase), None
+        return serialization.load_pem_private_key(contenu, password=phrase), 0
     except (ValueError, TypeError, UnsupportedAlgorithm):
-        return None, "cle de scellement non chiffree, illisible ou phrase de passe incorrecte"
+        return None, 5
 
 
 def _lire_materiau():
     """Lit la phrase et la cle une seule fois et rend la cle privee validee."""
-    cle, motif = _inspecter_secret()
-    if motif:
-        raise _refuser(motif)
+    cle, code = _inspecter_secret()
+    if code:
+        raise _refuser_code(code)
     return cle
 
 
@@ -95,8 +110,8 @@ def etat_secret() -> dict:
     cle_en_clair = os.path.exists(os.path.join(CERT_DIR, "kikan-key.pem"))
     if not os.path.exists(KEY_PATH) or not os.path.exists(KEY_PASSPHRASE_FILE):
         return {"etat": "absent", "certificat_correspond": None, "cle_en_clair": cle_en_clair}
-    cle, motif = _inspecter_secret()
-    if motif is not None:
+    cle, code = _inspecter_secret()
+    if code:
         return {"etat": "invalide", "certificat_correspond": None, "cle_en_clair": cle_en_clair}
     correspond = None
     if os.path.exists(CERT_PATH):
