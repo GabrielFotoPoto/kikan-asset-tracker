@@ -368,6 +368,7 @@ export default {
   "parametrage.etat.prop_emetteur": "Issuer",
   "parametrage.etat.auto_signe": "self-signed",
   "parametrage.etat.prop_chaine": "Certificate chain",
+  "parametrage.etat.prop_secret": "Sealing key",
   "parametrage.etat.prop_validite": "Validity",
   "parametrage.etat.validite_valeur": "from {du} to {au} ({jours} days remaining)",
   "parametrage.etat.prop_empreinte": "SHA-256 fingerprint",

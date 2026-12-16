@@ -161,6 +161,10 @@ fichiers hôtes `./secrets/kikan-sign-key.pem` et `./secrets/kikan-sign-key-pass
 par Git : ne le versionnez jamais, sauvegardez-le à part et ne mettez jamais son contenu dans un journal, une variable d'environnement
 ni une sortie de commande.
 
+La clé chiffrée et la phrase de passe sont toutes deux dans le même dossier hôte `./secrets` : le chiffrement protège une copie
+hors de l'hôte (sauvegarde, dépôt), mais **pas un hôte compromis** ni un accès administrateur à l'hôte Docker, qui peut lire les
+deux fichiers.
+
 **Installation neuve** : préparez l'image API (`docker compose build api` en méthode B, ou l'image publiée
 `ghcr.io/gabrielfotopoto/kikan-api:<version>`), puis générez la clé chiffrée et sa phrase de passe (aucune n'est affichée) :
 
@@ -213,7 +217,10 @@ Contrôlez enfin que `/certs` ne contient plus `kikan-key.pem`, que le certifica
 antérieures contiennent encore l'ancienne clé en clair (protégée par le chiffrement `age` de l'archive) : laissez-les sortir par rotation.
 
 **En cas de clé ou de phrase absente, illisible ou fausse**, le scellement est refusé explicitement (HTTP 503, journal `kikan.signing`
-sans secret) et Kikan ne reprend jamais en silence sur une nouvelle clé auto-signée ; la clé existante n'est jamais écrasée.
+sans secret, message public uniforme et détail réservé au journal administrateur) et Kikan ne reprend jamais en silence sur une
+nouvelle clé auto-signée ; la clé existante n'est jamais écrasée. La même vérification refuse un certificat de `/certs` qui ne
+correspond pas à la clé du secret. L'état du scellement signale un secret absent, invalide ou non concordant, et la présence
+éventuelle de l'ancienne clé en clair.
 
 ### Remplacer le certificat de scellement auto-signé par un certificat d'AC, avec sa chaîne
 
@@ -227,7 +234,7 @@ embarquée dans chaque PDF scellé, et un poste qui fait confiance à la racine 
 
    | Fichier | Contenu | Droits |
    |---|---|---|
-   | `kikan-key.pem` | la clé privée, non chiffrée, temporaire (chiffrée dans `secrets/kikan-sign-key.pem` à l'étape 3 puis supprimée) | `0600` |
+   | `kikan-key.pem` | la clé privée, non chiffrée, temporaire (chiffrée dans `secrets/kikan-sign-key.pem` à l'étape 3, conservée jusqu'à suppression explicite) | `0600` |
    | `kikan-cert.pem` | le certificat de scellement seul | `0644` |
    | `kikan-chain.pem` | facultatif, recommandé : les AC intermédiaires puis la racine, **certificats seulement** | `0644` |
 

@@ -34,7 +34,7 @@ from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.x509.oid import NameOID
 
-from . import horodatage
+from . import cle_scellement, horodatage
 
 log = logging.getLogger("kikan.signing")
 
@@ -50,38 +50,69 @@ class ErreurCleScellement(RuntimeError):
     """Refus explicite du scellement : cle absente, non chiffree, illisible ou phrase de passe incorrecte."""
 
 
+MESSAGE_SCELLEMENT_INDISPONIBLE = "Scellement indisponible : configuration du scellement invalide"
+
+
 def _refuser(message: str) -> ErreurCleScellement:
-    """Trace un refus court, sans secret, et prepare l'exception correspondante."""
+    """Trace le motif detaille (sans secret) pour l'administrateur et rend un message public uniforme."""
     log.error("Scellement refuse : %s", message)
-    return ErreurCleScellement(message)
+    return ErreurCleScellement(MESSAGE_SCELLEMENT_INDISPONIBLE)
 
 
-def _lire_phrase() -> bytes:
+def _inspecter_secret():
+    """Lit la phrase et la cle une seule fois ; rend (cle, motif) sans journaliser ni exposer de secret."""
     try:
         with open(KEY_PASSPHRASE_FILE, "rb") as f:
             brut = f.read(4097)
     except OSError:
-        raise _refuser("phrase de passe du scellement absente ou illisible") from None
+        return None, "phrase de passe du scellement absente ou illisible"
     if len(brut) > 4096:
-        raise _refuser("phrase de passe du scellement trop longue")
+        return None, "phrase de passe du scellement trop longue"
     phrase = brut.rstrip(b"\r\n")
     if not phrase:
-        raise _refuser("phrase de passe du scellement vide")
-    return phrase
-
-
-def _lire_materiau():
-    """Lit la phrase et la cle une seule fois et rend la cle privee validee."""
-    phrase = _lire_phrase()
+        return None, "phrase de passe du scellement vide"
     try:
         with open(KEY_PATH, "rb") as f:
             contenu = f.read()
     except OSError:
-        raise _refuser("cle de scellement absente ou illisible") from None
+        return None, "cle de scellement absente ou illisible"
     try:
-        return serialization.load_pem_private_key(contenu, password=phrase)
+        return serialization.load_pem_private_key(contenu, password=phrase), None
     except (ValueError, TypeError, UnsupportedAlgorithm):
-        raise _refuser("cle de scellement non chiffree, illisible ou phrase de passe incorrecte") from None
+        return None, "cle de scellement non chiffree, illisible ou phrase de passe incorrecte"
+
+
+def _lire_materiau():
+    """Lit la phrase et la cle une seule fois et rend la cle privee validee."""
+    cle, motif = _inspecter_secret()
+    if motif:
+        raise _refuser(motif)
+    return cle
+
+
+def etat_secret() -> dict:
+    """Lecture seule de l'etat du secret, de sa correspondance au certificat et de l'ancienne cle en clair."""
+    cle_en_clair = os.path.exists(os.path.join(CERT_DIR, "kikan-key.pem"))
+    if not os.path.exists(KEY_PATH) or not os.path.exists(KEY_PASSPHRASE_FILE):
+        return {"etat": "absent", "certificat_correspond": None, "cle_en_clair": cle_en_clair}
+    cle, motif = _inspecter_secret()
+    if motif is not None:
+        return {"etat": "invalide", "certificat_correspond": None, "cle_en_clair": cle_en_clair}
+    correspond = None
+    if os.path.exists(CERT_PATH):
+        try:
+            cle_scellement._verifier_certificat(cle, CERT_PATH)
+            correspond = True
+        except cle_scellement.ErreurMigration:
+            correspond = False
+    return {"etat": "present", "certificat_correspond": correspond, "cle_en_clair": cle_en_clair}
+
+
+def _verifier_certificat_du_secret(cle) -> None:
+    try:
+        cle_scellement._verifier_certificat(cle, CERT_PATH)
+    except cle_scellement.ErreurMigration:
+        raise _refuser("certificat de scellement illisible ou ne correspond pas a la cle du secret") from None
 
 
 def _ecrire_certificat_auto_signe(key, org: str = "Kikan Organisation") -> None:
@@ -124,9 +155,12 @@ def _ecrire_certificat_auto_signe(key, org: str = "Kikan Organisation") -> None:
 
 
 def ensure_self_signed_cert(org: str = "Kikan Organisation") -> None:
-    """Cree le certificat auto-signe dans KIKAN_CERT_DIR s'il manque, a partir de la cle chiffree (jamais de cle)."""
+    """Cree le certificat dans KIKAN_CERT_DIR s'il manque, ou verifie qu'il correspond a la cle du secret."""
+    cle = _lire_materiau()
     if not os.path.exists(CERT_PATH):
-        _ecrire_certificat_auto_signe(_lire_materiau(), org)
+        _ecrire_certificat_auto_signe(cle, org)
+    else:
+        _verifier_certificat_du_secret(cle)
 
 
 def _construire_signer(cle, avec_chaine: bool):
@@ -259,8 +293,11 @@ def seal_pdf(pdf_bytes: bytes, *, reason: str, name: str | None = None) -> bytes
     from pyhanko.sign.fields import SigSeedSubFilter
 
     cle = _lire_materiau()
-    if not os.path.exists(CERT_PATH):
+    if os.path.exists(CERT_PATH):
+        _verifier_certificat_du_secret(cle)
+    else:
         _ecrire_certificat_auto_signe(cle)
+        _verifier_certificat_du_secret(cle)
     chaine_valide = etat_chaine().etat == "valide"
     signer = _construire_signer(cle, chaine_valide)
 

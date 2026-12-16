@@ -368,6 +368,7 @@ export default {
   "parametrage.etat.prop_emetteur": "Émetteur",
   "parametrage.etat.auto_signe": "auto-signé",
   "parametrage.etat.prop_chaine": "Chaîne de certification",
+  "parametrage.etat.prop_secret": "Clé de scellement",
   "parametrage.etat.prop_validite": "Validité",
   "parametrage.etat.validite_valeur": "du {du} au {au} ({jours} jours restants)",
   "parametrage.etat.prop_empreinte": "Empreinte SHA-256",

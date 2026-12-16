@@ -23,6 +23,10 @@ et les fichiers de secret Docker de la clé de scellement (`secrets/kikan-sign-k
 à sauvegarder séparément en lieu sûr (coffre ou gestionnaire de secrets). Les archives antérieures à la migration de la clé contiennent
 encore l'ancienne clé en clair, protégée par le chiffrement `age` de l'archive : les laisser sortir par rotation selon la durée de conservation.
 
+**Clé en clair oubliée après migration** : tant que `/certs/kikan-key.pem` n'a pas été supprimée par l'étape explicite `supprimer-clair`,
+la sauvegarde copie ce fichier dans le volume `kikan_certs` et donc dans chaque nouvelle archive (chiffrée `age`). L'état du scellement
+(écran Paramétrage) signale sa présence : lancez `supprimer-clair` avant de faire une sauvegarde (procédure dans `docs/INSTALLATION.md`).
+
 ## Principe de sécurité : le chiffrement par clé publique
 
 L'archive est chiffrée avec une **clé publique** (outil `age`). Le serveur ne contient donc que de quoi **chiffrer** : quelqu'un qui

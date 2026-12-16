@@ -31,7 +31,7 @@ import Tableau from "../../components/charte/Tableau.jsx";
 import { Donnee } from "../../donnee.js";
 import { t, tn } from "../../i18n.js";
 import { empreinte, estModifie, fusionnerCles } from "../../parametrage.js";
-import { ligneChaine, ligneHorloge, ligneHorodatage } from "../../scellement.js";
+import { ligneChaine, ligneHorloge, ligneHorodatage, ligneSecret } from "../../scellement.js";
 import ParametresRevue from "../ParametresRevue.jsx";
 
 // Theme « Support et conformite » : delais et natures des tickets, revue des acces, e-mails et rappels, modele des
@@ -148,6 +148,7 @@ function Etat({ setErr }) {
   };
   if (!etat) return <Loading label={t("parametrage.etat.chargement")} />;
   const c = etat.certificat;
+  const secret = ligneSecret(etat.secret);
   const chaine = ligneChaine(etat.chaine);
   const horloge = ligneHorloge(etat.horloge);
   const horodatage = ligneHorodatage(etat.horodatage);
@@ -155,6 +156,7 @@ function Etat({ setErr }) {
     <>
       <CarteParametre titre={t("parametrage.etat.certificat_titre")}>
         <ListeProprietes lignes={[
+          [t("parametrage.etat.prop_secret"), secret && <>{secret.alerte && <BadgeStatut ton="danger">{secret.etiquette}</BadgeStatut>} {secret.texte}</>],
           [t("parametrage.etat.prop_sujet"), c.sujet],
           [t("parametrage.etat.prop_emetteur"), <>{c.emetteur} {c.auto_signe && <BadgeStatut>{t("parametrage.etat.auto_signe")}</BadgeStatut>}</>],
           [t("parametrage.etat.prop_chaine"), chaine && <>{chaine.alerte && <BadgeStatut ton="danger">{chaine.etiquette}</BadgeStatut>} {chaine.texte}</>],

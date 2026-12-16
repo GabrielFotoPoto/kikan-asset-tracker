@@ -161,8 +161,13 @@ try:
     except urllib.error.HTTPError as e:
         statut, corps = e.code, e.read().decode()
     show("secret invalide : HTTP 503", statut == 503, statut)
-    show("corps 503 explicite et sans secret",
-         "phrase de passe" in corps and marqueur not in corps and "PRIVATE KEY" not in corps, corps[:160])
+    try:
+        detail_503 = json.loads(corps).get("detail")
+    except ValueError:
+        detail_503 = None
+    show("corps 503 uniforme et sans secret",
+         detail_503 == signing.MESSAGE_SCELLEMENT_INDISPONIBLE
+         and marqueur not in corps and "PRIVATE KEY" not in corps, corps[:160])
     show("aucun certificat ni cle cree dans le dossier temporaire",
          not os.listdir(tmp_certs) and not os.path.exists(os.path.join(tmp_certs, "kikan-key.pem")))
 finally:
@@ -184,6 +189,11 @@ print("== Droits : compte sans administration informatique ==")
 s, b = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
 ADM = json.loads(b)["access_token"] if s == 200 else None
 show("connexion administrateur", ADM is not None, f"HTTP {s}")
+s, b = call("GET", "/parametres/etat", token=ADM)
+etat_http = json.loads(b) if s == 200 else {}
+show("etat HTTP : secret present et concordant, aucune cle en clair",
+     s == 200 and etat_http.get("secret") == {"etat": "present", "certificat_correspond": True, "cle_en_clair": False},
+     etat_http.get("secret"))
 PW = "Cle-Test-Passw0rd-2026"
 nom = "sec_cle_rh"
 s, b = call("POST", "/auth/accounts", {"username": nom, "password": PW, "role": "rh", "portee_globale": True}, ADM)

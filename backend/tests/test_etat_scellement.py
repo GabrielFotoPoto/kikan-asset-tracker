@@ -20,6 +20,7 @@
 import os
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from app import signing
 from app.routers import parametres
@@ -50,3 +51,37 @@ def test_ecran_cree_le_certificat_s_il_manque(certs_vides):
     assert os.path.isfile(signing.CERT_PATH)
     assert not os.path.exists(os.path.join(signing.CERT_DIR, "kikan-key.pem"))
     assert etat["certificat"]["auto_signe"] is True and etat["certificat"]["jours_restants"] > 3000
+    assert etat["secret"] == {"etat": "present", "certificat_correspond": True, "cle_en_clair": False}
+
+
+def test_etat_signale_secret_absent_meme_si_certificat_existe(certs_vides):
+    parametres.state()
+    os.unlink(signing.KEY_PATH)
+    etat = parametres.state()
+    assert etat["certificat"] is not None
+    assert etat["secret"]["etat"] == "absent"
+    assert etat["secret"]["cle_en_clair"] is False
+    assert "PRIVATE" not in str(etat) and "key" not in str(etat).lower()
+
+
+def test_etat_signale_cle_en_clair_oubliee_dans_certs(certs_vides):
+    parametres.state()
+    oubliee = os.path.join(signing.CERT_DIR, "kikan-key.pem")
+    with open(oubliee, "wb") as f:
+        f.write(b"cle-en-clair-test")
+    etat = parametres.state()
+    assert etat["secret"]["etat"] == "present"
+    assert etat["secret"]["cle_en_clair"] is True
+    os.unlink(oubliee)
+    assert parametres.state()["secret"]["cle_en_clair"] is False
+
+
+def test_etat_signale_un_certificat_d_une_autre_cle(certs_vides):
+    parametres.state()
+    autre = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    signing._ecrire_certificat_auto_signe(autre)
+    etat = parametres.state()
+    assert etat["secret"]["etat"] == "present"
+    assert etat["secret"]["certificat_correspond"] is False
+    with pytest.raises(signing.ErreurCleScellement):
+        signing.seal_pdf(b"%PDF-1.4\n", reason="Test")

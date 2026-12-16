@@ -22,6 +22,9 @@ import io
 import logging
 import os
 import stat
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from cryptography import x509
@@ -32,6 +35,7 @@ from cryptography.x509.oid import NameOID
 from app import cle_scellement, signing
 
 PHRASE = b"Phrase-de-test-ZZ-2026"
+MESSAGE_SCELLEMENT = "Scellement indisponible : configuration du scellement invalide"
 
 
 def _cle():
@@ -136,7 +140,7 @@ def test_critere_2_phrase_fausse_refus_explicite_journalise_sans_secret_ni_regen
         with pytest.raises(signing.ErreurCleScellement) as err:
             signing.seal_pdf(_pdf_demo(), reason="Test DEMO-001")
     message = str(err.value)
-    assert "phrase" in message.lower() or "illisible" in message.lower()
+    assert message == MESSAGE_SCELLEMENT
     assert fausse.decode() not in message and "BEGIN" not in message
     assert fausse.decode() not in caplog.text and "BEGIN" not in caplog.text
     assert any("Scellement" in r.getMessage() for r in caplog.records)
@@ -165,12 +169,56 @@ def test_critere_2_cle_en_clair_refusee_sans_regeneration_ni_repli(secrets_et_ce
     secrets_et_certs["key"].write_bytes(_pem_cle(_cle(), chiffree=False))
     ecriture_avant = secrets_et_certs["key"].read_bytes()
     with caplog.at_level(logging.ERROR, logger="kikan.signing"):
-        with pytest.raises(signing.ErreurCleScellement):
+        with pytest.raises(signing.ErreurCleScellement) as err:
             signing.seal_pdf(_pdf_demo(), reason="Test DEMO-001")
+    assert str(err.value) == MESSAGE_SCELLEMENT
     assert secrets_et_certs["key"].read_bytes() == ecriture_avant
     assert not (secrets_et_certs["certs"] / "kikan-key.pem").exists()
     assert not (secrets_et_certs["certs"] / "kikan-cert.pem").exists()
     assert "BEGIN" not in caplog.text
+
+
+@pytest.mark.parametrize("cas", ["absent", "phrase_fausse", "cle_en_clair", "certificat_autre_cle"])
+def test_critere_4_message_public_uniforme_et_detail_admin_sans_secret(secrets_et_certs, caplog, cas):
+    if cas == "absent":
+        secrets_et_certs["key"].chmod(0o600)
+        secrets_et_certs["key"].unlink()
+    elif cas == "phrase_fausse":
+        secrets_et_certs["passphrase"].chmod(0o600)
+        secrets_et_certs["passphrase"].write_bytes(b"Phrase-fausse-ZZ-2026\n")
+    elif cas == "cle_en_clair":
+        secrets_et_certs["key"].chmod(0o600)
+        secrets_et_certs["key"].write_bytes(_pem_cle(_cle()))
+    else:
+        secrets_et_certs["certs"].mkdir(parents=True, exist_ok=True)
+        (secrets_et_certs["certs"] / "kikan-cert.pem").write_bytes(
+            _certificat(_cle()).public_bytes(serialization.Encoding.PEM))
+    with caplog.at_level(logging.ERROR, logger="kikan.signing"):
+        with pytest.raises(signing.ErreurCleScellement) as err:
+            signing.seal_pdf(_pdf_demo(), reason="Test DEMO-001")
+    assert str(err.value) == MESSAGE_SCELLEMENT
+    assert "Scellement refuse" in caplog.text
+    assert "BEGIN" not in caplog.text and PHRASE.decode() not in caplog.text
+
+
+def test_certificat_d_une_autre_cle_refuse_au_scellement_et_a_la_preparation(secrets_et_certs, caplog):
+    certs = secrets_et_certs["certs"]
+    certs.mkdir(parents=True, exist_ok=True)
+    cert_path = certs / "kikan-cert.pem"
+    cert_path.write_bytes(_certificat(_cle()).public_bytes(serialization.Encoding.PEM))
+    avant_cert = cert_path.read_bytes()
+    with caplog.at_level(logging.ERROR, logger="kikan.signing"):
+        with pytest.raises(signing.ErreurCleScellement) as err:
+            signing.seal_pdf(_pdf_demo(), reason="Test DEMO-001")
+    assert str(err.value) == MESSAGE_SCELLEMENT
+    assert "certificat" in caplog.text.lower() and "BEGIN" not in caplog.text
+    assert cert_path.read_bytes() == avant_cert
+    assert not (certs / "kikan-key.pem").exists()
+    assert secrets_et_certs["key"].read_bytes() == secrets_et_certs["key_bytes"]
+    with pytest.raises(signing.ErreurCleScellement) as err2:
+        signing.ensure_self_signed_cert()
+    assert str(err2.value) == MESSAGE_SCELLEMENT
+    assert cert_path.read_bytes() == avant_cert
 
 
 def test_critere_3_migration_chiffre_la_meme_cle_sans_changer_le_certificat_puis_supprime_le_clair(tmp_path):
@@ -299,3 +347,19 @@ def test_generation_ecrit_une_cle_chiffree_et_une_phrase_sans_les_afficher(tmp_p
     assert phrase and phrase.decode() not in sortie.out and phrase.decode() not in sortie.err
     assert "BEGIN" not in sortie.out and "BEGIN" not in sortie.err
     serialization.load_pem_private_key(contenu, password=phrase)
+
+
+def test_pdf_ua_echantillons_supprime_ses_dossiers_temporaires(tmp_path):
+    tmp = tmp_path / "tmp"
+    tmp.mkdir()
+    sortie = tmp_path / "pdf"
+    env = {**os.environ, "TMPDIR": str(tmp), "TEMP": str(tmp), "TMP": str(tmp)}
+    for nom in ("KIKAN_SIGN_KEY_PATH", "KIKAN_SIGN_KEY_PASSPHRASE_FILE"):
+        env.pop(nom, None)
+    script = Path(__file__).resolve().parents[2] / "scripts" / "pdf_ua_echantillons.py"
+    if not script.is_file():
+        pytest.skip("scripts/ n'est pas monte dans l'image des tests unitaires (le test tourne sur l'hote, en CI)")
+    r = subprocess.run([sys.executable, str(script), str(sortie)], env=env, capture_output=True, text=True, timeout=180)
+    assert r.returncode == 0, r.stdout[-500:] + r.stderr[-500:]
+    assert sorted(p.name for p in sortie.iterdir())
+    assert list(tmp.iterdir()) == [], [p.name for p in tmp.iterdir()]
