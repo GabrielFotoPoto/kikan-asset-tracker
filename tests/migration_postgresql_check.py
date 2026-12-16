@@ -99,10 +99,18 @@ def start_db(name, image, volume, target):
 
 
 def start_api(name, host, api_img, archive_vol, certs_vol):
+    secrets = []
+    for variable, cible in (("KIKAN_SIGN_KEY_HOST_FILE", "/run/secrets/kikan-sign-key.pem"),
+                            ("KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE", "/run/secrets/kikan-sign-key-passphrase")):
+        source = os.environ.get(variable)
+        if source:
+            chemin = Path(source).resolve().as_posix()
+            secrets += ["-v", f"{chemin}:{cible}:ro"]
     return sh(["docker", "run", "-d", "--name", name, "--network", NET,
                "-e", f"DATABASE_URL=postgresql+psycopg2://kikan:{PG_PW}@{host}:5432/kikan", "-e", "KIKAN_ENV=development",
                "-e", f"KIKAN_ADMIN_PASSWORD={ADMIN_PW}", "-e", "KIKAN_STORAGE_BACKEND=local", "-e", "KIKAN_CERT_DIR=/certs",
-               "-e", "KIKAN_ARCHIVE_DIR=/archive", "-e", "KIKAN_UPDATE_CHECK=false", "-v", f"{archive_vol}:/archive", "-v", f"{certs_vol}:/certs", api_img])
+               "-e", "KIKAN_ARCHIVE_DIR=/archive", "-e", "KIKAN_UPDATE_CHECK=false", "-v", f"{archive_vol}:/archive",
+               "-v", f"{certs_vol}:/certs", *secrets, api_img])
 
 
 def wait_api(name):

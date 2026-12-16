@@ -22,6 +22,9 @@ PFX="${KIKAN_PX_PREFIX:-kikprx}"
 API_PORT="${KIKAN_PX_API_PORT:-8193}"
 export COMPOSE_PROJECT_NAME="$PFX" KIKAN_PREFIX="$PFX"
 ENVF="tests/.env.proxy.tmp"
+SECRETS_TEST=".secrets-test.tmp"
+export KIKAN_SIGN_KEY_HOST_FILE="$SECRETS_TEST/kikan-sign-key.pem"
+export KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE="$SECRETS_TEST/kikan-sign-key-passphrase"
 SORTIE="$(mktemp -d)"
 HOTE_SORTIE="$(cd "$SORTIE" && (pwd -W 2>/dev/null || pwd))"
 HOTE="$(pwd -W 2>/dev/null || pwd)"
@@ -58,6 +61,7 @@ fin() {
   echo "== Destruction de la pile de test ($PFX, volumes compris) =="
   dc down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$ENVF" "$SORTIE"
+  rm -rf "$SECRETS_TEST"
 }
 trap fin EXIT
 
@@ -103,6 +107,9 @@ EOF
 
 echo "== Pile de test $PFX (nginx compris, repart de zero) =="
 dc down -v --remove-orphans >/dev/null 2>&1 || true
+dc build api >/dev/null 2>&1 || { echo "Construction de l'image API impossible" >&2; exit 1; }
+API_IMG=$(dc config --images | grep -E -- '-api$' | head -n 1)
+bash tests/generer_secrets_test.sh "$SECRETS_TEST" "$API_IMG" || { echo "Generation des secrets de test impossible" >&2; exit 1; }
 dc up -d --build db converter api web >/dev/null 2>&1 || { echo "Demarrage impossible" >&2; dc logs --tail 40; exit 1; }
 api_prete || { dc logs --tail 60 api; exit 1; }
 attendre docker exec "$PFX-api" python -c \

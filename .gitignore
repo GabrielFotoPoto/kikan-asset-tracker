@@ -12,6 +12,8 @@ dist/
 *.pem
 *.key
 *.pfx
+secrets/
+.secrets-test.tmp/
 
 # Ancien module verrouille par l antivirus (remplace par filestore.py) : a supprimer a la main
 backend/app/docstore.py

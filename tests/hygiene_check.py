@@ -364,6 +364,7 @@ if (ROOT / "tests/run_all.sh").is_file():
         (Path(tmpd) / "tests").mkdir()
         (Path(tmpd) / "docs" / "api").mkdir(parents=True)
         for _fn in ("tests/security_check.py", "tests/session_cookie_check.py", "tests/cleanup_test_data.sql",
+                    "tests/generer_secrets_test.sh",
                     "docs/api/couverture-v1.yml", "docs/api/openapi-v1.json", "docs/api/guide-llm-v1.md"):
             (Path(tmpd) / _fn).write_text("", encoding="utf-8")
         shutil.copy(ROOT / "tests/run_all.sh", Path(tmpd) / "tests/run_all.sh")
@@ -375,6 +376,7 @@ if (ROOT / "tests/run_all.sh").is_file():
             '#!/usr/bin/env bash\n'
             'echo "$1 pg=${POSTGRES_PASSWORD:+present} args=$*" >> "$FAUX_DOCKER_LOG"\n'
             'if [ "$1" = inspect ] && [ -n "${FAUX_DB_PW:-}" ]; then echo "POSTGRES_PASSWORD=$FAUX_DB_PW"; fi\n'
+            'if [ "$1" = compose ] && [[ "$*" == *" config --images"* ]]; then echo "faux-image-api"; echo "faux-image-api"; echo "faux-image-api"; fi\n'
             'if [ "$1" = exec ] && [[ "$*" == *"python -"* ]] && [ -n "${FAUX_EXEC_FILE:-}" ]; then\n'
             '  cat "$FAUX_EXEC_FILE"\n'
             '  exit "${FAUX_EXEC_RC:-0}"\n'

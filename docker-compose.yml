@@ -116,6 +116,8 @@ services:
       KIKAN_WORD_CONVERTER_URL: ${KIKAN_WORD_CONVERTER_URL:-http://converter:8090}
       KIKAN_CORS_ORIGINS: ${KIKAN_CORS_ORIGINS:-}
       KIKAN_CERT_DIR: /certs
+      KIKAN_SIGN_KEY_PATH: ${KIKAN_SIGN_KEY_PATH:-/run/secrets/kikan-sign-key.pem}
+      KIKAN_SIGN_KEY_PASSPHRASE_FILE: ${KIKAN_SIGN_KEY_PASSPHRASE_FILE:-/run/secrets/kikan-sign-key-passphrase}
       KIKAN_ARCHIVE_DIR: /archive
       # Stockage des PDF scelles : local (volume), smb (lecteur reseau) ou webdav (partage web).
       KIKAN_STORAGE_BACKEND: ${KIKAN_STORAGE_BACKEND:-local}
@@ -213,6 +215,11 @@ services:
       # Autorite de certification interne (PEM) pour un partage WebDAV : deposer le fichier dans ./ca
       # puis definir KIKAN_WEBDAV_CA_BUNDLE=/ca/<fichier>.pem
       - ${KIKAN_CA_DIR:-./ca}:/ca:ro
+    secrets:
+      - source: kikan_sign_key
+        target: kikan-sign-key.pem
+      - source: kikan_sign_passphrase
+        target: kikan-sign-key-passphrase
     read_only: true
     tmpfs:
       - /tmp
@@ -352,6 +359,12 @@ services:
 networks:
   convnet:
     internal: true
+
+secrets:
+  kikan_sign_key:
+    file: ${KIKAN_SIGN_KEY_HOST_FILE:-./secrets/kikan-sign-key.pem}
+  kikan_sign_passphrase:
+    file: ${KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE:-./secrets/kikan-sign-key-passphrase}
 
 volumes:
   kikan_backupstatus:

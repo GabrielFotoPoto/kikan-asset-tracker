@@ -12,13 +12,16 @@ Une seule archive chiffrée, datée (`kikan-AAAAMMJJ-HHMMSS.tar.gz.age`), conten
 |---|---|
 | **Base PostgreSQL** (export `pg_dump`, à chaud) | salariés, matériel, remises, signatures, journal d'audit, comptes, réglages |
 | **PDF scellés locaux** (volume `kikan_archive`) | les preuves, tant que le stockage est local ou en attente de dépôt |
-| **Clés et certificat de scellement** (volume `kikan_certs`) | continuer à sceller avec le même certificat |
+| **Certificat et chaîne de scellement** (volume `kikan_certs`) | continuer à sceller avec le même certificat (la clé privée chiffrée est un secret Docker hors volume) |
 | **Certificat HTTPS** (volume `kikan_webcerts`) | éviter de le régénérer |
 | **Fichier `.env`** | les secrets : clé de session, mots de passe, jetons |
 | **Manifeste** | empreinte SHA-256 de chaque fichier, vérifiée avant toute restauration |
 
 **Hors sauvegarde** : les documents rangés sur un stockage externe (SMB, WebDAV, SharePoint, DocuWare), qui relèvent de la sauvegarde de
-ces services (la vue *Sauvegarde* de la page *Stockage et sauvegarde* le rappelle) ; et les services tiers (GLPI, serveur de messagerie).
+ces services (la vue *Sauvegarde* de la page *Stockage et sauvegarde* le rappelle) ; les services tiers (GLPI, serveur de messagerie) ;
+et les fichiers de secret Docker de la clé de scellement (`secrets/kikan-sign-key.pem` chiffré et `secrets/kikan-sign-key-passphrase`),
+à sauvegarder séparément en lieu sûr (coffre ou gestionnaire de secrets). Les archives antérieures à la migration de la clé contiennent
+encore l'ancienne clé en clair, protégée par le chiffrement `age` de l'archive : les laisser sortir par rotation selon la durée de conservation.
 
 ## Principe de sécurité : le chiffrement par clé publique
 
@@ -156,7 +159,7 @@ Pour valider la chaîne complète (chiffrement, déchiffrement, restauration de 
    - Génération d'une paire de clés `age` jetable (`backup keygen --out /keys`, clé privée jamais affichée).
    - Sauvegarde chiffrée complète (`backup backup`), vérification qu'aucune donnée en clair (`%PDF`, `PGDMP`, secret) ne figure dans l'archive `.tar.gz.age` et contrôle du fichier `.sha256`.
    - Démarrage d'une base PostgreSQL 19 vierge (`kikan-dr-db`) et de volumes vides (`kikan_dr_archive`, `kikan_dr_certs`, `kikan_dr_webcerts`, `kikan_dr_work`).
-   - Déchiffrement et restauration complète (`restore <archive> --identity /keys/identity.txt`), qui restitue la base, les PDF scellés, les clés de scellement (propriété UID `10001`), le certificat HTTPS et `env.restored` à part, puis exécute `verify`.
+   - Déchiffrement et restauration complète (`restore <archive> --identity /keys/identity.txt`), qui restitue la base, les PDF scellés, le certificat de scellement (propriété UID `10001`), le certificat HTTPS et `env.restored` à part, puis exécute `verify`.
    - Démarrage d'un conteneur API jetable (`kikan-dr-api`) branché sur `kikan-dr-db`, `kikan_dr_archive` et `kikan_dr_certs`, puis contrôle réel : `/health` (`200`), authentification (`POST /auth/login`), comptages identiques (`GET /users`, `GET /assets`, `GET /assignments`) et téléchargement d'un document signé (`GET /assignments/{id}/document`, en-tête `%PDF-` et empreinte SHA-256 identique à l'original).
    - Contrôle des garde-fous : refus sans `--force` sur base non vide, refus sur mauvaise clé privée, détection d'archive ou de PDF altéré/manquant, restauration directe depuis un partage SMB de test.
    - Nettoyage intégral en fin d'essai : suppression des conteneurs (`kikan-dr-api`, `kikan-dr-db`), des volumes `kikan_dr_*`, du partage de test et du dossier temporaire contenant les clés jetables.

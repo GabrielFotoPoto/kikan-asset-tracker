@@ -42,6 +42,9 @@ done
 
 export COMPOSE_PROJECT_NAME="$PFX" KIKAN_PREFIX="$PFX"
 ENVF="tests/e2e/.env.e2e.tmp"
+SECRETS_TEST=".secrets-test.tmp"
+export KIKAN_SIGN_KEY_HOST_FILE="$SECRETS_TEST/kikan-sign-key.pem"
+export KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE="$SECRETS_TEST/kikan-sign-key-passphrase"
 SORTIE="tests/e2e/sortie"
 # Chemin du depot pour les montages Docker : forme Windows (C:/...) sous Git Bash, chemin POSIX ailleurs.
 HOTE="$(pwd -W 2>/dev/null || pwd)"
@@ -83,6 +86,7 @@ fin() {
     dc down -v --remove-orphans >/dev/null 2>&1 || true
   fi
   rm -f "$ENVF"
+  rm -rf "$SECRETS_TEST"
   exit "$rc"
 }
 trap fin EXIT
@@ -99,6 +103,9 @@ attendre() {  # attendre <description> <commande...>
 
 echo "== Pile de test $PFX (repart de zero) =="
 dc down -v --remove-orphans >/dev/null 2>&1 || true
+dc build api >/dev/null 2>&1 || { echo "Construction de l'image API impossible" >&2; exit 1; }
+API_IMG=$(dc config --images | grep -E -- '-api$' | head -n 1)
+bash tests/generer_secrets_test.sh "$SECRETS_TEST" "$API_IMG" || { echo "Generation des secrets de test impossible" >&2; exit 1; }
 dc up -d --build db converter api web >/dev/null 2>&1 || { echo "Demarrage de la pile impossible" >&2; dc logs --tail 40 2>&1; exit 1; }
 attendre "L'API" docker exec "$PFX-api" python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)" \
   || { dc logs --tail 60 api; exit 1; }

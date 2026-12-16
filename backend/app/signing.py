@@ -15,14 +15,13 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Scellement PAdES du PDF avec un certificat auto-signe de l'organisation.
+"""Scellement PAdES du PDF avec la cle privee chiffree fournie en secret Docker.
 
-Le certificat est genere au premier usage dans KIKAN_CERT_DIR (monte en volume,
-hors image). Pour la production, remplacer par le certificat de l'organisation
-et deposer sa chaine (AC intermediaires et racine) dans kikan-chain.pem : elle est
-alors embarquee dans chaque PDF scelle. Une chaine illisible ou sans rapport avec
-le certificat est ignoree (scellement avec le certificat seul) et signalee dans
-les journaux et dans Parametrage.
+La cle PKCS#8 chiffree est lue depuis KIKAN_SIGN_KEY_PATH et dechiffree avec la phrase de passe lue dans
+KIKAN_SIGN_KEY_PASSPHRASE_FILE ; elle n'est jamais ecrite dans KIKAN_CERT_DIR. Le certificat auto-signe y est cree
+au premier usage a partir de cette cle, et sa chaine facultative (kikan-chain.pem) est embarquee dans chaque PDF
+scelle. Une chaine illisible ou sans rapport avec le certificat est ignoree (scellement avec le certificat seul) et
+signalee dans les journaux et dans Parametrage. Tout refus de cle est explicite : Kikan ne regenere jamais de cle.
 """
 import datetime
 import io
@@ -31,9 +30,8 @@ import os
 from dataclasses import dataclass
 
 from cryptography import x509
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 from . import horodatage
@@ -41,17 +39,55 @@ from . import horodatage
 log = logging.getLogger("kikan.signing")
 
 CERT_DIR = os.environ.get("KIKAN_CERT_DIR", "/certs")
-KEY_PATH = os.path.join(CERT_DIR, "kikan-key.pem")
+KEY_PATH = os.environ.get("KIKAN_SIGN_KEY_PATH", "/run/secrets/kikan-sign-key.pem")
+KEY_PASSPHRASE_FILE = os.environ.get("KIKAN_SIGN_KEY_PASSPHRASE_FILE", "/run/secrets/kikan-sign-key-passphrase")
 CERT_PATH = os.path.join(CERT_DIR, "kikan-cert.pem")
 CHAIN_PATH = os.path.join(CERT_DIR, "kikan-chain.pem")  # facultatif : AC intermediaires puis racine (PEM)
 TSA_URL = os.environ.get("KIKAN_TSA_URL")  # optionnel (RFC 3161) -> PAdES-B-T
 
 
+class ErreurCleScellement(RuntimeError):
+    """Refus explicite du scellement : cle absente, non chiffree, illisible ou phrase de passe incorrecte."""
+
+
+def _refuser(message: str) -> ErreurCleScellement:
+    """Trace un refus court, sans secret, et prepare l'exception correspondante."""
+    log.error("Scellement refuse : %s", message)
+    return ErreurCleScellement(message)
+
+
+def _lire_phrase() -> bytes:
+    try:
+        with open(KEY_PASSPHRASE_FILE, "rb") as f:
+            brut = f.read(4097)
+    except OSError:
+        raise _refuser("phrase de passe du scellement absente ou illisible") from None
+    if len(brut) > 4096:
+        raise _refuser("phrase de passe du scellement trop longue")
+    phrase = brut.rstrip(b"\r\n")
+    if not phrase:
+        raise _refuser("phrase de passe du scellement vide")
+    return phrase
+
+
+def _charger_cle_privee():
+    phrase = _lire_phrase()
+    try:
+        with open(KEY_PATH, "rb") as f:
+            contenu = f.read()
+    except OSError:
+        raise _refuser("cle de scellement absente ou illisible") from None
+    try:
+        return serialization.load_pem_private_key(contenu, password=phrase)
+    except (ValueError, TypeError, UnsupportedAlgorithm):
+        raise _refuser("cle de scellement non chiffree, illisible ou phrase de passe incorrecte") from None
+
+
 def ensure_self_signed_cert(org: str = "Kikan Organisation") -> None:
-    os.makedirs(CERT_DIR, exist_ok=True)
-    if os.path.exists(KEY_PATH) and os.path.exists(CERT_PATH):
+    """Cree le certificat auto-signe dans KIKAN_CERT_DIR s'il manque, a partir de la cle chiffree (jamais de cle)."""
+    if os.path.exists(CERT_PATH):
         return
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    key = _charger_cle_privee()
     name = x509.Name([
         x509.NameAttribute(NameOID.COMMON_NAME, "Kikan Seal"),
         x509.NameAttribute(NameOID.ORGANIZATION_NAME, org),
@@ -82,15 +118,12 @@ def ensure_self_signed_cert(org: str = "Kikan Organisation") -> None:
         )
         .sign(key, hashes.SHA256())
     )
-    fd = os.open(KEY_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as f:
-        f.write(key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        ))
-    with open(CERT_PATH, "wb") as f:
-        f.write(cert.public_bytes(serialization.Encoding.PEM))
+    try:
+        os.makedirs(CERT_DIR, exist_ok=True)
+        with open(CERT_PATH, "wb") as f:
+            f.write(cert.public_bytes(serialization.Encoding.PEM))
+    except OSError:
+        raise _refuser("ecriture du certificat de scellement impossible") from None
 
 
 @dataclass(frozen=True)
@@ -204,7 +237,14 @@ def seal_pdf(pdf_bytes: bytes, *, reason: str, name: str | None = None) -> bytes
 
     ensure_self_signed_cert()
     chaine = [CHAIN_PATH] if etat_chaine().etat == "valide" else None
-    signer = signers.SimpleSigner.load(KEY_PATH, CERT_PATH, ca_chain_files=chaine)
+    _charger_cle_privee()  # verifie la phrase et la cle avant pyHanko (qui journalise la trace brute)
+    phrase = _lire_phrase()
+    try:
+        signer = signers.SimpleSigner.load(KEY_PATH, CERT_PATH, ca_chain_files=chaine, key_passphrase=phrase)
+    except Exception:  # noqa: BLE001  (jamais le detail brut : il pourrait refleter un contenu sensible)
+        signer = None
+    if signer is None:
+        raise _refuser("cle de scellement illisible ou phrase de passe incorrecte") from None
 
     meta = signers.PdfSignatureMetadata(
         field_name="SignatureKikan",

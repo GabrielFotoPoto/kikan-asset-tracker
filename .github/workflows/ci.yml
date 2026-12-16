@@ -282,6 +282,11 @@ jobs:
           sed -i "s|^KIKAN_ENV=.*|KIKAN_ENV=development|" .env  # la CI tourne en developpement, comme la pile de test
       - name: Pile de developpement
         run: |
+          docker compose build api
+          API_IMG=$(docker compose config --images | grep -E -- '-api$' | head -n 1)
+          echo "KIKAN_SIGN_KEY_HOST_FILE=$PWD/.secrets-test.tmp/kikan-sign-key.pem" >> "$GITHUB_ENV"
+          echo "KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE=$PWD/.secrets-test.tmp/kikan-sign-key-passphrase" >> "$GITHUB_ENV"
+          bash tests/generer_secrets_test.sh .secrets-test.tmp "$API_IMG" || exit 1
           docker compose up -d --build db converter api
           for _ in $(seq 1 60); do curl -sf http://localhost:8080/health >/dev/null && break; sleep 2; done
       - name: Test de sauvegarde et de restauration

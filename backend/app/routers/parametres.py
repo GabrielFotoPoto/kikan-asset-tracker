@@ -441,7 +441,7 @@ def preview(format: str = Query("png", pattern="^(png|pdf)$"), session: Session 
 
 @router.get("/etat")
 def state():
-    """Ecran Parametrage : cree le certificat auto-signe au premier affichage s'il manque (comportement historique)."""
+    """Ecran Parametrage : cree le certificat auto-signe s'il manque, a partir de la cle chiffree configuree."""
     signing.ensure_self_signed_cert()
     return etat_scellement()
 
