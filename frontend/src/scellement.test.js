@@ -178,4 +178,30 @@ describe("ligneSecret", () => {
     assert.match(l.texte, /kikan-key\.pem/);
     assert.match(l.texte, /supprimer-clair/);
   });
+
+  it("secret absent sans migration : la consigne supprimer-clair n'apparait pas", () => {
+    for (const cle of [false, true]) {
+      const l = ligneSecret({ etat: "absent", certificat_correspond: null, cle_en_clair: cle });
+      assert.equal(l.alerte, true);
+      assert.doesNotMatch(l.texte, /supprimer-clair/);
+    }
+  });
+
+  it("en anglais : toutes les nouvelles lignes sont traduites et supprimer-clair reste conditionnel", () => {
+    definirLangue("en");
+    assert.equal(ligneSecret({ etat: "present", certificat_correspond: true, cle_en_clair: false }).texte,
+      "present and matching the certificate");
+    assert.equal(ligneSecret({ etat: "absent", certificat_correspond: null, cle_en_clair: false }).texte,
+      "missing: sealing is unavailable");
+    assert.equal(ligneSecret({ etat: "invalide", certificat_correspond: null, cle_en_clair: false }).texte,
+      "unreadable or wrong passphrase: sealing is unavailable");
+    assert.equal(ligneSecret({ etat: "present", certificat_correspond: false, cle_en_clair: false }).texte,
+      "does not match the current certificate: sealing is unavailable");
+    const clair = ligneSecret({ etat: "present", certificat_correspond: true, cle_en_clair: true });
+    assert.equal(clair.etiquette, "alert");
+    assert.equal(clair.texte,
+      "legacy plaintext key (kikan-key.pem) still in /certs: run supprimer-clair before any backup");
+    assert.doesNotMatch(ligneSecret({ etat: "absent", certificat_correspond: null, cle_en_clair: true }).texte,
+      /supprimer-clair/);
+  });
 });

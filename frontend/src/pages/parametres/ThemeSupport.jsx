@@ -149,6 +149,12 @@ function Etat({ setErr }) {
   if (!etat) return <Loading label={t("parametrage.etat.chargement")} />;
   const c = etat.certificat;
   const secret = ligneSecret(etat.secret);
+  const lignesCertificat = c ? [
+    [t("parametrage.etat.prop_sujet"), c.sujet],
+    [t("parametrage.etat.prop_emetteur"), <>{c.emetteur} {c.auto_signe && <BadgeStatut>{t("parametrage.etat.auto_signe")}</BadgeStatut>}</>],
+    [t("parametrage.etat.prop_validite"), t("parametrage.etat.validite_valeur", { du: c.valide_du, au: c.valide_au, jours: c.jours_restants })],
+    [t("parametrage.etat.prop_empreinte"), <span className="k-id k-coupe">{c.empreinte_sha256}</span>],
+  ] : [[t("parametrage.etat.prop_certificat"), t("parametrage.etat.certificat_absent")]];
   const chaine = ligneChaine(etat.chaine);
   const horloge = ligneHorloge(etat.horloge);
   const horodatage = ligneHorodatage(etat.horodatage);
@@ -157,11 +163,8 @@ function Etat({ setErr }) {
       <CarteParametre titre={t("parametrage.etat.certificat_titre")}>
         <ListeProprietes lignes={[
           [t("parametrage.etat.prop_secret"), secret && <>{secret.alerte && <BadgeStatut ton="danger">{secret.etiquette}</BadgeStatut>} {secret.texte}</>],
-          [t("parametrage.etat.prop_sujet"), c.sujet],
-          [t("parametrage.etat.prop_emetteur"), <>{c.emetteur} {c.auto_signe && <BadgeStatut>{t("parametrage.etat.auto_signe")}</BadgeStatut>}</>],
+          ...lignesCertificat,
           [t("parametrage.etat.prop_chaine"), chaine && <>{chaine.alerte && <BadgeStatut ton="danger">{chaine.etiquette}</BadgeStatut>} {chaine.texte}</>],
-          [t("parametrage.etat.prop_validite"), t("parametrage.etat.validite_valeur", { du: c.valide_du, au: c.valide_au, jours: c.jours_restants })],
-          [t("parametrage.etat.prop_empreinte"), <span className="k-id k-coupe">{c.empreinte_sha256}</span>],
           [t("parametrage.etat.prop_tsa"), etat.autorite_de_temps || t("parametrage.etat.tsa_non_configuree")],
           [t("parametrage.etat.prop_rfc3161"), horodatage && <>{horodatage.alerte && <BadgeStatut ton="danger">{horodatage.etiquette}</BadgeStatut>} {horodatage.texte}</>],
           [t("parametrage.etat.prop_horloge"), horloge && <>{horloge.alerte && <BadgeStatut ton="danger">{horloge.etiquette}</BadgeStatut>} {horloge.texte}</>],

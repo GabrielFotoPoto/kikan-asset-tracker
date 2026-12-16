@@ -20,6 +20,7 @@
 Execute dans l'API de la pile de test, ou les secrets sont montes en lecture seule dans /run/secrets.
 """
 import io
+import base64
 import json
 import os
 import shutil
@@ -47,11 +48,11 @@ def show(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (" | " + str(detail) if detail else ""))
 
 
-def call(method, path, body=None, token=None):
+def call(method, path, body=None, token=None, base=None):
     h = {"Content-Type": "application/json"}
     if token:
         h["Authorization"] = "Bearer " + token
-    req = urllib.request.Request(B + path, data=json.dumps(body).encode() if body is not None else None,
+    req = urllib.request.Request((base or B) + path, data=json.dumps(body).encode() if body is not None else None,
                                  method=method, headers=h)
     try:
         r = urllib.request.urlopen(req, timeout=60)
@@ -121,8 +122,7 @@ marqueur = "Phrase-fausse-ZZ-HTTP-2026"
 try:
     tmp_certs = os.path.join(tmp, "certs")
     os.mkdir(tmp_certs)
-    tmp_key = os.path.join(tmp, "kikan-sign-key.pem")
-    shutil.copyfile(cle, tmp_key)
+    tmp_key = os.path.join(tmp, "kikan-sign-key-absente.pem")
     tmp_phrase = os.path.join(tmp, "kikan-sign-key-passphrase")
     with open(tmp_phrase, "w", encoding="ascii") as f:
         f.write(marqueur + "\n")
@@ -154,13 +154,34 @@ try:
                                  headers={"Content-Type": "application/json"}, method="POST")
     with urllib.request.urlopen(req, timeout=10) as r:
         jeton = json.loads(r.read())["access_token"]
-    req = urllib.request.Request(base2 + "/parametres/etat", headers={"Authorization": "Bearer " + jeton})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            statut, corps = r.status, r.read().decode()
-    except urllib.error.HTTPError as e:
-        statut, corps = e.code, e.read().decode()
-    show("secret invalide : HTTP 503", statut == 503, statut)
+    s_etat, b_etat = call("GET", "/parametres/etat", token=jeton, base=base2)
+    etat_503 = json.loads(b_etat) if s_etat == 200 else {}
+    show("etat sans secret ni certificat : HTTP 200, deux absents",
+         s_etat == 200 and etat_503.get("certificat") is None
+         and etat_503.get("secret") == {"etat": "absent", "certificat_correspond": None, "cle_en_clair": False},
+         f"HTTP {s_etat}")
+    s, b = call("POST", "/entites", {"code": "ZZ503-E", "nom": "ZZ503 Entite"}, token=jeton, base=base2)
+    ent = json.loads(b) if s == 201 else {}
+    s, b = call("POST", "/users", {"prenom": "ZZ503", "nom": "Test", "matricule": "ZZ503-U1", "statut": "actif",
+                                   "entite_id": ent.get("id")}, token=jeton, base=base2)
+    usr = json.loads(b) if s == 201 else {}
+    s, b = call("POST", "/assets", {"type": "PC", "marque": "ZZ503", "modele": "M1", "numero_serie": "ZZ503-SN1",
+                                    "statut": "stock"}, token=jeton, base=base2)
+    act = json.loads(b) if s == 201 else {}
+    s, b = call("POST", "/assignments", {"user_id": usr.get("id"), "asset_ids": [act.get("id")] if act else [],
+                                         "sans_charte": True}, token=jeton, base=base2)
+    asg = json.loads(b) if s == 201 else {}
+    from PIL import Image, ImageDraw  # noqa: E402
+    img = Image.new("RGBA", (1000, 400), (0, 0, 0, 0))
+    ImageDraw.Draw(img).line([(100, 300), (250, 110), (380, 300), (520, 130), (700, 290), (860, 150)],
+                             fill=(17, 17, 17, 255), width=7)
+    tampon = io.BytesIO()
+    img.save(tampon, "PNG")
+    payload = {"consent": True, "signature_image": "data:image/png;base64," + base64.b64encode(tampon.getvalue()).decode(),
+               "strokes": 4, "duration_ms": 1800}
+    statut, corps = call("POST", f"/assignments/{asg.get('id', 0)}/sign", payload, token=jeton, base=base2)
+    corps = corps.decode()
+    show("scellement avec secret absent : HTTP 503", statut == 503, statut)
     try:
         detail_503 = json.loads(corps).get("detail")
     except ValueError:

@@ -17,7 +17,6 @@
 
 """Parametrage (informatique) : types d'actifs, services, fusion marques/modeles, modele de PDF, etat du scellement."""
 import base64
-import os
 import re
 from datetime import datetime
 from decimal import Decimal
@@ -446,9 +445,8 @@ def state():
     try:
         signing.ensure_self_signed_cert()
     except signing.ErreurCleScellement:
-        # Un certificat existant suffit a afficher l'etat ; le diagnostic du secret est dans le champ "secret".
-        if not os.path.exists(signing.CERT_PATH):
-            raise
+        # Ecran de diagnostic : un secret ou un certificat absent est affiche par etat_scellement.
+        pass
     return etat_scellement()
 
 

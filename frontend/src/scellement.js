@@ -29,7 +29,7 @@ export function ligneSecret(secret) {
   } else if (secret.certificat_correspond === false) {
     alertes.push(t("chartes.scellement.secret_certificat_different"));
   }
-  if (secret.cle_en_clair) alertes.push(t("chartes.scellement.secret_cle_en_clair"));
+  if (secret.etat === "present" && secret.cle_en_clair) alertes.push(t("chartes.scellement.secret_cle_en_clair"));
   if (alertes.length > 0) {
     return { etiquette: t("chartes.scellement.secret_alerte_etiquette"), texte: alertes.join(" ; "), alerte: true };
   }

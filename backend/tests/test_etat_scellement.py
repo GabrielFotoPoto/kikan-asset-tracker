@@ -46,6 +46,21 @@ def test_lecture_sans_certificat_ne_cree_rien(certs_vides):
     assert not os.path.exists(certs_vides)
 
 
+def test_etat_sans_secret_ni_certificat_repond_200_avec_deux_absents(tmp_path, monkeypatch):
+    dossier = tmp_path / "certs"
+    secrets = tmp_path / "secrets"
+    monkeypatch.setattr(signing, "CERT_DIR", str(dossier))
+    monkeypatch.setattr(signing, "KEY_PATH", str(secrets / "kikan-sign-key.pem"))
+    monkeypatch.setattr(signing, "KEY_PASSPHRASE_FILE", str(secrets / "kikan-sign-key-passphrase"))
+    monkeypatch.setattr(signing, "CERT_PATH", str(dossier / "kikan-cert.pem"))
+    monkeypatch.setattr(signing, "CHAIN_PATH", str(dossier / "kikan-chain.pem"))
+    monkeypatch.setattr(signing, "TSA_URL", None)
+    etat = parametres.state()
+    assert etat["certificat"] is None
+    assert etat["secret"] == {"etat": "absent", "certificat_correspond": None, "cle_en_clair": False}
+    assert not dossier.exists()
+
+
 def test_ecran_cree_le_certificat_s_il_manque(certs_vides):
     etat = parametres.state()
     assert os.path.isfile(signing.CERT_PATH)
