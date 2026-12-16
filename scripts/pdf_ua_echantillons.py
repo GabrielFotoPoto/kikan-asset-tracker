@@ -33,6 +33,13 @@ os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))            
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
+if "KIKAN_SIGN_KEY_PATH" not in os.environ and "KIKAN_SIGN_KEY_PASSPHRASE_FILE" not in os.environ:
+    from app import cle_scellement
+    dossier_secrets = Path(tempfile.mkdtemp(prefix="kikan-pdf-ua-secrets-"))
+    cle_scellement.generer_cle(dossier_secrets / "kikan-sign-key.pem", dossier_secrets / "kikan-sign-key-passphrase")
+    os.environ["KIKAN_SIGN_KEY_PATH"] = str(dossier_secrets / "kikan-sign-key.pem")
+    os.environ["KIKAN_SIGN_KEY_PASSPHRASE_FILE"] = str(dossier_secrets / "kikan-sign-key-passphrase")
+
 from app import charte, revue_acces, signing  # noqa: E402
 from app.pdfgen import build_receipt  # noqa: E402
 from app.routers import previsions, reports, stats  # noqa: E402
