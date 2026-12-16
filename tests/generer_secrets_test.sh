@@ -23,4 +23,5 @@ case "$(uname -s)" in
 esac
 hote="$(cd "$dossier" && (pwd -W 2>/dev/null || pwd))"
 docker run --rm --user 0:0 --entrypoint sh -v "$hote:/out:rw" "$image" -c \
-  "python -m app.cle_scellement generer --cle-chiffree /out/kikan-sign-key.pem --phrase-fichier /out/kikan-sign-key-passphrase && chmod 644 /out/kikan-sign-key.pem /out/kikan-sign-key-passphrase" >/dev/null
+  "python -m app.cle_scellement generer --cle-chiffree /out/kikan-sign-key.pem --phrase-fichier /out/kikan-sign-key-passphrase && chown 10001:10001 /out/kikan-sign-key.pem /out/kikan-sign-key-passphrase && chmod 600 /out/kikan-sign-key.pem /out/kikan-sign-key-passphrase" >/dev/null
+chmod 700 "$dossier"

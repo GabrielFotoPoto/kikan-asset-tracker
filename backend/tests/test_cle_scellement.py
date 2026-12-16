@@ -16,6 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Cle de scellement chiffree en secret, refus explicites et migration (lot 1, criteres 1 a 3)."""
+import builtins
 import datetime
 import io
 import logging
@@ -172,7 +173,7 @@ def test_critere_2_cle_en_clair_refusee_sans_regeneration_ni_repli(secrets_et_ce
     assert "BEGIN" not in caplog.text
 
 
-def test_critere_3_migration_chiffre_la_meme_cle_sans_changer_le_certificat_et_supprime_le_clair(tmp_path):
+def test_critere_3_migration_chiffre_la_meme_cle_sans_changer_le_certificat_puis_supprime_le_clair(tmp_path):
     cle = _cle()
     certificat = _certificat(cle)
     source = tmp_path / "certs" / "kikan-key.pem"
@@ -187,7 +188,7 @@ def test_critere_3_migration_chiffre_la_meme_cle_sans_changer_le_certificat_et_s
     phrase_path.write_bytes(PHRASE + b"\n")
     destination = tmp_path / "secrets" / "kikan-sign-key.pem"
     cle_scellement.migrer_cle(source, destination, phrase_path, cert_path)
-    assert not source.exists()
+    assert source.exists(), "le clair reste en place jusqu'a la suppression explicite"
     assert cert_path.read_bytes() == cert_bytes
     contenu = destination.read_bytes()
     assert contenu.startswith(b"-----BEGIN " + b"ENCRYPTED PRIVATE KEY-----")
@@ -197,6 +198,76 @@ def test_critere_3_migration_chiffre_la_meme_cle_sans_changer_le_certificat_et_s
     assert relue.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo) == \
         cle.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     assert PHRASE.decode() not in contenu.decode("latin-1")
+    cle_scellement.supprimer_cle_en_clair(source, destination, phrase_path, cert_path)
+    assert not source.exists()
+
+
+def test_suppression_du_clair_refuse_si_la_cle_chiffree_ne_correspond_pas_et_conserve_le_clair(tmp_path):
+    cle = _cle()
+    source = tmp_path / "kikan-key.pem"
+    source.write_bytes(_pem_cle(cle))
+    autre = _cle()
+    destination = tmp_path / "kikan-sign-key.pem"
+    destination.write_bytes(_pem_cle(autre, chiffree=True, phrase=PHRASE))
+    phrase_path = tmp_path / "phrase"
+    phrase_path.write_bytes(PHRASE + b"\n")
+    with pytest.raises(cle_scellement.ErreurMigration):
+        cle_scellement.supprimer_cle_en_clair(source, destination, phrase_path)
+    assert source.exists()
+    assert source.read_bytes() == _pem_cle(cle)
+
+
+def test_generer_phrase_refuse_d_ecraser_un_fichier_existant(tmp_path):
+    phrase_path = tmp_path / "kikan-sign-key-passphrase"
+    phrase_path.write_bytes(b"phrase-deja-presente\n")
+    with pytest.raises(cle_scellement.ErreurMigration):
+        cle_scellement.generer_phrase(phrase_path)
+    assert phrase_path.read_bytes() == b"phrase-deja-presente\n"
+
+
+def test_publication_exclusive_ne_remplace_jamais_une_destination_apparue(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    destination = tmp_path / "kikan-sign-key.pem"
+    destination.write_bytes(b"contenu-existant")
+    monkeypatch.setattr(Path, "exists", lambda _p: False)
+    with pytest.raises(cle_scellement.ErreurMigration):
+        cle_scellement.ecrire_cle_chiffree(_cle(), destination, PHRASE)
+    assert destination.read_bytes() == b"contenu-existant"
+
+
+def test_scellement_lit_le_secret_une_seule_fois_et_ne_journalise_ni_secret_ni_trace_pyhanko(
+        secrets_et_certs, monkeypatch, caplog):
+    from pathlib import Path
+    cle = Path(signing.KEY_PATH).resolve()
+    phrase = Path(signing.KEY_PASSPHRASE_FILE).resolve()
+    comptes = {str(cle): 0, str(phrase): 0}
+    vrai_open = builtins.open
+
+    def espion(*args, **kwargs):
+        try:
+            chemin = str(Path(args[0]).resolve())
+        except (TypeError, ValueError):
+            chemin = ""
+        if chemin in comptes:
+            comptes[chemin] += 1
+        return vrai_open(*args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", espion)
+    scelle = signing.seal_pdf(_pdf_demo(), reason="Test DEMO-001")
+    assert scelle.startswith(b"%PDF")
+    assert comptes[str(cle)] == 1, comptes
+    assert comptes[str(phrase)] == 1, comptes
+
+    monkeypatch.setattr(builtins, "open", vrai_open)
+    cert_path = secrets_et_certs["certs"] / "kikan-cert.pem"
+    cert_path.write_bytes(b"certificat-corrompu-ZZ")
+    with caplog.at_level(logging.DEBUG):
+        with pytest.raises(signing.ErreurCleScellement):
+            signing.seal_pdf(_pdf_demo(), reason="Test DEMO-001")
+    traces_pyhanko = [r for r in caplog.records if r.name.startswith("pyhanko") and "Could not load" in r.getMessage()]
+    assert not traces_pyhanko, [r.getMessage() for r in traces_pyhanko]
+    assert "BEGIN" not in caplog.text and PHRASE.decode() not in caplog.text
 
 
 def test_migration_refuse_un_certificat_qui_ne_correspond_pas_et_ne_touche_rien(tmp_path):

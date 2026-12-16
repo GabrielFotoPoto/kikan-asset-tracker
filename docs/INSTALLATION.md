@@ -165,37 +165,52 @@ ni une sortie de commande.
 `ghcr.io/gabrielfotopoto/kikan-api:<version>`), puis générez la clé chiffrée et sa phrase de passe (aucune n'est affichée) :
 
 ```bash
-mkdir -p secrets
-# Linux/macOS : chmod 700 secrets. Sous Windows : droits NTFS du compte administrateur (pas chmod Git Bash ici).
+umask 077
+mkdir -p secrets && chmod 700 secrets
 API_IMAGE=ghcr.io/gabrielfotopoto/kikan-api:latest   # ou l'image construite localement
 docker run --rm --user 0:0 --entrypoint sh -v "$PWD/secrets:/out:rw" "$API_IMAGE" -c \
-  "python -m app.cle_scellement generer --cle-chiffree /out/kikan-sign-key.pem --phrase-fichier /out/kikan-sign-key-passphrase && chmod 644 /out/kikan-sign-key.pem /out/kikan-sign-key-passphrase"
+  "python -m app.cle_scellement generer --cle-chiffree /out/kikan-sign-key.pem --phrase-fichier /out/kikan-sign-key-passphrase && chown 10001:10001 /out/kikan-sign-key.pem /out/kikan-sign-key-passphrase && chmod 600 /out/kikan-sign-key.pem /out/kikan-sign-key-passphrase"
 ```
+
+Sous Linux/macOS, `chmod 700 secrets` rend le dossier parent privé ; sous Windows, remplacez cette commande par une restriction NTFS
+au compte administrateur (ne pas utiliser `chmod 700` de Git Bash sur ce dossier, qui bloque Docker Desktop). Les fichiers de secret
+doivent être possédés par l'utilisateur de l'API (`10001:10001`, l'utilisateur `kikan` de `backend/Dockerfile`) et en mode `0600`
+(ou `0400`) ; les commandes ci-dessus le posent.
 
 Démarrez ensuite la pile : le certificat auto-signé est créé dans `kikan_certs` au premier scellement ou à l'écran Paramétrage
 (la clé n'y est jamais copiée). Pour un certificat d'AC, voir la section suivante.
 
 **Migration d'une installation existante** (clé en clair dans `/certs/kikan-key.pem`) : la clé et le certificat restent les mêmes et
-les PDF déjà scellés restent vérifiables. Créez d'abord la phrase de passe (sans l'afficher), puis chiffrez la clé existante : l'outil
-vérifie que le certificat correspond à la clé, écrit la clé chiffrée, contrôle qu'elle se relit et supprime le fichier en clair.
+les PDF déjà scellés restent vérifiables. Faites d'abord une **sauvegarde vérifiée** du volume `kikan_certs` (clé en clair et certificat)
+pour pouvoir revenir en arrière. Créez le dossier privé et la phrase de passe (sans l'afficher et sans jamais écraser un fichier existant,
+grâce à `generer-phrase` qui refuse un nom déjà pris), puis chiffrez la clé existante : l'outil vérifie que le certificat correspond à la
+clé, écrit la clé chiffrée, contrôle qu'elle se relit et **laisse la clé en clair en place** (sauvegarde) jusqu'à l'étape explicite de
+suppression, après vérification réelle du nouveau montage.
 
 ```bash
-mkdir -p secrets
-# Linux/macOS : chmod 700 secrets. Sous Windows : droits NTFS du compte administrateur (pas chmod Git Bash ici).
 umask 077
+mkdir -p secrets && chmod 700 secrets
 API_IMAGE=ghcr.io/gabrielfotopoto/kikan-api:latest   # ou l'image construite localement
 docker run --rm --user 0:0 --entrypoint sh -v "$PWD/secrets:/out:rw" "$API_IMAGE" -c \
-  "umask 077 && python -c \"import pathlib, secrets; p=pathlib.Path('/out/kikan-sign-key-passphrase'); p.write_text(secrets.token_urlsafe(48)+'\n')\" && chmod 644 /out/kikan-sign-key-passphrase"
+  "test ! -e /out/kikan-sign-key.pem && test ! -e /out/kikan-sign-key-passphrase && python -m app.cle_scellement generer-phrase --phrase-fichier /out/kikan-sign-key-passphrase && chown 10001:10001 /out/kikan-sign-key-passphrase && chmod 600 /out/kikan-sign-key-passphrase"
 VOL=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/certs"}}{{.Name}}{{end}}{{end}}' kikan-api)
 docker run --rm --user 0:0 --entrypoint sh -v "$VOL:/certs" -v "$PWD/secrets:/out:rw" "$API_IMAGE" -c \
-  "python -m app.cle_scellement chiffrer --cle-source /certs/kikan-key.pem --certificat /certs/kikan-cert.pem --phrase-fichier /out/kikan-sign-key-passphrase --cle-chiffree /out/kikan-sign-key.pem && chmod 644 /out/kikan-sign-key.pem"
+  "python -m app.cle_scellement chiffrer --cle-source /certs/kikan-key.pem --certificat /certs/kikan-cert.pem --phrase-fichier /out/kikan-sign-key-passphrase --cle-chiffree /out/kikan-sign-key.pem && chown 10001:10001 /out/kikan-sign-key.pem && chmod 600 /out/kikan-sign-key.pem"
 docker compose up -d
 ```
 
-Remplacez `kikan-api` par `<KIKAN_PREFIX>-api` si vous avez changé le préfixe. Les fichiers créés par l'outil sont en mode `0600` ;
-s'ils appartiennent à `root` après la migration, gardez-les ainsi ou ajustez leur propriétaire sans élargir leurs droits. Contrôlez que
-`/certs` ne contient plus `kikan-key.pem` et que le certificat n'a pas changé (état du scellement). Les sauvegardes antérieures contiennent
-encore l'ancienne clé en clair (protégée par le chiffrement `age` de l'archive) : laissez-les sortir par rotation.
+Remplacez `kikan-api` par `<KIKAN_PREFIX>-api` si vous avez changé le préfixe. Vérifiez que la pile démarre, que l'état du scellement
+montre le même certificat et qu'un scellement fonctionne (ou qu'un PDF de test est produit) ; alors seulement, supprimez explicitement
+la clé en clair, après contrôle par l'outil que la copie chiffrée correspond exactement à la clé en clair et au certificat :
+
+```bash
+docker run --rm --user 0:0 --entrypoint sh -v "$VOL:/certs" -v "$PWD/secrets:/out:ro" "$API_IMAGE" -c \
+  "python -m app.cle_scellement supprimer-clair --cle-source /certs/kikan-key.pem --cle-chiffree /out/kikan-sign-key.pem --phrase-fichier /out/kikan-sign-key-passphrase --certificat /certs/kikan-cert.pem"
+```
+
+Contrôlez enfin que `/certs` ne contient plus `kikan-key.pem`, que le certificat n'a pas changé et que les secrets sont possédés par
+`10001:10001` en mode `0600` dans un dossier `secrets/` privé (`0700` sous Linux/macOS, ACL NTFS sous Windows). Les sauvegardes
+antérieures contiennent encore l'ancienne clé en clair (protégée par le chiffrement `age` de l'archive) : laissez-les sortir par rotation.
 
 **En cas de clé ou de phrase absente, illisible ou fausse**, le scellement est refusé explicitement (HTTP 503, journal `kikan.signing`
 sans secret) et Kikan ne reprend jamais en silence sur une nouvelle clé auto-signée ; la clé existante n'est jamais écrasée.
@@ -236,20 +251,19 @@ embarquée dans chaque PDF scellé, et un poste qui fait confiance à la racine 
 
    ```bash
    docker compose stop api
-   mv secrets/kikan-sign-key.pem secrets/kikan-sign-key.pem.ancien
-   mv secrets/kikan-sign-key-passphrase secrets/kikan-sign-key-passphrase.ancien
+   mv -n secrets/kikan-sign-key.pem secrets/kikan-sign-key.pem.ancien
+   mv -n secrets/kikan-sign-key-passphrase secrets/kikan-sign-key-passphrase.ancien
    docker run --rm --user 0:0 --entrypoint sh -v "$PWD/secrets:/out:rw" "$API_IMAGE" -c \
-     "umask 077 && python -c \"import pathlib, secrets; p=pathlib.Path('/out/kikan-sign-key-passphrase'); p.write_text(secrets.token_urlsafe(48)+'\n')\" && chmod 644 /out/kikan-sign-key-passphrase"
+     "test ! -e /out/kikan-sign-key.pem && test ! -e /out/kikan-sign-key-passphrase && python -m app.cle_scellement generer-phrase --phrase-fichier /out/kikan-sign-key-passphrase && chown 10001:10001 /out/kikan-sign-key-passphrase && chmod 600 /out/kikan-sign-key-passphrase"
    docker run --rm --user 0:0 --entrypoint sh -v "$PWD/secrets:/out:rw" -v "$PWD/nouveau-sceau:/src" "$API_IMAGE" -c \
-     "python -m app.cle_scellement chiffrer --cle-source /src/kikan-key.pem --certificat /src/kikan-cert.pem --phrase-fichier /out/kikan-sign-key-passphrase --cle-chiffree /out/kikan-sign-key.pem && chmod 644 /out/kikan-sign-key.pem"
+     "python -m app.cle_scellement chiffrer --cle-source /src/kikan-key.pem --certificat /src/kikan-cert.pem --phrase-fichier /out/kikan-sign-key-passphrase --cle-chiffree /out/kikan-sign-key.pem && chown 10001:10001 /out/kikan-sign-key.pem && chmod 600 /out/kikan-sign-key.pem"
    VOL=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/certs"}}{{.Name}}{{end}}{{end}}' kikan-api)
    docker run --rm -v "$VOL:/certs" -v "$PWD/nouveau-sceau:/src:ro" alpine:3.20 sh -c 'cp /src/kikan-cert.pem /src/kikan-chain.pem /certs/ && chown 10001:10001 /certs/kikan-cert.pem /certs/kikan-chain.pem && chmod 644 /certs/kikan-cert.pem /certs/kikan-chain.pem; rm -f /certs/kikan-key.pem'
    docker compose up -d
    ```
 
    Remplacez `kikan-api` par `<KIKAN_PREFIX>-api` si vous avez changé le préfixe ; sans fichier de chaîne, retirez `/src/kikan-chain.pem`
-   de la commande `cp` et `/certs/kikan-chain.pem` des commandes `chown` et `chmod`. L'outil supprime `nouveau-sceau/kikan-key.pem`
-   (la clé en clair) ; effacez ensuite le dossier `nouveau-sceau/`.
+   de la commande `cp` et `/certs/kikan-chain.pem` des commandes `chown` et `chmod`.
 4. **Contrôler** dans **Paramétrage > Etat du scellement** : l'émetteur est votre AC, le badge « auto-signe » a disparu et la ligne
    **Chaine de certification** indique « presente (N certificats) » (« absente » sans fichier de chaîne ; une chaîne refusée est signalée
    en rouge, « invalide », suivie du motif).
@@ -262,6 +276,14 @@ embarquée dans chaque PDF scellé, et un poste qui fait confiance à la racine 
    premier scellement (`docker compose logs api | grep -i chaine`), sans jamais citer la clé ni le contenu du fichier.
 5. **Vérifier un document** : signez une remise de test et ouvrez le PDF dans un lecteur PDF d'un poste qui fait confiance à la racine
    (racine interne déployée sur les postes, ou AC reconnue par le lecteur) : la signature doit apparaître valide et approuvée.
+   Après cette vérification seulement, supprimez explicitement la clé en clair temporaire (la copie chiffrée est contrôlée avant
+   suppression), puis effacez le dossier `nouveau-sceau/` :
+
+   ```bash
+   docker run --rm --user 0:0 --entrypoint sh -v "$PWD/nouveau-sceau:/src" -v "$PWD/secrets:/out:ro" "$API_IMAGE" -c \
+     "python -m app.cle_scellement supprimer-clair --cle-source /src/kikan-key.pem --cle-chiffree /out/kikan-sign-key.pem --phrase-fichier /out/kikan-sign-key-passphrase --certificat /src/kikan-cert.pem"
+   rm -rf nouveau-sceau
+   ```
 
 Retour arrière : restaurer le volume `kikan_certs` depuis la sauvegarde et remettre les anciens fichiers `secrets/kikan-sign-key.pem.ancien`
 et `secrets/kikan-sign-key-passphrase.ancien` à leur place, puis redémarrer l'API.

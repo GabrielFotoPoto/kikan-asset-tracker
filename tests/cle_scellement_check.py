@@ -22,7 +22,13 @@ Execute dans l'API de la pile de test, ou les secrets sont montes en lecture seu
 import io
 import json
 import os
+import shutil
+import socket
+import stat
+import subprocess
 import sys
+import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -65,6 +71,11 @@ contenu_avant = open(cle, "rb").read()
 phrase_avant = open(phrase, "rb").read()
 show("cle PKCS#8 chiffree (pas de cle en clair)",
      contenu_avant.startswith(b"-----BEGIN " + b"ENCRYPTED PRIVATE KEY-----"))
+st_cle, st_phrase = os.stat(cle), os.stat(phrase)
+show("secrets possedes par kikan (10001) et mode 600",
+     st_cle.st_uid == 10001 and st_phrase.st_uid == 10001
+     and stat.S_IMODE(st_cle.st_mode) == 0o600 and stat.S_IMODE(st_phrase.st_mode) == 0o600,
+     (st_cle.st_uid, oct(stat.S_IMODE(st_cle.st_mode)), st_phrase.st_uid, oct(stat.S_IMODE(st_phrase.st_mode))))
 ecriture_refusee = False
 try:
     with open(cle, "ab"):
@@ -101,6 +112,73 @@ show("aucune cle privee dans /certs apres scellement",
 show("secret Docker inchange apres scellement",
      open(cle, "rb").read() == contenu_avant and open(phrase, "rb").read() == phrase_avant)
 show("certificat present dans /certs", os.path.isfile(signing.CERT_PATH))
+
+print("== Refus HTTP 503 avec un secret fictif invalide ==")
+tmp = tempfile.mkdtemp(prefix="kikan-503-")
+proc = None
+sortie_api = ""
+marqueur = "Phrase-fausse-ZZ-HTTP-2026"
+try:
+    tmp_certs = os.path.join(tmp, "certs")
+    os.mkdir(tmp_certs)
+    tmp_key = os.path.join(tmp, "kikan-sign-key.pem")
+    shutil.copyfile(cle, tmp_key)
+    tmp_phrase = os.path.join(tmp, "kikan-sign-key-passphrase")
+    with open(tmp_phrase, "w", encoding="ascii") as f:
+        f.write(marqueur + "\n")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = os.environ.copy()
+    env.update({"KIKAN_CERT_DIR": tmp_certs, "KIKAN_SIGN_KEY_PATH": tmp_key,
+                "KIKAN_SIGN_KEY_PASSPHRASE_FILE": tmp_phrase, "KIKAN_TSA_URL": "",
+                "KIKAN_SCHEDULER": "0", "KIKAN_ENV": "development"})
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port),
+         "--no-server-header", "--no-proxy-headers"],
+        cwd="/app", env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    base2 = f"http://127.0.0.1:{port}"
+    pret = False
+    for _ in range(80):
+        try:
+            with urllib.request.urlopen(base2 + "/health", timeout=2) as r:
+                pret = r.status == 200
+                break
+        except OSError:
+            if proc.poll() is not None:
+                break
+            time.sleep(0.25)
+    show("deuxieme API demarree avec le secret invalide", pret)
+    req = urllib.request.Request(base2 + "/auth/login",
+                                 data=json.dumps({"username": ADMIN, "password": ADMIN_PW}).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=10) as r:
+        jeton = json.loads(r.read())["access_token"]
+    req = urllib.request.Request(base2 + "/parametres/etat", headers={"Authorization": "Bearer " + jeton})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            statut, corps = r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        statut, corps = e.code, e.read().decode()
+    show("secret invalide : HTTP 503", statut == 503, statut)
+    show("corps 503 explicite et sans secret",
+         "phrase de passe" in corps and marqueur not in corps and "PRIVATE KEY" not in corps, corps[:160])
+    show("aucun certificat ni cle cree dans le dossier temporaire",
+         not os.listdir(tmp_certs) and not os.path.exists(os.path.join(tmp_certs, "kikan-key.pem")))
+finally:
+    if proc is not None:
+        proc.terminate()
+        try:
+            sortie_api, _ = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            sortie_api, _ = proc.communicate(timeout=5)
+    else:
+        sortie_api = ""
+    shutil.rmtree(tmp, ignore_errors=True)
+show("journal HTTP du refus sans phrase ni cle",
+     "Scellement refuse" in sortie_api and marqueur not in sortie_api and "BEGIN" not in sortie_api,
+     sortie_api[-200:])
 
 print("== Droits : compte sans administration informatique ==")
 s, b = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})

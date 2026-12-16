@@ -70,7 +70,8 @@ def _lire_phrase() -> bytes:
     return phrase
 
 
-def _charger_cle_privee():
+def _lire_materiau():
+    """Lit la phrase et la cle une seule fois et rend la cle privee validee."""
     phrase = _lire_phrase()
     try:
         with open(KEY_PATH, "rb") as f:
@@ -83,11 +84,7 @@ def _charger_cle_privee():
         raise _refuser("cle de scellement non chiffree, illisible ou phrase de passe incorrecte") from None
 
 
-def ensure_self_signed_cert(org: str = "Kikan Organisation") -> None:
-    """Cree le certificat auto-signe dans KIKAN_CERT_DIR s'il manque, a partir de la cle chiffree (jamais de cle)."""
-    if os.path.exists(CERT_PATH):
-        return
-    key = _charger_cle_privee()
+def _ecrire_certificat_auto_signe(key, org: str = "Kikan Organisation") -> None:
     name = x509.Name([
         x509.NameAttribute(NameOID.COMMON_NAME, "Kikan Seal"),
         x509.NameAttribute(NameOID.ORGANIZATION_NAME, org),
@@ -124,6 +121,32 @@ def ensure_self_signed_cert(org: str = "Kikan Organisation") -> None:
             f.write(cert.public_bytes(serialization.Encoding.PEM))
     except OSError:
         raise _refuser("ecriture du certificat de scellement impossible") from None
+
+
+def ensure_self_signed_cert(org: str = "Kikan Organisation") -> None:
+    """Cree le certificat auto-signe dans KIKAN_CERT_DIR s'il manque, a partir de la cle chiffree (jamais de cle)."""
+    if not os.path.exists(CERT_PATH):
+        _ecrire_certificat_auto_signe(_lire_materiau(), org)
+
+
+def _construire_signer(cle, avec_chaine: bool):
+    """Construit le signer pyHanko a partir du materiau deja valide, sans relire la cle ni journaliser de trace."""
+    from asn1crypto import keys as asn1_keys
+    from pyhanko.keys import load_cert_from_pemder, load_certs_from_pemder
+    from pyhanko.sign.signers.pdf_cms import SimpleSigner
+    from pyhanko_certvalidator.registry import SimpleCertificateStore
+
+    try:
+        cert = load_cert_from_pemder(CERT_PATH)
+        chaine = list(load_certs_from_pemder([CHAIN_PATH])) if avec_chaine else []
+        registre = SimpleCertificateStore()
+        registre.register_multiple(chaine)
+        der = cle.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
+                                serialization.NoEncryption())
+        return SimpleSigner(signing_cert=cert, signing_key=asn1_keys.PrivateKeyInfo.load(der),
+                            cert_registry=registre)
+    except Exception:  # noqa: BLE001  (jamais le detail brut : il pourrait refleter un contenu sensible)
+        raise _refuser("certificat ou chaine de scellement illisible") from None
 
 
 @dataclass(frozen=True)
@@ -235,16 +258,11 @@ def seal_pdf(pdf_bytes: bytes, *, reason: str, name: str | None = None) -> bytes
     from pyhanko.sign import signers
     from pyhanko.sign.fields import SigSeedSubFilter
 
-    ensure_self_signed_cert()
-    chaine = [CHAIN_PATH] if etat_chaine().etat == "valide" else None
-    _charger_cle_privee()  # verifie la phrase et la cle avant pyHanko (qui journalise la trace brute)
-    phrase = _lire_phrase()
-    try:
-        signer = signers.SimpleSigner.load(KEY_PATH, CERT_PATH, ca_chain_files=chaine, key_passphrase=phrase)
-    except Exception:  # noqa: BLE001  (jamais le detail brut : il pourrait refleter un contenu sensible)
-        signer = None
-    if signer is None:
-        raise _refuser("cle de scellement illisible ou phrase de passe incorrecte") from None
+    cle = _lire_materiau()
+    if not os.path.exists(CERT_PATH):
+        _ecrire_certificat_auto_signe(cle)
+    chaine_valide = etat_chaine().etat == "valide"
+    signer = _construire_signer(cle, chaine_valide)
 
     meta = signers.PdfSignatureMetadata(
         field_name="SignatureKikan",
