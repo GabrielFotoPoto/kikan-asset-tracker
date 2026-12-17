@@ -749,11 +749,22 @@ PR, vérification, revues sécurité et RGPD) est dans le projet GitHub
 - **Parcours guidés** (SPEC §6.3bis) : parcours de départ guidé (lot 1, **fait**), matériel non restitué et clôture de départ sans matériel (lot 1bis, **fait**).
 - **v0.9 - gestion de tickets native et portail salarié** (milestone `v0.9 - Tickets`, détail dans [docs/TICKETS.md](docs/TICKETS.md)) : socle tickets natif IT (G1, `#175`, **fait**), événements et escalade en incident de sécurité (G2, `#176`, **fait**), gestion transversale des pièces jointes et stockage dédié (G3, `#177`, **fait**), portail salarié `demandeur` et comptes locaux (G4a, `#178`, **fait**), extension SSO Entra ID pour les salariés (G4b, `#181`, **fait**), statistiques et KPI (G6, `#180`, **fait**), API d'intégration tickets et passerelle e-mail documentée (G7, `#182`, **fait**), connecteur Active Directory local LDAPS (G5, `#179`, **fait**). Chaque lot livre sa propre purge RGPD.
 
-## Développement et intégration continue
+## Contributions IA
 
-Ce projet a été développé avec l'assistance d'**intelligences artificielles**, sous la direction et la relecture de l'auteur :
-**Claude** (Anthropic) pour le développement, et **Gemini** (Google) pour des relectures de code et des pistes d'amélioration, que l'auteur
-examine puis reprend ou écarte (par exemple l'issue n° 70).
+**Kikan est conçu et dirigé par son auteur.** Conception, architecture, cadrage de chaque lot et de ses critères, choix de sécurité et de RGPD, arbitrages, validation et fusion sont des décisions humaines. L'intelligence artificielle aide à développer, mais le plus important est ce que l'auteur a en tête : c'est lui qui décide de ce qui est construit et pourquoi.
+
+L'auteur pilote pour cela plusieurs modèles, comme une équipe outillée où chacun a un rôle :
+
+| Famille de modèles | Rôle dans le projet |
+|---|---|
+| **Claude** (Anthropic : Opus, Sonnet, Fable) | développement, tests, documentation, relecture |
+| **Mistral** (Vibe) | développement, du 30 novembre au 4 décembre 2026 (bots Mistral retirés le 7 décembre 2026) |
+| **Gemini** (Google) | relectures de code et second avis, que l'auteur examine puis reprend ou écarte (par exemple l'issue n° 70) |
+| **Codex** (OpenAI) | contribution ponctuelle : reprise d'un correctif d'accessibilité PDF |
+
+Tout est relu, et les fusions se font sous le contrôle de l'auteur (voir [AGENTS.md](AGENTS.md) et [docs/METHODE-DEV.md](docs/METHODE-DEV.md)). Chaque commit porte une ligne `Co-authored-by:` par IA qui y a contribué, avec le nom exact du modèle ; les adresses sont en liste fermée (Claude `noreply@anthropic.com`, Codex `noreply@openai.com`, Qwen Code `qwen-coder@alibabacloud.com`) ; toute autre IA utilise `<modele>@ia.invalid`, jamais une adresse `users.noreply.github.com`, inventée sur un vrai domaine ou privée. L'auteur du commit reste l'auteur humain. Les commits antérieurs à cette règle peuvent ne pas porter toutes ces mentions.
+
+## Développement et intégration continue
 
 - **Méthode et revue des PR** : consignes du projet dans [AGENTS.md](AGENTS.md) (importées par [CLAUDE.md](CLAUDE.md)), niveaux de risque `T0`/`T1`/`T2` et répartition des rôles dans [docs/METHODE-DEV.md](docs/METHODE-DEV.md), modèle de PR dans [.github/pull_request_template.md](.github/pull_request_template.md) et première passe mécanique locale ou CI par `python3 scripts/revue_mecanique.py --base origin/main` (testée par `python3 tests/revue_mecanique_check.py`).
 - **Tests** : `bash tests/run_all.sh` rejoue toutes les suites dans une **pile de test séparée** (projet `kiktest`, jamais votre instance) ; `python tests/hygiene_check.py` vérifie les
