@@ -179,6 +179,12 @@ print("== Demarrage de l'API sur la pile restauree et lecture du PDF signe ==")
 sh(["docker", "rm", "-f", "kikan-dr-api"])
 rc_img, api_img = sh(["docker", "inspect", "--format", "{{.Config.Image}}", f"{PFX}-api"])
 api_img = api_img.strip()
+secrets_api = []
+for variable, cible in (("KIKAN_SIGN_KEY_HOST_FILE", "/run/secrets/kikan-sign-key.pem"),
+                        ("KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE", "/run/secrets/kikan-sign-key-passphrase")):
+    source = os.environ.get(variable)
+    if source:
+        secrets_api += ["-v", f"{Path(source).resolve().as_posix()}:{cible}:ro"]
 rc, out = sh([
     "docker", "run", "-d", "--name", "kikan-dr-api", "--network", f"{PFX}_default",
     "-e", "DATABASE_URL=postgresql+psycopg2://kikan:drpass@kikan-dr-db:5432/kikan",
@@ -189,6 +195,7 @@ rc, out = sh([
     "-e", "KIKAN_UPDATE_CHECK=false",
     "-v", "kikan_dr_archive:/archive",
     "-v", "kikan_dr_certs:/certs",
+    *secrets_api,
     api_img,
 ])
 dr_api_ready = False
