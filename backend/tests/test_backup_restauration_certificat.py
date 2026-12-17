@@ -16,10 +16,12 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Restauration --force : conservation du certificat de scellement courant s'il differe de l'archive."""
+import datetime as dt
 import hashlib
 import importlib.util
 import json
 import os
+import stat
 import tarfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -151,17 +153,155 @@ def test_mise_de_cote_impossible_arrete_restauration_sans_vider_certs(env_restau
     (env_restauration.certs / "kikan-cert.pem").write_bytes(CERT_COURANT)
     _make_archive_tar_gz(env_restauration.tar_source, CERT_ARCHIVE)
 
-    def refuser_copie(src, dst, *a, **kw):
-        if "avant-restauration-" in str(dst):
-            raise PermissionError("Permission denied")
-        raise AssertionError("Ne devrait pas copier autre chose avant la mise de cote")
+    def refuser_ecriture(dst, data, mode, created):
+        raise PermissionError("Permission denied")
 
-    monkeypatch.setattr(kb.shutil, "copy2", refuser_copie)
+    monkeypatch.setattr(kb, "_ecrire_copie_exclusive", refuser_ecriture)
 
     rc = kb.cmd_restore(env_restauration.args)
     out = capsys.readouterr().out
 
     assert rc == 1
     assert "ECHEC" in out
+    assert "Restauration refusee" in out
     assert (env_restauration.certs / "kikan-cert.pem").read_bytes() == CERT_COURANT
+    assert list(env_restauration.certs.glob("*.avant-restauration-*")) == []
     assert not any(c[0] == "pg_restore" for c in env_restauration.calls)
+
+
+def test_nettoyage_partiel_apres_creation_et_echec_unlink_intercepte(env_restauration, monkeypatch, capsys):
+    (env_restauration.certs / "kikan-cert.pem").write_bytes(CERT_COURANT)
+    _make_archive_tar_gz(env_restauration.tar_source, CERT_ARCHIVE)
+
+    def echec_apres_creation(fd, buf):
+        raise OSError("Disque plein")
+
+    monkeypatch.setattr(kb.os, "write", echec_apres_creation)
+
+    rc = kb.cmd_restore(env_restauration.args)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "Restauration refusee" in out
+    assert list(env_restauration.certs.glob("*.avant-restauration-*")) == []
+    assert (env_restauration.certs / "kikan-cert.pem").read_bytes() == CERT_COURANT
+
+    def echec_unlink(self, missing_ok=False):
+        raise PermissionError("unlink interdit")
+
+    monkeypatch.setattr(Path, "unlink", echec_unlink)
+    rc2 = kb.cmd_restore(env_restauration.args)
+    out2 = capsys.readouterr().out
+
+    assert rc2 == 1
+    assert "Restauration refusee" in out2
+    assert "archive illisible" not in out2
+
+
+def test_avertissement_affiche_des_mise_de_cote_meme_si_pg_restore_echoue(env_restauration, monkeypatch, capsys):
+    (env_restauration.certs / "kikan-cert.pem").write_bytes(CERT_COURANT)
+    _make_archive_tar_gz(env_restauration.tar_source, CERT_ARCHIVE)
+
+    def fake_run_echec_pg(cmd, label, extra_env=None):
+        if cmd[0] == "age":
+            out_idx = cmd.index("-o") + 1
+            Path(cmd[out_idx]).write_bytes(env_restauration.tar_source.read_bytes())
+            return ""
+        raise kb.BackupError("pg_restore en echec")
+
+    monkeypatch.setattr(kb, "run", fake_run_echec_pg)
+
+    rc = kb.cmd_restore(env_restauration.args)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "AVERTISSEMENT" in out
+    assert len(list(env_restauration.certs.glob("kikan-cert.pem.avant-restauration-*"))) == 1
+
+
+def test_rotation_limite_a_trois_copies_par_fichier(env_restauration, monkeypatch):
+    _make_archive_tar_gz(env_restauration.tar_source, CERT_ARCHIVE)
+    horodatages = [
+        dt.datetime(2026, 12, 1, 10, 0, 0),
+        dt.datetime(2026, 12, 2, 10, 0, 0),
+        dt.datetime(2026, 12, 3, 10, 0, 0),
+        dt.datetime(2026, 12, 4, 10, 0, 0),
+    ]
+    for idx, moment in enumerate(horodatages):
+        monkeypatch.setattr(kb, "now_utc", lambda m=moment: m)
+        (env_restauration.certs / "kikan-cert.pem").write_bytes(CERT_COURANT + f"-{idx}".encode())
+        rc = kb.cmd_restore(env_restauration.args)
+        assert rc == 0
+
+    copies = sorted(p.name for p in env_restauration.certs.glob("kikan-cert.pem.avant-restauration-*"))
+    assert copies == [
+        "kikan-cert.pem.avant-restauration-20261202-100000",
+        "kikan-cert.pem.avant-restauration-20261203-100000",
+        "kikan-cert.pem.avant-restauration-20261204-100000",
+    ]
+
+
+def test_droits_copie_conserves_sans_mock_chmod(env_restauration):
+    cert_path = env_restauration.certs / "kikan-cert.pem"
+    cert_path.write_bytes(CERT_COURANT)
+    if os.name == "posix":
+        os.chmod(cert_path, 0o640)
+    _make_archive_tar_gz(env_restauration.tar_source, CERT_ARCHIVE)
+
+    rc = kb.cmd_restore(env_restauration.args)
+    assert rc == 0
+
+    copie = list(env_restauration.certs.glob("kikan-cert.pem.avant-restauration-*"))[0]
+    assert copie.read_bytes() == CERT_COURANT
+    if os.name == "posix":
+        assert stat.S_IMODE(copie.stat().st_mode) == 0o640
+
+
+def _try_symlink(link_path: Path, target: Path):
+    try:
+        link_path.symlink_to(target)
+    except OSError as exc:
+        pytest.skip(f"liens symboliques indisponibles sur cette plateforme : {exc}")
+
+
+def test_lien_symbolique_exterieur_et_lien_mort_refuses(env_restauration, tmp_path, capsys):
+    secret_ext = tmp_path / "identity_secret.txt"
+    secret_ext.write_text("AGE-SECRET-KEY-EXFILTREE")
+    _make_archive_tar_gz(env_restauration.tar_source, CERT_ARCHIVE)
+
+    # 1. Lien symbolique vers un fichier exterieur
+    _try_symlink(env_restauration.certs / "kikan-cert.pem", secret_ext)
+    rc = kb.cmd_restore(env_restauration.args)
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "lien symbolique" in out
+    assert list(env_restauration.certs.glob("*.avant-restauration-*")) == []
+    assert not any(c[0] == "pg_restore" for c in env_restauration.calls)
+
+    # 2. Lien symbolique mort sur kikan-chain.pem
+    (env_restauration.certs / "kikan-cert.pem").unlink()
+    (env_restauration.certs / "kikan-cert.pem").write_bytes(CERT_COURANT)
+    _try_symlink(env_restauration.certs / "kikan-chain.pem", tmp_path / "inexistant.pem")
+    rc2 = kb.cmd_restore(env_restauration.args)
+    out2 = capsys.readouterr().out
+    assert rc2 == 1
+    assert "lien symbolique" in out2
+    assert list(env_restauration.certs.glob("*.avant-restauration-*")) == []
+
+
+def test_destination_lien_mort_est_contournee_sans_suivre_le_lien(env_restauration, tmp_path, monkeypatch):
+    moment = dt.datetime(2026, 12, 17, 12, 0, 0)
+    monkeypatch.setattr(kb, "now_utc", lambda: moment)
+    (env_restauration.certs / "kikan-cert.pem").write_bytes(CERT_COURANT)
+    _make_archive_tar_gz(env_restauration.tar_source, CERT_ARCHIVE)
+
+    cible_hors_volume = tmp_path / "cible_hors_volume.pem"
+    lien_mort = env_restauration.certs / "kikan-cert.pem.avant-restauration-20261217-120000"
+    _try_symlink(lien_mort, cible_hors_volume)
+
+    rc = kb.cmd_restore(env_restauration.args)
+    assert rc == 0
+    assert not cible_hors_volume.exists()
+    copie_sure = env_restauration.certs / "kikan-cert.pem.avant-restauration-20261217-120000-1"
+    assert copie_sure.is_file() and not copie_sure.is_symlink()
+    assert copie_sure.read_bytes() == CERT_COURANT

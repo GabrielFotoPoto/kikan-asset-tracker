@@ -54,7 +54,12 @@ jusqu'à 12 mois par défaut) ; pour les retirer plus tôt, à la main et après
 À la **restauration** d'une telle archive, aucune clé en clair (`kikan-key.pem` ou autre nom) n'est réinstallée dans `/certs` : un avertissement la nomme.
 À l'inverse, la restauration **vide** le dossier `/certs` de destination ; si celui-ci contient une clé privée en clair (installation non
 migrée, où la clé n'est plus dans aucune archive), la restauration est **refusée avant toute modification** avec un message clair : chiffrez
-la clé (`python -m app.cle_scellement chiffrer`) ou déplacez-la hors du dossier, puis relancez. Le
+la clé (`python -m app.cle_scellement chiffrer`) ou déplacez-la hors du dossier, puis relancez. Si `/certs` contient un certificat de
+scellement courant (`kikan-cert.pem`) différent de celui de l'archive (par exemple renouvelé après la date de l'archive), la restauration
+`--force` met de côté le certificat courant (et `kikan-chain.pem` s'il diffère) dans `/certs` sous un nom horodaté
+`*.avant-restauration-AAAAMMJJ-HHMMSS` avant toute modification et affiche un avertissement explicite dès cette mise de côté ; au plus
+3 copies horodatées sont conservées par fichier (les plus anciennes sont supprimées). Si la mise de côté est impossible (droit refusé,
+source non régulière ou lien symbolique), la restauration s'arrête avant toute modification. Le
 scellement reprend avec la clé chiffrée fournie en secret Docker ; si vous n'avez plus ce secret et que l'archive est la seule copie de la
 clé, extrayez-la à la main avec `age` et `tar`, chiffrez-la avec `python -m app.cle_scellement chiffrer`, puis détruisez la copie en clair.
 
