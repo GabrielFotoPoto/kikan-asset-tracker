@@ -370,6 +370,14 @@ def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE, path=SESSION_COOKIE_PATH, httponly=True, samesite="strict")
 
 
+RESERVED_USERNAMES = frozenset({"anonyme", "api", "systeme", "jeton-invalide"})
+
+
+def est_nom_compte_reserve(username: str | None) -> bool:
+    """Vrai si `username` correspond a un acteur technique du journal d'audit (insensible a la casse)."""
+    return (username or "").strip().lower() in RESERVED_USERNAMES
+
+
 def actor_from_request(request: Request) -> str:
     """Identifiant de l'appelant (sans acces base) pour le journal d'audit."""
     header = request.headers.get("authorization", "")

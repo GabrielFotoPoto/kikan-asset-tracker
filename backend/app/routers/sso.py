@@ -31,7 +31,7 @@ from sqlmodel import Session, select
 
 from .. import appsettings, sso, sso_policy
 from ..audit import audit
-from ..auth import LoginLimiter, audit_actor, client_ip, create_access_token, hash_password, login_limiter, require_roles, set_session_cookie
+from ..auth import LoginLimiter, audit_actor, client_ip, create_access_token, est_nom_compte_reserve, hash_password, login_limiter, require_roles, set_session_cookie
 from ..db import get_session
 from ..models import Account, AccountScope, EmployeeStatus, PasswordResetToken, Role, User
 from .auth import USERNAME_RE, TokenResponse
@@ -101,6 +101,8 @@ def _resolve_account(session: Session, claims: dict, role: Role, cfg: dict) -> A
     if account is None:
         if not cfg["creation_auto"]:
             raise sso.SsoError("compte", "compte inconnu (creation automatique desactivee)")
+        if est_nom_compte_reserve(upn):
+            raise sso.SsoError("compte", "identifiant reserve")
         username = upn if USERNAME_RE.match(upn) else "sso-" + oid.replace("-", "")[:12].lower()
         if session.exec(select(Account).where(func.lower(Account.username) == username)).first():
             raise sso.SsoError("compte", "identifiant deja utilise par un autre compte : liaison necessaire")
@@ -234,6 +236,8 @@ def _resolve_demandeur_account(session: Session, claims: dict) -> Account:
         return existing
 
     # Creation d'un nouveau compte demandeur SSO
+    if est_nom_compte_reserve(email_claim):
+        raise sso.SsoError("compte", "identifiant reserve")
     candidate = email_claim if USERNAME_RE.match(email_claim) else ""
     if not candidate or session.exec(select(Account).where(func.lower(Account.username) == candidate)).first():
         candidate = "dem-" + oid.replace("-", "")[:12].lower()

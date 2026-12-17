@@ -43,6 +43,7 @@ from ..auth import (
     create_access_token,
     decoder_jeton,
     duree_session_s,
+    est_nom_compte_reserve,
     generate_temp_password,
     get_current_account,
     hash_password,
@@ -117,6 +118,8 @@ class AccountCreate(BaseModel):
         v = (v or "").strip().lower()
         if not USERNAME_RE.match(v):
             raise ValueError("Identifiant invalide : 3 à 64 caractères, minuscules, chiffres et . _ - @")
+        if est_nom_compte_reserve(v):
+            raise ValueError("Identifiant réservé : ce nom est utilisé par le système")
         return v
 
     @field_validator("email")

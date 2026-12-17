@@ -33,6 +33,7 @@ from ..detentions import actifs_detenus_salarie
 from ..auth import (
     audit_actor,
     demandeur_dep,
+    est_nom_compte_reserve,
     generate_temp_password,
     hash_password,
     require_roles,
@@ -109,6 +110,8 @@ def _creer_compte_demandeur(
         username = f"sal-{user.matricule.strip().lower()}"
     if not username:
         raise HTTPException(422, "Le salarié doit avoir une adresse e-mail ou un matricule")
+    if est_nom_compte_reserve(username):
+        raise HTTPException(422, "Identifiant réservé : ce nom ne peut pas être utilisé pour un compte")
 
     if session.exec(select(Account).where(func.lower(Account.username) == username)).first():
         raise HTTPException(409, "Cet identifiant de connexion est déjà utilisé par un autre compte")
