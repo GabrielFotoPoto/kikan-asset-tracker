@@ -192,6 +192,9 @@ secrète qui renvoie vers la section **Migration** ci-dessous. Une installation 
 chiffré dans `./secrets`) ne démarre donc plus : suivez la migration avant de mettre à jour ; la clé en clair est conservée
 jusqu'à `supprimer-clair`. Un certificat absent ne bloque pas le démarrage et n'est pas créé à ce moment-là (il reste créé au
 premier scellement ou à l'écran Paramétrage). La règle s'applique aussi avec `KIKAN_ENV=development`.
+Pour une reprise après sinistre depuis une archive antérieure à la migration, la restauration ne réinstalle plus la clé en clair :
+extrayez `kikan-key.pem` de l'archive à la main (`age` puis `tar`, voir `docs/SAUVEGARDE.md`), lancez `chiffrer` avec la phrase
+de passe (section **Migration** ci-dessous), remettez les secrets dans `./secrets`, puis démarrez l'API.
 
 **Migration d'une installation existante** (clé en clair dans `/certs/kikan-key.pem`) : la clé et le certificat restent les mêmes et
 les PDF déjà scellés restent vérifiables. Faites d'abord une **sauvegarde vérifiée** du volume `kikan_certs` (clé en clair et certificat)
@@ -413,7 +416,8 @@ Ou procéder manuellement :
 |---|---|---|
 | **502 Bad Gateway** | le serveur web a gardé l'ancienne adresse de l'API après sa recréation | `docker compose restart web` (corrigé depuis la version qui résout l'adresse à chaque requête) |
 | L'API ne démarre pas, « clé de session » | `KIKAN_ENV=production` sans `KIKAN_SECRET_KEY` solide | renseigner une clé de 32 caractères minimum |
-| L'API redémarre en boucle, « secret de scellement absent » ou autre motif de scellement | secret de scellement Docker non migré, absent ou invalide, ou certificat d'une autre clé | suivre « Clé de scellement chiffrée (secrets Docker) » et sa **Migration** ci-dessus avant de mettre à jour ; voir `docker compose logs api` ; la clé en clair est conservée |
+| L'API redémarre en boucle, « secret de scellement absent » ou autre motif de scellement (le journal contient une trace Python `ErreurDemarrageScellement`, sans secret) | secret de scellement Docker non migré, absent, illisible ou invalide, ou certificat d'une autre clé | suivre « Clé de scellement chiffrée (secrets Docker) » et sa **Migration** ci-dessus avant de mettre à jour ; voir `docker compose logs api` ; la clé en clair est conservée |
+| Après restauration d'une archive antérieure à la migration, l'API refuse de démarrer | la sauvegarde ne réinstalle plus la clé en clair et l'API exige les secrets de scellement chiffrés | extraire `kikan-key.pem` de l'archive à la main (`age` puis `tar`), lancer `chiffrer` avec la phrase de passe (section **Migration**), remettre les fichiers dans `./secrets`, puis démarrer l'API (voir `docs/SAUVEGARDE.md`) |
 | **503** « Service momentanement surcharge », ou intégrations qui reçoivent `503` avec `Retry-After` | toutes les connexions à la base sont occupées depuis `KIKAN_DB_POOL_TIMEOUT` secondes (rafale d'appels d'API, imports ou PDF longs simultanés) ; le journal du conteneur API indique « Pool de connexions a la base epuise » | attendre et réessayer ; si cela se répète, augmenter `KIKAN_DB_POOL_SIZE` (par exemple 10) dans `.env` en gardant `POOL_SIZE + MAX_OVERFLOW + ANNEXE_POOL_SIZE` sous `max_connections` de PostgreSQL (100), puis `docker compose up -d api` (variables commentées dans `.env.example`) |
 | `POSTGRES_PASSWORD est requis` | `.env` absent ou incomplet | créer `.env` (étape 3) |
 | « Mot de passe oublié ? » n'apparaît pas | e-mails non configurés, ou `KIKAN_PUBLIC_URL` vide | Paramétrage > E-mails, et `.env` |

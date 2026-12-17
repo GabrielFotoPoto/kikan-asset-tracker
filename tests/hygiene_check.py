@@ -165,6 +165,12 @@ if (ROOT / "scripts/update.sh").is_file():
         env_p.chmod(0o600)
         (Path(tmpd) / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
         (Path(tmpd) / "docker-compose.ghcr.yml").write_text("services: {}\n", encoding="utf-8")
+        secrets_d = Path(tmpd) / "secrets"
+        secrets_d.mkdir()
+        cle_fictive = secrets_d / "kikan-sign-key.pem"
+        phrase_fictive = secrets_d / "kikan-sign-key-passphrase"
+        cle_fictive.write_text("-----BEGIN " + "ENCRYPTED PRIVATE KEY-----\nZZ-TEST\n", encoding="ascii")
+        phrase_fictive.write_text("ZZ-TEST-phrase-fictive\n", encoding="ascii")
         bin_d = Path(tmpd) / "bin"
         bin_d.mkdir()
         fake_docker = bin_d / "docker"
@@ -174,11 +180,44 @@ if (ROOT / "scripts/update.sh").is_file():
         fake_curl.write_text('#!/usr/bin/env bash\nv="$(cat "$(dirname "$0")/../faux_health_version.txt" 2>/dev/null || echo 0.6.0)"\n'
                              'echo "{\\"status\\":\\"ok\\",\\"version\\":\\"$v\\"}"\n', encoding="utf-8")
         fake_curl.chmod(0o755)
-        env_sim = {**os.environ, "PATH": f"{bin_d}:{os.environ.get('PATH', '')}"}
+        env_sim = {k: v for k, v in os.environ.items()
+                   if k not in ("KIKAN_SIGN_KEY_HOST_FILE", "KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE")}
+        env_sim["PATH"] = f"{bin_d}:{os.environ.get('PATH', '')}"
 
         def _run_upd(*args):
             return subprocess.run(["bash", str(Path(tmpd) / "scripts/update.sh"), *args], cwd=tmpd, env=env_sim, capture_output=True, text=True)
 
+        args_log = Path(tmpd) / "docker_args.log"
+        fake_docker.write_text('#!/usr/bin/env bash\necho "$*" >> "$(dirname "$0")/../docker_args.log"\nexit 0\n', encoding="utf-8")
+        secrets_d.rename(Path(tmpd) / "secrets.absents")
+        args_log.write_text("", encoding="utf-8")
+        r_sec = _run_upd("0.6.0", "--oui", "--sans-sauvegarde")
+        calls_sec = args_log.read_text(encoding="utf-8").splitlines()
+        show("update.sh : secrets de scellement absents refuses avant tout changement",
+             r_sec.returncode != 0 and "Migration" in r_sec.stderr and "docs/INSTALLATION.md" in r_sec.stderr
+             and not any(k in f" {c} " for c in calls_sec for k in (" pull ", " up ", " backup ", " run "))
+             and env_p.read_text(encoding="utf-8") == "POSTGRES_PASSWORD=test\nKIKAN_VERSION=0.5.0\n",
+             f"rc={r_sec.returncode} appels={calls_sec} err={r_sec.stderr.strip()[:120]}")
+        secrets_d.mkdir()
+        cle_fictive.write_text("ZZ-TEST-cle-non-chiffree\n", encoding="ascii")
+        phrase_fictive.write_text("ZZ-TEST-phrase-fictive\n", encoding="ascii")
+        args_log.write_text("", encoding="utf-8")
+        r_inv = _run_upd("0.6.0", "--oui", "--sans-sauvegarde")
+        calls_inv = args_log.read_text(encoding="utf-8").splitlines()
+        show("update.sh : cle de scellement invalide ou non chiffree refusee avant tout changement",
+             r_inv.returncode != 0 and "invalide ou non chiffree" in r_inv.stderr and "Migration" in r_inv.stderr
+             and not any(k in f" {c} " for c in calls_inv for k in (" pull ", " up ", " backup ", " run ")),
+             f"rc={r_inv.returncode} appels={calls_inv} err={r_inv.stderr.strip()[:120]}")
+        cle_fictive.write_text("-----BEGIN " + "ENCRYPTED PRIVATE KEY-----\nZZ-TEST\n", encoding="ascii")
+        phrase_fictive.write_text("\n", encoding="ascii")
+        args_log.write_text("", encoding="utf-8")
+        r_vide = _run_upd("0.6.0", "--oui", "--sans-sauvegarde")
+        calls_vide = args_log.read_text(encoding="utf-8").splitlines()
+        show("update.sh : phrase de passe vide refusee avant tout changement",
+             r_vide.returncode != 0 and "phrase de passe vide" in r_vide.stderr and "Migration" in r_vide.stderr
+             and not any(k in f" {c} " for c in calls_vide for k in (" pull ", " up ", " backup ", " run ")),
+             f"rc={r_vide.returncode} appels={calls_vide} err={r_vide.stderr.strip()[:120]}")
+        phrase_fictive.write_text("ZZ-TEST-phrase-fictive\n", encoding="ascii")
         r_bad = _run_upd("0.5.0/x", "--oui")
         show("update.sh : version invalide refusee", r_bad.returncode != 0 and "invalide" in r_bad.stderr, r_bad.stderr.strip())
         r_down = _run_upd("0.4.2", "--oui")

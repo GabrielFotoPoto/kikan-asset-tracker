@@ -57,6 +57,9 @@ $env:KIKAN_BACKUP_IDENTITY = $Identity
 docker compose @ComposeFiles --profile restore run --rm restore restore $Archive --identity /keys/identity.txt --force
 $rc = $LASTEXITCODE
 
+Write-Host "Rappel : l'API exige les secrets de scellement dans .\secrets (cle chiffree et phrase de passe)." -ForegroundColor Yellow
+Write-Host "Une archive anterieure a la migration ne les contient plus : extrayez kikan-key.pem de l'archive a la main, lancez chiffrer (docs/INSTALLATION.md, section Migration), remettez les secrets, puis redemarrez l'API." -ForegroundColor Yellow
+
 Write-Host "4/4 Redemarrage..."
 docker compose @ComposeFiles up -d
 if ($rc -ne 0) { throw "La restauration ou sa verification a echoue (voir ci-dessus). L'etat precedent est dans la sauvegarde de securite." }

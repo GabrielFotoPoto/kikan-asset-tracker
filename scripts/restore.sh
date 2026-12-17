@@ -50,6 +50,9 @@ echo "3/4 Restauration..."
 rc=0
 KIKAN_BACKUP_IDENTITY="$IDENTITY" "${COMPOSE[@]}" --profile restore run --rm restore restore "$ARCHIVE" --identity /keys/identity.txt --force || rc=$?
 
+echo "Rappel : l'API exige les secrets de scellement dans ./secrets (cle chiffree et phrase de passe)."
+echo "Une archive anterieure a la migration ne les contient plus : extrayez kikan-key.pem de l'archive a la main, lancez chiffrer (docs/INSTALLATION.md, section Migration), remettez les secrets, puis redemarrez l'API."
+
 echo "4/4 Redemarrage..."
 "${COMPOSE[@]}" up -d
 [ "$rc" -eq 0 ] || { echo "La restauration ou sa verification a echoue (voir ci-dessus). L'etat precedent est dans la sauvegarde de securite." >&2; exit 1; }

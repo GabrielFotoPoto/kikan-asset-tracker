@@ -131,9 +131,7 @@ def test_critere_1_secrets_valides_demarre_et_health_repond(main_mod, env_scelle
     assert not os.path.exists(signing.CERT_PATH)
 
 
-def test_critere_2_cle_absente_arrete_le_processus_avec_message_sans_secret(monkeypatch, env_scellement):
-    env_scellement["key"].chmod(0o600)
-    env_scellement["key"].unlink()
+def _lancer_uvicorn(env_scellement, *, env_sup=None, timeout=30):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -141,9 +139,20 @@ def test_critere_2_cle_absente_arrete_le_processus_avec_message_sans_secret(monk
            "KIKAN_SIGN_KEY_PATH": str(env_scellement["key"]),
            "KIKAN_SIGN_KEY_PASSPHRASE_FILE": str(env_scellement["passphrase"]),
            "KIKAN_SCHEDULER": "0", "KIKAN_UPDATE_CHECK": "false"}
+    env.pop("KIKAN_SECRET_KEY", None)
+    if env_sup:
+        env.update(env_sup)
     backend = Path(__file__).resolve().parents[1]
-    r = subprocess.run([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
-                        "--port", str(port)], cwd=str(backend), env=env, capture_output=True, text=True, timeout=30)
+    return subprocess.run([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
+                           "--port", str(port)], cwd=str(backend), env=env, capture_output=True, text=True,
+                          timeout=timeout)
+
+
+def test_critere_2_cle_absente_arrete_le_processus_avec_message_sans_secret(env_scellement):
+    env_scellement["key"].chmod(0o600)
+    env_scellement["key"].unlink()
+    r = _lancer_uvicorn(env_scellement, env_sup={"KIKAN_ENV": "production",
+                                                 "KIKAN_SECRET_KEY": "ZZ-TEST-session-key-0123456789abcdef"})
     sortie = (r.stdout or "") + (r.stderr or "")
     assert r.returncode != 0
     assert MESSAGE_CLE_ABSENTE in sortie
@@ -164,6 +173,9 @@ def _message_demarrage(main_mod):
     ("phrase_vide", "phrase de passe du scellement vide : voir docs/INSTALLATION.md"),
     ("phrase_absente", "phrase de passe du scellement absente : voir docs/INSTALLATION.md"),
     ("cle_non_chiffree", "cle de scellement non chiffree : voir docs/INSTALLATION.md"),
+    ("cle_corrompue", "cle de scellement illisible ou corrompue : voir docs/INSTALLATION.md"),
+    ("cle_illisible", "cle de scellement illisible (droits ou proprietaire) : voir docs/INSTALLATION.md"),
+    ("phrase_illisible", "phrase de passe du scellement illisible (droits ou proprietaire) : voir docs/INSTALLATION.md"),
 ])
 def test_critere_3_motif_fixe_distinct_et_aucune_ecriture(cas, attendu, main_mod, env_scellement, lifespan_isole, caplog):
     if cas == "phrase_fausse":
@@ -175,6 +187,17 @@ def test_critere_3_motif_fixe_distinct_et_aucune_ecriture(cas, attendu, main_mod
     elif cas == "phrase_absente":
         env_scellement["passphrase"].chmod(0o600)
         env_scellement["passphrase"].unlink()
+    elif cas == "cle_corrompue":
+        env_scellement["key"].chmod(0o600)
+        env_scellement["key"].write_bytes(b"ZZ-TEST-cle-corrompue")
+    elif cas == "cle_illisible":
+        env_scellement["key"].chmod(0o600)
+        env_scellement["key"].unlink()
+        env_scellement["key"].mkdir()
+    elif cas == "phrase_illisible":
+        env_scellement["passphrase"].chmod(0o600)
+        env_scellement["passphrase"].unlink()
+        env_scellement["passphrase"].mkdir()
     else:
         cle = serialization.load_pem_private_key(env_scellement["key"].read_bytes(), password=env_scellement["phrase_val"])
         env_scellement["key"].chmod(0o600)
@@ -183,6 +206,7 @@ def test_critere_3_motif_fixe_distinct_et_aucune_ecriture(cas, attendu, main_mod
     avant = _instantane(env_scellement["racine"])
     message = _message_demarrage(main_mod)
     assert message == attendu
+    assert lifespan_isole == []
     assert "kikan-sign-key" not in message and env_scellement["phrase_val"].decode() not in message
     assert "BEGIN" not in message and "ZZ-TEST-phrase-fausse-2026" not in message
     assert env_scellement["phrase_val"].decode() not in caplog.text and "ZZ-TEST-phrase-fausse-2026" not in caplog.text
@@ -199,6 +223,7 @@ def test_critere_4_certificat_d_une_autre_cle_refuse_sans_ecraser(main_mod, env_
     avant = cert_path.read_bytes()
     message = _message_demarrage(main_mod)
     assert message == MESSAGE_CERTIFICAT
+    assert lifespan_isole == []
     assert str(env_scellement["secrets"]) not in message and env_scellement["phrase_val"].decode() not in message
     assert cert_path.read_bytes() == avant
     assert sorted(p.name for p in certs.iterdir()) == ["kikan-cert.pem"]
@@ -252,8 +277,14 @@ def test_critere_6_outils_fonctionnent_et_import_main_sans_validation(tmp_path, 
     assert PHRASE_TEST.decode() not in (r.stdout or "") and "BEGIN" not in (r.stdout or "")
 
 
-def test_critere_7_secret_absent_refuse_aussi_en_developpement(main_mod, env_scellement, lifespan_isole, monkeypatch):
+def test_critere_7_secret_absent_refuse_en_developpement_reel(main_mod, env_scellement, lifespan_isole, monkeypatch):
     monkeypatch.setenv("KIKAN_ENV", "development")
     env_scellement["key"].chmod(0o600)
     env_scellement["key"].unlink()
     assert _message_demarrage(main_mod) == MESSAGE_CLE_ABSENTE
+    assert lifespan_isole == []
+    r = _lancer_uvicorn(env_scellement, env_sup={"KIKAN_ENV": "development"})
+    sortie = (r.stdout or "") + (r.stderr or "")
+    assert r.returncode != 0
+    assert MESSAGE_CLE_ABSENTE in sortie
+    assert str(env_scellement["secrets"]) not in sortie and "BEGIN" not in sortie
