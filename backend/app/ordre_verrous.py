@@ -35,6 +35,7 @@ le bas, jamais en sens inverse :
   7. lignes metier (Asset, Besoin, Ticket, Revue, Application, Setting...), chacune par identifiant croissant quand il y en a
      plusieurs. Les chemins qui prennent des actifs avant le compte d'un salarie (restitution, constat de non-restitution) tiennent
      d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie ;
+     l'export SIEM (`siem.py`) verrouille la ligne Setting `siem_derniere_seq` (rang 7) sans prendre aucun autre verrou ;
   8. verrou consultatif du journal d'audit chaine (`pg_advisory_xact_lock(4_100_841)`, `audit_chaine.VERROU_CHAINE`) : feuille
      stricte en fin de transaction (apres `session.flush()` des ecritures metier), utilise par le point d'ecriture unique
      `audit_chaine.ecrire_entree` et par `purge.purger_audit` (apres la suppression des lignes, pour ne pas bloquer le journal). Aucun verrou de rang 1 a 7 n'est jamais pris apres lui, et aucun

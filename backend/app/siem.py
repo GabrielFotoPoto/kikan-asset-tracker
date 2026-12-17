@@ -26,16 +26,16 @@ l'integrite (id, seq, hash, actor, action, target, status, ip, confirme_par) son
 Le champ libre `detail` n'est JAMAIS exporte (comme sur GET /v1/audit), ni aucun secret,
 mot de passe ou jeton.
 
-Resilience : l'envoi passe par une file memoire bornee et un fil dedie. Une panne ou une
-lenteur du SIEM ne bloque ni ne fait echouer l'ecriture du journal ni les requetes HTTP ;
-si la file est pleine, les evenements excedentaires sont abandonnes et signales (de facon
-plafonnee) dans les journaux applicatifs.
+Resilience : la base audit_log est la source de verite. Un fil dedie lit les rangs
+superieurs au curseur persistant (settings) par lots, les envoie dans l'ordre et
+n'avance le curseur qu'apres un envoi reussi (au moins une fois, doublons bornes a un
+lot apres une panne). Une panne ou une lenteur du SIEM ne bloque ni ne fait echouer
+l'ecriture du journal ni les requetes HTTP. UDP ne garantit pas la livraison.
 """
 from dataclasses import dataclass
 from datetime import datetime
 import logging
 import os
-import queue
 import socket
 import ssl
 import threading
@@ -59,6 +59,14 @@ ACTIONS_ALERTE = frozenset({
     "jeton_api_adresse_refusee",
 })
 _INTERVALLE_LOG_SEC = 60.0
+# Export rejouable : la table audit_log est la file persistante (le rang chaine_seq sert de cle).
+CLE_CURSEUR = "siem_derniere_seq"
+LOT_MAX = 100
+REJEU_PAUSE_SEC = 0.1
+ATTENTE_SEC = 0.5
+BACKOFF_MIN_SEC = 0.5
+BACKOFF_MAX_SEC = 5.0
+_VERROU_PROCESSUS = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -155,6 +163,32 @@ def charger_config() -> ConfigSiem:
     )
 
 
+def _moteur_db():
+    """Moteur SQLAlchemy de l'application (import differe pour eviter un cycle au chargement)."""
+    from .db import engine
+    return engine
+
+
+def _initialiser_curseur() -> None:
+    """Premiere activation : curseur = tete courante de la chaine (pas de rejeu de l'historique)."""
+    from sqlalchemy import func
+    from sqlalchemy.exc import IntegrityError
+    from sqlmodel import Session, select
+    from .models import AuditLog, Setting
+
+    with Session(_moteur_db()) as session:
+        # Verrou de ligne Setting (rang 7, ordre_verrous.py) : aucune autre ligne n'est verrouillee ici.
+        row = session.exec(select(Setting).where(Setting.key == CLE_CURSEUR).with_for_update()).first()
+        if row is not None:
+            return
+        tete = session.exec(select(func.max(AuditLog.chaine_seq))).one()
+        session.add(Setting(key=CLE_CURSEUR, value=str(int(tete or 0))))
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+
+
 def formater_rfc5424(entree: EntreeSiem, cfg: ConfigSiem) -> bytes:
     """Formate une entree d'audit minimisee en trame syslog RFC 5424 UTF-8 (jamais de champ `detail`)."""
     alerte = (entree.status is not None and entree.status >= 400) or entree.action in ACTIONS_ALERTE
@@ -227,20 +261,29 @@ def envoyer_trame(trame: bytes, cfg: ConfigSiem) -> None:
         sock.close()
 
 
+class _ErreurCurseur(Exception):
+    """Curseur SIEM illisible ou incoherent : l'export est suspendu sans remise a zero."""
+
+
+class _Interrompu(Exception):
+    """Arret demande pendant un lot : le curseur n'avance pas."""
+
+
 class ExpediteurSiem:
-    """File bornee non bloquante et fil d'envoi dedie pour l'export SIEM."""
+    """Export SIEM rejouable depuis audit_log, par lots ordonnes et curseur persistant."""
 
     def __init__(self, cfg: ConfigSiem | None = None):
         self._lock = threading.Lock()
         self._cfg = cfg if cfg is not None else charger_config()
-        self._queue: queue.Queue[EntreeSiem | None] = queue.Queue(maxsize=self._cfg.queue_max)
         self._worker: threading.Thread | None = None
         self._arret = threading.Event()
+        self._reveil = threading.Event()
         self._envoyes = 0
         self._abandonnes = 0
         self._echecs = 0
-        self._dernier_log_plein = 0.0
         self._dernier_log_echec = 0.0
+        self._backoff = 0.0
+        self._rejeu_restant = 0
 
     @property
     def config(self) -> ConfigSiem:
@@ -260,55 +303,114 @@ class ExpediteurSiem:
         motif = netguard.probleme_hote(self._cfg.hote)
         if motif:
             log.warning("Export SIEM : cible refusee par la politique reseau (%s)", motif)
+        try:
+            _initialiser_curseur()
+        except Exception as exc:  # noqa: BLE001 (le fil retentera ; ne bloque pas le demarrage)
+            log.warning("Export SIEM : initialisation du curseur impossible (%s)", type(exc).__name__)
         with self._lock:
             self._assurer_fil()
-        log.info("Export SIEM actif (protocole=%s, file_max=%d)", self._cfg.protocole, self._cfg.queue_max)
+        log.info("Export SIEM actif (protocole=%s, rejeu_max=%d)", self._cfg.protocole, self._cfg.queue_max)
 
     def arreter(self, delai_sec: float = 2.0) -> None:
         self._arret.set()
-        try:
-            self._queue.put_nowait(None)
-        except queue.Full:
-            pass
+        self._reveil.set()
         worker = self._worker
         if worker is not None and worker.is_alive():
             worker.join(timeout=delai_sec)
 
     def enfiler(self, entree: EntreeSiem) -> bool:
-        """Depose une entree dans la file bornee sans jamais bloquer ni lever d'exception."""
+        """Reveille le fil d'export sans jamais bloquer ni lever d'exception (la base fait foi)."""
         if not self._cfg.actif:
             return False
         with self._lock:
             self._assurer_fil()
-        try:
-            self._queue.put_nowait(entree)
-            return True
-        except queue.Full:
-            maintenant = time.monotonic()
+        self._reveil.set()
+        return True
+
+    def _pause_rejeu(self) -> None:
+        self._arret.wait(REJEU_PAUSE_SEC)
+
+    def _traiter_lot(self, limite: int) -> int:
+        """Envoie au plus `limite` rangs > curseur, dans l'ordre, puis avance le curseur (verrou de ligne)."""
+        from sqlalchemy import func
+        from sqlmodel import Session, col, select
+        from .models import AuditLog, Setting
+
+        with Session(_moteur_db()) as session:
+            # Verrou de ligne Setting (rang 7, ordre_verrous.py) tenu pendant l'envoi du lot ; aucun autre verrou.
+            row_curseur = session.exec(
+                select(Setting).where(Setting.key == CLE_CURSEUR).with_for_update()
+            ).first()
+            tete = int(session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0)
+            if row_curseur is None:
+                session.add(Setting(key=CLE_CURSEUR, value=str(tete)))
+                try:
+                    session.commit()
+                except Exception:  # noqa: BLE001 (course a la premiere initialisation : le tour suivant relit)
+                    session.rollback()
+                return 0
+            brut = (row_curseur.value or "").strip()
+            try:
+                curseur = int(brut)
+            except ValueError as exc:
+                raise _ErreurCurseur("curseur non entier") from exc
+            if curseur < 0 or curseur > tete:
+                raise _ErreurCurseur("curseur incoherent")
+            lignes = session.exec(
+                select(AuditLog).where(col(AuditLog.chaine_seq) > curseur)
+                .order_by(col(AuditLog.chaine_seq).asc()).limit(limite)
+            ).all()
+            if not lignes:
+                session.rollback()
+                return 0
+            premier = int(lignes[0].chaine_seq)
+            if premier > curseur + 1:
+                log.warning("Export SIEM : trou de sequence (%d..%d absent, purge ou reprise) avant le rang %d",
+                            curseur + 1, premier - 1, premier)
+            dernier = curseur
+            for ligne in lignes:
+                if self._arret.is_set():
+                    raise _Interrompu()
+                entree = EntreeSiem(
+                    id=ligne.id, ts=ligne.ts, actor=ligne.actor, action=ligne.action, target=ligne.target,
+                    status=ligne.status, ip=ligne.ip, confirme_par=ligne.confirme_par,
+                    chaine_seq=ligne.chaine_seq, chaine_empreinte=ligne.chaine_empreinte,
+                )
+                envoyer_trame(formater_rfc5424(entree, self._cfg), self._cfg)
+                dernier = int(ligne.chaine_seq)
+            if self._arret.is_set():
+                raise _Interrompu()
+            row_curseur.value = str(dernier)
+            session.add(row_curseur)
+            session.commit()
+            nb = len(lignes)
             with self._lock:
-                self._abandonnes += 1
-                total = self._abandonnes
-                signaler = (maintenant - self._dernier_log_plein) >= _INTERVALLE_LOG_SEC
-                if signaler:
-                    self._dernier_log_plein = maintenant
-            if signaler:
-                log.warning("Export SIEM : file pleine (%d), %d evenement(s) abandonne(s)",
-                            self._cfg.queue_max, total)
-            return False
+                self._envoyes += nb
+            return nb
 
     def _boucle(self) -> None:
-        while not self._arret.is_set() or not self._queue.empty():
-            try:
-                entree = self._queue.get(timeout=0.5)
-            except queue.Empty:
+        self._rejeu_restant = max(0, int(self._cfg.queue_max))
+        while not self._arret.is_set():
+            if not _VERROU_PROCESSUS.acquire(timeout=0.2):
                 continue
             try:
-                if entree is None:
-                    return
-                trame = formater_rfc5424(entree, self._cfg)
-                envoyer_trame(trame, self._cfg)
-                with self._lock:
-                    self._envoyes += 1
+                en_rejeu = self._rejeu_restant > 0
+                limite = min(LOT_MAX, self._rejeu_restant) if en_rejeu else LOT_MAX
+                envoyes = self._traiter_lot(limite)
+                self._backoff = 0.0
+                if en_rejeu:
+                    if envoyes > 0:
+                        self._rejeu_restant = max(0, self._rejeu_restant - envoyes)
+                    else:
+                        self._rejeu_restant = 0
+                if envoyes > 0:
+                    if en_rejeu or envoyes >= LOT_MAX:
+                        self._pause_rejeu()
+                elif not en_rejeu:
+                    self._reveil.wait(ATTENTE_SEC)
+                    self._reveil.clear()
+            except _Interrompu:
+                break
             except Exception as exc:  # noqa: BLE001 (une panne SIEM ne doit jamais arreter le fil)
                 maintenant = time.monotonic()
                 with self._lock:
@@ -318,17 +420,39 @@ class ExpediteurSiem:
                     if signaler:
                         self._dernier_log_echec = maintenant
                 if signaler:
-                    log.warning("Export SIEM : echec d'envoi (%s, protocole=%s, echecs=%d)",
+                    log.warning("Export SIEM : echec d'envoi ou de curseur (%s, protocole=%s, echecs=%d)",
                                 type(exc).__name__, self._cfg.protocole, total)
+                self._backoff = min(BACKOFF_MAX_SEC, self._backoff * 2 if self._backoff > 0 else BACKOFF_MIN_SEC)
+                self._arret.wait(self._backoff)
             finally:
-                self._queue.task_done()
+                _VERROU_PROCESSUS.release()
+
+    def _a_jour(self) -> bool:
+        from sqlalchemy import func
+        from sqlmodel import Session, select
+        from .models import AuditLog, Setting
+
+        try:
+            with Session(_moteur_db()) as session:
+                row = session.get(Setting, CLE_CURSEUR)
+                tete = int(session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0)
+                if row is None:
+                    return False
+                return int((row.value or "").strip()) >= tete
+        except Exception:  # noqa: BLE001 (base indisponible : pas encore a jour)
+            return False
 
     def vider(self, timeout_sec: float = 3.0) -> bool:
-        """Attend que la file en cours soit traitee (utile pour les tests)."""
+        """Attend que les rangs en attente soient envoyes (ou qu'une tentative en echec ait eu lieu)."""
+        if not self._cfg.actif:
+            return True
         limite = time.monotonic() + timeout_sec
-        while self._queue.unfinished_tasks > 0 and time.monotonic() < limite:
+        echecs0 = self._echecs
+        while time.monotonic() < limite:
+            if self._a_jour() or self._echecs > echecs0:
+                return True
             time.sleep(0.02)
-        return self._queue.unfinished_tasks == 0
+        return False
 
     def etat(self) -> dict:
         """Compteurs en lecture seule (jamais d'hote, de port ni de secret)."""

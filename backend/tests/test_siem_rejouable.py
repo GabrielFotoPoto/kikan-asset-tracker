@@ -1,0 +1,379 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Export SIEM rejouable : curseur persistant, rejeu par lots, erreurs, demarrage et un seul exportateur."""
+import os
+import re
+import shutil
+import tempfile
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+os.environ.setdefault("KIKAN_ENV", "development")
+
+import pytest
+from sqlalchemy import text
+from sqlmodel import Session, create_engine, select
+
+from app import siem
+from app.models import AuditLog, Setting
+
+
+_DOSSIERS = []
+
+
+def _moteur():
+    dossier = tempfile.mkdtemp(prefix="ZZ-TEST-siem-")
+    _DOSSIERS.append(dossier)
+    url = f"sqlite:///{Path(dossier).as_posix()}/siem.db"
+    moteur = create_engine(url, connect_args={"check_same_thread": False, "timeout": 10})
+    AuditLog.__table__.create(moteur)
+    Setting.__table__.create(moteur)
+    return moteur
+
+
+def _cfg(**champs):
+    base = {"actif": True, "hote": "127.0.0.1", "port": 514, "protocole": "udp", "timeout_sec": 1.0, "queue_max": 1000}
+    base.update(champs)
+    return siem.ConfigSiem(**base)
+
+
+def _ajouter(moteur, rangs, sans_rang=False):
+    with Session(moteur) as s:
+        for rang in rangs:
+            seq = None if sans_rang else rang
+            s.add(AuditLog(
+                ts=datetime(2026, 12, 2, 10, 0, 0), actor="acteur", action=f"evt_{rang}" if rang is not None else "historique",
+                status=200, chaine_seq=seq, chaine_empreinte=("ab" * 32) if seq is not None else None,
+            ))
+        s.commit()
+
+
+def _curseur(moteur):
+    with Session(moteur) as s:
+        row = s.get(Setting, siem.CLE_CURSEUR)
+        return None if row is None else row.value
+
+
+def _poser_curseur(moteur, valeur):
+    with Session(moteur) as s:
+        row = s.get(Setting, siem.CLE_CURSEUR)
+        if row is None:
+            s.add(Setting(key=siem.CLE_CURSEUR, value=valeur))
+        else:
+            row.value = valeur
+            s.add(row)
+        s.commit()
+
+
+def _attendre(predicat, timeout=8.0):
+    limite = time.monotonic() + timeout
+    while time.monotonic() < limite:
+        if predicat():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+@pytest.fixture(autouse=True)
+def _reglages_rapides(monkeypatch):
+    monkeypatch.setenv("KIKAN_ENV", "development")
+    monkeypatch.setenv("KIKAN_CONNECTEURS_RESEAU_PRIVE", "autoriser")
+    monkeypatch.setattr(siem, "REJEU_PAUSE_SEC", 0.0)
+    monkeypatch.setattr(siem, "ATTENTE_SEC", 0.02)
+    monkeypatch.setattr(siem, "BACKOFF_MIN_SEC", 0.01)
+    monkeypatch.setattr(siem, "BACKOFF_MAX_SEC", 0.02)
+    siem.recharger(siem.ConfigSiem(actif=False))
+    yield
+    siem.recharger(siem.ConfigSiem(actif=False))
+    for dossier in _DOSSIERS[:]:
+        shutil.rmtree(dossier, ignore_errors=True)
+    _DOSSIERS.clear()
+
+
+def _capture(monkeypatch, recus, trames=None):
+    def faux_envoyer(trame, _cfg):
+        texte = trame.decode("utf-8")
+        if trames is not None:
+            trames.append(texte)
+        m = re.search(r'seq="(\d+)"', texte)
+        recus.append(int(m.group(1)) if m else None)
+
+    monkeypatch.setattr(siem, "envoyer_trame", faux_envoyer)
+
+
+def test_debordement_puis_rejeu_sans_trou(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, range(1, 1501))
+    recus = []
+    _capture(monkeypatch, recus)
+    exp = siem.ExpediteurSiem(_cfg())
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "1500")
+        exp.arreter()
+        assert recus == list(range(1, 1501))
+        etat = exp.etat()
+        assert etat["envoyes"] == 1500
+        assert etat["abandonnes"] == 0
+    finally:
+        exp.arreter()
+
+
+def test_redemarrage_reprend_apres_le_curseur(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "2")
+    _ajouter(moteur, range(1, 6))
+    recus = []
+    _capture(monkeypatch, recus)
+    exp1 = siem.ExpediteurSiem(_cfg())
+    try:
+        exp1.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "5")
+        exp1.arreter()
+        assert recus == [3, 4, 5]
+        _ajouter(moteur, range(6, 9))
+        exp2 = siem.ExpediteurSiem(_cfg())
+        try:
+            exp2.demarrer()
+            assert _attendre(lambda: _curseur(moteur) == "8")
+            exp2.arreter()
+        finally:
+            exp2.arreter()
+        assert recus == [3, 4, 5, 6, 7, 8]
+    finally:
+        exp1.arreter()
+
+
+def test_collecteur_injoignable_sans_perte_ni_blocage(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, range(1, 4))
+    panne = [True]
+    recus = []
+
+    def faux_envoyer(trame, _cfg):
+        if panne[0]:
+            raise OSError("collecteur injoignable")
+        m = re.search(r'seq="(\d+)"', trame.decode("utf-8"))
+        recus.append(int(m.group(1)))
+
+    monkeypatch.setattr(siem, "envoyer_trame", faux_envoyer)
+    exp = siem.ExpediteurSiem(_cfg())
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: exp.etat()["echecs"] >= 1)
+        assert _curseur(moteur) == "0"
+        with Session(moteur) as s:
+            assert len(s.exec(select(AuditLog)).all()) == 3
+        t0 = time.monotonic()
+        assert exp.enfiler(siem.EntreeSiem(id=0, ts=datetime(2026, 12, 2, 10, 0, 0), actor="a", action="wake")) is True
+        assert (time.monotonic() - t0) < 0.2
+        panne[0] = False
+        assert _attendre(lambda: _curseur(moteur) == "3")
+        assert recus == [1, 2, 3]
+        assert exp.etat()["echecs"] >= 1
+    finally:
+        exp.arreter()
+
+
+def test_doublons_bornes_au_lot_apres_echec_avant_commit(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, range(1, 151))
+    recus = []
+    echec_fait = [False]
+
+    def faux_envoyer(trame, _cfg):
+        seq = int(re.search(r'seq="(\d+)"', trame.decode("utf-8")).group(1))
+        recus.append(seq)
+        if seq == 150 and not echec_fait[0]:
+            echec_fait[0] = True
+            raise OSError("coupure apres envoi")
+
+    monkeypatch.setattr(siem, "envoyer_trame", faux_envoyer)
+    exp = siem.ExpediteurSiem(_cfg())
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "150")
+        exp.arreter()
+        assert set(recus) == set(range(1, 151))
+        doublons = sorted(s for s in set(recus) if recus.count(s) > 1)
+        assert doublons == list(range(101, 151))
+        assert len(doublons) <= siem.LOT_MAX
+    finally:
+        exp.arreter()
+
+
+def test_rang_present_dans_chaque_trame_et_lignes_sans_rang_exclues(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, [1, 2])
+    _ajouter(moteur, [0], sans_rang=True)
+    recus, trames = [], []
+    _capture(monkeypatch, recus, trames)
+    exp = siem.ExpediteurSiem(_cfg())
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "2")
+        exp.arreter()
+        assert recus == [1, 2]
+        assert len(trames) == 2
+        for rang, trame in enumerate(trames, 1):
+            assert f'seq="{rang}"' in trame
+            assert re.search(rf"\bseq={rang}\b", trame)
+            assert "historique" not in trame
+    finally:
+        exp.arreter()
+
+
+def test_curseur_invalide_suspend_sans_remise_a_zero(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "pas-un-entier")
+    _ajouter(moteur, [1, 2])
+    recus = []
+    _capture(monkeypatch, recus)
+    exp = siem.ExpediteurSiem(_cfg())
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: exp.etat()["echecs"] >= 1)
+        assert _curseur(moteur) == "pas-un-entier"
+        assert recus == []
+        assert exp._worker is not None and exp._worker.is_alive()
+    finally:
+        exp.arreter()
+
+
+def test_echec_ecriture_curseur_rejoue_le_lot_sans_trou(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, [1, 2])
+    with moteur.begin() as conn:
+        conn.execute(text(
+            "CREATE TRIGGER refus_curseur BEFORE UPDATE ON settings "
+            "BEGIN SELECT RAISE(ABORT, 'refus test'); END"
+        ))
+    recus = []
+    _capture(monkeypatch, recus)
+    exp = siem.ExpediteurSiem(_cfg())
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: exp.etat()["echecs"] >= 1)
+        assert _curseur(moteur) == "0"
+        assert set(recus) == {1, 2}
+        with moteur.begin() as conn:
+            conn.execute(text("DROP TRIGGER refus_curseur"))
+        assert _attendre(lambda: _curseur(moteur) == "2")
+        exp.arreter()
+        assert len(recus) <= 2 + siem.LOT_MAX
+        assert set(recus) == {1, 2}
+    finally:
+        exp.arreter()
+
+
+def test_premier_demarrage_curseur_a_la_tete_sans_rejeu_historique(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _ajouter(moteur, [1, 2, 3])
+    recus = []
+    _capture(monkeypatch, recus)
+    exp = siem.ExpediteurSiem(_cfg())
+    try:
+        exp.demarrer()
+        assert _curseur(moteur) == "3"
+        _ajouter(moteur, [4])
+        assert exp.enfiler(siem.EntreeSiem(id=0, ts=datetime(2026, 12, 2, 10, 0, 0), actor="a", action="wake")) is True
+        assert _attendre(lambda: _curseur(moteur) == "4")
+        exp.arreter()
+        assert recus == [4]
+    finally:
+        exp.arreter()
+
+
+def test_rejeu_demarrage_borne_a_queue_max(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, range(1, 1501))
+    recus = []
+    _capture(monkeypatch, recus)
+    exp = siem.ExpediteurSiem(_cfg(queue_max=1000))
+    bloque = threading.Event()
+    liberer = threading.Event()
+    appels = {"n": 0}
+
+    def pause_fake():
+        appels["n"] += 1
+        if appels["n"] == 10:
+            bloque.set()
+            assert liberer.wait(5.0)
+
+    exp._pause_rejeu = pause_fake
+    try:
+        exp.demarrer()
+        assert bloque.wait(5.0)
+        assert _curseur(moteur) == "1000"
+        assert recus == list(range(1, 1001))
+        with Session(moteur) as s:
+            assert len(s.exec(select(AuditLog)).all()) == 1500
+        liberer.set()
+        assert _attendre(lambda: _curseur(moteur) == "1500")
+        exp.arreter()
+        assert recus == list(range(1, 1501))
+    finally:
+        liberer.set()
+        exp.arreter()
+
+
+def test_deux_exportateurs_un_seul_envoie_chaque_rang(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, range(1, 301))
+    recus = []
+    verrou = threading.Lock()
+
+    def faux_envoyer(trame, _cfg):
+        seq = int(re.search(r'seq="(\d+)"', trame.decode("utf-8")).group(1))
+        time.sleep(0.001)
+        with verrou:
+            recus.append(seq)
+
+    monkeypatch.setattr(siem, "envoyer_trame", faux_envoyer)
+    exp1 = siem.ExpediteurSiem(_cfg())
+    exp2 = siem.ExpediteurSiem(_cfg())
+    try:
+        exp1.demarrer()
+        exp2.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "300")
+        exp1.arreter()
+        exp2.arreter()
+        assert sorted(recus) == list(range(1, 301))
+        assert len(recus) == 300
+    finally:
+        exp1.arreter()
+        exp2.arreter()
