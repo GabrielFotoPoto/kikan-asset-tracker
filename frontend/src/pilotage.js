@@ -106,6 +106,9 @@ export const etatSauvegarde = (s) => (s?.alerte
   ? { libelle: t("accueil.pilotage.sauvegarde_verifier"), ton: "danger" }
   : { libelle: t("accueil.pilotage.sauvegarde_a_jour"), ton: "ok" });
 
+// Avertissement de la sauvegarde (hors alerte de retard ou d'echec) : une ancienne cle de scellement en clair reste dans /certs.
+export const avertissementSauvegarde = (s) => (s?.avertissement === "cle_en_clair" ? "cle_en_clair" : null);
+
 // ---- Stockage ----
 
 export const EMPLACEMENTS = {

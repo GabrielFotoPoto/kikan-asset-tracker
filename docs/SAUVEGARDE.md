@@ -23,9 +23,25 @@ et les fichiers de secret Docker de la clé de scellement (`secrets/kikan-sign-k
 à sauvegarder séparément en lieu sûr (coffre ou gestionnaire de secrets). Les archives antérieures à la migration de la clé contiennent
 encore l'ancienne clé en clair, protégée par le chiffrement `age` de l'archive : les laisser sortir par rotation selon la durée de conservation.
 
-**Clé en clair oubliée après migration** : tant que `/certs/kikan-key.pem` n'a pas été supprimée par l'étape explicite `supprimer-clair`,
-la sauvegarde copie ce fichier dans le volume `kikan_certs` et donc dans chaque nouvelle archive (chiffrée `age`). L'état du scellement
-(écran Paramétrage) signale sa présence : lancez `supprimer-clair` avant de faire une sauvegarde (procédure dans `docs/INSTALLATION.md`).
+**Clé en clair oubliée après migration** : l'ancien fichier `/certs/kikan-key.pem` (clé de scellement non chiffrée d'avant la migration)
+**n'est plus jamais archivé** : la sauvegarde l'exclut de l'archive et du manifeste (le certificat et la chaîne sont conservés) et ne la
+supprime pas (le volume est monté en lecture seule). Tant qu'elle reste sur le serveur, la sauvegarde se termine par un **avertissement
+sans secret** : dans le journal de la commande, dans l'état de la sauvegarde (`kikan_backupstatus`), dans la vue *Sauvegarde* de la page
+*Stockage et sauvegarde* et sous forme d'alerte sur le tableau de bord (voir l'écran Paramétrage > État du scellement, qui signale aussi le
+fichier). Lancez l'étape explicite `supprimer-clair` (procédure dans `docs/INSTALLATION.md`) : l'avertissement disparaît à la sauvegarde suivante.
+
+**Anciennes archives qui contiennent déjà la clé en clair** (faites avant cette correction) : Kikan ne les purge pas automatiquement.
+Elles sortent par la rotation (`KIKAN_BACKUP_KEEP_DAYS` et `KIKAN_BACKUP_KEEP_MONTHS`, la première sauvegarde de chaque mois étant gardée
+jusqu'à 12 mois par défaut) ; pour les retirer plus tôt, à la main et après avoir vérifié qu'une sauvegarde récente existe :
+
+1. lister le contenu d'une archive sans la restaurer : `age -d -i identity.txt kikan-AAAAMMJJ-HHMMSS.tar.gz.age | tar tzf - | grep kikan-key.pem` ;
+2. si la ligne apparaît, supprimer l'archive **et** son fichier `.sha256` sur le dossier ou le partage de sauvegarde ;
+3. faire de même pour les copies hors site, et considérer la clé comme exposée si une archive a quitté l'organisation : renouveler le
+   certificat de scellement (rotation de clé, `docs/INSTALLATION.md`).
+
+À la **restauration** d'une telle archive, `kikan-key.pem` n'est **pas** réinstallée dans `/certs` : un avertissement l'indique. Le
+scellement reprend avec la clé chiffrée fournie en secret Docker ; si vous n'avez plus ce secret et que l'archive est la seule copie de la
+clé, extrayez-la à la main avec `age` et `tar`, chiffrez-la avec `python -m app.cle_scellement chiffrer`, puis détruisez la copie en clair.
 
 ## Principe de sécurité : le chiffrement par clé publique
 

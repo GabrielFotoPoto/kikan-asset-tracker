@@ -45,6 +45,7 @@ import { etatAccueil, normaliserAccueil, pourcentageAnneau, texteTroncatureDepar
 import { formaterDate, formaterDateLongue } from "../format.js";
 import { t } from "../i18n.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
+import { avertissementSauvegarde } from "../pilotage.js";
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -282,6 +283,12 @@ export default function Dashboard() {
         <div className="card" role="alert">
           <strong>{t("accueil.dashboard.sauvegarde_verifier")}</strong>{" "}
           {backup.configure ? (backup.dernier_echec ? t("accueil.dashboard.sauvegarde_echec") : t("accueil.dashboard.sauvegarde_age", { age: backup.age_heures })) : t("accueil.dashboard.sauvegarde_aucune")}{" "}
+          <Link className="lien-texte" to="/stockage?vue=sauvegarde">{t("accueil.dashboard.voir_detail")}</Link>
+        </div>
+      )}
+      {avertissementSauvegarde(backup) && (
+        <div className="card" role="alert">
+          <strong>{t("accueil.dashboard.sauvegarde_cle_en_clair")}</strong>{" "}
           <Link className="lien-texte" to="/stockage?vue=sauvegarde">{t("accueil.dashboard.voir_detail")}</Link>
         </div>
       )}

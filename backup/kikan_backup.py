@@ -47,10 +47,24 @@ VERSION = 1
 NAME_RE = re.compile(r"^kikan-(\d{8})-(\d{6})\.tar\.gz\.age$")
 RECIPIENT_RE = re.compile(r"^age1[0-9a-z]{50,}$")
 KIKAN_UID = 10001
+# Ancienne cle de scellement EN CLAIR d'avant l'issue #163 (meme nom que backend/app/signing.py etat_secret) : jamais
+# archivee ni inscrite au manifeste, jamais reinstallee a la restauration ; la sauvegarde ne la supprime pas (volume en lecture seule).
+LEGACY_KEY = "kikan-key.pem"
+LEGACY_KEY_ARC = f"certs/{LEGACY_KEY}"
+WARNING_LEGACY_KEY = "cle_en_clair"
 
 
 def env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
+
+
+def legacy_key_present() -> bool:
+    return os.path.lexists(roots()["certs"] / LEGACY_KEY)
+
+
+def keep_in_archive(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
+    """Filtre de tarfile : retire l'ancienne cle de scellement en clair, garde le reste (certificat, chaine, etc.)."""
+    return None if info.name == LEGACY_KEY_ARC else info
 
 
 def roots() -> dict:
@@ -302,8 +316,9 @@ def build_manifest(work: Path, sources: list[tuple[str, Path]], pg_version: str)
     for arc, path in sources:
         if path.is_dir():
             for p in sorted(path.rglob("*")):
-                if p.is_file() and not p.is_symlink():
-                    files[f"{arc}/{p.relative_to(path).as_posix()}"] = {"sha256": file_sha256(p), "taille": p.stat().st_size}
+                key = f"{arc}/{p.relative_to(path).as_posix()}"
+                if p.is_file() and not p.is_symlink() and key != LEGACY_KEY_ARC:
+                    files[key] = {"sha256": file_sha256(p), "taille": p.stat().st_size}
         elif path.is_file():
             files[arc] = {"sha256": file_sha256(path), "taille": path.stat().st_size}
     return {"format": VERSION, "cree_le": now_utc().isoformat(timespec="seconds"), "postgresql": pg_version, "fichiers": files}
@@ -311,6 +326,7 @@ def build_manifest(work: Path, sources: list[tuple[str, Path]], pg_version: str)
 
 def cmd_backup(args) -> int:
     started = time.time()
+    warning = None
     recipient = env("KIKAN_BACKUP_RECIPIENT")
     try:
         if not RECIPIENT_RE.match(recipient):
@@ -337,13 +353,17 @@ def cmd_backup(args) -> int:
             env_file = Path(env("KIKAN_BACKUP_ENV_FILE", "/config/.env"))
             if env_file.is_file():
                 sources.append(("env", env_file))
+            if legacy_key_present():
+                warning = WARNING_LEGACY_KEY
+                say(f"AVERTISSEMENT : une ancienne cle de scellement en clair ({LEGACY_KEY}) est encore dans le dossier des certificats. "
+                    "Elle n'est PAS incluse dans cette sauvegarde ; lancez 'python -m app.cle_scellement supprimer-clair' (docs/SAUVEGARDE.md).")
             manifest = build_manifest(work, sources, version)
             manifest_path = work / "manifest.json"
             manifest_path.write_text(json.dumps(manifest, indent=1))
             plain = work / "kikan.tar.gz"
             with tarfile.open(plain, "w:gz") as tar:
                 for arc, path in sources:
-                    tar.add(path, arcname=arc, recursive=True)
+                    tar.add(path, arcname=arc, recursive=True, filter=keep_in_archive)
                 tar.add(manifest_path, arcname="manifest.json")
 
             say("3/5 Chiffrement (age)...")
@@ -374,7 +394,7 @@ def cmd_backup(args) -> int:
         kept = len(archives) - len(removed)
         write_status({"dernier_succes": now_utc().isoformat(timespec="seconds"), "fichier": name, "taille": size, "conserves": kept,
                       "supprimees": len(removed), "destination": dest.describe(), "duree_s": int(time.time() - started),
-                      "dernier_echec": None, "message": None, "retention": f"{keep_days} jours + 1 par mois sur {keep_months} mois"})
+                      "dernier_echec": None, "message": None, "avertissement": warning, "retention": f"{keep_days} jours + 1 par mois sur {keep_months} mois"})
         say(f"Sauvegarde terminee : {name} ({size // 1024} Kio), {kept} sauvegarde(s) conservee(s), {len(removed)} supprimee(s).")
         return 0
     except BackupError as exc:
@@ -454,6 +474,11 @@ def cmd_restore(args) -> int:
                 tar.extractall(extract, filter="data")
             manifest = verify_manifest(extract)
             say(f"    sauvegarde du {manifest['cree_le']} (PostgreSQL {manifest['postgresql']}), {len(manifest['fichiers'])} fichier(s) conforme(s)")
+            legacy = extract / LEGACY_KEY_ARC
+            if legacy.is_file() or legacy.is_symlink():  # archive d'avant l'issue #163 : la cle en clair ne revient jamais dans /certs
+                legacy.unlink()
+                say(f"AVERTISSEMENT : cette archive contient une ancienne cle de scellement en clair ({LEGACY_KEY}) : elle n'est PAS reinstallee. "
+                    "Fournissez la cle chiffree en secret Docker ou lisez docs/SAUVEGARDE.md avant toute reprise du scellement.")
 
             say("3/5 Controle de la destination...")
             targets = roots()

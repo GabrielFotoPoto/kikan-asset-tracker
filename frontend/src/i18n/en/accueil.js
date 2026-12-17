@@ -115,6 +115,7 @@ export default {
   "accueil.dashboard.sauvegarde_echec": "The last attempt failed.",
   "accueil.dashboard.sauvegarde_age": "The last successful backup was {age} h ago.",
   "accueil.dashboard.sauvegarde_aucune": "No backup recorded.",
+  "accueil.dashboard.sauvegarde_cle_en_clair": "An old plaintext sealing key is still in the certificates folder: it is not included in backups, delete it.",
   "accueil.dashboard.voir_detail": "View details",
   "accueil.dashboard.maj_disponible": "New version available: v{version}",
   "accueil.dashboard.maj_installee": " (installed version: v{version})",
