@@ -46,14 +46,13 @@ from sqlmodel import Session, select
 
 from . import appsettings, netguard
 from .audit import audit
-from .auth import IS_PROD, audit_actor, hash_password
+from .auth import IS_PROD, audit_actor, est_nom_compte_reserve, hash_password, valider_nom_compte
 from .models import Account, EmployeeStatus, PasswordResetToken, Role, User
 
 log = logging.getLogger("kikan.ldap")
 
 ATTRIBUTS_AUTORISES = ("mail", "userPrincipalName", "sAMAccountName")
 TLS_MODES = ("ldaps", "starttls")
-USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._@-]{2,63}$")
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 KEY_ACTIF = "ldap_actif"
@@ -485,9 +484,14 @@ def resolve_ldap_account(session: Session, ident: LdapIdentity) -> Account | Non
 
     # Creation d'un nouveau compte demandeur LDAP
     preferred = (ident.email or ident.upn or ident.sam or "").strip().lower()
-    candidate = preferred if USERNAME_RE.match(preferred) else ""
+    if est_nom_compte_reserve(preferred):
+        return None
+    try:
+        candidate = valider_nom_compte(preferred)
+    except ValueError:
+        candidate = ""
     if not candidate or session.exec(select(Account).where(func.lower(Account.username) == candidate)).first():
-        candidate = "ldap-" + hashlib.sha256(ident.external_uid.encode("utf-8")).hexdigest()[:12]
+        candidate = valider_nom_compte("ldap-" + hashlib.sha256(ident.external_uid.encode("utf-8")).hexdigest()[:12])
 
     account = Account(
         username=candidate,

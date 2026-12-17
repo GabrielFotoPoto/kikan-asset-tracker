@@ -36,6 +36,7 @@ from ..auth import (
     generate_temp_password,
     hash_password,
     require_roles,
+    valider_nom_compte,
 )
 from ..db import engine_annexe, get_session
 from ..models import Account, Asset, AssetStatus, Assignment, AssignmentAsset, EmployeeStatus, PasswordResetToken, Role, User
@@ -109,6 +110,10 @@ def _creer_compte_demandeur(
         username = f"sal-{user.matricule.strip().lower()}"
     if not username:
         raise HTTPException(422, "Le salarié doit avoir une adresse e-mail ou un matricule")
+    try:
+        username = valider_nom_compte(username)
+    except ValueError as exc:
+        raise HTTPException(422, "Identifiant invalide ou réservé : ce nom ne peut pas être utilisé pour un compte") from exc
 
     if session.exec(select(Account).where(func.lower(Account.username) == username)).first():
         raise HTTPException(409, "Cet identifiant de connexion est déjà utilisé par un autre compte")
