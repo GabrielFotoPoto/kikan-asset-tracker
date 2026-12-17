@@ -35,6 +35,7 @@ from ..audit import audit
 from ..i18n import tr
 from ..langue import langue_instance
 from ..auth import (
+    USERNAME_RE,
     acteur_saisi,
     audit_actor,
     check_password_policy,
@@ -43,7 +44,7 @@ from ..auth import (
     create_access_token,
     decoder_jeton,
     duree_session_s,
-    est_nom_compte_reserve,
+    valider_nom_compte,
     generate_temp_password,
     get_current_account,
     hash_password,
@@ -83,7 +84,6 @@ class TokenResponse(BaseModel):
     must_change_password: bool = False
 
 
-USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._@-]{2,63}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -115,12 +115,7 @@ class AccountCreate(BaseModel):
     @field_validator("username")
     @classmethod
     def _username(cls, v: str) -> str:
-        v = (v or "").strip().lower()
-        if not USERNAME_RE.match(v):
-            raise ValueError("Identifiant invalide : 3 à 64 caractères, minuscules, chiffres et . _ - @")
-        if est_nom_compte_reserve(v):
-            raise ValueError("Identifiant réservé : ce nom est utilisé par le système")
-        return v
+        return valider_nom_compte(v)
 
     @field_validator("email")
     @classmethod

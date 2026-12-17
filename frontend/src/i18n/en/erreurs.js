@@ -337,6 +337,7 @@ export default {
   "erreurs.code.portail_salarie_non_actif": "The employee is not active",
   "erreurs.code.portail_salarie_deja_compte": "This employee already has an account",
   "erreurs.code.portail_email_ou_matricule_requis": "The employee must have an email address or an employee ID",
+  "erreurs.code.portail_identifiant_invalide_ou_reserve": "Invalid or reserved username: this name cannot be used for an account",
   "erreurs.code.portail_identifiant_deja_utilise": "This username is already used by another account",
   "erreurs.code.portail_mode_provisionnement_invalide": "Invalid provisioning mode (mot_de_passe or lien)",
   "erreurs.code.portail_envoi_lien_impossible": "Unable to send link: check the employee's email, SMTP settings and KIKAN_PUBLIC_URL",
