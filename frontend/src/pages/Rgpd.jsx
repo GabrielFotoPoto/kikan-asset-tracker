@@ -20,7 +20,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
-import { formaterDate } from "../format.js";
+import { formaterDate, formaterDateHeure } from "../format.js";
 import { Feedback } from "../components/Notifications.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
@@ -43,13 +43,16 @@ export default function Rgpd() {
   });
   const [etat, setEtat] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [etatPurge, setEtatPurge] = useState(null);
   const [docs, setDocs] = useState([]);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
 
   const load = async () => {
-    const [r, e, d] = await Promise.all([api.get("/rgpd/retention"), api.get("/rgpd/etat"), api.get("/rgpd/documents")]);
-    setReg(r); setEtat(e); setDocs(d.documents);
+    const [r, e, d, p] = await Promise.all([
+      api.get("/rgpd/retention"), api.get("/rgpd/etat"), api.get("/rgpd/documents"), api.get("/rgpd/purge-audit/etat"),
+    ]);
+    setReg(r); setEtat(e); setDocs(d.documents); setEtatPurge(p);
   };
   useEffect(() => { if (writable) load().catch((e) => setErr(errorText(e))); }, [writable]);
 
@@ -175,6 +178,28 @@ export default function Rgpd() {
   const aTraiter = aTraiterRgpd(etat, echus);
   const champ = (cle, defaut) => ({ value: reg[cle] ?? defaut, onChange: (e) => setReg({ ...reg, [cle]: e.target.value }) });
   const echu = (d) => <span className="k-badges"><span className="chiffres">{d.echeance}</span>{d.echu && <BadgeStatut ton="danger">{t("exploitation.rgpd.badge_echu")}</BadgeStatut>}</span>;
+  const libelleModePurge = (mode) => ({
+    manuelle: t("exploitation.rgpd.purge_mode_manuelle"),
+    planifiee: t("exploitation.rgpd.purge_mode_planifiee"),
+  }[mode] || mode);
+  const libelleIssuePurge = (issue) => ({
+    ok: t("exploitation.rgpd.purge_issue_ok"),
+    limitee: t("exploitation.rgpd.purge_issue_limitee"),
+    suspendue: t("exploitation.rgpd.purge_issue_suspendue"),
+    refusee: t("exploitation.rgpd.purge_issue_refusee"),
+    illimitee: t("exploitation.rgpd.purge_issue_illimitee"),
+  }[issue] || issue);
+  const libelleMotifPurge = (motif) => ({
+    garde_syslog: t("exploitation.rgpd.purge_motif_garde_syslog"),
+    ligne_sans_rang: t("exploitation.rgpd.purge_motif_ligne_sans_rang"),
+    retention_illimitee: t("exploitation.rgpd.purge_motif_retention_illimitee"),
+    refusee: t("exploitation.rgpd.purge_motif_refusee"),
+  }[motif] || t("exploitation.rgpd.purge_motif_refusee"));
+  const texteProchainePurge = !etatPurge ? null : etatPurge.prochaine_execution
+    ? t("exploitation.rgpd.purge_etat_prochaine", { date: formaterDateHeure(etatPurge.prochaine_execution) })
+    : etatPurge.planification_active
+      ? t("exploitation.rgpd.purge_etat_prochaine_illimitee")
+      : t("exploitation.rgpd.purge_etat_prochaine_desactivee");
 
   return (
     <div>
@@ -219,6 +244,32 @@ export default function Rgpd() {
             <Bouton variante="principal" type="submit" raccourci={t("exploitation.rgpd.raccourci_enregistrer")}>{t("commun.enregistrer")}</Bouton>
           </div>
         </form>
+      </section>
+
+      <section className="card" aria-labelledby="titre-rgpd-purge-audit-etat">
+        <h2 id="titre-rgpd-purge-audit-etat">{t("exploitation.rgpd.purge_etat_titre")}</h2>
+        {etatPurge && (
+          <>
+            {etatPurge.derniere_execution ? (
+              <p>
+                {t("exploitation.rgpd.purge_etat_derniere", {
+                  date: formaterDateHeure(etatPurge.derniere_execution.date),
+                  mode: libelleModePurge(etatPurge.derniere_execution.mode),
+                  lignes: tn("exploitation.rgpd.purge_lignes", etatPurge.derniere_execution.lignes_purgees),
+                  issue: libelleIssuePurge(etatPurge.derniere_execution.issue),
+                })}
+              </p>
+            ) : <p className="muted">{t("exploitation.rgpd.purge_etat_aucune")}</p>}
+            {etatPurge.derniere_execution?.motif && (
+              <p className="muted">
+                {t("exploitation.rgpd.purge_etat_motif", {
+                  motif: libelleMotifPurge(etatPurge.derniere_execution.motif),
+                })}
+              </p>
+            )}
+            <p className="muted">{texteProchainePurge}</p>
+          </>
+        )}
       </section>
 
       <section className="card" aria-labelledby="titre-rgpd-purge">

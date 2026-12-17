@@ -115,7 +115,7 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
@@ -187,6 +187,8 @@ for name, tok in (("lecture", lect), ("rh", rh)):
     for method, path in (("GET", "/webhooks/etat"), ("POST", "/webhooks/test")):
         s, _, _ = call(method, path, None, tok)
         show(f"{name}: {method} {path} -> 404", s == 404, f"HTTP {s}")
+    s, _, _ = call("GET", "/rgpd/purge-audit/etat", None, tok)
+    show(f"{name}: GET /rgpd/purge-audit/etat -> 404", s == 404, f"HTTP {s}")
 s, _, _ = call("POST", "/users", {"nom": "T", "prenom": "T"}, lect)
 show("lecture: POST /users -> 403", s == 403, f"HTTP {s}")
 s, _, _ = call("POST", "/lifecycle/restituer", {"user_id": 1, "consent": True}, lect)

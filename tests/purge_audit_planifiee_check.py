@@ -17,6 +17,7 @@
 
 """Purge planifiee du journal d'audit (L3) sur PostgreSQL reel : acteur systeme, verrou partage avec la purge
 manuelle, retention illimitee sans purge. Base temporaire dediee, supprimee a la fin. ASCII uniquement."""
+import json
 import os
 import secrets
 import sys
@@ -72,6 +73,10 @@ try:
         for i in range(8):
             audit_chaine.ecrire_entree(s, "admin", f"evt_{i + 1}", ts=vieux + timedelta(seconds=i))
         s.commit()
+        etat_avant = purge.etat_purge_audit(s, now=due)
+        show("etat : prochaine execution aujourd'hui 03:00 locale tant que le marqueur du jour est absent",
+             etat_avant["prochaine_execution"] == "2026-12-02T02:00:00" and etat_avant["derniere_execution"] is None,
+             etat_avant)
 
     with depot_verrou.verrou_unique(purge.VERROU_PURGE_AUDIT) as pris:
         show("verrou de purge pris pour simuler une execution concurrente", pris)
@@ -97,6 +102,16 @@ try:
              [t.actor for t in traces])
         show("chaine ok apres la purge planifiee", audit_chaine.verifier_chaine(s)["statut"] == "ok")
         show("deuxieme passage le meme jour sans effet", purge.purger_audit_planifie(s, now=due) is None)
+        etat = purge.etat_purge_audit(s, now=due)
+        show("etat : derniere execution planifiee, 8 lignes, prochaine execution 03:00 locale",
+             etat == {
+                 "planification_active": True, "retention_audit_mois": 6,
+                 "derniere_execution": {"date": due.isoformat(timespec="seconds"), "mode": "planifiee",
+                                        "lignes_purgees": 8, "issue": "ok", "motif": None},
+                 "prochaine_execution": "2026-12-03T02:00:00",
+             }, etat)
+        show("etat : aucune donnee personnelle ni acteur",
+             "systeme" not in str(etat) and "admin" not in str(etat), etat)
 
     with Session(engine) as s:
         appsettings.put(s, purge.AUDIT_RETENTION_KEY, "0")
@@ -107,6 +122,29 @@ try:
         apres = len(s.exec(select(AuditLog)).all())
         show("retention 0 : aucune purge, motif retention_illimitee",
              res0 == {"executee": False, "motif": "retention_illimitee"} and apres == avant, res0)
+        etat0 = purge.etat_purge_audit(s, now=due)
+        show("etat : derniere execution planifiee sans effet (retention illimitee)",
+             etat0["derniere_execution"] == {"date": due.isoformat(timespec="seconds"), "mode": "planifiee",
+                                             "lignes_purgees": 0, "issue": "illimitee",
+                                             "motif": "retention_illimitee"}
+             and etat0["prochaine_execution"] is None, etat0)
+        appsettings.put(s, purge.CLE_DERNIERE_EXECUTION, json.dumps({
+            "date": "2026-12-02T03:00:00 texte libre", "mode": "planifiee", "lignes_purgees": 4,
+            "issue": "ok", "motif": None,
+        }))
+        s.commit()
+        etat_date = purge.etat_purge_audit(s, now=due)
+        show("etat PG : date corrompue neutralisee sans exposer de texte libre",
+             etat_date["derniere_execution"] is None and "texte libre" not in json.dumps(etat_date), etat_date)
+        appsettings.put(s, purge.CLE_DERNIERE_EXECUTION, json.dumps({
+            "date": due.isoformat(timespec="seconds"), "mode": "planifiee", "lignes_purgees": 4,
+            "issue": "ok", "motif": ["garde_syslog"],
+        }))
+        s.commit()
+        etat_motif = purge.etat_purge_audit(s, now=due)
+        show("etat PG : motif liste neutralise a None sans 500",
+             etat_motif["derniere_execution"] is not None and etat_motif["derniere_execution"]["motif"] is None,
+             etat_motif)
 finally:
     if engine is not None:
         engine.dispose()

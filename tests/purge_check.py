@@ -352,6 +352,13 @@ try:
         show(f"{rlabel} : POST /rgpd/purge-audit -> 403", st_pa == 403, f"HTTP {st_pa}")
         st_rt, _ = call("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 12}, tok_r)
         show(f"{rlabel} : PUT /rgpd/retention -> 403", st_rt == 403, f"HTTP {st_rt}")
+        st_ep, _ = call("GET", "/rgpd/purge-audit/etat", None, tok_r)
+        if rlabel == "demandeur":
+            # Compte demandeur encore en mot de passe provisoire : le refus global 403 s'applique avant le 404 de role.
+            show("demandeur : GET /rgpd/purge-audit/etat -> 403 (mot de passe provisoire) ou 404", st_ep in (403, 404),
+                 f"HTTP {st_ep}")
+        else:
+            show(f"{rlabel} : GET /rgpd/purge-audit/etat -> 404", st_ep == 404, f"HTTP {st_ep}")
 
     # 2. 0 = illimitee par defaut -> apercu null et POST /rgpd/purge-audit -> 409
     s, pv0 = j("GET", "/rgpd/purge-preview")
@@ -402,6 +409,13 @@ try:
         show("purge manuelle : acteur administrateur demandeur conserve",
              bool(ap_rows) and ap_rows[0].actor == os.environ.get("TEST_ADMIN_USER", "admin"),
              ap_rows[0].actor if ap_rows else None)
+    s_ep, etat_pa = j("GET", "/rgpd/purge-audit/etat")
+    d_pa = (etat_pa or {}).get("derniere_execution") or {}
+    show("etat de la purge : derniere execution manuelle sans donnee personnelle",
+         s_ep == 200 and d_pa.get("mode") == "manuelle" and d_pa.get("lignes_purgees", 0) >= 1
+         and d_pa.get("issue") in ("ok", "limitee", "suspendue")
+         and "ZZPG" not in json.dumps(etat_pa) and os.environ.get("TEST_ADMIN_USER", "admin") not in json.dumps(etat_pa),
+         etat_pa)
 
     # 5. Purge periodique des fichiers de charte orphelins (> 24 h) via reminders.tick()
     print("\n--- Purge des fichiers de charte orphelins (> 24 h) ---")

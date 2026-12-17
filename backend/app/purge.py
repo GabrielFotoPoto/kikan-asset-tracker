@@ -26,9 +26,10 @@ Duree de conservation et delai de grace sont des reglages (jamais codes en dur).
 seulement des nombres et l'empreinte SHA-256 des PDF supprimes.
 """
 import calendar
+import json
 import logging
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import and_, delete, func, or_
@@ -36,7 +37,7 @@ from sqlmodel import Session, col, select
 
 from . import appsettings, audit_chaine, depot_verrou, ordre_verrous, siem, tickets as tickets_svc
 from .audit import audit, ecrire_dans_session
-from .docname import heure_locale, jour_local
+from .docname import fuseau, heure_locale, jour_local
 from .filestore import (
     DOCUMENT_ONLY, StorageError, delete_attachment, delete_document, lister_documents,
     mettre_en_quarantaine, mettre_en_quarantaine_attachment, nettoyer_dossiers_vides, parse_reference, sortir_de_quarantaine,
@@ -71,6 +72,9 @@ PLANIFICATION_KEY = "purge_audit_planifiee"
 CLE_DERNIER_JOUR = "purge_audit_dernier_jour"
 HEURE_PURGE_AUDIT = 3
 VERROU_PURGE_AUDIT = 4_100_842
+CLE_DERNIERE_EXECUTION = "purge_audit_derniere_execution"
+ISSUES_PURGE = frozenset({"ok", "limitee", "suspendue", "refusee", "illimitee"})
+MOTIFS_PURGE = frozenset({"garde_syslog", "ligne_sans_rang", "retention_illimitee", "refusee"})
 
 
 def _int(session: Session, key: str, default: int) -> int:
@@ -147,12 +151,100 @@ def regler_planification(session: Session, actif: bool) -> None:
     appsettings.put(session, PLANIFICATION_KEY, "1" if actif else "0")
 
 
+def _resultat_execution(res: dict) -> tuple[int, str, str | None]:
+    lignes = int(res.get("supprimees") or 0)
+    if res.get("limitee_par_siem"):
+        return lignes, "limitee", "garde_syslog"
+    if res.get("purge_chaine_suspendue"):
+        return lignes, "suspendue", "ligne_sans_rang"
+    return lignes, "ok", None
+
+
+def _enregistrer_execution(session: Session, *, mode: str, date: datetime, lignes: int, issue: str, motif: str | None) -> None:
+    appsettings.put(session, CLE_DERNIERE_EXECUTION, json.dumps({
+        "date": date.replace(microsecond=0).isoformat(timespec="seconds"),
+        "mode": mode,
+        "lignes_purgees": int(lignes),
+        "issue": issue,
+        "motif": motif,
+    }, sort_keys=True))
+
+
+def _motif_refus_audit(exc: HTTPException) -> str:
+    return exc.motif if isinstance(exc, RefusPurgeAudit) else "refusee"
+
+
+def _lire_derniere_execution(session: Session) -> dict | None:
+    brut = appsettings.get(session, CLE_DERNIERE_EXECUTION)
+    if not brut:
+        return None
+    try:
+        valeur = json.loads(brut)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(valeur, dict):
+        return None
+    date, mode = valeur.get("date"), valeur.get("mode")
+    lignes, issue, motif = valeur.get("lignes_purgees"), valeur.get("issue"), valeur.get("motif")
+    if not isinstance(date, str):
+        return None
+    try:
+        date_valide = datetime.fromisoformat(date)
+    except ValueError:
+        return None
+    if date_valide.tzinfo is not None:
+        return None
+    if (not isinstance(mode, str) or mode not in ("manuelle", "planifiee") or not isinstance(lignes, int)
+            or isinstance(lignes, bool) or lignes < 0 or not isinstance(issue, str) or issue not in ISSUES_PURGE):
+        return None
+    if not isinstance(motif, str) or motif not in MOTIFS_PURGE:
+        motif = None
+    return {"date": date_valide.isoformat(timespec="seconds"), "mode": mode, "lignes_purgees": lignes,
+            "issue": issue, "motif": motif}
+
+
+def prochaine_purge_audit(session: Session, now: datetime | None = None) -> str | None:
+    """Prochaine echeance locale 03:00 convertie en UTC naive ISO, ou None si desactivee/illimitee."""
+    if not planification_active(session) or retention_audit_mois(session) <= 0:
+        return None
+    local = heure_locale(now or utcnow())
+    jour = local.date().isoformat()
+    cible = local.replace(hour=HEURE_PURGE_AUDIT, minute=0, second=0, microsecond=0)
+    # Aujourd'hui reste annonce tant que le marqueur du jour est absent (la purge du jour n'a pas encore tourne),
+    # meme apres 03:00 ; une fois le jour marque traite, l'echeance passe au lendemain.
+    if appsettings.get(session, CLE_DERNIER_JOUR) == jour:
+        cible += timedelta(days=1)
+    return cible.replace(tzinfo=fuseau()).astimezone(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+
+
+def etat_purge_audit(session: Session, now: datetime | None = None) -> dict:
+    """Derniere execution et prochaine echeance de la purge du journal, sans aucune donnee personnelle."""
+    return {
+        "planification_active": planification_active(session),
+        "retention_audit_mois": retention_audit_mois(session),
+        "derniere_execution": _lire_derniere_execution(session),
+        "prochaine_execution": prochaine_purge_audit(session, now),
+    }
+
+
 def lancer_purge_audit(session: Session, actor: str, now_utc: datetime | None = None) -> dict:
     """Purge manuelle : une seule purge (manuelle ou planifiee) a la fois, 409 si une autre est en cours."""
     with depot_verrou.verrou_unique(VERROU_PURGE_AUDIT) as pris:
         if not pris:
             raise HTTPException(409, "Une purge du journal d'audit est déjà en cours : réessayez dans quelques instants")
-        return purger_audit(session, actor, now_utc=now_utc)
+        try:
+            res = purger_audit(session, actor, now_utc=now_utc)
+        except HTTPException as exc:
+            session.rollback()
+            _enregistrer_execution(session, mode="manuelle", date=now_utc or utcnow(), lignes=0,
+                                   issue="refusee", motif=_motif_refus_audit(exc))
+            session.commit()
+            raise
+        lignes, issue, motif = _resultat_execution(res)
+        _enregistrer_execution(session, mode="manuelle", date=now_utc or utcnow(), lignes=lignes,
+                               issue=issue, motif=motif)
+        session.commit()
+        return res
 
 
 def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, *, marqueur_jour: str | None = None) -> dict:
@@ -357,11 +449,16 @@ def purger_audit_planifie(session: Session, now: datetime | None = None) -> dict
         if retention_audit_mois(session) <= 0:
             resultat = {"executee": False, "motif": "retention_illimitee"}
             appsettings.put(session, CLE_DERNIER_JOUR, jour)
+            _enregistrer_execution(session, mode="planifiee", date=now, lignes=0, issue="illimitee",
+                                   motif="retention_illimitee")
             session.commit()
             return resultat
         else:
             try:
                 res = purger_audit(session, "systeme", now_utc=now, marqueur_jour=jour)
+                lignes, issue, motif = _resultat_execution(res)
+                _enregistrer_execution(session, mode="planifiee", date=now, lignes=lignes, issue=issue, motif=motif)
+                session.commit()
                 return {"executee": True, "motif": None, "purge": res}
             except HTTPException as exc:
                 session.rollback()
@@ -370,6 +467,7 @@ def purger_audit_planifie(session: Session, now: datetime | None = None) -> dict
                 # Le jour reste marque traite (pas de nouvelle tentative le meme jour) ; la trace audit_purge_refusee
                 # et le marqueur partagent le meme commit.
                 appsettings.put(session, CLE_DERNIER_JOUR, jour)
+                _enregistrer_execution(session, mode="planifiee", date=now, lignes=0, issue="refusee", motif=motif)
                 ecrire_dans_session(session, "systeme", "audit_purge_refusee", detail=motif)
                 session.commit()
                 return {"executee": False, "motif": motif}

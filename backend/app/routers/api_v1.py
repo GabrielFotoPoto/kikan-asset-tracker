@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.44.0"
+API_V1_VERSION = "1.45.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -4237,6 +4237,19 @@ def rgpd_etat_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(g
     _exiger_portee_globale(auth)
     _auditer_lecture(auth, "api_rgpd_etat_lu")
     return rgpd_ui.etat_purge(session)
+
+
+@router.get("/rgpd/purge-audit/etat", response_model=revues_api.EtatPurgeAuditOut,
+            summary="Lire l'etat de la purge du journal d'audit : derniere execution et prochaine echeance",
+            description=("Informatique, portee globale, lecture tracee. Derniere execution (date, manuelle ou planifiee, "
+                         "lignes purgees, issue et motif d'arret) et prochaine execution prevue ; aucune donnee personnelle. "
+                         "Droit insuffisant ou portee limitee : 404 neutre."),
+            responses=_erreurs({404: INTROUVABLE}), openapi_extra=_droit("rgpd_lecture"))
+def rgpd_purge_audit_etat_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    if not auth.has("rgpd_lecture") or not auth.scope.globale:
+        raise HTTPException(404, "Not Found")
+    _auditer_lecture(auth, "api_rgpd_purge_audit_etat_lu")
+    return rgpd_ui.etat_purge_audit(session)
 
 
 @router.get("/rgpd/purge-preview", response_model=revues_api.ApercuPurgeOut,

@@ -172,10 +172,19 @@ def verifier_document(doc, texte_commite, texte_exporte):
             sans_erreurs.append(f"{methode} {chemin}")
         source = inspect.getsource(routes_v1[(methode, chemin)]) if (methode, chemin) in routes_v1 else ""
         # Premiere garde de la route (la plus a gauche) : auth.need("x") ou auth.need_un("x", "y", ...) (l'un ou l'autre
-        # droit ouvre la route, issue #483) ; une garde plus loin dans le corps (ex. tickets_interne, modification d'un
-        # ticket existant) n'est pas le droit declare par la route.
+        # droit ouvre la route, issue #483), ou refus neutre 404 explicite (if not auth.has("x") ... raise HTTPException(404),
+        # ex. etat de purge RGPD reserve a rgpd_lecture et portee globale) ; une garde plus loin dans le corps
+        # (ex. tickets_interne, modification d'un ticket existant) n'est pas le droit declare par la route.
         exige = re.search(r'auth\.need(?:_un)?\(([^)]*)\)', source)
-        exige_set = set(re.findall(r'"(\w+)"', exige.group(1))) if exige else set()
+        if exige:
+            exige_set = set(re.findall(r'"(\w+)"', exige.group(1)))
+        else:
+            garde_404 = re.search(
+                r'if\s+not\s+auth\.has\(\s*"(\w+)"\s*\)(?:\s+or\s+not\s+auth\.scope\.globale)?'
+                r'\s*:\s*\n\s*raise HTTPException\(404',
+                source,
+            )
+            exige_set = {garde_404.group(1)} if garde_404 else set()
         declare = op.get("x-kikan-droit")
         declare_set = set(declare) if isinstance(declare, list) else ({declare} if declare else set())
         if exige_set != declare_set or not declare_set <= set(DROITS):

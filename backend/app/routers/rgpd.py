@@ -25,7 +25,7 @@ from sqlmodel import Session, func, select
 
 from .. import appsettings, purge, tickets as tickets_svc
 from ..audit import audit
-from ..auth import require_roles
+from ..auth import require_roles, require_roles_or_404
 from ..db import get_session
 from ..docname import heure_locale, jour_local
 from ..models import Account, PurgeDocument
@@ -34,6 +34,7 @@ router = APIRouter(
     prefix="/rgpd", tags=["rgpd"],
     dependencies=[Depends(require_roles("informatique"))],
 )
+router_etat = APIRouter(prefix="/rgpd", tags=["rgpd"])
 
 
 class RetentionSetting(BaseModel):
@@ -142,6 +143,17 @@ def set_retention(data: RetentionSetting, session: Session = Depends(get_session
 def etat_purge(session: Session) -> dict:
     """Reglages et compteurs de la purge : ecran RGPD et /v1."""
     return {**reglages(session), **purge.etat(session)}
+
+
+def etat_purge_audit(session: Session) -> dict:
+    return purge.etat_purge_audit(session)
+
+
+@router_etat.get("/purge-audit/etat")
+def get_etat_purge_audit(session: Session = Depends(get_session),
+                         admin: Account = Depends(require_roles_or_404("informatique"))):
+    """Derniere execution et prochaine echeance de la purge du journal d'audit (informatique, 404 hors droits)."""
+    return etat_purge_audit(session)
 
 
 @router.get("/etat")

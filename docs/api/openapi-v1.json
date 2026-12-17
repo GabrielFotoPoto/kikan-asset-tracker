@@ -4222,6 +4222,57 @@
         "title": "DernierTestSsoOut",
         "type": "object"
       },
+      "DerniereExecutionPurgeAuditOut": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "issue": {
+            "enum": [
+              "ok",
+              "limitee",
+              "suspendue",
+              "refusee",
+              "illimitee"
+            ],
+            "title": "Issue",
+            "type": "string"
+          },
+          "lignes_purgees": {
+            "title": "Lignes Purgees",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "manuelle",
+              "planifiee"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "motif": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motif"
+          }
+        },
+        "required": [
+          "date",
+          "mode",
+          "lignes_purgees",
+          "issue",
+          "motif"
+        ],
+        "title": "DerniereExecutionPurgeAuditOut",
+        "type": "object"
+      },
       "DetentionOut": {
         "properties": {
           "entite": {
@@ -5087,6 +5138,47 @@
           "limites"
         ],
         "title": "EtatParametresOut",
+        "type": "object"
+      },
+      "EtatPurgeAuditOut": {
+        "properties": {
+          "derniere_execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DerniereExecutionPurgeAuditOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planification_active": {
+            "title": "Planification Active",
+            "type": "boolean"
+          },
+          "prochaine_execution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prochaine Execution"
+          },
+          "retention_audit_mois": {
+            "title": "Retention Audit Mois",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "planification_active",
+          "retention_audit_mois",
+          "derniere_execution",
+          "prochaine_execution"
+        ],
+        "title": "EtatPurgeAuditOut",
         "type": "object"
       },
       "EtatRgpdOut": {
@@ -14431,7 +14523,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.44.0"
+    "version": "1.45.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -31794,6 +31886,115 @@
           }
         },
         "summary": "Lire l'etat de la purge RGPD : reglages et compteurs (portee globale)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "rgpd_lecture"
+      }
+    },
+    "/v1/rgpd/purge-audit/etat": {
+      "get": {
+        "description": "Informatique, portee globale, lecture tracee. Derniere execution (date, manuelle ou planifiee, lignes purgees, issue et motif d'arret) et prochaine execution prevue ; aucune donnee personnelle. Droit insuffisant ou portee limitee : 404 neutre.",
+        "operationId": "rgpd_purge_audit_etat_v1_v1_rgpd_purge_audit_etat_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtatPurgeAuditOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire l'etat de la purge du journal d'audit : derniere execution et prochaine echeance",
         "tags": [
           "api-v1"
         ],
