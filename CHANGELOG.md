@@ -5,6 +5,10 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.18.0] - 2026-12-17
+
+Version mineure : la clé de scellement passe en secret Docker chiffré et **l'API refuse de démarrer sans secret valide**, d'où une action avant la mise à jour. S'ajoute la pré-analyse des e-mails par IA locale (n8n et Ollama). Aucune migration de base (elles restent jusqu'à `0046`), aucune route ni contrat `/v1` modifié.
+
 ### À faire avant de mettre à jour
 - **Refus au démarrage sans secret de scellement valide (issue #163, PR A, T2)** : l'API vérifie désormais le secret de scellement (clé chiffrée et phrase de passe) et la correspondance du certificat avec la clé s'il existe, avant toute initialisation de la base. Une installation non migrée (clé en clair dans `/certs`, aucun secret chiffré dans `./secrets`) **ne démarrera plus** : le conteneur API s'arrête et redémarre en boucle, visible dans `docker compose logs api`, avec un motif fixe sans secret qui pointe vers la section **Migration** de `docs/INSTALLATION.md` ; la clé en clair est conservée jusqu'à `supprimer-clair`. Suivez la migration avant de mettre à jour. Un certificat absent ne bloque pas le démarrage et n'est pas créé à ce moment-là. Même règle en développement et en production ; les outils `python -m app.cle_scellement` restent utilisables avec un secret invalide (vérification dans le lifespan, pas à l'import).
 
