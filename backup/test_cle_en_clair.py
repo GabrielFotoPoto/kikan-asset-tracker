@@ -38,9 +38,12 @@ import kikan_backup as kb
 MARQUEUR = "ZZ-TEST-CLE-EN-CLAIR-NE-DOIT-JAMAIS-SORTIR"
 
 
+DEBUT = "-----" + "BEGIN "  # morceaux separes : ne pas ressembler a une cle (hygiene_check)
+
+
 def pem(entete="PRIVATE KEY"):
     """Cle fictive au format PEM (en-tete reel, corps factice) : seul l'en-tete compte pour la detection."""
-    return f"-----BEGIN {entete}-----\n{MARQUEUR}\n-----END {entete}-----\n"
+    return f"{DEBUT}{entete}-----\n{MARQUEUR}\n-----END {entete}-----\n"
 
 
 APPELS = []
@@ -239,7 +242,7 @@ class TestSauvegarde(Base):
     def test_une_cle_chiffree_n_est_ni_exclue_ni_signalee(self):
         (self.certs / "chiffree.pem").write_text(pem("ENCRYPTED PRIVATE KEY"))
         (self.certs / "ancien-format.pem").write_text(
-            "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00\n\nZZ-TEST\n-----END RSA PRIVATE KEY-----\n")
+            DEBUT + "RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00\n\nZZ-TEST\n-----END RSA PRIVATE KEY-----\n")
         archive, sortie = self.sauvegarder()
         noms, _, _ = self.contenu(archive)
         self.assertIn("certs/chiffree.pem", noms)

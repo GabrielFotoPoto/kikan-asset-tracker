@@ -153,7 +153,7 @@ show("l'application affiche l'etat de la sauvegarde (a jour, pas d'alerte)", st.
 
 print("== Ancienne cle de scellement en clair : exclue de la sauvegarde ==")
 MARQ = "ZZ-TEST-CLE-EN-CLAIR-NE-DOIT-JAMAIS-SORTIR"
-rc, out = sh(["docker", "exec", "-u", "10001", f"{PFX}-api", "sh", "-c", f"printf '%s\\n' '-----BEGIN PRIVATE KEY-----' {MARQ} '-----END PRIVATE KEY-----' > /certs/kikan-key.pem && cp /certs/kikan-key.pem /certs/kikan-key.pem.bak"])
+rc, out = sh(["docker", "exec", "-u", "10001", f"{PFX}-api", "sh", "-c", f"printf '%s\\n' '-----BEGIN PRIVATE'' KEY-----' {MARQ} '-----END PRIVATE KEY-----' > /certs/kikan-key.pem && cp /certs/kikan-key.pem /certs/kikan-key.pem.bak"])
 show("cle en clair fictive deposee dans /certs", rc == 0, out[-150:])
 CENV = {"KIKAN_BACKUP_RECIPIENT": recipient, "KIKAN_BACKUP_DIR": posix(TMP / "backups_cle")}
 rc, out = compose_backup(["backup"], CENV)

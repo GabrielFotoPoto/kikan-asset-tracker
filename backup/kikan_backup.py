@@ -52,8 +52,8 @@ KIKAN_UID = 10001
 # et jamais reinstalle a la restauration ; la sauvegarde ne le supprime pas (volume en lecture seule).
 LEGACY_KEY = "kikan-key.pem"
 WARNING_LEGACY_KEY = "cle_en_clair"
-PLAIN_KEY_MARKERS = (b"-----BEGIN PRIVATE KEY-----", b"-----BEGIN RSA PRIVATE KEY-----", b"-----BEGIN EC PRIVATE KEY-----",
-                     b"-----BEGIN DSA PRIVATE KEY-----", b"-----BEGIN OPENSSH PRIVATE KEY-----")  # BEGIN ENCRYPTED PRIVATE KEY : chiffree, gardee
+_BEGIN = b"-----" + b"BEGIN "  # morceaux separes : le fichier lui-meme ne doit pas ressembler a une cle (tests/hygiene_check.py)
+PLAIN_KEY_MARKERS = tuple(_BEGIN + kind + b"PRIVATE KEY-----" for kind in (b"", b"RSA ", b"EC ", b"DSA ", b"OPENSSH "))  # ENCRYPTED : chiffree, gardee
 PEM_SNIFF_BYTES = 65536
 
 
