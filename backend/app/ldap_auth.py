@@ -53,7 +53,6 @@ log = logging.getLogger("kikan.ldap")
 
 ATTRIBUTS_AUTORISES = ("mail", "userPrincipalName", "sAMAccountName")
 TLS_MODES = ("ldaps", "starttls")
-USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._@-]{2,63}$")
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 KEY_ACTIF = "ldap_actif"

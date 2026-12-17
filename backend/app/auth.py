@@ -372,12 +372,14 @@ def clear_session_cookie(response: Response) -> None:
 
 
 USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._@-]{2,63}$")
+DEMANDEUR_PSEUDO_RE = re.compile(r"^dem-\d+$")
 RESERVED_USERNAMES = frozenset({"anonyme", "api", "systeme", "jeton-invalide"})
 
 
 def est_nom_compte_reserve(username: str | None) -> bool:
-    """Vrai si `username` correspond a un acteur technique du journal d'audit (insensible a la casse)."""
-    return (username or "").strip().lower() in RESERVED_USERNAMES
+    """Vrai si `username` correspond a un acteur technique ou pseudonyme `dem-<id>` du journal (insensible a la casse)."""
+    v = (username or "").strip().lower()
+    return v in RESERVED_USERNAMES or bool(DEMANDEUR_PSEUDO_RE.match(v))
 
 
 def valider_nom_compte(username: str | None) -> str:

@@ -15,9 +15,12 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Refus des noms de compte reserves aux acteurs techniques du journal (local, portail, bootstrap, LDAP, SSO)."""
+"""Refus des noms de compte reserves aux acteurs techniques et pseudonymes dem-<id> (local, portail, bootstrap, LDAP, SSO)."""
+import asyncio
+import json
+from urllib.parse import quote
+
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import create_engine
@@ -32,12 +35,15 @@ from app.routers import auth as auth_router
 from app.routers import portail as portail_router
 from app.routers import sso as sso_router
 
-NOMS_RESERVES = ("anonyme", "api", "systeme", "jeton-invalide")
+NOMS_RESERVES = ("anonyme", "api", "systeme", "jeton-invalide", "dem-1", "dem-123456")
 VARIANTES_INVALIDE_OU_RESERVE = (
     "anonyme",
     "api",
     "systeme",
     "jeton-invalide",
+    "dem-1",
+    "dem-123456",
+    "DEM-42",
     "Anonyme",
     " SYSTEME ",
     "api:assistant",
@@ -45,6 +51,55 @@ VARIANTES_INVALIDE_OU_RESERVE = (
     "anonyme\u200b",
     "syst\xe8me",
 )
+
+
+def _appeler_asgi(
+    app: FastAPI,
+    path: str,
+    method: str = "GET",
+    *,
+    json_body: dict | None = None,
+    query: str = "",
+    cookies: dict[str, str] | None = None,
+) -> tuple[int, dict[str, str], bytes]:
+    """Appelle une application ASGI directement sans dependre de httpx/TestClient."""
+    body = json.dumps(json_body).encode("utf-8") if json_body is not None else b""
+    headers = []
+    if json_body is not None:
+        headers.append((b"content-type", b"application/json"))
+    if cookies:
+        cookie_str = "; ".join(f"{k}={v}" for k, v in cookies.items())
+        headers.append((b"cookie", cookie_str.encode("latin-1")))
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("ascii"),
+        "query_string": query.encode("ascii"),
+        "headers": headers,
+        "server": ("testserver", 80),
+        "client": ("127.0.0.1", 12345),
+    }
+    statut = 0
+    entetes: dict[str, str] = {}
+    morceaux: list[bytes] = []
+
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    async def send(message):
+        nonlocal statut
+        if message["type"] == "http.response.start":
+            statut = message["status"]
+            entetes.update({k.decode("latin-1").lower(): v.decode("latin-1") for k, v in message.get("headers", [])})
+        elif message["type"] == "http.response.body":
+            morceaux.append(message.get("body", b""))
+
+    asyncio.run(app(scope, receive, send))
+    return statut, entetes, b"".join(morceaux)
 
 
 @pytest.fixture
@@ -60,7 +115,7 @@ def session_memoire():
 
 
 @pytest.fixture
-def client_it(session_memoire, monkeypatch):
+def app_it(session_memoire, monkeypatch):
     session, _ = session_memoire
     admin = Account(
         username="admin-test",
@@ -80,7 +135,7 @@ def client_it(session_memoire, monkeypatch):
     app.dependency_overrides[auth_mod.get_current_account] = lambda: admin
     monkeypatch.setattr(auth_router, "audit", lambda *a, **kw: None)
     monkeypatch.setattr(portail_router, "audit", lambda *a, **kw: None)
-    return TestClient(app), session
+    return app, session
 
 
 @pytest.mark.parametrize("nom", VARIANTES_INVALIDE_OU_RESERVE)
@@ -90,30 +145,36 @@ def test_creation_locale_refuse_nom_reserve_ou_espace_noms(nom):
 
 
 @pytest.mark.parametrize("nom", VARIANTES_INVALIDE_OU_RESERVE)
-def test_route_creation_locale_retourne_422(client_it, nom):
-    client, _ = client_it
-    resp = client.post("/auth/accounts", json={"username": nom, "role": "informatique"})
-    assert resp.status_code == 422
+def test_route_creation_locale_retourne_422(app_it, nom):
+    app, _ = app_it
+    status, _, _ = _appeler_asgi(app, "/auth/accounts", "POST", json_body={"username": nom, "role": "informatique"})
+    assert status == 422
 
 
-def test_creation_locale_accepte_nom_normal_et_dem_id_mais_refuse_collision_409(client_it):
-    client, _ = client_it
-    r1 = client.post("/auth/accounts", json={"username": "dem-123456", "role": "informatique", "password": "Sec-Test-Passw0rd-2026!"})
-    assert r1.status_code == 201
-    r2 = client.post("/auth/accounts", json={"username": "dem-123456", "role": "informatique", "password": "Sec-Test-Passw0rd-2026!"})
-    assert r2.status_code == 409
+def test_creation_locale_accepte_nom_normal_et_refuse_collision_409(app_it):
+    app, _ = app_it
+    s1, _, _ = _appeler_asgi(
+        app, "/auth/accounts", "POST",
+        json_body={"username": "jean.dupont", "role": "informatique", "password": "Sec-Test-Passw0rd-2026!"},
+    )
+    assert s1 == 201
+    s2, _, _ = _appeler_asgi(
+        app, "/auth/accounts", "POST",
+        json_body={"username": "jean.dupont", "role": "informatique", "password": "Sec-Test-Passw0rd-2026!"},
+    )
+    assert s2 == 409
 
 
-@pytest.mark.parametrize("ident", ["anonyme", "Anonyme", "api:jeton", "inconnu:1234", "syst\xe8me"])
-def test_portail_creation_compte_demandeur_retourne_422(client_it, ident):
-    client, session = client_it
+@pytest.mark.parametrize("ident", ["anonyme", "Anonyme", "dem-1", "dem-123456", "api:jeton", "inconnu:1234", "syst\xe8me"])
+def test_portail_creation_compte_demandeur_retourne_422(app_it, ident):
+    app, session = app_it
     u = User(matricule="ZZ-TEST-P", nom="Martin", prenom="Luc", email=ident, statut="actif")
     session.add(u)
     session.commit()
     session.refresh(u)
 
-    resp = client.post(f"/users/{u.id}/compte-demandeur", json={"mode": "mot_de_passe"})
-    assert resp.status_code == 422
+    status, _, _ = _appeler_asgi(app, f"/users/{u.id}/compte-demandeur", "POST", json_body={"mode": "mot_de_passe"})
+    assert status == 422
 
 
 @pytest.mark.parametrize("nom", VARIANTES_INVALIDE_OU_RESERVE)
@@ -168,8 +229,8 @@ def test_ldap_refuse_provisionnement_nom_reserve_et_login_trace_ldap_refuse(sess
     app = FastAPI()
     app.include_router(auth_router.router)
     app.dependency_overrides[get_session] = lambda: session
-    resp = TestClient(app).post("/auth/login", json={"username": nom, "password": "Sec-Test-Passw0rd-2026!"})
-    assert resp.status_code == 401
+    status, _, _ = _appeler_asgi(app, "/auth/login", "POST", json_body={"username": nom, "password": "Sec-Test-Passw0rd-2026!"})
+    assert status == 401
     assert any(a == "anonyme" and act == "ldap_refuse" for a, act, _ in traces)
 
 
@@ -198,11 +259,13 @@ def test_sso_refuse_provisionnement_nom_reserve_et_callback_trace_sso_refuse(ses
     app = FastAPI()
     app.include_router(sso_router.router)
     app.dependency_overrides[get_session] = lambda: session
-    client = TestClient(app)
-    client.cookies.set(sso.COOKIE, "state-fictif")
-    resp = client.get("/auth/sso/callback?code=c&state=state-fictif", follow_redirects=False)
-    assert resp.status_code == 303
-    assert "sso_erreur=compte" in resp.headers["location"]
+    status, headers, _ = _appeler_asgi(
+        app, "/auth/sso/callback", "GET",
+        query="code=c&state=" + quote("state-fictif"),
+        cookies={sso.COOKIE: "state-fictif"},
+    )
+    assert status == 303
+    assert "sso_erreur=compte" in headers["location"]
     assert any(a == "anonyme" and act == "sso_refuse" for a, act, _ in traces)
 
 
@@ -216,3 +279,19 @@ def test_sso_demandeur_refuse_provisionnement_nom_reserve(session_memoire, nom):
     with pytest.raises(sso.SsoError):
         sso_router._resolve_demandeur_account(session, claims)
     assert session.exec(select(Account)).all() == []
+
+
+def test_sso_demandeur_repli_interne_evite_dem_numerique(session_memoire, monkeypatch):
+    session, _ = session_memoire
+    user = User(matricule="ZZ-TEST-3", nom="Bernard", prenom="Lea", email="lea.bernard@exemple.test", statut="actif")
+    session.add(user)
+    session.commit()
+    monkeypatch.setattr(sso_router, "audit", lambda *a, **kw: None)
+    claims = {"oid": "123456789012", "preferred_username": "inconnu:123", "email": "lea.bernard@exemple.test"}
+    # Email valide -> utilise ; test du repli quand email invalide mais user trouve par email claim
+    u2 = User(matricule="ZZ-TEST-4", nom="Durand", prenom="Marc", email="Marc Durand", statut="actif")
+    session.add(u2)
+    session.commit()
+    claims2 = {"oid": "123456789012", "preferred_username": "Marc Durand", "email": "Marc Durand"}
+    acc = sso_router._resolve_demandeur_account(session, claims2)
+    assert acc.username == "sso-dem-123456789012"

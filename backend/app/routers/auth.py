@@ -35,7 +35,6 @@ from ..audit import audit
 from ..i18n import tr
 from ..langue import langue_instance
 from ..auth import (
-    USERNAME_RE,
     acteur_saisi,
     audit_actor,
     check_password_policy,
