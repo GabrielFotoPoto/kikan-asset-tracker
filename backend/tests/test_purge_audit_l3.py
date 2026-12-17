@@ -18,6 +18,7 @@
 """Purge planifiee du journal d'audit (L3) : activation, planificateur, garde SIEM, verrou."""
 import asyncio
 import json
+import logging
 import os
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -220,7 +221,7 @@ def test_planification_reutilise_garde_siem(monkeypatch):
         assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
 
 
-def test_planification_garde_siem_refusee_sans_crash(monkeypatch):
+def test_planification_garde_siem_refusee_sans_crash(monkeypatch, caplog):
     _regler_siem(monkeypatch, True)
     monkeypatch.setattr(purge.depot_verrou, "verrou_unique", lambda cle: _verrou(True))
     moteur = _moteur()
@@ -231,10 +232,49 @@ def test_planification_garde_siem_refusee_sans_crash(monkeypatch):
         purge.regler_planification(s, True)
         s.commit()
         _ajouter_entrees(s, 2, vieux)
-        res = purge.purger_audit_planifie(s, now=maintenant)
+        with caplog.at_level(logging.WARNING, logger="kikan.purge"):
+            res = purge.purger_audit_planifie(s, now=maintenant)
         assert res == {"executee": False, "motif": "garde_syslog"}
-        assert len(s.exec(select(AuditLog)).all()) == 2
+        lignes = s.exec(select(AuditLog).order_by(AuditLog.id)).all()
+        assert len(lignes) == 3
+        refus = lignes[-1]
+        assert refus.action == "audit_purge_refusee" and refus.actor == "systeme"
+        assert refus.detail == "garde_syslog"
+        assert "garde_syslog" in caplog.text
+        assert not any(l.action == "audit_purge" for l in lignes)
+        assert appsettings.get(s, purge.CLE_DERNIER_JOUR) == "2026-12-02"
+        assert purge.purger_audit_planifie(s, now=maintenant) is None
+        assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
+
+
+def test_planification_trace_audit_purge_et_marqueur_meme_transaction(monkeypatch):
+    _regler_siem(monkeypatch, False)
+    monkeypatch.setattr(purge.depot_verrou, "verrou_unique", lambda cle: _verrou(True))
+    moteur = _moteur()
+    maintenant = _heure_locale(4)
+    vieux = maintenant - timedelta(days=300)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        purge.regler_planification(s, True)
+        s.commit()
+        _ajouter_entrees(s, 2, vieux)
+        original_put = appsettings.put
+
+        def put_qui_echoue(session, key, value):
+            if key == purge.CLE_DERNIER_JOUR:
+                raise RuntimeError("interruption entre trace et marqueur")
+            return original_put(session, key, value)
+
+        monkeypatch.setattr(purge.appsettings, "put", put_qui_echoue)
+        with pytest.raises(RuntimeError):
+            purge.purger_audit_planifie(s, now=maintenant)
+        s.rollback()
         assert not any(l.action == "audit_purge" for l in s.exec(select(AuditLog)).all())
+        assert appsettings.get(s, purge.CLE_DERNIER_JOUR) is None
+        monkeypatch.setattr(purge.appsettings, "put", original_put)
+        res = purge.purger_audit_planifie(s, now=maintenant)
+        assert res["executee"] is True
+        assert len(s.exec(select(AuditLog).where(AuditLog.action == "audit_purge")).all()) == 1
         assert appsettings.get(s, purge.CLE_DERNIER_JOUR) == "2026-12-02"
 
 

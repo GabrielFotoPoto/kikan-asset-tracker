@@ -146,7 +146,7 @@ def lancer_purge_audit(session: Session, actor: str, now_utc: datetime | None = 
         return purger_audit(session, actor, now_utc=now_utc)
 
 
-def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) -> dict:
+def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, *, marqueur_jour: str | None = None) -> dict:
     """Supprime par lots les entrees d'audit anterieures a la date limite UTC (1000 lignes au plus par lot).
 
     Chaque lot est une transaction qui prend d'abord le verrou de chaine (rang 8), comme l'ecrivain, avant toute
@@ -303,6 +303,10 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
             f" ; limitee par l'export syslog (curseur {curseur_siem}, "
             f"{entrees_conservees_siem} entree(s) ancienne(s) conservee(s))"
         )
+    if marqueur_jour is not None:
+        # Ecrit avant l'entree chainee : le flush de ecrire_dans_session prend la ligne Setting (rang 7) avant le verrou de chaine (rang 8),
+        # et la trace audit_purge + le marqueur du jour sont valides par le meme commit.
+        appsettings.put(session, CLE_DERNIER_JOUR, marqueur_jour)
     ecrire_dans_session(session, actor, "audit_purge", detail=detail)
     session.commit()
     log.info(
@@ -340,16 +344,23 @@ def purger_audit_planifie(session: Session, now: datetime | None = None) -> dict
             return None
         if retention_audit_mois(session) <= 0:
             resultat = {"executee": False, "motif": "retention_illimitee"}
+            appsettings.put(session, CLE_DERNIER_JOUR, jour)
+            session.commit()
+            return resultat
         else:
             try:
-                res = purger_audit(session, "systeme", now_utc=now)
-                resultat = {"executee": True, "motif": None, "purge": res}
+                res = purger_audit(session, "systeme", now_utc=now, marqueur_jour=jour)
+                return {"executee": True, "motif": None, "purge": res}
             except HTTPException as exc:
                 session.rollback()
-                resultat = {"executee": False, "motif": "garde_syslog" if exc.status_code == 409 else "refusee"}
-        appsettings.put(session, CLE_DERNIER_JOUR, jour)
-        session.commit()
-        return resultat
+                motif = "garde_syslog" if exc.status_code == 409 else "refusee"
+                log.warning("Purge planifiee du journal d'audit non executee (motif=%s) : %s", motif, exc.detail)
+                # Le jour reste marque traite (pas de nouvelle tentative le meme jour) ; la trace audit_purge_refusee
+                # et le marqueur partagent le meme commit.
+                appsettings.put(session, CLE_DERNIER_JOUR, jour)
+                ecrire_dans_session(session, "systeme", "audit_purge_refusee", detail=motif)
+                session.commit()
+                return {"executee": False, "motif": motif}
 
 
 def add_months(d: date, months: int) -> date:
