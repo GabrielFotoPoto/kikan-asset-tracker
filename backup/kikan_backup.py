@@ -47,24 +47,50 @@ VERSION = 1
 NAME_RE = re.compile(r"^kikan-(\d{8})-(\d{6})\.tar\.gz\.age$")
 RECIPIENT_RE = re.compile(r"^age1[0-9a-z]{50,}$")
 KIKAN_UID = 10001
-# Ancienne cle de scellement EN CLAIR d'avant l'issue #163 (meme nom que backend/app/signing.py etat_secret) : jamais
-# archivee ni inscrite au manifeste, jamais reinstallee a la restauration ; la sauvegarde ne la supprime pas (volume en lecture seule).
+# Cle de scellement EN CLAIR (d'avant l'issue #163, sous le nom kikan-key.pem de backend/app/signing.py etat_secret, ou copiee sous
+# un autre nom) : tout fichier du dossier certs qui contient une cle privee non chiffree n'est jamais archive ni inscrit au manifeste,
+# et jamais reinstalle a la restauration ; la sauvegarde ne le supprime pas (volume en lecture seule).
 LEGACY_KEY = "kikan-key.pem"
-LEGACY_KEY_ARC = f"certs/{LEGACY_KEY}"
 WARNING_LEGACY_KEY = "cle_en_clair"
+PLAIN_KEY_MARKERS = (b"-----BEGIN PRIVATE KEY-----", b"-----BEGIN RSA PRIVATE KEY-----", b"-----BEGIN EC PRIVATE KEY-----",
+                     b"-----BEGIN DSA PRIVATE KEY-----", b"-----BEGIN OPENSSH PRIVATE KEY-----")  # BEGIN ENCRYPTED PRIVATE KEY : chiffree, gardee
+PEM_SNIFF_BYTES = 65536
 
 
 def env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
 
-def legacy_key_present() -> bool:
-    return os.path.lexists(roots()["certs"] / LEGACY_KEY)
+def is_plain_private_key(path: Path) -> bool:
+    """Vrai si le fichier contient une cle privee PEM non chiffree (en-tete lu, jamais le contenu garde ni affiche)."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(PEM_SNIFF_BYTES)
+    except OSError:
+        return False
+    for marker in PLAIN_KEY_MARKERS:
+        if marker in head:
+            if marker != PLAIN_KEY_MARKERS[-1] and b"Proc-Type: 4,ENCRYPTED" in head:
+                continue  # ancien format PEM chiffre par phrase de passe
+            return True
+    return False
 
 
-def keep_in_archive(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
-    """Filtre de tarfile : retire l'ancienne cle de scellement en clair, garde le reste (certificat, chaine, etc.)."""
-    return None if info.name == LEGACY_KEY_ARC else info
+def plain_key_files(certs: Path) -> list[str]:
+    """Noms (relatifs au dossier certs) des fichiers reguliers a exclure : cle privee en clair ou ancien kikan-key.pem.
+    Un dossier, un lien (meme casse) ou un fichier illisible nomme autrement ne declenche rien."""
+    if not certs.is_dir():
+        return []
+    found = []
+    for p in sorted(certs.rglob("*")):
+        if p.is_file() and not p.is_symlink() and (p.name == LEGACY_KEY or is_plain_private_key(p)):
+            found.append(p.relative_to(certs).as_posix())
+    return found
+
+
+def archive_filter(excluded: set[str]):
+    """Filtre de tarfile : retire les cles en clair (noms de `excluded`, relatifs a l'archive), garde le reste."""
+    return lambda info: None if info.name in excluded else info
 
 
 def roots() -> dict:
@@ -311,13 +337,13 @@ def cmd_keygen(args) -> int:
 
 # ----------------------------------------------------------------------------- backup
 
-def build_manifest(work: Path, sources: list[tuple[str, Path]], pg_version: str) -> dict:
+def build_manifest(work: Path, sources: list[tuple[str, Path]], pg_version: str, excluded: set[str] = frozenset()) -> dict:
     files = {}
     for arc, path in sources:
         if path.is_dir():
             for p in sorted(path.rglob("*")):
                 key = f"{arc}/{p.relative_to(path).as_posix()}"
-                if p.is_file() and not p.is_symlink() and key != LEGACY_KEY_ARC:
+                if p.is_file() and not p.is_symlink() and key not in excluded:
                     files[key] = {"sha256": file_sha256(p), "taille": p.stat().st_size}
         elif path.is_file():
             files[arc] = {"sha256": file_sha256(path), "taille": path.stat().st_size}
@@ -326,7 +352,8 @@ def build_manifest(work: Path, sources: list[tuple[str, Path]], pg_version: str)
 
 def cmd_backup(args) -> int:
     started = time.time()
-    warning = WARNING_LEGACY_KEY if legacy_key_present() else None  # etat courant, ecrit aussi quand la sauvegarde echoue
+    cles = plain_key_files(roots()["certs"])
+    warning = WARNING_LEGACY_KEY if cles else None  # etat courant, ecrit aussi quand la sauvegarde echoue
     recipient = env("KIKAN_BACKUP_RECIPIENT")
     try:
         if not RECIPIENT_RE.match(recipient):
@@ -353,16 +380,19 @@ def cmd_backup(args) -> int:
             env_file = Path(env("KIKAN_BACKUP_ENV_FILE", "/config/.env"))
             if env_file.is_file():
                 sources.append(("env", env_file))
-            if warning:
-                say(f"AVERTISSEMENT : une ancienne cle de scellement en clair ({LEGACY_KEY}) est encore dans le dossier des certificats. "
-                    "Elle n'est PAS incluse dans cette sauvegarde ; lancez 'python -m app.cle_scellement supprimer-clair' (docs/SAUVEGARDE.md).")
-            manifest = build_manifest(work, sources, version)
+            cles = plain_key_files(roots()["certs"])  # relu au moment d'archiver
+            warning = WARNING_LEGACY_KEY if cles else None
+            excluded = {f"certs/{name}" for name in cles}
+            if cles:
+                say(f"AVERTISSEMENT : cle(s) de scellement en clair dans le dossier des certificats : {', '.join(cles)}. "
+                    "Elle(s) ne sont PAS incluses dans cette sauvegarde ; lancez 'python -m app.cle_scellement supprimer-clair' (docs/SAUVEGARDE.md).")
+            manifest = build_manifest(work, sources, version, excluded)
             manifest_path = work / "manifest.json"
             manifest_path.write_text(json.dumps(manifest, indent=1))
             plain = work / "kikan.tar.gz"
             with tarfile.open(plain, "w:gz") as tar:
                 for arc, path in sources:
-                    tar.add(path, arcname=arc, recursive=True, filter=keep_in_archive)
+                    tar.add(path, arcname=arc, recursive=True, filter=archive_filter(excluded))
                 tar.add(manifest_path, arcname="manifest.json")
 
             say("3/5 Chiffrement (age)...")
@@ -473,10 +503,11 @@ def cmd_restore(args) -> int:
                 tar.extractall(extract, filter="data")
             manifest = verify_manifest(extract)
             say(f"    sauvegarde du {manifest['cree_le']} (PostgreSQL {manifest['postgresql']}), {len(manifest['fichiers'])} fichier(s) conforme(s)")
-            legacy = extract / LEGACY_KEY_ARC
-            if legacy.is_file() or legacy.is_symlink():  # archive d'avant l'issue #163 : la cle en clair ne revient jamais dans /certs
-                legacy.unlink()
-                say(f"AVERTISSEMENT : cette archive contient une ancienne cle de scellement en clair ({LEGACY_KEY}) : elle n'est PAS reinstallee. "
+            anciennes = plain_key_files(extract / "certs")  # archive d'avant l'issue #163 : une cle en clair ne revient jamais dans /certs
+            for name in anciennes:
+                (extract / "certs" / name).unlink()
+            if anciennes:
+                say(f"AVERTISSEMENT : cette archive contient une cle de scellement en clair ({', '.join(anciennes)}) : elle n'est PAS reinstallee. "
                     "Fournissez la cle chiffree en secret Docker ou lisez docs/SAUVEGARDE.md avant toute reprise du scellement.")
 
             say("3/5 Controle de la destination...")
@@ -488,6 +519,13 @@ def cmd_restore(args) -> int:
             if problems and not args.force:
                 raise BackupError("Restauration refusee : " + " ; ".join(problems) +
                                   ". Faites d'abord une sauvegarde de l'etat actuel, puis relancez avec --force pour ecraser.")
+
+            # La restauration vide le dossier certs : une cle en clair qui s'y trouve n'est plus dans aucune archive, elle serait perdue.
+            exposees = plain_key_files(targets["certs"])
+            if exposees:
+                raise BackupError(f"Restauration refusee : le dossier certs contient une cle de scellement en clair ({', '.join(exposees)}) que la "
+                                  "restauration effacerait sans copie. Chiffrez-la avec 'python -m app.cle_scellement chiffrer' ou deplacez-la "
+                                  "hors du dossier, puis relancez (docs/SAUVEGARDE.md). Rien n'a ete modifie.")
 
             say("4/5 Restauration de la base...")
             run(pg_args("pg_restore") + ["-d", db_params()["name"], "--clean", "--if-exists", "--no-owner", "--no-privileges",

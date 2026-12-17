@@ -153,7 +153,7 @@ show("l'application affiche l'etat de la sauvegarde (a jour, pas d'alerte)", st.
 
 print("== Ancienne cle de scellement en clair : exclue de la sauvegarde ==")
 MARQ = "ZZ-TEST-CLE-EN-CLAIR-NE-DOIT-JAMAIS-SORTIR"
-rc, out = sh(["docker", "exec", "-u", "10001", f"{PFX}-api", "sh", "-c", f"printf '%s' {MARQ} > /certs/kikan-key.pem"])
+rc, out = sh(["docker", "exec", "-u", "10001", f"{PFX}-api", "sh", "-c", f"printf '%s\\n' '-----BEGIN PRIVATE KEY-----' {MARQ} '-----END PRIVATE KEY-----' > /certs/kikan-key.pem && cp /certs/kikan-key.pem /certs/kikan-key.pem.bak"])
 show("cle en clair fictive deposee dans /certs", rc == 0, out[-150:])
 CENV = {"KIKAN_BACKUP_RECIPIENT": recipient, "KIKAN_BACKUP_DIR": posix(TMP / "backups_cle")}
 rc, out = compose_backup(["backup"], CENV)
@@ -180,7 +180,7 @@ def statut_http():
 
 stc, raw = statut_http()
 show("l'application recoit l'avertissement (code, sans secret)", stc.get("avertissement") == "cle_en_clair" and MARQ not in raw, raw[:200])
-sh(["docker", "exec", "-u", "10001", f"{PFX}-api", "rm", "-f", "/certs/kikan-key.pem"])
+sh(["docker", "exec", "-u", "10001", f"{PFX}-api", "rm", "-f", "/certs/kikan-key.pem", "/certs/kikan-key.pem.bak"])
 time.sleep(1.1)  # le nom de l'archive porte la seconde : deux sauvegardes consecutives ne doivent pas se confondre
 rc, out = compose_backup(["backup"], CENV)
 show("sans cle en clair : aucun avertissement, comportement inchange", rc == 0 and "AVERTISSEMENT" not in out and "Sauvegarde terminee" in out, out[-250:])

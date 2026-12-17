@@ -36,6 +36,14 @@ from unittest import mock
 import kikan_backup as kb
 
 MARQUEUR = "ZZ-TEST-CLE-EN-CLAIR-NE-DOIT-JAMAIS-SORTIR"
+
+
+def pem(entete="PRIVATE KEY"):
+    """Cle fictive au format PEM (en-tete reel, corps factice) : seul l'en-tete compte pour la detection."""
+    return f"-----BEGIN {entete}-----\n{MARQUEUR}\n-----END {entete}-----\n"
+
+
+APPELS = []
 RECIPIENT = "age1" + "q" * 58
 ENV = ("KIKAN_BACKUP_DATA_ROOT", "KIKAN_BACKUP_STATUS_DIR", "KIKAN_BACKUP_DEST_DIR", "KIKAN_BACKUP_WORK",
        "KIKAN_BACKUP_RECIPIENT", "KIKAN_BACKUP_ENV_FILE", "KIKAN_BACKUP_OUT", "KIKAN_BACKUP_SMB_SERVER")
@@ -44,6 +52,7 @@ ENV = ("KIKAN_BACKUP_DATA_ROOT", "KIKAN_BACKUP_STATUS_DIR", "KIKAN_BACKUP_DEST_D
 def doublure_run(cmd, what, env_vars=None):
     """pg_dump, psql et age simules : le " chiffrement " est une copie, donc l'archive reste lisible par tarfile."""
     prog = cmd[0]
+    APPELS.append(prog if prog != "pg_restore" or "-l" not in cmd else "pg_restore-l")
     if prog == "pg_dump":
         Path(cmd[cmd.index("-f") + 1]).write_bytes(b"ZZ-TEST-DUMP")
     elif prog == "age":
@@ -56,6 +65,7 @@ def doublure_run(cmd, what, env_vars=None):
 
 class Base(unittest.TestCase):
     def setUp(self):
+        APPELS.clear()
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
@@ -80,7 +90,7 @@ class Base(unittest.TestCase):
         self.addCleanup(mock.patch.stopall)
 
     def poser_cle(self):
-        (self.certs / "kikan-key.pem").write_text(MARQUEUR)
+        (self.certs / "kikan-key.pem").write_text(pem())
 
     def sauvegarder(self):
         sortie = io.StringIO()
@@ -181,7 +191,7 @@ class TestSauvegarde(Base):
     def test_la_sauvegarde_ne_supprime_jamais_la_cle(self):
         self.poser_cle()
         self.sauvegarder()
-        self.assertEqual((self.certs / "kikan-key.pem").read_text(), MARQUEUR)
+        self.assertEqual((self.certs / "kikan-key.pem").read_text(), pem())
 
     def test_un_autre_pem_est_toujours_archive(self):
         self.poser_cle()
@@ -190,28 +200,87 @@ class TestSauvegarde(Base):
         noms, _, _ = self.contenu(archive)
         self.assertIn("certs/autre.pem", noms)
 
-    def test_un_lien_symbolique_nomme_kikan_key_est_aussi_exclu_et_signale(self):
-        cible = self.tmp / "ailleurs.pem"
-        cible.write_text(MARQUEUR)
+    def test_8_une_copie_sous_un_autre_nom_est_exclue_et_nommee_dans_l_avertissement(self):
+        self.poser_cle()
+        (self.certs / "kikan-key.pem.bak").write_text(pem("RSA PRIVATE KEY"))
+        (self.certs / "sauvegarde-sceau.key").write_text(pem("EC PRIVATE KEY"))
+        archive, sortie = self.sauvegarder()
+        noms, manifeste, octets = self.contenu(archive)
+        for nom in ("kikan-key.pem", "kikan-key.pem.bak", "sauvegarde-sceau.key"):
+            self.assertNotIn(f"certs/{nom}", noms)
+            self.assertNotIn(f"certs/{nom}", manifeste["fichiers"])
+            self.assertIn(nom, sortie)
+        self.assertNotIn(MARQUEUR.encode(), octets)
+        self.assertNotIn(MARQUEUR, sortie)
+        self.assertIn("certs/kikan-cert.pem", noms)
+
+    def test_8_un_lien_physique_ne_fait_pas_entrer_la_cle_par_un_autre_nom(self):
+        self.poser_cle()
         try:
-            os.symlink(cible, self.certs / "kikan-key.pem")
+            os.link(self.certs / "kikan-key.pem", self.certs / "copie-dure.txt")
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest("liens physiques indisponibles")
+        archive, sortie = self.sauvegarder()
+        noms, _, octets = self.contenu(archive)
+        self.assertNotIn("certs/copie-dure.txt", noms)
+        self.assertNotIn("certs/kikan-key.pem", noms)
+        self.assertNotIn(MARQUEUR.encode(), octets)
+        self.assertIn("copie-dure.txt", sortie)
+
+    def test_une_cle_dans_un_sous_dossier_est_aussi_exclue(self):
+        (self.certs / "ancien").mkdir()
+        (self.certs / "ancien" / "ancienne.pem").write_text(pem())
+        archive, sortie = self.sauvegarder()
+        noms, _, octets = self.contenu(archive)
+        self.assertNotIn("certs/ancien/ancienne.pem", noms)
+        self.assertNotIn(MARQUEUR.encode(), octets)
+        self.assertIn("ancien/ancienne.pem", sortie)
+
+    def test_une_cle_chiffree_n_est_ni_exclue_ni_signalee(self):
+        (self.certs / "chiffree.pem").write_text(pem("ENCRYPTED PRIVATE KEY"))
+        (self.certs / "ancien-format.pem").write_text(
+            "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00\n\nZZ-TEST\n-----END RSA PRIVATE KEY-----\n")
+        archive, sortie = self.sauvegarder()
+        noms, _, _ = self.contenu(archive)
+        self.assertIn("certs/chiffree.pem", noms)
+        self.assertIn("certs/ancien-format.pem", noms)
+        self.assertNotIn("AVERTISSEMENT", sortie)
+        self.assertIsNone(self.statut()["avertissement"])
+
+    def test_un_dossier_nomme_kikan_key_ne_declenche_aucun_avertissement(self):
+        (self.certs / "kikan-key.pem").mkdir()
+        (self.certs / "kikan-key.pem" / "note.txt").write_text("ZZ-TEST-NOTE")
+        archive, sortie = self.sauvegarder()
+        self.assertNotIn("AVERTISSEMENT", sortie)
+        self.assertIsNone(self.statut()["avertissement"])
+        noms, _, _ = self.contenu(archive)
+        self.assertIn("certs/kikan-key.pem/note.txt", noms)
+
+    def test_un_lien_symbolique_casse_ou_vers_une_cle_ne_declenche_aucun_avertissement(self):
+        cible = self.tmp / "ailleurs.pem"
+        cible.write_text(pem())
+        try:
+            os.symlink(self.tmp / "inexistant.pem", self.certs / "kikan-key.pem")
+            os.symlink(cible, self.certs / "lien-vers-cle.pem")
         except (OSError, NotImplementedError):
             self.skipTest("liens symboliques indisponibles")
         archive, sortie = self.sauvegarder()
-        noms, manifeste, octets = self.contenu(archive)
-        self.assertNotIn("certs/kikan-key.pem", noms)
-        self.assertNotIn(MARQUEUR.encode(), octets)
-        self.assertIn("AVERTISSEMENT", sortie)
+        self.assertNotIn("AVERTISSEMENT", sortie)
+        self.assertIsNone(self.statut()["avertissement"])
+        _, _, octets = self.contenu(archive)
+        self.assertNotIn(MARQUEUR.encode(), octets)  # un lien est archive comme lien, jamais comme contenu
 
 
 class TestRestauration(Base):
-    def archive_ancienne(self):
+    def archive_ancienne(self, extra=None):
         """Archive d'avant l'issue #163 : la cle en clair est dans le manifeste et dans le tar."""
         src = self.tmp / "ancienne"
         (src / "certs").mkdir(parents=True)
         (src / "certs" / "kikan-cert.pem").write_text("ZZ-TEST-CERTIFICAT")
-        (src / "certs" / "kikan-key.pem").write_text(MARQUEUR)
+        (src / "certs" / "kikan-key.pem").write_text(pem())
         (src / "db.dump").write_bytes(b"ZZ-TEST-DUMP")
+        for rel, contenu in (extra or {}).items():
+            (src / rel).write_text(contenu)
         fichiers = {str(p.relative_to(src).as_posix()): {"sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "taille": p.stat().st_size}
                     for p in sorted(src.rglob("*")) if p.is_file()}
         (src / "manifest.json").write_text(json.dumps({"format": kb.VERSION, "cree_le": "2026-01-01T00:00:00", "postgresql": "16.0",
@@ -239,6 +308,41 @@ class TestRestauration(Base):
         self.assertTrue((restaure / "kikan-cert.pem").is_file())
         self.assertFalse(os.path.lexists(restaure / "kikan-key.pem"))
         self.assertFalse(any(MARQUEUR in p.read_text() for p in (self.tmp / "restaure").rglob("*") if p.is_file()))
+
+
+    def test_11_une_cle_d_un_autre_nom_dans_l_archive_ancienne_n_est_pas_reinstallee(self):
+        archive = self.archive_ancienne(extra={"certs/kikan-key.pem.bak": pem("RSA PRIVATE KEY")})
+        rc, sortie = self.restaurer(archive)
+        self.assertEqual(rc, 0, sortie)
+        self.assertIn("kikan-key.pem.bak", sortie)
+        self.assertNotIn(MARQUEUR, sortie)
+        restaure = self.tmp / "restaure" / "certs"
+        self.assertFalse(os.path.lexists(restaure / "kikan-key.pem.bak"))
+        self.assertFalse(os.path.lexists(restaure / "kikan-key.pem"))
+
+    def test_restauration_refusee_si_le_dossier_certs_de_destination_contient_une_cle_en_clair(self):
+        archive = self.archive_ancienne()
+        destination = self.tmp / "restaure" / "certs"
+        destination.mkdir(parents=True)
+        (destination / "sceau-non-migre.key").write_text(pem())
+        (destination / "kikan-cert.pem").write_text("ZZ-TEST-CERTIFICAT-COURANT")
+        rc, sortie = self.restaurer(archive, force=True)
+        self.assertEqual(rc, 1)
+        self.assertIn("Restauration refusee", sortie)
+        self.assertIn("sceau-non-migre.key", sortie)
+        self.assertNotIn(MARQUEUR, sortie)
+        self.assertEqual((destination / "sceau-non-migre.key").read_text(), pem())  # rien n'a ete supprime
+        self.assertEqual((destination / "kikan-cert.pem").read_text(), "ZZ-TEST-CERTIFICAT-COURANT")
+        self.assertNotIn("pg_restore", APPELS)  # la base n'a pas ete touchee non plus
+
+    def test_restauration_forcee_sans_cle_en_clair_a_destination_reste_possible(self):
+        archive = self.archive_ancienne()
+        destination = self.tmp / "restaure" / "certs"
+        destination.mkdir(parents=True)
+        (destination / "kikan-cert.pem").write_text("ZZ-TEST-ANCIEN-CERTIFICAT")
+        rc, sortie = self.restaurer(archive, force=True)
+        self.assertEqual(rc, 0, sortie)
+        self.assertEqual((destination / "kikan-cert.pem").read_text(), "ZZ-TEST-CERTIFICAT")
 
 
 if __name__ == "__main__":

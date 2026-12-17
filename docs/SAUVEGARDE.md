@@ -24,11 +24,15 @@ et les fichiers de secret Docker de la clé de scellement (`secrets/kikan-sign-k
 encore l'ancienne clé en clair, protégée par le chiffrement `age` de l'archive : les laisser sortir par rotation selon la durée de conservation.
 
 **Clé en clair oubliée après migration** : l'ancien fichier `/certs/kikan-key.pem` (clé de scellement non chiffrée d'avant la migration)
-**n'est plus jamais archivé** : la sauvegarde l'exclut de l'archive et du manifeste (le certificat et la chaîne sont conservés) et ne la
-supprime pas (le volume est monté en lecture seule). Tant qu'elle reste sur le serveur, la sauvegarde se termine par un **avertissement
-sans secret** : dans le journal de la commande, dans l'état de la sauvegarde (`kikan_backupstatus`), dans la vue *Sauvegarde* de la page
-*Stockage et sauvegarde* et sous forme d'alerte sur le tableau de bord (voir l'écran Paramétrage > État du scellement, qui signale aussi le
-fichier). Lancez l'étape explicite `supprimer-clair` (procédure dans `docs/INSTALLATION.md`) : l'avertissement disparaît à la sauvegarde suivante.
+**n'est plus jamais archivé**, pas plus que toute copie sous un autre nom (`kikan-key.pem.bak`, lien physique, sous-dossier) : la sauvegarde
+exclut de l'archive et du manifeste **tout fichier du dossier des certificats qui contient une clé privée non chiffrée** (détectée par son
+en-tête PEM, par exemple `BEGIN PRIVATE KEY` ou `BEGIN RSA PRIVATE KEY` ; une clé `BEGIN ENCRYPTED PRIVATE KEY` est conservée). Le
+certificat et la chaîne sont conservés. La sauvegarde ne supprime rien (le volume est monté en lecture seule). Tant qu'un tel fichier reste
+sur le serveur, la sauvegarde se termine par un **avertissement sans secret qui nomme le fichier** (jamais son contenu) : dans le journal de
+la commande, dans l'état de la sauvegarde (`kikan_backupstatus`), dans la vue *Sauvegarde* de la page *Stockage et sauvegarde* et sous forme
+d'alerte sur le tableau de bord (l'écran Paramétrage > État du scellement ne signale que `kikan-key.pem`). Un dossier ou un lien portant ce
+nom ne déclenche rien. Lancez l'étape explicite `supprimer-clair` (procédure dans `docs/INSTALLATION.md`) ou supprimez la copie : l'avertissement
+disparaît à la sauvegarde suivante.
 
 **Anciennes archives qui contiennent déjà la clé en clair** (faites avant cette correction) : Kikan ne les purge pas automatiquement.
 Elles sortent par la rotation (`KIKAN_BACKUP_KEEP_DAYS` et `KIKAN_BACKUP_KEEP_MONTHS`, la première sauvegarde de chaque mois étant gardée
@@ -39,7 +43,10 @@ jusqu'à 12 mois par défaut) ; pour les retirer plus tôt, à la main et après
 3. faire de même pour les copies hors site, et considérer la clé comme exposée si une archive a quitté l'organisation : renouveler le
    certificat de scellement (rotation de clé, `docs/INSTALLATION.md`).
 
-À la **restauration** d'une telle archive, `kikan-key.pem` n'est **pas** réinstallée dans `/certs` : un avertissement l'indique. Le
+À la **restauration** d'une telle archive, aucune clé en clair (`kikan-key.pem` ou autre nom) n'est réinstallée dans `/certs` : un avertissement la nomme.
+À l'inverse, la restauration **vide** le dossier `/certs` de destination ; si celui-ci contient une clé privée en clair (installation non
+migrée, où la clé n'est plus dans aucune archive), la restauration est **refusée avant toute modification** avec un message clair : chiffrez
+la clé (`python -m app.cle_scellement chiffrer`) ou déplacez-la hors du dossier, puis relancez. Le
 scellement reprend avec la clé chiffrée fournie en secret Docker ; si vous n'avez plus ce secret et que l'archive est la seule copie de la
 clé, extrayez-la à la main avec `age` et `tar`, chiffrez-la avec `python -m app.cle_scellement chiffrer`, puis détruisez la copie en clair.
 
