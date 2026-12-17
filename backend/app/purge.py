@@ -34,9 +34,9 @@ from fastapi import HTTPException
 from sqlalchemy import and_, delete, func, or_
 from sqlmodel import Session, col, select
 
-from . import appsettings, audit_chaine, ordre_verrous, siem, tickets as tickets_svc
+from . import appsettings, audit_chaine, depot_verrou, ordre_verrous, siem, tickets as tickets_svc
 from .audit import audit, ecrire_dans_session
-from .docname import jour_local
+from .docname import heure_locale, jour_local
 from .filestore import (
     DOCUMENT_ONLY, StorageError, delete_attachment, delete_document, lister_documents,
     mettre_en_quarantaine, mettre_en_quarantaine_attachment, nettoyer_dossiers_vides, parse_reference, sortir_de_quarantaine,
@@ -48,6 +48,15 @@ from .revues_rgpd_actions_regles import AUDIT_RETENTION_BORNES
 
 log = logging.getLogger("kikan.purge")
 
+
+class RefusPurgeAudit(HTTPException):
+    """Refus de purge (409) avec motif explicite : retention_illimitee ou garde_syslog."""
+
+    def __init__(self, detail: str, motif: str):
+        super().__init__(status_code=409, detail=detail)
+        self.motif = motif
+
+
 RETENTION_KEY = "retention_apres_sortie_mois"
 GRACE_KEY = "purge_delai_grace_jours"
 AUDIT_RETENTION_KEY = "retention_audit_mois"
@@ -58,6 +67,10 @@ RETENTION_MAX = 240
 GRACE_MAX = 365
 AUDIT_RETENTION_MIN, AUDIT_RETENTION_MAX = AUDIT_RETENTION_BORNES
 LOT_PURGE_AUDIT = 1000
+PLANIFICATION_KEY = "purge_audit_planifiee"
+CLE_DERNIER_JOUR = "purge_audit_dernier_jour"
+HEURE_PURGE_AUDIT = 3
+VERROU_PURGE_AUDIT = 4_100_842
 
 
 def _int(session: Session, key: str, default: int) -> int:
@@ -100,32 +113,49 @@ def _curseur_siem(session: Session) -> int:
     """Curseur syslog (dernier rang exporte) ; absent, illisible ou incoherent = refus par defaut."""
     brut = appsettings.get(session, siem.CLE_CURSEUR)
     if brut is None or not str(brut).strip():
-        raise HTTPException(
-            409,
+        raise RefusPurgeAudit(
             "Purge du journal d'audit refusée : l'export SIEM syslog est actif mais son curseur est absent (refus par défaut)",
+            "garde_syslog",
         )
     try:
         curseur = int(str(brut).strip())
     except ValueError as exc:
-        raise HTTPException(
-            409,
+        raise RefusPurgeAudit(
             "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est illisible (refus par défaut)",
+            "garde_syslog",
         ) from exc
     if curseur < 0:
-        raise HTTPException(
-            409,
+        raise RefusPurgeAudit(
             "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est incohérent (refus par défaut)",
+            "garde_syslog",
         )
     tete = int(session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0)
     if curseur > tete:
-        raise HTTPException(
-            409,
+        raise RefusPurgeAudit(
             "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est incohérent (refus par défaut)",
+            "garde_syslog",
         )
     return curseur
 
 
-def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) -> dict:
+def planification_active(session: Session) -> bool:
+    """Purge planifiee active ? Desactivee par defaut (absente ou 0)."""
+    return (appsettings.get(session, PLANIFICATION_KEY) or "0").strip().lower() in ("1", "true", "oui", "on")
+
+
+def regler_planification(session: Session, actif: bool) -> None:
+    appsettings.put(session, PLANIFICATION_KEY, "1" if actif else "0")
+
+
+def lancer_purge_audit(session: Session, actor: str, now_utc: datetime | None = None) -> dict:
+    """Purge manuelle : une seule purge (manuelle ou planifiee) a la fois, 409 si une autre est en cours."""
+    with depot_verrou.verrou_unique(VERROU_PURGE_AUDIT) as pris:
+        if not pris:
+            raise HTTPException(409, "Une purge du journal d'audit est déjà en cours : réessayez dans quelques instants")
+        return purger_audit(session, actor, now_utc=now_utc)
+
+
+def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, *, marqueur_jour: str | None = None) -> dict:
     """Supprime par lots les entrees d'audit anterieures a la date limite UTC (1000 lignes au plus par lot).
 
     Chaque lot est une transaction qui prend d'abord le verrou de chaine (rang 8), comme l'ecrivain, avant toute
@@ -140,7 +170,10 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
     """
     mois = retention_audit_mois(session)
     if mois <= 0:
-        raise HTTPException(409, "La conservation du journal d'audit est illimitée (0) : aucune purge possible")
+        raise RefusPurgeAudit(
+            "La conservation du journal d'audit est illimitée (0) : aucune purge possible",
+            "retention_illimitee",
+        )
     cutoff = audit_date_limite(session, now_utc)
     limite_iso = cutoff.date().isoformat()
     siem_actif = siem.charger_config().actif
@@ -282,6 +315,10 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
             f" ; limitee par l'export syslog (curseur {curseur_siem}, "
             f"{entrees_conservees_siem} entree(s) ancienne(s) conservee(s))"
         )
+    if marqueur_jour is not None:
+        # Ecrit avant l'entree chainee : le flush de ecrire_dans_session prend la ligne Setting (rang 7) avant le verrou de chaine (rang 8),
+        # et la trace audit_purge + le marqueur du jour sont valides par le meme commit.
+        appsettings.put(session, CLE_DERNIER_JOUR, marqueur_jour)
     ecrire_dans_session(session, actor, "audit_purge", detail=detail)
     session.commit()
     log.info(
@@ -299,6 +336,43 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
         "purge_chaine_suspendue": purge_chaine_suspendue,
         "raison_suspension_chaine": raison_suspension_chaine,
     }
+
+
+def purger_audit_planifie(session: Session, now: datetime | None = None) -> dict | None:
+    """Purge planifiee nocturne (une fois par jour local a partir de HEURE_PURGE_AUDIT), acteur systeme."""
+    now = now or utcnow()
+    if not planification_active(session):
+        return None
+    local = heure_locale(now)
+    if local.hour < HEURE_PURGE_AUDIT:
+        return None
+    jour = local.date().isoformat()
+    if appsettings.get(session, CLE_DERNIER_JOUR) == jour:
+        return None
+    with depot_verrou.verrou_unique(VERROU_PURGE_AUDIT) as pris:
+        if not pris:
+            return None
+        if not planification_active(session) or appsettings.get(session, CLE_DERNIER_JOUR) == jour:
+            return None
+        if retention_audit_mois(session) <= 0:
+            resultat = {"executee": False, "motif": "retention_illimitee"}
+            appsettings.put(session, CLE_DERNIER_JOUR, jour)
+            session.commit()
+            return resultat
+        else:
+            try:
+                res = purger_audit(session, "systeme", now_utc=now, marqueur_jour=jour)
+                return {"executee": True, "motif": None, "purge": res}
+            except HTTPException as exc:
+                session.rollback()
+                motif = exc.motif if isinstance(exc, RefusPurgeAudit) else "refusee"
+                log.warning("Purge planifiee du journal d'audit non executee (motif=%s) : %s", motif, exc.detail)
+                # Le jour reste marque traite (pas de nouvelle tentative le meme jour) ; la trace audit_purge_refusee
+                # et le marqueur partagent le meme commit.
+                appsettings.put(session, CLE_DERNIER_JOUR, jour)
+                ecrire_dans_session(session, "systeme", "audit_purge_refusee", detail=motif)
+                session.commit()
+                return {"executee": False, "motif": motif}
 
 
 def add_months(d: date, months: int) -> date:

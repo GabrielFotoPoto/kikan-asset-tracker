@@ -439,6 +439,7 @@ export default {
   "erreurs.code.rgpd_audit_curseur_siem_absent": "Purge du journal d'audit refusée : l'export SIEM syslog est actif mais son curseur est absent (refus par défaut)",
   "erreurs.code.rgpd_audit_curseur_siem_illisible": "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est illisible (refus par défaut)",
   "erreurs.code.rgpd_audit_curseur_siem_incoherent": "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est incohérent (refus par défaut)",
+  "erreurs.code.rgpd_audit_purge_en_cours": "Une purge du journal d'audit est déjà en cours : réessayez dans quelques instants",
   "erreurs.code.rgpd_quarantaine_non_restaurable": "Les pièces jointes en quarantaine ne peuvent pas être restaurées",
 
   // Codes d'erreur serveur - tickets, pièces jointes et affectations (lot L16e)

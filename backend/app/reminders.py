@@ -554,6 +554,11 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
             if not manual:
                 from . import anti_flood, auth as auth_svc, confirmations, postes_demandes, purge, tickets as tickets_svc
                 try:
+                    purge.purger_audit_planifie(session, now)
+                except Exception as exc:  # noqa: BLE001  (le planificateur ne doit jamais s'arreter)
+                    session.rollback()
+                    journal_securise.erreur(log, "Echec de la purge planifiee du journal d'audit (%s)", type(exc).__name__, exc=exc)
+                try:
                     auth_svc.purger_tentatives_connexion(now)
                 except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
                     journal_securise.erreur(log, "Echec de la purge des tentatives de connexion (%s)", type(exc).__name__, exc=exc)

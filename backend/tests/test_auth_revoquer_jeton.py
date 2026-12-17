@@ -525,6 +525,8 @@ def test_reminders_tick_purge_jetons_revoques_et_isole_echec(auth_mod, monkeypat
 
     auth, confirmations, _ = auth_mod
     moteur = _creer_base_memoire()
+    from app.models import Setting
+    Setting.__table__.create(moteur)
     now = datetime.datetime(2026, 12, 3, 12, 0, 0)
     with Session(moteur) as s:
         s.add(RevokedToken(jti="zz-tick-exp-1", expire_le=now - datetime.timedelta(minutes=5)))
@@ -586,4 +588,3 @@ def test_reminders_tick_purge_jetons_revoques_et_isole_echec(auth_mod, monkeypat
     assert "RuntimeError" in erreurs_journal[0][0]
     assert "zz-sensible" not in erreurs_journal[0][0]
     assert "secret-ne-doit-pas-fuiter" not in erreurs_journal[0][0]
-
