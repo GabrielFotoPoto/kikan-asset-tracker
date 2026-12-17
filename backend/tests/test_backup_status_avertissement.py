@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""GET /backup/status : l'avertissement « ancienne cle de scellement en clair » ecrit par la sauvegarde est repris tel quel."""
+"""GET /backup/status : l avertissement ancienne cle de scellement en clair ecrit par la sauvegarde est repris tel quel."""
 import json
 from datetime import datetime, timedelta
 

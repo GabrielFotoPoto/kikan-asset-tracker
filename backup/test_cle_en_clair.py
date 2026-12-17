@@ -42,7 +42,7 @@ ENV = ("KIKAN_BACKUP_DATA_ROOT", "KIKAN_BACKUP_STATUS_DIR", "KIKAN_BACKUP_DEST_D
 
 
 def doublure_run(cmd, what, env_vars=None):
-    """pg_dump, psql et age simules : le « chiffrement » est une copie, donc l'archive reste lisible par tarfile."""
+    """pg_dump, psql et age simules : le " chiffrement " est une copie, donc l'archive reste lisible par tarfile."""
     prog = cmd[0]
     if prog == "pg_dump":
         Path(cmd[cmd.index("-f") + 1]).write_bytes(b"ZZ-TEST-DUMP")
