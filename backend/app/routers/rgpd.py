@@ -47,6 +47,7 @@ class RetentionSetting(BaseModel):
         default=None, ge=tickets_svc.RETENTION_STATS_TICKETS_MIN, le=tickets_svc.RETENTION_STATS_TICKETS_MAX,
     )
     retention_audit_mois: int | None = None
+    purge_audit_planifiee: bool | None = None
 
     @field_validator("retention_audit_mois")
     @classmethod
@@ -77,6 +78,7 @@ def reglages(session: Session) -> dict:
         "retention_violations_mois": tickets_svc.retention_violations_mois(session),
         "retention_stats_tickets_mois": tickets_svc.retention_stats_tickets_mois(session),
         "retention_audit_mois": purge.retention_audit_mois(session),
+        "purge_audit_planifiee": purge.planification_active(session),
     }
 
 
@@ -106,13 +108,15 @@ def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict,
         appsettings.put(session, tickets_svc.RETENTION_STATS_TICKETS_KEY, str(data.retention_stats_tickets_mois))
     if data.retention_audit_mois is not None:
         appsettings.put(session, purge.AUDIT_RETENTION_KEY, str(data.retention_audit_mois))
+    if data.purge_audit_planifiee is not None:
+        purge.regler_planification(session, bool(data.purge_audit_planifiee))
     session.flush()
     return before, reglages(session)
 
 
 def detail_retention(before: dict, after: dict) -> str:
     """Trace d'un changement de durees : valeurs avant et apres, sans autre donnee."""
-    return (
+    detail = (
         f"conservation {before['mois']} -> {after['mois']} mois, "
         f"grace {before['delai_grace_jours']} -> {after['delai_grace_jours']} jours, "
         f"tickets clos {before['retention_tickets_clos_mois']} -> {after['retention_tickets_clos_mois']} mois, "
@@ -120,6 +124,9 @@ def detail_retention(before: dict, after: dict) -> str:
         f"stats tickets {before['retention_stats_tickets_mois']} -> {after['retention_stats_tickets_mois']} mois, "
         f"audit {before['retention_audit_mois']} -> {after['retention_audit_mois']} mois"
     )
+    if before.get("purge_audit_planifiee") != after.get("purge_audit_planifiee"):
+        detail += f", purge audit planifiee {before.get('purge_audit_planifiee')} -> {after.get('purge_audit_planifiee')}"
+    return detail
 
 
 @router.put("/retention")
@@ -219,7 +226,7 @@ def run_purge_stats_tickets(data: IdsRequest | None = None, session: Session = D
 def run_purge_audit(session: Session = Depends(get_session),
                     admin: Account = Depends(require_roles("informatique"))):
     """Supprime definitivement les entrees du journal d'audit anterieures a la duree de conservation configuree."""
-    return purge.purger_audit(session, admin.username)
+    return purge.lancer_purge_audit(session, admin.username)
 
 
 @router.get("/documents")

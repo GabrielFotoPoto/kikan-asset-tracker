@@ -34,9 +34,9 @@ from fastapi import HTTPException
 from sqlalchemy import and_, delete, func, or_
 from sqlmodel import Session, col, select
 
-from . import appsettings, audit_chaine, ordre_verrous, siem, tickets as tickets_svc
+from . import appsettings, audit_chaine, depot_verrou, ordre_verrous, siem, tickets as tickets_svc
 from .audit import audit, ecrire_dans_session
-from .docname import jour_local
+from .docname import heure_locale, jour_local
 from .filestore import (
     DOCUMENT_ONLY, StorageError, delete_attachment, delete_document, lister_documents,
     mettre_en_quarantaine, mettre_en_quarantaine_attachment, nettoyer_dossiers_vides, parse_reference, sortir_de_quarantaine,
@@ -58,6 +58,10 @@ RETENTION_MAX = 240
 GRACE_MAX = 365
 AUDIT_RETENTION_MIN, AUDIT_RETENTION_MAX = AUDIT_RETENTION_BORNES
 LOT_PURGE_AUDIT = 1000
+PLANIFICATION_KEY = "purge_audit_planifiee"
+CLE_DERNIER_JOUR = "purge_audit_dernier_jour"
+HEURE_PURGE_AUDIT = 3
+VERROU_PURGE_AUDIT = 4_100_842
 
 
 def _int(session: Session, key: str, default: int) -> int:
@@ -123,6 +127,23 @@ def _curseur_siem(session: Session) -> int:
             "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est incohérent (refus par défaut)",
         )
     return curseur
+
+
+def planification_active(session: Session) -> bool:
+    """Purge planifiee active ? Desactivee par defaut (absente ou 0)."""
+    return (appsettings.get(session, PLANIFICATION_KEY) or "0").strip().lower() in ("1", "true", "oui", "on")
+
+
+def regler_planification(session: Session, actif: bool) -> None:
+    appsettings.put(session, PLANIFICATION_KEY, "1" if actif else "0")
+
+
+def lancer_purge_audit(session: Session, actor: str, now_utc: datetime | None = None) -> dict:
+    """Purge manuelle : une seule purge (manuelle ou planifiee) a la fois, 409 si une autre est en cours."""
+    with depot_verrou.verrou_unique(VERROU_PURGE_AUDIT) as pris:
+        if not pris:
+            raise HTTPException(409, "Une purge du journal d'audit est déjà en cours : réessayez dans quelques instants")
+        return purger_audit(session, actor, now_utc=now_utc)
 
 
 def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) -> dict:
@@ -299,6 +320,36 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
         "purge_chaine_suspendue": purge_chaine_suspendue,
         "raison_suspension_chaine": raison_suspension_chaine,
     }
+
+
+def purger_audit_planifie(session: Session, now: datetime | None = None) -> dict | None:
+    """Purge planifiee nocturne (une fois par jour local a partir de HEURE_PURGE_AUDIT), acteur systeme."""
+    now = now or utcnow()
+    if not planification_active(session):
+        return None
+    local = heure_locale(now)
+    if local.hour < HEURE_PURGE_AUDIT:
+        return None
+    jour = local.date().isoformat()
+    if appsettings.get(session, CLE_DERNIER_JOUR) == jour:
+        return None
+    with depot_verrou.verrou_unique(VERROU_PURGE_AUDIT) as pris:
+        if not pris:
+            return None
+        if not planification_active(session) or appsettings.get(session, CLE_DERNIER_JOUR) == jour:
+            return None
+        if retention_audit_mois(session) <= 0:
+            resultat = {"executee": False, "motif": "retention_illimitee"}
+        else:
+            try:
+                res = purger_audit(session, "systeme", now_utc=now)
+                resultat = {"executee": True, "motif": None, "purge": res}
+            except HTTPException as exc:
+                session.rollback()
+                resultat = {"executee": False, "motif": "garde_syslog" if exc.status_code == 409 else "refusee"}
+        appsettings.put(session, CLE_DERNIER_JOUR, jour)
+        session.commit()
+        return resultat
 
 
 def add_months(d: date, months: int) -> date:

@@ -23,5 +23,6 @@ CODES: dict[str, str] = {
     "Purge du journal d'audit refusée : l'export SIEM syslog est actif mais son curseur est absent (refus par défaut)": "rgpd_audit_curseur_siem_absent",
     "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est illisible (refus par défaut)": "rgpd_audit_curseur_siem_illisible",
     "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est incohérent (refus par défaut)": "rgpd_audit_curseur_siem_incoherent",
+    "Une purge du journal d'audit est déjà en cours : réessayez dans quelques instants": "rgpd_audit_purge_en_cours",
     "Les pièces jointes en quarantaine ne peuvent pas être restaurées": "rgpd_quarantaine_non_restaurable",
 }

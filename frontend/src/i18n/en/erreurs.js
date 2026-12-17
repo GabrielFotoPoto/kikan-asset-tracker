@@ -439,6 +439,7 @@ export default {
   "erreurs.code.rgpd_audit_curseur_siem_absent": "Audit log purge refused: the syslog SIEM export is active but its cursor is missing (deny by default)",
   "erreurs.code.rgpd_audit_curseur_siem_illisible": "Audit log purge refused: the syslog SIEM export cursor is unreadable (deny by default)",
   "erreurs.code.rgpd_audit_curseur_siem_incoherent": "Audit log purge refused: the syslog SIEM export cursor is inconsistent (deny by default)",
+  "erreurs.code.rgpd_audit_purge_en_cours": "An audit log purge is already running: please try again shortly",
   "erreurs.code.rgpd_quarantaine_non_restaurable": "Quarantined attachments cannot be restored",
 
   // Server error codes - tickets, attachments and assignments (L16e)

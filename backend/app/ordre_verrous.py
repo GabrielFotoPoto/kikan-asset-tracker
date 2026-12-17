@@ -56,6 +56,10 @@ La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Les et
 perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
 Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
 tests/multi_instances_check.py, tests/verrous_departs_check.py et tests/audit_chaine_check.py (concurrence reelle).
+Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session
+`pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge a la fois) ; le verrou
+de chaine `4_100_841` reste pris par lot court, dans l'ordre de l'ecrivain.
+
 Documentation : SECURITY.md, section « Ordre des verrous ».
 """
 from collections.abc import Iterable

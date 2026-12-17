@@ -39,6 +39,7 @@ export default function Rgpd() {
     mois: 12, delai_grace_jours: 30,
     retention_tickets_clos_mois: 24, retention_violations_mois: 60, retention_stats_tickets_mois: 60,
     retention_audit_mois: 0,
+    purge_audit_planifiee: false,
   });
   const [etat, setEtat] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -206,6 +207,12 @@ export default function Rgpd() {
             <Champ libelle={t("exploitation.rgpd.champ_stats_tickets")} type="number" min="12" max="120" {...champ("retention_stats_tickets_mois", 60)} />
             <Champ libelle={t("exploitation.rgpd.champ_audit")} type="number" min="0" max="120" aide={t("exploitation.rgpd.champ_audit_aide")}
                    {...champ("retention_audit_mois", 0)} />
+            <label className="k-case k-pleine">
+              <input type="checkbox" checked={!!reg.purge_audit_planifiee}
+                     onChange={(e) => setReg({ ...reg, purge_audit_planifiee: e.target.checked })} />
+              <span>{t("exploitation.rgpd.champ_purge_planifiee")}</span>
+            </label>
+            <p className="k-aide k-pleine">{t("exploitation.rgpd.champ_purge_planifiee_aide")}</p>
           </div>
           <p className="k-aide">{t("exploitation.rgpd.reglages_aide")}</p>
           <div className="k-rangee fin">

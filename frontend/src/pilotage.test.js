@@ -158,7 +158,8 @@ test("RGPD : files à traiter dans l'ordre, réglages envoyés comme avant", () 
   assert.deepEqual(aTraiterRgpd({ candidats: 2, tickets_clos: 0, audit: 3 }, 1),
     ["2 salariés à purger.", "3 entrées du journal d'audit à purger.", "1 document en quarantaine dont le délai de grâce est écoulé."]);
   assert.deepEqual(corpsRetention({ mois: "12", delai_grace_jours: "30" }), {
-    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60, retention_stats_tickets_mois: 60, retention_audit_mois: 0,
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60, retention_stats_tickets_mois: 60,
+    retention_audit_mois: 0, purge_audit_planifiee: false,
   });
   assert.equal(typeDocumentRgpd({ type_doc: "piece_jointe" }), "Pièce jointe");
   assert.equal(typeDocumentRgpd({ type_doc: "remise" }), "PDF scellé");
