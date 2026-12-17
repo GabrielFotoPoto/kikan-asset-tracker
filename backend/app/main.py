@@ -117,6 +117,7 @@ def _sync_storage_in_background() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    signing.verifier_secret_demarrage()  # refus au demarrage si le secret de scellement est absent ou invalide
     # Fils d'execution des routes synchrones : toujours plus que de requetes servies avec une session (db.get_session), pour
     # que les routes sans base et les fins de requete trouvent un fil meme quand toutes les places sont prises.
     limiteur = anyio.to_thread.current_default_thread_limiter()

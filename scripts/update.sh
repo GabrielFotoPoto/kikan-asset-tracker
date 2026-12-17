@@ -70,6 +70,50 @@ read_env() {
   grep -E "^${1}=" .env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\r' || true
 }
 
+secret_host_path() {
+  local var="$1" defaut="$2" val=""
+  val="${!var:-}"
+  if [ -z "$val" ]; then
+    val="$(read_env "$var")"
+  fi
+  [ -n "$val" ] || val="$defaut"
+  printf '%s' "$val"
+}
+
+verifier_secrets_scellement() {
+  local key_file pass_file motif="" avertissement="" contenu_phrase="" premiere_ligne=""
+  local debut_cle="-----BEGIN ENCRYPTED" fin_cle="PRIVATE KEY-----"
+  key_file=$(secret_host_path KIKAN_SIGN_KEY_HOST_FILE "./secrets/kikan-sign-key.pem")
+  pass_file=$(secret_host_path KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE "./secrets/kikan-sign-key-passphrase")
+  if [ ! -e "$key_file" ] || [ ! -s "$key_file" ]; then
+    motif="cle chiffree absente ou vide"
+  elif [ ! -e "$pass_file" ] || [ ! -s "$pass_file" ]; then
+    motif="phrase de passe absente ou vide"
+  elif [ ! -f "$key_file" ] || [ ! -r "$key_file" ] || [ ! -f "$pass_file" ] || [ ! -r "$pass_file" ]; then
+    avertissement="secrets de scellement presents mais non lisibles par l'utilisateur courant : contenu non verifie, l'API le verifiera au demarrage."
+  else
+    IFS= read -r premiere_ligne < "$key_file" || true
+    premiere_ligne="${premiere_ligne%$'\r'}"
+    if [ "$premiere_ligne" != "${debut_cle} ${fin_cle}" ]; then
+      motif="cle chiffree invalide ou non chiffree"
+    else
+      contenu_phrase=$(tr -d '[:space:]' < "$pass_file")
+      [ -n "$contenu_phrase" ] || motif="phrase de passe vide"
+    fi
+  fi
+  if [ -n "$motif" ]; then
+    echo "Arret : secret de scellement absent ou invalide ($motif)." >&2
+    echo "Suivez la section Migration de docs/INSTALLATION.md avant de mettre a jour." >&2
+    echo "Rien n'a ete sauvegarde, telecharge, modifie ni redemarre par ce script." >&2
+    exit 1
+  fi
+  if [ -n "$avertissement" ]; then
+    echo "Avertissement : $avertissement" >&2
+  fi
+}
+
+verifier_secrets_scellement
+
 # Comparaison de deux versions semver X.Y.Z[-pre] : renvoie 0 si $1 > $2, 1 si $1 == $2, 2 si $1 < $2.
 # Note : deux suffixes de preversion d'une meme version X.Y.Z sont compares par ordre lexicographique (sans effet sur les versions finales).
 semver_cmp() {

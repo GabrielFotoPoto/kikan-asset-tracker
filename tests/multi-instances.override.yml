@@ -40,6 +40,8 @@ services:
       KIKAN_UPDATE_CHECK: "false"
       KIKAN_WORD_CONVERTER_URL: ${KIKAN_WORD_CONVERTER_URL:-http://converter:8090}
       KIKAN_CERT_DIR: /certs
+      KIKAN_SIGN_KEY_PATH: /run/secrets/kikan-sign-key.pem
+      KIKAN_SIGN_KEY_PASSPHRASE_FILE: /run/secrets/kikan-sign-key-passphrase
       KIKAN_ARCHIVE_DIR: /archive
       KIKAN_BACKUP_STATUS_DIR: /backupstatus
       KIKAN_STORAGE_BACKEND: webdav
@@ -59,6 +61,11 @@ services:
       - kikan_archive:/archive
       - kikan_backupstatus:/backupstatus:ro
       - ${KIKAN_CA_DIR:-./ca}:/ca:ro
+    secrets:
+      - source: kikan_sign_key
+        target: kikan-sign-key.pem
+      - source: kikan_sign_passphrase
+        target: kikan-sign-key-passphrase
     read_only: true
     tmpfs:
       - /tmp

@@ -50,6 +50,10 @@ class ErreurCleScellement(RuntimeError):
     """Refus explicite du scellement : cle absente, non chiffree, illisible ou phrase de passe incorrecte."""
 
 
+class ErreurDemarrageScellement(RuntimeError):
+    """Refus de demarrage : motif fixe, sans chemin ni valeur issue du secret."""
+
+
 MESSAGE_SCELLEMENT_INDISPONIBLE = "Scellement indisponible : configuration du scellement invalide"
 
 
@@ -62,39 +66,61 @@ def _refuser(message: str) -> ErreurCleScellement:
 def _refuser_code(code: int) -> ErreurCleScellement:
     """Journalise un motif fixe a partir d'un code, sans jamais journaliser de valeur issue du secret."""
     if code == 1:
-        return _refuser("phrase de passe du scellement absente ou illisible")
+        return _refuser("phrase de passe du scellement absente")
     if code == 2:
-        return _refuser("phrase de passe du scellement trop longue")
+        return _refuser("phrase de passe du scellement illisible (droits ou proprietaire)")
     if code == 3:
-        return _refuser("phrase de passe du scellement vide")
+        return _refuser("phrase de passe du scellement trop longue")
     if code == 4:
-        return _refuser("cle de scellement absente ou illisible")
+        return _refuser("phrase de passe du scellement vide")
     if code == 5:
-        return _refuser("cle de scellement non chiffree, illisible ou phrase de passe incorrecte")
+        return _refuser("cle de scellement absente")
+    if code == 6:
+        return _refuser("cle de scellement illisible (droits ou proprietaire)")
+    if code == 7:
+        return _refuser("cle de scellement non chiffree")
+    if code == 8:
+        return _refuser("cle de scellement illisible ou corrompue")
+    if code == 9:
+        return _refuser("phrase de passe du scellement incorrecte")
     return _refuser("configuration du scellement invalide")
+
+
+def _lire_fichier_secret(chemin: str, code_absent: int, code_illisible: int, limite: int | None = None):
+    try:
+        with open(chemin, "rb") as f:
+            return (f.read() if limite is None else f.read(limite)), 0
+    except FileNotFoundError:
+        return None, code_absent
+    except OSError:
+        return None, code_illisible
 
 
 def _inspecter_secret():
     """Lit la phrase et la cle une seule fois ; rend (cle, code d'echec) sans journaliser ni exposer de secret."""
+    contenu, code = _lire_fichier_secret(KEY_PATH, 5, 6)
+    if code:
+        return None, code
     try:
-        with open(KEY_PASSPHRASE_FILE, "rb") as f:
-            brut = f.read(4097)
-    except OSError:
-        return None, 1
+        serialization.load_pem_private_key(contenu, password=None)
+    except TypeError:
+        pass  # cle chiffree : la phrase sera verifiee apres sa lecture
+    except (ValueError, UnsupportedAlgorithm):
+        return None, 8
+    else:
+        return None, 7
+    brut, code = _lire_fichier_secret(KEY_PASSPHRASE_FILE, 1, 2, 4097)
+    if code:
+        return None, code
     if len(brut) > 4096:
-        return None, 2
+        return None, 3
     phrase = brut.rstrip(b"\r\n")
     if not phrase:
-        return None, 3
-    try:
-        with open(KEY_PATH, "rb") as f:
-            contenu = f.read()
-    except OSError:
         return None, 4
     try:
         return serialization.load_pem_private_key(contenu, password=phrase), 0
     except (ValueError, TypeError, UnsupportedAlgorithm):
-        return None, 5
+        return None, 9
 
 
 def _lire_materiau():
@@ -103,6 +129,47 @@ def _lire_materiau():
     if code:
         raise _refuser_code(code)
     return cle
+
+
+def _message_demarrage(code: int) -> str:
+    if code == 1:
+        return "phrase de passe du scellement absente : voir docs/INSTALLATION.md"
+    if code == 2:
+        return "phrase de passe du scellement illisible (droits ou proprietaire) : voir docs/INSTALLATION.md"
+    if code == 3:
+        return "phrase de passe du scellement trop longue : voir docs/INSTALLATION.md"
+    if code == 4:
+        return "phrase de passe du scellement vide : voir docs/INSTALLATION.md"
+    if code == 5:
+        return "secret de scellement absent : voir docs/INSTALLATION.md"
+    if code == 6:
+        return "cle de scellement illisible (droits ou proprietaire) : voir docs/INSTALLATION.md"
+    if code == 7:
+        return "cle de scellement non chiffree : voir docs/INSTALLATION.md"
+    if code == 8:
+        return "cle de scellement illisible ou corrompue : voir docs/INSTALLATION.md"
+    if code == 9:
+        return "phrase de passe du scellement incorrecte : voir docs/INSTALLATION.md"
+    return "configuration du scellement invalide : voir docs/INSTALLATION.md"
+
+
+MESSAGE_DEMARRAGE_CERTIFICAT = (
+    "certificat de scellement illisible ou ne correspond pas a la cle du secret : voir docs/INSTALLATION.md")
+
+
+def verifier_secret_demarrage() -> None:
+    """Verifie le secret et le certificat au demarrage (lifespan), sans rien ecrire ni creer de certificat.
+
+    Le detail du refus est un motif fixe choisi par code : aucun chemin de secret, contenu de cle ou phrase.
+    """
+    cle, code = _inspecter_secret()
+    if code:
+        raise ErreurDemarrageScellement(_message_demarrage(code))
+    if os.path.exists(CERT_PATH):
+        try:
+            cle_scellement._verifier_certificat(cle, CERT_PATH)
+        except cle_scellement.ErreurMigration:
+            raise ErreurDemarrageScellement(MESSAGE_DEMARRAGE_CERTIFICAT) from None
 
 
 def etat_secret() -> dict:

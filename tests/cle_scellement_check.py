@@ -122,10 +122,11 @@ marqueur = "Phrase-fausse-ZZ-HTTP-2026"
 try:
     tmp_certs = os.path.join(tmp, "certs")
     os.mkdir(tmp_certs)
-    tmp_key = os.path.join(tmp, "kikan-sign-key-absente.pem")
+    tmp_key = os.path.join(tmp, "kikan-sign-key.pem")
+    shutil.copyfile(cle, tmp_key)
     tmp_phrase = os.path.join(tmp, "kikan-sign-key-passphrase")
     with open(tmp_phrase, "w", encoding="ascii") as f:
-        f.write(marqueur + "\n")
+        f.write(phrase_avant.decode("ascii"))
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -148,18 +149,12 @@ try:
             if proc.poll() is not None:
                 break
             time.sleep(0.25)
-    show("deuxieme API demarree avec le secret invalide", pret)
+    show("deuxieme API demarree avec des copies valides du secret", pret)
     req = urllib.request.Request(base2 + "/auth/login",
                                  data=json.dumps({"username": ADMIN, "password": ADMIN_PW}).encode(),
                                  headers={"Content-Type": "application/json"}, method="POST")
     with urllib.request.urlopen(req, timeout=10) as r:
         jeton = json.loads(r.read())["access_token"]
-    s_etat, b_etat = call("GET", "/parametres/etat", token=jeton, base=base2)
-    etat_503 = json.loads(b_etat) if s_etat == 200 else {}
-    show("etat sans secret ni certificat : HTTP 200, deux absents",
-         s_etat == 200 and etat_503.get("certificat") is None
-         and etat_503.get("secret") == {"etat": "absent", "certificat_correspond": None, "cle_en_clair": False},
-         f"HTTP {s_etat}")
     s, b = call("POST", "/entites", {"code": "ZZ503-E", "nom": "ZZ503 Entite"}, token=jeton, base=base2)
     ent = json.loads(b) if s == 201 else {}
     s, b = call("POST", "/users", {"prenom": "ZZ503", "nom": "Test", "matricule": "ZZ503-U1", "statut": "actif",
@@ -171,6 +166,15 @@ try:
     s, b = call("POST", "/assignments", {"user_id": usr.get("id"), "asset_ids": [act.get("id")] if act else [],
                                          "sans_charte": True}, token=jeton, base=base2)
     asg = json.loads(b) if s == 201 else {}
+    os.remove(tmp_key)
+    with open(tmp_phrase, "w", encoding="ascii") as f:
+        f.write(marqueur + "\n")
+    s_etat, b_etat = call("GET", "/parametres/etat", token=jeton, base=base2)
+    etat_503 = json.loads(b_etat) if s_etat == 200 else {}
+    show("etat apres retrait du secret : HTTP 200, certificat et secret absents",
+         s_etat == 200 and etat_503.get("certificat") is None
+         and etat_503.get("secret") == {"etat": "absent", "certificat_correspond": None, "cle_en_clair": False},
+         f"HTTP {s_etat}")
     from PIL import Image, ImageDraw  # noqa: E402
     img = Image.new("RGBA", (1000, 400), (0, 0, 0, 0))
     ImageDraw.Draw(img).line([(100, 300), (250, 110), (380, 300), (520, 130), (700, 290), (860, 150)],
@@ -181,7 +185,7 @@ try:
                "strokes": 4, "duration_ms": 1800}
     statut, corps = call("POST", f"/assignments/{asg.get('id', 0)}/sign", payload, token=jeton, base=base2)
     corps = corps.decode()
-    show("scellement avec secret absent : HTTP 503", statut == 503, statut)
+    show("scellement apres retrait du secret : HTTP 503", statut == 503, statut)
     try:
         detail_503 = json.loads(corps).get("detail")
     except ValueError:
