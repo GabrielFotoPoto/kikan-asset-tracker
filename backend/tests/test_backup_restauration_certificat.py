@@ -88,6 +88,7 @@ def env_restauration(tmp_path, monkeypatch):
     monkeypatch.setattr(kb, "db_has_tables", lambda: True)
     monkeypatch.setattr(kb, "cmd_verify", lambda args: 0)
     monkeypatch.setattr(os, "chown", lambda *a, **kw: None, raising=False)
+    monkeypatch.setattr(os, "fchown", lambda *a, **kw: None, raising=False)
 
     calls = []
 
@@ -153,7 +154,7 @@ def test_mise_de_cote_impossible_arrete_restauration_sans_vider_certs(env_restau
     (env_restauration.certs / "kikan-cert.pem").write_bytes(CERT_COURANT)
     _make_archive_tar_gz(env_restauration.tar_source, CERT_ARCHIVE)
 
-    def refuser_ecriture(dst, data, mode, created):
+    def refuser_ecriture(dst, data, created):
         raise PermissionError("Permission denied")
 
     monkeypatch.setattr(kb, "_ecrire_copie_exclusive", refuser_ecriture)
@@ -196,6 +197,7 @@ def test_nettoyage_partiel_apres_creation_et_echec_unlink_intercepte(env_restaur
     assert rc2 == 1
     assert "Restauration refusee" in out2
     assert "archive illisible" not in out2
+    assert "kikan-cert.pem.avant-restauration-" in out2
 
 
 def test_avertissement_affiche_des_mise_de_cote_meme_si_pg_restore_echoue(env_restauration, monkeypatch, capsys):
@@ -241,11 +243,27 @@ def test_rotation_limite_a_trois_copies_par_fichier(env_restauration, monkeypatc
     ]
 
 
+def test_rotation_ne_supprime_jamais_la_nouvelle_copie_meme_avec_dates_futures(env_restauration, monkeypatch):
+    (env_restauration.certs / "kikan-cert.pem.avant-restauration-20261201-000000").write_bytes(b"ancienne")
+    (env_restauration.certs / "kikan-cert.pem.avant-restauration-20991231-000000").write_bytes(b"future-1")
+    (env_restauration.certs / "kikan-cert.pem.avant-restauration-20991231-000001").write_bytes(b"future-2")
+    monkeypatch.setattr(kb, "now_utc", lambda: dt.datetime(2026, 12, 17, 12, 0, 0))
+    (env_restauration.certs / "kikan-cert.pem").write_bytes(CERT_COURANT)
+    _make_archive_tar_gz(env_restauration.tar_source, CERT_ARCHIVE)
+
+    rc = kb.cmd_restore(env_restauration.args)
+    assert rc == 0
+
+    copies = sorted(p.name for p in env_restauration.certs.glob("kikan-cert.pem.avant-restauration-*"))
+    assert "kikan-cert.pem.avant-restauration-20261217-120000" in copies
+    assert len(copies) == 3
+
+
 def test_droits_copie_conserves_sans_mock_chmod(env_restauration):
     cert_path = env_restauration.certs / "kikan-cert.pem"
     cert_path.write_bytes(CERT_COURANT)
     if os.name == "posix":
-        os.chmod(cert_path, 0o640)
+        os.chmod(cert_path, 0o4755)
     _make_archive_tar_gz(env_restauration.tar_source, CERT_ARCHIVE)
 
     rc = kb.cmd_restore(env_restauration.args)

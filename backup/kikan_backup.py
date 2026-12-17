@@ -53,6 +53,7 @@ KIKAN_UID = 10001
 # et jamais reinstalle a la restauration ; la sauvegarde ne le supprime pas (volume en lecture seule).
 LEGACY_KEY = "kikan-key.pem"
 SEAL_CERT_FILES = ("kikan-cert.pem", "kikan-chain.pem")
+SEAL_CERT_COPY_MODE = 0o640
 MAX_CERT_BACKUPS = 3
 WARNING_LEGACY_KEY = "cle_en_clair"
 _BEGIN = b"-----" + b"BEGIN "  # morceaux separes : le fichier lui-meme ne doit pas ressembler a une cle (tests/hygiene_check.py)
@@ -487,7 +488,7 @@ def _horodatage_sauvegarde_cert(certs_dir: Path, nom: str, stamp: str) -> Path:
     return candidat
 
 
-def _lire_fichier_regulier(path: Path, certs_target: Path, nom: str) -> tuple[bytes, int]:
+def _lire_fichier_regulier(path: Path, certs_target: Path, nom: str) -> bytes:
     """Lit un fichier regulier sans suivre aucun lien symbolique (refuse lien mort, lien actif ou dossier)."""
     try:
         st = os.lstat(path)
@@ -522,7 +523,7 @@ def _lire_fichier_regulier(path: Path, certs_target: Path, nom: str) -> tuple[by
             if not bloc:
                 break
             chunks.append(bloc)
-        return b"".join(chunks), stat.S_IMODE(fst.st_mode) or 0o644
+        return b"".join(chunks)
     except OSError as exc:
         raise BackupError(
             f"Restauration refusee : impossible de lire {nom} dans {certs_target} ({exc}). "
@@ -532,19 +533,22 @@ def _lire_fichier_regulier(path: Path, certs_target: Path, nom: str) -> tuple[by
         os.close(fd)
 
 
-def _ecrire_copie_exclusive(dst: Path, data: bytes, mode: int, created: list[Path]) -> None:
-    """Cree dst en exclusivite sans suivre de lien symbolique, ecrit data et applique mode."""
+def _ecrire_copie_exclusive(dst: Path, data: bytes, created: list[Path]) -> None:
+    """Cree dst en exclusivite sans suivre de lien, ecrit data et applique 0o640 + chown sur le fd ouvert."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    fd = os.open(dst, flags, mode)
+    fd = os.open(dst, flags, SEAL_CERT_COPY_MODE)
     created.append(dst)
     try:
         view = memoryview(data)
         written = 0
         while written < len(view):
             written += os.write(fd, view[written:])
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, SEAL_CERT_COPY_MODE)
+        if hasattr(os, "fchown"):
+            os.fchown(fd, KIKAN_UID, KIKAN_UID)
     finally:
         os.close(fd)
-    os.chmod(dst, mode)
 
 
 def _cle_tri_copie_cert(nom: str, path: Path) -> tuple[str, int, str]:
@@ -556,10 +560,12 @@ def _cle_tri_copie_cert(nom: str, path: Path) -> tuple[str, int, str]:
     return ("", 0, path.name)
 
 
-def _elaguer_copies_cert(certs_target: Path, nom: str) -> set[str]:
-    """Conserve au plus MAX_CERT_BACKUPS fichiers reguliers horodates pour `nom`, sans suivre les liens."""
+def _elaguer_copies_cert(certs_target: Path, nom: str, protected: set[str] | None = None) -> set[str]:
+    """Conserve au plus MAX_CERT_BACKUPS fichiers reguliers horodates pour `nom`, sans jamais elaguer `protected`."""
     prefix = f"{nom}.avant-restauration-"
-    candidats = []
+    protected = protected or set()
+    a_proteger = []
+    autres = []
     for p in certs_target.iterdir():
         if not p.name.startswith(prefix):
             continue
@@ -569,16 +575,21 @@ def _elaguer_copies_cert(certs_target: Path, nom: str) -> set[str]:
             continue
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
             continue
-        candidats.append(p)
-    candidats.sort(key=lambda p: _cle_tri_copie_cert(nom, p))
-    if len(candidats) > MAX_CERT_BACKUPS:
-        for old in candidats[:-MAX_CERT_BACKUPS]:
+        if p.name in protected:
+            a_proteger.append(p)
+        else:
+            autres.append(p)
+    autres.sort(key=lambda p: _cle_tri_copie_cert(nom, p))
+    quota_autres = max(0, MAX_CERT_BACKUPS - len(a_proteger))
+    if len(autres) > quota_autres:
+        a_supprimer = autres[:-quota_autres] if quota_autres else autres
+        for old in a_supprimer:
             try:
                 old.unlink(missing_ok=True)
             except OSError:
                 pass
-        candidats = candidats[-MAX_CERT_BACKUPS:]
-    return {p.name for p in candidats}
+        autres = autres[-quota_autres:] if quota_autres else []
+    return {p.name for p in a_proteger} | {p.name for p in autres}
 
 
 def preserve_current_certs(certs_target: Path, archive_certs: Path) -> tuple[set[str], list[str]]:
@@ -594,44 +605,50 @@ def preserve_current_certs(certs_target: Path, archive_certs: Path) -> tuple[set
     if not os.path.lexists(cur_cert):
         return set(), []
 
-    cert_data, _ = _lire_fichier_regulier(cur_cert, certs_target, SEAL_CERT_FILES[0])
+    cert_data = _lire_fichier_regulier(cur_cert, certs_target, SEAL_CERT_FILES[0])
     arc_cert = archive_certs / SEAL_CERT_FILES[0]
     cert_differe = (not arc_cert.is_file()) or (cert_data != arc_cert.read_bytes())
     if not cert_differe:
         return set(), []
 
-    a_sauvegarder: list[tuple[str, bytes, int]] = []
+    a_sauvegarder: list[tuple[str, bytes]] = []
     for nom in SEAL_CERT_FILES:
         src = certs_target / nom
         if not os.path.lexists(src):
             continue
-        data, mode = _lire_fichier_regulier(src, certs_target, nom)
+        data = _lire_fichier_regulier(src, certs_target, nom)
         arc = archive_certs / nom
         if nom != SEAL_CERT_FILES[0] and arc.is_file() and data == arc.read_bytes():
             continue
-        a_sauvegarder.append((nom, data, mode))
+        a_sauvegarder.append((nom, data))
 
     stamp = now_utc().strftime("%Y%m%d-%H%M%S")
     created: list[Path] = []
-    for nom, data, mode in a_sauvegarder:
+    for nom, data in a_sauvegarder:
         try:
             dst = _horodatage_sauvegarde_cert(certs_target, nom, stamp)
-            _ecrire_copie_exclusive(dst, data, mode, created)
+            _ecrire_copie_exclusive(dst, data, created)
         except OSError as exc:
+            non_supprimes: list[str] = []
             for p in created:
                 try:
                     p.unlink(missing_ok=True)
                 except OSError:
-                    pass
+                    non_supprimes.append(p.name)
+            detail_restant = (
+                f" Fichier(s) partiel(s) non supprime(s) dans {certs_target} a retirer manuellement : "
+                f"{', '.join(non_supprimes)}."
+                if non_supprimes else " Rien n'a ete modifie."
+            )
             raise BackupError(
-                f"Restauration refusee : impossible de conserver {nom} dans {certs_target} ({exc}). "
-                "Rien n'a ete modifie."
+                f"Restauration refusee : impossible de conserver {nom} dans {certs_target} ({exc}).{detail_restant}"
             ) from exc
 
     saved_names = [p.name for p in created]
+    saved_set = set(saved_names)
     kept: set[str] = set()
     for nom in SEAL_CERT_FILES:
-        kept |= _elaguer_copies_cert(certs_target, nom)
+        kept |= _elaguer_copies_cert(certs_target, nom, saved_set)
     warning = (
         f"AVERTISSEMENT : le certificat de scellement courant differe de celui de l'archive et a ete conserve "
         f"dans {certs_target} ({', '.join(saved_names)}) avant remplacement (au plus {MAX_CERT_BACKUPS} copies "
