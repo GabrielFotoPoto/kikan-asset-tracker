@@ -165,6 +165,8 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
     lots = 0
     attente_max_verrou = 0.0
     duree_max_verrou = 0.0
+    purge_chaine_suspendue = False
+    raison_suspension_chaine: str | None = None
     # Phase 1 : lignes sans rang purgeables, avant toute ancre de purge.
     while True:
         try:
@@ -216,6 +218,8 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
                 select(func.count()).select_from(AuditLog).where(col(AuditLog.chaine_seq).is_(None))
             ).one() or 0)
             if reste_sans_rang > 0:
+                purge_chaine_suspendue = True
+                raison_suspension_chaine = "ligne_sans_rang"
                 session.rollback()
                 break
             lignes = session.exec(
@@ -292,6 +296,8 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
         "limitee_par_siem": limitee_par_siem,
         "raison_limite_siem": "curseur_syslog" if limitee_par_siem else None,
         "entrees_conservees_siem": entrees_conservees_siem,
+        "purge_chaine_suspendue": purge_chaine_suspendue,
+        "raison_suspension_chaine": raison_suspension_chaine,
     }
 
 

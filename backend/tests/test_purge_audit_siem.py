@@ -450,3 +450,46 @@ def test_purge_s_arrete_avant_date_non_purgeable_sans_trou(monkeypatch):
         assert [int(l.chaine_seq) for l in lignes] == [2, 3, 4, 5]
         assert [l.action for l in lignes] == ["seq2", "seq3", "seq4", "audit_purge"]
         assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
+
+
+def test_purge_chaine_suspendue_par_ligne_sans_rang_puis_reprise(monkeypatch):
+    _regler_siem(monkeypatch, False)
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 2, 12, 0, 0)
+    vieux = maintenant - timedelta(days=300)
+    recent = maintenant - timedelta(days=1)
+    futur_ts = maintenant + timedelta(days=100)
+    monkeypatch.setattr(purge, "LOT_PURGE_AUDIT", 3)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        s.add(AuditLog(ts=vieux, actor="zz_actor", action="ancienne_sans_rang"))
+        s.add(AuditLog(ts=recent, actor="zz_actor", action="recente_sans_rang"))
+        s.flush()
+        for i in range(6):
+            audit_chaine.ecrire_entree(s, "admin", f"evt_{i + 1}", ts=vieux + timedelta(seconds=10 + i))
+        s.commit()
+        assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
+        monkeypatch.setattr(audit_chaine, "utcnow", lambda: futur_ts)
+        res1 = purge.purger_audit(s, "admin", now_utc=maintenant)
+        assert res1["supprimees"] == 1
+        assert res1["purge_chaine_suspendue"] is True
+        assert res1["raison_suspension_chaine"] == "ligne_sans_rang"
+        lignes1 = s.exec(select(AuditLog)).all()
+        actions1 = [l.action for l in lignes1]
+        assert "ancienne_sans_rang" not in actions1
+        assert "recente_sans_rang" in actions1
+        assert sorted(int(l.chaine_seq) for l in lignes1 if l.chaine_seq is not None) == list(range(1, 8))
+        assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
+
+        res2 = purge.purger_audit(s, "admin", now_utc=maintenant + timedelta(days=185))
+        assert res2["supprimees"] == 7
+        assert res2["purge_chaine_suspendue"] is False
+        assert res2["raison_suspension_chaine"] is None
+        ancres = s.exec(select(AuditAncre).order_by(AuditAncre.id)).all()
+        assert [a.dernier_seq_purge for a in ancres] == [3, 6]
+        lignes2 = s.exec(select(AuditLog).order_by(AuditLog.chaine_seq)).all()
+        assert [int(l.chaine_seq) for l in lignes2] == [7, 8]
+        assert [l.action for l in lignes2] == ["audit_purge", "audit_purge"]
+        rapport = audit_chaine.verifier_chaine(s)
+        assert rapport["statut"] == "ok"
+        assert rapport["dernier_seq"] == 8
