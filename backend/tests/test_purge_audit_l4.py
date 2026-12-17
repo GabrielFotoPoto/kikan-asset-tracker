@@ -238,6 +238,32 @@ def test_etat_refus_manuel_retention_illimitee_et_suspension(monkeypatch):
         assert etat["derniere_execution"]["lignes_purgees"] == 1
 
 
+def test_etat_planifie_refus_retention_0_entre_deux_lectures_motif_explicite(monkeypatch):
+    _regler_siem(monkeypatch, False)
+    monkeypatch.setattr(purge.depot_verrou, "verrou_unique", lambda cle: _verrou(True))
+    moteur = _moteur()
+    maintenant = _heure_locale_utc(4)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        purge.regler_planification(s, True)
+        s.commit()
+        _entrees(s, 1, maintenant - timedelta(days=300))
+        appels = {"n": 0}
+
+        def retention_qui_bascule(session):
+            appels["n"] += 1
+            return 6 if appels["n"] == 1 else 0
+
+        monkeypatch.setattr(purge, "retention_audit_mois", retention_qui_bascule)
+        res = purge.purger_audit_planifie(s, now=maintenant)
+        assert res == {"executee": False, "motif": "retention_illimitee"}
+        etat = purge.etat_purge_audit(s, now=maintenant)
+        assert etat["derniere_execution"] == {
+            "date": maintenant.isoformat(timespec="seconds"), "mode": "planifiee",
+            "lignes_purgees": 0, "issue": "refusee", "motif": "retention_illimitee",
+        }
+
+
 def test_etat_corrompu_ignore_et_champs_inconnus_filtres(monkeypatch):
     _regler_siem(monkeypatch, False)
     moteur = _moteur()

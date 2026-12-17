@@ -170,12 +170,8 @@ def _enregistrer_execution(session: Session, *, mode: str, date: datetime, ligne
     }, sort_keys=True))
 
 
-def _motif_refus_audit(detail: str) -> str:
-    if "illimitée" in detail:
-        return "retention_illimitee"
-    if "export SIEM syslog" in detail or "curseur" in detail.lower():
-        return "garde_syslog"
-    return "refusee"
+def _motif_refus_audit(exc: HTTPException) -> str:
+    return exc.motif if isinstance(exc, RefusPurgeAudit) else "refusee"
 
 
 def _lire_derniere_execution(session: Session) -> dict | None:
@@ -241,7 +237,7 @@ def lancer_purge_audit(session: Session, actor: str, now_utc: datetime | None = 
         except HTTPException as exc:
             session.rollback()
             _enregistrer_execution(session, mode="manuelle", date=now_utc or utcnow(), lignes=0,
-                                   issue="refusee", motif=_motif_refus_audit(str(exc.detail or "")))
+                                   issue="refusee", motif=_motif_refus_audit(exc))
             session.commit()
             raise
         lignes, issue, motif = _resultat_execution(res)
