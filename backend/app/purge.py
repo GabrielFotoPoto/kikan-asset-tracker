@@ -190,11 +190,21 @@ def _lire_derniere_execution(session: Session) -> dict | None:
         return None
     date, mode = valeur.get("date"), valeur.get("mode")
     lignes, issue, motif = valeur.get("lignes_purgees"), valeur.get("issue"), valeur.get("motif")
-    if (not isinstance(date, str) or mode not in ("manuelle", "planifiee") or not isinstance(lignes, int)
-            or isinstance(lignes, bool) or lignes < 0 or issue not in ISSUES_PURGE
-            or (motif is not None and motif not in MOTIFS_PURGE)):
+    if not isinstance(date, str):
         return None
-    return {"date": date, "mode": mode, "lignes_purgees": lignes, "issue": issue, "motif": motif}
+    try:
+        date_valide = datetime.fromisoformat(date)
+    except ValueError:
+        return None
+    if date_valide.tzinfo is not None:
+        return None
+    if (not isinstance(mode, str) or mode not in ("manuelle", "planifiee") or not isinstance(lignes, int)
+            or isinstance(lignes, bool) or lignes < 0 or not isinstance(issue, str) or issue not in ISSUES_PURGE):
+        return None
+    if not isinstance(motif, str) or motif not in MOTIFS_PURGE:
+        motif = None
+    return {"date": date_valide.isoformat(timespec="seconds"), "mode": mode, "lignes_purgees": lignes,
+            "issue": issue, "motif": motif}
 
 
 def prochaine_purge_audit(session: Session, now: datetime | None = None) -> str | None:
@@ -202,8 +212,11 @@ def prochaine_purge_audit(session: Session, now: datetime | None = None) -> str 
     if not planification_active(session) or retention_audit_mois(session) <= 0:
         return None
     local = heure_locale(now or utcnow())
+    jour = local.date().isoformat()
     cible = local.replace(hour=HEURE_PURGE_AUDIT, minute=0, second=0, microsecond=0)
-    if local >= cible:
+    # Aujourd'hui reste annonce tant que le marqueur du jour est absent (la purge du jour n'a pas encore tourne),
+    # meme apres 03:00 ; une fois le jour marque traite, l'echeance passe au lendemain.
+    if appsettings.get(session, CLE_DERNIER_JOUR) == jour:
         cible += timedelta(days=1)
     return cible.replace(tzinfo=fuseau()).astimezone(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
 

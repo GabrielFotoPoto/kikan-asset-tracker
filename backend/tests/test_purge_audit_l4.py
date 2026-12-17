@@ -114,8 +114,13 @@ def test_etat_initial_et_prochaine_execution(monkeypatch):
         etat = purge.etat_purge_audit(s, now=avant)
         attendu_jour = datetime(2026, 12, 2, 3, 0, 0, tzinfo=ZoneInfo("Europe/Paris")).astimezone(timezone.utc).replace(tzinfo=None)
         assert etat["prochaine_execution"] == attendu_jour.isoformat(timespec="seconds")
+        # A 04:00 sans marqueur du jour, la purge du jour n'a pas encore tourne : la prochaine execution reste aujourd'hui.
         etat = purge.etat_purge_audit(s, now=apres)
+        assert etat["prochaine_execution"] == attendu_jour.isoformat(timespec="seconds")
         attendu_lendemain = datetime(2026, 12, 3, 3, 0, 0, tzinfo=ZoneInfo("Europe/Paris")).astimezone(timezone.utc).replace(tzinfo=None)
+        appsettings.put(s, purge.CLE_DERNIER_JOUR, "2026-12-02")
+        s.commit()
+        etat = purge.etat_purge_audit(s, now=apres)
         assert etat["prochaine_execution"] == attendu_lendemain.isoformat(timespec="seconds")
         appsettings.put(s, purge.AUDIT_RETENTION_KEY, "0")
         s.commit()
@@ -251,6 +256,31 @@ def test_etat_corrompu_ignore_et_champs_inconnus_filtres(monkeypatch):
             "issue": "ok", "motif": None,
         }
         assert "admin_pii_zz" not in json.dumps(etat)
+
+
+def test_etat_lecture_valide_types_et_date_et_neutralise_le_texte_libre(monkeypatch):
+    _regler_siem(monkeypatch, False)
+    moteur = _moteur()
+    base = {"date": "2026-12-02T03:00:00", "mode": "planifiee", "lignes_purgees": 4,
+            "issue": "ok", "motif": None}
+    with Session(moteur) as s:
+        appsettings.put(s, purge.CLE_DERNIERE_EXECUTION, json.dumps({**base, "date": "2026-12-02T03:00:00 texte libre"}))
+        s.commit()
+        etat = purge.etat_purge_audit(s)
+        assert etat["derniere_execution"] is None
+        assert "texte libre" not in json.dumps(etat)
+        appsettings.put(s, purge.CLE_DERNIERE_EXECUTION, json.dumps({**base, "date": "2026-02-30T03:00:00"}))
+        s.commit()
+        assert purge.etat_purge_audit(s)["derniere_execution"] is None
+        appsettings.put(s, purge.CLE_DERNIERE_EXECUTION, json.dumps({**base, "motif": ["garde_syslog"]}))
+        s.commit()
+        etat = purge.etat_purge_audit(s)
+        assert etat["derniere_execution"] is not None
+        assert etat["derniere_execution"]["motif"] is None
+        for champ, valeur in (("mode", ["manuelle"]), ("issue", ["ok"]), ("lignes_purgees", "4")):
+            appsettings.put(s, purge.CLE_DERNIERE_EXECUTION, json.dumps({**base, champ: valeur}))
+            s.commit()
+            assert purge.etat_purge_audit(s)["derniere_execution"] is None
 
 
 def test_route_interne_etat_purge_audit_404_hors_droits(monkeypatch):

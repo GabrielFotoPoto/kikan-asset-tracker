@@ -17,6 +17,7 @@
 
 """Purge planifiee du journal d'audit (L3) sur PostgreSQL reel : acteur systeme, verrou partage avec la purge
 manuelle, retention illimitee sans purge. Base temporaire dediee, supprimee a la fin. ASCII uniquement."""
+import json
 import os
 import secrets
 import sys
@@ -72,6 +73,10 @@ try:
         for i in range(8):
             audit_chaine.ecrire_entree(s, "admin", f"evt_{i + 1}", ts=vieux + timedelta(seconds=i))
         s.commit()
+        etat_avant = purge.etat_purge_audit(s, now=due)
+        show("etat : prochaine execution aujourd'hui 03:00 locale tant que le marqueur du jour est absent",
+             etat_avant["prochaine_execution"] == "2026-12-02T02:00:00" and etat_avant["derniere_execution"] is None,
+             etat_avant)
 
     with depot_verrou.verrou_unique(purge.VERROU_PURGE_AUDIT) as pris:
         show("verrou de purge pris pour simuler une execution concurrente", pris)
@@ -123,6 +128,23 @@ try:
                                              "lignes_purgees": 0, "issue": "illimitee",
                                              "motif": "retention_illimitee"}
              and etat0["prochaine_execution"] is None, etat0)
+        appsettings.put(s, purge.CLE_DERNIERE_EXECUTION, json.dumps({
+            "date": "2026-12-02T03:00:00 texte libre", "mode": "planifiee", "lignes_purgees": 4,
+            "issue": "ok", "motif": None,
+        }))
+        s.commit()
+        etat_date = purge.etat_purge_audit(s, now=due)
+        show("etat PG : date corrompue neutralisee sans exposer de texte libre",
+             etat_date["derniere_execution"] is None and "texte libre" not in json.dumps(etat_date), etat_date)
+        appsettings.put(s, purge.CLE_DERNIERE_EXECUTION, json.dumps({
+            "date": due.isoformat(timespec="seconds"), "mode": "planifiee", "lignes_purgees": 4,
+            "issue": "ok", "motif": ["garde_syslog"],
+        }))
+        s.commit()
+        etat_motif = purge.etat_purge_audit(s, now=due)
+        show("etat PG : motif liste neutralise a None sans 500",
+             etat_motif["derniere_execution"] is not None and etat_motif["derniere_execution"]["motif"] is None,
+             etat_motif)
 finally:
     if engine is not None:
         engine.dispose()
