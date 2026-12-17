@@ -51,6 +51,37 @@ def _moteur_memoire():
     return moteur
 
 
+def _moteur_siem(tmp_path, nom="siem"):
+    moteur = create_engine(f"sqlite:///{tmp_path.as_posix()}/{nom}.db", connect_args={"check_same_thread": False, "timeout": 10})
+
+    @event.listens_for(moteur, "connect")
+    def _sqlite_rapide(dbapi_conn, _record):
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA journal_mode=MEMORY")
+        cur.execute("PRAGMA synchronous=OFF")
+        cur.close()
+
+    AuditLog.__table__.create(moteur)
+    AuditAncre.__table__.create(moteur)
+    Setting.__table__.create(moteur)
+    return moteur
+
+
+def _poser_curseur_siem(moteur, valeur="0"):
+    with Session(moteur) as s:
+        s.add(Setting(key=siem.CLE_CURSEUR, value=valeur))
+        s.commit()
+
+
+def _ajouter_audit_siem(moteur, seq, action, actor="admin", status=200):
+    with Session(moteur) as s:
+        s.add(AuditLog(
+            ts=datetime(2026, 12, 2, 10, 0, 0), actor=actor, action=action, status=status,
+            chaine_seq=seq, chaine_empreinte="ab" * 32,
+        ))
+        s.commit()
+
+
 @pytest.fixture(autouse=True)
 def _env_propre(monkeypatch):
     monkeypatch.setenv("KIKAN_ENV", "development")
@@ -490,7 +521,9 @@ def test_siem_desactive_par_defaut():
     assert exp.etat()["protocole"] is None
 
 
-def test_siem_udp_reel():
+def test_siem_udp_reel(tmp_path, monkeypatch):
+    moteur = _moteur_siem(tmp_path)
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
     srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     srv.bind(("127.0.0.1", 0))
     srv.settimeout(3.0)
@@ -511,19 +544,23 @@ def test_siem_udp_reel():
     exp = siem.ExpediteurSiem(cfg)
     try:
         exp.demarrer()
+        _ajouter_audit_siem(moteur, 1, "udp_test")
         exp.enfiler(siem.EntreeSiem(id=99, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="udp_test", status=200, chaine_seq=1))
         assert exp.vider(3.0)
         t.join(timeout=3.0)
         assert len(recus) == 1
         assert "<86>1 " in recus[0]
         assert 'action="udp_test"' in recus[0]
+        assert 'seq="1"' in recus[0]
         assert exp.etat()["envoyes"] == 1
         assert exp.etat()["echecs"] == 0
     finally:
         exp.arreter()
 
 
-def test_siem_tcp_reel():
+def test_siem_tcp_reel(tmp_path, monkeypatch):
+    moteur = _moteur_siem(tmp_path)
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", 0))
@@ -548,7 +585,8 @@ def test_siem_tcp_reel():
     exp = siem.ExpediteurSiem(cfg)
     try:
         exp.demarrer()
-        exp.enfiler(siem.EntreeSiem(id=100, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="tcp_test", status=201, chaine_seq=2))
+        _ajouter_audit_siem(moteur, 1, "tcp_test", status=201)
+        exp.enfiler(siem.EntreeSiem(id=100, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="tcp_test", status=201, chaine_seq=1))
         assert exp.vider(3.0)
         t.join(timeout=3.0)
         assert len(recus) == 1
@@ -556,12 +594,15 @@ def test_siem_tcp_reel():
         longueur_str, trame = recus[0].split(" ", 1)
         assert int(longueur_str) == len(trame.encode("utf-8"))
         assert 'action="tcp_test"' in trame
+        assert 'seq="1"' in trame
         assert exp.etat()["envoyes"] == 1
     finally:
         exp.arreter()
 
 
-def test_siem_tls_reel(tmp_path):
+def test_siem_tls_reel(tmp_path, monkeypatch):
+    moteur = _moteur_siem(tmp_path)
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
     # Genere un certificat serveur auto-signe pour 127.0.0.1 (CA ephemere de test)
     cle = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     sujet = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
@@ -613,20 +654,24 @@ def test_siem_tls_reel(tmp_path):
     exp = siem.ExpediteurSiem(cfg)
     try:
         exp.demarrer()
-        exp.enfiler(siem.EntreeSiem(id=101, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="tls_test", status=200, chaine_seq=3))
+        _ajouter_audit_siem(moteur, 1, "tls_test")
+        exp.enfiler(siem.EntreeSiem(id=101, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="tls_test", status=200, chaine_seq=1))
         assert exp.vider(3.0)
         t.join(timeout=3.0)
         assert len(recus) == 1
         longueur_str, trame = recus[0].split(" ", 1)
         assert int(longueur_str) == len(trame.encode("utf-8"))
         assert 'action="tls_test"' in trame
+        assert 'seq="1"' in trame
         assert exp.etat()["envoyes"] == 1
         assert exp.etat()["echecs"] == 0
     finally:
         exp.arreter()
 
 
-def test_siem_echec_non_bloquant_et_file_bornee(monkeypatch):
+def test_siem_echec_non_bloquant_et_file_bornee(tmp_path, monkeypatch):
+    moteur = _moteur_siem(tmp_path, "echec")
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
     # 1. Recepteur TCP ferme : enfiler est instantane, echec comptabilise sans exception
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.bind(("127.0.0.1", 0))
@@ -636,31 +681,58 @@ def test_siem_echec_non_bloquant_et_file_bornee(monkeypatch):
     cfg = siem.ConfigSiem(actif=True, hote="127.0.0.1", port=port_ferme, protocole="tcp", timeout_sec=1.0)
     exp = siem.ExpediteurSiem(cfg)
     try:
+        exp.demarrer()
+        _ajouter_audit_siem(moteur, 1, "echec")
         t0 = time.monotonic()
         assert exp.enfiler(siem.EntreeSiem(id=1, ts=datetime(2026, 12, 2, 10, 0, 0), actor="a", action="echec")) is True
         assert (time.monotonic() - t0) < 0.2
         assert exp.vider(3.0)
         assert exp.etat()["echecs"] >= 1
         assert exp.etat()["envoyes"] == 0
+        with Session(moteur) as s:
+            assert s.get(Setting, siem.CLE_CURSEUR).value == "0"
     finally:
         exp.arreter()
 
-    # 2. File bornee saturee : abandon sans blocage
+    # 2. Rafale au-dela de queue_max : tout reste en base et part, aucun abandon
+    moteur2 = _moteur_siem(tmp_path, "rafale")
+    _poser_curseur_siem(moteur2, "0")
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur2)
+    for i in range(1, 31):
+        _ajouter_audit_siem(moteur2, i, f"rafale_{i}")
     bloque = threading.Event()
+    libere = threading.Event()
+    recus = []
 
-    def _envoi_lent(_trame, _cfg):
-        bloque.wait(timeout=2.0)
+    def _envoi_lent(trame, _cfg):
+        if not bloque.is_set():
+            bloque.set()
+            assert libere.wait(3.0)
+        recus.append(int(trame.decode("utf-8").split('seq="')[1].split('"')[0]))
 
     monkeypatch.setattr(siem, "envoyer_trame", _envoi_lent)
-    cfg_petit = siem.ConfigSiem(actif=True, hote="127.0.0.1", port=514, protocole="udp", queue_max=10)
+    cfg_petit = siem.ConfigSiem(actif=True, hote="127.0.0.1", port=514, protocole="udp", queue_max=1000)
     exp2 = siem.ExpediteurSiem(cfg_petit)
     try:
-        # Remplit largement au-dela de queue_max=10
-        for i in range(30):
-            exp2.enfiler(siem.EntreeSiem(id=i, ts=datetime(2026, 12, 2, 10, 0, 0), actor="a", action="rafale"))
-        assert exp2.etat()["abandonnes"] >= 1
+        exp2.demarrer()
+        assert bloque.wait(3.0)
+        t0 = time.monotonic()
+        assert exp2.enfiler(siem.EntreeSiem(id=30, ts=datetime(2026, 12, 2, 10, 0, 0), actor="a", action="rafale")) is True
+        assert (time.monotonic() - t0) < 0.2
+        assert exp2.etat()["abandonnes"] == 0
+        libere.set()
+        limite = time.monotonic() + 5.0
+        while time.monotonic() < limite:
+            with Session(moteur2) as s:
+                heureux = s.get(Setting, siem.CLE_CURSEUR).value == "30"
+            if heureux:
+                break
+            time.sleep(0.02)
+        assert recus == list(range(1, 31))
+        assert exp2.etat()["envoyes"] == 30
+        assert exp2.etat()["abandonnes"] == 0
     finally:
-        bloque.set()
+        libere.set()
         exp2.arreter(delai_sec=2.0)
 
 
