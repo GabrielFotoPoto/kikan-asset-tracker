@@ -103,12 +103,14 @@ def purge_tmp():
 
 purge_tmp()
 TMP.mkdir(exist_ok=True)
-for d in ("keys", "keys2", "backups", "backups_bad", "out", "out2"):
+for d in ("keys", "keys2", "backups", "backups_bad", "backups_cle", "out", "out2"):
     (TMP / d).mkdir(parents=True)
 rc, out = sh(["docker", "compose", "--profile", "backup", "build", "backup"])
 show("image de sauvegarde construite", rc == 0, out[-200:])
 rc, out = sh(["docker", "run", "--rm", "--entrypoint", "python", "kikan-backup", "-m", "unittest", "test_retention"])
 show("tests unitaires de la retention", rc == 0 and "OK" in out, out[-120:])
+rc, out = sh(["docker", "run", "--rm", "--entrypoint", "python", "kikan-backup", "-m", "unittest", "test_cle_en_clair"])
+show("tests unitaires : cle de scellement en clair exclue de l'archive et jamais reinstallee", rc == 0 and "OK" in out, out[-160:])
 
 rc, out = sh(["docker", "run", "--rm", "-v", f"{posix(TMP / 'keys')}:/keys", "kikan-backup", "keygen", "--out", "/keys"])
 recipient = (TMP / "keys" / "recipient.txt").read_text().strip() if (TMP / "keys" / "recipient.txt").exists() else ""
@@ -148,6 +150,42 @@ rc, out2 = sh(["docker", "exec", f"{PFX}-api", "python", "-c",
                "print(u.urlopen(u.Request('http://localhost:8000/backup/status',headers={'Authorization':'Bearer '+t})).read().decode())" % ADMIN_PW])
 st = json.loads(out2) if rc == 0 else {}
 show("l'application affiche l'etat de la sauvegarde (a jour, pas d'alerte)", st.get("configure") is True and st.get("alerte") is False and st.get("fichier") == arch.name, out2[:200])
+
+print("== Ancienne cle de scellement en clair : exclue de la sauvegarde ==")
+MARQ = "ZZ-TEST-CLE-EN-CLAIR-NE-DOIT-JAMAIS-SORTIR"
+rc, out = sh(["docker", "exec", "-u", "10001", f"{PFX}-api", "sh", "-c", f"printf '%s\\n' '-----BEGIN PRIVATE'' KEY-----' {MARQ} '-----END PRIVATE KEY-----' > /certs/kikan-key.pem && cp /certs/kikan-key.pem /certs/kikan-key.pem.bak"])
+show("cle en clair fictive deposee dans /certs", rc == 0, out[-150:])
+CENV = {"KIKAN_BACKUP_RECIPIENT": recipient, "KIKAN_BACKUP_DIR": posix(TMP / "backups_cle")}
+rc, out = compose_backup(["backup"], CENV)
+show("sauvegarde reussie malgre la cle en clair", rc == 0 and "Sauvegarde terminee" in out, out[-250:])
+show("avertissement dans le journal, sans le contenu de la cle", "AVERTISSEMENT" in out and "supprimer-clair" in out and MARQ not in out, out[-300:])
+arch_cle = newest(TMP / "backups_cle")
+rc, liste = sh(["docker", "run", "--rm", "--entrypoint", "sh", "-v", f"{posix(TMP / 'keys')}:/keys:ro", "-v", f"{posix(TMP / 'backups_cle')}:/b:ro", "kikan-backup",
+                "-c", f"age -d -i /keys/identity.txt /b/{arch_cle.name} | tar tzf -"])
+show("l'archive ne contient pas la cle en clair mais contient le certificat", rc == 0 and "kikan-key.pem" not in liste and "certs/kikan-cert.pem" in liste, liste[-200:])
+rc, man = sh(["docker", "run", "--rm", "--entrypoint", "sh", "-v", f"{posix(TMP / 'keys')}:/keys:ro", "-v", f"{posix(TMP / 'backups_cle')}:/b:ro", "kikan-backup",
+              "-c", f"age -d -i /keys/identity.txt /b/{arch_cle.name} | tar xzOf - manifest.json"])
+show("le manifeste ne liste pas la cle en clair", rc == 0 and "kikan-key.pem" not in man and "certs/kikan-cert.pem" in man, man[:120])
+rc, o = sh(["docker", "exec", f"{PFX}-api", "sh", "-c", "test -f /certs/kikan-key.pem && echo PRESENTE"])
+show("la sauvegarde ne supprime jamais la cle (volume en lecture seule)", "PRESENTE" in o, o[:80])
+
+
+def statut_http():
+    rc_, o_ = sh(["docker", "exec", f"{PFX}-api", "python", "-c",
+                  "import json,urllib.request as u;"
+                  "t=json.loads(u.urlopen(u.Request('http://localhost:8000/auth/login',data=json.dumps({'username':'admin','password':'%s'}).encode(),headers={'Content-Type':'application/json'})).read())['access_token'];"
+                  "print(u.urlopen(u.Request('http://localhost:8000/backup/status',headers={'Authorization':'Bearer '+t})).read().decode())" % ADMIN_PW])
+    return (json.loads(o_) if rc_ == 0 else {}), o_
+
+
+stc, raw = statut_http()
+show("l'application recoit l'avertissement (code, sans secret)", stc.get("avertissement") == "cle_en_clair" and MARQ not in raw, raw[:200])
+sh(["docker", "exec", "-u", "10001", f"{PFX}-api", "rm", "-f", "/certs/kikan-key.pem", "/certs/kikan-key.pem.bak"])
+time.sleep(1.1)  # le nom de l'archive porte la seconde : deux sauvegardes consecutives ne doivent pas se confondre
+rc, out = compose_backup(["backup"], CENV)
+show("sans cle en clair : aucun avertissement, comportement inchange", rc == 0 and "AVERTISSEMENT" not in out and "Sauvegarde terminee" in out, out[-250:])
+stc, raw = statut_http()
+show("l'application n'affiche plus d'avertissement", stc.get("avertissement") is None and stc.get("alerte") is False, raw[:200])
 
 print("== Restauration dans une instance vierge (reprise apres sinistre) ==")
 sh(["docker", "rm", "-f", "kikan-dr-db"])

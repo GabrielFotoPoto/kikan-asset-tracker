@@ -115,6 +115,7 @@ export default {
   "accueil.dashboard.sauvegarde_echec": "La dernière tentative a échoué.",
   "accueil.dashboard.sauvegarde_age": "La dernière sauvegarde réussie date de {age} h.",
   "accueil.dashboard.sauvegarde_aucune": "Aucune sauvegarde enregistrée.",
+  "accueil.dashboard.sauvegarde_cle_en_clair": "Une ancienne clé de scellement en clair reste dans le dossier des certificats : elle n'est pas incluse dans les sauvegardes, supprimez-la.",
   "accueil.dashboard.voir_detail": "Voir le détail",
   "accueil.dashboard.maj_disponible": "Nouvelle version disponible : v{version}",
   "accueil.dashboard.maj_installee": " (version installée : v{version})",
