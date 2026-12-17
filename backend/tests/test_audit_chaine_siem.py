@@ -295,8 +295,8 @@ def test_purge_partielle_totale_consecutive_et_alteration_ancre():
         assert r_ancre["motif_rupture"] == "ancre_alteree"
 
 
-def test_purge_prend_le_verrou_de_chaine_apres_la_suppression(monkeypatch):
-    """La suppression (partie longue) ne tient pas le verrou global du journal : il n'est pris qu'apres le DELETE."""
+def test_purge_prend_le_verrou_de_chaine_avant_la_suppression_du_lot(monkeypatch):
+    """Chaque lot prend le verrou global du journal avant toute lecture ou suppression, comme l'ecrivain."""
     moteur = _moteur_memoire()
     maintenant = datetime(2026, 12, 2, 12, 0, 0)
     with Session(moteur) as s:
@@ -317,7 +317,7 @@ def test_purge_prend_le_verrou_de_chaine_apres_la_suppression(monkeypatch):
         res = purge.purger_audit(s, "admin", now_utc=maintenant)
         event.remove(moteur, "before_cursor_execute", _espion)
         assert res["supprimees"] == 1
-        assert ordre[0] == "delete" and set(ordre[1:]) == {"verrou"}  # puis ecrire_entree reprend le meme verrou
+        assert ordre[0] == "verrou" and "delete" in ordre and ordre.index("verrou") < ordre.index("delete")
         assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
 
         # Rien a supprimer : aucune ancre supplementaire (une purge concurrente a pu passer avant).

@@ -27,6 +27,7 @@ seulement des nombres et l'empreinte SHA-256 des PDF supprimes.
 """
 import calendar
 import logging
+import time
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
@@ -41,7 +42,7 @@ from .filestore import (
     mettre_en_quarantaine, mettre_en_quarantaine_attachment, nettoyer_dossiers_vides, parse_reference, sortir_de_quarantaine,
 )
 from .models import (
-    Assignment, AssignmentAsset, AuditLog, Besoin, EchangeRetour, EmployeeStatus, ExternalLink, Policy, PurgeDocument, RevueLigne, Signature, User, UserApplication, utcnow,
+    Assignment, AssignmentAsset, AuditAncre, AuditLog, Besoin, EchangeRetour, EmployeeStatus, ExternalLink, Policy, PurgeDocument, RevueLigne, Signature, User, UserApplication, utcnow,
 )
 from .revues_rgpd_actions_regles import AUDIT_RETENTION_BORNES
 
@@ -56,6 +57,7 @@ AUDIT_RETENTION_DEFAUT = 0  # 0 = illimitee par defaut (ne change rien aux insta
 RETENTION_MAX = 240
 GRACE_MAX = 365
 AUDIT_RETENTION_MIN, AUDIT_RETENTION_MAX = AUDIT_RETENTION_BORNES
+LOT_PURGE_AUDIT = 1000
 
 
 def _int(session: Session, key: str, default: int) -> int:
@@ -124,13 +126,17 @@ def _curseur_siem(session: Session) -> int:
 
 
 def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) -> dict:
-    """Supprime definitivement les entrees du journal d'audit anterieures a la date limite UTC.
+    """Supprime par lots les entrees d'audit anterieures a la date limite UTC (1000 lignes au plus par lot).
 
-    La date limite est recalculee cote serveur au moment de la purge. La suppression (la partie longue) se fait
-    AVANT la prise du verrou de chaine (rang 8) : elle ne touche que des lignes que personne d'autre n'ecrit, et
-    garder le verrou pendant tout son deroulement bloquerait chaque ecriture d'audit de l'application. Sous le
-    verrou, un point d'ancrage signe est consigne si un prefixe de lignes chainees a ete supprime, puis
-    `audit_purge` (sans donnee personnelle) est journalise ; le tout dans la meme transaction.
+    Chaque lot est une transaction qui prend d'abord le verrou de chaine (rang 8), comme l'ecrivain, avant toute
+    lecture ou suppression. Les lignes sans rang purgeables sont traitees d'abord (verifier_chaine les exige avant
+    la chaine et refuse toute ligne sans rang des qu'une ancre existe) ; les lots chanes ne sont traites que s'il
+    n'en reste aucune et suivent un prefixe continu de `chaine_seq` : un rang non purgeable (date ou curseur SIEM)
+    ou discontinu arrete la purge au lieu de laisser un trou. Chaque lot chane consigne l'ancre signee de son
+    dernier `chaine_seq` supprime dans la meme transaction. Le verrou n'est jamais tenu entre deux lots, donc les
+    ecritures d'audit concurrentes aboutissent entre les lots ; une interruption entre deux lots laisse la chaine
+    verifiable. La duree d'attente du verrou et sa duree de detention sont mesurees par lot. L'entree finale
+    `audit_purge` (sans donnee personnelle) resume le total, la limite et les ancres.
     """
     mois = retention_audit_mois(session)
     if mois <= 0:
@@ -153,35 +159,124 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
         cond_suppression = cond_date
         entrees_conservees_siem = 0
     limitee_par_siem = bool(siem_actif and entrees_conservees_siem > 0)
-    dernier_chaine_purge = session.exec(
-        select(AuditLog.id, AuditLog.chaine_seq, AuditLog.chaine_empreinte)
-        .where(cond_suppression, col(AuditLog.chaine_empreinte).is_not(None), col(AuditLog.chaine_seq).is_not(None))
-        .order_by(col(AuditLog.id).desc())
-        .limit(1)
+    session.commit()  # ferme la transaction de lecture : chaque lot commence par le verrou de chaine
+    supprimees = 0
+    ancres_ids: list[int] = []
+    lots = 0
+    attente_max_verrou = 0.0
+    duree_max_verrou = 0.0
+    purge_chaine_suspendue = False
+    raison_suspension_chaine: str | None = None
+    # Phase 1 : lignes sans rang purgeables, avant toute ancre de purge.
+    while True:
+        try:
+            debut_attente = time.perf_counter()
+            audit_chaine.verrouiller_chaine(session)
+            debut_detention = time.perf_counter()
+            ids = [int(ligne) for ligne in session.exec(
+                select(AuditLog.id)
+                .where(cond_suppression, col(AuditLog.chaine_seq).is_(None))
+                .order_by(col(AuditLog.id).asc())
+                .limit(LOT_PURGE_AUDIT)
+            ).all()]
+            if not ids:
+                session.rollback()
+                break
+            res = session.exec(
+                delete(AuditLog).where(
+                    cond_suppression,
+                    col(AuditLog.chaine_seq).is_(None),
+                    col(AuditLog.id) >= ids[0],
+                    col(AuditLog.id) <= ids[-1],
+                )
+            )
+            supprimees_lot = int(res.rowcount or 0)
+            if supprimees_lot != len(ids):
+                raise RuntimeError(
+                    f"Purge du journal d'audit : lot de {len(ids)} entrees sans rang selectionnees "
+                    f"mais {supprimees_lot} supprimee(s)"
+                )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        attente_max_verrou = max(attente_max_verrou, debut_detention - debut_attente)
+        duree_max_verrou = max(duree_max_verrou, time.perf_counter() - debut_detention)
+        supprimees += supprimees_lot
+        lots += 1
+    # Phase 2 : prefixe continu de chaine_seq, uniquement sans ligne sans rang restante.
+    derniere_ancre = session.exec(
+        select(AuditAncre).order_by(col(AuditAncre.id).desc()).limit(1)
     ).first()
-    res = session.exec(delete(AuditLog).where(cond_suppression))
-    supprimees = int(res.rowcount or 0)
-    audit_chaine.verrouiller_chaine(session)
-    ancre_id: int | None = None
-    if dernier_chaine_purge is not None and supprimees > 0:
-        max_id_purge, dernier_seq, derniere_emp = dernier_chaine_purge
-        precedente_conservee = session.exec(
-            select(AuditLog.id)
-            .where(col(AuditLog.id) < max_id_purge, col(AuditLog.chaine_empreinte).is_not(None))
-            .limit(1)
-        ).first()
-        if precedente_conservee is None:
+    seq_attendu = int(derniere_ancre.prochain_seq) if derniere_ancre is not None else 1
+    while True:
+        try:
+            debut_attente = time.perf_counter()
+            audit_chaine.verrouiller_chaine(session)
+            debut_detention = time.perf_counter()
+            reste_sans_rang = int(session.exec(
+                select(func.count()).select_from(AuditLog).where(col(AuditLog.chaine_seq).is_(None))
+            ).one() or 0)
+            if reste_sans_rang > 0:
+                purge_chaine_suspendue = True
+                raison_suspension_chaine = "ligne_sans_rang"
+                session.rollback()
+                break
+            lignes = session.exec(
+                select(AuditLog.chaine_seq, AuditLog.chaine_empreinte, AuditLog.ts)
+                .where(col(AuditLog.chaine_seq) >= seq_attendu)
+                .order_by(col(AuditLog.chaine_seq).asc())
+                .limit(LOT_PURGE_AUDIT)
+            ).all()
+            retenues: list[tuple[int, str]] = []
+            attendu = seq_attendu
+            for seq, emp, ts in lignes:
+                seq_i = int(seq)
+                if seq_i != attendu or ts is None or ts >= cutoff:
+                    break
+                if siem_actif and seq_i > curseur_siem:
+                    break
+                retenues.append((seq_i, str(emp)))
+                attendu += 1
+            if not retenues:
+                session.rollback()
+                break
+            seq_min = retenues[0][0]
+            seq_max = retenues[-1][0]
+            res = session.exec(
+                delete(AuditLog).where(
+                    col(AuditLog.chaine_seq) >= seq_min,
+                    col(AuditLog.chaine_seq) <= seq_max,
+                )
+            )
+            supprimees_lot = int(res.rowcount or 0)
+            if supprimees_lot != len(retenues):
+                raise RuntimeError(
+                    f"Purge du journal d'audit : lot de {len(retenues)} entrees chainees selectionnees "
+                    f"mais {supprimees_lot} supprimee(s)"
+                )
             ancre = audit_chaine.enregistrer_ancre_purge(
                 session,
                 date_limite=limite_iso,
-                nb_supprimees=supprimees,
-                dernier_seq_purge=int(dernier_seq),
-                dernier_empreinte_purgee=str(derniere_emp),
+                nb_supprimees=supprimees_lot,
+                dernier_seq_purge=seq_max,
+                dernier_empreinte_purgee=retenues[-1][1],
             )
-            ancre_id = ancre.id
+            ancres_ids.append(int(ancre.id))
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        attente_max_verrou = max(attente_max_verrou, debut_detention - debut_attente)
+        duree_max_verrou = max(duree_max_verrou, time.perf_counter() - debut_detention)
+        supprimees += supprimees_lot
+        lots += 1
+        seq_attendu = seq_max + 1
     detail = f"{supprimees} entree(s) anterieure(s) au {limite_iso} (conservation {mois} mois)"
-    if ancre_id is not None:
-        detail += f" ; ancre #{ancre_id}"
+    if len(ancres_ids) == 1:
+        detail += f" ; ancre #{ancres_ids[0]}"
+    elif ancres_ids:
+        detail += " ; ancres #" + ", #".join(str(i) for i in ancres_ids)
     if limitee_par_siem:
         detail += (
             f" ; limitee par l'export syslog (curseur {curseur_siem}, "
@@ -189,6 +284,11 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
         )
     ecrire_dans_session(session, actor, "audit_purge", detail=detail)
     session.commit()
+    log.info(
+        "Purge du journal d'audit : %d lot(s), %d entree(s) supprimee(s), "
+        "attente max verrou par lot %.1f ms, duree max verrou par lot %.1f ms",
+        lots, supprimees, attente_max_verrou * 1000, duree_max_verrou * 1000,
+    )
     return {
         "supprimees": supprimees,
         "date_limite": limite_iso,
@@ -196,6 +296,8 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
         "limitee_par_siem": limitee_par_siem,
         "raison_limite_siem": "curseur_syslog" if limitee_par_siem else None,
         "entrees_conservees_siem": entrees_conservees_siem,
+        "purge_chaine_suspendue": purge_chaine_suspendue,
+        "raison_suspension_chaine": raison_suspension_chaine,
     }
 
 
