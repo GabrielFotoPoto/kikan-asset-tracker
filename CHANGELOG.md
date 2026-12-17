@@ -5,6 +5,8 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.18.1] - 2026-12-17
+
 ### Modifié
 - **Libellé de l'acteur `anonyme` dans le journal d'audit** : l'interface (`Audit.jsx`, `PanneauRecus` via `acteurAudit.js`) affiche désormais « non connecté » (anglais : « not signed in ») et le filtre « Compte » (`filtreActeurAudit`) accepte « non connecté » / « not signed in » / « anonyme ». La valeur stockée en base, la chaîne HMAC-SHA-256 et l'API `/v1` conservent la valeur brute `anonyme` (aucun export CSV/XLSX/PDF du journal n'existe dans le dépôt).
 
