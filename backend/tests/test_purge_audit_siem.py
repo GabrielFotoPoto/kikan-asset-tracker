@@ -247,6 +247,7 @@ def test_purge_par_lots_5000_ancres_par_lot_et_audit_purge_final(monkeypatch, ca
     sortie = "\n".join(r.getMessage() for r in caplog.records)
     mesure = re.search(r"duree max verrou par lot ([0-9.]+) ms", sortie)
     assert mesure, sortie
+    assert re.search(r"attente max verrou par lot ([0-9.]+) ms", sortie), sortie
     print(f"L2 mesure duree max verrou par lot: {mesure.group(1)} ms")
 
 
@@ -370,3 +371,82 @@ def test_purge_delete_zero_echoue_avec_erreur_explicite(monkeypatch):
             purge.purger_audit(s, "admin", now_utc=maintenant)
         s.rollback()
         assert len(s.exec(select(AuditLog)).all()) == 2
+
+
+def test_purge_ligne_sans_rang_ancienne_supprimee_sans_typeerror(monkeypatch):
+    _regler_siem(monkeypatch, False)
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 2, 12, 0, 0)
+    vieux = maintenant - timedelta(days=300)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        s.add(AuditLog(ts=vieux, actor="zz_actor", action="ancienne_sans_rang", detail="ZZ-TEST-OLD"))
+        s.add(AuditLog(ts=maintenant - timedelta(days=1), actor="zz_actor", action="recente_sans_rang"))
+        s.commit()
+        res = purge.purger_audit(s, "admin", now_utc=maintenant)
+        assert res["supprimees"] == 1
+        actions = [l.action for l in s.exec(select(AuditLog).order_by(AuditLog.id)).all()]
+        assert "ancienne_sans_rang" not in actions
+        assert "recente_sans_rang" in actions
+        assert "audit_purge" in actions
+        assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
+
+
+def test_interruption_apres_premier_lot_chaine_avec_ligne_sans_rang(monkeypatch):
+    _regler_siem(monkeypatch, False)
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 2, 12, 0, 0)
+    vieux = maintenant - timedelta(days=300)
+    monkeypatch.setattr(purge, "LOT_PURGE_AUDIT", 3)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        s.add(AuditLog(ts=vieux, actor="zz_actor", action="sans_rang_1"))
+        s.add(AuditLog(ts=vieux + timedelta(seconds=1), actor="zz_actor", action="sans_rang_2"))
+        s.flush()
+        for i in range(10):
+            audit_chaine.ecrire_entree(s, "admin", f"evt_{i + 1}", ts=vieux + timedelta(seconds=10 + i))
+        s.commit()
+        assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
+        original = audit_chaine.enregistrer_ancre_purge
+        appels = {"n": 0}
+
+        def ancre_qui_echoue(*args, **kwargs):
+            appels["n"] += 1
+            if appels["n"] == 2:
+                raise RuntimeError("interruption test")
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(audit_chaine, "enregistrer_ancre_purge", ancre_qui_echoue)
+        with pytest.raises(RuntimeError):
+            purge.purger_audit(s, "admin", now_utc=maintenant)
+        s.rollback()
+        rapport = audit_chaine.verifier_chaine(s)
+        assert rapport["statut"] == "ok"
+        actions = [l.action for l in s.exec(select(AuditLog).order_by(AuditLog.id)).all()]
+        assert "sans_rang_1" not in actions and "sans_rang_2" not in actions
+        assert len(actions) == 7
+        assert len(s.exec(select(AuditAncre)).all()) == 1
+
+
+def test_purge_s_arrete_avant_date_non_purgeable_sans_trou(monkeypatch):
+    _regler_siem(monkeypatch, False)
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 2, 12, 0, 0)
+    vieux = maintenant - timedelta(days=300)
+    recent = maintenant - timedelta(days=1)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        s.commit()
+        audit_chaine.ecrire_entree(s, "admin", "seq1", ts=vieux)
+        audit_chaine.ecrire_entree(s, "admin", "seq2", ts=recent)
+        audit_chaine.ecrire_entree(s, "admin", "seq3", ts=vieux + timedelta(seconds=1))
+        audit_chaine.ecrire_entree(s, "admin", "seq4", ts=vieux + timedelta(seconds=2))
+        s.commit()
+        res = purge.purger_audit(s, "admin", now_utc=maintenant)
+        assert res["supprimees"] == 1
+        ancres = s.exec(select(AuditAncre).order_by(AuditAncre.id)).all()
+        assert [a.dernier_seq_purge for a in ancres] == [1]
+        lignes = s.exec(select(AuditLog).order_by(AuditLog.chaine_seq)).all()
+        assert [int(l.chaine_seq) for l in lignes] == [2, 3, 4, 5]
+        assert [l.action for l in lignes] == ["seq2", "seq3", "seq4", "audit_purge"]
+        assert audit_chaine.verifier_chaine(s)["statut"] == "ok"

@@ -153,13 +153,19 @@ try:
     show("verifier_chaine ok apres purge et ecritures concurrentes",
          rapport.get("statut") == "ok" and rapport_final.get("statut") == "ok",
          f"statut={rapport_final.get('statut')} motif={rapport_final.get('motif_rupture')}")
-    mesure = None
+    attente = None
+    detention = None
     for message in mesures:
-        trouve = re.search(r"duree max verrou par lot ([0-9.]+) ms", message)
-        if trouve:
-            mesure = float(trouve.group(1))
-    show("duree maximale de verrou par lot mesuree sur PostgreSQL (information, cible < 200 ms)",
-         mesure is not None, f"{mesure} ms" if mesure is not None else "mesure absente")
+        trouve_attente = re.search(r"attente max verrou par lot ([0-9.]+) ms", message)
+        if trouve_attente:
+            attente = float(trouve_attente.group(1))
+        trouve_detention = re.search(r"duree max verrou par lot ([0-9.]+) ms", message)
+        if trouve_detention:
+            detention = float(trouve_detention.group(1))
+    show("attente maximale du verrou par lot mesuree sur PostgreSQL (information)",
+         attente is not None, f"{attente} ms" if attente is not None else "mesure absente")
+    show("duree maximale de detention du verrou par lot mesuree sur PostgreSQL (information, cible < 200 ms)",
+         detention is not None, f"{detention} ms" if detention is not None else "mesure absente")
 finally:
     if engine is not None:
         engine.dispose()
