@@ -23,6 +23,7 @@ import hmac
 import ipaddress
 import logging
 import os
+import re
 import secrets
 import threading
 import time
@@ -370,6 +371,27 @@ def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE, path=SESSION_COOKIE_PATH, httponly=True, samesite="strict")
 
 
+USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._@-]{2,63}$")
+DEMANDEUR_PSEUDO_RE = re.compile(r"^dem-\d+$")
+RESERVED_USERNAMES = frozenset({"anonyme", "api", "systeme", "jeton-invalide"})
+
+
+def est_nom_compte_reserve(username: str | None) -> bool:
+    """Vrai si `username` correspond a un acteur technique ou pseudonyme `dem-<id>` du journal (insensible a la casse)."""
+    v = (username or "").strip().lower()
+    return v in RESERVED_USERNAMES or bool(DEMANDEUR_PSEUDO_RE.match(v))
+
+
+def valider_nom_compte(username: str | None) -> str:
+    """Normalise (strip + minuscules) et valide un identifiant de compte (USERNAME_RE + non reserve)."""
+    v = (username or "").strip().lower()
+    if not USERNAME_RE.match(v):
+        raise ValueError("Identifiant invalide : 3 à 64 caractères, minuscules, chiffres et . _ - @")
+    if est_nom_compte_reserve(v):
+        raise ValueError("Identifiant réservé : ce nom est utilisé par le système")
+    return v
+
+
 def actor_from_request(request: Request) -> str:
     """Identifiant de l'appelant (sans acces base) pour le journal d'audit."""
     header = request.headers.get("authorization", "")
@@ -673,7 +695,11 @@ def ensure_bootstrap_account() -> None:
     with Session(engine) as session:
         if session.exec(select(Account)).first():
             return
-        username = os.environ.get("KIKAN_ADMIN_USER", "admin")
+        raw_username = os.environ.get("KIKAN_ADMIN_USER", "admin")
+        try:
+            username = valider_nom_compte(raw_username)
+        except ValueError as exc:
+            raise RuntimeError(f"KIKAN_ADMIN_USER invalide : {exc}") from exc
         password = os.environ.get("KIKAN_ADMIN_PASSWORD", "")
         generated = False
         if not password:

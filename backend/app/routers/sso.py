@@ -31,10 +31,10 @@ from sqlmodel import Session, select
 
 from .. import appsettings, sso, sso_policy
 from ..audit import audit
-from ..auth import LoginLimiter, audit_actor, client_ip, create_access_token, hash_password, login_limiter, require_roles, set_session_cookie
+from ..auth import LoginLimiter, audit_actor, client_ip, create_access_token, est_nom_compte_reserve, hash_password, login_limiter, require_roles, set_session_cookie, valider_nom_compte
 from ..db import get_session
 from ..models import Account, AccountScope, EmployeeStatus, PasswordResetToken, Role, User
-from .auth import USERNAME_RE, TokenResponse
+from .auth import TokenResponse
 
 router = APIRouter(prefix="/auth/sso", tags=["sso"])
 admin_only = [Depends(require_roles("informatique"))]
@@ -101,7 +101,12 @@ def _resolve_account(session: Session, claims: dict, role: Role, cfg: dict) -> A
     if account is None:
         if not cfg["creation_auto"]:
             raise sso.SsoError("compte", "compte inconnu (creation automatique desactivee)")
-        username = upn if USERNAME_RE.match(upn) else "sso-" + oid.replace("-", "")[:12].lower()
+        if est_nom_compte_reserve(upn):
+            raise sso.SsoError("compte", "identifiant reserve")
+        try:
+            username = valider_nom_compte(upn)
+        except ValueError:
+            username = valider_nom_compte("sso-" + oid.replace("-", "")[:12].lower())
         if session.exec(select(Account).where(func.lower(Account.username) == username)).first():
             raise sso.SsoError("compte", "identifiant deja utilise par un autre compte : liaison necessaire")
         account = Account(username=username, role=role, actif=True, hashed_password=hash_password(secrets.token_urlsafe(48)),
@@ -234,9 +239,14 @@ def _resolve_demandeur_account(session: Session, claims: dict) -> Account:
         return existing
 
     # Creation d'un nouveau compte demandeur SSO
-    candidate = email_claim if USERNAME_RE.match(email_claim) else ""
+    if est_nom_compte_reserve(email_claim):
+        raise sso.SsoError("compte", "identifiant reserve")
+    try:
+        candidate = valider_nom_compte(email_claim)
+    except ValueError:
+        candidate = ""
     if not candidate or session.exec(select(Account).where(func.lower(Account.username) == candidate)).first():
-        candidate = "dem-" + oid.replace("-", "")[:12].lower()
+        candidate = valider_nom_compte("sso-dem-" + oid.replace("-", "")[:12].lower())
     account = Account(
         username=candidate,
         role=Role.demandeur,

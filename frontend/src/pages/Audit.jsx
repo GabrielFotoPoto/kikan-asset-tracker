@@ -30,6 +30,7 @@ import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { acteurAudit, filtreActeurAudit } from "../acteurAudit.js";
 import { detailAudit } from "../formatAudit.js";
 import { t, tn } from "../i18n.js";
 import { horodatageAudit } from "../pilotage.js";
@@ -54,7 +55,7 @@ export default function Audit() {
   ];
   const colonnesTableau = [
     { cle: "ts", titre: t("exploitation.audit.col_date"), triable: true, rendu: (r) => <span className="chiffres">{horodatageAudit(r.ts)}</span> },
-    { cle: "actor", titre: t("exploitation.audit.col_compte"), triable: true, rendu: (r) => <span className="k-id k-coupe-mots">{r.actor}</span> },
+    { cle: "actor", titre: t("exploitation.audit.col_compte"), triable: true, rendu: (r) => <span className="k-id k-coupe-mots">{acteurAudit(r.actor)}</span> },
     { cle: "confirme_par", titre: t("exploitation.audit.col_confirme_par"), rendu: (r) => (r.confirme_par ? <span className="k-id">{r.confirme_par}</span> : "-") },
     { cle: "action", titre: t("exploitation.audit.col_action"), triable: true, rendu: (r) => <span className="k-coupe">{r.action}{r.target ? ` (${r.target})` : ""}</span> },
     {
@@ -86,7 +87,7 @@ export default function Audit() {
     // Une reponse tardive d'une ancienne demande ne doit pas ecraser la plus recente.
     const numero = ++demande.current;
     const p = new URLSearchParams({ limit: String(taille), offset: String((page - 1) * taille) });
-    if (compte) p.set("actor", compte);
+    if (compte) p.set("actor", filtreActeurAudit(compte));
     if (action) p.set("action", action);
     if (confirmePar) p.set("confirme_par", confirmePar);
     if (confirmees) p.set("confirmees", "true");

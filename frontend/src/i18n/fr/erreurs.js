@@ -337,6 +337,7 @@ export default {
   "erreurs.code.portail_salarie_non_actif": "Le salarié n'est pas actif",
   "erreurs.code.portail_salarie_deja_compte": "Ce salarié possède déjà un compte",
   "erreurs.code.portail_email_ou_matricule_requis": "Le salarié doit avoir une adresse e-mail ou un matricule",
+  "erreurs.code.portail_identifiant_invalide_ou_reserve": "Identifiant invalide ou réservé : ce nom ne peut pas être utilisé pour un compte",
   "erreurs.code.portail_identifiant_deja_utilise": "Cet identifiant de connexion est déjà utilisé par un autre compte",
   "erreurs.code.portail_mode_provisionnement_invalide": "Mode de provisionnement invalide (mot_de_passe ou lien)",
   "erreurs.code.portail_envoi_lien_impossible": "Envoi du lien impossible : vérifiez l'e-mail du salarié, le SMTP et KIKAN_PUBLIC_URL",

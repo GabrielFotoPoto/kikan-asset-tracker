@@ -25,6 +25,9 @@ CODES: dict[str, str] = {
     "Le salarié n'est pas actif": "portail_salarie_non_actif",
     "Ce salarié possède déjà un compte": "portail_salarie_deja_compte",
     "Le salarié doit avoir une adresse e-mail ou un matricule": "portail_email_ou_matricule_requis",
+    "Identifiant invalide ou réservé : ce nom ne peut pas être utilisé pour un compte": (
+        "portail_identifiant_invalide_ou_reserve"
+    ),
     "Cet identifiant de connexion est déjà utilisé par un autre compte": "portail_identifiant_deja_utilise",
     "Mode de provisionnement invalide (mot_de_passe ou lien)": "portail_mode_provisionnement_invalide",
     "Envoi du lien impossible : vérifiez l'e-mail du salarié, le SMTP et KIKAN_PUBLIC_URL": (
