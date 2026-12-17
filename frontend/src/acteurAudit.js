@@ -29,7 +29,7 @@ export function acteurAudit(acteur) {
 }
 
 export function filtreActeurAudit(saisie) {
-  const v = typeof saisie === "string" ? saisie.trim() : "";
+  const v = typeof saisie === "string" ? saisie.trim().replace(/\s+/g, " ") : "";
   if (!v) return "";
   const bas = v.toLowerCase();
   if (bas === "anonyme" || bas === "non connecté" || bas === "non connecte" || bas === "not signed in") {

@@ -42,7 +42,9 @@ test("acteurAudit : affiche 'non connecté' en francais et 'not signed in' en an
 
 test("filtreActeurAudit : traduit les saisies humaines vers la valeur stockee 'anonyme'", () => {
   assert.equal(filtreActeurAudit("non connecté"), "anonyme");
+  assert.equal(filtreActeurAudit("  non   connecté  "), "anonyme");
   assert.equal(filtreActeurAudit("Non Connecte"), "anonyme");
+  assert.equal(filtreActeurAudit("not   signed   in"), "anonyme");
   assert.equal(filtreActeurAudit("not signed in"), "anonyme");
   assert.equal(filtreActeurAudit("anonyme"), "anonyme");
   assert.equal(filtreActeurAudit("admin"), "admin");
