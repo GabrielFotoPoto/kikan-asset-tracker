@@ -30,10 +30,10 @@ import logging
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func
+from sqlalchemy import and_, delete, func, or_
 from sqlmodel import Session, col, select
 
-from . import appsettings, audit_chaine, ordre_verrous, tickets as tickets_svc
+from . import appsettings, audit_chaine, ordre_verrous, siem, tickets as tickets_svc
 from .audit import audit, ecrire_dans_session
 from .docname import jour_local
 from .filestore import (
@@ -94,6 +94,29 @@ def candidats_audit_count(session: Session, now_utc: datetime | None = None) -> 
     return int(count or 0), cutoff.date()
 
 
+def _curseur_siem(session: Session) -> int:
+    """Curseur syslog (dernier rang exporte) ; absent ou illisible = refus par defaut."""
+    brut = appsettings.get(session, siem.CLE_CURSEUR)
+    if brut is None or not str(brut).strip():
+        raise HTTPException(
+            409,
+            "Purge du journal d'audit refusée : l'export SIEM syslog est actif mais son curseur est absent (refus par défaut)",
+        )
+    try:
+        curseur = int(str(brut).strip())
+    except ValueError as exc:
+        raise HTTPException(
+            409,
+            "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est illisible (refus par défaut)",
+        ) from exc
+    if curseur < 0:
+        raise HTTPException(
+            409,
+            "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est illisible (refus par défaut)",
+        )
+    return curseur
+
+
 def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) -> dict:
     """Supprime definitivement les entrees du journal d'audit anterieures a la date limite UTC.
 
@@ -108,13 +131,29 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
         raise HTTPException(409, "La conservation du journal d'audit est illimitée (0) : aucune purge possible")
     cutoff = audit_date_limite(session, now_utc)
     limite_iso = cutoff.date().isoformat()
+    siem_actif = siem.charger_config().actif
+    curseur_siem = _curseur_siem(session) if siem_actif else None
+    cond_date = col(AuditLog.ts) < cutoff
+    if siem_actif:
+        cond_suppression = and_(
+            cond_date,
+            or_(col(AuditLog.chaine_seq).is_(None), col(AuditLog.chaine_seq) <= curseur_siem),
+        )
+        entrees_conservees_siem = int(session.exec(
+            select(func.count()).select_from(AuditLog)
+            .where(cond_date, col(AuditLog.chaine_seq) > curseur_siem)
+        ).one() or 0)
+    else:
+        cond_suppression = cond_date
+        entrees_conservees_siem = 0
+    limitee_par_siem = bool(siem_actif and entrees_conservees_siem > 0)
     dernier_chaine_purge = session.exec(
         select(AuditLog.id, AuditLog.chaine_seq, AuditLog.chaine_empreinte)
-        .where(AuditLog.ts < cutoff, col(AuditLog.chaine_empreinte).is_not(None))
+        .where(cond_suppression, col(AuditLog.chaine_empreinte).is_not(None), col(AuditLog.chaine_seq).is_not(None))
         .order_by(col(AuditLog.id).desc())
         .limit(1)
     ).first()
-    res = session.exec(delete(AuditLog).where(AuditLog.ts < cutoff))
+    res = session.exec(delete(AuditLog).where(cond_suppression))
     supprimees = int(res.rowcount or 0)
     audit_chaine.verrouiller_chaine(session)
     ancre_id: int | None = None
@@ -137,9 +176,21 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
     detail = f"{supprimees} entree(s) anterieure(s) au {limite_iso} (conservation {mois} mois)"
     if ancre_id is not None:
         detail += f" ; ancre #{ancre_id}"
+    if limitee_par_siem:
+        detail += (
+            f" ; limitee par l'export syslog (curseur {curseur_siem}, "
+            f"{entrees_conservees_siem} entree(s) ancienne(s) conservee(s))"
+        )
     ecrire_dans_session(session, actor, "audit_purge", detail=detail)
     session.commit()
-    return {"supprimees": supprimees, "date_limite": limite_iso, "retention_audit_mois": mois}
+    return {
+        "supprimees": supprimees,
+        "date_limite": limite_iso,
+        "retention_audit_mois": mois,
+        "limitee_par_siem": limitee_par_siem,
+        "raison_limite_siem": "curseur_syslog" if limitee_par_siem else None,
+        "entrees_conservees_siem": entrees_conservees_siem,
+    }
 
 
 def add_months(d: date, months: int) -> date:
@@ -358,4 +409,3 @@ def purger_chartes_orphelines(
         nettoyer_dossiers_vides(CHARTES_PREFIXE)
         audit(actor, "purge_chartes_orphelines", detail=f"{supprimes} fichier(s)")
     return {"supprimes": supprimes, "conserves": conserves, "recents": recents, "echecs": echecs}
-
