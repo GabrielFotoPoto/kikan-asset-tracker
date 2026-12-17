@@ -29,7 +29,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { t, tn } from "../i18n.js";
-import { descriptionEmplacement, EMPLACEMENTS, etatSauvegarde, horodatageUtc, libelleEmplacement, mio, resultatTest, tailleSauvegarde } from "../pilotage.js";
+import { avertissementSauvegarde, descriptionEmplacement, EMPLACEMENTS, etatSauvegarde, horodatageUtc, libelleEmplacement, mio, resultatTest, tailleSauvegarde } from "../pilotage.js";
 
 // Pages jumelles fusionnees en vues (refonte Nuit, lot B5) : une destination « Stockage et sauvegarde » dans l'espace
 // Administration. L'ancienne adresse /sauvegarde redirige vers la vue Sauvegarde (App.jsx) ; la vue vit dans l'adresse
@@ -243,6 +243,9 @@ function VueSauvegarde() {
             <h2 id="titre-sauvegarde">{t("exploitation.sauvegarde.titre")}</h2>
             <BadgeStatut ton={etat.ton}>{etat.libelle}</BadgeStatut>
           </div>
+          {avertissementSauvegarde(s) && (
+            <p className="k-encadre danger k-espace-haut" role="alert">{t("exploitation.sauvegarde.avertissement_cle_en_clair")}</p>
+          )}
           {!s.configure ? (
             <p className="k-encadre danger k-espace-haut">{s.message}</p>
           ) : (

@@ -54,5 +54,7 @@ def status():
         "taille": data.get("taille"), "conserves": data.get("conserves"), "supprimees": data.get("supprimees"),
         "destination": data.get("destination"), "retention": data.get("retention"), "duree_s": data.get("duree_s"),
         "dernier_echec": failure, "message": data.get("message"),
+        # Seul code connu : une ancienne cle de scellement en clair est restee dans /certs (exclue de l'archive).
+        "avertissement": data.get("avertissement") if data.get("avertissement") == "cle_en_clair" else None,
         "alerte": age is None or age > threshold or bool(failure),
     }

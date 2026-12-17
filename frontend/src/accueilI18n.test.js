@@ -19,7 +19,7 @@
 
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
+import { LANGUE_DEFAUT, definirLangue, t } from "./i18n.js";
 import {
   actionsFrequentesAccueil,
   cartesAttentionAccueil,
@@ -33,6 +33,7 @@ import {
 import {
   aTraiterRgpd,
   actionLigneImport,
+  avertissementSauvegarde,
   etatSauvegarde,
   formatFichierImport,
   horodatage,
@@ -109,5 +110,23 @@ describe("i18n accueil et pilotage (lot L5)", () => {
     ]);
     assert.equal(typeDocumentRgpd({ type_doc: "piece_jointe" }), "Attachment");
     assert.equal(resultatTest({ ok: false, backend: "smb", detail: "timeout", latency_ms: 12 }), "Failed - Network drive (SMB): timeout (12 ms)");
+  });
+});
+
+describe("avertissement de sauvegarde : ancienne cle de scellement en clair", () => {
+  it("seul le code connu declenche l'avertissement", () => {
+    assert.equal(avertissementSauvegarde({ avertissement: "cle_en_clair" }), "cle_en_clair");
+    assert.equal(avertissementSauvegarde({ avertissement: null }), null);
+    assert.equal(avertissementSauvegarde({ avertissement: "autre chose" }), null);
+    assert.equal(avertissementSauvegarde(undefined), null);
+  });
+
+  it("les messages existent dans les deux langues et citent la commande de suppression", () => {
+    for (const langue of ["fr", "en"]) {
+      definirLangue(langue);
+      assert.match(t("exploitation.sauvegarde.avertissement_cle_en_clair"), /supprimer-clair/);
+      assert.match(t("exploitation.sauvegarde.avertissement_cle_en_clair"), /kikan-key\.pem/);
+      assert.notEqual(t("accueil.dashboard.sauvegarde_cle_en_clair"), "accueil.dashboard.sauvegarde_cle_en_clair");
+    }
   });
 });
