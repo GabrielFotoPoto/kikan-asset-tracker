@@ -53,7 +53,16 @@ def _moteur_memoire():
 
 def _moteur_siem(tmp_path, nom="siem"):
     moteur = create_engine(f"sqlite:///{tmp_path.as_posix()}/{nom}.db", connect_args={"check_same_thread": False, "timeout": 10})
+
+    @event.listens_for(moteur, "connect")
+    def _sqlite_rapide(dbapi_conn, _record):
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA journal_mode=MEMORY")
+        cur.execute("PRAGMA synchronous=OFF")
+        cur.close()
+
     AuditLog.__table__.create(moteur)
+    AuditAncre.__table__.create(moteur)
     Setting.__table__.create(moteur)
     return moteur
 
@@ -576,8 +585,8 @@ def test_siem_tcp_reel(tmp_path, monkeypatch):
     exp = siem.ExpediteurSiem(cfg)
     try:
         exp.demarrer()
-        _ajouter_audit_siem(moteur, 2, "tcp_test", status=201)
-        exp.enfiler(siem.EntreeSiem(id=100, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="tcp_test", status=201, chaine_seq=2))
+        _ajouter_audit_siem(moteur, 1, "tcp_test", status=201)
+        exp.enfiler(siem.EntreeSiem(id=100, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="tcp_test", status=201, chaine_seq=1))
         assert exp.vider(3.0)
         t.join(timeout=3.0)
         assert len(recus) == 1
@@ -585,7 +594,7 @@ def test_siem_tcp_reel(tmp_path, monkeypatch):
         longueur_str, trame = recus[0].split(" ", 1)
         assert int(longueur_str) == len(trame.encode("utf-8"))
         assert 'action="tcp_test"' in trame
-        assert 'seq="2"' in trame
+        assert 'seq="1"' in trame
         assert exp.etat()["envoyes"] == 1
     finally:
         exp.arreter()
@@ -645,15 +654,15 @@ def test_siem_tls_reel(tmp_path, monkeypatch):
     exp = siem.ExpediteurSiem(cfg)
     try:
         exp.demarrer()
-        _ajouter_audit_siem(moteur, 3, "tls_test")
-        exp.enfiler(siem.EntreeSiem(id=101, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="tls_test", status=200, chaine_seq=3))
+        _ajouter_audit_siem(moteur, 1, "tls_test")
+        exp.enfiler(siem.EntreeSiem(id=101, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="tls_test", status=200, chaine_seq=1))
         assert exp.vider(3.0)
         t.join(timeout=3.0)
         assert len(recus) == 1
         longueur_str, trame = recus[0].split(" ", 1)
         assert int(longueur_str) == len(trame.encode("utf-8"))
         assert 'action="tls_test"' in trame
-        assert 'seq="3"' in trame
+        assert 'seq="1"' in trame
         assert exp.etat()["envoyes"] == 1
         assert exp.etat()["echecs"] == 0
     finally:
@@ -702,7 +711,7 @@ def test_siem_echec_non_bloquant_et_file_bornee(tmp_path, monkeypatch):
         recus.append(int(trame.decode("utf-8").split('seq="')[1].split('"')[0]))
 
     monkeypatch.setattr(siem, "envoyer_trame", _envoi_lent)
-    cfg_petit = siem.ConfigSiem(actif=True, hote="127.0.0.1", port=514, protocole="udp", queue_max=10)
+    cfg_petit = siem.ConfigSiem(actif=True, hote="127.0.0.1", port=514, protocole="udp", queue_max=1000)
     exp2 = siem.ExpediteurSiem(cfg_petit)
     try:
         exp2.demarrer()

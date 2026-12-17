@@ -40,6 +40,7 @@ import socket
 import ssl
 import threading
 import time
+import uuid
 
 from . import netguard
 
@@ -61,12 +62,19 @@ ACTIONS_ALERTE = frozenset({
 _INTERVALLE_LOG_SEC = 60.0
 # Export rejouable : la table audit_log est la file persistante (le rang chaine_seq sert de cle).
 CLE_CURSEUR = "siem_derniere_seq"
+CLE_INITIALISE = "siem_curseur_initialise"
+CLE_VERROU = "siem_exportateur"
 LOT_MAX = 100
-REJEU_PAUSE_SEC = 0.1
+PERSISTANCE_TRAMES = 10
+PERSISTANCE_SEC = 1.0
 ATTENTE_SEC = 0.5
-BACKOFF_MIN_SEC = 0.5
-BACKOFF_MAX_SEC = 5.0
-_VERROU_PROCESSUS = threading.Lock()
+BACKOFF_MIN_SEC = 30.0
+BACKOFF_MAX_SEC = 60.0
+TROU_DELAI_SEC = 60.0
+VERROU_DUREE_SEC = 30.0
+VERROU_RENOUVELLE_SEC = 10.0
+TROU_ATTENTE_SEC = 0.2
+FENETRE_DEBIT_SEC = 0.1
 
 
 @dataclass(frozen=True)
@@ -92,7 +100,7 @@ class ConfigSiem:
     protocole: str = "tls"
     ca_bundle: str = ""
     timeout_sec: float = 3.0
-    queue_max: int = 1000
+    queue_max: int = 1000  # nom historique (KIKAN_SIEM_QUEUE_MAX) : plafond de debit, trames par seconde
     app_name: str = "kikan"
     hostname: str = "-"
 
@@ -169,20 +177,51 @@ def _moteur_db():
     return engine
 
 
+def _trames_par_fenetre(cfg: ConfigSiem) -> int:
+    """Trames autorisees par fenetre de 0,1 s pour KIKAN_SIEM_QUEUE_MAX trames par seconde."""
+    return max(1, int(max(1, int(cfg.queue_max)) * FENETRE_DEBIT_SEC))
+
+
+def _format_verrou(proprietaire: str, expire: float) -> str:
+    return f"{expire:.6f}|{proprietaire}"
+
+
+def _lire_verrou(valeur: str | None) -> tuple[str, float] | None:
+    if not valeur:
+        return None
+    try:
+        expire, proprietaire = valeur.split("|", 1)
+        return proprietaire, float(expire)
+    except (TypeError, ValueError):
+        return None
+
+
 def _initialiser_curseur() -> None:
-    """Premiere activation : curseur = tete courante de la chaine (pas de rejeu de l'historique)."""
+    """Premiere activation : curseur = tete courante sans alerte ; curseur supprime ensuite : alerte explicite."""
     from sqlalchemy import func
     from sqlalchemy.exc import IntegrityError
     from sqlmodel import Session, select
     from .models import AuditLog, Setting
 
     with Session(_moteur_db()) as session:
-        # Verrou de ligne Setting (rang 7, ordre_verrous.py) : aucune autre ligne n'est verrouillee ici.
-        row = session.exec(select(Setting).where(Setting.key == CLE_CURSEUR).with_for_update()).first()
+        row = session.get(Setting, CLE_CURSEUR)
+        marqueur = session.get(Setting, CLE_INITIALISE)
         if row is not None:
+            if marqueur is None:
+                session.add(Setting(key=CLE_INITIALISE, value="1"))
+                try:
+                    session.commit()
+                except IntegrityError:
+                    session.rollback()
             return
         tete = session.exec(select(func.max(AuditLog.chaine_seq))).one()
+        tete = int(tete or 0)
+        if marqueur is not None:
+            log.warning("Export SIEM : curseur %s absent alors que l'export avait deja ete initialise : "
+                        "reprise a la tete de la chaine (%d), des evenements ont pu etre perdus", CLE_CURSEUR, tete)
         session.add(Setting(key=CLE_CURSEUR, value=str(int(tete or 0))))
+        if marqueur is None:
+            session.add(Setting(key=CLE_INITIALISE, value="1"))
         try:
             session.commit()
         except IntegrityError:
@@ -262,15 +301,19 @@ def envoyer_trame(trame: bytes, cfg: ConfigSiem) -> None:
 
 
 class _ErreurCurseur(Exception):
-    """Curseur SIEM illisible ou incoherent : l'export est suspendu sans remise a zero."""
+    """Curseur SIEM illisible, incoherent ou modifie concurremment : alerte, pas de remise a zero."""
 
 
 class _Interrompu(Exception):
-    """Arret demande pendant un lot : le curseur n'avance pas."""
+    """Arret demande pendant un envoi : le curseur n'avance pas au-dela des trames validees."""
+
+
+class _VerrouPerdu(Exception):
+    """Cet exportateur n'est plus le proprietaire du verrou en base."""
 
 
 class ExpediteurSiem:
-    """Export SIEM rejouable depuis audit_log, par lots ordonnes et curseur persistant."""
+    """Export SIEM rejouable depuis audit_log : lots lus hors transaction, envoi hors verrou, curseur CAS."""
 
     def __init__(self, cfg: ConfigSiem | None = None):
         self._lock = threading.Lock()
@@ -283,7 +326,14 @@ class ExpediteurSiem:
         self._echecs = 0
         self._dernier_log_echec = 0.0
         self._backoff = 0.0
-        self._rejeu_restant = 0
+        self._proprietaire = uuid.uuid4().hex
+        self._possede_verrou = False
+        self._dernier_etat_verrou = "absent"
+        self._dernier_renouvellement = 0.0
+        self._curseur_pret = False
+        self._trou: tuple[int, int, float] | None = None
+        self._debit_fenetre_debut = 0.0
+        self._debit_envoyes = 0
 
     @property
     def config(self) -> ConfigSiem:
@@ -296,20 +346,93 @@ class ExpediteurSiem:
         self._worker = threading.Thread(target=self._boucle, name="kikan-siem", daemon=True)
         self._worker.start()
 
+    def _tenter_verrou(self) -> tuple[bool, str]:
+        """Verrou non bloquant (FOR UPDATE SKIP LOCKED) ; distingue ligne absente et verrou deja pris."""
+        from sqlalchemy.exc import IntegrityError
+        from sqlmodel import Session, select
+        from .models import Setting
+
+        maintenant = time.time()
+        nouveau = _format_verrou(self._proprietaire, maintenant + VERROU_DUREE_SEC)
+        with Session(_moteur_db()) as session:
+            # Bail Setting (rang 7, ordre_verrous.py) : verrou de ligne tenu seulement le temps de cette transaction courte.
+            row = session.exec(
+                select(Setting).where(Setting.key == CLE_VERROU).with_for_update(skip_locked=True)
+            ).first()
+            if row is None:
+                visible = session.get(Setting, CLE_VERROU)
+                if visible is not None:
+                    return False, "deja_pris"
+                session.add(Setting(key=CLE_VERROU, value=nouveau))
+                try:
+                    session.commit()
+                    return True, "absent"
+                except IntegrityError:
+                    session.rollback()
+                    return False, "deja_pris"
+            infos = _lire_verrou(row.value)
+            if infos is not None and infos[0] != self._proprietaire and infos[1] > maintenant:
+                return False, "deja_pris"
+            row.value = nouveau
+            session.add(row)
+            session.commit()
+            return True, "libre"
+
+    def _renouveler_verrou(self) -> bool:
+        from sqlalchemy import update
+        from sqlmodel import Session
+        from .models import Setting
+
+        maintenant = time.time()
+        with Session(_moteur_db()) as session:
+            row = session.get(Setting, CLE_VERROU)
+            infos = _lire_verrou(row.value if row is not None else None)
+            if row is None or infos is None or infos[0] != self._proprietaire:
+                return False
+            res = session.execute(
+                update(Setting).where(Setting.key == CLE_VERROU, Setting.value == row.value)
+                .values(value=_format_verrou(self._proprietaire, maintenant + VERROU_DUREE_SEC))
+            )
+            if res.rowcount != 1:
+                session.rollback()
+                return False
+            session.commit()
+            self._dernier_renouvellement = maintenant
+            return True
+
+    def _liberer_verrou(self) -> None:
+        from sqlmodel import Session
+        from .models import Setting
+
+        with Session(_moteur_db()) as session:
+            row = session.get(Setting, CLE_VERROU)
+            infos = _lire_verrou(row.value if row is not None else None)
+            if row is not None and infos is not None and infos[0] == self._proprietaire:
+                session.delete(row)
+                session.commit()
+
     def demarrer(self) -> None:
-        """Controle la destination au demarrage (jamais bloquant) et lance le fil si actif."""
+        """Controle la destination, tente le verrou sans attente, initialise le curseur si premiere activation."""
         if not self._cfg.actif:
             return
         motif = netguard.probleme_hote(self._cfg.hote)
         if motif:
             log.warning("Export SIEM : cible refusee par la politique reseau (%s)", motif)
         try:
-            _initialiser_curseur()
+            obtenu, etat = self._tenter_verrou()
+            self._dernier_etat_verrou = etat
+            if obtenu:
+                self._possede_verrou = True
+                self._dernier_renouvellement = time.time()
+                _initialiser_curseur()
+                self._curseur_pret = True
+            else:
+                log.info("Export SIEM : verrou d'exportateur deja pris (%s), ce processus reste en attente", etat)
         except Exception as exc:  # noqa: BLE001 (le fil retentera ; ne bloque pas le demarrage)
-            log.warning("Export SIEM : initialisation du curseur impossible (%s)", type(exc).__name__)
+            log.warning("Export SIEM : initialisation verrou/curseur impossible (%s)", type(exc).__name__)
         with self._lock:
             self._assurer_fil()
-        log.info("Export SIEM actif (protocole=%s, rejeu_max=%d)", self._cfg.protocole, self._cfg.queue_max)
+        log.info("Export SIEM actif (protocole=%s, debit_max=%d trames/s)", self._cfg.protocole, int(self._cfg.queue_max))
 
     def arreter(self, delai_sec: float = 2.0) -> None:
         self._arret.set()
@@ -317,6 +440,12 @@ class ExpediteurSiem:
         worker = self._worker
         if worker is not None and worker.is_alive():
             worker.join(timeout=delai_sec)
+        if self._possede_verrou and (worker is None or not worker.is_alive()):
+            try:
+                self._liberer_verrou()
+            except Exception:  # noqa: BLE001 (expiration du verrou en secours)
+                pass
+            self._possede_verrou = False
 
     def enfiler(self, entree: EntreeSiem) -> bool:
         """Reveille le fil d'export sans jamais bloquer ni lever d'exception (la base fait foi)."""
@@ -327,28 +456,31 @@ class ExpediteurSiem:
         self._reveil.set()
         return True
 
-    def _pause_rejeu(self) -> None:
-        self._arret.wait(REJEU_PAUSE_SEC)
+    def _respecter_debit(self) -> None:
+        par_fenetre = _trames_par_fenetre(self._cfg)
+        maintenant = time.monotonic()
+        if self._debit_fenetre_debut == 0.0 or maintenant - self._debit_fenetre_debut >= FENETRE_DEBIT_SEC:
+            self._debit_fenetre_debut = maintenant
+            self._debit_envoyes = 0
+        if self._debit_envoyes >= par_fenetre:
+            attente = self._debit_fenetre_debut + FENETRE_DEBIT_SEC - maintenant
+            if attente > 0 and self._arret.wait(attente):
+                raise _Interrompu()
+            self._debit_fenetre_debut = time.monotonic()
+            self._debit_envoyes = 0
+        self._debit_envoyes += 1
 
-    def _traiter_lot(self, limite: int) -> int:
-        """Envoie au plus `limite` rangs > curseur, dans l'ordre, puis avance le curseur (verrou de ligne)."""
+    def _lire_lot(self, limite: int):
+        """Lit curseur et lot en transaction courte ; aucune connexion ni verrou n'est garde pendant l'envoi."""
         from sqlalchemy import func
         from sqlmodel import Session, col, select
-        from .models import AuditLog, Setting
+        from .models import AuditAncre, AuditLog, Setting
 
         with Session(_moteur_db()) as session:
-            # Verrou de ligne Setting (rang 7, ordre_verrous.py) tenu pendant l'envoi du lot ; aucun autre verrou.
-            row_curseur = session.exec(
-                select(Setting).where(Setting.key == CLE_CURSEUR).with_for_update()
-            ).first()
-            tete = int(session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0)
+            row_curseur = session.get(Setting, CLE_CURSEUR)
             if row_curseur is None:
-                session.add(Setting(key=CLE_CURSEUR, value=str(tete)))
-                try:
-                    session.commit()
-                except Exception:  # noqa: BLE001 (course a la premiere initialisation : le tour suivant relit)
-                    session.rollback()
-                return 0
+                return "absent", 0, []
+            tete = int(session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0)
             brut = (row_curseur.value or "").strip()
             try:
                 curseur = int(brut)
@@ -361,56 +493,139 @@ class ExpediteurSiem:
                 .order_by(col(AuditLog.chaine_seq).asc()).limit(limite)
             ).all()
             if not lignes:
-                session.rollback()
-                return 0
+                return "vide", curseur, []
             premier = int(lignes[0].chaine_seq)
-            if premier > curseur + 1:
-                log.warning("Export SIEM : trou de sequence (%d..%d absent, purge ou reprise) avant le rang %d",
-                            curseur + 1, premier - 1, premier)
-            dernier = curseur
-            for ligne in lignes:
-                if self._arret.is_set():
-                    raise _Interrompu()
-                entree = EntreeSiem(
+            if premier != curseur + 1:
+                purge_connue = False
+                try:
+                    max_purge = session.exec(select(func.max(AuditAncre.dernier_seq_purge))).one()
+                    purge_connue = max_purge is not None and premier - 1 <= int(max_purge)
+                except Exception:  # noqa: BLE001 (table absente en test ou base ancienne)
+                    purge_connue = False
+                return "trou", curseur, [premier, purge_connue]
+            entrees = [
+                EntreeSiem(
                     id=ligne.id, ts=ligne.ts, actor=ligne.actor, action=ligne.action, target=ligne.target,
                     status=ligne.status, ip=ligne.ip, confirme_par=ligne.confirme_par,
                     chaine_seq=ligne.chaine_seq, chaine_empreinte=ligne.chaine_empreinte,
                 )
-                envoyer_trame(formater_rfc5424(entree, self._cfg), self._cfg)
-                dernier = int(ligne.chaine_seq)
+                for ligne in lignes
+            ]
+            return "lot", curseur, entrees
+
+    def _avancer_curseur(self, ancien: int, nouveau: int, nb_envoyes: int) -> None:
+        """Transaction courte : CAS du curseur et renouvellement du verrou, apres envoi hors transaction."""
+        from sqlalchemy import update
+        from sqlmodel import Session
+        from .models import Setting
+
+        with Session(_moteur_db()) as session:
+            loyer = session.get(Setting, CLE_VERROU)
+            infos = _lire_verrou(loyer.value if loyer is not None else None)
+            if loyer is None or infos is None or infos[0] != self._proprietaire:
+                session.rollback()
+                raise _VerrouPerdu()
+            res = session.execute(
+                update(Setting).where(Setting.key == CLE_CURSEUR, Setting.value == str(ancien))
+                .values(value=str(nouveau))
+            )
+            if res.rowcount != 1:
+                session.rollback()
+                raise _ErreurCurseur(f"curseur modifie concurremment (attendu {ancien})")
+            maintenant = time.time()
+            loyer.value = _format_verrou(self._proprietaire, maintenant + VERROU_DUREE_SEC)
+            session.add(loyer)
+            session.commit()
+            self._dernier_renouvellement = maintenant
+            if nb_envoyes:
+                with self._lock:
+                    self._envoyes += nb_envoyes
+
+    def _envoyer_lot(self, curseur: int, entrees: list[EntreeSiem]) -> None:
+        dernier_envoi = curseur
+        nb_depuis = 0
+        dernier_persist = time.monotonic()
+        for entree in entrees:
             if self._arret.is_set():
                 raise _Interrompu()
-            row_curseur.value = str(dernier)
-            session.add(row_curseur)
-            session.commit()
-            nb = len(lignes)
-            with self._lock:
-                self._envoyes += nb
-            return nb
+            if time.time() - self._dernier_renouvellement >= VERROU_RENOUVELLE_SEC:
+                if not self._renouveler_verrou():
+                    raise _VerrouPerdu()
+            self._respecter_debit()
+            envoyer_trame(formater_rfc5424(entree, self._cfg), self._cfg)
+            dernier_envoi = int(entree.chaine_seq)
+            nb_depuis += 1
+            if nb_depuis >= PERSISTANCE_TRAMES or (time.monotonic() - dernier_persist) >= PERSISTANCE_SEC:
+                self._avancer_curseur(curseur, dernier_envoi, nb_depuis)
+                curseur = dernier_envoi
+                nb_depuis = 0
+                dernier_persist = time.monotonic()
+        if nb_depuis > 0:
+            self._avancer_curseur(curseur, dernier_envoi, nb_depuis)
+
+    def _cycle(self) -> str:
+        if time.time() - self._dernier_renouvellement >= VERROU_RENOUVELLE_SEC:
+            if not self._renouveler_verrou():
+                raise _VerrouPerdu()
+        etat, curseur, donnees = self._lire_lot(LOT_MAX)
+        if etat == "absent":
+            _initialiser_curseur()
+            self._curseur_pret = True
+            return "vide"
+        if etat in ("vide", "lot"):
+            self._trou = None
+        if etat == "vide":
+            return "vide"
+        if etat == "trou":
+            premier, purge_connue = donnees
+            maintenant = time.monotonic()
+            if self._trou is None or self._trou[0] != curseur or self._trou[1] != premier:
+                self._trou = (curseur, premier, maintenant)
+                log.warning("Export SIEM : rang %d manquant (rang %d deja present) : attente avant de poursuivre",
+                            curseur + 1, premier)
+            _, _, depuis = self._trou
+            ecoule = maintenant - depuis
+            if purge_connue or ecoule >= TROU_DELAI_SEC:
+                raison = "connu par purge/ancrage" if purge_connue else f"persistant depuis {ecoule:.0f} s"
+                log.warning("Export SIEM : trou de sequence %d..%d (%s) : franchi avec alerte, curseur avance a %d",
+                            curseur + 1, premier - 1, raison, premier - 1)
+                self._trou = None
+                self._avancer_curseur(curseur, premier - 1, 0)
+                return "trou_franchi"
+            return "trou_attente"
+        self._envoyer_lot(curseur, donnees)
+        return "envoye"
 
     def _boucle(self) -> None:
-        self._rejeu_restant = max(0, int(self._cfg.queue_max))
         while not self._arret.is_set():
-            if not _VERROU_PROCESSUS.acquire(timeout=0.2):
-                continue
             try:
-                en_rejeu = self._rejeu_restant > 0
-                limite = min(LOT_MAX, self._rejeu_restant) if en_rejeu else LOT_MAX
-                envoyes = self._traiter_lot(limite)
+                if not self._possede_verrou:
+                    obtenu, etat = self._tenter_verrou()
+                    self._dernier_etat_verrou = etat
+                    if not obtenu:
+                        self._reveil.wait(ATTENTE_SEC)
+                        self._reveil.clear()
+                        continue
+                    self._possede_verrou = True
+                    self._dernier_renouvellement = time.time()
+                if not self._curseur_pret:
+                    _initialiser_curseur()
+                    self._curseur_pret = True
+                etat_cycle = self._cycle()
                 self._backoff = 0.0
-                if en_rejeu:
-                    if envoyes > 0:
-                        self._rejeu_restant = max(0, self._rejeu_restant - envoyes)
-                    else:
-                        self._rejeu_restant = 0
-                if envoyes > 0:
-                    if en_rejeu or envoyes >= LOT_MAX:
-                        self._pause_rejeu()
-                elif not en_rejeu:
-                    self._reveil.wait(ATTENTE_SEC)
+                if etat_cycle in ("vide", "trou_attente"):
+                    if time.time() - self._dernier_renouvellement >= VERROU_RENOUVELLE_SEC:
+                        if not self._renouveler_verrou():
+                            raise _VerrouPerdu()
+                    duree = TROU_ATTENTE_SEC if etat_cycle == "trou_attente" else ATTENTE_SEC
+                    self._reveil.wait(duree)
                     self._reveil.clear()
             except _Interrompu:
                 break
+            except _VerrouPerdu:
+                self._possede_verrou = False
+                log.warning("Export SIEM : verrou d'exportateur perdu, reprise en attente")
+                self._arret.wait(ATTENTE_SEC)
             except Exception as exc:  # noqa: BLE001 (une panne SIEM ne doit jamais arreter le fil)
                 maintenant = time.monotonic()
                 with self._lock:
@@ -424,8 +639,6 @@ class ExpediteurSiem:
                                 type(exc).__name__, self._cfg.protocole, total)
                 self._backoff = min(BACKOFF_MAX_SEC, self._backoff * 2 if self._backoff > 0 else BACKOFF_MIN_SEC)
                 self._arret.wait(self._backoff)
-            finally:
-                _VERROU_PROCESSUS.release()
 
     def _a_jour(self) -> bool:
         from sqlalchemy import func

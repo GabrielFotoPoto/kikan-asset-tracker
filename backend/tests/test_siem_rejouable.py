@@ -23,16 +23,17 @@ import tempfile
 import threading
 import time
 from datetime import datetime
+import logging
 from pathlib import Path
 
 os.environ.setdefault("KIKAN_ENV", "development")
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlmodel import Session, create_engine, select
 
 from app import siem
-from app.models import AuditLog, Setting
+from app.models import AuditAncre, AuditLog, Setting
 
 
 _DOSSIERS = []
@@ -43,13 +44,22 @@ def _moteur():
     _DOSSIERS.append(dossier)
     url = f"sqlite:///{Path(dossier).as_posix()}/siem.db"
     moteur = create_engine(url, connect_args={"check_same_thread": False, "timeout": 10})
+
+    @event.listens_for(moteur, "connect")
+    def _sqlite_rapide(dbapi_conn, _record):
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA journal_mode=MEMORY")
+        cur.execute("PRAGMA synchronous=OFF")
+        cur.close()
+
     AuditLog.__table__.create(moteur)
+    AuditAncre.__table__.create(moteur)
     Setting.__table__.create(moteur)
     return moteur
 
 
 def _cfg(**champs):
-    base = {"actif": True, "hote": "127.0.0.1", "port": 514, "protocole": "udp", "timeout_sec": 1.0, "queue_max": 1000}
+    base = {"actif": True, "hote": "127.0.0.1", "port": 514, "protocole": "udp", "timeout_sec": 1.0, "queue_max": 10000}
     base.update(champs)
     return siem.ConfigSiem(**base)
 
@@ -82,6 +92,17 @@ def _poser_curseur(moteur, valeur):
         s.commit()
 
 
+def _ajouter_ancre(moteur, dernier_seq_purge):
+    with Session(moteur) as s:
+        s.add(AuditAncre(
+            ts=datetime(2026, 12, 2, 10, 0, 0), motif="purge_rgpd", date_limite="2025-01-01",
+            nb_supprimees=dernier_seq_purge, dernier_seq_purge=dernier_seq_purge,
+            dernier_empreinte_purgee="cd" * 32, prochain_seq=dernier_seq_purge + 1,
+            ancre_precedente="0" * 64, ancre_empreinte="ef" * 32,
+        ))
+        s.commit()
+
+
 def _attendre(predicat, timeout=8.0):
     limite = time.monotonic() + timeout
     while time.monotonic() < limite:
@@ -95,8 +116,8 @@ def _attendre(predicat, timeout=8.0):
 def _reglages_rapides(monkeypatch):
     monkeypatch.setenv("KIKAN_ENV", "development")
     monkeypatch.setenv("KIKAN_CONNECTEURS_RESEAU_PRIVE", "autoriser")
-    monkeypatch.setattr(siem, "REJEU_PAUSE_SEC", 0.0)
     monkeypatch.setattr(siem, "ATTENTE_SEC", 0.02)
+    monkeypatch.setattr(siem, "TROU_ATTENTE_SEC", 0.01)
     monkeypatch.setattr(siem, "BACKOFF_MIN_SEC", 0.01)
     monkeypatch.setattr(siem, "BACKOFF_MAX_SEC", 0.02)
     siem.recharger(siem.ConfigSiem(actif=False))
@@ -220,8 +241,8 @@ def test_doublons_bornes_au_lot_apres_echec_avant_commit(monkeypatch):
         exp.arreter()
         assert set(recus) == set(range(1, 151))
         doublons = sorted(s for s in set(recus) if recus.count(s) > 1)
-        assert doublons == list(range(101, 151))
-        assert len(doublons) <= siem.LOT_MAX
+        assert doublons == list(range(141, 151))
+        assert len(doublons) <= siem.PERSISTANCE_TRAMES
     finally:
         exp.arreter()
 
@@ -295,16 +316,18 @@ def test_echec_ecriture_curseur_rejoue_le_lot_sans_trou(monkeypatch):
         exp.arreter()
 
 
-def test_premier_demarrage_curseur_a_la_tete_sans_rejeu_historique(monkeypatch):
+def test_premier_demarrage_curseur_a_la_tete_sans_rejeu_historique(monkeypatch, caplog):
     moteur = _moteur()
     monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
     _ajouter(moteur, [1, 2, 3])
     recus = []
     _capture(monkeypatch, recus)
+    caplog.set_level(logging.WARNING, logger="kikan.siem")
     exp = siem.ExpediteurSiem(_cfg())
     try:
         exp.demarrer()
         assert _curseur(moteur) == "3"
+        assert "absent alors que l'export" not in caplog.text
         _ajouter(moteur, [4])
         assert exp.enfiler(siem.EntreeSiem(id=0, ts=datetime(2026, 12, 2, 10, 0, 0), actor="a", action="wake")) is True
         assert _attendre(lambda: _curseur(moteur) == "4")
@@ -314,38 +337,119 @@ def test_premier_demarrage_curseur_a_la_tete_sans_rejeu_historique(monkeypatch):
         exp.arreter()
 
 
-def test_rejeu_demarrage_borne_a_queue_max(monkeypatch):
+def test_curseur_supprime_apres_initialisation_alerte(monkeypatch, caplog):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _ajouter(moteur, [1, 2, 3])
+    exp1 = siem.ExpediteurSiem(_cfg())
+    try:
+        exp1.demarrer()
+        exp1.arreter()
+    finally:
+        exp1.arreter()
+    with Session(moteur) as s:
+        row = s.get(Setting, siem.CLE_CURSEUR)
+        s.delete(row)
+        s.commit()
+    caplog.set_level(logging.WARNING, logger="kikan.siem")
+    recus = []
+    _capture(monkeypatch, recus)
+    exp2 = siem.ExpediteurSiem(_cfg())
+    try:
+        exp2.demarrer()
+        assert _curseur(moteur) == "3"
+        assert "absent alors que l'export avait deja ete initialise" in caplog.text
+        assert recus == []
+        exp2.arreter()
+    finally:
+        exp2.arreter()
+
+
+def test_debit_limite_a_queue_max_trames_par_seconde(monkeypatch):
     moteur = _moteur()
     monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
     _poser_curseur(moteur, "0")
-    _ajouter(moteur, range(1, 1501))
+    _ajouter(moteur, range(1, 11))
     recus = []
     _capture(monkeypatch, recus)
-    exp = siem.ExpediteurSiem(_cfg(queue_max=1000))
-    bloque = threading.Event()
-    liberer = threading.Event()
-    appels = {"n": 0}
+    assert siem._trames_par_fenetre(_cfg(queue_max=20)) == 2
+    exp = siem.ExpediteurSiem(_cfg(queue_max=20))
+    try:
+        t0 = time.monotonic()
+        exp.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "10", timeout=5.0)
+        ecoule = time.monotonic() - t0
+        exp.arreter()
+        assert recus == list(range(1, 11))
+        assert ecoule >= 0.30, ecoule
+    finally:
+        exp.arreter()
 
-    def pause_fake():
-        appels["n"] += 1
-        if appels["n"] == 10:
-            bloque.set()
-            assert liberer.wait(5.0)
 
-    exp._pause_rejeu = pause_fake
+def test_trou_temporaire_attend_le_rang_manquant(monkeypatch, caplog):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, [2, 3])
+    recus = []
+    _capture(monkeypatch, recus)
+    caplog.set_level(logging.WARNING, logger="kikan.siem")
+    exp = siem.ExpediteurSiem(_cfg())
     try:
         exp.demarrer()
-        assert bloque.wait(5.0)
-        assert _curseur(moteur) == "1000"
-        assert recus == list(range(1, 1001))
-        with Session(moteur) as s:
-            assert len(s.exec(select(AuditLog)).all()) == 1500
-        liberer.set()
-        assert _attendre(lambda: _curseur(moteur) == "1500")
+        time.sleep(0.1)
+        assert recus == []
+        assert _curseur(moteur) == "0"
+        _ajouter(moteur, [1])
+        assert exp.enfiler(siem.EntreeSiem(id=0, ts=datetime(2026, 12, 2, 10, 0, 0), actor="a", action="wake")) is True
+        assert _attendre(lambda: _curseur(moteur) == "3")
         exp.arreter()
-        assert recus == list(range(1, 1501))
+        assert recus == [1, 2, 3]
+        assert "franchi" not in caplog.text
     finally:
-        liberer.set()
+        exp.arreter()
+
+
+def test_trou_permanent_franchi_avec_alerte(monkeypatch, caplog):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    monkeypatch.setattr(siem, "TROU_DELAI_SEC", 0.05)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, [2, 3])
+    recus = []
+    _capture(monkeypatch, recus)
+    caplog.set_level(logging.WARNING, logger="kikan.siem")
+    exp = siem.ExpediteurSiem(_cfg())
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "3", timeout=3.0)
+        exp.arreter()
+        assert recus == [2, 3]
+        assert "trou de sequence 1..1" in caplog.text
+        assert "franchi avec alerte" in caplog.text
+    finally:
+        exp.arreter()
+
+
+def test_trou_connu_par_purge_franchi_sans_attendre(monkeypatch, caplog):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, [3])
+    _ajouter_ancre(moteur, 2)
+    recus = []
+    _capture(monkeypatch, recus)
+    caplog.set_level(logging.WARNING, logger="kikan.siem")
+    exp = siem.ExpediteurSiem(_cfg())
+    try:
+        t0 = time.monotonic()
+        exp.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "3", timeout=1.5)
+        exp.arreter()
+        assert recus == [3]
+        assert (time.monotonic() - t0) < 1.0
+        assert "connu par purge/ancrage" in caplog.text
+    finally:
         exp.arreter()
 
 
@@ -368,7 +472,12 @@ def test_deux_exportateurs_un_seul_envoie_chaque_rang(monkeypatch):
     exp2 = siem.ExpediteurSiem(_cfg())
     try:
         exp1.demarrer()
+        assert exp1._dernier_etat_verrou == "absent"
+        t0 = time.monotonic()
         exp2.demarrer()
+        assert (time.monotonic() - t0) < 0.5
+        assert exp2._dernier_etat_verrou == "deja_pris"
+        assert exp2._possede_verrou is False
         assert _attendre(lambda: _curseur(moteur) == "300")
         exp1.arreter()
         exp2.arreter()
