@@ -50,6 +50,10 @@ class ErreurCleScellement(RuntimeError):
     """Refus explicite du scellement : cle absente, non chiffree, illisible ou phrase de passe incorrecte."""
 
 
+class ErreurDemarrageScellement(RuntimeError):
+    """Refus de demarrage : motif fixe, sans chemin ni valeur issue du secret."""
+
+
 MESSAGE_SCELLEMENT_INDISPONIBLE = "Scellement indisponible : configuration du scellement invalide"
 
 
@@ -71,6 +75,8 @@ def _refuser_code(code: int) -> ErreurCleScellement:
         return _refuser("cle de scellement absente ou illisible")
     if code == 5:
         return _refuser("cle de scellement non chiffree, illisible ou phrase de passe incorrecte")
+    if code == 6:
+        return _refuser("cle de scellement non chiffree")
     return _refuser("configuration du scellement invalide")
 
 
@@ -94,7 +100,11 @@ def _inspecter_secret():
     try:
         return serialization.load_pem_private_key(contenu, password=phrase), 0
     except (ValueError, TypeError, UnsupportedAlgorithm):
-        return None, 5
+        try:
+            serialization.load_pem_private_key(contenu, password=None)
+        except (ValueError, TypeError, UnsupportedAlgorithm):
+            return None, 5
+        return None, 6
 
 
 def _lire_materiau():
@@ -103,6 +113,35 @@ def _lire_materiau():
     if code:
         raise _refuser_code(code)
     return cle
+
+
+_MESSAGES_DEMARRAGE = {
+    1: "phrase de passe du scellement absente : voir docs/INSTALLATION.md",
+    2: "phrase de passe du scellement trop longue : voir docs/INSTALLATION.md",
+    3: "phrase de passe du scellement vide : voir docs/INSTALLATION.md",
+    4: "secret de scellement absent : voir docs/INSTALLATION.md",
+    5: "phrase de passe du scellement incorrecte : voir docs/INSTALLATION.md",
+    6: "cle de scellement non chiffree : voir docs/INSTALLATION.md",
+}
+MESSAGE_DEMARRAGE_CERTIFICAT = (
+    "certificat de scellement illisible ou ne correspond pas a la cle du secret : voir docs/INSTALLATION.md")
+
+
+def verifier_secret_demarrage() -> None:
+    """Verifie le secret et le certificat au demarrage (lifespan), sans rien ecrire ni creer de certificat.
+
+    Le detail du refus est un motif fixe choisi par code : aucun chemin de secret, contenu de cle ou phrase.
+    """
+    if not os.path.exists(KEY_PATH):
+        raise ErreurDemarrageScellement(_MESSAGES_DEMARRAGE[4])
+    cle, code = _inspecter_secret()
+    if code:
+        raise ErreurDemarrageScellement(_MESSAGES_DEMARRAGE[code])
+    if os.path.exists(CERT_PATH):
+        try:
+            cle_scellement._verifier_certificat(cle, CERT_PATH)
+        except cle_scellement.ErreurMigration:
+            raise ErreurDemarrageScellement(MESSAGE_DEMARRAGE_CERTIFICAT) from None
 
 
 def etat_secret() -> dict:
