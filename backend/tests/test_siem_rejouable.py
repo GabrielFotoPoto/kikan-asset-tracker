@@ -82,10 +82,14 @@ def _curseur(moteur):
 
 
 def _poser_curseur(moteur, valeur):
+    _ecrire_setting(moteur, siem.CLE_CURSEUR, valeur)
+
+
+def _ecrire_setting(moteur, cle, valeur):
     with Session(moteur) as s:
-        row = s.get(Setting, siem.CLE_CURSEUR)
+        row = s.get(Setting, cle)
         if row is None:
-            s.add(Setting(key=siem.CLE_CURSEUR, value=valeur))
+            s.add(Setting(key=cle, value=valeur))
         else:
             row.value = valeur
             s.add(row)
@@ -451,6 +455,108 @@ def test_trou_connu_par_purge_franchi_sans_attendre(monkeypatch, caplog):
         assert "connu par purge/ancrage" in caplog.text
     finally:
         exp.arreter()
+
+
+def test_trou_au_milieu_du_lot_arrete_le_lot_avant_le_trou(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, [1, 2, 4])
+    recus = []
+    _capture(monkeypatch, recus)
+    exp = siem.ExpediteurSiem(_cfg())
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "2")
+        time.sleep(0.05)
+        assert recus == [1, 2]
+        assert _curseur(moteur) == "2"
+        _ajouter(moteur, [3])
+        assert exp.enfiler(siem.EntreeSiem(id=0, ts=datetime(2026, 12, 2, 10, 0, 0), actor="a", action="wake")) is True
+        assert _attendre(lambda: _curseur(moteur) == "4")
+        exp.arreter()
+        assert recus == [1, 2, 3, 4]
+    finally:
+        exp.arreter()
+
+
+def test_bail_expire_repris_par_un_autre(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    assert siem.VERROU_DUREE_SEC > siem.BACKOFF_MAX_SEC
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, [1, 2])
+    _ecrire_setting(moteur, siem.CLE_VERROU, f"{time.time() - 5:.6f}|autre-processus")
+    recus = []
+    _capture(monkeypatch, recus)
+    exp = siem.ExpediteurSiem(_cfg())
+    try:
+        exp.demarrer()
+        assert exp._dernier_etat_verrou == "libre"
+        assert _attendre(lambda: _curseur(moteur) == "2")
+        exp.arreter()
+        assert recus == [1, 2]
+    finally:
+        exp.arreter()
+
+
+def test_echec_cas_curseur_concurrent_sans_perte(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, [1, 2, 3])
+    exp = siem.ExpediteurSiem(_cfg())
+    obtenu, _etat = exp._tenter_verrou()
+    assert obtenu
+    exp._possede_verrou = True
+    exp._dernier_renouvellement = time.time()
+    exp._curseur_pret = True
+    # Un autre ecrivain a deja avance le curseur a 1 : le CAS 0 -> 2 doit echouer sans ecraser.
+    _poser_curseur(moteur, "1")
+    with pytest.raises(siem._ErreurCurseur):
+        exp._avancer_curseur(0, 2, 2)
+    assert _curseur(moteur) == "1"
+    exp.arreter()
+    recus = []
+    _capture(monkeypatch, recus)
+    exp2 = siem.ExpediteurSiem(_cfg())
+    try:
+        exp2.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "3")
+        exp2.arreter()
+        assert recus == [2, 3]
+    finally:
+        exp2.arreter()
+
+
+def test_echec_cas_bail_concurrent_sans_perte(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_curseur(moteur, "0")
+    _ajouter(moteur, [1, 2])
+    exp = siem.ExpediteurSiem(_cfg())
+    obtenu, _etat = exp._tenter_verrou()
+    assert obtenu
+    exp._possede_verrou = True
+    exp._dernier_renouvellement = time.time()
+    exp._curseur_pret = True
+    # Le bail change de proprietaire concurremment : le CAS du bail doit echouer et annuler le curseur.
+    _ecrire_setting(moteur, siem.CLE_VERROU, f"{time.time() + 30:.6f}|autre-processus")
+    with pytest.raises(siem._VerrouPerdu):
+        exp._avancer_curseur(0, 1, 1)
+    assert _curseur(moteur) == "0"
+    _ecrire_setting(moteur, siem.CLE_VERROU, f"{time.time() - 1:.6f}|autre-processus")
+    exp._possede_verrou = False
+    recus = []
+    _capture(monkeypatch, recus)
+    exp2 = siem.ExpediteurSiem(_cfg())
+    try:
+        exp2.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "2")
+        exp2.arreter()
+        assert recus == [1, 2]
+    finally:
+        exp2.arreter()
 
 
 def test_deux_exportateurs_un_seul_envoie_chaque_rang(monkeypatch):

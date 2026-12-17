@@ -71,7 +71,7 @@ ATTENTE_SEC = 0.5
 BACKOFF_MIN_SEC = 30.0
 BACKOFF_MAX_SEC = 60.0
 TROU_DELAI_SEC = 60.0
-VERROU_DUREE_SEC = 30.0
+VERROU_DUREE_SEC = 90.0  # > BACKOFF_MAX_SEC (60 s) : le bail ne peut expirer pendant l'attente de reprise
 VERROU_RENOUVELLE_SEC = 10.0
 TROU_ATTENTE_SEC = 0.2
 FENETRE_DEBIT_SEC = 0.1
@@ -503,13 +503,20 @@ class ExpediteurSiem:
                 except Exception:  # noqa: BLE001 (table absente en test ou base ancienne)
                     purge_connue = False
                 return "trou", curseur, [premier, purge_connue]
+            attendu = curseur + 1
+            continues = []
+            for ligne in lignes:
+                if int(ligne.chaine_seq) != attendu:
+                    break
+                continues.append(ligne)
+                attendu += 1
             entrees = [
                 EntreeSiem(
                     id=ligne.id, ts=ligne.ts, actor=ligne.actor, action=ligne.action, target=ligne.target,
                     status=ligne.status, ip=ligne.ip, confirme_par=ligne.confirme_par,
                     chaine_seq=ligne.chaine_seq, chaine_empreinte=ligne.chaine_empreinte,
                 )
-                for ligne in lignes
+                for ligne in continues
             ]
             return "lot", curseur, entrees
 
@@ -533,8 +540,13 @@ class ExpediteurSiem:
                 session.rollback()
                 raise _ErreurCurseur(f"curseur modifie concurremment (attendu {ancien})")
             maintenant = time.time()
-            loyer.value = _format_verrou(self._proprietaire, maintenant + VERROU_DUREE_SEC)
-            session.add(loyer)
+            res_bail = session.execute(
+                update(Setting).where(Setting.key == CLE_VERROU, Setting.value == loyer.value)
+                .values(value=_format_verrou(self._proprietaire, maintenant + VERROU_DUREE_SEC))
+            )
+            if res_bail.rowcount != 1:
+                session.rollback()
+                raise _VerrouPerdu()
             session.commit()
             self._dernier_renouvellement = maintenant
             if nb_envoyes:
@@ -585,6 +597,12 @@ class ExpediteurSiem:
                             curseur + 1, premier)
             _, _, depuis = self._trou
             ecoule = maintenant - depuis
+            # Un rang est attribue sous pg_advisory_xact_lock(4_100_841) tenu jusqu'au commit
+            # (audit_chaine.ecrire_entree, audit_chaine.py:268-271, tete lue sous verrou :184-200) ;
+            # un rollback libere le verrou sans laisser de rang, reattribue au prochain commit.
+            # Un trou visible plus de TROU_DELAI_SEC n'est donc pas une transaction lente mais une
+            # anomalie (purge, restauration, ecriture directe) : le franchir avec alerte est legitime
+            # (un export bloque pour toujours apres une restauration serait pire).
             if purge_connue or ecoule >= TROU_DELAI_SEC:
                 raison = "connu par purge/ancrage" if purge_connue else f"persistant depuis {ecoule:.0f} s"
                 log.warning("Export SIEM : trou de sequence %d..%d (%s) : franchi avec alerte, curseur avance a %d",
