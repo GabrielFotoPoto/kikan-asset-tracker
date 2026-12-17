@@ -21,6 +21,7 @@
 // Aucune donnee nouvelle : chaque recu est une ligne du journal existant (GET /audit?assistant=true). Ces fonctions pures
 // se testent sans navigateur (node --test frontend/src/recus.test.js).
 
+import { acteurAudit } from "./acteurAudit.js";
 import { t } from "./i18n.js";
 
 // Type de demande, lisible, deduit de l'action du journal. Ordre : cycle de confirmation d'abord, puis simulations,
@@ -87,7 +88,7 @@ export function recusDepuis(lignes) {
   return (Array.isArray(lignes) ? lignes : []).map((ligne, i) => ({
     id: ligne.id ?? `rang-${i}`,
     ts: ligne.ts,
-    acteur: ligne.actor || "-",
+    acteur: ligne.actor ? acteurAudit(ligne.actor) : "-",
     action: ligne.action || "-",
     cible: ligne.target || "",
     type: typeDemande(ligne),
