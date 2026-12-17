@@ -97,7 +97,7 @@ def candidats_audit_count(session: Session, now_utc: datetime | None = None) -> 
 
 
 def _curseur_siem(session: Session) -> int:
-    """Curseur syslog (dernier rang exporte) ; absent ou illisible = refus par defaut."""
+    """Curseur syslog (dernier rang exporte) ; absent, illisible ou incoherent = refus par defaut."""
     brut = appsettings.get(session, siem.CLE_CURSEUR)
     if brut is None or not str(brut).strip():
         raise HTTPException(
@@ -114,7 +114,13 @@ def _curseur_siem(session: Session) -> int:
     if curseur < 0:
         raise HTTPException(
             409,
-            "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est illisible (refus par défaut)",
+            "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est incohérent (refus par défaut)",
+        )
+    tete = int(session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0)
+    if curseur > tete:
+        raise HTTPException(
+            409,
+            "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est incohérent (refus par défaut)",
         )
     return curseur
 

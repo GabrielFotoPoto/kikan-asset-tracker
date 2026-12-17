@@ -152,6 +152,45 @@ def test_purge_avec_siem_actif_sans_curseur_refuse_sans_rien_supprimer(monkeypat
         assert not any(l.action == "audit_purge" for l in s.exec(select(AuditLog)).all())
 
 
+def test_purge_avec_siem_curseur_illisible_refuse_sans_rien_supprimer(monkeypatch):
+    _regler_siem(monkeypatch, True)
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 2, 12, 0, 0)
+    vieux = maintenant - timedelta(days=300)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        appsettings.put(s, siem.CLE_CURSEUR, "pas_un_entier")
+        s.commit()
+        _ajouter_entrees(s, 3, vieux)
+        with pytest.raises(HTTPException) as exc:
+            purge.purger_audit(s, "admin", now_utc=maintenant)
+        assert exc.value.status_code == 409
+        assert "curseur" in exc.value.detail.lower()
+        assert "illisible" in exc.value.detail.lower()
+        assert len(s.exec(select(AuditLog)).all()) == 3
+        assert not any(l.action == "audit_purge" for l in s.exec(select(AuditLog)).all())
+
+
+def test_purge_avec_siem_curseur_au_dela_de_la_tete_refuse_sans_rien_supprimer(monkeypatch):
+    _regler_siem(monkeypatch, True)
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 2, 12, 0, 0)
+    vieux = maintenant - timedelta(days=300)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        appsettings.put(s, siem.CLE_CURSEUR, "10")
+        s.commit()
+        _ajouter_entrees(s, 3, vieux)
+        with pytest.raises(HTTPException) as exc:
+            purge.purger_audit(s, "admin", now_utc=maintenant)
+        assert exc.value.status_code == 409
+        assert "curseur" in exc.value.detail.lower()
+        assert "incoh" in exc.value.detail.lower()
+        assert len(s.exec(select(AuditLog)).all()) == 3
+        assert not any(l.action == "audit_purge" for l in s.exec(select(AuditLog)).all())
+        assert appsettings.get(s, siem.CLE_CURSEUR) == "10"
+
+
 @pytest.mark.parametrize("role", ["rh", "lecture", "demandeur"])
 def test_route_purge_audit_refuse_les_autres_roles_en_403(role):
     app = FastAPI()
