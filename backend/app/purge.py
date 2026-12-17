@@ -48,6 +48,15 @@ from .revues_rgpd_actions_regles import AUDIT_RETENTION_BORNES
 
 log = logging.getLogger("kikan.purge")
 
+
+class RefusPurgeAudit(HTTPException):
+    """Refus de purge (409) avec motif explicite : retention_illimitee ou garde_syslog."""
+
+    def __init__(self, detail: str, motif: str):
+        super().__init__(status_code=409, detail=detail)
+        self.motif = motif
+
+
 RETENTION_KEY = "retention_apres_sortie_mois"
 GRACE_KEY = "purge_delai_grace_jours"
 AUDIT_RETENTION_KEY = "retention_audit_mois"
@@ -104,27 +113,27 @@ def _curseur_siem(session: Session) -> int:
     """Curseur syslog (dernier rang exporte) ; absent, illisible ou incoherent = refus par defaut."""
     brut = appsettings.get(session, siem.CLE_CURSEUR)
     if brut is None or not str(brut).strip():
-        raise HTTPException(
-            409,
+        raise RefusPurgeAudit(
             "Purge du journal d'audit refusée : l'export SIEM syslog est actif mais son curseur est absent (refus par défaut)",
+            "garde_syslog",
         )
     try:
         curseur = int(str(brut).strip())
     except ValueError as exc:
-        raise HTTPException(
-            409,
+        raise RefusPurgeAudit(
             "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est illisible (refus par défaut)",
+            "garde_syslog",
         ) from exc
     if curseur < 0:
-        raise HTTPException(
-            409,
+        raise RefusPurgeAudit(
             "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est incohérent (refus par défaut)",
+            "garde_syslog",
         )
     tete = int(session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0)
     if curseur > tete:
-        raise HTTPException(
-            409,
+        raise RefusPurgeAudit(
             "Purge du journal d'audit refusée : le curseur de l'export SIEM syslog est incohérent (refus par défaut)",
+            "garde_syslog",
         )
     return curseur
 
@@ -161,7 +170,10 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
     """
     mois = retention_audit_mois(session)
     if mois <= 0:
-        raise HTTPException(409, "La conservation du journal d'audit est illimitée (0) : aucune purge possible")
+        raise RefusPurgeAudit(
+            "La conservation du journal d'audit est illimitée (0) : aucune purge possible",
+            "retention_illimitee",
+        )
     cutoff = audit_date_limite(session, now_utc)
     limite_iso = cutoff.date().isoformat()
     siem_actif = siem.charger_config().actif
@@ -353,7 +365,7 @@ def purger_audit_planifie(session: Session, now: datetime | None = None) -> dict
                 return {"executee": True, "motif": None, "purge": res}
             except HTTPException as exc:
                 session.rollback()
-                motif = "garde_syslog" if exc.status_code == 409 else "refusee"
+                motif = exc.motif if isinstance(exc, RefusPurgeAudit) else "refusee"
                 log.warning("Purge planifiee du journal d'audit non executee (motif=%s) : %s", motif, exc.detail)
                 # Le jour reste marque traite (pas de nouvelle tentative le meme jour) ; la trace audit_purge_refusee
                 # et le marqueur partagent le meme commit.

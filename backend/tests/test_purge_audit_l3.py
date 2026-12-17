@@ -278,6 +278,35 @@ def test_planification_trace_audit_purge_et_marqueur_meme_transaction(monkeypatc
         assert appsettings.get(s, purge.CLE_DERNIER_JOUR) == "2026-12-02"
 
 
+def test_planification_refus_retention_0_entre_deux_lectures_motif_explicite(monkeypatch, caplog):
+    _regler_siem(monkeypatch, False)
+    monkeypatch.setattr(purge.depot_verrou, "verrou_unique", lambda cle: _verrou(True))
+    moteur = _moteur()
+    maintenant = _heure_locale(4)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        purge.regler_planification(s, True)
+        s.commit()
+        _ajouter_entrees(s, 2, maintenant - timedelta(days=300))
+        appels = {"n": 0}
+
+        def retention_qui_bascule(session):
+            appels["n"] += 1
+            return 6 if appels["n"] == 1 else 0
+
+        monkeypatch.setattr(purge, "retention_audit_mois", retention_qui_bascule)
+        with caplog.at_level(logging.WARNING, logger="kikan.purge"):
+            res = purge.purger_audit_planifie(s, now=maintenant)
+        assert res == {"executee": False, "motif": "retention_illimitee"}
+        lignes = s.exec(select(AuditLog).order_by(AuditLog.id)).all()
+        refus = [l for l in lignes if l.action == "audit_purge_refusee"]
+        assert len(refus) == 1 and refus[0].detail == "retention_illimitee"
+        assert not any(l.action == "audit_purge" for l in lignes)
+        assert appsettings.get(s, purge.CLE_DERNIER_JOUR) == "2026-12-02"
+        assert "retention_illimitee" in caplog.text
+        assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
+
+
 def test_purge_manuelle_acteur_admin_et_chevauchement(monkeypatch):
     _regler_siem(monkeypatch, False)
     monkeypatch.setattr(purge.depot_verrou, "verrou_unique", lambda cle: _verrou(True))
