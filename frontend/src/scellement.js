@@ -19,6 +19,23 @@
 
 import { t, tn } from "./i18n.js";
 
+// Ligne « Cle de scellement » : champ `secret` de GET /parametres/etat. Signale un secret absent, invalide, un
+// certificat d'une autre cle, ou une ancienne cle en clair (kikan-key.pem) restee dans /certs avant sauvegarde.
+export function ligneSecret(secret) {
+  if (!secret) return null;
+  const alertes = [];
+  if (secret.etat !== "present") {
+    alertes.push(t(secret.etat === "absent" ? "chartes.scellement.secret_absent" : "chartes.scellement.secret_invalide"));
+  } else if (secret.certificat_correspond === false) {
+    alertes.push(t("chartes.scellement.secret_certificat_different"));
+  }
+  if (secret.etat === "present" && secret.cle_en_clair) alertes.push(t("chartes.scellement.secret_cle_en_clair"));
+  if (alertes.length > 0) {
+    return { etiquette: t("chartes.scellement.secret_alerte_etiquette"), texte: alertes.join(" ; "), alerte: true };
+  }
+  return { texte: t("chartes.scellement.secret_present"), alerte: false };
+}
+
 // Ligne « Chaine de certification » de l'ecran Etat du scellement, a partir du champ `chaine` de GET /parametres/etat.
 // Une chaine invalide est ignoree par le serveur (PDF scelles avec le certificat seul) : elle est signalee comme une alerte.
 

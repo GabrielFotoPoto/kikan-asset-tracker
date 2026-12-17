@@ -441,8 +441,12 @@ def preview(format: str = Query("png", pattern="^(png|pdf)$"), session: Session 
 
 @router.get("/etat")
 def state():
-    """Ecran Parametrage : cree le certificat auto-signe au premier affichage s'il manque (comportement historique)."""
-    signing.ensure_self_signed_cert()
+    """Ecran Parametrage : cree le certificat auto-signe s'il manque, a partir de la cle chiffree configuree."""
+    try:
+        signing.ensure_self_signed_cert()
+    except signing.ErreurCleScellement:
+        # Ecran de diagnostic : un secret ou un certificat absent est affiche par etat_scellement.
+        pass
     return etat_scellement()
 
 
@@ -488,6 +492,8 @@ def etat_scellement() -> dict:
         tsa = urlparse(signing.TSA_URL).hostname or "configuree"
     return {
         "certificat": certificat,
+        # Secret de scellement : etat, concordance avec le certificat, ancienne cle en clair oubliee dans /certs.
+        "secret": signing.etat_secret(),
         # Chaine embarquee dans les PDF : absente, valide ou invalide (ignoree, motif dans "message").
         "chaine": {
             "etat": chaine.etat,

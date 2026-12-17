@@ -20,7 +20,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
-import { ligneChaine, ligneHorloge, ligneHorodatage } from "./scellement.js";
+import { ligneChaine, ligneHorloge, ligneHorodatage, ligneSecret } from "./scellement.js";
 
 afterEach(() => definirLangue(LANGUE_DEFAUT));
 
@@ -150,5 +150,58 @@ describe("ligneHorodatage", () => {
     assert.equal(ligneChaine({ etat: "valide", certificats: 2 }).texte, "present (2 certificates)");
     assert.equal(ligneHorloge({ ...base, statut: "desactive" }).texte, "not monitored (no time server configured)");
     assert.match(ligneHorodatage({ ...base, statut: "repli", scelles_sans_horodatage: 2 }).texte, /2 PDFs sealed without timestamp/);
+  });
+});
+
+describe("ligneSecret", () => {
+  it("champ absent : aucune ligne", () => {
+    assert.equal(ligneSecret(undefined), null);
+  });
+
+  it("secret present et certificat concordant : sans alerte", () => {
+    assert.deepEqual(ligneSecret({ etat: "present", certificat_correspond: true, cle_en_clair: false }),
+      { texte: "présente et concordante avec le certificat", alerte: false });
+  });
+
+  it("secret absent ou invalide : alerte", () => {
+    assert.equal(ligneSecret({ etat: "absent", certificat_correspond: null, cle_en_clair: false }).alerte, true);
+    assert.equal(ligneSecret({ etat: "invalide", certificat_correspond: null, cle_en_clair: false }).alerte, true);
+  });
+
+  it("certificat d'une autre cle : alerte", () => {
+    assert.equal(ligneSecret({ etat: "present", certificat_correspond: false, cle_en_clair: false }).alerte, true);
+  });
+
+  it("cle en clair oubliee dans /certs : alerte, meme si le secret est valide", () => {
+    const l = ligneSecret({ etat: "present", certificat_correspond: true, cle_en_clair: true });
+    assert.equal(l.alerte, true);
+    assert.match(l.texte, /kikan-key\.pem/);
+    assert.match(l.texte, /supprimer-clair/);
+  });
+
+  it("secret absent sans migration : la consigne supprimer-clair n'apparait pas", () => {
+    for (const cle of [false, true]) {
+      const l = ligneSecret({ etat: "absent", certificat_correspond: null, cle_en_clair: cle });
+      assert.equal(l.alerte, true);
+      assert.doesNotMatch(l.texte, /supprimer-clair/);
+    }
+  });
+
+  it("en anglais : toutes les nouvelles lignes sont traduites et supprimer-clair reste conditionnel", () => {
+    definirLangue("en");
+    assert.equal(ligneSecret({ etat: "present", certificat_correspond: true, cle_en_clair: false }).texte,
+      "present and matching the certificate");
+    assert.equal(ligneSecret({ etat: "absent", certificat_correspond: null, cle_en_clair: false }).texte,
+      "missing: sealing is unavailable");
+    assert.equal(ligneSecret({ etat: "invalide", certificat_correspond: null, cle_en_clair: false }).texte,
+      "unreadable or wrong passphrase: sealing is unavailable");
+    assert.equal(ligneSecret({ etat: "present", certificat_correspond: false, cle_en_clair: false }).texte,
+      "does not match the current certificate: sealing is unavailable");
+    const clair = ligneSecret({ etat: "present", certificat_correspond: true, cle_en_clair: true });
+    assert.equal(clair.etiquette, "alert");
+    assert.equal(clair.texte,
+      "legacy plaintext key (kikan-key.pem) still in /certs: run supprimer-clair before any backup");
+    assert.doesNotMatch(ligneSecret({ etat: "absent", certificat_correspond: null, cle_en_clair: true }).texte,
+      /supprimer-clair/);
   });
 });

@@ -406,6 +406,8 @@ show("certificat : sujet, validite, empreinte", s == 200 and c.get("sujet") and 
 show("etat : signature manuscrite, stockage, limites", et["signature_manuscrite_obligatoire"] is True and et["stockage"] in ("local", "smb", "webdav")
      and et["limites"]["import_mo"] >= 1 and et["limites"]["charte_pages"] == 60, et)
 show("la cle privee n'est jamais exposee", "PRIVATE" not in json.dumps(et) and "key" not in json.dumps(et).lower())
+show("etat : secret de scellement present, concordant et sans cle en clair oubliee",
+     et.get("secret") == {"etat": "present", "certificat_correspond": True, "cle_en_clair": False})
 horloge = et.get("horloge") or {}
 show("horloge : desactivee par defaut, sans serveur ni ecart", horloge.get("statut") == "desactive" and horloge.get("serveurs") == []
      and horloge.get("ecart_ms") is None and horloge.get("mesure_le") is None, horloge)

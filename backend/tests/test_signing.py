@@ -30,6 +30,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 from app import signing
+from aide_scellement import preparer_secrets
 
 MAINTENANT = datetime.datetime(2026, 11, 29, 12, 0, tzinfo=datetime.timezone.utc)
 UN_JOUR = datetime.timedelta(days=1)
@@ -154,13 +155,12 @@ def test_certificat_auto_signe_avec_chaine(pki):
 
 @pytest.fixture
 def dossier(tmp_path, monkeypatch, pki):
-    """Dossier de certificats fictif avec la cle et le certificat de scellement emis par l'intermediaire."""
-    cle = tmp_path / "kikan-key.pem"
-    cle.write_bytes(pki["cle_sceau"].private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                                   serialization.NoEncryption()))
+    """Dossier de certificats fictif avec la cle chiffree en secret et le certificat emis par l'intermediaire."""
+    cle, phrase = preparer_secrets(tmp_path / "secrets", pki["cle_sceau"])
     (tmp_path / "kikan-cert.pem").write_bytes(_pem(pki["sceau"]))
     monkeypatch.setattr(signing, "CERT_DIR", str(tmp_path))
     monkeypatch.setattr(signing, "KEY_PATH", str(cle))
+    monkeypatch.setattr(signing, "KEY_PASSPHRASE_FILE", str(phrase))
     monkeypatch.setattr(signing, "CERT_PATH", str(tmp_path / "kikan-cert.pem"))
     monkeypatch.setattr(signing, "CHAIN_PATH", str(tmp_path / "kikan-chain.pem"))
     monkeypatch.setattr(signing, "TSA_URL", None)

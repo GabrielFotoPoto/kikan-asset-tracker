@@ -173,7 +173,7 @@ rc, envsha = sh(["docker", "run", "--rm", "-v", f"{posix(TMP / 'out')}:/o:ro", "
 show("le fichier .env de la sauvegarde est restitue a part, sans remplacer le votre",
      rc == 0 and envsha.split()[0] == hashlib.sha256((ROOT / ".env").read_bytes()).hexdigest(), envsha[:80])
 rc, o = sh(["docker", "run", "--rm", "-v", "kikan_dr_certs:/c:ro", "alpine", "sh", "-c", "ls -ln /c | head -5; ls /c | wc -l"])
-show("les cles de scellement sont restaurees (propriete de l'utilisateur de l'API)", rc == 0 and "10001" in o, o[:150])
+show("le certificat de scellement est restaure (propriete de l'utilisateur de l'API)", rc == 0 and "10001" in o, o[:150])
 
 print("== Demarrage de l'API sur la pile restauree et lecture du PDF signe ==")
 sh(["docker", "rm", "-f", "kikan-dr-api"])

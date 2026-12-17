@@ -80,6 +80,12 @@ export default {
   "chartes.scellement.horodatage_invalide_motif_defaut": "invalid authority address",
   "chartes.scellement.horodatage_invalide": "{motif} - PDFs sealed without timestamp{sans}",
   "chartes.scellement.horodatage_inconnu": "unrecognised timestamping state",
+  "chartes.scellement.secret_present": "present and matching the certificate",
+  "chartes.scellement.secret_absent": "missing: sealing is unavailable",
+  "chartes.scellement.secret_invalide": "unreadable or wrong passphrase: sealing is unavailable",
+  "chartes.scellement.secret_certificat_different": "does not match the current certificate: sealing is unavailable",
+  "chartes.scellement.secret_cle_en_clair": "legacy plaintext key (kikan-key.pem) still in /certs: run supprimer-clair before any backup",
+  "chartes.scellement.secret_alerte_etiquette": "alert",
 
   // Policies.jsx
   "chartes.policies.format_word": "Word",

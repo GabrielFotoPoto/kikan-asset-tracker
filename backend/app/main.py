@@ -214,6 +214,11 @@ async def storage_error_handler(request: Request, exc: StorageError):
     return _reponse_erreur(request, 503, str(exc))
 
 
+@app.exception_handler(signing.ErreurCleScellement)
+async def erreur_cle_scellement_handler(request: Request, exc: signing.ErreurCleScellement):
+    return _reponse_erreur(request, 503, str(exc))
+
+
 # Pool de connexions a la base epuise pendant KIKAN_DB_POOL_TIMEOUT secondes : surcharge passagere, pas une erreur du
 # serveur. Un 503 avec Retry-After dit au client (integration, assistant) de reessayer plus tard au lieu d'un 500 opaque.
 SURCHARGE_RETRY_AFTER_SEC = 5

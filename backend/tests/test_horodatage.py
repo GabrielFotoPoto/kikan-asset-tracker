@@ -182,13 +182,28 @@ def autorite(jeton_factory):
         a.fermer()
 
 
+@pytest.fixture(scope="module")
+def secrets_scellement_module(tmp_path_factory):
+    from aide_scellement import preparer_secrets
+    dossier = tmp_path_factory.mktemp("secrets-scellement")
+    cle, phrase = preparer_secrets(dossier)
+    return cle.read_bytes(), phrase.read_bytes()
+
+
 @pytest.fixture(autouse=True)
-def etat_propre(monkeypatch, tmp_path):
+def etat_propre(monkeypatch, tmp_path, secrets_scellement_module):
     monkeypatch.delenv("KIKAN_CONNECTEURS_RESEAU_PRIVE", raising=False)
     dossier = tmp_path / "certs"
-    for nom, fichier in (("CERT_DIR", ""), ("KEY_PATH", "kikan-key.pem"), ("CERT_PATH", "kikan-cert.pem"),
-                         ("CHAIN_PATH", "kikan-chain.pem")):
-        monkeypatch.setattr(signing, nom, str(dossier / fichier) if fichier else str(dossier))
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    cle, phrase = secrets / "kikan-sign-key.pem", secrets / "kikan-sign-key-passphrase"
+    cle.write_bytes(secrets_scellement_module[0])
+    phrase.write_bytes(secrets_scellement_module[1])
+    monkeypatch.setattr(signing, "CERT_DIR", str(dossier))
+    monkeypatch.setattr(signing, "KEY_PATH", str(cle))
+    monkeypatch.setattr(signing, "KEY_PASSPHRASE_FILE", str(phrase))
+    monkeypatch.setattr(signing, "CERT_PATH", str(dossier / "kikan-cert.pem"))
+    monkeypatch.setattr(signing, "CHAIN_PATH", str(dossier / "kikan-chain.pem"))
     monkeypatch.setattr(signing, "TSA_URL", None)
     monkeypatch.setattr(signing, "_dernier_etat_journalise", None)
     horodatage.reinitialiser()

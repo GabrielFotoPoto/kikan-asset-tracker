@@ -193,9 +193,13 @@ def test_rendu_identique_au_pixel_avec_ou_sans_balisage(monkeypatch):
 @pytest.fixture
 def certificats_jetables(monkeypatch, tmp_path):
     dossier = tmp_path / "certs"
-    for nom, fichier in (("CERT_DIR", ""), ("KEY_PATH", "kikan-key.pem"), ("CERT_PATH", "kikan-cert.pem"),
-                         ("CHAIN_PATH", "kikan-chain.pem")):
-        monkeypatch.setattr(signing, nom, str(dossier / fichier) if fichier else str(dossier))
+    from aide_scellement import preparer_secrets
+    cle, phrase = preparer_secrets(tmp_path / "secrets")
+    monkeypatch.setattr(signing, "CERT_DIR", str(dossier))
+    monkeypatch.setattr(signing, "KEY_PATH", str(cle))
+    monkeypatch.setattr(signing, "KEY_PASSPHRASE_FILE", str(phrase))
+    monkeypatch.setattr(signing, "CERT_PATH", str(dossier / "kikan-cert.pem"))
+    monkeypatch.setattr(signing, "CHAIN_PATH", str(dossier / "kikan-chain.pem"))
     monkeypatch.setattr(signing, "TSA_URL", None)
 
 

@@ -80,6 +80,12 @@ export default {
   "chartes.scellement.horodatage_invalide_motif_defaut": "adresse de l'autorité invalide",
   "chartes.scellement.horodatage_invalide": "{motif} - PDF scellés sans horodatage{sans}",
   "chartes.scellement.horodatage_inconnu": "état de l'horodatage non reconnu",
+  "chartes.scellement.secret_present": "présente et concordante avec le certificat",
+  "chartes.scellement.secret_absent": "absente : le scellement est indisponible",
+  "chartes.scellement.secret_invalide": "illisible ou phrase de passe incorrecte : le scellement est indisponible",
+  "chartes.scellement.secret_certificat_different": "ne correspond pas au certificat présent : le scellement est indisponible",
+  "chartes.scellement.secret_cle_en_clair": "ancienne clé en clair (kikan-key.pem) encore dans /certs : lancez supprimer-clair avant toute sauvegarde",
+  "chartes.scellement.secret_alerte_etiquette": "alerte",
 
   // Policies.jsx
   "chartes.policies.format_word": "Word",

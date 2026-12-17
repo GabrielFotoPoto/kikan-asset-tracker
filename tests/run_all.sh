@@ -41,6 +41,9 @@ fi
 PFX="${KIKAN_TEST_PREFIX:-kiktest}"
 export COMPOSE_PROJECT_NAME="$PFX" KIKAN_PREFIX="$PFX" KIKAN_API_PORT="${KIKAN_TEST_API_PORT:-8081}"
 TESTENV=".env.test.tmp"
+SECRETS_TEST=".secrets-test.tmp"
+export KIKAN_SIGN_KEY_HOST_FILE="$SECRETS_TEST/kikan-sign-key.pem"
+export KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE="$SECRETS_TEST/kikan-sign-key-passphrase"
 TEST_VARS='POSTGRES_PASSWORD|KIKAN_ADMIN_USER|KIKAN_ADMIN_PASSWORD|KIKAN_SECRET_KEY'
 if [ -f .env ]; then
   grep -E "^($TEST_VARS)=" .env > "$TESTENV"
@@ -51,7 +54,7 @@ else
 fi
 echo "KIKAN_UPDATE_CHECK=false" >> "$TESTENV"
 echo "KIKAN_ENV=development" >> "$TESTENV"  # la pile de test tourne en developpement (cle de session generee, /docs expose)
-trap 'rm -f "$TESTENV"' EXIT
+trap 'rm -f "$TESTENV"; rm -rf "$SECRETS_TEST"' EXIT
 dc() { docker compose --env-file "$TESTENV" "$@"; }
 
 # valeur_env <NOM> : valeur dans .env, comme la lit Docker Compose (derniere occurrence, guillemets et fin de ligne Windows retires)
@@ -86,7 +89,7 @@ for a in "$@"; do
   case "$a" in --avec-sauvegarde) WITH_BACKUP=1 ;; --avec-navigateur) WITH_BROWSER=1 ;; *) ONLY+=("$a") ;; esac
 done
 
-NORMAL_SUITES=(security_check functional_smoke signature_check policy_check import_check crud_check parametres_check accounts_check
+NORMAL_SUITES=(security_check functional_smoke signature_check cle_scellement_check policy_check import_check crud_check parametres_check accounts_check
                acces_pdf_check catalogue_check xlsx_check besoins_check scope_check search_check integrite_check arrivee_check parcours_depart_check depart_exception_check api_check storage_check verrous_check audit_chaine_check index_check purge_check import_annulation_check
                revue_check stats_check apropos_check previsions_check branding_check echange_check perimetre_salarie_check perimetre_parc_check notes_materiel_check renouvellements_check audit_pagination_check assets_suppression_lot_check duplication_materiel_check users_suppression_lot_check users_minimisation_check lecture_minimisation_check tickets_check tickets_recherche_check tickets_sql_check attachments_check portail_demandeur_check tickets_securite_check stats_tickets_check api_tickets_check campagne_check tickets_plafond_v1_check tickets_suspicion_check ldap_check
                api_couverture_check openapi_v1_check referentiels_check mode_strict_check jetons_duree_check postes_check confirmation_check
@@ -282,6 +285,9 @@ suite_web_compression() {
 }
 
 echo "== Demarrage de la pile =="
+dc build api >/dev/null 2>&1 || { echo "Construction de l'image API impossible" >&2; exit 1; }
+API_IMG=$(dc config --images | grep -E -- '-api$' | head -n 1)
+bash tests/generer_secrets_test.sh "$SECRETS_TEST" "$API_IMG" || { echo "Generation des secrets de test impossible" >&2; exit 1; }
 dc up -d --build db converter api >/dev/null 2>&1 || { echo "Demarrage de la pile impossible" >&2; dc logs --tail 40 2>&1; exit 1; }
 # Limiteurs en memoire (connexion, refus journalises, reinitialisation) : un API neuf a chaque passage, sinon les
 # budgets du passage precedent faussent les suites lancees a la suite.

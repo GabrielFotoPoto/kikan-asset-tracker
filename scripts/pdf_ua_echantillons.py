@@ -22,16 +22,28 @@ Controle : docker run --rm -v "$PWD/DOSSIER:/data" verapdf/cli --flavour ua1 /da
 import hashlib
 import os
 import secrets
+import shutil
 import sys
 import tempfile
 from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-os.environ.setdefault("KIKAN_CERT_DIR", tempfile.mkdtemp(prefix="kikan-pdf-ua-"))          # certificat de scellement jetable
+_DOSSIERS_TEMPORAIRES: list[str] = []
+if "KIKAN_CERT_DIR" not in os.environ:
+    _DOSSIERS_TEMPORAIRES.append(tempfile.mkdtemp(prefix="kikan-pdf-ua-"))                 # certificat de scellement jetable
+    os.environ["KIKAN_CERT_DIR"] = _DOSSIERS_TEMPORAIRES[-1]
 os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))                        # requis a l'import des routeurs, jetable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+
+if "KIKAN_SIGN_KEY_PATH" not in os.environ and "KIKAN_SIGN_KEY_PASSPHRASE_FILE" not in os.environ:
+    from app import cle_scellement
+    dossier_secrets = Path(tempfile.mkdtemp(prefix="kikan-pdf-ua-secrets-"))
+    _DOSSIERS_TEMPORAIRES.append(str(dossier_secrets))
+    cle_scellement.generer_cle(dossier_secrets / "kikan-sign-key.pem", dossier_secrets / "kikan-sign-key-passphrase")
+    os.environ["KIKAN_SIGN_KEY_PATH"] = str(dossier_secrets / "kikan-sign-key.pem")
+    os.environ["KIKAN_SIGN_KEY_PASSPHRASE_FILE"] = str(dossier_secrets / "kikan-sign-key-passphrase")
 
 from app import charte, revue_acces, signing  # noqa: E402
 from app.pdfgen import build_receipt  # noqa: E402
@@ -98,25 +110,30 @@ def _revue_acces() -> bytes:
 
 
 def main(dossier: Path) -> None:
-    dossier.mkdir(parents=True, exist_ok=True)
-    commun = dict(user=UTILISATEUR, entite_nom="DEMO-ENTITE", assets=MATERIEL, temoin="demo.informatique")
-    cas = {
-        "remise": dict(kind="remise", acces=ACCES, policy_text="DEMO charte\nSecond paragraphe de la charte DEMO."),
-        "echange": dict(kind="echange", acces=ACCES, restitues=MATERIEL[:2], title="Accus\u00e9 d'\u00e9change de mat\u00e9riel"),
-        "restitution": dict(kind="restitution", title="Accus\u00e9 de restitution de mat\u00e9riel"),
-    }
-    for nom, extra in cas.items():
-        (dossier / f"{nom}.pdf").write_bytes(build_receipt(**commun, **extra))
-    texte = "# Charte DEMO" + chr(10) * 2 + (chr(10) * 2).join(f"Article {i} DEMO." for i in range(60))
-    pdf_charte, nb_pages = charte.markdown_to_pdf(texte.encode(), "Charte DEMO")
-    info = {"titre": "Charte DEMO", "version": "v1", "sha256": hashlib.sha256(pdf_charte).hexdigest(), "nb_pages": nb_pages}
-    avec_annexe = build_receipt(**commun, kind="remise", acces=ACCES, charte_info=info, charte_pdf=pdf_charte)
-    (dossier / "remise_annexe.pdf").write_bytes(avec_annexe)
-    (dossier / "remise_annexe_scellee.pdf").write_bytes(signing.seal_pdf(avec_annexe, reason="Remise de materiel DEMO"))
-    rapports = {"rapport_detentions": _detentions, "rapport_previsions": _previsions,
-                "rapport_statistiques": _statistiques, "rapport_revue_acces": _revue_acces}
-    for nom, produire in rapports.items():
-        (dossier / f"{nom}.pdf").write_bytes(produire())
+    try:
+        dossier.mkdir(parents=True, exist_ok=True)
+        commun = dict(user=UTILISATEUR, entite_nom="DEMO-ENTITE", assets=MATERIEL, temoin="demo.informatique")
+        cas = {
+            "remise": dict(kind="remise", acces=ACCES, policy_text="DEMO charte\nSecond paragraphe de la charte DEMO."),
+            "echange": dict(kind="echange", acces=ACCES, restitues=MATERIEL[:2], title="Accus\u00e9 d'\u00e9change de mat\u00e9riel"),
+            "restitution": dict(kind="restitution", title="Accus\u00e9 de restitution de mat\u00e9riel"),
+        }
+        for nom, extra in cas.items():
+            (dossier / f"{nom}.pdf").write_bytes(build_receipt(**commun, **extra))
+        texte = "# Charte DEMO" + chr(10) * 2 + (chr(10) * 2).join(f"Article {i} DEMO." for i in range(60))
+        pdf_charte, nb_pages = charte.markdown_to_pdf(texte.encode(), "Charte DEMO")
+        info = {"titre": "Charte DEMO", "version": "v1", "sha256": hashlib.sha256(pdf_charte).hexdigest(), "nb_pages": nb_pages}
+        avec_annexe = build_receipt(**commun, kind="remise", acces=ACCES, charte_info=info, charte_pdf=pdf_charte)
+        (dossier / "remise_annexe.pdf").write_bytes(avec_annexe)
+        (dossier / "remise_annexe_scellee.pdf").write_bytes(signing.seal_pdf(avec_annexe, reason="Remise de materiel DEMO"))
+        rapports = {"rapport_detentions": _detentions, "rapport_previsions": _previsions,
+                    "rapport_statistiques": _statistiques, "rapport_revue_acces": _revue_acces}
+        for nom, produire in rapports.items():
+            (dossier / f"{nom}.pdf").write_bytes(produire())
+    finally:
+        for chemin in _DOSSIERS_TEMPORAIRES:
+            shutil.rmtree(chemin, ignore_errors=True)
+        _DOSSIERS_TEMPORAIRES.clear()
 
 
 if __name__ == "__main__":
