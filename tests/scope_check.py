@@ -479,7 +479,7 @@ show("accueil RH sans portee : 0 utilisateur, 0 actif, 0 anomalie, aucune fuite 
      (_ac_0, _ac_a["utilisateurs"], _ac_b["utilisateurs"]))
 
 print("== Pages reservees ==")
-for path in ("/auth/accounts", "/audit", "/rgpd/retention", "/parametres/types", "/parametres/categories-besoin", "/storage/status", "/import/specs", "/auth/sso/admin/etat"):
+for path in ("/auth/accounts", "/audit", "/rgpd/retention", "/rgpd/purge-audit/etat", "/parametres/types", "/parametres/categories-besoin", "/storage/status", "/import/specs", "/auth/sso/admin/etat"):
     for who, tok in (("RH A", RA), ("lecture", LA), ("RH global", RG)):
         s, r = j("GET", path, token=tok)
         show("%s reservee a l'informatique (%s)" % (path, who), s in (403, 404), s)

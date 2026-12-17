@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.44.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.45.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -163,6 +163,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - DemandePosteOut : id:int, statut:en_attente
 - DepartOut : simulation:bool, resultat:modifie|inchange, id_externe:str, statut:en_depart, statut_precedent:str, date_sortie:date, nb_materiels_detenus:int, confirmation:ConfirmationProposeeOut?
 - DernierTestSsoOut : le:date-time, role:str?, mfa:bool, recent:bool
+- DerniereExecutionPurgeAuditOut : date:str, mode:manuelle|planifiee, lignes_purgees:int, issue:ok|limitee|suspendue|refusee|illimitee, motif:str?
 - DetentionOut : entite:str, nom:str, prenom:str, type:str, marque:str, modele:str, numero_serie:str, identifiant_interne:str
 - DetentionsOut : count:int, rows:[DetentionOut]
 - DocumentPurgeOut : id:int, statut:a_deplacer|quarantaine|ged_a_supprimer, type_doc:str, moteur:str, echeance:date, echu:bool, empreinte:str?
@@ -180,6 +181,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EtapeParcoursOut : cle:fiche|besoins|preparation|remise|acces, titre:str, qui:str, etat:fait|en_cours|a_faire, detail:str
 - EtatLdapOut : configure:bool, manque:[str], port:int, tls:str, mot_de_passe_present:bool, autorite_ca_definie:bool, delai_sec:int, reglages:ReglagesLdapOut, actif:bool
 - EtatParametresOut : certificat_etat:present|absent, certificat:CertificatOut?, chaine:ChaineOut, autorite_de_temps:bool, horloge:HorlogeOut, horodatage:HorodatageOut, signature_manuscrite_obligatoire:bool, stockage:str, limites:LimitesOut
+- EtatPurgeAuditOut : planification_active:bool, retention_audit_mois:int, derniere_execution:DerniereExecutionPurgeAuditOut?, prochaine_execution:str?
 - EtatRgpdOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, candidats:int, a_deplacer:int, quarantaine:int, quarantaine_echus:int, ged:int, ged_echus:int, tickets_clos:int, tickets_stats:int, audit:int
 - EtatSiemOut : actif:bool, protocole:udp|tcp|tls?, envoyes:int, abandonnes:int, echecs:int
 - EtatSsoOut : configure:bool, secret_present:bool, manque:[str], reglages:ReglagesSsoOut, actif:bool, dernier_test:DernierTestSsoOut?, comptes_secours:int, avertissement:str?
@@ -438,6 +440,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/revues/{revue_id}/rapport | revues_rapport_lecture | ?limit:int=200 (1-1000) ?offset:int=0 (0-2147483647) | 200 RapportRevueOut | 401 403 404 409 422 429 503 : Lire le rapport d'une revue cloturee, verifie contre l'empreinte du PDF scelle, et tracer la lecture. Informatique. Lignes du perimetre, paginees, designees par matricule comme le PDF, sans nom, commentaire ni compte du reviseur. Le PDF scelle reste a l'ecran. 404 avant la cloture.
 - GET /v1/rgpd/documents | rgpd_lecture | ?limit:int=200 (1-1000) ?offset:int=0 (0-2147483647) | 200 DocumentsPurgeOut | 401 403 422 429 503 : Lister les documents de salaries purges en attente de suppression (portee globale). Informatique. Statut, moteur, echeance et empreinte, pagines ; sans la reference de stockage, dont le nom de fichier contient le nom du salarie (elle reste a l'ecran RGPD).
 - GET /v1/rgpd/etat | rgpd_lecture | - | 200 EtatRgpdOut | 401 403 422 429 503 : Lire l'etat de la purge RGPD : reglages et compteurs (portee globale). Informatique. Comptes seulement, aucune donnee nominative.
+- GET /v1/rgpd/purge-audit/etat | rgpd_lecture | - | 200 EtatPurgeAuditOut | 401 404 422 429 503 : Lire l'etat de la purge du journal d'audit : derniere execution et prochaine echeance. Informatique, portee globale, lecture tracee. Derniere execution (date, manuelle ou planifiee, lignes purgees, issue et motif d'arret) et prochaine execution prevue ; aucune donnee personnelle. Droit insuffisant ou portee limitee : 404 neutre.
 - GET /v1/rgpd/purge-preview | rgpd_lecture | - | 200 ApercuPurgeOut | 401 403 422 429 503 : Previsualiser la purge RGPD sans rien purger : reglages et comptes par categorie (portee globale). Informatique. Lecture pure, sans aucun effet. Comptes de salaries, de tickets clos, de tickets statistiques et d'entrees du journal a purger ; jamais de nom, matricule ni reference.
 - GET /v1/rgpd/retention | rgpd_lecture | - | 200 ConservationOut | 401 403 422 429 503 : Lire les durees de conservation RGPD (portee globale). Informatique. Durees en mois et delai de grace en jours ; 0 pour le journal d'audit = illimitee.
 - PUT /v1/rgpd/retention | rgpd_action | ?dry_run:bool=false ConservationIn | 200 EcritureRevueRgpdOut | 401 403 422 429 503 : Allonger des durees de conservation RGPD, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Allongement seulement : une baisse rendrait des donnees purgeables plus tot et se fait a l'ecran RGPD (422). La retention du journal d'audit (retention_audit_mois) ne peut jamais etre reglee sur 0 (illimitee) par l'API (422) : seules des durees bornees (6 a 120 mois) sont acceptees. Toute tentative refusee (422) est tracee dans le journal d'audit sans donnee personnelle. Aucune purge par l'API.

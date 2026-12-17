@@ -187,6 +187,10 @@ def verifier_matrice(ids, profils):
             attendu = 200 if droit in accordes and (globale or not portee) else 403
             verifier(f"{nom} GET {chemin} -> {attendu} (recu {statut})", statut == attendu)
             resultats[nom, chemin] = corps
+        statut, corps = appel("GET", "/v1/rgpd/purge-audit/etat", **authentification)
+        attendu = 200 if "rgpd_lecture" in accordes and globale else 404
+        verifier(f"{nom} GET /v1/rgpd/purge-audit/etat -> {attendu} (recu {statut})", statut == attendu)
+        resultats[nom, "/v1/rgpd/purge-audit/etat"] = corps
     return resultats
 
 
@@ -207,6 +211,10 @@ def verifier_contenus(ids, r):
              apercu["count"] >= 1 and not any(isinstance(v, (list, dict)) for v in apercu.values())
              and MARQUEUR not in json.dumps(apercu) and "candidats" not in apercu)
     verifier("conservation : durees", set(r["global", "/v1/rgpd/retention"]) >= {"mois", "retention_audit_mois"})
+    etat_purge = r["global", "/v1/rgpd/purge-audit/etat"]
+    verifier("etat purge audit v1 : champs attendus, aucune donnee personnelle",
+             set(etat_purge) == {"planification_active", "retention_audit_mois", "derniere_execution", "prochaine_execution"}
+             and MARQUEUR not in json.dumps(etat_purge))
     documents = r["global", "/v1/rgpd/documents"]
     verifier("documents sans reference de stockage nominative", documents["total"] >= 3
              and all("reference" not in d for d in documents["documents"]) and MARQUEUR not in json.dumps(documents))
@@ -271,6 +279,8 @@ def verifier_portee_limitee(ids, admin):
     for chemin in ("/v1/rgpd/retention", "/v1/rgpd/etat", "/v1/rgpd/purge-preview", "/v1/rgpd/documents"):
         statut, _ = appel("GET", chemin, **profil)
         verifier(f"assistant informatique a portee limitee : GET {chemin} -> 403 (recu {statut})", statut == 403)
+    statut, _ = appel("GET", "/v1/rgpd/purge-audit/etat", **profil)
+    verifier(f"assistant informatique a portee limitee : GET /v1/rgpd/purge-audit/etat -> 404 (recu {statut})", statut == 404)
     statut, corps = appel("GET", f"/v1/revues/{ids['revue']}/rapport", **profil)
     verifier("assistant informatique a portee limitee : rapport du seul perimetre", statut == 200 and corps["total"] == 1)
     hors = appel("GET", f"/v1/revues/{ids['hors']}/rapport", **profil)
@@ -286,6 +296,7 @@ def verifier_audit(ids, debut):
     verifier("lectures RGPD et rapport traces avec des identifiants techniques", {
         (outil, "api_revue_rapport_lu", f"revues/{ids['revue']}"),
         (globale, "api_rgpd_retention_lue", None), (globale, "api_rgpd_etat_lu", None),
+        (globale, "api_rgpd_purge_audit_etat_lu", None),
         (globale, "api_rgpd_apercu_purge_lu", None), (globale, "api_rgpd_documents_lus", None),
     } <= traces)
     lectures = [ligne for ligne in lignes if ligne.action.startswith(("api_rgpd", "api_revue_rapport"))]

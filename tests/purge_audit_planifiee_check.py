@@ -97,6 +97,16 @@ try:
              [t.actor for t in traces])
         show("chaine ok apres la purge planifiee", audit_chaine.verifier_chaine(s)["statut"] == "ok")
         show("deuxieme passage le meme jour sans effet", purge.purger_audit_planifie(s, now=due) is None)
+        etat = purge.etat_purge_audit(s, now=due)
+        show("etat : derniere execution planifiee, 8 lignes, prochaine execution 03:00 locale",
+             etat == {
+                 "planification_active": True, "retention_audit_mois": 6,
+                 "derniere_execution": {"date": due.isoformat(timespec="seconds"), "mode": "planifiee",
+                                        "lignes_purgees": 8, "issue": "ok", "motif": None},
+                 "prochaine_execution": "2026-12-03T02:00:00",
+             }, etat)
+        show("etat : aucune donnee personnelle ni acteur",
+             "systeme" not in str(etat) and "admin" not in str(etat), etat)
 
     with Session(engine) as s:
         appsettings.put(s, purge.AUDIT_RETENTION_KEY, "0")
@@ -107,6 +117,12 @@ try:
         apres = len(s.exec(select(AuditLog)).all())
         show("retention 0 : aucune purge, motif retention_illimitee",
              res0 == {"executee": False, "motif": "retention_illimitee"} and apres == avant, res0)
+        etat0 = purge.etat_purge_audit(s, now=due)
+        show("etat : derniere execution planifiee sans effet (retention illimitee)",
+             etat0["derniere_execution"] == {"date": due.isoformat(timespec="seconds"), "mode": "planifiee",
+                                             "lignes_purgees": 0, "issue": "illimitee",
+                                             "motif": "retention_illimitee"}
+             and etat0["prochaine_execution"] is None, etat0)
 finally:
     if engine is not None:
         engine.dispose()

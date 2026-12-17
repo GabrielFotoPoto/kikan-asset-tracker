@@ -275,6 +275,21 @@ class EtatRgpdOut(ConservationOut):
     audit: int
 
 
+class DerniereExecutionPurgeAuditOut(BaseModel):
+    date: str
+    mode: Literal["manuelle", "planifiee"]
+    lignes_purgees: int
+    issue: Literal["ok", "limitee", "suspendue", "refusee", "illimitee"]
+    motif: str | None
+
+
+class EtatPurgeAuditOut(BaseModel):
+    planification_active: bool
+    retention_audit_mois: int
+    derniere_execution: DerniereExecutionPurgeAuditOut | None
+    prochaine_execution: str | None
+
+
 class ApercuPurgeOut(BaseModel):
     retention_mois: int
     delai_grace_jours: int
