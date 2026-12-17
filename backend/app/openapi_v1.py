@@ -47,11 +47,25 @@ def document_v1() -> dict:
     """Document OpenAPI limite aux routes /v1, avec le schema d'authentification par jeton."""
     doc = get_openapi(title=TITRE, version=API_V1_VERSION, description=DESCRIPTION, routes=router.routes)
     doc["paths"] = {chemin: ops for chemin, ops in doc["paths"].items() if chemin.startswith("/v1/")}
+    # FastAPI 0.165.2 ajoute format=binary aux champs contentMediaType, pas 0.165.0 installe en local :
+    # on fixe le format ici pour que le contrat genere soit identique quel que soit le correctif FastAPI.
+    _normaliser_formats_binaires(doc)
     doc.setdefault("components", {})["securitySchemes"] = {
         "jeton": {"type": "http", "scheme": "bearer", "description": "Jeton d'API Kikan (prefixe kik_)"},
     }
     doc["security"] = [{"jeton": []}]
     return doc
+
+
+def _normaliser_formats_binaires(noeud) -> None:
+    if isinstance(noeud, dict):
+        if noeud.get("type") == "string" and noeud.get("contentMediaType"):
+            noeud.setdefault("format", "binary")
+        for valeur in noeud.values():
+            _normaliser_formats_binaires(valeur)
+    elif isinstance(noeud, list):
+        for valeur in noeud:
+            _normaliser_formats_binaires(valeur)
 
 
 def texte_v1() -> str:

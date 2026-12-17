@@ -277,7 +277,8 @@ def test_etat_lecture_valide_types_et_date_et_neutralise_le_texte_libre(monkeypa
         etat = purge.etat_purge_audit(s)
         assert etat["derniere_execution"] is not None
         assert etat["derniere_execution"]["motif"] is None
-        for champ, valeur in (("mode", ["manuelle"]), ("issue", ["ok"]), ("lignes_purgees", "4")):
+        for champ, valeur in (("mode", ["manuelle"]), ("issue", ["ok"]), ("lignes_purgees", "4"),
+                              ("lignes_purgees", True)):
             appsettings.put(s, purge.CLE_DERNIERE_EXECUTION, json.dumps({**base, champ: valeur}))
             s.commit()
             assert purge.etat_purge_audit(s)["derniere_execution"] is None
