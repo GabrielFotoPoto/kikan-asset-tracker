@@ -326,7 +326,7 @@ def build_manifest(work: Path, sources: list[tuple[str, Path]], pg_version: str)
 
 def cmd_backup(args) -> int:
     started = time.time()
-    warning = None
+    warning = WARNING_LEGACY_KEY if legacy_key_present() else None  # etat courant, ecrit aussi quand la sauvegarde echoue
     recipient = env("KIKAN_BACKUP_RECIPIENT")
     try:
         if not RECIPIENT_RE.match(recipient):
@@ -353,8 +353,7 @@ def cmd_backup(args) -> int:
             env_file = Path(env("KIKAN_BACKUP_ENV_FILE", "/config/.env"))
             if env_file.is_file():
                 sources.append(("env", env_file))
-            if legacy_key_present():
-                warning = WARNING_LEGACY_KEY
+            if warning:
                 say(f"AVERTISSEMENT : une ancienne cle de scellement en clair ({LEGACY_KEY}) est encore dans le dossier des certificats. "
                     "Elle n'est PAS incluse dans cette sauvegarde ; lancez 'python -m app.cle_scellement supprimer-clair' (docs/SAUVEGARDE.md).")
             manifest = build_manifest(work, sources, version)
@@ -398,7 +397,7 @@ def cmd_backup(args) -> int:
         say(f"Sauvegarde terminee : {name} ({size // 1024} Kio), {kept} sauvegarde(s) conservee(s), {len(removed)} supprimee(s).")
         return 0
     except BackupError as exc:
-        write_status({"dernier_echec": now_utc().isoformat(timespec="seconds"), "message": str(exc)[:300]})
+        write_status({"dernier_echec": now_utc().isoformat(timespec="seconds"), "message": str(exc)[:300], "avertissement": warning})
         say(f"ECHEC de la sauvegarde : {exc}")
         return 1
 

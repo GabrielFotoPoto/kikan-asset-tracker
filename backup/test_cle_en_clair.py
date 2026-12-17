@@ -161,6 +161,23 @@ class TestSauvegarde(Base):
             self.sauvegarder()
         self.assertIsNone(self.statut()["avertissement"])
 
+    def test_avertissement_ecrit_aussi_quand_la_sauvegarde_echoue(self):
+        self.poser_cle()
+        with mock.patch.dict(os.environ, {"KIKAN_BACKUP_RECIPIENT": "invalide"}), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(kb.cmd_backup(SimpleNamespace()), 1)
+        statut = self.statut()
+        self.assertEqual(statut["avertissement"], "cle_en_clair")
+        self.assertIsNotNone(statut["dernier_echec"])
+
+    def test_un_avertissement_perime_est_efface_par_un_echec_sans_cle_en_clair(self):
+        self.poser_cle()
+        self.sauvegarder()
+        self.assertEqual(self.statut()["avertissement"], "cle_en_clair")
+        (self.certs / "kikan-key.pem").unlink()
+        with mock.patch.dict(os.environ, {"KIKAN_BACKUP_RECIPIENT": "invalide"}), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(kb.cmd_backup(SimpleNamespace()), 1)
+        self.assertIsNone(self.statut()["avertissement"])
+
     def test_la_sauvegarde_ne_supprime_jamais_la_cle(self):
         self.poser_cle()
         self.sauvegarder()
