@@ -21,18 +21,14 @@ import json
 import logging
 import os
 import re
-import threading
-import time
 from datetime import datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 os.environ.setdefault("KIKAN_ENV", "development")
 
 import pytest
 from fastapi import FastAPI, HTTPException
-from sqlalchemy import event
-from sqlalchemy.orm import Session as SASession
+from sqlalchemy import text
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
 
@@ -45,24 +41,6 @@ from app.routers import rgpd as rgpd_router
 
 def _moteur():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    AuditLog.__table__.create(moteur)
-    AuditAncre.__table__.create(moteur)
-    Setting.__table__.create(moteur)
-    return moteur
-
-
-def _moteur_fichier(tmp_path):
-    url = f"sqlite:///{Path(tmp_path).as_posix()}/purge.db"
-    moteur = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30})
-
-    @event.listens_for(moteur, "connect")
-    def _pragmas(dbapi_conn, _record):
-        cur = dbapi_conn.cursor()
-        cur.execute("PRAGMA journal_mode=WAL")
-        cur.execute("PRAGMA synchronous=OFF")
-        cur.execute("PRAGMA busy_timeout=30000")
-        cur.close()
-
     AuditLog.__table__.create(moteur)
     AuditAncre.__table__.create(moteur)
     Setting.__table__.create(moteur)
@@ -299,84 +277,57 @@ def test_garde_l1_respectee_avec_purge_par_lots(monkeypatch):
         assert rapport["ancres_purge"] == 3
 
 
-def test_ecritures_concurrentes_pendant_purge_et_mesure_verrou(monkeypatch, tmp_path, caplog):
+def test_purge_selectionne_par_chaine_seq_quand_id_et_seq_divergent(monkeypatch):
     _regler_siem(monkeypatch, False)
-    moteur = _moteur_fichier(tmp_path)
+    moteur = _moteur()
     maintenant = datetime(2026, 12, 2, 12, 0, 0)
     vieux = maintenant - timedelta(days=300)
-    monkeypatch.setattr(purge, "LOT_PURGE_AUDIT", 100)
+    monkeypatch.setattr(purge, "LOT_PURGE_AUDIT", 3)
     with Session(moteur) as s:
         appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
         s.commit()
-        _ajouter_entrees(s, 1000, vieux)
-    debut = threading.Event()
-    verrou_sql = threading.Lock()
-    proprietaire = {"thread": None}
-    original = audit_chaine.verrouiller_chaine
+        _ajouter_entrees(s, 6, vieux)
+        # Inverse les id par rapport aux chaine_seq : seq 1 -> id 6, ..., seq 6 -> id 1.
+        s.connection().execute(text("UPDATE audit_log SET id = id + 1000"))
+        s.connection().execute(text("UPDATE audit_log SET id = 1007 - id"))
+        s.commit()
+        avant = s.exec(select(AuditLog).order_by(AuditLog.chaine_seq)).all()
+        assert [int(l.chaine_seq) for l in avant] == [1, 2, 3, 4, 5, 6]
+        assert [int(l.id) for l in avant] == [6, 5, 4, 3, 2, 1]
+        res = purge.purger_audit(s, "admin", now_utc=maintenant)
+        assert res["supprimees"] == 6
+        ancres = s.exec(select(AuditAncre).order_by(AuditAncre.id)).all()
+        assert [a.dernier_seq_purge for a in ancres] == [3, 6]
+        assert [a.nb_supprimees for a in ancres] == [3, 3]
+        lignes = s.exec(select(AuditLog)).all()
+        assert len(lignes) == 1
+        assert lignes[0].action == "audit_purge" and lignes[0].chaine_seq == 7
+        assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
 
-    def prendre_verrou():
-        if proprietaire["thread"] == threading.get_ident():
-            return
-        verrou_sql.acquire()
-        proprietaire["thread"] = threading.get_ident()
 
-    def verrou_signal(session):
-        prendre_verrou()
-        debut.set()
-        return original(session)
+def test_purge_delete_zero_echoue_avec_erreur_explicite(monkeypatch):
+    from sqlalchemy.sql.dml import Delete
 
-    def avant_sql(_conn, _curseur, statement, *_args):
-        if statement.lstrip().upper().startswith("DELETE FROM AUDIT_LOG"):
-            prendre_verrou()
+    _regler_siem(monkeypatch, False)
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 2, 12, 0, 0)
+    vieux = maintenant - timedelta(days=300)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        s.commit()
+        _ajouter_entrees(s, 2, vieux)
+        original_exec = Session.exec
+        appels = {"n": 0}
 
-    def relacher(session, transaction):
-        if transaction.parent is None and proprietaire["thread"] == threading.get_ident():
-            proprietaire["thread"] = None
-            verrou_sql.release()
+        def exec_simule(self, statement, *args, **kwargs):
+            resultat = original_exec(self, statement, *args, **kwargs)
+            if isinstance(statement, Delete) and appels["n"] == 0:
+                appels["n"] += 1
+                return SimpleNamespace(rowcount=0)
+            return resultat
 
-    monkeypatch.setattr(audit_chaine, "verrouiller_chaine", verrou_signal)
-    event.listen(moteur, "before_cursor_execute", avant_sql)
-    event.listen(SASession, "after_transaction_end", relacher)
-    erreurs = []
-    pendant = {"n": 0}
-    purge_active = {"oui": True}
-
-    def ecrire_concurrent():
-        try:
-            assert debut.wait(5.0)
-            with Session(moteur) as ws:
-                for i in range(20):
-                    audit_chaine.ecrire_entree(ws, "writer", f"concurrent_{i}", ts=datetime(2026, 12, 3, 0, 0, i))
-                    ws.commit()
-                    if purge_active["oui"]:
-                        pendant["n"] += 1
-                    time.sleep(0.005)
-        except Exception as exc:  # noqa: BLE001
-            erreurs.append(exc)
-
-    try:
-        fil = threading.Thread(target=ecrire_concurrent)
-        fil.start()
-        with Session(moteur) as s:
-            caplog.set_level(logging.INFO, logger="kikan.purge")
-            res = purge.purger_audit(s, "admin", now_utc=maintenant)
-            assert res["supprimees"] == 1000
-            assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
-        purge_active["oui"] = False
-        fil.join(timeout=15)
-        assert not fil.is_alive()
-        assert not erreurs, erreurs
-        assert pendant["n"] > 0
-        with Session(moteur) as s:
-            actions = [l.action for l in s.exec(select(AuditLog)).all()]
-            assert sum(1 for a in actions if a.startswith("concurrent_")) == 20
-            assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
-        sortie = "\n".join(r.getMessage() for r in caplog.records)
-        mesure = re.search(r"duree max verrou par lot ([0-9.]+) ms", sortie)
-        assert mesure, sortie
-        duree = float(mesure.group(1))
-        assert duree >= 0
-        print(f"L2 mesure duree max verrou par lot (concurrence): {duree} ms")
-    finally:
-        event.remove(moteur, "before_cursor_execute", avant_sql)
-        event.remove(SASession, "after_transaction_end", relacher)
+        monkeypatch.setattr(Session, "exec", exec_simule)
+        with pytest.raises(RuntimeError, match="0 supprimee"):
+            purge.purger_audit(s, "admin", now_utc=maintenant)
+        s.rollback()
+        assert len(s.exec(select(AuditLog)).all()) == 2

@@ -122,11 +122,12 @@ def _curseur_siem(session: Session) -> int:
 def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) -> dict:
     """Supprime par lots les entrees d'audit anterieures a la date limite UTC (1000 lignes au plus par lot).
 
-    Chaque lot est une transaction : suppression des lignes du lot, puis verrou de chaine (rang 8) le temps de
-    consigner l'ancre signee et de valider ; le verrou n'est jamais tenu entre deux lots, donc les ecritures
-    d'audit concurrentes aboutissent entre les lots. Une interruption entre deux lots laisse les lots deja valides
-    et leurs ancres (chaine verifiable). L'entree finale `audit_purge` (sans donnee personnelle) resume le total,
-    la limite et les ancres.
+    Chaque lot est une transaction qui prend d'abord le verrou de chaine (rang 8), comme l'ecrivain, puis
+    selectionne et supprime par `chaine_seq` croissant (les lignes sans rang sont purgees a part par id), consigne
+    l'ancre signee du dernier `chaine_seq` supprime et valide ; le verrou n'est jamais tenu entre deux lots, donc
+    les ecritures d'audit concurrentes aboutissent entre les lots. Une interruption entre deux lots laisse les lots
+    deja valides et leurs ancres (chaine verifiable). L'entree finale `audit_purge` (sans donnee personnelle)
+    resume le total, la limite et les ancres.
     """
     mois = retention_audit_mois(session)
     if mois <= 0:
@@ -149,41 +150,41 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
         cond_suppression = cond_date
         entrees_conservees_siem = 0
     limitee_par_siem = bool(siem_actif and entrees_conservees_siem > 0)
+    session.commit()  # ferme la transaction de lecture : chaque lot commence par le verrou de chaine
     supprimees = 0
     ancres_ids: list[int] = []
     lots = 0
     duree_max_verrou = 0.0
     while True:
-        lignes = session.exec(
-            select(AuditLog.id, AuditLog.chaine_seq, AuditLog.chaine_empreinte)
-            .where(cond_suppression)
-            .order_by(col(AuditLog.id).asc())
-            .limit(LOT_PURGE_AUDIT)
-        ).all()
-        if not lignes:
-            break
-        ids = [int(ligne[0]) for ligne in lignes]
-        derniere_chaine = None
-        for ligne_id, seq, emp in lignes:
-            if seq is not None and emp is not None:
-                derniere_chaine = (int(ligne_id), int(seq), str(emp))
-        debut_verrou = 0.0
         try:
-            res = session.exec(
-                delete(AuditLog).where(
-                    cond_suppression,
-                    col(AuditLog.id) >= ids[0],
-                    col(AuditLog.id) <= ids[-1],
-                )
-            )
-            supprimees_lot = int(res.rowcount or 0)
-            debut_verrou = time.monotonic()
             audit_chaine.verrouiller_chaine(session)
-            if derniere_chaine is not None and supprimees_lot > 0:
-                max_id_purge, dernier_seq, derniere_emp = derniere_chaine
+            debut_verrou = time.perf_counter()
+            lignes = session.exec(
+                select(AuditLog.chaine_seq, AuditLog.chaine_empreinte)
+                .where(cond_suppression, col(AuditLog.chaine_seq).is_not(None))
+                .order_by(col(AuditLog.chaine_seq).asc())
+                .limit(LOT_PURGE_AUDIT)
+            ).all()
+            if lignes:
+                seq_min = int(lignes[0][0])
+                dernier_seq = int(lignes[-1][0])
+                derniere_emp = str(lignes[-1][1])
+                res = session.exec(
+                    delete(AuditLog).where(
+                        cond_suppression,
+                        col(AuditLog.chaine_seq) >= seq_min,
+                        col(AuditLog.chaine_seq) <= dernier_seq,
+                    )
+                )
+                supprimees_lot = int(res.rowcount or 0)
+                if supprimees_lot != len(lignes):
+                    raise RuntimeError(
+                        f"Purge du journal d'audit : lot de {len(lignes)} entrees selectionnees "
+                        f"mais {supprimees_lot} supprimee(s)"
+                    )
                 precedente_conservee = session.exec(
                     select(AuditLog.id)
-                    .where(col(AuditLog.id) < max_id_purge, col(AuditLog.chaine_empreinte).is_not(None))
+                    .where(col(AuditLog.chaine_seq) < dernier_seq, col(AuditLog.chaine_empreinte).is_not(None))
                     .limit(1)
                 ).first()
                 if precedente_conservee is None:
@@ -195,12 +196,35 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
                         dernier_empreinte_purgee=derniere_emp,
                     )
                     ancres_ids.append(int(ancre.id))
+            else:
+                ids = [int(ligne[0]) for ligne in session.exec(
+                    select(AuditLog.id)
+                    .where(cond_suppression, col(AuditLog.chaine_seq).is_(None))
+                    .order_by(col(AuditLog.id).asc())
+                    .limit(LOT_PURGE_AUDIT)
+                ).all()]
+                if not ids:
+                    session.rollback()
+                    break
+                res = session.exec(
+                    delete(AuditLog).where(
+                        cond_suppression,
+                        col(AuditLog.chaine_seq).is_(None),
+                        col(AuditLog.id) >= ids[0],
+                        col(AuditLog.id) <= ids[-1],
+                    )
+                )
+                supprimees_lot = int(res.rowcount or 0)
+                if supprimees_lot != len(ids):
+                    raise RuntimeError(
+                        f"Purge du journal d'audit : lot de {len(ids)} entrees sans rang selectionnees "
+                        f"mais {supprimees_lot} supprimee(s)"
+                    )
             session.commit()
         except Exception:
             session.rollback()
             raise
-        if debut_verrou > 0.0:
-            duree_max_verrou = max(duree_max_verrou, time.monotonic() - debut_verrou)
+        duree_max_verrou = max(duree_max_verrou, time.perf_counter() - debut_verrou)
         supprimees += supprimees_lot
         lots += 1
     detail = f"{supprimees} entree(s) anterieure(s) au {limite_iso} (conservation {mois} mois)"
