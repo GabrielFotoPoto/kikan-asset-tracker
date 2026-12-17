@@ -250,6 +250,15 @@ class TestSauvegarde(Base):
         self.assertNotIn("AVERTISSEMENT", sortie)
         self.assertIsNone(self.statut()["avertissement"])
 
+    def test_un_bloc_en_clair_place_apres_un_bloc_chiffre_est_detecte(self):
+        chiffre = DEBUT + "RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00\n\nZZ-TEST\n-----END RSA PRIVATE KEY-----\n"
+        (self.certs / "melange.pem").write_text(chiffre + pem())
+        archive, sortie = self.sauvegarder()
+        noms, _, octets = self.contenu(archive)
+        self.assertNotIn("certs/melange.pem", noms)
+        self.assertNotIn(MARQUEUR.encode(), octets)
+        self.assertIn("melange.pem", sortie)
+
     def test_un_dossier_nomme_kikan_key_ne_declenche_aucun_avertissement(self):
         (self.certs / "kikan-key.pem").mkdir()
         (self.certs / "kikan-key.pem" / "note.txt").write_text("ZZ-TEST-NOTE")

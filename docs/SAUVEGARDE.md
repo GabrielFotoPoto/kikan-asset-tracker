@@ -31,7 +31,15 @@ certificat et la chaîne sont conservés. La sauvegarde ne supprime rien (le vol
 sur le serveur, la sauvegarde se termine par un **avertissement sans secret qui nomme le fichier** (jamais son contenu) : dans le journal de
 la commande, dans l'état de la sauvegarde (`kikan_backupstatus`), dans la vue *Sauvegarde* de la page *Stockage et sauvegarde* et sous forme
 d'alerte sur le tableau de bord (l'écran Paramétrage > État du scellement ne signale que `kikan-key.pem`). Un dossier ou un lien portant ce
-nom ne déclenche rien. Lancez l'étape explicite `supprimer-clair` (procédure dans `docs/INSTALLATION.md`) ou supprimez la copie : l'avertissement
+nom ne déclenche rien.
+
+**Limites de la détection** (à connaître) : elle lit les 64 premiers Kio de chaque fichier régulier du dossier des certificats et repère
+une clé privée **PEM** en clair (chaque bloc PEM de ces 64 Kio est jugé séparément, un bloc chiffré ne masque donc pas un bloc en clair qui
+le suit). Elle **ne repère pas** : une clé au format **DER** (binaire, sans en-tête PEM) sous un autre nom que `kikan-key.pem` ; un bloc
+en clair dont l'en-tête est au-delà des 64 premiers Kio du fichier ; une clé dans un fichier illisible. Un fichier illisible n'est de plus
+**pas protégé contre le vidage** lors d'une restauration : la restauration ne refuse que si elle a pu **lire** une clé en clair. Seul le nom
+`kikan-key.pem` est exclu quel que soit son contenu. En cas de doute sur le contenu du dossier, listez-le (`docker run --rm -v kikan_certs:/c:ro
+alpine ls -la /c`) et supprimez ou chiffrez toute clé que vous reconnaissez. Lancez l'étape explicite `supprimer-clair` (procédure dans `docs/INSTALLATION.md`) ou supprimez la copie : l'avertissement
 disparaît à la sauvegarde suivante.
 
 **Anciennes archives qui contiennent déjà la clé en clair** (faites avant cette correction) : Kikan ne les purge pas automatiquement.

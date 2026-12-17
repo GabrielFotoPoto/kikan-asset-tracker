@@ -68,11 +68,13 @@ def is_plain_private_key(path: Path) -> bool:
             head = f.read(PEM_SNIFF_BYTES)
     except OSError:
         return False
-    for marker in PLAIN_KEY_MARKERS:
-        if marker in head:
-            if marker != PLAIN_KEY_MARKERS[-1] and b"Proc-Type: 4,ENCRYPTED" in head:
-                continue  # ancien format PEM chiffre par phrase de passe
-            return True
+    for marker in PLAIN_KEY_MARKERS:  # chaque bloc est juge seul : un bloc chiffre n'en couvre pas un autre
+        debut = head.find(marker)
+        while debut != -1:
+            suite = head[debut + len(marker):debut + len(marker) + 80]
+            if marker == PLAIN_KEY_MARKERS[-1] or b"Proc-Type: 4,ENCRYPTED" not in suite:  # sinon : ancien PEM chiffre par phrase de passe
+                return True
+            debut = head.find(marker, debut + len(marker))
     return False
 
 
