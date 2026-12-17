@@ -19,6 +19,7 @@ Kikan (GPL-3.0-or-later) gere le suivi d'actifs, les remises signees PAdES, les 
 - Auteur des commits : voir la section *Identite Git des bots* ci-dessous.
 - PR empilees (`delete_branch_on_merge=false`) : recibler la PR enfant (`gh pr edit N --base main`) AVANT de fusionner la parente avec `--delete-branch`, sinon GitHub ferme la PR enfant.
 - Niveaux de risque T0 / T1 / T2, briefs et roles : voir [docs/METHODE-DEV.md](docs/METHODE-DEV.md).
+- Attribution : chaque commit porte une ligne `Co-authored-by: <Nom exact du modele> <adresse>` par IA qui y a contribue (code, correctif, relecture appliquee), en fin de message apres une ligne vide ; ne pas citer une IA qui n'a pas contribue. Adresse : celle que l'editeur documente (Anthropic `noreply@anthropic.com`, OpenAI Codex `noreply@openai.com`, Qwen Code `qwen-coder@alibabacloud.com`), sinon une adresse non routable du domaine reserve `.invalid` (RFC 2606), ex. `deepseek-4-1-flash@ia.invalid`. Jamais d'adresse inventee sur un vrai domaine ni `users.noreply.github.com`, jamais d'adresse privee ; l'auteur du commit reste l'identite noreply de l'utilisateur. La section *Contributions IA* du [README](README.md) doit rester exacte (familles de modeles qui ont reellement contribue).
 
 ## Methode commune de developpement
 - Methode generale (cadrage, lots, tests, PR) : depot prive ConfIA, `regles/COMMUN.md`, deja chargee dans le fichier global de chaque IA ; ce depot ne la recopie pas. Rappel des points essentiels, a appliquer sans qu'on le redemande :

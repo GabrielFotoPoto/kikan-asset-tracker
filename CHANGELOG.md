@@ -6,6 +6,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 ## [Non publié]
 
 ### Modifié
+- **Documentation : section « Contributions IA » du README et règle `Co-authored-by` dans `AGENTS.md`** : rôle de l'auteur (conception, cadrage, sécurité et RGPD, validation, fusion) puis familles de modèles ayant contribué et leur rôle ; une ligne `Co-authored-by` par IA et par commit. Aucun changement de code, de donnée ni de traitement RGPD.
 - **Libellé de l'acteur `anonyme` dans le journal d'audit** : l'interface (`Audit.jsx`, `PanneauRecus` via `acteurAudit.js`) affiche désormais « non connecté » (anglais : « not signed in ») et le filtre « Compte » (`filtreActeurAudit`) accepte « non connecté » / « not signed in » / « anonyme ». La valeur stockée en base, la chaîne HMAC-SHA-256 et l'API `/v1` conservent la valeur brute `anonyme` (aucun export CSV/XLSX/PDF du journal n'existe dans le dépôt).
 
 ### Sécurité
