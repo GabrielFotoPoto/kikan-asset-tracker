@@ -194,7 +194,9 @@ jusqu'à `supprimer-clair`. Un certificat absent ne bloque pas le démarrage et 
 premier scellement ou à l'écran Paramétrage). La règle s'applique aussi avec `KIKAN_ENV=development`.
 Pour une reprise après sinistre depuis une archive antérieure à la migration, la restauration ne réinstalle plus la clé en clair :
 extrayez `kikan-key.pem` de l'archive à la main (`age` puis `tar`, voir `docs/SAUVEGARDE.md`), lancez `chiffrer` avec la phrase
-de passe (section **Migration** ci-dessous), remettez les secrets dans `./secrets`, puis démarrez l'API.
+de passe (section **Migration** ci-dessous), remettez les secrets dans `./secrets`, puis démarrez l'API. S'il n'existe ni secret
+ni archive antérieure à la migration, générez une nouvelle clé et un nouveau certificat (procédure **Installation neuve** ci-dessus) :
+les PDF déjà scellés restent valides car chacun embarque son certificat.
 
 **Migration d'une installation existante** (clé en clair dans `/certs/kikan-key.pem`) : la clé et le certificat restent les mêmes et
 les PDF déjà scellés restent vérifiables. Faites d'abord une **sauvegarde vérifiée** du volume `kikan_certs` (clé en clair et certificat)

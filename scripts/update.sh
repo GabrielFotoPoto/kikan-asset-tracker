@@ -81,19 +81,21 @@ secret_host_path() {
 }
 
 verifier_secrets_scellement() {
-  local key_file pass_file motif="" contenu_phrase="" premiere_ligne=""
+  local key_file pass_file motif="" avertissement="" contenu_phrase="" premiere_ligne=""
   local debut_cle="-----BEGIN ENCRYPTED" fin_cle="PRIVATE KEY-----"
   key_file=$(secret_host_path KIKAN_SIGN_KEY_HOST_FILE "./secrets/kikan-sign-key.pem")
   pass_file=$(secret_host_path KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE "./secrets/kikan-sign-key-passphrase")
-  if [ ! -f "$key_file" ] || [ ! -r "$key_file" ] || [ ! -s "$key_file" ]; then
-    motif="cle chiffree absente, illisible ou vide"
+  if [ ! -e "$key_file" ] || [ ! -s "$key_file" ]; then
+    motif="cle chiffree absente ou vide"
+  elif [ ! -e "$pass_file" ] || [ ! -s "$pass_file" ]; then
+    motif="phrase de passe absente ou vide"
+  elif [ ! -f "$key_file" ] || [ ! -r "$key_file" ] || [ ! -f "$pass_file" ] || [ ! -r "$pass_file" ]; then
+    avertissement="secrets de scellement presents mais non lisibles par l'utilisateur courant : contenu non verifie, l'API le verifiera au demarrage."
   else
     IFS= read -r premiere_ligne < "$key_file" || true
     premiere_ligne="${premiere_ligne%$'\r'}"
     if [ "$premiere_ligne" != "${debut_cle} ${fin_cle}" ]; then
       motif="cle chiffree invalide ou non chiffree"
-    elif [ ! -f "$pass_file" ] || [ ! -r "$pass_file" ] || [ ! -s "$pass_file" ]; then
-      motif="phrase de passe absente, illisible ou vide"
     else
       contenu_phrase=$(tr -d '[:space:]' < "$pass_file")
       [ -n "$contenu_phrase" ] || motif="phrase de passe vide"
@@ -104,6 +106,9 @@ verifier_secrets_scellement() {
     echo "Suivez la section Migration de docs/INSTALLATION.md avant de mettre a jour." >&2
     echo "Rien n'a ete sauvegarde, telecharge, modifie ni redemarre par ce script." >&2
     exit 1
+  fi
+  if [ -n "$avertissement" ]; then
+    echo "Avertissement : $avertissement" >&2
   fi
 }
 

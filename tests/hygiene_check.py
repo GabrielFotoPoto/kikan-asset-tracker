@@ -218,6 +218,23 @@ if (ROOT / "scripts/update.sh").is_file():
              and not any(k in f" {c} " for c in calls_vide for k in (" pull ", " up ", " backup ", " run ")),
              f"rc={r_vide.returncode} appels={calls_vide} err={r_vide.stderr.strip()[:120]}")
         phrase_fictive.write_text("ZZ-TEST-phrase-fictive\n", encoding="ascii")
+        # Present mais non lisible par l'utilisateur courant (simule par un dossier non vide a la place du fichier) :
+        # avertissement seulement, la mise a jour continue.
+        cle_fictive.unlink()
+        cle_fictive.mkdir()
+        (cle_fictive / "ZZ-TEST").write_text("x", encoding="ascii")
+        args_log.write_text("", encoding="utf-8")
+        r_ill = _run_upd("0.6.0", "--oui", "--sans-sauvegarde")
+        calls_ill = args_log.read_text(encoding="utf-8").splitlines()
+        show("update.sh : secrets presents mais illisibles : avertissement et pas de refus",
+             r_ill.returncode == 0 and "Avertissement" in r_ill.stderr
+             and "API le verifiera au demarrage" in r_ill.stderr
+             and any(" pull" in c for c in calls_ill) and any(" up " in f" {c} " for c in calls_ill),
+             f"rc={r_ill.returncode} appels={calls_ill} err={r_ill.stderr.strip()[:160]}")
+        shutil.rmtree(cle_fictive)
+        cle_fictive.write_text("-----BEGIN " + "ENCRYPTED PRIVATE KEY-----\nZZ-TEST\n", encoding="ascii")
+        env_p.write_text("POSTGRES_PASSWORD=test\nKIKAN_VERSION=0.5.0\n", encoding="utf-8")
+        env_p.chmod(0o600)
         r_bad = _run_upd("0.5.0/x", "--oui")
         show("update.sh : version invalide refusee", r_bad.returncode != 0 and "invalide" in r_bad.stderr, r_bad.stderr.strip())
         r_down = _run_upd("0.4.2", "--oui")
