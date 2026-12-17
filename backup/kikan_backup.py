@@ -51,6 +51,7 @@ KIKAN_UID = 10001
 # un autre nom) : tout fichier du dossier certs qui contient une cle privee non chiffree n'est jamais archive ni inscrit au manifeste,
 # et jamais reinstalle a la restauration ; la sauvegarde ne le supprime pas (volume en lecture seule).
 LEGACY_KEY = "kikan-key.pem"
+SEAL_CERT_FILES = ("kikan-cert.pem", "kikan-chain.pem")
 WARNING_LEGACY_KEY = "cle_en_clair"
 _BEGIN = b"-----" + b"BEGIN "  # morceaux separes : le fichier lui-meme ne doit pas ressembler a une cle (tests/hygiene_check.py)
 PLAIN_KEY_MARKERS = tuple(_BEGIN + kind + b"PRIVATE KEY-----" for kind in (b"", b"RSA ", b"EC ", b"DSA ", b"OPENSSH "))  # ENCRYPTED : chiffree, gardee
@@ -474,6 +475,68 @@ def dir_has_files(path: Path) -> bool:
     return path.is_dir() and any(path.iterdir())
 
 
+def _horodatage_sauvegarde_cert(certs_dir: Path, nom: str, stamp: str) -> Path:
+    """Chemin horodate libre dans certs_dir pour conserver un fichier avant restauration."""
+    candidat = certs_dir / f"{nom}.avant-restauration-{stamp}"
+    n = 1
+    while candidat.exists():
+        candidat = certs_dir / f"{nom}.avant-restauration-{stamp}-{n}"
+        n += 1
+    return candidat
+
+
+def preserve_current_certs(certs_target: Path, archive_certs: Path) -> tuple[set[str], list[str]]:
+    """Met de cote le certificat de scellement courant (et sa chaine) s'il differe de celui de l'archive.
+
+    Execute avant toute modification de la base ou vidage de /certs : si la copie echoue (droit refuse),
+    nettoie les copies partielles et leve BackupError sans avoir rien modifie.
+    """
+    if not archive_certs.is_dir() or not certs_target.is_dir():
+        return set(), []
+    cur_cert = certs_target / SEAL_CERT_FILES[0]
+    if not cur_cert.is_file():
+        return set(), []
+    arc_cert = archive_certs / SEAL_CERT_FILES[0]
+    try:
+        cert_differe = (not arc_cert.is_file()) or (cur_cert.read_bytes() != arc_cert.read_bytes())
+    except OSError as exc:
+        raise BackupError(
+            f"Restauration refusee : impossible de lire le certificat de scellement courant dans {certs_target} ({exc}). "
+            "Rien n'a ete modifie."
+        ) from exc
+    if not cert_differe:
+        return set(), []
+
+    stamp = now_utc().strftime("%Y%m%d-%H%M%S")
+    created: list[Path] = []
+    for nom in SEAL_CERT_FILES:
+        src = certs_target / nom
+        if not src.is_file():
+            continue
+        arc = archive_certs / nom
+        try:
+            if nom != SEAL_CERT_FILES[0] and arc.is_file() and src.read_bytes() == arc.read_bytes():
+                continue
+            dst = _horodatage_sauvegarde_cert(certs_target, nom, stamp)
+            shutil.copy2(src, dst)
+        except OSError as exc:
+            for p in created:
+                p.unlink(missing_ok=True)
+            raise BackupError(
+                f"Restauration refusee : impossible de conserver {nom} dans {certs_target} ({exc}). "
+                "Rien n'a ete modifie."
+            ) from exc
+        created.append(dst)
+
+    saved_names = [p.name for p in created]
+    warning = (
+        f"AVERTISSEMENT : le certificat de scellement courant differe de celui de l'archive et a ete conserve "
+        f"dans {certs_target} ({', '.join(saved_names)}) avant remplacement. "
+        "Si le certificat a ete renouvele apres l'archive, remettez cette copie en place avant tout scellement."
+    )
+    return set(saved_names), [warning]
+
+
 def cmd_restore(args) -> int:
     try:
         archive = Path(args.archive)
@@ -529,6 +592,8 @@ def cmd_restore(args) -> int:
                                   "restauration effacerait sans copie. Chiffrez-la avec 'python -m app.cle_scellement chiffrer' ou deplacez-la "
                                   "hors du dossier, puis relancez (docs/SAUVEGARDE.md). Rien n'a ete modifie.")
 
+            preserved_certs, cert_warnings = preserve_current_certs(targets["certs"], extract / "certs")
+
             say("4/5 Restauration de la base...")
             run(pg_args("pg_restore") + ["-d", db_params()["name"], "--clean", "--if-exists", "--no-owner", "--no-privileges",
                                          "--single-transaction", str(extract / "db.dump")], "Restauration de la base", pg_env())
@@ -538,12 +603,17 @@ def cmd_restore(args) -> int:
                 if not src.is_dir():
                     continue
                 target.mkdir(parents=True, exist_ok=True)
+                keep = preserved_certs if arc == "certs" else set()
                 for child in list(target.iterdir()):
+                    if child.name in keep or (arc == "certs" and ".avant-restauration-" in child.name):
+                        continue
                     shutil.rmtree(child) if child.is_dir() else child.unlink()
                 shutil.copytree(src, target, dirs_exist_ok=True)
                 if arc in ("archive", "certs"):  # appartiennent a l'utilisateur de l'API
                     for p in [target, *target.rglob("*")]:
                         os.chown(p, KIKAN_UID, KIKAN_UID)
+            for warning in cert_warnings:
+                say(warning)
             out = Path(env("KIKAN_BACKUP_OUT", "/out"))
             if (extract / "env").is_file() and out.is_dir():
                 shutil.copyfile(extract / "env", out / "env.restored")
