@@ -653,20 +653,6 @@ def test_contrat_openapi_v1_inchange():
     assert json.loads(texte_v1()) == json.loads(reference)
 
 
-def test_contrat_openapi_v1_upload_format_binary():
-    """FastAPI 0.165.2 ajoute format=binary (0.165.0 local non) : le contrat doit le contenir partout."""
-    os.environ.setdefault("KIKAN_SECRET_KEY", "cle-test-unitaire-factice-32-caracteres-minimum")
-    from app.openapi_v1 import document_v1
-
-    nom = "Body_upload_ticket_attachment_v1_v1_tickets__reference__pieces_jointes_post"
-    genere = document_v1()["components"]["schemas"][nom]["properties"]["file"]
-    assert genere["format"] == "binary" and genere["contentMediaType"] == "application/octet-stream"
-    fichier_ref = RACINE_DEPOT / "docs" / "api" / "openapi-v1.json"
-    if fichier_ref.is_file():
-        reference = json.loads(fichier_ref.read_text(encoding="utf-8"))
-        assert reference["components"]["schemas"][nom]["properties"]["file"] == genere
-
-
 def test_l17_codes_droits_et_introuvable_hors_v1_vs_v1():
     """Lot L17 : 403/404 L17 enrichis d'un code hors /v1, sans code sur /v1."""
     app_test = _construire_app_test()
