@@ -37,6 +37,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -51,6 +52,9 @@ KIKAN_UID = 10001
 # un autre nom) : tout fichier du dossier certs qui contient une cle privee non chiffree n'est jamais archive ni inscrit au manifeste,
 # et jamais reinstalle a la restauration ; la sauvegarde ne le supprime pas (volume en lecture seule).
 LEGACY_KEY = "kikan-key.pem"
+SEAL_CERT_FILES = ("kikan-cert.pem", "kikan-chain.pem")
+SEAL_CERT_COPY_MODE = 0o640
+MAX_CERT_BACKUPS = 3
 WARNING_LEGACY_KEY = "cle_en_clair"
 _BEGIN = b"-----" + b"BEGIN "  # morceaux separes : le fichier lui-meme ne doit pas ressembler a une cle (tests/hygiene_check.py)
 PLAIN_KEY_MARKERS = tuple(_BEGIN + kind + b"PRIVATE KEY-----" for kind in (b"", b"RSA ", b"EC ", b"DSA ", b"OPENSSH "))  # ENCRYPTED : chiffree, gardee
@@ -474,6 +478,186 @@ def dir_has_files(path: Path) -> bool:
     return path.is_dir() and any(path.iterdir())
 
 
+def _horodatage_sauvegarde_cert(certs_dir: Path, nom: str, stamp: str) -> Path:
+    """Chemin horodate libre dans certs_dir pour conserver un fichier avant restauration."""
+    candidat = certs_dir / f"{nom}.avant-restauration-{stamp}"
+    n = 1
+    while os.path.lexists(candidat):
+        candidat = certs_dir / f"{nom}.avant-restauration-{stamp}-{n}"
+        n += 1
+    return candidat
+
+
+def _lire_fichier_regulier(path: Path, certs_target: Path, nom: str) -> bytes:
+    """Lit un fichier regulier sans suivre aucun lien symbolique (refuse lien mort, lien actif ou dossier)."""
+    try:
+        st = os.lstat(path)
+    except OSError as exc:
+        raise BackupError(
+            f"Restauration refusee : impossible d'inspecter {nom} dans {certs_target} ({exc}). "
+            "Rien n'a ete modifie."
+        ) from exc
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        raise BackupError(
+            f"Restauration refusee : {nom} dans {certs_target} n'est pas un fichier regulier "
+            "(lien symbolique ou dossier refuse). Rien n'a ete modifie."
+        )
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise BackupError(
+            f"Restauration refusee : impossible d'ouvrir {nom} dans {certs_target} ({exc}). "
+            "Rien n'a ete modifie."
+        ) from exc
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode):
+            raise BackupError(
+                f"Restauration refusee : {nom} dans {certs_target} n'est pas un fichier regulier. "
+                "Rien n'a ete modifie."
+            )
+        chunks = []
+        while True:
+            bloc = os.read(fd, 65536)
+            if not bloc:
+                break
+            chunks.append(bloc)
+        return b"".join(chunks)
+    except OSError as exc:
+        raise BackupError(
+            f"Restauration refusee : impossible de lire {nom} dans {certs_target} ({exc}). "
+            "Rien n'a ete modifie."
+        ) from exc
+    finally:
+        os.close(fd)
+
+
+def _ecrire_copie_exclusive(dst: Path, data: bytes, created: list[Path]) -> None:
+    """Cree dst en exclusivite sans suivre de lien, ecrit data et applique 0o640 + chown sur le fd ouvert."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(dst, flags, SEAL_CERT_COPY_MODE)
+    created.append(dst)
+    try:
+        view = memoryview(data)
+        written = 0
+        while written < len(view):
+            written += os.write(fd, view[written:])
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, SEAL_CERT_COPY_MODE)
+        if hasattr(os, "fchown"):
+            os.fchown(fd, KIKAN_UID, KIKAN_UID)
+    finally:
+        os.close(fd)
+
+
+def _cle_tri_copie_cert(nom: str, path: Path) -> tuple[str, int, str]:
+    prefix = f"{nom}.avant-restauration-"
+    suffix = path.name[len(prefix):]
+    m = re.match(r"^(\d{8}-\d{6})(?:-(\d+))?$", suffix)
+    if m:
+        return (m.group(1), int(m.group(2) or 0), path.name)
+    return ("", 0, path.name)
+
+
+def _elaguer_copies_cert(certs_target: Path, nom: str, protected: set[str] | None = None) -> set[str]:
+    """Conserve au plus MAX_CERT_BACKUPS fichiers reguliers horodates pour `nom`, sans jamais elaguer `protected`."""
+    prefix = f"{nom}.avant-restauration-"
+    protected = protected or set()
+    a_proteger = []
+    autres = []
+    for p in certs_target.iterdir():
+        if not p.name.startswith(prefix):
+            continue
+        try:
+            st = os.lstat(p)
+        except OSError:
+            continue
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            continue
+        if p.name in protected:
+            a_proteger.append(p)
+        else:
+            autres.append(p)
+    autres.sort(key=lambda p: _cle_tri_copie_cert(nom, p))
+    quota_autres = max(0, MAX_CERT_BACKUPS - len(a_proteger))
+    if len(autres) > quota_autres:
+        a_supprimer = autres[:-quota_autres] if quota_autres else autres
+        for old in a_supprimer:
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:
+                pass
+        autres = autres[-quota_autres:] if quota_autres else []
+    return {p.name for p in a_proteger} | {p.name for p in autres}
+
+
+def preserve_current_certs(certs_target: Path, archive_certs: Path) -> tuple[set[str], list[str]]:
+    """Met de cote le certificat de scellement courant (et sa chaine) s'il differe de celui de l'archive.
+
+    Execute avant toute modification de la base ou vidage de /certs : refuse les liens symboliques,
+    cree la copie en exclusivite sans suivre de lien, nettoie les copies partielles en cas d'echec
+    et borne la conservation aux MAX_CERT_BACKUPS plus recentes par fichier.
+    """
+    if not archive_certs.is_dir() or not certs_target.is_dir():
+        return set(), []
+    cur_cert = certs_target / SEAL_CERT_FILES[0]
+    if not os.path.lexists(cur_cert):
+        return set(), []
+
+    cert_data = _lire_fichier_regulier(cur_cert, certs_target, SEAL_CERT_FILES[0])
+    arc_cert = archive_certs / SEAL_CERT_FILES[0]
+    cert_differe = (not arc_cert.is_file()) or (cert_data != arc_cert.read_bytes())
+    if not cert_differe:
+        return set(), []
+
+    a_sauvegarder: list[tuple[str, bytes]] = []
+    for nom in SEAL_CERT_FILES:
+        src = certs_target / nom
+        if not os.path.lexists(src):
+            continue
+        data = _lire_fichier_regulier(src, certs_target, nom)
+        arc = archive_certs / nom
+        if nom != SEAL_CERT_FILES[0] and arc.is_file() and data == arc.read_bytes():
+            continue
+        a_sauvegarder.append((nom, data))
+
+    stamp = now_utc().strftime("%Y%m%d-%H%M%S")
+    created: list[Path] = []
+    for nom, data in a_sauvegarder:
+        try:
+            dst = _horodatage_sauvegarde_cert(certs_target, nom, stamp)
+            _ecrire_copie_exclusive(dst, data, created)
+        except OSError as exc:
+            non_supprimes: list[str] = []
+            for p in created:
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    non_supprimes.append(p.name)
+            detail_restant = (
+                f" Fichier(s) partiel(s) non supprime(s) dans {certs_target} a retirer manuellement : "
+                f"{', '.join(non_supprimes)}."
+                if non_supprimes else " Rien n'a ete modifie."
+            )
+            raise BackupError(
+                f"Restauration refusee : impossible de conserver {nom} dans {certs_target} ({exc}).{detail_restant}"
+            ) from exc
+
+    saved_names = [p.name for p in created]
+    saved_set = set(saved_names)
+    kept: set[str] = set()
+    for nom in SEAL_CERT_FILES:
+        kept |= _elaguer_copies_cert(certs_target, nom, saved_set)
+    warning = (
+        f"AVERTISSEMENT : le certificat de scellement courant differe de celui de l'archive et a ete conserve "
+        f"dans {certs_target} ({', '.join(saved_names)}) avant remplacement (au plus {MAX_CERT_BACKUPS} copies "
+        "conservees par fichier). Si le certificat a ete renouvele apres l'archive, remettez cette copie en place "
+        "avant tout scellement."
+    )
+    return kept, [warning]
+
+
 def cmd_restore(args) -> int:
     try:
         archive = Path(args.archive)
@@ -529,6 +713,10 @@ def cmd_restore(args) -> int:
                                   "restauration effacerait sans copie. Chiffrez-la avec 'python -m app.cle_scellement chiffrer' ou deplacez-la "
                                   "hors du dossier, puis relancez (docs/SAUVEGARDE.md). Rien n'a ete modifie.")
 
+            preserved_certs, cert_warnings = preserve_current_certs(targets["certs"], extract / "certs")
+            for warning in cert_warnings:
+                say(warning)
+
             say("4/5 Restauration de la base...")
             run(pg_args("pg_restore") + ["-d", db_params()["name"], "--clean", "--if-exists", "--no-owner", "--no-privileges",
                                          "--single-transaction", str(extract / "db.dump")], "Restauration de la base", pg_env())
@@ -538,7 +726,10 @@ def cmd_restore(args) -> int:
                 if not src.is_dir():
                     continue
                 target.mkdir(parents=True, exist_ok=True)
+                keep = preserved_certs if arc == "certs" else set()
                 for child in list(target.iterdir()):
+                    if arc == "certs" and child.name in keep and not child.is_symlink():
+                        continue
                     shutil.rmtree(child) if child.is_dir() else child.unlink()
                 shutil.copytree(src, target, dirs_exist_ok=True)
                 if arc in ("archive", "certs"):  # appartiennent a l'utilisateur de l'API
