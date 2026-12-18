@@ -98,6 +98,24 @@ def lire_journal(session: Session, *, actor: str | None, action: str | None, con
     return total, session.exec(stmt).all()
 
 
+def lire_journal_apres(session: Session, *, apres_seq: int, action: str | None, confirmees: bool,
+                       limit: int) -> tuple[int, list[AuditLog], bool]:
+    """Lecture incrementale pour la collecte par un SIEM : entrees de rang de chaine > `apres_seq`, par rang croissant.
+
+    Rend le nombre d'entrees restantes, au plus `limit` entrees et `a_suite` (vrai s'il en reste apres la page). Le rang
+    est contigu et visible dans l'ordre de validation (verrou de rang 8 tenu jusqu'au commit) : le dernier rang rendu
+    suffit a reprendre sans trou ni doublon. Les lignes d'avant la chaine (sans rang) ne sont pas servies."""
+    conditions = [col(AuditLog.chaine_seq) > apres_seq]
+    if action:
+        conditions.append(col(AuditLog.action).like(f"{echapper_like(action)}%", escape="!"))
+    if confirmees:
+        conditions.append(col(AuditLog.confirme_par).is_not(None))
+    total = count(session, AuditLog, *conditions)
+    stmt = select(AuditLog).where(*conditions).order_by(col(AuditLog.chaine_seq).asc()).limit(limit + 1)
+    lignes = session.exec(stmt).all()
+    return total, lignes[:limit], len(lignes) > limit
+
+
 @router.get("", response_model=list[AuditLog])
 def list_audit(
     response: Response,

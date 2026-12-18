@@ -40,7 +40,8 @@ PSEUDONYME_DEMANDEUR_MASQUE = "demandeur"
 _RE_PSEUDONYME_DEMANDEUR = re.compile(r"(?<![A-Za-z0-9_:])dem-[A-Za-z0-9_-]+", re.IGNORECASE)
 
 # Journal : ni detail (texte libre, compte delegant) ni adresse IP, qui restent a l'ecran Journal.
-CHAMPS_JOURNAL = ("id", "ts", "actor", "action", "target", "status", "confirme_par")
+# Le rang et l'empreinte de chaine (HMAC, non reversible) servent a la lecture incrementale et a la verification.
+CHAMPS_JOURNAL = ("id", "ts", "actor", "action", "target", "status", "confirme_par", "chaine_seq", "chaine_empreinte")
 # Revue : sans le compte qui l'a lancee ou cloturee.
 COMPTES_REVUE = ("cree_par", "cloture_par")
 # Ligne de revue : sans precision ni commentaire (texte libre) ni compte du reviseur.

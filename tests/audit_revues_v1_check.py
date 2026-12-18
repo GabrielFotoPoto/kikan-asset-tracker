@@ -157,6 +157,7 @@ def routes(ids):
     lignes = f"/v1/revues/{ids['revue']}/lignes/recherche"
     return {
         ("GET", "/v1/audit?action=api_&limit=5"): ("audit_lecture", True),
+        ("GET", "/v1/audit?apres_seq=0&limit=1"): ("audit_lecture", True),
         ("GET", "/v1/revues"): ("revues_lecture", False),
         ("GET", f"/v1/revues/{ids['revue']}"): ("revues_lecture", False),
         ("POST", lignes): ("revues_lecture", False),
@@ -221,6 +222,66 @@ def verifier_contenus(ids, r):
     verifier("periode propre de l'application", appli["periode_mois"] == 3 and appli["application_id"] == ids["application"])
     periodique = r["lecture", "/v1/revues/periodique"]
     verifier("situation periodique lisible par le role lecture", "echeance" in periodique and "applications" in periodique)
+
+
+def verifier_curseur(profil_global):
+    """Lecture incrementale GET /v1/audit?apres_seq=N : ordre croissant par rang, pages sans trou ni doublon, 422, minimisation."""
+    prefixe = "zzcur_" + MARQUEUR.lower() + "_"
+    for nom, acteur, cible in (("un", "dem-701", "dem-701"), ("deux", "admin", "dem-702"), ("trois", "zzzz_operateur", None),
+                               ("quatre", "dem-703", "TKT-2026-0002"), ("cinq", "admin", None)):
+        ecrire_audit(acteur, prefixe + nom, target=cible, status=200, detail="detail fictif ZZ")
+
+    def page(apres, limite):
+        return appel("GET", f"/v1/audit?action={prefixe}&apres_seq={apres}&limit={limite}", **profil_global)
+
+    statut, p1 = page(0, 2)
+    entrees = p1.get("entrees", []) if statut == 200 else []
+    rangs = [e.get("chaine_seq") for e in entrees]
+    verifier("curseur : premiere page de 2 entrees par rang croissant, avec a_suite et dernier_seq",
+             statut == 200 and len(entrees) == 2 and rangs == sorted(rangs) and all(isinstance(r, int) for r in rangs)
+             and p1.get("a_suite") is True and p1.get("dernier_seq") == rangs[-1] and p1.get("total") == 5
+             and [e["action"].removeprefix(prefixe) for e in entrees] == ["un", "deux"])
+    verifier("curseur : chaque entree porte chaine_seq et une chaine_empreinte hexadecimale de 64 caracteres",
+             all(len(e.get("chaine_empreinte") or "") == 64 and all(c in "0123456789abcdef" for c in e["chaine_empreinte"])
+                 for e in entrees))
+    vus, curseur, tours = [], 0, 0
+    while tours < 10:
+        statut, corps = page(curseur, 2)
+        if statut != 200:
+            break
+        vus += [e["action"].removeprefix(prefixe) for e in corps["entrees"]]
+        tours += 1
+        if not corps.get("a_suite"):
+            break
+        curseur = corps["dernier_seq"]
+    verifier("curseur : pagination de bout en bout sans trou ni doublon, dans l'ordre d'ecriture",
+             vus == ["un", "deux", "trois", "quatre", "cinq"] and tours == 3)
+    statut, reste = page(rangs[0], 100)
+    verifier("curseur : apres le rang du premier, les 4 suivants en ordre croissant",
+             statut == 200 and [e["action"].removeprefix(prefixe) for e in reste["entrees"]] == ["deux", "trois", "quatre", "cinq"]
+             and reste["a_suite"] is False and reste["total"] == 4)
+    statut, vide = page(rangs[-1] + 1000000, 10)
+    verifier("curseur au-dela de la tete : page vide, pas d'erreur", statut == 200 and vide["entrees"] == []
+             and vide["dernier_seq"] is None and vide["a_suite"] is False)
+    blob = json.dumps(reste, ensure_ascii=False).lower()
+    verifier("curseur : aucun IP, detail ni pseudonyme dem-* en clair (minimisation inchangee)",
+             "dem-" not in blob and "detail fictif" not in blob
+             and all(not {"ip", "detail", "chaine_precedent"} & e.keys() for e in reste["entrees"])
+             and any(e["actor"] == "demandeur" for e in p1["entrees"]))
+    for valeur in ("-1", "abc", "9223372036854775808", "1.5"):
+        statut, corps = appel("GET", f"/v1/audit?apres_seq={valeur}", **profil_global)
+        verifier(f"curseur : apres_seq={valeur} refuse en 422 sans detail interne",
+                 statut == 422 and "Traceback" not in json.dumps(corps) and "sqlalchemy" not in json.dumps(corps).lower())
+    for incompatible in ("tri=id", "sens=asc", "offset=0"):
+        statut, corps = appel("GET", f"/v1/audit?apres_seq=0&{incompatible}", **profil_global)
+        verifier(f"curseur : {incompatible} refuse avec apres_seq (422)", statut == 422 and "incompatible" in json.dumps(corps))
+    statut, ancien = appel("GET", f"/v1/audit?action={prefixe}&limit=50", **profil_global)
+    identifiants = [e["id"] for e in ancien.get("entrees", [])]
+    verifier("sans apres_seq : comportement historique (id decroissant, dernier_seq et a_suite nuls)",
+             statut == 200 and identifiants == sorted(identifiants, reverse=True) and ancien.get("dernier_seq") is None
+             and ancien.get("a_suite") is None and ancien.get("total") == 5)
+    statut, _ = appel("GET", "/v1/audit?apres_seq=0")
+    verifier("curseur sans jeton : 401 comme sans curseur (recu %s)" % statut, statut == 401)
 
 
 def verifier_refus(ids, outil, globale):
@@ -414,6 +475,7 @@ def main():
         verifier_concurrence(profils["global"])
         verifier_portee_limitee(ids, admin)
         verifier_masquage_demandeurs(admin, profils["global"])
+        verifier_curseur(profils["global"])
         verifier_audit(ids, debut)
     finally:
         nettoyage()

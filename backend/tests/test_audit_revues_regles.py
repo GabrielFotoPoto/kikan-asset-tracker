@@ -53,7 +53,7 @@ def test_recherche_des_lignes_est_une_lecture_et_pas_une_ecriture_confirmable():
 
 def test_entree_du_journal_sans_ip_ni_detail():
     ligne = SimpleNamespace(id=1, ts=datetime(2026, 1, 1), actor="api:outil", action="api_x", target=None, status=200,
-                            ip="10.0.0.1", detail="pour fictif, delegation 3", confirme_par=None)
+                            ip="10.0.0.1", detail="pour fictif, delegation 3", confirme_par=None, chaine_seq=7, chaine_empreinte="ab")
     sortie = regles.entree_journal(ligne)
     assert set(sortie) == set(regles.CHAMPS_JOURNAL)
     assert "ip" not in sortie and "detail" not in sortie
@@ -80,9 +80,9 @@ def test_masquer_pseudonyme_demandeur(brut, attendu):
 
 def test_entree_du_journal_masque_pseudonymes_demandeurs_non_correlables():
     l1 = SimpleNamespace(id=10, ts=datetime(2026, 1, 1), actor="dem-202", action="sso_login_ok", target="dem-202",
-                         status=200, ip="10.0.0.1", detail="demandeur", confirme_par=None)
+                         status=200, ip="10.0.0.1", detail="demandeur", confirme_par=None, chaine_seq=1, chaine_empreinte="aa")
     l2 = SimpleNamespace(id=11, ts=datetime(2026, 1, 1), actor="admin", action="portail_compte_cree", target="dem-101",
-                         status=200, ip="10.0.0.1", detail=None, confirme_par="dem-101")
+                         status=200, ip="10.0.0.1", detail=None, confirme_par="dem-101", chaine_seq=2, chaine_empreinte="bb")
     s1 = regles.entree_journal(l1)
     s2 = regles.entree_journal(l2)
     assert s1["actor"] == "demandeur" and s1["target"] == "demandeur"

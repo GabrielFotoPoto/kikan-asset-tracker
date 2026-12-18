@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.45.0"
+API_V1_VERSION = "1.46.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -4038,6 +4038,16 @@ def rechercher_v1(data: lectures.RechercheV1In, auth: ApiAuth = Depends(api_auth
 # (audit_revues_regles). Les routes nominatives sont tracees ; lire le journal d'audit l'est toujours.
 LimiteLecture = Annotated[int, Query(ge=1, le=1000)]
 DecalageLecture = Annotated[int, Query(ge=0, le=2_147_483_647)]
+RangApres = Annotated[int | None, Query(ge=0, le=9_223_372_036_854_775_807,
+                                 description="Lecture incrementale : entrees de rang de chaine superieur, par rang croissant")]
+
+
+def _refuser_parametres_incompatibles_avec_apres_seq(parametres) -> None:
+    """Avec apres_seq l'ordre est toujours croissant par rang : tri, sens et offset sont refuses (422), jamais ignores."""
+    if "apres_seq" in parametres:
+        for nom in ("tri", "sens", "offset"):
+            if nom in parametres:
+                raise HTTPException(422, f"apres_seq est incompatible avec {nom} : l'ordre est croissant par rang de chaine")
 
 
 @router.get("/audit", response_model=revues_api.JournalOut,
@@ -4045,15 +4055,28 @@ DecalageLecture = Annotated[int, Query(ge=0, le=2_147_483_647)]
             description=("Informatique. Sans adresse IP ni detail (texte libre), qui restent a l'ecran Journal ; pas de filtre "
                          "par compte dans l'adresse. Tout pseudonyme de compte demandeur (dem-<id>) est masque en valeur fixe "
                          "non correlable 'demandeur' dans actor, target et lors du tri tri=actor (sans reveler d'ordre "
-                         "relatif). action filtre sur le debut de l'action. Chaque lecture est tracee."),
+                         "relatif). action filtre sur le debut de l'action. Lecture incrementale : avec apres_seq (rang de chaine), "
+                         "les entrees de rang superieur sont rendues par rang croissant (tri, sens et offset sont alors refuses), "
+                         "avec chaine_seq et chaine_empreinte, dernier_seq pour continuer et a_suite ; dedoublonner sur chaine_seq. "
+                         "Chaque lecture est tracee."),
             responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("audit_lecture"))
-def journal_audit_v1(action: str | None = Query(None, max_length=80, description="Debut de l'action, par exemple api_"),
+def journal_audit_v1(request: Request,
+                     action: str | None = Query(None, max_length=80, description="Debut de l'action, par exemple api_"),
                      confirmees: bool = Query(False, description="Seulement les ecritures validees par une personne (0c)"),
                      limit: LimiteLecture = 200, offset: DecalageLecture = 0,
                      tri: Literal["id", "ts", "actor", "action", "status"] = "id", sens: Literal["asc", "desc"] = "desc",
+                     apres_seq: RangApres = None,
                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("audit_lecture")
     _exiger_portee_globale(auth)
+    if apres_seq is not None:
+        _refuser_parametres_incompatibles_avec_apres_seq(request.query_params)
+        total, lignes, a_suite = audit_log.lire_journal_apres(session, apres_seq=apres_seq, action=action,
+                                                              confirmees=confirmees, limit=limit)
+        _auditer_lecture(auth, "api_journal_audit_lu")
+        entrees = [revues_regles.entree_journal(ligne) for ligne in lignes]
+        return {"total": total, "entrees": entrees, "a_suite": a_suite,
+                "dernier_seq": entrees[-1]["chaine_seq"] if entrees else None}
     total, lignes = audit_log.lire_journal(session, actor=None, action=action, confirme_par=None, confirmees=confirmees,
                                            limit=limit, offset=offset, tri=tri, sens=sens, masquer_demandeurs=True)
     _auditer_lecture(auth, "api_journal_audit_lu")
