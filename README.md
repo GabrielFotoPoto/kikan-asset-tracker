@@ -751,7 +751,7 @@ PR, vérification, revues sécurité et RGPD) est dans le projet GitHub
 
 ## Contributions IA
 
-![Claude](https://img.shields.io/badge/Claude-orange) ![Mistral](https://img.shields.io/badge/Mistral-yellow) ![Gemini](https://img.shields.io/badge/Gemini-blue) ![Codex](https://img.shields.io/badge/Codex-green)
+![Claude](https://img.shields.io/badge/Claude-orange) ![Mistral](https://img.shields.io/badge/Mistral-yellow) ![Gemini](https://img.shields.io/badge/Gemini-blue) ![ChatGPT / Codex](https://img.shields.io/badge/ChatGPT%20%2F%20Codex-green) ![Qwen](https://img.shields.io/badge/Qwen-purple) ![MiniMax](https://img.shields.io/badge/MiniMax-pink) ![DeepSeek](https://img.shields.io/badge/DeepSeek-blueviolet)
 
 **Kikan est conçu et dirigé par son auteur.** Conception, architecture, cadrage de chaque lot et de ses critères, choix de sécurité et de RGPD, arbitrages, validation et fusion sont des décisions humaines. L'intelligence artificielle aide à développer, mais le plus important est ce que l'auteur a en tête : c'est lui qui décide de ce qui est construit et pourquoi.
 
@@ -760,9 +760,12 @@ L'auteur pilote pour cela plusieurs modèles, comme une équipe outillée où ch
 | Famille de modèles | Rôle dans le projet |
 |---|---|
 | **Claude** (Anthropic : Opus, Sonnet, Fable) | développement, tests, documentation, relecture |
-| **Mistral** (Vibe) | développement, du 30 novembre au 4 décembre 2026 (bots Mistral retirés le 7 décembre 2026) |
-| **Gemini** (Google) | relectures de code et second avis, que l'auteur examine puis reprend ou écarte (par exemple l'issue n° 70) |
-| **Codex** (OpenAI) | contribution ponctuelle : reprise d'un correctif d'accessibilité PDF |
+| **Mistral** (Vibe) | développement, tests et interface (journal, paramétrage, webhooks, accessibilité), du 30 novembre au 4 décembre 2026 (bots Mistral retirés le 7 décembre 2026) |
+| **Gemini** (Google) | développement, tests et documentation (code des lots, i18n, journal chaîné, guide assistant IA), relectures de code et second avis (Gemini-Neon) que l'auteur examine puis reprend ou écarte (par exemple l'issue n° 70) |
+| **ChatGPT / Codex** | développement, tests et documentation (routes /v1, interface, activité des salariés, PDF accessible), relectures et second avis (ChatGPT-6-2 Sol/Astra, Codex Astra) |
+| **Qwen** (Alibaba) | tests (tests de traduction i18n, PR n° 604) |
+| **MiniMax** | développement, tests et documentation (webhooks : routes et écran, tests unitaires et e2e, exemple n8n ; tests i18n) |
+| **DeepSeek** (4.1 Flash) | développement, tests et documentation (purge du journal d'audit planifiée et état, badges de la section Contributions IA) |
 
 Tout est relu, et les fusions se font sous le contrôle de l'auteur (voir [AGENTS.md](AGENTS.md) et [docs/METHODE-DEV.md](docs/METHODE-DEV.md)). Chaque commit porte une ligne `Co-authored-by:` par IA qui y a contribué, avec le nom exact du modèle ; les adresses sont en liste fermée (Claude `noreply@anthropic.com`, Codex `noreply@openai.com`, Qwen Code `qwen-coder@alibabacloud.com`) ; toute autre IA utilise `<modele>@ia.invalid`, jamais une adresse `users.noreply.github.com`, inventée sur un vrai domaine ou privée. L'auteur du commit reste l'auteur humain. Les commits antérieurs à cette règle peuvent ne pas porter toutes ces mentions.
 
