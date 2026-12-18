@@ -156,8 +156,9 @@ def routes(ids):
     """(methode, chemin, corps) -> (droit, portee globale exigee)."""
     lignes = f"/v1/revues/{ids['revue']}/lignes/recherche"
     return {
-        ("GET", "/v1/audit?action=api_&limit=5"): ("audit_lecture", True),
+        # Le curseur d'abord : les deux chemins partagent la cle /v1/audit des resultats, la lecture historique doit rester la derniere.
         ("GET", "/v1/audit?apres_seq=0&limit=1"): ("audit_lecture", True),
+        ("GET", "/v1/audit?action=api_&limit=5"): ("audit_lecture", True),
         ("GET", "/v1/revues"): ("revues_lecture", False),
         ("GET", f"/v1/revues/{ids['revue']}"): ("revues_lecture", False),
         ("POST", lignes): ("revues_lecture", False),
