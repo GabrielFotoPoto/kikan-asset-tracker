@@ -5,6 +5,10 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Ajouté
+- **Lecture incrémentale du journal d'audit pour la collecte par un SIEM (contrat `/v1` 1.46.0, T2)** : `GET /v1/audit?apres_seq=N` rend les entrées de rang de chaîne supérieur à N, par rang croissant, chacune avec `chaine_seq` et `chaine_empreinte` (HMAC-SHA-256, non réversible) ; `dernier_seq` donne le rang à redonner pour continuer et `a_suite` dit s'il en reste, sans trou ni doublon entre deux pages (le rang est contigu et visible dans l'ordre de validation, verrou de rang 8). Un collecteur comme Ganken peut ainsi rattraper ce que le flux syslog a manqué et dédoublonner sur le rang. `apres_seq` va de 0 à 9223372036854775807 (422 sinon) ; `tri`, `sens` et `offset` sont refusés avec lui (422) ; sans `apres_seq` le comportement et l'ordre actuels sont inchangés (les entrées portent seulement les deux champs en plus). Même droit `audit_lecture`, même portée globale, même minimisation DPO : toujours ni IP, ni `detail`, ni pseudonyme `dem-<id>` en clair. Les lignes d'avant l'activation de la chaîne (sans rang) ne sont pas servies. Limite connue : la lecture est elle-même tracée, chaque appel ajoute donc une entrée que le suivant lira. Aucune nouvelle dépendance ni donnée stockée.
+  - **RGPD (5 questions)** : 1. *Quelle donnée* : aucune donnée nouvelle ; le rang et l'empreinte de chaîne, déjà exportés en syslog, sans donnée personnelle (l'empreinte est un HMAC non réversible). 2. *Pourquoi* : permettre au SIEM de rattraper les événements manqués par le flux syslog. 3. *Qui la voit* : le rôle `informatique` (jeton `audit_lecture`, portée globale), comme aujourd'hui. 4. *Combien de temps* : rien n'est conservé en plus ; l'entrée d'audit de la lecture suit la conservation du journal. 5. *Comment l'effacer* : purge du journal d'audit existante (page RGPD).
+
 ## [0.19.0] - 2026-12-18
 
 Version mineure : export SIEM syslog rejouable, purge du journal d'audit (garde du curseur syslog, lots, planification nocturne, etat visible) et documentation des contributions IA. Contrat OpenAPI v1 en 1.45.0 (ajouts compatibles). Aucune action prealable.

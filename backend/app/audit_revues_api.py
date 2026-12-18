@@ -34,11 +34,17 @@ class EntreeJournalOut(BaseModel):
     target: str | None = Field(description="Cible technique ; tout pseudonyme dem-<id> de compte demandeur est masque en 'demandeur'")
     status: int | None
     confirme_par: str | None
+    chaine_seq: int | None = Field(description="Rang de l'entree dans la chaine ; absent (null) avant l'activation de la chaine")
+    chaine_empreinte: str | None = Field(description="Empreinte HMAC-SHA-256 de l'entree dans la chaine (non reversible)")
 
 
 class JournalOut(BaseModel):
-    total: int
+    total: int = Field(description="Nombre d'entrees correspondant a la requete (avec apres_seq : entrees restantes apres ce rang)")
     entrees: list[EntreeJournalOut]
+    dernier_seq: int | None = Field(None, description="Avec apres_seq : rang de la derniere entree rendue, a redonner dans "
+                                                     "apres_seq pour continuer ; null sans apres_seq ou si la page est vide")
+    a_suite: bool | None = Field(None, description="Avec apres_seq : vrai s'il reste des entrees apres cette page ; "
+                                                   "null sans apres_seq")
 
 
 class EtatSiemOut(BaseModel):
