@@ -751,6 +751,8 @@ PR, vérification, revues sécurité et RGPD) est dans le projet GitHub
 
 ## Contributions IA
 
+![Claude](https://img.shields.io/badge/Claude-orange) ![Mistral](https://img.shields.io/badge/Mistral-yellow) ![Gemini](https://img.shields.io/badge/Gemini-blue) ![Codex](https://img.shields.io/badge/Codex-green)
+
 **Kikan est conçu et dirigé par son auteur.** Conception, architecture, cadrage de chaque lot et de ses critères, choix de sécurité et de RGPD, arbitrages, validation et fusion sont des décisions humaines. L'intelligence artificielle aide à développer, mais le plus important est ce que l'auteur a en tête : c'est lui qui décide de ce qui est construit et pourquoi.
 
 L'auteur pilote pour cela plusieurs modèles, comme une équipe outillée où chacun a un rôle :
