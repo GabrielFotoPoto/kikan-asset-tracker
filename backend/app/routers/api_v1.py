@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.46.0"
+API_V1_VERSION = "1.46.1"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -4058,6 +4058,8 @@ def _refuser_parametres_incompatibles_avec_apres_seq(parametres) -> None:
                          "relatif). action filtre sur le debut de l'action. Lecture incrementale : avec apres_seq (rang de chaine), "
                          "les entrees de rang superieur sont rendues par rang croissant (tri, sens et offset sont alors refuses), "
                          "avec chaine_seq et chaine_empreinte, dernier_seq pour continuer et a_suite ; dedoublonner sur chaine_seq. "
+                         "Sans filtre action, la premiere entree rendue doit avoir le rang apres_seq + 1 : un rang superieur "
+                         "signale un trou (purge RGPD du journal ou perte), que le collecteur doit signaler. "
                          "Chaque lecture est tracee."),
             responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("audit_lecture"))
 def journal_audit_v1(request: Request,

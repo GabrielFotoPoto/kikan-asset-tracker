@@ -102,9 +102,10 @@ def lire_journal_apres(session: Session, *, apres_seq: int, action: str | None, 
                        limit: int) -> tuple[int, list[AuditLog], bool]:
     """Lecture incrementale pour la collecte par un SIEM : entrees de rang de chaine > `apres_seq`, par rang croissant.
 
-    Rend le nombre d'entrees restantes, au plus `limit` entrees et `a_suite` (vrai s'il en reste apres la page). Le rang
-    est contigu et visible dans l'ordre de validation (verrou de rang 8 tenu jusqu'au commit) : le dernier rang rendu
-    suffit a reprendre sans trou ni doublon. Les lignes d'avant la chaine (sans rang) ne sont pas servies."""
+    Rend le nombre d'entrees restantes, au plus `limit` entrees et `a_suite` (vrai s'il en reste apres la page). Les lignes
+    d'avant la chaine (sans rang) ne sont pas servies. Sans filtre `action`, la premiere entree rendue doit avoir le rang
+    `apres_seq + 1` : un rang superieur signale un trou (purge RGPD du journal ou perte), que le collecteur doit signaler.
+    La continuite a l'ecriture (verrou de rang 8 tenu jusqu'au commit) empeche les doublons, pas les trous de purge."""
     conditions = [col(AuditLog.chaine_seq) > apres_seq]
     if action:
         conditions.append(col(AuditLog.action).like(f"{echapper_like(action)}%", escape="!"))
