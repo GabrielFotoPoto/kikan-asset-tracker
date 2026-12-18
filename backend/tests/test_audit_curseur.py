@@ -17,6 +17,7 @@
 
 """Lecture incrementale de GET /v1/audit par rang de chaine (apres_seq) pour la collecte par un SIEM."""
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -177,3 +178,35 @@ def test_entree_du_journal_sans_rang_ni_empreinte_reste_valide():
     ligne = SimpleNamespace(id=1, ts=datetime(2026, 1, 1), actor="api:outil", action="api_x", target=None, status=200,
                             confirme_par=None, chaine_seq=None, chaine_empreinte=None)
     assert regles.entree_journal(ligne)["chaine_seq"] is None
+
+
+def test_doc_signale_le_trou_de_purge_et_le_rang_attendu():
+    doc = audit_log.lire_journal_apres.__doc__ or ""
+    assert "apres_seq + 1" in doc and "trou" in doc.lower() and "purge" in doc.lower()
+    assert "sans trou ni doublon" not in doc.lower()
+    route = next(r for r in api_v1.router.routes if getattr(r, "path", None) == "/v1/audit")
+    description = route.description or ""
+    assert "apres_seq + 1" in description and "trou" in description.lower() and "purge" in description.lower()
+    racine = Path(__file__).resolve().parents[2]
+    api_md = racine / "docs" / "API.md"
+    if api_md.is_file():
+        texte = api_md.read_text(encoding="utf-8")
+        assert "apres_seq + 1" in texte and "trou" in texte.lower() and "purge RGPD" in texte
+    changelog = racine / "CHANGELOG.md"
+    if changelog.is_file():
+        texte = changelog.read_text(encoding="utf-8")
+        assert "sans trou ni doublon entre deux pages" not in texte
+        assert "apres_seq + 1" in texte
+
+
+def test_trou_de_purge_est_visible_par_le_saut_de_rang():
+    with _session() as s:
+        s.add(AuditLog(actor="a", action="avant", chaine_seq=1, chaine_empreinte="1" * 64))
+        s.add(AuditLog(actor="a", action="apres_purge", chaine_seq=3, chaine_empreinte="3" * 64))
+        s.commit()
+        _, lignes, _ = _apres(s, 1)
+    assert [ligne.chaine_seq for ligne in lignes] == [3]
+
+
+def test_contrat_total_reste_entier_non_nullable():
+    assert api_v1.revues_api.JournalOut.model_fields["total"].annotation is int

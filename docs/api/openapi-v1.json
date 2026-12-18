@@ -14574,7 +14574,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.46.0"
+    "version": "1.46.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -16364,7 +16364,7 @@
     },
     "/v1/audit": {
       "get": {
-        "description": "Informatique. Sans adresse IP ni detail (texte libre), qui restent a l'ecran Journal ; pas de filtre par compte dans l'adresse. Tout pseudonyme de compte demandeur (dem-<id>) est masque en valeur fixe non correlable 'demandeur' dans actor, target et lors du tri tri=actor (sans reveler d'ordre relatif). action filtre sur le debut de l'action. Lecture incrementale : avec apres_seq (rang de chaine), les entrees de rang superieur sont rendues par rang croissant (tri, sens et offset sont alors refuses), avec chaine_seq et chaine_empreinte, dernier_seq pour continuer et a_suite ; dedoublonner sur chaine_seq. Chaque lecture est tracee.",
+        "description": "Informatique. Sans adresse IP ni detail (texte libre), qui restent a l'ecran Journal ; pas de filtre par compte dans l'adresse. Tout pseudonyme de compte demandeur (dem-<id>) est masque en valeur fixe non correlable 'demandeur' dans actor, target et lors du tri tri=actor (sans reveler d'ordre relatif). action filtre sur le debut de l'action. Lecture incrementale : avec apres_seq (rang de chaine), les entrees de rang superieur sont rendues par rang croissant (tri, sens et offset sont alors refuses), avec chaine_seq et chaine_empreinte, dernier_seq pour continuer et a_suite ; dedoublonner sur chaine_seq. Sans filtre action, la premiere entree rendue doit avoir le rang apres_seq + 1 : un rang superieur signale un trou (purge RGPD du journal ou perte), que le collecteur doit signaler. Chaque lecture est tracee.",
         "operationId": "journal_audit_v1_v1_audit_get",
         "parameters": [
           {

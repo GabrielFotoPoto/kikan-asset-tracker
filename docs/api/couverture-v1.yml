@@ -592,7 +592,7 @@ routes:
     note: "Droit jetons_action, jeton assistant delegue par l'informatique de portee globale, confirmation prouvee (0c) ; revocation definitive ; jamais le jeton appelant (sa revocation terminerait la delegation qui porte la confirmation) (1e, partie 2)."
   "GET /audit":
     v1: "GET /v1/audit"
-    note: "Droit audit_lecture, portee globale, lecture tracee ; sans IP ni detail, sans filtre par compte dans l'adresse (1f) ; lecture incrementale par rang de chaine (apres_seq, contrat 1.46.0), meme droit et meme minimisation."
+    note: "Droit audit_lecture, portee globale, lecture tracee ; sans IP ni detail, sans filtre par compte dans l'adresse (1f) ; lecture incrementale par rang de chaine (apres_seq, contrat 1.46.1), meme droit et meme minimisation."
   "GET /audit/integrite":
     v1: "GET /v1/audit/integrite"
     note: "Droit audit_lecture, portee globale, lecture tracee ; etat de la chaine HMAC-SHA-256, ancres de purge et compteurs SIEM sans donnee personnelle (#164)."
