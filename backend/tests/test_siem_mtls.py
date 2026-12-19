@@ -834,7 +834,10 @@ def test_config_siem_repr_masque_chemins_certificat_et_cle(monkeypatch):
 
 
 def test_compose_garde_export_siem_desactive_sans_secret_client_obligatoire():
-    compose = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
+    chemin = Path(__file__).resolve().parents[2] / "docker-compose.yml"
+    if not chemin.is_file():
+        pytest.skip("docker-compose.yml hors du conteneur backend")
+    compose = chemin.read_text(encoding="utf-8")
     assert "KIKAN_SIEM_ACTIF: ${KIKAN_SIEM_ACTIF:-false}" in compose
     assert "KIKAN_SIEM_CERT_CLIENT: ${KIKAN_SIEM_CERT_CLIENT:-}" in compose
     assert "KIKAN_SIEM_CLE_CLIENT: ${KIKAN_SIEM_CLE_CLIENT:-}" in compose
