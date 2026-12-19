@@ -833,12 +833,10 @@ def test_config_siem_repr_masque_chemins_certificat_et_cle(monkeypatch):
     assert "cert_client" not in texte_env and "cle_client" not in texte_env
 
 
-def test_compose_monte_secrets_client_siem_et_export_desactive_par_defaut():
+def test_compose_garde_export_siem_desactive_sans_secret_client_obligatoire():
     compose = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
     assert "KIKAN_SIEM_ACTIF: ${KIKAN_SIEM_ACTIF:-false}" in compose
-    assert "KIKAN_SIEM_CERT_CLIENT: ${KIKAN_SIEM_CERT_CLIENT:-/run/secrets/kikan-siem-client.pem}" in compose
-    assert "KIKAN_SIEM_CLE_CLIENT: ${KIKAN_SIEM_CLE_CLIENT:-/run/secrets/kikan-siem-client.key}" in compose
-    assert "target: kikan-siem-client.pem" in compose
-    assert "target: kikan-siem-client.key" in compose
-    assert "file: ${KIKAN_SIEM_CERT_HOST_FILE:-./secrets/kikan-siem-client.pem}" in compose
-    assert "file: ${KIKAN_SIEM_CLE_HOST_FILE:-./secrets/kikan-siem-client.key}" in compose
+    assert "KIKAN_SIEM_CERT_CLIENT: ${KIKAN_SIEM_CERT_CLIENT:-}" in compose
+    assert "KIKAN_SIEM_CLE_CLIENT: ${KIKAN_SIEM_CLE_CLIENT:-}" in compose
+    assert "kikan-siem-client" not in compose
+    assert "kikan_siem_client" not in compose

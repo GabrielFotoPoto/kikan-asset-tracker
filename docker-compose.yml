@@ -83,8 +83,8 @@ services:
       KIKAN_SIEM_PORT: ${KIKAN_SIEM_PORT:-}
       KIKAN_SIEM_PROTOCOLE: ${KIKAN_SIEM_PROTOCOLE:-tls}
       KIKAN_SIEM_CA_BUNDLE: ${KIKAN_SIEM_CA_BUNDLE:-}
-      KIKAN_SIEM_CERT_CLIENT: ${KIKAN_SIEM_CERT_CLIENT:-/run/secrets/kikan-siem-client.pem}
-      KIKAN_SIEM_CLE_CLIENT: ${KIKAN_SIEM_CLE_CLIENT:-/run/secrets/kikan-siem-client.key}
+      KIKAN_SIEM_CERT_CLIENT: ${KIKAN_SIEM_CERT_CLIENT:-}
+      KIKAN_SIEM_CLE_CLIENT: ${KIKAN_SIEM_CLE_CLIENT:-}
       KIKAN_SIEM_MTLS_OBLIGATOIRE: ${KIKAN_SIEM_MTLS_OBLIGATOIRE:-false}
       KIKAN_SIEM_NOM_SERVEUR: ${KIKAN_SIEM_NOM_SERVEUR:-}
       KIKAN_SIEM_FENETRE_ALERTE_MS: ${KIKAN_SIEM_FENETRE_ALERTE_MS:-50}
@@ -225,10 +225,6 @@ services:
         target: kikan-sign-key.pem
       - source: kikan_sign_passphrase
         target: kikan-sign-key-passphrase
-      - source: kikan_siem_client_cert
-        target: kikan-siem-client.pem
-      - source: kikan_siem_client_key
-        target: kikan-siem-client.key
     read_only: true
     tmpfs:
       - /tmp
@@ -374,10 +370,6 @@ secrets:
     file: ${KIKAN_SIGN_KEY_HOST_FILE:-./secrets/kikan-sign-key.pem}
   kikan_sign_passphrase:
     file: ${KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE:-./secrets/kikan-sign-key-passphrase}
-  kikan_siem_client_cert:
-    file: ${KIKAN_SIEM_CERT_HOST_FILE:-./secrets/kikan-siem-client.pem}
-  kikan_siem_client_key:
-    file: ${KIKAN_SIEM_CLE_HOST_FILE:-./secrets/kikan-siem-client.key}
 
 volumes:
   kikan_backupstatus:
