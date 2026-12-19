@@ -32,8 +32,8 @@ n'avance le curseur qu'apres un envoi reussi (au moins une fois, doublons bornes
 lot apres une panne). Une panne ou une lenteur du SIEM ne bloque ni ne fait echouer
 l'ecriture du journal ni les requetes HTTP. UDP ne garantit pas la livraison.
 """
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 import logging
 import os
 import socket
@@ -103,6 +103,12 @@ class ConfigSiem:
     queue_max: int = 1000  # nom historique (KIKAN_SIEM_QUEUE_MAX) : plafond de debit, trames par seconde
     app_name: str = "kikan"
     hostname: str = "-"
+    cert_client: str = field(default="", repr=False)
+    cle_client: str = field(default="", repr=False)
+    mtls_obligatoire: bool = False
+    nom_serveur: str = ""
+    fenetre_alerte_ms: int = 50
+    contexte_tls: ssl.SSLContext | None = field(default=None, repr=False, compare=False)
 
 
 def _nettoyer_printusascii(valeur: str | None, max_len: int, defaut: str = "-") -> str:
@@ -138,10 +144,82 @@ def entier_borne_env(nom: str, defaut: int, mini: int, maxi: int) -> int:
     return max(mini, min(maxi, val))
 
 
+def demande_actif() -> bool:
+    """L'export est demande actif, independamment de la validite de sa configuration."""
+    return (os.environ.get("KIKAN_SIEM_ACTIF") or "").strip().lower() in ("1", "true", "oui", "yes")
+
+
+class _FermeturePrematuree(Exception):
+    """Connexion TLS fermee avant la fin de la fenetre d'alerte, sans alerte."""
+
+
+def _certificat_client_valide(cfg: ConfigSiem) -> bool | None:
+    """Validite du certificat client local, pour distinguer un refus pour expiration d'un autre refus."""
+    if not cfg.cert_client:
+        return None
+    try:
+        from cryptography import x509
+        with open(cfg.cert_client, "rb") as fichier:
+            cert = x509.load_pem_x509_certificate(fichier.read())
+        maintenant = datetime.now(timezone.utc)
+        debut = getattr(cert, "not_valid_before_utc", None) or cert.not_valid_before.replace(tzinfo=timezone.utc)
+        fin = getattr(cert, "not_valid_after_utc", None) or cert.not_valid_after.replace(tzinfo=timezone.utc)
+        return debut <= maintenant <= fin
+    except Exception:  # noqa: BLE001 (classification seulement, aucun secret journalise)
+        return None
+
+
+def classer_erreur(exc: BaseException, cfg: ConfigSiem | None = None) -> str:
+    """Categorie non sensible d'une erreur SIEM (jamais de contenu de cle ni de chemin)."""
+    if isinstance(exc, _FermeturePrematuree):
+        return "fermeture_prematuree"
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        code = getattr(exc, "verify_code", None)
+        message = f"{getattr(exc, 'verify_message', '') or ''} {exc}".lower()
+        if code in (9, 10) or "expired" in message or "not yet valid" in message:
+            return "certificat_serveur_expire"
+        if code in (62, 64) or "hostname mismatch" in message or "ip address mismatch" in message:
+            return "nom_serveur_invalide"
+        return "ac_inconnue"
+    if isinstance(exc, ssl.SSLError):
+        raison = str(getattr(exc, "reason", "") or "").upper()
+        if isinstance(exc, ssl.SSLEOFError) or "UNEXPECTED_EOF" in raison:
+            return "fermeture_prematuree"
+        if "KEY_VALUES_MISMATCH" in raison:
+            return "cle_non_appariee"
+        if "CERTIFICATE_EXPIRED" in raison or "CERTIFICATE_NOT_YET_VALID" in raison:
+            return "certificat_client_expire"
+        if any(
+            marque in raison
+            for marque in (
+                "BAD_CERTIFICATE", "CERTIFICATE_REQUIRED", "CERTIFICATE_UNKNOWN",
+                "UNKNOWN_CA", "UNSUPPORTED_CERTIFICATE",
+            )
+        ):
+            if cfg is not None and _certificat_client_valide(cfg) is False:
+                return "certificat_client_expire"
+            return "certificat_refuse"
+        if "CERTIFICATE_VERIFY_FAILED" in raison:
+            return "ac_inconnue"
+        return "autre"
+    if isinstance(exc, (FileNotFoundError, PermissionError)):
+        return "certificat_absent"
+    if isinstance(exc, (ConnectionError, TimeoutError, socket.timeout, OSError)):
+        return "reseau"
+    return "autre"
+
+
+def _construire_contexte_tls(cfg: ConfigSiem) -> ssl.SSLContext:
+    ctx = ssl.create_default_context(cafile=cfg.ca_bundle or None)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    if cfg.cert_client or cfg.cle_client:
+        ctx.load_cert_chain(certfile=cfg.cert_client, keyfile=cfg.cle_client)
+    return ctx
+
+
 def charger_config() -> ConfigSiem:
     """Lit la configuration SIEM depuis l'environnement (desactivee par defaut)."""
-    actif_brut = (os.environ.get("KIKAN_SIEM_ACTIF") or "").strip().lower()
-    actif = actif_brut in ("1", "true", "oui", "yes")
+    actif = demande_actif()
     hote = (os.environ.get("KIKAN_SIEM_HOTE") or "").strip()
     proto = (os.environ.get("KIKAN_SIEM_PROTOCOLE") or "tls").strip().lower()
     if proto not in PROTOCOLES_VALIDES:
@@ -152,13 +230,39 @@ def charger_config() -> ConfigSiem:
     timeout_sec = float(entier_borne_env("KIKAN_SIEM_TIMEOUT_SEC", 3, 1, 15))
     queue_max = entier_borne_env("KIKAN_SIEM_QUEUE_MAX", 1000, 10, 10000)
     ca_bundle = (os.environ.get("KIKAN_SIEM_CA_BUNDLE") or "").strip()
+    cert_client = (os.environ.get("KIKAN_SIEM_CERT_CLIENT") or "").strip()
+    cle_client = (os.environ.get("KIKAN_SIEM_CLE_CLIENT") or "").strip()
+    mtls_obligatoire = (os.environ.get("KIKAN_SIEM_MTLS_OBLIGATOIRE") or "").strip().lower() in (
+        "1", "true", "oui", "yes",
+    )
+    nom_serveur = (os.environ.get("KIKAN_SIEM_NOM_SERVEUR") or "").strip()
+    fenetre_alerte_ms = entier_borne_env("KIKAN_SIEM_FENETRE_ALERTE_MS", 50, 10, 1000)
     app_name = _nettoyer_printusascii(os.environ.get("KIKAN_SIEM_APP_NAME"), 48, "kikan")
     hote_local = (os.environ.get("KIKAN_SIEM_HOSTNAME") or "").strip() or socket.gethostname()
     hostname = _nettoyer_printusascii(hote_local, 255, "-")
     if actif and not hote:
         log.warning("KIKAN_SIEM_ACTIF=true mais KIKAN_SIEM_HOTE est vide : export SIEM desactive")
         actif = False
-    return ConfigSiem(
+    if actif and mtls_obligatoire and proto != "tls":
+        log.warning(
+            "Export SIEM : KIKAN_SIEM_MTLS_OBLIGATOIRE exige le protocole tls (protocole=%s) : export desactive",
+            proto,
+        )
+        actif = False
+    if actif and proto == "tls":
+        if bool(cert_client) != bool(cle_client):
+            log.warning(
+                "Export SIEM : KIKAN_SIEM_CERT_CLIENT et KIKAN_SIEM_CLE_CLIENT doivent etre renseignes ensemble : "
+                "export desactive"
+            )
+            actif = False
+        elif mtls_obligatoire and not cert_client:
+            log.warning(
+                "Export SIEM : certificat client absent (KIKAN_SIEM_CERT_CLIENT/KIKAN_SIEM_CLE_CLIENT) alors que "
+                "KIKAN_SIEM_MTLS_OBLIGATOIRE=true : export desactive"
+            )
+            actif = False
+    cfg = ConfigSiem(
         actif=actif,
         hote=hote,
         port=port,
@@ -168,7 +272,20 @@ def charger_config() -> ConfigSiem:
         queue_max=queue_max,
         app_name=app_name,
         hostname=hostname,
+        cert_client=cert_client,
+        cle_client=cle_client,
+        mtls_obligatoire=mtls_obligatoire,
+        nom_serveur=nom_serveur,
+        fenetre_alerte_ms=fenetre_alerte_ms,
     )
+    if actif and proto == "tls":
+        try:
+            contexte = _construire_contexte_tls(cfg)
+        except Exception as exc:  # noqa: BLE001 (refus par defaut, sans secret ni chemin dans le journal)
+            log.warning("Export SIEM : configuration TLS refusee (%s) : export desactive", classer_erreur(exc, cfg))
+            return replace(cfg, actif=False)
+        return replace(cfg, contexte_tls=contexte)
+    return cfg
 
 
 def _moteur_db():
@@ -286,18 +403,42 @@ def envoyer_trame(trame: bytes, cfg: ConfigSiem) -> None:
     sock = netguard.connecter_epingle(cibles, timeout=cfg.timeout_sec)
     try:
         if cfg.protocole == "tls":
-            ctx = ssl.create_default_context(cafile=cfg.ca_bundle or None)
-            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-            tls_sock = ctx.wrap_socket(sock, server_hostname=cfg.hote)
+            ctx = cfg.contexte_tls if cfg.contexte_tls is not None else _construire_contexte_tls(cfg)
+            tls_sock = ctx.wrap_socket(sock, server_hostname=cfg.nom_serveur or cfg.hote)
             try:
                 tls_sock.settimeout(cfg.timeout_sec)
                 tls_sock.sendall(charge)
+                _lire_alerte_bornee(tls_sock, cfg.fenetre_alerte_ms / 1000.0)
             finally:
                 tls_sock.close()
         else:
             sock.sendall(charge)
     finally:
         sock.close()
+
+
+def _lire_alerte_bornee(tls_sock: ssl.SSLSocket, fenetre_sec: float) -> None:
+    """Lit la fenetre d'alerte post-handshake : alerte levee, fermeture prematuree rejetee, silence = envoi."""
+    if fenetre_sec <= 0:
+        return
+    echeance = time.monotonic() + fenetre_sec
+    while True:
+        reste = echeance - time.monotonic()
+        if reste <= 0:
+            return
+        tls_sock.settimeout(reste)
+        try:
+            donnees = tls_sock.recv(1)
+        except TimeoutError:
+            return
+        except ssl.SSLEOFError as exc:
+            raise _FermeturePrematuree() from exc
+        except ssl.SSLError:
+            raise
+        except OSError as exc:
+            raise _FermeturePrematuree() from exc
+        if not donnees:
+            raise _FermeturePrematuree()
 
 
 class _ErreurCurseur(Exception):
@@ -318,6 +459,12 @@ class ExpediteurSiem:
     def __init__(self, cfg: ConfigSiem | None = None):
         self._lock = threading.Lock()
         self._cfg = cfg if cfg is not None else charger_config()
+        if self._cfg.actif and self._cfg.protocole == "tls" and self._cfg.contexte_tls is None:
+            try:
+                self._cfg = replace(self._cfg, contexte_tls=_construire_contexte_tls(self._cfg))
+            except Exception as exc:  # noqa: BLE001 (refus par defaut, sans secret ni chemin dans le journal)
+                log.warning("Export SIEM : configuration TLS refusee (%s) : export desactive", classer_erreur(exc, self._cfg))
+                self._cfg = replace(self._cfg, actif=False)
         self._worker: threading.Thread | None = None
         self._arret = threading.Event()
         self._reveil = threading.Event()
@@ -653,8 +800,10 @@ class ExpediteurSiem:
                     if signaler:
                         self._dernier_log_echec = maintenant
                 if signaler:
-                    log.warning("Export SIEM : echec d'envoi ou de curseur (%s, protocole=%s, echecs=%d)",
-                                type(exc).__name__, self._cfg.protocole, total)
+                    log.warning(
+                        "Export SIEM : echec d'envoi ou de curseur (%s, categorie=%s, protocole=%s, echecs=%d)",
+                        type(exc).__name__, classer_erreur(exc, self._cfg), self._cfg.protocole, total,
+                    )
                 self._backoff = min(BACKOFF_MAX_SEC, self._backoff * 2 if self._backoff > 0 else BACKOFF_MIN_SEC)
                 self._arret.wait(self._backoff)
 

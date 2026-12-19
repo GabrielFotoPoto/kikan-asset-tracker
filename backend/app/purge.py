@@ -268,7 +268,7 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
         )
     cutoff = audit_date_limite(session, now_utc)
     limite_iso = cutoff.date().isoformat()
-    siem_actif = siem.charger_config().actif
+    siem_actif = siem.demande_actif()
     curseur_siem = _curseur_siem(session) if siem_actif else None
     cond_date = col(AuditLog.ts) < cutoff
     if siem_actif:
