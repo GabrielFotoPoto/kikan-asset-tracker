@@ -91,6 +91,11 @@ def _env_propre(monkeypatch):
     monkeypatch.delenv("KIKAN_SIEM_PORT", raising=False)
     monkeypatch.delenv("KIKAN_SIEM_PROTOCOLE", raising=False)
     monkeypatch.delenv("KIKAN_SIEM_CA_BUNDLE", raising=False)
+    monkeypatch.delenv("KIKAN_SIEM_CERT_CLIENT", raising=False)
+    monkeypatch.delenv("KIKAN_SIEM_CLE_CLIENT", raising=False)
+    monkeypatch.delenv("KIKAN_SIEM_MTLS_OBLIGATOIRE", raising=False)
+    monkeypatch.delenv("KIKAN_SIEM_NOM_SERVEUR", raising=False)
+    monkeypatch.delenv("KIKAN_SIEM_FENETRE_ALERTE_MS", raising=False)
     monkeypatch.setenv("KIKAN_CONNECTEURS_RESEAU_PRIVE", "autoriser")
     siem.recharger(siem.ConfigSiem(actif=False))
     yield
@@ -605,7 +610,7 @@ def test_siem_tls_reel(tmp_path, monkeypatch):
     monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
     # Genere un certificat serveur auto-signe pour 127.0.0.1 (CA ephemere de test)
     cle = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    sujet = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    sujet = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "ZZ-TEST-serveur")])
     maintenant = datetime.now(timezone.utc)
     cert = (
         x509.CertificateBuilder()
@@ -642,6 +647,11 @@ def test_siem_tls_reel(tmp_path, monkeypatch):
             with srv_ctx.wrap_socket(conn, server_side=True) as tls_conn:
                 tls_conn.settimeout(3.0)
                 recus.append(tls_conn.recv(4096).decode("utf-8"))
+                # Laisser la connexion ouverte pendant la fenetre d'alerte cote client.
+                try:
+                    tls_conn.recv(1)
+                except (TimeoutError, OSError, ssl.SSLError):
+                    pass
         finally:
             srv.close()
 

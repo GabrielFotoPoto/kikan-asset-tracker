@@ -191,6 +191,41 @@ def test_purge_avec_siem_curseur_au_dela_de_la_tete_refuse_sans_rien_supprimer(m
         assert appsettings.get(s, siem.CLE_CURSEUR) == "10"
 
 
+def test_c13_garde_purge_quand_export_demande_actif_mais_configuration_invalide(monkeypatch, caplog):
+    monkeypatch.setenv("KIKAN_SIEM_ACTIF", "true")
+    monkeypatch.setenv("KIKAN_SIEM_HOTE", "siem.exemple.test")
+    monkeypatch.setenv("KIKAN_SIEM_PROTOCOLE", "tls")
+    monkeypatch.setenv("KIKAN_SIEM_MTLS_OBLIGATOIRE", "true")
+    monkeypatch.delenv("KIKAN_SIEM_CA_BUNDLE", raising=False)
+    monkeypatch.delenv("KIKAN_SIEM_CERT_CLIENT", raising=False)
+    monkeypatch.delenv("KIKAN_SIEM_CLE_CLIENT", raising=False)
+    with caplog.at_level(logging.WARNING, logger="kikan.siem"):
+        assert siem.charger_config().actif is False
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 2, 12, 0, 0)
+    vieux = maintenant - timedelta(days=300)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        s.commit()
+        _ajouter_entrees(s, 3, vieux)
+        with pytest.raises(HTTPException) as exc:
+            purge.purger_audit(s, "admin", now_utc=maintenant)
+        assert exc.value.status_code == 409
+        assert "syslog" in exc.value.detail.lower()
+        assert len(s.exec(select(AuditLog)).all()) == 3
+    with Session(moteur) as s:
+        appsettings.put(s, siem.CLE_CURSEUR, "1")
+        s.commit()
+        res = purge.purger_audit(s, "admin", now_utc=maintenant)
+        assert res["supprimees"] == 1
+        assert res["limitee_par_siem"] is True
+        assert res["raison_limite_siem"] == "curseur_syslog"
+        assert res["entrees_conservees_siem"] == 2
+        rangs = [int(l.chaine_seq) for l in s.exec(select(AuditLog).order_by(AuditLog.id)).all()
+                 if l.chaine_seq is not None]
+        assert rangs == [2, 3, 4]
+
+
 @pytest.mark.parametrize("role", ["rh", "lecture", "demandeur"])
 def test_route_purge_audit_refuse_les_autres_roles_en_403(role):
     app = FastAPI()
