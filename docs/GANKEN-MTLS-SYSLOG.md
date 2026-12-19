@@ -115,7 +115,7 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
 
 1. **Certificat client TLS (mTLS RFC 5425), drapeau mTLS obligatoire et controle serveur** :
    - deux variables de chemin en lecture seule, `KIKAN_SIEM_CERT_CLIENT` et
-     `KIKAN_SIEM_CLE_CLIENT` (noms a valider), et un drapeau `KIKAN_SIEM_MTLS_OBLIGATOIRE`
+     `KIKAN_SIEM_CLE_CLIENT`, et un drapeau `KIKAN_SIEM_MTLS_OBLIGATOIRE`
      (defaut `false` pour ne pas casser les collecteurs TLS simple existants ; `true` recommande pour
      Ganken, coherent avec la decision 1).
    - En `tls`, si le drapeau est vrai et un chemin manque, ou si un seul des deux chemins est
@@ -123,6 +123,9 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
      connexion ni trame ; aucun TLS unilateral silencieux n'est possible quand Ganken est configure
      ainsi. Sans drapeau et sans chemin, le TLS simple existant reste disponible pour les autres
      collecteurs.
+   - Le drapeau mTLS n'a de sens qu'en `tls` : `KIKAN_SIEM_MTLS_OBLIGATOIRE=true` avec
+     `KIKAN_SIEM_PROTOCOLE=udp` ou `tcp` fait refuser la configuration au demarrage avec un
+     avertissement explicite, sans aucune connexion ni trame (C3b).
    - Le contexte TLS (CA, certificat client, cle) est charge et valide une fois a la construction de
      l'expediteur, pas a chaque trame : le code actuel construit deja son contexte par trame
      (`backend/app/siem.py:289-291`) ; le lot doit le construire au demarrage, verifier
@@ -140,12 +143,20 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
      `.env` et `docker-compose.yml`.
 2. **Detection du refus de certificat client en TLS 1.3 (solution sans nouvelle dependance)** :
    - Apres `sendall`, lire de maniere bornee ce que le serveur renvoie avant de considerer la trame
-     comme envoyee (lecture avec delai court borne par `KIKAN_SIEM_TIMEOUT_SEC`, ou fermeture TLS lue
-     de facon bornee), afin de capter l'alerte post-handshake emise en TLS 1.3 quand le certificat
-     client est refuse. Une alerte lue leve une erreur classee par `SSLError.reason`
+     comme envoyee, afin de capter l'alerte post-handshake emise en TLS 1.3 quand le certificat
+     client est refuse. La fenetre de lecture est bornee par une duree dediee et courte,
+     `KIKAN_SIEM_FENETRE_ALERTE_MS` (entier de 10 a 1000 ms, defaut 50 ms), et non par
+     `KIKAN_SIEM_TIMEOUT_SEC`, qui reste le delai de connexion et d'envoi. Choix du lot 1 : avec une
+     connexion par trame et 50 ms par defaut, le debit est plafonne autour de 20 trames/s, tres
+     au-dessus du debit habituel du journal d'audit, sans developper des maintenant la reutilisation
+     de connexion par lot (2.2.3). Augmenter la valeur si le RTT vers Ganken depasse 50 ms, la
+     baisser si le debit doit etre plus eleve ; le debit est verifie par C16. Une alerte lue leve une
+     erreur classee par `SSLError.reason`
      (`CERTIFICATE_REQUIRED`, `CERTIFICATE_UNKNOWN`, `UNKNOWN_CA`, `BAD_CERTIFICATE`,
-     `CERTIFICATE_EXPIRED`, `HANDSHAKE_FAILURE`, etc.). Si l'echeance expire sans aucune alerte, la
-     trame est tenue pour transmise selon le contrat au moins une fois.
+     `CERTIFICATE_EXPIRED`, `HANDSHAKE_FAILURE`, etc.). Une fermeture TCP (FIN ou RST) ou un
+     `close_notify` sans alerte recu avant la fin de la fenetre est un echec (C9b). Si l'echeance
+     expire sans alerte ni fermeture, la trame est tenue pour transmise selon le contrat au moins une
+     fois.
    - En cas d'alerte, aucune trame n'est comptee comme envoyee, le curseur n'avance pas, la file
      persistante `audit_log` conserve les evenements et la purge reste gardee. Le test doit echouer
      avec le code actuel (C9).
@@ -161,9 +172,9 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
      (`docker-compose.yml:363-367`), fichiers hotes dans `./secrets/` ignores par Git, comme la cle de
      scellement (`.env.example:117-125`). Seuls les chemins sont dans `.env` et
      `docker-compose.yml` ; jamais le contenu d'une cle dans Git, `.env`, un journal ou une entree
-     d'audit. Cle privee sans phrase de passe uniquement si le secret est monte en lecture seule et
-     lisible du seul compte du conteneur ; sinon phrase de passe dans un fichier secret distinct, sur
-     le modele de la cle de scellement.
+     d'audit. La cle privee est sans phrase de passe, fournie par un secret Docker monte en lecture
+     seule pour le seul conteneur, comme les autres secrets ; la phrase de passe est ecartee pour le
+     lot 1 (section 5).
    - Rotation dans le premier lot : remplacer les secrets hotes puis recreer le conteneur (les
      secrets Docker sont immuables par service : mise a jour du secret et `up -d --force-recreate`,
      ou remplacement des fichiers et redemarrage) ; conserver l'ancien certificat acceptable cote
@@ -231,6 +242,13 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
    applicatif ou une file persistante cote Ganken avec reprise. RELP ou toute autre bibliotheque
    reste une nouvelle dependance soumise a l'accord explicite de l'utilisateur (nom, licence,
    maintenance, audit) et n'est pas retenue d'office (decision 7).
+   Risque accepte pour le lot 1 : sans accuse applicatif, un relais peut fermer legitimement la
+   connexion apres avoir recu une trame (FIN, RST ou `close_notify` sans alerte avant la fin de la
+   fenetre). Ce cas est traite comme un echec (C9b), pas comme une confirmation ; raison : ne jamais
+   avancer le curseur ni purger sur une fermeture non confirmee. Les trames restent dans `audit_log`
+   et sont renvoyees avec l'attente de 30 s puis 60 s plafonnee (doublons bornes, dedoublonnes par
+   `seq`) ; la reutilisation de connexion par lot (2.2.3) ou RELP avec accuse (soumis a accord)
+   levera cette limite.
 2. **Enrolement et cycle de vie des certificats complets** : autorite de certification interne dediee
    ou externe (decision 8), enrolement initial, duree de validite, renouvellement anticipe,
    revocation, inventaire et surveillance d'expiration. Ce chantier touche aussi Ganken et
@@ -248,8 +266,10 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
 | Cle non appariee au certificat client | Refus a la validation de configuration, aucune connexion, aucune trame | Journal + `etat()` inactif |
 | CA serveur inconnue | Connexion refusee, curseur inchange, alerte `ac_inconnue` | Journal sans secret + curseur inchange |
 | Nom d'hote hors du SAN du certificat serveur | Connexion refusee, curseur inchange, alerte `nom_serveur_invalide` (distincte de `ac_inconnue`) | Journal sans secret + curseur inchange |
+| Drapeau mTLS vrai avec `udp` ou `tcp` | Refus au demarrage, aucune connexion ni trame | Journal + `etat()` inactif |
 | Certificat serveur expire | Connexion refusee, curseur inchange, alerte `certificat_serveur_expire` | Journal sans secret + curseur inchange |
 | Certificat client refuse en TLS 1.3 | Alerte post-handshake lue apres `sendall`, curseur inchange, file conservee, alerte `certificat_refuse` | Test serveur TLS 1.3 `CERT_REQUIRED` |
+| Fermeture TCP (FIN ou RST) ou `close_notify` sans alerte avant la fin de la fenetre | Echec, curseur inchange, file conservee, nouvel essai | Test C9b |
 | Client revoque cote Ganken | Refus d'authentification, curseur inchange, file conservee, alerte `certificat_refuse` | Journal + reprise apres nouveau certificat |
 | Ganken injoignable ou lent | Ecriture d'audit non bloquee, reprise par curseur, doublons bornes au dernier lot non acquitte de 10 trames ou 1 seconde, dedoublonnage par `seq` | Test de coupure et de reprise |
 | Rang manquant (purge ou anomalie) | Attente, puis franchissement avec alerte explicite seulement apres 60 secondes ou purge/ancrage connue | Test de trou et alerte |
@@ -270,7 +290,7 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
 ## 4. Criteres (GIVEN/WHEN/THEN)
 
 Tous deviendront des tests du lot d'implementation (rouge avant, vert apres). Le test C9 doit echouer
-avec le code actuel.
+avec le code actuel. Les certificats d'essai sont generes dans les tests (C17).
 
 1. **C1 - mTLS nominal avec serveur exigeant le client**
    GIVEN un export actif en `tls` avec drapeau mTLS, CA Ganken de confiance et couple
@@ -289,6 +309,11 @@ avec le code actuel.
    ou le drapeau mTLS vrai sans les deux chemins, WHEN Kikan charge la configuration, THEN l'export
    est refuse avec un avertissement explicite, aucune connexion ni trame n'est emise et l'etat n'est
    pas actif.
+
+3b. **C3b - Drapeau mTLS incompatible avec `udp` ou `tcp`**
+    GIVEN `KIKAN_SIEM_MTLS_OBLIGATOIRE=true` avec `KIKAN_SIEM_PROTOCOLE=udp` ou `tcp`, WHEN Kikan
+    charge la configuration, THEN l'export est refuse au demarrage avec un avertissement explicite,
+    aucune connexion ni trame n'est emise et l'etat n'est pas actif.
 
 4. **C4 - Certificat client expire ou pas encore valide**
    GIVEN un certificat client expire ou pas encore valide, WHEN l'envoi tente la connexion, THEN la
@@ -311,6 +336,12 @@ avec le code actuel.
    l'envoi tente la poignee de main, THEN la connexion est refusee, le curseur reste inchange et
    l'erreur est classee `nom_serveur_invalide`, distincte de `ac_inconnue`.
 
+7b. **C7b - Nom verifie distinct de l'adresse (`KIKAN_SIEM_NOM_SERVEUR`)**
+    GIVEN un certificat serveur dont le SAN contient `siem.exemple.test` et une adresse de connexion
+    differente, WHEN `KIKAN_SIEM_NOM_SERVEUR=siem.exemple.test`, THEN la connexion est acceptee, la
+    trame part et le curseur avance ; WHEN le nom indique n'est pas dans le SAN, THEN la connexion
+    est refusee avec `nom_serveur_invalide` et le curseur reste inchange.
+
 8. **C8 - Certificat serveur expire**
    GIVEN un certificat serveur expire emis par une CA de confiance, WHEN l'envoi tente la poignee de
    main, THEN la connexion est refusee, le curseur reste inchange et l'erreur est classee
@@ -323,6 +354,12 @@ avec le code actuel.
    le curseur reste inchange, l'erreur est classee `certificat_refuse` par `SSLError.reason` et les
    entrees restent dans `audit_log` sans etre purgees ; avec le code actuel, `sendall` reussit, le
    curseur avance et le test echoue.
+
+9b. **C9b - Fermeture prematuree sans alerte**
+    GIVEN un serveur local qui accepte la connexion puis ferme (FIN ou RST) ou envoie un
+    `close_notify` sans alerte juste apres `sendall`, WHEN la fenetre d'alerte s'execute, THEN si la
+    fermeture survient avant la fin de la fenetre l'envoi est un echec, aucune trame n'est comptee
+    comme envoyee, le curseur reste inchange et les entrees restent dans `audit_log`.
 
 10. **C10 - Serveur injoignable ou coupure en cours de lot**
     GIVEN des entrees en attente et un serveur Ganken indisponible ou qui coupe la connexion au
@@ -360,6 +397,17 @@ avec le code actuel.
     `detail` n'apparait jamais dans la trame et l'adresse IP est presente comme decide (decision 4),
     verifie par un test explicite.
 
+16. **C16 - Debit mesurable avec la fenetre d'alerte dediee**
+    GIVEN 20 entrees en attente et un serveur local qui garde la connexion ouverte sans alerte,
+    WHEN l'export s'execute avec `KIKAN_SIEM_FENETRE_ALERTE_MS=50` (defaut) et
+    `KIKAN_SIEM_TIMEOUT_SEC=3`, THEN les 20 trames sont envoyees et le curseur avance en moins de
+    4 secondes (au moins 5 trames/s), sans attendre le delai de 3 secondes par trame.
+
+17. **C17 - Donnees d'essai**
+    GIVEN les tests mTLS, WHEN leurs certificats et cles d'essai sont generes, THEN ils sont
+    ephemeres dans le dossier temporaire du test, avec des sujets `ZZ-TEST` (CA, serveur, client),
+    aucune donnee reelle ni secret versionne, et le dossier est supprime apres le test.
+
 ## 5. Alternatives ecartees
 
 - **Relais syslog local (rsyslog ou syslog-ng) sur l'hote** : ajoute un composant a securiser,
@@ -370,6 +418,9 @@ avec le code actuel.
   par Ganken et impose un agent ou un protocole supplementaire.
 - **TLS 1.2 maximum pour rendre le refus client synchrone** : ecarte par defaut car il perd TLS 1.3
   et depend de la configuration du serveur ; retenu seulement si Ganken l'impose.
+- **Phrase de passe de la cle privee client** : ecartee du lot 1 ; le secret Docker est monte en
+  lecture seule pour le seul conteneur, comme les autres secrets ; l'utilisateur pourra revenir sur
+  ce choix.
 - **RELP des le premier lot** : meilleur acquittement applicatif mais nouvelle dependance soumise a
   l'accord explicite de l'utilisateur et disponibilite cote relais Ganken non etablie ; garde comme
   gros chantier, non retenu d'office.
