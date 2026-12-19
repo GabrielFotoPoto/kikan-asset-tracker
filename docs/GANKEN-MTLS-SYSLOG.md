@@ -169,8 +169,11 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
      `KIKAN_SIEM_CA_BUNDLE=/ca/siem-ca.pem` (deja prevu, `.env.example:252`). Les fichiers `*.pem` et
      `*.key` sont ignores par Git (`.gitignore:11-15`).
    - Certificat client et cle privee : Docker secrets en lecture seule sous `/run/secrets/`
-     (`docker-compose.yml:363-367`), fichiers hotes dans `./secrets/` ignores par Git, comme la cle de
-     scellement (`.env.example:117-125`). Seuls les chemins sont dans `.env` et
+     (`kikan-siem-client.pem` et `kikan-siem-client.key`, declares et montes par `docker-compose.yml`),
+     fichiers hotes dans `./secrets/` ignores par Git, surchargeables par `KIKAN_SIEM_CERT_HOST_FILE` et
+     `KIKAN_SIEM_CLE_HOST_FILE`, comme la cle de scellement (`.env.example:117-125`). Les variables
+     `KIKAN_SIEM_CERT_CLIENT` et `KIKAN_SIEM_CLE_CLIENT` pointent par defaut sur ces deux montages ; seuls
+     les chemins sont dans `.env` et
      `docker-compose.yml` ; jamais le contenu d'une cle dans Git, `.env`, un journal ou une entree
      d'audit. La cle privee est sans phrase de passe, fournie par un secret Docker monte en lecture
      seule pour le seul conteneur, comme les autres secrets ; la phrase de passe est ecartee pour le

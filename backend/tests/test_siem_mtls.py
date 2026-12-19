@@ -249,6 +249,7 @@ class _ServeurTls:
         self.recus = []
         self.pairs = []
         self.erreurs = []
+        self.close_notify_envoye = False
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         if tls13:
             self.ctx.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -289,6 +290,14 @@ class _ServeurTls:
                     return
                 if self.mode == "rst":
                     conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                    return
+                if self.mode == "close_notify":
+                    self.close_notify_envoye = True
+                    tls.settimeout(0.5)
+                    try:
+                        tls.unwrap()
+                    except (OSError, ssl.SSLError):
+                        pass
                     return
                 try:
                     while tls.recv(1024):
@@ -619,6 +628,27 @@ def test_c9b_fermeture_prematuree_sans_alerte(tmp_path, monkeypatch, caplog, mod
         srv.arreter()
 
 
+# C9b (close_notify sans alerte)
+def test_c9b_fermeture_close_notify_sans_alerte_compte_comme_echec(tmp_path, monkeypatch, caplog):
+    pki = _generer_pki(tmp_path)
+    moteur = _moteur_siem(tmp_path)
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    srv = _ServeurTls(pki["serveur"][0], pki["serveur"][1], client_ca=pki["ca"], mode="close_notify")
+    try:
+        _poser_env(monkeypatch, srv.port, ca=pki["ca"], cert=pki["client"][0], cle=pki["client"][1], mtls=True)
+        exp = siem.ExpediteurSiem(siem.charger_config())
+        exp.demarrer()
+        try:
+            with caplog.at_level(logging.WARNING, logger="kikan.siem"):
+                _lancer_envoi(moteur, exp, 1, "close_notify")
+                _verifier_echec(moteur, exp, caplog, "fermeture_prematuree")
+        finally:
+            exp.arreter()
+    finally:
+        srv.arreter()
+    assert srv.close_notify_envoye, "le serveur de test doit avoir envoye un close_notify"
+
+
 # C10
 def test_c10_serveur_injoignable_coupure_et_reprise_sans_trou(tmp_path, monkeypatch):
     assert siem.BACKOFF_MIN_SEC == 30.0 and siem.BACKOFF_MAX_SEC == 60.0
@@ -743,6 +773,32 @@ def test_c16_debit_mesurable_avec_fenetre_dediee(tmp_path, monkeypatch):
         srv.arreter()
 
 
+# C16b
+def test_c16b_fenetre_alerte_hors_defaut_est_prise_en_compte(tmp_path, monkeypatch):
+    pki = _generer_pki(tmp_path)
+    moteur = _moteur_siem(tmp_path)
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    srv = _ServeurTls(pki["serveur"][0], pki["serveur"][1], client_ca=pki["ca"])
+    try:
+        _poser_env(monkeypatch, srv.port, ca=pki["ca"], cert=pki["client"][0], cle=pki["client"][1],
+                   mtls=True, fenetre=300, timeout=2)
+        cfg = siem.charger_config()
+        assert cfg.fenetre_alerte_ms == 300
+        exp = siem.ExpediteurSiem(cfg)
+        exp.demarrer()
+        try:
+            t0 = time.monotonic()
+            _lancer_envoi(moteur, exp, 1, "fenetre_hors_defaut")
+            assert _attendre(lambda: exp.etat()["envoyes"] >= 1, 3.0)
+            ecoule = time.monotonic() - t0
+            assert 0.2 <= ecoule < 2.0, ecoule
+            assert _attendre(lambda: _curseur(moteur) == "1", 2.0)
+        finally:
+            exp.arreter()
+    finally:
+        srv.arreter()
+
+
 # C17
 def test_c17_certificats_d_essai_zz_test_ephemeres(tmp_path):
     pki = _generer_pki(tmp_path)
@@ -758,3 +814,31 @@ def test_c17_certificats_d_essai_zz_test_ephemeres(tmp_path):
     for nom in ("serveur", "serveur_autre_ca", "serveur_mauvais_san", "serveur_expire"):
         cert, cle = pki[nom]
         assert Path(cert).is_file() and Path(cle).is_file()
+
+
+def test_config_siem_repr_masque_chemins_certificat_et_cle(monkeypatch):
+    cert = "/run/secrets/ZZ-TEST-client-cert.pem"
+    cle = "/run/secrets/ZZ-TEST-client-key.key"
+    cfg = siem.ConfigSiem(actif=True, hote="127.0.0.1", cert_client=cert, cle_client=cle)
+    texte = repr(cfg)
+    assert cert not in texte and cle not in texte
+    assert "cert_client" not in texte and "cle_client" not in texte
+    monkeypatch.setenv("KIKAN_SIEM_ACTIF", "true")
+    monkeypatch.setenv("KIKAN_SIEM_HOTE", "127.0.0.1")
+    monkeypatch.setenv("KIKAN_SIEM_PROTOCOLE", "tcp")
+    monkeypatch.setenv("KIKAN_SIEM_CERT_CLIENT", cert)
+    monkeypatch.setenv("KIKAN_SIEM_CLE_CLIENT", cle)
+    texte_env = repr(siem.charger_config())
+    assert cert not in texte_env and cle not in texte_env
+    assert "cert_client" not in texte_env and "cle_client" not in texte_env
+
+
+def test_compose_monte_secrets_client_siem_et_export_desactive_par_defaut():
+    compose = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "KIKAN_SIEM_ACTIF: ${KIKAN_SIEM_ACTIF:-false}" in compose
+    assert "KIKAN_SIEM_CERT_CLIENT: ${KIKAN_SIEM_CERT_CLIENT:-/run/secrets/kikan-siem-client.pem}" in compose
+    assert "KIKAN_SIEM_CLE_CLIENT: ${KIKAN_SIEM_CLE_CLIENT:-/run/secrets/kikan-siem-client.key}" in compose
+    assert "target: kikan-siem-client.pem" in compose
+    assert "target: kikan-siem-client.key" in compose
+    assert "file: ${KIKAN_SIEM_CERT_HOST_FILE:-./secrets/kikan-siem-client.pem}" in compose
+    assert "file: ${KIKAN_SIEM_CLE_HOST_FILE:-./secrets/kikan-siem-client.key}" in compose

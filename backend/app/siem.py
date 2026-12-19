@@ -103,8 +103,8 @@ class ConfigSiem:
     queue_max: int = 1000  # nom historique (KIKAN_SIEM_QUEUE_MAX) : plafond de debit, trames par seconde
     app_name: str = "kikan"
     hostname: str = "-"
-    cert_client: str = ""
-    cle_client: str = ""
+    cert_client: str = field(default="", repr=False)
+    cle_client: str = field(default="", repr=False)
     mtls_obligatoire: bool = False
     nom_serveur: str = ""
     fenetre_alerte_ms: int = 50
