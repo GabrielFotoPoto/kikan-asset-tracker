@@ -5300,6 +5300,48 @@
             "title": "Actif",
             "type": "boolean"
           },
+          "alerte_retard": {
+            "default": false,
+            "description": "Vrai si l'export actif est en retard sans envoi reussi depuis le seuil",
+            "title": "Alerte Retard",
+            "type": "boolean"
+          },
+          "categorie_erreur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Categorie non sensible de la derniere erreur d'export",
+            "title": "Categorie Erreur"
+          },
+          "curseur": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dernier rang chaine_seq acquitte par l'export SIEM",
+            "title": "Curseur"
+          },
+          "dernier_envoi_reussi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Horodatage UTC (ISO 8601) du dernier envoi reussi",
+            "title": "Dernier Envoi Reussi"
+          },
           "echecs": {
             "title": "Echecs",
             "type": "integer"
@@ -5323,6 +5365,24 @@
               }
             ],
             "title": "Protocole"
+          },
+          "retard": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nombre d'entrees de chaine non encore exportees (tete - curseur)",
+            "title": "Retard"
+          },
+          "seuil_retard_sec": {
+            "default": 900,
+            "description": "Seuil d'alerte de retard en secondes",
+            "title": "Seuil Retard Sec",
+            "type": "integer"
           }
         },
         "required": [
@@ -14574,7 +14634,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.46.1"
+    "version": "1.47.0"
   },
   "openapi": "3.1.0",
   "paths": {

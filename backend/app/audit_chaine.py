@@ -380,7 +380,7 @@ def verifier_chaine(session: Session) -> dict:
                 "ancres_purge": len(ancres),
                 "premiere_rupture_id": None,
                 "motif_rupture": "ancre_alteree",
-                "siem": siem.etat(),
+                "siem": siem.etat(session),
             }
         ancre_prec = ancre.ancre_empreinte
         derniere_ancre = ancre
@@ -486,7 +486,7 @@ def verifier_chaine(session: Session) -> dict:
         "ancres_purge": len(ancres),
         "premiere_rupture_id": premiere_rupture_id,
         "motif_rupture": motif_rupture,
-        "siem": siem.etat(),
+        "siem": siem.etat(session),
     }
 
 

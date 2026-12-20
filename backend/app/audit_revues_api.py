@@ -53,6 +53,12 @@ class EtatSiemOut(BaseModel):
     envoyes: int
     abandonnes: int
     echecs: int
+    dernier_envoi_reussi: str | None = Field(None, description="Horodatage UTC (ISO 8601) du dernier envoi reussi")
+    curseur: int | None = Field(None, description="Dernier rang chaine_seq acquitte par l'export SIEM")
+    retard: int | None = Field(None, description="Nombre d'entrees de chaine non encore exportees (tete - curseur)")
+    categorie_erreur: str | None = Field(None, description="Categorie non sensible de la derniere erreur d'export")
+    alerte_retard: bool = Field(False, description="Vrai si l'export actif est en retard sans envoi reussi depuis le seuil")
+    seuil_retard_sec: int = Field(900, description="Seuil d'alerte de retard en secondes")
 
 
 class IntegriteAuditOut(BaseModel):
