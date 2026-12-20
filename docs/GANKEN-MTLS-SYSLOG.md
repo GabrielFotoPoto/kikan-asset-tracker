@@ -89,11 +89,16 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
 - Etat expose : `actif`, `protocole`, compteurs `envoyes`, `abandonnes`, `echecs`
   (`backend/app/siem.py:688-697`), integre au rapport d'integrite
   (`backend/app/audit_chaine.py:383`, `489`).
-- Limites constatees : pas d'horodatage de dernier envoi reussi, pas de position du curseur ni de
+- Limites constatees avant le lot Gain rapide 2 : pas d'horodatage de dernier envoi reussi, pas de position du curseur ni de
   retard par rapport a la tete, pas de trame de battement de coeur, et le compteur `abandonnes` n'est
   jamais incremente (`backend/app/siem.py:325`, `695`). Les compteurs repartent a zero au redemarrage.
   Les echecs ne sont journalises qu'avec un type d'exception generique, plafonne a un message par
   minute (`backend/app/siem.py:647-657`), sans classement par `SSLError.reason`.
+- **Livre par le lot Gain rapide 2** : `etat()` expose `dernier_envoi_reussi` (horodatage UTC ISO 8601),
+  `curseur`, `retard` (`tete - curseur`), `categorie_erreur` (non sensible), `alerte_retard` et
+  `seuil_retard_sec` ; le seuil `KIKAN_SIEM_ALERTE_RETARD_SEC` est parametrable (0 a 86400 s, 900 par
+  defaut). Ces valeurs sont reprises dans le rapport d'integrite existant (`GET /audit/integrite` et
+  `GET /v1/audit/integrite`, contrat `/v1` 1.47.0) et journalisees sans hote, port, chemin ni secret.
 
 ### 1.6 Etat de la verification et du contrat de lecture
 

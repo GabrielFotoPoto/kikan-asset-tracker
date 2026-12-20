@@ -108,6 +108,8 @@ class ConfigSiem:
     mtls_obligatoire: bool = False
     nom_serveur: str = ""
     fenetre_alerte_ms: int = 50
+    seuil_alerte_retard_sec: int = 900
+    categorie_erreur: str | None = None
     contexte_tls: ssl.SSLContext | None = field(default=None, repr=False, compare=False)
 
 
@@ -139,7 +141,7 @@ def entier_borne_env(nom: str, defaut: int, mini: int, maxi: int) -> int:
     try:
         val = int(brut)
     except ValueError:
-        log.warning("%s invalide (%r) : valeur par defaut %d retenue", nom, brut, defaut)
+        log.warning("%s invalide : valeur par defaut %d retenue", nom, defaut)
         return defaut
     return max(mini, min(maxi, val))
 
@@ -237,6 +239,7 @@ def charger_config() -> ConfigSiem:
     )
     nom_serveur = (os.environ.get("KIKAN_SIEM_NOM_SERVEUR") or "").strip()
     fenetre_alerte_ms = entier_borne_env("KIKAN_SIEM_FENETRE_ALERTE_MS", 50, 10, 1000)
+    seuil_alerte_retard_sec = entier_borne_env("KIKAN_SIEM_ALERTE_RETARD_SEC", 900, 0, 86400)
     app_name = _nettoyer_printusascii(os.environ.get("KIKAN_SIEM_APP_NAME"), 48, "kikan")
     hote_local = (os.environ.get("KIKAN_SIEM_HOSTNAME") or "").strip() or socket.gethostname()
     hostname = _nettoyer_printusascii(hote_local, 255, "-")
@@ -277,13 +280,15 @@ def charger_config() -> ConfigSiem:
         mtls_obligatoire=mtls_obligatoire,
         nom_serveur=nom_serveur,
         fenetre_alerte_ms=fenetre_alerte_ms,
+        seuil_alerte_retard_sec=seuil_alerte_retard_sec,
     )
     if actif and proto == "tls":
         try:
             contexte = _construire_contexte_tls(cfg)
         except Exception as exc:  # noqa: BLE001 (refus par defaut, sans secret ni chemin dans le journal)
-            log.warning("Export SIEM : configuration TLS refusee (%s) : export desactive", classer_erreur(exc, cfg))
-            return replace(cfg, actif=False)
+            categorie = classer_erreur(exc, cfg)
+            log.warning("Export SIEM : configuration TLS refusee (%s) : export desactive", categorie)
+            return replace(cfg, actif=False, categorie_erreur=categorie)
         return replace(cfg, contexte_tls=contexte)
     return cfg
 
@@ -292,6 +297,41 @@ def _moteur_db():
     """Moteur SQLAlchemy de l'application (import differe pour eviter un cycle au chargement)."""
     from .db import engine
     return engine
+
+
+def _lire_position_siem(session) -> tuple[int | None, int | None]:
+    """Curseur et retard (tete - curseur) en lecture seule, sans jamais lever ni bloquer le rapport."""
+    from sqlalchemy import func
+    from sqlmodel import select
+    from .models import AuditLog, Setting
+    try:
+        tete = int(session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0)
+        row = session.get(Setting, CLE_CURSEUR)
+        if row is None:
+            return None, None
+        curseur = int((row.value or "").strip())
+        if curseur < 0 or curseur > tete:
+            return None, None
+        return curseur, tete - curseur
+    except Exception:  # noqa: BLE001 (etat de sante : jamais d'erreur sur le rapport d'integrite)
+        return None, None
+
+
+def _position_siem(session=None) -> tuple[int | None, int | None]:
+    if session is not None:
+        return _lire_position_siem(session)
+    try:
+        from sqlmodel import Session
+        with Session(_moteur_db()) as s:
+            return _lire_position_siem(s)
+    except Exception:  # noqa: BLE001 (base indisponible : signal de vie inconnu, pas de rupture)
+        return None, None
+
+
+def _horodatage_utc(epoch: float | None) -> str | None:
+    if epoch is None:
+        return None
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _trames_par_fenetre(cfg: ConfigSiem) -> int:
@@ -459,12 +499,18 @@ class ExpediteurSiem:
     def __init__(self, cfg: ConfigSiem | None = None):
         self._lock = threading.Lock()
         self._cfg = cfg if cfg is not None else charger_config()
+        self._dernier_envoi_reussi: float | None = None
+        self._categorie_erreur: str | None = self._cfg.categorie_erreur
+        self._depuis = time.time()
+        self._dernier_log_retard = 0.0
         if self._cfg.actif and self._cfg.protocole == "tls" and self._cfg.contexte_tls is None:
             try:
                 self._cfg = replace(self._cfg, contexte_tls=_construire_contexte_tls(self._cfg))
             except Exception as exc:  # noqa: BLE001 (refus par defaut, sans secret ni chemin dans le journal)
-                log.warning("Export SIEM : configuration TLS refusee (%s) : export desactive", classer_erreur(exc, self._cfg))
-                self._cfg = replace(self._cfg, actif=False)
+                categorie = classer_erreur(exc, self._cfg)
+                self._categorie_erreur = categorie
+                log.warning("Export SIEM : configuration TLS refusee (%s) : export desactive", categorie)
+                self._cfg = replace(self._cfg, actif=False, categorie_erreur=categorie)
         self._worker: threading.Thread | None = None
         self._arret = threading.Event()
         self._reveil = threading.Event()
@@ -712,6 +758,8 @@ class ExpediteurSiem:
                     raise _VerrouPerdu()
             self._respecter_debit()
             envoyer_trame(formater_rfc5424(entree, self._cfg), self._cfg)
+            with self._lock:
+                self._dernier_envoi_reussi = time.time()
             dernier_envoi = int(entree.chaine_seq)
             nb_depuis += 1
             if nb_depuis >= PERSISTANCE_TRAMES or (time.monotonic() - dernier_persist) >= PERSISTANCE_SEC:
@@ -793,8 +841,10 @@ class ExpediteurSiem:
                 self._arret.wait(ATTENTE_SEC)
             except Exception as exc:  # noqa: BLE001 (une panne SIEM ne doit jamais arreter le fil)
                 maintenant = time.monotonic()
+                categorie = classer_erreur(exc, self._cfg)
                 with self._lock:
                     self._echecs += 1
+                    self._categorie_erreur = categorie
                     total = self._echecs
                     signaler = (maintenant - self._dernier_log_echec) >= _INTERVALLE_LOG_SEC
                     if signaler:
@@ -802,7 +852,7 @@ class ExpediteurSiem:
                 if signaler:
                     log.warning(
                         "Export SIEM : echec d'envoi ou de curseur (%s, categorie=%s, protocole=%s, echecs=%d)",
-                        type(exc).__name__, classer_erreur(exc, self._cfg), self._cfg.protocole, total,
+                        type(exc).__name__, categorie, self._cfg.protocole, total,
                     )
                 self._backoff = min(BACKOFF_MAX_SEC, self._backoff * 2 if self._backoff > 0 else BACKOFF_MIN_SEC)
                 self._arret.wait(self._backoff)
@@ -834,16 +884,45 @@ class ExpediteurSiem:
             time.sleep(0.02)
         return False
 
-    def etat(self) -> dict:
-        """Compteurs en lecture seule (jamais d'hote, de port ni de secret)."""
+    def etat(self, session=None) -> dict:
+        """Compteurs et signal de vie en lecture seule (jamais d'hote, de port, de chemin ni de secret)."""
+        curseur, retard = _position_siem(session) if (self._cfg.actif or session is not None) else (None, None)
         with self._lock:
-            return {
+            maintenant = time.time()
+            dernier = self._dernier_envoi_reussi
+            reference = dernier if dernier is not None else self._depuis
+            seuil = self._cfg.seuil_alerte_retard_sec
+            alerte = bool(
+                self._cfg.actif and retard is not None and retard > 0
+                and max(0.0, maintenant - reference) >= seuil
+            )
+            log_alerte = False
+            if alerte:
+                mono = time.monotonic()
+                if mono - self._dernier_log_retard >= _INTERVALLE_LOG_SEC:
+                    self._dernier_log_retard = mono
+                    log_alerte = True
+            etat = {
                 "actif": self._cfg.actif,
                 "protocole": self._cfg.protocole if self._cfg.actif else None,
                 "envoyes": self._envoyes,
                 "abandonnes": self._abandonnes,
                 "echecs": self._echecs,
+                "dernier_envoi_reussi": _horodatage_utc(dernier),
+                "curseur": curseur,
+                "retard": retard,
+                "categorie_erreur": self._categorie_erreur,
+                "alerte_retard": alerte,
+                "seuil_retard_sec": seuil,
             }
+        if log_alerte:
+            log.warning(
+                "Export SIEM : retard de %s entree(s) (curseur=%s, dernier_envoi_reussi=%s, "
+                "categorie=%s, seuil=%d s)",
+                etat["retard"], etat["curseur"], etat["dernier_envoi_reussi"],
+                etat["categorie_erreur"] or "aucune", etat["seuil_retard_sec"],
+            )
+        return etat
 
 
 _expediteur: ExpediteurSiem | None = None
@@ -882,5 +961,5 @@ def enfiler(entree: EntreeSiem) -> bool:
     return obtenir_expediteur().enfiler(entree)
 
 
-def etat() -> dict:
-    return obtenir_expediteur().etat()
+def etat(session=None) -> dict:
+    return obtenir_expediteur().etat(session)

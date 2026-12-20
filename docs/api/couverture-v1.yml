@@ -595,7 +595,7 @@ routes:
     note: "Droit audit_lecture, portee globale, lecture tracee ; sans IP ni detail, sans filtre par compte dans l'adresse (1f) ; lecture incrementale par rang de chaine (apres_seq, contrat 1.46.1), meme droit et meme minimisation."
   "GET /audit/integrite":
     v1: "GET /v1/audit/integrite"
-    note: "Droit audit_lecture, portee globale, lecture tracee ; etat de la chaine HMAC-SHA-256, ancres de purge et compteurs SIEM sans donnee personnelle (#164)."
+    note: "Droit audit_lecture, portee globale, lecture tracee ; etat de la chaine HMAC-SHA-256, ancres de purge et signal de vie SIEM (dernier envoi reussi, curseur, retard, categorie d'erreur, alerte de retard ; contrat 1.47.0) sans donnee personnelle ni hote, port, chemin ou secret (#164)."
   "GET /rgpd/etat":
     v1: "GET /v1/rgpd/etat"
     note: "Droit rgpd_lecture, informatique, portee globale, lecture tracee ; comptes seulement (1f)."
