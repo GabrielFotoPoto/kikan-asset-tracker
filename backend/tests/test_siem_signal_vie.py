@@ -96,9 +96,22 @@ def test_c14_seuil_alerte_retard_defaut_et_surcharge(monkeypatch, caplog):
     monkeypatch.setenv("KIKAN_SIEM_ALERTE_RETARD_SEC", "0")
     assert siem.charger_config().seuil_alerte_retard_sec == 0
     monkeypatch.setenv("KIKAN_SIEM_ALERTE_RETARD_SEC", "-1")
-    assert siem.charger_config().seuil_alerte_retard_sec == 0
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="kikan.siem"):
+        assert siem.charger_config().seuil_alerte_retard_sec == 0
+    assert "KIKAN_SIEM_ALERTE_RETARD_SEC" in caplog.text
+    assert "-1" not in caplog.text
     monkeypatch.setenv("KIKAN_SIEM_ALERTE_RETARD_SEC", "86401")
-    assert siem.charger_config().seuil_alerte_retard_sec == 86400
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="kikan.siem"):
+        assert siem.charger_config().seuil_alerte_retard_sec == 86400
+    assert "KIKAN_SIEM_ALERTE_RETARD_SEC" in caplog.text
+    assert "86401" not in caplog.text
+    monkeypatch.setenv("KIKAN_SIEM_ALERTE_RETARD_SEC", "900")
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="kikan.siem"):
+        assert siem.charger_config().seuil_alerte_retard_sec == 900
+    assert caplog.text == ""
     secret = "ZZ-TEST-secret-colle-par-erreur-dans-la-variable"
     monkeypatch.setenv("KIKAN_SIEM_ALERTE_RETARD_SEC", secret)
     with caplog.at_level(logging.WARNING, logger="kikan.siem"):

@@ -143,6 +143,8 @@ def entier_borne_env(nom: str, defaut: int, mini: int, maxi: int) -> int:
     except ValueError:
         log.warning("%s invalide : valeur par defaut %d retenue", nom, defaut)
         return defaut
+    if val < mini or val > maxi:
+        log.warning("%s hors bornes [%d, %d] : valeur ramenee a la borne la plus proche", nom, mini, maxi)
     return max(mini, min(maxi, val))
 
 
