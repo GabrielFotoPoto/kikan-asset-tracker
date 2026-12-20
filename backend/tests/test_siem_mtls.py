@@ -353,7 +353,7 @@ def _env_propre(monkeypatch):
         "KIKAN_SIEM_ACTIF", "KIKAN_SIEM_HOTE", "KIKAN_SIEM_PORT", "KIKAN_SIEM_PROTOCOLE",
         "KIKAN_SIEM_CA_BUNDLE", "KIKAN_SIEM_CERT_CLIENT", "KIKAN_SIEM_CLE_CLIENT",
         "KIKAN_SIEM_MTLS_OBLIGATOIRE", "KIKAN_SIEM_NOM_SERVEUR", "KIKAN_SIEM_FENETRE_ALERTE_MS",
-        "KIKAN_SIEM_TIMEOUT_SEC",
+        "KIKAN_SIEM_TIMEOUT_SEC", "KIKAN_SIEM_ALERTE_RETARD_SEC",
     ):
         monkeypatch.delenv(nom, raising=False)
     monkeypatch.setattr(siem, "_INTERVALLE_LOG_SEC", 0.0)
@@ -841,5 +841,27 @@ def test_compose_garde_export_siem_desactive_sans_secret_client_obligatoire():
     assert "KIKAN_SIEM_ACTIF: ${KIKAN_SIEM_ACTIF:-false}" in compose
     assert "KIKAN_SIEM_CERT_CLIENT: ${KIKAN_SIEM_CERT_CLIENT:-}" in compose
     assert "KIKAN_SIEM_CLE_CLIENT: ${KIKAN_SIEM_CLE_CLIENT:-}" in compose
+    assert "KIKAN_SIEM_ALERTE_RETARD_SEC: ${KIKAN_SIEM_ALERTE_RETARD_SEC:-900}" in compose
     assert "kikan-siem-client" not in compose
     assert "kikan_siem_client" not in compose
+    env_exemple = (Path(__file__).resolve().parents[2] / ".env.example").read_text(encoding="utf-8")
+    assert "KIKAN_SIEM_ALERTE_RETARD_SEC=900" in env_exemple
+
+
+def test_c14_categorie_erreur_tls_conservee_dans_etat(tmp_path, monkeypatch):
+    pki = _generer_pki(tmp_path)
+    absent = tmp_path / "ZZ-TEST-absent"
+    _poser_env(monkeypatch, 6514, ca=pki["ca"], cert=f"{absent}.pem", cle=f"{absent}.key", mtls=True)
+    cfg = siem.charger_config()
+    assert cfg.actif is False
+    assert cfg.categorie_erreur == "certificat_absent"
+    exp = siem.ExpediteurSiem(cfg)
+    assert exp.etat()["categorie_erreur"] == "certificat_absent"
+    assert f"{absent}.pem" not in repr(exp.etat())
+    _poser_env(monkeypatch, 6514, ca=pki["ca"], cert=pki["client"][0], cle=pki["client_autre_cle"], mtls=True)
+    cfg2 = siem.charger_config()
+    assert cfg2.actif is False
+    assert cfg2.categorie_erreur == "cle_non_appariee"
+    exp2 = siem.ExpediteurSiem(cfg2)
+    assert exp2.etat()["categorie_erreur"] == "cle_non_appariee"
+    assert pki["client_autre_cle"] not in repr(exp2.etat())

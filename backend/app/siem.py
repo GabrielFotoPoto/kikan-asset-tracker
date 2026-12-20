@@ -109,6 +109,7 @@ class ConfigSiem:
     nom_serveur: str = ""
     fenetre_alerte_ms: int = 50
     seuil_alerte_retard_sec: int = 900
+    categorie_erreur: str | None = None
     contexte_tls: ssl.SSLContext | None = field(default=None, repr=False, compare=False)
 
 
@@ -140,7 +141,7 @@ def entier_borne_env(nom: str, defaut: int, mini: int, maxi: int) -> int:
     try:
         val = int(brut)
     except ValueError:
-        log.warning("%s invalide (%r) : valeur par defaut %d retenue", nom, brut, defaut)
+        log.warning("%s invalide : valeur par defaut %d retenue", nom, defaut)
         return defaut
     return max(mini, min(maxi, val))
 
@@ -285,8 +286,9 @@ def charger_config() -> ConfigSiem:
         try:
             contexte = _construire_contexte_tls(cfg)
         except Exception as exc:  # noqa: BLE001 (refus par defaut, sans secret ni chemin dans le journal)
-            log.warning("Export SIEM : configuration TLS refusee (%s) : export desactive", classer_erreur(exc, cfg))
-            return replace(cfg, actif=False)
+            categorie = classer_erreur(exc, cfg)
+            log.warning("Export SIEM : configuration TLS refusee (%s) : export desactive", categorie)
+            return replace(cfg, actif=False, categorie_erreur=categorie)
         return replace(cfg, contexte_tls=contexte)
     return cfg
 
@@ -498,7 +500,7 @@ class ExpediteurSiem:
         self._lock = threading.Lock()
         self._cfg = cfg if cfg is not None else charger_config()
         self._dernier_envoi_reussi: float | None = None
-        self._categorie_erreur: str | None = None
+        self._categorie_erreur: str | None = self._cfg.categorie_erreur
         self._depuis = time.time()
         self._dernier_log_retard = 0.0
         if self._cfg.actif and self._cfg.protocole == "tls" and self._cfg.contexte_tls is None:
@@ -508,7 +510,7 @@ class ExpediteurSiem:
                 categorie = classer_erreur(exc, self._cfg)
                 self._categorie_erreur = categorie
                 log.warning("Export SIEM : configuration TLS refusee (%s) : export desactive", categorie)
-                self._cfg = replace(self._cfg, actif=False)
+                self._cfg = replace(self._cfg, actif=False, categorie_erreur=categorie)
         self._worker: threading.Thread | None = None
         self._arret = threading.Event()
         self._reveil = threading.Event()
