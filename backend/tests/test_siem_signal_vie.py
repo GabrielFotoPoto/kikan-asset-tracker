@@ -99,19 +99,21 @@ def test_c14_seuil_alerte_retard_defaut_et_surcharge(monkeypatch, caplog):
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="kikan.siem"):
         assert siem.charger_config().seuil_alerte_retard_sec == 0
-    assert "KIKAN_SIEM_ALERTE_RETARD_SEC" in caplog.text
-    assert "-1" not in caplog.text
+    assert [(r.name, r.levelno) for r in caplog.records] == [("kikan.siem", logging.WARNING)]
+    assert "KIKAN_SIEM_ALERTE_RETARD_SEC" in caplog.records[0].getMessage()
+    assert "-1" not in caplog.records[0].getMessage()
     monkeypatch.setenv("KIKAN_SIEM_ALERTE_RETARD_SEC", "86401")
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="kikan.siem"):
         assert siem.charger_config().seuil_alerte_retard_sec == 86400
-    assert "KIKAN_SIEM_ALERTE_RETARD_SEC" in caplog.text
-    assert "86401" not in caplog.text
+    assert [(r.name, r.levelno) for r in caplog.records] == [("kikan.siem", logging.WARNING)]
+    assert "KIKAN_SIEM_ALERTE_RETARD_SEC" in caplog.records[0].getMessage()
+    assert "86401" not in caplog.records[0].getMessage()
     monkeypatch.setenv("KIKAN_SIEM_ALERTE_RETARD_SEC", "900")
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="kikan.siem"):
         assert siem.charger_config().seuil_alerte_retard_sec == 900
-    assert caplog.text == ""
+    assert caplog.records == []
     secret = "ZZ-TEST-secret-colle-par-erreur-dans-la-variable"
     monkeypatch.setenv("KIKAN_SIEM_ALERTE_RETARD_SEC", secret)
     with caplog.at_level(logging.WARNING, logger="kikan.siem"):
