@@ -505,6 +505,45 @@ def test_c4_certificat_client_invalide_sans_alerte_garde_la_categorie_expire(
         exp.arreter()
 
 
+# Branche SSLEOFError / UNEXPECTED_EOF de classer_erreur : un certificat client
+# valide garde fermeture_prematuree, expire ou futur donne certificat_client_expire.
+@pytest.mark.parametrize("forme", ["SSLEOFError", "UNEXPECTED_EOF"])
+@pytest.mark.parametrize(
+    ("cas", "categorie"),
+    [
+        ("client", "fermeture_prematuree"),
+        ("client_expire", "certificat_client_expire"),
+        ("client_futur", "certificat_client_expire"),
+    ],
+)
+def test_classer_erreur_eof_selon_validite_certificat_client(tmp_path, forme, cas, categorie):
+    pki = _generer_pki(tmp_path)
+    cfg = siem.ConfigSiem(actif=True, hote="127.0.0.1", cert_client=pki[cas][0])
+    if forme == "SSLEOFError":
+        exc = ssl.SSLEOFError(8, "EOF occurred in violation of protocol")
+    else:
+        exc = ssl.SSLError(1, "EOF occurred in violation of protocol")
+        exc.reason = "UNEXPECTED_EOF_WHILE_READING"
+    assert siem.classer_erreur(exc, cfg) == categorie
+
+
+# Branche SSLError generique de classer_erreur : un certificat client valide garde
+# autre, expire ou futur donne certificat_client_expire.
+@pytest.mark.parametrize(
+    ("cas", "categorie"),
+    [
+        ("client", "autre"),
+        ("client_expire", "certificat_client_expire"),
+        ("client_futur", "certificat_client_expire"),
+    ],
+)
+def test_classer_erreur_generique_selon_validite_certificat_client(tmp_path, cas, categorie):
+    pki = _generer_pki(tmp_path)
+    cfg = siem.ConfigSiem(actif=True, hote="127.0.0.1", cert_client=pki[cas][0])
+    exc = ssl.SSLError(1, "erreur TLS sans raison reconnue")
+    assert siem.classer_erreur(exc, cfg) == categorie
+
+
 # C5
 def test_c5_cle_non_appariee_refusee_au_demarrage(tmp_path, monkeypatch, caplog):
     pki = _generer_pki(tmp_path)
