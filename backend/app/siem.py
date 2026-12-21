@@ -176,6 +176,8 @@ def _certificat_client_valide(cfg: ConfigSiem) -> bool | None:
 def classer_erreur(exc: BaseException, cfg: ConfigSiem | None = None) -> str:
     """Categorie non sensible d'une erreur SIEM (jamais de contenu de cle ni de chemin)."""
     if isinstance(exc, _FermeturePrematuree):
+        if cfg is not None and _certificat_client_valide(cfg) is False:
+            return "certificat_client_expire"
         return "fermeture_prematuree"
     if isinstance(exc, ssl.SSLCertVerificationError):
         code = getattr(exc, "verify_code", None)
@@ -188,6 +190,8 @@ def classer_erreur(exc: BaseException, cfg: ConfigSiem | None = None) -> str:
     if isinstance(exc, ssl.SSLError):
         raison = str(getattr(exc, "reason", "") or "").upper()
         if isinstance(exc, ssl.SSLEOFError) or "UNEXPECTED_EOF" in raison:
+            if cfg is not None and _certificat_client_valide(cfg) is False:
+                return "certificat_client_expire"
             return "fermeture_prematuree"
         if "KEY_VALUES_MISMATCH" in raison:
             return "cle_non_appariee"
@@ -205,6 +209,8 @@ def classer_erreur(exc: BaseException, cfg: ConfigSiem | None = None) -> str:
             return "certificat_refuse"
         if "CERTIFICATE_VERIFY_FAILED" in raison:
             return "ac_inconnue"
+        if cfg is not None and _certificat_client_valide(cfg) is False:
+            return "certificat_client_expire"
         return "autre"
     if isinstance(exc, (FileNotFoundError, PermissionError)):
         return "certificat_absent"
