@@ -477,6 +477,34 @@ def test_c4_certificat_client_expire_ou_pas_encore_valide(tmp_path, monkeypatch,
         srv.arreter()
 
 
+# C4 : si le serveur rejette le certificat client sans que l'alerte TLS arrive (course
+# fermeture/alerte en TLS 1.3), la categorie doit rester celle du certificat client invalide.
+@pytest.mark.parametrize("cas", ["client_expire", "client_futur"])
+def test_c4_certificat_client_invalide_sans_alerte_garde_la_categorie_expire(
+    tmp_path, monkeypatch, caplog, cas
+):
+    pki = _generer_pki(tmp_path)
+    moteur = _moteur_siem(tmp_path)
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _poser_env(monkeypatch, 6514, ca=pki["ca"], cert=pki[cas][0], cle=pki[cas][1], mtls=True)
+    cfg = siem.charger_config()
+    assert cfg.actif is True
+
+    def fermeture_sans_alerte(_trame, _cfg):
+        raise siem._FermeturePrematuree()
+
+    monkeypatch.setattr(siem, "envoyer_trame", fermeture_sans_alerte)
+    exp = siem.ExpediteurSiem(cfg)
+    exp.demarrer()
+    try:
+        with caplog.at_level(logging.WARNING, logger="kikan.siem"):
+            _lancer_envoi(moteur, exp, 1, "sans_alerte")
+            _verifier_echec(moteur, exp, caplog, "certificat_client_expire")
+        assert "BEGIN" not in caplog.text and str(tmp_path) not in caplog.text
+    finally:
+        exp.arreter()
+
+
 # C5
 def test_c5_cle_non_appariee_refusee_au_demarrage(tmp_path, monkeypatch, caplog):
     pki = _generer_pki(tmp_path)
