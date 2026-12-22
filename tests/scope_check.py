@@ -218,6 +218,11 @@ for who, tok in [("RH A", RA), ("lecture A", LA), ("RH sans portee", R0)]:
     s, r = j("GET", "/correctifs/avis", token=tok)
     show("avis proposes %s : 404" % who, s == 404, s)
 
+for who, tok in [("RH A", RA), ("lecture A", LA), ("RH sans portee", R0)]:
+    for path, body in (("/correctifs/apercu", {"reference": "CERTFR-2026-AVI-0001"}), ("/correctifs", {"reference": "CERTFR-2026-AVI-0001"})):
+        s, r = j("POST", path, body, token=tok)
+        show("import CERT-FR %s %s : 404" % (path, who), s == 404, s)
+
 print("== Duplication de materiel (#554) ==")
 n_avant = len(j("GET", "/assets")[1])
 for who, tok in [("RH A", RA), ("lecture A", LA), ("RH sans portee", R0)]:

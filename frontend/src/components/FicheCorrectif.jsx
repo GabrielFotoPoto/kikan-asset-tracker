@@ -67,6 +67,14 @@ export default function FicheCorrectif({ fiche, clos, onEnregistrer }) {
                  options={["concerne", "non_concerne", "a_analyser"].map((v) => [v, t(`tickets.correctif.applicabilite.${v}`)])} />
           <Choix libelle={t("tickets.correctif.importance")} valeur={saisie.importance_choisie} onChange={poser("importance_choisie")}
                  options={[[null, t("tickets.correctif.importance_non_renseignee")], ...Object.entries(CRITICITE_TICKET_LABELS)]} />
+          {saisie.exploitation === "active" && <p className="k-aide">{t("tickets.certfr.importance_proposee")}</p>}
+          <Choix libelle={t("tickets.certfr.exploitation")} valeur={saisie.exploitation} onChange={poser("exploitation")}
+                 options={["aucune", "preuve_concept", "active"].map((v) => [v, t(`tickets.certfr.exploitation.${v}`)])} />
+          {saisie.exploitation === "active" && (
+            <p className="k-encadre danger">
+              <span><strong>{t("tickets.certfr.exploitation_active_titre")}</strong> {t("tickets.certfr.exploitation_active_texte")}</span>
+            </p>
+          )}
           <Choix libelle={t("tickets.correctif.publie")} valeur={saisie.correctif_disponible} onChange={poser("correctif_disponible")}
                  options={[[true, t("tickets.correctif.publie_oui")], [false, t("tickets.correctif.publie_non")]]} />
           {fiche.en_attente_correctif && (

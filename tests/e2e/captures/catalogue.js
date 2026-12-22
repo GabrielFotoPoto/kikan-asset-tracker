@@ -25,7 +25,7 @@
 import { request as requeteExterne } from "@playwright/test";
 import {
   simulerDelegationActive, simulerDelegationAucunAssistant, simulerDelegationAucune, simulerDelegationProche, simulerRevueEnCours,
-  simulerWebhooks,
+  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, REFERENCE_FICTIVE,
 } from "../accessibilite/simulations.js";
 import { delegationChoix, delegationCode, delegationCoupee, delegationTerminee } from "../lib/delegation-ecran.js";
 import { apiGet, apiPost } from "../lib/session.js";
@@ -84,6 +84,28 @@ async function creerTicketsSuspects(page) {
   }
   return ticketsSuspects;
 }
+// Ticket de correctif fictif, cree une seule fois par passage.
+let ticketCorrectifCree = null;
+export async function ticketCorrectif(page) {
+  ticketCorrectifCree ??= await apiPost(page.request, "/tickets", {
+    nature_code: "correctif_securite", criticite: "moyenne", titre: "Multiples vulnérabilités dans Logiciel Fictif",
+  });
+  return `/tickets/${ticketCorrectifCree.id}`;
+}
+
+export async function feuilleImportAvis(page) {
+  await page.getByRole("button", { name: "Importer un avis CERT-FR" }).click();
+  const feuille = page.getByRole("dialog", { name: "Ticket de correctif depuis un avis" });
+  await feuille.getByLabel("Référence ou lien CERT-FR").fill(REFERENCE_FICTIVE);
+  await feuille.getByRole("button", { name: "Voir l'aperçu" }).click();
+  await feuille.getByRole("heading", { name: "Aperçu avant création" }).waitFor();
+}
+
+export async function relireAvis(page) {
+  await page.getByRole("button", { name: "Actualiser" }).click();
+  await page.getByRole("heading", { name: "L'avis a changé" }).waitFor();
+}
+
 export const ficheSuspecte = (prenom) => async (page) => `/tickets/${(await creerTicketsSuspects(page))[prenom].id}`;
 export const listeSuspecte = async (page) => { await creerTicketsSuspects(page); return "/tickets"; };
 // Filtre « Suspicion » de la liste : choisit la valeur (et un niveau de securite) puis attend la liste rechargee.
@@ -965,4 +987,7 @@ export const CAPTURES = [
   // Filtre « Suspicion » : « Active » ne garde que le hameconnage et le vol ; avec Incident ou Sans suite, la liste est toujours vide et le dit
   { nom: "suspicion-filtre", chemin: listeSuspecte, hauteur: 1000, preparer: filtrerSuspicion("active") },
   { nom: "suspicion-filtre-vide", chemin: listeSuspecte, hauteur: 1000, preparer: filtrerSuspicion("active", "incident") },
+  // Correctifs de securite : avis fictif, aucun appel au CERT-FR.
+  { nom: "tickets-correctif-apercu", chemin: "/tickets", simuler: simulerApercuCertFr, preparer: feuilleImportAvis, hauteur: 1100 },
+  { nom: "tickets-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte, cadre: "contenu", hauteur: 1400 },
 ];

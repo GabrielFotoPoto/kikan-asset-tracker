@@ -152,6 +152,22 @@ for name, tok, attendu in (("anonyme", None, 401), ("lecture", lect, 404), ("rh"
         s, _, _ = call(method, path, body, tok)
         show(f"{name}: {method} {path} -> {attendu}", s == attendu, f"HTTP {s}")
 
+print("== Import CERT-FR : creation et essai d'adresse, informatique seule ==")
+# Aucune de ces requetes ne doit sortir sur Internet : toutes sont refusees avant l'appel.
+_certfr_ecritures = [("POST", "/correctifs/apercu", {"reference": "CERTFR-2026-AVI-0001"}),
+                     ("POST", "/correctifs", {"reference": "CERTFR-2026-AVI-0001"}),
+                     ("POST", "/correctifs/certfr/tester", {"hote": "certfr.zz-test.invalid"}),
+                     ("POST", "/tickets/1/correctif/actualisation", {"appliquer": False})]
+for name, tok, attendu in (("anonyme", None, 401), ("lecture", lect, 404), ("rh", rh, 404)):
+    for method, path, body in _certfr_ecritures:
+        s, _, _ = call(method, path, body, tok)
+        show(f"{name}: {method} {path} -> {attendu}", s == attendu, f"HTTP {s}")
+for hote in ("127.0.0.1", "localhost", "https://cert.cyber.gouv.fr", "cert.cyber.gouv.fr:8443"):
+    s, _, _ = call("PUT", "/parametres/tickets", {"correctif_certfr_hote": hote}, adm)
+    show(f"adresse du CERT-FR refusee : {hote} -> 422", s == 422, f"HTTP {s}")
+s, _, _ = call("POST", "/correctifs/apercu", {"reference": "https://evil.exemple.test/avis/CERTFR-2026-AVI-0001/"}, adm)
+show("lien d'un autre hote -> 422, aucun appel", s == 422, f"HTTP {s}")
+
 print("== 3. Contournement des roles ==")
 for name, tok in (("lecture", lect), ("rh", rh)):
     for method, path, body in [

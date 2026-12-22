@@ -21,6 +21,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, champErreur, errorText } from "../api.js";
 import Autocomplete from "../components/Autocomplete.jsx";
+import ImportAvisCertFr from "../components/ImportAvisCertFr.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
@@ -74,6 +75,7 @@ export default function Tickets() {
   const [champErr, setChampErr] = useState(null);
   useFocusErreur(errFeuille, champErr);
   const [envoi, setEnvoi] = useState(false);
+  const [importOuvert, setImportOuvert] = useState(false);
   const demande = useRef(0);
 
   useEffect(() => { if (searchParams.get("nouveau") === "1") setFeuilleOuverte(true); }, [searchParams]);
@@ -286,7 +288,10 @@ export default function Tickets() {
     <div>
       <div className="k-entete-page">
         <h1>{t("tickets.liste.titre")}</h1>
-        <Bouton variante="principal" onClick={ouvrir}>{t("tickets.liste.nouveau_bouton")}</Bouton>
+        <div className="k-rangee">
+          {natures.some((n) => n.suivi_correctif && n.actif) && <Bouton onClick={() => setImportOuvert(true)}>{t("tickets.certfr.bouton")}</Bouton>}
+          <Bouton variante="principal" onClick={ouvrir}>{t("tickets.liste.nouveau_bouton")}</Bouton>
+        </div>
       </div>
       <Feedback err={err} />
 
@@ -348,6 +353,11 @@ export default function Tickets() {
             </>
           )}
       </section>
+
+      <Feuille ouverte={importOuvert} onFermer={() => setImportOuvert(false)} titre={t("tickets.certfr.feuille_titre")}>
+        <ImportAvisCertFr onFermer={() => setImportOuvert(false)}
+                          onCree={(cree) => { setImportOuvert(false); rechargerCompteurs(); navigate(`/tickets/${cree.ticket_id}`); }} />
+      </Feuille>
 
       <Feuille ouverte={feuilleOuverte} onFermer={fermer} titre={t("tickets.liste.feuille_titre")}>
         <form className="k-formulaire k-grille-form" onSubmit={creer}>

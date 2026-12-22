@@ -130,7 +130,7 @@ _RE_DATE_ISO = re.compile(
 )
 _DT_MIN_UTC = datetime.min.replace(tzinfo=timezone.utc)
 _TYPE_PAR_CODE = {"AVI": "avis", "ALE": "alerte"}
-_CHAMPS_COMPARES = (
+CHAMPS_COMPARES = (
     "titre",
     "resume",
     "date_publication",
@@ -168,6 +168,10 @@ class HoteCertFrInvalideError(ErreurCertFr):
 class RedirectionCertFrError(ErreurCertFr):
     code = CODE_REDIRECTION
     message_defaut = "Redirection refusee lors de la consultation du CERT-FR"
+
+    def __init__(self, message: str | None = None, *, autre_hote: bool = False):
+        super().__init__(message)
+        self.autre_hote = autre_hote
 
 
 class DelaiCertFrError(ErreurCertFr):
@@ -417,6 +421,15 @@ def _est_content_type_json(valeur: str | None) -> bool:
     return media == "application/json" or (media.startswith("application/") and media.endswith("+json"))
 
 
+def _vise_un_autre_hote(location: str | None, hote: str) -> bool:
+    """La cible n'est jamais suivie : seul son nom d'hote est compare, pour signaler une adresse qui a change."""
+    try:
+        cible = urllib.parse.urlsplit(location or "").hostname
+    except ValueError:
+        return False
+    return bool(cible) and cible != hote
+
+
 async def telecharger_octets(
     url: str,
     *,
@@ -453,7 +466,7 @@ async def telecharger_octets(
                 ) as reponse,
             ):
                 if 300 <= reponse.status < 400:
-                    raise RedirectionCertFrError()
+                    raise RedirectionCertFrError(autre_hote=_vise_un_autre_hote(reponse.headers.get("Location"), hote))
                 if reponse.status == 404:
                     raise AvisIntrouvableCertFrError()
                 if reponse.status != 200:
@@ -785,7 +798,7 @@ def normaliser_avis(brut: dict, ref: ReferenceCertFr, *, hote: str = HOTE_CERTFR
 
 def comparer_avis(ancien: AvisCertFr, nouveau: AvisCertFr) -> list[str]:
     """Compare deux versions d'un avis (fonction pure) et renvoie les noms des champs modifies."""
-    return [champ for champ in _CHAMPS_COMPARES if getattr(ancien, champ) != getattr(nouveau, champ)]
+    return [champ for champ in CHAMPS_COMPARES if getattr(ancien, champ) != getattr(nouveau, champ)]
 
 
 async def recuperer_avis_async(
