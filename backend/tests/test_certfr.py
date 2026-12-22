@@ -556,9 +556,13 @@ def test_critere_8_comparer_avis_fonction_pure():
 
 
 def test_json_tres_imbrique_et_grand_entier_refuses(monkeypatch):
-    json_imbrique = (b'{"a":' * 2000 + b"1" + b"}" * 2000)
+    json_imbrique = b'{"a":' * 2000 + b"1" + b"}" * 2000
+    json_champ_imbrique = (
+        b'{"reference": "CERTFR-2026-AVI-1746", "extra": ' + b'{"a":' * 64 + b"1" + b"}" * 64 + b"}"
+    )
+    json_liste_imbriquee = b'{"reference": "CERTFR-2026-AVI-1746", "extra": ' + b"[" * 64 + b"1" + b"]" * 64 + b"}"
     json_grand_entier = b'{"reference": "CERTFR-2026-AVI-1746", "n": ' + (b"9" * 5000) + b"}"
-    for corps in (json_imbrique, json_grand_entier):
+    for corps in (json_imbrique, json_champ_imbrique, json_liste_imbriquee, json_grand_entier):
         serveur = _FauxServeurCertFr(statut=200, content_type="application/json", corps=corps)
         try:
             _brancher_serveur_local(monkeypatch, serveur)

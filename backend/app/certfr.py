@@ -62,6 +62,7 @@ HOTES_SAISIE_CERTFR = frozenset({"cert.cyber.gouv.fr", "www.cert.ssi.gouv.fr"})
 USER_AGENT = "Kikan"
 TIMEOUT_SEC = 10.0
 REPONSE_MAX_OCTETS = 512 * 1024  # 512 Ko : largement au-dessus d'un avis JSON standard
+MAX_PROFONDEUR_JSON = 32
 
 # Bornes de taille sur les champs normalises
 MAX_SAISIE = 512
@@ -476,9 +477,23 @@ async def _telecharger_json(
         brut = json.loads(donnees.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
         raise JsonInvalideCertFrError() from None
-    if not isinstance(brut, dict):
+    if not isinstance(brut, dict) or not _profondeur_json_ok(brut):
         raise JsonInvalideCertFrError()
     return brut
+
+
+def _profondeur_json_ok(racine: object, limite: int = MAX_PROFONDEUR_JSON) -> bool:
+    """Verifie iterativement que la profondeur d'imbrication JSON ne depasse pas limite."""
+    pile: list[tuple[object, int]] = [(racine, 0)]
+    while pile:
+        noeud, prof = pile.pop()
+        if prof > limite:
+            return False
+        if isinstance(noeud, dict):
+            pile.extend((v, prof + 1) for v in noeud.values())
+        elif isinstance(noeud, list):
+            pile.extend((v, prof + 1) for v in noeud)
+    return True
 
 
 def _caractere_texte_autorise(ch: str) -> bool:
