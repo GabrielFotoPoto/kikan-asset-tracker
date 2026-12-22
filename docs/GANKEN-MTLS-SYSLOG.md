@@ -256,7 +256,7 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
      `<86>1 <horodatage UTC> <hote> <application> <pid> signal-vie [kikan@32473 intervalle="300"
      curseur="N"] signal de vie`. Elle se reconnait a son MSGID `signal-vie` (trait d'union), ne
      porte ni `seq`, ni acteur, ni cible, ni adresse IP, et ne compte pas comme un envoi reussi :
-     l'alerte de retard de Kikan reste inchangee. Cote Ganken (hors de ce depot) : alerter si aucune
+     l'alerte de retard de Kikan reste inchangee. Cote SIEM (hors de ce depot) : alerter si aucune
      trame de la source n'arrive pendant deux intervalles.
 5. **Rattrapage par tirage avec `GET /v1/audit?apres_seq`** : en complement de l'envoi syslog, un
    collecteur Ganken peut relire les rangs manquants. Le droit `audit_lecture` est global (portee
