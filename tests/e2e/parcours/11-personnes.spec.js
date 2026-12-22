@@ -134,6 +134,22 @@ test("Utilisateurs : inspecteur au clavier, modification dans la feuille, Echap 
   await expect(inspecteur).toBeHidden();
 });
 
+test("Utilisateurs : fiche illisible, le panneau garde la liste et signale l'erreur sans e-mail ni acronyme vides", async ({ page }) => {
+  await assurerSalarie(page.request);
+  const fiche = /\/api\/users\/\d+$/;
+  await page.route(fiche, (route) => route.fulfill({ status: 404, json: { detail: "Utilisateur introuvable" } }));
+  await page.goto("/utilisateurs");
+  await (await chercher(page, MATRICULE)).click();
+  const inspecteur = page.getByRole("complementary", { name: NOM_COMPLET });
+  await expect(inspecteur.getByRole("alert")).toContainText("E-mail et acronyme non chargés");
+  await expect(inspecteur).toContainText(MATRICULE);
+  await expect(inspecteur.locator("dt").filter({ hasText: /^(E-mail|Acronyme)$/ })).toHaveCount(0);
+
+  await page.unroute(fiche);
+  await inspecteur.getByRole("button", { name: "Réessayer" }).click();
+  await expect(inspecteur).toContainText(EMAIL);
+});
+
 test("Utilisateurs : le role lecture voit la liste sans e-mail, service, poste, dates ni action (minimisation)", async ({ page, browser }) => {
   await assurerSalarie(page.request);
   const lecteur = { username: `lecture.e2e.${PASSAGE.toLowerCase()}`, password: `Le-${randomBytes(12).toString("hex")}-Aa1` };
