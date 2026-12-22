@@ -201,6 +201,8 @@ export default {
   "erreurs.code.webhook_file_envoi_pleine": "Delivery queue is full: test not sent",
   // Server error codes - Lot L16 (equipment, people, job roles)
   // Handovers, exchanges and signatures (assignments.py)
+  "erreurs.code.avis_certfr_introuvable": "Advisory not found",
+  "erreurs.code.avis_certfr_deja_traite": "This advisory has already been handled",
   "erreurs.code.affectation_introuvable": "Assignment not found",
   "erreurs.code.materiel_sans_detenteur": "This equipment is not held by any employee",
   "erreurs.code.document_scelle_introuvable": "Sealed document not found",
@@ -461,6 +463,11 @@ export default {
   "erreurs.code.ticket_correctif_delai_court_hors_bornes": "Short patch deadline is out of range (1 to 90 days)",
   "erreurs.code.ticket_correctif_delai_long_hors_bornes": "Long patch deadline is out of range (from short deadline to 180 days)",
   "erreurs.code.ticket_correctif_alerte_hors_bornes": "Alert margin must be strictly less than the short deadline",
+  "erreurs.code.ticket_correctif_absent": "This ticket is not under patch tracking",
+  "erreurs.code.ticket_correctif_lien_invalide": "Invalid link: https address without credentials or spaces, 500 characters at most",
+  "erreurs.code.ticket_correctif_motif_requis": "Not affected: give the reason in the applicability analysis",
+  "erreurs.code.caractere_nul_refuse": "A text contains a forbidden character",
+  "erreurs.code.ticket_securite_reserve": "Security ticket: changes are only possible in the IT interface",
   "erreurs.code.ticket_delai_cible_hors_bornes": "The target time for a severity level is out of range",
   "erreurs.code.ticket_pj_taille_max_hors_bornes": "The maximum attachment size is out of range",
   "erreurs.code.ticket_pj_plafond_global_hors_bornes": "The overall attachment storage limit is out of range",

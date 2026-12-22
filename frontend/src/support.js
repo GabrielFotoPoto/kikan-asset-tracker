@@ -132,6 +132,8 @@ export function texteDelai72h(iso, maintenant = Date.now()) {
 
 // Campagne de mails identiques : un ticket qui en regroupe plusieurs (nb_mails vient du serveur, jamais calcule ici).
 export const estCampagne = (ticket) => Number(ticket?.nb_mails) > 1;
+// Mail sans salarie correspondant : a ne pas confondre avec un ticket interne de l'informatique.
+export const expediteurInconnu = (ticket) => ticket?.canal === "email" && !ticket.user_id;
 export const libelleMails = (n) => tn("tickets.campagne.mails", Number(n) || 0);
 
 // Precision sous « Securite a qualifier » : combien de ces tickets sont des campagnes, et leur nombre de mails.
@@ -218,6 +220,16 @@ export const filtresSansResultatPossible = ({ suspicion, securite } = {}) =>
 export function materielPreselectionne(param, materiel = []) {
   if (typeof param !== "string" || !/^[1-9][0-9]{0,15}$/.test(param)) return "";
   return (Array.isArray(materiel) ? materiel : []).some((a) => String(a.id) === param) ? param : "";
+}
+
+// Lien d'un avis, pret a cliquer, ou null s'il ne respecte pas la regle du serveur (correctifs.valider_lien). Controle sans new URL,
+// qui normalise (barres obliques inverses, sauts de ligne) avant de lire ; seuls les espaces ordinaires des bords sont retires.
+export function lienHttps(lien) {
+  const brut = lien || "";
+  const propre = brut.replace(/^ +| +$/g, "");
+  const valide = [...brut].length <= 500 && !/[\s\\\p{C}]/u.test(propre) && /^https:\/\/[^/?#@]+([/?#]|$)/i.test(propre)
+    && URL.canParse(propre);
+  return valide ? propre : null;
 }
 
 // Suivi de correctif : libelle court (« 10 jours restants », « Echeance aujourd'hui », « Depasse de 3 jours ») et ton du badge.
