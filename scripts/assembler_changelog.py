@@ -298,11 +298,27 @@ def _inserer_dans_lignes(lignes: list[str], debut_non_publie: int, fragments: li
                 lignes.insert(apres, "")
 
 
-def assembler_changelog(racine: Path, *, verifier_seulement: bool = False) -> tuple[int, str]:
+def assembler_changelog(
+    racine: Path,
+    *,
+    verifier_seulement: bool = False,
+    exiger_vide: bool = False,
+) -> tuple[int, str]:
     """Valide puis assemble les fragments de changelog/non-publie/ dans CHANGELOG.md."""
     fragments, erreurs = valider_dossier_changelog(racine)
     if erreurs:
         return 1, "\n".join(erreurs)
+
+    if exiger_vide:
+        if fragments:
+            liste = "\n".join(f"- changelog/non-publie/{frag.nom}" for frag in fragments)
+            return (
+                1,
+                "Fragments non assembles dans changelog/non-publie/ "
+                "(lancer python3 scripts/assembler_changelog.py avant publication) :\n"
+                + liste,
+            )
+        return 0, "changelog/non-publie/ est vide : pret pour la publication."
 
     if verifier_seulement:
         return 0, f"Fragments valides : {len(fragments)}"
@@ -360,6 +376,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Verifier les fragments sans modifier CHANGELOG.md ni supprimer de fichier",
     )
+    parser.add_argument(
+        "--exiger-vide",
+        action="store_true",
+        help="Echouer (code 1) s'il reste un fragment dans changelog/non-publie/ (controle pre-publication)",
+    )
     args = parser.parse_args(argv)
 
     racine = Path(args.racine).resolve()
@@ -367,7 +388,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Dossier introuvable : {racine}", file=sys.stderr)
         return 1
 
-    code, message = assembler_changelog(racine, verifier_seulement=args.verifier)
+    code, message = assembler_changelog(
+        racine,
+        verifier_seulement=args.verifier,
+        exiger_vide=args.exiger_vide,
+    )
     flux = sys.stdout if code == 0 else sys.stderr
     print(message, file=flux)
     return code

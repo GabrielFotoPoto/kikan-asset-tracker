@@ -283,3 +283,42 @@ def test_c5_pr_avec_fragment_valide_ou_changelog_vert(tmp_path: Path) -> None:
     rap_direct = rm.analyser_pr(diff_direct, racine=tmp_path)
     assert rap_direct.blocages == []
     assert [c for c in rap_direct.a_relire if c.controle == "(f) changelog-contrat"] == []
+
+
+def test_c6_exiger_vide_refuse_fragment_restant_et_accepte_gitkeep(tmp_path: Path) -> None:
+    """GIVEN fragment restant WHEN --exiger-vide THEN code 1 + fichier nomme + rien modifie ; GIVEN .gitkeep seul THEN code 0."""
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text(CHANGELOG_BASE, encoding="utf-8")
+    octets_avant = changelog.read_bytes()
+
+    dossier = tmp_path / "changelog" / "non-publie"
+    dossier.mkdir(parents=True)
+    (dossier / ".gitkeep").write_text("", encoding="utf-8")
+
+    # Cas 1 : seulement .gitkeep -> code 0, rien modifie
+    res_vide = _lancer_assembleur(tmp_path, "--exiger-vide")
+    assert res_vide.returncode == 0, res_vide.stdout + res_vide.stderr
+    assert changelog.read_bytes() == octets_avant
+
+    # Cas 2 : un fragment valide restant -> code 1, fichier nomme, rien modifie
+    frag = dossier / "oublie-avant-tag.md"
+    frag.write_text(f"{H_AJOUTE}\n- **Entree ZZ-TEST** : oubliee.\n", encoding="utf-8")
+    frag_avant = frag.read_bytes()
+
+    res_restant = _lancer_assembleur(tmp_path, "--exiger-vide")
+    assert res_restant.returncode == 1
+    sortie = res_restant.stdout + res_restant.stderr
+    assert "oublie-avant-tag.md" in sortie
+    assert changelog.read_bytes() == octets_avant
+    assert frag.is_file() and frag.read_bytes() == frag_avant
+
+    # Cas 3 : un fragment invalide -> code 1, fichier nomme, rien modifie
+    frag.unlink()
+    invalide = dossier / "fragment-vide.md"
+    invalide.write_text("   \n", encoding="utf-8")
+
+    res_invalide = _lancer_assembleur(tmp_path, "--exiger-vide")
+    assert res_invalide.returncode == 1
+    assert "fragment-vide.md" in (res_invalide.stdout + res_invalide.stderr)
+    assert changelog.read_bytes() == octets_avant
+    assert invalide.is_file()

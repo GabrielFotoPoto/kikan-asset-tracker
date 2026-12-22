@@ -28,3 +28,5 @@ Verification seule (sans modification) :
 ```bash
 python3 scripts/assembler_changelog.py --verifier
 ```
+
+Avant toute publication d'une version, le workflow `release.yml` execute `python3 scripts/assembler_changelog.py --exiger-vide` et bloque la publication s'il reste un fragment non assemble dans `changelog/non-publie/`.
