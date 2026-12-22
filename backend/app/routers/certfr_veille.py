@@ -23,19 +23,21 @@ humains : aucun equivalent /v1.
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlmodel import Session
 
-from .. import certfr_veille_service as service
+from .. import certfr_veille_service as service, correctifs_import, tickets as svc
 from ..audit import audit
 from ..auth import require_roles_or_404
 from ..db import get_session
-from ..models import Account, HorodatageUTC
+from ..models import Account, HorodatageUTC, TicketCorrectif
+from .correctifs import cle_compte
 
 router = APIRouter(prefix="/correctifs/avis", tags=["veille-certfr"])
 
-ReferenceAvis = Annotated[str, StringConstraints(pattern=r"^CERTFR-[0-9]{4}-(AVI|ALE)-[0-9]{3,6}$")]
+MOTIF_REFERENCE = r"^CERTFR-[0-9]{4}-(AVI|ALE)-[0-9]{3,6}$"
+ReferenceAvis = Annotated[str, StringConstraints(pattern=MOTIF_REFERENCE)]
 
 
 class ReferencesIn(BaseModel):
@@ -73,6 +75,13 @@ class AvisProposesOut(BaseModel):
     veille: VeilleOut
     total: int
     lignes: list[AvisProposeOut]
+
+
+class TicketAvisOut(BaseModel):
+    ticket_id: int
+    reference: str
+    echeance: date
+    avis_importe: bool
 
 
 @router.get("", response_model=AvisProposesOut)
@@ -115,3 +124,25 @@ def retablir_avis(
     session.commit()
     _tracer(acteur, "certfr_avis_retabli", data.references)
     return {"retablis": nombre}
+
+
+@router.post("/{reference}/ticket", status_code=201, response_model=TicketAvisOut,
+             responses={200: {"model": TicketAvisOut, "description": "Un ticket portait deja la reference : rien de cree"}})
+def creer_ticket_avis(
+    response: Response,
+    reference: str = Path(pattern=MOTIF_REFERENCE),
+    account: Account = Depends(require_roles_or_404("informatique")),
+    session: Session = Depends(get_session),
+):
+    acteur = svc.audit_actor(account)
+    ticket, preparation = service.creer_ticket(session, account, reference, cle=cle_compte(account))
+    session.commit()
+    session.refresh(ticket)
+    correctif = session.get(TicketCorrectif, ticket.id)
+    if preparation is None:
+        response.status_code = 200
+        audit(acteur, "certfr_avis_ticket_existant", target=reference, detail=ticket.reference)
+    else:
+        correctifs_import.tracer_creation(acteur, ticket, preparation)
+    return {"ticket_id": ticket.id, "reference": ticket.reference, "echeance": correctif.echeance_le,
+            "avis_importe": correctif.avis_copie is not None}

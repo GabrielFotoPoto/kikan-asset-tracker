@@ -15,9 +15,10 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Integration de la veille CERT-FR (lot 9b, partie 1) : veille non activable, droits, ecarter et retablir sous concurrence,
-/v1, accueil, planificateur et purge sur PostgreSQL. Aucun appel a la vraie source : le transport est remplace dans ce
-processus. Donnees fictives ZZVEI1* et references CERTFR-2026-AVI-99xxxx, nettoyees en fin d'execution. ASCII strict.
+"""Integration de la veille CERT-FR (lot 9b) : activation, droits, ecarter et retablir et creation d'un ticket sous
+concurrence, /v1, accueil, planificateur et purge sur PostgreSQL. Aucun appel a la vraie source : l'adresse reglee est un
+nom en .invalid tant que la veille ou l'import sont actifs, et le transport est remplace dans ce processus. Donnees fictives
+ZZVEI1* et references CERTFR-2026-AVI-99xxxx, nettoyees en fin d'execution. ASCII strict.
 """
 import json
 import os
@@ -36,7 +37,8 @@ from app.auth import hash_password  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.depot_verrou import verrou_unique  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.models import Account, ApiToken, AuditLog, CertfrAvisPropose, EmployeeStatus, Role, Setting, User, utcnow  # noqa: E402
+from app.models import (Account, ApiToken, AuditLog, CertfrAvisPropose, EmployeeStatus, Role, Setting, Ticket,  # noqa: E402
+                        TicketCorrectif, User, utcnow)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -44,6 +46,8 @@ ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 PW = "Sec-Test-Passw0rd-2026!"
 REFS = [f"CERTFR-2026-AVI-99{n:04d}" for n in range(1, 7)]
 INCONNUE = "CERTFR-2026-AVI-990999"
+HOTE_FICTIF = "certfr.zz-test.invalid"   # ne se resout jamais : le serveur ne peut joindre aucune source
+REGLAGES = (service.CLE_VEILLE, "correctif_import_certfr", "correctif_certfr_hote")
 fails = 0
 
 
@@ -101,7 +105,7 @@ def nettoyer_veille():
     with Session(engine) as s:
         for avis in s.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference.in_(REFS))).all():
             s.delete(avis)
-        for cle in (service.CLE_VEILLE, service.CLE_ETAT):
+        for cle in (*REGLAGES, service.CLE_ETAT):
             ligne = s.get(Setting, cle)
             if ligne:
                 s.delete(ligne)
@@ -117,7 +121,7 @@ async def faux_telechargement(url, **_options):
             "</item></channel></rss>").encode()
 
 
-comptes, salaries, jetons = [], [], []
+comptes, salaries, jetons, tickets_crees = [], [], [], []
 try:
     nettoyer_veille()
     it = login(ADMIN, ADMIN_PW)
@@ -158,18 +162,7 @@ try:
     st, _, _ = call("PUT", "/parametres/tickets", {"correctif_veille_certfr": True}, cookie=it)
     with Session(engine) as s:
         ecrit = appsettings.get(s, service.CLE_VEILLE)
-    show("le serveur n'ecrit aucun reglage de veille par les parametres", st == 200 and ecrit is None, f"st={st} {ecrit}")
-    with Session(engine) as s:
-        appsettings.put(s, service.CLE_VEILLE, "1")
-        appsettings.put(s, "correctif_import_certfr", "1")
-        s.commit()
-    st, vue, _ = call("GET", "/correctifs/avis", cookie=it)
-    show("reglage force en base : le serveur repond toujours veille inactive",
-         st == 200 and vue["veille"]["active"] is False, f"st={st}")
-    with Session(engine) as s:
-        for cle in (service.CLE_VEILLE, "correctif_import_certfr"):
-            s.delete(s.get(Setting, cle))
-        s.commit()
+    show("activer la veille sans l'import : 422 et rien n'est ecrit", st == 422 and ecrit != "1", f"st={st} {ecrit}")
 
     for corps in ({"references": []}, {"references": ["x"]}, {"references": [REFS[0]] * 101},
                   {"references": [REFS[0]], "autre": 1}):
@@ -226,11 +219,60 @@ try:
     st, _, _ = call("POST", "/v1/correctifs/avis", {}, token=jeton_v1["lecture"])
     show("/v1 : aucune ecriture", st == 405, f"st={st}")
 
-    # Planificateur sur PostgreSQL : le transport et la condition sur l'import (absent) sont remplaces dans ce processus.
-    certfr.telecharger_octets = faux_telechargement
-    service.import_certfr_actif = lambda _session: True
+    # Activation reelle par l'API, sur une adresse qui ne se resout pas : le serveur ne joint aucune source.
+    st, _, _ = call("PUT", "/parametres/tickets", {"correctif_certfr_hote": HOTE_FICTIF}, cookie=it)
+    assert st == 200, f"adresse fictive -> {st}"
+    st, cfg, _ = call("PUT", "/parametres/tickets",
+                      {"correctif_import_certfr": True, "correctif_veille_certfr": True}, cookie=it)
+    show("activer la veille avec l'import", st == 200 and cfg["correctif_veille_certfr"] is True, f"st={st}")
+
+    cible = REFS[1]
+    for nom, cookie in autres.items():
+        reponses = [call("POST", f"/correctifs/avis/{ref}/ticket", cookie=cookie)[:2] for ref in (cible, INCONNUE)]
+        show(f"{nom} : creation refusee en 404, que la reference existe ou non",
+             all(r[0] == 404 and r[1] == reponses[0][1] for r in reponses), str(reponses))
+    show("aucun ticket cree par les autres roles", statuts()[cible] == "a_valider")
+
+    creations = []
+    fils = [threading.Thread(target=lambda: creations.append(
+        call("POST", f"/correctifs/avis/{cible}/ticket", cookie=it)[:2])) for _ in range(2)]
+    [f.start() for f in fils]
+    [f.join() for f in fils]
+    creations.sort(key=lambda c: c[0])
+    cree = creations[0][1]
+    show("deux creations simultanees : un 201 et un 409",
+         [c[0] for c in creations] == [201, 409] and creations[1][1].get("code") == "avis_certfr_deja_traite",
+         str(creations))
+    show("avis injoignable : ticket cree avec le lien, avis_importe faux",
+         creations[0][0] == 201 and cree["avis_importe"] is False and set(cree) == {"ticket_id", "reference", "echeance",
+                                                                                    "avis_importe"}, str(cree))
     with Session(engine) as s:
-        appsettings.put(s, service.CLE_VEILLE, "1")
+        fiches = s.exec(select(TicketCorrectif).where(TicketCorrectif.reference_certfr == cible)).all()
+        tickets_crees.extend(f.ticket_id for f in fiches)
+        lien = fiches[0].lien if fiches else None
+        trace = s.exec(select(AuditLog).where(AuditLog.action == "ticket_creation",
+                                              AuditLog.target == cree.get("reference"))).first()
+    show("un seul ticket pour la reference, lien sur l'adresse reglee",
+         len(fiches) == 1 and statuts()[cible] == "ticket_cree" and lien == f"https://{HOTE_FICTIF}/avis/{cible}/",
+         f"{len(fiches)} {lien}")
+    show("audit de la creation : auteur et reference, sans titre",
+         trace is not None and trace.actor == ADMIN and cible in trace.detail and "ZZVEI1" not in trace.detail)
+
+    st, cfg, _ = call("PUT", "/parametres/tickets", {"correctif_import_certfr": False}, cookie=it)
+    with Session(engine) as s:
+        veille = appsettings.get(s, service.CLE_VEILLE)
+        maj = s.exec(select(AuditLog).where(AuditLog.action == "tickets_parametres_maj")
+                     .order_by(AuditLog.id.desc())).first()
+    show("couper l'import coupe la veille, et l'audit le dit",
+         st == 200 and veille == "0" and "correctif_veille_certfr=True->False" in (maj.detail or ""), f"st={st} {veille}")
+
+    # Planificateur sur PostgreSQL : transport remplace dans ce processus, apres remise a zero de l'etat de lecture.
+    certfr.telecharger_octets = faux_telechargement
+    with Session(engine) as s:
+        service.regler_veille(s, False, import_apres=True)
+        appsettings.put(s, "correctif_import_certfr", "1")
+        s.flush()
+        service.regler_veille(s, True, import_apres=True)
         s.commit()
     with verrou_unique(service.VERROU_VEILLE) as pris:
         show("verrou deja tenu par une autre instance : aucune lecture", pris and service.lire_si_due() is False)
@@ -254,7 +296,7 @@ finally:
         alerte = s.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference == "CERTFR-2026-ALE-990001")).first()
         if alerte:
             s.delete(alerte)
-        for modele, ids in ((ApiToken, jetons), (Account, comptes), (User, salaries)):
+        for modele, ids in ((Ticket, tickets_crees), (ApiToken, jetons), (Account, comptes), (User, salaries)):
             for ident in ids:
                 ligne = s.get(modele, ident)
                 if ligne:

@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Veille CERT-FR, lot 9b partie 1 : lecture planifiee, avis proposes, ecarter/retablir, accueil, purge et droits.
+"""Veille CERT-FR, lot 9b : lecture planifiee, avis proposes, ecarter/retablir, accueil, purge et droits.
 SQLite memoire, flux fictifs, aucun appel reseau. ASCII strict.
 """
 from contextlib import contextmanager
@@ -35,7 +35,6 @@ from app import appsettings, certfr, certfr_veille_service as service, reminders
 from app.accueil_service import compteurs_accueil  # noqa: E402
 from app.models import Account, CertfrAvisPropose, Role, Ticket  # noqa: E402
 from app.routers import certfr_veille as routes  # noqa: E402
-from app.routers.tickets import TicketsParametresUpdate  # noqa: E402
 from app.scope import GLOBAL, Scope  # noqa: E402
 
 LE_22 = datetime(2026, 12, 22, 9, 0)
@@ -120,10 +119,10 @@ def sources(monkeypatch):
 
 
 @pytest.fixture
-def active(engine, monkeypatch):
-    """Veille active le 22/12 : la condition sur l'import (etape 3, absente) est forcee, pour les tests seulement."""
-    monkeypatch.setattr(service, "import_certfr_actif", lambda _session: True)
+def active(engine):
+    """Veille active : l'import et la veille sont regles en base."""
     with Session(engine) as s:
+        appsettings.put(s, "correctif_import_certfr", "1")
         appsettings.put(s, service.CLE_VEILLE, "1")
         s.commit()
 
@@ -155,7 +154,7 @@ def _compte(engine, role="informatique"):
         return compte
 
 
-# --- Desactivee, et non activable par le serveur (9.1 et exigence du lot) ---
+# --- Desactivee par defaut (9.1) ---
 
 def test_installation_neuve_aucun_appel(engine, sources):
     service.passage_planifie(LE_22)
@@ -163,22 +162,13 @@ def test_installation_neuve_aucun_appel(engine, sources):
     assert _lister(engine)["veille"]["active"] is False
 
 
-@pytest.mark.parametrize("import_en_base", [None, "1"])
-def test_reglage_ecrit_en_base_ne_suffit_pas_a_activer(engine, sources, import_en_base):
+def test_veille_ecrite_en_base_sans_l_import_reste_inactive(engine, sources):
     with Session(engine) as s:
         appsettings.put(s, service.CLE_VEILLE, "1")
-        if import_en_base:
-            appsettings.put(s, "correctif_import_certfr", import_en_base)
         s.commit()
         assert service.veille_active(s) is False
     service.passage_planifie(LE_22)
     assert sources.appels == [] and _nombre_en_base(engine) == 0
-
-
-def test_aucun_reglage_d_ecran_ne_porte_la_veille():
-    assert "correctif_veille_certfr" not in TicketsParametresUpdate.model_fields
-    donnees = TicketsParametresUpdate.model_validate({"correctif_veille_certfr": True})
-    assert "correctif_veille_certfr" not in donnees.model_dump()
 
 
 # --- Lecture et selection ---

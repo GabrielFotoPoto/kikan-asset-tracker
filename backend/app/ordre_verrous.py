@@ -62,7 +62,8 @@ Hors table des verrous de lignes : la purge du journal d'audit (manuelle et plan
 `pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge a la fois) ; le verrou
 de chaine `4_100_841` reste pris par lot court, dans l'ordre de l'ecrivain. La veille CERT-FR prend de meme
 `pg_try_advisory_lock(4_100_861)` (une seule instance lit les flux) ; ecarter et retablir verrouillent les lignes
-CertfrAvisPropose par identifiant croissant (rang 7).
+CertfrAvisPropose par identifiant croissant (rang 7) ;
+toute creation d'un ticket de correctif depuis un avis verrouille la ligne CertfrAvisPropose avant le compteur des tickets.
 
 Documentation : SECURITY.md, section « Ordre des verrous ».
 """

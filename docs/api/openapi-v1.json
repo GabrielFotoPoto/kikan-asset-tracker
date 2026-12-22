@@ -9070,6 +9070,10 @@
             "title": "Correctif Import Certfr",
             "type": "boolean"
           },
+          "correctif_veille_certfr": {
+            "title": "Correctif Veille Certfr",
+            "type": "boolean"
+          },
           "delais_cibles_heures": {
             "additionalProperties": {
               "type": "integer"
@@ -9104,6 +9108,7 @@
           "correctif_alerte_avant_jours",
           "correctif_import_certfr",
           "correctif_certfr_hote",
+          "correctif_veille_certfr",
           "simulation",
           "resultat"
         ],
@@ -9190,6 +9195,18 @@
             "description": "Appel sortant vers le CERT-FR ; desactive par defaut",
             "title": "Correctif Import Certfr"
           },
+          "correctif_veille_certfr": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lecture planifiee des flux CERT-FR ; 422 si l'import est desactive",
+            "title": "Correctif Veille Certfr"
+          },
           "delais_cibles_heures": {
             "anyOf": [
               {
@@ -9270,6 +9287,10 @@
             "title": "Correctif Import Certfr",
             "type": "boolean"
           },
+          "correctif_veille_certfr": {
+            "title": "Correctif Veille Certfr",
+            "type": "boolean"
+          },
           "delais_cibles_heures": {
             "additionalProperties": {
               "type": "integer"
@@ -9296,6 +9317,7 @@
           "correctif_alerte_avant_jours",
           "correctif_import_certfr",
           "correctif_certfr_hote",
+          "correctif_veille_certfr",
           "campagne_fenetre_heures",
           "campagne_seuil"
         ],
@@ -16292,7 +16314,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.54.0"
+    "version": "1.56.0"
   },
   "openapi": "3.1.0",
   "paths": {

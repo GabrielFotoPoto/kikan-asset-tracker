@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.54.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.56.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -83,7 +83,7 @@ Entrees (* = requis, =valeur par defaut) :
 - NatureModificationIn : libelle:str?, signale_securite:bool?, suivi_correctif:bool?, actif:bool?, ordre:int?
 - NonRestitutionIn : materiel_ids*:[int], motif*:perte|vol|refus_de_restituer|salarie_injoignable|autre
 - NoteVmIn : note*:str?
-- ParametresTicketsIn : cloture_auto_jours:int?, delais_cibles_heures:{str:int}?, pj_taille_max_mio:int?, pj_plafond_global_mio:int?, correctif_delai_court_jours:int?, correctif_delai_long_jours:int?, correctif_alerte_avant_jours:int?, correctif_import_certfr:bool?, correctif_certfr_hote:str?
+- ParametresTicketsIn : cloture_auto_jours:int?, delais_cibles_heures:{str:int}?, pj_taille_max_mio:int?, pj_plafond_global_mio:int?, correctif_delai_court_jours:int?, correctif_delai_long_jours:int?, correctif_alerte_avant_jours:int?, correctif_import_certfr:bool?, correctif_certfr_hote:str?, correctif_veille_certfr:bool?
 - PeriodeApplicationRevueIn : periode_mois*:1|3|6|12?
 - PeriodeRevueIn : periode_mois*:1|3|6|12
 - PosteAcceptationIn : libelle*:str, code:str?, alias:[str], commentaire:str?
@@ -250,8 +250,8 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - NatureTotalOut : count:int, code:str, libelle:str
 - NonLusOut : nombre:int, au_moins:bool, references:[str], url_liste:str?
 - NonRestitutionOut : simulation:bool, resultat:modifie, id:int, materiel_ids:[int], statut_salarie_precedent:en_depart, statut_salarie:en_depart|sorti, cloture_du_depart:bool, confirmation:ConfirmationProposeeOut?
-- ParametresTicketsEcritsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
-- ParametresTicketsLuOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, campagne_fenetre_heures:int, campagne_seuil:int
+- ParametresTicketsEcritsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, correctif_veille_certfr:bool, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
+- ParametresTicketsLuOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, correctif_veille_certfr:bool, campagne_fenetre_heures:int, campagne_seuil:int
 - ParcoursArriveeOut : id_externe:str, statut:str, date_arrivee:date?, etapes:[EtapeParcoursOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, besoins:[BesoinParcoursOut], journal:[JournalParcoursOut]
 - ParcoursDepartOut : id_externe:str, statut:str, date_sortie:date?, etapes:[EtapeDepartOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, nb_materiels_detenus:int, acces_restants:int, reserves:[str], journal:[JournalParcoursOut]
 - PassageGlpiOut : id:int, sens:str, debut:date-time, fin:date-time?, resume:{str:int}, erreur:bool
