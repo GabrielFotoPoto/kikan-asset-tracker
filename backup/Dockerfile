@@ -6,7 +6,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 python3-venv age ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && python3 -m venv /opt/venv \
- && cd /tmp && /opt/venv/bin/pip install --no-cache-dir --no-deps -r requirements.txt \
+ && /opt/venv/bin/pip install --no-cache-dir --no-deps -r /tmp/requirements.txt \
  && /opt/venv/bin/pip check
 
 ENV PATH=/opt/venv/bin:$PATH

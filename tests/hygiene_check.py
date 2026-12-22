@@ -608,7 +608,7 @@ for _dockerfile in (p for p in files if Path(p).name == "Dockerfile"):
     _instructions = re.sub(r"\\\n", " ", texts.get(_dockerfile, ""))
     _installs = re.findall(r"\bpip3? +install([^&;|\n]*)", _instructions)
     for _args in _installs:
-        if [a for a in _args.split() if not a.startswith("-")] != ["requirements.txt"] or "-r" not in _args.split():
+        if [Path(a).name for a in _args.split() if not a.startswith("-")] != ["requirements.txt"] or "-r" not in _args.split():
             _libres.append(f"{_dockerfile}: pip install{_args.rstrip()}")
     if not _installs:
         continue
