@@ -26,6 +26,7 @@ const MOTIFS_RUPTURE = {
   ligne_non_chainee: () => t("exploitation.integrite.motif_ligne_non_chainee"),
   colonnes_incompletes: () => t("exploitation.integrite.motif_colonnes_incompletes"),
   ancre_alteree: () => t("exploitation.integrite.motif_ancre_alteree"),
+  origine_absente: () => t("exploitation.integrite.motif_origine_absente"),
   journal_vide_apres_ancre: () => t("exploitation.integrite.motif_journal_vide_apres_ancre"),
 };
 
