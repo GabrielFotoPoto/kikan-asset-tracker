@@ -528,7 +528,9 @@ def purger(session: Session, actor: str, ids: list[int] | None = None, today: da
             session.delete(besoin)  # references une remise : supprimes avant elles
         session.flush()
         for assignment in session.exec(select(Assignment).where(Assignment.user_id == user.id)).all():
-            for sig in session.exec(select(Signature).where(Signature.assignment_id == assignment.id)).all():
+            # Verrou de ligne : une reprise du stockage ne change pas la reference entre cette lecture et la suppression.
+            for sig in session.exec(select(Signature).where(Signature.assignment_id == assignment.id)
+                                    .order_by(Signature.id).with_for_update()).all():
                 if sig.ged_reference:  # suivi dans la meme transaction : jamais de PDF orphelin sans trace
                     moteur = _moteur(sig.ged_reference)
                     session.add(PurgeDocument(reference=sig.ged_reference, moteur=moteur, empreinte=sig.empreinte_doc, echeance=echeance,

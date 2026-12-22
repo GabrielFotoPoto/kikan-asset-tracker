@@ -201,6 +201,8 @@ export default {
   "erreurs.code.webhook_file_envoi_pleine": "File d'envoi pleine : test non envoyé",
   // Codes d'erreur serveur - Lot L16 (materiel, personnes, postes)
   // Remises, echanges et signatures (assignments.py)
+  "erreurs.code.avis_certfr_introuvable": "Avis introuvable",
+  "erreurs.code.avis_certfr_deja_traite": "Cet avis a déjà été traité",
   "erreurs.code.affectation_introuvable": "Affectation introuvable",
   "erreurs.code.materiel_sans_detenteur": "Ce matériel n'est détenu par aucun salarié",
   "erreurs.code.document_scelle_introuvable": "Document scellé introuvable",
@@ -478,6 +480,11 @@ export default {
   "erreurs.code.ticket_correctif_delai_court_hors_bornes": "Le délai court de correctif est hors bornes (1 à 90 jours)",
   "erreurs.code.ticket_correctif_delai_long_hors_bornes": "Le délai long de correctif est hors bornes (du délai court à 180 jours)",
   "erreurs.code.ticket_correctif_alerte_hors_bornes": "La marge d'alerte doit être inférieure au délai court",
+  "erreurs.code.ticket_correctif_absent": "Ce ticket n'est pas en suivi de correctif",
+  "erreurs.code.ticket_correctif_lien_invalide": "Lien invalide : adresse https sans identifiants ni espace, 500 caractères au plus",
+  "erreurs.code.ticket_correctif_motif_requis": "Non concerné : indiquez le motif dans l'analyse d'applicabilité",
+  "erreurs.code.caractere_nul_refuse": "Un texte contient un caractère non autorisé",
+  "erreurs.code.ticket_securite_reserve": "Ticket de sécurité : modification réservée à l'interface informatique",
   "erreurs.code.ticket_delai_cible_hors_bornes": "Le délai cible d'une criticité est hors bornes",
   "erreurs.code.ticket_pj_taille_max_hors_bornes": "La taille maximale des pièces jointes est hors bornes",
   "erreurs.code.ticket_pj_plafond_global_hors_bornes": "Le plafond global des pièces jointes est hors bornes",

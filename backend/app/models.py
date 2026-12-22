@@ -20,7 +20,7 @@ from enum import Enum
 from typing import Annotated, Optional
 
 from pydantic import NaiveDatetime, PlainSerializer, field_validator
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint, event, func, literal_column, select, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event, func, literal_column, select, text
 from sqlalchemy import inspect as sa_inspect
 from sqlmodel import JSON, Column, Field, SQLModel
 
@@ -826,6 +826,37 @@ class TicketCorrectif(SQLModel, table=True):
     delai_long_jours: int
     alerte_avant_jours: int
     echeance_le: date
+    # Fiche saisie a la main (0049). correctif_disponible : None tant que l'informatique ne l'a pas renseigne.
+    lien: Optional[str] = Field(default=None, max_length=500)
+    titre: Optional[str] = Field(default=None, max_length=200)
+    applicabilite: str = Field(default="a_analyser", sa_column=Column(String(16), nullable=False, server_default="a_analyser"))
+    analyse: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    contournement: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    correctif_disponible: Optional[bool] = None
+
+
+class CertfrAvisPropose(SQLModel, table=True):
+    """Avis du CERT-FR lu par la veille et propose a l'informatique : donnees publiques, plus le compte qui a decide."""
+    __tablename__ = "certfr_avis_proposes"
+    __table_args__ = (
+        UniqueConstraint("reference", name="uq_certfr_avis_proposes_reference"),
+        Index("ix_certfr_avis_proposes_statut", "statut", "publie_le"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    reference: str = Field(max_length=30)
+    type: str = Field(max_length=8)
+    titre: str = Field(max_length=300)
+    resume: str = Field(default="", max_length=500)
+    publie_le: date
+    lu_le: NaiveDatetime
+    statut: str = Field(default="a_valider", max_length=16)   # a_valider | ecarte | ticket_cree
+    traite_par_account_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), index=True, nullable=True),
+    )
+    traite_le: Optional[NaiveDatetime] = None
+    ticket_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("tickets.id", ondelete="SET NULL"), index=True, nullable=True),
+    )
 
 
 class TicketSecurityDetail(SQLModel, table=True):

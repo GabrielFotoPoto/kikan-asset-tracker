@@ -144,6 +144,14 @@ show("jeton alg=none refuse", s == 401, f"HTTP {s}")
 s, _, _ = call("GET", "/auth/me", token="pas.un.jwt")
 show("jeton mal forme refuse", s == 401, f"HTTP {s}")
 
+print("== Veille CERT-FR : avis proposes, informatique seule ==")
+for name, tok, attendu in (("anonyme", None, 401), ("lecture", lect, 404), ("rh", rh, 404)):
+    for method, path, body in [("GET", "/correctifs/avis", None),
+                               ("POST", "/correctifs/avis/ecarter", {"references": ["CERTFR-2026-AVI-9999"]}),
+                               ("POST", "/correctifs/avis/retablir", {"references": ["CERTFR-2026-AVI-9999"]})]:
+        s, _, _ = call(method, path, body, tok)
+        show(f"{name}: {method} {path} -> {attendu}", s == attendu, f"HTTP {s}")
+
 print("== 3. Contournement des roles ==")
 for name, tok in (("lecture", lect), ("rh", rh)):
     for method, path, body in [
@@ -257,6 +265,11 @@ try:
              f"HTTP {_s_dt1}/{_s_dt2}/{_s_dinc}")
         _s_dan, _, _ = call("GET", "/tickets/compteurs")
         show("anonyme: GET /tickets/compteurs -> 401 (inchange)", _s_dan == 401, f"HTTP {_s_dan}")
+        _fiche = [call(_m, "/tickets/1/correctif", _c, _tok_dem) for _m, _c in (("GET", None), ("PUT", {"titre": "ZZ"}))]
+        _fiche_an = [call(_m, "/tickets/1/correctif", _c)[0] for _m, _c in (("GET", None), ("PUT", {"titre": "ZZ"}))]
+        show("fiche du correctif : demandeur -> 404 identique a une route inconnue, anonyme -> 401 (GET et PUT)",
+             all(_r[0] == 404 and _r[1] == _b_dinc for _r in _fiche) and _fiche_an == [401, 401],
+             f"HTTP {[_r[0] for _r in _fiche]}/{_fiche_an}")
         _s_du_list, _b_du_list, _ = call("GET", "/users", token=_tok_dem) if _tok_dem else (0, b"", {})
         _s_dm, _b_dm, _ = call("GET", "/mon-espace/materiel", token=_tok_dem) if _tok_dem else (0, b"", {})
         show("demandeur : /users refuse et activite absente du portail",

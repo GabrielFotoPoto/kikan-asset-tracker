@@ -12,7 +12,8 @@
 #   exclusion: {categorie, motif}     route qui ne sera jamais exposee en /v1, categorie fermee :
 #                                     authentification   connexion, session web, SSO, son propre mot de passe (une brique a un jeton) ;
 #                                     signature-humaine  signature du salarie, ecrans de la tablette, decision de revue d'acces
-#                                                        (attestation humaine, valeur de preuve) ;
+#                                                        (attestation humaine, valeur de preuve), decision humaine sur un
+#                                                        avis CERT-FR propose (ecarter, retablir) ;
 #                                     portail-salarie    libre-service du salarie connecte ;
 #                                     technique          sonde de sante, langue de l'instance (reglage d'affichage, aucun besoin machine identifie) ;
 #                                     acces-machine      creation d'un jeton d'API, changement de son mode ou de son usage, delegation
@@ -265,6 +266,12 @@ routes:
   "POST /tickets/{ticket_id}/securite/niveau":
     v1: "POST /v1/tickets/{reference}/securite/niveau"
     note: "Droit dedie tickets_securite_ecriture : informatique, jeton assistant sous confirmation prouvee (0c, 1c-tickets-securite)."
+  "GET /tickets/{ticket_id}/correctif":
+    v1: "GET /v1/tickets/{reference}/correctif"
+    note: "Droit dedie correctifs_lecture, lecture tracee ; textes et lien masques sur un ticket de securite."
+  "PUT /tickets/{ticket_id}/correctif":
+    v1: "PUT /v1/tickets/{reference}/correctif"
+    note: "Droit dedie correctifs_ecriture : jeton outil en direct, jeton assistant sous confirmation prouvee (0c) ; reponse sans valeur de la fiche, ticket de securite refuse (403)."
   "DELETE /tickets/{ticket_id}/securite/suspicion":
     v1: "POST /v1/tickets/{reference}/securite/niveau"
     note: "Equivalent PARTIEL : qualifier le ticket (signale, puis sans_suite si fausse alerte) remplace la suspicion, jeton assistant sous confirmation prouvee. L'effacement seul de la suspicion n'a pas de route /v1 (limite connue : un jeton outil ne l'efface jamais) ; a couvrir avec un genre de confirmation dedie si le besoin se confirme."
@@ -867,3 +874,16 @@ routes:
     exclusion: {categorie: suppression-ecran, motif: "Suppression definitive d'une VM disparue et de sa note : ecran seulement (cadrage)."}
   "DELETE /vm/sources/{source_id}":
     exclusion: {categorie: suppression-ecran, motif: "Suppression d'une source avec toutes ses VM : ecran seulement (cadrage)."}
+
+  # ---- Veille CERT-FR (certfr_veille.py) ----
+  "GET /correctifs/avis":
+    v1: "GET /v1/correctifs/avis"
+    note: "Droit correctifs_lecture."
+  "POST /correctifs/avis/ecarter":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Écarter un avis est la décision d'une personne de l'informatique."
+  "POST /correctifs/avis/retablir":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Rétablir un avis écarté est la décision d'une personne de l'informatique."
