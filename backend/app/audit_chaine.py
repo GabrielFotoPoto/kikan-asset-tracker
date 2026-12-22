@@ -67,6 +67,8 @@ GENESIS_HASH = "0" * 64
 ORIGINE_ABSENTE = "f" * 64  # Precedent d'une chaine reprise sans origine : jamais accepte par le controle
 AVANT_TOUTE_LIGNE = -(2**63)  # le controle lit toutes les lignes, quel que soit leur id
 REPRISE = "e" * 64  # Precedent d'une entree de reprise : jamais accepte pour une ecriture ordinaire
+LIGNE_ILLISIBLE = "ligne_illisible"
+RANG_MAX_REPRISE = 2**62  # au-dela, le rang falsifie d'une ligne bloquerait les ecritures suivantes
 ACTION_REPRISE = "audit_chaine_reprise"
 RUPTURE_RECONNUE = "rupture_reconnue"
 ANCRE_PASSE = "purge_passe"  # `dernier_empreinte_purgee` = sceau des lignes anterieures restantes
@@ -217,10 +219,17 @@ def _tete_chaine(session: Session) -> tuple[int, str]:
         .order_by(col(AuditLog.id).desc())
         .limit(1)
     ).first()
-    # L'entree de reprise survit a la purge de ses suivantes : l'ancre de celles-ci porte alors la position la plus recente.
-    ancre = _derniere_ancre(session) if dernier is None or dernier.action == ACTION_REPRISE else None
-    if dernier is not None and (ancre is None or int(ancre.prochain_seq) <= int(dernier.chaine_seq) + 1):
+    if dernier is not None:
+        if dernier.action == ACTION_REPRISE:
+            # L'entree de reprise survit a la purge de ses suivantes : leur ancre signee porte alors la position la plus recente.
+            try:
+                segment = segment_repris(session, lire_ancres(session))
+            except (ValueError, OverflowError):
+                segment = None  # une date illisible en base ne bloque pas les ecritures : le controle la signale
+            if segment is not None and segment.reprise is not None and segment.reprise.chaine_seq == dernier.chaine_seq:
+                return segment.prochain_seq, segment.precedent
         return int(dernier.chaine_seq) + 1, str(dernier.chaine_empreinte)
+    ancre = _derniere_ancre(session)
     if ancre is not None:
         return int(ancre.prochain_seq), str(ancre.dernier_empreinte_purgee)
     return 1, ORIGINE_ABSENTE
@@ -428,7 +437,7 @@ def ecrire_entree(
             raise RuntimeError("La chaine du journal d'audit est deja active.")
         precedent = GENESIS_HASH
     elif reprise:
-        prochain_seq, precedent = _seq_max(session) + 1, REPRISE
+        prochain_seq, precedent = rang_max(session) + 1, REPRISE
     elif prochain_seq <= 1 or precedent in (GENESIS_HASH, REPRISE):
         # La tete lue en base n'est pas verifiee : une valeur falsifiee ne doit pas faire signer une nouvelle origine.
         precedent = ORIGINE_ABSENTE
@@ -465,11 +474,10 @@ def ecrire_entree(
     return row
 
 
-def _seq_max(session: Session) -> int:
-    """Plus grand rang deja utilise, purge comprise : une reprise ne reutilise jamais un rang."""
+def rang_max(session: Session) -> int:
+    """Plus grand rang en place ou purge selon une ancre signee : une reprise ne reutilise pas un rang."""
     en_place = session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0
-    purge = session.exec(select(func.max(AuditAncre.dernier_seq_purge))).one() or 0
-    return max(int(en_place), int(purge))
+    return max([int(en_place)] + [ancre.dernier_seq_purge for ancre in lire_ancres(session) if _ancre_conforme(ancre)])
 
 
 def activer_chaine(session: Session) -> AuditLog:
@@ -523,7 +531,33 @@ def enregistrer_ancre_purge(
     return ancre
 
 
+def _rupture_sans_lecture(session: Session, motif: str, ancres_purge: int) -> dict:
+    return {
+        "statut": "rupture",
+        "total": 0,
+        "chainees": 0,
+        "non_chainees_avant": 0,
+        "premier_id_chaine": None,
+        "dernier_id_chaine": None,
+        "dernier_seq": None,
+        "ancres_purge": ancres_purge,
+        "premiere_rupture_id": None,
+        "motif_rupture": motif,
+        "reprises": 0,
+        "derniere_reprise_id": None,
+        "siem": siem.etat(session),
+    }
+
+
 def verifier_chaine(session: Session) -> dict:
+    """Controle du journal ; une ligne que Python ne sait pas lire (date hors plage) est une rupture, pas une erreur."""
+    try:
+        return _controler(session)
+    except (ValueError, OverflowError):
+        return _rupture_sans_lecture(session, LIGNE_ILLISIBLE, 0)
+
+
+def _controler(session: Session) -> dict:
     """Controle l'integrite des ancres de purge et de toute la chaine `audit_log` (par lots).
 
     Ne renvoie aucune donnee personnelle (aucun nom de compte, detail, cible ou IP) : seulement
@@ -535,21 +569,7 @@ def verifier_chaine(session: Session) -> dict:
     segment = segment_repris(session, ancres)
 
     if segment is None and not ancres_authentiques(ancres):
-        return {
-            "statut": "rupture",
-            "total": 0,
-            "chainees": 0,
-            "non_chainees_avant": 0,
-            "premier_id_chaine": None,
-            "dernier_id_chaine": None,
-            "dernier_seq": None,
-            "ancres_purge": len(ancres),
-            "premiere_rupture_id": None,
-            "motif_rupture": "ancre_alteree",
-            "reprises": 0,
-            "derniere_reprise_id": None,
-            "siem": siem.etat(session),
-        }
+        return _rupture_sans_lecture(session, "ancre_alteree", len(ancres))
     derniere_ancre = ancres[-1] if ancres else None
 
     total = 0

@@ -142,7 +142,7 @@ def test_reprise_signe_l_etat_constate_et_la_purge_repart(rompue):
     detail = json.loads(entree.detail)
     assert (entree.actor, entree.action, entree.target, entree.ts) == (
         "systeme", "audit_chaine_reprise", f"compte_declare:{COMPTE}", MAINTENANT)
-    assert (detail["operateur_declare"], detail["motif"], detail["reprises"], detail["cle_changee"]) == (COMPTE, MOTIF, 1, False)
+    assert (detail["operateur_declare"], detail["motif"], detail["reprises"], detail["cle_changee_declaree"]) == (COMPTE, MOTIF, 1, False)
     assert detail["constat"] == {"motif_rupture": "empreinte_invalide", "premiere_rupture_id": 2, "total": 5, "chainees": 1,
                                  "non_chainees_avant": 0, "ancres_purge": 0}
     assert (detail["id_max"], detail["lignes_anterieures"], len(detail["sceau"])) == (5, 5, 64)
@@ -463,10 +463,65 @@ def test_reprise_ne_reutilise_aucun_rang(rompue):
     _modifier(rompue, AuditLog.id == 5, chaine_seq=2)
     assert _reprendre(rompue).chaine_seq == 5
     rompue.execute(delete(AuditLog))
-    rompue.add(AuditAncre(motif="zz", nb_supprimees=1, dernier_seq_purge=40, dernier_empreinte_purgee="a" * 64, prochain_seq=1,
-                          ancre_precedente="0" * 64, ancre_empreinte="b" * 64))
+    audit_chaine.enregistrer_ancre_purge(rompue, date_limite="2026-01-01", nb_supprimees=1, dernier_seq_purge=40,
+                                         dernier_empreinte_purgee="a" * 64)
     rompue.commit()
     assert _reprendre(rompue, cle_changee=True).chaine_seq == 41
+
+
+def _ancre_factice(session, rang):
+    session.add(AuditAncre(motif="purge_rgpd", nb_supprimees=1, dernier_seq_purge=rang - 1, dernier_empreinte_purgee="a" * 64,
+                           prochain_seq=rang, ancre_precedente="0" * 64, ancre_empreinte="b" * 64))
+    session.commit()
+
+
+@pytest.mark.parametrize("rang", [1000, 2**63 - 1])
+@pytest.mark.parametrize("avant_reprise", [True, False])
+def test_ancre_non_signee_sans_effet_sur_la_reprise(rompue, rang, avant_reprise):
+    if avant_reprise:
+        _ancre_factice(rompue, rang)
+    assert _reprendre(rompue, cle_changee=True).chaine_seq == 6
+    if not avant_reprise:
+        _ancre_factice(rompue, rang)
+    _ecrire(rompue, MAINTENANT, MAINTENANT)
+    assert _etat(rompue) == RECONNUE
+    assert _purger(rompue)["purge_chaine_suspendue"] is False
+
+
+def test_rang_demesure_refuse(rompue):
+    _modifier(rompue, AuditLog.id == 5, chaine_seq=2**63 - 1)
+    avant = _nombre(rompue)
+    with pytest.raises(audit_reprise.RefusReprise):
+        _reprendre(rompue)
+    rompue.rollback()
+    assert _nombre(rompue) == avant
+
+
+def test_ligne_illisible_suspend_la_purge_et_refuse_la_reprise(monkeypatch, rompue):
+    def illisible(*args):
+        raise ValueError("year 20000 is out of range")
+
+    avant = _nombre(rompue)
+    monkeypatch.setattr(audit_chaine, "_controler", illisible)
+    assert _etat(rompue) == ("rupture", "ligne_illisible")
+    assert purge._resultat_execution(_purger(rompue)) == (0, "suspendue", "chaine_rompue")
+    assert _commande(monkeypatch, "--oui", "--cle-changee") == 1
+    assert _nombre(rompue) == avant + 1
+
+
+def test_trace_gardee_si_le_sceau_restant_n_est_pas_nul(reprise):
+    """Une ligne anterieure modifiee entre le controle et la suppression : la trace reste et la rupture est signalee."""
+    segment = audit_chaine.segment_repris(reprise, [])
+    _modifier(reprise, AuditLog.id == 4, detail="zz")
+    limite = MAINTENANT + timedelta(days=5 * AN)
+    assert purge._purger_avant_reprise(reprise, segment, limite, limite, None)[2] is False
+    assert _trace_presente(reprise) and _etat(reprise) == ("rupture", "passe_altere")
+
+
+@pytest.mark.parametrize("valeur, attendue", [("999999", 120), ("0", 12), ("-5", 60)])
+def test_duree_lue_en_base_bornee(session, valeur, attendue):
+    appsettings.put(session, purge.REPRISE_RETENTION_KEY, valeur)
+    assert purge.retention_reprise_audit_mois(session) == attendue
 
 
 def test_date_d_une_ligne_anterieure_ne_la_garde_pas_indefiniment(rompue):
@@ -519,7 +574,7 @@ def test_cle_changee_refusee_sans_declaration(monkeypatch, session):
     assert _commande(monkeypatch, "--oui") == 1
     assert _nombre(session) == avant
     assert _commande(monkeypatch, "--oui", "--cle-changee") == 0
-    assert json.loads(_derniere(session).detail)["cle_changee"] is True
+    assert json.loads(_derniere(session).detail)["cle_changee_declaree"] is True
     assert _etat(session) == RECONNUE
 
 

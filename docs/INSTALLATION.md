@@ -454,7 +454,7 @@ Le **journal d'audit** de l'application (page *Journal d'audit*) enregistre les 
 
 Une rupture du journal suspend sa purge : les entrées échues ne sont plus effacées. Quand la rupture a été analysée, l'informatique peut relancer la purge depuis le serveur. Il n'existe ni écran ni route d'API pour cela.
 
-1. **Analysez la rupture** (`docker compose exec api python -m app.audit_chaine`). Si la clé HMAC a changé par erreur, remettez l'ancienne et relancez le contrôle : aucune reprise n'est alors nécessaire.
+1. **Analysez la rupture** (`docker compose exec api python -m app.audit_chaine`). Si la clé HMAC a changé par erreur, remettez l'ancienne et relancez le contrôle : s'il redevient `ok`, aucune reprise n'est nécessaire. Des entrées écrites entre-temps avec la mauvaise clé restent une rupture.
 2. **Faites une sauvegarde** ([SAUVEGARDE.md](SAUVEGARDE.md)) et gardez-la : elle seule conserve le détail des entrées rompues, que les prochaines purges effaceront une fois échues.
 3. Lancez la commande, avec l'identifiant de votre compte `informatique` et un motif de 10 à 200 caractères, **sans donnée personnelle** (il est conservé 5 ans par défaut) :
 
@@ -464,7 +464,7 @@ Une rupture du journal suspend sa purge : les entrées échues ne sont plus effa
 
    Elle affiche l'état constaté et le nombre d'entrées échues qui seront effacées, puis attend que vous tapiez `REPRENDRE`. Sans cette confirmation, rien n'est écrit. `--oui` confirme d'avance pour une exécution non interactive ; `--cle-changee` est exigé si l'ancienne clé HMAC est définitivement perdue.
 
-Le compte est **déclaré, pas vérifié** : c'est l'accès au serveur qui vaut autorisation. La commande refuse un journal sain, un compte absent, inactif ou d'un autre rôle, et une reprise pendant une purge. Ensuite, la purge repart, mais le contrôle continue d'annoncer la rupture (`rupture_reconnue`, code 3) : adaptez votre supervision si elle attend le code 0. Toute nouvelle altération redonne le code 2 et suspend de nouveau la purge. Si l'export SIEM est actif et que la chaîne a été effacée, la purge reste refusée (`409`) malgré la reprise. Limites : [SECURITY.md](../SECURITY.md).
+Le compte est **déclaré, pas vérifié** : c'est l'accès au serveur qui vaut autorisation. La commande refuse un journal sain, un compte absent, inactif ou d'un autre rôle, une reprise pendant une purge et un journal dont une ligne est illisible ou porte un rang anormal (analyse manuelle). Notez la reprise hors de Kikan (ticket, registre). Ensuite, la purge repart, mais le contrôle continue d'annoncer la rupture (`rupture_reconnue`, code 3) : adaptez votre supervision si elle attend le code 0. Toute nouvelle altération redonne le code 2 et suspend de nouveau la purge. Si l'export SIEM est actif et que la chaîne a été effacée, la purge reste refusée (`409`) malgré la reprise. Limites : [SECURITY.md](../SECURITY.md).
 
 ## 12. Aller plus loin
 

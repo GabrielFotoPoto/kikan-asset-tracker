@@ -6565,7 +6565,7 @@
           },
           "reprises": {
             "default": 0,
-            "description": "Nombre de reprises declarees apres une rupture ; au-dela de 0, le statut n'est jamais ok",
+            "description": "Nombre de reprises declarees apres une rupture ; au-dela de 0, le statut reste rupture",
             "title": "Reprises",
             "type": "integer"
           },

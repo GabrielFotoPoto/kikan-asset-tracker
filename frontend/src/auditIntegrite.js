@@ -30,6 +30,7 @@ const MOTIFS_RUPTURE = {
   journal_vide_apres_ancre: () => t("exploitation.integrite.motif_journal_vide_apres_ancre"),
   rupture_reconnue: () => t("exploitation.integrite.motif_rupture_reconnue"),
   passe_altere: () => t("exploitation.integrite.motif_passe_altere"),
+  ligne_illisible: () => t("exploitation.integrite.motif_ligne_illisible"),
 };
 
 /**

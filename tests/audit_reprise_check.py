@@ -168,6 +168,16 @@ try:
         copier()
         sql(COPIE, ordre)
         show(f"apres purge, {nom} : rupture et purge suspendue", controler(COPIE)[0] == 2 and purger(COPIE) == [0, True], controler(COPIE))
+    for date in ("20000-01-01", "0044-03-15 BC", "infinity"):
+        copier()
+        sql(COPIE, f"UPDATE audit_log SET ts = '{date}' WHERE id = {PREMIER_RECENT}")
+        show(f"date {date} : rupture sans erreur, purge suspendue, ecriture possible",
+             controler(COPIE)[0] == 2 and purger(COPIE) == [0, True] and lancer(COPIE, "-c", ECRIRE.format(1)).returncode == 0, controler(COPIE))
+    copier()
+    sql(COPIE, "DELETE FROM audit_log WHERE action <> 'audit_chaine_reprise'")
+    sql(COPIE, "UPDATE audit_log SET ts = '20000-01-01'")
+    show("date illisible sur la trace de reprise : purge suspendue et ecritures possibles",
+         purger(COPIE) == [0, True] and lancer(COPIE, "-c", ECRIRE.format(1)).returncode == 0 and controler(COPIE)[0] == 2)
 finally:
     administrer(*SUPPRIMER)
 

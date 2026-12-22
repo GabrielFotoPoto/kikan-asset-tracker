@@ -21,7 +21,7 @@
 
 Il faut un acces au serveur : il vaut autorisation, et le compte est seulement declare par l'operateur. Aucune route ni aucun
 ecran ne lance une reprise. La commande ne repare rien : elle ecrit une entree signee qui garde l'etat constate, scelle les
-lignes anterieures et ouvre un nouveau segment (voir `audit_chaine.py`). Le controle ne rend plus jamais `ok` ensuite.
+lignes anterieures et ouvre un nouveau segment (voir `audit_chaine.py`). Tant que cette entree est en place, le controle ne rend plus `ok`.
 """
 import argparse
 from datetime import datetime
@@ -63,6 +63,8 @@ def constater(session: Session, cle_changee: bool) -> dict:
     rapport = audit_chaine.verifier_chaine(session)
     if rapport["motif_rupture"] in (None, audit_chaine.RUPTURE_RECONNUE):
         raise RefusReprise("Aucune rupture à reprendre : le journal est sain, ou sa rupture est déjà reconnue.")
+    if rapport["motif_rupture"] == audit_chaine.LIGNE_ILLISIBLE:
+        raise RefusReprise("Une ligne du journal est illisible (date hors plage) : analyse manuelle requise avant une reprise.")
     if not cle_changee and audit_chaine.cle_semble_changee(session):
         raise RefusReprise("Les plus anciennes signatures ne sont pas vérifiables : la clé HMAC a sans doute changé. Remettez "
                            "l'ancienne clé et relancez le contrôle. Si elle est définitivement perdue, ajoutez --cle-changee.")
@@ -93,9 +95,11 @@ def reprendre(session: Session, compte: str, motif: str, constat: dict, *, cle_c
         # Sous le verrou des ecritures d'audit, seules restent a lire les lignes arrivees pendant le controle.
         audit_chaine.verrouiller_chaine(session)
         id_max, nouvelles, sceau_nouvelles = _sceller(session, id_max)
+        if audit_chaine.rang_max(session) >= audit_chaine.RANG_MAX_REPRISE:
+            raise RefusReprise("Un rang du journal est anormalement grand : analyse manuelle requise avant une reprise.")
         segment = audit_chaine.segment_repris(session, audit_chaine.lire_ancres(session))
         detail = {
-            "operateur_declare": compte, "motif": motif, "cle_changee": cle_changee, "constat": actuel,
+            "operateur_declare": compte, "motif": motif, "cle_changee_declaree": cle_changee, "constat": actuel,
             "reprises": (segment.reprises if segment else 0) + 1, "id_max": id_max, "lignes_anterieures": nombre + nouvelles,
             "sceau": audit_chaine.sceau_hex(sceau + sceau_nouvelles),
         }

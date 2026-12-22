@@ -72,7 +72,7 @@ class IntegriteAuditOut(BaseModel):
     ancres_purge: int
     premiere_rupture_id: int | None = None
     motif_rupture: str | None = None
-    reprises: int = Field(0, description="Nombre de reprises declarees apres une rupture ; au-dela de 0, le statut n'est jamais ok")
+    reprises: int = Field(0, description="Nombre de reprises declarees apres une rupture ; au-dela de 0, le statut reste rupture")
     derniere_reprise_id: int | None = None
     siem: EtatSiemOut
 
