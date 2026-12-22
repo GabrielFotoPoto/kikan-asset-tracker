@@ -32,7 +32,7 @@ from ..models import Account, Asset, AssetBase, AssetStatus, AssetType, Assignme
 from ..scope import Scope, require_in_scope, scope_dep
 from ..rules import audit_change, changed_fields, count, refuse_delete, taken
 from .. import regles_materiel
-from ..notes_materiel import AssetLu, actif_lu, actifs_lus
+from ..notes_materiel import AssetLu, actif_lu, actifs_listes, colonnes_liste_actif
 
 router = APIRouter(
     prefix="/assets", tags=["assets"],
@@ -48,12 +48,12 @@ def list_assets(
     scope: Scope = Depends(scope_dep),
     account: Account = Depends(get_current_account),
 ):
-    stmt = scope.where(select(Asset), Asset.entite_id)
+    stmt = scope.where(select(*[getattr(Asset, c) for c in colonnes_liste_actif(account.role)]), Asset.entite_id)
     if entite_id is not None:
         stmt = stmt.where(Asset.entite_id == entite_id)
     if statut is not None:
         stmt = stmt.where(Asset.statut == statut)
-    return actifs_lus(session.exec(stmt).all(), account)
+    return actifs_listes(session.exec(stmt).all(), account)
 
 
 @router.get("/retours-stock")
