@@ -308,6 +308,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - UserDetailOut : id:int, id_externe:str?, matricule:str?, nom:str, prenom:str, email:str?, service:str?, statut:str, entite_code:str?, code_poste:str?, date_arrivee:date?, date_sortie:date?, acronyme:str?
 - UserOut : id:int, id_externe:str?, matricule:str?, nom:str, prenom:str, email:str?, service:str?, statut:str, entite_code:str?, code_poste:str?
 - VmDetailOut : id:int, source_id:int, source_nom:str, nom:str, genre:str, etat:str, systeme:str?, vcpu:int?, ram_mo:int?, hote:str?, grappe:str?, vue_le:date-time, disparue_le:date-time?, id_externe:str, uuid_materiel:str?, note:str?, cree_le:date-time
+- VmNoteOut : id:int, note:str?, simulation:bool
 - VmOut : id:int, source_id:int, source_nom:str, nom:str, genre:str, etat:str, systeme:str?, vcpu:int?, ram_mo:int?, hote:str?, grappe:str?, vue_le:date-time, disparue_le:date-time?
 - VmSourceOut : id:int, nom:str, genre:str, nb_vm:int, nb_disparues:int, dernier_import_le:date-time?
 - app__lectures_api__EntiteOut : entite_id:int?, entite:str?
@@ -492,7 +493,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/vm | vm_lecture | ?limit:int=100 (1-500) ?offset:int=0 (0-2147483647) ?source_id:int? ?disparue:bool? | 200 [VmOut] | 401 403 422 429 503 : Lister les machines virtuelles (pagine). Jeton a portee globale. Ordre : nom. La note n'est rendue que par la fiche.
 - GET /v1/vm/sources | vm_lecture | - | 200 [VmSourceOut] | 401 403 422 429 503 : Sources des machines virtuelles. Jeton a portee globale. Nombres de machines et de disparues par source.
 - GET /v1/vm/{vm_id} | vm_lecture | - | 200 VmDetailOut | 401 403 404 422 429 503 : Lire une machine virtuelle
-- PUT /v1/vm/{vm_id} | vm_ecriture | ?dry_run:bool=false NoteVmIn | 200 VmDetailOut | 401 403 404 422 429 503 : Ecrire la note d'une machine virtuelle. Note seule : tout autre champ est refuse (422). Jeton outil a portee globale ; jeton assistant : refuse. ?dry_run=true simule sans ecrire.
+- PUT /v1/vm/{vm_id} | vm_ecriture | ?dry_run:bool=false NoteVmIn | 200 VmNoteOut | 401 403 404 422 429 503 : Ecrire la note d'une machine virtuelle. Note seule : tout autre champ est refuse (422). Jeton outil a portee globale ; jeton assistant : refuse. ?dry_run=true simule sans ecrire. La reponse ne porte que id, note et simulation.
 - GET /v1/webhooks/etat | connecteurs_lecture | - | 200 EtatWebhooksOut | 401 403 422 429 503 : Lire l'etat de l'envoi des evenements sortants (portee globale). Informatique. Compteurs depuis le demarrage, jamais l'hote, l'URL, son chemin ni le secret ; destination et secret seulement signales comme definis. Aucun envoi.
 - POST /v1/webhooks/test | connecteurs_action | ?dry_run:bool=false | 200 ActionConnecteurOut | 401 403 409 422 429 503 : Envoyer un evenement de test aux webhooks, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. L'envoi n'a lieu qu'au clic : un evenement test.ping sans donnee reelle, un test par minute au plus pour toute l'instance, comme a l'ecran.
 

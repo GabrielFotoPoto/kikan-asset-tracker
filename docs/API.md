@@ -645,7 +645,7 @@ Toutes leurs écritures exigent un jeton **assistant** sous confirmation humaine
 
 ### Machines virtuelles (contrat 1.48.0, lot A1)
 
-Les machines virtuelles n'appartiennent à aucune entité : les quatre routes `/v1/vm` exigent un jeton à **portée globale** (`403` sinon), avec `vm_lecture` ou `vm_ecriture`. `PUT /v1/vm/{vm_id}` n'accepte que `note` (2000 caractères au plus, tout autre champ refusé en `422`) ; un jeton assistant ne peut pas écrire. La suppression d'une machine disparue ou d'une source se fait à l'écran seulement.
+Les machines virtuelles n'appartiennent à aucune entité : les quatre routes `/v1/vm` exigent un jeton à **portée globale** (`403` sinon), avec `vm_lecture` ou `vm_ecriture`. `PUT /v1/vm/{vm_id}` n'accepte que `note` (2000 caractères au plus, tout autre champ refusé en `422`) ; un jeton assistant n'a aucun accès aux machines virtuelles, ni en lecture ni en écriture. La réponse de `PUT` ne porte que `id`, `note` et `simulation`. La suppression d'une machine disparue ou d'une source se fait à l'écran seulement.
 
 ### Lectures complémentaires (contrat 1.16.0, lot 1d)
 

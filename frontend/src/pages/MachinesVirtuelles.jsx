@@ -17,8 +17,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading } from "../components/State.jsx";
@@ -45,6 +46,8 @@ const Presence = ({ vm }) => (vm.disparue_le
 // saisissent pas ici : elles viennent d'un import.
 export default function MachinesVirtuelles() {
   const demanderSuppression = useDialogueSuppression();
+  const confirmer = useConfirm();
+  const noteModifiee = useRef(false);
   const [machines, setMachines] = useState(null);
   const [sources, setSources] = useState([]);
   const [recherche, setRecherche] = useState("");
@@ -72,7 +75,17 @@ export default function MachinesVirtuelles() {
 
   const ouvrir = async (vm) => {
     setErr(null); setMsg(null);
+    noteModifiee.current = false;
     try { setFiche(await api.get(`/vm/${vm.id}`)); } catch (e) { setErr(errorText(e)); }
+  };
+
+  // Echap et « Fermer » : une note saisie ne se perd jamais sans accord.
+  const fermerFiche = async () => {
+    if (noteModifiee.current && !(await confirmer({
+      title: t("materiel.vm.abandon_titre"), message: t("materiel.vm.abandon_message"),
+      confirmLabel: t("materiel.vm.abandon_confirmer"), danger: true,
+    }))) return;
+    setFiche(null);
   };
 
   const supprimer = async ({ quoi, element, consequence, chemin, succes }) => {
@@ -153,9 +166,9 @@ export default function MachinesVirtuelles() {
           )}
       </section>
 
-      <Feuille ouverte={fiche !== null} onFermer={() => setFiche(null)} titre={fiche?.nom || ""}>
+      <Feuille ouverte={fiche !== null} onFermer={fermerFiche} titre={fiche?.nom || ""}>
         {fiche && (
-          <FicheMachine key={fiche.id} vm={fiche} onFermer={() => setFiche(null)} onSupprimer={() => supprimerVm(fiche)}
+          <FicheMachine key={fiche.id} vm={fiche} noteModifiee={noteModifiee} onFermer={fermerFiche} onSupprimer={() => supprimerVm(fiche)}
                         onNoteEnregistree={() => { setFiche(null); setMsg(t("materiel.vm.msg_note")); }} />
         )}
       </Feuille>
@@ -163,7 +176,7 @@ export default function MachinesVirtuelles() {
   );
 }
 
-function FicheMachine({ vm, onFermer, onSupprimer, onNoteEnregistree }) {
+function FicheMachine({ vm, noteModifiee, onFermer, onSupprimer, onNoteEnregistree }) {
   const [note, setNote] = useState(vm.note || "");
   const [erreur, setErreur] = useState(null);
   const [envoi, setEnvoi] = useState(false);
@@ -194,7 +207,7 @@ function FicheMachine({ vm, onFermer, onSupprimer, onNoteEnregistree }) {
         ))}
       </dl>
       <Champ libelle={t("materiel.vm.note")} element="textarea" rows={4} maxLength={2000} value={note}
-             onChange={(e) => setNote(e.target.value)} aide={t("materiel.vm.note_aide")} erreur={erreur} />
+             onChange={(e) => { setNote(e.target.value); noteModifiee.current = e.target.value !== (vm.note || ""); }} aide={t("materiel.vm.note_aide")} erreur={erreur} />
       <div className="k-rangee">
         <Bouton type="submit" variante="principal" disabled={envoi}>{t("materiel.vm.enregistrer")}</Bouton>
         <Bouton onClick={onFermer}>{t("materiel.vm.fermer")}</Bouton>

@@ -41,7 +41,16 @@ class NoteVmIn(BaseModel):
     @field_validator("note")
     @classmethod
     def _sans_espaces(cls, valeur: Optional[str]) -> Optional[str]:
+        if valeur is not None and "\x00" in valeur:
+            raise ValueError("note : caractère interdit")   # PostgreSQL refuse NUL : sans ce refus, une 500
         return valeur.strip() or None if valeur is not None else None
+
+
+class VmNoteOut(BaseModel):
+    """Reponse d'ecriture : rien de la fiche, qu'un jeton sans droit de lecture ne doit pas obtenir."""
+    id: int
+    note: Optional[str]
+    simulation: bool
 
 
 class VmOut(BaseModel):
@@ -96,8 +105,8 @@ def lister_sources(session: Session) -> list[dict]:
             for source, total, disparues in session.exec(requete).all()]
 
 
-def trouver(session: Session, vm_id: int) -> MachineVirtuelle:
-    vm = session.get(MachineVirtuelle, vm_id)
+def trouver(session: Session, vm_id: int, verrou: bool = False) -> MachineVirtuelle:
+    vm = session.get(MachineVirtuelle, vm_id, with_for_update=verrou or None)
     if not vm:
         raise HTTPException(404, VM_INTROUVABLE)
     return vm
@@ -108,7 +117,7 @@ def fiche(session: Session, vm: MachineVirtuelle) -> dict:
 
 
 def supprimer_disparue(session: Session, vm_id: int) -> None:
-    vm = trouver(session, vm_id)
+    vm = trouver(session, vm_id, verrou=True)
     if vm.disparue_le is None:
         raise HTTPException(409, VM_PRESENTE)
     session.delete(vm)
@@ -117,7 +126,7 @@ def supprimer_disparue(session: Session, vm_id: int) -> None:
 
 def supprimer_source(session: Session, source_id: int) -> int:
     """Efface la source et ses VM (notes comprises) ; rend le nombre de VM effacees."""
-    source = session.get(VmSource, source_id)
+    source = session.get(VmSource, source_id, with_for_update=True)
     if not source:
         raise HTTPException(404, SOURCE_INTROUVABLE)
     effacees = session.exec(delete(MachineVirtuelle).where(MachineVirtuelle.source_id == source_id)).rowcount

@@ -14728,6 +14728,37 @@
         "title": "VmDetailOut",
         "type": "object"
       },
+      "VmNoteOut": {
+        "description": "Reponse d'ecriture : rien de la fiche, qu'un jeton sans droit de lecture ne doit pas obtenir.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "note",
+          "simulation"
+        ],
+        "title": "VmNoteOut",
+        "type": "object"
+      },
       "VmOut": {
         "properties": {
           "disparue_le": {
@@ -38854,7 +38885,7 @@
         "x-kikan-droit": "vm_lecture"
       },
       "put": {
-        "description": "Note seule : tout autre champ est refuse (422). Jeton outil a portee globale ; jeton assistant : refuse. ?dry_run=true simule sans ecrire.",
+        "description": "Note seule : tout autre champ est refuse (422). Jeton outil a portee globale ; jeton assistant : refuse. ?dry_run=true simule sans ecrire. La reponse ne porte que id, note et simulation.",
         "operationId": "noter_vm_v1_v1_vm__vm_id__put",
         "parameters": [
           {
@@ -38912,7 +38943,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VmDetailOut"
+                  "$ref": "#/components/schemas/VmNoteOut"
                 }
               }
             },

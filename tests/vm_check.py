@@ -28,9 +28,12 @@ import json
 import os
 import secrets
 import sys
+import threading
+import time
 import urllib.error
 import urllib.request
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.db import engine
@@ -101,6 +104,38 @@ def semer():
 def existe(modele, ident):
     with Session(engine) as s:
         return s.get(modele, ident) is not None
+
+
+def traces(action, cible):
+    _, journal = call("GET", "/audit?limit=200", token=ADM)
+    return [e for e in journal or [] if e.get("action") == action and e.get("target") == cible]
+
+
+def suppressions_simultanees(modele, ident, chemin):
+    """Le test tient le verrou de la ligne : les deux requetes attendent ensemble, puis se suivent."""
+    statuts = []
+    fils = [threading.Thread(target=lambda: statuts.append(call("DELETE", chemin, token=ADM)[0])) for _ in range(2)]
+    with Session(engine) as s:
+        s.get(modele, ident, with_for_update=True)
+        for f in fils:
+            f.start()
+        time.sleep(2)
+        s.commit()
+    for f in fils:
+        f.join()
+    return sorted(statuts)
+
+
+def refuse_par_la_base(ligne):
+    with Session(engine) as s:
+        s.add(ligne)
+        try:
+            s.commit()
+        except IntegrityError:
+            return True
+        s.delete(ligne)
+        s.commit()
+        return False
 
 
 def login(user, pw):
@@ -182,6 +217,15 @@ s, _ = call("PUT", f"/vm/{PRESENTE}/note", {"note": "x" * 2001}, ADM)
 show("note de plus de 2000 caracteres : 422", s == 422, f"HTTP {s}")
 s, _ = call("PUT", f"/vm/{PRESENTE}/note", {"note": "x", "nom": "ZZVM-autre"}, ADM)
 show("champ inconnu a l'ecriture de la note : 422", s == 422, f"HTTP {s}")
+show("trace de la note a l'ecran", any(e.get("detail") == "champs : note" for e in traces("modification", f"vm/{PRESENTE}")))
+s, _ = call("PUT", f"/vm/{PRESENTE}/note", {"note": "ZZVM\x00"}, ADM)
+show("note avec caractere NUL : 422", s == 422, f"HTTP {s}")
+statuts = [call(m, p, token=ADM)[0] for m, p in (("GET", "/vm/0"), ("DELETE", "/vm/0"), ("DELETE", "/vm/sources/2147483648"))]
+show("bornes des identifiants a l'ecran : 422", statuts == [422] * 3, statuts)
+show("contraintes CHECK de la migration",
+     refuse_par_la_base(VmSource(nom="ZZVM-DEMO-check", genre="autre"))
+     and refuse_par_la_base(MachineVirtuelle(source_id=SRC_B, id_externe="ZZVM-C1", nom="ZZVM-check", genre="autre"))
+     and refuse_par_la_base(MachineVirtuelle(source_id=SRC_B, id_externe="ZZVM-C2", nom="ZZVM-check", etat="autre")))
 s, _ = call("GET", "/vm/2147483647", token=ADM)
 show("VM inconnue : 404", s == 404, f"HTTP {s}")
 s, _ = call("GET", "/vm/99999999999", token=ADM)
@@ -205,6 +249,15 @@ v1 = next((v for v in liste or [] if v["id"] == PRESENTE), {})
 show("/v1/vm : liste sans note", s == 200 and v1.get("nom") == NOM_PRESENTE and "note" not in v1, f"HTTP {s} {v1}")
 s, liste = call("GET", f"/v1/vm?source_id={SRC_A}&disparue=true", token=LECTEUR)
 show("/v1/vm : filtres source et disparue", s == 200 and [v["id"] for v in liste] == [DISPARUE], liste)
+s, liste = call("GET", f"/v1/vm?source_id={SRC_B}", token=LECTEUR)
+show("/v1/vm : filtre source_id", s == 200 and [v["id"] for v in liste] == [AUTRE], liste)
+s, p1 = call("GET", f"/v1/vm?source_id={SRC_A}&limit=1", token=LECTEUR)
+s, p2 = call("GET", f"/v1/vm?source_id={SRC_A}&limit=1&offset=1", token=LECTEUR)
+show("/v1/vm : pagination", [v["id"] for v in p1 + p2] == [PRESENTE, DISPARUE], (p1, p2))
+BORNES = ("/v1/vm/0", "/v1/vm/2147483648", "/v1/vm?limit=0", "/v1/vm?limit=501", "/v1/vm?offset=-1",
+          "/v1/vm?offset=2147483648", "/v1/vm?source_id=0", "/v1/vm?source_id=2147483648")
+statuts = [call("GET", p, token=LECTEUR)[0] for p in BORNES]
+show("/v1/vm : bornes, 422", statuts == [422] * len(BORNES), statuts)
 s, sources = call("GET", "/v1/vm/sources", token=LECTEUR)
 show("/v1/vm/sources", s == 200 and any(x["id"] == SRC_A and x["nb_vm"] == 2 for x in sources), f"HTTP {s}")
 s, fiche = call("GET", f"/v1/vm/{DISPARUE}", token=LECTEUR)
@@ -212,10 +265,15 @@ show("/v1 fiche : date de disparition en UTC", s == 200 and fiche.get("disparue_
 s, _ = call("PUT", f"/v1/vm/{PRESENTE}", {"note": "x"}, LECTEUR)
 show("/v1 : la lecture seule n'ecrit pas (403)", s == 403, f"HTTP {s}")
 s, fiche = call("PUT", f"/v1/vm/{PRESENTE}?dry_run=true", {"note": "ZZVM simulee"}, ECRIVAIN)
-show("/v1 note : la simulation n'ecrit rien", s == 200 and fiche.get("note") == "ZZVM simulee"
+show("/v1 note : la simulation ne rend que id, note et simulation",
+     fiche == {"id": PRESENTE, "note": "ZZVM simulee", "simulation": True}, fiche)
+show("/v1 note : la simulation n'ecrit rien", s == 200
      and call("GET", f"/vm/{PRESENTE}", token=ADM)[1]["note"] == NOTE, f"HTTP {s}")
 s, fiche = call("PUT", f"/v1/vm/{PRESENTE}", {"note": None}, ECRIVAIN)
-show("/v1 note : effacee avec null", s == 200 and fiche.get("note") is None
+show("/v1 note : l'ecriture ne rend que id, note et simulation",
+     fiche == {"id": PRESENTE, "note": None, "simulation": False}, fiche)
+show("trace de la note par /v1", len(traces("api_vm_note", f"vm/{PRESENTE}")) == 1)
+show("/v1 note : effacee avec null", s == 200
      and call("GET", f"/vm/{PRESENTE}", token=ADM)[1]["note"] is None, f"HTTP {s}")
 call("PUT", f"/vm/{PRESENTE}/note", {"note": NOTE}, ADM)
 s, _ = call("DELETE", f"/v1/vm/{DISPARUE}", token=ECRIVAIN)
@@ -224,11 +282,15 @@ show("/v1 : aucune suppression", s in (404, 405) and existe(MachineVirtuelle, DI
 # --- Suppressions (ecran) ---
 s, b = call("DELETE", f"/vm/{PRESENTE}", token=ADM)
 show("suppression d'une VM presente refusee (409)", s == 409 and existe(MachineVirtuelle, PRESENTE), f"HTTP {s} {b}")
-s, _ = call("DELETE", f"/vm/{DISPARUE}", token=ADM)
-show("suppression d'une VM disparue", s == 204 and not existe(MachineVirtuelle, DISPARUE), f"HTTP {s}")
-s, _ = call("DELETE", f"/vm/sources/{SRC_A}", token=ADM)
+statuts = suppressions_simultanees(MachineVirtuelle, DISPARUE, f"/vm/{DISPARUE}")
+show("suppression d'une VM disparue, deux demandes simultanees : une seule reussit",
+     statuts == [204, 404] and not existe(MachineVirtuelle, DISPARUE), statuts)
+show("suppression de VM : une seule trace", len(traces("suppression", f"vm/{DISPARUE}")) == 1)
+statuts = suppressions_simultanees(VmSource, SRC_A, f"/vm/sources/{SRC_A}")
+show("source, deux demandes simultanees : une seule reussit", statuts == [204, 404], statuts)
+show("suppression de source : une seule trace", len(traces("suppression", f"vm_sources/{SRC_A}")) == 1)
 show("A-17 suppression d'une source : ses VM et leurs notes sont effacees",
-     s == 204 and not existe(VmSource, SRC_A) and not existe(MachineVirtuelle, PRESENTE), f"HTTP {s}")
+      not existe(VmSource, SRC_A) and not existe(MachineVirtuelle, PRESENTE), f"HTTP {s}")
 show("A-17 l'autre source ne change pas", existe(VmSource, SRC_B) and existe(MachineVirtuelle, AUTRE))
 s, _ = call("DELETE", f"/vm/sources/{SRC_A}", token=ADM)
 show("source inconnue : 404", s == 404, f"HTTP {s}")

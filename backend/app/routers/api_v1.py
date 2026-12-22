@@ -5504,9 +5504,9 @@ def get_vm_v1(vm_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends
     return vm_service.fiche(session, vm_service.trouver(session, vm_id))
 
 
-@router.put("/vm/{vm_id}", response_model=vm_service.VmDetailOut, summary="Ecrire la note d'une machine virtuelle",
+@router.put("/vm/{vm_id}", response_model=vm_service.VmNoteOut, summary="Ecrire la note d'une machine virtuelle",
             description=("Note seule : tout autre champ est refuse (422). Jeton outil a portee globale ; jeton assistant : "
-                         "refuse. ?dry_run=true simule sans ecrire."),
+                         "refuse. ?dry_run=true simule sans ecrire. La reponse ne porte que id, note et simulation."),
             responses=_erreurs({403: ECRITURE_REFUSEE, 404: INTROUVABLE, 422: "Donnees invalides"}),
             openapi_extra=_droit("vm_ecriture"))
 def noter_vm_v1(request: Request, data: vm_service.NoteVmIn, vm_id: int = Path(ge=1, le=2_147_483_647),
@@ -5514,10 +5514,9 @@ def noter_vm_v1(request: Request, data: vm_service.NoteVmIn, vm_id: int = Path(g
     auth.need("vm_ecriture")
     _exiger_portee_globale(auth)
     vm = vm_service.trouver(session, vm_id)
-    resultat = {**vm_service.fiche(session, vm), "note": data.note}
     if not dry_run:
         vm.note = data.note
         session.add(vm)
         session.commit()
     audit(auth.actor, "api_vm_note_simulation" if dry_run else "api_vm_note", target=f"vm/{vm_id}", ip=client_ip(request))
-    return resultat
+    return {"id": vm_id, "note": data.note, "simulation": dry_run}
