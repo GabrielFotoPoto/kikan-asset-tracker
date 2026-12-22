@@ -276,6 +276,9 @@ class ConservationOut(BaseModel):
     retention_stats_tickets_mois: int
     retention_audit_mois: int
     retention_reprise_audit_mois: int
+    retention_reprise_audit_appliquee_mois: int = Field(
+        description="Duree appliquee a la trace d'une reprise : la plus longue de sa duree reglee et de celle du journal ; "
+                    "0 : illimitee, comme le journal")
 
 
 class EtatRgpdOut(ConservationOut):

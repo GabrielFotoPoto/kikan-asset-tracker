@@ -98,9 +98,15 @@ def retention_audit_mois(session: Session) -> int:
 
 
 def retention_reprise_audit_mois(session: Session) -> int:
-    """Duree reglee pour la trace d'une reprise du journal ; la purge applique au moins celle du journal."""
+    """Duree reglee pour la trace d'une reprise du journal (voir retention_reprise_appliquee_mois)."""
     mois = _int(session, REPRISE_RETENTION_KEY, REPRISE_RETENTION_DEFAUT)
     return min(max(mois, REPRISE_RETENTION_MIN), REPRISE_RETENTION_MAX)
+
+
+def retention_reprise_appliquee_mois(session: Session) -> int:
+    """Duree appliquee a cette trace : jamais plus courte que celle du journal ; 0 = illimitee, comme le journal."""
+    mois = retention_audit_mois(session)
+    return max(mois, retention_reprise_audit_mois(session)) if mois > 0 else 0
 
 
 def _date_limite(mois: int, now_utc: datetime | None) -> datetime:
@@ -319,7 +325,7 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
     trace_effacee = False
     if segment is not None and segment.reprise is not None:
         supprimees, ancres_ids, trace_effacee = _purger_avant_reprise(
-            session, segment, cutoff, _date_limite(max(mois, retention_reprise_audit_mois(session)), now_utc), curseur_siem)
+            session, segment, cutoff, _date_limite(retention_reprise_appliquee_mois(session), now_utc), curseur_siem)
     lots = 0
     attente_max_verrou = 0.0
     duree_max_verrou = 0.0

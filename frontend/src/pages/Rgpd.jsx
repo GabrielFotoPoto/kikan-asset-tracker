@@ -28,7 +28,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { t, tn } from "../i18n.js";
-import { aTraiterRgpd, corpsRetention, typeDocumentRgpd } from "../pilotage.js";
+import { aTraiterRgpd, corpsRetention, dureeTraceAppliquee, typeDocumentRgpd } from "../pilotage.js";
 
 // Purge RGPD : duree de conservation et delai de grace (reglages), salaries a purger, quarantaine des PDF du partage, liste pour la GED.
 export default function Rgpd() {
@@ -235,9 +235,9 @@ export default function Rgpd() {
             <Champ libelle={t("exploitation.rgpd.champ_audit")} type="number" min="0" max="120" aide={t("exploitation.rgpd.champ_audit_aide")}
                    {...champ("retention_audit_mois", 0)} />
             <Champ libelle={t("exploitation.rgpd.champ_reprise_audit")} type="number" min="12" max="120"
-                   aide={Number(reg.retention_reprise_audit_mois ?? 60) < Number(reg.retention_audit_mois ?? 0)
+                   aide={<>{Number(reg.retention_reprise_audit_mois ?? 60) < Number(reg.retention_audit_mois ?? 0)
                      ? t("exploitation.rgpd.champ_reprise_audit_plancher", { mois: Number(reg.retention_audit_mois) })
-                     : t("exploitation.rgpd.champ_reprise_audit_aide")}
+                     : t("exploitation.rgpd.champ_reprise_audit_aide")}{" "}{dureeTraceAppliquee(reg)}</>}
                    {...champ("retention_reprise_audit_mois", 60)} />
             <label className="k-case k-pleine">
               <input type="checkbox" checked={!!reg.purge_audit_planifiee}
