@@ -67,7 +67,10 @@ def analyser_rapport(data: dict, aujourd_hui: date | None = None) -> tuple[int, 
     lignes: list[str] = []
     found = 0
     ignorees = 0
-    for dep in data.get("dependencies", []):
+    deps = data["dependencies"]
+    if not isinstance(deps, list):
+        raise ValueError("format pip-audit inattendu : 'dependencies' doit etre une liste")
+    for dep in deps:
         vulns = dep.get("vulns") or []
         if not vulns:
             continue

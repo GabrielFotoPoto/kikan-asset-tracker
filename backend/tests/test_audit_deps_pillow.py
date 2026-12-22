@@ -169,3 +169,11 @@ def test_garde_imagemath_ignore_tests_et_hygiene_check(tmp_path):
     )
     assert res.returncode == 0
     assert "PASS" in res.stdout
+
+
+def test_json_sans_cle_dependencies_echoue():
+    mod = _charger_audit_deps()
+    with pytest.raises((KeyError, ValueError)):
+        mod.analyser_rapport({}, aujourd_hui=date(2026, 12, 22))
+    with pytest.raises((KeyError, ValueError)):
+        mod.analyser_rapport({"dependencies": None}, aujourd_hui=date(2026, 12, 22))
