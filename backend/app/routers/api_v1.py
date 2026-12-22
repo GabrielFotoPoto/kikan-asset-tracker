@@ -25,7 +25,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
@@ -55,7 +55,7 @@ from .. import duplication_materiel, suppressions_api, suppressions_regles
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, HorodatageUTC, PosteDemande, Ticket, TicketComment,
-                      TicketNature, User, utcnow)
+                      TicketCorrectif, TicketNature, User, utcnow)
 from ..scope import restreindre_entite
 from .arrivee import parcours_arrivee
 from . import assets as assets_ui, previsions, renouvellements, reports, stats, tickets as tickets_ui
@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.47.0"
+API_V1_VERSION = "1.48.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -284,6 +284,7 @@ class NatureOut(BaseModel):
     code: str
     libelle: str
     signale_securite: bool
+    suivi_correctif: bool = False
 
 
 class ElementReferentiel(BaseModel):
@@ -327,6 +328,18 @@ class CommentaireOut(BaseModel):
     cree_le: HorodatageUTC
 
 
+class TicketCorrectifOut(BaseModel):
+    actif: bool
+    importance_choisie: str | None = Field(default=None, description="Null tant que l'informatique n'a pas choisi l'importance")
+    delai_court_jours: int
+    delai_long_jours: int
+    alerte_avant_jours: int
+    echeance_le: date
+    alerte_le: date | None = None
+    jours_restants: int
+    depasse: bool
+
+
 class TicketOut(BaseModel):
     id: int
     reference: str
@@ -343,6 +356,7 @@ class TicketOut(BaseModel):
     texte_masque: bool = Field(description="Vrai pour un ticket de securite : titre, description et commentaires masques")
     titre: str | None
     description: str | None
+    correctif: TicketCorrectifOut | None = Field(default=None, description="Suivi d'echeance d'un ticket de correctif de securite actif ; null pour les autres tickets")
     cree_le: HorodatageUTC
     resolu_le: HorodatageUTC | None
     ferme_le: HorodatageUTC | None
@@ -1769,6 +1783,7 @@ def _ticket_v1_dict(
     ents: dict[int, str],
     id_externe: str | None = None,
     comments: list[TicketComment] | None = None,
+    correctif: TicketCorrectif | None = None,
 ) -> dict:
     sensible = ticket.niveau_securite in lectures_regles.TICKET_SENSIBLE
     out = {
@@ -1786,6 +1801,7 @@ def _ticket_v1_dict(
         "texte_masque": sensible,
         "titre": None if sensible else ticket.titre,
         "description": None if sensible else ticket.description,
+        "correctif": tickets_svc.serialiser_correctif(correctif, ticket=ticket),
         "cree_le": ticket.cree_le,
         "resolu_le": ticket.resolu_le,
         "ferme_le": ticket.ferme_le,
@@ -1864,7 +1880,10 @@ def list_ticket_natures(auth: ApiAuth = Depends(api_auth), session: Session = De
     rows = session.exec(
         select(TicketNature).where(TicketNature.actif == True).order_by(TicketNature.ordre, TicketNature.id)  # noqa: E712
     ).all()
-    return [{"code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite} for n in rows]
+    return [
+        {"code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite, "suivi_correctif": n.suivi_correctif}
+        for n in rows
+    ]
 
 
 @router.get("/tickets", response_model=list[TicketOut], summary="Lister les tickets du perimetre (pagine, filtres)",
@@ -1901,7 +1920,12 @@ def list_tickets(
             select(ExternalLink).where(ExternalLink.systeme == auth.systeme, ExternalLink.objet == "ticket")
         ).all()
     }
-    return [_ticket_v1_dict(t, ents=ents, id_externe=links.get(t.id)) for t in rows]
+    t_ids = [t.id for t in rows if t.id is not None]
+    cors = {
+        c.ticket_id: c
+        for c in session.exec(select(TicketCorrectif).where(TicketCorrectif.ticket_id.in_(t_ids))).all()
+    } if t_ids else {}
+    return [_ticket_v1_dict(t, ents=ents, id_externe=links.get(t.id), correctif=cors.get(t.id)) for t in rows]
 
 
 @router.get("/tickets/compteurs", response_model=lectures.CompteursTicketsOut,
@@ -1924,7 +1948,8 @@ def get_ticket_v1(reference: str, auth: ApiAuth = Depends(api_auth), session: Se
     if not include_internal:
         c_stmt = c_stmt.where(TicketComment.interne == False)  # noqa: E712
     comments = session.exec(c_stmt.order_by(TicketComment.cree_le, TicketComment.id)).all()
-    return _ticket_v1_dict(ticket, ents=ents, id_externe=link.externe_id if link else None, comments=comments)
+    cor = session.get(TicketCorrectif, ticket.id)
+    return _ticket_v1_dict(ticket, ents=ents, id_externe=link.externe_id if link else None, comments=comments, correctif=cor)
 
 
 def _reponse_parent_v1(parent: Ticket, ext_id: str, resultat: str, dry_run: bool, *, regroupe: bool = False) -> dict:
@@ -2030,7 +2055,9 @@ def put_ticket_v1(
         asset_upd = _resolve_v1_asset(session, auth, data)
         asset_fourni = bool(data.asset_id_externe or data.asset_identifiant)
         asset_changed = asset_fourni and ((asset_upd.id if asset_upd else None) != ticket.asset_id)
-        changed = (data.nature_code != ticket.nature_code) or (data.criticite != ticket.criticite) or asset_changed
+        crit_fournie = "criticite" in data.model_fields_set
+        crit_changed = crit_fournie and (data.criticite != ticket.criticite)
+        changed = (data.nature_code != ticket.nature_code) or crit_changed or asset_changed
         if not changed:
             return {
                 "simulation": dry_run, "resultat": resultats.INCHANGE, "id": None if dry_run else ticket.id,
@@ -2044,14 +2071,17 @@ def put_ticket_v1(
             from ..detentions import detenteur_actuel_actif
             det = detenteur_actuel_actif(session, asset_upd.id)
             hors_aff_upd = bool(det is not None and det != ticket.user_id and data.materiel_hors_affectation)
+        audit_out: dict[str, str] = {}
         with session.begin_nested():
             tickets_svc.modifier_ticket(
                 session, None, ticket.id,
-                nature_code=data.nature_code, criticite=data.criticite,
+                nature_code=data.nature_code,
+                criticite=data.criticite if crit_changed else None,
                 asset_id=asset_upd.id if asset_upd else None,
                 asset_fourni=asset_changed,
                 materiel_hors_affectation=data.materiel_hors_affectation,
                 actor_name=auth.actor, commit=False,
+                audit_out=audit_out,
             )
         if dry_run:
             session.rollback()
@@ -2059,6 +2089,14 @@ def put_ticket_v1(
             session.commit()
             session.refresh(ticket)
             audit(auth.actor, "ticket_maj", target=ticket.reference, detail=f"id_externe={ext_id}")
+            audit_imp = audit_out.get("ticket_correctif_importance")
+            if audit_imp:
+                audit(
+                    auth.actor,
+                    "ticket_correctif_importance",
+                    target=ticket.reference,
+                    detail=audit_imp,
+                )
             if suspicion_avant != ticket.suspicion_securite:
                 tickets_svc.auditer_suspicion_effacee(auth.actor, ticket.reference, suspicion_avant, ticket.suspicion_securite)
             if hors_aff_upd and ticket.asset_id is not None and ticket.user_id is not None:
@@ -2200,7 +2238,8 @@ def change_ticket_statut_v1(
             )
     ents = {e.id: e.code for e in session.exec(select(Entite)).all()}
     link = integration.link_of(session, auth.systeme, "ticket", updated.id)
-    return _ticket_v1_dict(updated, ents=ents, id_externe=link.externe_id if link else None)
+    cor = session.get(TicketCorrectif, updated.id)
+    return _ticket_v1_dict(updated, ents=ents, id_externe=link.externe_id if link else None, correctif=cor)
 
 
 @router.post("/tickets/{reference}/commentaires", status_code=201, response_model=CommentaireCreeOut,
@@ -2363,6 +2402,7 @@ class NatureCreationIn(BaseModel):
     code: str = Field(min_length=2, max_length=50)
     libelle: str = Field(min_length=1, max_length=100)
     signale_securite: bool = False
+    suivi_correctif: bool = False
     actif: bool = True
     ordre: int = Field(default=100, ge=0, le=9999)
 
@@ -2371,6 +2411,7 @@ class NatureModificationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     libelle: str | None = Field(default=None, min_length=1, max_length=100)
     signale_securite: bool | None = None
+    suivi_correctif: bool | None = None
     actif: bool | None = None
     ordre: int | None = Field(default=None, ge=0, le=9999)
 
@@ -2382,6 +2423,7 @@ class NatureEcriteOut(BaseModel):
     code: str
     libelle: str
     signale_securite: bool
+    suivi_correctif: bool = False
     actif: bool
     ordre: int
     confirmation: ConfirmationProposeeOut | None = None
@@ -2389,11 +2431,27 @@ class NatureEcriteOut(BaseModel):
 
 class ParametresTicketsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    cloture_auto_jours: int = Field(ge=0, le=tickets_svc.CLOTURE_AUTO_MAX)
-    delais_cibles_heures: dict[str, int]
+    cloture_auto_jours: int | None = Field(default=None, ge=0, le=tickets_svc.CLOTURE_AUTO_MAX)
+    delais_cibles_heures: dict[str, int] | None = None
     pj_taille_max_mio: int | None = Field(default=None, ge=att_svc.TAILLE_MAX_MIN_MIO, le=att_svc.TAILLE_MAX_MAX_MIO)
     pj_plafond_global_mio: int | None = Field(default=None, ge=att_svc.PLAFOND_GLOBAL_MIN_MIO,
                                               le=att_svc.PLAFOND_GLOBAL_MAX_MIO)
+    correctif_delai_court_jours: int | None = Field(
+        default=None, ge=tickets_svc.CORRECTIF_DELAI_COURT_MIN, le=tickets_svc.CORRECTIF_DELAI_COURT_MAX,
+    )
+    correctif_delai_long_jours: int | None = Field(
+        default=None, ge=tickets_svc.CORRECTIF_DELAI_COURT_MIN, le=tickets_svc.CORRECTIF_DELAI_LONG_MAX,
+    )
+    correctif_alerte_avant_jours: int | None = Field(
+        default=None, ge=0, le=tickets_svc.CORRECTIF_DELAI_COURT_MAX - 1,
+    )
+
+    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
+    @classmethod
+    def _refuser_booleen(cls, v):
+        if isinstance(v, bool):
+            raise ValueError("entier attendu, pas un booléen")
+        return v
 
 
 class ParametresTicketsOut(BaseModel):
@@ -2401,6 +2459,9 @@ class ParametresTicketsOut(BaseModel):
     delais_cibles_heures: dict[str, int]
     pj_taille_max_mio: int
     pj_plafond_global_mio: int
+    correctif_delai_court_jours: int
+    correctif_delai_long_jours: int
+    correctif_alerte_avant_jours: int
 
 
 class ParametresTicketsLuOut(ParametresTicketsOut):
@@ -2647,13 +2708,13 @@ def creer_nature_ticket_v1(request: Request, data: NatureCreationIn, dry_run: bo
     resultat = _appliquer(session, lambda: parametrage_api.creer_nature_ticket(session, auth.scope, item, profil=profil), dry_run)
     audit(auth.actor, "api_nature_ticket_creation_simulation" if dry_run else "api_nature_ticket_creation",
           target=None if dry_run else f"natures_ticket/{resultat['id']}", ip=client_ip(request),
-          detail=f"{resultat['code']}" + _pour(auth))
+          detail=f"{resultat['code']} suivi_correctif={resultat['suivi_correctif']}" + _pour(auth))
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],
                "code": resultat["code"], "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
-               "actif": resultat["actif"], "ordre": resultat["ordre"]}
+               "suivi_correctif": resultat["suivi_correctif"], "actif": resultat["actif"], "ordre": resultat["ordre"]}
     if auth.assistant:
         contenu = {"code": resultat["code"], "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
-                   "actif": resultat["actif"], "ordre": resultat["ordre"]}
+                   "suivi_correctif": resultat["suivi_correctif"], "actif": resultat["actif"], "ordre": resultat["ordre"]}
         reponse["confirmation"] = _proposer(session, auth, "nature_creation", contenu, resultats.CREE, None, resultat["etat"])
     return reponse
 
@@ -2673,22 +2734,27 @@ def modifier_nature_ticket_v1(request: Request, data: NatureModificationIn,
     profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
     resultat = _appliquer(session, lambda: parametrage_api.modifier_nature_ticket(
         session, auth.scope, nature_id, item, profil=profil), dry_run)
+    suivi_avant = resultat.get("suivi_correctif_precedent")
+    suivi_apres = resultat["suivi_correctif"]
+    detail_suivi = f" suivi_correctif={suivi_avant}->{suivi_apres}" if suivi_avant is not None and suivi_avant != suivi_apres else ""
     audit(auth.actor, "api_nature_ticket_modification_simulation" if dry_run else "api_nature_ticket_modification",
-          target=f"natures_ticket/{nature_id}", ip=client_ip(request), detail=f"{resultat['code']}" + _pour(auth))
+          target=f"natures_ticket/{nature_id}", ip=client_ip(request),
+          detail=f"{resultat['code']}{detail_suivi}" + _pour(auth))
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": nature_id, "code": resultat["code"],
                "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
-               "actif": resultat["actif"], "ordre": resultat["ordre"]}
+               "suivi_correctif": resultat["suivi_correctif"], "actif": resultat["actif"], "ordre": resultat["ordre"]}
     if auth.assistant:
         contenu = {"nature_id": nature_id, "code": resultat["code"], "libelle_precedent": resultat["libelle_precedent"],
                    "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
-                   "actif": resultat["actif"], "ordre": resultat["ordre"]}
+                   "suivi_correctif_precedent": suivi_avant,
+                   "suivi_correctif": resultat["suivi_correctif"], "actif": resultat["actif"], "ordre": resultat["ordre"]}
         reponse["confirmation"] = _proposer(session, auth, "nature_modification", contenu, resultats.MODIFIE, nature_id,
                                             resultat["etat"])
     return reponse
 
 
 @router.get("/parametres/tickets", response_model=ParametresTicketsLuOut,
-            summary="Lire les parametres globaux des tickets (cloture auto, delais cibles, quotas PJ)",
+            summary="Lire les parametres globaux des tickets (cloture auto, delais cibles, quotas PJ, correctifs)",
             responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
 def lire_parametres_tickets_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("parametrage_lecture")
@@ -2705,23 +2771,30 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                                    auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("parametrage_ecriture")
     _refuser_assistant_hors_simulation(auth, dry_run)
-    item = data.model_dump()
+    item = data.model_dump(exclude_unset=True)
     profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
     resultat = _appliquer(session, lambda: parametrage_api.modifier_parametres_tickets(
         session, auth.scope, item, profil=profil), dry_run)
+    detail_audit = resultat.get("diffs") or f"cloture_auto={resultat['cloture_auto_jours']}j"
     audit(auth.actor, "api_parametres_tickets_simulation" if dry_run else "api_parametres_tickets",
           target="parametres/tickets", ip=client_ip(request),
-          detail=f"cloture_auto={resultat['cloture_auto_jours']}j" + _pour(auth))
+          detail=detail_audit + _pour(auth))
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"],
                "cloture_auto_jours": resultat["cloture_auto_jours"],
                "delais_cibles_heures": resultat["delais_cibles_heures"],
                "pj_taille_max_mio": resultat["pj_taille_max_mio"],
-               "pj_plafond_global_mio": resultat["pj_plafond_global_mio"]}
+               "pj_plafond_global_mio": resultat["pj_plafond_global_mio"],
+               "correctif_delai_court_jours": resultat["correctif_delai_court_jours"],
+               "correctif_delai_long_jours": resultat["correctif_delai_long_jours"],
+               "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"]}
     if auth.assistant:
         contenu = {"cloture_auto_jours": resultat["cloture_auto_jours"],
                    "delais_cibles_heures": resultat["delais_cibles_heures"],
                    "pj_taille_max_mio": resultat["pj_taille_max_mio"],
-                   "pj_plafond_global_mio": resultat["pj_plafond_global_mio"]}
+                   "pj_plafond_global_mio": resultat["pj_plafond_global_mio"],
+                   "correctif_delai_court_jours": resultat["correctif_delai_court_jours"],
+                   "correctif_delai_long_jours": resultat["correctif_delai_long_jours"],
+                   "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"]}
         reponse["confirmation"] = _proposer(session, auth, "parametres_tickets", contenu, resultats.MODIFIE, 0,
                                             resultat["etat"])
     return reponse
