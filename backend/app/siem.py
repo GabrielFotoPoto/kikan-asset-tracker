@@ -29,8 +29,8 @@ mot de passe ou jeton.
 Resilience : la base audit_log est la source de verite. Un fil dedie lit les rangs
 superieurs au curseur persistant (settings) par lots, les envoie dans l'ordre et
 n'avance le curseur qu'apres un envoi reussi (au moins une fois). En TLS, un lot passe
-par une seule connexion, close en ordre, et le curseur n'avance qu'une fois que le
-collecteur a lu jusqu'au bout : une coupure renvoie tout le lot (doublons bornes a
+par une seule connexion, close en ordre, et le curseur n'avance qu'une fois la connexion
+fermee aussi cote collecteur (transport seulement, pas un accuse) : une coupure renvoie tout le lot (doublons bornes a
 LOT_MAX, a dedoublonner par seq), en lots plus petits jusqu'au rattrapage. En UDP et
 TCP, le curseur avance toutes les PERSISTANCE_TRAMES trames. Une panne ou une
 lenteur du SIEM ne bloque ni ne fait echouer l'ecriture du journal ni les requetes
@@ -73,6 +73,7 @@ CLE_CURSEUR = "siem_derniere_seq"
 CLE_INITIALISE = "siem_curseur_initialise"
 CLE_VERROU = "siem_exportateur"
 LOT_MAX = 100
+SUCCES_AVANT_AGRANDIR = 10  # lots reduits reussis de suite avant de doubler leur taille
 PERSISTANCE_TRAMES = 10
 PERSISTANCE_SEC = 1.0
 ATTENTE_SEC = 0.5
@@ -166,6 +167,10 @@ class _FermeturePrematuree(Exception):
     """Connexion TLS fermee avant la fin de la fenetre d'alerte, sans alerte."""
 
 
+class _FinNonConfirmee(_FermeturePrematuree):
+    """Le collecteur n'a pas ferme la connexion a son tour apres le close_notify."""
+
+
 def _certificat_client_valide(cfg: ConfigSiem) -> bool | None:
     """Validite du certificat client local, pour distinguer un refus pour expiration d'un autre refus."""
     if not cfg.cert_client:
@@ -184,6 +189,8 @@ def _certificat_client_valide(cfg: ConfigSiem) -> bool | None:
 
 def classer_erreur(exc: BaseException, cfg: ConfigSiem | None = None) -> str:
     """Categorie non sensible d'une erreur SIEM (jamais de contenu de cle ni de chemin)."""
+    if isinstance(exc, _FinNonConfirmee):
+        return "fermeture_non_confirmee"
     if isinstance(exc, _FermeturePrematuree):
         if cfg is not None and _certificat_client_valide(cfg) is False:
             return "certificat_client_expire"
@@ -488,7 +495,7 @@ def envoyer_trame(trame: bytes, cfg: ConfigSiem) -> None:
 def envoyer_lot_tls(trames: Iterable[bytes], cfg: ConfigSiem) -> None:
     """RFC 5425 : une seule connexion TLS (certificat et nom d'hote verifies) pour toutes les trames.
 
-    Ne rend la main que si le collecteur a lu jusqu'a la fin du flux : l'appelant ne doit rien
+    Ne rend la main qu'une fois la connexion fermee aussi cote collecteur : l'appelant ne doit rien
     tenir pour envoye quand une exception remonte, meme pour les premieres trames.
     """
     cibles = netguard.resoudre_cible(cfg.hote, cfg.port, socktype=socket.SOCK_STREAM)
@@ -516,7 +523,8 @@ def _fermer_en_ordre(tls_sock: ssl.SSLSocket, delai_sec: float) -> None:
     """RFC 5425 section 4.4 : close_notify, puis attente de la fin cote collecteur.
 
     Un collecteur qui n'a pas lu tout le flux coupe en RST ou ne repond pas : echec. Une fin TCP
-    sans close_notify est admise, le flux ayant alors ete lu jusqu'au bout.
+    sans close_notify est admise. Ce n'est pas un accuse : un collecteur qui ferme de lui-meme
+    pendant que des trames sont encore en route ne se distingue pas d'une fin normale.
     """
     tls_sock.settimeout(delai_sec)
     try:
@@ -525,6 +533,8 @@ def _fermer_en_ordre(tls_sock: ssl.SSLSocket, delai_sec: float) -> None:
         return
     except ssl.SSLError:
         raise
+    except TimeoutError as exc:
+        raise _FinNonConfirmee() from exc
     except OSError as exc:
         raise _FermeturePrematuree() from exc
 
@@ -578,6 +588,7 @@ class ExpediteurSiem:
         self._derniere_emission = time.monotonic()
         self._taille_lot = LOT_MAX
         self._lot_entame = False
+        self._succes_reduits = 0
         if self._cfg.actif and self._cfg.protocole == "tls" and self._cfg.contexte_tls is None:
             try:
                 self._cfg = replace(self._cfg, contexte_tls=_construire_contexte_tls(self._cfg))
@@ -851,7 +862,18 @@ class ExpediteurSiem:
             # entame (injoignable, certificat refuse) : la taille ne change pas.
             if self._lot_entame:
                 self._taille_lot = max(1, len(entrees) // 2)
+                self._succes_reduits = 0
             raise
+        self._agrandir_apres_succes()
+
+    def _agrandir_apres_succes(self) -> None:
+        """Remonte par paliers sans attendre une file vide, qui peut ne pas venir sous une activite continue."""
+        if self._taille_lot >= LOT_MAX:
+            return
+        self._succes_reduits += 1
+        if self._succes_reduits >= SUCCES_AVANT_AGRANDIR:
+            self._taille_lot = min(LOT_MAX, self._taille_lot * 2)
+            self._succes_reduits = 0
 
     def _envoyer_lot(self, curseur: int, entrees: list[EntreeSiem]) -> None:
         if self._cfg.protocole == "tls":

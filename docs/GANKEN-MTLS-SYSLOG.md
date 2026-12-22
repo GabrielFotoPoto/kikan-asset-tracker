@@ -240,11 +240,13 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
      collecteur pendant `KIKAN_SIEM_TIMEOUT_SEC`. Le curseur n'avance qu'apres cela : une coupure,
      une alerte, un collecteur qui n'a pas tout lu, un arret ou la perte du bail renvoie tout le
      lot (doublons possibles, 100 au plus, a dedoublonner par `seq`). Apres un lot entame et non
-     abouti, les lots sont reduits de moitie jusqu'au rattrapage, pour qu'un relais qui limite le
-     nombre de messages par connexion ne bloque pas l'export. Limites : ce n'est pas un accuse
-     applicatif (2.3.1), une trame lue par le collecteur puis perdue par lui reste perdue ; un
-     collecteur qui ne ferme jamais la connexion a reception du `close_notify` bloque l'export
-     (visible par `echecs` et l'alerte de retard).
+     abouti, les lots sont reduits de moitie (taille doublee apres 10 succes, pleine une fois la
+     file vide), pour qu'un relais qui limite le nombre de messages par connexion ne bloque pas
+     l'export. Limites : ce n'est pas un accuse applicatif (2.3.1), une trame lue par le collecteur
+     puis perdue par lui reste perdue, et un collecteur qui ferme de lui-meme pendant que des trames
+     sont en route peut passer pour une fin normale ; un collecteur qui ne ferme jamais la
+     connexion a reception du `close_notify` bloque l'export (categorie
+     `fermeture_non_confirmee`, alerte de retard).
 4. **Signal de vie coté SIEM** : trame de battement de coeur periodique (ou alerte de silence cote
    Ganken) et alerte Kikan si le curseur n'a pas avance depuis le seuil parametrable et que la tete
    est en avance. Le delai est parametrable (decision 6) ; aucune nouvelle route n'est necessaire si

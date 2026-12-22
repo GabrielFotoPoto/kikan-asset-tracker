@@ -256,6 +256,34 @@ def test_lot_non_lu_par_le_collecteur_jamais_marque_envoye(pki, moteur, lancer, 
     assert _attendre(lambda: exp.etat()["echecs"] >= 1)
     assert _curseur(moteur) == "0"
     assert exp.etat()["envoyes"] == 0
+    attendue = "fermeture_non_confirmee" if arret_lecture == "muet" else "fermeture_prematuree"
+    assert _attendre(lambda: exp.etat()["categorie_erreur"] == attendue)
+
+
+def test_lot_reduit_regrandit_apres_des_succes_sans_attendre_une_file_vide(moteur, monkeypatch):
+    monkeypatch.setattr(siem, "BACKOFF_MIN_SEC", 0.01)
+    monkeypatch.setattr(siem, "BACKOFF_MAX_SEC", 0.01)
+    _ajouter_lot(moteur, 600)
+    reussis = []
+
+    def _envoyer(trames, _cfg):
+        lot = list(trames)
+        if len(reussis) == 0 and len(lot) > 1:
+            raise OSError("coupure repetee")
+        reussis.append(len(lot))
+
+    monkeypatch.setattr(siem, "envoyer_lot_tls", _envoyer)
+    exp = siem.ExpediteurSiem(siem.ConfigSiem(
+        actif=True, hote="127.0.0.1", port=6514, protocole="tls", contexte_tls=ssl.create_default_context(),
+    ))
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "600", 20.0)
+        assert reussis[0] == 1
+        assert max(reussis) >= 32
+        assert len(reussis) < 120
+    finally:
+        exp.arreter()
 
 
 def test_signal_de_vie_en_echec_ne_retarde_pas_les_evenements(moteur, monkeypatch):
