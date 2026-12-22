@@ -58,8 +58,8 @@ ligne Confirmation est la premiere et la seule verrouillee.
 
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
 sans aucun verrou, puis prend les salaries des acces a retirer (rang 3), leurs comptes (rang 4), la ligne RevueAcces et les lignes
-UserApplication par identifiant croissant ; elle relit tout et refuse (409) si le contenu a change depuis la lecture. Les etapes de lecture sans verrou (appartenance,
-perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
+UserApplication par identifiant croissant ; elle relit tout et refuse (409) si le contenu a change depuis la lecture.
+Les etapes de lecture sans verrou (appartenance, perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
 La purge de plusieurs salaries (suppression en lot, purge RGPD, annulation d'un import) prend tous leurs tickets en une fois, par
 identifiant (verrouiller_tickets_salaries), comme les traitements de tickets ; salarie par salarie, les deux ordres se croisent.
 

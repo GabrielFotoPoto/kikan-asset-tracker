@@ -44,7 +44,9 @@ from sqlmodel import Session, func, select
 from . import appsettings, depot_verrou, ordre_verrous, revue_periode
 from .audit import audit, ecrire_dans_session
 from .docname import heure_locale, jour_local
-from .filestore import ecarter_copie_inutile, meta_for, sha256_hex, store_document
+from .filestore import (
+    ecarter_copie_inutile, is_pending, make_reference, meta_for, sha256_hex, store_document, target_for,
+)
 from .models import (
     Account, Application, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
 )
@@ -452,7 +454,10 @@ def cloturer(session: Session, account: Account, revue: RevueAcces) -> dict:
         session.add(revue)
         session.commit()
     except Exception:
-        ecarter_copie_inutile(session, RevueAcces.rapport_ref, ref, ref, empreinte, "default")
+        # Un depot distant en echec laisse le PDF dans le tampon local, mais une copie a pu arriver sur le stockage.
+        copies = [ref, make_reference(target_for(key), key)] if is_pending(ref) else [ref]
+        for copie in copies:
+            ecarter_copie_inutile(session, RevueAcces.rapport_ref, copie, copie, empreinte, "default")
         raise
     audit(account.username, "revue_cloturee", target=f"revue/{revue.id}", detail=f"{len(lignes)} acces revus, {len(actifs)} passe(s) a non, empreinte {empreinte[:12]}")
     return {"acces_retires": len(actifs), "lignes": len(lignes), "empreinte": empreinte}

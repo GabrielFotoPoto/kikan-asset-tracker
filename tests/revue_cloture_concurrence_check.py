@@ -510,6 +510,61 @@ r = cloturer(CAS, commit=base_en_panne)
 show("base en panne apres le depot : rien n'a change et le PDF est retire", len(r.depots) == 1 and rien_ecrit(CAS, r)
      and etat(CAS).acces == [(True, "essai")], (r.statut, r.corps, etat(CAS)))
 
+
+
+class PartageFictif:
+    """Stockage distant en memoire, dont la relecture (verification du depot) ou la suppression peut echouer."""
+
+    def __init__(self, lisible=True, supprimable=True):
+        self.fichiers, self.lisible, self.supprimable = {}, lisible, supprimable
+
+    def write(self, key, data, meta=None):
+        self.fichiers[key] = data
+
+    def read(self, key):
+        if not self.lisible:
+            raise filestore.StorageError("ZZRC relecture impossible")
+        return self.fichiers[key]
+
+    def delete(self, key):
+        if not self.supprimable:
+            raise filestore.StorageError("ZZRC suppression impossible")
+        self.fichiers.pop(key, None)
+
+
+def refuser_sur(partage, nom):
+    """Cloture refusee (acces retire pendant le depot) avec `partage` comme stockage actif ; rend les suivis de purge crees."""
+    cas = preparer(nom)
+    obtenir, actif = filestore.get_backend, filestore.ACTIVE
+    filestore.get_backend = lambda name, profile="default": partage if name == "webdav" else obtenir(name, profile)
+    filestore.ACTIVE = "webdav"
+    try:
+        res = cloturer_pendant(cas, lambda: call("DELETE", f"/user-applications/{cas.acces[0]}"))
+        tampon = any(existe("local:" + ref.partition(":")[2]) for ref in res.depots)
+    finally:
+        filestore.get_backend, filestore.ACTIVE = obtenir, actif
+    with Session(engine) as s:
+        suivis = [d for d in s.exec(select(PurgeDocument)).all() if f"_REVUE-ACCES_{cas.revue:03d}_" in d.reference]
+        statuts = [(d.reference.partition(":")[0], d.statut) for d in suivis]
+        for d in suivis:
+            s.delete(d)
+        s.commit()
+    return res, tampon, statuts
+
+
+partage = PartageFictif()
+r, tampon, statuts = refuser_sur(partage, "partage")
+show("PDF refuse, sur un partage : retire", r.statut == 409 and r.depots[0].startswith("webdav:") and not partage.fichiers and not tampon
+     and not statuts, (r.statut, r.depots, len(partage.fichiers), tampon, statuts))
+partage = PartageFictif(lisible=False)
+r, tampon, statuts = refuser_sur(partage, "differe")
+show("PDF refuse, depot non verifie : retire du tampon et du partage", r.statut == 409 and r.depots[0].startswith("local:")
+     and not partage.fichiers and not tampon and not statuts, (r.statut, r.depots, len(partage.fichiers), tampon, statuts))
+partage = PartageFictif(supprimable=False)
+r, tampon, statuts = refuser_sur(partage, "suivi")
+show("PDF refuse, suppression impossible : suivi pour etre purge", r.statut == 409 and not tampon
+     and statuts == [("webdav", "a_deplacer")], (r.statut, r.depots, tampon, statuts))
+
 CAS = preparer("ged")
 GED = f"docuware:{CAS.revue}/2026/ZZRC.pdf"
 r = cloturer_pendant(CAS, lambda: call("DELETE", f"/user-applications/{CAS.acces[0]}"), lambda *_a: GED)
