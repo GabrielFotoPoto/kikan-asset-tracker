@@ -192,11 +192,15 @@ def etat_secret() -> dict:
     return {"etat": "present", "certificat_correspond": correspond, "cle_en_clair": cle_en_clair}
 
 
-def _verifier_certificat_du_secret(cle) -> None:
+def _lire_certificat_du_secret(cle) -> x509.Certificate:
+    """Lit le certificat une seule fois et le rend apres verification : c'est cet objet qui signe, pas une relecture."""
     try:
-        cle_scellement._verifier_certificat(cle, CERT_PATH)
-    except cle_scellement.ErreurMigration:
+        with open(CERT_PATH, "rb") as f:
+            (certificat,) = x509.load_pem_x509_certificates(f.read())
+        cle_scellement.verifier_correspondance(cle, certificat)
+    except (OSError, ValueError, cle_scellement.ErreurMigration):
         raise _refuser("certificat de scellement illisible ou ne correspond pas a la cle du secret") from None
+    return certificat
 
 
 def _ecrire_certificat_auto_signe(key, org: str = "Kikan Organisation") -> None:
@@ -258,21 +262,21 @@ def ensure_self_signed_cert(org: str = "Kikan Organisation") -> None:
     _assurer_certificat(_lire_materiau(), org)
 
 
-def _assurer_certificat(cle, org: str = "Kikan Organisation") -> None:
+def _assurer_certificat(cle, org: str = "Kikan Organisation") -> x509.Certificate:
     if not os.path.exists(CERT_PATH):
         _ecrire_certificat_auto_signe(cle, org)
-    _verifier_certificat_du_secret(cle)  # aussi apres creation : un autre a pu publier le sien le premier
+    return _lire_certificat_du_secret(cle)  # aussi apres creation : un autre a pu publier le sien le premier
 
 
-def _construire_signer(cle, avec_chaine: bool):
+def _construire_signer(cle, certificat: x509.Certificate, avec_chaine: bool):
     """Construit le signer pyHanko a partir du materiau deja valide, sans relire la cle ni journaliser de trace."""
-    from asn1crypto import keys as asn1_keys
-    from pyhanko.keys import load_cert_from_pemder, load_certs_from_pemder
+    from asn1crypto import keys as asn1_keys, x509 as asn1_x509
+    from pyhanko.keys import load_certs_from_pemder
     from pyhanko.sign.signers.pdf_cms import SimpleSigner
     from pyhanko_certvalidator.registry import SimpleCertificateStore
 
     try:
-        cert = load_cert_from_pemder(CERT_PATH)
+        cert = asn1_x509.Certificate.load(certificat.public_bytes(serialization.Encoding.DER))
         chaine = list(load_certs_from_pemder([CHAIN_PATH])) if avec_chaine else []
         registre = SimpleCertificateStore()
         registre.register_multiple(chaine)
@@ -394,9 +398,9 @@ def seal_pdf(pdf_bytes: bytes, *, reason: str, name: str | None = None) -> bytes
     from pyhanko.sign.fields import SigSeedSubFilter
 
     cle = _lire_materiau()
-    _assurer_certificat(cle)
+    certificat = _assurer_certificat(cle)
     chaine_valide = etat_chaine().etat == "valide"
-    signer = _construire_signer(cle, chaine_valide)
+    signer = _construire_signer(cle, certificat, chaine_valide)
 
     meta = signers.PdfSignatureMetadata(
         field_name="SignatureKikan",

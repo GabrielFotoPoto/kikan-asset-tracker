@@ -24,6 +24,8 @@ import os
 import threading
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from aide_scellement import preparer_secrets
@@ -143,3 +145,38 @@ def test_ecriture_impossible_refus_explicite_sans_reste(instance, monkeypatch):
     with pytest.raises(signing.ErreurCleScellement):
         signing.ensure_self_signed_cert()
     assert os.listdir(instance) == []
+
+
+def _certificat_d_une_autre_cle():
+    """PEM d'un certificat etranger a la cle du secret."""
+    certificat_en_place = signing.CERT_PATH
+    signing.CERT_PATH = certificat_en_place + ".autre"
+    try:
+        signing._ecrire_certificat_auto_signe(rsa.generate_private_key(public_exponent=65537, key_size=2048), org="ZZ autre")
+        with open(signing.CERT_PATH, "rb") as f:
+            return f.read()
+    finally:
+        os.unlink(signing.CERT_PATH)
+        signing.CERT_PATH = certificat_en_place
+
+
+def test_fichier_remplace_apres_la_verification_le_certificat_etranger_ne_signe_jamais(instance, monkeypatch):
+    signing.ensure_self_signed_cert()
+    verifie = x509.load_pem_x509_certificate((instance / "kikan-cert.pem").read_bytes()).fingerprint(hashes.SHA256())
+    etranger = _certificat_d_une_autre_cle()
+    reel = signing.etat_chaine  # appele entre la verification et la construction du signataire
+
+    def remplacer_puis_lire_la_chaine():
+        (instance / "kikan-cert.pem").write_bytes(etranger)
+        return reel()
+
+    monkeypatch.setattr(signing, "etat_chaine", remplacer_puis_lire_la_chaine)
+    assert _certificat_embarque(signing.seal_pdf(_pdf(), reason="Test ZZ")) == verifie
+
+
+def test_fichier_a_plusieurs_certificats_toujours_refuse(instance):
+    signing.ensure_self_signed_cert()
+    chemin = instance / "kikan-cert.pem"
+    chemin.write_bytes(chemin.read_bytes() + _certificat_d_une_autre_cle())
+    with pytest.raises(signing.ErreurCleScellement, match=signing.MESSAGE_SCELLEMENT_INDISPONIBLE):
+        signing.seal_pdf(_pdf(), reason="Test ZZ")
