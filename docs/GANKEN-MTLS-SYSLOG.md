@@ -204,7 +204,7 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
    reussi, le curseur courant, le retard (`tete - curseur`), ainsi qu'une categorie d'erreur non
    sensible (`certificat_absent`, `cle_non_appariee`, `certificat_client_expire`,
    `certificat_refuse`, `ac_inconnue`, `nom_serveur_invalide`, `certificat_serveur_expire`,
-   `reseau`, `autre`). Ces valeurs sont exposees dans le rapport d'integrite existant
+   `reseau`, `autre`, puis `fermeture_prematuree` et `fermeture_non_confirmee`). Ces valeurs sont exposees dans le rapport d'integrite existant
    (`backend/app/audit_chaine.py:383`, `489`) et journalisees ; aucun hote, port, chemin de cle ni
    contenu de certificat n'y figure. Le seuil d'alerte `KIKAN_SIEM_ALERTE_RETARD_SEC` est
    parametrable, avec 900 secondes (15 minutes) par defaut (decision 6).
@@ -234,14 +234,14 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
    moins penalisante par lot, et la semantique au moins une fois et le curseur restent inchanges ; les
    tests doivent couvrir la coupure en milieu de lot.
    - **Livre (point 14)** : une connexion TLS par lot (100 entrees au plus, ordre de `seq` garde). La
-     fenetre d'alerte est lue apres la poignee de main, avant toute trame (rien ne part vers un
-     serveur qui refuse le certificat client), puis apres la derniere trame. La connexion est
+     fenetre d'alerte est lue apres la poignee de main, avant toute trame (aucune trame ne part si le
+     refus du certificat client arrive dans cette fenetre), puis apres la derniere trame. La connexion est
      ensuite close en ordre (RFC 5425 section 4.4) : `close_notify`, puis attente de la fin cote
      collecteur pendant `KIKAN_SIEM_TIMEOUT_SEC`. Le curseur n'avance qu'apres cela : une coupure,
      une alerte, un collecteur qui n'a pas tout lu, un arret ou la perte du bail renvoie tout le
      lot (doublons possibles, 100 au plus, a dedoublonner par `seq`). Apres un lot entame et non
-     abouti, les lots sont reduits de moitie (taille doublee apres 10 succes, pleine une fois la
-     file vide), pour qu'un relais qui limite le nombre de messages par connexion ne bloque pas
+     abouti, les lots sont reduits de moitie (taille doublee apres 10 succes, seuil double apres chaque
+     agrandissement rate, pleine une fois la file vide), pour qu'un relais qui limite le nombre de messages par connexion ne bloque pas
      l'export. Limites : ce n'est pas un accuse applicatif (2.3.1), une trame lue par le collecteur
      puis perdue par lui reste perdue, et un collecteur qui ferme de lui-meme pendant que des trames
      sont en route peut passer pour une fin normale ; un collecteur qui ne ferme jamais la

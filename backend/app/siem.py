@@ -74,6 +74,7 @@ CLE_INITIALISE = "siem_curseur_initialise"
 CLE_VERROU = "siem_exportateur"
 LOT_MAX = 100
 SUCCES_AVANT_AGRANDIR = 10  # lots reduits reussis de suite avant de doubler leur taille
+SUCCES_REQUIS_MAX = 640  # plafond de cet espacement : la pleine taille revient apres la levee d'un quota
 PERSISTANCE_TRAMES = 10
 PERSISTANCE_SEC = 1.0
 ATTENTE_SEC = 0.5
@@ -506,7 +507,7 @@ def envoyer_lot_tls(trames: Iterable[bytes], cfg: ConfigSiem) -> None:
         try:
             fenetre_sec = cfg.fenetre_alerte_ms / 1000.0
             # Refus du certificat client (TLS 1.3) lu avant toute trame : des donnees non lues par le
-            # serveur provoqueraient un RST qui ecrase l'alerte, et rien ne part vers un serveur qui refuse.
+            # serveur provoqueraient un RST qui ecrase l'alerte ; un refus vu ici ne laisse partir aucune trame.
             _lire_alerte_bornee(tls_sock, fenetre_sec)
             for trame in trames:
                 tls_sock.settimeout(cfg.timeout_sec)
@@ -589,6 +590,8 @@ class ExpediteurSiem:
         self._taille_lot = LOT_MAX
         self._lot_entame = False
         self._succes_reduits = 0
+        self._succes_requis = SUCCES_AVANT_AGRANDIR
+        self._essai_agrandi = False
         if self._cfg.actif and self._cfg.protocole == "tls" and self._cfg.contexte_tls is None:
             try:
                 self._cfg = replace(self._cfg, contexte_tls=_construire_contexte_tls(self._cfg))
@@ -863,17 +866,24 @@ class ExpediteurSiem:
             if self._lot_entame:
                 self._taille_lot = max(1, len(entrees) // 2)
                 self._succes_reduits = 0
+                # Agrandissement rate (quota durable) : les essais suivants s'espacent. Des coupures
+                # sans agrandissement entre elles (panne) ne les espacent pas.
+                if self._essai_agrandi:
+                    self._succes_requis = min(self._succes_requis * 2, SUCCES_REQUIS_MAX)
+                    self._essai_agrandi = False
             raise
         self._agrandir_apres_succes()
 
     def _agrandir_apres_succes(self) -> None:
         """Remonte par paliers sans attendre une file vide, qui peut ne pas venir sous une activite continue."""
+        self._essai_agrandi = False
         if self._taille_lot >= LOT_MAX:
             return
         self._succes_reduits += 1
-        if self._succes_reduits >= SUCCES_AVANT_AGRANDIR:
+        if self._succes_reduits >= self._succes_requis:
             self._taille_lot = min(LOT_MAX, self._taille_lot * 2)
             self._succes_reduits = 0
+            self._essai_agrandi = True
 
     def _envoyer_lot(self, curseur: int, entrees: list[EntreeSiem]) -> None:
         if self._cfg.protocole == "tls":
@@ -898,6 +908,11 @@ class ExpediteurSiem:
         if nb_depuis > 0:
             self._avancer_curseur(curseur, dernier_envoi, nb_depuis)
 
+    def _reprendre_pleine_taille(self) -> None:
+        self._taille_lot = LOT_MAX
+        self._succes_requis = SUCCES_AVANT_AGRANDIR
+        self._essai_agrandi = False
+
     def _signaler_vie(self, curseur: int) -> None:
         """Signal de vie cote SIEM : ne compte ni comme evenement envoye ni comme dernier envoi reussi."""
         intervalle = self._cfg.signal_vie_sec
@@ -921,7 +936,7 @@ class ExpediteurSiem:
         if etat in ("vide", "lot"):
             self._trou = None
         if etat == "vide":
-            self._taille_lot = LOT_MAX
+            self._reprendre_pleine_taille()
             self._signaler_vie(curseur)
             return "vide"
         if etat == "trou":

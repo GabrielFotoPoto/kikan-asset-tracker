@@ -286,6 +286,68 @@ def test_lot_reduit_regrandit_apres_des_succes_sans_attendre_une_file_vide(moteu
         exp.arreter()
 
 
+def test_quota_permanent_espace_les_essais_d_agrandissement(moteur, monkeypatch):
+    monkeypatch.setattr(siem, "BACKOFF_MIN_SEC", 0.01)
+    monkeypatch.setattr(siem, "BACKOFF_MAX_SEC", 0.01)
+    _ajouter_lot(moteur, 1200)
+    echecs = []
+
+    def _envoyer(trames, _cfg):
+        lot = list(trames)
+        if len(lot) > 8:
+            echecs.append(len(lot))
+            raise OSError("quota de messages par connexion")
+
+    monkeypatch.setattr(siem, "envoyer_lot_tls", _envoyer)
+    exp = siem.ExpediteurSiem(siem.ConfigSiem(
+        actif=True, hote="127.0.0.1", port=6514, protocole="tls", contexte_tls=ssl.create_default_context(),
+    ))
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "1200", 40.0)
+        assert len(echecs) <= 12, echecs
+    finally:
+        exp.arreter()
+
+
+def test_espacement_des_essais_borne_et_oublie_a_pleine_taille(monkeypatch):
+    coupe = [False]
+
+    def _envoyer(trames, _cfg):
+        list(trames)
+        if coupe[0]:
+            raise OSError("coupure")
+
+    monkeypatch.setattr(siem, "envoyer_lot_tls", _envoyer)
+    monkeypatch.setattr(siem.ExpediteurSiem, "_preparer_envoi", lambda _self: None)
+    exp = siem.ExpediteurSiem(siem.ConfigSiem(
+        actif=True, hote="127.0.0.1", protocole="tls", contexte_tls=ssl.create_default_context(),
+    ))
+    entrees = [siem.EntreeSiem(id=1, ts=datetime(2026, 12, 22), actor="demo", action="demo", chaine_seq=1)] * 2
+
+    def _lot(echec):
+        coupe[0] = echec
+        if echec:
+            with pytest.raises(OSError):
+                exp._envoyer_lot_en_une_connexion(entrees)
+        else:
+            exp._envoyer_lot_en_une_connexion(entrees)
+
+    # Retour a pleine taille, puis une coupure sans rapport : le seuil ne doit pas avoir double.
+    exp._taille_lot = siem.LOT_MAX // 2
+    for _ in range(siem.SUCCES_AVANT_AGRANDIR + 1):
+        _lot(False)
+    assert exp._taille_lot == siem.LOT_MAX
+    _lot(True)
+    assert exp._succes_requis == siem.SUCCES_AVANT_AGRANDIR
+    # Quota durable : chaque essai rate espace le suivant, jusqu'a un plafond.
+    for _ in range(12):
+        for _ in range(exp._succes_requis):
+            _lot(False)
+        _lot(True)
+    assert exp._succes_requis == siem.SUCCES_REQUIS_MAX
+
+
 def test_signal_de_vie_en_echec_ne_retarde_pas_les_evenements(moteur, monkeypatch):
     monkeypatch.setattr(siem, "BACKOFF_MIN_SEC", 30.0)
     monkeypatch.setattr(siem, "BACKOFF_MAX_SEC", 60.0)
