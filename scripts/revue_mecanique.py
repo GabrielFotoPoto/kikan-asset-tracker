@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import ast
 from dataclasses import dataclass, field
+import importlib.util
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -506,19 +507,83 @@ def controler_verrous(fichiers: list[FichierDiff], racine: Path | None = None) -
     return constats
 
 
-def controler_changelog_et_contrat(fichiers: list[FichierDiff]) -> list[Constat]:
-    """(f) Signale une modif backend/app/ sans CHANGELOG.md, ou un changement /v1 sans version."""
+def _charger_assembler_changelog():
+    script = Path(__file__).resolve().parent / "assembler_changelog.py"
+    spec = importlib.util.spec_from_file_location("kikan_assembler_changelog", script)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def controler_changelog_et_contrat(
+    fichiers: list[FichierDiff],
+    racine: Path | None = None,
+) -> list[Constat]:
+    """(f) Controle les fragments changelog/, l'entree CHANGELOG sur modif backend/app/, et la version /v1."""
     constats: list[Constat] = []
     chemins = {f.chemin for f in fichiers}
     backend_touche = [f for f in fichiers if f.chemin.startswith("backend/app/")]
 
-    if backend_touche and "CHANGELOG.md" not in chemins:
+    mod_cl = _charger_assembler_changelog()
+    fragment_valide_present = False
+    for f in fichiers:
+        if f.statut == "supprime" or not f.chemin.startswith("changelog/"):
+            continue
+        if mod_cl is None:
+            continue
+        err_chemin = mod_cl.valider_chemin_changelog(f.chemin)
+        if err_chemin is not None:
+            constats.append(Constat(
+                controle="(f) changelog-contrat",
+                gravite="BLOCAGE",
+                fichier=f.chemin,
+                ligne=None,
+                message=err_chemin,
+            ))
+            continue
+        nom = PurePosixPath(f.chemin).name
+        if f.chemin.startswith("changelog/non-publie/") and not nom.startswith("."):
+            contenu: str | None = None
+            if racine is not None and (racine / f.chemin).is_file():
+                try:
+                    contenu = (racine / f.chemin).read_bytes().decode("utf-8")
+                except (OSError, UnicodeDecodeError) as exc:
+                    constats.append(Constat(
+                        controle="(f) changelog-contrat",
+                        gravite="BLOCAGE",
+                        fichier=f.chemin,
+                        ligne=None,
+                        message=f"Fragment '{nom}' illisible ou UTF-8 invalide : {exc}",
+                    ))
+                    continue
+            else:
+                contenu = "\n".join(ligne for _, ligne in f.ajouts)
+            _, errs = mod_cl.valider_contenu_fragment(nom, contenu)
+            if errs:
+                for err in errs:
+                    constats.append(Constat(
+                        controle="(f) changelog-contrat",
+                        gravite="BLOCAGE",
+                        fichier=f.chemin,
+                        ligne=None,
+                        message=err,
+                    ))
+            else:
+                fragment_valide_present = True
+
+    if backend_touche and "CHANGELOG.md" not in chemins and not fragment_valide_present:
         constats.append(Constat(
             controle="(f) changelog-contrat",
             gravite="A_RELIRE",
             fichier=backend_touche[0].chemin,
             ligne=None,
-            message="Modification dans `backend/app/` sans entree ajoutee dans `CHANGELOG.md`.",
+            message=(
+                "Modification dans `backend/app/` sans entree ajoutee dans "
+                "`changelog/non-publie/<sujet>.md` (ou `CHANGELOG.md`)."
+            ),
         ))
 
     version_v1_changee = False
@@ -679,7 +744,7 @@ def _est_chemin_t0(chemin: str) -> bool:
         return True
     if chemin.startswith(("tests/e2e/captures/", "tests/e2e/README")):
         return True  # outillage de captures et sa documentation : aucune assertion de securite
-    return chemin.startswith(("docs/", ".github/", ".claude/"))
+    return chemin.startswith(("docs/", "changelog/", ".github/", ".claude/"))
 
 
 def classer_niveau_risque(fichiers: list[FichierDiff]) -> tuple[str, list[str]]:
@@ -713,7 +778,7 @@ def analyser_pr(
     constats.extend(controler_variables_kikan(fichiers, racine=racine, vars_connues=vars_connues))
     constats.extend(controler_routes_fastapi(fichiers, racine=racine))
     constats.extend(controler_verrous(fichiers, racine=racine))
-    constats.extend(controler_changelog_et_contrat(fichiers))
+    constats.extend(controler_changelog_et_contrat(fichiers, racine=racine))
     constats.extend(controler_migrations_alembic(fichiers, racine=racine))
     constats.extend(controler_emails_tests_captures(fichiers))
     return RapportRevue(
