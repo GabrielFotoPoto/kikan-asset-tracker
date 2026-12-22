@@ -23,10 +23,12 @@ au premier usage a partir de cette cle, et sa chaine facultative (kikan-chain.pe
 scelle. Une chaine illisible ou sans rapport avec le certificat est ignoree (scellement avec le certificat seul) et
 signalee dans les journaux et dans Parametrage. Tout refus de cle est explicite : Kikan ne regenere jamais de cle.
 """
+import contextlib
 import datetime
 import io
 import logging
 import os
+import tempfile
 from dataclasses import dataclass
 
 from cryptography import x509
@@ -229,20 +231,37 @@ def _ecrire_certificat_auto_signe(key, org: str = "Kikan Organisation") -> None:
         .sign(key, hashes.SHA256())
     )
     try:
-        os.makedirs(CERT_DIR, exist_ok=True)
-        with open(CERT_PATH, "wb") as f:
-            f.write(cert.public_bytes(serialization.Encoding.PEM))
+        _publier_sans_remplacer(cert.public_bytes(serialization.Encoding.PEM))
     except OSError:
         raise _refuser("ecriture du certificat de scellement impossible") from None
 
 
+def _publier_sans_remplacer(contenu: bytes) -> None:
+    """Ecrit le certificat a cote puis le publie par lien dur : il apparait entier ou pas du tout, et un certificat deja la
+    (signature simultanee, autre instance sur le meme volume) reste en place. Lisible des services qui montent le volume."""
+    os.makedirs(CERT_DIR, exist_ok=True)
+    descripteur, provisoire = tempfile.mkstemp(prefix=".kikan-cert-", suffix=".tmp", dir=CERT_DIR)
+    try:
+        with os.fdopen(descripteur, "wb") as f:
+            f.write(contenu)
+            f.flush()
+            os.chmod(provisoire, 0o644)
+            os.fsync(f.fileno())
+        with contextlib.suppress(FileExistsError):
+            os.link(provisoire, CERT_PATH)
+    finally:
+        os.unlink(provisoire)
+
+
 def ensure_self_signed_cert(org: str = "Kikan Organisation") -> None:
-    """Cree le certificat dans KIKAN_CERT_DIR s'il manque, ou verifie qu'il correspond a la cle du secret."""
-    cle = _lire_materiau()
+    """Cree le certificat dans KIKAN_CERT_DIR s'il manque, et verifie qu'il correspond a la cle du secret."""
+    _assurer_certificat(_lire_materiau(), org)
+
+
+def _assurer_certificat(cle, org: str = "Kikan Organisation") -> None:
     if not os.path.exists(CERT_PATH):
         _ecrire_certificat_auto_signe(cle, org)
-    else:
-        _verifier_certificat_du_secret(cle)
+    _verifier_certificat_du_secret(cle)  # aussi apres creation : un autre a pu publier le sien le premier
 
 
 def _construire_signer(cle, avec_chaine: bool):
@@ -375,11 +394,7 @@ def seal_pdf(pdf_bytes: bytes, *, reason: str, name: str | None = None) -> bytes
     from pyhanko.sign.fields import SigSeedSubFilter
 
     cle = _lire_materiau()
-    if os.path.exists(CERT_PATH):
-        _verifier_certificat_du_secret(cle)
-    else:
-        _ecrire_certificat_auto_signe(cle)
-        _verifier_certificat_du_secret(cle)
+    _assurer_certificat(cle)
     chaine_valide = etat_chaine().etat == "valide"
     signer = _construire_signer(cle, chaine_valide)
 
