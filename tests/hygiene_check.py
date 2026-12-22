@@ -543,6 +543,62 @@ if (ROOT / "tests/run_all.sh").is_file():
         show("run_all.sh : session_cookie_check tourne sans le planificateur de l'API",
              r7.returncode == 0 and "planificateur-off.override.yml" in log7,
              f"rc={r7.returncode} log={log7[:240]}")
+
+        # Suites en deux parties (CI) : chaque suite d'un passage complet est jouee par une partie et une seule, et une valeur ou
+        # une combinaison qui ne jouerait rien est refusee avant tout appel a docker (jamais verte a vide).
+        for _nom in re.findall(r"\b([a-z0-9_]+_check|functional_smoke)\b", (ROOT / "tests/run_all.sh").read_text(encoding="utf-8")):
+            if _nom not in ("hygiene_check", "revue_mecanique_check", "hooks_claude_check"):
+                (Path(tmpd) / "tests" / f"{_nom}.py").write_text("", encoding="utf-8")
+        exec_out_p.write_text("PASS ok\n", encoding="utf-8")
+
+        def _suites(*args):
+            r, log = _run_all(*args, KIKAN_TEST_PREFIX="kt-hygiene", POSTGRES_PASSWORD="pg-fictif-session",
+                              KIKAN_ADMIN_PASSWORD="adm-fictif", FAUX_EXEC_FILE=str(exec_out_p), FAUX_EXEC_RC="0")
+            resume = r.stdout.split("Resume ====", 1)[-1].split("Details des echecs", 1)[0]
+            return r, log, re.findall(r"^(\S+(?: \([a-z]+\))?)\s+(?:PASS=|OK|ECHEC)", resume, re.M)
+
+        _, _, tout = _suites()
+        _, _, partie1 = _suites("--partie=1")
+        _, _, partie2 = _suites("--partie=2")
+        show("run_all.sh --partie : les deux parties couvrent exactement toutes les suites d'un passage complet, sans doublon",
+             len(tout) > 100 and partie1 and partie2 and sorted(partie1 + partie2) == sorted(tout)
+             and not set(partie1) & set(partie2),
+             f"tout={len(tout)} p1={len(partie1)} p2={len(partie2)} manquantes={sorted(set(tout) - set(partie1 + partie2))[:5]}")
+        show("run_all.sh --partie : deux moities de taille comparable",
+             partie1 and partie2 and abs(len(partie1) - len(partie2)) <= len(tout) // 4, f"p1={len(partie1)} p2={len(partie2)}")
+        for _args in (["--partie=0"], ["--partie=3"], ["--partie="], ["--partie=1", "security_check"],
+                      ["--partie=2", "--partie=1"], ["--partie=1", "--avec-navigateur"]):
+            r, log, _ = _suites(*_args)
+            show(f"run_all.sh {' '.join(_args)} : refus (code 2) avant tout appel a docker",
+                 r.returncode == 2 and log == "", f"rc={r.returncode} docker={log.split()[:4]}")
+
+_ci = ROOT / ".github/workflows/ci.yml"
+try:
+    import yaml as _yaml
+except ImportError:
+    _yaml = None  # la verification obligatoire 'Hygiene du depot' installe PyYAML : ces controles y tournent toujours
+    print("SKIP forme de ci.yml (PyYAML absent)")
+if _ci.is_file() and _yaml:
+    _jobs = _yaml.safe_load(_ci.read_text(encoding="utf-8"))["jobs"]
+    _commandes = lambda j: "\n".join(str(st.get("run", "")) for st in _jobs.get(j, {}).get("steps", []))
+    _par_nom = {j.get("name"): (cle, j) for cle, j in _jobs.items()}
+    _cle, _verdict = _par_nom.get("Suites de tests (pile complete)", ("", {}))
+    _besoins = _verdict.get("needs")
+    _besoins = [_besoins] if isinstance(_besoins, str) else (_besoins or [])
+    show("ci.yml : la verification obligatoire des suites juge les deux parties et ne peut etre ni ignoree ni verte a tort",
+         _besoins == ["suites"] and "always()" in str(_verdict.get("if", ""))
+         and '"$RESULTAT" = success' in _commandes(_cle)
+         and "needs.suites.result" in str(_verdict.get("steps", "")), f"needs={_besoins} if={_verdict.get('if')}")
+    _strategie = _jobs.get("suites", {}).get("strategy", {})
+    show("ci.yml : les suites tournent en deux parties independantes",
+         _strategie.get("fail-fast") is False and _strategie.get("matrix", {}).get("partie") == [1, 2]
+         and "bash tests/run_all.sh --partie=${{ matrix.partie }}" in _commandes("suites"), _strategie)
+    show("ci.yml : l'audit d'accessibilite tourne dans son propre job, toujours bloquant sur critiques et graves",
+         "run_e2e.sh --accessibilite" in _commandes("accessibilite")
+         and "run_e2e.sh --accessibilite" not in _commandes("navigateur")
+         and "critical,serious" in str(_jobs.get("accessibilite", {}))
+         and "continue-on-error" not in str(_jobs.get("accessibilite", {}))
+         and "proxy_confiance_check.sh" in _commandes("navigateur") and "run_e2e.sh" in _commandes("navigateur"), sorted(_jobs))
 bad_json = []
 for p in files:
     if p.endswith(".json") and texts.get(p):
