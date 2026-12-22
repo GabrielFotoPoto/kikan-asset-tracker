@@ -706,3 +706,27 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 - **Changement de nature** : la fiche est gardée mais introuvable (`404`) hors suivi, et revient à l'identique si le ticket y revient.
 - **Droits** : rôle `informatique` seul. `rh`, `lecture`, salarié et ticket inexistant ou anonymisé reçoivent le même `404`, en lecture comme en écriture ; rien n'apparaît au portail. Le journal d'audit garde la référence et le nom des champs modifiés, jamais leur contenu.
 - **API `/v1`** : `GET`/`PUT /v1/tickets/{reference}/correctif`, droits `correctifs_lecture` et `correctifs_ecriture` (voir [API.md](API.md)).
+
+## 17. Veille CERT-FR : avis proposés (lot 9b, partie 1)
+
+**Inactive dans cette version** : l'activation et la création d'un ticket depuis un avis viendront avec l'import d'un avis (étape 3 des correctifs). Rien n'est jamais créé sans la décision d'une personne.
+
+États d'un avis proposé (diagramme BPMN 2.0 : [processus/correctifs-02-veille-certfr-etats.drawio](processus/correctifs-02-veille-certfr-etats.drawio) ; processus de lecture : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio)) :
+
+```mermaid
+stateDiagram-v2
+    [*] --> a_valider : avis lu par la veille
+    a_valider --> ecarte : écarter
+    ecarte --> a_valider : rétablir
+    a_valider --> ticket_cree : créer le ticket (partie 2)
+    ecarte --> [*] : purge 90 jours après la décision
+    ticket_cree --> [*] : purge 90 jours après la décision
+```
+
+| Route (informatique seule, `404` sinon) | Effet |
+|---|---|
+| `GET /correctifs/avis?statut=a_valider\|ecarte&limit=&offset=` | État de la veille (dernière lecture, motif d'échec, numéros peut-être non lus) et avis, alertes d'abord |
+| `POST /correctifs/avis/ecarter`, `POST /correctifs/avis/retablir` | `{"references": [1 à 100]}`, tout ou rien : `404` si une référence est inconnue, `409` si une est déjà traitée ; audit avec l'auteur et la référence |
+| `GET /v1/correctifs/avis` | Même liste, droit `correctifs_lecture`, lecture seule, sans aucun compte |
+
+`GET /accueil/compteurs` et `GET /accueil` ajoutent, pour l'informatique seule et seulement quand il y a quelque chose à signaler, `avis_a_valider` et `veille_jours_sans_lecture` (48 heures sans lecture réussie, veille active).

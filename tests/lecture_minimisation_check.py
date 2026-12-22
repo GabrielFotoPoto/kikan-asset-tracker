@@ -160,10 +160,11 @@ with Session(engine) as session:
     session.add(Besoin(user_id=ua["id"], type="ZZLM Ecran", cree_le=datetime.fromisoformat(ACTIVITE + "T12:00:00")))
     session.commit()
 
-# --- informatique : fiche complete, activite uniquement dans la liste ---
+# --- informatique : liste detaillee avec activite, fiche complete sans activite ---
 s, liste = j("GET", "/users", token=TOK["informatique"])
 la = ligne(liste, ua["id"])
-show("informatique : GET /users fiche complete", s == 200 and la is not None and COMPLETE <= set(la), la)
+show("informatique : GET /users exactement les champs de la liste detaillee et la date d'activite",
+     s == 200 and la is not None and set(la) == LISTE_RH | {CHAMP_ACTIVITE}, la)
 show("informatique : service, poste et dates presents", la and la["service"] == SERVICE and la["code_poste"] == POSTE
      and la["date_arrivee"] == ARRIVEE and la["date_sortie"] == SORTIE, la)
 lb = ligne(liste, ub["id"])

@@ -201,6 +201,8 @@ export default {
   "erreurs.code.webhook_file_envoi_pleine": "Delivery queue is full: test not sent",
   // Server error codes - Lot L16 (equipment, people, job roles)
   // Handovers, exchanges and signatures (assignments.py)
+  "erreurs.code.avis_certfr_introuvable": "Advisory not found",
+  "erreurs.code.avis_certfr_deja_traite": "This advisory has already been handled",
   "erreurs.code.affectation_introuvable": "Assignment not found",
   "erreurs.code.materiel_sans_detenteur": "This equipment is not held by any employee",
   "erreurs.code.document_scelle_introuvable": "Sealed document not found",
