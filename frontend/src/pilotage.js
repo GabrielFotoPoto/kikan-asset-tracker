@@ -253,7 +253,7 @@ export function corpsRetention(reg) {
 export function dureeTraceAppliquee(reg) {
   const mois = reg.retention_reprise_audit_appliquee_mois;
   if (mois == null) return "";
-  return mois === 0 ? t("exploitation.rgpd.trace_appliquee_illimitee") : t("exploitation.rgpd.trace_appliquee", { mois });
+  return mois === 0 ? t("accueil.pilotage.trace_appliquee_illimitee") : t("accueil.pilotage.trace_appliquee", { mois });
 }
 
 export const typeDocumentRgpd = (d) => (d.type_doc === "piece_jointe" ? t("accueil.pilotage.type_piece_jointe") : t("accueil.pilotage.type_pdf_scelle"));

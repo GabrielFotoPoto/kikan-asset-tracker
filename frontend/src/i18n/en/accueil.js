@@ -370,4 +370,6 @@ export default {
   "accueil.pilotage.rgpd_a_deplacer.other": "{n} documents not yet moved to quarantine (share unavailable).",
   "accueil.pilotage.type_piece_jointe": "Attachment",
   "accueil.pilotage.type_pdf_scelle": "Sealed PDF",
+  "accueil.pilotage.trace_appliquee": "Applied retention: {mois} months.",
+  "accueil.pilotage.trace_appliquee_illimitee": "Applied retention: unlimited.",
 };
