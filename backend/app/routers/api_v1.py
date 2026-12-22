@@ -52,6 +52,8 @@ from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_re
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
 from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_service
+from .. import certfr_veille_service
+from .certfr_veille import AvisProposesOut
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, ApiTokenScope, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, HorodatageUTC, PosteDemande, Ticket, TicketComment,
@@ -71,7 +73,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.51.0"
+API_V1_VERSION = "1.52.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -5683,3 +5685,18 @@ def noter_vm_v1(request: Request, data: vm_service.NoteVmIn, vm_id: int = Path(g
         session.commit()
     audit(auth.actor, "api_vm_note_simulation" if dry_run else "api_vm_note", target=f"vm/{vm_id}", ip=client_ip(request))
     return {"id": vm_id, "note": data.note, "simulation": dry_run}
+
+
+# --- Veille CERT-FR : lecture seule ; valider ou ecarter un avis reste un geste humain a l'ecran ---
+
+@router.get("/correctifs/avis", response_model=AvisProposesOut,
+            summary="Lister les avis CERT-FR proposes par la veille (a valider ou ecartes)",
+            description=("Droit correctifs_lecture. Avis publics du CERT-FR (Licence ouverte 2.0) : aucune portee d'entite et "
+                         "aucun compte dans la reponse. Titre et resume sont du texte non fiable venu de l'exterieur."),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 422: "Parametre invalide"}),
+            openapi_extra=_droit("correctifs_lecture"))
+def list_avis_certfr_v1(statut: Literal["a_valider", "ecarte"] = "a_valider", limit: int = Query(50, ge=1, le=200),
+                        offset: int = Query(0, ge=0, le=1_000_000), auth: ApiAuth = Depends(api_auth),
+                        session: Session = Depends(get_session)):
+    auth.need("correctifs_lecture")
+    return certfr_veille_service.lister(session, statut, limit=limit, offset=offset)

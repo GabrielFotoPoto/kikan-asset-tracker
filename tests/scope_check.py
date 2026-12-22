@@ -213,6 +213,11 @@ show("materiel d'une autre filiale -> 404", s == 404)
 s, r = j("GET", "/assets/%d" % assets["N"]["id"], token=RA)
 show("materiel sans entite -> 404", s == 404)
 
+print("== Veille CERT-FR : avis publics, informatique seule quel que soit le perimetre ==")
+for who, tok in [("RH A", RA), ("lecture A", LA), ("RH sans portee", R0)]:
+    s, r = j("GET", "/correctifs/avis", token=tok)
+    show("avis proposes %s : 404" % who, s == 404, s)
+
 print("== Duplication de materiel (#554) ==")
 n_avant = len(j("GET", "/assets")[1])
 for who, tok in [("RH A", RA), ("lecture A", LA), ("RH sans portee", R0)]:

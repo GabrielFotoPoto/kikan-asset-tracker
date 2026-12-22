@@ -201,6 +201,8 @@ export default {
   "erreurs.code.webhook_file_envoi_pleine": "File d'envoi pleine : test non envoyé",
   // Codes d'erreur serveur - Lot L16 (materiel, personnes, postes)
   // Remises, echanges et signatures (assignments.py)
+  "erreurs.code.avis_certfr_introuvable": "Avis introuvable",
+  "erreurs.code.avis_certfr_deja_traite": "Cet avis a déjà été traité",
   "erreurs.code.affectation_introuvable": "Affectation introuvable",
   "erreurs.code.materiel_sans_detenteur": "Ce matériel n'est détenu par aucun salarié",
   "erreurs.code.document_scelle_introuvable": "Document scellé introuvable",

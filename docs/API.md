@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.51.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.52.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:76` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -121,6 +121,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `PUT /v1/tickets/{reference}/securite` | `tickets_securite_ecriture` | Met à jour le dossier d'investigation sécurité d'un ticket `signale` ou `incident` (informatique, jeton assistant sous confirmation prouvée 0c ; `403` pour un jeton outil) |
 | `GET /v1/tickets/{reference}/correctif` | `correctifs_lecture` | Fiche du correctif d'un ticket en suivi (`404` hors suivi), lecture tracée ; lien et textes masqués (`texte_masque: true`) sur un ticket de sécurité |
 | `PUT /v1/tickets/{reference}/correctif` | `correctifs_ecriture` | Modifie la fiche (partiel, `null` efface, `?dry_run=true` supporté) ; la réponse ne rend aucune valeur de la fiche. Jeton outil en direct, jeton assistant (informatique) sous confirmation prouvée 0c ; `403` sur un ticket de sécurité, `409` s'il est fermé ou annulé |
+| `GET /v1/correctifs/avis?statut=a_valider` | `correctifs_lecture` | Avis CERT-FR proposés par la veille (ou `statut=ecarte`), lecture seule, sans aucun compte ; titre et résumé sont du texte externe non fiable (contrat `1.52.0`) |
 | `GET /v1/materiel/catalogue/marques` | `assets_lecture` | Marques distinctes du matériel visible dans le périmètre (contrat `1.13.0`, lot 1a) |
 | `GET /v1/materiel/catalogue/modeles?marque=` | `assets_lecture` | Modèles distincts du matériel visible dans le périmètre |
 | `POST /v1/applications`, `PUT /v1/applications/{application_id}` | `parametrage_ecriture` | Crée ou modifie une application du catalogue (informatique, portée globale, assistant sous validation humaine) |
