@@ -42,6 +42,8 @@ from sqlmodel import Session, create_engine, select
 from app import appsettings, audit_chaine, netguard, purge, siem
 from app.models import AuditAncre, AuditLog, Setting
 
+pytestmark = pytest.mark.usefixtures("origine_implicite")
+
 
 def _moteur_memoire():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -108,7 +110,7 @@ def test_journal_vide_et_lignes_anterieures_non_chainees():
     moteur = _moteur_memoire()
     with Session(moteur) as s:
         r0 = audit_chaine.verifier_chaine(s)
-        assert r0["statut"] == "non_chaine"
+        assert (r0["statut"], r0["motif_rupture"]) == ("rupture", "origine_absente")
         assert r0["total"] == 0
         assert r0["chainees"] == 0
 
@@ -118,7 +120,7 @@ def test_journal_vide_et_lignes_anterieures_non_chainees():
         s.commit()
 
         r1 = audit_chaine.verifier_chaine(s)
-        assert r1["statut"] == "non_chaine"
+        assert (r1["statut"], r1["motif_rupture"]) == ("rupture", "origine_absente")
         assert r1["total"] == 2
         assert r1["non_chainees_avant"] == 2
         assert r1["chainees"] == 0
