@@ -493,7 +493,7 @@ def test_c4_certificat_client_invalide_sans_alerte_garde_la_categorie_expire(
     def fermeture_sans_alerte(_trame, _cfg):
         raise siem._FermeturePrematuree()
 
-    monkeypatch.setattr(siem, "envoyer_lot_tls", fermeture_sans_alerte)
+    monkeypatch.setattr(siem, "envoyer_trame", fermeture_sans_alerte)
     exp = siem.ExpediteurSiem(cfg)
     exp.demarrer()
     try:

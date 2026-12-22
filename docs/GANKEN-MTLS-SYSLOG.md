@@ -71,9 +71,11 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
   le dernier lot non acquitte (environ 10 trames ou 1 seconde de debit), a dedoublonner par `seq` cote
   SIEM. La reprise apres echec attend 30 s au premier echec, puis 60 s plafonne (doublement plafonne a
   60 s) (`backend/app/siem.py:71-72`, `647-659`).
-- **Depuis le point 14 (voir 2.2, points 3 et 4)** : en TLS, le curseur n'avance plus par 10 trames
-  mais une fois le lot entier envoye ; les doublons apres une coupure peuvent donc atteindre un lot
-  (100 trames, `LOT_MAX`). UDP et TCP sont inchanges.
+- **Depuis le point 14 (voir 2.2, points 3 et 4)** : en mode TLS par lot (`KIKAN_SIEM_TLS_PAR_LOT=true`,
+  eteint par defaut pour conserver le mode TLS historique sur les collecteurs existants), le curseur
+  n'avance plus par 10 trames mais une fois le lot entier envoye et la fermeture `close_notify`
+  verifiee ; les doublons apres une coupure peuvent donc atteindre un lot (100 trames, `LOT_MAX`).
+  Par defaut (`KIKAN_SIEM_TLS_PAR_LOT=false`), UDP, TCP et TLS historique sont inchanges.
 - Un rang manquant n'est jamais franchi en silence : attente, puis franchissement avec alerte apres
   60 secondes ou si le trou est couvert par une purge/ancrage connue (`backend/app/siem.py:578-615`).
   Un curseur supprime apres premiere initialisation donne une alerte explicite et une reprise a la
@@ -233,20 +235,30 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
    est couteuse pour Kikan et pour le relais Ganken. La lecture bornee apres `sendall` (2.1.2) devient
    moins penalisante par lot, et la semantique au moins une fois et le curseur restent inchanges ; les
    tests doivent couvrir la coupure en milieu de lot.
-   - **Livre (point 14)** : une connexion TLS par lot (100 entrees au plus, ordre de `seq` garde). La
-     fenetre d'alerte est lue apres la poignee de main, avant toute trame (aucune trame ne part si le
-     refus du certificat client arrive dans cette fenetre), puis apres la derniere trame. La connexion est
-     ensuite close en ordre (RFC 5425 section 4.4) : `close_notify`, puis attente de la fin cote
-     collecteur pendant `KIKAN_SIEM_TIMEOUT_SEC`. Le curseur n'avance qu'apres cela : une coupure,
-     une alerte, un collecteur qui n'a pas tout lu, un arret ou la perte du bail renvoie tout le
-     lot (doublons possibles, 100 au plus, a dedoublonner par `seq`). Apres un lot entame et non
-     abouti, les lots sont reduits de moitie (taille doublee apres 10 succes, seuil double apres chaque
-     agrandissement rate, pleine une fois la file vide), pour qu'un relais qui limite le nombre de messages par connexion ne bloque pas
-     l'export. Limites : ce n'est pas un accuse applicatif (2.3.1), une trame lue par le collecteur
-     puis perdue par lui reste perdue, et un collecteur qui ferme de lui-meme pendant que des trames
-     sont en route peut passer pour une fin normale ; un collecteur qui ne ferme jamais la
-     connexion a reception du `close_notify` bloque l'export (categorie
-     `fermeture_non_confirmee`, alerte de retard).
+   - **Livre (point 14)** : reglage opt-in `KIKAN_SIEM_TLS_PAR_LOT` (defaut `false` : le mode TLS
+     historique a une connexion par trame sans attente de `close_notify` est conserve par defaut pour
+     ne pas bloquer les collecteurs existants qui gardent la connexion ouverte). Quand
+     `KIKAN_SIEM_TLS_PAR_LOT=true` est active pour un collecteur valide : une connexion TLS par lot
+     (100 entrees au plus, ordre de `seq` garde). La fenetre d'alerte est lue apres la poignee de
+     main, avant toute trame (aucune trame ne part si le refus du certificat client arrive dans
+     cette fenetre), puis apres la derniere trame. La connexion est ensuite close en ordre (RFC 5425
+     section 4.4) : `close_notify`, puis attente du `close_notify` cote collecteur pendant
+     `KIKAN_SIEM_TIMEOUT_SEC`. Une fin TCP sans `close_notify` (`SSLEOFError`), un reset ou un delai
+     depasse (`fermeture_non_confirmee`) est un echec (jamais valide), et un arret demande pendant la
+     fermeture empeche l'avancement du curseur et la prise en compte du succes. Le curseur n'avance
+     qu'apres cela : une coupure, une alerte, un collecteur qui ferme sans `close_notify` ou ne
+     repond pas, un arret ou la perte du bail renvoie tout le lot (doublons possibles, 100 au plus, a
+     dedoublonner par `seq`). Apres un lot entame et non abouti, les lots sont reduits de moitie
+     (taille doublee apres 10 succes, seuil double apres chaque agrandissement rate, pleine une fois
+     la file vide), pour qu'un relais qui limite le nombre de messages par connexion ne bloque pas
+     l'export ; un echec de connexion avant la premiere trame ne reduit pas la taille du lot.
+     **Limites** : ce n'est pas un accuse applicatif (2.3.1) ; **meme un `close_notify` recu ne
+     prouve pas la reception complete ni l'enregistrement du lot par le collecteur** (un collecteur
+     qui ferme spontanement pendant `unwrap()` ou qui perd ensuite des trames deja lues reste
+     possible). La garantie porte uniquement sur les coupures detectees (EOF sans `close_notify`,
+     reset, alerte TLS, delai depasse), sans promettre plus ; un collecteur qui ne repond pas au
+     `close_notify` bloque l'export en mode par lot (`fermeture_non_confirmee`, alerte de retard et
+     attente de reprise borneee).
 4. **Signal de vie coté SIEM** : trame de battement de coeur periodique (ou alerte de silence cote
    Ganken) et alerte Kikan si le curseur n'a pas avance depuis le seuil parametrable et que la tete
    est en avance. Le delai est parametrable (decision 6) ; aucune nouvelle route n'est necessaire si
@@ -303,7 +315,7 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
 | Certificat client refuse en TLS 1.3 | Alerte post-handshake lue apres `sendall`, curseur inchange, file conservee, alerte `certificat_refuse` | Test serveur TLS 1.3 `CERT_REQUIRED` |
 | Fermeture TCP (FIN ou RST) ou `close_notify` sans alerte avant la fin de la fenetre | Echec, curseur inchange, file conservee, nouvel essai | Test C9b |
 | Client revoque cote Ganken | Refus d'authentification, curseur inchange, file conservee, alerte `certificat_refuse` | Journal + reprise apres nouveau certificat |
-| Ganken injoignable ou lent | Ecriture d'audit non bloquee, reprise par curseur, doublons bornes au dernier lot non acquitte (lot entier en TLS, 10 trames ou 1 seconde sinon), dedoublonnage par `seq` | Test de coupure et de reprise |
+| Ganken injoignable ou lent | Ecriture d'audit non bloquee, reprise par curseur, doublons bornes au dernier lot non acquitte (lot entier en TLS si `KIKAN_SIEM_TLS_PAR_LOT=true`, 10 trames ou 1 seconde sinon), dedoublonnage par `seq` | Test de coupure et de reprise |
 | Rang manquant (purge ou anomalie) | Attente, puis franchissement avec alerte explicite seulement apres 60 secondes ou purge/ancrage connue | Test de trou et alerte |
 | Purge RGPD alors que l'export est en retard, actif ou demande actif mais en configuration invalide | Purge refusee ou limitee au curseur, jamais de suppression d'une entree non exportee | Tests de garde existants et nouveau cas |
 

@@ -28,13 +28,16 @@ mot de passe ou jeton.
 
 Resilience : la base audit_log est la source de verite. Un fil dedie lit les rangs
 superieurs au curseur persistant (settings) par lots, les envoie dans l'ordre et
-n'avance le curseur qu'apres un envoi reussi (au moins une fois). En TLS, un lot passe
-par une seule connexion, close en ordre, et le curseur n'avance qu'une fois la connexion
-fermee aussi cote collecteur (transport seulement, pas un accuse) : une coupure renvoie tout le lot (doublons bornes a
-LOT_MAX, a dedoublonner par seq), en lots plus petits jusqu'au rattrapage. En UDP et
-TCP, le curseur avance toutes les PERSISTANCE_TRAMES trames. Une panne ou une
-lenteur du SIEM ne bloque ni ne fait echouer l'ecriture du journal ni les requetes
-HTTP. UDP ne garantit pas la livraison.
+n'avance le curseur qu'apres un envoi reussi (au moins une fois). Par defaut, le mode
+TLS historique ouvre une connexion par trame (sans attendre close_notify) et avance le
+curseur toutes les PERSISTANCE_TRAMES trames. Si KIKAN_SIEM_TLS_PAR_LOT=true est active
+pour un collecteur valide, un lot passe par une seule connexion TLS, close en ordre
+(RFC 5425), et le curseur n'avance qu'apres reception du close_notify cote collecteur
+(garantie sur les coupures detectees, sans prouver la reception complete cote collecteur) :
+une coupure renvoie tout le lot (doublons bornes a LOT_MAX, a dedoublonner par seq), en
+lots plus petits jusqu'au rattrapage. En UDP et TCP, le curseur avance toutes les
+PERSISTANCE_TRAMES trames. Une panne ou une lenteur du SIEM ne bloque ni ne fait echouer
+l'ecriture du journal ni les requetes HTTP. UDP ne garantit pas la livraison.
 
 Sans evenement a envoyer, une trame "signal-vie" sans donnee personnelle part tous les
 KIKAN_SIEM_SIGNAL_VIE_SEC (0 = desactive) pour que le SIEM detecte un silence anormal.
@@ -120,6 +123,7 @@ class ConfigSiem:
     fenetre_alerte_ms: int = 50
     seuil_alerte_retard_sec: int = 900
     signal_vie_sec: int = 300
+    tls_par_lot: bool = False
     categorie_erreur: str | None = None
     contexte_tls: ssl.SSLContext | None = field(default=None, repr=False, compare=False)
 
@@ -159,9 +163,13 @@ def entier_borne_env(nom: str, defaut: int, mini: int, maxi: int) -> int:
     return max(mini, min(maxi, val))
 
 
+def _bool_env(nom: str) -> bool:
+    return (os.environ.get(nom) or "").strip().lower() in ("1", "true", "oui", "yes")
+
+
 def demande_actif() -> bool:
     """L'export est demande actif, independamment de la validite de sa configuration."""
-    return (os.environ.get("KIKAN_SIEM_ACTIF") or "").strip().lower() in ("1", "true", "oui", "yes")
+    return _bool_env("KIKAN_SIEM_ACTIF")
 
 
 class _FermeturePrematuree(Exception):
@@ -259,9 +267,8 @@ def charger_config() -> ConfigSiem:
     ca_bundle = (os.environ.get("KIKAN_SIEM_CA_BUNDLE") or "").strip()
     cert_client = (os.environ.get("KIKAN_SIEM_CERT_CLIENT") or "").strip()
     cle_client = (os.environ.get("KIKAN_SIEM_CLE_CLIENT") or "").strip()
-    mtls_obligatoire = (os.environ.get("KIKAN_SIEM_MTLS_OBLIGATOIRE") or "").strip().lower() in (
-        "1", "true", "oui", "yes",
-    )
+    mtls_obligatoire = _bool_env("KIKAN_SIEM_MTLS_OBLIGATOIRE")
+    tls_par_lot = _bool_env("KIKAN_SIEM_TLS_PAR_LOT")
     nom_serveur = (os.environ.get("KIKAN_SIEM_NOM_SERVEUR") or "").strip()
     fenetre_alerte_ms = entier_borne_env("KIKAN_SIEM_FENETRE_ALERTE_MS", 50, 10, 1000)
     seuil_alerte_retard_sec = entier_borne_env("KIKAN_SIEM_ALERTE_RETARD_SEC", 900, 0, 86400)
@@ -308,6 +315,7 @@ def charger_config() -> ConfigSiem:
         fenetre_alerte_ms=fenetre_alerte_ms,
         seuil_alerte_retard_sec=seuil_alerte_retard_sec,
         signal_vie_sec=signal_vie_sec,
+        tls_par_lot=tls_par_lot,
     )
     if actif and proto == "tls":
         try:
@@ -475,20 +483,31 @@ def envoyer_trame(trame: bytes, cfg: ConfigSiem) -> None:
 
     - UDP : RFC 5426 (un datagramme par message)
     - TCP : RFC 6587 (comptage d'octets : "<longueur> <trame>")
-    - TLS : RFC 5425 (voir envoyer_lot_tls)
+    - TLS : RFC 5425 (mode historique par defaut, ou connexion par lot si tls_par_lot)
     """
-    if cfg.protocole == "tls":
-        envoyer_lot_tls([trame], cfg)
-        return
     if cfg.protocole == "udp":
         cibles = netguard.resoudre_cible(cfg.hote, cfg.port, socktype=socket.SOCK_DGRAM)
         netguard.envoyer_udp_epingle(cibles, trame, timeout=cfg.timeout_sec)
         return
+    if cfg.protocole == "tls" and cfg.tls_par_lot:
+        envoyer_lot_tls([trame], cfg)
+        return
 
+    charge = _comptage_octets(trame)
     cibles = netguard.resoudre_cible(cfg.hote, cfg.port, socktype=socket.SOCK_STREAM)
     sock = netguard.connecter_epingle(cibles, timeout=cfg.timeout_sec)
     try:
-        sock.sendall(_comptage_octets(trame))
+        if cfg.protocole == "tls":
+            ctx = cfg.contexte_tls if cfg.contexte_tls is not None else _construire_contexte_tls(cfg)
+            tls_sock = ctx.wrap_socket(sock, server_hostname=cfg.nom_serveur or cfg.hote)
+            try:
+                tls_sock.settimeout(cfg.timeout_sec)
+                tls_sock.sendall(charge)
+                _lire_alerte_bornee(tls_sock, cfg.fenetre_alerte_ms / 1000.0)
+            finally:
+                tls_sock.close()
+        else:
+            sock.sendall(charge)
     finally:
         sock.close()
 
@@ -521,17 +540,17 @@ def envoyer_lot_tls(trames: Iterable[bytes], cfg: ConfigSiem) -> None:
 
 
 def _fermer_en_ordre(tls_sock: ssl.SSLSocket, delai_sec: float) -> None:
-    """RFC 5425 section 4.4 : close_notify, puis attente de la fin cote collecteur.
+    """RFC 5425 section 4.4 : close_notify, puis attente du close_notify cote collecteur.
 
-    Un collecteur qui n'a pas lu tout le flux coupe en RST ou ne repond pas : echec. Une fin TCP
-    sans close_notify est admise. Ce n'est pas un accuse : un collecteur qui ferme de lui-meme
-    pendant que des trames sont encore en route ne se distingue pas d'une fin normale.
+    Un collecteur qui ferme en EOF sans close_notify, coupe en RST ou ne repond pas dans le delai
+    imparti echoue. Ce n'est pas un accuse de reception : meme un close_notify recu ne prouve pas
+    la reception complete cote collecteur ; la garantie porte sur les coupures detectees.
     """
     tls_sock.settimeout(delai_sec)
     try:
         tls_sock.unwrap()
-    except ssl.SSLEOFError:
-        return
+    except ssl.SSLEOFError as exc:
+        raise _FermeturePrematuree() from exc
     except ssl.SSLError:
         raise
     except TimeoutError as exc:
@@ -850,13 +869,13 @@ class ExpediteurSiem:
             self._derniere_emission = time.monotonic()
 
     def _trames_du_lot(self, entrees: list[EntreeSiem]):
-        self._lot_entame = False
         for entree in entrees:
             self._preparer_envoi()
             self._lot_entame = True
             yield formater_rfc5424(entree, self._cfg)
 
     def _envoyer_lot_en_une_connexion(self, entrees: list[EntreeSiem]) -> None:
+        self._lot_entame = False
         try:
             envoyer_lot_tls(self._trames_du_lot(entrees), self._cfg)
         except (OSError, _FermeturePrematuree):
@@ -886,10 +905,12 @@ class ExpediteurSiem:
             self._essai_agrandi = True
 
     def _envoyer_lot(self, curseur: int, entrees: list[EntreeSiem]) -> None:
-        if self._cfg.protocole == "tls":
+        if self._cfg.protocole == "tls" and self._cfg.tls_par_lot:
             self._envoyer_lot_en_une_connexion(entrees)
-            self._noter_envoi()
+            if self._arret.is_set():
+                raise _Interrompu()
             self._avancer_curseur(curseur, int(entrees[-1].chaine_seq), len(entrees))
+            self._noter_envoi()
             return
         dernier_envoi = curseur
         nb_depuis = 0

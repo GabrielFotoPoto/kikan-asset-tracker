@@ -89,11 +89,13 @@ class _ServeurJournal:
     """
 
     def __init__(self, certfile, keyfile, *, client_ca=None, tls13=False, couper_apres=None, quota=None,
-                 arret_lecture=None):
+                 arret_lecture=None, fermeture="unwrap", attendre_trames=None):
         self.flux = []
         self.couper_apres = couper_apres
         self.quota = quota
         self.arret_lecture = arret_lecture
+        self.fermeture = fermeture
+        self.attendre_trames = attendre_trames
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         if tls13:
             self.ctx.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -135,6 +137,13 @@ class _ServeurJournal:
                 while True:
                     donnees = tls.recv(4096)
                     if not donnees:
+                        if self.fermeture == "garder":
+                            self._stop.wait(5.0)
+                        elif self.fermeture == "unwrap" or (
+                            self.fermeture == "eof_premiere" and rang_connexion > 1
+                        ):
+                            tls.settimeout(2.0)
+                            tls.unwrap()
                         return
                     tampon += donnees
                     recues = len(_trames(tampon))
@@ -142,6 +151,16 @@ class _ServeurJournal:
                     if premiere_coupee or (self.quota and recues > self.quota):
                         self._couper(tls)
                         return
+                    if self.attendre_trames and recues >= self.attendre_trames:
+                        if self.fermeture == "spontanee_fenetre":
+                            tls.settimeout(2.0)
+                            tls.unwrap()
+                            return
+                        if self.fermeture == "spontanee_unwrap":
+                            self._stop.wait(0.15)
+                            tls.settimeout(2.0)
+                            tls.unwrap()
+                            return
         except (OSError, ssl.SSLError):
             pass
         finally:
@@ -188,10 +207,11 @@ def lancer(monkeypatch):
     """Demarre un expediteur TLS vers un collecteur ; tout est arrete a la fin du test."""
     ouverts = []
 
-    def _lancer(pki, serveur, *, fenetre=300, surcharges=None, **env):
+    def _lancer(pki, serveur, *, fenetre=300, surcharges=None, par_lot=True, **env):
         srv = _ServeurJournal(pki[serveur][0], pki[serveur][1], **env)
         _poser_env(monkeypatch, srv.port, ca=pki["ca"], cert=pki["client"][0], cle=pki["client"][1],
                    fenetre=fenetre)
+        monkeypatch.setenv("KIKAN_SIEM_TLS_PAR_LOT", "true" if par_lot else "false")
         cfg = replace(siem.charger_config(), **(surcharges or {}))
         exp = siem.ExpediteurSiem(cfg)
         ouverts.append((exp, srv))
@@ -274,7 +294,8 @@ def test_lot_reduit_regrandit_apres_des_succes_sans_attendre_une_file_vide(moteu
 
     monkeypatch.setattr(siem, "envoyer_lot_tls", _envoyer)
     exp = siem.ExpediteurSiem(siem.ConfigSiem(
-        actif=True, hote="127.0.0.1", port=6514, protocole="tls", contexte_tls=ssl.create_default_context(),
+        actif=True, hote="127.0.0.1", port=6514, protocole="tls", tls_par_lot=True,
+        contexte_tls=ssl.create_default_context(),
     ))
     try:
         exp.demarrer()
@@ -300,7 +321,8 @@ def test_quota_permanent_espace_les_essais_d_agrandissement(moteur, monkeypatch)
 
     monkeypatch.setattr(siem, "envoyer_lot_tls", _envoyer)
     exp = siem.ExpediteurSiem(siem.ConfigSiem(
-        actif=True, hote="127.0.0.1", port=6514, protocole="tls", contexte_tls=ssl.create_default_context(),
+        actif=True, hote="127.0.0.1", port=6514, protocole="tls", tls_par_lot=True,
+        contexte_tls=ssl.create_default_context(),
     ))
     try:
         exp.demarrer()
@@ -321,7 +343,8 @@ def test_espacement_des_essais_borne_et_oublie_a_pleine_taille(monkeypatch):
     monkeypatch.setattr(siem, "envoyer_lot_tls", _envoyer)
     monkeypatch.setattr(siem.ExpediteurSiem, "_preparer_envoi", lambda _self: None)
     exp = siem.ExpediteurSiem(siem.ConfigSiem(
-        actif=True, hote="127.0.0.1", protocole="tls", contexte_tls=ssl.create_default_context(),
+        actif=True, hote="127.0.0.1", protocole="tls", tls_par_lot=True,
+        contexte_tls=ssl.create_default_context(),
     ))
     entrees = [siem.EntreeSiem(id=1, ts=datetime(2026, 12, 22), actor="demo", action="demo", chaine_seq=1)] * 2
 
@@ -471,3 +494,227 @@ def test_certificat_client_refuse_tls13_classe_meme_sur_un_lot(pki, moteur, monk
     assert exp.etat()["categorie_erreur"] == "certificat_refuse"
     assert _curseur(moteur) == "0"
     assert srv.trames() == []
+
+
+# Reprise T2 : correction des 5 points
+
+def test_reglage_tls_par_lot_eteint_par_defaut_et_parse_env(monkeypatch):
+    assert siem.ConfigSiem().tls_par_lot is False
+    assert siem.charger_config().tls_par_lot is False
+    for brut, attendu in (("true", True), ("1", True), ("oui", True), ("yes", True),
+                          ("false", False), ("0", False), ("non", False), ("", False)):
+        monkeypatch.setenv("KIKAN_SIEM_TLS_PAR_LOT", brut)
+        assert siem.charger_config().tls_par_lot is attendu
+
+
+def test_eof_tls_brutal_pendant_fermeture_echoue_et_renvoie_le_lot(pki, moteur, monkeypatch):
+    _ajouter_lot(moteur, 10)
+    srv = _ServeurJournal(pki["serveur"][0], pki["serveur"][1], fermeture="eof_premiere")
+    _poser_env(monkeypatch, srv.port, ca=pki["ca"], cert=pki["client"][0], cle=pki["client"][1], fenetre=50)
+    monkeypatch.setenv("KIKAN_SIEM_TLS_PAR_LOT", "true")
+    exp = siem.ExpediteurSiem(siem.charger_config())
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: exp.etat()["echecs"] >= 1)
+        assert exp.etat()["categorie_erreur"] == "fermeture_prematuree"
+        assert _curseur(moteur) == "0"
+        assert exp.etat()["envoyes"] == 0
+        assert _attendre(lambda: _curseur(moteur) == "10")
+        reprise = _rangs([trame for flux in list(srv.flux)[1:] for trame in _trames(flux)])
+        assert reprise == list(range(1, 11))
+    finally:
+        exp.arreter()
+        srv.arreter()
+
+
+def test_defaut_tls_historique_avec_collecteur_qui_ne_ferme_jamais(pki, moteur, monkeypatch):
+    _ajouter_lot(moteur, 5)
+    srv = _ServeurJournal(pki["serveur"][0], pki["serveur"][1], fermeture="garder")
+    _poser_env(monkeypatch, srv.port, ca=pki["ca"], cert=pki["client"][0], cle=pki["client"][1],
+               fenetre=50, timeout=1)
+    cfg = siem.charger_config()
+    assert cfg.tls_par_lot is False
+    exp = siem.ExpediteurSiem(cfg)
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "5")
+        assert exp.etat()["envoyes"] == 5 and exp.etat()["echecs"] == 0
+        assert _rangs(srv.trames()) == [1, 2, 3, 4, 5]
+    finally:
+        exp.arreter()
+        srv.arreter()
+
+
+def test_tls_par_lot_avec_collecteur_qui_ne_ferme_jamais_echoue_sans_boucle_serree(pki, moteur, monkeypatch):
+    _ajouter_lot(moteur, 3)
+    srv = _ServeurJournal(pki["serveur"][0], pki["serveur"][1], fermeture="garder")
+    _poser_env(monkeypatch, srv.port, ca=pki["ca"], cert=pki["client"][0], cle=pki["client"][1],
+               fenetre=30, timeout=1)
+    monkeypatch.setenv("KIKAN_SIEM_TLS_PAR_LOT", "true")
+    cfg = siem.charger_config()
+    assert cfg.tls_par_lot is True
+    exp = siem.ExpediteurSiem(cfg)
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: exp.etat()["echecs"] >= 1, 5.0)
+        etat1 = exp.etat()
+        assert etat1["categorie_erreur"] == "fermeture_non_confirmee"
+        assert etat1["envoyes"] == 0 and _curseur(moteur) == "0"
+        echecs_apres_premier = etat1["echecs"]
+        time.sleep(0.3)
+        # Pas de boucle serree : attente BACKOFF_MIN_SEC (0.5 s en fixture, 30 s en prod) avant l'essai suivant.
+        assert exp.etat()["echecs"] - echecs_apres_premier <= 1
+    finally:
+        exp.arreter()
+        srv.arreter()
+
+
+def test_arret_demande_pendant_fermeture_tls_n_enregistre_pas_le_curseur(moteur, monkeypatch):
+    _ajouter_lot(moteur, 5)
+    exp = siem.ExpediteurSiem(siem.ConfigSiem(
+        actif=True, hote="127.0.0.1", port=6514, protocole="tls", tls_par_lot=True,
+        contexte_tls=ssl.create_default_context(),
+    ))
+    appels_curseur = []
+    monkeypatch.setattr(exp, "_avancer_curseur", lambda *a: appels_curseur.append(a))
+    monkeypatch.setattr(exp, "_renouveler_verrou", lambda: True)
+
+    def _envoyer_avec_arret(trames, _cfg):
+        list(trames)
+        exp._arret.set()
+
+    monkeypatch.setattr(siem, "envoyer_lot_tls", _envoyer_avec_arret)
+    entrees = [
+        siem.EntreeSiem(id=i, ts=datetime(2026, 12, 22), actor=_ACTEUR, action=f"demo_{i}", chaine_seq=i)
+        for i in range(1, 6)
+    ]
+    with pytest.raises(siem._Interrompu):
+        exp._envoyer_lot(0, entrees)
+    assert appels_curseur == []
+    assert _curseur(moteur) == "0"
+    assert exp.etat()["dernier_envoi_reussi"] is None
+
+
+def test_succes_non_note_si_validation_curseur_echoue(moteur, monkeypatch):
+    _ajouter_lot(moteur, 3)
+    exp = siem.ExpediteurSiem(siem.ConfigSiem(
+        actif=True, hote="127.0.0.1", port=6514, protocole="tls", tls_par_lot=True,
+        contexte_tls=ssl.create_default_context(),
+    ))
+    monkeypatch.setattr(exp, "_renouveler_verrou", lambda: True)
+    monkeypatch.setattr(siem, "envoyer_lot_tls", lambda trames, _cfg: list(trames))
+
+    def _verrou_perdu(*_args):
+        raise siem._VerrouPerdu()
+
+    monkeypatch.setattr(exp, "_avancer_curseur", _verrou_perdu)
+    entrees = [
+        siem.EntreeSiem(id=i, ts=datetime(2026, 12, 22), actor=_ACTEUR, action=f"demo_{i}", chaine_seq=i)
+        for i in range(1, 4)
+    ]
+    with pytest.raises(siem._VerrouPerdu):
+        exp._envoyer_lot(0, entrees)
+    assert exp.etat()["dernier_envoi_reussi"] is None
+
+
+def test_echec_connexion_apres_lot_entame_ne_reduit_pas_taille_lot(monkeypatch):
+    exp = siem.ExpediteurSiem(siem.ConfigSiem(
+        actif=True, hote="127.0.0.1", port=6514, protocole="tls", tls_par_lot=True,
+        contexte_tls=ssl.create_default_context(),
+    ))
+    monkeypatch.setattr(exp, "_preparer_envoi", lambda: None)
+    entrees = [
+        siem.EntreeSiem(id=i, ts=datetime(2026, 12, 22), actor=_ACTEUR, action=f"demo_{i}", chaine_seq=i)
+        for i in range(1, 51)
+    ]
+    # Lot 1 entame puis coupe -> taille passe de 100 a 25.
+    monkeypatch.setattr(siem, "envoyer_lot_tls", lambda trames, _cfg: (list(trames), (_ for _ in ()).throw(OSError("coupure"))))
+    with pytest.raises(OSError):
+        exp._envoyer_lot_en_une_connexion(entrees)
+    assert exp._lot_entame is True
+    assert exp._taille_lot == 25
+
+    # Lot 2 : echec DNS/TLS AVANT toute iteration du generateur -> la taille ne doit pas etre reduite.
+    monkeypatch.setattr(siem, "envoyer_lot_tls", lambda _trames, _cfg: (_ for _ in ()).throw(OSError("dns ou tls refuse")))
+    with pytest.raises(OSError):
+        exp._envoyer_lot_en_une_connexion(entrees[:25])
+    assert exp._lot_entame is False
+    assert exp._taille_lot == 25
+
+
+def test_fermeture_spontanee_collecteur_pendant_unwrap_et_fenetre(pki, moteur, monkeypatch):
+    # Cas 1 : close_notify spontane recu dans la fenetre d'alerte avant unwrap() -> echec, curseur inchange.
+    _ajouter_lot(moteur, 4)
+    srv1 = _ServeurJournal(pki["serveur"][0], pki["serveur"][1], fermeture="spontanee_fenetre", attendre_trames=4)
+    _poser_env(monkeypatch, srv1.port, ca=pki["ca"], cert=pki["client"][0], cle=pki["client"][1], fenetre=300)
+    monkeypatch.setenv("KIKAN_SIEM_TLS_PAR_LOT", "true")
+    exp1 = siem.ExpediteurSiem(siem.charger_config())
+    try:
+        exp1.demarrer()
+        assert _attendre(lambda: exp1.etat()["echecs"] >= 1)
+        assert exp1.etat()["categorie_erreur"] == "fermeture_prematuree"
+        assert _curseur(moteur) == "0"
+    finally:
+        exp1.arreter()
+        srv1.arreter()
+
+    # Cas 2 : close_notify spontane arrive pendant unwrap() (apres la fenetre) -> unwrap() reussit
+    # (limite TLS documentee : ne distingue pas un close_notify spontane d'une reponse).
+    srv2 = _ServeurJournal(pki["serveur"][0], pki["serveur"][1], fermeture="spontanee_unwrap", attendre_trames=4)
+    _poser_env(monkeypatch, srv2.port, ca=pki["ca"], cert=pki["client"][0], cle=pki["client"][1],
+               fenetre=20, timeout=2)
+    monkeypatch.setenv("KIKAN_SIEM_TLS_PAR_LOT", "true")
+    exp2 = siem.ExpediteurSiem(siem.charger_config())
+    try:
+        exp2.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "4")
+        assert exp2.etat()["envoyes"] == 4 and exp2.etat()["echecs"] == 0
+    finally:
+        exp2.arreter()
+        srv2.arreter()
+
+
+def test_compose_expose_tls_par_lot_eteint_par_defaut():
+    from pathlib import Path
+    racine = Path(__file__).resolve().parents[2]
+    compose = (racine / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "KIKAN_SIEM_TLS_PAR_LOT: ${KIKAN_SIEM_TLS_PAR_LOT:-false}" in compose
+    env_exemple = (racine / ".env.example").read_text(encoding="utf-8")
+    assert "KIKAN_SIEM_TLS_PAR_LOT=false" in env_exemple
+
+
+def test_mtls_nominal_avec_tls_par_lot_active(pki, moteur, monkeypatch):
+    _ajouter_lot(moteur, 8)
+    srv = _ServeurJournal(pki["serveur"][0], pki["serveur"][1], client_ca=pki["ca"], tls13=True)
+    _poser_env(monkeypatch, srv.port, ca=pki["ca"], cert=pki["client"][0], cle=pki["client"][1],
+               mtls=True, fenetre=50)
+    monkeypatch.setenv("KIKAN_SIEM_TLS_PAR_LOT", "true")
+    cfg = siem.charger_config()
+    assert cfg.mtls_obligatoire is True and cfg.tls_par_lot is True
+    exp = siem.ExpediteurSiem(cfg)
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: _curseur(moteur) == "8")
+        assert exp.etat()["envoyes"] == 8 and exp.etat()["echecs"] == 0
+        assert srv.acceptees == 1 and _rangs(srv.trames()) == list(range(1, 9))
+    finally:
+        exp.arreter()
+        srv.arreter()
+
+
+def test_signal_vie_tls_historique_avec_collecteur_qui_ne_ferme_jamais(pki, moteur, monkeypatch):
+    srv = _ServeurJournal(pki["serveur"][0], pki["serveur"][1], fermeture="garder")
+    _poser_env(monkeypatch, srv.port, ca=pki["ca"], cert=pki["client"][0], cle=pki["client"][1],
+               fenetre=20, timeout=1)
+    monkeypatch.setenv("KIKAN_SIEM_SIGNAL_VIE_SEC", "1")
+    cfg = siem.charger_config()
+    assert cfg.tls_par_lot is False
+    exp = siem.ExpediteurSiem(cfg)
+    try:
+        exp.demarrer()
+        assert _attendre(lambda: len(srv.trames()) >= 1)
+        assert _TRAME_SIGNAL.fullmatch(srv.trames()[0])
+        assert exp.etat()["echecs"] == 0
+    finally:
+        exp.arreter()
+        srv.arreter()
