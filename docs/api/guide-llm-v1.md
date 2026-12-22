@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.47.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.48.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -71,10 +71,10 @@ Entrees (* = requis, =valeur par defaut) :
 - ListeElementIn : nom*:str, actif:bool=true
 - LotIdsIn : ids*:[int]
 - ModelePdfIn : organisation:str="", mentions:str="", pied:str="", inclure_acces:bool?
-- NatureCreationIn : code*:str, libelle*:str, signale_securite:bool, actif:bool=true, ordre:int=100
-- NatureModificationIn : libelle:str?, signale_securite:bool?, actif:bool?, ordre:int?
+- NatureCreationIn : code*:str, libelle*:str, signale_securite:bool, suivi_correctif:bool, actif:bool=true, ordre:int=100
+- NatureModificationIn : libelle:str?, signale_securite:bool?, suivi_correctif:bool?, actif:bool?, ordre:int?
 - NonRestitutionIn : materiel_ids*:[int], motif*:perte|vol|refus_de_restituer|salarie_injoignable|autre
-- ParametresTicketsIn : cloture_auto_jours*:int, delais_cibles_heures*:{str:int}, pj_taille_max_mio:int?, pj_plafond_global_mio:int?
+- ParametresTicketsIn : cloture_auto_jours:int?, delais_cibles_heures:{str:int}?, pj_taille_max_mio:int?, pj_plafond_global_mio:int?, correctif_delai_court_jours:int?, correctif_delai_long_jours:int?, correctif_alerte_avant_jours:int?
 - PeriodeApplicationRevueIn : periode_mois*:1|3|6|12?
 - PeriodeRevueIn : periode_mois*:1|3|6|12
 - PosteAcceptationIn : libelle*:str, code:str?, alias:[str], commentaire:str?
@@ -226,12 +226,12 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ModeleTotalOut : count:int, type:str, marque:str, modele:str
 - MouvementsMoisOut : remis:int, restitues:int, achetes:int, mois:str
 - MouvementsOut : remis:int, restitues:int, achetes:int, par_mois:[MouvementsMoisOut]
-- NatureEcriteOut : simulation:bool, resultat:str, id:int?, code:str, libelle:str, signale_securite:bool, actif:bool, ordre:int, confirmation:ConfirmationProposeeOut?
-- NatureOut : code:str, libelle:str, signale_securite:bool
+- NatureEcriteOut : simulation:bool, resultat:str, id:int?, code:str, libelle:str, signale_securite:bool, suivi_correctif:bool, actif:bool, ordre:int, confirmation:ConfirmationProposeeOut?
+- NatureOut : code:str, libelle:str, signale_securite:bool, suivi_correctif:bool
 - NatureTotalOut : count:int, code:str, libelle:str
 - NonRestitutionOut : simulation:bool, resultat:modifie, id:int, materiel_ids:[int], statut_salarie_precedent:en_depart, statut_salarie:en_depart|sorti, cloture_du_depart:bool, confirmation:ConfirmationProposeeOut?
-- ParametresTicketsEcritsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
-- ParametresTicketsLuOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, campagne_fenetre_heures:int, campagne_seuil:int
+- ParametresTicketsEcritsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
+- ParametresTicketsLuOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, campagne_fenetre_heures:int, campagne_seuil:int
 - ParcoursArriveeOut : id_externe:str, statut:str, date_arrivee:date?, etapes:[EtapeParcoursOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, besoins:[BesoinParcoursOut], journal:[JournalParcoursOut]
 - ParcoursDepartOut : id_externe:str, statut:str, date_sortie:date?, etapes:[EtapeDepartOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, nb_materiels_detenus:int, acces_restants:int, reserves:[str], journal:[JournalParcoursOut]
 - PassageGlpiOut : id:int, sens:str, debut:date-time, fin:date-time?, resume:{str:int}, erreur:bool
@@ -295,9 +295,10 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - SuppressionSalarieOut : simulation:bool, resultat:str, operation:str, user_id:int, statut:str, entite_code:str?, tickets_a_purger:int, confirmation:ConfirmationProposeeOut?
 - SuppressionSalariesLotOut : simulation:bool, resultat:str, operation:str, supprimes:[int], refuses:[LotRefusOut], a_supprimer:int, tickets_a_purger:int, confirmation:ConfirmationProposeeOut?
 - TauxEquipementOut : salaries_actifs:int, equipes:int, pourcentage:int
-- TicketDetailOut : id:int, reference:str, id_externe:str?, entite_code:str?, nature_code:str, criticite:str, statut:str, canal:str, demandeur_verifie:bool, niveau_securite:str, nb_mails:int, texte_masque:bool, titre:str?, description:str?, cree_le:date-time, resolu_le:date-time?, ferme_le:date-time?, maj_le:date-time, maj_publique_le:date-time?, commentaires:[CommentaireOut]
+- TicketCorrectifOut : actif:bool, importance_choisie:str?, delai_court_jours:int, delai_long_jours:int, alerte_avant_jours:int, echeance_le:date, alerte_le:date?, jours_restants:int, depasse:bool
+- TicketDetailOut : id:int, reference:str, id_externe:str?, entite_code:str?, nature_code:str, criticite:str, statut:str, canal:str, demandeur_verifie:bool, niveau_securite:str, nb_mails:int, texte_masque:bool, titre:str?, description:str?, correctif:TicketCorrectifOut?, cree_le:date-time, resolu_le:date-time?, ferme_le:date-time?, maj_le:date-time, maj_publique_le:date-time?, commentaires:[CommentaireOut]
 - TicketEcritureOut : simulation:bool, resultat:cree|modifie|inchange, id:int?, reference:str?, id_externe:str, canal:str, demandeur_verifie:bool, regroupe:bool, nb_mails:int?
-- TicketOut : id:int, reference:str, id_externe:str?, entite_code:str?, nature_code:str, criticite:str, statut:str, canal:str, demandeur_verifie:bool, niveau_securite:str, nb_mails:int, texte_masque:bool, titre:str?, description:str?, cree_le:date-time, resolu_le:date-time?, ferme_le:date-time?, maj_le:date-time, maj_publique_le:date-time?
+- TicketOut : id:int, reference:str, id_externe:str?, entite_code:str?, nature_code:str, criticite:str, statut:str, canal:str, demandeur_verifie:bool, niveau_securite:str, nb_mails:int, texte_masque:bool, titre:str?, description:str?, correctif:TicketCorrectifOut?, cree_le:date-time, resolu_le:date-time?, ferme_le:date-time?, maj_le:date-time, maj_publique_le:date-time?
 - TicketRechercheOut : id:int, reference:str, titre:str?, statut:str, criticite:str, niveau_securite:str
 - TicketSecuriteEcritOut : ticket_id:int, reference:str, niveau_securite:aucun|signale|incident|sans_suite, dossier_present:bool, signale_le:date-time?, signale_par:demandeur|informatique?, qualifie_le:date-time?, qualification_sec:int?, sous_categorie:str?, escalade_le:date-time?, violation_donnees_potentielle:bool, date_decouverte_violation:date-time?, notification_dpo_le:date-time?, notification_cnil_requise:a_evaluer|oui|non?, confine_le:date-time?, cause_racine:str?, actions_correctives:str?, nb_retrogradations:int, simulation:bool, resultat:modifie, id:int?, niveau_precedent:str?, sous_categorie_precedente:str?, confirmation:ConfirmationProposeeOut?
 - TicketSecuriteOut : ticket_id:int, reference:str, niveau_securite:aucun|signale|incident|sans_suite, dossier_present:bool, signale_le:date-time?, signale_par:demandeur|informatique?, qualifie_le:date-time?, qualification_sec:int?, sous_categorie:str?, escalade_le:date-time?, violation_donnees_potentielle:bool, date_decouverte_violation:date-time?, notification_dpo_le:date-time?, notification_cnil_requise:a_evaluer|oui|non?, confine_le:date-time?, cause_racine:str?, actions_correctives:str?, nb_retrogradations:int
@@ -411,7 +412,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/parametres/services | parametrage_ecriture | ?dry_run:bool=false ListeElementIn | 200 ListeElementEcritOut | 401 403 409 422 429 503 : Ajouter un element au referentiel services. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - DELETE /v1/parametres/services/{item_id} | parametrage_suppression | ?dry_run:bool=false | 200 ListeElementSupprimeOut | 401 403 404 409 422 429 503 : Supprimer un service non utilise. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - PUT /v1/parametres/services/{item_id} | parametrage_ecriture | ?dry_run:bool=false ListeElementIn | 200 ListeElementEcritOut | 401 403 404 409 422 429 503 : Modifier ou renommer un service (renommage en cascade). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
-- GET /v1/parametres/tickets | parametrage_lecture | - | 200 ParametresTicketsLuOut | 401 403 422 429 503 : Lire les parametres globaux des tickets (cloture auto, delais cibles, quotas PJ)
+- GET /v1/parametres/tickets | parametrage_lecture | - | 200 ParametresTicketsLuOut | 401 403 422 429 503 : Lire les parametres globaux des tickets (cloture auto, delais cibles, quotas PJ, correctifs)
 - PUT /v1/parametres/tickets | parametrage_ecriture | ?dry_run:bool=false ParametresTicketsIn | 200 ParametresTicketsEcritsOut | 401 403 422 429 503 : Modifier les parametres globaux des tickets. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - POST /v1/parametres/types | parametrage_ecriture | ?dry_run:bool=false ListeElementIn | 200 ListeElementEcritOut | 401 403 409 422 429 503 : Ajouter un element au referentiel types de materiel. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - DELETE /v1/parametres/types/{item_id} | parametrage_suppression | ?dry_run:bool=false | 200 ListeElementSupprimeOut | 401 403 404 409 422 429 503 : Supprimer un type de materiel non utilise. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.

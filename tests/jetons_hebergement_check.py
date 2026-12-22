@@ -246,20 +246,33 @@ def verifier_base(admin):
 
 def verifier_migration(admin):
     """Descente a 0037 puis remontee : les jetons existants repassent en externe, sans liste (comportement d'avant)."""
+    with Session(engine) as session:
+        nat_cor_avant = session.execute(text(
+            "SELECT actif, suivi_correctif FROM ticket_natures WHERE code = 'correctif_securite'"
+        )).first()
     cfg = Config("/app/alembic.ini")
-    command.downgrade(cfg, "0037")
-    with Session(engine) as session:
-        colonnes = {r[0] for r in session.execute(text(
-            "SELECT column_name FROM information_schema.columns WHERE table_name = 'api_tokens'")).all()}
-        nombre = session.execute(text("SELECT count(*) FROM api_tokens WHERE nom LIKE :m"), {"m": MARQUEUR + "%"}).scalar()
-    verifier("descente a 0037 : colonnes retirees, jetons gardes", "hebergement" not in colonnes
-             and "ips_autorisees" not in colonnes and nombre > 0)
-    command.upgrade(cfg, "head")
-    with Session(engine) as session:
-        lignes = session.execute(text("SELECT hebergement, ips_autorisees FROM api_tokens WHERE nom LIKE :m"),
-                                 {"m": MARQUEUR + "%"}).all()
-    verifier("remontee : jetons existants en externe, sans liste", lignes
-             and all(h == "externe" and ips is None for h, ips in lignes))
+    try:
+        command.downgrade(cfg, "0037")
+        with Session(engine) as session:
+            colonnes = {r[0] for r in session.execute(text(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'api_tokens'")).all()}
+            nombre = session.execute(text("SELECT count(*) FROM api_tokens WHERE nom LIKE :m"), {"m": MARQUEUR + "%"}).scalar()
+        verifier("descente a 0037 : colonnes retirees, jetons gardes", "hebergement" not in colonnes
+                 and "ips_autorisees" not in colonnes and nombre > 0)
+        command.upgrade(cfg, "head")
+        with Session(engine) as session:
+            lignes = session.execute(text("SELECT hebergement, ips_autorisees FROM api_tokens WHERE nom LIKE :m"),
+                                     {"m": MARQUEUR + "%"}).all()
+        verifier("remontee : jetons existants en externe, sans liste", lignes
+                 and all(h == "externe" and ips is None for h, ips in lignes))
+    finally:
+        command.upgrade(cfg, "head")
+        if nat_cor_avant is not None:
+            with Session(engine) as session:
+                session.execute(text(
+                    "UPDATE ticket_natures SET actif = :a, suivi_correctif = :sc WHERE code = 'correctif_securite'"
+                ), {"a": bool(nat_cor_avant[0]), "sc": bool(nat_cor_avant[1])})
+                session.commit()
 
 
 def main():
