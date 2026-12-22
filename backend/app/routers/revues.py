@@ -31,7 +31,7 @@ from sqlmodel import Session, func, select
 
 from .. import filestore, rapport_alerte, revue_acces, revue_periode, xlsx_io
 from ..accents import echapper_like, replier, sql_replier
-from ..auth import get_current_account, require_roles, writer_guard
+from ..auth import get_current_account, require_roles, revalidation, writer_guard
 from ..csv_io import ecrire_csv
 from ..plafond_recherche import appliquer_plafond
 from ..db import get_session
@@ -47,6 +47,7 @@ router = APIRouter(prefix="/revues", tags=["revues"], dependencies=[Depends(writ
 # authentifie, dans son perimetre), sans la garde d'ecriture. main.py ne les inscrit pas au journal d'audit, comme un GET.
 router_recherche = APIRouter(prefix="/revues", tags=["revues"], dependencies=[Depends(get_current_account)])
 LECTURES_PAR_POST = {"/revues/{revue_id}/lignes/recherche"}
+PEUT_CLOTURER = require_roles("informatique")
 
 COLONNES = [("matricule", LIBELLES["matricule"]), ("salarie", LIBELLES["salarie"]), ("entite", LIBELLES["entite"]),
             ("service", LIBELLES["service"]), ("statut_salarie", LIBELLES["statut_salarie_revue"]),
@@ -274,9 +275,10 @@ def post_decisions(revue_id: int, data: DecisionIn, session: Session = Depends(g
     return {"mises_a_jour": revue_acces.decider(session, account, scope, r, data.ids, data.decision, data.commentaire)}
 
 
-@router.post("/{revue_id}/cloturer", dependencies=[Depends(require_roles("informatique"))])
-def post_cloturer(revue_id: int, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
-    return revue_acces.cloturer(session, account, _revue(session, revue_id))
+@router.post("/{revue_id}/cloturer", dependencies=[Depends(PEUT_CLOTURER)])
+def post_cloturer(revue_id: int, session: Session = Depends(get_session), account: Account = Depends(get_current_account),
+                  verifier_auteur=Depends(revalidation(PEUT_CLOTURER))):
+    return revue_acces.cloturer(session, account, _revue(session, revue_id), verifier_auteur)
 
 
 def rapport_verifie(r: RevueAcces, session: Session, acteur: str, detail: str | None = None) -> bytes:

@@ -29,7 +29,9 @@
   Une application a periode propre a sa propre echeance, a partir de la derniere revue cloturee qui la couvrait (toutes entites).
 """
 import io
+import logging
 import uuid
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
@@ -38,14 +40,14 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_, update
 from sqlmodel import Session, func, select
 
-from . import appsettings, depot_verrou, ordre_verrous, revue_periode
+from . import appsettings, depot_verrou, journal_securise, ordre_verrous, revue_periode
 from .audit import audit, ecrire_dans_session
 from .docname import heure_locale, jour_local
 from .filestore import (
-    ecarter_copie_inutile, is_pending, make_reference, meta_for, sha256_hex, store_document, target_for,
+    ecarter_copie_inutile, identifiant_journal, is_pending, make_reference, meta_for, sha256_hex, store_document, target_for,
 )
 from .models import (
     Account, Application, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
@@ -53,6 +55,8 @@ from .models import (
 from .pdf_balise import DocBalise, TableBalisee, ajouter_structure
 from .pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
 from .scope import GLOBAL, Scope, expand_scope
+
+log = logging.getLogger("kikan.revue_acces")
 
 ACCES_INTROUVABLE = "Accès introuvable"
 # Identifiant d'entite qui n'existe jamais en base : sentinelle du perimetre d'une revue "support" (retrait direct
@@ -363,21 +367,31 @@ def decider(session: Session, account: Account, scope: Scope, revue: RevueAcces,
     return len(lignes)
 
 
-def _rapport_pdf(session: Session, revue: RevueAcces, lignes: list[RevueLigne], noms: dict) -> bytes:
+def _contenu_rapport(session: Session, revue: RevueAcces, lignes: list[RevueLigne]) -> dict:
+    """Tout ce que le PDF imprime, hors l'heure de cloture : _rapport_pdf ne lit rien d'autre. La cloture le relit sous verrou."""
+    perimetre = (revue.perimetre or {}).get("entites", [])
+    entites = select(Entite.id, Entite.nom).where(Entite.id.in_({*perimetre, *(l.entite_id for l in lignes)}))
+    return {"modele": load_template(session), "numero": revue.id, "titre": revue.titre, "perimetre": perimetre, "cree_le": revue.cree_le,
+            "cree_par": revue.cree_par, "entites": dict(session.exec(entites).all()), "lignes": [l.model_dump() for l in lignes]}
+
+
+def _rapport_pdf(contenu: dict, cloture_le: datetime) -> bytes:
+    numero, noms = contenu["numero"], contenu["entites"]
+    lignes = [RevueLigne(**l) for l in contenu["lignes"]]
     styles = feuille_de_styles()
     petit = ParagraphStyle("petit", parent=styles["Normal"], fontSize=7, leading=8.5)
-    template = load_template(session)
+    template = contenu["modele"]
     buf = io.BytesIO()
-    doc = DocBalise(buf, pagesize=landscape(A4), title=f"Revue des droits d'accès n{revue.id}", leftMargin=12 * mm, rightMargin=12 * mm)
+    doc = DocBalise(buf, pagesize=landscape(A4), title=f"Revue des droits d'accès n{numero}", leftMargin=12 * mm, rightMargin=12 * mm)
     c = {"maintenu": 0, "a_retirer": 0}
     for l in lignes:
         c[l.decision] = c.get(l.decision, 0) + 1
-    perimetre = revue.perimetre or {}
-    entites = ", ".join(noms.get(i, str(i)) for i in perimetre.get("entites", [])) or "toutes les entités"
+    entites = ", ".join(noms.get(i, str(i)) for i in contenu["perimetre"]) or "toutes les entités"
     story = [
         *header_flowables(template, styles),
-        Paragraph(f"Revue des droits d'accès n{revue.id} : {revue.titre}", styles["Title"]),
-        Paragraph(f"Périmètre : {entites}. Lancée le {revue.cree_le:%d/%m/%Y} par {revue.cree_par}, clôturée le {datetime.utcnow():%d/%m/%Y}.", styles["Normal"]),
+        Paragraph(f"Revue des droits d'accès n{numero} : {contenu['titre']}", styles["Title"]),
+        Paragraph(f"Périmètre : {entites}. Lancée le {contenu['cree_le']:%d/%m/%Y} par {contenu['cree_par']}, "
+                  f"clôturée le {cloture_le:%d/%m/%Y}.", styles["Normal"]),
         Paragraph(f"{len(lignes)} accès revus : {c['maintenu']} maintenu(s), {c['a_retirer']} à retirer, "
                   f"{sum(1 for l in lignes if l.anomalie)} anomalie(s) signalée(s) au lancement.", styles["Normal"]),
         Paragraph("Les personnes sont désignées par leur matricule. Les accès à retirer passent à \"non\" dans Kikan à la clôture ; le retrait dans "
@@ -406,58 +420,62 @@ def _rapport_pdf(session: Session, revue: RevueAcces, lignes: list[RevueLigne], 
 
 
 def _lire_cloture(session: Session, revue: RevueAcces, *, verrouiller: bool = False) -> tuple[list[RevueLigne], list[UserApplication]]:
-    """Lignes de la revue et acces a retirer, relus en base ; 409 si la revue est close ou si une ligne reste a traiter."""
+    """Lignes de la revue et acces a retirer ; 409 si la revue est close ou si une ligne reste a traiter."""
     if revue.statut != "en_cours":
         raise HTTPException(409, "Cette revue est déjà clôturée.")
-    lignes = session.exec(select(RevueLigne).where(RevueLigne.revue_id == revue.id).order_by(RevueLigne.id)
-                          .execution_options(populate_existing=True)).all()
+    lignes = session.exec(select(RevueLigne).where(RevueLigne.revue_id == revue.id).order_by(RevueLigne.id)).all()
     restant = sum(1 for l in lignes if l.decision == "a_traiter")
     if restant:
         raise HTTPException(409, f"{restant} accès restent à traiter : toutes les lignes doivent être décidées avant la clôture.")
     ids = [l.user_application_id for l in lignes if l.decision == "a_retirer" and l.user_application_id]
-    stmt = (select(UserApplication).where(UserApplication.id.in_(ids)).order_by(UserApplication.id)
-            .execution_options(populate_existing=True))
+    stmt = select(UserApplication).where(UserApplication.id.in_(ids)).order_by(UserApplication.id)
     return lignes, session.exec(stmt.with_for_update() if verrouiller else stmt).all()
 
 
-def cloturer(session: Session, account: Account, revue: RevueAcces) -> dict:
+def _ecarter_rapport(session: Session, key: str, ref: str, empreinte: str) -> None:
+    """Retire le PDF d'une cloture qui n'aboutit pas, ou le suit pour suppression. Ne leve jamais : le refus d'origine doit sortir tel
+    quel. Si meme le suivi echoue (base injoignable), il ne reste que le journal : revue et empreinte de la cle, sans donnee."""
+    # Un depot distant en echec laisse le PDF dans le tampon local, mais une copie a pu arriver sur le stockage.
+    for copie in [ref, make_reference(target_for(key), key)] if is_pending(ref) else [ref]:
+        try:
+            ecarter_copie_inutile(session, RevueAcces.rapport_ref, copie, copie, empreinte, "default")
+        except Exception as exc:  # noqa: BLE001
+            journal_securise.erreur(log, "Rapport d'une cloture refusee ni retire ni suivi : %s", identifiant_journal(copie), exc=exc)
+
+
+def cloturer(session: Session, account: Account, revue: RevueAcces, verifier_auteur: Callable[[], object]) -> dict:
     """Le PDF est scelle et depose AVANT toute ecriture en base (si le stockage echoue, rien n'a change) et sans aucun verrou : le
     stockage et l'horodatage peuvent etre lents. Les verrous viennent ensuite, dans l'ordre unique (app/ordre_verrous.py), et tout est
-    relu : si une ligne ou un acces a change depuis la lecture, la cloture est refusee et le PDF ecarte."""
+    relu : si l'auteur n'a plus le droit de cloturer (`verifier_auteur` leve le refus de la route), ou si un acces a retirer ou le
+    contenu du PDF a change depuis la lecture, la cloture est refusee et le PDF ecarte."""
     lignes, acces_vises = _lire_cloture(session, revue)
-    lus = [ligne.model_dump() for ligne in (*lignes, *acces_vises)]
-    salaries = [l.user_id for l in lignes if l.decision == "a_retirer"]
-    noms = {e.id: e.nom for e in session.exec(select(Entite)).all()}
+    contenu, acces_lus = _contenu_rapport(session, revue, lignes), [ua.model_dump() for ua in acces_vises]
+    salaries = {l.user_id for l in lignes}   # acces maintenus compris : une purge simultanee retire leur ligne, pas leur matricule du PDF
     now = datetime.utcnow()
-    sealed = seal_pdf(_rapport_pdf(session, revue, lignes, noms), reason=f"Revue des droits d'accès n{revue.id}")
+    sealed = seal_pdf(_rapport_pdf(contenu, now), reason=f"Revue des droits d'accès n{revue.id}")
     empreinte = sha256_hex(sealed)
     # Nom propre a chaque tentative : deux clotures simultanees n'ecrivent jamais le meme fichier.
     key = f"{now.year}/{now:%Y_%m_%d}_REVUE-ACCES_{revue.id:03d}_{uuid.uuid4().hex}.pdf"
     ref = store_document(key, sealed, meta_for("Revue des acces", now.year, numero=revue.id, when=now))
     try:
-        ordre_verrous.verrouiller_salaries_et_comptes(session, salaries)
+        ordre_verrous.verrouiller_salaries_et_comptes(session, salaries, comptes_ids=[account.id])
+        session.expire_all()   # rien de ce qui a ete lu avant le depot ne sert encore : tout est relu en base
+        verifier_auteur()
         _verrouiller_revue(session, revue)
         lignes, acces_vises = _lire_cloture(session, revue, verrouiller=True)
-        if [ligne.model_dump() for ligne in (*lignes, *acces_vises)] != lus:
+        if (_contenu_rapport(session, revue, lignes), [ua.model_dump() for ua in acces_vises]) != (contenu, acces_lus):
             raise HTTPException(409, "La revue ou un accès à retirer a changé pendant la clôture : vérifiez les décisions, puis relancez la clôture.")
-        for l in lignes:
-            if l.decision == "a_retirer":
-                l.retrait = "a_faire"
-                session.add(l)
-        actifs = [ua for ua in acces_vises if ua.acces]
-        for ua in actifs:
-            ua.acces, ua.date_maj = False, now
-            session.add(ua)
+        # Ecritures groupees : une requete par ligne allongerait la duree des verrous avec la taille de la revue.
+        session.exec(update(RevueLigne).where(RevueLigne.revue_id == revue.id, RevueLigne.decision == "a_retirer").values(retrait="a_faire"))
+        actifs = [ua.id for ua in acces_vises if ua.acces]
+        session.exec(update(UserApplication).where(UserApplication.id.in_(actifs)).values(acces=False, date_maj=now))
         revue.statut = "cloturee"
         revue.cloture_le, revue.cloture_par = now, account.username
         revue.rapport_ref, revue.rapport_empreinte = ref, empreinte
         session.add(revue)
         session.commit()
     except Exception:
-        # Un depot distant en echec laisse le PDF dans le tampon local, mais une copie a pu arriver sur le stockage.
-        copies = [ref, make_reference(target_for(key), key)] if is_pending(ref) else [ref]
-        for copie in copies:
-            ecarter_copie_inutile(session, RevueAcces.rapport_ref, copie, copie, empreinte, "default")
+        _ecarter_rapport(session, key, ref, empreinte)
         raise
     audit(account.username, "revue_cloturee", target=f"revue/{revue.id}", detail=f"{len(lignes)} acces revus, {len(actifs)} passe(s) a non, empreinte {empreinte[:12]}")
     return {"acces_retires": len(actifs), "lignes": len(lignes), "empreinte": empreinte}
