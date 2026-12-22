@@ -211,6 +211,19 @@ Processus de bout en bout (diagramme BPMN 2.0 : [processus/webhooks-01-emission.
 5. Échec reprenable (réseau, délai, 5xx, 408, 429) : nouvelles tentatives 5 s, 30 s, 120 s, durée totale plafonnée à 5 minutes ; échec définitif (3xx, autres 4xx, refus réseau, événement invalide) : compté.
 6. Ruptures seulement au journal d'audit (`webhook_echec_definitif`, `webhook_abandon`, `webhook_reprise`, `webhook_config_refusee`), plafonnées à une entrée par minute et par action, sans la charge, l'URL ni le secret ; l'organisme inscrit le destinataire à son registre.
 
+## Veille CERT-FR (avis proposés)
+
+**Inactive dans cette version** : la veille ne peut pas être activée, ni à l'écran, ni par l'API, ni en écrivant le réglage en base, tant que l'import d'un avis n'est pas livré. Une fois activable, Kikan lira les deux flux RSS publics du CERT-FR (avis et alertes) toutes les 6 heures, sans compte ni identifiant : seuls sortent l'adresse IP du serveur et l'agent générique « Kikan ». Source : CERT-FR, Licence ouverte 2.0.
+
+Les cinq questions :
+1. **Quelle donnée** : des avis publics (référence, type, titre, résumé, date de publication) et, pour un avis traité, le compte qui a décidé et la date de la décision.
+2. **Pourquoi** : proposer à l'informatique les nouveaux avis à traiter et savoir qui a décidé.
+3. **Qui la voit** : le rôle `informatique` à l'écran ; par `/v1`, les jetons portant `correctifs_lecture`, sans le compte.
+4. **Combien de temps** : un avis écarté (ou devenu un ticket) est supprimé 90 jours après la décision, même veille désactivée ; un avis non traité reste.
+5. **Comment l'effacer** : purge automatique ; à la suppression d'un compte, la référence à ce compte est mise à vide. Le journal d'audit garde l'auteur et la référence de l'avis, jamais le titre.
+
+Processus : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio). États d'un avis : [TICKETS.md](TICKETS.md), section 17.
+
 ## Tests
 
 `tests/purge_check.py` (réglages, quarantaine, suppression, restauration, GED, rappels), `tests/tickets_check.py` (anonymisation, purge tickets clos, violations et statistiques), `tests/attachments_check.py` (quarantaine et suppression des pièces jointes) et `tests/verrous_check.py` (double clic) ; voir
