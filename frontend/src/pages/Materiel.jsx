@@ -53,6 +53,7 @@ export default function Materiel() {
     const p = new URLSearchParams(searchParams);
     if (v === "inventaire") p.delete("vue");
     else p.set("vue", v);
+    p.delete("page"); // la page d'une liste ne vaut pas pour une autre vue
     setSearchParams(p, { replace: true });
   };
 

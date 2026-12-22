@@ -273,7 +273,8 @@ s, x1 = mail("ZZCA-N-8", "Panne PC", mel["alice"], tok_rw_a)
 s, x2 = mail("ZZCA-N-9", "Panne PC", mel["bob"], tok_rw_a)
 show("objet trop court : jamais regroupe", x1["resultat"] == "cree" and x2["resultat"] == "cree", (x1, x2))
 s, x = mail("ZZCA-N-10", SUJET, "zzca.inconnu@" + DOMAINE, tok_rw_a)
-show("expediteur inconnu : 422 conserve (rien n'est regroupe)", s == 422, (s, x))
+show("expediteur inconnu : son propre ticket, jamais dans la campagne des salaries",
+     s == 200 and x["resultat"] == "cree" and x["reference"] != ref, (s, x))
 s, ast = j("POST", "/assets", {"identifiant_interne": "ZZCA-PC-1", "type": "PC portable", "marque": "ZZ", "modele": "ZZ1",
                                 "numero_serie": "ZZCA-SN-1", "entite_id": ent_a["id"]}, tok_it)
 j("POST", "/assignments", {"user_id": users["carol"]["id"], "asset_ids": [ast["id"]]}, tok_it)
@@ -432,8 +433,8 @@ show("jeton de session (informatique) refuse sur /v1 : 401", s == 401, s)
 s, _ = j("PUT", "/v1/tickets/ZZCA-D-3", corps)
 show("sans jeton : 401", s == 401, s)
 s, x = mail("ZZCA-D-4", SUJET, mel["alice"], tok_rw_b)
-show("jeton d'une autre entite : salarie hors perimetre (422), jamais regroupe",
-     s == 422 and not (isinstance(x, dict) and x.get("resultat")), (s, x))
+show("jeton d'une autre entite : salarie hors perimetre traite comme un inconnu, jamais regroupe avec lui",
+     s == 200 and x["resultat"] == "cree" and x["reference"] != ref, (s, x))
 s, x = mail("ZZCA-C1-2", "RE : " + SUJET.upper(), mel["bob"], tok_rw_b)
 show("rejeu d'un mail regroupe avec un jeton hors perimetre : 404 neutre (aucune fuite du parent)", s == 404, (s, x))
 s, x = mail("ZZCA-D-6", SUJET, mel["bob"], tok_rw_a, extra={"extra_inconnu": 1})

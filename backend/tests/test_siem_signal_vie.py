@@ -31,6 +31,8 @@ from sqlmodel import Session, create_engine
 from app import audit_chaine, siem
 from app.models import AuditAncre, AuditLog, Setting
 
+pytestmark = pytest.mark.usefixtures("origine_implicite")
+
 
 def _moteur_siem(tmp_path):
     moteur = create_engine(

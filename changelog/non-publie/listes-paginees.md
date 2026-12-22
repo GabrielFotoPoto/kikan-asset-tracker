@@ -1,0 +1,2 @@
+### Modifié
+- **Renouvellements, Prévisions et Statistiques plus rapides** : les tableaux de détail de ces trois écrans s'affichent désormais par page (10, 20 ou 50 lignes), comme les autres listes ; les totaux, l'ordre et les exports ne changent pas. Côté serveur, `GET /renouvellements`, `/previsions` et `/stats` ne lisent plus que les colonnes utiles et le nombre de requêtes de Renouvellements ne dépend plus du nombre de matériels. Aucune migration, aucune dépendance, contrat `/v1` inchangé, aucune nouvelle donnée.

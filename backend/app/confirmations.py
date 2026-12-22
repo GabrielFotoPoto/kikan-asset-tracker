@@ -636,7 +636,7 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
 def _annuler_si_ticket_anonymise(session: Session, conf: Confirmation) -> None:
     """Une anonymisation commencee avant l'enregistrement de la confirmation ne l'a pas vue. Appele apres le commit : attendre
     le ticket sans tenir aucun verrou ne peut pas creer d'interblocage."""
-    conf_id, reference = conf.id, conf.cible.split("/")[1]
+    reference = conf.cible.split("/")[1]
     present = session.exec(select(Ticket.id).where(Ticket.reference == reference).with_for_update(read=True)).first()
     session.commit()
     if present is None:

@@ -594,9 +594,9 @@ Fonctionnement, pensé pour ne jamais perdre une preuve :
 
 - Le PDF est **toujours écrit d'abord en local**, puis déposé sur le partage, **relu et vérifié** (empreinte SHA-256).
   Le tampon local n'est purgé qu'après ce dépôt vérifié.
-- Si le partage est **indisponible**, la signature réussit quand même : le document reste en local et sera déposé
+- Si le partage est **indisponible**, la signature (ou la clôture d'une revue d'accès) réussit quand même : le document reste en local et sera déposé
   plus tard, automatiquement au démarrage de l'API ou depuis la vue **Stockage** (« Reprendre les dépôts en attente »).
-  **Un seul dépôt à la fois** (écran, démarrage ou action `/v1` validée, documents et pièces jointes) : un second dépôt
+  **Un seul dépôt à la fois** (écran, démarrage ou action `/v1` validée, documents, pièces jointes et copie vers le stockage actif) : un second dépôt
   lancé pendant le premier ne part pas (message « un dépôt est déjà en cours » à l'écran, tour passé au démarrage).
 - À chaque lecture, l'empreinte est comparée à celle enregistrée à la signature : un fichier **altéré sur le partage
   est détecté** (lecture refusée et alerte dans le journal d'audit).
