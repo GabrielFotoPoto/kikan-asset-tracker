@@ -282,6 +282,9 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
     limite_iso = cutoff.date().isoformat()
     siem_actif = siem.demande_actif()
     curseur_siem = _curseur_siem(session) if siem_actif else None
+    point = audit_chaine.lire_point_export(session) if siem_actif else None
+    if point is not None:
+        curseur_siem = min(curseur_siem, point.seq)  # le curseur n'est pas signe
     cond_date = col(AuditLog.ts) < cutoff
     if siem_actif:
         cond_suppression = and_(
@@ -301,7 +304,7 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
     raison_suspension_chaine = _raison_suspension(session, motif_rupture) if purge_chaine_suspendue else None
     ancres = [] if purge_chaine_suspendue else audit_chaine.lire_ancres(session)
     segment = None if purge_chaine_suspendue else audit_chaine.segment_repris(session, ancres)
-    if siem_actif and segment is not None and segment.reprise is not None and not siem.reprise_annoncee(session, segment, curseur_siem):
+    if siem_actif and segment is not None and segment.reprise is not None and not siem.reprise_annoncee(session, segment):
         raise RefusPurgeAudit(
             "Purge du journal d'audit refusée : l'export SIEM syslog n'a pas encore annoncé au SIEM les entrées antérieures à la reprise",
             "garde_syslog",

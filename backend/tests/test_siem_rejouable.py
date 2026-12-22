@@ -29,12 +29,12 @@ from pathlib import Path
 os.environ.setdefault("KIKAN_ENV", "development")
 
 import pytest
-from sqlalchemy import event, text
+from sqlalchemy import delete, event, text
 from sqlmodel import Session, create_engine, select
 
 from app import audit_chaine, siem
 from app.models import AuditAncre, AuditLog, Setting
-from tests.lignes_signees import TS, ligne_signee
+from tests.lignes_signees import TS, ligne_signee, poser_position_zero
 
 
 _DOSSIERS = []
@@ -97,6 +97,11 @@ def _point(moteur):
 
 def _poser_curseur(moteur, valeur):
     _ecrire_setting(moteur, siem.CLE_CURSEUR, valeur)
+    with Session(moteur) as s:
+        s.execute(delete(Setting).where(Setting.key == siem.CLE_POINT))
+        s.commit()
+        if valeur == "0":
+            poser_position_zero(s)
 
 
 def _ecrire_setting(moteur, cle, valeur):

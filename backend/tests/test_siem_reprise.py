@@ -434,6 +434,120 @@ def test_curseur_au_dela_du_journal_sans_point_reste_signale(exporte, collecteur
     assert _arrete(exporte) and collecteur.trames == [] and _etat(exporte) == DISCORDANT
 
 
+def _effacer_position(session, *cles):
+    session.execute(delete(Setting).where(Setting.key.in_(cles or [siem.CLE_POINT])))
+    session.commit()
+
+
+def test_position_effacee_et_curseur_a_zero_n_ouvrent_pas_l_export(monkeypatch, exporte, collecteur):
+    monkeypatch.setattr(siem, "TROU_DELAI_SEC", 0)
+    _supprimer_lignes(exporte)
+    _ecrire(exporte, *[RECENT] * 3)
+    _effacer_position(exporte)
+    _regler(exporte, siem.CLE_CURSEUR, "0")
+    exporte.execute(delete(AuditLog).where(AuditLog.chaine_seq == 1))
+    exporte.commit()
+    assert _arrete(exporte) and collecteur.trames == []
+
+
+def test_ligne_exportee_imitee_n_ouvre_pas_l_export(monkeypatch, exporte, collecteur):
+    monkeypatch.setattr(siem, "TROU_DELAI_SEC", 0)
+    position = audit_chaine.lire_point_export(exporte)
+    _trou(exporte)
+    exporte.execute(delete(AuditLog).where(AuditLog.chaine_seq == 5))
+    exporte.add(AuditLog(ts=RECENT, actor="zz-test", action="zz_imitee", chaine_seq=5, chaine_precedent="b" * 64,
+                         chaine_empreinte=position.empreinte))
+    exporte.commit()
+    assert _arrete(exporte) and collecteur.trames == []
+
+
+@pytest.mark.parametrize("valeur", [str(2**62), "-3"])
+def test_curseur_hors_bornes_jamais_signe(exporte, valeur):
+    _effacer_position(exporte)
+    _regler(exporte, siem.CLE_CURSEUR, valeur)
+    with pytest.raises(siem._ErreurCurseur):
+        _exporter(exporte)
+    exporte.expire_all()
+    assert _reglage(exporte, siem.CLE_POINT) is None and _etat(exporte) == ("ok", None)
+
+
+def test_purge_suit_la_position_signee_et_non_le_curseur(monkeypatch, exporte, collecteur):
+    monkeypatch.setenv("KIKAN_SIEM_ACTIF", "true")
+    appsettings.put(exporte, purge.AUDIT_RETENTION_KEY, "6")
+    _ecrire(exporte, VIEUX)
+    _regler(exporte, siem.CLE_CURSEUR, "6")
+    assert purge.purger_audit(exporte, "zz-test", now_utc=MAINTENANT + timedelta(days=400))["supprimees"] == 5
+
+
+def test_curseur_avance_ne_vaut_pas_annonce_de_la_reprise(monkeypatch, exporte):
+    monkeypatch.setenv("KIKAN_SIEM_ACTIF", "true")
+    appsettings.put(exporte, purge.AUDIT_RETENTION_KEY, "6")
+    _supprimer_lignes(exporte)
+    _ecrire(exporte, RECENT)
+    reprise = _reprendre(exporte)
+    _regler(exporte, siem.CLE_CURSEUR, str(reprise.chaine_seq))
+    with pytest.raises(HTTPException) as exc:
+        purge.purger_audit(exporte, "zz-test", now_utc=MAINTENANT + timedelta(days=400))
+    assert exc.value.motif == "garde_syslog"
+
+
+def test_controle_complet_non_repete_a_chaque_essai(monkeypatch, exporte):
+    _supprimer_lignes(exporte)
+    _ecrire(exporte, RECENT)
+    _effacer_position(exporte)
+    controles = []
+    controler = audit_chaine.verifier_chaine
+    monkeypatch.setattr(audit_chaine, "verifier_chaine", lambda s: controles.append(1) or controler(s))
+    exp = _exportateur()
+    for _ in range(3):
+        with pytest.raises(siem._ChaineRompue):
+            exp._cycle()
+    assert len(controles) == 1
+    exporte.expire_all()
+    _reprendre(exporte)
+    controles.clear()
+    assert exp._cycle() == "position" and len(controles) == 1
+
+
+def test_curseur_illisible_repris_de_la_position_signee(exporte, collecteur):
+    _ecrire(exporte, RECENT)
+    for valeur in ("zz", "-3"):
+        _regler(exporte, siem.CLE_CURSEUR, valeur)
+        assert _exporter(exporte) == "vide"
+    assert collecteur.rangs == [6]
+
+
+def test_categorie_effacee_quand_l_export_repart(monkeypatch, exporte):
+    _supprimer_lignes(exporte)
+    _ecrire(exporte, RECENT)
+    exp = _exportateur()
+    with pytest.raises(siem._ChaineRompue) as exc:
+        exp._cycle()
+    exp._noter_echec(exc.value)
+    assert exp.etat()["categorie_erreur"] == "chaine_rompue"
+    exporte.expire_all()
+    _reprendre(exporte)
+    exp._cycle()
+    assert exp.etat()["categorie_erreur"] is None
+
+
+def test_depart_ignore_une_ancre_non_signee(exporte, collecteur):
+    _supprimer_lignes(exporte)
+    _ecrire(exporte, RECENT)
+    _reprendre(exporte)
+    _ecrire(exporte, *[MAINTENANT] * 2)
+    _exporter(exporte)
+    collecteur.trames.clear()
+    appsettings.put(exporte, purge.AUDIT_RETENTION_KEY, "6")
+    purge.purger_audit(exporte, "zz-test", now_utc=MAINTENANT + timedelta(days=250))
+    fausse = audit_chaine.enregistrer_ancre_purge(
+        exporte, date_limite="2026-01-01", nb_supprimees=1, dernier_seq_purge=8, dernier_empreinte_purgee="b" * 64)
+    fausse.ancre_empreinte, fausse.id = "a" * 64, -1
+    exporte.commit()
+    _effacer_position(exporte)
+    assert _exporter(exporte) == "vide" and collecteur.annonces == []
+
+
 def test_curseur_modifie_a_la_main_ramene_au_point_signe(exporte, collecteur):
     _ecrire(exporte, RECENT, RECENT)
     for valeur in ("7", "2"):

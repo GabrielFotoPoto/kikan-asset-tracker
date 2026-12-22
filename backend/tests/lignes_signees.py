@@ -20,8 +20,8 @@ from datetime import datetime
 
 from sqlmodel import select
 
-from app import audit_chaine
-from app.models import AuditLog
+from app import audit_chaine, siem
+from app.models import AuditLog, Setting
 
 TS = datetime(2026, 12, 2, 10, 0, 0)
 
@@ -31,6 +31,13 @@ def ligne_signee(seq, precedent, *, action, actor="admin", ts=TS, **champs):
     empreinte = audit_chaine.calculer_empreinte(
         chaine_seq=seq, chaine_precedent=precedent, ts=ts, actor=actor, action=action, **contenu)
     return AuditLog(ts=ts, actor=actor, action=action, chaine_seq=seq, chaine_precedent=precedent, chaine_empreinte=empreinte, **contenu)
+
+
+def poser_position_zero(session):
+    """Export initialise avant la premiere ligne du journal."""
+    position = audit_chaine.PointExport(0, 0, audit_chaine.GENESIS_HASH)
+    session.merge(Setting(key=siem.CLE_POINT, value=audit_chaine.encoder_point_export(position)))
+    session.commit()
 
 
 def ajouter_a_la_suite(session, seq, **champs):

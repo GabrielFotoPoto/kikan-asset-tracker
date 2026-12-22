@@ -285,10 +285,9 @@ def ligne_suit(row: AuditLog, lien: str | None) -> bool:
     return bool(lien) and _identiques(row.chaine_precedent, lien) and _empreinte_conforme(row)
 
 
-def purge_ancree(ancres: list[AuditAncre], seq: int, empreinte: str) -> bool:
-    """Vrai si une ancre signee arrete la purge exactement au rang `seq`, d'empreinte `empreinte`."""
-    return any(ancre.dernier_seq_purge == seq and ancre.dernier_empreinte_purgee == empreinte and _ancre_conforme(ancre)
-               for ancre in ancres)
+def empreintes_purgees(ancres: list[AuditAncre], seq: int) -> list[str]:
+    """Empreintes du rang `seq` selon les ancres signees qui arretent la purge a ce rang, de la plus ancienne a la derniere."""
+    return [ancre.dernier_empreinte_purgee for ancre in ancres if ancre.dernier_seq_purge == seq and _ancre_conforme(ancre)]
 
 
 def origine_valide(session: Session) -> AuditLog | None:
@@ -390,8 +389,8 @@ def export_en_place(session: Session, point: PointExport) -> bool:
     """Vrai si la derniere ligne exportee est toujours dans le journal, ou purgee selon une ancre signee."""
     if point.seq == 0:
         return True
-    ligne = select(AuditLog.id).where(AuditLog.chaine_seq == point.seq, AuditLog.chaine_empreinte == point.empreinte)
-    if session.exec(ligne).first() is not None:
+    lignes = select(AuditLog).where(AuditLog.chaine_seq == point.seq, AuditLog.chaine_empreinte == point.empreinte)
+    if any(_empreinte_conforme(ligne) for ligne in session.exec(lignes)):
         return True
     return any(ancre.dernier_seq_purge >= point.seq for ancre in lire_ancres(session) if _ancre_conforme(ancre))
 
