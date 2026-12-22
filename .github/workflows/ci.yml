@@ -337,6 +337,8 @@ jobs:
     env:
       KIKAN_PREFIX: kiktest
       COMPOSE_PROJECT_NAME: kiktest
+      # Aucun appel reel au CERT-FR depuis la pile de test (run_all.sh et run_e2e.sh appliquent le meme fichier).
+      COMPOSE_FILE: docker-compose.yml:tests/certfr-hors-ligne.override.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

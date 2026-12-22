@@ -19,6 +19,17 @@
 import pytest
 from sqlmodel import Session
 
+import garde_reseau
+
+garde_reseau.installer()
+
+
+def pytest_terminal_summary(terminalreporter):
+    if garde_reseau.REFUS:
+        terminalreporter.section("connexions externes refusees par la garde reseau")
+        for test, hote in dict.fromkeys(garde_reseau.REFUS):
+            terminalreporter.line(f"{hote} : {test}")
+
 
 @pytest.fixture
 def origine_implicite(monkeypatch):

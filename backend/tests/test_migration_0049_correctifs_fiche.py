@@ -39,6 +39,9 @@ def _colonnes(c) -> set[str]:
     return {col["name"] for col in sa.inspect(c).get_columns("ticket_correctifs")}
 
 
+APRES_0049 = {"reference_certfr", "avis_copie", "avis_copie_le", "exploitation"}
+
+
 def test_montee_descente_remontee_sur_base_peuplee():
     spec = importlib.util.spec_from_file_location("migration_0049", CHEMIN)
     migration = importlib.util.module_from_spec(spec)
@@ -52,7 +55,8 @@ def test_montee_descente_remontee_sur_base_peuplee():
         c.execute(sa.text("INSERT INTO ticket_correctifs VALUES (1, 1, NULL, 14, 30, 4, '2027-01-01')"))
         initiales = _colonnes(c)
         migration.upgrade()
-        assert _colonnes(c) == initiales | CHAMPS == {col.name for col in TicketCorrectif.__table__.columns}
+        # Les colonnes ajoutees apres 0049 sont verifiees par le test de leur propre migration.
+        assert _colonnes(c) == initiales | CHAMPS == {col.name for col in TicketCorrectif.__table__.columns} - APRES_0049
         ligne = c.execute(sa.text("SELECT applicabilite, lien, correctif_disponible, echeance_le FROM ticket_correctifs")).one()
         assert tuple(ligne) == ("a_analyser", None, None, "2027-01-01")
         migration.downgrade()

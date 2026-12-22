@@ -30,7 +30,8 @@ Garanties de securite et de sobriete :
 - Appel sortant protege via netguard (epinglage DNS, refus des adresses privees
   et reservees), TLS verifie, sans proxy (trust_env=False), sans redirection
   (allow_redirects=False), User-Agent generique ("Kikan"), delai global unique
-  et limite de taille appliquee pendant la lecture par morceaux.
+  et limite de taille appliquee pendant la lecture par morceaux. Seul un corps
+  non encode est lu, pour que la limite porte sur les octets reellement traites.
 - Normalisation en structure typee de texte simple, listes et longueurs bornees ;
   le champ HTML/Markdown `content` n'est jamais renvoye ; attention : `summary`
   peut contenir du HTML ou du Markdown et doit etre affiche en texte brut.
@@ -130,7 +131,7 @@ _RE_DATE_ISO = re.compile(
 )
 _DT_MIN_UTC = datetime.min.replace(tzinfo=timezone.utc)
 _TYPE_PAR_CODE = {"AVI": "avis", "ALE": "alerte"}
-_CHAMPS_COMPARES = (
+CHAMPS_COMPARES = (
     "titre",
     "resume",
     "date_publication",
@@ -168,6 +169,10 @@ class HoteCertFrInvalideError(ErreurCertFr):
 class RedirectionCertFrError(ErreurCertFr):
     code = CODE_REDIRECTION
     message_defaut = "Redirection refusee lors de la consultation du CERT-FR"
+
+    def __init__(self, message: str | None = None, *, autre_hote: bool = False):
+        super().__init__(message)
+        self.autre_hote = autre_hote
 
 
 class DelaiCertFrError(ErreurCertFr):
@@ -417,6 +422,19 @@ def _est_content_type_json(valeur: str | None) -> bool:
     return media == "application/json" or (media.startswith("application/") and media.endswith("+json"))
 
 
+def _est_encode(valeurs: list[str]) -> bool:
+    return any(partie.strip().lower() not in ("", "identity") for valeur in valeurs for partie in valeur.split(","))
+
+
+def _vise_un_autre_hote(location: str | None, hote: str) -> bool:
+    """La cible n'est jamais suivie : seul son nom d'hote est compare, pour signaler une adresse qui a change."""
+    try:
+        cible = urllib.parse.urlsplit(location or "").hostname
+    except ValueError:
+        return False
+    return bool(cible) and cible != hote
+
+
 async def telecharger_octets(
     url: str,
     *,
@@ -442,9 +460,9 @@ async def telecharger_octets(
                 use_dns_cache=False,
                 force_close=True,
             )
-            headers = {"User-Agent": USER_AGENT, "Accept": accept}
+            headers = {"User-Agent": USER_AGENT, "Accept": accept, "Accept-Encoding": "identity"}
             async with (
-                aiohttp.ClientSession(connector=connecteur, trust_env=False) as session,
+                aiohttp.ClientSession(connector=connecteur, trust_env=False, auto_decompress=False) as session,
                 session.get(
                     url,
                     headers=headers,
@@ -453,12 +471,13 @@ async def telecharger_octets(
                 ) as reponse,
             ):
                 if 300 <= reponse.status < 400:
-                    raise RedirectionCertFrError()
+                    raise RedirectionCertFrError(autre_hote=_vise_un_autre_hote(reponse.headers.get("Location"), hote))
                 if reponse.status == 404:
                     raise AvisIntrouvableCertFrError()
                 if reponse.status != 200:
                     raise ErreurHttpCertFrError()
-                if not est_type_valide(reponse.headers.get("Content-Type")):
+                encodages = reponse.headers.getall("Content-Encoding", [])
+                if _est_encode(encodages) or not est_type_valide(reponse.headers.get("Content-Type")):
                     raise erreur_type()
                 if (annonce := reponse.content_length) is not None and annonce > max_octets:
                     raise ReponseTropVolumineuseCertFrError()
@@ -785,7 +804,7 @@ def normaliser_avis(brut: dict, ref: ReferenceCertFr, *, hote: str = HOTE_CERTFR
 
 def comparer_avis(ancien: AvisCertFr, nouveau: AvisCertFr) -> list[str]:
     """Compare deux versions d'un avis (fonction pure) et renvoie les noms des champs modifies."""
-    return [champ for champ in _CHAMPS_COMPARES if getattr(ancien, champ) != getattr(nouveau, champ)]
+    return [champ for champ in CHAMPS_COMPARES if getattr(ancien, champ) != getattr(nouveau, champ)]
 
 
 async def recuperer_avis_async(
