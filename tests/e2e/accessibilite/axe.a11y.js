@@ -21,6 +21,7 @@ import { expect, test } from "@playwright/test";
 import { ouvrirEcran } from "../lib/page.js";
 import { SESSION_DEMANDEUR } from "../lib/session.js";
 import { ECRANS } from "./ecrans.js";
+import { ecransDeLaPartie } from "./partie.js";
 import { IMPACTS, REGLES_WCAG, dossierRapport, ecrireResultatEcran, resumerResultat } from "./rapport.js";
 
 const THEMES = ["light", "dark"];
@@ -67,7 +68,7 @@ function extraitMalEncode(texte) {
   return texte.slice(Math.max(0, trouve.index - 40), trouve.index + 40).replace(/\s+/g, " ");
 }
 
-for (const ecran of ECRANS) {
+for (const ecran of ecransDeLaPartie(ECRANS)) {
   for (const theme of THEMES) {
     test(`${ecran.nom} (${theme === "dark" ? "sombre" : "clair"})`, async ({ browser }) => {
       const { baseURL, storageState } = test.info().project.use;
