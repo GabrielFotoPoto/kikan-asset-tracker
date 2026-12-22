@@ -36,7 +36,7 @@ from .audit import audit
 from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
-from . import auth as auth_mod, horloge, journal_securise, proxies_confiance, reminders, siem, signing, webhooks
+from . import auth as auth_mod, horloge, journal_securise, nul_v1, proxies_confiance, reminders, siem, signing, webhooks
 from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .limite_corps import LimiteCorpsMiddleware
@@ -250,6 +250,14 @@ async def integrity_error_handler(request: Request, exc: IntegrityError):
     tranche alors, et la perdante recoit un 409 clair au lieu d'une erreur 500. Les autres violations restent des erreurs."""
     if getattr(exc.orig, "pgcode", None) == "23505":
         return _reponse_erreur(request, 409, "Cette valeur est déjà utilisée (un autre enregistrement vient de la prendre)")
+    raise exc
+
+
+@app.exception_handler(ValueError)
+async def caractere_nul_handler(request: Request, exc: ValueError):
+    """/v1 : un NUL qui atteint la base est une saisie refusee (422), pas une erreur du serveur. Le reste est inchange."""
+    if _est_v1(request.url.path) and nul_v1.est_refus_nul(exc):
+        return _reponse_erreur(request, 422, nul_v1.REFUS)
     raise exc
 
 
