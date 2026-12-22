@@ -32,8 +32,9 @@ import pytest
 from sqlalchemy import event, text
 from sqlmodel import Session, create_engine, select
 
-from app import siem
+from app import audit_chaine, siem
 from app.models import AuditAncre, AuditLog, Setting
+from tests.lignes_signees import TS, ligne_signee
 
 
 _DOSSIERS = []
@@ -65,20 +66,33 @@ def _cfg(**champs):
 
 
 def _ajouter(moteur, rangs, sans_rang=False):
+    rangs = list(rangs)
     with Session(moteur) as s:
-        for rang in rangs:
-            seq = None if sans_rang else rang
-            s.add(AuditLog(
-                ts=datetime(2026, 12, 2, 10, 0, 0), actor="acteur", action=f"evt_{rang}" if rang is not None else "historique",
-                status=200, chaine_seq=seq, chaine_empreinte=("ab" * 32) if seq is not None else None,
-            ))
+        if sans_rang:
+            s.add_all(AuditLog(ts=TS, actor="acteur", action=f"evt_{rang}", status=200) for rang in rangs)
+        else:
+            s.add_all(ligne for ligne in _lignes(max(rangs)) if ligne.chaine_seq in rangs)
         s.commit()
+
+
+def _lignes(nombre):
+    """Rangs 1 a `nombre` d'une meme chaine signee : une ligne ajoutee plus tard retrouve sa place."""
+    lignes, precedent = [], audit_chaine.GENESIS_HASH
+    for rang in range(1, nombre + 1):
+        lignes.append(ligne_signee(rang, precedent, actor="acteur", action=f"evt_{rang}"))
+        precedent = lignes[-1].chaine_empreinte
+    return lignes
 
 
 def _curseur(moteur):
     with Session(moteur) as s:
         row = s.get(Setting, siem.CLE_CURSEUR)
         return None if row is None else row.value
+
+
+def _point(moteur):
+    with Session(moteur) as s:
+        return audit_chaine.lire_point_export(s)
 
 
 def _poser_curseur(moteur, valeur):
@@ -98,12 +112,9 @@ def _ecrire_setting(moteur, cle, valeur):
 
 def _ajouter_ancre(moteur, dernier_seq_purge):
     with Session(moteur) as s:
-        s.add(AuditAncre(
-            ts=datetime(2026, 12, 2, 10, 0, 0), motif="purge_rgpd", date_limite="2025-01-01",
-            nb_supprimees=dernier_seq_purge, dernier_seq_purge=dernier_seq_purge,
-            dernier_empreinte_purgee="cd" * 32, prochain_seq=dernier_seq_purge + 1,
-            ancre_precedente="0" * 64, ancre_empreinte="ef" * 32,
-        ))
+        audit_chaine.enregistrer_ancre_purge(
+            s, date_limite="2025-01-01", nb_supprimees=dernier_seq_purge, dernier_seq_purge=dernier_seq_purge,
+            dernier_empreinte_purgee=_lignes(dernier_seq_purge)[-1].chaine_empreinte)
         s.commit()
 
 
@@ -348,6 +359,7 @@ def test_curseur_supprime_apres_initialisation_alerte(monkeypatch, caplog):
     exp1 = siem.ExpediteurSiem(_cfg())
     try:
         exp1.demarrer()
+        assert _attendre(lambda: _point(moteur) is not None)
         exp1.arreter()
     finally:
         exp1.arreter()
@@ -428,7 +440,7 @@ def test_trou_permanent_franchi_avec_alerte(monkeypatch, caplog):
         exp.demarrer()
         assert _attendre(lambda: _curseur(moteur) == "3", timeout=3.0)
         exp.arreter()
-        assert recus == [2, 3]
+        assert recus == [None, 2, 3]  # None : annonce du trou, sans rang
         assert "trou de sequence 1..1" in caplog.text
         assert "franchi avec alerte" in caplog.text
     finally:
@@ -450,7 +462,7 @@ def test_trou_connu_par_purge_franchi_sans_attendre(monkeypatch, caplog):
         exp.demarrer()
         assert _attendre(lambda: _curseur(moteur) == "3", timeout=1.5)
         exp.arreter()
-        assert recus == [3]
+        assert recus == [None, 3]  # None : annonce du trou, sans rang
         assert (time.monotonic() - t0) < 1.0
         assert "connu par purge/ancrage" in caplog.text
     finally:

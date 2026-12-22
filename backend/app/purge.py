@@ -301,6 +301,11 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
     raison_suspension_chaine = _raison_suspension(session, motif_rupture) if purge_chaine_suspendue else None
     ancres = [] if purge_chaine_suspendue else audit_chaine.lire_ancres(session)
     segment = None if purge_chaine_suspendue else audit_chaine.segment_repris(session, ancres)
+    if siem_actif and segment is not None and segment.reprise is not None and not siem.reprise_annoncee(session, segment, curseur_siem):
+        raise RefusPurgeAudit(
+            "Purge du journal d'audit refusée : l'export SIEM syslog n'a pas encore annoncé au SIEM les entrées antérieures à la reprise",
+            "garde_syslog",
+        )
     origine = None if purge_chaine_suspendue or ancres or segment else audit_chaine.origine_valide(session)
     debut_chaine_id = int(origine.id) if origine is not None else 0
     seq_attendu = segment.prochain_seq if segment else int(ancres[-1].prochain_seq) if ancres else 1
@@ -514,7 +519,7 @@ def _purger_avant_reprise(session: Session, segment: audit_chaine.Segment, limit
             session.exec(delete(AuditLog).where(col(AuditLog.id).in_([ligne.id for ligne in lignes])))
             ancrer(audit_chaine.ANCRE_PASSE, len(lignes), 0, segment.passe_sceau)
         exportee = curseur_siem is None or reprise_seq <= curseur_siem
-        passe_vide = segment.passe_sceau == audit_chaine.sceau_hex(0)
+        passe_vide = (segment.passe_nb, segment.passe_sceau) == (0, audit_chaine.sceau_hex(0))
         if passe_vide and reprise_ts < limite_trace and exportee:
             trace_effacee = True
             supprimees += 1
