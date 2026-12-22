@@ -201,9 +201,13 @@ def _memoire_mo(gigaoctets: str) -> str:
     return str(round(float(valeur) * 1024)) if _DECIMAL.match(valeur) else ""
 
 
+# Meme regle que ConvertTo-TexteSur (scripts/export_hyperv.ps1).
+_PROTEGE = re.compile(r"'(?='*(\s*[=+\-@]|[\t\r\n]))")
+
+
 def _sans_protection(valeur: str) -> str:
-    """Le script d'export prefixe d'une apostrophe les textes qu'un tableur prendrait pour une formule."""
-    return valeur[1:] if valeur[:1] == "'" and valeur[1:2] in ("=", "+", "-", "@") else valeur
+    """Retire l'apostrophe que le script d'export ajoute devant un texte qu'un tableur prendrait pour une formule."""
+    return valeur[1:] if _PROTEGE.match(valeur) else valeur
 
 
 def _modele_csv(raw: bytes) -> _Tableau:
@@ -214,7 +218,7 @@ def _modele_csv(raw: bytes) -> _Tableau:
     if len(lignes) > MAX_LIGNES:
         raise HTTPException(413, TROP_DE_LIGNES)
     remplies = [(numero, ligne) for numero, ligne in enumerate(lignes, start=2) if any(ligne.values())]
-    tableau = _tableau([ligne for _, ligne in remplies], [numero for numero, _ in remplies], entetes,
+    tableau = _tableau([ligne for _, ligne in remplies], [numero for numero, _ in remplies], entetes[:MAX_COLONNES],
                        COLONNES_CSV, tuple(COLONNES_CSV.values())[1:])
     if "nom" not in tableau.colonnes:
         raise HTTPException(422, SANS_COLONNE_CSV)

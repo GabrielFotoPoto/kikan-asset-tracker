@@ -21,7 +21,8 @@ Liste les machines virtuelles Hyper-V dans un fichier CSV a importer dans Kikan.
 
 .DESCRIPTION
 LECTURE SEULE : aucune machine n'est demarree, arretee ni modifiee. La seule ecriture est le fichier CSV demande,
-jamais par-dessus un fichier existant. Aucun mot de passe n'est demande : le script lit avec les droits du compte qui
+jamais par-dessus un fichier existant : il est d'abord ecrit dans un fichier temporaire du meme dossier, puis renomme.
+Aucun mot de passe n'est demande : le script lit avec les droits du compte qui
 le lance. Ni adresses, ni notes, ni disques ne sont lus.
 
 Sans -Serveur : tous les noeuds de la grappe si ce serveur en fait partie, sinon ce serveur. Si un serveur ne repond
@@ -52,9 +53,11 @@ if (-not $Serveur) {
     if ($grappe) { $Serveur = @(Get-ClusterNode | ForEach-Object { $_.Name }) } else { $Serveur = @($env:COMPUTERNAME) }
 }
 
-# Un texte commencant par = + - @ serait execute comme une formule par un tableur : Kikan retire l'apostrophe a l'import.
+# Un tableur peut executer comme une formule un texte qui commence par = + - @ (meme apres des espaces), une tabulation
+# ou un retour a la ligne : une apostrophe devant, que Kikan retire a l'import. Un texte qui commence deja par des
+# apostrophes suivies de cela en recoit une de plus, pour revenir intact. Meme regle dans backend/app/vm_import.py.
 function ConvertTo-TexteSur([string]$Texte) {
-    if ($Texte -match '^[=+\-@]') { return "'" + $Texte }
+    if ($Texte -match "^'*(\s*[=+\-@]|[\t\r\n])") { return "'" + $Texte }
     return $Texte
 }
 
@@ -89,13 +92,21 @@ $lignes = @(foreach ($hote in $Serveur) {
             systeme     = ConvertTo-TexteSur (Get-SystemeInvite $hote $identifiant)
             vcpu        = $vm.ProcessorCount
             ram_go      = [math]::Round($vm.MemoryStartup / 1GB, 3).ToString([cultureinfo]::InvariantCulture)
-            hote        = $hote
-            grappe      = $grappe
+            hote        = ConvertTo-TexteSur $hote
+            grappe      = ConvertTo-TexteSur $grappe
             gabarit     = 'non'
         }
     }
 })
 
 if ($lignes.Count -eq 0) { throw "Aucune machine virtuelle trouvee sur : $($Serveur -join ', ')." }
-$lignes | Export-Csv -LiteralPath $Sortie -Delimiter ';' -NoTypeInformation -Encoding UTF8 -NoClobber
+# Jamais de CSV tronque sous le nom demande (il passerait pour complet a l'import), ni de fichier ecrase : le renommage
+# echoue si le nom est pris.
+$temporaire = "$Sortie.$([guid]::NewGuid().ToString('N')).tmp"
+try {
+    $lignes | Export-Csv -LiteralPath $temporaire -Delimiter ';' -NoTypeInformation -Encoding UTF8 -NoClobber
+    Move-Item -LiteralPath $temporaire -Destination $Sortie
+} finally {
+    if (Test-Path -LiteralPath $temporaire) { Remove-Item -LiteralPath $temporaire }
+}
 Write-Host "$($lignes.Count) machines virtuelles ecrites dans $Sortie"
