@@ -313,7 +313,8 @@ try:
     }, cookie=it_cookie)
     if st == 201:
         created_tickets.append(tk_clos["id"])
-        ancien_cree = datetime.utcnow() - timedelta(days=60)
+        # Midi UTC pour que +10j tombe le meme jour local de part et d'autre d'un changement d'heure
+        ancien_cree = datetime.utcnow().replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=60)
         ancien_ech = jour_local(ancien_cree) + timedelta(days=14)
         ancien_resolu = ancien_cree + timedelta(days=10)
         ancien_ferme = ancien_cree + timedelta(days=12)
