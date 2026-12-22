@@ -29,6 +29,7 @@
 Code de sortie 1 si un controle echoue.
 """
 import ast
+import importlib.util
 import json
 import os
 import re
@@ -40,6 +41,59 @@ ROOT = Path(__file__).resolve().parent.parent
 fails = 0
 EM, EN = chr(0x2014), chr(0x2013)   # cadratin et demi-cadratin (ecrits par code pour que ce fichier reste conforme)
 BOM = chr(0xFEFF)                     # BOM / espace insecable de largeur nulle : invisible dans un editeur
+IMAGEMATH_PREFIXES = ("backend/app/", "backend/migrations/", "converter/", "backup/", "scripts/", "kikan-assistant/")
+IMAGEMATH_RX = re.compile(r"\bImageMath\b")
+
+
+def detecter_imagemath(sources: dict[str, str | None]) -> list[str]:
+    """Detecte toute reference a PIL.ImageMath dans le code source applicatif (hors tests et hygiene_check.py)."""
+    hits_im: list[str] = []
+    for p, t in sources.items():
+        if not t or not p.endswith(".py") or not p.startswith(IMAGEMATH_PREFIXES):
+            continue
+        if "/tests/" in f"/{p}" or p == "tests/hygiene_check.py":
+            continue
+        for n, line in enumerate(t.splitlines(), 1):
+            if IMAGEMATH_RX.search(line):
+                hits_im.append(f"{p}:{n}")
+    return hits_im
+
+
+def verifier_fragments_changelog(racine: Path) -> list[str]:
+    """Valide le dossier changelog/ via scripts/assembler_changelog.py."""
+    script = ROOT / "scripts" / "assembler_changelog.py"
+    spec = importlib.util.spec_from_file_location("kikan_assembler_changelog", script)
+    if spec is None or spec.loader is None:
+        return [f"Script introuvable : {script}"]
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    _, erreurs = mod.valider_dossier_changelog(racine)
+    return erreurs
+
+
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--check-imagemath":
+    racine = Path(sys.argv[2])
+    textes_im = {
+        p.relative_to(racine).as_posix(): p.read_text(encoding="utf-8", errors="ignore")
+        for p in sorted(racine.rglob("*.py")) if p.is_file()
+    }
+    trouves_im = detecter_imagemath(textes_im)
+    if trouves_im:
+        print("FAIL aucun usage de PIL.ImageMath dans le code source | " + ", ".join(trouves_im[:5]))
+        sys.exit(1)
+    print("PASS aucun usage de PIL.ImageMath dans le code source")
+    sys.exit(0)
+
+
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--check-changelog":
+    racine = Path(sys.argv[2])
+    errs_cl = verifier_fragments_changelog(racine)
+    if errs_cl:
+        print("FAIL fragments CHANGELOG (changelog/) valides | " + " ; ".join(errs_cl[:5]))
+        sys.exit(1)
+    print("PASS fragments CHANGELOG (changelog/) valides")
+    sys.exit(0)
 
 
 def show(name, ok, detail=""):
@@ -84,6 +138,8 @@ dashes = [f"{p}:{n}" for p, t in texts.items() if t and p not in SKIP_DASH and p
 show("aucun tiret long (utiliser '-')", not dashes, dashes[:5])
 non_ascii = [p for p in files if p.startswith(("tests/", "backend/tests/")) and p.endswith(".py") and texts.get(p) and not texts[p].isascii()]
 show("les tests (tests/*.py, backend/tests/*.py) sont en ASCII", not non_ascii, non_ascii)
+changelog_errs = verifier_fragments_changelog(ROOT)
+show("fragments CHANGELOG (changelog/) valides", not changelog_errs, " ; ".join(changelog_errs[:5]))
 
 print("== Chaine d'approvisionnement ==")
 UNPINNED = []
@@ -116,6 +172,9 @@ PATTERNS = {
 hits = [f"{p} ({label})" for p, t in texts.items() if t and p != "tests/hygiene_check.py"
         for label, rx in PATTERNS.items() if re.search(rx, t)]
 show("aucun secret reconnaissable dans le code", not hits, hits[:5])
+imagemath_hits = detecter_imagemath(texts)
+show("aucun usage de PIL.ImageMath dans le code source (exception pillow GHSA-rr9w-vmjp-9cg9)",
+     not imagemath_hits, imagemath_hits[:5])
 
 print("== TLS ==")
 conf = texts.get("frontend/nginx.conf") or ""
@@ -510,6 +569,111 @@ if (ROOT / "tests/run_all.sh").is_file():
         show("run_all.sh : session_cookie_check tourne sans le planificateur de l'API",
              r7.returncode == 0 and "planificateur-off.override.yml" in log7,
              f"rc={r7.returncode} log={log7[:240]}")
+
+        # Suites en deux parties (CI) : chaque suite d'un passage complet est jouee par une partie et une seule, et une valeur ou
+        # une combinaison qui ne jouerait rien est refusee avant tout appel a docker (jamais verte a vide).
+        for _nom in re.findall(r"\b([a-z0-9_]+_check|functional_smoke)\b", (ROOT / "tests/run_all.sh").read_text(encoding="utf-8")):
+            if _nom not in ("hygiene_check", "revue_mecanique_check", "hooks_claude_check"):
+                (Path(tmpd) / "tests" / f"{_nom}.py").write_text("", encoding="utf-8")
+        exec_out_p.write_text("PASS ok\n", encoding="utf-8")
+
+        def _suites(*args):
+            r, log = _run_all(*args, KIKAN_TEST_PREFIX="kt-hygiene", POSTGRES_PASSWORD="pg-fictif-session",
+                              KIKAN_ADMIN_PASSWORD="adm-fictif", FAUX_EXEC_FILE=str(exec_out_p), FAUX_EXEC_RC="0")
+            resume = r.stdout.split("Resume ====", 1)[-1].split("Details des echecs", 1)[0]
+            return r, log, re.findall(r"^(\S+(?: \([a-z]+\))?)\s+(?:PASS=|OK|ECHEC)", resume, re.M)
+
+        _, _, tout = _suites()
+        _, _, partie1 = _suites("--partie=1")
+        _, _, partie2 = _suites("--partie=2")
+        show("run_all.sh --partie : les deux parties couvrent exactement toutes les suites d'un passage complet, sans doublon",
+             len(tout) > 100 and partie1 and partie2 and sorted(partie1 + partie2) == sorted(tout)
+             and not set(partie1) & set(partie2),
+             f"tout={len(tout)} p1={len(partie1)} p2={len(partie2)} manquantes={sorted(set(tout) - set(partie1 + partie2))[:5]}")
+        show("run_all.sh --partie : deux moities de taille comparable",
+             partie1 and partie2 and abs(len(partie1) - len(partie2)) <= len(tout) // 4, f"p1={len(partie1)} p2={len(partie2)}")
+        for _args in (["--partie=0"], ["--partie=3"], ["--partie="], ["--partie=1", "security_check"],
+                      ["--partie=2", "--partie=1"], ["--partie=1", "--avec-navigateur"]):
+            r, log, _ = _suites(*_args)
+            show(f"run_all.sh {' '.join(_args)} : refus (code 2) avant tout appel a docker",
+                 r.returncode == 2 and log == "", f"rc={r.returncode} docker={log.split()[:4]}")
+
+_ci = ROOT / ".github/workflows/ci.yml"
+try:
+    import yaml as _yaml
+except ImportError:
+    _yaml = None  # la verification obligatoire 'Hygiene du depot' installe PyYAML : ces controles y tournent toujours
+    print("SKIP forme de ci.yml (PyYAML absent)")
+if _ci.is_file() and _yaml:
+    _jobs = _yaml.safe_load(_ci.read_text(encoding="utf-8"))["jobs"]
+    _commandes = lambda j: "\n".join(str(st.get("run", "")) for st in _jobs.get(j, {}).get("steps", []))
+    _par_nom = {j.get("name"): (cle, j) for cle, j in _jobs.items()}
+    _cle, _verdict = _par_nom.get("Suites de tests (pile complete)", ("", {}))
+    _besoins = _verdict.get("needs")
+    _besoins = [_besoins] if isinstance(_besoins, str) else (_besoins or [])
+    show("ci.yml : la verification obligatoire des suites juge les deux parties et ne peut etre ni ignoree ni verte a tort",
+         _besoins == ["suites"] and "always()" in str(_verdict.get("if", ""))
+         and '"$RESULTAT" = success' in _commandes(_cle)
+         and "needs.suites.result" in str(_verdict.get("steps", "")), f"needs={_besoins} if={_verdict.get('if')}")
+    _strategie = _jobs.get("suites", {}).get("strategy", {})
+    show("ci.yml : les suites tournent en deux parties independantes",
+         _strategie.get("fail-fast") is False and _strategie.get("matrix", {}).get("partie") == [1, 2]
+         and "bash tests/run_all.sh --partie=${{ matrix.partie }}" in _commandes("suites"), _strategie)
+    _a11y = _jobs.get("accessibilite_parties", {})
+    _strategie_a11y = _a11y.get("strategy", {})
+    show("ci.yml : l'audit d'accessibilite tourne en deux parties independantes, toujours bloquant sur critiques et graves",
+         _strategie_a11y.get("fail-fast") is False and _strategie_a11y.get("matrix", {}).get("partie") == [1, 2]
+         and "run_e2e.sh --accessibilite --partie=${{ matrix.partie }}" in _commandes("accessibilite_parties")
+         and "critical,serious" in str(_a11y) and "continue-on-error" not in str(_a11y)
+         and "run_e2e.sh --accessibilite" not in _commandes("navigateur")
+         and "proxy_confiance_check.sh" in _commandes("navigateur") and "run_e2e.sh" in _commandes("navigateur"), sorted(_jobs))
+    _cle, _verdict = _par_nom.get("Accessibilite (axe-core)", ("", {}))
+    _besoins = _verdict.get("needs")
+    _besoins = [_besoins] if isinstance(_besoins, str) else (_besoins or [])
+    show("ci.yml : le verdict d'accessibilite juge les deux parties, leur couverture, et ne peut etre ni ignore ni vert a tort",
+         _besoins == ["accessibilite_parties"] and "always()" in str(_verdict.get("if", ""))
+         and '"$RESULTAT" = success' in _commandes(_cle) and "node verifier_parties.mjs" in _commandes(_cle)
+         and "needs.accessibilite_parties.result" in str(_verdict.get("steps", ""))
+         and "continue-on-error" not in str(_verdict), f"needs={_besoins} if={_verdict.get('if')}")
+
+if (ROOT / "tests/e2e/run_e2e.sh").is_file():
+    # Option --partie de tests/e2e/run_e2e.sh, jouee sur une copie avec un faux docker : la partie demandee atteint le
+    # navigateur de test, et une valeur ou une combinaison invalide est refusee avant tout appel a docker.
+    import shutil
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmpe:
+        for _sous in ("tests/e2e", "scripts", "bin"):
+            (Path(tmpe) / _sous).mkdir(parents=True)
+        shutil.copy(ROOT / "tests/e2e/run_e2e.sh", Path(tmpe) / "tests/e2e/run_e2e.sh")
+        (Path(tmpe) / "tests/generer_secrets_test.sh").write_text("exit 0\n", encoding="utf-8")
+        (Path(tmpe) / "scripts/demo.sh").write_text("exit 0\n", encoding="utf-8")
+        (Path(tmpe) / "bin/docker").write_text(
+            '#!/usr/bin/env bash\n'
+            'echo "partie=${KIKAN_A11Y_PARTIE-absente} args=$*" | tr "\\n" " " >> "$FAUX_DOCKER_LOG"; echo >> "$FAUX_DOCKER_LOG"\n'
+            'if [[ "$*" == *" config --images"* ]]; then echo "faux-api"; fi\n'
+            'exit 0\n', encoding="utf-8")
+        (Path(tmpe) / "bin/docker").chmod(0o755)
+        _log_e = Path(tmpe) / "docker.log"
+
+        def _run_e2e(*args):
+            _log_e.write_text("", encoding="utf-8")
+            r = subprocess.run(["bash", str(Path(tmpe) / "tests/e2e/run_e2e.sh"), *args], cwd=tmpe, capture_output=True,
+                               text=True, timeout=120, env={**os.environ, "KIKAN_A11Y_PARTIE": "heritee",
+                               "FAUX_DOCKER_LOG": str(_log_e), "PATH": f"{Path(tmpe) / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"})
+            return r, _log_e.read_text(encoding="utf-8").splitlines()
+
+        for _args, _attendue in ((["--accessibilite", "--partie=2"], "2"), (["--accessibilite"], "")):
+            r, log = _run_e2e(*_args)
+            _nav = [c for c in log if "--shm-size" in c]
+            show(f"run_e2e.sh {' '.join(_args)} : partie transmise au navigateur (valeur heritee du terminal ignoree)",
+                 r.returncode == 0 and len(_nav) == 1 and _nav[0].startswith(f"partie={_attendue} ")
+                 and "-e KIKAN_A11Y_PARTIE " in _nav[0], f"rc={r.returncode} appels={_nav} err={r.stderr[-160:]}")
+        for _args in (["--accessibilite", "--partie=0"], ["--accessibilite", "--partie=3"], ["--accessibilite", "--partie="],
+                      ["--accessibilite", "--partie=1", "--partie=2"], ["--partie=1"], ["--captures", "--partie=1"]):
+            r, log = _run_e2e(*_args)
+            show(f"run_e2e.sh {' '.join(_args)} : refus (code 2) avant tout appel a docker",
+                 r.returncode == 2 and not log, f"rc={r.returncode} docker={log[:2]}")
+
 # Banc n8n (manuel) : le faux Kikan n'ecoute jamais sur toutes les interfaces (alerte CodeQL py/bind-socket-all-network-interfaces).
 _banc = ROOT / "tests/n8n_banc_reel.py"
 if _banc.is_file():
@@ -530,6 +694,7 @@ if _banc.is_file():
         except (RuntimeError, TypeError):
             _refus.append(_valeur)
     show("n8n_banc_reel.py : passerelle Docker introuvable ou non bornee refusee", _lire is not None and len(_refus) == 4, _refus)
+
 bad_json = []
 for p in files:
     if p.endswith(".json") and texts.get(p):
