@@ -304,6 +304,9 @@ export default {
 
   // Catalogue d'applications (applications.py)
   "erreurs.code.application_deja_presente": "Cette application existe déjà",
+  "erreurs.code.vm_introuvable": "Machine virtuelle introuvable",
+  "erreurs.code.vm_source_introuvable": "Source de machines virtuelles introuvable",
+  "erreurs.code.vm_presente_non_supprimable": "Seule une machine virtuelle disparue peut être supprimée",
 
   // Entites (entites.py)
   "erreurs.code.entite_code_et_nom_obligatoires": "Le code et le nom sont obligatoires",
@@ -460,6 +463,11 @@ export default {
   "erreurs.code.ticket_correctif_delai_court_hors_bornes": "Le délai court de correctif est hors bornes (1 à 90 jours)",
   "erreurs.code.ticket_correctif_delai_long_hors_bornes": "Le délai long de correctif est hors bornes (du délai court à 180 jours)",
   "erreurs.code.ticket_correctif_alerte_hors_bornes": "La marge d'alerte doit être inférieure au délai court",
+  "erreurs.code.ticket_correctif_absent": "Ce ticket n'est pas en suivi de correctif",
+  "erreurs.code.ticket_correctif_lien_invalide": "Lien invalide : adresse https sans identifiants ni espace, 500 caractères au plus",
+  "erreurs.code.ticket_correctif_motif_requis": "Non concerné : indiquez le motif dans l'analyse d'applicabilité",
+  "erreurs.code.caractere_nul_refuse": "Un texte contient un caractère non autorisé",
+  "erreurs.code.ticket_securite_reserve": "Ticket de sécurité : modification réservée à l'interface informatique",
   "erreurs.code.ticket_delai_cible_hors_bornes": "Le délai cible d'une criticité est hors bornes",
   "erreurs.code.ticket_pj_taille_max_hors_bornes": "La taille maximale des pièces jointes est hors bornes",
   "erreurs.code.ticket_pj_plafond_global_hors_bornes": "Le plafond global des pièces jointes est hors bornes",

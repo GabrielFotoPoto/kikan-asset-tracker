@@ -304,6 +304,9 @@ export default {
 
   // Application catalogue (applications.py)
   "erreurs.code.application_deja_presente": "This application already exists",
+  "erreurs.code.vm_introuvable": "Virtual machine not found",
+  "erreurs.code.vm_source_introuvable": "Virtual machine source not found",
+  "erreurs.code.vm_presente_non_supprimable": "Only a missing virtual machine can be deleted",
 
   // Entities (entites.py)
   "erreurs.code.entite_code_et_nom_obligatoires": "Code and name are required",
@@ -460,6 +463,11 @@ export default {
   "erreurs.code.ticket_correctif_delai_court_hors_bornes": "Short patch deadline is out of range (1 to 90 days)",
   "erreurs.code.ticket_correctif_delai_long_hors_bornes": "Long patch deadline is out of range (from short deadline to 180 days)",
   "erreurs.code.ticket_correctif_alerte_hors_bornes": "Alert margin must be strictly less than the short deadline",
+  "erreurs.code.ticket_correctif_absent": "This ticket is not under patch tracking",
+  "erreurs.code.ticket_correctif_lien_invalide": "Invalid link: https address without credentials or spaces, 500 characters at most",
+  "erreurs.code.ticket_correctif_motif_requis": "Not affected: give the reason in the applicability analysis",
+  "erreurs.code.caractere_nul_refuse": "A text contains a forbidden character",
+  "erreurs.code.ticket_securite_reserve": "Security ticket: changes are only possible in the IT interface",
   "erreurs.code.ticket_delai_cible_hors_bornes": "The target time for a severity level is out of range",
   "erreurs.code.ticket_pj_taille_max_hors_bornes": "The maximum attachment size is out of range",
   "erreurs.code.ticket_pj_plafond_global_hors_bornes": "The overall attachment storage limit is out of range",

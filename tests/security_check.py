@@ -115,7 +115,7 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
@@ -265,6 +265,11 @@ try:
              f"HTTP {_s_dt1}/{_s_dt2}/{_s_dinc}")
         _s_dan, _, _ = call("GET", "/tickets/compteurs")
         show("anonyme: GET /tickets/compteurs -> 401 (inchange)", _s_dan == 401, f"HTTP {_s_dan}")
+        _fiche = [call(_m, "/tickets/1/correctif", _c, _tok_dem) for _m, _c in (("GET", None), ("PUT", {"titre": "ZZ"}))]
+        _fiche_an = [call(_m, "/tickets/1/correctif", _c)[0] for _m, _c in (("GET", None), ("PUT", {"titre": "ZZ"}))]
+        show("fiche du correctif : demandeur -> 404 identique a une route inconnue, anonyme -> 401 (GET et PUT)",
+             all(_r[0] == 404 and _r[1] == _b_dinc for _r in _fiche) and _fiche_an == [401, 401],
+             f"HTTP {[_r[0] for _r in _fiche]}/{_fiche_an}")
         _s_du_list, _b_du_list, _ = call("GET", "/users", token=_tok_dem) if _tok_dem else (0, b"", {})
         _s_dm, _b_dm, _ = call("GET", "/mon-espace/materiel", token=_tok_dem) if _tok_dem else (0, b"", {})
         show("demandeur : /users refuse et activite absente du portail",

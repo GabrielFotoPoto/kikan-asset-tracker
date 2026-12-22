@@ -77,4 +77,4 @@ def test_upgrade_egal_au_modele_puis_downgrade_et_reprise():
 
 
 def test_parente_provisoire_est_la_tete_presente():
-    assert _migration().down_revision == "0047"
+    assert _migration().down_revision == "0049"

@@ -74,7 +74,7 @@ HEURE_PURGE_AUDIT = 3
 VERROU_PURGE_AUDIT = 4_100_842
 CLE_DERNIERE_EXECUTION = "purge_audit_derniere_execution"
 ISSUES_PURGE = frozenset({"ok", "limitee", "suspendue", "refusee", "illimitee"})
-MOTIFS_PURGE = frozenset({"garde_syslog", "ligne_sans_rang", "retention_illimitee", "refusee"})
+MOTIFS_PURGE = frozenset({"garde_syslog", "ligne_sans_rang", "origine_absente", "retention_illimitee", "refusee"})
 
 
 def _int(session: Session, key: str, default: int) -> int:
@@ -153,10 +153,10 @@ def regler_planification(session: Session, actif: bool) -> None:
 
 def _resultat_execution(res: dict) -> tuple[int, str, str | None]:
     lignes = int(res.get("supprimees") or 0)
+    if res.get("purge_chaine_suspendue"):
+        return lignes, "suspendue", res["raison_suspension_chaine"]
     if res.get("limitee_par_siem"):
         return lignes, "limitee", "garde_syslog"
-    if res.get("purge_chaine_suspendue"):
-        return lignes, "suspendue", "ligne_sans_rang"
     return lignes, "ok", None
 
 
@@ -284,23 +284,31 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
         cond_suppression = cond_date
         entrees_conservees_siem = 0
     limitee_par_siem = bool(siem_actif and entrees_conservees_siem > 0)
+    ancres = list(session.exec(select(AuditAncre).order_by(col(AuditAncre.id).asc())).all())
+    derniere_ancre = ancres[-1] if ancres else None
+    origine = audit_chaine.origine_valide(session) if derniere_ancre is None else None
+    # Sans ancres ni origine authentiques, purger effacerait la trace de la rupture : rien n'est supprime.
+    purge_chaine_suspendue = not audit_chaine.ancres_authentiques(ancres) or (derniere_ancre is None and origine is None)
+    raison_suspension_chaine: str | None = "origine_absente" if purge_chaine_suspendue else None
+    debut_chaine_id = int(origine.id) if origine is not None else 0
+    seq_attendu = int(derniere_ancre.prochain_seq) if derniere_ancre is not None else 1
     session.commit()  # ferme la transaction de lecture : chaque lot commence par le verrou de chaine
     supprimees = 0
     ancres_ids: list[int] = []
     lots = 0
     attente_max_verrou = 0.0
     duree_max_verrou = 0.0
-    purge_chaine_suspendue = False
-    raison_suspension_chaine: str | None = None
-    # Phase 1 : lignes sans rang purgeables, avant toute ancre de purge.
-    while True:
+    # Phase 1 : lignes sans rang purgeables, avant toute ancre de purge. Une ligne sans rang apres l'origine est une rupture :
+    # la purge la laisse en place.
+    cond_anterieure = and_(col(AuditLog.chaine_seq).is_(None), col(AuditLog.id) < debut_chaine_id)
+    while origine is not None:
         try:
             debut_attente = time.perf_counter()
             audit_chaine.verrouiller_chaine(session)
             debut_detention = time.perf_counter()
             ids = [int(ligne) for ligne in session.exec(
                 select(AuditLog.id)
-                .where(cond_suppression, col(AuditLog.chaine_seq).is_(None))
+                .where(cond_suppression, cond_anterieure)
                 .order_by(col(AuditLog.id).asc())
                 .limit(LOT_PURGE_AUDIT)
             ).all()]
@@ -310,7 +318,7 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
             res = session.exec(
                 delete(AuditLog).where(
                     cond_suppression,
-                    col(AuditLog.chaine_seq).is_(None),
+                    cond_anterieure,
                     col(AuditLog.id) >= ids[0],
                     col(AuditLog.id) <= ids[-1],
                 )
@@ -330,11 +338,7 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
         supprimees += supprimees_lot
         lots += 1
     # Phase 2 : prefixe continu de chaine_seq, uniquement sans ligne sans rang restante.
-    derniere_ancre = session.exec(
-        select(AuditAncre).order_by(col(AuditAncre.id).desc()).limit(1)
-    ).first()
-    seq_attendu = int(derniere_ancre.prochain_seq) if derniere_ancre is not None else 1
-    while True:
+    while not purge_chaine_suspendue:
         try:
             debut_attente = time.perf_counter()
             audit_chaine.verrouiller_chaine(session)
@@ -348,18 +352,22 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
                 session.rollback()
                 break
             lignes = session.exec(
-                select(AuditLog.chaine_seq, AuditLog.chaine_empreinte, AuditLog.ts)
+                select(AuditLog.chaine_seq, AuditLog.chaine_precedent, AuditLog.chaine_empreinte, AuditLog.ts)
                 .where(col(AuditLog.chaine_seq) >= seq_attendu)
                 .order_by(col(AuditLog.chaine_seq).asc())
                 .limit(LOT_PURGE_AUDIT)
             ).all()
             retenues: list[tuple[int, str]] = []
             attendu = seq_attendu
-            for seq, emp, ts in lignes:
+            for seq, precedent, emp, ts in lignes:
                 seq_i = int(seq)
                 if seq_i != attendu or ts is None or ts >= cutoff:
                     break
                 if siem_actif and seq_i > curseur_siem:
+                    break
+                if not precedent or not emp:
+                    purge_chaine_suspendue = True
+                    raison_suspension_chaine = "ligne_sans_rang"
                     break
                 retenues.append((seq_i, str(emp)))
                 attendu += 1
@@ -402,6 +410,8 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
         detail += f" ; ancre #{ancres_ids[0]}"
     elif ancres_ids:
         detail += " ; ancres #" + ", #".join(str(i) for i in ancres_ids)
+    if purge_chaine_suspendue:
+        detail += f" ; suspendue ({raison_suspension_chaine})"
     if limitee_par_siem:
         detail += (
             f" ; limitee par l'export syslog (curseur {curseur_siem}, "
@@ -518,7 +528,9 @@ def purger(session: Session, actor: str, ids: list[int] | None = None, today: da
             session.delete(besoin)  # references une remise : supprimes avant elles
         session.flush()
         for assignment in session.exec(select(Assignment).where(Assignment.user_id == user.id)).all():
-            for sig in session.exec(select(Signature).where(Signature.assignment_id == assignment.id)).all():
+            # Verrou de ligne : une reprise du stockage ne change pas la reference entre cette lecture et la suppression.
+            for sig in session.exec(select(Signature).where(Signature.assignment_id == assignment.id)
+                                    .order_by(Signature.id).with_for_update()).all():
                 if sig.ged_reference:  # suivi dans la meme transaction : jamais de PDF orphelin sans trace
                     moteur = _moteur(sig.ged_reference)
                     session.add(PurgeDocument(reference=sig.ged_reference, moteur=moteur, empreinte=sig.empreinte_doc, echeance=echeance,

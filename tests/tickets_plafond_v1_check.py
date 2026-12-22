@@ -27,6 +27,7 @@ Usage :
 
 Donnees fictives marquees ZZPT (nettoyage en fin de passage et par tests/cleanup_test_data.sql). Code de sortie 1 si un test echoue.
 """
+import itertools
 import json
 import os
 import sys
@@ -94,10 +95,17 @@ def creer_jeton(admin, nom, source, droits, entite_id):
     return corps["jeton"]
 
 
+# Plusieurs salaries a tour de role : sous le plafond par expediteur (20 par heure). Sans demandeur, le ticket releverait du
+# plafond des expediteurs inconnus (mail_expediteur_inconnu_check.py).
+NB_SALARIES = 30
+tour = itertools.count()
+
+
 def put_ticket(jeton, id_externe, canal="email", dry_run=False, titre=None):
     chemin = f"/v1/tickets/{id_externe}" + ("?dry_run=true" if dry_run else "")
     return appel("PUT", chemin, {
         "nature_code": "autre", "titre": titre or f"ZZPT ticket {id_externe}", "canal": canal, "entite_code": "ZZPT",
+        "demandeur_matricule": f"ZZPT-S{next(tour) % NB_SALARIES}",
     }, jeton)
 
 
@@ -108,7 +116,7 @@ def nettoyer():
         s.exec(delete(Ticket).where(Ticket.id.in_(tickets)))
         s.exec(delete(ExternalLink).where(ExternalLink.systeme.startswith("zzpt_")))
         s.exec(delete(ApiTokenScope).where(ApiTokenScope.token_id.in_(jetons)))
-        s.exec(delete(User).where(User.matricule == "ZZPT-001"))
+        s.exec(delete(User).where(User.matricule.startswith("ZZPT-")))
         s.exec(delete(ApiToken).where(ApiToken.nom.startswith("ZZPT")))
         s.exec(delete(Entite).where(Entite.code == "ZZPT"))
         s.commit()
@@ -148,6 +156,10 @@ def essais(admin):
     statut, salarie, _ = appel("POST", "/users", {"matricule": "ZZPT-001", "nom": "ZZPT_Dupont", "prenom": "Alice",
                                                      "email": "alice.zzpt@exemple.test", "entite_id": ent["id"]}, admin)
     assert statut in (200, 201), salarie
+    for i in range(NB_SALARIES):
+        statut, autre, _ = appel("POST", "/users", {"matricule": f"ZZPT-S{i}", "nom": "ZZPT_Martin", "prenom": f"N{i}",
+                                                    "email": f"s{i}.zzpt@exemple.test", "entite_id": ent["id"]}, admin)
+        assert statut in (200, 201), autre
     droits = ["tickets_lecture", "tickets_ecriture"]
     jeton_a = creer_jeton(admin, "ZZPT A", "zzpt_a", droits, ent["id"])
     jeton_b = creer_jeton(admin, "ZZPT B", "zzpt_b", droits, ent["id"])

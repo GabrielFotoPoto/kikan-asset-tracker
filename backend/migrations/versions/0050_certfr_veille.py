@@ -27,8 +27,7 @@ import sqlalchemy as sa
 
 
 revision: str = "0050"
-# Tete presente au moment du lot. 0048 (#673) et 0049 (#683) sont reservees : reparenter a la fusion.
-down_revision: Union[str, None] = "0047"
+down_revision: Union[str, None] = "0049"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

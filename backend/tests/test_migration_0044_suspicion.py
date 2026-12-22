@@ -35,6 +35,8 @@ import app  # noqa: E402
 from app import audit_chaine, tickets  # noqa: E402
 from app.models import AuditAncre, AuditLog  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("origine_implicite")
+
 # Les migrations sont a cote du paquet app (depot : backend/migrations ; image de l'API : /app/migrations), pas a cote des tests.
 CHEMIN = pathlib.Path(app.__file__).resolve().parent.parent / "migrations" / "versions" / "0044_suspicion_tickets_qualifies.py"
 

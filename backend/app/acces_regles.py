@@ -56,3 +56,14 @@ def resultat_attribution(actuel: tuple[bool, str | None] | None, accorde: bool, 
     if actuel is None:
         return CREE
     return INCHANGE if actuel == (accorde, note) else MODIFIE
+
+
+def detail_journal(resultat: str, *, user_id: int, application_id: int, avant: tuple[bool, str | None] | None,
+                   apres: tuple[bool, str | None] | None) -> str:
+    """Detail d'audit d'une ecriture a l'ecran : debut identique a /v1, puis salarie (identifiant) et etat precedent. La note est
+    un texte libre : seul le fait qu'elle change est trace, jamais son contenu."""
+    def etat(acces: tuple[bool, str | None] | None) -> str:
+        return "aucun" if acces is None else "oui" if acces[0] else "non"
+
+    note = ", note modifiee" if avant and apres and avant[1] != apres[1] else ""
+    return f"{resultat}, application {application_id}, acces {etat(apres)}, salarie {user_id}, acces precedent {etat(avant)}{note}"

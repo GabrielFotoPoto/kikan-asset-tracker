@@ -378,14 +378,18 @@ try:
     old_ts = datetime(old_date.year, old_date.month, old_date.day, 12, 0, 0)
     recent_ts = now_u - timedelta(days=1)
     with Session(engine) as ss:
-        row_old = AuditLog(ts=old_ts, actor="zzpg_actor", action="zzpg_old_entry", detail="ZZPG-OLD")
+        # Entree anterieure a la chaine : identifiant plus petit que celui de l'origine.
+        id_anterieur = min(ss.exec(select(AuditLog.id)).all()) - 1
+        row_old = AuditLog(id=id_anterieur, ts=old_ts, actor="zzpg_actor", action="zzpg_old_entry", detail="ZZPG-OLD")
+        row_intruse = AuditLog(ts=old_ts, actor="zzpg_actor", action="zzpg_sans_rang", detail="ZZPG-SANS-RANG")
+        ss.add(row_intruse)
         row_rec = AuditLog(ts=recent_ts, actor="zzpg_actor", action="zzpg_recent_entry", detail="ZZPG-RECENT")
         ss.add(row_old)
         ss.add(row_rec)
         ss.commit()
         ss.refresh(row_old)
         ss.refresh(row_rec)
-        old_id, recent_id = row_old.id, row_rec.id
+        old_id, recent_id, intruse_id = row_old.id, row_rec.id, row_intruse.id
 
     s, _ = j("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 6})
     show("reglage retention_audit_mois=6 enregistre", s == 200, f"HTTP {s}")
@@ -402,6 +406,8 @@ try:
     with Session(engine) as ss:
         show("entree ancienne supprimee en base", ss.get(AuditLog, old_id) is None)
         show("entree recente conservee en base", ss.get(AuditLog, recent_id) is not None)
+        show("entree ancienne sans rang apres le debut de la chaine conservee (trace de rupture)",
+             ss.get(AuditLog, intruse_id) is not None and res_pa.get("raison_suspension_chaine") == "ligne_sans_rang", res_pa)
         ap_rows = ss.exec(select(AuditLog).where(AuditLog.action == "audit_purge").order_by(AuditLog.id.desc())).all()
         show("entree audit_purge presente dans la meme transaction, sans donnee personnelle",
              bool(ap_rows) and expected_limit in (ap_rows[0].detail or "") and "ZZPG" not in (ap_rows[0].detail or ""),

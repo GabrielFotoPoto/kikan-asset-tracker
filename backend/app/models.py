@@ -20,7 +20,7 @@ from enum import Enum
 from typing import Annotated, Optional
 
 from pydantic import NaiveDatetime, PlainSerializer, field_validator
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint, event, func, literal_column, select, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event, func, literal_column, select, text
 from sqlalchemy import inspect as sa_inspect
 from sqlmodel import JSON, Column, Field, SQLModel
 
@@ -826,6 +826,13 @@ class TicketCorrectif(SQLModel, table=True):
     delai_long_jours: int
     alerte_avant_jours: int
     echeance_le: date
+    # Fiche saisie a la main (0049). correctif_disponible : None tant que l'informatique ne l'a pas renseigne.
+    lien: Optional[str] = Field(default=None, max_length=500)
+    titre: Optional[str] = Field(default=None, max_length=200)
+    applicabilite: str = Field(default="a_analyser", sa_column=Column(String(16), nullable=False, server_default="a_analyser"))
+    analyse: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    contournement: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    correctif_disponible: Optional[bool] = None
 
 
 class CertfrAvisPropose(SQLModel, table=True):
@@ -966,3 +973,42 @@ class LoginAttempt(SQLModel, table=True):
     cle: str = Field(max_length=64)
     horodatage: NaiveDatetime
     expire_le: NaiveDatetime = Field(index=True)
+
+
+# --- Machines virtuelles (inventaire reserve a l'informatique : pas d'entite, portee toujours globale) ---
+
+class VmSource(SQLModel, table=True):
+    """D'ou vient une liste de VM (vCenter, grappe, fichier) ; les disparues ne se calculent qu'au sein d'une source."""
+    __tablename__ = "vm_sources"
+    __table_args__ = (CheckConstraint("genre IN ('fichier', 'proxmox', 'vcenter')", name="ck_vm_sources_genre"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    nom: str = Field(max_length=120, unique=True)
+    genre: str = Field(default="fichier", max_length=12)
+    ref_externe: Optional[str] = Field(default=None, max_length=100)
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+    dernier_import_le: Optional[NaiveDatetime] = None
+
+
+class MachineVirtuelle(SQLModel, table=True):
+    __tablename__ = "machines_virtuelles"
+    __table_args__ = (
+        UniqueConstraint("source_id", "id_externe", name="uq_machines_virtuelles_source_externe"),
+        CheckConstraint("genre IN ('vm', 'conteneur')", name="ck_machines_virtuelles_genre"),
+        CheckConstraint("etat IN ('marche', 'arret', 'suspendue', 'inconnu')", name="ck_machines_virtuelles_etat"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    source_id: int = Field(sa_column=Column(Integer, ForeignKey("vm_sources.id", ondelete="CASCADE"), nullable=False))
+    id_externe: str = Field(max_length=100)
+    uuid_materiel: Optional[str] = Field(default=None, max_length=100)
+    nom: str = Field(max_length=200)
+    genre: str = Field(default="vm", max_length=12)
+    etat: str = Field(default="inconnu", max_length=12)
+    systeme: Optional[str] = Field(default=None, max_length=200)
+    vcpu: Optional[int] = None
+    ram_mo: Optional[int] = None
+    hote: Optional[str] = Field(default=None, max_length=200)
+    grappe: Optional[str] = Field(default=None, max_length=200)
+    note: Optional[str] = Field(default=None, max_length=2000)
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+    vue_le: NaiveDatetime = Field(default_factory=utcnow)
+    disparue_le: Optional[NaiveDatetime] = None

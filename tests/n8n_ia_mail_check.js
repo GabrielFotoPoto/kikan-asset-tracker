@@ -445,6 +445,16 @@ test('Natures IA identiques aux migrations Kikan (0025 + exclusion correctif_sec
   assert.deepEqual(CONFIG_IA.naturesSecurite, entrees.filter((e) => e.actif && e.securite).map((e) => e.code));
 });
 
+test('flux : l adresse de l expediteur part telle qu ecrite (le signe Kelvin ne devient pas la lettre k)', () => {
+  const noeud = chargerFlux().nodes.find((n) => n.name === 'Analyser le mail (regles)');
+  const executer = (address) => new Function('require', '$input', noeud.parameters.jsCode)(require, {
+    all: () => [{ json: { from: { value: [{ address }] }, subject: 'Panne ZZ', text: 'Bonjour', date: '2026-01-01' } }],
+  })[0].json;
+  assert.equal(executer('  \u212Aim.Zz@exemple.test ').from, '\u212Aim.Zz@exemple.test');
+  // sans Message-ID, l identifiant reste le meme qu avant : un mail rejoue ne cree pas de doublon
+  assert.equal(executer('Kim@exemple.test').idExterne, executer('kim@exemple.test').idExterne);
+});
+
 test('correctif_securite est ecartee du flux mail/IA (ni proposee, ni choisie)', () => {
   const schema = construireSchemaOllama();
   assert.equal(schema.properties.nature.enum.includes('correctif_securite'), false);

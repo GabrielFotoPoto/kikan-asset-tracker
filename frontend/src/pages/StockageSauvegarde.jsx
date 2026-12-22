@@ -164,7 +164,7 @@ function VueStockage() {
               echecs: tn("exploitation.stockage.n_echecs", sync.failed),
               pending: sync.pending,
             })}
-            {sync.errors?.map((e, i) => <span key={i} className="k-msg-erreur"> [{e.signature_id || e.attachment_id}: {e.detail}]</span>)}
+            {sync.errors?.map((e, i) => <span key={i} className="k-msg-erreur"> [{e.document || e.attachment_id}: {e.detail}]</span>)}
           </p>
         )}
         {status && status.active !== "local" && (
@@ -187,7 +187,7 @@ function VueStockage() {
                       total: copy.a_copier,
                     })}
                 {copy.erreurs?.map((e, i) => (
-                  <span key={i}> [{e.signature_id ? t("exploitation.stockage.erreur_signature", { id: e.signature_id, detail: e.detail }) : e.detail}]</span>
+                  <span key={i}> [{e.document ? `${e.document}: ${e.detail}` : e.detail}]</span>
                 ))}
               </p>
             )}

@@ -90,7 +90,7 @@ _DROITS_ASSISTANT_ATTENDUS = frozenset({
 _DROITS_OUTIL_ECRITURE = frozenset({
     "assets_ecriture", "users_ecriture", "tickets_ecriture", "tickets_creation", "tickets_interne",
     "postes_demande", "arrivees_ecriture", "users_correction",
-    "besoins_ecriture", "besoins_statut", "depart_ecriture",
+    "besoins_ecriture", "besoins_statut", "depart_ecriture", "correctifs_ecriture",
 })
 
 
@@ -235,6 +235,7 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/chartes"),
                                    ("POST", "/v1/chartes/{policy_id}/archiver"),
                                    ("PUT", "/v1/tickets/{reference}/securite"),
+                                   ("PUT", "/v1/tickets/{reference}/correctif"),
                                    ("POST", "/v1/revues"), ("POST", "/v1/revues/anomalies/retirer"),
                                    ("PUT", "/v1/parametres/revue-acces"),
                                    ("PUT", "/v1/parametres/revue-acces/applications/{application_id}"),
@@ -309,7 +310,7 @@ def test_chaque_operation_a_un_libelle():
                                  "pdf_modele.modifier", "pdf_logo_modification.modifier",
                                  "pdf_logo_suppression.supprimer", "charte_depot.deposer",
                                  "charte_archivage.archiver",
-                                 "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier",
+                                 "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",
                                  "stockage_test.tester", "horodatage_test.lancer", "stockage_pj_test.tester", "stockage_sync.lancer",
                                  "stockage_pj_sync.lancer", "emails_reglages.modifier", "emails_test.envoyer",
                                  "emails_cycle.lancer", "import_fichier.importer", "import_annulation.annuler",
@@ -923,3 +924,9 @@ def test_echeance_d_une_creation_reste_ecrite():
     ligne = _par_champ(r.recapitulatif("assets.creer", {"id_externe": "A1", "type": "PC",
                                                         "echeance_renouvellement": "2028-01-01"}))["echeance_renouvellement"]
     assert ligne["valeur"] == "2028-01-01" and "ignoree" not in ligne
+
+
+def test_assistant_sans_acces_aux_machines_virtuelles():
+    # Cadrage VM : l'assistant IA est hors perimetre, y compris quand il agit pour l'informatique.
+    assert r.droits_effectifs("vm_lecture,vm_ecriture,assets_lecture", "informatique", "informatique") == {"assets_lecture"}
+    assert r.droits_outil_effectifs("vm_lecture,vm_ecriture") == {"vm_lecture", "vm_ecriture"}

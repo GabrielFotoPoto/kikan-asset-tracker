@@ -94,6 +94,7 @@ def test_etat_signale_cle_en_clair_oubliee_dans_certs(certs_vides):
 def test_etat_signale_un_certificat_d_une_autre_cle(certs_vides):
     parametres.state()
     autre = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    os.unlink(signing.CERT_PATH)  # un certificat present n'est jamais remplace
     signing._ecrire_certificat_auto_signe(autre)
     etat = parametres.state()
     assert etat["secret"]["etat"] == "present"
