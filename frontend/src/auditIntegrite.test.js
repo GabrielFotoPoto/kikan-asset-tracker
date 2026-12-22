@@ -79,6 +79,12 @@ test("resumeIntegrite : non chaine avant demarrage", () => {
   assert.equal(vue.siemTexte, "");
 });
 
+test("resumeIntegrite : origine absente sans id de ligne", () => {
+  const vue = resumeIntegrite({ statut: "rupture", total: 5, chainees: 0, premiere_rupture_id: null, motif_rupture: "origine_absente" });
+  assert.equal(vue.alerte, true);
+  assert.match(vue.detail, /origine absente/);
+});
+
 test("resumeIntegrite : rupture sur ancre sans id de ligne", () => {
   const vue = resumeIntegrite({
     statut: "rupture",

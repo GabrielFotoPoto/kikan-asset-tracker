@@ -98,6 +98,9 @@ REGLES_LLM = (
     "(`materiel_ids`, `motif`, salarie en depart ; peut cloturer le depart). Ces deux ecritures : informatique seulement, "
     "jeton assistant sous validation humaine ; un jeton outil recoit 403. La signature et la restitution signee se font dans "
     "Kikan, jamais par l'API.",
+    "Machines virtuelles (jeton a portee globale) : `GET /v1/vm` (filtres `source_id`, `disparue`), `GET /v1/vm/sources`, "
+    "`GET /v1/vm/{id}` (droit vm_lecture) ; `PUT /v1/vm/{id}` n'ecrit que `note` (droit vm_ecriture, jeton outil). "
+    "Suppressions a l'ecran seulement.",
     "Acces applicatifs : catalogue `GET /v1/applications` (droit applications_lecture, `id` Kikan de l'application) ; acces "
     "d'un salarie `GET /v1/users/{id_externe}/applications` (lecture tracee) ; accorder, modifier ou enregistrer comme refuse "
     "`POST /v1/users/{id_externe}/applications` (`application_id`, `acces`, `note` = niveau, jamais de mot de passe ; une ligne "

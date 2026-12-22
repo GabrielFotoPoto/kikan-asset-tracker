@@ -19,7 +19,8 @@
 
 Ils tiennent entre les processus et les conteneurs qui partagent la base : un second demandeur n'attend pas (409 a
 l'ecran, trace pour /v1, tour passe au demarrage, 409 situation_modifiee au clic d'une carte /v1 de revue).
-- depot_unique (VERROU_DEPOT) : une seule cle pour les documents et les pieces jointes (filestore.sync_pending depose les deux).
+- depot_unique (VERROU_DEPOT) : une seule cle pour les documents et les pieces jointes (filestore.sync_pending depose les deux) et
+  pour la copie vers le moteur actif (filestore.migrate_to_active).
 - VERROU_SYNCHRO_GLPI : une seule cle pour l'import ET l'export GLPI (ecran et /v1, objets et ExternalLink partages).
 - revue_lancement_unique (VERROU_LANCEMENT_REVUE) : un seul lancement de revue des acces a la fois (ecran et clic /v1).
 - purge du journal d'audit (VERROU_PURGE_AUDIT = 4_100_842, purge.py) : une seule purge manuelle ou planifiee a la fois.
