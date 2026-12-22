@@ -57,6 +57,11 @@ CODES: dict[str, str] = {
     "La qualification et l'instruction sécurité d'un ticket exigent une validation humaine par un compte "
     "informatique (jeton assistant sous délégation)": "droits_insuffisants",
     "Aucun champ à modifier": "aucun_champ_a_modifier",
+    "Aucun suivi de correctif sur ce ticket": "ticket_correctif_absent",
+    "Lien invalide : adresse https sans identifiants ni espace, 500 caractères au plus": "ticket_correctif_lien_invalide",
+    "Non concerné : indiquez le motif dans l'analyse d'applicabilité": "ticket_correctif_motif_requis",
+    "Caractère nul refusé": "caractere_nul_refuse",
+    "Ticket sécurité réservé à l'interface informatique": "ticket_securite_reserve",
     "date_decouverte_violation est obligatoire quand une violation potentielle est cochée": "ticket_violation_date_obligatoire",
 }
 
