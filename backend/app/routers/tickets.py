@@ -941,7 +941,7 @@ def delete_ticket_attachment(
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in svc.STATUTS_FINAUX:
         raise HTTPException(409, "Impossible de supprimer une pièce jointe sur un ticket fermé ou annulé")
-    att = session.get(Attachment, pj_id)
+    att = session.get(Attachment, pj_id, with_for_update=True)   # une reprise du stockage ne change plus sa reference
     if not att or att.entity_type != "ticket" or att.entity_id != ticket.id:
         raise HTTPException(404, "Pièce jointe introuvable")
     att_svc.supprimer_piece_jointe(session, admin, att, ticket.reference)
