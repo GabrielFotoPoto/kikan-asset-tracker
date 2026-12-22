@@ -307,6 +307,15 @@ psql("kikan-dr-db", "insert into revues_acces (titre, statut, cree_le, rapport_r
      "('ZZBK revue', 'cloturee', now(), 'local:2026/2026_01_02_REVUE-ACCES_999.pdf', repeat('0', 64))")
 rc, out = dr_restore(["verify"], TMP / "backups", TMP / "keys", TMP / "out")
 show("un rapport de revue d'acces manquant est detecte", rc != 0 and "PDF manquant (revue " in out, out[-250:])
+# Le certificat, hors de l'archive, porte l'empreinte attendue : seul le controle du chemin peut refuser ces deux references.
+rc, o = sh(["docker", "run", "--rm", "-v", "kikan_dr_archive:/data/archive", "-v", "kikan_dr_certs:/data/certs:ro", "alpine", "sh", "-c",
+            "ln -s ../certs/kikan-cert.pem /data/archive/ZZBK-lien.pdf && sha256sum /data/archive/ZZBK-lien.pdf"])
+sha_cert = o.split()[0] if rc == 0 else ""
+psql("kikan-dr-db", f"update signatures set ged_reference = '/archive/../certs/kikan-cert.pem', empreinte_doc = '{sha_cert}'")
+psql("kikan-dr-db", f"update revues_acces set rapport_ref = 'local:ZZBK-lien.pdf', rapport_empreinte = '{sha_cert}' where titre = 'ZZBK revue'")
+rc, out = dr_restore(["verify"], TMP / "backups", TMP / "keys", TMP / "out")
+show("une reference ou un lien qui sort de l'archive est refuse, sans montrer le chemin", len(sha_cert) == 64 and rc != 0
+     and "hors de l'archive (signature " in out and "hors de l'archive (revue " in out and "kikan-cert" not in out, out[-250:])
 rc, out = dr_restore(["restore", f"/backups/{arch.name}", "--identity", "/keys/identity.txt", "--force"], TMP / "backups", TMP / "keys", TMP / "out")
 show("une restauration repare l'instance", rc == 0 and "Verification reussie" in out, out[-150:])
 
