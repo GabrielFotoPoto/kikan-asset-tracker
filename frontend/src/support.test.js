@@ -27,9 +27,9 @@ import { fileURLToPath } from "node:url";
 import { LANGUE_DEFAUT, definirLangue, t, tn } from "./i18n.js";
 import { statut } from "./statuts.js";
 import {
-  actionsSecurite, descriptionSuspicion, estFinal, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
+  actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estFinal, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
   corpsRechercheTickets, estCampagne, filtresSansResultatPossible, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
-  SUSPICIONS_FILTRE, transitionsTicket, versSaisieLocale,
+  texteEcheanceCorrectif, tonEcheanceCorrectif, SUSPICIONS_FILTRE, transitionsTicket, versSaisieLocale,
 } from "./support.js";
 
 test("transitions de l'informatique : une seule action principale par état, rien sur un ticket clos", () => {
@@ -263,4 +263,21 @@ test("campagne : un ticket qui regroupe plusieurs mails, la precision de Securit
   assert.equal(texteCampagnesSecurite({}), null);
   assert.equal(texteCampagnesSecurite({ securite_campagnes: 1, securite_campagnes_mails: 37 }), "dont 1 campagne de 37 mails");
   assert.equal(texteCampagnesSecurite({ securite_campagnes: 2, securite_campagnes_mails: 52 }), "dont 2 campagnes (52 mails)");
+});
+
+test("correctif : echeance en jours restants, aujourd'hui, depassee et delai applique", () => {
+  assert.equal(texteEcheanceCorrectif(null), null);
+  assert.equal(texteEcheanceCorrectif({ actif: false, jours_restants: 5 }), null);
+  assert.equal(texteEcheanceCorrectif({ actif: true, jours_restants: 10, alerte_avant_jours: 4 }), "10 jours restants");
+  assert.equal(texteEcheanceCorrectif({ actif: true, jours_restants: 1, alerte_avant_jours: 4 }), "1 jour restant");
+  assert.equal(texteEcheanceCorrectif({ actif: true, jours_restants: 0, alerte_avant_jours: 4 }), "Échéance aujourd'hui");
+  assert.equal(texteEcheanceCorrectif({ actif: true, jours_restants: -1, alerte_avant_jours: 4 }), "Dépassé de 1 jour");
+  assert.equal(texteEcheanceCorrectif({ actif: true, jours_restants: -5, alerte_avant_jours: 4 }), "Dépassé de 5 jours");
+  assert.equal(tonEcheanceCorrectif({ actif: true, jours_restants: 10, alerte_avant_jours: 4 }), "info");
+  assert.equal(tonEcheanceCorrectif({ actif: true, jours_restants: 4, alerte_avant_jours: 4 }), "attention");
+  assert.equal(tonEcheanceCorrectif({ actif: true, jours_restants: -1, alerte_avant_jours: 4 }), "danger");
+  assert.equal(delaiAppliqueCorrectif({ importance_choisie: null, delai_court_jours: 14, delai_long_jours: 30 }), 14);
+  assert.equal(delaiAppliqueCorrectif({ importance_choisie: "haute", delai_court_jours: 14, delai_long_jours: 30 }), 14);
+  assert.equal(delaiAppliqueCorrectif({ importance_choisie: "moyenne", delai_court_jours: 14, delai_long_jours: 30 }), 30);
+  assert.equal(delaiAppliqueCorrectif({ importance_choisie: "faible", delai_court_jours: 14, delai_long_jours: 30 }), 30);
 });
