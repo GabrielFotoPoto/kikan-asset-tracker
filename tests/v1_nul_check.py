@@ -36,7 +36,7 @@ from sqlmodel import Session, select  # noqa: E402
 from app.apitoken import DROITS  # noqa: E402
 from app.confirmation_regles import droits_outil_effectifs  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import ApiToken, ApiTokenScope, Entite, ExternalLink, Ticket, TicketComment, User  # noqa: E402
+from app.models import ApiToken, ApiTokenScope, Entite, ExternalLink, Ticket, TicketComment  # noqa: E402
 from app.openapi_v1 import texte_v1  # noqa: E402
 
 BASE = os.environ.get("TEST_BASE_URL", "http://127.0.0.1:8000")
@@ -136,7 +136,6 @@ def nettoyer():
         s.exec(delete(Ticket).where(Ticket.id.in_(tickets)))
         s.exec(delete(ExternalLink).where(ExternalLink.systeme.startswith("zznul")))
         s.exec(delete(ApiTokenScope).where(ApiTokenScope.token_id.in_(jetons)))
-        s.exec(delete(User).where(User.matricule == "ZZNUL-001"))
         s.exec(delete(ApiToken).where(ApiToken.nom.startswith("ZZNUL")))
         s.exec(delete(Entite).where(Entite.code == "ZZNUL"))
         s.commit()
@@ -204,7 +203,11 @@ def essais(admin):
             st = resoudre(prop)
             if st.get("type") == "string" and "enum" not in st and not st.get("format"):
                 cibles.append((url(chemin, params), {**base, champ: "a\x00b"}))
+        # Simulation partout ou la route la propose : le balayage ne doit rien laisser dans la base de test.
+        simulation = any(p["in"] == "query" and p["name"] == "dry_run" for p in params)
         for cible, c in cibles:
+            if simulation:
+                cible += ("&" if "?" in cible else "?") + "dry_run=true"
             total += 1
             s, _ = appel(methode, cible, c, jeton)
             if s >= 500:

@@ -27,11 +27,13 @@ la route :
 Ailleurs, les corps restent traites par les routes, dont certaines retirent deja le caractere (fiches, lots d'import, mails
 entrants). Si un NUL atteint quand meme la base, le pilote le refuse : est_refus_nul permet a main.py de rendre 422, pas 500."""
 import json
+import secrets
 
 from fastapi import HTTPException, Request
 
 REFUS = "Caract\u00e8re NUL refus\u00e9"
-_REMPLACANT = "\ufffd"
+# Tire au demarrage : personne ne peut avoir cree a l'avance un objet portant cet identifiant.
+_REMPLACANT = "\ufffd" + secrets.token_hex(12)
 
 
 def _contient_nul(valeur) -> bool:
@@ -50,8 +52,13 @@ def _contient_nul(valeur) -> bool:
 
 
 async def corps_contient_nul(request: Request) -> bool:
-    """Le corps JSON porte-t-il un NUL ? Rend seulement un drapeau : le refus attend l'authentification."""
-    if "json" not in request.headers.get("content-type", "json"):
+    """Le corps JSON d'une action sur un ticket porte-t-il un NUL ? Rend un drapeau : le refus attend l'authentification.
+
+    Aucun autre corps n'est lu ici (avant authentification) : seules ces routes en ont besoin, et elles le lisent deja."""
+    if request.method not in ("POST", "PUT", "PATCH") or "reference" not in request.path_params:
+        return False
+    media = request.headers.get("content-type", "application/json").split(";")[0].strip().lower()
+    if not (media.startswith("application/") and media.endswith("json")):
         return False
     try:
         return _contient_nul(await request.json())

@@ -43,8 +43,8 @@ def statut(r, corps_nul=False):
     return 200
 
 
-def corps_nul(brut, **kw):
-    return asyncio.run(nul_v1.corps_contient_nul(requete("POST", corps=brut, **kw)))
+def corps_nul(brut, methode="POST", chemin=(("reference", "TCK-1"),), **kw):
+    return asyncio.run(nul_v1.corps_contient_nul(requete(methode, dict(chemin), corps=brut, **kw)))
 
 
 @pytest.mark.parametrize("methode", ["GET", "POST", "PATCH", "DELETE", "PUT"])
@@ -73,7 +73,7 @@ def test_requete_ordinaire_acceptee():
     assert statut(requete(query=b"q=%2500")) == 200
 
 
-@pytest.mark.parametrize("brut", [b'{"a":"x\u0000"}', b'{"a":[{"b":"\u0000"}]}', b'{"x\u0000":1}', b'"\u0000"'])
+@pytest.mark.parametrize("brut", [rb'{"a":"x\u0000"}', rb'{"a":[{"b":"\u0000"}]}', rb'{"x\u0000":1}', rb'"\u0000"'])
 def test_corps_nul_detecte(brut):
     assert corps_nul(brut) is True
     assert statut(requete("POST", {"reference": "TCK-1"}), True) == 422
@@ -89,14 +89,34 @@ def test_refus_du_pilote_reconnu():
     assert not nul_v1.est_refus_nul(ValueError("autre"))
 
 
-@pytest.mark.parametrize("brut", [b'{"a":"\\\\u0000 en texte"}', b"{}", b"", b"pas du json", b'{"a":1,"b":null}'])
+@pytest.mark.parametrize("brut", [rb'{"a":"\\u0000 en texte"}', b"{}", b"", b"pas du json", b'{"a":1,"b":null}'])
 def test_corps_sans_nul(brut):
     assert corps_nul(brut) is False
 
 
 def test_corps_tres_imbrique():
-    assert corps_nul(b'{"a":' + b"[" * 900 + b'"\u0000"' + b"]" * 900 + b"}") is True
+    assert corps_nul(b'{"a":' + b"[" * 900 + rb'"\u0000"' + b"]" * 900 + b"}") is True
+
+
+@pytest.mark.parametrize("type_contenu", [b"Application/JSON", b"application/problem+json; charset=utf-8"])
+def test_type_json_sans_tenir_compte_de_la_casse(type_contenu):
+    assert corps_nul(rb'{"a":"\u0000"}', type_contenu=type_contenu) is True
+
+
+@pytest.mark.parametrize("cas", [{"methode": "GET"}, {"methode": "DELETE"}, {"chemin": ()},
+                                 {"type_contenu": b"multipart/form-data; boundary=json1"}])
+def test_corps_jamais_lu_hors_actions_ticket(cas):
+    async def interdit():
+        raise AssertionError("corps lu")
+    r = requete(cas.get("methode", "POST"), dict(cas.get("chemin", (("reference", "TCK-1"),))),
+                type_contenu=cas.get("type_contenu", b"application/json"))
+    r._receive = interdit
+    assert asyncio.run(nul_v1.corps_contient_nul(r)) is False
+
+
+def test_remplacant_impossible_a_pre_creer():
+    assert len(nul_v1._REMPLACANT) > 16 and len(nul_v1._REMPLACANT) <= 32
 
 
 def test_corps_non_json_non_lu():
-    assert corps_nul(b'{"a":"\u0000"}', type_contenu=b"multipart/form-data; boundary=z") is False
+    assert corps_nul(rb'{"a":"\u0000"}', type_contenu=b"multipart/form-data; boundary=z") is False
