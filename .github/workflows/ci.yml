@@ -265,11 +265,16 @@ jobs:
           path: tests/e2e/sortie/
           retention-days: 7
 
-  # Audit d'accessibilite dans son propre job (environ 13 minutes), sur sa propre pile jetable.
-  accessibilite:
-    name: Accessibilite (axe-core)
+  # Audit d'accessibilite en deux parties paralleles (un ecran sur deux, avec ses deux themes), chacune sur sa pile jetable.
+  # Le verdict est le job « accessibilite » plus bas.
+  accessibilite_parties:
+    name: Accessibilite, partie ${{ matrix.partie }}/2
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        partie: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -279,7 +284,7 @@ jobs:
       - name: Accessibilite (axe-core, critiques et graves bloquantes)
         env:
           KIKAN_A11Y_BLOQUANT: critical,serious
-        run: bash tests/e2e/run_e2e.sh --accessibilite
+        run: bash tests/e2e/run_e2e.sh --accessibilite --partie=${{ matrix.partie }}
       - name: Resume de l'audit d'accessibilite
         if: always()
         run: cat tests/e2e/sortie/accessibilite/resume.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
@@ -287,10 +292,40 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rapport-accessibilite
+          name: rapport-accessibilite-${{ matrix.partie }}
           path: tests/e2e/sortie/accessibilite/
           if-no-files-found: ignore
           retention-days: 14
+
+  # « always() » le fait toujours tourner, car une verification ignoree compterait comme reussie ; vert seulement si les
+  # deux parties le sont et si, reunies, elles couvrent chaque ecran dans chaque theme une fois et une seule.
+  accessibilite:
+    name: Accessibilite (axe-core)
+    needs: accessibilite_parties
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - name: Couverture des deux parties (tests listes par Playwright, sans navigateur)
+        working-directory: tests/e2e
+        run: |
+          npm ci --no-audit --no-fund
+          node verifier_parties.mjs
+      - name: Verdict des deux parties
+        if: always()
+        env:
+          RESULTAT: ${{ needs.accessibilite_parties.result }}
+        run: |
+          echo "Parties de l'audit : $RESULTAT"
+          test "$RESULTAT" = success
 
   backup:
     name: Sauvegarde et restauration de bout en bout
