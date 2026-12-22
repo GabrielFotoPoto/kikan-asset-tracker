@@ -32,7 +32,7 @@ from sqlmodel import Session, select
 
 from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
-               campagnes, echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
+               campagnes, echeance_api, echeance_regles, expediteur_inconnu, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
                plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
 from ..accents import echapper_like, replier, sql_replier
@@ -53,7 +53,7 @@ from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_re
 from .. import comptes_entites_actions, comptes_entites_regles
 from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_service
 from ..lecture_minimisee import voit_service_et_dates
-from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
+from ..models import (MOTIFS_NON_RESTITUTION, ApiTokenScope, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, HorodatageUTC, PosteDemande, Ticket, TicketComment,
                       TicketCorrectif, TicketNature, User, utcnow)
 from ..scope import restreindre_entite
@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.49.0"
+API_V1_VERSION = "1.50.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -1827,12 +1827,16 @@ def _resolve_v1_demandeur(session: Session, auth: ApiAuth, data: TicketPut) -> U
     if provided > 1:
         raise HTTPException(422, "Indiquez un seul identifiant de demandeur (email, matricule ou id_externe)")
     if data.demandeur_email:
-        email = data.demandeur_email.strip().lower()
+        email = expediteur_inconnu.normaliser_adresse(data.demandeur_email)
+        if not expediteur_inconnu.est_cherchable(email):
+            raise HTTPException(422, "Adresse e-mail invalide")
         matches = session.exec(
             auth.scope.users(
                 select(User).where(func.lower(User.email) == email, User.statut == EmployeeStatus.actif)
             )
         ).all()
+        if not matches and data.canal == "email" and expediteur_inconnu.est_une_adresse(email):
+            return None  # absent, inactif ou hors perimetre : meme reponse, rien ne revele lequel
         if len(matches) != 1:
             raise HTTPException(422, "Salarié actif introuvable ou ambigu pour cette adresse e-mail")
         return matches[0]
@@ -1871,6 +1875,13 @@ def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset
             raise HTTPException(422, "Matériel introuvable dans le périmètre")
         return asset
     return None
+
+
+def _entite_unique_du_jeton(session: Session, auth: ApiAuth) -> int | None:
+    """Entite d'un ticket d'expediteur inconnu quand rien ne la designe : celle du jeton s'il n'en declare qu'une (aucun droit
+    de plus, il pouvait la nommer par entite_code) ; sinon aucune, et la creation est refusee hors perimetre (404)."""
+    declarees = session.exec(select(ApiTokenScope.entite_id).where(ApiTokenScope.token_id == auth.token.id)).all()
+    return declarees[0] if len(declarees) == 1 else None
 
 
 @router.get("/tickets/natures", response_model=list[NatureOut], summary="Natures de ticket actives",
@@ -2014,6 +2025,8 @@ def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: U
                         "KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) et par source de jeton (60 par defaut, "
                         "KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE ; canal api : aucun plafond par defaut, "
                         "KIKAN_TICKETS_PLAFOND_API_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. "
+                        "Canal e-mail, demandeur_email sans salarie correspondant : ticket sans demandeur (aucun compte ni accuse), "
+                        "plafonne a part (KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE, 20 par heure, toutes sources). "
                         "Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte. "
                         "suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » "
                         "sans niveau de securite, ni alerte, ni masquage.",
@@ -2123,6 +2136,10 @@ def put_ticket_v1(
             raise HTTPException(404, "Entité introuvable")
         ent_override = ent.id
 
+    inconnu = expediteur_inconnu.normaliser_adresse(data.demandeur_email) if data.demandeur_email and user is None else None
+    if inconnu and ent_override is None and asset is None and not auth.scope.globale:
+        ent_override = _entite_unique_du_jeton(session, auth)
+
     effective_ent = (
         (user.entite_id if user and user.entite_id is not None else None)
         or (asset.entite_id if asset and asset.entite_id is not None else None)
@@ -2139,7 +2156,7 @@ def put_ticket_v1(
         empreinte = campagnes.empreinte_du_mail(
             session, canal=data.canal, signaler_securite=data.signaler_securite, nature_code=data.nature_code,
             criticite=data.criticite, titre=tickets_svc.nettoyer_texte(data.titre, 200, champ="titre"),
-            adresse_demandeur=user.email if user else None, entite_id=effective_ent)
+            adresse_demandeur=user.email if user else inconnu, entite_id=effective_ent, expediteur_inconnu=inconnu is not None)
         if empreinte is not None:
             regroupe = _regrouper_mail_v1(session, auth, data, user, asset, ext_id, empreinte, dry_run)
             if regroupe is not None:
@@ -2150,7 +2167,9 @@ def put_ticket_v1(
             det = detenteur_actuel_actif(session, asset.id)
             hors_aff_crea = bool(det is not None and det != user.id)
         # Apres les controles de perimetre (un 404 ou un 422 reste un 404 ou un 422), apres le regroupement et avant toute ecriture.
-        plafond_tickets.controler(session, auth, data.canal)
+        if inconnu:  # avant le plafond global, comme pour un salarie ; la place est rendue si la creation est refusee ensuite
+            anti_flood.reserver_place_expediteur_inconnu(session, inconnu, auth.actor)
+        plafond_tickets.controler(session, auth, data.canal, inconnu=user is None)
         with session.begin_nested():
             ticket = tickets_svc.creer_ticket(
                 session, None,
@@ -2171,9 +2190,11 @@ def put_ticket_v1(
                 commit=False,
             )
             session.add(ExternalLink(systeme=auth.systeme, objet="ticket", externe_id=ext_id, kikan_id=ticket.id))
+            if inconnu:
+                expediteur_inconnu.noter(session, ticket.id, inconnu)
             session.flush()
             # Relecture apres la numerotation (verrou du compteur annuel) : deux creations simultanees ne depassent pas le plafond.
-            plafond_tickets.controler(session, auth, data.canal, creation_en_cours=True)
+            plafond_tickets.controler(session, auth, data.canal, inconnu=user is None, creation_en_cours=True)
     except plafond_tickets.PlafondCreationsAtteint as refus:
         session.rollback()   # libere les verrous (compteur de tickets, campagne) avant d'ecrire la trace d'audit
         plafond_tickets.tracer(identite, refus)
