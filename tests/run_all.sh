@@ -212,7 +212,7 @@ PYTEST_CMD='mkdir /tmp/ut && cd /tmp/ut && tar -xf - && cd backend && pip instal
 pytest_backend() {
   local img out rc bilan pass fail
   img=$(docker inspect -f '{{.Image}}' "$PFX-api" 2>/dev/null)
-  out=$(tar -cf - backend/pytest.ini backend/requirements-dev.txt backend/tests frontend/src/jetons.js backup/kikan_backup.py | docker run "${PYTEST_DOCKER_OPTS[@]}" "$img" sh -c "$PYTEST_CMD" 2>&1)
+  out=$(tar -cf - backend/pytest.ini backend/requirements-dev.txt backend/tests frontend/src/jetons.js backup/kikan_backup.py tests/audit_deps.py tests/hygiene_check.py | docker run "${PYTEST_DOCKER_OPTS[@]}" "$img" sh -c "$PYTEST_CMD" 2>&1)
   rc=$?
   # Derniere ligne de pytest, par exemple "1 failed, 135 passed in 0.70s"
   bilan=$(printf '%s\n' "$out" | grep -E '(passed|failed|error).* in [0-9.]+s' | tail -1)
