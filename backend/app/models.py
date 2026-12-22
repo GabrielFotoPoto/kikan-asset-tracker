@@ -833,6 +833,11 @@ class TicketCorrectif(SQLModel, table=True):
     analyse: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     contournement: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     correctif_disponible: Optional[bool] = None
+    # Import CERT-FR (0051) : reference, copie datee de l'avis (JSON de texte normalise) et exploitation constatee.
+    reference_certfr: Optional[str] = Field(default=None, max_length=30)
+    avis_copie: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    avis_copie_le: Optional[NaiveDatetime] = None
+    exploitation: Optional[str] = Field(default=None, max_length=16)
 
 
 class CertfrAvisPropose(SQLModel, table=True):

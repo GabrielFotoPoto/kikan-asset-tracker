@@ -300,6 +300,11 @@ Page **Tickets** (section *Support*, réservée au rôle `informatique` ; aucun 
 - **Cycle de vie** : une seule action principale selon l'état (*Prendre en charge*, *Marquer résolu*, *Reprendre en cours*, *Fermer définitivement*), à côté des actions secondaires *Mettre en attente* (le temps d'attente est déduit du MTTR net), *Réouvrir* ou **Annuler le ticket…**, qui demande confirmation (un ticket annulé ne se modifie plus). *Marquer résolu* déclenche la clôture automatique après 7 jours par défaut (réglable, sauf tickets de sécurité).
 - **Échanges et pièces jointes** : choisissez **Réponse publique** (visible par le salarié) ou **Note interne IT** (strictement invisible du salarié) au-dessus du champ, puis **Ctrl Entrée** ou le bouton. Une note interne se reconnaît à son fond **et** à la mention « Note interne IT - invisible du salarié ». Jusqu'à 5 pièces jointes par ticket (PNG, JPEG, WEBP réencodés sans métadonnées EXIF, PDF, TXT, LOG) ; **Supprimer…** passe par la fenêtre de confirmation commune.
 - **Événement et incident de sécurité** : un ticket signalé peut être qualifié en **Incident** ou classé **Sans suite**. Le dossier d'investigation (IT uniquement) suit la sous-catégorie, le confinement, la cause racine, les actions correctives et, en cas de **violation potentielle de données personnelles**, le délai indicatif de **72 h DPO / CNIL (RGPD art. 33)**. Le détail complet est dans [TICKETS.md](TICKETS.md).
+- **Correctif de sécurité** : **Importer un avis CERT-FR** demande une référence ou un lien, montre l'aperçu de l'avis, puis **Créer le ticket**. L'avis reste sur le ticket ; **Actualiser** montre ce qui a changé et ne l'applique qu'après accord. Dans la **Fiche du correctif**, *Exploitation* active fait proposer l'importance « Critique », sans changer votre choix. L'import est désactivé par défaut (*Paramétrage > Support*) : sans lui, le ticket garde la référence et le lien.
+
+  ![Aperçu d'un avis avant la création du ticket](captures/tickets-correctif-apercu.png)
+
+  ![Ticket de correctif avec l'avis importé et la fiche](captures/tickets-correctif-avis.png)
 
 ### 5.9 Portail salarié : Mes tickets et Mon matériel (demandeur)
 

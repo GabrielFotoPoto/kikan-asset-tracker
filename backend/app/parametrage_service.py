@@ -28,7 +28,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, text, update
 from sqlmodel import Session, select
 
-from . import appsettings, attachments as att_svc, tickets as tickets_svc
+from . import appsettings, attachments as att_svc, certfr, tickets as tickets_svc
 from .arrivees import Refus, lever
 from .catalogs import homonyme
 from .models import (Application, Asset, AssetType, Besoin, BesoinCategorie, CoutRemplacement, Entite, Service, Setting,
@@ -407,10 +407,18 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
                                 correctif_delai_court_jours: int | None = None,
                                 correctif_delai_long_jours: int | None = None,
                                 correctif_alerte_avant_jours: int | None = None,
+                                correctif_import_certfr: bool | None = None,
+                                correctif_certfr_hote: str | None = None,
                                 profil: str, portee_globale: bool = True) -> dict:
     lever(refus_admin(profil, portee_globale=portee_globale))
     if cloture_auto_jours is not None and not (0 <= cloture_auto_jours <= tickets_svc.CLOTURE_AUTO_MAX):
         raise Refus(422, f"Délai de clôture auto hors bornes (0 à {tickets_svc.CLOTURE_AUTO_MAX} jours)")
+    hote = None
+    if correctif_certfr_hote is not None:
+        try:
+            hote = certfr.valider_hote_certfr(correctif_certfr_hote)
+        except certfr.HoteCertFrInvalideError as exc:
+            raise Refus(422, tickets_svc.HOTE_CERTFR_REFUSE) from exc
     valides: dict[str, int] = {}
     if delais_cibles_heures is not None:
         for crit in tickets_svc.CRITICITES:
@@ -432,6 +440,8 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         tickets_svc.CORRECTIF_DELAI_COURT_KEY,
         tickets_svc.CORRECTIF_DELAI_LONG_KEY,
         tickets_svc.CORRECTIF_ALERTE_AVANT_KEY,
+        tickets_svc.CORRECTIF_IMPORT_KEY,
+        tickets_svc.CORRECTIF_HOTE_KEY,
     ])
     session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": _VERROU_PARAMETRES_TICKETS})
     session.exec(select(Setting).where(Setting.key.in_(cles)).order_by(Setting.key)
@@ -493,6 +503,10 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
             appsettings.put(session, tickets_svc.CORRECTIF_DELAI_LONG_KEY, str(eff_long))
         if correctif_alerte_avant_jours is not None:
             appsettings.put(session, tickets_svc.CORRECTIF_ALERTE_AVANT_KEY, str(eff_alerte))
+    if correctif_import_certfr is not None:
+        appsettings.put(session, tickets_svc.CORRECTIF_IMPORT_KEY, "1" if correctif_import_certfr else "0")
+    if hote is not None:
+        appsettings.put(session, tickets_svc.CORRECTIF_HOTE_KEY, hote)
     session.flush()
     apres = tickets_svc.charger_parametres(session)
     diffs = [
@@ -500,6 +514,7 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         for cle in (
             "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio",
             "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+            "correctif_import_certfr", "correctif_certfr_hote",
         )
         if avant.get(cle) != apres.get(cle)
     ]

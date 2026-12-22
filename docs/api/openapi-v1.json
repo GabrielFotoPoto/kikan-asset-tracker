@@ -545,6 +545,83 @@
         "title": "ActiviteTicketsOut",
         "type": "object"
       },
+      "ActualisationAvisOut": {
+        "properties": {
+          "applique": {
+            "title": "Applique",
+            "type": "boolean"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/DifferenceAvisOut"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "empreinte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A renvoyer avec appliquer pour ecrire exactement ce qui est montre",
+            "title": "Empreinte"
+          },
+          "erreur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erreur"
+          },
+          "reference_certfr": {
+            "title": "Reference Certfr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference_certfr",
+          "differences",
+          "empreinte",
+          "applique",
+          "erreur"
+        ],
+        "title": "ActualisationAvisOut",
+        "type": "object"
+      },
+      "ActualisationIn": {
+        "additionalProperties": false,
+        "properties": {
+          "appliquer": {
+            "default": false,
+            "description": "Faux : montrer les differences sans rien ecrire",
+            "title": "Appliquer",
+            "type": "boolean"
+          },
+          "empreinte": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Empreinte rendue avec les differences montrees",
+            "title": "Empreinte"
+          }
+        },
+        "title": "ActualisationIn",
+        "type": "object"
+      },
       "AnnulationImportOut": {
         "properties": {
           "a_supprimer": {
@@ -660,6 +737,78 @@
           "anomalies"
         ],
         "title": "AnomaliesOut",
+        "type": "object"
+      },
+      "ApercuAvisOut": {
+        "properties": {
+          "avis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CopieAvisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "erreur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "introuvable, injoignable, redirection_hote, format ou adresse_refusee",
+            "title": "Erreur"
+          },
+          "import_actif": {
+            "title": "Import Actif",
+            "type": "boolean"
+          },
+          "lien": {
+            "title": "Lien",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "avis",
+              "alerte"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "type",
+          "lien",
+          "import_actif",
+          "avis",
+          "erreur"
+        ],
+        "title": "ApercuAvisOut",
+        "type": "object"
+      },
+      "ApercuCorrectifIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reference": {
+            "description": "CERTFR-AAAA-AVI-NNNN, CERTFR-AAAA-ALE-NNN ou lien https de l'avis",
+            "maxLength": 512,
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference"
+        ],
+        "title": "ApercuCorrectifIn",
         "type": "object"
       },
       "ApercuEmailsOut": {
@@ -1845,6 +1994,35 @@
         ],
         "title": "AssetStatus",
         "type": "string"
+      },
+      "AvisEditeurOut": {
+        "properties": {
+          "cliquable": {
+            "description": "Faux pour un lien non https ou trop long : a afficher en texte",
+            "title": "Cliquable",
+            "type": "boolean"
+          },
+          "date_publication": {
+            "title": "Date Publication",
+            "type": "string"
+          },
+          "titre": {
+            "title": "Titre",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "titre",
+          "url",
+          "cliquable",
+          "date_publication"
+        ],
+        "title": "AvisEditeurOut",
+        "type": "object"
       },
       "AvisProposeOut": {
         "properties": {
@@ -3766,6 +3944,110 @@
         "title": "ConservationOut",
         "type": "object"
       },
+      "CopieAvisOut": {
+        "description": "Avis du CERT-FR (Licence ouverte 2.0) : texte externe non fiable, sans le champ content.",
+        "properties": {
+          "avis_editeurs": {
+            "items": {
+              "$ref": "#/components/schemas/AvisEditeurOut"
+            },
+            "title": "Avis Editeurs",
+            "type": "array"
+          },
+          "champs_manquants": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Champs Manquants",
+            "type": "array"
+          },
+          "cves": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cves",
+            "type": "array"
+          },
+          "date_cloture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Cloture"
+          },
+          "date_publication": {
+            "title": "Date Publication",
+            "type": "string"
+          },
+          "date_revision": {
+            "title": "Date Revision",
+            "type": "string"
+          },
+          "liens": {
+            "items": {
+              "$ref": "#/components/schemas/LienAvisOut"
+            },
+            "title": "Liens",
+            "type": "array"
+          },
+          "produits": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Produits",
+            "type": "array"
+          },
+          "resume": {
+            "description": "Peut contenir du HTML ou du Markdown : a afficher en texte brut",
+            "title": "Resume",
+            "type": "string"
+          },
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionAvisOut"
+            },
+            "title": "Revisions",
+            "type": "array"
+          },
+          "risques": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Risques",
+            "type": "array"
+          },
+          "titre": {
+            "title": "Titre",
+            "type": "string"
+          },
+          "url_source": {
+            "description": "Page officielle, sur l'adresse reglee",
+            "title": "Url Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "titre",
+          "resume",
+          "date_publication",
+          "date_revision",
+          "date_cloture",
+          "cves",
+          "produits",
+          "risques",
+          "liens",
+          "avis_editeurs",
+          "revisions",
+          "champs_manquants",
+          "url_source"
+        ],
+        "title": "CopieAvisOut",
+        "type": "object"
+      },
       "CorrectifFicheUpdate": {
         "additionalProperties": false,
         "description": "Modification partielle : un champ absent garde sa valeur, null l'efface. Partage avec PUT /v1/tickets/{reference}/correctif.",
@@ -3818,6 +4100,23 @@
             "description": "Correctif publie par l'editeur ; null = non renseigne",
             "title": "Correctif Disponible"
           },
+          "exploitation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "aucune",
+                  "preuve_concept",
+                  "active"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exploitation de la faille ; active propose l'importance critique, sans la choisir",
+            "title": "Exploitation"
+          },
           "importance_choisie": {
             "anyOf": [
               {
@@ -3863,6 +4162,103 @@
           }
         },
         "title": "CorrectifFicheUpdate",
+        "type": "object"
+      },
+      "CorrectifImportIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reference": {
+            "description": "CERTFR-AAAA-AVI-NNNN, CERTFR-AAAA-ALE-NNN ou lien https de l'avis",
+            "maxLength": 512,
+            "title": "Reference",
+            "type": "string"
+          },
+          "titre": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Titre du ticket ; par defaut celui de l'avis",
+            "title": "Titre"
+          }
+        },
+        "required": [
+          "reference"
+        ],
+        "title": "CorrectifImportIn",
+        "type": "object"
+      },
+      "CorrectifImporteOut": {
+        "properties": {
+          "avis_importe": {
+            "title": "Avis Importe",
+            "type": "boolean"
+          },
+          "erreur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erreur"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "resultat": {
+            "enum": [
+              "cree",
+              "inchange"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "reference",
+          "id_externe",
+          "avis_importe",
+          "erreur"
+        ],
+        "title": "CorrectifImporteOut",
         "type": "object"
       },
       "CorrectionIn": {
@@ -4761,6 +5157,51 @@
           "rows"
         ],
         "title": "DetentionsOut",
+        "type": "object"
+      },
+      "DifferenceAvisOut": {
+        "properties": {
+          "apres": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apres"
+          },
+          "avant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avant"
+          },
+          "champ": {
+            "title": "Champ",
+            "type": "string"
+          }
+        },
+        "required": [
+          "champ",
+          "avant",
+          "apres"
+        ],
+        "title": "DifferenceAvisOut",
         "type": "object"
       },
       "DisparueOut": {
@@ -7127,6 +7568,26 @@
         "title": "ImportVmOut",
         "type": "object"
       },
+      "ImportanceProposeeOut": {
+        "properties": {
+          "raison": {
+            "const": "exploitation_active",
+            "title": "Raison",
+            "type": "string"
+          },
+          "valeur": {
+            "const": "critique",
+            "title": "Valeur",
+            "type": "string"
+          }
+        },
+        "required": [
+          "valeur",
+          "raison"
+        ],
+        "title": "ImportanceProposeeOut",
+        "type": "object"
+      },
       "IntegriteAuditOut": {
         "properties": {
           "ancres_purge": {
@@ -7472,6 +7933,30 @@
           "texte"
         ],
         "title": "LicenceOut",
+        "type": "object"
+      },
+      "LienAvisOut": {
+        "properties": {
+          "cliquable": {
+            "description": "Faux pour un lien non https ou trop long : a afficher en texte",
+            "title": "Cliquable",
+            "type": "boolean"
+          },
+          "titre": {
+            "title": "Titre",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "titre",
+          "url",
+          "cliquable"
+        ],
+        "title": "LienAvisOut",
         "type": "object"
       },
       "LiensOut": {
@@ -9138,6 +9623,10 @@
             "title": "Correctif Alerte Avant Jours",
             "type": "integer"
           },
+          "correctif_certfr_hote": {
+            "title": "Correctif Certfr Hote",
+            "type": "string"
+          },
           "correctif_delai_court_jours": {
             "title": "Correctif Delai Court Jours",
             "type": "integer"
@@ -9145,6 +9634,10 @@
           "correctif_delai_long_jours": {
             "title": "Correctif Delai Long Jours",
             "type": "integer"
+          },
+          "correctif_import_certfr": {
+            "title": "Correctif Import Certfr",
+            "type": "boolean"
           },
           "delais_cibles_heures": {
             "additionalProperties": {
@@ -9178,6 +9671,8 @@
           "correctif_delai_court_jours",
           "correctif_delai_long_jours",
           "correctif_alerte_avant_jours",
+          "correctif_import_certfr",
+          "correctif_certfr_hote",
           "simulation",
           "resultat"
         ],
@@ -9213,6 +9708,19 @@
             ],
             "title": "Correctif Alerte Avant Jours"
           },
+          "correctif_certfr_hote": {
+            "anyOf": [
+              {
+                "maxLength": 253,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nom d'hote public seul ; cert.cyber.gouv.fr par defaut",
+            "title": "Correctif Certfr Hote"
+          },
           "correctif_delai_court_jours": {
             "anyOf": [
               {
@@ -9238,6 +9746,18 @@
               }
             ],
             "title": "Correctif Delai Long Jours"
+          },
+          "correctif_import_certfr": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Appel sortant vers le CERT-FR ; desactive par defaut",
+            "title": "Correctif Import Certfr"
           },
           "delais_cibles_heures": {
             "anyOf": [
@@ -9303,6 +9823,10 @@
             "title": "Correctif Alerte Avant Jours",
             "type": "integer"
           },
+          "correctif_certfr_hote": {
+            "title": "Correctif Certfr Hote",
+            "type": "string"
+          },
           "correctif_delai_court_jours": {
             "title": "Correctif Delai Court Jours",
             "type": "integer"
@@ -9310,6 +9834,10 @@
           "correctif_delai_long_jours": {
             "title": "Correctif Delai Long Jours",
             "type": "integer"
+          },
+          "correctif_import_certfr": {
+            "title": "Correctif Import Certfr",
+            "type": "boolean"
           },
           "delais_cibles_heures": {
             "additionalProperties": {
@@ -9335,6 +9863,8 @@
           "correctif_delai_court_jours",
           "correctif_delai_long_jours",
           "correctif_alerte_avant_jours",
+          "correctif_import_certfr",
+          "correctif_certfr_hote",
           "campagne_fenetre_heures",
           "campagne_seuil"
         ],
@@ -12303,6 +12833,24 @@
         "title": "RetraitOut",
         "type": "object"
       },
+      "RevisionAvisOut": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "description"
+        ],
+        "title": "RevisionAvisOut",
+        "type": "object"
+      },
       "RevueCreationIn": {
         "additionalProperties": false,
         "description": "Perimetre de la revue (vide = tout). Le titre est fixe par Kikan, jamais fourni par l'API.",
@@ -13864,6 +14412,29 @@
             "title": "Applicabilite",
             "type": "string"
           },
+          "avis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CopieAvisOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Copie de l'avis ; null tant qu'il n'a pas ete importe"
+          },
+          "avis_copie_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avis Copie Le"
+          },
           "contournement": {
             "anyOf": [
               {
@@ -13909,6 +14480,22 @@
             "title": "En Attente Correctif",
             "type": "boolean"
           },
+          "exploitation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Valeurs : aucune, preuve_concept, active ; null = non renseignee",
+            "title": "Exploitation"
+          },
+          "import_certfr_actif": {
+            "title": "Import Certfr Actif",
+            "type": "boolean"
+          },
           "importance_choisie": {
             "anyOf": [
               {
@@ -13920,6 +14507,17 @@
             ],
             "description": "Null tant que l'informatique n'a pas choisi l'importance",
             "title": "Importance Choisie"
+          },
+          "importance_proposee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportanceProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Proposition seulement : l'importance choisie reste"
           },
           "jours_restants": {
             "title": "Jours Restants",
@@ -13940,6 +14538,17 @@
           "reference": {
             "title": "Reference",
             "type": "string"
+          },
+          "reference_certfr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Certfr"
           },
           "texte_masque": {
             "description": "Vrai pour un ticket de securite : lien, titre, analyse et contournement masques",
@@ -13974,7 +14583,13 @@
           "analyse",
           "contournement",
           "correctif_disponible",
-          "en_attente_correctif"
+          "en_attente_correctif",
+          "exploitation",
+          "importance_proposee",
+          "reference_certfr",
+          "avis",
+          "avis_copie_le",
+          "import_certfr_actif"
         ],
         "title": "TicketCorrectifFicheOut",
         "type": "object"
@@ -20257,6 +20872,125 @@
         ]
       }
     },
+    "/v1/correctifs/apercu": {
+      "post": {
+        "description": "Import desactive : aucun appel sortant, avis null. Jeton outil seulement.",
+        "operationId": "apercu_correctif_v1_v1_correctifs_apercu_post",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApercuCorrectifIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApercuAvisOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Reference hors format ou autre hote (aucun appel)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop d'appels au CERT-FR",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Voir ce qu'un avis CERT-FR importerait, sans rien ecrire",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "correctifs_lecture"
+      }
+    },
     "/v1/correctifs/avis": {
       "get": {
         "description": "Droit correctifs_lecture. Avis publics du CERT-FR (Licence ouverte 2.0) : aucune portee d'entite et aucun compte dans la reponse. Titre et resume sont du texte non fiable venu de l'exterieur.",
@@ -20402,6 +21136,164 @@
           "api-v1"
         ],
         "x-kikan-droit": "correctifs_lecture"
+      }
+    },
+    "/v1/correctifs/{id_externe}": {
+      "put": {
+        "description": "Ticket de la premiere nature active avec suivi, sans entite : portee globale requise. Avis non lu : ticket cree avec le lien, avis_importe faux. dry_run : controles seuls, aucun appel sortant. Jeton outil seulement.",
+        "operationId": "put_correctif_certfr_v1_v1_correctifs__id_externe__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_externe",
+            "required": true,
+            "schema": {
+              "title": "Id Externe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectifImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectifImporteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Aucune nature active avec suivi"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Reference hors format ou autre hote (aucun appel)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton (Retry-After : une minute) ; canal e-mail : plafond de creations par expediteur atteint (Retry-After : de 1 a 3600 secondes), ou plafond par source de jeton atteint (60 par heure pour email par defaut, reglable ; Retry-After : secondes avant la prochaine place, une heure au plus). Rejouer un id_externe deja cree n'est ni compte ni refuse.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Creer un ticket de correctif depuis un avis CERT-FR (idempotent par id_externe)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "correctifs_ecriture"
       }
     },
     "/v1/emails/apercu": {
@@ -37345,6 +38237,156 @@
           }
         },
         "summary": "Modifier la fiche du correctif d'un ticket en suivi de correctif",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "correctifs_ecriture"
+      }
+    },
+    "/v1/tickets/{reference}/correctif/actualisation": {
+      "post": {
+        "description": "appliquer faux : differences et empreinte, rien d'ecrit. appliquer vrai : ecrit la copie si l'avis est toujours celui de l'empreinte (409 sinon). Les saisies ne sont jamais touchees. Jeton outil seulement.",
+        "operationId": "actualiser_correctif_v1_v1_tickets__reference__correctif_actualisation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reference",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "pattern": "^[^\\x00]*$",
+              "title": "Reference",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActualisationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActualisationAvisOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; ou ticket de securite"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Ticket clos, sans reference CERT-FR, import desactive ou avis change"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop d'appels au CERT-FR",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Relire l'avis d'un ticket de correctif, puis l'appliquer sur accord",
         "tags": [
           "api-v1"
         ],
