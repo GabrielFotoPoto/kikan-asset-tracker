@@ -27,7 +27,7 @@ from datetime import date, timedelta
 from xml.sax.saxutils import escape
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
@@ -97,8 +97,11 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
     scope, entite = restreindre_entite(session, scope, entite_id)
     entites = {e.id: e.nom for e in session.exec(select(Entite)).all()}
     index = _couts(session)
-    actifs = [a for a in session.exec(scope.where(select(Asset), Asset.entite_id)).all()
-              if a.statut in (AssetStatus.stock, AssetStatus.affecte) and a.echeance_renouvellement]   # ni rendu, ni reforme
+    colonnes = select(Asset.id, Asset.identifiant_interne, Asset.type, Asset.marque, Asset.modele, Asset.entite_id,
+                      Asset.echeance_renouvellement)
+    actifs = session.exec(scope.where(colonnes, Asset.entite_id).where(
+        Asset.statut.in_((AssetStatus.stock, AssetStatus.affecte)),   # ni rendu, ni reforme
+        Asset.echeance_renouvellement.is_not(None))).all()
 
     def bloc() -> dict:
         return {"nombre": 0, "centimes": 0, "sans_estimation": 0}
@@ -266,7 +269,7 @@ def previsions(
     resultat = calculer(session, scope, entite_id, du, au)
     jour = jour_local().isoformat()
     if format == "json":
-        return resultat
+        return JSONResponse(resultat)
     if format == "csv":
         contenu, mime = _csv(resultat), "text/csv; charset=utf-8"
     elif format == "xlsx":

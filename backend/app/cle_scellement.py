@@ -121,6 +121,10 @@ def _verifier_certificat(cle, certificat: Path | None) -> None:
         cert = x509.load_pem_x509_certificate(Path(certificat).read_bytes())
     except (OSError, ValueError):
         raise ErreurMigration("certificat illisible") from None
+    verifier_correspondance(cle, cert)
+
+
+def verifier_correspondance(cle, cert: x509.Certificate) -> None:
     cert_publique = cert.public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     if cert_publique != _publique(cle):

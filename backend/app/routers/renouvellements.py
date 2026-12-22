@@ -26,6 +26,7 @@ import re
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session, select
 
@@ -52,7 +53,7 @@ def _situation(echeance: date, today: date) -> str:
     return "ce_mois" if echeance <= fin_du_mois else "a_venir"
 
 
-def _fiche(a: Asset, today: date, entites: dict, detenteurs: dict, reports: dict) -> dict:
+def _fiche(a, today: date, entites: dict, detenteurs: dict, reports: dict) -> dict:
     user = detenteurs.get(a.id)
     dernier = reports.get(a.id)
     return {
@@ -74,7 +75,8 @@ def lister(
     scope: Scope = Depends(scope_dep),
 ):
     """Materiel dont l'echeance est depassee ou tombe dans l'horizon, avec son detenteur et le dernier report."""
-    return lire_renouvellements(session, scope, horizon_mois, entite_id)
+    # JSONResponse : la reponse ne contient que des types JSON, inutile de la reparcourir avec jsonable_encoder.
+    return JSONResponse(lire_renouvellements(session, scope, horizon_mois, entite_id))
 
 
 def lire_renouvellements(session: Session, scope: Scope, horizon_mois: int, entite_id: int | None,
@@ -82,18 +84,21 @@ def lire_renouvellements(session: Session, scope: Scope, horizon_mois: int, enti
     today = jour_local()
     scope, entite = restreindre_entite(session, scope, entite_id)
     limite = ajouter_mois(today, horizon_mois) if horizon_mois else today - timedelta(days=1)
-    actifs = [a for a in session.exec(scope.where(select(Asset), Asset.entite_id)
-                                       .where(Asset.echeance_renouvellement.is_not(None))).all()
-              if a.statut in A_RENOUVELER and a.echeance_renouvellement <= limite]
+    # Colonnes utiles seulement : charger les objets complets du parc coute bien plus que la requete elle-meme.
+    colonnes = select(Asset.id, Asset.identifiant_interne, Asset.type, Asset.marque, Asset.modele, Asset.numero_serie,
+                      Asset.statut, Asset.entite_id, Asset.echeance_renouvellement)
+    actifs = session.exec(scope.where(colonnes, Asset.entite_id)
+                          .where(Asset.statut.in_(A_RENOUVELER), Asset.echeance_renouvellement <= limite)).all()
     ids = [a.id for a in actifs]
     entites = {e.id: e.nom for e in session.exec(select(Entite)).all()}
-    detenteurs: dict[int, User] = {}
+    detenteurs: dict = {}
     if ids and avec_historique:
-        for asset_id, user_id in session.exec(
-                select(AssignmentAsset.asset_id, Assignment.user_id)
+        for ligne in session.exec(
+                select(AssignmentAsset.asset_id, User.id, User.nom, User.prenom)
                 .join(Assignment, Assignment.id == AssignmentAsset.assignment_id)
+                .join(User, User.id == Assignment.user_id)
                 .where(AssignmentAsset.asset_id.in_(ids), Assignment.statut == "en_cours", AssignmentAsset.date_retour.is_(None))):
-            detenteurs[asset_id] = session.get(User, user_id)
+            detenteurs[ligne.asset_id] = ligne
     reports: dict[int, EcheanceReport] = {}
     if ids and avec_historique:
         for r in session.exec(select(EcheanceReport).where(EcheanceReport.asset_id.in_(ids)).order_by(EcheanceReport.id)):
