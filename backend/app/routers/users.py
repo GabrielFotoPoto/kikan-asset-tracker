@@ -23,7 +23,7 @@ from sqlmodel import Session, select
 
 from ..audit import audit
 from ..auth import get_current_account, require_roles, writer_guard
-from .. import integration, postes
+from .. import integration, ordre_verrous, postes
 from ..catalogs import canonical_service
 from ..db import get_session
 from ..derniere_activite import avec_derniere_activite
@@ -41,7 +41,7 @@ from ..models import (
 )
 from ..scope import Scope, require_in_scope, scope_dep, visible_user
 from ..rules import audit_change, changed_fields, count, refuse_delete, taken
-from ..vue_salarie import ROLES_DERNIERE_ACTIVITE, UserListeLu, UserLu, salarie_lu, salaries_listes
+from ..vue_salarie import ROLES_DERNIERE_ACTIVITE, UserListeLu, UserLu, colonnes_liste_salarie, salarie_lu, salaries_listes
 
 class UserSaisie(UserBase):
     """Fiche saisie dans l'interface : champs du salarie et poste (code de la liste fermee, facultatif)."""
@@ -76,15 +76,15 @@ def list_users(
     Champs renvoyes selon le role : voir app/vue_salarie.py."""
     if q is not None:
         raise HTTPException(400, "La recherche de salariés se fait dans le navigateur : le terme ne doit pas figurer dans l'adresse")
-    stmt = scope.users(select(User))
+    stmt = scope.users(select(*[getattr(User, c) for c in colonnes_liste_salarie(account.role)]))
     if entite_id is not None:
         stmt = stmt.where(User.entite_id == entite_id)
     if statut is not None:
         stmt = stmt.where(User.statut == statut)
     if account.role in ROLES_DERNIERE_ACTIVITE:
-        rows = session.exec(avec_derniere_activite(stmt)).all()
-        dates = {u.id: jour_local(dernier) for u, dernier in rows if dernier is not None}
-        return salaries_listes([u for u, _ in rows], account, dates)
+        lignes = session.exec(avec_derniere_activite(stmt)).all()
+        dates = {x.id: jour_local(x.dernier_evenement) for x in lignes if x.dernier_evenement is not None}
+        return salaries_listes(lignes, account, dates)
     return salaries_listes(session.exec(stmt.order_by(User.id)).all(), account)
 
 
@@ -134,7 +134,7 @@ def get_user(user_id: int, session: Session = Depends(get_session), scope: Scope
 def _garder_les_champs_absents(data: UserSaisie, actuel: User) -> None:
     """Un champ absent de la requete garde sa valeur en base ; un null explicite (`"email": null`) l'efface.
 
-    GET /users ne renvoie plus l'e-mail ni l'acronyme aux roles autres qu'informatique : un client qui renverrait une ligne
+    GET /users ne renvoie ni l'e-mail ni l'acronyme : un client qui renverrait une ligne
     de cette liste telle quelle ne doit pas effacer ces champs en silence. La protection est cote serveur, pas seulement
     dans le formulaire de l'interface."""
     for champ in UserSaisie.model_fields:
@@ -218,6 +218,7 @@ def delete_users_batch(
     # puis l'usage est relu avant de supprimer. Pas de verrou en simulation : l'apercu ne bloque personne.
     stmt = select(User).where(User.id.in_(ids)).order_by(User.id)
     if not data.simulation:
+        ordre_verrous.verrouiller_salaries_et_comptes(session, ids)   # comptes avant les confirmations videes avec les tickets
         stmt = stmt.with_for_update()
     locked = {u.id: u for u in session.exec(stmt).all()}
     for user_id in ids:
@@ -243,6 +244,7 @@ def delete_users_batch(
     if not data.simulation:
         from .. import purge as purge_svc
         nb_tkt = 0
+        ordre_verrous.verrouiller_tickets_salaries(session, supprimes_ids)
         for obj in supprimables:
             nb_tkt += supprimer_salarie_dans_transaction(session, obj)
         session.commit()
@@ -260,6 +262,7 @@ def delete_users_batch(
 
 @router.delete("/{user_id}", status_code=204, dependencies=[Depends(require_roles("informatique"))])
 def delete_user(user_id: int, session: Session = Depends(get_session)):
+    ordre_verrous.verrouiller_salaries_et_comptes(session, [user_id])   # comptes avant les confirmations videes avec les tickets
     obj = session.exec(select(User).where(User.id == user_id).with_for_update()).first()
     if not obj:
         raise HTTPException(404, "Utilisateur introuvable")

@@ -654,27 +654,27 @@ def test_trou_lecture_limite_5_affiches_et_expiration_7_jours():
 
 def test_trou_lecture_changement_annee_reprend_a_1():
     jour = date(2027, 1, 2)
-    # Sans saut : 2026-AVI-1746 -> 2027-AVI-001
+    # Sans saut : 2026-AVI-1746 -> 2027-AVI-0001
     etat_ok = certfr_veille.calculer_trou_lecture(
         "avis",
-        [_entree_fictive("CERTFR-2026-AVI-1746", date(2026, 12, 31)), _entree_fictive("CERTFR-2027-AVI-001", jour)],
+        [_entree_fictive("CERTFR-2026-AVI-1746", date(2026, 12, 31)), _entree_fictive("CERTFR-2027-AVI-0001", jour)],
         plus_haute_precedente="CERTFR-2026-AVI-1746",
         aujourd_hui=jour,
     )
-    assert etat_ok.plus_haute_reference == "CERTFR-2027-AVI-001"
+    assert etat_ok.plus_haute_reference == "CERTFR-2027-AVI-0001"
     assert etat_ok.nombre_non_lus == 0
 
-    # Avec saut fin 2026 et debut 2027 : 1745 et 2027-AVI-001 manquent
+    # Avec saut fin 2026 et debut 2027 : 1745 et 2027-AVI-0001 manquent
     etat_trou = certfr_veille.calculer_trou_lecture(
         "avis",
-        [_entree_fictive("CERTFR-2026-AVI-1746", date(2026, 12, 31)), _entree_fictive("CERTFR-2027-AVI-002", jour)],
+        [_entree_fictive("CERTFR-2026-AVI-1746", date(2026, 12, 31)), _entree_fictive("CERTFR-2027-AVI-0002", jour)],
         plus_haute_precedente="CERTFR-2026-AVI-1744",
         aujourd_hui=jour,
     )
-    assert etat_trou.plus_haute_reference == "CERTFR-2027-AVI-002"
+    assert etat_trou.plus_haute_reference == "CERTFR-2027-AVI-0002"
     assert [t.reference for t in etat_trou.trous] == [
         "CERTFR-2026-AVI-1745",
-        "CERTFR-2027-AVI-001",
+        "CERTFR-2027-AVI-0001",
     ]
 
 
@@ -697,7 +697,7 @@ def test_dates_futures_et_annee_future_exclues_puis_reprises():
         _entree_fictive("CERTFR-2026-AVI-9001", date(2026, 12, 22)),
         _entree_fictive("CERTFR-2026-AVI-9002", date(2026, 12, 23)),  # J+1 : future (aucune tolerance)
         _entree_fictive("CERTFR-2026-AVI-9005", date(2026, 12, 24)),  # J+2 : future
-        _entree_fictive("CERTFR-2027-AVI-001", date(2026, 12, 22)),   # annee future malgre date normale
+        _entree_fictive("CERTFR-2027-AVI-0001", date(2026, 12, 22)),   # annee future malgre date normale
     ]
 
     # Selection le 22/12 : 9002, 9005 et 2027-001 exclues
@@ -759,7 +759,7 @@ def test_dates_futures_et_annee_future_exclues_puis_reprises():
     assert etat_j2.plus_haute_reference == "CERTFR-2026-AVI-9005"
     assert [t.reference for t in etat_j2.trous] == ["CERTFR-2026-AVI-9003", "CERTFR-2026-AVI-9004"]
 
-    # Reprise au 01/01/2027 : 2027-AVI-001 devient eligible (annee 2027 <= 2027)
+    # Reprise au 01/01/2027 : 2027-AVI-0001 devient eligible (annee 2027 <= 2027)
     connues_j2 = connues_j1 | {e.reference for e in retenues_j2}
     retenues_2027 = certfr_veille.selectionner_nouvelles_entrees(
         entrees,
@@ -767,7 +767,7 @@ def test_dates_futures_et_annee_future_exclues_puis_reprises():
         aujourd_hui=date(2027, 1, 1),
         references_connues=connues_j2,
     )
-    assert [e.reference for e in retenues_2027] == ["CERTFR-2027-AVI-001"]
+    assert [e.reference for e in retenues_2027] == ["CERTFR-2027-AVI-0001"]
 
     etat_2027 = certfr_veille.calculer_trou_lecture(
         "avis",
@@ -776,7 +776,7 @@ def test_dates_futures_et_annee_future_exclues_puis_reprises():
         trous_precedents=etat_j2.trous,
         aujourd_hui=date(2027, 1, 1),
     )
-    assert etat_2027.plus_haute_reference == "CERTFR-2027-AVI-001"
+    assert etat_2027.plus_haute_reference == "CERTFR-2027-AVI-0001"
 
 
 def test_durees_constantes_sans_parametres_optionnels():

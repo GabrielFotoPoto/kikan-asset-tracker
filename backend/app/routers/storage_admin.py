@@ -17,7 +17,7 @@
 
 """Supervision du stockage des PDF scelles (role informatique)."""
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import case, literal
+from sqlalchemy import case, literal, union_all
 from sqlmodel import Session, func, select
 
 from .. import attachments as att_svc, filestore as storage
@@ -25,7 +25,7 @@ from ..audit import audit
 from ..auth import require_roles
 from ..db import get_session
 from ..depot_verrou import DEPOT_EN_COURS, depot_unique
-from ..models import Account, Attachment, Signature
+from ..models import Account, Attachment
 
 router = APIRouter(
     prefix="/storage", tags=["storage"],
@@ -69,9 +69,10 @@ def _cle_valide_sql(key_expr, dialect_name: str):
     )
 
 
-def _compter_signatures(session: Session, local_prefix: str, dialect_name: str) -> tuple[dict[str, int], int, int]:
-    sig_ref = Signature.ged_reference
-    raw_backend, key_expr = _backend_et_cle(sig_ref, local_prefix)
+def _compter_documents_scelles(session: Session, local_prefix: str, dialect_name: str) -> tuple[dict[str, int], int, int]:
+    references = union_all(*(select(ref.label("ref")).where(ref.is_not(None), ref != "")
+                             for ref, _, _ in storage.documents_scelles())).subquery()
+    raw_backend, key_expr = _backend_et_cle(references.c.ref, local_prefix)
     backend_valide = case((raw_backend.is_not(None) & _cle_valide_sql(key_expr, dialect_name), raw_backend), else_=None)
 
     if storage.ACTIVE != "local" and storage.ACTIVE in storage.BACKENDS:
@@ -83,9 +84,7 @@ def _compter_signatures(session: Session, local_prefix: str, dialect_name: str) 
     else:
         pending_expr = literal(0)
 
-    sub = (select(backend_valide.label("backend"), pending_expr.label("pend"))
-           .where(sig_ref.is_not(None), sig_ref != "")
-           .subquery())
+    sub = select(backend_valide.label("backend"), pending_expr.label("pend")).subquery()
     rows = session.exec(
         select(sub.c.backend, func.count(), func.coalesce(func.sum(sub.c.pend), 0)).group_by(sub.c.backend)
     ).all()
@@ -134,7 +133,7 @@ def status(session: Session = Depends(get_session)):
     local_prefix = storage.LOCAL_ROOT.rstrip("/") + "/"
     bind = session.get_bind()
     dialect_name = bind.dialect.name if bind is not None else ""
-    per_backend, pending, unreadable = _compter_signatures(session, local_prefix, dialect_name)
+    per_backend, pending, unreadable = _compter_documents_scelles(session, local_prefix, dialect_name)
     pj_active = storage.attachments_active_name()
     pj_per_backend, pj_total, pj_pending, volume_octets = _compter_pieces_jointes(session, local_prefix, dialect_name, pj_active)
     return {
@@ -168,9 +167,10 @@ def test_connection():
 def migrate(dry_run: bool = True, session: Session = Depends(get_session),
             admin: Account = Depends(require_roles("informatique"))):
     """Copie vers le moteur actif les documents rangés sur un autre moteur distant (simulation par defaut, aucune suppression)."""
-    result = storage.migrate_to_active(session, dry_run=dry_run)
-    if not dry_run:
-        audit(admin.username, "stockage_copie", detail=f"{result['copies']} copie(s), {result['echecs']} echec(s)")
+    if dry_run:
+        return storage.migrate_to_active(session)
+    result = _depot_seul(lambda s: storage.migrate_to_active(s, dry_run=False), session)
+    audit(admin.username, "stockage_copie", detail=f"{result['copies']} copie(s), {result['echecs']} echec(s)")
     return result
 
 

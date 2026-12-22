@@ -71,7 +71,7 @@ try:
         purge.regler_planification(s, True)
         s.commit()
         for i in range(8):
-            audit_chaine.ecrire_entree(s, "admin", f"evt_{i + 1}", ts=vieux + timedelta(seconds=i))
+            audit_chaine.ecrire_entree(s, "admin", f"evt_{i + 1}", ts=vieux + timedelta(seconds=i), activation=i == 0)
         s.commit()
         etat_avant = purge.etat_purge_audit(s, now=due)
         show("etat : prochaine execution aujourd'hui 03:00 locale tant que le marqueur du jour est absent",

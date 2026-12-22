@@ -76,6 +76,7 @@ export default {
   "comptes.fiche.action_modifier": "Modifier la fiche",
   "comptes.fiche.champ_matricule": "Matricule",
   "comptes.fiche.champ_acronyme": "Acronyme",
+  "comptes.fiche.contact_indisponible": "E-mail et acronyme non chargés.",
   "comptes.fiche.champ_email": "E-mail",
   "comptes.fiche.champ_entite": "Filiale / entité",
   "comptes.fiche.champ_service": "Service",
