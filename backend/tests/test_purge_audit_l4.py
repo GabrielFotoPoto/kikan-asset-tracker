@@ -38,6 +38,8 @@ from app.db import get_session
 from app.models import AuditAncre, AuditLog, Setting
 from app.routers import api_v1, rgpd as rgpd_router
 
+pytestmark = pytest.mark.usefixtures("origine_implicite")
+
 
 def _moteur():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -230,6 +232,7 @@ def test_etat_refus_manuel_retention_illimitee_et_suspension(monkeypatch):
         s.add(AuditLog(ts=vieux, actor="zz_actor", action="ancienne_sans_rang"))
         s.add(AuditLog(ts=maintenant - timedelta(days=1), actor="zz_actor", action="recente_sans_rang"))
         s.commit()
+        audit_chaine.ecrire_entree(s, "admin", "origine")
         res = purge.lancer_purge_audit(s, "admin_zz", now_utc=maintenant)
         assert res["purge_chaine_suspendue"] is True
         etat = purge.etat_purge_audit(s, now=maintenant)

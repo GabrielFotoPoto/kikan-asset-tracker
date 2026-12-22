@@ -192,6 +192,7 @@ export default function Rgpd() {
   const libelleMotifPurge = (motif) => ({
     garde_syslog: t("exploitation.rgpd.purge_motif_garde_syslog"),
     ligne_sans_rang: t("exploitation.rgpd.purge_motif_ligne_sans_rang"),
+    origine_absente: t("exploitation.rgpd.purge_motif_origine_absente"),
     retention_illimitee: t("exploitation.rgpd.purge_motif_retention_illimitee"),
     refusee: t("exploitation.rgpd.purge_motif_refusee"),
   }[motif] || t("exploitation.rgpd.purge_motif_refusee"));

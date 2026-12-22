@@ -18,9 +18,9 @@
 """Environnement Alembic : modele = SQLModel.metadata, URL = DATABASE_URL."""
 from alembic import context
 from sqlalchemy import engine_from_config, pool
-from sqlmodel import SQLModel
+from sqlmodel import Session, SQLModel
 
-from app import models  # noqa: F401  (enregistre les tables dans SQLModel.metadata)
+from app import audit_chaine, models  # noqa: F401  (models enregistre les tables dans SQLModel.metadata)
 from app.config import settings
 
 config = context.config
@@ -40,6 +40,13 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def activer_chaine_audit(*, ctx, step, **_) -> None:
+    """Origine signee du journal, dans la transaction qui cree les colonnes de chainage : elle ne peut pas manquer ensuite."""
+    if step.is_upgrade and not step.is_stamp and step.up_revision_id == "0040":
+        with Session(ctx.connection) as session:
+            audit_chaine.activer_chaine(session)
+
+
 def run_migrations_online() -> None:
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
@@ -47,7 +54,8 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
+        context.configure(connection=connection, target_metadata=target_metadata, compare_type=True,
+                          on_version_apply=activer_chaine_audit)
         with context.begin_transaction():
             context.run_migrations()
 
