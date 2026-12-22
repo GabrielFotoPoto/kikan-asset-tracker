@@ -401,7 +401,7 @@ La page **Machines virtuelles** (menu Parc) liste les machines par source, avec 
 
 Pour essayer sans donnée réelle : `python backend/tests/export_vmware_fictif.py essai.xlsx 200` fabrique un export entièrement fictif.
 
-Les machines disparues sont effacées après 12 mois, durée réglable sous le tableau des sources.
+Les machines disparues sont effacées après 12 mois, durée réglable à l'écran **RGPD** avec les autres durées ; la page l'affiche sous le tableau des sources.
 
 ![Aperçu d'un import](captures/machines-virtuelles-import.png)
 
@@ -510,7 +510,7 @@ développement » : le numéro n'est renseigné que sur les images publiées. Ut
 | **Paramétrage** | présenté en **réglages** : la liste des sections à gauche (au-dessus sur téléphone), le contenu de la section choisie à droite, par groupes ; l'adresse garde la section ouverte (`?onglet=`). Renommer un élément, modifier un poste ou traiter une demande de poste se font dans une **feuille** ; les fusions, envois immédiats, imports GLPI, révocations de jeton et la désactivation du SSO demandent confirmation. Sections : types et services, **postes** (liste fermée, section 7.5), catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **revue des accès** (période de la revue périodique), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
 | **Comptes** | **Nouveau compte…** ouvre une feuille : identifiant, nom, e-mail, rôle et **périmètre** (RH, lecture). Le mot de passe provisoire s'affiche ensuite **une seule fois**, dans une feuille que seul **J'ai noté le mot de passe** ferme (Échap ne la ferme pas). Un clic ou **Entrée** sur une ligne ouvre l'**inspecteur** du compte : détail, interrupteur **Compte de secours**, **Modifier…**, **Réinitialiser le mot de passe…**, **Lier à Microsoft 365…**, **Délier de Microsoft 365…**, **Désactiver…** (chacune de ces actions demande confirmation) ou **Réactiver**. Les comptes portail `demandeur` locaux se créent depuis la page **Utilisateurs** (unitaire ou en lot) |
 | **Stockage et sauvegarde** | une page, deux vues (bascule en haut de page, l'adresse garde la vue ouverte) : *Stockage* - où sont rangés les PDF scellés (et profil dédié aux pièces jointes des tickets), test de connexion (résultat écrit **OK** ou **Échec**), copie vers un nouveau moteur (**Copier maintenant…**, après confirmation) ; *Sauvegarde* - état de la dernière sauvegarde chiffrée (badge **À jour** ou **À vérifier**) et l'alerte du tableau de bord |
-| **RGPD** | durées de conservation (salariés sortis, tickets clos, violations de données, statistiques tickets) et **purge** (section 7.1) |
+| **RGPD** | durées de conservation (salariés sortis, tickets clos, violations de données, statistiques tickets, machines virtuelles disparues) et **purge** (section 7.1) |
 
 ![Import : imports réalisés et annulation](captures/import-annulation.png)
 

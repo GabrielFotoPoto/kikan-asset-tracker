@@ -305,7 +305,6 @@ export default {
   "erreurs.code.vm_introuvable": "Machine virtuelle introuvable",
   "erreurs.code.vm_source_introuvable": "Source de machines virtuelles introuvable",
   "erreurs.code.vm_presente_non_supprimable": "Seule une machine virtuelle disparue peut être supprimée",
-  "erreurs.code.vm_retention_baisse": "Une baisse de la conservation des machines disparues se fait à l'écran",
   "erreurs.code.vm_import_xlsx_attendu": "L'import de machines virtuelles attend un classeur Excel (.xlsx).",
   "erreurs.code.vm_import_colonne_nom": "Colonne « VM » introuvable : déposez un export VMware (onglet vInfo).",
   "erreurs.code.vm_import_onglet_vinfo": "Onglet « vInfo » introuvable, et pas de colonne « VM » dans le premier onglet : déposez un export VMware.",

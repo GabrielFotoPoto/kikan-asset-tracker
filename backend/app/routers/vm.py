@@ -51,13 +51,6 @@ def lire_reglages_vm(account: Account = Depends(INFORMATIQUE), session: Session 
     return {"mois": vm_service.retention_mois(session)}
 
 
-@router.put("/reglages", response_model=vm_service.RetentionVmOut)
-def regler_vm(data: vm_service.RetentionVmIn, account: Account = Depends(INFORMATIQUE),
-              session: Session = Depends(get_session)):
-    vm_service.regler_retention(session, data.mois, account.username)
-    return {"mois": data.mois}
-
-
 def demande_import(source_id: int | None = Form(None, ge=1, le=2_147_483_647),
                    source_nom: str | None = Form(None, max_length=120), complet: bool = Form(True),
                    confirmer_disparitions: bool = Form(False), decisions: str | None = Form(None, max_length=1_000_000),

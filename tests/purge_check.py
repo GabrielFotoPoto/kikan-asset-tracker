@@ -122,10 +122,13 @@ s, r = j("GET", "/rgpd/retention")
 show("valeurs par defaut : 12 mois, 30 jours de grace, 24 mois tickets clos, 60 mois violations, 60 mois stats, 0 mois audit",
      s == 200 and r == {"mois": 12, "delai_grace_jours": 30, "retention_tickets_clos_mois": 24,
                         "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
-                        "retention_audit_mois": 0, "purge_audit_planifiee": False}, r)
+                        "retention_audit_mois": 0, "purge_audit_planifiee": False,
+                        "retention_vm_disparues_mois": 12}, r)
 for body, name in (({"mois": -1}, "duree negative"), ({"mois": 241}, "duree trop longue"),
                    ({"mois": 12, "delai_grace_jours": 366}, "delai de grace trop long"), ({"mois": 12, "delai_grace_jours": -1}, "delai negatif"),
                    ({"mois": 12, "retention_tickets_clos_mois": 36, "retention_stats_tickets_mois": 24}, "stats inferieur a tickets clos"),
+                   ({"mois": 12, "retention_vm_disparues_mois": 0}, "conservation VM nulle"),
+                   ({"mois": 12, "retention_vm_disparues_mois": 121}, "conservation VM trop longue"),
                    ({"mois": 12, "retention_audit_mois": -1}, "audit negatif"),
                    ({"mois": 12, "retention_audit_mois": 1}, "audit 1 mois (< 6)"),
                    ({"mois": 12, "retention_audit_mois": 5}, "audit 5 mois (< 6)"),
@@ -136,12 +139,14 @@ s, r = j("PUT", "/rgpd/retention", {"mois": 18, "delai_grace_jours": 7})
 show("duree et delai de grace modifiables",
      s == 200 and r == {"mois": 18, "delai_grace_jours": 7, "retention_tickets_clos_mois": 24,
                         "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
-                        "retention_audit_mois": 0, "purge_audit_planifiee": False}, r)
+                        "retention_audit_mois": 0, "purge_audit_planifiee": False,
+                        "retention_vm_disparues_mois": 12}, r)
 s, r = j("PUT", "/rgpd/retention", {"mois": 36})
 show("le delai de grace est conserve si on ne l'envoie pas",
      r == {"mois": 36, "delai_grace_jours": 7, "retention_tickets_clos_mois": 24,
            "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
-           "retention_audit_mois": 0, "purge_audit_planifiee": False}, r)
+           "retention_audit_mois": 0, "purge_audit_planifiee": False,
+                        "retention_vm_disparues_mois": 12}, r)
 s, r = j("PUT", "/rgpd/retention", {"mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": True})
 show("purge planifiee activable par l'informatique", s == 200 and r.get("purge_audit_planifiee") is True, r)
 s, r = j("PUT", "/rgpd/retention", {"mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": False})

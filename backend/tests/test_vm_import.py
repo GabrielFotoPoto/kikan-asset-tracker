@@ -27,7 +27,11 @@ import export_vmware_fictif
 import pytest
 from fastapi import HTTPException
 
-from app import vm_import
+from pydantic import ValidationError
+
+from app import revues_rgpd_actions_regles as rgpd_regles
+from app import vm_import, vm_service
+from app.routers import rgpd
 
 ENTETES = ["VM", "Powerstate", "Template", "CPUs", "Memory", "Host", "Cluster",
            "OS according to the configuration file", "OS according to the VMware Tools",
@@ -289,3 +293,17 @@ def test_colonnes_facultatives_absentes_sont_nommees():
     entetes = [e for e in export_vmware_fictif.ENTETES if e not in absentes]
     assert vm_import.lire(export_vmware_fictif.export(3, entetes)).absentes == [
         "CPUs", "Cluster", "OS according to the configuration file", "OS according to the VMware Tools", "VM UUID"]
+
+
+def test_conservation_des_disparues_reglee_avec_les_durees_rgpd():
+    """Meme ecran, memes bornes et meme refus de baisse par /v1 que les autres durees."""
+    assert rgpd.RetentionSetting(mois=12, retention_vm_disparues_mois=120).retention_vm_disparues_mois == 120
+    for hors_bornes in (0, 121):
+        with pytest.raises(ValidationError):
+            rgpd.RetentionSetting(mois=12, retention_vm_disparues_mois=hors_bornes)
+    assert vm_service.RETENTION_KEY in rgpd_regles.CLES_CONSERVATION
+    actuelles = {c: 12 for c in rgpd_regles.CHAMPS_CONSERVATION}
+    nouvelles, modifies = rgpd_regles.conservation_demandee(actuelles, {"retention_vm_disparues_mois": 24})
+    assert modifies == ["retention_vm_disparues_mois"] and nouvelles["retention_vm_disparues_mois"] == 24
+    with pytest.raises(ValueError):
+        rgpd_regles.conservation_demandee(actuelles, {"retention_vm_disparues_mois": 6})

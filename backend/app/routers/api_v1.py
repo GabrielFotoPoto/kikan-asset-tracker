@@ -4982,6 +4982,7 @@ class ConservationIn(BaseModel):
     retention_tickets_clos_mois: int | None = Field(default=None, ge=0)
     retention_violations_mois: int | None = Field(default=None, ge=0)
     retention_stats_tickets_mois: int | None = Field(default=None, ge=0)
+    retention_vm_disparues_mois: int | None = Field(default=None, ge=0)
     retention_audit_mois: int | None = Field(
         default=None, ge=0,
         description=(
@@ -5577,23 +5578,6 @@ def get_reglages_vm_v1(auth: ApiAuth = Depends(api_auth), session: Session = Dep
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
     return {"mois": vm_service.retention_mois(session)}
-
-
-@router.put("/vm/reglages", response_model=vm_service.RetentionVmEcritureOut,
-            summary="Allonger la conservation des machines virtuelles disparues",
-            description=("Jeton outil a portee globale. Allongement seulement : une baisse rendrait des machines purgeables "
-                         "plus tot et se fait a l'ecran (422). ?dry_run=true simule sans ecrire."),
-            responses=_erreurs({403: ECRITURE_REFUSEE, 422: "Baisse de la duree ou valeur hors bornes"}),
-            openapi_extra=_droit("vm_ecriture"))
-def regler_vm_v1(request: Request, data: vm_service.RetentionVmIn, dry_run: bool = False,
-                 auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
-    auth.need("vm_ecriture")
-    _exiger_portee_globale(auth)
-    if data.mois < vm_service.retention_mois(session):
-        raise HTTPException(422, vm_service.BAISSE_A_L_ECRAN)
-    if not dry_run:
-        vm_service.regler_retention(session, data.mois, auth.actor, ip=client_ip(request))
-    return {"mois": data.mois, "simulation": dry_run}
 
 
 class ImportVmIn(vm_import.Demande):

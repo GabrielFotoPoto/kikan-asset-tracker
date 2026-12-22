@@ -17,6 +17,7 @@ l'informatique** (page *RGPD*), jamais automatiquement ; un **rappel par e-mail*
 | Conservation des violations de données | 60 mois | 12 à 120 mois | durée propre aux dossiers d'incident avec violation potentielle (art. 33.5, à définir par votre organisation et son DPO) |
 | Conservation des statistiques de tickets | 60 mois | 12 à 120 mois | suppression définitive des tickets anonymisés (ne peut pas être inférieure à la conservation des tickets clos) |
 | Conservation du journal d'audit | 0 (illimitée) | 0 ou 6 à 120 mois | durée au-delà de laquelle les entrées du journal d'audit peuvent être purgées manuellement (0 = illimitée ; modifier la durée ne supprime rien) |
+| Conservation des machines virtuelles disparues | 12 mois | 1 à 120 mois | une machine disparue d'un import est effacée, note comprise, par la purge **automatique** passé ce délai |
 
 Rien n'est codé en dur : ces six valeurs se modifient à tout moment, et chaque changement est journalisé. Le délai de grâce s'applique aux
 documents purgés **à partir de la modification**. Les échéances de conservation des fiches, documents en quarantaine et tickets sont évaluées sur le jour local de l'organisation (`KIKAN_TIMEZONE`, `Europe/Paris` par défaut), tandis que les horodatages techniques - notamment l'expiration des jetons d'API et la date limite de purge du journal d'audit - restent évalués en UTC. Le rappel par e-mail se règle dans *Paramétrage, E-mails* (actif par défaut, relance toutes les

@@ -23,7 +23,6 @@ CODES: dict[str, str] = {
     "Machine virtuelle introuvable": "vm_introuvable",
     "Source de machines virtuelles introuvable": "vm_source_introuvable",
     "Seule une machine virtuelle disparue peut être supprimée": "vm_presente_non_supprimable",
-    "Une baisse de la conservation des machines disparues se fait à l'écran": "vm_retention_baisse",
     "L'import de machines virtuelles attend un classeur Excel (.xlsx).": "vm_import_xlsx_attendu",
     "Colonne « VM » introuvable : déposez un export VMware (onglet vInfo).": "vm_import_colonne_nom",
     "Onglet « vInfo » introuvable, et pas de colonne « VM » dans le premier onglet : déposez un export VMware.": "vm_import_onglet_vinfo",

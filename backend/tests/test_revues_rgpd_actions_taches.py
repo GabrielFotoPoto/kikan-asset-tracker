@@ -16,7 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Ecritures des revues et du RGPD (lot 1f, partie 3) : verrous des durees de conservation dans l'ordre de l'ecran."""
-from app import purge, tickets
+from app import purge, tickets, vm_service
 from app import revues_rgpd_actions as actions
 from app import revues_rgpd_actions_regles as regles
 
@@ -38,7 +38,7 @@ class _Enregistreuse:
 
 def test_cles_de_conservation_identiques_a_l_ecran():
     ecran = {purge.RETENTION_KEY, purge.GRACE_KEY, tickets.RETENTION_TICKETS_CLOS_KEY, tickets.RETENTION_VIOLATIONS_KEY,
-             tickets.RETENTION_STATS_TICKETS_KEY, purge.AUDIT_RETENTION_KEY}
+             tickets.RETENTION_STATS_TICKETS_KEY, purge.AUDIT_RETENTION_KEY, vm_service.RETENTION_KEY}
     assert set(regles.CLES_CONSERVATION) == ecran
     assert list(regles.CLES_CONSERVATION) == sorted(regles.CLES_CONSERVATION)
     assert regles.AUDIT_RETENTION_BORNES == (6, 120)

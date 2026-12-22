@@ -37,7 +37,6 @@ VM_PRESENTE = "Seule une machine virtuelle disparue peut être supprimée"
 RETENTION_KEY = "retention_vm_disparues_mois"
 RETENTION_DEFAUT = 12
 RETENTION_MAX = 120
-BAISSE_A_L_ECRAN = "Une baisse de la conservation des machines disparues se fait à l'écran"
 
 
 class NoteVmIn(BaseModel):
@@ -142,30 +141,13 @@ def supprimer_source(session: Session, source_id: int) -> int:
     return effacees
 
 
-class RetentionVmIn(BaseModel):
-    """Duree de conservation des VM disparues."""
-    model_config = ConfigDict(extra="forbid")
-    mois: int = Field(ge=1, le=RETENTION_MAX)
-
-
 class RetentionVmOut(BaseModel):
     mois: int
-
-
-class RetentionVmEcritureOut(RetentionVmOut):
-    simulation: bool
 
 
 def retention_mois(session: Session) -> int:
     valeur = appsettings.get(session, RETENTION_KEY)
     return int(valeur) if valeur and valeur.isdigit() else RETENTION_DEFAUT
-
-
-def regler_retention(session: Session, mois: int, acteur: str, ip: str | None = None) -> None:
-    avant = retention_mois(session)
-    appsettings.put(session, RETENTION_KEY, str(mois))
-    session.commit()
-    audit(acteur, "vm_retention", detail=f"conservation des disparues : {avant} -> {mois} mois", ip=ip)
 
 
 def purger_disparues(session: Session, maintenant: datetime) -> int:

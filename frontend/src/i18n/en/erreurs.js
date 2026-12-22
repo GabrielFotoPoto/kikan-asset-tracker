@@ -305,7 +305,6 @@ export default {
   "erreurs.code.vm_introuvable": "Virtual machine not found",
   "erreurs.code.vm_source_introuvable": "Virtual machine source not found",
   "erreurs.code.vm_presente_non_supprimable": "Only a missing virtual machine can be deleted",
-  "erreurs.code.vm_retention_baisse": "Lowering how long missing machines are kept can only be done on screen",
   "erreurs.code.vm_import_xlsx_attendu": "The virtual machine import expects an Excel workbook (.xlsx).",
   "erreurs.code.vm_import_colonne_nom": "Column \"VM\" not found: upload a VMware export (vInfo sheet).",
   "erreurs.code.vm_import_onglet_vinfo": "Sheet \"vInfo\" not found, and no \"VM\" column in the first sheet: upload a VMware export.",

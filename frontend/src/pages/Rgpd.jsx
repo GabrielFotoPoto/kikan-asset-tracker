@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import { formaterDate, formaterDateHeure } from "../format.js";
@@ -39,8 +39,9 @@ export default function Rgpd() {
     mois: 12, delai_grace_jours: 30,
     retention_tickets_clos_mois: 24, retention_violations_mois: 60, retention_stats_tickets_mois: 60,
     retention_audit_mois: 0,
-    purge_audit_planifiee: false,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
   });
+  const vmEnregistree = useRef(12);
   const [etat, setEtat] = useState(null);
   const [preview, setPreview] = useState(null);
   const [etatPurge, setEtatPurge] = useState(null);
@@ -52,7 +53,7 @@ export default function Rgpd() {
     const [r, e, d, p] = await Promise.all([
       api.get("/rgpd/retention"), api.get("/rgpd/etat"), api.get("/rgpd/documents"), api.get("/rgpd/purge-audit/etat"),
     ]);
-    setReg(r); setEtat(e); setDocs(d.documents); setEtatPurge(p);
+    setReg(r); vmEnregistree.current = r.retention_vm_disparues_mois; setEtat(e); setDocs(d.documents); setEtatPurge(p);
   };
   useEffect(() => { if (writable) load().catch((e) => setErr(errorText(e))); }, [writable]);
 
@@ -61,7 +62,16 @@ export default function Rgpd() {
     try { const r = await fn(); if (ok) setMsg(ok(r)); await load(); } catch (e) { setErr(errorText(e)); }
   };
 
-  const save = () => run(() => api.put("/rgpd/retention", corpsRetention(reg)), () => t("exploitation.rgpd.reglages_enregistres"));
+  const save = async () => {
+    const corps = corpsRetention(reg);
+    const mois = corps.retention_vm_disparues_mois;
+    // Seule purge automatique de l'ecran : raccourcir efface des machines et leurs notes sans autre geste.
+    if (mois >= 1 && mois < vmEnregistree.current && !(await confirm({
+      title: t("exploitation.rgpd.baisse_vm_titre"), message: t("exploitation.rgpd.baisse_vm_message", { mois }),
+      confirmLabel: t("exploitation.rgpd.baisse_vm_confirmer"), danger: true,
+    }))) return;
+    run(() => api.put("/rgpd/retention", corps), () => t("exploitation.rgpd.reglages_enregistres"));
+  };
   const doPurgeAudit = async () => {
     if (!preview || !preview.retention_audit_mois || !preview.audit_count) return;
     const ok = await confirm({
@@ -233,6 +243,8 @@ export default function Rgpd() {
             <Champ libelle={t("exploitation.rgpd.champ_stats_tickets")} type="number" min="12" max="120" {...champ("retention_stats_tickets_mois", 60)} />
             <Champ libelle={t("exploitation.rgpd.champ_audit")} type="number" min="0" max="120" aide={t("exploitation.rgpd.champ_audit_aide")}
                    {...champ("retention_audit_mois", 0)} />
+            <Champ libelle={t("exploitation.rgpd.champ_vm_disparues")} type="number" min="1" max="120" aide={t("exploitation.rgpd.champ_vm_disparues_aide")}
+                   {...champ("retention_vm_disparues_mois", 12)} />
             <label className="k-case k-pleine">
               <input type="checkbox" checked={!!reg.purge_audit_planifiee}
                      onChange={(e) => setReg({ ...reg, purge_audit_planifiee: e.target.checked })} />

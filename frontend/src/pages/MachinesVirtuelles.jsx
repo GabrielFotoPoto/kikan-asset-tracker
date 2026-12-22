@@ -18,6 +18,7 @@
  */
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import ImportVm from "../components/ImportVm.jsx";
@@ -60,33 +61,15 @@ export default function MachinesVirtuelles() {
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
   const [vue, setVue] = useState("liste");
-  const [conservation, setConservation] = useState("");
-  const conservationEnregistree = useRef(0);
+  const [conservation, setConservation] = useState(null);
 
   const charger = () => Promise.all([api.get("/vm"), api.get("/vm/sources")])
     .then(([liste, listeSources]) => { setMachines(liste); setSources(listeSources); })
     .catch((e) => { setErr(errorText(e)); setMachines((x) => x ?? []); });
   useEffect(() => {
     charger();
-    api.get("/vm/reglages").then((r) => { setConservation(String(r.mois)); conservationEnregistree.current = r.mois; })
-      .catch((e) => setErr(errorText(e)));
+    api.get("/vm/reglages").then((r) => setConservation(r.mois)).catch((e) => setErr(errorText(e)));
   }, []);
-
-  const enregistrerConservation = async (e) => {
-    e.preventDefault();
-    setErr(null); setMsg(null);
-    const mois = Number(conservation);
-    // Raccourcir efface des machines et leurs notes à la purge suivante.
-    if (mois < conservationEnregistree.current && !(await confirmer({
-      title: t("materiel.vm.baisse_titre"), message: t("materiel.vm.baisse_message", { mois }),
-      confirmLabel: t("materiel.vm.baisse_confirmer"), danger: true,
-    }))) return;
-    try {
-      await api.put("/vm/reglages", { mois });
-      conservationEnregistree.current = mois;
-      setMsg(t("materiel.vm.msg_conservation"));
-    } catch (ex) { setErr(errorText(ex)); }
-  };
 
   const apresImport = async ({ compte }) => {
     setVue("liste"); setErr(null); setPage(1);
@@ -171,11 +154,12 @@ export default function MachinesVirtuelles() {
         <section className="card" aria-labelledby="titre-sources-vm">
           <h2 id="titre-sources-vm">{t("materiel.vm.sources_titre")}</h2>
           <Tableau legende={t("materiel.vm.sources_legende")} legendeMasquee colonnes={colonnesSources} lignes={sources} empilable />
-          <form className="k-rangee k-espace-haut" onSubmit={enregistrerConservation}>
-            <Champ libelle={t("materiel.vm.conservation")} type="number" min="1" max="120" required value={conservation}
-                   aide={t("materiel.vm.conservation_aide")} onChange={(e) => setConservation(e.target.value)} />
-            <Bouton type="submit">{t("materiel.vm.conservation_enregistrer")}</Bouton>
-          </form>
+          {conservation && (
+            <p className="k-aide k-espace-haut">
+              {t("materiel.vm.conservation_affichee", { mois: conservation })}{" "}
+              <Link to="/rgpd">{t("materiel.vm.conservation_lien")}</Link>
+            </p>
+          )}
         </section>
       )}
       <section className="card" aria-labelledby="titre-liste-vm">

@@ -3595,6 +3595,18 @@
               }
             ],
             "title": "Retention Violations Mois"
+          },
+          "retention_vm_disparues_mois": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Vm Disparues Mois"
           }
         },
         "title": "ConservationIn",
@@ -3625,6 +3637,10 @@
           "retention_violations_mois": {
             "title": "Retention Violations Mois",
             "type": "integer"
+          },
+          "retention_vm_disparues_mois": {
+            "title": "Retention Vm Disparues Mois",
+            "type": "integer"
           }
         },
         "required": [
@@ -3633,7 +3649,8 @@
           "retention_tickets_clos_mois",
           "retention_violations_mois",
           "retention_stats_tickets_mois",
-          "retention_audit_mois"
+          "retention_audit_mois",
+          "retention_vm_disparues_mois"
         ],
         "title": "ConservationOut",
         "type": "object"
@@ -5523,6 +5540,10 @@
             "title": "Retention Violations Mois",
             "type": "integer"
           },
+          "retention_vm_disparues_mois": {
+            "title": "Retention Vm Disparues Mois",
+            "type": "integer"
+          },
           "tickets_clos": {
             "title": "Tickets Clos",
             "type": "integer"
@@ -5539,6 +5560,7 @@
           "retention_violations_mois",
           "retention_stats_tickets_mois",
           "retention_audit_mois",
+          "retention_vm_disparues_mois",
           "candidats",
           "a_deplacer",
           "quarantaine",
@@ -11813,41 +11835,6 @@
           "id"
         ],
         "title": "ResultatElement",
-        "type": "object"
-      },
-      "RetentionVmEcritureOut": {
-        "properties": {
-          "mois": {
-            "title": "Mois",
-            "type": "integer"
-          },
-          "simulation": {
-            "title": "Simulation",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "mois",
-          "simulation"
-        ],
-        "title": "RetentionVmEcritureOut",
-        "type": "object"
-      },
-      "RetentionVmIn": {
-        "additionalProperties": false,
-        "description": "Duree de conservation des VM disparues.",
-        "properties": {
-          "mois": {
-            "maximum": 120.0,
-            "minimum": 1.0,
-            "title": "Mois",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "mois"
-        ],
-        "title": "RetentionVmIn",
         "type": "object"
       },
       "RetentionVmOut": {
@@ -39899,133 +39886,6 @@
           "api-v1"
         ],
         "x-kikan-droit": "vm_lecture"
-      },
-      "put": {
-        "description": "Jeton outil a portee globale. Allongement seulement : une baisse rendrait des machines purgeables plus tot et se fait a l'ecran (422). ?dry_run=true simule sans ecrire.",
-        "operationId": "regler_vm_v1_v1_vm_reglages_put",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "dry_run",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Dry Run",
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
-            "in": "header",
-            "name": "X-Kikan-Delegation",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
-              "title": "X-Kikan-Delegation"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RetentionVmIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RetentionVmEcritureOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erreur"
-                }
-              }
-            },
-            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erreur"
-                }
-              }
-            },
-            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erreur"
-                }
-              }
-            },
-            "description": "Baisse de la duree ou valeur hors bornes"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erreur"
-                }
-              }
-            },
-            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
-            "headers": {
-              "Retry-After": {
-                "description": "Secondes a attendre avant de reessayer",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erreur"
-                }
-              }
-            },
-            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
-            "headers": {
-              "Retry-After": {
-                "description": "Secondes a attendre avant de reessayer",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Allonger la conservation des machines virtuelles disparues",
-        "tags": [
-          "api-v1"
-        ],
-        "x-kikan-droit": "vm_ecriture"
       }
     },
     "/v1/vm/sources": {

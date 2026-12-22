@@ -39,7 +39,7 @@ import openpyxl
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, select
 
-from app import vm_service
+from app import appsettings, vm_service
 from app.db import engine
 from app.models import Asset, IntegrationRun, MachineVirtuelle, Setting, VmSource, utcnow
 
@@ -344,8 +344,8 @@ avant = machines(SRC)
 for role in ("rh", "lecture"):
     tok = compte(f"zz_vmi_{role}", role)
     statuts = [envoyer(p, TROIS, tok)[0] for p in CHEMINS]
-    statuts += [call("GET", "/vm/reglages", token=tok)[0], call("PUT", "/vm/reglages", {"mois": 1}, tok)[0]]
-    show(f"A-15 {role} : import et reglages repondent 404", tok is not None and statuts == [404] * 4, statuts)
+    statuts += [call("GET", "/vm/reglages", token=tok)[0]]
+    show(f"A-15 {role} : import et reglages repondent 404", tok is not None and statuts == [404] * 3, statuts)
 statuts = [envoyer(p, TROIS, compte("zz_vmi_lecture", "lecture"), decisions="x")[0] for p in CHEMINS]
 show("A-15 decisions illisibles sans droit : 404, pas 422", statuts == [404] * 2, statuts)
 statuts = [envoyer(p, TROIS, None, decisions="x")[0] for p in CHEMINS]
@@ -393,11 +393,38 @@ show("/v1 plus de 2 Mo : 413", s == 413, f"HTTP {s}")
 s, b = v1(V1[0], TROIS, ECRIVAIN, inconnu=1)
 show("/v1 champ inconnu : 422", s == 422, f"HTTP {s}")
 
-# --- A-16 : conservation et purge ---
+# --- A-16 : conservation (ecran RGPD) et purge ---
+def regler(mois_vm, token=ADM):
+    """Le reglage passe par l'ecran RGPD, avec les autres durees."""
+    actuel = call("GET", "/rgpd/retention", token=ADM)[1]["mois"]
+    return call("PUT", "/rgpd/retention", {"mois": actuel, "retention_vm_disparues_mois": mois_vm}, token)
+
+
+def conservation_lue():
+    ecran = call("GET", "/rgpd/retention", token=ADM)[1].get("retention_vm_disparues_mois")
+    page = call("GET", "/vm/reglages", token=ADM)[1]
+    return ecran, page
+
+
 s, b = call("GET", "/vm/reglages", token=ADM)
 show("A-16 conservation par defaut : 12 mois", s == 200 and b == {"mois": 12}, f"HTTP {s} {b}")
-statuts = [call("PUT", "/vm/reglages", {"mois": m}, ADM)[0] for m in (0, 121)]
+with Session(engine) as s_:
+    appsettings.put(s_, vm_service.RETENTION_KEY, "7")
+    s_.commit()
+show("valeur deja reglee conservee : lue a l'ecran RGPD et sur la page", conservation_lue() == (7, {"mois": 7}),
+     conservation_lue())
+with Session(engine) as s_:
+    appsettings.put(s_, vm_service.RETENTION_KEY, "12")
+    s_.commit()
+statuts = [regler(m)[0] for m in (0, 121)]
 show("conservation hors bornes : 422", statuts == [422] * 2, statuts)
+s, b = call("PUT", "/vm/reglages", {"mois": 1}, ADM)
+show("la page Machines virtuelles n'ecrit plus la duree", s == 405 and conservation_lue() == (12, {"mois": 12}),
+     f"HTTP {s} {conservation_lue()}")
+s, b = call("PUT", "/v1/vm/reglages", {"mois": 24}, ECRIVAIN)
+show("ni /v1/vm/reglages", s == 405 and conservation_lue() == (12, {"mois": 12}), f"HTTP {s}")
+statuts = [regler(1, compte(f"zz_vmi_{role}", role))[0] for role in ("rh", "lecture")]
+show("duree a l'ecran RGPD : informatique seulement", statuts == [403] * 2 and conservation_lue()[0] == 12, statuts)
 
 
 def vieillir(cle, jours):
@@ -421,24 +448,17 @@ purger()
 restantes = machines(SRC)
 show("A-16 disparue depuis plus de 12 mois : supprimee avec sa note", "zzvmi-2" not in restantes
      and "zzvmi-3" in restantes and "zzvmi-4" in restantes)
-s, b = call("PUT", "/vm/reglages", {"mois": 3}, ADM)
+s, b = regler(3)
 purger()
 show("A-16 duree reglable a l'ecran", s == 200 and "zzvmi-3" not in machines(SRC), f"HTTP {s}")
 _, journal = call("GET", "/audit?limit=100", token=ADM)
 show("purge et reglage traces, sans nom", any(e.get("action") == "vm_purge" for e in journal)
-     and any(e.get("action") == "vm_retention" and "12 -> 3 mois" in e.get("detail", "") for e in journal)
+     and any(e.get("action") == "rgpd_retention" and "VM disparues 12 -> 3 mois" in e.get("detail", "") for e in journal)
      and "ZZVMI-SRV" not in json.dumps(journal))
 s, b = call("GET", "/v1/vm/reglages", token=LECTEUR)
 show("/v1 lire la conservation", s == 200 and b == {"mois": 3}, f"HTTP {s} {b}")
-s, b = call("PUT", "/v1/vm/reglages", {"mois": 2}, ECRIVAIN)
-show("/v1 baisser la conservation : 422", s == 422, f"HTTP {s}")
-s, b = call("PUT", "/v1/vm/reglages?dry_run=true", {"mois": 24}, ECRIVAIN)
-show("/v1 simulation : rien d'ecrit", s == 200 and b == {"mois": 24, "simulation": True}
-     and call("GET", "/vm/reglages", token=ADM)[1] == {"mois": 3}, f"HTTP {s} {b}")
-s, b = call("PUT", "/v1/vm/reglages", {"mois": 24}, ECRIVAIN)
-show("/v1 allonger la conservation", s == 200 and call("GET", "/vm/reglages", token=ADM)[1] == {"mois": 24}, f"HTTP {s}")
-statuts = [call("GET", "/v1/vm/reglages", token=RESTREINT)[0], call("PUT", "/v1/vm/reglages", {"mois": 60}, LECTEUR)[0]]
-show("/v1 reglages : droits", statuts == [403] * 2, statuts)
+s, b = call("GET", "/v1/vm/reglages", token=RESTREINT)
+show("/v1 reglages : portee restreinte refusee", s == 403, f"HTTP {s}")
 
 # --- Verrous : ecrire une note pendant une suppression, importer pendant la suppression de la source ---
 SEUL = classeur([vm(60)])

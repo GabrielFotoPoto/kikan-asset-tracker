@@ -856,8 +856,6 @@ routes:
     note: "Note seule, droit vm_ecriture, jeton outil a portee globale."
   "GET /vm/reglages":
     v1: "GET /v1/vm/reglages"
-  "PUT /vm/reglages":
-    v1: "PUT /v1/vm/reglages"
     note: "Allongement seulement par /v1 ; une baisse se fait a l'ecran."
   "POST /vm/import/apercu":
     v1: "POST /v1/vm/import/apercu"
