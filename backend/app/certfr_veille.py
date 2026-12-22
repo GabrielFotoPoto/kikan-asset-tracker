@@ -116,6 +116,7 @@ class TrouLectureCertFr:
 class EtatTrouTypeCertFr:
     plus_haute_reference: str | None
     trous: tuple[TrouLectureCertFr, ...]
+    decompte_incomplet: bool = False
 
     @property
     def nombre_non_lus(self) -> int:
@@ -316,17 +317,27 @@ def analyser_flux_rss(
     return tuple(entrees)
 
 
+def _est_entree_future(entree: EntreeFluxCertFr, ref_jour: date) -> bool:
+    """Indique si une entree est future (date > J+1 ou annee de reference > annee en cours)."""
+    # Tolerance de +1 jour sur publie_le pour absorber un ecart de fuseau horaire
+    # entre la source RSS (ou UTC) et le fuseau local KIKAN_TIMEZONE ; au-dela,
+    # ou si l'annee de la reference depasse l'annee en cours meme avec une date
+    # normale, l'entree est exclue afin de ne pas bloquer plus_haute_reference
+    # et sera reprise des que sa date arrivera.
+    date_max = ref_jour + timedelta(days=1)
+    return entree.publie_le > date_max or entree.annee > ref_jour.year
+
+
 def selectionner_nouvelles_entrees(
     entrees: Sequence[EntreeFluxCertFr],
     *,
     activee_le: date,
     aujourd_hui: date | None = None,
     references_connues: AbstractSet[str] = frozenset(),
-    fenetre_jours: int = FENETRE_MAX_JOURS,
 ) -> tuple[EntreeFluxCertFr, ...]:
-    """Retient les entrees publiees depuis l'activation (30 jours au plus) et encore inconnues."""
+    """Retient les entrees publiees depuis l'activation (30 jours au plus, hors futures) et encore inconnues."""
     ref_jour = aujourd_hui or docname.jour_local()
-    limite_fenetre = ref_jour - timedelta(days=max(0, fenetre_jours))
+    limite_fenetre = ref_jour - timedelta(days=FENETRE_MAX_JOURS)
     date_min = max(activee_le, limite_fenetre)
 
     retenues: list[EntreeFluxCertFr] = []
@@ -334,7 +345,7 @@ def selectionner_nouvelles_entrees(
     for entree in entrees:
         if entree.reference in references_connues or entree.reference in vus:
             continue
-        if entree.publie_le < date_min:
+        if _est_entree_future(entree, ref_jour) or entree.publie_le < date_min:
             continue
         vus.add(entree.reference)
         retenues.append(entree)
@@ -348,10 +359,11 @@ def _generer_trous_plage(
     fin_exclue: int,
     presents_annee: AbstractSet[int],
     detecte_le: date,
-) -> list[TrouLectureCertFr]:
+) -> tuple[list[TrouLectureCertFr], bool]:
     if fin_exclue <= debut_inclus:
-        return []
+        return [], False
     borne_debut = max(debut_inclus, fin_exclue - MAX_TROU_SCAN)
+    scan_tronque = borne_debut > debut_inclus
     trous: list[TrouLectureCertFr] = []
     for num in range(borne_debut, fin_exclue):
         if num not in presents_annee:
@@ -362,7 +374,7 @@ def _generer_trous_plage(
                     detecte_le=detecte_le,
                 )
             )
-    return trous
+    return trous, scan_tronque
 
 
 def calculer_trou_lecture(
@@ -371,8 +383,8 @@ def calculer_trou_lecture(
     *,
     plus_haute_precedente: str | None = None,
     trous_precedents: Sequence[TrouLectureCertFr] = (),
+    decompte_incomplet_precedent: bool = False,
     aujourd_hui: date | None = None,
-    duree_affichage_jours: int = DUREE_AFFICHAGE_TROU_JOURS,
 ) -> EtatTrouTypeCertFr:
     """Met a jour la plus haute reference lue et la liste des numeros possiblement manques."""
     type_valide = _valider_type_doc(type_doc)
@@ -385,7 +397,9 @@ def calculer_trou_lecture(
             raise certfr.ReferenceCertFrInvalideError()
         derniere_cle = (annee_prev, num_prev)
 
-    entrees_type = [e for e in entrees if e.type_doc == type_valide]
+    entrees_type = [
+        e for e in entrees if e.type_doc == type_valide and not _est_entree_future(e, ref_jour)
+    ]
     refs_lues = {e.reference for e in entrees_type}
 
     par_ref: dict[str, TrouLectureCertFr] = {}
@@ -393,12 +407,17 @@ def calculer_trou_lecture(
         if trou.type_doc != type_valide or trou.reference in refs_lues:
             continue
         age = (ref_jour - trou.detecte_le).days
-        if 0 <= age < duree_affichage_jours:
+        if 0 <= age < DUREE_AFFICHAGE_TROU_JOURS:
             par_ref.setdefault(trou.reference, trou)
+    a_trou_precedent_actif = bool(par_ref)
 
     if not entrees_type:
-        trous_tries = _trier_trous(par_ref.values())
-        return EtatTrouTypeCertFr(plus_haute_reference=plus_haute_precedente, trous=trous_tries)
+        trous_tries, mem_tronque = _trier_trous(par_ref.values())
+        return EtatTrouTypeCertFr(
+            plus_haute_reference=plus_haute_precedente,
+            trous=trous_tries,
+            decompte_incomplet=mem_tronque or (decompte_incomplet_precedent and a_trou_precedent_actif),
+        )
 
     par_annee: dict[int, set[int]] = {}
     for e in entrees_type:
@@ -408,64 +427,69 @@ def calculer_trou_lecture(
     nouvelle_cle = max(derniere_cle, max_flux) if derniere_cle is not None else max_flux
 
     nouveaux_trous: list[TrouLectureCertFr] = []
+    scan_tronque = False
     if derniere_cle is not None and max_flux > derniere_cle:
         annee_prev, num_prev = derniere_cle
         annee_max, num_max = max_flux
         if annee_max == annee_prev:
-            nouveaux_trous.extend(
-                _generer_trous_plage(
-                    type_valide,
-                    annee_max,
-                    num_prev + 1,
-                    num_max,
-                    par_annee.get(annee_max, set()),
-                    ref_jour,
-                )
+            trous_plage, tronque = _generer_trous_plage(
+                type_valide,
+                annee_max,
+                num_prev + 1,
+                num_max,
+                par_annee.get(annee_max, set()),
+                ref_jour,
             )
+            nouveaux_trous.extend(trous_plage)
+            scan_tronque = scan_tronque or tronque
         else:
             presents_prev = par_annee.get(annee_prev, set())
             if presents_prev:
                 max_prev_flux = max(presents_prev)
-                nouveaux_trous.extend(
-                    _generer_trous_plage(
-                        type_valide,
-                        annee_prev,
-                        num_prev + 1,
-                        max_prev_flux,
-                        presents_prev,
-                        ref_jour,
-                    )
-                )
-            # Au changement d'annee, le compteur CERT-FR repart a 1
-            nouveaux_trous.extend(
-                _generer_trous_plage(
+                trous_plage, tronque = _generer_trous_plage(
                     type_valide,
-                    annee_max,
-                    1,
-                    num_max,
-                    par_annee.get(annee_max, set()),
+                    annee_prev,
+                    num_prev + 1,
+                    max_prev_flux,
+                    presents_prev,
                     ref_jour,
                 )
+                nouveaux_trous.extend(trous_plage)
+                scan_tronque = scan_tronque or tronque
+            # Au changement d'annee, le compteur CERT-FR repart a 1
+            trous_plage, tronque = _generer_trous_plage(
+                type_valide,
+                annee_max,
+                1,
+                num_max,
+                par_annee.get(annee_max, set()),
+                ref_jour,
             )
+            nouveaux_trous.extend(trous_plage)
+            scan_tronque = scan_tronque or tronque
 
     for trou in nouveaux_trous:
         par_ref.setdefault(trou.reference, trou)
 
-    trous_tries = _trier_trous(par_ref.values())
+    trous_tries, mem_tronque = _trier_trous(par_ref.values())
     return EtatTrouTypeCertFr(
         plus_haute_reference=formater_reference(type_valide, nouvelle_cle[0], nouvelle_cle[1]),
         trous=trous_tries,
+        decompte_incomplet=(
+            scan_tronque or mem_tronque or (decompte_incomplet_precedent and a_trou_precedent_actif)
+        ),
     )
 
 
-def _trier_trous(trous) -> tuple[TrouLectureCertFr, ...]:
+def _trier_trous(trous) -> tuple[tuple[TrouLectureCertFr, ...], bool]:
     elements = sorted(
         trous,
         key=lambda t: analyser_numero_reference(t.reference)[1:],
     )
-    if len(elements) > MAX_TROUS_MEMORISES:
+    tronque = len(elements) > MAX_TROUS_MEMORISES
+    if tronque:
         elements = elements[-MAX_TROUS_MEMORISES:]
-    return tuple(elements)
+    return tuple(elements), tronque
 
 
 async def lire_flux_async(

@@ -29,6 +29,7 @@ from datetime import date
 from email.utils import format_datetime
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import inspect
 import threading
 import time
 import xml.sax.saxutils as saxutils
@@ -529,8 +530,11 @@ def test_critere_9_15_liens_suspects_ignores(lien_suspect):
 
 
 def test_critere_9_16_nettoyage_titre_resume_bidi_et_bornes():
-    titre_piege = "<script>alert(1)</script> [Voir ici](https://piege.exemple.test) \u202e\u2066Produit DEMO\u202c\u2069"
-    resume_piege = "Resume \u0080\u009f[lien](https://piege.exemple.test) <b>gras</b> " + ("X" * 600)
+    titre_piege = (
+        "<script>alert(1)</script> [Voir ici](https://piege.exemple.test) "
+        "\u061c\u200e\u200f\u202e\u2066Produit DEMO\u202c\u2069"
+    )
+    resume_piege = "Resume \u0080\u009f\u061c\u200e\u200f[lien](https://piege.exemple.test) <b>gras</b> " + ("X" * 600)
     flux = _rss_xml(
         _rss_item(
             reference="CERTFR-2026-AVI-9001",
@@ -543,7 +547,7 @@ def test_critere_9_16_nettoyage_titre_resume_bidi_et_bornes():
 
     assert "<script>alert(1)</script>" in entree.titre
     assert "[Voir ici](https://piege.exemple.test)" in entree.titre
-    for ch in ("\u202e", "\u2066", "\u202c", "\u2069", "\u0080", "\u009f"):
+    for ch in ("\u061c", "\u200e", "\u200f", "\u202e", "\u2066", "\u202c", "\u2069", "\u0080", "\u009f"):
         assert ch not in entree.titre
         assert ch not in entree.resume
     assert len(entree.titre) <= certfr_veille.MAX_TITRE
@@ -684,3 +688,163 @@ def test_premiere_lecture_sans_precedente_aucun_trou():
     )
     assert etat.plus_haute_reference == "CERTFR-2026-AVI-9010"
     assert etat.nombre_non_lus == 0
+    assert etat.decompte_incomplet is False
+
+
+def test_dates_futures_et_annee_future_exclues_puis_reprises():
+    jour = date(2026, 12, 22)
+    entrees = [
+        _entree_fictive("CERTFR-2026-AVI-9001", date(2026, 12, 22)),
+        _entree_fictive("CERTFR-2026-AVI-9002", date(2026, 12, 23)),  # J+1 : tolerance fuseau
+        _entree_fictive("CERTFR-2026-AVI-9005", date(2026, 12, 24)),  # J+2 : future
+        _entree_fictive("CERTFR-2027-AVI-001", date(2026, 12, 22)),   # annee future malgre date normale
+    ]
+
+    # Selection le 22/12 : 9005 et 2027-001 exclues
+    retenues_j0 = certfr_veille.selectionner_nouvelles_entrees(
+        entrees,
+        activee_le=date(2026, 12, 1),
+        aujourd_hui=jour,
+    )
+    assert [e.reference for e in retenues_j0] == ["CERTFR-2026-AVI-9002", "CERTFR-2026-AVI-9001"]
+
+    # Trou de lecture le 22/12 : 9005 et 2027-001 n'avancent pas plus_haute_reference et ne creent pas de trous
+    etat_j0 = certfr_veille.calculer_trou_lecture(
+        "avis",
+        entrees,
+        plus_haute_precedente="CERTFR-2026-AVI-9000",
+        aujourd_hui=jour,
+    )
+    assert etat_j0.plus_haute_reference == "CERTFR-2026-AVI-9002"
+    assert etat_j0.nombre_non_lus == 0
+    assert etat_j0.trous == ()
+
+    # Reprise le 24/12 : 9005 devient eligible et cree le trou 9003..9004 sans avoir ete masquee
+    connues_j0 = {e.reference for e in retenues_j0}
+    retenues_j2 = certfr_veille.selectionner_nouvelles_entrees(
+        entrees,
+        activee_le=date(2026, 12, 1),
+        aujourd_hui=date(2026, 12, 24),
+        references_connues=connues_j0,
+    )
+    assert [e.reference for e in retenues_j2] == ["CERTFR-2026-AVI-9005"]
+
+    etat_j2 = certfr_veille.calculer_trou_lecture(
+        "avis",
+        entrees,
+        plus_haute_precedente=etat_j0.plus_haute_reference,
+        trous_precedents=etat_j0.trous,
+        aujourd_hui=date(2026, 12, 24),
+    )
+    assert etat_j2.plus_haute_reference == "CERTFR-2026-AVI-9005"
+    assert [t.reference for t in etat_j2.trous] == ["CERTFR-2026-AVI-9003", "CERTFR-2026-AVI-9004"]
+
+    # Reprise au 01/01/2027 : 2027-AVI-001 devient eligible (annee 2027 <= 2027)
+    connues_j2 = connues_j0 | {e.reference for e in retenues_j2}
+    retenues_2027 = certfr_veille.selectionner_nouvelles_entrees(
+        entrees,
+        activee_le=date(2026, 12, 1),
+        aujourd_hui=date(2027, 1, 1),
+        references_connues=connues_j2,
+    )
+    assert [e.reference for e in retenues_2027] == ["CERTFR-2027-AVI-001"]
+
+    etat_2027 = certfr_veille.calculer_trou_lecture(
+        "avis",
+        entrees,
+        plus_haute_precedente=etat_j2.plus_haute_reference,
+        trous_precedents=etat_j2.trous,
+        aujourd_hui=date(2027, 1, 1),
+    )
+    assert etat_2027.plus_haute_reference == "CERTFR-2027-AVI-001"
+
+
+def test_durees_constantes_sans_parametres_optionnels():
+    params_sel = inspect.signature(certfr_veille.selectionner_nouvelles_entrees).parameters
+    params_trou = inspect.signature(certfr_veille.calculer_trou_lecture).parameters
+    assert "fenetre_jours" not in params_sel
+    assert "duree_affichage_jours" not in params_trou
+    assert certfr_veille.FENETRE_MAX_JOURS == 30
+    assert certfr_veille.DUREE_AFFICHAGE_TROU_JOURS == 7
+
+
+def test_decompte_trou_incomplet_plafonds_et_propagation():
+    jour = date(2026, 12, 22)
+    # 1. Depassement du plafond memorise (500) mais <= 5000 parcourus
+    etat_mem = certfr_veille.calculer_trou_lecture(
+        "avis",
+        [_entree_fictive("CERTFR-2026-AVI-0602", jour)],
+        plus_haute_precedente="CERTFR-2026-AVI-0001",
+        aujourd_hui=jour,
+    )
+    assert etat_mem.nombre_non_lus == certfr_veille.MAX_TROUS_MEMORISES
+    assert etat_mem.decompte_incomplet is True
+
+    # Conservation de l'indicateur tant que les trous restent actifs, puis extinction a J+7
+    etat_j1 = certfr_veille.calculer_trou_lecture(
+        "avis",
+        [_entree_fictive("CERTFR-2026-AVI-0602", date(2026, 12, 23))],
+        plus_haute_precedente=etat_mem.plus_haute_reference,
+        trous_precedents=etat_mem.trous,
+        decompte_incomplet_precedent=etat_mem.decompte_incomplet,
+        aujourd_hui=date(2026, 12, 23),
+    )
+    assert etat_j1.nombre_non_lus == certfr_veille.MAX_TROUS_MEMORISES
+    assert etat_j1.decompte_incomplet is True
+
+    etat_j7 = certfr_veille.calculer_trou_lecture(
+        "avis",
+        [_entree_fictive("CERTFR-2026-AVI-0602", date(2026, 12, 29))],
+        plus_haute_precedente=etat_j1.plus_haute_reference,
+        trous_precedents=etat_j1.trous,
+        decompte_incomplet_precedent=etat_j1.decompte_incomplet,
+        aujourd_hui=date(2026, 12, 29),
+    )
+    assert etat_j7.nombre_non_lus == 0
+    assert etat_j7.decompte_incomplet is False
+
+    # 2. Depassement du plafond de scan (5000) meme avec peu de trous memorises
+    entrees_denses = [_entree_fictive(f"CERTFR-2026-AVI-{n:04d}", jour) for n in range(10, 5201)]
+    etat_scan = certfr_veille.calculer_trou_lecture(
+        "avis",
+        entrees_denses,
+        plus_haute_precedente="CERTFR-2026-AVI-0001",
+        aujourd_hui=jour,
+    )
+    assert etat_scan.nombre_non_lus == 0
+    assert etat_scan.decompte_incomplet is True
+
+
+def test_xml_tres_imbrique_sous_512_ko_sans_exception_non_gere():
+    prof = 25000
+    imbrique = ("<a>" * prof) + "x" + ("</a>" * prof)
+    flux_profond_racine = ('<?xml version="1.0" encoding="UTF-8"?>' + imbrique).encode("utf-8")
+    flux_profond_item = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        "<rss version=\"2.0\"><channel>"
+        + _rss_item(reference="CERTFR-2026-AVI-9001")
+        + imbrique
+        + "</channel></rss>"
+    ).encode("utf-8")
+    flux_profond_titre = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        "<rss version=\"2.0\"><channel><item>"
+        f"<title>{imbrique}</title>"
+        "<link>https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-9001/</link>"
+        "<pubDate>Tue, 22 Dec 2026 09:00:00 +0100</pubDate>"
+        "</item></channel></rss>"
+    ).encode("utf-8")
+    assert len(flux_profond_racine) < certfr.REPONSE_MAX_OCTETS
+    assert len(flux_profond_item) < certfr.REPONSE_MAX_OCTETS
+    assert len(flux_profond_titre) < certfr.REPONSE_MAX_OCTETS
+
+    with pytest.raises(certfr_veille.FormatFluxCertFrError) as exc_info:
+        certfr_veille.analyser_flux_rss(flux_profond_racine, type_doc="avis")
+    assert exc_info.value.code == certfr_veille.CODE_FORMAT_INATTENDU
+
+    for flux in (flux_profond_item, flux_profond_titre):
+        try:
+            entrees = certfr_veille.analyser_flux_rss(flux, type_doc="avis")
+            assert [e.reference for e in entrees] == ["CERTFR-2026-AVI-9001"]
+        except certfr_veille.FormatFluxCertFrError as exc:
+            assert exc.code == certfr_veille.CODE_FORMAT_INATTENDU

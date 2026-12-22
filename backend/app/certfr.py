@@ -527,6 +527,8 @@ def _caractere_texte_autorise(ch: str) -> bool:
         return False
     if 0xD800 <= code <= 0xDFFF:  # surrogates isoles
         return False
+    if code in (0x061C, 0x200E, 0x200F):  # marques de sens d'ecriture ALM, LRM, RLM
+        return False
     if 0x202A <= code <= 0x202E or 0x2066 <= code <= 0x2069:  # inversion de sens bidi
         return False
     return True
