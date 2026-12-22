@@ -127,10 +127,13 @@ def tracer(acteur: str, traces: list[tuple]) -> None:
 
 
 def modifier_fiche(session: Session, account: Account, ticket_id: int, champs: dict) -> dict:
+    # Tout est lu avant le commit : il libere le verrou, et le ticket ou le compte peuvent disparaitre aussitot apres.
+    acteur = svc.audit_actor(account)
     ticket, traces = _ecrire(session, account, ticket_id, champs, None)
+    fiche = lire_fiche(session, ticket)
     session.commit()
-    tracer(svc.audit_actor(account), traces)
-    return lire_fiche(session, ticket)
+    tracer(acteur, traces)
+    return fiche
 
 
 def modifier_par_reference(session: Session, scope: Scope, reference: str, champs: dict, *, account: Account | None,

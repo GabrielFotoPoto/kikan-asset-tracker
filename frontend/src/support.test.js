@@ -265,10 +265,26 @@ test("campagne : un ticket qui regroupe plusieurs mails, la precision de Securit
   assert.equal(texteCampagnesSecurite({ securite_campagnes: 2, securite_campagnes_mails: 52 }), "dont 2 campagnes (52 mails)");
 });
 
-test("correctif : seul un lien https sans identifiants est cliquable", () => {
-  assert.equal(estLienHttps("https://editeur.exemple.test/avis"), true);
-  for (const lien of ["http://editeur.exemple.test/", "javascript:alert(1)", "https://zz:zz@editeur.exemple.test/", "https://zz@editeur.exemple.test/", "editeur.exemple.test", "", null]) {
-    assert.equal(estLienHttps(lien), false, String(lien));
+// Memes exemples que backend/tests/test_correctifs_fiche.py : l'ecran applique la regle du serveur a la valeur brute, car new URL la normalise.
+test("correctif : seul un lien accepte par le serveur est cliquable", () => {
+  for (const lien of [
+    "https://editeur.exemple.test/avis?a=1#b", "HTTPS://editeur.exemple.test", "https://editeur.exemple.test:8443/a@b",
+    "https://editeur.exemple.test/\u00e9", "https://editeur.exemple.test/" + "a".repeat(471),
+  ]) {
+    assert.equal(estLienHttps(lien), true, JSON.stringify(lien));
+  }
+  for (const lien of [
+    "http://editeur.exemple.test/avis", "javascript:alert(1)", "//editeur.exemple.test/avis", "editeur.exemple.test",
+    "https://", "https:///avis", "https:editeur.exemple.test/", "https:/editeur.exemple.test/", "https://:443/",
+    "https://zz:zz@editeur.exemple.test/", "https://zz@editeur.exemple.test/", "https://@editeur.exemple.test/",
+    "https://editeur.exemple.test\\@autre.exemple.test/", "https://editeur.exemple.test/a\\b", "https:\\\\editeur.exemple.test/",
+    "https://editeur.exemple.test/a b", "https://editeur.exemple.test/a\u00a0b", "https://editeur.exemple.test/a\u2028b",
+    "https://editeur.exemple.test/a\nb", "https://editeur.exemple.test/a\tb", "https://editeur.exemple.test/a\u0000b",
+    "https://editeur.exemple.test/\u202eb", "https://editeur.exemple.test/\u200bb", "https://editeur.exemple.test/\ufeffb",
+    "https://editeur.exemple.test:abc/", "https://editeur.exemple.test:99999/", "https://[::1/",
+    "https://editeur.exemple.test/" + "a".repeat(472), "", null,
+  ]) {
+    assert.equal(estLienHttps(lien), false, JSON.stringify(lien));
   }
 });
 

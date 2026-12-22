@@ -31,7 +31,7 @@ sys.path.insert(0, "/app")
 
 from sqlmodel import Session, func, select  # noqa: E402
 
-from app import tickets as svc  # noqa: E402
+from app import confirmations, tickets as svc  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, AuditLog,  # noqa: E402
                         Confirmation, Entite, Ticket, TicketComment, TicketCorrectif, TicketSecurityDetail, User)
@@ -299,6 +299,52 @@ def main():
     _, s, b = valider(adm, b["confirmation"]["id"])
     show("fiche changee entre la carte et le clic -> 409", s == 409 and ligne(tid)["titre"] == "ZZCF humain", (s, b))
 
+    print("== 6 bis. Ticket supprime juste apres le commit du clic, puis contenu d'une carte echue ==")
+
+    def supprimer(s, t):
+        s.delete(s.get(TicketCorrectif, t.id))
+        for c in s.exec(select(TicketComment).where(TicketComment.ticket_id == t.id)).all():
+            s.delete(c)
+        s.flush()
+        s.delete(t)
+
+    def supprimer_a_part(ticket_id):
+        with Session(engine) as autre:
+            supprimer(autre, autre.get(Ticket, ticket_id))
+            autre.commit()
+
+    def proposer(reference, corps):
+        s, b = call("PUT", f"/v1/tickets/{reference}/correctif?dry_run=true", corps, bearer=ass, delegation=d)
+        assert s == 200, (s, b)
+        return b["confirmation"]["id"]
+
+    cid, cref = ouvrir("supprime au clic")
+    conf_id, depuis = proposer(cref, {"titre": "ZZCF clic", "importance_choisie": "faible"}), dernier_audit()
+    with Session(engine) as s:
+        conf = s.get(Confirmation, conf_id)
+        clic = confirmations.Clic(account=s.get(Account, conf.account_id), jti=conf.jti, empreinte=conf.empreinte)
+        commit = s.commit
+        s.commit = lambda: (commit(), supprimer_a_part(cid))
+        recu = confirmations.valider(s, conf_id, clic)
+    noms = [a for a, _ in audits(cref, depuis)]
+    show("clic : recu normal, chaque trace ecrite une seule fois", recu["statut"] == "validee" and ligne(cid) is None
+         and sorted(noms) == ["api_ticket_correctif_maj", "ticket_correctif_fiche", "ticket_correctif_importance"], (recu, noms))
+
+    eid, eref = ouvrir("anonymise avec une carte en attente")
+    conf_id = proposer(eref, {"lien": LIEN, "contournement": SECRET})
+    with Session(engine) as s:
+        svc.anonymiser_ticket(s, s.get(Ticket, eid))
+        s.commit()
+        confirmations.purger(s, svc.utcnow() + confirmations.regles.DUREE_CONFIRMATION)
+        conf = s.get(Confirmation, conf_id)
+        show("carte echue : passage du planificateur, plus aucune copie de la fiche", conf.statut == "expiree"
+             and conf.contenu is None and conf.cible == "" and SECRET not in str(conf.model_dump())
+             and LIEN not in str(conf.model_dump()), conf.statut)
+    with Session(engine) as s:
+        restes = s.exec(select(AuditLog).where(AuditLog.id > depuis)).all()
+        show("audit des confirmations : ni lien ni texte", restes and not any(
+            SECRET in str(a.model_dump()) or LIEN in str(a.model_dump()) or "ZZCF clic" in str(a.model_dump()) for a in restes))
+
     print("== 7. Ecritures simultanees ==")
     depuis, statuts = dernier_audit(), []
 
@@ -330,14 +376,6 @@ def main():
     r = pendant(aid, svc.anonymiser_ticket)
     show("ecriture pendant une anonymisation : 404, rien n'est remis", r == (True, 404) and ligne(aid)["analyse"] is None, r)
     zid, _ = ouvrir("supprime pendant")
-
-    def supprimer(s, t):
-        s.delete(s.get(TicketCorrectif, t.id))
-        for c in s.exec(select(TicketComment).where(TicketComment.ticket_id == t.id)).all():
-            s.delete(c)
-        s.flush()
-        s.delete(t)
-
     r = pendant(zid, supprimer)
     show("ecriture pendant une suppression : 404", r == (True, 404), r)
 

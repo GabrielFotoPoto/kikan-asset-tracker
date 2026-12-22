@@ -19,7 +19,7 @@ SQLite memoire, donnees fictives uniquement. ASCII strict.
 """
 import os
 import secrets
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 os.environ.setdefault("KIKAN_ENV", "development")
@@ -29,7 +29,10 @@ from fastapi import HTTPException  # noqa: E402
 from sqlmodel import select  # noqa: E402
 
 from app import confirmation_regles, correctifs, tickets as svc  # noqa: E402
-from app.models import Ticket, TicketComment, TicketCorrectif  # noqa: E402
+from app.apitoken import ApiAuth  # noqa: E402
+from app.models import Account, ApiToken, Ticket, TicketComment, TicketCorrectif  # noqa: E402
+from app.routers import api_v1, tickets as routeur_tickets  # noqa: E402
+from app.scope import GLOBAL  # noqa: E402
 from tests.test_correctifs_nature_delais import session_db as base_correctifs  # noqa: E402,F401
 
 OUVERTURE = datetime(2026, 12, 18, 10, 0, 0)
@@ -73,19 +76,31 @@ def test_fiche_vide_a_l_ouverture_puis_saisie_partielle(fiche):
     assert "ZZ filtrage" not in str(audits) and "exemple.test" not in str(audits)
 
 
+# Memes exemples que frontend/src/support.test.js : l'ecran applique la meme regle avant de rendre le lien cliquable.
 @pytest.mark.parametrize("lien", [
     "http://editeur.exemple.test/avis", "javascript:alert(1)", "//editeur.exemple.test/avis", "editeur.exemple.test",
-    "https://", "https:///avis", "https://zz:zz@editeur.exemple.test/", "https://zz@editeur.exemple.test/",
-    "https://editeur.exemple.test\\@autre.exemple.test/", "https://editeur.exemple.test/a b",
-    "https://editeur.exemple.test/a\nb", "https://editeur.exemple.test/a\x00b", "https://editeur.exemple.test/\u202eb",
+    "https://", "https:///avis", "https:editeur.exemple.test/", "https:/editeur.exemple.test/", "https://:443/",
+    "https://zz:zz@editeur.exemple.test/", "https://zz@editeur.exemple.test/", "https://@editeur.exemple.test/",
+    "https://editeur.exemple.test\\@autre.exemple.test/", "https://editeur.exemple.test/a\\b", "https:\\\\editeur.exemple.test/",
+    "https://editeur.exemple.test/a b", "https://editeur.exemple.test/a\u00a0b", "https://editeur.exemple.test/a\u2028b",
+    "https://editeur.exemple.test/a\nb", "https://editeur.exemple.test/a\tb", "https://editeur.exemple.test/a\u0000b",
+    "https://editeur.exemple.test/\u202eb", "https://editeur.exemple.test/\u200bb", "https://editeur.exemple.test/\ufeffb",
     "https://editeur.exemple.test:abc/", "https://editeur.exemple.test:99999/", "https://[::1/",
-    "https://editeur.exemple.test/" + "a" * 480,
+    "https://editeur.exemple.test/" + "a" * 472,
 ])
 def test_lien_refuse_rien_n_est_ecrit(fiche, lien):
     s, _, audits, ticket, modifier = fiche
     assert _refus(modifier, lien=lien, titre="ZZ jamais ecrit") == 422
     assert correctifs.lire_fiche(s, ticket)["titre"] is None
     assert audits == []
+
+
+@pytest.mark.parametrize("lien", [
+    "https://editeur.exemple.test/avis?a=1#b", "HTTPS://editeur.exemple.test", "https://editeur.exemple.test:8443/a@b",
+    "https://editeur.exemple.test/\u00e9", "https://editeur.exemple.test/" + "a" * 471,
+])
+def test_lien_accepte_tel_quel(fiche, lien):
+    assert fiche[4](lien=lien)["lien"] == lien
 
 
 def test_lien_efface_par_null_ou_vide(fiche):
@@ -190,6 +205,61 @@ def test_anonymisation_efface_la_fiche_meme_sortie_du_suivi(fiche, monkeypatch, 
     assert cor.applicabilite == "a_analyser"
     assert cor.echeance_le == date(2027, 1, 1)   # premier du mois : ne redonne pas le jour d'ouverture
     assert _refus(modifier, titre="ZZ") == 404
+
+
+def _tout_supprimer_apres_commit(monkeypatch, session, *modeles):
+    """Des que la transaction est validee, une autre requete supprime les lignes : tout objet relu ensuite serait introuvable."""
+    commit = session.commit
+
+    def valider_puis_supprimer():
+        commit()
+        with session.get_bind().begin() as c:
+            for modele in modeles:
+                c.execute(modele.__table__.delete())
+
+    monkeypatch.setattr(session, "commit", valider_puis_supprimer)
+
+
+def test_ecran_ticket_et_compte_supprimes_juste_apres_le_commit(fiche, monkeypatch):
+    s, acc, audits, ticket, _ = fiche
+    ticket_id = ticket.id
+    _tout_supprimer_apres_commit(monkeypatch, s, TicketComment, TicketCorrectif, Ticket, Account)
+    corps = routeur_tickets.CorrectifFicheUpdate(titre="ZZ Avis", importance_choisie="faible")
+    lue = routeur_tickets.put_ticket_correctif(ticket_id, corps, session=s, admin=acc)
+    assert (lue["titre"], lue["importance_choisie"], lue["echeance_le"]) == ("ZZ Avis", "faible", "2027-01-17")
+    assert [(a["actor"], a["action"]) for a in audits] == [
+        ("tech.test", "ticket_correctif_importance"), ("tech.test", "ticket_correctif_fiche")]
+
+
+def test_v1_ticket_et_jeton_supprimes_juste_apres_le_commit(fiche, monkeypatch):
+    s, _, audits, ticket, _ = fiche
+    reference, ticket_id = ticket.reference, ticket.id
+    jeton = ApiToken(nom="ZZ Outil", token_hash="zz", prefixe="zz", source="zz", droits="correctifs_ecriture", portee_globale=True,
+                     expire_le=date.today() + timedelta(days=30), cree_par="tech.test", confirmation_requise=False)
+    s.add(jeton)
+    s.commit()
+    s.refresh(jeton)
+    monkeypatch.setattr(api_v1, "audit", svc.audit)
+    monkeypatch.setattr(api_v1, "client_ip", lambda _r: None)
+    _tout_supprimer_apres_commit(monkeypatch, s, TicketComment, TicketCorrectif, Ticket, ApiToken)
+    auth = ApiAuth(token=jeton, scope=GLOBAL, droits=frozenset({"correctifs_ecriture"}))
+    corps = routeur_tickets.CorrectifFicheUpdate(titre="ZZ Avis")
+    rendu = api_v1.put_ticket_correctif_v1(None, corps, reference=reference, dry_run=False, auth=auth, session=s)
+    assert rendu == {"simulation": False, "resultat": "modifie", "id": ticket_id, "reference": reference}
+    assert [(a["actor"], a["action"]) for a in audits] == [
+        ("api:ZZ Outil", "ticket_correctif_fiche"), ("api:ZZ Outil", "api_ticket_correctif_maj")]
+
+
+def test_commit_en_echec_aucune_trace(fiche, monkeypatch):
+    s, _, audits, _, modifier = fiche
+
+    def echec():
+        raise RuntimeError("ZZ base indisponible")
+
+    monkeypatch.setattr(s, "commit", echec)
+    with pytest.raises(RuntimeError):
+        modifier(titre="ZZ Avis", importance_choisie="faible")
+    assert audits == []
 
 
 def test_carte_de_confirmation_liste_les_champs_effaces():

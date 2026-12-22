@@ -4047,15 +4047,17 @@ def put_ticket_correctif_v1(request: Request, data: tickets_ui.CorrectifFicheUpd
     auth.need("correctifs_ecriture")
     _refuser_assistant_hors_simulation(auth, dry_run)
     champs = _normaliser_assistant(session, auth, "ticket_correctif", data.model_dump(exclude_unset=True))
+    # Lus avant le commit : le jeton ou le compte peuvent disparaitre aussitot apres.
+    acteur, pour, assistant = auth.actor, _pour(auth), auth.assistant
     resultat = _appliquer(session, lambda: correctifs.modifier_par_reference(
-        session, auth.scope, reference, champs, account=auth.account, acteur=auth.actor), dry_run)
+        session, auth.scope, reference, champs, account=auth.account, acteur=acteur), dry_run)
     if not dry_run:
-        correctifs.tracer(auth.actor, resultat["traces"])
-    audit(auth.actor, "api_ticket_correctif_maj_simulation" if dry_run else "api_ticket_correctif_maj",
-          target=resultat["reference"], ip=client_ip(request), detail=f"champs={','.join(sorted(champs))}" + _pour(auth))
+        correctifs.tracer(acteur, resultat["traces"])
+    audit(acteur, "api_ticket_correctif_maj_simulation" if dry_run else "api_ticket_correctif_maj",
+          target=resultat["reference"], ip=client_ip(request), detail=f"champs={','.join(sorted(champs))}" + pour)
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],
                "reference": resultat["reference"]}
-    if auth.assistant:
+    if assistant:
         contenu = {**champs, "reference": resultat["reference"], "champs_modifies": sorted(champs)}
         reponse["confirmation"] = _proposer(session, auth, "ticket_correctif", contenu, resultats.MODIFIE, resultat["id"],
                                             resultat["etat"])

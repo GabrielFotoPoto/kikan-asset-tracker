@@ -220,14 +220,11 @@ export function materielPreselectionne(param, materiel = []) {
   return (Array.isArray(materiel) ? materiel : []).some((a) => String(a.id) === param) ? param : "";
 }
 
-// Lien d'un avis : cliquable seulement en https et sans identifiants (le serveur l'a deja controle a la saisie).
+// Lien d'un avis : cliquable seulement s'il respecte la regle du serveur (correctifs.valider_lien). Controle sur la valeur brute,
+// car new URL la normalise (barres obliques inverses, sauts de ligne) avant de la lire.
 export function estLienHttps(lien) {
-  try {
-    const url = new URL(lien);
-    return url.protocol === "https:" && !url.username && !url.password;
-  } catch {
-    return false;
-  }
+  const brut = lien || "";
+  return [...brut].length <= 500 && !/[\s\\\p{C}]/u.test(brut) && /^https:\/\/[^/?#@]+([/?#]|$)/i.test(brut) && URL.canParse(brut);
 }
 
 // Suivi de correctif : libelle court (« 10 jours restants », « Echeance aujourd'hui », « Depasse de 3 jours ») et ton du badge.
