@@ -578,6 +578,7 @@ def test_nettoyer_texte_retire_surrogates_c1_et_bidi():
         "Debut"
         "\u0080\u009f"  # controles C1
         "\ud800\udfff"  # surrogates isoles
+        "\u061c\u200e\u200f"  # marques de sens d'ecriture ALM, LRM, RLM
         "\u202a\u202e"  # bidi LRE / RLO
         "\u2066\u2069"  # bidi LRI / PDI
         "Fin"
