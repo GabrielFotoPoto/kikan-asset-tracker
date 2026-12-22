@@ -467,7 +467,7 @@ export default {
   "erreurs.code.ticket_correctif_reference_absente": "Aucune référence CERT-FR sur ce ticket",
   "erreurs.code.certfr_import_desactive": "L'import des avis CERT-FR est désactivé",
   "erreurs.code.certfr_avis_modifie": "L'avis a changé depuis l'aperçu : relancez « Actualiser »",
-  "erreurs.code.certfr_reference_invalide": "Référence CERT-FR invalide : CERTFR-AAAA-AVI-NNNN, CERTFR-AAAA-ALE-NNN ou lien de l'avis",
+  "erreurs.code.certfr_reference_invalide": "Référence CERT-FR invalide : CERTFR-AAAA-AVI-NNNN, CERTFR-AAAA-ALE-NNN ou lien de l'avis. Si un lien est refusé, collez la référence seule.",
   "erreurs.code.certfr_trop_d_appels": "Trop d'appels au CERT-FR : réessayez dans une heure",
   "erreurs.code.ticket_correctif_nature_absente": "Aucune nature de ticket active avec suivi de correctif",
   "erreurs.code.certfr_adresse_invalide": "Adresse du CERT-FR invalide : nom de domaine public seul, sans http, port, chemin ni identifiant",

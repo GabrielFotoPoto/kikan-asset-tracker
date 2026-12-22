@@ -34,7 +34,7 @@ APPELS_PAR_HEURE = 60   # apercus, creations, actualisations et essais d'un meme
 REFERENCE_TEST = "CERTFR-2021-ALE-022"   # alerte ancienne et publique, lue pour essayer une adresse
 TITRE_TICKET_MAX = 200
 
-REFERENCE_REFUSEE = "Référence CERT-FR invalide : CERTFR-AAAA-AVI-NNNN, CERTFR-AAAA-ALE-NNN ou lien de l'avis"
+REFERENCE_REFUSEE = "Référence CERT-FR invalide : CERTFR-AAAA-AVI-NNNN, CERTFR-AAAA-ALE-NNN ou lien de l'avis. Si un lien est refusé, collez la référence seule."
 NATURE_ABSENTE = "Aucune nature de ticket active avec suivi de correctif"
 TROP_D_APPELS = "Trop d'appels au CERT-FR : réessayez dans une heure"
 ESSAI_INTROUVABLE = "Aucun avis lu à cette adresse : vérifiez que c'est bien celle du CERT-FR"
