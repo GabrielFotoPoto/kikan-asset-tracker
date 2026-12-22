@@ -143,6 +143,12 @@ export default function ImportVm({ onImporte }) {
             {c.modeles_ignores > 0 && <BadgeStatut ton="neutre">{tn("materiel.vm.import.n_modeles", c.modeles_ignores)}</BadgeStatut>}
           </div>
 
+          {apercu.colonnes_absentes.length > 0 && (
+            <p className="k-encadre attention k-espace-haut">
+              {t("materiel.vm.import.colonnes_absentes", { noms: apercu.colonnes_absentes.join(", ") })}
+            </p>
+          )}
+
           {apercu.avertissements_materiel.length > 0 && (
             <p className="k-encadre attention k-espace-haut">
               {t("materiel.vm.import.memes_noms_materiel", { noms: apercu.avertissements_materiel.join(", ") })}

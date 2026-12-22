@@ -209,7 +209,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - HorlogeOut : statut:desactive|en_attente|ok|derive|injoignable, ecart_ms:int?, seuil_ms:int, mesure_le:str?
 - HorodatageOut : statut:desactive|invalide|non_verifie|ok|repli, derniere_tentative:str?, motif:str?, scelles_sans_horodatage:int
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
-- ImportVmOut : simulation:bool, empreinte:str, complet:bool, confirmation_requise:bool, source:SourceImportOut, sources:[SourceChoixOut], compte:CompteImportOut, nouvelles:[NouvelleOut], modifiees:[ModifieeOut], disparues:[DisparueOut], doublons:[DoublonOut], refusees:[RefuseeOut], avertissements_materiel:[str]
+- ImportVmOut : simulation:bool, empreinte:str, complet:bool, confirmation_requise:bool, colonnes_absentes:[str], source:SourceImportOut, sources:[SourceChoixOut], compte:CompteImportOut, nouvelles:[NouvelleOut], modifiees:[ModifieeOut], disparues:[DisparueOut], doublons:[DoublonOut], refusees:[RefuseeOut], avertissements_materiel:[str]
 - IntegriteAuditOut : statut:ok|rupture|non_chaine, total:int, chainees:int, non_chainees_avant:int, premier_id_chaine:int?, dernier_id_chaine:int?, dernier_seq:int?, ancres_purge:int, premiere_rupture_id:int?, motif_rupture:str?, siem:EtatSiemOut
 - JetonOut : id:int, nom:str, usage:outil|assistant, mode_strict:bool, droits:[str], expire_le:date, revoque:bool, cree_le:date-time, cree_par_account_id:int?, hebergement:local|externe, restreint_par_ip:bool
 - JournalOut : total:int, entrees:[EntreeJournalOut], dernier_seq:int?, a_suite:bool?

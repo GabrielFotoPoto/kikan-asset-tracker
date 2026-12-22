@@ -459,6 +459,7 @@ export default {
   "materiel.vm.baisse_titre": "Shorten retention?",
   "materiel.vm.baisse_message": "Machines missing for more than {mois} months will be erased, with their notes, within minutes.",
   "materiel.vm.baisse_confirmer": "Shorten",
+  "materiel.vm.import.colonnes_absentes": "Columns not found in the file (the matching fields are left unchanged): {noms}",
   "materiel.vm.titre": "Virtual machines",
   "materiel.vm.chargement": "Loading virtual machines",
   "materiel.vm.vide_titre": "No virtual machine",

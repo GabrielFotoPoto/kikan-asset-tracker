@@ -30,10 +30,13 @@ import json
 import os
 import secrets
 import sys
+import threading
+import time
 import urllib.error
 import urllib.request
 
 import openpyxl
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, select
 
 from app import vm_service
@@ -316,7 +319,7 @@ show("A-11 meme identifiant deux fois : les deux refusees avec leur numero, lign
 avant, sources_avant = machines(SRC), nb_sources()
 CAS = (("pas un classeur", b"VM;Powerstate\n", 400),
        ("classeur illisible", b"PK\x03\x04" + b"x" * 100, 400),
-       ("sans colonne VM", classeur([vm(1)], entetes=["Name"] + ENTETES[1:]), 400),
+       ("sans colonne VM", classeur([vm(1)], entetes=["Name"] + ENTETES[1:]), 422),
        ("plusieurs vCenter", classeur([vm(1), vm(2, **AUTRE_VC)]), 400),
        ("trop gros", b"PK\x03\x04" + b"0" * (6 * 1024 * 1024), 413))
 for libelle, brut, attendu_http in CAS:
@@ -436,6 +439,55 @@ s, b = call("PUT", "/v1/vm/reglages", {"mois": 24}, ECRIVAIN)
 show("/v1 allonger la conservation", s == 200 and call("GET", "/vm/reglages", token=ADM)[1] == {"mois": 24}, f"HTTP {s}")
 statuts = [call("GET", "/v1/vm/reglages", token=RESTREINT)[0], call("PUT", "/v1/vm/reglages", {"mois": 60}, LECTEUR)[0]]
 show("/v1 reglages : droits", statuts == [403] * 2, statuts)
+
+# --- Verrous : ecrire une note pendant une suppression, importer pendant la suppression de la source ---
+SEUL = classeur([vm(60)])
+_, vu = apercu(SEUL, complet="false")
+
+
+def pendant_un_verrou(modele, ident, action, effacer):
+    """La requete part pendant que le test tient le verrou de la ligne ; rend son resultat une fois le verrou relache."""
+    resultat = []
+    fil = threading.Thread(target=lambda: resultat.append(action()))
+    with Session(engine) as s_:
+        ligne = s_.get(modele, ident, with_for_update=True)
+        fil.start()
+        time.sleep(2)
+        libre = effacer(s_, ligne)
+        s_.commit()
+    fil.join()
+    return resultat[0], libre
+
+
+def vm_de_passage(cle):
+    with Session(engine) as s_:
+        machine = MachineVirtuelle(source_id=SRC, id_externe=cle, nom="ZZVMI-passage", genre="vm")
+        s_.add(machine)
+        s_.commit()
+        return machine.id
+
+
+def effacer_la_ligne(s_, ligne):
+    s_.delete(ligne)
+
+
+for libelle, chemin, corps, tok in (("ecran", "/vm/{}/note", {"note": "x"}, ADM), ("/v1", "/v1/vm/{}", {"note": "x"}, ECRIVAIN)):
+    ident = vm_de_passage(f"zzvmi-passage-{len(libelle)}")
+    (s, b), _ = pendant_un_verrou(MachineVirtuelle, ident, lambda: call("PUT", chemin.format(ident), corps, tok), effacer_la_ligne)
+    show(f"{libelle} : note pendant la suppression de la VM : 404", s == 404, f"HTTP {s} {b}")
+
+
+def vm_non_verrouillees(s_, ligne):
+    with Session(engine) as autre:
+        try:
+            autre.exec(select(MachineVirtuelle).where(MachineVirtuelle.source_id == SRC).with_for_update(nowait=True)).all()
+            return True
+        except OperationalError:
+            return False
+
+
+(s, b), libre = pendant_un_verrou(VmSource, SRC, lambda: valider(SEUL, vu, complet="false"), vm_non_verrouillees)
+show("import : la source est verrouillee avant ses VM (meme ordre que sa suppression)", libre and s == 200, f"HTTP {s} {libre}")
 
 nettoyer()
 sys.exit(1 if fails else 0)

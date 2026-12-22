@@ -26,6 +26,7 @@ CODES: dict[str, str] = {
     "Une baisse de la conservation des machines disparues se fait à l'écran": "vm_retention_baisse",
     "L'import de machines virtuelles attend un classeur Excel (.xlsx).": "vm_import_xlsx_attendu",
     "Colonne « VM » introuvable : déposez un export VMware (onglet vInfo).": "vm_import_colonne_nom",
+    "Onglet « vInfo » introuvable, et pas de colonne « VM » dans le premier onglet : déposez un export VMware.": "vm_import_onglet_vinfo",
     "Aucune machine virtuelle dans le fichier.": "vm_import_aucune_machine",
     "Trop de lignes dans le fichier.": "vm_import_trop_de_lignes",
     "Le fichier mélange plusieurs vCenter : exportez-les un par un.": "vm_import_plusieurs_vcenter",

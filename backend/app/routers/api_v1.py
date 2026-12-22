@@ -5595,7 +5595,7 @@ def noter_vm_v1(request: Request, data: vm_service.NoteVmIn, vm_id: int = Path(g
                 dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_ecriture")
     _exiger_portee_globale(auth)
-    vm = vm_service.trouver(session, vm_id)
+    vm = vm_service.trouver(session, vm_id, verrou=not dry_run)
     if not dry_run:
         vm.note = data.note
         session.add(vm)

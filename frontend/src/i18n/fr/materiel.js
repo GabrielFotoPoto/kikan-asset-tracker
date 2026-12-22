@@ -459,6 +459,7 @@ export default {
   "materiel.vm.baisse_titre": "Raccourcir la conservation ?",
   "materiel.vm.baisse_message": "Les machines disparues depuis plus de {mois} mois seront effacées, avec leurs notes, dans les minutes qui suivent.",
   "materiel.vm.baisse_confirmer": "Raccourcir",
+  "materiel.vm.import.colonnes_absentes": "Colonnes non trouvées dans le fichier (les champs correspondants ne changent pas) : {noms}",
   "materiel.vm.titre": "Machines virtuelles",
   "materiel.vm.chargement": "Chargement des machines virtuelles",
   "materiel.vm.vide_titre": "Aucune machine virtuelle",

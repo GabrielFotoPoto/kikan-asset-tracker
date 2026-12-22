@@ -23,6 +23,7 @@ import zipfile
 from types import SimpleNamespace
 
 import openpyxl
+import export_vmware_fictif
 import pytest
 from fastapi import HTTPException
 
@@ -135,12 +136,12 @@ def test_classeur_a_macros_refuse_avec_la_raison():
 
 def test_sans_colonne_nom_ni_machine_ni_melange_de_vcenter():
     """Critere A-13."""
-    for brut in (classeur([ligne()], entetes=["Name"] + ENTETES[1:]),
-                 classeur([]),
-                 classeur([ligne(), ligne("DEMO-SRV-02", "demo-uuid-2", **{"VI SDK UUID": "demo-autre"})])):
+    for brut, code in ((classeur([ligne()], entetes=["Name"] + ENTETES[1:]), 422),
+                       (classeur([]), 400),
+                       (classeur([ligne(), ligne("DEMO-SRV-02", "demo-uuid-2", **{"VI SDK UUID": "demo-autre"})]), 400)):
         with pytest.raises(HTTPException) as refus:
             vm_import.lire(brut)
-        assert refus.value.status_code == 400
+        assert refus.value.status_code == code
 
 
 def connue(ident, cle, nom, **autres):
@@ -238,3 +239,53 @@ def test_colonne_absente_ne_vide_pas_le_champ():
     plan = trier([connue(1, "demo-uuid-1", "DEMO-SRV-01")], [ligne()], entetes=entetes)
     assert plan.modifiees == []
     assert "grappe" not in vm_import.lire(classeur([ligne()], entetes=entetes)).champs
+
+
+# --- Export fictif au format RVTools (backend/tests/export_vmware_fictif.py) ---
+
+def test_export_fictif_complet():
+    assert export_vmware_fictif.ENTETES.index("VM UUID") >= 60
+    lecture = vm_import.lire(export_vmware_fictif.export(20))
+    assert (lecture.modeles, lecture.absentes) == (1, [])
+    assert [r["motif"] for r in lecture.refusees] == ["identifiant_en_double"] * 2
+    assert len(lecture.vms) == 20 + export_vmware_fictif.CAS_PARTICULIERS - 3
+    par_nom = {v.nom: v for v in lecture.vms}
+    assert par_nom["DEMO-SRV-Comptabilit\u00e9-\u00e9t\u00e9"].grappe == "DEMO-Grappe d'\u00e9tude"
+    assert {v.etat for v in lecture.vms} == {"marche", "arret", "suspendue"}
+    assert any(v.cle.startswith("42000000") for v in lecture.vms) and any(v.cle.startswith("nom:") for v in lecture.vms)
+
+
+def test_colonnes_en_plus_ou_dans_un_autre_ordre():
+    reference = vm_import.lire(export_vmware_fictif.export(5))
+    entetes = ["Colonne en plus"] + export_vmware_fictif.ENTETES[::-1] + ["Autre colonne"]
+    assert vm_import.lire(export_vmware_fictif.export(5, entetes)).vms == reference.vms
+
+
+def test_grand_export_sous_la_limite_de_l_ecran():
+    brut = export_vmware_fictif.export(3000)
+    assert len(brut) < 2 * 1024 * 1024
+    assert len(vm_import.lire(brut).vms) == 3000 + export_vmware_fictif.CAS_PARTICULIERS - 3
+
+
+def test_colonne_necessaire_absente_422_qui_la_nomme():
+    entetes = [e for e in export_vmware_fictif.ENTETES if e != "VM"]
+    with pytest.raises(HTTPException) as refus:
+        vm_import.lire(export_vmware_fictif.export(3, entetes))
+    assert refus.value.status_code == 422 and "\u00ab VM \u00bb" in refus.value.detail
+
+
+def test_sans_onglet_vinfo_le_refus_le_dit():
+    wb = openpyxl.Workbook()
+    wb.active.append(["Autre"])
+    sortie = io.BytesIO()
+    wb.save(sortie)
+    with pytest.raises(HTTPException) as refus:
+        vm_import.lire(sortie.getvalue())
+    assert refus.value.status_code == 422 and "vInfo" in refus.value.detail and "\u00ab VM \u00bb" in refus.value.detail
+
+
+def test_colonnes_facultatives_absentes_sont_nommees():
+    absentes = ["CPUs", "Cluster", "VM UUID", "OS according to the VMware Tools", "OS according to the configuration file"]
+    entetes = [e for e in export_vmware_fictif.ENTETES if e not in absentes]
+    assert vm_import.lire(export_vmware_fictif.export(3, entetes)).absentes == [
+        "CPUs", "Cluster", "OS according to the configuration file", "OS according to the VMware Tools", "VM UUID"]

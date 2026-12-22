@@ -105,13 +105,13 @@ def lire_vm(vm_id: Identifiant, account: Account = Depends(INFORMATIQUE), sessio
 @router.put("/{vm_id}/note", response_model=vm_service.VmDetailOut)
 def noter_vm(data: vm_service.NoteVmIn, vm_id: Identifiant, account: Account = Depends(INFORMATIQUE),
              session: Session = Depends(get_session)):
-    vm = vm_service.trouver(session, vm_id)
+    vm = vm_service.trouver(session, vm_id, verrou=True)  # une suppression simultanee donne un 404, pas une 500
     vm.note = data.note
     session.add(vm)
+    fiche = vm_service.fiche(session, vm)
     session.commit()
-    session.refresh(vm)
     audit_change(account.username, "vm", vm_id, ["note"])
-    return vm_service.fiche(session, vm)
+    return fiche
 
 
 @router.delete("/{vm_id}", status_code=204)

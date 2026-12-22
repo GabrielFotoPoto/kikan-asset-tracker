@@ -51,6 +51,7 @@ MAX_OCTETS_API = 2 * 1024 * 1024
 
 FICHIER_NON_XLSX = "L'import de machines virtuelles attend un classeur Excel (.xlsx)."
 SANS_COLONNE_NOM = "Colonne « VM » introuvable : déposez un export VMware (onglet vInfo)."
+SANS_ONGLET_VINFO = "Onglet « vInfo » introuvable, et pas de colonne « VM » dans le premier onglet : déposez un export VMware."
 AUCUNE_VM = "Aucune machine virtuelle dans le fichier."
 TROP_DE_LIGNES = "Trop de lignes dans le fichier."
 PLUSIEURS_VCENTER = "Le fichier mélange plusieurs vCenter : exportez-les un par un."
@@ -70,6 +71,9 @@ COLONNES = {
     "os_outils": "os according to the vmware tools", "vm_uuid": "vm uuid", "smbios": "smbios uuid",
     "vi_serveur": "vi sdk server", "vi_uuid": "vi sdk uuid",
 }
+# Colonnes facultatives, sous le nom que porte l'export : leur absence est signalee dans l'apercu.
+COLONNES_ATTENDUES = ("Powerstate", "Template", "CPUs", "Memory", "Host", "Cluster", "OS according to the configuration file",
+                      "OS according to the VMware Tools", "VM UUID", "SMBIOS UUID", "VI SDK Server", "VI SDK UUID")
 ETATS = {"poweredon": "marche", "poweredoff": "arret", "suspended": "suspendue"}
 _MILLIERS = re.compile(r"^\d{1,3}([ \u00a0\u202f,.]\d{3})+$")
 _ENTIER = re.compile(r"^\d+(\.0+)?$")
@@ -100,6 +104,7 @@ class Lecture:
     modeles: int
     vi_uuid: Optional[str]
     vi_serveur: Optional[str]
+    absentes: list[str]
 
 
 def _borne(valeur: str, maximum: int) -> Optional[str]:
@@ -157,7 +162,7 @@ def lire(raw: bytes) -> Lecture:
     par_nom = {entete.strip().casefold(): entete for entete in entetes}
     colonnes = {champ: par_nom[nom] for champ, nom in COLONNES.items() if nom in par_nom}
     if "nom" not in colonnes:
-        raise HTTPException(400, SANS_COLONNE_NOM)
+        raise HTTPException(422, SANS_COLONNE_NOM if infos["feuille"] == FEUILLE else SANS_ONGLET_VINFO)
 
     def cellule(ligne: dict, champ: str, maximum: int = 200) -> Optional[str]:
         return _borne(ligne.get(colonnes.get(champ), ""), maximum)
@@ -202,7 +207,8 @@ def lire(raw: bytes) -> Lecture:
     return Lecture(vms=vms, champs=champs, refusees=sorted(doubles + sans_nom, key=lambda r: r["ligne"]),
                    cles_refusees=cles_refusees, modeles=modeles,
                    vi_uuid=next((v for v in (cellule(x, "vi_uuid", 100) for x in lignes) if v), None),
-                   vi_serveur=cellule(premiere, "vi_serveur", 120))
+                   vi_serveur=cellule(premiere, "vi_serveur", 120),
+                   absentes=[nom for nom in COLONNES_ATTENDUES if nom.casefold() not in par_nom])
 
 
 # --- Tri ---
@@ -404,6 +410,7 @@ class ImportVmOut(BaseModel):
     empreinte: str = Field(description="A renvoyer dans `attendu` pour valider exactement cet apercu")
     complet: bool
     confirmation_requise: bool
+    colonnes_absentes: list[str] = Field(description="Colonnes facultatives non trouvees : leurs champs ne changent pas")
     source: SourceImportOut
     sources: list[SourceChoixOut] = Field(description="Sources existantes compatibles avec le fichier")
     compte: CompteImportOut
@@ -491,7 +498,7 @@ def _reponse(session: Session, scope: Scope, lecture: Lecture, plan: Plan, deman
     avertissements = _avertissements(session, scope, [v.nom for v in plan.nouvelles])
     return {
         "simulation": True, "empreinte": empreinte, "complet": demande.complet,
-        "confirmation_requise": plan.confirmation_requise,
+        "confirmation_requise": plan.confirmation_requise, "colonnes_absentes": lecture.absentes,
         "source": {"id": source.id if source else None, "nom": nom, "reconnue": reconnue},
         "sources": [{"id": s.id, "nom": s.nom} for s in _compatibles(session, lecture.vi_uuid)],
         "compte": {
@@ -548,6 +555,10 @@ def importer(session: Session, raw: bytes, demande: Demande, scope: Scope, acteu
     lecture = lire(raw)
     session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU})
     source, nom, reconnue = _source(session, lecture, demande, ecriture=True)
+    if source is not None:  # la source avant ses VM, comme sa suppression : sinon interblocage
+        source = session.get(VmSource, source.id, with_for_update=True, populate_existing=True)
+        if source is None:
+            raise HTTPException(404, vm_service.SOURCE_INTROUVABLE)
     connues = _connues(session, source, verrou=True)
     empreinte = _empreinte(raw, source, connues)
     if demande.attendu != empreinte:

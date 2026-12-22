@@ -6803,6 +6803,14 @@
             "title": "Avertissements Materiel",
             "type": "array"
           },
+          "colonnes_absentes": {
+            "description": "Colonnes facultatives non trouvees : leurs champs ne changent pas",
+            "items": {
+              "type": "string"
+            },
+            "title": "Colonnes Absentes",
+            "type": "array"
+          },
           "complet": {
             "title": "Complet",
             "type": "boolean"
@@ -6875,6 +6883,7 @@
           "empreinte",
           "complet",
           "confirmation_requise",
+          "colonnes_absentes",
           "source",
           "sources",
           "compte",
