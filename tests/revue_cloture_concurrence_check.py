@@ -511,7 +511,7 @@ show("base en panne apres le depot : rien n'a change et le PDF est retire", len(
      and etat(CAS).acces == [(True, "essai")], (r.statut, r.corps, etat(CAS)))
 
 CAS = preparer("ged")
-GED = f"docuware:ZZRC-{CAS.revue}.pdf#1"
+GED = f"docuware:{CAS.revue}/2026/ZZRC.pdf"
 r = cloturer_pendant(CAS, lambda: call("DELETE", f"/user-applications/{CAS.acces[0]}"), lambda *_a: GED)
 with Session(engine) as s:
     suivis = s.exec(select(PurgeDocument).where(PurgeDocument.reference == GED)).all()

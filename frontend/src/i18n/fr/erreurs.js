@@ -189,6 +189,7 @@ export default {
   "erreurs.code.revue_aucun_acces_actif": "Aucun accès actif à revoir pour ce périmètre.",
   "erreurs.code.revue_cloturee_decisions_verrouillees": "Cette revue est clôturée : les décisions ne se modifient plus.",
   "erreurs.code.revue_deja_cloturee": "Cette revue est déjà clôturée.",
+  "erreurs.code.revue_modifiee_pendant_cloture": "La revue ou un accès à retirer a changé pendant la clôture : vérifiez les décisions, puis relancez la clôture.",
   "erreurs.code.revue_decision_inconnue": "Décision inconnue",
   "erreurs.code.revue_periode_conflit_modification": "La période a été modifiée entre-temps : rechargez la page.",
   "erreurs.code.revue_rapport_avant_cloture": "Le rapport n'existe qu'une fois la revue clôturée",

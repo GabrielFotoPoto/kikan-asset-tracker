@@ -29,6 +29,7 @@
   Une application a periode propre a sa propre echeance, a partir de la derniere revue cloturee qui la couvrait (toutes entites).
 """
 import io
+import uuid
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
@@ -43,7 +44,7 @@ from sqlmodel import Session, func, select
 from . import appsettings, depot_verrou, ordre_verrous, revue_periode
 from .audit import audit, ecrire_dans_session
 from .docname import heure_locale, jour_local
-from .filestore import meta_for, sha256_hex, store_document
+from .filestore import ecarter_copie_inutile, meta_for, sha256_hex, store_document
 from .models import (
     Account, Application, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
 )
@@ -329,10 +330,10 @@ def compteurs(session: Session, revue_id: int, scope: Scope) -> dict:
 
 
 def _verrouiller_revue(session: Session, revue: RevueAcces) -> None:
-    """Verrouille la ligne de la revue et en relit l'etat : decisions et cloture s'executent l'une apres l'autre, jamais ensemble.
+    """Verrouille la ligne de la revue et en relit l'etat : decisions et ecriture de la cloture se suivent, jamais ensemble.
 
-    Sans ce verrou, une decision arrivant pendant la cloture etait enregistree apres la lecture des lignes : le rapport scelle
-    ne la contenait pas et le retrait decide n'etait jamais marque a faire. Deux clotures simultanees scellaient deux rapports."""
+    Sans ce verrou, une decision arrivant pendant cette ecriture etait enregistree apres la relecture des lignes : le rapport scelle
+    ne la contenait pas et le retrait decide n'etait jamais marque a faire. Deux clotures simultanees validaient deux rapports."""
     session.exec(select(RevueAcces).where(RevueAcces.id == revue.id).with_for_update()
                  .execution_options(populate_existing=True)).one()
 
@@ -402,39 +403,59 @@ def _rapport_pdf(session: Session, revue: RevueAcces, lignes: list[RevueLigne], 
     return ajouter_structure(buf.getvalue(), doc.etat.racine, doc.title)
 
 
-def cloturer(session: Session, account: Account, revue: RevueAcces) -> dict:
-    _verrouiller_revue(session, revue)
+def _lire_cloture(session: Session, revue: RevueAcces, *, verrouiller: bool = False) -> tuple[list[RevueLigne], list[UserApplication]]:
+    """Lignes de la revue et acces a retirer, relus en base ; 409 si la revue est close ou si une ligne reste a traiter."""
     if revue.statut != "en_cours":
         raise HTTPException(409, "Cette revue est déjà clôturée.")
-    lignes = session.exec(select(RevueLigne).where(RevueLigne.revue_id == revue.id).order_by(RevueLigne.id)).all()
+    lignes = session.exec(select(RevueLigne).where(RevueLigne.revue_id == revue.id).order_by(RevueLigne.id)
+                          .execution_options(populate_existing=True)).all()
     restant = sum(1 for l in lignes if l.decision == "a_traiter")
     if restant:
         raise HTTPException(409, f"{restant} accès restent à traiter : toutes les lignes doivent être décidées avant la clôture.")
+    ids = [l.user_application_id for l in lignes if l.decision == "a_retirer" and l.user_application_id]
+    stmt = (select(UserApplication).where(UserApplication.id.in_(ids)).order_by(UserApplication.id)
+            .execution_options(populate_existing=True))
+    return lignes, session.exec(stmt.with_for_update() if verrouiller else stmt).all()
+
+
+def cloturer(session: Session, account: Account, revue: RevueAcces) -> dict:
+    """Le PDF est scelle et depose AVANT toute ecriture en base (si le stockage echoue, rien n'a change) et sans aucun verrou : le
+    stockage et l'horodatage peuvent etre lents. Les verrous viennent ensuite, dans l'ordre unique (app/ordre_verrous.py), et tout est
+    relu : si une ligne ou un acces a change depuis la lecture, la cloture est refusee et le PDF ecarte."""
+    lignes, acces_vises = _lire_cloture(session, revue)
+    lus = [ligne.model_dump() for ligne in (*lignes, *acces_vises)]
+    salaries = [l.user_id for l in lignes if l.decision == "a_retirer"]
     noms = {e.id: e.nom for e in session.exec(select(Entite)).all()}
     now = datetime.utcnow()
-    # Le PDF est scelle et depose AVANT toute ecriture en base : si le stockage echoue, rien n'a change.
     sealed = seal_pdf(_rapport_pdf(session, revue, lignes, noms), reason=f"Revue des droits d'accès n{revue.id}")
-    key = f"{now.year}/{now:%Y_%m_%d}_REVUE-ACCES_{revue.id:03d}.pdf"
+    empreinte = sha256_hex(sealed)
+    # Nom propre a chaque tentative : deux clotures simultanees n'ecrivent jamais le meme fichier.
+    key = f"{now.year}/{now:%Y_%m_%d}_REVUE-ACCES_{revue.id:03d}_{uuid.uuid4().hex}.pdf"
     ref = store_document(key, sealed, meta_for("Revue des acces", now.year, numero=revue.id, when=now))
-    retires = 0
-    for l in lignes:
-        if l.decision != "a_retirer":
-            continue
-        l.retrait = "a_faire"
-        session.add(l)
-        ua = session.get(UserApplication, l.user_application_id) if l.user_application_id else None
-        if ua is not None and ua.acces:
-            ua.acces = False
-            ua.date_maj = now
+    try:
+        ordre_verrous.verrouiller_salaries_et_comptes(session, salaries)
+        _verrouiller_revue(session, revue)
+        lignes, acces_vises = _lire_cloture(session, revue, verrouiller=True)
+        if [ligne.model_dump() for ligne in (*lignes, *acces_vises)] != lus:
+            raise HTTPException(409, "La revue ou un accès à retirer a changé pendant la clôture : vérifiez les décisions, puis relancez la clôture.")
+        for l in lignes:
+            if l.decision == "a_retirer":
+                l.retrait = "a_faire"
+                session.add(l)
+        actifs = [ua for ua in acces_vises if ua.acces]
+        for ua in actifs:
+            ua.acces, ua.date_maj = False, now
             session.add(ua)
-            retires += 1
-    revue.statut = "cloturee"
-    revue.cloture_le, revue.cloture_par = now, account.username
-    revue.rapport_ref, revue.rapport_empreinte = ref, sha256_hex(sealed)
-    session.add(revue)
-    session.commit()
-    audit(account.username, "revue_cloturee", target=f"revue/{revue.id}", detail=f"{len(lignes)} acces revus, {retires} passe(s) a non, empreinte {revue.rapport_empreinte[:12]}")
-    return {"acces_retires": retires, "lignes": len(lignes), "empreinte": revue.rapport_empreinte}
+        revue.statut = "cloturee"
+        revue.cloture_le, revue.cloture_par = now, account.username
+        revue.rapport_ref, revue.rapport_empreinte = ref, empreinte
+        session.add(revue)
+        session.commit()
+    except Exception:
+        ecarter_copie_inutile(session, RevueAcces.rapport_ref, ref, ref, empreinte, "default")
+        raise
+    audit(account.username, "revue_cloturee", target=f"revue/{revue.id}", detail=f"{len(lignes)} acces revus, {len(actifs)} passe(s) a non, empreinte {empreinte[:12]}")
+    return {"acces_retires": len(actifs), "lignes": len(lignes), "empreinte": empreinte}
 
 
 def retraits(session: Session, scope: Scope = GLOBAL) -> list[dict]:

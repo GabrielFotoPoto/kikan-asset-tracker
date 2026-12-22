@@ -189,6 +189,7 @@ export default {
   "erreurs.code.revue_aucun_acces_actif": "No active access to review for this scope.",
   "erreurs.code.revue_cloturee_decisions_verrouillees": "This review is closed: decisions can no longer be changed.",
   "erreurs.code.revue_deja_cloturee": "This review is already closed.",
+  "erreurs.code.revue_modifiee_pendant_cloture": "The review or an access to be removed changed while the review was being closed: check the decisions, then close it again.",
   "erreurs.code.revue_decision_inconnue": "Unknown decision",
   "erreurs.code.revue_periode_conflit_modification": "The period was modified in the meantime: reload the page.",
   "erreurs.code.revue_rapport_avant_cloture": "The report is only available once the review is closed",
