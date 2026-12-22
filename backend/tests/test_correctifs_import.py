@@ -120,7 +120,7 @@ def test_reference_refusee_dit_de_coller_la_reference_seule(base, source):
     s, acc, _ = base
     _, detail = _refus(correctifs_import.apercu, s, "Voir https://cert.cyber.gouv.fr/avis/", cle=CLE)
     assert detail == correctifs_import.REFERENCE_REFUSEE
-    assert detail.endswith("collez la référence seule.")
+    assert detail.endswith("collez la r\u00e9f\u00e9rence seule.")
 
 
 def test_import_desactive_par_defaut_aucun_appel(base, source):
