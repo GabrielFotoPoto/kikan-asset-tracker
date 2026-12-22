@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import { formaterDate, formaterDateHeure } from "../format.js";
@@ -47,12 +47,20 @@ export default function Rgpd() {
   const [docs, setDocs] = useState([]);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
+  // Avant le premier chargement, le formulaire ne montre que des valeurs par defaut : rien n'est enregistrable, et ce qui
+  // est deja saisi est reapplique par-dessus la reponse du serveur.
+  const [charge, setCharge] = useState(false);
+  const saisie = useRef({});
+  const saisir = (cle, valeur) => {
+    if (!charge || cle in saisie.current) saisie.current[cle] = valeur;
+    setReg((actuel) => ({ ...actuel, [cle]: valeur }));
+  };
 
   const load = async () => {
     const [r, e, d, p] = await Promise.all([
       api.get("/rgpd/retention"), api.get("/rgpd/etat"), api.get("/rgpd/documents"), api.get("/rgpd/purge-audit/etat"),
     ]);
-    setReg(r); setEtat(e); setDocs(d.documents); setEtatPurge(p);
+    setReg({ ...r, ...saisie.current }); setCharge(true); setEtat(e); setDocs(d.documents); setEtatPurge(p);
   };
   useEffect(() => { if (writable) load().catch((e) => setErr(errorText(e))); }, [writable]);
 
@@ -61,7 +69,13 @@ export default function Rgpd() {
     try { const r = await fn(); if (ok) setMsg(ok(r)); await load(); } catch (e) { setErr(errorText(e)); }
   };
 
-  const save = () => run(() => api.put("/rgpd/retention", corpsRetention(reg)), () => t("exploitation.rgpd.reglages_enregistres"));
+  const save = () => {
+    if (!charge) return;
+    run(async () => {
+      await api.put("/rgpd/retention", corpsRetention(reg));
+      saisie.current = {};
+    }, () => t("exploitation.rgpd.reglages_enregistres"));
+  };
   const doPurgeAudit = async () => {
     if (!preview || !preview.retention_audit_mois || !preview.audit_count) return;
     const ok = await confirm({
@@ -176,7 +190,7 @@ export default function Rgpd() {
   const ged = docs.filter((d) => d.statut === "ged_a_supprimer");
   const echus = quarantaine.filter((d) => d.echu).length;
   const aTraiter = aTraiterRgpd(etat, echus);
-  const champ = (cle, defaut) => ({ value: reg[cle] ?? defaut, onChange: (e) => setReg({ ...reg, [cle]: e.target.value }) });
+  const champ = (cle, defaut) => ({ value: reg[cle] ?? defaut, onChange: (e) => saisir(cle, e.target.value) });
   const echu = (d) => <span className="k-badges"><span className="chiffres">{d.echeance}</span>{d.echu && <BadgeStatut ton="danger">{t("exploitation.rgpd.badge_echu")}</BadgeStatut>}</span>;
   const libelleModePurge = (mode) => ({
     manuelle: t("exploitation.rgpd.purge_mode_manuelle"),
@@ -235,14 +249,14 @@ export default function Rgpd() {
                    {...champ("retention_audit_mois", 0)} />
             <label className="k-case k-pleine">
               <input type="checkbox" checked={!!reg.purge_audit_planifiee}
-                     onChange={(e) => setReg({ ...reg, purge_audit_planifiee: e.target.checked })} />
+                     onChange={(e) => saisir("purge_audit_planifiee", e.target.checked)} />
               <span>{t("exploitation.rgpd.champ_purge_planifiee")}</span>
             </label>
             <p className="k-aide k-pleine">{t("exploitation.rgpd.champ_purge_planifiee_aide")}</p>
           </div>
           <p className="k-aide">{t("exploitation.rgpd.reglages_aide")}</p>
           <div className="k-rangee fin">
-            <Bouton variante="principal" type="submit" raccourci={t("exploitation.rgpd.raccourci_enregistrer")}>{t("commun.enregistrer")}</Bouton>
+            <Bouton variante="principal" type="submit" disabled={!charge} raccourci={t("exploitation.rgpd.raccourci_enregistrer")}>{t("commun.enregistrer")}</Bouton>
           </div>
         </form>
       </section>
