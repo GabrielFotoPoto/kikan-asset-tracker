@@ -44,6 +44,7 @@ class Entree:
 PAGES = (
     Entree("page-accueil", "Aujourd'hui", "/", TOUS_LES_AGENTS, mots="accueil tableau de bord"),
     Entree("page-materiel", "Matériel", "/materiel", TOUS_LES_AGENTS, "Parc", "actif ordinateur poste inventaire renouvellements à renouveler prévisions budget échéance"),
+    Entree("page-vm", "Machines virtuelles", "/machines-virtuelles", INFORMATIQUE, "Parc", "vm serveur"),
     Entree("page-besoins", "Besoins", "/besoins", TOUS_LES_AGENTS, "Parc"),
     Entree("page-remises", "Remises", "/remises", TOUS_LES_AGENTS, "Parc", "signature"),
     Entree("page-statistiques", "Rapports et statistiques", "/statistiques", TOUS_LES_AGENTS, "Parc", "chiffres export"),

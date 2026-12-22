@@ -302,6 +302,9 @@ export default {
 
   // Application catalogue (applications.py)
   "erreurs.code.application_deja_presente": "This application already exists",
+  "erreurs.code.vm_introuvable": "Virtual machine not found",
+  "erreurs.code.vm_source_introuvable": "Virtual machine source not found",
+  "erreurs.code.vm_presente_non_supprimable": "Only a missing virtual machine can be deleted",
 
   // Entities (entites.py)
   "erreurs.code.entite_code_et_nom_obligatoires": "Code and name are required",
