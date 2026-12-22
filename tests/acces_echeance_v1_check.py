@@ -396,6 +396,46 @@ show("ecran : note de 201 caracteres -> 422 ; espaces et sauts de ligne reduits 
 s, r = call("POST", f"/renouvellements/{M['6']}/reporter", {"nouvelle": (TODAY + timedelta(days=2000)).isoformat()}, bearer=ADM)
 show("ecran : echeance au-dela de 5 ans refusee (400, meme regle que /v1)", s == 400 and r["detail"] == TROP_LOIN, (s, r))
 
+print("== Interface : attribution, modification et retrait traces comme par /v1, avec l'etat avant et apres ==")
+
+
+def traces_acces(depuis):
+    return [(a.actor, a.action, a.target, a.detail) for a in audit_depuis(depuis) if a.action.startswith("acces_applicatif")]
+
+
+NOTE_TEST = "zz note confidentielle"
+U_TR, A_TR = ID["zzae-a4"], APP["g"]
+debut = max_audit()
+s1, r1 = ecran_acces(U_TR, A_TR, True, jwt=JWT["sec_ae_rh"])
+s2, _ = ecran_acces(U_TR, A_TR, False, jwt=JWT["sec_ae_rh"])
+s3, _ = ecran_acces(U_TR, A_TR, False, NOTE_TEST, jwt=JWT["sec_ae_rh"])
+s4, _ = ecran_acces(U_TR, A_TR, False, NOTE_TEST, jwt=JWT["sec_ae_rh"])
+s5, _ = call("DELETE", f"/user-applications/{r1.get('id')}", bearer=JWT["sec_ae_rh"])
+CIBLE, FIN = f"acces_applicatifs/{r1.get('id')}", f", salarie {U_TR}, acces precedent "
+attendues = [
+    ("sec_ae_rh", "acces_applicatif", CIBLE, f"cree, application {A_TR}, acces oui{FIN}aucun"),
+    ("sec_ae_rh", "acces_applicatif", CIBLE, f"modifie, application {A_TR}, acces non{FIN}oui"),
+    ("sec_ae_rh", "acces_applicatif", CIBLE, f"modifie, application {A_TR}, acces non{FIN}non, note modifiee"),
+    ("sec_ae_rh", "acces_applicatif", CIBLE, f"inchange, application {A_TR}, acces non{FIN}non"),
+    ("sec_ae_rh", "acces_applicatif_retrait", CIBLE, f"supprime, application {A_TR}, acces aucun{FIN}non"),
+]
+lignes = traces_acces(debut)
+show("ecran : le RH attribue, modifie et retire directement (droits inchanges)", (s1, s2, s3, s4, s5) == (201, 201, 201, 201, 204),
+     (s1, s2, s3, s4, s5))
+show("ecran : chaque ecriture porte salarie, application, etat avant et apres", lignes == attendues, lignes)
+show("ecran : IP tracee, ni note, ni nom dans le journal", all(a.ip for a in audit_depuis(debut) if a.action.startswith("acces_applicatif"))
+     and not any(m in (a.detail or "") for a in audit_depuis(debut) for m in (NOTE_TEST, "ZZAE", "zzae", "@")), lignes)
+ACC_REFUS = ecran_acces(ID["zzae-b1"], A_TR, True)[1]["id"]
+debut = max_audit()
+codes = [ecran_acces(ID["zzae-sorti"], A_TR, True)[0], ecran_acces(ID["zzae-b1"], A_TR, False, jwt=JWT["sec_ae_rh"])[0],
+         ecran_acces(U_TR, APP["b"], True, jwt=JWT["sec_ae_rh"])[0], ecran_acces(U_TR, A_TR, True, jwt=JWT["sec_ae_lect"])[0],
+         ecran_acces(U_TR, A_TR, True, "n" * 201)[0],
+         call("DELETE", f"/user-applications/{ACC_REFUS}", bearer=JWT["sec_ae_rh"])[0],
+         call("DELETE", f"/user-applications/{ACC_REFUS}", bearer=JWT["sec_ae_lect"])[0]]
+show("ecran : operation refusee -> aucun etat avant ou apres trace, rien ecrit", codes == [409, 404, 404, 403, 422, 404, 403]
+     and traces_acces(debut) == [] and acces_de(ID["zzae-b1"]) == [(A_TR, True, None)], (codes, traces_acces(debut)))
+call("DELETE", f"/user-applications/{ACC_REFUS}", bearer=ADM)
+
 print("== Ecritures simultanees a l'ecran : une seule ligne par salarie et par application ==")
 codes = []
 
