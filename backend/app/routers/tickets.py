@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, exists, func, or_
 from sqlmodel import Session, select
 
 from .. import attachments as att_svc, campagnes, filestore, tickets as svc
@@ -34,7 +34,7 @@ from ..auth import audit_actor, demandeur_dep, require_roles
 from ..db import get_session
 from ..detentions import actifs_detenus_salarie
 from ..lectures_regles import TICKET_SENSIBLE
-from ..models import Account, Asset, Attachment, Entite, Role, Ticket, TicketComment, TicketNature, TicketSecurityDetail, User, utcnow
+from ..models import Account, Asset, Attachment, Entite, Role, Ticket, TicketComment, TicketCorrectif, TicketNature, TicketSecurityDetail, User, utcnow
 from ..noms_fichiers import content_disposition
 from ..plafond_recherche import plafond_recherche
 from ..scope import GLOBAL, Scope, scope_dep, visible_user
@@ -58,6 +58,7 @@ class TicketCreate(BaseModel):
 class TicketUpdate(BaseModel):
     nature_code: str | None = None
     criticite: str | None = None
+    importance_choisie_effacer: bool = False
     assigne_a_account_id: int | None = None
     asset_id: int | None = None
     assignment_id: int | None = None
@@ -78,6 +79,7 @@ class NatureCreate(BaseModel):
     code: str = Field(min_length=2, max_length=40)
     libelle: str = Field(min_length=1, max_length=100)
     signale_securite: bool = False
+    suivi_correctif: bool = False
     actif: bool = True
     ordre: int = 100
 
@@ -85,17 +87,21 @@ class NatureCreate(BaseModel):
 class NatureUpdate(BaseModel):
     libelle: str | None = Field(default=None, min_length=1, max_length=100)
     signale_securite: bool | None = None
+    suivi_correctif: bool | None = None
     actif: bool | None = None
     ordre: int | None = None
 
 
 class TicketsParametresUpdate(BaseModel):
-    cloture_auto_jours: int = Field(ge=0, le=svc.CLOTURE_AUTO_MAX)
-    delais_cibles_heures: dict[str, int] = Field(default_factory=dict)
+    cloture_auto_jours: int | None = Field(default=None, ge=0, le=svc.CLOTURE_AUTO_MAX)
+    delais_cibles_heures: dict[str, int] | None = None
     pj_taille_max_mio: int | None = Field(default=None, ge=att_svc.TAILLE_MAX_MIN_MIO, le=att_svc.TAILLE_MAX_MAX_MIO)
     pj_plafond_global_mio: int | None = Field(default=None, ge=att_svc.PLAFOND_GLOBAL_MIN_MIO, le=att_svc.PLAFOND_GLOBAL_MAX_MIO)
     campagne_fenetre_heures: int | None = Field(default=None, ge=0, le=campagnes.FENETRE_MAX)
     campagne_seuil: int | None = Field(default=None, ge=campagnes.SEUIL_MIN, le=campagnes.SEUIL_MAX)
+    correctif_delai_court_jours: int | None = Field(default=None, ge=svc.CORRECTIF_DELAI_COURT_MIN, le=svc.CORRECTIF_DELAI_COURT_MAX)
+    correctif_delai_long_jours: int | None = Field(default=None, ge=svc.CORRECTIF_DELAI_COURT_MIN, le=svc.CORRECTIF_DELAI_LONG_MAX)
+    correctif_alerte_avant_jours: int | None = Field(default=None, ge=0, le=svc.CORRECTIF_DELAI_COURT_MAX - 1)
 
 
 class SecuriteNiveauUpdate(BaseModel):
@@ -114,8 +120,8 @@ class SecuriteDetailUpdate(BaseModel):
     actions_correctives: str | None = Field(default=None, max_length=3000)
 
 
-def _hors_delai(ticket: Ticket, delais: dict[str, int], now) -> bool:
-    return svc.est_hors_delai(ticket, delais, now)
+def _hors_delai(ticket: Ticket, delais: dict[str, int], now, *, est_correctif_actif: bool = False) -> bool:
+    return svc.est_hors_delai(ticket, delais, now, est_correctif_actif=est_correctif_actif)
 
 
 def _serialize_ticket(
@@ -126,6 +132,7 @@ def _serialize_ticket(
     assets_map: dict[int, Asset],
     entites_map: dict[int, Entite],
     natures_map: dict[str, TicketNature],
+    correctifs_map: dict[int, TicketCorrectif] | None = None,
     delais: dict[str, int],
     now,
 ) -> dict:
@@ -135,6 +142,8 @@ def _serialize_ticket(
     ast = assets_map.get(ticket.asset_id) if ticket.asset_id else None
     ent = entites_map.get(ticket.entite_id) if ticket.entite_id else None
     nat = natures_map.get(ticket.nature_code)
+    cor = (correctifs_map or {}).get(ticket.id) if ticket.id is not None else None
+    est_cor = bool(cor and cor.actif)
     return {
         "id": ticket.id,
         "reference": ticket.reference,
@@ -173,7 +182,8 @@ def _serialize_ticket(
         "nb_reouvertures": ticket.nb_reouvertures,
         "mtta_sec": svc.calculer_mtta_sec(ticket),
         "mttr_sec": svc.calculer_mttr_sec(ticket),
-        "hors_delai": _hors_delai(ticket, delais, now),
+        "hors_delai": _hors_delai(ticket, delais, now, est_correctif_actif=est_cor),
+        "correctif": svc.serialiser_correctif(cor, now),
         "maj_le": ticket.maj_le.isoformat() if ticket.maj_le else None,
         "maj_publique_le": ticket.maj_publique_le.isoformat() if ticket.maj_publique_le else None,
     }
@@ -184,12 +194,16 @@ def _charger_maps(session: Session, rows: list[Ticket]):
     acc_ids = {i for t in rows for i in (t.cree_par_account_id, t.assigne_a_account_id) if i}
     asset_ids = {t.asset_id for t in rows if t.asset_id}
     entite_ids = {t.entite_id for t in rows if t.entite_id}
+    ticket_ids = {t.id for t in rows if t.id is not None}
     users_map = {u.id: u for u in session.exec(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
     accounts_map = {a.id: a for a in session.exec(select(Account).where(Account.id.in_(acc_ids))).all()} if acc_ids else {}
     assets_map = {a.id: a for a in session.exec(select(Asset).where(Asset.id.in_(asset_ids))).all()} if asset_ids else {}
     entites_map = {e.id: e for e in session.exec(select(Entite).where(Entite.id.in_(entite_ids))).all()} if entite_ids else {}
     natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
-    return users_map, accounts_map, assets_map, entites_map, natures_map
+    correctifs_map = {
+        c.ticket_id: c for c in session.exec(select(TicketCorrectif).where(TicketCorrectif.ticket_id.in_(ticket_ids))).all()
+    } if ticket_ids else {}
+    return users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map
 
 
 def _serialize_ticket_portail(
@@ -230,10 +244,18 @@ def list_natures(
     stmt = select(TicketNature)
     if not inclure_inactives or account.role == Role.demandeur:
         stmt = stmt.where(TicketNature.actif == True)  # noqa: E712
+    if account.role == Role.demandeur:
+        stmt = stmt.where(TicketNature.suivi_correctif == False)  # noqa: E712
     rows = session.exec(stmt.order_by(TicketNature.ordre, TicketNature.id)).all()
+    if account.role == Role.demandeur:
+        return [
+            {"id": n.id, "code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite,
+             "actif": n.actif, "ordre": n.ordre}
+            for n in rows
+        ]
     return [
         {"id": n.id, "code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite,
-         "actif": n.actif, "ordre": n.ordre}
+         "suivi_correctif": n.suivi_correctif, "actif": n.actif, "ordre": n.ordre}
         for n in rows
     ]
 
@@ -246,7 +268,8 @@ def create_nature(
 ):
     return svc.creer_nature(
         session, admin.username, code=data.code, libelle=data.libelle,
-        signale_securite=data.signale_securite, actif=data.actif, ordre=data.ordre,
+        signale_securite=data.signale_securite, suivi_correctif=data.suivi_correctif,
+        actif=data.actif, ordre=data.ordre,
     )
 
 
@@ -260,7 +283,7 @@ def update_nature(
     return svc.modifier_nature(
         session, admin.username, nature_id,
         libelle=data.libelle, signale_securite=data.signale_securite,
-        actif=data.actif, ordre=data.ordre,
+        suivi_correctif=data.suivi_correctif, actif=data.actif, ordre=data.ordre,
     )
 
 
@@ -270,14 +293,21 @@ def ticket_compteurs(session: Session = Depends(get_session)):
 
 
 def _conditions_hors_delai(delais: dict[str, int], now: datetime):
-    """Equivalent SQL de svc.est_hors_delai : cree_le + attente cumulee < now - delai cible, par criticite (delai par defaut svc.DELAI_PAR_DEFAUT_H)."""
+    """Equivalent SQL de svc.est_hors_delai : cree_le + attente cumulee < now - delai cible, par criticite (delai par defaut svc.DELAI_PAR_DEFAUT_H).
+    Exclut les tickets de correctif actifs (suivis par echeance en jours, pas par delai en heures)."""
     attente = func.make_interval(0, 0, 0, 0, 0, 0, Ticket.duree_attente_sec)
     par_criticite = [
         and_(Ticket.criticite == crit, Ticket.cree_le + attente < now - timedelta(hours=heures))
         for crit, heures in delais.items()
     ]
     autres = and_(Ticket.criticite.notin_(list(delais)), Ticket.cree_le + attente < now - timedelta(hours=svc.DELAI_PAR_DEFAUT_H))
-    return and_(Ticket.statut.in_(("nouveau", "en_cours")), or_(*par_criticite, autres))
+    correctif_actif = exists(
+        select(1).where(
+            TicketCorrectif.ticket_id == Ticket.id,
+            TicketCorrectif.actif == True,  # noqa: E712
+        )
+    )
+    return and_(Ticket.statut.in_(("nouveau", "en_cours")), ~correctif_actif, or_(*par_criticite, autres))
 
 
 def _securite_a_qualifier():
@@ -455,14 +485,15 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
         return {"items": [_serialize_ticket_portail(t, natures_map=natures_map) for t in page], "total": total}
 
-    users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, page)
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, page)
     now = utcnow()
     delais = svc.delais_cibles(session)
     return {
         "items": [
             _serialize_ticket(
                 t, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
-                entites_map=entites_map, natures_map=natures_map, delais=delais, now=now,
+                entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+                delais=delais, now=now,
             )
             for t in page
         ],
@@ -539,10 +570,11 @@ def create_ticket(
                 svc.alerter_securite_en_fond, ticket.id, ticket.reference, ticket.criticite,
                 "Événement de sécurité signalé", dests,
             )
-    users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, [ticket])
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
     return _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
-        entites_map=entites_map, natures_map=natures_map, delais=svc.delais_cibles(session), now=utcnow(),
+        entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+        delais=svc.delais_cibles(session), now=utcnow(),
     )
 
 
@@ -611,7 +643,7 @@ def get_ticket(
         out["pieces_jointes"] = pjs
         return out
 
-    users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, [ticket])
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
     c_acc_ids = {c.auteur_account_id for c in comments if c.auteur_account_id and c.auteur_account_id not in accounts_map}
     if c_acc_ids:
         for a in session.exec(select(Account).where(Account.id.in_(c_acc_ids))).all():
@@ -619,7 +651,8 @@ def get_ticket(
 
     out = _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
-        entites_map=entites_map, natures_map=natures_map, delais=svc.delais_cibles(session), now=utcnow(),
+        entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+        delais=svc.delais_cibles(session), now=utcnow(),
     )
     out["commentaires"] = [
         {
@@ -654,6 +687,7 @@ def update_ticket(
         ticket_id,
         nature_code=data.nature_code if "nature_code" in fields else None,
         criticite=data.criticite if "criticite" in fields else None,
+        importance_choisie_effacer=bool(data.importance_choisie_effacer),
         assigne_a_account_id=data.assigne_a_account_id,
         assigne_fourni="assigne_a_account_id" in fields,
         asset_id=data.asset_id,
@@ -670,10 +704,11 @@ def update_ticket(
                 svc.alerter_securite_en_fond,
                 ticket.id, ticket.reference, ticket.criticite, "Signalement sécurité", dests,
             )
-    users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, [ticket])
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
     return _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
-        entites_map=entites_map, natures_map=natures_map, delais=svc.delais_cibles(session), now=utcnow(),
+        entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+        delais=svc.delais_cibles(session), now=utcnow(),
     )
 
 
@@ -702,10 +737,11 @@ def update_ticket_status(
                 ticket.id, ticket.reference, ticket.criticite, "Ticket résolu", user.email,
                 cloture_jours=cloture_j if ticket.niveau_securite not in ("signale", "incident") else None,
             )
-    users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, [ticket])
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
     return _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
-        entites_map=entites_map, natures_map=natures_map, delais=svc.delais_cibles(session), now=utcnow(),
+        entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+        delais=svc.delais_cibles(session), now=utcnow(),
     )
 
 
@@ -969,4 +1005,7 @@ def put_tickets_parametres(
         pj_plafond_global_mio=data.pj_plafond_global_mio,
         campagne_fenetre_heures=data.campagne_fenetre_heures,
         campagne_seuil=data.campagne_seuil,
+        correctif_delai_court_jours=data.correctif_delai_court_jours,
+        correctif_delai_long_jours=data.correctif_delai_long_jours,
+        correctif_alerte_avant_jours=data.correctif_alerte_avant_jours,
     )

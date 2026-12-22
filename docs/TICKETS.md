@@ -680,3 +680,17 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 - Avec le DPO : base légale du traitement, durées de conservation (tickets clos, statistiques, dossiers de violation de données).
 - Validé le 2026-11-24 : pas de compte demandeur local quand le SSO est actif en mode `secours`, LDAP limité au rôle `demandeur`, tickets ouverts d'un salarié purgé fermés d'office, suppression des statistiques anonymes par le bouton de la page RGPD, règles de rétrogradation du §6.
 - Les plafonds chiffrés proposés dans ce document (volume des pièces jointes, dimensions d'image, durée du lien d'activation, plafond anti-rafale des e-mails) sont des valeurs de départ, toutes réglables.
+
+---
+
+## 15. Tickets de correctif de sécurité - Étape 1 (nature avec suivi, délais, échéance)
+
+- **Nature avec suivi (`ticket_natures.suivi_correctif`, migration `0047`)** : booléen faux par défaut, non cumulable avec `signale_securite` (refus `422` côté API et contrainte PostgreSQL). La migration crée la nature `correctif_securite` (« Correctif de sécurité ») cochée, ou coche la ligne existante si le code existe déjà. Toute nature portant `suivi_correctif = true` est absente du portail salarié (`GET /tickets/natures`) et son envoi par un salarié renvoie `422` (« Nature de ticket inconnue ou inactive »), identique à une nature inconnue. Décocher la case sur une nature ne modifie pas les tickets déjà ouverts.
+- **Réglages de correctif (`GET`/`PUT /parametres/tickets` et `/v1/parametres/tickets`)** :
+  - `correctif_delai_court_jours` : 14 par défaut, de 1 à 90 jours (importance `critique`, `haute` ou non renseignée).
+  - `correctif_delai_long_jours` : 30 par défaut, du délai court à 180 jours (importance `moyenne` ou `faible` explicitement choisie).
+  - `correctif_alerte_avant_jours` : 4 par défaut, entier de 0 à `delai_court - 1`.
+  - Modifiables séparément dans le paramétrage des tickets (carte dédiée) et par l'API, validés côté serveur (`422` hors bornes ou incohérence croisée, `403` tracé pour `rh` et `lecture`), audités avec ancienne et nouvelle valeur. Un changement de réglage ne modifie jamais les tickets déjà ouverts.
+- **Suivi d'échéance (`ticket_correctifs`)** : une ligne par ticket (`actif`, `importance_choisie` vide au départ, `delai_court_jours`, `delai_long_jours`, `alerte_avant_jours`, `echeance_le` en jours calendaires depuis le jour local d'ouverture, sans pause `en_attente`). Un ticket créé avec la criticité `moyenne` par défaut garde `importance_choisie = null` et part donc sur le délai court tant qu'aucune importance n'a été choisie.
+- **Changement d'importance et de nature** : choisir ou changer l'importance recalcule `echeance_le` depuis la date d'ouverture et laisse une trace dans le journal d'audit (`ticket_correctif_importance`) ainsi qu'une note interne sur le ticket (auteur, ancienne et nouvelle date). Passer un ticket ordinaire en nature de correctif calcule son échéance depuis sa date d'ouverture avec les réglages en vigueur ; le sortir du suivi désactive `actif = false` sans effacer les données ; le ramener réactive la même échéance et les délais figés.
+- **Hors délai en heures** : les tickets de correctif actifs sont exclus du drapeau `hors_delai` et du compteur `hors_delai` (`GET /tickets/compteurs`, `GET /v1/tickets/compteurs`). Les autres tickets gardent leur comportement inchangé.

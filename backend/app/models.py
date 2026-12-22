@@ -20,7 +20,7 @@ from enum import Enum
 from typing import Annotated, Optional
 
 from pydantic import NaiveDatetime, PlainSerializer, field_validator
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint, event, func, literal_column, select, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint, event, func, literal_column, select, text
 from sqlalchemy import inspect as sa_inspect
 from sqlmodel import JSON, Column, Field, SQLModel
 
@@ -693,6 +693,7 @@ class TicketNature(SQLModel, table=True):
     code: str = Field(index=True, unique=True, max_length=40)
     libelle: str = Field(max_length=100)
     signale_securite: bool = False
+    suivi_correctif: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=text("false")))
     actif: bool = True
     ordre: int = 0
 
@@ -807,6 +808,18 @@ class TicketComment(SQLModel, table=True):
     interne: bool = False
     contenu: str = Field(max_length=4000)
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
+
+
+class TicketCorrectif(SQLModel, table=True):
+    """Suivi d'echeance d'un ticket de correctif de securite (1-1 avec tickets, reserve au role informatique)."""
+    __tablename__ = "ticket_correctifs"
+    ticket_id: int = Field(sa_column=Column(Integer, ForeignKey("tickets.id", ondelete="CASCADE"), primary_key=True))
+    actif: bool = Field(default=True, sa_column=Column(Boolean, nullable=False, server_default=text("true")))
+    importance_choisie: Optional[str] = Field(default=None, max_length=16)
+    delai_court_jours: int
+    delai_long_jours: int
+    alerte_avant_jours: int
+    echeance_le: date
 
 
 class TicketSecurityDetail(SQLModel, table=True):

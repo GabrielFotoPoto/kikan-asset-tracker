@@ -351,32 +351,45 @@ def _nettoyer_libelle_nature(libelle: str) -> str:
 
 
 def creer_nature_ticket(session: Session, code: str, libelle: str, signale_securite: bool, actif: bool, ordre: int, *,
-                        profil: str, portee_globale: bool = True) -> dict:
+                        suivi_correctif: bool = False, profil: str, portee_globale: bool = True) -> dict:
     lever(refus_admin(profil, portee_globale=portee_globale))
+    if signale_securite and suivi_correctif:
+        raise Refus(422, "Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif")
     code_p = _valider_code_nature(code)
     lib_p = _nettoyer_libelle_nature(libelle)
     if session.exec(select(TicketNature).where(TicketNature.code == code_p)).first():
         raise Refus(409, "Une nature avec ce code existe déjà")
-    n = TicketNature(code=code_p, libelle=lib_p, signale_securite=bool(signale_securite), actif=bool(actif), ordre=int(ordre))
+    n = TicketNature(
+        code=code_p, libelle=lib_p, signale_securite=bool(signale_securite),
+        suivi_correctif=bool(suivi_correctif), actif=bool(actif), ordre=int(ordre),
+    )
     session.add(n)
     session.flush()
     return {"id": n.id, "code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite,
-            "actif": n.actif, "ordre": n.ordre, "situation": {"existant": None, "code": n.code}}
+            "suivi_correctif": n.suivi_correctif, "actif": n.actif, "ordre": n.ordre,
+            "situation": {"existant": None, "code": n.code}}
 
 
 def modifier_nature_ticket(session: Session, nature_id: int, libelle: str | None, signale_securite: bool | None,
-                           actif: bool | None, ordre: int | None, *, profil: str, portee_globale: bool = True) -> dict:
+                           actif: bool | None, ordre: int | None, *,
+                           suivi_correctif: bool | None = None, profil: str, portee_globale: bool = True) -> dict:
     lever(refus_admin(profil, portee_globale=portee_globale))
     n = session.exec(select(TicketNature).where(TicketNature.id == nature_id).with_for_update()
                      .execution_options(populate_existing=True)).first()
     if n is None:
         raise Refus(404, "Nature introuvable")
+    nouv_sec = n.signale_securite if signale_securite is None else bool(signale_securite)
+    nouv_cor = n.suivi_correctif if suivi_correctif is None else bool(suivi_correctif)
+    if nouv_sec and nouv_cor:
+        raise Refus(422, "Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif")
     situation = {"id": n.id, "code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite,
-                 "actif": n.actif, "ordre": n.ordre}
+                 "suivi_correctif": n.suivi_correctif, "actif": n.actif, "ordre": n.ordre}
     if libelle is not None:
         n.libelle = _nettoyer_libelle_nature(libelle)
     if signale_securite is not None:
         n.signale_securite = bool(signale_securite)
+    if suivi_correctif is not None:
+        n.suivi_correctif = bool(suivi_correctif)
     if actif is not None:
         n.actif = bool(actif)
     if ordre is not None:
@@ -384,22 +397,27 @@ def modifier_nature_ticket(session: Session, nature_id: int, libelle: str | None
     session.add(n)
     session.flush()
     return {"id": n.id, "code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite,
-            "actif": n.actif, "ordre": n.ordre, "libelle_precedent": situation["libelle"], "situation": situation}
+            "suivi_correctif": n.suivi_correctif, "actif": n.actif, "ordre": n.ordre,
+            "libelle_precedent": situation["libelle"], "situation": situation}
 
 
-def modifier_parametres_tickets(session: Session, cloture_auto_jours: int, delais_cibles_heures: dict[str, int],
+def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None, delais_cibles_heures: dict[str, int] | None,
                                 pj_taille_max_mio: int | None, pj_plafond_global_mio: int | None, *,
+                                correctif_delai_court_jours: int | None = None,
+                                correctif_delai_long_jours: int | None = None,
+                                correctif_alerte_avant_jours: int | None = None,
                                 profil: str, portee_globale: bool = True) -> dict:
     lever(refus_admin(profil, portee_globale=portee_globale))
-    if not (0 <= cloture_auto_jours <= tickets_svc.CLOTURE_AUTO_MAX):
+    if cloture_auto_jours is not None and not (0 <= cloture_auto_jours <= tickets_svc.CLOTURE_AUTO_MAX):
         raise Refus(422, f"Délai de clôture auto hors bornes (0 à {tickets_svc.CLOTURE_AUTO_MAX} jours)")
     valides: dict[str, int] = {}
-    for crit in tickets_svc.CRITICITES:
-        if crit in delais_cibles_heures:
-            h = int(delais_cibles_heures[crit])
-            if not (1 <= h <= 720):
-                raise Refus(422, f"Délai cible '{crit}' hors bornes (1 à 720 h)")
-            valides[crit] = h
+    if delais_cibles_heures is not None:
+        for crit in tickets_svc.CRITICITES:
+            if crit in delais_cibles_heures:
+                h = int(delais_cibles_heures[crit])
+                if not (1 <= h <= 720):
+                    raise Refus(422, f"Délai cible '{crit}' hors bornes (1 à 720 h)")
+                valides[crit] = h
     if pj_taille_max_mio is not None and not (att_svc.TAILLE_MAX_MIN_MIO <= pj_taille_max_mio <= att_svc.TAILLE_MAX_MAX_MIO):
         raise Refus(422, f"Taille max PJ hors bornes ({att_svc.TAILLE_MAX_MIN_MIO} à {att_svc.TAILLE_MAX_MAX_MIO} Mio)")
     if pj_plafond_global_mio is not None and not (
@@ -410,17 +428,71 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int, delai
         *(f"tickets_delai_{c}_h" for c in tickets_svc.CRITICITES),
         att_svc.TAILLE_MAX_KEY,
         att_svc.PLAFOND_GLOBAL_KEY,
+        tickets_svc.CORRECTIF_DELAI_COURT_KEY,
+        tickets_svc.CORRECTIF_DELAI_LONG_KEY,
+        tickets_svc.CORRECTIF_ALERTE_AVANT_KEY,
     ])
     session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": _VERROU_PARAMETRES_TICKETS})
     session.exec(select(Setting).where(Setting.key.in_(cles)).order_by(Setting.key)
                  .with_for_update().execution_options(populate_existing=True)).all()
+    maj_correctifs = any(
+        v is not None for v in (correctif_delai_court_jours, correctif_delai_long_jours, correctif_alerte_avant_jours)
+    )
+    if maj_correctifs:
+        eff_court = (
+            correctif_delai_court_jours
+            if correctif_delai_court_jours is not None
+            else tickets_svc.correctif_delai_court_jours(session)
+        )
+        eff_long = (
+            correctif_delai_long_jours
+            if correctif_delai_long_jours is not None
+            else tickets_svc.correctif_delai_long_jours(session)
+        )
+        eff_alerte = (
+            correctif_alerte_avant_jours
+            if correctif_alerte_avant_jours is not None
+            else tickets_svc.correctif_alerte_avant_jours(session)
+        )
+        if not (tickets_svc.CORRECTIF_DELAI_COURT_MIN <= eff_court <= tickets_svc.CORRECTIF_DELAI_COURT_MAX):
+            raise Refus(
+                422,
+                f"Délai court de correctif hors bornes ({tickets_svc.CORRECTIF_DELAI_COURT_MIN} à {tickets_svc.CORRECTIF_DELAI_COURT_MAX} jours)",
+            )
+        if not (eff_court <= eff_long <= tickets_svc.CORRECTIF_DELAI_LONG_MAX):
+            raise Refus(
+                422,
+                f"Délai long de correctif hors bornes (du délai court {eff_court} à {tickets_svc.CORRECTIF_DELAI_LONG_MAX} jours)",
+            )
+        if not (0 <= eff_alerte < eff_court):
+            raise Refus(
+                422,
+                f"Marge d'alerte hors bornes (0 à {eff_court - 1} jours, strictement inférieure au délai court)",
+            )
     avant = tickets_svc.charger_parametres(session)
-    appsettings.put(session, tickets_svc.CLOTURE_AUTO_KEY, str(cloture_auto_jours))
+    if cloture_auto_jours is not None:
+        appsettings.put(session, tickets_svc.CLOTURE_AUTO_KEY, str(cloture_auto_jours))
     for crit, h in valides.items():
         appsettings.put(session, f"tickets_delai_{crit}_h", str(h))
     if pj_taille_max_mio is not None:
         appsettings.put(session, att_svc.TAILLE_MAX_KEY, str(pj_taille_max_mio))
     if pj_plafond_global_mio is not None:
         appsettings.put(session, att_svc.PLAFOND_GLOBAL_KEY, str(pj_plafond_global_mio))
+    if maj_correctifs:
+        if correctif_delai_court_jours is not None:
+            appsettings.put(session, tickets_svc.CORRECTIF_DELAI_COURT_KEY, str(eff_court))
+        if correctif_delai_long_jours is not None:
+            appsettings.put(session, tickets_svc.CORRECTIF_DELAI_LONG_KEY, str(eff_long))
+        if correctif_alerte_avant_jours is not None:
+            appsettings.put(session, tickets_svc.CORRECTIF_ALERTE_AVANT_KEY, str(eff_alerte))
     session.flush()
-    return {**tickets_svc.charger_parametres(session), "situation": avant}
+    apres = tickets_svc.charger_parametres(session)
+    diffs = [
+        f"{cle}={avant.get(cle)}->{apres.get(cle)}"
+        for cle in (
+            "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio",
+            "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+        )
+        if avant.get(cle) != apres.get(cle)
+    ]
+    return {**apres, "diffs": " ".join(diffs), "situation": avant}

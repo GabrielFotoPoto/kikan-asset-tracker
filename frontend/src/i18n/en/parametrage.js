@@ -509,6 +509,15 @@ export default {
   "parametrage.tickets.placeholder_code": "e.g. telephony",
   "parametrage.tickets.placeholder_libelle": "Telephony",
   "parametrage.tickets.signale_securite": "Tick security report automatically",
+  "parametrage.tickets.col_correctif": "Patch tracking",
+  "parametrage.tickets.correctif_aria": "Patch tracking for {libelle}",
+  "parametrage.tickets.suivi_correctif": "Enable patch tracking (mutually exclusive with security report, IT only)",
+  "parametrage.tickets.correctifs_titre": "Security patches",
+  "parametrage.tickets.correctifs_aide": "Deadlines in calendar days from ticket opening. Changes never alter deadlines or dates of already open tickets.",
+  "parametrage.tickets.correctif_delai_court": "Deadline for critical, high or unset importance (days, 1 to 90)",
+  "parametrage.tickets.correctif_delai_long": "Deadline for medium or low importance (days, from short deadline to 180)",
+  "parametrage.tickets.correctif_alerte": "Alert before deadline (days, less than short deadline)",
+  "parametrage.tickets.msg_correctifs_enregistres": "Patch settings saved.",
   "parametrage.tickets.ajouter_nature": "Add ticket type",
 
   // ParametresRevue et revuePeriode.js

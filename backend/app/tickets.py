@@ -42,7 +42,7 @@ from .docname import heure_locale, jour_local
 from .i18n import tr, trn
 from .langue import LANGUE_DEFAUT, langue_instance
 from .models import (
-    Account, Asset, Assignment, Role, Ticket, TicketComment, TicketCompteur, TicketMailRegroupe, TicketNature, TicketSecurityDetail, User, utcnow,
+    Account, Asset, Assignment, Role, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketSecurityDetail, User, utcnow,
 )
 
 log = logging.getLogger("kikan.tickets")
@@ -95,6 +95,27 @@ DELAIS_CIBLES_DEFAUT = {
     "haute": 24,
     "moyenne": 72,
     "faible": 120,
+}
+
+CORRECTIF_DELAI_COURT_KEY = "correctif_delai_court_jours"
+CORRECTIF_DELAI_COURT_DEFAUT = 14
+CORRECTIF_DELAI_COURT_MIN = 1
+CORRECTIF_DELAI_COURT_MAX = 90
+
+CORRECTIF_DELAI_LONG_KEY = "correctif_delai_long_jours"
+CORRECTIF_DELAI_LONG_DEFAUT = 30
+CORRECTIF_DELAI_LONG_MAX = 180
+
+CORRECTIF_ALERTE_AVANT_KEY = "correctif_alerte_avant_jours"
+CORRECTIF_ALERTE_AVANT_DEFAUT = 4
+
+IMPORTANCES_DELAI_LONG = frozenset({"moyenne", "faible"})
+_LIBELLES_IMPORTANCE = {
+    None: "Non renseignée",
+    "faible": "Faible",
+    "moyenne": "Moyenne",
+    "haute": "Haute",
+    "critique": "Critique",
 }
 
 # Transitions autorisees par role.
@@ -180,6 +201,99 @@ def delais_cibles(session: Session) -> dict[str, int]:
     }
 
 
+def correctif_delai_court_jours(session: Session) -> int:
+    return _int_setting(
+        session, CORRECTIF_DELAI_COURT_KEY, CORRECTIF_DELAI_COURT_DEFAUT,
+        CORRECTIF_DELAI_COURT_MIN, CORRECTIF_DELAI_COURT_MAX,
+    )
+
+
+def correctif_delai_long_jours(session: Session) -> int:
+    court = correctif_delai_court_jours(session)
+    return _int_setting(
+        session, CORRECTIF_DELAI_LONG_KEY, max(court, CORRECTIF_DELAI_LONG_DEFAUT),
+        court, CORRECTIF_DELAI_LONG_MAX,
+    )
+
+
+def correctif_alerte_avant_jours(session: Session) -> int:
+    court = correctif_delai_court_jours(session)
+    return _int_setting(
+        session, CORRECTIF_ALERTE_AVANT_KEY, min(CORRECTIF_ALERTE_AVANT_DEFAUT, max(0, court - 1)),
+        0, max(0, court - 1),
+    )
+
+
+def valider_parametres_correctifs(
+    session: Session,
+    *,
+    court: int | None = None,
+    long: int | None = None,
+    alerte: int | None = None,
+) -> tuple[int, int, int]:
+    """Valide les 3 reglages de correctif (bornes et coherence croisee) contre les valeurs fournies ou en base."""
+    for nom, val in (
+        ("correctif_delai_court_jours", court),
+        ("correctif_delai_long_jours", long),
+        ("correctif_alerte_avant_jours", alerte),
+    ):
+        if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
+            raise HTTPException(422, f"{nom} doit être un entier")
+    eff_court = court if court is not None else correctif_delai_court_jours(session)
+    eff_long = long if long is not None else correctif_delai_long_jours(session)
+    eff_alerte = alerte if alerte is not None else correctif_alerte_avant_jours(session)
+    if not (CORRECTIF_DELAI_COURT_MIN <= eff_court <= CORRECTIF_DELAI_COURT_MAX):
+        raise HTTPException(
+            422,
+            f"Délai court de correctif hors bornes ({CORRECTIF_DELAI_COURT_MIN} à {CORRECTIF_DELAI_COURT_MAX} jours)",
+        )
+    if not (eff_court <= eff_long <= CORRECTIF_DELAI_LONG_MAX):
+        raise HTTPException(
+            422,
+            f"Délai long de correctif hors bornes (du délai court {eff_court} à {CORRECTIF_DELAI_LONG_MAX} jours)",
+        )
+    if not (0 <= eff_alerte < eff_court):
+        raise HTTPException(
+            422,
+            f"Marge d'alerte hors bornes (0 à {eff_court - 1} jours, strictement inférieure au délai court)",
+        )
+    return eff_court, eff_long, eff_alerte
+
+
+def calculer_echeance_correctif(
+    cree_le: datetime,
+    importance_choisie: str | None,
+    delai_court: int,
+    delai_long: int,
+) -> date:
+    """Echeance en jours calendaires depuis l'ouverture : delai long si moyenne/faible choisie, sinon delai court."""
+    delai = delai_long if importance_choisie in IMPORTANCES_DELAI_LONG else delai_court
+    return jour_local(cree_le) + timedelta(days=delai)
+
+
+def serialiser_correctif(cor: TicketCorrectif | None, now: datetime | None = None) -> dict | None:
+    """Representation API du suivi de correctif ; None si absent ou inactif (sorti du suivi)."""
+    if cor is None or not cor.actif:
+        return None
+    aujourd_hui = jour_local(now)
+    jours_restants = (cor.echeance_le - aujourd_hui).days
+    alerte_le = (
+        (cor.echeance_le - timedelta(days=cor.alerte_avant_jours)).isoformat()
+        if cor.alerte_avant_jours > 0 else None
+    )
+    return {
+        "actif": True,
+        "importance_choisie": cor.importance_choisie,
+        "delai_court_jours": cor.delai_court_jours,
+        "delai_long_jours": cor.delai_long_jours,
+        "alerte_avant_jours": cor.alerte_avant_jours,
+        "echeance_le": cor.echeance_le.isoformat(),
+        "alerte_le": alerte_le,
+        "jours_restants": jours_restants,
+        "depasse": jours_restants < 0,
+    }
+
+
 def charger_parametres(session: Session) -> dict:
     from . import attachments as att_svc, campagnes
     return {
@@ -189,19 +303,25 @@ def charger_parametres(session: Session) -> dict:
         "pj_plafond_global_mio": att_svc.plafond_global_mio(session),
         "campagne_fenetre_heures": campagnes.fenetre_heures(session),
         "campagne_seuil": campagnes.seuil_mails(session),
+        "correctif_delai_court_jours": correctif_delai_court_jours(session),
+        "correctif_delai_long_jours": correctif_delai_long_jours(session),
+        "correctif_alerte_avant_jours": correctif_alerte_avant_jours(session),
     }
 
 
 def sauver_parametres(
     session: Session,
     actor: str,
-    cloture_jours: int,
-    delais: dict[str, int],
+    cloture_jours: int | None = None,
+    delais: dict[str, int] | None = None,
     *,
     pj_taille_max_mio: int | None = None,
     pj_plafond_global_mio: int | None = None,
     campagne_fenetre_heures: int | None = None,
     campagne_seuil: int | None = None,
+    correctif_delai_court_jours: int | None = None,
+    correctif_delai_long_jours: int | None = None,
+    correctif_alerte_avant_jours: int | None = None,
 ) -> dict:
     from . import attachments as att_svc, campagnes
     if campagne_fenetre_heures is not None and campagne_fenetre_heures != campagnes.FENETRE_DESACTIVE and not (
@@ -209,21 +329,33 @@ def sauver_parametres(
         raise HTTPException(422, f"Fenêtre de regroupement de campagne hors bornes (0 pour désactiver, ou {campagnes.FENETRE_MIN} à {campagnes.FENETRE_MAX} h)")
     if campagne_seuil is not None and not campagnes.SEUIL_MIN <= campagne_seuil <= campagnes.SEUIL_MAX:
         raise HTTPException(422, f"Seuil de regroupement de campagne hors bornes ({campagnes.SEUIL_MIN} à {campagnes.SEUIL_MAX} mails)")
-    if not (0 <= cloture_jours <= CLOTURE_AUTO_MAX):
+    if cloture_jours is not None and not (0 <= cloture_jours <= CLOTURE_AUTO_MAX):
         raise HTTPException(422, f"Délai de clôture auto hors bornes (0 à {CLOTURE_AUTO_MAX} jours)")
     valides: dict[str, int] = {}
-    for crit in CRITICITES:
-        if crit in delais:
-            h = int(delais[crit])
-            if not (1 <= h <= 720):
-                raise HTTPException(422, f"Délai cible '{crit}' hors bornes (1 à 720 h)")
-            valides[crit] = h
+    if delais is not None:
+        for crit in CRITICITES:
+            if crit in delais:
+                h = int(delais[crit])
+                if not (1 <= h <= 720):
+                    raise HTTPException(422, f"Délai cible '{crit}' hors bornes (1 à 720 h)")
+                valides[crit] = h
     if pj_taille_max_mio is not None and not (att_svc.TAILLE_MAX_MIN_MIO <= pj_taille_max_mio <= att_svc.TAILLE_MAX_MAX_MIO):
         raise HTTPException(422, f"Taille max PJ hors bornes ({att_svc.TAILLE_MAX_MIN_MIO} à {att_svc.TAILLE_MAX_MAX_MIO} Mio)")
     if pj_plafond_global_mio is not None and not (att_svc.PLAFOND_GLOBAL_MIN_MIO <= pj_plafond_global_mio <= att_svc.PLAFOND_GLOBAL_MAX_MIO):
         raise HTTPException(422, f"Plafond global PJ hors bornes ({att_svc.PLAFOND_GLOBAL_MIN_MIO} à {att_svc.PLAFOND_GLOBAL_MAX_MIO} Mio)")
 
-    appsettings.put(session, CLOTURE_AUTO_KEY, str(cloture_jours))
+    maj_correctifs = any(v is not None for v in (correctif_delai_court_jours, correctif_delai_long_jours, correctif_alerte_avant_jours))
+    if maj_correctifs:
+        eff_court, eff_long, eff_alerte = valider_parametres_correctifs(
+            session,
+            court=correctif_delai_court_jours,
+            long=correctif_delai_long_jours,
+            alerte=correctif_alerte_avant_jours,
+        )
+
+    avant = charger_parametres(session)
+    if cloture_jours is not None:
+        appsettings.put(session, CLOTURE_AUTO_KEY, str(cloture_jours))
     for crit, h in valides.items():
         appsettings.put(session, f"tickets_delai_{crit}_h", str(h))
     if pj_taille_max_mio is not None:
@@ -234,12 +366,39 @@ def sauver_parametres(
         appsettings.put(session, campagnes.FENETRE_KEY, str(campagne_fenetre_heures))
     if campagne_seuil is not None:
         appsettings.put(session, campagnes.SEUIL_KEY, str(campagne_seuil))
+    if maj_correctifs:
+        if correctif_delai_court_jours is not None:
+            appsettings.put(session, CORRECTIF_DELAI_COURT_KEY, str(eff_court))
+        if correctif_delai_long_jours is not None:
+            appsettings.put(session, CORRECTIF_DELAI_LONG_KEY, str(eff_long))
+        if correctif_alerte_avant_jours is not None:
+            appsettings.put(session, CORRECTIF_ALERTE_AVANT_KEY, str(eff_alerte))
     session.commit()
-    audit(actor, "tickets_parametres_maj")
-    return charger_parametres(session)
+    apres = charger_parametres(session)
+    diffs: list[str] = []
+    for cle in (
+        "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio",
+        "campagne_fenetre_heures", "campagne_seuil",
+        "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+    ):
+        if avant.get(cle) != apres.get(cle):
+            diffs.append(f"{cle}={avant.get(cle)}->{apres.get(cle)}")
+    for crit in CRITICITES:
+        if avant["delais_cibles_heures"].get(crit) != apres["delais_cibles_heures"].get(crit):
+            diffs.append(f"delai_{crit}_h={avant['delais_cibles_heures'].get(crit)}->{apres['delais_cibles_heures'].get(crit)}")
+    audit(actor, "tickets_parametres_maj", detail=" ".join(diffs) or None)
+    return apres
 
 
-def est_hors_delai(ticket: Ticket, delais: dict[str, int], now: datetime | None = None) -> bool:
+def est_hors_delai(
+    ticket: Ticket,
+    delais: dict[str, int],
+    now: datetime | None = None,
+    *,
+    est_correctif_actif: bool = False,
+) -> bool:
+    if est_correctif_actif:
+        return False
     if ticket.statut not in ("nouveau", "en_cours"):
         return False
     now = now or utcnow()
@@ -250,32 +409,45 @@ def est_hors_delai(ticket: Ticket, delais: dict[str, int], now: datetime | None 
 
 def creer_nature(
     session: Session, actor: str, *, code: str, libelle: str,
-    signale_securite: bool = False, actif: bool = True, ordre: int = 100,
+    signale_securite: bool = False, suivi_correctif: bool = False, actif: bool = True, ordre: int = 100,
 ) -> TicketNature:
     c = valider_code_nature(code)
+    if signale_securite and suivi_correctif:
+        raise HTTPException(422, "Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif")
     if session.exec(select(TicketNature).where(TicketNature.code == c)).first():
         raise HTTPException(409, "Ce code nature existe déjà")
     lib = nettoyer_texte(libelle, 100, requis=True, champ="libelle")
-    nature = TicketNature(code=c, libelle=lib, signale_securite=signale_securite, actif=actif, ordre=ordre)
+    nature = TicketNature(
+        code=c, libelle=lib, signale_securite=signale_securite,
+        suivi_correctif=suivi_correctif, actif=actif, ordre=ordre,
+    )
     session.add(nature)
     session.commit()
     session.refresh(nature)
-    audit(actor, "ticket_nature_creation", target=nature.code)
+    detail = f"suivi_correctif={nature.suivi_correctif}" if nature.suivi_correctif else None
+    audit(actor, "ticket_nature_creation", target=nature.code, detail=detail)
     return nature
 
 
 def modifier_nature(
     session: Session, actor: str, nature_id: int, *,
     libelle: str | None = None, signale_securite: bool | None = None,
-    actif: bool | None = None, ordre: int | None = None,
+    suivi_correctif: bool | None = None, actif: bool | None = None, ordre: int | None = None,
 ) -> TicketNature:
     nature = session.get(TicketNature, nature_id)
     if not nature:
         raise HTTPException(404, "Nature introuvable")
+    nouv_sec = nature.signale_securite if signale_securite is None else bool(signale_securite)
+    nouv_cor = nature.suivi_correctif if suivi_correctif is None else bool(suivi_correctif)
+    if nouv_sec and nouv_cor:
+        raise HTTPException(422, "Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif")
+    ancien_cor = nature.suivi_correctif
     if libelle is not None:
         nature.libelle = nettoyer_texte(libelle, 100, requis=True, champ="libelle")
     if signale_securite is not None:
-        nature.signale_securite = signale_securite
+        nature.signale_securite = bool(signale_securite)
+    if suivi_correctif is not None:
+        nature.suivi_correctif = bool(suivi_correctif)
     if actif is not None:
         nature.actif = actif
     if ordre is not None:
@@ -283,7 +455,8 @@ def modifier_nature(
     session.add(nature)
     session.commit()
     session.refresh(nature)
-    audit(actor, "ticket_nature_maj", target=nature.code)
+    detail = f"suivi_correctif={ancien_cor}->{nature.suivi_correctif}" if ancien_cor != nature.suivi_correctif else None
+    audit(actor, "ticket_nature_maj", target=nature.code, detail=detail)
     return nature
 
 
@@ -384,7 +557,7 @@ def creer_ticket(
     commit: bool = True,
 ) -> Ticket:
     nature = session.exec(select(TicketNature).where(TicketNature.code == nature_code)).first()
-    if not nature or not nature.actif:
+    if not nature or not nature.actif or (canal == "portail" and nature.suivi_correctif):
         raise HTTPException(422, "Nature de ticket inconnue ou inactive")
     if criticite not in CRITICITES:
         raise HTTPException(422, "Criticité invalide")
@@ -462,6 +635,19 @@ def creer_ticket(
             signale_le=now,
             signale_par="demandeur" if est_dem else "informatique",
         ))
+    if nature.suivi_correctif:
+        court = correctif_delai_court_jours(session)
+        long_j = correctif_delai_long_jours(session)
+        alerte = correctif_alerte_avant_jours(session)
+        session.add(TicketCorrectif(
+            ticket_id=ticket.id,
+            actif=True,
+            importance_choisie=None,
+            delai_court_jours=court,
+            delai_long_jours=long_j,
+            alerte_avant_jours=alerte,
+            echeance_le=calculer_echeance_correctif(ticket.cree_le, None, court, long_j),
+        ))
     if commit:
         session.commit()
         session.refresh(ticket)
@@ -481,6 +667,7 @@ def modifier_ticket(
     *,
     nature_code: str | None = None,
     criticite: str | None = None,
+    importance_choisie_effacer: bool = False,
     assigne_a_account_id: int | None = None,
     assigne_fourni: bool = False,
     asset_id: int | None = None,
@@ -498,6 +685,10 @@ def modifier_ticket(
     if ticket.statut in STATUTS_FINAUX:
         raise HTTPException(409, "Un ticket fermé ou annulé ne peut plus être modifié")
     suspicion_remplacee: str | None = None
+    audit_importance: str | None = None
+    now = utcnow()
+
+    cor = session.get(TicketCorrectif, ticket.id)
 
     if nature_code is not None:
         nature = session.exec(select(TicketNature).where(TicketNature.code == nature_code)).first()
@@ -509,13 +700,62 @@ def modifier_ticket(
             suspicion_remplacee = _remplacer_suspicion(ticket)
             if not session.get(TicketSecurityDetail, ticket.id):
                 session.add(TicketSecurityDetail(
-                    ticket_id=ticket.id, signale_le=utcnow(), signale_par="informatique",
+                    ticket_id=ticket.id, signale_le=now, signale_par="informatique",
                 ))
+        if nature.suivi_correctif:
+            if cor is None:
+                court = correctif_delai_court_jours(session)
+                long_j = correctif_delai_long_jours(session)
+                alerte = correctif_alerte_avant_jours(session)
+                cor = TicketCorrectif(
+                    ticket_id=ticket.id,
+                    actif=True,
+                    importance_choisie=None,
+                    delai_court_jours=court,
+                    delai_long_jours=long_j,
+                    alerte_avant_jours=alerte,
+                    echeance_le=calculer_echeance_correctif(ticket.cree_le, None, court, long_j),
+                )
+                session.add(cor)
+            elif not cor.actif:
+                cor.actif = True
+                session.add(cor)
+        elif cor is not None and cor.actif:
+            cor.actif = False
+            session.add(cor)
 
     if criticite is not None:
         if criticite not in CRITICITES:
             raise HTTPException(422, "Criticité invalide")
         ticket.criticite = criticite
+
+    if (criticite is not None or importance_choisie_effacer) and cor is not None and cor.actif:
+        nouvelle_imp = None if importance_choisie_effacer else criticite
+        if nouvelle_imp != cor.importance_choisie:
+            ancienne_imp = cor.importance_choisie
+            ancienne_ech = cor.echeance_le
+            cor.importance_choisie = nouvelle_imp
+            cor.echeance_le = calculer_echeance_correctif(
+                ticket.cree_le, nouvelle_imp, cor.delai_court_jours, cor.delai_long_jours,
+            )
+            session.add(cor)
+            lib_avant = _LIBELLES_IMPORTANCE.get(ancienne_imp, str(ancienne_imp))
+            lib_apres = _LIBELLES_IMPORTANCE.get(nouvelle_imp, str(nouvelle_imp))
+            session.add(TicketComment(
+                ticket_id=ticket.id,
+                auteur_account_id=actor_account.id if actor_account is not None else None,
+                interne=True,
+                contenu=(
+                    f"Importance modifiée ({lib_avant} -> {lib_apres}) : "
+                    f"échéance recalculée du {ancienne_ech.strftime('%d/%m/%Y')} "
+                    f"au {cor.echeance_le.strftime('%d/%m/%Y')}."
+                ),
+                cree_le=now,
+            ))
+            audit_importance = (
+                f"{ancienne_imp or 'non_renseignee'}->{nouvelle_imp or 'non_renseignee'} "
+                f"echeance={ancienne_ech.isoformat()}->{cor.echeance_le.isoformat()}"
+            )
 
     if assigne_fourni:
         _valider_assigne(session, assigne_a_account_id)
@@ -547,7 +787,6 @@ def modifier_ticket(
     if demandeur_verifie is not None:
         ticket.demandeur_verifie = demandeur_verifie
 
-    now = utcnow()
     ticket.maj_le = now
     ticket.maj_publique_le = now
     session.add(ticket)
@@ -556,6 +795,8 @@ def modifier_ticket(
         session.refresh(ticket)
         actor = _actor_label(actor_account, actor_name)
         audit(actor, "ticket_maj", target=ticket.reference)
+        if audit_importance:
+            audit(actor, "ticket_correctif_importance", target=ticket.reference, detail=audit_importance)
         if suspicion_remplacee:
             auditer_suspicion_effacee(actor, ticket.reference, suspicion_remplacee, ticket.suspicion_securite)
         if hors_affectation_utilise and ticket.asset_id is not None and ticket.user_id is not None:

@@ -1,0 +1,250 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Gemini, Google DeepMind).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Tests TDD de l'etape 1 du lot T2 : nature avec suivi de correctif, deux delais, echeance et hors delai.
+Donnees fictives uniquement. ASCII strict.
+"""
+import os
+import secrets
+from datetime import date, datetime, timedelta
+
+os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
+os.environ.setdefault("KIKAN_ENV", "development")
+
+import pytest  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
+
+from app import tickets as svc  # noqa: E402
+from app.models import Account, Role, Ticket, TicketComment, TicketCorrectif, TicketNature  # noqa: E402
+
+
+@pytest.fixture()
+def session_db(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(engine)
+    audits: list[dict] = []
+
+    def fake_audit(actor, action, target=None, ip=None, detail=None):
+        audits.append({"actor": actor, "action": action, "target": target, "detail": detail})
+
+    monkeypatch.setattr(svc, "audit", fake_audit)
+    seq = {"n": 0}
+
+    def fake_ref(_session, annee):
+        seq["n"] += 1
+        return f"TKT-{annee}-{seq['n']:04d}"
+
+    monkeypatch.setattr(svc, "prochaine_reference", fake_ref)
+
+    with Session(engine) as s:
+        s.add(TicketNature(code="panne_materiel", libelle="Panne materiel", signale_securite=False, suivi_correctif=False, actif=True, ordre=10))
+        s.add(TicketNature(code="incident_logiciel", libelle="Incident logiciel", signale_securite=False, suivi_correctif=False, actif=True, ordre=30))
+        s.add(TicketNature(code="message_suspect", libelle="Message suspect", signale_securite=True, suivi_correctif=False, actif=True, ordre=60))
+        s.add(TicketNature(code="correctif_securite", libelle="Correctif de securite", signale_securite=False, suivi_correctif=True, actif=True, ordre=65))
+        acc = Account(username="tech.test", nom_affiche="Tech Test", password_hash="x", role=Role.informatique, actif=True)
+        s.add(acc)
+        s.commit()
+        s.refresh(acc)
+        yield s, acc, audits
+
+
+def test_nature_non_cumulable_securite_et_correctif(session_db):
+    s, acc, _ = session_db
+    with pytest.raises(HTTPException) as exc:
+        svc.creer_nature(s, acc.username, code="cumul_test", libelle="Cumul", signale_securite=True, suivi_correctif=True)
+    assert exc.value.status_code == 422
+
+    nat_sec = s.exec(select(TicketNature).where(TicketNature.code == "message_suspect")).one()
+    with pytest.raises(HTTPException) as exc2:
+        svc.modifier_nature(s, acc.username, nat_sec.id, suivi_correctif=True)
+    assert exc2.value.status_code == 422
+
+    nat_cor = s.exec(select(TicketNature).where(TicketNature.code == "correctif_securite")).one()
+    with pytest.raises(HTTPException) as exc3:
+        svc.modifier_nature(s, acc.username, nat_cor.id, signale_securite=True)
+    assert exc3.value.status_code == 422
+
+
+def test_critere_1_panne_materiel_sans_correctif_hors_delai_inchange(session_db):
+    s, acc, _ = session_db
+    t = svc.creer_ticket(s, acc, nature_code="panne_materiel", titre="Ecran HS", criticite="critique")
+    assert s.get(TicketCorrectif, t.id) is None
+    assert svc.serialiser_correctif(None) is None
+    t.cree_le = datetime(2026, 12, 18, 9, 0, 0)
+    delais = svc.delais_cibles(s)
+    assert svc.est_hors_delai(t, delais, now=datetime(2026, 12, 18, 14, 1, 0), est_correctif_actif=False) is True
+
+
+def test_critere_6_portail_refuse_nature_correctif_en_422_comme_inconnue(session_db):
+    s, acc, _ = session_db
+    with pytest.raises(HTTPException) as exc_inconnu:
+        svc.creer_ticket(s, acc, nature_code="inexistante", titre="Test", canal="portail")
+    with pytest.raises(HTTPException) as exc_correctif:
+        svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Test", canal="portail")
+    assert exc_correctif.value.status_code == 422
+    assert exc_correctif.value.detail == exc_inconnu.value.detail
+
+
+def test_critere_5_nature_renommee_garde_suivi(session_db):
+    s, acc, _ = session_db
+    nat = s.exec(select(TicketNature).where(TicketNature.code == "correctif_securite")).one()
+    svc.modifier_nature(s, acc.username, nat.id, libelle="Correctif applicatif")
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Mise a jour")
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor is not None and cor.actif is True
+
+
+def test_decocher_case_nature_ne_touche_pas_tickets_ouverts(session_db):
+    s, acc, _ = session_db
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Correctif ouvert")
+    nat = s.exec(select(TicketNature).where(TicketNature.code == "correctif_securite")).one()
+    svc.modifier_nature(s, acc.username, nat.id, suivi_correctif=False)
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor is not None and cor.actif is True
+    t2 = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Ticket suivant")
+    assert s.get(TicketCorrectif, t2.id) is None
+
+
+def test_criteres_16_et_17_echeance_sans_importance_puis_changement_trace(session_db, monkeypatch):
+    s, acc, audits = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Faille PHP")
+    cor = s.get(TicketCorrectif, t.id)
+    assert t.criticite == "moyenne"
+    assert cor.importance_choisie is None
+    assert cor.echeance_le == date(2027, 1, 1)
+
+    svc.modifier_ticket(s, acc, t.id, criticite="moyenne")
+    s.refresh(cor)
+    assert cor.importance_choisie == "moyenne"
+    assert cor.echeance_le == date(2027, 1, 17)
+    notes = s.exec(select(TicketComment).where(TicketComment.ticket_id == t.id, TicketComment.interne == True)).all()  # noqa: E712
+    assert len(notes) == 1
+    assert "01/01/2027" in notes[0].contenu and "17/01/2027" in notes[0].contenu
+    assert any(a["action"] == "ticket_correctif_importance" and "2027-01-01" in (a["detail"] or "") and "2027-01-17" in (a["detail"] or "") for a in audits)
+
+    svc.modifier_ticket(s, acc, t.id, criticite="haute")
+    s.refresh(cor)
+    assert cor.importance_choisie == "haute"
+    assert cor.echeance_le == date(2027, 1, 1)
+    notes = s.exec(select(TicketComment).where(TicketComment.ticket_id == t.id, TicketComment.interne == True)).all()  # noqa: E712
+    assert len(notes) == 2
+
+
+def test_criteres_2_3_4_changement_nature_aller_retour(session_db, monkeypatch):
+    s, acc, _ = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+    t = svc.creer_ticket(s, acc, nature_code="incident_logiciel", titre="Incident")
+    assert s.get(TicketCorrectif, t.id) is None
+
+    # Entre dans le suivi : echeance calculee depuis le 18/12
+    monkeypatch.setattr(svc, "utcnow", lambda: datetime(2026, 12, 22, 10, 0, 0))
+    svc.modifier_ticket(s, acc, t.id, nature_code="correctif_securite")
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor is not None and cor.actif is True
+    assert cor.echeance_le == date(2027, 1, 1)
+
+    # Sort du suivi : actif=False, donnees conservees en base, serialisation None
+    svc.modifier_ticket(s, acc, t.id, nature_code="incident_logiciel")
+    s.refresh(cor)
+    assert cor.actif is False
+    assert cor.echeance_le == date(2027, 1, 1)
+    assert svc.serialiser_correctif(cor) is None
+
+    # Revient dans le suivi : meme echeance reapparait
+    svc.sauver_parametres(s, acc.username, correctif_delai_court_jours=7, correctif_delai_long_jours=21, correctif_alerte_avant_jours=2)
+    svc.modifier_ticket(s, acc, t.id, nature_code="correctif_securite")
+    s.refresh(cor)
+    assert cor.actif is True
+    assert cor.echeance_le == date(2027, 1, 1)
+    assert cor.delai_court_jours == 14
+
+
+def test_criteres_18_20_21_reglages_separes_validation_audit_et_figeage(session_db, monkeypatch):
+    s, acc, audits = session_db
+    monkeypatch.setattr(svc, "utcnow", lambda: datetime(2026, 12, 18, 10, 0, 0))
+    t1 = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Avant changement")
+    cor1 = s.get(TicketCorrectif, t1.id)
+    assert (cor1.delai_court_jours, cor1.delai_long_jours, cor1.alerte_avant_jours) == (14, 30, 4)
+
+    # Cas invalides -> 422 et rien ne change
+    for kwargs in (
+        {"correctif_delai_court_jours": 0},
+        {"correctif_delai_court_jours": 91},
+        {"correctif_delai_long_jours": 10},  # < court (14)
+        {"correctif_delai_long_jours": 181},
+        {"correctif_alerte_avant_jours": 14},  # >= court (14)
+        {"correctif_alerte_avant_jours": -1},
+        {"correctif_delai_court_jours": 10, "correctif_delai_long_jours": 9},
+        {"correctif_delai_court_jours": 10, "correctif_alerte_avant_jours": 10},
+    ):
+        with pytest.raises(HTTPException) as exc:
+            svc.sauver_parametres(s, acc.username, **kwargs)
+        assert exc.value.status_code == 422
+
+    cfg = svc.charger_parametres(s)
+    assert (cfg["correctif_delai_court_jours"], cfg["correctif_delai_long_jours"], cfg["correctif_alerte_avant_jours"]) == (14, 30, 4)
+
+    # Modification valide separee (sans envoyer cloture_auto_jours ni delais_cibles_heures)
+    cfg2 = svc.sauver_parametres(
+        s, acc.username,
+        correctif_delai_court_jours=10,
+        correctif_delai_long_jours=20,
+        correctif_alerte_avant_jours=3,
+    )
+    assert (cfg2["correctif_delai_court_jours"], cfg2["correctif_delai_long_jours"], cfg2["correctif_alerte_avant_jours"]) == (10, 20, 3)
+    assert cfg2["cloture_auto_jours"] == svc.CLOTURE_AUTO_DEFAUT
+    maj_audits = [a for a in audits if a["action"] == "tickets_parametres_maj"]
+    assert maj_audits
+    detail = maj_audits[-1]["detail"] or ""
+    assert "correctif_delai_court_jours=14->10" in detail
+    assert "correctif_delai_long_jours=30->20" in detail
+    assert "correctif_alerte_avant_jours=4->3" in detail
+
+    # Le ticket deja ouvert garde ses dates et delais figes ; le suivant prend les nouveaux
+    s.refresh(cor1)
+    assert cor1.echeance_le == date(2027, 1, 1)
+    assert cor1.delai_court_jours == 14
+    t2 = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Apres changement")
+    cor2 = s.get(TicketCorrectif, t2.id)
+    assert cor2.delai_court_jours == 10
+    assert cor2.delai_long_jours == 20
+    assert cor2.alerte_avant_jours == 3
+    assert cor2.echeance_le == date(2026, 12, 28)
+
+
+def test_criteres_23_et_24_depassement_et_sortie_hors_delai_heures(session_db, monkeypatch):
+    s, acc, _ = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Critique", criticite="critique")
+    cor = s.get(TicketCorrectif, t.id)
+
+    # Critere 24 : ouvert depuis 5 h en critique -> pas hors delai en heures
+    delais = svc.delais_cibles(s)
+    assert svc.est_hors_delai(t, delais, now=ouverture + timedelta(hours=5), est_correctif_actif=True) is False
+
+    # Critere 23 : echeance passee -> jours_restants negatif et depasse=True
+    ser = svc.serialiser_correctif(cor, now=datetime(2027, 1, 4, 12, 0, 0))
+    assert ser["depasse"] is True
+    assert ser["jours_restants"] == -3
+    assert ser["echeance_le"] == "2027-01-01"
+    assert ser["alerte_le"] == "2026-12-28"

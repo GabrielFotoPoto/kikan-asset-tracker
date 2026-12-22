@@ -509,6 +509,15 @@ export default {
   "parametrage.tickets.placeholder_code": "ex: telephonie",
   "parametrage.tickets.placeholder_libelle": "Téléphonie",
   "parametrage.tickets.signale_securite": "Coche le signalement de sécurité d'office",
+  "parametrage.tickets.col_correctif": "Suivi de correctif",
+  "parametrage.tickets.correctif_aria": "Suivi de correctif pour {libelle}",
+  "parametrage.tickets.suivi_correctif": "Active le suivi de correctif (non cumulable avec le signalement de sécurité, réservé à l'informatique)",
+  "parametrage.tickets.correctifs_titre": "Correctifs de sécurité",
+  "parametrage.tickets.correctifs_aide": "Délais en jours calendaires depuis l'ouverture du ticket. Un changement ne modifie ni les délais ni les échéances des tickets déjà ouverts.",
+  "parametrage.tickets.correctif_delai_court": "Délai pour importance critique, haute ou non renseignée (jours, 1 à 90)",
+  "parametrage.tickets.correctif_delai_long": "Délai pour importance moyenne ou faible (jours, du délai court à 180)",
+  "parametrage.tickets.correctif_alerte": "Alerte avant l'échéance (jours, inférieur au délai court)",
+  "parametrage.tickets.msg_correctifs_enregistres": "Réglages des correctifs enregistrés.",
   "parametrage.tickets.ajouter_nature": "Ajouter la nature",
 
   // ParametresRevue et revuePeriode.js

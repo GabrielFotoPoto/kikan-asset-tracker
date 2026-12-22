@@ -114,26 +114,39 @@ def supprimer_application(session: Session, scope: Scope, application_id: int, *
 
 def creer_nature_ticket(session: Session, scope: Scope, item: dict, *, profil: str) -> dict:
     res = svc.creer_nature_ticket(session, item["code"], item["libelle"], item.get("signale_securite", False),
-                                  item.get("actif", True), item.get("ordre", 100), profil=profil,
-                                  portee_globale=_globale(scope))
+                                  item.get("actif", True), item.get("ordre", 100),
+                                  suivi_correctif=item.get("suivi_correctif", False),
+                                  profil=profil, portee_globale=_globale(scope))
     return {"resultat": CREE, "id": res["id"], "code": res["code"], "libelle": res["libelle"],
-            "signale_securite": res["signale_securite"], "actif": res["actif"], "ordre": res["ordre"],
-            "etat": empreinte_etat(res["situation"])}
+            "signale_securite": res["signale_securite"], "suivi_correctif": res["suivi_correctif"],
+            "actif": res["actif"], "ordre": res["ordre"], "etat": empreinte_etat(res["situation"])}
 
 
 def modifier_nature_ticket(session: Session, scope: Scope, nature_id: int, item: dict, *, profil: str) -> dict:
     res = svc.modifier_nature_ticket(session, nature_id, item.get("libelle"), item.get("signale_securite"),
-                                     item.get("actif"), item.get("ordre"), profil=profil,
-                                     portee_globale=_globale(scope))
+                                     item.get("actif"), item.get("ordre"),
+                                     suivi_correctif=item.get("suivi_correctif"),
+                                     profil=profil, portee_globale=_globale(scope))
     return {"resultat": MODIFIE, "id": res["id"], "code": res["code"], "libelle": res["libelle"],
-            "signale_securite": res["signale_securite"], "actif": res["actif"], "ordre": res["ordre"],
+            "signale_securite": res["signale_securite"], "suivi_correctif": res["suivi_correctif"],
+            "actif": res["actif"], "ordre": res["ordre"],
             "libelle_precedent": res["libelle_precedent"], "etat": empreinte_etat(res["situation"])}
 
 
 def modifier_parametres_tickets(session: Session, scope: Scope, item: dict, *, profil: str) -> dict:
-    res = svc.modifier_parametres_tickets(session, item["cloture_auto_jours"], item["delais_cibles_heures"],
-                                          item.get("pj_taille_max_mio"), item.get("pj_plafond_global_mio"),
-                                          profil=profil, portee_globale=_globale(scope))
+    res = svc.modifier_parametres_tickets(
+        session, item.get("cloture_auto_jours"), item.get("delais_cibles_heures"),
+        item.get("pj_taille_max_mio"), item.get("pj_plafond_global_mio"),
+        correctif_delai_court_jours=item.get("correctif_delai_court_jours"),
+        correctif_delai_long_jours=item.get("correctif_delai_long_jours"),
+        correctif_alerte_avant_jours=item.get("correctif_alerte_avant_jours"),
+        profil=profil, portee_globale=_globale(scope),
+    )
     return {"resultat": MODIFIE, "id": 0, "cloture_auto_jours": res["cloture_auto_jours"],
             "delais_cibles_heures": res["delais_cibles_heures"], "pj_taille_max_mio": res["pj_taille_max_mio"],
-            "pj_plafond_global_mio": res["pj_plafond_global_mio"], "etat": empreinte_etat(res["situation"])}
+            "pj_plafond_global_mio": res["pj_plafond_global_mio"],
+            "correctif_delai_court_jours": res["correctif_delai_court_jours"],
+            "correctif_delai_long_jours": res["correctif_delai_long_jours"],
+            "correctif_alerte_avant_jours": res["correctif_alerte_avant_jours"],
+            "diffs": res.get("diffs", ""),
+            "etat": empreinte_etat(res["situation"])}
