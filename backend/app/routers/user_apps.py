@@ -19,17 +19,19 @@
 
 Attribuables par RH ou informatique (A.5.18). Regles communes avec l'API /v1 (acces_service, lot 0d-5).
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session
 
 from .. import acces_service, integration
-from ..acces_regles import NOTE_MAX
+from ..acces_regles import NOTE_MAX, detail_journal
 from ..arrivees import Refus
-from ..auth import get_current_account, writer_guard
+from ..audit import ecrire_dans_session
+from ..auth import client_ip, get_current_account, writer_guard
 from ..scope import Scope, scope_dep, visible_user
 from ..db import get_session
 from ..models import Account
+from ..resultats import SUPPRIME
 
 router = APIRouter(
     tags=["acces-applicatifs"],
@@ -53,6 +55,11 @@ def _role(account: Account) -> str:
     return getattr(account.role, "value", account.role)
 
 
+def _tracer(session: Session, request: Request, account: Account, action: str, acces_id: int, detail: str) -> None:
+    """Dans la transaction de l'ecriture : ni acces change sans sa trace, ni trace d'une operation refusee."""
+    ecrire_dans_session(session, account.username, action, target=f"acces_applicatifs/{acces_id}", ip=client_ip(request), detail=detail)
+
+
 @router.get("/users/{user_id}/applications")
 def list_acces(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
     visible_user(session, scope, user_id)
@@ -72,6 +79,7 @@ def list_acces(user_id: int, session: Session = Depends(get_session), scope: Sco
 
 @router.post("/users/{user_id}/applications", status_code=201)
 def set_acces(
+    request: Request,
     user_id: int,
     data: AccesInput,
     session: Session = Depends(get_session),
@@ -85,17 +93,23 @@ def set_acces(
     except Refus as exc:
         session.rollback()
         raise HTTPException(exc.code, exc.message) from exc
+    _tracer(session, request, account, "acces_applicatif", ecrit.ligne.id,
+            detail_journal(ecrit.resultat, user_id=user_id, application_id=data.application_id, avant=ecrit.precedent,
+                           apres=(data.acces, data.note)))
     session.commit()
     session.refresh(ecrit.ligne)
     return ecrit.ligne
 
 
 @router.delete("/user-applications/{ua_id}", status_code=204)
-def delete_acces(ua_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+def delete_acces(request: Request, ua_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
                  account: Account = Depends(get_current_account)):
     try:
-        acces_service.retirer(session, scope, ua_id, profil=_role(account))
+        retire = acces_service.retirer(session, scope, ua_id, profil=_role(account))
     except Refus as exc:
         session.rollback()
         raise HTTPException(exc.code, exc.message) from exc
+    _tracer(session, request, account, "acces_applicatif_retrait", ua_id,
+            detail_journal(SUPPRIME, user_id=retire["user"].id, application_id=retire["application_id"],
+                           avant=(retire["acces"], retire["note"]), apres=None))
     session.commit()
