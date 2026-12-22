@@ -35,6 +35,7 @@ from fastapi import Depends, Header, HTTPException, Request
 from sqlmodel import Session, select
 
 from . import confirmation_regles as regles
+from . import nul_v1
 from .lectures_regles import DROITS_LECTURES
 from . import audit_revues_regles, connecteurs_actions_regles, connecteurs_regles, exploitation_actions_regles
 from . import exploitation_regles
@@ -225,7 +226,8 @@ def _refuser_ecriture_directe(request: Request) -> None:
 def api_auth(request: Request, session: Session = Depends(get_session),
              x_kikan_delegation: str | None = Header(
                  default=None, alias="X-Kikan-Delegation",
-                 description="Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)")) -> ApiAuth:
+                 description="Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)"),
+             corps_nul: bool = Depends(nul_v1.corps_contient_nul)) -> ApiAuth:
     header = request.headers.get("authorization", "")
     raw = header[7:].strip() if header.lower().startswith("bearer ") else ""
     if not raw.startswith(PREFIX):
@@ -243,11 +245,13 @@ def api_auth(request: Request, session: Session = Depends(get_session),
     session.add(token)
     session.commit()
     if not token.confirmation_requise:
+        nul_v1.refuser_nul(request, corps_nul is True)  # "is True" : un appel direct laisse la valeur par defaut Depends
         return ApiAuth(token, token_scope(session, token), regles.droits_outil_effectifs(token.droits))
     trouvee = delegation_valide(session, token, x_kikan_delegation)
     if trouvee is None:
         raise HTTPException(401, DELEGATION_INVALIDE)
     _refuser_ecriture_directe(request)
+    nul_v1.refuser_nul(request, corps_nul is True)
     delegation, account = trouvee
     droits = regles.droits_effectifs(token.droits, getattr(account.role, "value", account.role), token.roles_delegants)
     portee = regles.intersection_portee(token_scope(session, token), compute_scope(session, account))
