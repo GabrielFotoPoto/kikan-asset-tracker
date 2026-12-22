@@ -17,11 +17,12 @@
 
 """Fiche salarie renvoyee par /users selon le role (RGPD, minimisation).
 
-- Liste `GET /users` : l'informatique recoit la fiche complete ; rh recoit les champs que ses ecrans affichent
+- Liste `GET /users` : informatique et rh recoivent les champs que leurs ecrans affichent
   (CHAMPS_LISTE : nom, matricule, entite, service, poste, statut, dates d'arrivee et de sortie) ; tout autre role
   (lecture) ne recoit que CHAMPS_LECTURE : ni service, ni poste, ni dates d'arrivee et de sortie.
   La derniere activite (date ou null) est reservee a l'informatique et aux RH, dans cette liste uniquement.
-  L'e-mail, l'acronyme, le compteur de documents et les dates techniques ne partent plus en masse vers le navigateur.
+  L'e-mail, l'acronyme, le compteur de documents et les dates techniques ne partent en masse vers aucun navigateur :
+  la liste ne les lit meme pas en base (colonnes_liste_salarie).
 - Fiche `GET /users/{id}` : complete pour les roles qui ecrivent la fiche (informatique et rh, dans leur perimetre :
   le formulaire de modification en a besoin) ; reduite a CHAMPS_LECTURE pour tout autre role.
 
@@ -41,8 +42,7 @@ CHAMPS_LECTURE = ("id", "matricule", "nom", "prenom", "entite_id", "statut")
 CHAMPS_ACCUEIL_LECTURE = ("id", "nom", "prenom", "matricule", "statut")
 CHAMPS_ACCUEIL_DETAIL = (*CHAMPS_ACCUEIL_LECTURE, "date_sortie")
 # Tuples : `in` compare par egalite, le role peut arriver en str ou en Role.
-ROLES_LISTE_COMPLETE = (Role.informatique,)
-ROLES_LISTE_DETAILLEE = (Role.rh,)
+ROLES_LISTE_DETAILLEE = (Role.informatique, Role.rh)
 ROLES_FICHE_COMPLETE = (Role.informatique, Role.rh)
 ROLES_DERNIERE_ACTIVITE = (Role.informatique, Role.rh)
 
@@ -81,18 +81,19 @@ def _complete(user: User) -> UserLu:
     return _lu(user.model_dump())
 
 
-def salaries_listes(
-    users: list[User], account: Account, dates: dict[int, date] | None = None,
-) -> list[UserListeLu]:
+def colonnes_liste_salarie(role) -> tuple[str, ...]:
+    return CHAMPS_LISTE if role in ROLES_LISTE_DETAILLEE else CHAMPS_LECTURE
+
+
+def salaries_listes(lignes, account: Account, dates: dict[int, date] | None = None) -> list[UserListeLu]:
+    """Lignes de la liste : memes colonnes que celles lues en base, filtrees ici aussi selon le role."""
     role = account.role
-    champs_restreints = CHAMPS_LISTE if role in ROLES_LISTE_DETAILLEE else CHAMPS_LECTURE
+    colonnes = colonnes_liste_salarie(role)
     resultat = []
-    for user in users:
-        champs = user.model_dump()
-        if role not in ROLES_LISTE_COMPLETE:
-            champs = {k: champs[k] for k in champs_restreints}
+    for ligne in lignes:
+        champs = {k: getattr(ligne, k) for k in colonnes}
         if role in ROLES_DERNIERE_ACTIVITE:
-            champs["derniere_activite"] = dates.get(user.id) if dates else None
+            champs["derniere_activite"] = dates.get(ligne.id) if dates else None
         resultat.append(UserListeLu.model_construct(_fields_set=set(champs), **champs))
     return resultat
 

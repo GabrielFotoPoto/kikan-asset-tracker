@@ -164,7 +164,7 @@ function VueStockage() {
               echecs: tn("exploitation.stockage.n_echecs", sync.failed),
               pending: sync.pending,
             })}
-            {sync.errors?.map((e, i) => <span key={i} className="k-msg-erreur"> [{e.document || e.attachment_id}: {e.detail}]</span>)}
+            {sync.errors?.map((e, i) => <span key={i} className="k-msg-erreur"> [{e.document}: {e.detail}]</span>)}
           </p>
         )}
         {status && status.active !== "local" && (

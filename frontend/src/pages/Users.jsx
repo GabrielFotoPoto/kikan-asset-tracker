@@ -40,8 +40,8 @@ import Onglets from "../components/charte/Onglets.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import {
-  actionPrincipaleFiche, chargeurDeFiche, formulaireSalarie, libelleOngletFiche, lignesResumeFiche, ongletsFiche,
-  routeParcoursFiche,
+  actionPrincipaleFiche, chargeurDeFiche, formulaireSalarie, libelleOngletFiche, lignesResumeFiche, lireContactFiche,
+  ongletsFiche, routeParcoursFiche,
 } from "../ficheSalarie.js";
 import { etapesArrivee } from "../cycle.js";
 import { EtapesParcours, JournalParcours, PastilleParcours } from "../components/EtapesParcours.jsx";
@@ -217,7 +217,7 @@ export default function Users() {
 
   // ---- Feuille d'ajout et de modification ----
   const ouvrirAjout = () => { setEditing(null); setForm(VIDE); setBesoins({}); setErrFeuille(null); setFeuilleOuverte(true); };
-  // La ligne de liste ne porte pas l'e-mail ni l'acronyme pour les roles autres qu'informatique (GET /users minimise) :
+  // La ligne de liste ne porte ni l'e-mail ni l'acronyme (GET /users minimise) :
   // le formulaire se remplit depuis la fiche complete GET /users/{id}, sinon l'enregistrement les effacerait. Pendant la
   // lecture, la feuille montre l'etat de chargement a la place du formulaire (aucun envoi possible) ; seule la derniere
   // demande compte, et un echec referme la feuille au lieu de la laisser sur un autre salarie.
@@ -533,7 +533,7 @@ export default function Users() {
             )}
         </section>
         {detail && (
-          <Fiche360 key={detail.id} u={detail} role={user.role}
+          <Fiche360 key={detail.id} u={detail} role={user.role} liste={items}
                     onFermer={() => setDetailId(null)} onModifier={ouvrirModification} onSupprimer={supprimer} />
         )}
       </div>
@@ -622,16 +622,35 @@ function useOngletLazy(ongletActif, cle, id, charger) {
   return [donnees, err, () => { setErr(null); setDonnees(null); }];
 }
 
+// E-mail et acronyme du salarié ouvert (informatique) : lus à l'ouverture du panneau et relus après chaque rechargement
+// de la liste, pour qu'une modification enregistrée s'y voie. Les valeurs déjà lues restent affichées pendant la relecture
+// (le panneau est propre à un salarié) ; la réponse d'une lecture dépassée est ignorée.
+function useContactFiche(role, id, liste) {
+  const [lecture, setLecture] = useState(null);
+  const [essai, setEssai] = useState(0);
+  useEffect(() => {
+    if (role !== "informatique") return undefined;
+    let vivant = true;
+    lireContactFiche((x) => api.get(`/users/${x}`), id).then((r) => { if (vivant) setLecture(r); });
+    return () => { vivant = false; };
+  }, [role, id, liste, essai]);
+  return [lecture, () => { setLecture(null); setEssai((n) => n + 1); }];
+}
+
 // Fiche 360° d'un salarié (lot D3, maquette v4 Nuit) : le clic sur une ligne l'ouvre dans le panneau latéral, avec des
 // onglets bornés au rôle (un onglet non permis n'existe pas dans la page). Le pied porte l'action principale selon
 // l'état et le rôle ; la suppression, réservée à l'informatique, reste dans l'onglet Résumé (texte rouge discret).
-// Les données viennent des routes existantes, déjà servies au rôle : GET /users pour le résumé,
-// GET /lifecycle/holdings/{id} (matériel), GET /users/{id}/applications (accès, rh et informatique),
+// Les données viennent des routes existantes, déjà servies au rôle : GET /users pour le résumé (complété pour
+// l'informatique par GET /users/{id} : e-mail et acronyme), GET /lifecycle/holdings/{id} (matériel), GET /users/{id}/applications (accès, rh et informatique),
 // GET /arrivee/{id} ou GET /parcours/depart/{id} (parcours, rh et informatique), POST /tickets/recherche (tickets,
 // informatique seulement) : aucun champ affiché que l'API ne renvoie déjà à ce rôle (minimisation RGPD).
-function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
+function Fiche360({ u, role, liste, onFermer, onModifier, onSupprimer }) {
   const onglets = ongletsFiche(role);
   const [onglet, setOnglet] = useState(onglets[0]);
+  const [contact, relireContact] = useContactFiche(role, u.id, liste);
+  const erreurContact = contact && contact.etat !== "ok"
+    ? [t("comptes.fiche.contact_indisponible"), contact.erreur && errorText(contact.erreur)].filter(Boolean).join(" ")
+    : null;
   const [materiel, errMateriel, reessayerMateriel] =
     useOngletLazy(onglet, "materiel", u.id, () => api.get(`/lifecycle/holdings/${u.id}`));
   const [acces, errAcces, reessayerAcces] =
@@ -669,10 +688,11 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
         {onglet === "resume" && (
           <>
             <dl className="k-liste-def">
-              {lignesResumeFiche(u, { role, entite: u.filiale, poste: u.poste }).map(([libelle, valeur, identifiant]) => (
+              {lignesResumeFiche({ ...u, ...contact?.champs }, { role, entite: u.filiale, poste: u.poste }).map(([libelle, valeur, identifiant]) => (
                 <div key={libelle}><dt>{libelle}</dt><dd className={identifiant ? "k-id" : undefined}>{valeur}</dd></div>
               ))}
             </dl>
+            {role === "informatique" && chargement(contact, erreurContact, relireContact, t("comptes.users.chargement_fiche"))}
             {salarieVerrouille(u.statut) && <p className="muted">{t("comptes.fiche.verrouille_aide")}</p>}
             {role === "informatique" && (
               <div className="k-zone-discrete">
