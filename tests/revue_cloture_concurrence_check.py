@@ -24,11 +24,13 @@ Deterministe : le test tient lui-meme le verrou de la revue dans une transaction
 qu'elle soit bloquee (pg_stat_activity), puis valide. Cas : une decision arrivee pendant la cloture est refusee (409), jamais
 enregistree dans une revue scellee ; une seconde cloture simultanee est refusee (409), sans second audit.
 Ensuite la cloture tourne dans ce processus, avec un depot du PDF que le test ralentit ou fait echouer, face aux requetes de l'API :
-acces, decision ou salarie modifies pendant la cloture, deux clotures simultanees, stockage lent ou en panne, compte sans droit.
+acces, decision, salarie (acces maintenu compris), auteur, entite ou modele de PDF modifies pendant la cloture, deux clotures
+simultanees, stockage lent ou en panne, compte sans droit. Le nombre de requetes sous verrou ne depend pas du nombre de lignes.
 Cree une entite, une application, un salarie et des revues marques ZZRC (nettoyage : tests/cleanup_test_data.sql). Donnees
 fictives seulement. Code de sortie 1 si un test echoue. Ce fichier reste en ASCII.
 """
 import json
+import logging
 import os
 import sys
 import threading
@@ -36,21 +38,24 @@ import time
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, "/app")
 
-from fastapi import HTTPException  # noqa: E402
-from sqlalchemy import text  # noqa: E402
+from fastapi import HTTPException, Request  # noqa: E402
+from fastapi.security import HTTPAuthorizationCredentials  # noqa: E402
+from sqlalchemy import event, text  # noqa: E402
 from sqlalchemy.exc import DBAPIError  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
-from app import acces_service, filestore, revue_acces  # noqa: E402
+from app import acces_service, appsettings, auth, filestore, pdf_template, revue_acces  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
 from app.models import (  # noqa: E402
-    Application, AuditLog, PurgeDocument, RevueAcces, RevueLigne, User, UserApplication,
+    Account, Application, AuditLog, Entite, PurgeDocument, RevueAcces, RevueLigne, Role, User, UserApplication,
 )
+from app.routers import revues  # noqa: E402
 from app.scope import GLOBAL  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -90,11 +95,11 @@ def login(user, pw):
         return None
 
 
-def en_arriere_plan(method, path, payload=None):
+def en_arriere_plan(method, path, payload=None, jeton=None):
     resultat = {}
 
     def go():
-        resultat["r"] = call(method, path, payload)
+        resultat["r"] = call(method, path, payload, jeton)
 
     fil = threading.Thread(target=go)
     fil.start()
@@ -150,8 +155,8 @@ def nouvelle_revue(app_id):
 DEPOSER = revue_acces.store_document
 
 
-def preparer(nom, nb=1, **champs):
-    """Une application, `nb` salaries qui y ont acces, et une revue dont toutes les lignes sont a retirer. Les acces sont crees dans
+def preparer(nom, nb=1, decision="a_retirer", **champs):
+    """Une application, `nb` salaries qui y ont acces, et une revue dont toutes les lignes ont la meme `decision`. Les acces sont crees dans
     l'ordre inverse des salaries : parcourir les salaries ou les acces par identifiant donne deux ordres opposes."""
     with Session(engine) as s:
         app = Application(nom=f"ZZRC-{nom}")
@@ -168,7 +173,7 @@ def preparer(nom, nb=1, **champs):
             s.flush()
             acces[u.id] = ua.id
             ligne = RevueLigne(revue_id=revue.id, user_id=u.id, user_application_id=ua.id, matricule=u.matricule, application=app.nom,
-                               decision="a_retirer", decide_par="zzrc", decide_le=datetime.utcnow())
+                               entite_id=u.entite_id, decision=decision, decide_par="zzrc", decide_le=datetime.utcnow())
             s.add(ligne)
             s.flush()
             lignes.append(ligne.id)
@@ -178,7 +183,15 @@ def preparer(nom, nb=1, **champs):
     return cas
 
 
-def cloturer(cas, deposer=DEPOSER, commit=None):
+def appeler_la_route(session, revue_id, jeton):
+    """La route de cloture avec ses vraies dependances, dans ce processus : le compte et sa revalidation viennent du jeton."""
+    cred = HTTPAuthorizationCredentials(scheme="Bearer", credentials=jeton)
+    requete = Request({"type": "http", "method": "POST", "path": f"/revues/{revue_id}/cloturer", "query_string": b"", "headers": []})
+    compte = auth.get_current_account(requete, cred, session)
+    return revues.post_cloturer(revue_id, session, compte, auth.revalidation(revues.PEUT_CLOTURER)(requete, cred, session))
+
+
+def cloturer(cas, deposer=DEPOSER, commit=None, jeton=None):
     """Cloture dans ce processus (statut lu comme une reponse HTTP). `deposer` remplace le depot du PDF, `commit` la validation."""
     depots = []
 
@@ -189,9 +202,9 @@ def cloturer(cas, deposer=DEPOSER, commit=None):
     revue_acces.store_document = depot
     with Session(engine) as s:
         if commit:
-            s.commit = commit
+            s.commit = lambda: commit(s)
         try:
-            statut, corps = 200, revue_acces.cloturer(s, SimpleNamespace(username="zzrc"), s.get(RevueAcces, cas.revue))
+            statut, corps = 200, appeler_la_route(s, cas.revue, jeton or ADM)
         except HTTPException as exc:
             statut, corps = exc.status_code, exc.detail
         except Exception as exc:  # noqa: BLE001 - l'API repondrait 500
@@ -201,7 +214,7 @@ def cloturer(cas, deposer=DEPOSER, commit=None):
     return SimpleNamespace(statut=statut, corps=corps, depots=depots)
 
 
-def cloturer_pendant(cas, action, deposer=DEPOSER):
+def cloturer_pendant(cas, action, deposer=DEPOSER, jeton=None):
     """Lance `action` pendant le depot du PDF. `libre` : elle a abouti avant la fin du depot, donc sans attendre la cloture."""
     fait = {}
 
@@ -212,7 +225,7 @@ def cloturer_pendant(cas, action, deposer=DEPOSER):
         fait.update(libre=not fil.is_alive(), fil=fil)
         return deposer(key, data, meta)
 
-    res = cloturer(cas, depot)
+    res = cloturer(cas, depot, jeton=jeton)
     if "fil" in fait:
         fait["fil"].join(60)
     res.libre, res.action = fait.get("libre"), fait.get("r")
@@ -239,6 +252,23 @@ def cloturer_en_attente(cas, transaction):
     r = res["r"]
     r.bloquee, r.erreur = bloquee, erreur
     return r
+
+
+def cloturer_puis(cas, action):
+    """`action` arrive quand la cloture tient tous ses verrous, juste avant de valider : elle doit attendre, puis aboutir."""
+    fait = {}
+
+    def valider_plus_tard(session):
+        del session.commit
+        fait["fil"] = threading.Thread(target=lambda: fait.update(r=action()))
+        fait["fil"].start()
+        fait["bloquee"] = attendre_blocage(6)
+        session.commit()
+
+    res = cloturer(cas, commit=valider_plus_tard)
+    fait["fil"].join(60)
+    res.bloquee, res.action = fait["bloquee"], fait["r"]
+    return res
 
 
 def existe(reference):
@@ -278,6 +308,7 @@ def interblocages():
 ADM = login(ADMIN, ADMIN_PW)
 if not ADM:
     sys.exit("Connexion admin impossible")
+INTERBLOCAGES_AVANT = interblocages()
 
 print("== Preparation : entite, application, salarie, acces ==")
 s, e = call("POST", "/entites", {"code": "ZZRC", "nom": "Filiale fictive ZZRC"})
@@ -411,6 +442,151 @@ r = cloturer_pendant(CAS, lambda: call("POST", f"/lifecycle/depart/{CAS.salaries
 show("depart declare pendant le depot : les deux aboutissent", r.libre and r.action[0] == 200 and r.statut == 200
      and etat(CAS).acces == [(False, "essai")] and rapport_conforme(CAS), (r.libre, r.action, r.statut, r.corps))
 
+print("== Salarie dont l'acces est maintenu ==")
+SORTI = {"statut": "sorti", "date_sortie": date(2000, 1, 1)}
+CAS = preparer("maintenu-croise", 2, "maintenu")
+r = cloturer_en_attente(CAS, supprimer_les_deux)
+show("deux salaries maintenus supprimes : la cloture attend puis refuse (409), aucun rapport a leur matricule",
+     r.erreur is None and r.bloquee and r.statut == 409 and rien_ecrit(CAS, r), (r.erreur, r.bloquee, r.statut, r.corps))
+
+CAS = preparer("maintenu-purge", 1, "maintenu", **SORTI)
+r = cloturer_pendant(CAS, lambda: call("POST", "/rgpd/purge", {"ids": CAS.salaries}))
+show("purge d'un salarie maintenu pendant le depot : purge 200, cloture 409, rien n'est ecrit", r.libre and r.action[0] == 200
+     and r.action[1]["count"] == 1 and r.statut == 409 and rien_ecrit(CAS, r), (r.libre, r.action, r.statut, r.corps))
+
+CAS = preparer("maintenu-purge-apres", 1, "maintenu", **SORTI)
+r = cloturer_puis(CAS, lambda: call("POST", "/rgpd/purge", {"ids": CAS.salaries}))
+show("purge arrivee sous les verrous de la cloture : elle attend, puis les deux aboutissent", r.bloquee and r.statut == 200
+     and r.action[0] == 200 and r.action[1]["count"] == 1 and etat(CAS).lignes == [None] and rapport_conforme(CAS),
+     (r.bloquee, r.statut, r.corps, r.action))
+
+CAS = preparer("maintenu-depart", 1, "maintenu")
+r = cloturer_puis(CAS, lambda: call("POST", f"/lifecycle/depart/{CAS.salaries[0]}", {"date_sortie": str(jour_local() + timedelta(days=9))}))
+show("depart d'un salarie maintenu : il attend, puis les deux aboutissent", r.bloquee and r.statut == 200 and r.action[0] == 200
+     and rapport_conforme(CAS), (r.bloquee, r.statut, r.corps, r.action))
+
+CAS = preparer("maintenu-acces", 1, "maintenu")
+r = cloturer_puis(CAS, lambda: call("POST", f"/users/{CAS.salaries[0]}/applications",
+                                    {"application_id": CAS.app, "acces": True, "note": "apres les verrous"}))
+show("acces modifie d'un salarie maintenu : il attend, puis les deux aboutissent", r.bloquee and r.statut == 200 and r.action[0] == 201
+     and etat(CAS).acces == [(True, "apres les verrous")] and rapport_conforme(CAS), (r.bloquee, r.statut, r.corps, r.action))
+
+CAS = preparer("maintenu-suppression", 1, "maintenu")
+with Session(engine) as s:   # un salarie ne se supprime qu'une fois sans acces
+    s.delete(s.get(UserApplication, CAS.acces[0]))
+    s.commit()
+r = cloturer_puis(CAS, lambda: call("DELETE", f"/users/{CAS.salaries[0]}"))
+show("suppression d'un salarie maintenu : elle attend, puis les deux aboutissent", r.bloquee and r.statut == 200 and r.action[0] == 204
+     and rapport_conforme(CAS), (r.bloquee, r.statut, r.corps, r.action))
+
+print("== Auteur de la cloture desactive, retrograde ou supprime en meme temps ==")
+
+
+def creer_auteur(nom):
+    with Session(engine) as s:
+        compte = Account(username=f"sec_rc_{nom}", role=Role.informatique, hashed_password="x")
+        s.add(compte)
+        s.commit()
+        return SimpleNamespace(id=compte.id, jeton=auth.create_access_token(compte.username, compte.role.value, compte.token_epoch))
+
+
+def pdf_de(revue_id):
+    return [f.name for f in Path(filestore.LOCAL_ROOT).rglob(f"*_REVUE-ACCES_{revue_id:03d}_*.pdf")]
+
+
+def refuse_a_l_auteur(cas, statut, attendu):
+    e = etat(cas)
+    return (statut == attendu and e.statut == "en_cours" and e.ref is None and e.acces == [(True, "essai")]
+            and e.lignes == [("a_retirer", None)] and not pdf_de(cas.revue) and nb_audits(cas.revue) == 0)
+
+
+for nom, requete, attendu in (
+        ("desactive", "UPDATE accounts SET actif = false WHERE id = :i", 401),
+        ("retrograde", "UPDATE accounts SET role = 'rh' WHERE id = :i", 403),
+        ("revoque", "UPDATE accounts SET token_epoch = token_epoch + 1 WHERE id = :i", 401),
+        ("supprime", "DELETE FROM accounts WHERE id = :i", 401)):
+    CAS, AUTEUR = preparer(f"auteur-{nom}"), creer_auteur(nom)
+    with Session(engine) as s:
+        s.execute(text(requete), {"i": AUTEUR.id})
+        fil, res = en_arriere_plan("POST", f"/revues/{CAS.revue}/cloturer", jeton=AUTEUR.jeton)
+        bloquee = attendre_blocage(6)
+        s.commit()
+    fil.join(60)
+    show(f"auteur {nom} pendant la cloture (HTTP) : elle attend le compte puis refuse ({attendu}), rien n'est ecrit, PDF retire",
+         bloquee and refuse_a_l_auteur(CAS, res["r"][0], attendu), (bloquee, res["r"], etat(CAS), pdf_de(CAS.revue)))
+
+for nom, chemin, corps in (("desactive-ecran", "/auth/accounts/{i}", {"actif": False}), ("retrograde-ecran", "/auth/accounts/{i}", {"role": "rh"}),
+                           ("deconnecte", None, None)):
+    CAS, AUTEUR = preparer(f"auteur-{nom}"), creer_auteur(nom)
+    action = ((lambda: call("PUT", chemin.format(i=AUTEUR.id), corps)) if chemin
+              else (lambda: call("POST", "/auth/logout", jeton=AUTEUR.jeton)))
+    r = cloturer_pendant(CAS, action, jeton=AUTEUR.jeton)
+    show(f"auteur {nom} pendant le depot : modification faite, cloture 401, rien n'est ecrit", r.libre and r.action[0] in (200, 204)
+         and refuse_a_l_auteur(CAS, r.statut, 401), (r.libre, r.action and r.action[0], r.statut, r.corps))
+
+print("== Entite ou modele de PDF modifies pendant le depot ==")
+with Session(engine) as s:
+    ENTITES = [Entite(code=f"ZZRC-{n}", nom=f"ZZRC entite {n}") for n in "AB"]
+    s.add_all(ENTITES)
+    s.commit()
+    ENTITE, AUTRE_ENTITE = (e.id for e in ENTITES)
+
+
+def renommer(entite_id):
+    with Session(engine) as s:
+        s.get(Entite, entite_id).nom = "ZZRC renommee"
+        s.commit()
+
+
+CAS = preparer("entite", 1, "maintenu", entite_id=ENTITE)
+r = cloturer_pendant(CAS, lambda: renommer(ENTITE))
+show("entite du rapport renommee : 409, rien n'est ecrit", r.libre and r.statut == 409 and rien_ecrit(CAS, r), (r.libre, r.statut, r.corps))
+r = cloturer_pendant(CAS, lambda: renommer(AUTRE_ENTITE))
+show("entite absente du rapport renommee : la cloture aboutit", r.libre and r.statut == 200 and rapport_conforme(CAS), (r.libre, r.statut, r.corps))
+
+CLE_MODELE = next(iter(pdf_template.TEXT_KEYS.values()))
+with Session(engine) as s:
+    MODELE_AVANT = pdf_template.load_template(s)[next(iter(pdf_template.TEXT_KEYS))]
+
+
+def ecrire_modele(valeur):
+    with Session(engine) as s:
+        appsettings.put(s, CLE_MODELE, valeur)
+        s.commit()
+
+
+CAS = preparer("modele")
+try:
+    r = cloturer_pendant(CAS, lambda: ecrire_modele("ZZRC autre texte"))
+finally:
+    ecrire_modele(MODELE_AVANT)
+show("modele de PDF modifie : 409, rien n'est ecrit", r.libre and r.statut == 409 and rien_ecrit(CAS, r), (r.libre, r.statut, r.corps))
+
+print("== Requetes sous verrou ==")
+
+
+def requetes_sous_verrou(nb):
+    """Requetes envoyees par la cloture entre son premier verrou et sa validation (une par ligne d'un envoi groupe)."""
+    cas, vues, moi = preparer(f"grande-{nb}", nb), [], threading.get_ident()
+
+    def noter(_conn, _curseur, requete, parametres, _contexte, groupe):
+        if threading.get_ident() == moi and (vues or "FOR UPDATE" in requete):
+            vues.extend([requete] * (len(parametres) if groupe else 1))
+
+    def valider(session):
+        del session.commit
+        session.flush()
+        event.remove(engine, "before_cursor_execute", noter)
+        session.commit()
+
+    event.listen(engine, "before_cursor_execute", noter)
+    res = cloturer(cas, commit=valider)
+    return res.statut, len(vues)
+
+
+PETITE, GRANDE = requetes_sous_verrou(2), requetes_sous_verrou(60)
+show("autant de requetes sous verrou pour 2 lignes que pour 60", PETITE[0] == GRANDE[0] == 200 and PETITE[1] == GRANDE[1], (PETITE, GRANDE))
+
 print("== Decision modifiee pendant la cloture ==")
 CAS = preparer("decision")
 r = cloturer_pendant(CAS, lambda: call("POST", f"/revues/{CAS.revue}/decisions", {"ids": CAS.lignes, "decision": "maintenu"}))
@@ -445,7 +621,7 @@ def deposer_en_second(key, data, meta=None):
 def seconde_cloture():
     with Session(engine) as s:
         try:
-            seconde["r"] = 200, revue_acces.cloturer(s, SimpleNamespace(username="zzrc2"), s.get(RevueAcces, CAS.revue))
+            seconde["r"] = 200, appeler_la_route(s, CAS.revue, ADM)
         except HTTPException as exc:
             seconde["r"] = exc.status_code, exc.detail
 
@@ -502,7 +678,7 @@ show("stockage en panne : erreur, rien n'a change en base", r.corps.startswith("
      and etat(CAS).acces == [(True, "essai")] and etat(CAS).lignes == [("a_retirer", None)], (r.statut, r.corps, etat(CAS)))
 
 
-def base_en_panne():
+def base_en_panne(_session):
     raise RuntimeError("ZZRC base en panne")
 
 
@@ -565,6 +741,38 @@ r, tampon, statuts = refuser_sur(partage, "suivi")
 show("PDF refuse, suppression impossible : suivi pour etre purge", r.statut == 409 and not tampon
      and statuts == [("webdav", "a_deplacer")], (r.statut, r.depots, tampon, statuts))
 
+
+class Journal(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.lignes = []
+
+    def emit(self, record):
+        self.lignes.append(self.format(record))
+
+
+def ecart_en_panne(*_a):
+    ECARTS.append(_a[3])
+    raise RuntimeError(f"ZZRC base injoignable pour {MATRICULE}")
+
+
+ECARTS, MATRICULE, JOURNAL = [], "ZZ-TEST-RC-ecart-0", Journal()
+logging.getLogger("kikan").addHandler(JOURNAL)
+ECARTER, revue_acces.ecarter_copie_inutile = revue_acces.ecarter_copie_inutile, ecart_en_panne
+try:
+    r, tampon, statuts = refuser_sur(PartageFictif(lisible=False), "ecart")
+finally:
+    revue_acces.ecarter_copie_inutile = ECARTER
+    logging.getLogger("kikan").removeHandler(JOURNAL)
+traces = [ligne for ligne in JOURNAL.lignes if "RuntimeError" in ligne]
+show("retrait du PDF impossible (base injoignable) : le 409 sort tel quel, les deux copies sont tentees", r.statut == 409 and len(ECARTS) == 2,
+     (r.statut, r.corps, ECARTS))
+show("retrait impossible : chaque copie est journalisee par la revue et une empreinte, sans matricule ni message d'exception",
+     len(traces) == 2 and all("revue#" in t and MATRICULE not in t and "injoignable" not in t for t in traces), traces)
+show("retrait impossible : le PDF reste dans le tampon, sans suivi de purge", tampon and not statuts, (tampon, statuts))
+for ref in r.depots:
+    filestore.delete_document(ref)
+
 CAS = preparer("ged")
 GED = f"docuware:{CAS.revue}/2026/ZZRC.pdf"
 r = cloturer_pendant(CAS, lambda: call("DELETE", f"/user-applications/{CAS.acces[0]}"), lambda *_a: GED)
@@ -585,6 +793,8 @@ for role in ("rh", "lecture"):
     show(f"role {role} : cloture refusee (403), revue inchangee", s == 403 and etat(CAS).statut == "en_cours", (s, r))
 s, r = call("POST", "/revues/999999999/cloturer")
 show("revue inconnue : 404", s == 404, (s, r))
+time.sleep(1.5)
+show("aucun interblocage pendant tout l'essai", interblocages() == INTERBLOCAGES_AVANT, (INTERBLOCAGES_AVANT, interblocages()))
 
 print()
 print("RESULTAT : " + ("OK" if fails == 0 else f"{fails} ECHEC(S)"))
