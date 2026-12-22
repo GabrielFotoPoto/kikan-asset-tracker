@@ -31,11 +31,11 @@ import Champ from "../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../components/charte/DialogueSuppression.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import { useCompteurs } from "../compteurs.jsx";
-import { CRITICITE_TICKET_LABELS, formaterDateHeure, libelleCanalTicket, libelleCriticiteTicket, libelleSecuriteTicket } from "../format.js";
+import { CRITICITE_TICKET_LABELS, formaterDate, formaterDateHeure, libelleCanalTicket, libelleCriticiteTicket, libelleSecuriteTicket } from "../format.js";
 import { t } from "../i18n.js";
 import {
-  actionsSecurite, descriptionSuspicion, estCampagne, estFinal, etatSuspicion, formatDuree, messageNiveauSecurite,
-  messageSuspicionEcartee, messageTransition, peutEcarterSuspicion, securiteActive, texteDelai72h, libelleMails, transitionsTicket, versSaisieLocale,
+  actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estCampagne, estFinal, etatSuspicion, formatDuree, messageNiveauSecurite,
+  messageSuspicionEcartee, messageTransition, peutEcarterSuspicion, securiteActive, texteDelai72h, texteEcheanceCorrectif, tonEcheanceCorrectif, libelleMails, transitionsTicket, versSaisieLocale,
 } from "../support.js";
 
 const DOSSIER_VIDE = {
@@ -210,6 +210,8 @@ export default function TicketDetail() {
   const clos = estFinal(ticket.statut);
   const transitions = transitionsTicket(ticket.statut);
   const suspicion = etatSuspicion(ticket);
+  const txtCorrectif = texteEcheanceCorrectif(ticket.correctif);
+  const delaiCorrectif = delaiAppliqueCorrectif(ticket.correctif);
   const champ = (cle) => (e) => setDossier({ ...dossier, [cle]: e.target.value });
   const sousCategories = [
     ["phishing", t("tickets.detail.sc_phishing")],
@@ -228,6 +230,7 @@ export default function TicketDetail() {
         badges={<>
           <BadgeStatut domaine="ticket" code={ticket.statut} />
           <BadgeStatut domaine="ticket_criticite" code={ticket.criticite}>{t("tickets.detail.badge_criticite", { valeur: libelleCriticiteTicket(ticket.criticite) })}</BadgeStatut>
+          {txtCorrectif && <BadgeStatut ton={tonEcheanceCorrectif(ticket.correctif)}>{txtCorrectif}</BadgeStatut>}
           <BadgeSuspicion ticket={ticket} />
           {ticket.niveau_securite !== "aucun" && (
             <BadgeStatut domaine="ticket_securite" code={ticket.niveau_securite}>{t("tickets.detail.badge_securite", { valeur: libelleSecuriteTicket(ticket.niveau_securite) })}</BadgeStatut>
@@ -294,6 +297,23 @@ export default function TicketDetail() {
         </div>
 
         <div className="k-pile">
+          {ticket.correctif && (
+            <section className={ticket.correctif.depasse ? "card k-pile k-carte-alerte" : "card k-pile"} aria-labelledby="titre-echeance-correctif">
+              <div className="k-entete-liste">
+                <h2 id="titre-echeance-correctif">{t("tickets.correctif.titre")}</h2>
+                {txtCorrectif && <BadgeStatut ton={tonEcheanceCorrectif(ticket.correctif)}>{txtCorrectif}</BadgeStatut>}
+              </div>
+              <p className="k-aide">
+                {t("tickets.correctif.detail_ligne", {
+                  echeance: formaterDate(ticket.correctif.echeance_le),
+                  ouverture: formaterDate(ticket.cree_le),
+                  delai: delaiCorrectif,
+                })}
+                {ticket.correctif.alerte_le ? t("tickets.correctif.detail_alerte", { alerte: formaterDate(ticket.correctif.alerte_le) }) : ""}
+              </p>
+            </section>
+          )}
+
           <section className="card" aria-labelledby="titre-informations">
             <h2 id="titre-informations">{t("tickets.detail.informations_titre")}</h2>
             <dl className="k-liste-def">
@@ -309,9 +329,18 @@ export default function TicketDetail() {
                 <Champ libelle={t("tickets.liste.filtre_nature")} element="select" value={ticket.nature_code} onChange={(e) => qualifier({ nature_code: e.target.value })}>
                   {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
                 </Champ>
-                <Champ libelle={t("tickets.detail.champ_criticite_qualifiee")} element="select" value={ticket.criticite} onChange={(e) => qualifier({ criticite: e.target.value })}>
-                  {Object.entries(CRITICITE_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </Champ>
+                {ticket.correctif ? (
+                  <Champ libelle={t("tickets.correctif.importance")} element="select"
+                         value={ticket.correctif.importance_choisie || ""}
+                         onChange={(e) => qualifier(e.target.value ? { criticite: e.target.value } : { importance_choisie_effacer: true })}>
+                    <option value="">{t("tickets.correctif.importance_non_renseignee")}</option>
+                    {Object.entries(CRITICITE_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </Champ>
+                ) : (
+                  <Champ libelle={t("tickets.detail.champ_criticite_qualifiee")} element="select" value={ticket.criticite} onChange={(e) => qualifier({ criticite: e.target.value })}>
+                    {Object.entries(CRITICITE_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </Champ>
+                )}
               </div>
             )}
           </section>

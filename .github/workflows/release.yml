@@ -35,6 +35,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Verifier qu'aucun fragment de changelog ne reste non assemble
+        run: python3 scripts/assembler_changelog.py --exiger-vide
       - name: Nom d'image en minuscules et date de publication
         run: |
           echo "OWNER=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"

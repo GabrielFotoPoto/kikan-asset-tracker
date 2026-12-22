@@ -878,14 +878,16 @@ def _ecrire_parametrage(session: Session, genre: str, contenu: dict, portee, pro
     if genre == "application_suppression":
         return parametrage_api.supprimer_application(session, portee, int(contenu["application_id"]), profil=profil)
     if genre == "nature_creation":
-        item = NatureCreationIn.model_validate({c: contenu.get(c) for c in NatureCreationIn.model_fields}).model_dump()
+        champs = {c: contenu[c] for c in NatureCreationIn.model_fields if c in contenu}
+        item = NatureCreationIn.model_validate(champs).model_dump()
         return parametrage_api.creer_nature_ticket(session, portee, item, profil=profil)
     if genre == "nature_modification":
         champs = {c: contenu[c] for c in NatureModificationIn.model_fields if c in contenu}
         item = NatureModificationIn.model_validate(champs).model_dump()
         return parametrage_api.modifier_nature_ticket(session, portee, int(contenu["nature_id"]), item, profil=profil)
     if genre == "parametres_tickets":
-        item = ParametresTicketsIn.model_validate({c: contenu.get(c) for c in ParametresTicketsIn.model_fields}).model_dump()
+        champs = {c: contenu[c] for c in ParametresTicketsIn.model_fields if c in contenu}
+        item = ParametresTicketsIn.model_validate(champs).model_dump(exclude_unset=True)
         return parametrage_api.modifier_parametres_tickets(session, portee, item, profil=profil)
     if genre == "liste_creation":
         item = ListeElementIn.model_validate({c: contenu.get(c) for c in ListeElementIn.model_fields}).model_dump()
@@ -1161,11 +1163,20 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
         return (f"api_parametrage_{slug}_{suffix}", f"{kind}/{conf.reference}",
                 f"{', '.join(i for i in infos if i)} ; {base}")
     if genre == "parametres_tickets":
-        return ("api_parametres_tickets", "parametres/tickets",
-                f"cloture_auto={resultat.get('cloture_auto_jours')}j ; {base}")
-    if genre in ("nature_creation", "nature_modification"):
+        diffs = resultat.get("diffs") or f"cloture_auto={resultat.get('cloture_auto_jours')}j"
+        return ("api_parametres_tickets", "parametres/tickets", f"{diffs} ; {base}")
+    if genre == "nature_creation":
         return (regles.action_clic(genre), f"natures_ticket/{conf.reference}",
-                f"{contenu_avant.get('code', '')} ; {base}")
+                f"{contenu_avant.get('code', '')} suivi_correctif={bool(resultat.get('suivi_correctif'))} ; {base}")
+    if genre == "nature_modification":
+        avant_cor = resultat.get("suivi_correctif_precedent", contenu_avant.get("suivi_correctif_precedent"))
+        apres_cor = resultat.get("suivi_correctif")
+        detail_cor = (
+            f" suivi_correctif={avant_cor}->{apres_cor}"
+            if avant_cor is not None and apres_cor is not None and avant_cor != apres_cor else ""
+        )
+        return (regles.action_clic(genre), f"natures_ticket/{conf.reference}",
+                f"{contenu_avant.get('code', '')}{detail_cor} ; {base}")
     if genre == "categorie_gammes":
         return (regles.action_clic(genre), f"categories-besoin/{conf.reference}",
                 f"{len(resultat.get('gammes') or [])} gamme(s) ; {base}")

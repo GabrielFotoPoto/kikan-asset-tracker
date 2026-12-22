@@ -8460,6 +8460,11 @@
             "default": false,
             "title": "Signale Securite",
             "type": "boolean"
+          },
+          "suivi_correctif": {
+            "default": false,
+            "title": "Suivi Correctif",
+            "type": "boolean"
           }
         },
         "required": [
@@ -8518,6 +8523,11 @@
           },
           "simulation": {
             "title": "Simulation",
+            "type": "boolean"
+          },
+          "suivi_correctif": {
+            "default": false,
+            "title": "Suivi Correctif",
             "type": "boolean"
           }
         },
@@ -8583,6 +8593,17 @@
               }
             ],
             "title": "Signale Securite"
+          },
+          "suivi_correctif": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suivi Correctif"
           }
         },
         "title": "NatureModificationIn",
@@ -8600,6 +8621,11 @@
           },
           "signale_securite": {
             "title": "Signale Securite",
+            "type": "boolean"
+          },
+          "suivi_correctif": {
+            "default": false,
+            "title": "Suivi Correctif",
             "type": "boolean"
           }
         },
@@ -8823,6 +8849,18 @@
               }
             ]
           },
+          "correctif_alerte_avant_jours": {
+            "title": "Correctif Alerte Avant Jours",
+            "type": "integer"
+          },
+          "correctif_delai_court_jours": {
+            "title": "Correctif Delai Court Jours",
+            "type": "integer"
+          },
+          "correctif_delai_long_jours": {
+            "title": "Correctif Delai Long Jours",
+            "type": "integer"
+          },
           "delais_cibles_heures": {
             "additionalProperties": {
               "type": "integer"
@@ -8852,6 +8890,9 @@
           "delais_cibles_heures",
           "pj_taille_max_mio",
           "pj_plafond_global_mio",
+          "correctif_delai_court_jours",
+          "correctif_delai_long_jours",
+          "correctif_alerte_avant_jours",
           "simulation",
           "resultat"
         ],
@@ -8862,17 +8903,70 @@
         "additionalProperties": false,
         "properties": {
           "cloture_auto_jours": {
-            "maximum": 90.0,
-            "minimum": 0.0,
-            "title": "Cloture Auto Jours",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cloture Auto Jours"
+          },
+          "correctif_alerte_avant_jours": {
+            "anyOf": [
+              {
+                "maximum": 89.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correctif Alerte Avant Jours"
+          },
+          "correctif_delai_court_jours": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correctif Delai Court Jours"
+          },
+          "correctif_delai_long_jours": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correctif Delai Long Jours"
           },
           "delais_cibles_heures": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "Delais Cibles Heures",
-            "type": "object"
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delais Cibles Heures"
           },
           "pj_plafond_global_mio": {
             "anyOf": [
@@ -8901,10 +8995,6 @@
             "title": "Pj Taille Max Mio"
           }
         },
-        "required": [
-          "cloture_auto_jours",
-          "delais_cibles_heures"
-        ],
         "title": "ParametresTicketsIn",
         "type": "object"
       },
@@ -8922,6 +9012,18 @@
           },
           "cloture_auto_jours": {
             "title": "Cloture Auto Jours",
+            "type": "integer"
+          },
+          "correctif_alerte_avant_jours": {
+            "title": "Correctif Alerte Avant Jours",
+            "type": "integer"
+          },
+          "correctif_delai_court_jours": {
+            "title": "Correctif Delai Court Jours",
+            "type": "integer"
+          },
+          "correctif_delai_long_jours": {
+            "title": "Correctif Delai Long Jours",
             "type": "integer"
           },
           "delais_cibles_heures": {
@@ -8945,6 +9047,9 @@
           "delais_cibles_heures",
           "pj_taille_max_mio",
           "pj_plafond_global_mio",
+          "correctif_delai_court_jours",
+          "correctif_delai_long_jours",
+          "correctif_alerte_avant_jours",
           "campagne_fenetre_heures",
           "campagne_seuil"
         ],
@@ -13423,6 +13528,74 @@
         "title": "TicketCommentIn",
         "type": "object"
       },
+      "TicketCorrectifOut": {
+        "properties": {
+          "actif": {
+            "title": "Actif",
+            "type": "boolean"
+          },
+          "alerte_avant_jours": {
+            "title": "Alerte Avant Jours",
+            "type": "integer"
+          },
+          "alerte_le": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alerte Le"
+          },
+          "delai_court_jours": {
+            "title": "Delai Court Jours",
+            "type": "integer"
+          },
+          "delai_long_jours": {
+            "title": "Delai Long Jours",
+            "type": "integer"
+          },
+          "depasse": {
+            "title": "Depasse",
+            "type": "boolean"
+          },
+          "echeance_le": {
+            "format": "date",
+            "title": "Echeance Le",
+            "type": "string"
+          },
+          "importance_choisie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null tant que l'informatique n'a pas choisi l'importance",
+            "title": "Importance Choisie"
+          },
+          "jours_restants": {
+            "title": "Jours Restants",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actif",
+          "delai_court_jours",
+          "delai_long_jours",
+          "alerte_avant_jours",
+          "echeance_le",
+          "jours_restants",
+          "depasse"
+        ],
+        "title": "TicketCorrectifOut",
+        "type": "object"
+      },
       "TicketDetailOut": {
         "properties": {
           "canal": {
@@ -13437,6 +13610,17 @@
             },
             "title": "Commentaires",
             "type": "array"
+          },
+          "correctif": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TicketCorrectifOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Suivi d'echeance d'un ticket de correctif de securite actif ; null pour les autres tickets"
           },
           "cree_le": {
             "format": "date-time",
@@ -13682,6 +13866,17 @@
             "description": "Valeurs : portail, it, api, email",
             "title": "Canal",
             "type": "string"
+          },
+          "correctif": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TicketCorrectifOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Suivi d'echeance d'un ticket de correctif de securite actif ; null pour les autres tickets"
           },
           "cree_le": {
             "format": "date-time",
@@ -15647,7 +15842,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.48.0"
+    "version": "1.49.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -29113,7 +29308,7 @@
             }
           }
         },
-        "summary": "Lire les parametres globaux des tickets (cloture auto, delais cibles, quotas PJ)",
+        "summary": "Lire les parametres globaux des tickets (cloture auto, delais cibles, quotas PJ, correctifs)",
         "tags": [
           "api-v1"
         ],

@@ -247,10 +247,10 @@ routes:
     v1: "GET /v1/tickets/natures"
   "POST /tickets/natures":
     v1: "POST /v1/tickets/natures"
-    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a) ; champ suivi_correctif (non cumulable avec signale_securite)."
   "PUT /tickets/natures/{nature_id}":
     v1: "PUT /v1/tickets/natures/{nature_id}"
-    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a) ; champ suivi_correctif (non cumulable avec signale_securite)."
   "GET /tickets/compteurs":
     v1: "GET /v1/tickets/compteurs"
   "GET /tickets/materiel-salarie/{user_id}":
@@ -270,10 +270,10 @@ routes:
     note: "Equivalent PARTIEL : qualifier le ticket (signale, puis sans_suite si fausse alerte) remplace la suspicion, jeton assistant sous confirmation prouvee. L'effacement seul de la suspicion n'a pas de route /v1 (limite connue : un jeton outil ne l'efface jamais) ; a couvrir avec un genre de confirmation dedie si le besoin se confirme."
   "GET /parametres/tickets":
     v1: "GET /v1/parametres/tickets"
-    note: "Droit parametrage_lecture, portee globale (1a)."
+    note: "Droit parametrage_lecture, portee globale (1a) ; inclut les trois reglages de correctifs."
   "PUT /parametres/tickets":
     v1: "PUT /v1/parametres/tickets"
-    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a) ; reglages de correctifs modifiables separement."
 
   # ---- Lecture transverse (accueil.py, stats.py, previsions.py, reports.py, palette.py) : lecture seule ----
   "GET /accueil":
