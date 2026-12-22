@@ -264,7 +264,9 @@ def planifier_purge_attachments(
     echeance: date,
 ) -> int:
     """Supprime les lignes Attachment et enregistre leur quarantaine/suppression dans purge_documents."""
-    rows = lister_pieces_jointes(session, entity_type, entity_id)
+    # Verrou de ligne : une reprise du stockage ne change pas la reference entre cette lecture et la suppression.
+    rows = session.exec(select(Attachment).where(Attachment.entity_type == entity_type, Attachment.entity_id == entity_id)
+                        .order_by(Attachment.id).with_for_update()).all()
     count = 0
     for att in rows:
         try:
