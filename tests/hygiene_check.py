@@ -625,6 +625,80 @@ if _ci.is_file() and _yaml:
          and "critical,serious" in str(_jobs.get("accessibilite", {}))
          and "continue-on-error" not in str(_jobs.get("accessibilite", {}))
          and "proxy_confiance_check.sh" in _commandes("navigateur") and "run_e2e.sh" in _commandes("navigateur"), sorted(_jobs))
+# Publication : rien n'est publie si la CI du commit etiquete n'est pas verte (scripts/ci_verte.py, joue avec de fausses reponses
+# de l'API GitHub).
+if (ROOT / "scripts/ci_verte.py").is_file():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import ci_verte
+
+    _sha = "a" * 40
+
+    def _passage(**champs):
+        return {"id": 7, "run_number": 7, "head_sha": _sha, "head_branch": "main", "event": "push",
+                "status": "completed", "conclusion": "success", **champs}
+
+    def _job(conclusion="success", nom="Hygiene"):
+        return {"name": nom, "status": "completed", "conclusion": conclusion}
+
+    def _refus(passages, jobs=None, total=None):
+        jobs = [_job()] if jobs is None else jobs
+
+        def lire(chemin):
+            if "/jobs" in chemin:
+                return {"total_count": len(jobs) if total is None else total, "jobs": jobs}
+            return {"workflow_runs": passages}
+
+        return ci_verte.motif_de_refus("o/d", _sha, lire)
+
+    show("ci_verte : CI verte du commit sur main, publication acceptee", _refus([_passage()]) is None, _refus([_passage()]))
+    _cas = {
+        "aucun passage": ([], None, None),
+        "en attente": ([_passage(status="queued", conclusion=None)], None, None),
+        "en cours": ([_passage(status="in_progress", conclusion=None)], None, None),
+        "rouge": ([_passage(conclusion="failure")], None, None),
+        "annulee": ([_passage(conclusion="cancelled")], None, None),
+        "ignoree": ([_passage(conclusion="skipped")], None, None),
+        "autre commit": ([_passage(head_sha="b" * 40)], None, None),
+        "autre branche": ([_passage(head_branch="essai")], None, None),
+        "passage de demande de fusion": ([_passage(event="pull_request")], None, None),
+        "plus recent rouge": ([_passage(), _passage(id=8, run_number=8, conclusion="failure")], None, None),
+        "un job ignore": ([_passage()], [_job(), _job("skipped")], None),
+        "un job rouge": ([_passage()], [_job("failure")], None),
+        "aucun job": ([_passage()], [], None),
+        "liste de jobs incomplete": ([_passage()], [_job()], 200),
+    }
+    for _nom, (_passages, _jobs_ci, _total) in _cas.items():
+        _motif = _refus(_passages, _jobs_ci, _total)
+        show(f"ci_verte : {_nom}, publication refusee", isinstance(_motif, str) and _motif != "", _motif)
+
+    def _api_en_panne(chemin):
+        raise OSError("API indisponible")
+
+    show("ci_verte : API illisible, publication refusee (code 1)",
+         ci_verte.main({"GITHUB_REPOSITORY": "o/d"}, lire=_api_en_panne, commit=lambda: _sha) == 1)
+    show("ci_verte : code 0 seulement quand la CI est verte",
+         ci_verte.main({"GITHUB_REPOSITORY": "o/d"}, commit=lambda: _sha,
+                       lire=lambda c: {"total_count": 1, "jobs": [_job()]} if "/jobs" in c else {"workflow_runs": [_passage()]}) == 0)
+else:
+    show("scripts/ci_verte.py present", False)
+
+_publication = ROOT / ".github/workflows/release.yml"
+if _publication.is_file() and _yaml:
+    _doc = _yaml.safe_load(_publication.read_text(encoding="utf-8"))
+    _pub = _doc["jobs"]
+    _garde = _pub.get("ci_verte", {})
+    show("release.yml : les images attendent la CI verte et la version attend les images, sans condition qui contourne",
+         "python3 scripts/ci_verte.py" in "\n".join(str(st.get("run", "")) for st in _garde.get("steps", []))
+         and _pub["images"].get("needs") == "ci_verte" and _pub["release"].get("needs") == "images"
+         and not any("if" in j or "continue-on-error" in str(j) for j in _pub.values()), sorted(_pub))
+    show("release.yml : aucun droit par defaut, chaque job n'a que le sien",
+         _doc.get("permissions") == {}
+         and {nom: j.get("permissions") for nom, j in _pub.items()} == {
+             "ci_verte": {"actions": "read", "contents": "read"},
+             "images": {"contents": "read", "packages": "write"},
+             "release": {"contents": "write"}},
+         {nom: j.get("permissions") for nom, j in _pub.items()})
+
 bad_json = []
 for p in files:
     if p.endswith(".json") and texts.get(p):

@@ -1,6 +1,9 @@
 # Publication d'une version : a l'envoi d'une etiquette vX.Y.Z, construit et publie les images Docker (GitHub Container Registry)
 # puis cree la version GitHub avec le fichier compose des images publiees.
 #
+# Rien n'est publie tant que la CI du commit etiquete n'est pas verte sur main (scripts/ci_verte.py) : attendre qu'elle le soit,
+# sinon relancer ce workflow ensuite.
+#
 #   git tag vX.Y.Z && git push origin vX.Y.Z
 name: Publication
 
@@ -8,12 +11,28 @@ on:
   push:
     tags: ["v*.*.*"]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
+  ci_verte:
+    name: CI verte sur ce commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Refuser la publication sans CI verte
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_verte.py
+
   images:
     name: Image ${{ matrix.image }}
+    needs: ci_verte
     runs-on: ubuntu-latest
     timeout-minutes: 15  # une construction dure environ 5 minutes : au-dela, le job est bloque
     permissions:
