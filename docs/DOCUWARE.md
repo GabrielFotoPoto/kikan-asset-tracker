@@ -9,6 +9,18 @@ Comme pour SMB, WebDAV et SharePoint, le PDF est d'abord écrit dans le tampon l
 empreinte SHA-256** avant que le tampon soit purgé ; si DocuWare est indisponible, la signature n'échoue pas et le document est
 déposé plus tard.
 
+**Doublon possible** : si un essai échoue après l'écriture dans DocuWare mais avant la fin de la relecture (coupure, délai dépassé),
+le PDF garde sa référence locale et l'essai suivant crée un **second document** dans l'armoire. Kikan ne connaît pas l'exemplaire en
+trop : il ne le supprime pas et ne le cite pas dans la liste de la purge RGPD. Que faire :
+
+1. dans Kikan, lancer *Stockage, Reprendre les dépôts en attente* jusqu'à ce que le document ne soit plus en attente ; si l'erreur
+   revient, corriger d'abord sa cause : chaque essai peut ajouter un document ;
+2. dans DocuWare, chercher les documents qui ont les mêmes champs d'index (`cle` si vous l'avez associé, sinon `type`, `numero` et `date`) ;
+3. repérer celui dont l'identifiant est dans la référence de Kikan (voir *Références* ; elle se lit en base, colonne
+   `signatures.ged_reference` ou `revues_acces.rapport_ref`) et ouvrir ce PDF depuis Kikan : c'est le seul à garder. Ne pas se fier à
+   la date : un essai interrompu peut être enregistré par DocuWare après l'essai réussi ;
+4. alors seulement, supprimer les autres dans DocuWare.
+
 > **Statut de validation** : le moteur est testé automatiquement contre un faux serveur DocuWare (authentification, armoire,
 > dépôt avec index, relecture, intégrité, jeton expiré, panne). **Il n'a pas été essayé sur un vrai DocuWare** : les détails
 > du format d'index dépendent de votre armoire. Le bouton *Tester la connexion* de la vue Stockage (dépôt d'un PDF d'essai,
