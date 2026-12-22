@@ -35,7 +35,7 @@ from typing import NamedTuple
 from . import codes as _paquet_codes
 
 FORMAT_CODE = re.compile(r"^[a-z][a-z0-9_]*$")
-FICHIERS_EXCLUS_AST = frozenset({"routers/api_v1.py"})
+FICHIERS_EXCLUS_AST = frozenset({"routers/api_v1.py", "nul_v1.py"})
 
 
 def assembler_registres(modules: Iterable[tuple[str, Mapping[str, str]]]) -> dict[str, str]:

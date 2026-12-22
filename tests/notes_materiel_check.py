@@ -120,6 +120,22 @@ lus = du_lot(liste)
 show("informatique : /assets contient la note", s == 200 and lus.get(avec_note["id"], {}).get("notes") == NOTE)
 show("informatique : /assets renvoie notes=null pour un materiel sans note",
      "notes" in lus.get(sans_note["id"], {}) and lus[sans_note["id"]]["notes"] is None)
+show("informatique : /assets sans dates techniques (champs absents)",
+     bool(lus) and all("cree_le" not in a and "maj_le" not in a for a in lus.values()))
+
+# Une ligne de la liste enregistree sans modification garde l'origine externe et la note.
+s, b = call("POST", "/assets", {"type": "Portable", "marque": "ZZNM", "modele": "M1", "numero_serie": "ZZ-NM-EXT",
+                                "statut": "stock", "notes": NOTE, "source": "zz-outil", "id_externe": "ZZ-EXT-1"}, ADM)
+externe = json.loads(b) if s == 201 else {}
+s, liste = jget("/assets", TOK["informatique"])
+ligne_externe = du_lot(liste).get(externe.get("id"), {})
+s, b = call("PUT", f"/assets/{externe.get('id')}", {k: v for k, v in ligne_externe.items() if k != "id"},
+            TOK["informatique"])
+s2, relu = jget(f"/assets/{externe.get('id')}", TOK["informatique"])
+show("informatique : ligne de liste reenregistree, source, id_externe et notes conserves",
+     s == 200 and s2 == 200 and (relu.get("source"), relu.get("id_externe"), relu.get("notes")) == ("zz-outil", "ZZ-EXT-1", NOTE),
+     f"HTTP {s}")
+
 s, fiche = jget(f"/assets/{avec_note['id']}", TOK["informatique"])
 show("informatique : /assets/{id} contient la note", s == 200 and fiche.get("notes") == NOTE)
 s, det = jget(f"/lifecycle/holdings/{uid}", TOK["informatique"])
@@ -198,6 +214,11 @@ for role in ("rh", "lecture"):
     show(f"{role} restreint a A : connecte", bool(tok))
     s, _ = call("GET", f"/assets/{actif_b.get('id')}", token=tok)
     show(f"{role} restreint a A : /assets/{{id}} hors portee -> 404", s == 404, f"HTTP {s}")
+    s, liste = jget("/assets", tok)
+    vus = {a["id"] for a in liste or []}
+    show(f"{role} restreint a A : /assets sans aucune fiche d'une autre filiale",
+         s == 200 and actif_a.get("id") in vus and actif_b.get("id") not in vus
+         and all(a["entite_id"] == EA for a in liste), f"HTTP {s}")
     s, _ = call("GET", f"/lifecycle/holdings/{uid_b}", token=tok)
     show(f"{role} restreint a A : /lifecycle/holdings hors portee -> 404", s == 404, f"HTTP {s}")
     s, liste = jget("/assets", tok)
