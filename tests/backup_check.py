@@ -316,6 +316,13 @@ psql("kikan-dr-db", f"update revues_acces set rapport_ref = 'local:ZZBK-lien.pdf
 rc, out = dr_restore(["verify"], TMP / "backups", TMP / "keys", TMP / "out")
 show("une reference ou un lien qui sort de l'archive est refuse, sans montrer le chemin", len(sha_cert) == 64 and rc != 0
      and "hors de l'archive (signature " in out and "hors de l'archive (revue " in out and "kikan-cert" not in out, out[-250:])
+sh(["docker", "run", "--rm", "-v", "kikan_dr_archive:/a", "alpine", "touch", "/a/ZZBK-sans-empreinte.pdf"])
+psql("kikan-dr-db", "update signatures set ged_reference = 'local:ZZBK-sans-empreinte.pdf', empreinte_doc = null")
+psql("kikan-dr-db", "update revues_acces set rapport_ref = 'zzbk:inconnu.pdf' where titre = 'ZZBK revue'")
+rc, out = dr_restore(["verify"], TMP / "backups", TMP / "keys", TMP / "out")
+show("un PDF sans empreinte et une reference inconnue sont signales, jamais comptes comme sains", rc != 0
+     and "aucune empreinte enregistree (signature " in out and "non reconnue (revue " in out and "zzbk" not in out
+     and '"pdf_locaux_verifies": 0' in out and '"pdf_sur_stockage_externe": 0' in out, out[-400:])
 rc, out = dr_restore(["restore", f"/backups/{arch.name}", "--identity", "/keys/identity.txt", "--force"], TMP / "backups", TMP / "keys", TMP / "out")
 show("une restauration repare l'instance", rc == 0 and "Verification reussie" in out, out[-150:])
 
