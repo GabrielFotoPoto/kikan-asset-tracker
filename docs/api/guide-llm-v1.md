@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.53.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.54.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -53,7 +53,7 @@ Entrees (* = requis, =valeur par defaut) :
 - BesoinCreationIn : id_externe*:str, salarie_id_externe*:str, categorie*:str, gamme:str?, quantite:int=1, commentaire:str?, date_souhaitee:date?
 - BesoinSouhaiteIn : categorie*:str, gamme:str?, quantite:int=1, commentaire:str?, date_souhaitee:date?
 - CharteDepotIn : titre:str="Charte informatique", entite_code:str?, nom_fichier*:str, contenu_base64*:str
-- ConservationIn : mois:int?, delai_grace_jours:int?, retention_tickets_clos_mois:int?, retention_violations_mois:int?, retention_stats_tickets_mois:int?, retention_vm_disparues_mois:int?, retention_audit_mois:int?
+- ConservationIn : mois:int?, delai_grace_jours:int?, retention_tickets_clos_mois:int?, retention_violations_mois:int?, retention_stats_tickets_mois:int?, retention_vm_disparues_mois:int?, retention_audit_mois:int?, retention_reprise_audit_mois:int?
 - CorrectifFicheUpdate : lien:str?, titre:str?, applicabilite:concerne|non_concerne|a_analyser="a_analyser", importance_choisie:faible|moyenne|haute|critique?, analyse:str?, contournement:str?, correctif_disponible:bool?
 - CorrectionIn : nom:str?, prenom:str?, matricule:str?, email:str?, service:str?, entite_code:str?, code_poste:str?, date_arrivee:date?, acronyme:str?, statut:prevu|actif?
 - CoutRemplacementIn : type*:str, marque:str?, modele:str?, montant*:num|str
@@ -165,7 +165,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ConfigGlpiOut : config:ReglagesGlpiOut, jeton_defini:bool, jeton_application_defini:bool, configure:bool
 - ConfirmationProposeeOut : id:str, statut:en_attente, operation:str, empreinte:str, expire_le:date-time, recapitulatif:[ChampRecapitulatif]
 - ConfirmationStatutOut : id:str, operation:str, statut:en_attente|validee|refusee|expiree|annulee, motif:str?, expire_le:date-time, resultat:cree|modifie|lie?, effet:cree|modifie|lie|supprime?, reference:str?, retires:[int]?, refuses:[RetraitAnomalieRefusOut]?
-- ConservationOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, retention_vm_disparues_mois:int
+- ConservationOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, retention_reprise_audit_mois:int, retention_vm_disparues_mois:int
 - CorrectionOut : simulation:bool, resultat:modifie|inchange, id:int, id_externe:str, champs:[str], champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
 - CoutRemplacementEcritOut : simulation:bool, resultat:str, id:int?, type:str, marque:str?, modele:str?, montant:num, utilise:int, confirmation:ConfirmationProposeeOut?
 - CoutRemplacementOut : id:int, type:str, marque:str?, modele:str?, montant:num, utilise:int
@@ -196,7 +196,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EtatLdapOut : configure:bool, manque:[str], port:int, tls:str, mot_de_passe_present:bool, autorite_ca_definie:bool, delai_sec:int, reglages:ReglagesLdapOut, actif:bool
 - EtatParametresOut : certificat_etat:present|absent, certificat:CertificatOut?, chaine:ChaineOut, autorite_de_temps:bool, horloge:HorlogeOut, horodatage:HorodatageOut, signature_manuscrite_obligatoire:bool, stockage:str, limites:LimitesOut
 - EtatPurgeAuditOut : planification_active:bool, retention_audit_mois:int, derniere_execution:DerniereExecutionPurgeAuditOut?, prochaine_execution:str?
-- EtatRgpdOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, retention_vm_disparues_mois:int, candidats:int, a_deplacer:int, quarantaine:int, quarantaine_echus:int, ged:int, ged_echus:int, tickets_clos:int, tickets_stats:int, audit:int
+- EtatRgpdOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, retention_reprise_audit_mois:int, retention_vm_disparues_mois:int, candidats:int, a_deplacer:int, quarantaine:int, quarantaine_echus:int, ged:int, ged_echus:int, tickets_clos:int, tickets_stats:int, audit:int
 - EtatSiemOut : actif:bool, protocole:udp|tcp|tls?, envoyes:int, abandonnes:int, echecs:int, dernier_envoi_reussi:str?, curseur:int?, retard:int?, categorie_erreur:str?, alerte_retard:bool, seuil_retard_sec:int
 - EtatSsoOut : configure:bool, secret_present:bool, manque:[str], reglages:ReglagesSsoOut, actif:bool, dernier_test:DernierTestSsoOut?, comptes_secours:int, avertissement:str?
 - EtatWebhooksOut : actif:bool, etat:str, motif_desactivation:str?, hote_defini:bool, evenements:[str], envoyes:int, echecs_definitifs:int, abandonnes:int, file:int, file_max:int, dernier_succes:str?, dernier_echec:str?, derniere_erreur:str?, tentatives_max:int, delai_sec:num, secret_defini:bool, depuis:str
@@ -214,7 +214,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - HorodatageOut : statut:desactive|invalide|non_verifie|ok|repli, derniere_tentative:str?, motif:str?, scelles_sans_horodatage:int
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
 - ImportVmOut : simulation:bool, empreinte:str, complet:bool, confirmation_requise:bool, colonnes_absentes:[str], source:SourceImportOut, sources:[SourceChoixOut], compte:CompteImportOut, nouvelles:[NouvelleOut], modifiees:[ModifieeOut], disparues:[DisparueOut], doublons:[DoublonOut], refusees:[RefuseeOut], avertissements_materiel:[str]
-- IntegriteAuditOut : statut:ok|rupture|non_chaine, total:int, chainees:int, non_chainees_avant:int, premier_id_chaine:int?, dernier_id_chaine:int?, dernier_seq:int?, ancres_purge:int, premiere_rupture_id:int?, motif_rupture:str?, siem:EtatSiemOut
+- IntegriteAuditOut : statut:ok|rupture|non_chaine, total:int, chainees:int, non_chainees_avant:int, premier_id_chaine:int?, dernier_id_chaine:int?, dernier_seq:int?, ancres_purge:int, premiere_rupture_id:int?, motif_rupture:str?, reprises:int, derniere_reprise_id:int?, siem:EtatSiemOut
 - JetonOut : id:int, nom:str, usage:outil|assistant, mode_strict:bool, droits:[str], expire_le:date, revoque:bool, cree_le:date-time, cree_par_account_id:int?, hebergement:local|externe, restreint_par_ip:bool
 - JournalOut : total:int, entrees:[EntreeJournalOut], dernier_seq:int?, a_suite:bool?
 - JournalParcoursOut : quand:str, texte:str

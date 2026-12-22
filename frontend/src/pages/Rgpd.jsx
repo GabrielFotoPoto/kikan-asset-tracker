@@ -38,7 +38,7 @@ export default function Rgpd() {
   const [reg, setReg] = useState({
     mois: 12, delai_grace_jours: 30,
     retention_tickets_clos_mois: 24, retention_violations_mois: 60, retention_stats_tickets_mois: 60,
-    retention_audit_mois: 0,
+    retention_audit_mois: 0, retention_reprise_audit_mois: 60,
     purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
   });
   const vmEnregistree = useRef(12);
@@ -203,6 +203,7 @@ export default function Rgpd() {
     garde_syslog: t("exploitation.rgpd.purge_motif_garde_syslog"),
     ligne_sans_rang: t("exploitation.rgpd.purge_motif_ligne_sans_rang"),
     origine_absente: t("exploitation.rgpd.purge_motif_origine_absente"),
+    chaine_rompue: t("exploitation.rgpd.purge_motif_chaine_rompue"),
     retention_illimitee: t("exploitation.rgpd.purge_motif_retention_illimitee"),
     refusee: t("exploitation.rgpd.purge_motif_refusee"),
   }[motif] || t("exploitation.rgpd.purge_motif_refusee"));
@@ -243,6 +244,11 @@ export default function Rgpd() {
             <Champ libelle={t("exploitation.rgpd.champ_stats_tickets")} type="number" min="12" max="120" {...champ("retention_stats_tickets_mois", 60)} />
             <Champ libelle={t("exploitation.rgpd.champ_audit")} type="number" min="0" max="120" aide={t("exploitation.rgpd.champ_audit_aide")}
                    {...champ("retention_audit_mois", 0)} />
+            <Champ libelle={t("exploitation.rgpd.champ_reprise_audit")} type="number" min="12" max="120"
+                   aide={Number(reg.retention_reprise_audit_mois ?? 60) < Number(reg.retention_audit_mois ?? 0)
+                     ? t("exploitation.rgpd.champ_reprise_audit_plancher", { mois: Number(reg.retention_audit_mois) })
+                     : t("exploitation.rgpd.champ_reprise_audit_aide")}
+                   {...champ("retention_reprise_audit_mois", 60)} />
             <Champ libelle={t("exploitation.rgpd.champ_vm_disparues")} type="number" min="1" max="120" aide={t("exploitation.rgpd.champ_vm_disparues_aide")}
                    {...champ("retention_vm_disparues_mois", 12)} />
             <label className="k-case k-pleine">

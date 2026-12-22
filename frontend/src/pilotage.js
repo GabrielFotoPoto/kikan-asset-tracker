@@ -244,6 +244,7 @@ export function corpsRetention(reg) {
     retention_violations_mois: Number(reg.retention_violations_mois ?? 60),
     retention_stats_tickets_mois: Number(reg.retention_stats_tickets_mois ?? 60),
     retention_audit_mois: Number(reg.retention_audit_mois ?? 0),
+    retention_reprise_audit_mois: Number(reg.retention_reprise_audit_mois ?? 60),
     purge_audit_planifiee: Boolean(reg.purge_audit_planifiee),
     retention_vm_disparues_mois: Number(reg.retention_vm_disparues_mois ?? 12),
   };

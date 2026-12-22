@@ -25,7 +25,8 @@ from app import revues_rgpd_actions_regles as regles
 from app.apitoken import DROITS
 
 ACTUELLES = {"mois": 60, "delai_grace_jours": 30, "retention_tickets_clos_mois": 24, "retention_violations_mois": 60,
-             "retention_stats_tickets_mois": 36, "retention_audit_mois": 12, "retention_vm_disparues_mois": 12}
+             "retention_stats_tickets_mois": 36, "retention_audit_mois": 12, "retention_reprise_audit_mois": 60,
+             "retention_vm_disparues_mois": 12}
 
 
 @pytest.mark.parametrize("role", ["rh", "lecture", "demandeur"])
@@ -94,7 +95,7 @@ def test_ecran_rgpd_conserve_retention_audit_illimitee():
 
 
 @pytest.mark.parametrize("demande", [{"mois": 59}, {"delai_grace_jours": 1}, {"retention_audit_mois": 6},
-                                     {"retention_stats_tickets_mois": 30}])
+                                     {"retention_stats_tickets_mois": 30}, {"retention_reprise_audit_mois": 24}])
 def test_toute_baisse_refusee(demande):
     with pytest.raises(ValueError):
         regles.conservation_demandee(ACTUELLES, demande)

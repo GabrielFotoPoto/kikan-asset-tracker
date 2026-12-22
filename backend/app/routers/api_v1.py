@@ -75,7 +75,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.53.0"
+API_V1_VERSION = "1.54.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -837,7 +837,8 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
             with session.begin_nested():
                 results.append(fn(session, auth.systeme, auth.scope, item, strict=auth.token.mode_strict or auth.assistant))
         except Exception:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
-            results.append({"id_externe": item.get("id_externe"), "resultat": resultats.REFUSE, "message": "Données non traitables"})
+            results.append({"id_externe": item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
+                            "message": "Données non traitables"})
     ids_simules = [r.get("id") for r in results]
     if dry_run:
         session.rollback()
@@ -5080,6 +5081,10 @@ class ConservationIn(BaseModel):
             f"Duree bornee en mois ({revues_rgpd_regles.AUDIT_RETENTION_MIN} a "
             f"{revues_rgpd_regles.AUDIT_RETENTION_MAX}) ; 0 (illimitee) est toujours refuse par l'API (422)"
         ),
+    )
+    retention_reprise_audit_mois: int | None = Field(
+        default=None, ge=revues_rgpd_regles.REPRISE_RETENTION_BORNES[0], le=revues_rgpd_regles.REPRISE_RETENTION_BORNES[1],
+        description="Trace d'une reprise du journal d'audit, en mois ; la purge applique au moins la duree du journal",
     )
 
 

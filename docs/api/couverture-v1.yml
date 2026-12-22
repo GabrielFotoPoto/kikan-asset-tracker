@@ -27,6 +27,9 @@
 # seuil_a_couvrir.
 # Regle : seuil_a_couvrir ne doit jamais augmenter ; quand un lot couvre des routes, on baisse le seuil dans la meme PR.
 #
+# Sans route du tout, donc hors de cette liste : la reprise de la purge du journal d'audit apres une rupture, commande du
+# serveur seulement (python -m app.audit_reprise). Seule la duree de conservation de sa trace se regle, a l'ecran et par /v1.
+#
 # Ne figurent pas ici : les routes /v1 elles-memes, et les routes de documentation generees par FastAPI (/docs, /redoc,
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
