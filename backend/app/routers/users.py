@@ -23,7 +23,7 @@ from sqlmodel import Session, select
 
 from ..audit import audit
 from ..auth import get_current_account, require_roles, writer_guard
-from .. import integration, postes
+from .. import integration, ordre_verrous, postes
 from ..catalogs import canonical_service
 from ..db import get_session
 from ..derniere_activite import avec_derniere_activite
@@ -218,6 +218,7 @@ def delete_users_batch(
     # puis l'usage est relu avant de supprimer. Pas de verrou en simulation : l'apercu ne bloque personne.
     stmt = select(User).where(User.id.in_(ids)).order_by(User.id)
     if not data.simulation:
+        ordre_verrous.verrouiller_salaries_et_comptes(session, ids)   # comptes avant les confirmations videes avec les tickets
         stmt = stmt.with_for_update()
     locked = {u.id: u for u in session.exec(stmt).all()}
     for user_id in ids:
@@ -260,6 +261,7 @@ def delete_users_batch(
 
 @router.delete("/{user_id}", status_code=204, dependencies=[Depends(require_roles("informatique"))])
 def delete_user(user_id: int, session: Session = Depends(get_session)):
+    ordre_verrous.verrouiller_salaries_et_comptes(session, [user_id])   # comptes avant les confirmations videes avec les tickets
     obj = session.exec(select(User).where(User.id == user_id).with_for_update()).first()
     if not obj:
         raise HTTPException(404, "Utilisateur introuvable")

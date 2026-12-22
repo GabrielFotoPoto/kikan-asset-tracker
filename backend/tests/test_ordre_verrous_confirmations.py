@@ -405,3 +405,26 @@ def test_salaries_vises_par_genre(modules, monkeypatch):
     assert vises("retrait_anomalies", {"acces_ids": [501, 502]}) == [61, 62]
     assert vises("retrait_anomalies", {"acces_ids": []}) == []
     assert vises("besoins") == [] and vises("statuts") == [] and vises("users_creation") == []
+
+
+@pytest.mark.parametrize("lot", [False, True])
+def test_suppression_de_salaries_a_l_ecran_verrouille_les_comptes_avant_les_tickets(monkeypatch, lot):
+    """L'anonymisation des tickets prend des lignes Confirmation : tous les comptes d'abord, comme la purge et l'annulation d'import."""
+    from types import SimpleNamespace
+
+    from app import ordre_verrous
+    from app.routers import users
+    ordre = []
+    salaries = [SimpleNamespace(id=i, entite_id=None, matricule="ZZ", nom="ZZ", prenom="Test") for i in (1, 2)]
+    session = SimpleNamespace(exec=lambda _q: _ResultatListe(salaries), commit=lambda: None)
+    monkeypatch.setattr(ordre_verrous, "verrouiller_salaries_et_comptes", lambda _s, ids: ordre.append(("verrous", list(ids))))
+    monkeypatch.setattr(users, "supprimer_salarie_dans_transaction", lambda _s, u: ordre.append(("suppression", u.id)) or 0)
+    monkeypatch.setattr(users, "_usages_user", lambda *_a: {})
+    monkeypatch.setattr(users, "audit", lambda *_a, **_k: None)
+    if lot:
+        users.delete_users_batch(users.SuppressionLot(ids=[2, 1], simulation=False), session, SimpleNamespace(allows=lambda _e: True),
+                                 SimpleNamespace(username="zz"))
+        assert ordre == [("verrous", [2, 1]), ("suppression", 2), ("suppression", 1)]
+    else:
+        users.delete_user(1, session)
+        assert ordre == [("verrous", [1]), ("suppression", 1)]

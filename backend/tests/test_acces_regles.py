@@ -18,7 +18,7 @@
 """Regles des acces applicatifs (lot 0d-5), communes a l'interface et a l'API /v1. Fichier ASCII."""
 import pytest
 
-from app.acces_regles import ACCES_HUMAIN, PROFIL_OUTIL, SALARIE_SORTI, refus_acces, refus_etat, resultat_attribution
+from app.acces_regles import ACCES_HUMAIN, PROFIL_OUTIL, SALARIE_SORTI, detail_journal, refus_acces, refus_etat, resultat_attribution
 
 
 @pytest.mark.parametrize("profil", ["rh", "informatique"])
@@ -43,6 +43,16 @@ def test_jeton_outil_et_autres_roles_refuses_403(profil):
 ])
 def test_resultat_d_une_attribution(actuel, accorde, note, attendu):
     assert resultat_attribution(actuel, accorde, note) == attendu
+
+
+@pytest.mark.parametrize("resultat, avant, apres, attendu", [
+    ("cree", None, (True, "admin"), "cree, application 3, acces oui, salarie 12, acces precedent aucun"),
+    ("modifie", (True, "admin"), (False, "admin"), "modifie, application 3, acces non, salarie 12, acces precedent oui"),
+    ("modifie", (True, "admin"), (True, None), "modifie, application 3, acces oui, salarie 12, acces precedent oui, note modifiee"),
+    ("supprime", (True, "admin"), None, "supprime, application 3, acces aucun, salarie 12, acces precedent oui"),
+])
+def test_detail_du_journal_avant_apres_sans_le_texte_de_la_note(resultat, avant, apres, attendu):
+    assert detail_journal(resultat, user_id=12, application_id=3, avant=avant, apres=apres) == attendu
 
 
 @pytest.mark.parametrize("statut", ["prevu", "actif", "en_depart", None])

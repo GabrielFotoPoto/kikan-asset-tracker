@@ -1417,10 +1417,11 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
     """
     if ticket.anonymise_le is not None:
         return False
-    from . import attachments as att_svc, integration as integ_svc, purge as purge_svc
+    from . import attachments as att_svc, confirmations, integration as integ_svc, purge as purge_svc
 
     echeance = jour_local(now) + timedelta(days=purge_svc.delai_grace(session))
     now = now or utcnow()
+    confirmations.annuler_pour_ticket(session, ticket.reference)
     att_svc.planifier_purge_attachments(session, "ticket", ticket.id, echeance)
     integ_svc.retirer_liens(session, "ticket", ticket.id)
 
@@ -1447,6 +1448,13 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
             sec.date_decouverte_violation = _debut_mois(sec.date_decouverte_violation)
             sec.notification_dpo_le = _debut_mois(sec.notification_dpo_le)
         session.add(sec)
+
+    cor = session.get(TicketCorrectif, ticket.id)
+    if cor:   # fiche effacee meme sortie du suivi ; echeance au mois : au jour pres elle redonnerait la date d'ouverture
+        cor.lien = cor.titre = cor.analyse = cor.contournement = cor.correctif_disponible = None
+        cor.applicabilite = "a_analyser"
+        cor.echeance_le = cor.echeance_le.replace(day=1)
+        session.add(cor)
 
     if ticket.statut not in STATUTS_FINAUX:
         if ticket.en_attente_depuis is not None:

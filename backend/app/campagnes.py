@@ -108,7 +108,7 @@ def calculer_empreinte(entite_id: int | None, domaine: str, objet_normalise: str
 
 def empreinte_du_mail(
     session: Session, *, canal: str, signaler_securite: bool, nature_code: str, criticite: str, titre: str | None,
-    adresse_demandeur: str | None, entite_id: int | None,
+    adresse_demandeur: str | None, entite_id: int | None, expediteur_inconnu: bool = False,
 ) -> str | None:
     """Empreinte du mail s'il peut etre regroupe, sinon None (le mail suit alors le chemin ordinaire, qui valide tout)."""
     if canal != "email" or signaler_securite or fenetre_heures(session) == FENETRE_DESACTIVE:
@@ -122,6 +122,8 @@ def empreinte_du_mail(
         return None
     if criticite not in CRITICITES:
         return None
+    if expediteur_inconnu:  # jamais fondu avec une campagne de salaries, qui perdraient leur ticket et leur accuse
+        domaine = f"inconnu:{domaine}"
     return calculer_empreinte(entite_id, domaine, objet)
 
 
