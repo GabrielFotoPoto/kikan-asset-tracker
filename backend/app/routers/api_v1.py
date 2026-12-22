@@ -32,7 +32,7 @@ from sqlmodel import Session, select
 
 from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
-               campagnes, echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
+               campagnes, correctifs, echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
                plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
 from ..accents import echapper_like, replier, sql_replier
@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.48.0"
+API_V1_VERSION = "1.49.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -3994,6 +3994,72 @@ def put_ticket_securite_v1(request: Request, data: TicketSecuriteDossierIn,
     return reponse
 
 
+# --- Fiche du correctif d'un ticket (etape 2 du suivi de correctif) ---
+
+# PostgreSQL refuse un NUL dans un texte : 422 ici plutot qu'une erreur 500.
+ReferenceSansNul = Path(max_length=40, pattern=r"^[^\x00]*$")
+
+
+class TicketCorrectifFicheOut(TicketCorrectifOut):
+    reference: str
+    texte_masque: bool = Field(description="Vrai pour un ticket de securite : lien, titre, analyse et contournement masques")
+    lien: str | None = Field(description="Adresse https de l'avis, jamais appelee par Kikan")
+    titre: str | None
+    applicabilite: str = Field(description="Valeurs : " + ", ".join(correctifs.APPLICABILITES))
+    analyse: str | None = Field(description="Analyse d'applicabilite ; motif quand le ticket est non_concerne")
+    contournement: str | None
+    correctif_disponible: bool | None = Field(description="Correctif publie par l'editeur ; null = non renseigne")
+    en_attente_correctif: bool = Field(description="Aucun correctif disponible et contournement en place ; l'echeance ne change pas")
+
+
+class TicketCorrectifEcritOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie"] = Field(description="Toujours modifie, meme si les valeurs envoyees etaient deja en place")
+    id: int | None
+    reference: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+@router.get("/tickets/{reference}/correctif", response_model=TicketCorrectifFicheOut,
+            summary="Lire la fiche du correctif d'un ticket en suivi de correctif (lecture tracee)",
+            description="404 aussi quand le ticket n'est pas (ou plus) en suivi de correctif.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("correctifs_lecture"))
+def get_ticket_correctif_v1(reference: str = ReferenceSansNul, auth: ApiAuth = Depends(api_auth),
+                            session: Session = Depends(get_session)):
+    auth.need("correctifs_lecture")
+    ticket = _ticket_by_ref(session, auth, reference)
+    masque = ticket.niveau_securite in lectures_regles.TICKET_SENSIBLE
+    fiche = correctifs.lire_fiche(session, ticket, masquer=masque)
+    _auditer_lecture(auth, "api_ticket_correctif_lecture", ticket.reference)
+    return {**fiche, "texte_masque": masque}
+
+
+@router.put("/tickets/{reference}/correctif", response_model=TicketCorrectifEcritOut, response_model_exclude_unset=True,
+            summary="Modifier la fiche du correctif d'un ticket en suivi de correctif",
+            description=("Modification partielle : un champ absent garde sa valeur, null l'efface. La reponse ne rend aucune valeur "
+                         "de la fiche. Jeton assistant : ?dry_run=true seulement, puis confirmation."),
+            responses=_erreurs({403: ECRITURE_REFUSEE + " ; ou ticket de securite", 404: INTROUVABLE,
+                                409: "Ticket ferme ou annule", 422: "Lien non https, motif absent ou texte trop long",
+                                429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("correctifs_ecriture"))
+def put_ticket_correctif_v1(request: Request, data: tickets_ui.CorrectifFicheUpdate, reference: str = ReferenceSansNul,
+                            dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("correctifs_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    champs = _normaliser_assistant(session, auth, "ticket_correctif", data.model_dump(exclude_unset=True))
+    resultat = _appliquer(session, lambda: correctifs.modifier_par_reference(
+        session, auth.scope, reference, champs, account=auth.account, acteur=auth.actor), dry_run)
+    if not dry_run:
+        correctifs.tracer(auth.actor, resultat["traces"])
+    audit(auth.actor, "api_ticket_correctif_maj_simulation" if dry_run else "api_ticket_correctif_maj",
+          target=resultat["reference"], ip=client_ip(request), detail=f"champs={','.join(sorted(champs))}" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],
+               "reference": resultat["reference"]}
+    if auth.assistant:
+        contenu = {**champs, "reference": resultat["reference"], "champs_modifies": sorted(champs)}
+        reponse["confirmation"] = _proposer(session, auth, "ticket_correctif", contenu, resultats.MODIFIE, resultat["id"],
+                                            resultat["etat"])
+    return reponse
 
 
 def _auditer_lecture(auth: ApiAuth, action: str, cible: str | None = None) -> None:

@@ -38,7 +38,7 @@ from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
 from . import (ordre_verrous, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
-               confirmation_regles as regles, echeance_api, resultats,
+               confirmation_regles as regles, correctifs, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api)
 from .asset_catalog import AssetCatalog
@@ -81,7 +81,7 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "pdf_modele": "parametre",
          "pdf_logo_modification": "parametre", "pdf_logo_suppression": "parametre",
          "charte_depot": "charte", "charte_archivage": "charte",
-         "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket",
+         "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket", "ticket_correctif": "ticket",
          "salarie_suppression": "user", "salaries_suppression_lot": "user",
          "materiel_suppression": "asset", "materiel_suppression_lot": "asset",
          "materiel_reforme_lot": "asset", "piece_jointe_suppression": "piece_jointe",
@@ -100,7 +100,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "icone_modification": None, "icone_suppression": None, "langue_modification": None, "pdf_modele": None,
           "pdf_logo_modification": None, "pdf_logo_suppression": None,
           "charte_depot": Policy, "charte_archivage": Policy,
-          "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket,
+          "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket, "ticket_correctif": Ticket,
           **{g: None for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD}, **{g: None for g in regles.GENRES_COMPTES_ENTITES},
           "salarie_suppression": User, "salaries_suppression_lot": None,
           "materiel_suppression": Asset, "materiel_suppression_lot": None,
@@ -426,6 +426,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "ticket_securite_niveau": {"reference": 40, "niveau_securite": 30, "sous_categorie": 50},
           "ticket_securite_dossier": {"reference": 40, "sous_categorie": 50, "notification_cnil_requise": 30,
                                       "cause_racine": 3000, "actions_correctives": 3000},
+          "ticket_correctif": {"reference": 40, "lien": correctifs.LIEN_MAX, **correctifs.TEXTES_MAX},
           **{g: {} for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD + regles.GENRES_SUPPRESSIONS},
           **regles.comptes_entites.TEXTES_DU_GENRE}
 
@@ -917,11 +918,11 @@ def _ecrire_postes(session: Session, genre: str, contenu: dict, portee, account:
     if genre == "poste_demande_acceptation":
         item = PosteAcceptationIn.model_validate({c: contenu.get(c) for c in PosteAcceptationIn.model_fields}).model_dump()
         return postes_api.accepter_demande(session, portee, int(contenu["demande_id"]), item,
-                                           profil=profil, account=account, acteur=acteur, ecrire_audit=True)
+                                           profil=profil, account=account, acteur=acteur)
     if genre == "poste_demande_refus":
         item = PosteRefusIn.model_validate({c: contenu.get(c) for c in PosteRefusIn.model_fields}).model_dump()
         return postes_api.refuser_demande(session, portee, int(contenu["demande_id"]), item,
-                                          profil=profil, account=account, acteur=acteur, ecrire_audit=True)
+                                          profil=profil, account=account, acteur=acteur)
     if genre == "poste_creation":
         item = PosteCreationIn.model_validate({c: contenu.get(c) for c in PosteCreationIn.model_fields}).model_dump()
         return postes_api.creer_poste(session, portee, item, profil=profil, acteur=acteur, ecrire_audit=True)
@@ -1007,6 +1008,14 @@ def _ecrire_tickets_securite(session: Session, genre: str, contenu: dict, portee
     )
 
 
+def _ecrire_ticket_correctif(session: Session, contenu: dict, portee, account: Account, acteur: str) -> dict:
+    from .routers.tickets import CorrectifFicheUpdate
+
+    champs = CorrectifFicheUpdate.model_validate({c: contenu.get(c) for c in contenu["champs_modifies"]})
+    return correctifs.modifier_par_reference(session, portee, str(contenu.get("reference") or ""), champs.model_dump(exclude_unset=True),
+                                             account=account, acteur=acteur)
+
+
 def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Account, portee) -> dict:
     """Ecriture de l'operation stockee, par la fonction que la route /v1 appelle elle-meme (jamais de mode souple). Un
     changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif,
@@ -1020,6 +1029,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     acteur = f"api:{token.nom}"
     if genre in regles.GENRES_TICKETS_SECURITE:
         return _ecrire_tickets_securite(session, genre, contenu, portee, account, _role(account), acteur)
+    if genre == "ticket_correctif":
+        return _ecrire_ticket_correctif(session, contenu, portee, account, acteur)
     if genre in regles.GENRES_COMPTES_ENTITES:
         from . import comptes_entites_actions   # import tardif : la brique s'appuie sur le routeur de l'ecran
         return comptes_entites_actions.executer(session, genre, contenu, portee, profil=_role(account), account=account,
@@ -1139,6 +1150,8 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
         cible = str(contenu_avant.get("reference") or f"tickets/{conf.reference}")
         return ("api_ticket_securite_maj", cible,
                 f"violation={bool(contenu_avant.get('violation_donnees_potentielle'))} ; {base}")
+    if genre == "ticket_correctif":
+        return regles.action_clic(genre), str(contenu_avant.get("reference")), f"champs={','.join(contenu_avant['champs_modifies'])} ; {base}"
     if genre in regles.GENRES_ACTIONS or genre in regles.GENRES_SUPPRESSIONS:
         return regles.action_clic(genre), regles.cible_de(genre, contenu_avant), base
     if genre == "fusion_catalogue":

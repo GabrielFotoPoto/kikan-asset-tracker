@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { LANGUE_DEFAUT, definirLangue, t, tn } from "./i18n.js";
 import { statut } from "./statuts.js";
 import {
-  actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estFinal, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
+  actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estFinal, estLienHttps, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
   corpsRechercheTickets, estCampagne, filtresSansResultatPossible, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
   texteEcheanceCorrectif, tonEcheanceCorrectif, SUSPICIONS_FILTRE, transitionsTicket, versSaisieLocale,
 } from "./support.js";
@@ -263,6 +263,13 @@ test("campagne : un ticket qui regroupe plusieurs mails, la precision de Securit
   assert.equal(texteCampagnesSecurite({}), null);
   assert.equal(texteCampagnesSecurite({ securite_campagnes: 1, securite_campagnes_mails: 37 }), "dont 1 campagne de 37 mails");
   assert.equal(texteCampagnesSecurite({ securite_campagnes: 2, securite_campagnes_mails: 52 }), "dont 2 campagnes (52 mails)");
+});
+
+test("correctif : seul un lien https sans identifiants est cliquable", () => {
+  assert.equal(estLienHttps("https://editeur.exemple.test/avis"), true);
+  for (const lien of ["http://editeur.exemple.test/", "javascript:alert(1)", "https://zz:zz@editeur.exemple.test/", "https://zz@editeur.exemple.test/", "editeur.exemple.test", "", null]) {
+    assert.equal(estLienHttps(lien), false, String(lien));
+  }
 });
 
 test("correctif : echeance en jours restants, aujourd'hui, depassee et delai applique", () => {

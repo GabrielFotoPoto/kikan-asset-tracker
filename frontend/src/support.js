@@ -220,6 +220,16 @@ export function materielPreselectionne(param, materiel = []) {
   return (Array.isArray(materiel) ? materiel : []).some((a) => String(a.id) === param) ? param : "";
 }
 
+// Lien d'un avis : cliquable seulement en https et sans identifiants (le serveur l'a deja controle a la saisie).
+export function estLienHttps(lien) {
+  try {
+    const url = new URL(lien);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 // Suivi de correctif : libelle court (« 10 jours restants », « Echeance aujourd'hui », « Depasse de 3 jours ») et ton du badge.
 export function texteEcheanceCorrectif(correctif) {
   if (!correctif || !correctif.actif) return null;

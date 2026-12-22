@@ -135,6 +135,9 @@ REGLES_LLM = (
     "courantes refusees (403) ; dossier de securite sur `GET/PUT /v1/tickets/{reference}/securite` et "
     "`POST /v1/tickets/{reference}/securite/niveau` (droits dedies `tickets_securite_lecture` et `tickets_securite_ecriture`, "
     "ecritures reservees a un assistant informatique sous validation humaine).",
+    "Correctif de securite : fiche d'un ticket en suivi (`correctif` non null) sur `GET/PUT /v1/tickets/{reference}/correctif` "
+    "(droits dedies `correctifs_lecture` et `correctifs_ecriture`) ; `non_concerne` exige `analyse` (motif), `lien` en https "
+    "seulement ; aucun nom de personne ni d'appareil dans les textes.",
     "Jeton assistant (`GET /v1/me` : `usage` assistant) : chaque requete porte aussi `X-Kikan-Delegation: kdg_...`, delegation "
     "emise par Kikan quand la personne connectee confie la conversation (30 min au plus, fin a sa deconnexion) ; sans elle, 401. "
     "Droits et perimetre = ceux du jeton ET de cette personne. Ses `id_externe` lui sont propres (ceux d'un collegue ou d'un "

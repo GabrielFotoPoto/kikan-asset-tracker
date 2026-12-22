@@ -1448,6 +1448,13 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
             sec.notification_dpo_le = _debut_mois(sec.notification_dpo_le)
         session.add(sec)
 
+    cor = session.get(TicketCorrectif, ticket.id)
+    if cor:   # fiche effacee meme sortie du suivi ; echeance au mois : au jour pres elle redonnerait la date d'ouverture
+        cor.lien = cor.titre = cor.analyse = cor.contournement = cor.correctif_disponible = None
+        cor.applicabilite = "a_analyser"
+        cor.echeance_le = cor.echeance_le.replace(day=1)
+        session.add(cor)
+
     if ticket.statut not in STATUTS_FINAUX:
         if ticket.en_attente_depuis is not None:
             ticket.duree_attente_sec += max(0, int((now - ticket.en_attente_depuis).total_seconds()))

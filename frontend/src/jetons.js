@@ -103,7 +103,7 @@ export const CATALOGUE_DROITS = [
     "Déposer ou archiver une charte informatique (informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Gérer les chartes"),
 
-  // 4. Tickets (10)
+  // 4. Tickets (12)
   lecture("tickets_lecture", "tickets", INFO, "Lire les tickets (droit sensible : textes libres)", "Lire les tickets"),
   lecture("tickets_interne", "tickets", INFO,
     "Lire les notes internes des tickets (et en ajouter pour un jeton outil doté aussi d'Écrire les tickets)",
@@ -115,6 +115,9 @@ export const CATALOGUE_DROITS = [
   lecture("tickets_securite_lecture", "tickets", INFO,
     "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
     "Lire la sécurité des tickets"),
+  lecture("correctifs_lecture", "tickets", INFO,
+    "Lire la fiche des tickets de correctif de sécurité (droit sensible : lien, analyse, contournement ; lecture tracée)",
+    "Lire les fiches de correctif"),
   {
     cle: "tickets_ecriture",
     domaine: "tickets",
@@ -135,6 +138,8 @@ export const CATALOGUE_DROITS = [
     libelle: "Créer un ticket (sans le modifier, ni son statut, ses commentaires ou ses pièces jointes)",
     court: "Créer un ticket",
   },
+  actionMixte("correctifs_ecriture", "tickets", INFO,
+    "Modifier la fiche des tickets de correctif de sécurité, dont l'importance qui fixe l'échéance", "Modifier les fiches de correctif"),
   actionAssistant("tickets_securite_ecriture", "tickets", INFO,
     "Qualifier et instruire les dossiers sécurité des tickets (droit sensible, informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Qualifier la sécurité des tickets"),

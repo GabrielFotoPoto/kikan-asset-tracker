@@ -21,6 +21,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl, postForm } from "../api.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
+import FicheCorrectif from "../components/FicheCorrectif.jsx";
 import { CartePiecesJointes, EnteteTicket, ListeMessages } from "../components/FicheTicket.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { Loading } from "../components/State.jsx";
@@ -68,6 +69,7 @@ export default function TicketDetail() {
   const [ticket, setTicket] = useState(null);
   const [securite, setSecurite] = useState(null);
   const [dossier, setDossier] = useState(DOSSIER_VIDE);
+  const [fiche, setFiche] = useState(null);
   const [natures, setNatures] = useState([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState(null);
@@ -87,6 +89,7 @@ export default function TicketDetail() {
         api.get("/tickets/natures?inclure_inactives=true"),
         api.get(`/tickets/${id}/securite`),
       ]);
+      setFiche(tk.correctif ? await api.get(`/tickets/${id}/correctif`) : null);
       setTicket(tk);
       setNatures((n || []).filter((x) => x.actif || x.code === tk.nature_code));
       const avecDossier = sec && sec.dossier !== null;
@@ -294,6 +297,11 @@ export default function TicketDetail() {
               </form>
             )}
           </section>
+
+          {fiche && (
+            <FicheCorrectif key={JSON.stringify(fiche)} fiche={fiche} clos={clos}
+                            onEnregistrer={(patch) => agir(() => api.put(`/tickets/${id}/correctif`, patch), t("tickets.correctif.msg_enregistree"))} />
+          )}
         </div>
 
         <div className="k-pile">
@@ -329,14 +337,7 @@ export default function TicketDetail() {
                 <Champ libelle={t("tickets.liste.filtre_nature")} element="select" value={ticket.nature_code} onChange={(e) => qualifier({ nature_code: e.target.value })}>
                   {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
                 </Champ>
-                {ticket.correctif ? (
-                  <Champ libelle={t("tickets.correctif.importance")} element="select"
-                         value={ticket.correctif.importance_choisie || ""}
-                         onChange={(e) => qualifier(e.target.value ? { criticite: e.target.value } : { importance_choisie_effacer: true })}>
-                    <option value="">{t("tickets.correctif.importance_non_renseignee")}</option>
-                    {Object.entries(CRITICITE_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </Champ>
-                ) : (
+                {!ticket.correctif && (
                   <Champ libelle={t("tickets.detail.champ_criticite_qualifiee")} element="select" value={ticket.criticite} onChange={(e) => qualifier({ criticite: e.target.value })}>
                     {Object.entries(CRITICITE_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                   </Champ>
