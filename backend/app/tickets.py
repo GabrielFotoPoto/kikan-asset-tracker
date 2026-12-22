@@ -707,8 +707,6 @@ def creer_ticket(
             auditer_materiel_hors_affectation(actor, ticket.reference, asset.id, user.id)
     else:
         session.flush()
-        if audit_out is not None and audit_importance:
-            audit_out["ticket_correctif_importance"] = audit_importance
     return ticket
 
 
