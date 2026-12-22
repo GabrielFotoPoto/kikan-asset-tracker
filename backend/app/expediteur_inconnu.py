@@ -22,13 +22,11 @@ commentaires a l'anonymisation du ticket (tickets.anonymiser_ticket). Ni journal
 """
 from __future__ import annotations
 
-import re
-
 from sqlmodel import Session
 
 from .models import TicketComment
 
-_ADRESSE_RE = re.compile(r"[^@\s<>,;\"\x00]+@[^@\s<>,;\"\x00]+")
+_INTERDITS = frozenset('<>,;"\x00')
 
 
 def normaliser_adresse(brut: str) -> str:
@@ -38,7 +36,8 @@ def normaliser_adresse(brut: str) -> str:
 
 
 def est_une_adresse(adresse: str) -> bool:
-    return _ADRESSE_RE.fullmatch(adresse) is not None
+    local, _, domaine = adresse.partition("@")
+    return bool(local and domaine) and "@" not in domaine and not any(c.isspace() or c in _INTERDITS for c in adresse)
 
 
 def noter(session: Session, ticket_id: int, adresse: str) -> None:
