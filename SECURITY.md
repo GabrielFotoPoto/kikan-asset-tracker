@@ -80,7 +80,7 @@ Deux transactions qui prennent les mêmes verrous de lignes dans des ordres diff
 
 | Rang | Verrou | Prise |
 |---|---|---|
-| 1 | Verrou consultatif de brique (`pg_advisory_xact_lock`) : `4_100_831` pour comptes, jetons et entités ; une clé propre pour les connecteurs, l'exploitation, les revues et le RGPD, le paramétrage et les lots d'intégration ; `pg_advisory_xact_lock(4_100_851, hashtext(empreinte))` (forme à deux entiers) par campagne de mails, pris avant la ligne du ticket parent | une seule clé par opération |
+| 1 | Verrou consultatif de brique (`pg_advisory_xact_lock`) : `4_100_831` pour comptes, jetons et entités ; une clé propre pour les connecteurs, l'exploitation, les revues et le RGPD, le paramétrage et les lots d'intégration ; `pg_advisory_xact_lock(4_100_851, hashtext(empreinte))` (forme à deux entiers) par campagne de mails, pris avant la ligne du ticket parent ; `pg_advisory_xact_lock(4_100_871)` pour l'import de machines virtuelles, pris avant la ligne de la source puis celles de ses machines | une seule clé par opération |
 | 2 | Ligne `ApiToken` | révocation d'un jeton, ouverture d'une délégation |
 | 3 | Lignes `User` (salarié visé) | par identifiant croissant ; sert de portail pour tout ce qui concerne ce salarié |
 | 4 | Lignes `Account` | **toujours en une seule requête** `ORDER BY accounts.id` : le compte de la personne, le compte de connexion du salarié visé, les comptes informatique actifs que l'on retire |

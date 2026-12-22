@@ -20,6 +20,8 @@
 Authentification par jeton d'API uniquement (pas de session). Idempotent (cle : id_externe), jamais de suppression, lots de
 100 elements au plus, simulation avec ?dry_run=1. Voir docs/API.md.
 """
+import base64
+import binascii
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -51,7 +53,7 @@ from .. import exploitation_actions, exploitation_actions_regles as actions_regl
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
-from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_service
+from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_import, vm_service
 from .. import certfr_veille_service
 from .certfr_veille import AvisProposesOut
 from ..lecture_minimisee import voit_service_et_dates
@@ -73,7 +75,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.53.0"
+API_V1_VERSION = "1.54.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -5072,6 +5074,7 @@ class ConservationIn(BaseModel):
     retention_tickets_clos_mois: int | None = Field(default=None, ge=0)
     retention_violations_mois: int | None = Field(default=None, ge=0)
     retention_stats_tickets_mois: int | None = Field(default=None, ge=0)
+    retention_vm_disparues_mois: int | None = Field(default=None, ge=0)
     retention_audit_mois: int | None = Field(
         default=None, ge=0,
         description=(
@@ -5664,6 +5667,70 @@ def list_vm_sources_v1(auth: ApiAuth = Depends(api_auth), session: Session = Dep
     return vm_service.lister_sources(session)
 
 
+@router.get("/vm/reglages", response_model=vm_service.RetentionVmOut,
+            summary="Duree de conservation des machines virtuelles disparues",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
+def get_reglages_vm_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("vm_lecture")
+    _exiger_portee_globale(auth)
+    return {"mois": vm_service.retention_mois(session)}
+
+
+class ImportVmIn(vm_import.Demande):
+    model_config = ConfigDict(extra="forbid")
+    fichier: str = Field(min_length=1, max_length=2_900_000,
+                         description="Export VMware (.xlsx, onglet vInfo) en base64, 2 Mo au plus")
+
+
+def _fichier_vm(data: ImportVmIn) -> bytes:
+    try:
+        brut = base64.b64decode(data.fichier, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(422, vm_import.BASE64_INVALIDE) from exc
+    if len(brut) > vm_import.MAX_OCTETS_API:
+        raise HTTPException(413, "Fichier de machines virtuelles trop volumineux (maximum 2 Mo)")
+    return brut
+
+
+_REPONSES_IMPORT_VM = {400: "Fichier refuse (illisible, a macros, sans colonne VM...)", 403: ECRITURE_REFUSEE,
+                       404: INTROUVABLE, 409: "Source, apercu ou confirmation a revoir", 413: "Fichier trop volumineux",
+                       422: "Donnees invalides"}
+_DESCRIPTION_IMPORT_VM = ("Jeton outil a portee globale, avec vm_ecriture ET vm_lecture : l'apercu nomme les machines de "
+                          "l'inventaire. Les avertissements sur le materiel restent a l'ecran.")
+
+
+def _sans_materiel(resultat: dict) -> dict:
+    """/v1 : jamais d'avertissement sur le materiel (autre droit)."""
+    return {**resultat, "avertissements_materiel": []}
+
+
+@router.post("/vm/import/apercu", response_model=vm_import.ImportVmOut,
+             summary="Apercu de l'import d'un export VMware (rien n'est ecrit)", description=_DESCRIPTION_IMPORT_VM,
+             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droit("vm_ecriture"))
+def apercu_import_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
+                        session: Session = Depends(get_session)):
+    auth.need("vm_ecriture")
+    auth.need("vm_lecture")  # l'apercu laisse lire les machines presentes : ecrire ne suffit pas
+    _exiger_portee_globale(auth)
+    resultat = vm_import.apercu(session, _fichier_vm(data), data, auth.scope)
+    audit(auth.actor, "api_vm_import_simulation", target="vm", ip=client_ip(request))
+    return _sans_materiel(resultat)
+
+
+@router.post("/vm/import", response_model=vm_import.ImportVmOut, summary="Importer un export VMware apres apercu",
+             description=_DESCRIPTION_IMPORT_VM + " `attendu` = empreinte rendue par l'apercu ; aucune suppression.",
+             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droit("vm_ecriture"))
+def importer_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
+                   session: Session = Depends(get_session)):
+    auth.need("vm_ecriture")
+    auth.need("vm_lecture")  # l'apercu laisse lire les machines presentes : ecrire ne suffit pas
+    _exiger_portee_globale(auth)
+    resultat = vm_import.importer(session, _fichier_vm(data), data, auth.scope, auth.actor)
+    audit(auth.actor, "api_vm_import", target=f"vm_sources/{resultat['source']['id']}", ip=client_ip(request),
+          detail=vm_import.detail_trace(resultat["compte"]))
+    return _sans_materiel(resultat)
+
+
 @router.get("/vm/{vm_id}", response_model=vm_service.VmDetailOut, summary="Lire une machine virtuelle",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("vm_lecture"))
 def get_vm_v1(vm_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
@@ -5682,7 +5749,7 @@ def noter_vm_v1(request: Request, data: vm_service.NoteVmIn, vm_id: int = Path(g
                 dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_ecriture")
     _exiger_portee_globale(auth)
-    vm = vm_service.trouver(session, vm_id)
+    vm = vm_service.trouver(session, vm_id, verrou=not dry_run)
     if not dry_run:
         vm.note = data.note
         session.add(vm)

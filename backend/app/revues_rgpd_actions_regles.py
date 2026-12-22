@@ -64,16 +64,18 @@ CHAMPS = {
                         ("retention_violations_mois", "Violations de données (mois)"),
                         ("retention_stats_tickets_mois", "Statistiques des tickets (mois)"),
                         ("retention_audit_mois", "Journal d'audit (mois)"),
-                        ("retention_reprise_audit_mois", "Trace d'une reprise du journal d'audit (mois)")),
+                        ("retention_reprise_audit_mois", "Trace d'une reprise du journal d'audit (mois)"),
+                        ("retention_vm_disparues_mois", "Machines virtuelles disparues (mois)")),
 }
 ACTION_CLIC = {g: f"api_{g}" for g in GENRES}
 CHAMPS_CONSERVATION = ("mois", "delai_grace_jours", "retention_tickets_clos_mois", "retention_violations_mois",
-                       "retention_stats_tickets_mois", "retention_audit_mois", "retention_reprise_audit_mois")
+                       "retention_stats_tickets_mois", "retention_audit_mois", "retention_reprise_audit_mois",
+                       "retention_vm_disparues_mois")
 # Lignes de reglage ecrites par rgpd.appliquer_retention (ecran et /v1) : purge.RETENTION_KEY, purge.GRACE_KEY, les trois
 # durees des tickets, purge.AUDIT_RETENTION_KEY et purge.REPRISE_RETENTION_KEY, verrouillees au clic dans cet ordre (test_revues_rgpd_actions_taches).
 CLES_CONSERVATION = tuple(sorted(("retention_apres_sortie_mois", "purge_delai_grace_jours", "retention_tickets_clos_mois",
                                   "retention_violations_mois", "retention_stats_tickets_mois", "retention_audit_mois",
-                                  "retention_reprise_audit_mois")))
+                                  "retention_reprise_audit_mois", "retention_vm_disparues_mois")))
 AUDIT_RETENTION_BORNES = (6, 120)
 REPRISE_RETENTION_BORNES = (12, 120)  # comme les violations et les statistiques des tickets
 AUDIT_RETENTION_MIN, AUDIT_RETENTION_MAX = AUDIT_RETENTION_BORNES

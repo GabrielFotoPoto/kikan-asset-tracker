@@ -19,6 +19,7 @@
 
 Aucun nom de machine, de source ni note ne va dans le journal : identifiants et nombres seulement.
 """
+from datetime import datetime
 from typing import Optional
 
 from fastapi import HTTPException
@@ -26,11 +27,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, func
 from sqlmodel import Session, select
 
+from . import appsettings, purge
+from .audit import audit
 from .models import HorodatageUTC, MachineVirtuelle, VmSource
 
 VM_INTROUVABLE = "Machine virtuelle introuvable"
 SOURCE_INTROUVABLE = "Source de machines virtuelles introuvable"
 VM_PRESENTE = "Seule une machine virtuelle disparue peut être supprimée"
+RETENTION_KEY = "retention_vm_disparues_mois"
+RETENTION_DEFAUT = 12
+RETENTION_MAX = 120
 
 
 class NoteVmIn(BaseModel):
@@ -132,4 +138,23 @@ def supprimer_source(session: Session, source_id: int) -> int:
     effacees = session.exec(delete(MachineVirtuelle).where(MachineVirtuelle.source_id == source_id)).rowcount
     session.delete(source)
     session.commit()
+    return effacees
+
+
+class RetentionVmOut(BaseModel):
+    mois: int
+
+
+def retention_mois(session: Session) -> int:
+    valeur = appsettings.get(session, RETENTION_KEY)
+    return int(valeur) if valeur and valeur.isdigit() else RETENTION_DEFAUT
+
+
+def purger_disparues(session: Session, maintenant: datetime) -> int:
+    """Efface (note comprise) les VM disparues depuis plus longtemps que la duree de conservation."""
+    limite = datetime.combine(purge.add_months(maintenant.date(), -retention_mois(session)), maintenant.time())
+    effacees = session.exec(delete(MachineVirtuelle).where(MachineVirtuelle.disparue_le < limite)).rowcount
+    session.commit()
+    if effacees:
+        audit("systeme", "vm_purge", detail=f"machines supprimees : {effacees}")
     return effacees

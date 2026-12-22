@@ -276,6 +276,7 @@ class ConservationOut(BaseModel):
     retention_stats_tickets_mois: int
     retention_audit_mois: int
     retention_reprise_audit_mois: int
+    retention_vm_disparues_mois: int
 
 
 class EtatRgpdOut(ConservationOut):

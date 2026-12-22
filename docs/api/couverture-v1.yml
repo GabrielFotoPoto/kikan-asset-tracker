@@ -864,6 +864,15 @@ routes:
   "PUT /vm/{vm_id}/note":
     v1: "PUT /v1/vm/{vm_id}"
     note: "Note seule, droit vm_ecriture, jeton outil a portee globale."
+  "GET /vm/reglages":
+    v1: "GET /v1/vm/reglages"
+    note: "Allongement seulement par /v1 ; une baisse se fait a l'ecran."
+  "POST /vm/import/apercu":
+    v1: "POST /v1/vm/import/apercu"
+    note: "Droit vm_ecriture, jeton a portee globale ; noms de l'inventaire seulement avec vm_lecture."
+  "POST /vm/import":
+    v1: "POST /v1/vm/import"
+    note: "Apres apercu (empreinte) ; aucune suppression."
   "DELETE /vm/{vm_id}":
     exclusion: {categorie: suppression-ecran, motif: "Suppression definitive d'une VM disparue et de sa note : ecran seulement (cadrage)."}
   "DELETE /vm/sources/{source_id}":
