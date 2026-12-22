@@ -39,7 +39,9 @@ import yaml
 
 # acces-machine : creation d'un jeton d'API ou changement de son mode, exclus dans tous les cas (une IA ne fabrique jamais de
 # nouvel acces machine et n'elargit pas celui d'un jeton).
-CATEGORIES = {"authentification", "signature-humaine", "portail-salarie", "technique", "acces-machine"}
+CATEGORIES = {"authentification", "signature-humaine", "portail-salarie", "technique", "acces-machine", "suppression-ecran"}
+# suppression-ecran n'est pas une categorie fourre-tout : elle ne vaut que pour ces suppressions irreversibles de l'inventaire VM.
+ROUTES_SUPPRESSION_ECRAN = {"DELETE /vm/{vm_id}", "DELETE /vm/sources/{source_id}"}
 STATUTS = ("v1", "exclusion", "a_couvrir")
 # Sous-lots du lot 0 ("0d-3") ou lots ulterieurs nommes ("1b-suppressions-et-reforme"), declares dans la cle "lots".
 CODE_LOT = re.compile(r"^(0[a-e]-[1-9]|[1-9][a-z]-[a-z0-9]+(-[a-z0-9]+)*)$")
@@ -138,6 +140,8 @@ def _verifier_entree(route, entree, routes_v1, lots):
         else:
             if valeur["categorie"] not in CATEGORIES:
                 erreurs.append(("format", f"{route} : categorie inconnue {valeur['categorie']!r}"))
+            elif valeur["categorie"] == "suppression-ecran" and route not in ROUTES_SUPPRESSION_ECRAN:
+                erreurs.append(("format", f"{route} : suppression-ecran est reservee aux suppressions de machines virtuelles"))
             if not isinstance(valeur["motif"], str) or len(valeur["motif"].strip()) < MOTIF_MIN:
                 erreurs.append(("format", f"{route} : motif absent ou trop court"))
     else:
@@ -295,6 +299,17 @@ ACCES_MACHINE = COUVERTURE_FICTIVE.replace(EXCLUSION_NOTEE, EXCLUSION_NOTEE.repl
 err, tot = cas(ACCES_MACHINE) if ACCES_MACHINE != COUVERTURE_FICTIVE else (["cas de test sans effet"], None)
 show("categorie acces-machine acceptee (creation d'un jeton d'API)",
      not err and tot == {"v1": 1, "exclusion": 2, "a_couvrir": 1}, f"{err} {tot}")
+
+def nature_suppression_ecran(route):
+    entree = {"exclusion": {"categorie": "suppression-ecran", "motif": "Suppression a l'ecran seulement."}}
+    return natures(_verifier_entree(route, entree, set(), {})[1])
+
+
+show("suppression-ecran acceptee sur les seules suppressions VM",
+     all(not nature_suppression_ecran(r) for r in ROUTES_SUPPRESSION_ECRAN))
+refusees = ("DELETE /assets/{asset_id}", "DELETE /vm/{vm_id}/note", "PUT /vm/{vm_id}", "POST /vm/sources/{source_id}", "GET /vm/{vm_id}")
+show("suppression-ecran refusee ailleurs (autre route ou autre methode)",
+     all("format" in nature_suppression_ecran(r) for r in refusees))
 
 try:
     charger_couverture(COUVERTURE_FICTIVE + '  "GET /zz/types":\n    a_couvrir: {lot: "0d-1"}\n')
