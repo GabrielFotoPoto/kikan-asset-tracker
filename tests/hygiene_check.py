@@ -40,6 +40,36 @@ ROOT = Path(__file__).resolve().parent.parent
 fails = 0
 EM, EN = chr(0x2014), chr(0x2013)   # cadratin et demi-cadratin (ecrits par code pour que ce fichier reste conforme)
 BOM = chr(0xFEFF)                     # BOM / espace insecable de largeur nulle : invisible dans un editeur
+IMAGEMATH_PREFIXES = ("backend/app/", "backend/migrations/", "converter/", "backup/", "scripts/", "kikan-assistant/")
+IMAGEMATH_RX = re.compile(r"\bImageMath\b")
+
+
+def detecter_imagemath(sources: dict[str, str | None]) -> list[str]:
+    """Detecte toute reference a PIL.ImageMath dans le code source applicatif (hors tests et hygiene_check.py)."""
+    hits_im: list[str] = []
+    for p, t in sources.items():
+        if not t or not p.endswith(".py") or not p.startswith(IMAGEMATH_PREFIXES):
+            continue
+        if "/tests/" in f"/{p}" or p == "tests/hygiene_check.py":
+            continue
+        for n, line in enumerate(t.splitlines(), 1):
+            if IMAGEMATH_RX.search(line):
+                hits_im.append(f"{p}:{n}")
+    return hits_im
+
+
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--check-imagemath":
+    racine = Path(sys.argv[2])
+    textes_im = {
+        p.relative_to(racine).as_posix(): p.read_text(encoding="utf-8", errors="ignore")
+        for p in sorted(racine.rglob("*.py")) if p.is_file()
+    }
+    trouves_im = detecter_imagemath(textes_im)
+    if trouves_im:
+        print("FAIL aucun usage de PIL.ImageMath dans le code source | " + ", ".join(trouves_im[:5]))
+        sys.exit(1)
+    print("PASS aucun usage de PIL.ImageMath dans le code source")
+    sys.exit(0)
 
 
 def show(name, ok, detail=""):
@@ -116,6 +146,9 @@ PATTERNS = {
 hits = [f"{p} ({label})" for p, t in texts.items() if t and p != "tests/hygiene_check.py"
         for label, rx in PATTERNS.items() if re.search(rx, t)]
 show("aucun secret reconnaissable dans le code", not hits, hits[:5])
+imagemath_hits = detecter_imagemath(texts)
+show("aucun usage de PIL.ImageMath dans le code source (exception pillow GHSA-rr9w-vmjp-9cg9)",
+     not imagemath_hits, imagemath_hits[:5])
 
 print("== TLS ==")
 conf = texts.get("frontend/nginx.conf") or ""
