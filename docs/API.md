@@ -100,6 +100,10 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/vm/sources` | `vm_lecture` | Sources et nombres de machines et de disparues |
 | `GET /v1/vm/{vm_id}` | `vm_lecture` | Fiche d'une machine, note comprise |
 | `PUT /v1/vm/{vm_id}` | `vm_ecriture` | Écrit la note seule (`{"note": "..."}` ou `null`) ; jeton outil ; `?dry_run=true` simule |
+| `GET /v1/vm/reglages` | `vm_lecture` | Conservation des machines disparues (mois) |
+| `PUT /v1/vm/reglages` | `vm_ecriture` | Allonge la conservation ; `?dry_run=true` simule |
+| `POST /v1/vm/import/apercu` | `vm_ecriture` | Aperçu de l'import d'un export VMware, sans écriture |
+| `POST /v1/vm/import` | `vm_ecriture` | Import après aperçu, sans aucune suppression |
 | `GET /v1/users/{id_externe}/applications` | `applications_lecture` | Accès applicatifs d'un salarié (accordés, refusés ou retirés ; lecture tracée) |
 | `POST /v1/users/{id_externe}/applications` | `applications_ecriture` | Accorde, modifie ou enregistre comme refusé l'accès à une application (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `DELETE /v1/acces-applicatifs/{acces_id}` | `applications_ecriture` | Retire un accès (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
@@ -645,7 +649,9 @@ Toutes leurs écritures exigent un jeton **assistant** sous confirmation humaine
 
 ### Machines virtuelles (contrat 1.48.0, lot A1)
 
-Les machines virtuelles n'appartiennent à aucune entité : les quatre routes `/v1/vm` exigent un jeton à **portée globale** (`403` sinon), avec `vm_lecture` ou `vm_ecriture`. `PUT /v1/vm/{vm_id}` n'accepte que `note` (2000 caractères au plus, tout autre champ refusé en `422`) ; un jeton assistant n'a aucun accès aux machines virtuelles, ni en lecture ni en écriture. La réponse de `PUT` ne porte que `id`, `note` et `simulation`. La suppression d'une machine disparue ou d'une source se fait à l'écran seulement.
+Les machines virtuelles n'appartiennent à aucune entité : les routes `/v1/vm` exigent un jeton à **portée globale** (`403` sinon), avec `vm_lecture` ou `vm_ecriture`. `PUT /v1/vm/{vm_id}` n'accepte que `note` (2000 caractères au plus, tout autre champ refusé en `422`) ; un jeton assistant n'a aucun accès aux machines virtuelles, ni en lecture ni en écriture. La réponse de `PUT` ne porte que `id`, `note` et `simulation`. La suppression d'une machine disparue ou d'une source se fait à l'écran seulement.
+
+**Import (lot A2)** : `POST /v1/vm/import/apercu` puis `POST /v1/vm/import` (droit `vm_ecriture`, portée globale). Corps JSON : `fichier` (export VMware `.xlsx`, onglet `vInfo`, en base64, 2 Mo au plus), `source_id` ou `source_nom` (inutiles si la source est reconnue), `complet` (vrai par défaut : les absentes sont marquées disparues), `decisions` (`[{"cle", "choix": "meme" | "nouvelle" | "ignorer", "vm_id"}]`), `confirmer_disparitions`, et pour l'import `attendu` (l'`empreinte` rendue par l'aperçu, `409` sinon). Sans `vm_lecture`, la réponse ne porte que des nombres, des numéros de ligne et des identifiants. Les avertissements sur le matériel restent à l'écran. `GET /v1/vm/reglages` (`vm_lecture`) et `PUT /v1/vm/reglages` (`vm_ecriture`, `?dry_run=true`) lisent et **allongent** la conservation des disparues (une baisse se fait à l'écran, `422`).
 
 ### Lectures complémentaires (contrat 1.16.0, lot 1d)
 

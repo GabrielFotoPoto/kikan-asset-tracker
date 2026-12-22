@@ -20,6 +20,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
+import ImportVm from "../components/ImportVm.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading } from "../components/State.jsx";
@@ -28,16 +29,16 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../components/charte/DialogueSuppression.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
+import Onglets from "../components/charte/Onglets.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDateHeure } from "../format.js";
-import { parLocale, t, tn } from "../i18n.js";
+import { t, tn } from "../i18n.js";
 import { fold, memoriserTaille, paginer, tailleMemorisee, tailleParDefaut } from "../tableau.js";
+import { memoire } from "../vmImport.js";
 
 const TONS_ETAT = { marche: "ok", arret: "neutre", suspendue: "attention", inconnu: "neutre" };
 const libelleType = (genre) => t(`materiel.vm.type_${genre}`);
 const libelleEtat = (etat) => t(`materiel.vm.etat_${etat}`);
-const unDecimal = parLocale((locale) => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }));
-const memoire = (mo) => (mo === null ? "-" : t("materiel.vm.go", { n: unDecimal().format(mo / 1024) }));
 const Presence = ({ vm }) => (vm.disparue_le
   ? <BadgeStatut ton="attention">{t("materiel.vm.disparue_depuis", { date: formaterDateHeure(vm.disparue_le) })}</BadgeStatut>
   : <BadgeStatut ton="ok">{t("materiel.vm.presente")}</BadgeStatut>);
@@ -58,11 +59,40 @@ export default function MachinesVirtuelles() {
   const [fiche, setFiche] = useState(null);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
+  const [vue, setVue] = useState("liste");
+  const [conservation, setConservation] = useState("");
+  const conservationEnregistree = useRef(0);
 
   const charger = () => Promise.all([api.get("/vm"), api.get("/vm/sources")])
     .then(([liste, listeSources]) => { setMachines(liste); setSources(listeSources); })
     .catch((e) => { setErr(errorText(e)); setMachines((x) => x ?? []); });
-  useEffect(() => { charger(); }, []);
+  useEffect(() => {
+    charger();
+    api.get("/vm/reglages").then((r) => { setConservation(String(r.mois)); conservationEnregistree.current = r.mois; })
+      .catch((e) => setErr(errorText(e)));
+  }, []);
+
+  const enregistrerConservation = async (e) => {
+    e.preventDefault();
+    setErr(null); setMsg(null);
+    const mois = Number(conservation);
+    // Raccourcir efface des machines et leurs notes à la purge suivante.
+    if (mois < conservationEnregistree.current && !(await confirmer({
+      title: t("materiel.vm.baisse_titre"), message: t("materiel.vm.baisse_message", { mois }),
+      confirmLabel: t("materiel.vm.baisse_confirmer"), danger: true,
+    }))) return;
+    try {
+      await api.put("/vm/reglages", { mois });
+      conservationEnregistree.current = mois;
+      setMsg(t("materiel.vm.msg_conservation"));
+    } catch (ex) { setErr(errorText(ex)); }
+  };
+
+  const apresImport = async ({ compte }) => {
+    setVue("liste"); setErr(null); setPage(1);
+    setMsg(t("materiel.vm.msg_import", { nouvelles: compte.nouvelles, modifiees: compte.modifiees, disparues: compte.disparues }));
+    await charger();
+  };
 
   const filtrees = useMemo(() => {
     const q = fold(recherche.trim());
@@ -132,10 +162,20 @@ export default function MachinesVirtuelles() {
     <div>
       <div className="k-entete-page"><h1>{t("materiel.vm.titre")}</h1></div>
       <Feedback err={err} msg={msg} />
+      <Onglets libelle={t("materiel.vm.onglets")} idPrefix="vm" valeur={vue} onChange={setVue}
+               options={[["liste", t("materiel.vm.onglet_liste")], ["import", t("materiel.vm.onglet_import")]]} />
+      <div role="tabpanel" id="vm-panneau" aria-labelledby={`vm-tab-${vue}`}>
+      {vue === "import" ? <ImportVm onImporte={apresImport} /> : (
+      <>
       {sources.length > 0 && (
         <section className="card" aria-labelledby="titre-sources-vm">
           <h2 id="titre-sources-vm">{t("materiel.vm.sources_titre")}</h2>
           <Tableau legende={t("materiel.vm.sources_legende")} legendeMasquee colonnes={colonnesSources} lignes={sources} empilable />
+          <form className="k-rangee k-espace-haut" onSubmit={enregistrerConservation}>
+            <Champ libelle={t("materiel.vm.conservation")} type="number" min="1" max="120" required value={conservation}
+                   aide={t("materiel.vm.conservation_aide")} onChange={(e) => setConservation(e.target.value)} />
+            <Bouton type="submit">{t("materiel.vm.conservation_enregistrer")}</Bouton>
+          </form>
         </section>
       )}
       <section className="card" aria-labelledby="titre-liste-vm">
@@ -165,6 +205,9 @@ export default function MachinesVirtuelles() {
             </>
           )}
       </section>
+      </>
+      )}
+      </div>
 
       <Feuille ouverte={fiche !== null} onFermer={fermerFiche} titre={fiche?.nom || ""}>
         {fiche && (

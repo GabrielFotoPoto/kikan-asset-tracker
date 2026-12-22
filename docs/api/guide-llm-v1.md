@@ -55,6 +55,7 @@ Entrees (* = requis, =valeur par defaut) :
 - CorrectionIn : nom:str?, prenom:str?, matricule:str?, email:str?, service:str?, entite_code:str?, code_poste:str?, date_arrivee:date?, acronyme:str?, statut:prevu|actif?
 - CoutRemplacementIn : type*:str, marque:str?, modele:str?, montant*:num|str
 - CycleEmailsIn : rappels:bool=true, rapport:bool
+- Decision : cle*:str, choix*:meme|nouvelle|ignorer, vm_id:int?
 - DemandePosteIn : libelle*:str, motif:str?
 - DepartIn : date_sortie*:date
 - DuplicationIn : exemplaires*:[ExemplaireIn], copier_notes:bool
@@ -68,6 +69,7 @@ Entrees (* = requis, =valeur par defaut) :
 - ImageParametreIn : image*:str
 - ImportFichierIn : fichier*:str, strict:bool
 - ImportIn : actifs:[Selection], salaries:[Selection]
+- ImportVmIn : source_id:int?, source_nom:str?, complet:bool=true, confirmer_disparitions:bool, decisions:[Decision], attendu:str?, fichier*:str
 - LangueParametreIn : langue*:fr|en
 - ListeElementIn : nom*:str, actif:bool=true
 - LotIdsIn : ids*:[int]
@@ -91,6 +93,7 @@ Entrees (* = requis, =valeur par defaut) :
 - ReglagesRappelsIn : actif:bool?, heure:int?, renouv:bool?, renouv_jours:int?, depart:bool?, depart_jours:int?, nonrestit:bool?, nonrestit_sem:int?, purge:bool?, purge_sem:int?, revue:bool?, besoins:bool?, besoins_jours:int?, rapport:bool?, rapport_jour:int?, rapport_pj:aucune|xlsx|pdf?
 - RemiseIn : id_externe*:str, salarie_id_externe*:str, materiel_ids*:[int], besoin_ids:[int]
 - ReportEcheanceIn : echeance*:date, motif:str?
+- RetentionVmIn : mois*:int
 - RetraitAnomaliesLotIn : acces_ids*:[int]
 - RevueCreationIn : echeance:date?, entite_ids:[int], application_ids:[int]
 - Selection : externe_id*:str, entite_id:int?, homonyme:str?
@@ -138,10 +141,12 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - BudgetOut : nombre:int, montant:num, sans_estimation:int
 - BudgetTypeOut : nombre:int, montant:num, sans_estimation:int, type:str
 - CanalTotalOut : count:int, canal:str
+- CandidateOut : vm_id:int, systeme:str?, vue_le:date-time?, disparue_le:date-time?
 - CatalogueGroupeOut : nom:str, count:int
 - CertificatOut : auto_signe:bool, valide_du:date, valide_au:date, jours_restants:int, empreinte_sha256:str
 - ChaineOut : etat:str, certificats:int
 - ChampRecapitulatif : champ:str, libelle:str, valeur:str?
+- ChangementOut : champ:str, avant:str|int?, apres:str|int?
 - CharteEcriteOut : id:int?, titre:str, version:str, statut:active|archivee, entite_id:int?, entite_code:str?, portee:str, format_source:str, source_nom:str?, nb_pages:int, sha256:str, depose_le:date-time?, date_version:date?, en_attente_depot:bool, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
 - CharteOut : id:int?, titre:str, version:str, statut:active|archivee, entite_id:int?, entite_code:str?, portee:str, format_source:str, source_nom:str?, nb_pages:int, sha256:str, depose_le:date-time?, date_version:date?, en_attente_depot:bool
 - ClotureOut : simulation:bool, resultat:modifie, id_externe:str, statut:sorti, statut_precedent:en_depart, date_sortie:date?, confirmation:ConfirmationProposeeOut?
@@ -149,6 +154,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - CommentaireCreeOut : id:int, interne:bool, cree_le:date-time
 - CommentaireOut : id:int, interne:bool, contenu:str, cree_le:date-time
 - ComposantOut : nom:str, role:str, licence:str
+- CompteImportOut : lues:int, nouvelles:int, modifiees:int, inchangees:int, etat_hote:int, disparues:int, reapparues:int, doublons_a_decider:int, ignorees:int, refusees:int, modeles_ignores:int
 - CompteOut : id:int, role:str, actif:bool, portee_globale:bool, entites:[int]
 - CompteursTicketsOut : nouveaux:int, en_cours:int, en_attente:int, resolus:int, ouverts:int, securite_a_qualifier:int, securite_campagnes:int, securite_campagnes_mails:int, hors_delai:int
 - ConfigEmailsOut : config:ReglagesEmailsOut, mot_de_passe_defini:bool, lien_defini:bool, pret:bool, derniere_execution:str?, dernier_resultat:str?, derniere_erreur:bool
@@ -168,9 +174,11 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - DerniereExecutionPurgeAuditOut : date:str, mode:manuelle|planifiee, lignes_purgees:int, issue:ok|limitee|suspendue|refusee|illimitee, motif:str?
 - DetentionOut : entite:str, nom:str, prenom:str, type:str, marque:str, modele:str, numero_serie:str, identifiant_interne:str
 - DetentionsOut : count:int, rows:[DetentionOut]
+- DisparueOut : vm_id:int, nom:str
 - DocumentPurgeOut : id:int, statut:a_deplacer|quarantaine|ged_a_supprimer, type_doc:str, moteur:str, echeance:date, echu:bool, empreinte:str?
 - DocumentsPurgeOut : aujourdhui:date, total:int, documents:[DocumentPurgeOut]
 - DocumentsStockageOut : par_backend:{str:int}, en_attente_de_depot:int, references_illisibles:int
+- DoublonOut : cle:str, ligne:int, nom:str?, choix:str?, candidates:[CandidateOut]
 - DuplicationOut : crees:[ExemplaireCree]
 - EcheanceApplicationOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, application_id:int, nom:str, periode_mois:int, acces_actifs:bool, derniere_revue:RevueRefOut?, echeance:date?
 - EcritureEntiteOut : simulation:bool, resultat:str, operation:str, apercu:{str:str|bool?}, confirmation:ConfirmationProposeeOut?
@@ -201,6 +209,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - HorlogeOut : statut:desactive|en_attente|ok|derive|injoignable, ecart_ms:int?, seuil_ms:int, mesure_le:str?
 - HorodatageOut : statut:desactive|invalide|non_verifie|ok|repli, derniere_tentative:str?, motif:str?, scelles_sans_horodatage:int
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
+- ImportVmOut : simulation:bool, empreinte:str, complet:bool, confirmation_requise:bool, source:SourceImportOut, sources:[SourceChoixOut], compte:CompteImportOut, nouvelles:[NouvelleOut], modifiees:[ModifieeOut], disparues:[DisparueOut], doublons:[DoublonOut], refusees:[RefuseeOut], avertissements_materiel:[str]
 - IntegriteAuditOut : statut:ok|rupture|non_chaine, total:int, chainees:int, non_chainees_avant:int, premier_id_chaine:int?, dernier_id_chaine:int?, dernier_seq:int?, ancres_purge:int, premiere_rupture_id:int?, motif_rupture:str?, siem:EtatSiemOut
 - JetonOut : id:int, nom:str, usage:outil|assistant, mode_strict:bool, droits:[str], expire_le:date, revoque:bool, cree_le:date-time, cree_par_account_id:int?, hebergement:local|externe, restreint_par_ip:bool
 - JournalOut : total:int, entrees:[EntreeJournalOut], dernier_seq:int?, a_suite:bool?
@@ -226,12 +235,14 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ModelePdfEcritOut : organisation:str, mentions:str, pied:str, logo:bool, sha256:str, inclure_acces:bool, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
 - ModelePdfOut : organisation:str, mentions:str, pied:str, logo:bool, sha256:str, inclure_acces:bool
 - ModeleTotalOut : count:int, type:str, marque:str, modele:str
+- ModifieeOut : vm_id:int, nom:str, changements:[ChangementOut]
 - MouvementsMoisOut : remis:int, restitues:int, achetes:int, mois:str
 - MouvementsOut : remis:int, restitues:int, achetes:int, par_mois:[MouvementsMoisOut]
 - NatureEcriteOut : simulation:bool, resultat:str, id:int?, code:str, libelle:str, signale_securite:bool, actif:bool, ordre:int, confirmation:ConfirmationProposeeOut?
 - NatureOut : code:str, libelle:str, signale_securite:bool
 - NatureTotalOut : count:int, code:str, libelle:str
 - NonRestitutionOut : simulation:bool, resultat:modifie, id:int, materiel_ids:[int], statut_salarie_precedent:en_depart, statut_salarie:en_depart|sorti, cloture_du_depart:bool, confirmation:ConfirmationProposeeOut?
+- NouvelleOut : nom:str, systeme:str?, vcpu:int?, ram_mo:int?
 - ParametresTicketsEcritsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
 - ParametresTicketsLuOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, campagne_fenetre_heures:int, campagne_seuil:int
 - ParcoursArriveeOut : id_externe:str, statut:str, date_arrivee:date?, etapes:[EtapeParcoursOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, besoins:[BesoinParcoursOut], journal:[JournalParcoursOut]
@@ -257,6 +268,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - RechercheV1Out : materiel:[MaterielRechercheOut], utilisateurs:[SalarieRechercheOut], total_materiel:int, total_utilisateurs:int, tickets:[TicketRechercheOut]?, total_tickets:int?
 - ReferentielOut : type:str, version:str, elements:[ElementReferentiel]
 - ReformeMaterielLotOut : simulation:bool, resultat:str, operation:str, reformes:[int], refuses:[LotRefusOut], a_reformer:int, confirmation:ConfirmationProposeeOut?
+- RefuseeOut : ligne:int, motif:str
 - ReglageApplicationOut : application_id:int, nom:str, periode_mois:int?, periode_globale:int, periodes:[int], reference_max:int, derniere_revue:RevueRefOut?, apercu:{str:ApercuPeriodeApplicationOut}
 - ReglageRevueOut : periodes:[int], reference_max:int, situation:SituationPeriodiqueOut, apercu:{str:ApercuPeriodeOut}, historique:[HistoriquePeriodeOut]
 - ReglagesEmailsOut : actif:bool, port:int, securite:str, verifier_cert:bool, heure:int, renouv:bool, renouv_jours:int, depart:bool, depart_jours:int, nonrestit:bool, nonrestit_sem:int, purge:bool, purge_sem:int, revue:bool, besoins:bool, besoins_jours:int, rapport:bool, rapport_jour:int, rapport_pj:str
@@ -270,6 +282,8 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ReouverturesTicketsOut : tickets_reouverts:int, tickets_resolus:int, taux_pourcent:num
 - ReportEcheanceOut : simulation:bool, resultat:modifie, id:int, id_externe:str, echeance_precedente:date?, echeance:date, confirmation:ConfirmationProposeeOut?
 - ResultatElement : id_externe:str?, resultat:cree|modifie|inchange|lie|conflit|refuse, id:int?, message:str?, champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
+- RetentionVmEcritureOut : mois:int, simulation:bool
+- RetentionVmOut : mois:int
 - RetourStockOut : asset_id:int, retour_le:date-time?
 - RetraitAccesOut : simulation:bool, resultat:supprime, id:int, salarie_id_externe:str?, application_id:int, acces:bool, confirmation:ConfirmationProposeeOut?
 - RetraitAnomalieRefusOut : acces_id:int, raison:str
@@ -283,6 +297,8 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - SecuriteTicketsOut : signales_total:int, par_origine:{str:int}, escalades_incident:int, classes_sans_suite:int, taux_sans_suite_pourcent:num, retrogradations:int, par_sous_categorie:[SousCategorieTotalOut], qualification_moyenne_heures:num?, violations_potentielles:int
 - ServiceTotalOut : count:int, service:str
 - SituationPeriodiqueOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, periode_mois:int, periode_defaut:int, preavis_jours:int, derniere_complete:RevueRefOut?, echeance:date?, revue_en_cours:RevueEnCoursOut?, date_limite_proposee:date, applications:[EcheanceApplicationOut]
+- SourceChoixOut : id:int, nom:str
+- SourceImportOut : id:int?, nom:str?, reconnue:bool
 - SousCategorieTotalOut : count:int, sous_categorie:str
 - SpecImportOut : kind:str, ordre:int, titre:str, description:str, colonnes:[ColonneImportOut], exemples:[[str]]
 - StatistiquesParcOut : filtres:FiltresStatsOut, besoins_a_traiter:int?, actifs_total:int, actifs_par_statut:{str:int}, top_modeles:[ModeleTotalOut], par_entite:[EntiteTotalOut], par_service:[ServiceTotalOut]?, renouvellements_12m:TotalOut, renouvellements:TotalPeriodeOut, age_moyen_annees:num?, taux_equipement:TauxEquipementOut, mouvements:MouvementsOut?
@@ -491,6 +507,10 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/users/{id_externe}/materiel-detenu | assets_lecture | - | 200 [MaterielDetenuOut] | 401 403 404 422 429 503 : Materiel encore affecte a un salarie (a recuperer a son depart). 404 si cet id_externe n'est lie a aucune fiche du perimetre. Une fiche creee a l'ecran ou par import n'a pas d'id_externe pour ce jeton : la lier d'abord par PUT /v1/users/{id_externe} (droit users_ecriture) avec son matricule ou son e-mail, sans doublon.
 - GET /v1/users/{id_externe}/parcours-depart | users_lecture | - | 200 ParcoursDepartOut | 401 403 404 422 429 503 : Parcours de depart d'un salarie : etapes, prochaine action, materiel et acces restants, journal
 - GET /v1/vm | vm_lecture | ?limit:int=100 (1-500) ?offset:int=0 (0-2147483647) ?source_id:int? ?disparue:bool? | 200 [VmOut] | 401 403 422 429 503 : Lister les machines virtuelles (pagine). Jeton a portee globale. Ordre : nom. La note n'est rendue que par la fiche.
+- POST /v1/vm/import | vm_ecriture | ImportVmIn | 200 ImportVmOut | 400 401 403 404 409 413 422 429 503 : Importer un export VMware apres apercu. Jeton outil a portee globale ; sans le droit vm_lecture, la reponse ne porte que des nombres, des numeros de ligne et des identifiants. Les avertissements sur le materiel restent a l'ecran. `attendu` = empreinte rendue par l'apercu ; aucune suppression.
+- POST /v1/vm/import/apercu | vm_ecriture | ImportVmIn | 200 ImportVmOut | 400 401 403 404 409 413 422 429 503 : Apercu de l'import d'un export VMware (rien n'est ecrit). Jeton outil a portee globale ; sans le droit vm_lecture, la reponse ne porte que des nombres, des numeros de ligne et des identifiants. Les avertissements sur le materiel restent a l'ecran.
+- GET /v1/vm/reglages | vm_lecture | - | 200 RetentionVmOut | 401 403 422 429 503 : Duree de conservation des machines virtuelles disparues
+- PUT /v1/vm/reglages | vm_ecriture | ?dry_run:bool=false RetentionVmIn | 200 RetentionVmEcritureOut | 401 403 422 429 503 : Allonger la conservation des machines virtuelles disparues. Jeton outil a portee globale. Allongement seulement : une baisse rendrait des machines purgeables plus tot et se fait a l'ecran (422). ?dry_run=true simule sans ecrire.
 - GET /v1/vm/sources | vm_lecture | - | 200 [VmSourceOut] | 401 403 422 429 503 : Sources des machines virtuelles. Jeton a portee globale. Nombres de machines et de disparues par source.
 - GET /v1/vm/{vm_id} | vm_lecture | - | 200 VmDetailOut | 401 403 404 422 429 503 : Lire une machine virtuelle
 - PUT /v1/vm/{vm_id} | vm_ecriture | ?dry_run:bool=false NoteVmIn | 200 VmNoteOut | 401 403 404 422 429 503 : Ecrire la note d'une machine virtuelle. Note seule : tout autre champ est refuse (422). Jeton outil a portee globale ; jeton assistant : refuse. ?dry_run=true simule sans ecrire. La reponse ne porte que id, note et simulation.

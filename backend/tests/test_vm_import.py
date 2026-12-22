@@ -1,0 +1,240 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Import de fichier des machines virtuelles (lot A2) : lecture d'un export VMware (onglet vInfo) et tri, sans base.
+Toutes les donnees sont fictives. ASCII."""
+import datetime
+import io
+import zipfile
+from types import SimpleNamespace
+
+import openpyxl
+import pytest
+from fastapi import HTTPException
+
+from app import vm_import
+
+ENTETES = ["VM", "Powerstate", "Template", "CPUs", "Memory", "Host", "Cluster",
+           "OS according to the configuration file", "OS according to the VMware Tools",
+           "VM UUID", "SMBIOS UUID", "VI SDK Server", "VI SDK UUID"]
+REMPLISSAGE = [f"Colonne {i}" for i in range(70)]  # pousse les identifiants au-dela de la 60e colonne
+
+
+def ligne(nom="DEMO-SRV-01", uuid="demo-uuid-1", **autres):
+    valeurs = {"VM": nom, "Powerstate": "poweredOn", "Template": False, "CPUs": 4, "Memory": 8192,
+               "Host": "demo-hote-1", "Cluster": "DEMO-grappe",
+               "OS according to the configuration file": "Debian (configuration)",
+               "OS according to the VMware Tools": "Debian 13", "VM UUID": uuid, "SMBIOS UUID": "demo-smbios-1",
+               "VI SDK Server": "demo-vcenter.exemple.test", "VI SDK UUID": "demo-vc-uuid"}
+    valeurs.update(autres)
+    return valeurs
+
+
+def classeur(lignes, entetes=ENTETES, avant=REMPLISSAGE, feuille_avant=None):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    if feuille_avant:
+        ws.title = feuille_avant
+        ws.append(["autre"])
+        ws = wb.create_sheet()
+    ws.title = "vInfo"
+    colonnes = entetes[:1] + avant + entetes[1:]
+    ws.append(colonnes)
+    for valeurs in lignes:
+        ws.append([valeurs.get(c, "DEMO-remplissage") for c in colonnes])
+    sortie = io.BytesIO()
+    wb.save(sortie)
+    return sortie.getvalue()
+
+
+def test_identifiants_apres_la_60e_colonne():
+    """Critere A-03."""
+    lecture = vm_import.lire(classeur([ligne()]))
+    vm = lecture.vms[0]
+    assert (vm.cle, vm.uuid_materiel, lecture.vi_uuid) == ("demo-uuid-1", "demo-smbios-1", "demo-vc-uuid")
+
+
+def test_champs_lus():
+    vm = vm_import.lire(classeur([ligne()])).vms[0]
+    assert (vm.nom, vm.etat, vm.systeme, vm.vcpu, vm.ram_mo, vm.hote, vm.grappe) == (
+        "DEMO-SRV-01", "marche", "Debian 13", 4, 8192, "demo-hote-1", "DEMO-grappe")
+
+
+def test_feuille_vinfo_meme_si_elle_n_est_pas_la_premiere():
+    assert vm_import.lire(classeur([ligne()], feuille_avant="autre")).vms[0].nom == "DEMO-SRV-01"
+
+
+@pytest.mark.parametrize("brut, attendu", [("8 192", 8192), ("8,192", 8192), ("8192.0", 8192), ("n/a", None), ("", None)])
+def test_memoire(brut, attendu):
+    assert vm_import.lire(classeur([ligne(Memory=brut)])).vms[0].ram_mo == attendu
+
+
+def test_systeme_repli_sur_la_configuration_et_etats():
+    lecture = vm_import.lire(classeur([
+        ligne(**{"OS according to the VMware Tools": "", "Powerstate": "poweredOff"}),
+        ligne("DEMO-SRV-02", "demo-uuid-2", Powerstate="suspended"),
+        ligne("DEMO-SRV-03", "demo-uuid-3", Powerstate="?")]))
+    assert lecture.vms[0].systeme == "Debian (configuration)"
+    assert [v.etat for v in lecture.vms] == ["arret", "suspendue", "inconnu"]
+
+
+def test_identifiant_de_repli_smbios_puis_nom():
+    lecture = vm_import.lire(classeur([
+        ligne(uuid=""), ligne("DEMO-SRV-02", "", **{"SMBIOS UUID": ""})]))
+    assert [v.cle for v in lecture.vms] == ["demo-smbios-1", "nom:demo-srv-02"]
+
+
+def test_modeles_ignores_et_lignes_refusees():
+    """Critere A-11 : les deux lignes au meme identifiant sont refusees, numeros de ligne affiches."""
+    lecture = vm_import.lire(classeur([
+        ligne("DEMO-modele", "demo-uuid-m", Template=True),
+        ligne(), ligne("DEMO-SRV-02", "demo-uuid-1"),
+        ligne("", "demo-uuid-9"),
+        ligne("DEMO-SRV-03", "demo-uuid-3")]))
+    assert lecture.modeles == 1
+    assert [v.nom for v in lecture.vms] == ["DEMO-SRV-03"]
+    assert lecture.refusees == [{"ligne": 3, "motif": "identifiant_en_double"},
+                                {"ligne": 4, "motif": "identifiant_en_double"},
+                                {"ligne": 5, "motif": "sans_nom"}]
+    assert lecture.cles_refusees == {"demo-uuid-1", "demo-uuid-9"}
+
+
+@pytest.mark.parametrize("brut, code", [
+    (b"nom;etat\n", 400),
+    (b"PK\x03\x04pas un classeur", 400),
+])
+def test_fichier_illisible(brut, code):
+    with pytest.raises(HTTPException) as refus:
+        vm_import.lire(brut)
+    assert refus.value.status_code == code
+
+
+def test_classeur_a_macros_refuse_avec_la_raison():
+    sortie = io.BytesIO()
+    with zipfile.ZipFile(sortie, "w") as archive:
+        for nom in ("[Content_Types].xml", "xl/workbook.xml", "xl/vbaProject.bin"):
+            archive.writestr(nom, "<x/>")
+    with pytest.raises(HTTPException) as refus:
+        vm_import.lire(sortie.getvalue())
+    assert "macros" in refus.value.detail
+
+
+def test_sans_colonne_nom_ni_machine_ni_melange_de_vcenter():
+    """Critere A-13."""
+    for brut in (classeur([ligne()], entetes=["Name"] + ENTETES[1:]),
+                 classeur([]),
+                 classeur([ligne(), ligne("DEMO-SRV-02", "demo-uuid-2", **{"VI SDK UUID": "demo-autre"})])):
+        with pytest.raises(HTTPException) as refus:
+            vm_import.lire(brut)
+        assert refus.value.status_code == 400
+
+
+def connue(ident, cle, nom, **autres):
+    valeurs = dict(id=ident, id_externe=cle, nom=nom, systeme="Debian 13", vcpu=4, ram_mo=8192, hote="demo-hote-1",
+                   grappe="DEMO-grappe", etat="marche", disparue_le=None, vue_le=datetime.datetime(2026, 1, 1),
+                   uuid_materiel="demo-smbios-1")
+    valeurs.update(autres)
+    return SimpleNamespace(**valeurs)
+
+
+def trier(connues, lignes, complet=True, decisions=(), entetes=ENTETES):
+    return vm_import.comparer(connues, vm_import.lire(classeur(lignes, entetes=entetes)), complet,
+                              [vm_import.Decision(**d) for d in decisions])
+
+
+def test_renommage_meme_identifiant_est_une_modification():
+    """Critere A-04."""
+    plan = trier([connue(1, "demo-uuid-1", "DEMO-SRV-01")], [ligne("DEMO-SRV-renomme")])
+    assert (len(plan.nouvelles), len(plan.disparues), len(plan.modifiees)) == (0, 0, 1)
+    assert plan.modifiees[0][2] == [{"champ": "nom", "avant": "DEMO-SRV-01", "apres": "DEMO-SRV-renomme"}]
+
+
+def test_etat_et_hote_sont_mis_a_jour_sans_compter_comme_modifiee():
+    plan = trier([connue(1, "demo-uuid-1", "DEMO-SRV-01", hote="demo-hote-9", etat="arret")], [ligne()])
+    assert (len(plan.modifiees), plan.etat_hote, len(plan.inchangees)) == (0, 1, 1)
+
+
+def test_disparues_seulement_si_le_fichier_est_complet():
+    """Criteres A-06 et A-07."""
+    connues = [connue(1, "demo-uuid-1", "DEMO-SRV-01"), connue(2, "demo-uuid-2", "DEMO-SRV-02"),
+               connue(3, "demo-uuid-3", "DEMO-SRV-03")]
+    assert [v.id for v in trier(connues, [ligne()]).disparues] == [2, 3]
+    assert trier(connues, [ligne()], complet=False).disparues == []
+
+
+def test_une_ligne_refusee_ne_fait_pas_disparaitre_la_vm():
+    connues = [connue(2, "demo-uuid-2", "DEMO-SRV-02")]
+    plan = trier(connues, [ligne(), ligne("", "demo-uuid-2")])
+    assert plan.disparues == []
+
+
+def test_reapparition():
+    plan = trier([connue(1, "demo-uuid-1", "DEMO-SRV-01", disparue_le=datetime.datetime(2026, 1, 1))], [ligne()])
+    assert [v.id for v, _ in plan.reapparues] == [1]
+
+
+def test_confirmation_au_dela_de_20_pourcent_et_de_5_vm():
+    """Critere A-08."""
+    connues = [connue(i, f"demo-uuid-{i}", f"DEMO-SRV-{i}") for i in range(1, 49)]
+    lignes = [ligne(f"DEMO-SRV-{i}", f"demo-uuid-{i}") for i in range(31, 49)]
+    assert trier(connues, lignes).confirmation_requise
+    assert not trier(connues[:8], lignes=[ligne("DEMO-SRV-1", "demo-uuid-1"), ligne("DEMO-SRV-2", "demo-uuid-2"),
+                                          ligne("DEMO-SRV-3", "demo-uuid-3")]).confirmation_requise  # 5 disparues
+    tout = [ligne(f"DEMO-SRV-{i}", f"demo-uuid-{i}") for i in range(7, 49)]
+    assert not trier(connues, tout).confirmation_requise  # 6 sur 48 : sous les 20 %
+
+
+DOUBLON = [ligne("demo-srv-01", "demo-uuid-neuf")]
+
+
+def test_doublon_non_tranche_ignore_ou_nouveau():
+    """Critere A-10 : sans choix il n'est pas importe, et la VM connue reste telle quelle."""
+    connues = [connue(1, "demo-uuid-1", "DEMO-SRV-01")]
+    plan = trier(connues, DOUBLON)
+    assert (plan.nouvelles, plan.disparues, len(plan.doublons_a_decider)) == ([], [], 1)
+    plan = trier(connues, DOUBLON, decisions=[{"cle": "demo-uuid-neuf", "choix": "ignorer"}])
+    assert (plan.nouvelles, plan.disparues, plan.doublons_a_decider, plan.ignorees) == ([], [], [], 1)
+    plan = trier(connues, DOUBLON, decisions=[{"cle": "demo-uuid-neuf", "choix": "nouvelle"}])
+    assert (len(plan.nouvelles), [v.id for v in plan.disparues]) == (1, [1])
+
+
+def test_un_homonyme_deja_apparie_n_est_pas_propose_comme_meme_vm():
+    plan = trier([connue(1, "demo-uuid-1", "DEMO-SRV-01")], [ligne(), ligne("DEMO-SRV-01", "demo-uuid-neuf")])
+    assert (plan.nouvelles, [d.candidates for d in plan.doublons_a_decider]) == ([], [[]])
+
+
+def test_doublon_meme_vm():
+    connues = [connue(1, "demo-uuid-1", "DEMO-SRV-01")]
+    plan = trier(connues, DOUBLON, decisions=[{"cle": "demo-uuid-neuf", "choix": "meme"}])
+    assert (plan.nouvelles, plan.disparues, [v.id for v, _, _ in plan.modifiees]) == ([], [], [1])
+
+
+@pytest.mark.parametrize("decision", [
+    {"cle": "demo-uuid-neuf", "choix": "meme", "vm_id": 99},
+    {"cle": "demo-inconnu", "choix": "nouvelle"},
+])
+def test_decision_invalide(decision):
+    with pytest.raises(HTTPException) as refus:
+        trier([connue(1, "demo-uuid-1", "DEMO-SRV-01")], DOUBLON, decisions=[decision])
+    assert refus.value.status_code == 422
+
+
+def test_colonne_absente_ne_vide_pas_le_champ():
+    entetes = [e for e in ENTETES if e != "Cluster"]
+    plan = trier([connue(1, "demo-uuid-1", "DEMO-SRV-01")], [ligne()], entetes=entetes)
+    assert plan.modifiees == []
+    assert "grappe" not in vm_import.lire(classeur([ligne()], entetes=entetes)).champs

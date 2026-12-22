@@ -552,7 +552,7 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
             return None
         with Session(engine) as session:
             if not manual:
-                from . import anti_flood, auth as auth_svc, confirmations, postes_demandes, purge, tickets as tickets_svc
+                from . import anti_flood, auth as auth_svc, confirmations, postes_demandes, purge, tickets as tickets_svc, vm_service
                 try:
                     purge.purger_audit_planifie(session, now)
                 except Exception as exc:  # noqa: BLE001  (le planificateur ne doit jamais s'arreter)
@@ -571,6 +571,11 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
                     anti_flood.purger_compteurs_notification(now)
                 except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
                     journal_securise.erreur(log, "Echec de la purge des compteurs de notification (%s)", type(exc).__name__, exc=exc)
+                try:
+                    vm_service.purger_disparues(session, now)
+                except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
+                    session.rollback()
+                    journal_securise.erreur(log, "Echec de la purge des machines virtuelles disparues (%s)", type(exc).__name__, exc=exc)
                 try:
                     confirmations.purger(session)   # confirmations echues (contenu efface) et lignes de plus de 24 h
                 except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)

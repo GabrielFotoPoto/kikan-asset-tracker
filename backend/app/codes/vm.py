@@ -17,8 +17,28 @@
 
 """Codes d'erreur de l'inventaire des machines virtuelles (vm_service.py)."""
 
+import re
+
 CODES: dict[str, str] = {
     "Machine virtuelle introuvable": "vm_introuvable",
     "Source de machines virtuelles introuvable": "vm_source_introuvable",
     "Seule une machine virtuelle disparue peut être supprimée": "vm_presente_non_supprimable",
+    "Une baisse de la conservation des machines disparues se fait à l'écran": "vm_retention_baisse",
+    "L'import de machines virtuelles attend un classeur Excel (.xlsx).": "vm_import_xlsx_attendu",
+    "Colonne « VM » introuvable : déposez un export VMware (onglet vInfo).": "vm_import_colonne_nom",
+    "Aucune machine virtuelle dans le fichier.": "vm_import_aucune_machine",
+    "Trop de lignes dans le fichier.": "vm_import_trop_de_lignes",
+    "Le fichier mélange plusieurs vCenter : exportez-les un par un.": "vm_import_plusieurs_vcenter",
+    "Le fichier ou les machines ont changé depuis l'aperçu : refaites l'aperçu.": "vm_import_apercu_perime",
+    "Trop de machines disparaîtraient : confirmez explicitement.": "vm_import_confirmation",
+    "Choisissez la source du fichier ou donnez-lui un nom.": "vm_import_source_requise",
+    "Ce fichier appartient à une source déjà connue : importez-le dans celle-ci.": "vm_import_source_reconnue",
+    "Ce fichier vient d'un autre vCenter que la source choisie.": "vm_import_source_differente",
+    "Ce nom de source est déjà pris.": "vm_import_nom_pris",
+    "Décision de doublon invalide.": "vm_import_decision_invalide",
+    "Fichier : encodage base64 invalide.": "vm_import_base64",
 }
+
+MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^Fichier de machines virtuelles trop volumineux \(maximum \d+ Mo\)$"), "vm_import_fichier_trop_volumineux"),
+)

@@ -386,9 +386,20 @@ entrée en cause). Aucun secret et aucun contenu de jeton n'y figure : seulement
 
 ### 5.11 Machines virtuelles (informatique)
 
-La page **Machines virtuelles** (menu Parc) liste les machines par source, avec leur état, leur système et leur mémoire. Ouvrez une ligne pour lire la fiche et écrire une note. Une machine marquée **disparue** peut être supprimée depuis sa fiche ; supprimer une source efface toutes ses machines et leurs notes, après confirmation. La liste se remplira par l'import d'un fichier, qui arrive dans une prochaine version.
+La page **Machines virtuelles** (menu Parc) liste les machines par source, avec leur état, leur système et leur mémoire. Ouvrez une ligne pour lire la fiche et écrire une note. Une machine marquée **disparue** peut être supprimée depuis sa fiche ; supprimer une source efface toutes ses machines et leurs notes, après confirmation.
 
 ![Page Machines virtuelles](captures/machines-virtuelles.png)
+
+**Importer** (onglet *Importer*) : déposez l'export VMware `.xlsx` (onglet `vInfo`), relisez l'aperçu puis **Valider l'import**. Rien n'est écrit avant.
+
+- La **source** (un vCenter) est reconnue d'un import à l'autre ; au premier, donnez-lui un nom.
+- Laissez coché **« Ce fichier contient toute la source »** seulement si c'est vrai : les machines absentes sont alors marquées disparues (jamais supprimées).
+- Un nom déjà connu avec un autre identifiant est un **doublon** : choisissez *Même VM* (note gardée), *Nouvelle VM* ou *Ignorer*. Sans choix, la ligne n'est pas importée.
+- Si beaucoup de machines disparaissent, cochez la confirmation après avoir vérifié que l'export est complet (un compte en lecture limitée sur le vCenter ne voit qu'une partie des machines).
+
+Les machines disparues sont effacées après 12 mois, durée réglable sous le tableau des sources.
+
+![Aperçu d'un import](captures/machines-virtuelles-import.png)
 
 ## 6. Contrôler et rendre compte
 

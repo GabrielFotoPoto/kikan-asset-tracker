@@ -20,6 +20,8 @@
 Authentification par jeton d'API uniquement (pas de session). Idempotent (cle : id_externe), jamais de suppression, lots de
 100 elements au plus, simulation avec ?dry_run=1. Voir docs/API.md.
 """
+import base64
+import binascii
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -51,7 +53,7 @@ from .. import exploitation_actions, exploitation_actions_regles as actions_regl
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
-from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_service
+from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_import, vm_service
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, HorodatageUTC, PosteDemande, Ticket, TicketComment,
@@ -5493,6 +5495,86 @@ def list_vm_sources_v1(auth: ApiAuth = Depends(api_auth), session: Session = Dep
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
     return vm_service.lister_sources(session)
+
+
+@router.get("/vm/reglages", response_model=vm_service.RetentionVmOut,
+            summary="Duree de conservation des machines virtuelles disparues",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
+def get_reglages_vm_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("vm_lecture")
+    _exiger_portee_globale(auth)
+    return {"mois": vm_service.retention_mois(session)}
+
+
+@router.put("/vm/reglages", response_model=vm_service.RetentionVmEcritureOut,
+            summary="Allonger la conservation des machines virtuelles disparues",
+            description=("Jeton outil a portee globale. Allongement seulement : une baisse rendrait des machines purgeables "
+                         "plus tot et se fait a l'ecran (422). ?dry_run=true simule sans ecrire."),
+            responses=_erreurs({403: ECRITURE_REFUSEE, 422: "Baisse de la duree ou valeur hors bornes"}),
+            openapi_extra=_droit("vm_ecriture"))
+def regler_vm_v1(request: Request, data: vm_service.RetentionVmIn, dry_run: bool = False,
+                 auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("vm_ecriture")
+    _exiger_portee_globale(auth)
+    if data.mois < vm_service.retention_mois(session):
+        raise HTTPException(422, vm_service.BAISSE_A_L_ECRAN)
+    if not dry_run:
+        vm_service.regler_retention(session, data.mois, auth.actor, ip=client_ip(request))
+    return {"mois": data.mois, "simulation": dry_run}
+
+
+class ImportVmIn(vm_import.Demande):
+    model_config = ConfigDict(extra="forbid")
+    fichier: str = Field(min_length=1, max_length=2_900_000,
+                         description="Export VMware (.xlsx, onglet vInfo) en base64, 2 Mo au plus")
+
+
+def _fichier_vm(data: ImportVmIn) -> bytes:
+    try:
+        brut = base64.b64decode(data.fichier, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(422, vm_import.BASE64_INVALIDE) from exc
+    if len(brut) > vm_import.MAX_OCTETS_API:
+        raise HTTPException(413, "Fichier de machines virtuelles trop volumineux (maximum 2 Mo)")
+    return brut
+
+
+_REPONSES_IMPORT_VM = {400: "Fichier refuse (illisible, a macros, sans colonne VM...)", 403: ECRITURE_REFUSEE,
+                       404: INTROUVABLE, 409: "Source, apercu ou confirmation a revoir", 413: "Fichier trop volumineux",
+                       422: "Donnees invalides"}
+_DESCRIPTION_IMPORT_VM = ("Jeton outil a portee globale ; sans le droit vm_lecture, la reponse ne porte que des nombres, des "
+                          "numeros de ligne et des identifiants. Les avertissements sur le materiel restent a l'ecran.")
+
+
+def _sans_materiel(auth: ApiAuth, resultat: dict) -> dict:
+    """/v1 : jamais d'avertissement sur le materiel (autre droit) ; rien de l'inventaire sans vm_lecture."""
+    resultat = {**resultat, "avertissements_materiel": []}
+    return resultat if auth.has("vm_lecture") else vm_import.sans_fiches(resultat)
+
+
+@router.post("/vm/import/apercu", response_model=vm_import.ImportVmOut,
+             summary="Apercu de l'import d'un export VMware (rien n'est ecrit)", description=_DESCRIPTION_IMPORT_VM,
+             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droit("vm_ecriture"))
+def apercu_import_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
+                        session: Session = Depends(get_session)):
+    auth.need("vm_ecriture")
+    _exiger_portee_globale(auth)
+    resultat = vm_import.apercu(session, _fichier_vm(data), data, auth.scope)
+    audit(auth.actor, "api_vm_import_simulation", target="vm", ip=client_ip(request))
+    return _sans_materiel(auth, resultat)
+
+
+@router.post("/vm/import", response_model=vm_import.ImportVmOut, summary="Importer un export VMware apres apercu",
+             description=_DESCRIPTION_IMPORT_VM + " `attendu` = empreinte rendue par l'apercu ; aucune suppression.",
+             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droit("vm_ecriture"))
+def importer_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
+                   session: Session = Depends(get_session)):
+    auth.need("vm_ecriture")
+    _exiger_portee_globale(auth)
+    resultat = vm_import.importer(session, _fichier_vm(data), data, auth.scope, auth.actor)
+    audit(auth.actor, "api_vm_import", target=f"vm_sources/{resultat['source']['id']}", ip=client_ip(request),
+          detail=vm_import.detail_trace(resultat["compte"]))
+    return _sans_materiel(auth, resultat)
 
 
 @router.get("/vm/{vm_id}", response_model=vm_service.VmDetailOut, summary="Lire une machine virtuelle",

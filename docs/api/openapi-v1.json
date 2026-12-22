@@ -2435,6 +2435,54 @@
         "title": "CanalTotalOut",
         "type": "object"
       },
+      "CandidateOut": {
+        "properties": {
+          "disparue_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disparue Le"
+          },
+          "systeme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Systeme"
+          },
+          "vm_id": {
+            "title": "Vm Id",
+            "type": "integer"
+          },
+          "vue_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vue Le"
+          }
+        },
+        "required": [
+          "vm_id"
+        ],
+        "title": "CandidateOut",
+        "type": "object"
+      },
       "CatalogueGroupeOut": {
         "properties": {
           "count": {
@@ -2535,6 +2583,49 @@
           "valeur"
         ],
         "title": "ChampRecapitulatif",
+        "type": "object"
+      },
+      "ChangementOut": {
+        "properties": {
+          "apres": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apres"
+          },
+          "avant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avant"
+          },
+          "champ": {
+            "title": "Champ",
+            "type": "string"
+          }
+        },
+        "required": [
+          "champ",
+          "avant",
+          "apres"
+        ],
+        "title": "ChangementOut",
         "type": "object"
       },
       "CharteDepotIn": {
@@ -3008,6 +3099,70 @@
           "licence"
         ],
         "title": "ComposantOut",
+        "type": "object"
+      },
+      "CompteImportOut": {
+        "properties": {
+          "disparues": {
+            "title": "Disparues",
+            "type": "integer"
+          },
+          "doublons_a_decider": {
+            "title": "Doublons A Decider",
+            "type": "integer"
+          },
+          "etat_hote": {
+            "description": "VM dont l'etat ou l'hote change (hors « modifiee »)",
+            "title": "Etat Hote",
+            "type": "integer"
+          },
+          "ignorees": {
+            "title": "Ignorees",
+            "type": "integer"
+          },
+          "inchangees": {
+            "title": "Inchangees",
+            "type": "integer"
+          },
+          "lues": {
+            "title": "Lues",
+            "type": "integer"
+          },
+          "modeles_ignores": {
+            "title": "Modeles Ignores",
+            "type": "integer"
+          },
+          "modifiees": {
+            "title": "Modifiees",
+            "type": "integer"
+          },
+          "nouvelles": {
+            "title": "Nouvelles",
+            "type": "integer"
+          },
+          "reapparues": {
+            "title": "Reapparues",
+            "type": "integer"
+          },
+          "refusees": {
+            "title": "Refusees",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lues",
+          "nouvelles",
+          "modifiees",
+          "inchangees",
+          "etat_hote",
+          "disparues",
+          "reapparues",
+          "doublons_a_decider",
+          "ignorees",
+          "refusees",
+          "modeles_ignores"
+        ],
+        "title": "CompteImportOut",
         "type": "object"
       },
       "CompteOut": {
@@ -3948,6 +4103,45 @@
         "title": "CycleEmailsIn",
         "type": "object"
       },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "choix": {
+            "enum": [
+              "meme",
+              "nouvelle",
+              "ignorer"
+            ],
+            "title": "Choix",
+            "type": "string"
+          },
+          "cle": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Cle",
+            "type": "string"
+          },
+          "vm_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vm Id"
+          }
+        },
+        "required": [
+          "cle",
+          "choix"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
       "DelaisTicketsOut": {
         "properties": {
           "echantillon": {
@@ -4342,6 +4536,24 @@
         "title": "DetentionsOut",
         "type": "object"
       },
+      "DisparueOut": {
+        "properties": {
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "vm_id": {
+            "title": "Vm Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vm_id",
+          "nom"
+        ],
+        "title": "DisparueOut",
+        "type": "object"
+      },
       "DocumentPurgeOut": {
         "properties": {
           "echeance": {
@@ -4449,6 +4661,56 @@
           "references_illisibles"
         ],
         "title": "DocumentsStockageOut",
+        "type": "object"
+      },
+      "DoublonOut": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateOut"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "choix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choix"
+          },
+          "cle": {
+            "title": "Cle",
+            "type": "string"
+          },
+          "ligne": {
+            "title": "Ligne",
+            "type": "integer"
+          },
+          "nom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nom"
+          }
+        },
+        "required": [
+          "cle",
+          "ligne",
+          "nom",
+          "choix",
+          "candidates"
+        ],
+        "title": "DoublonOut",
         "type": "object"
       },
       "DuplicationIn": {
@@ -6459,6 +6721,173 @@
         "title": "ImportIn",
         "type": "object"
       },
+      "ImportVmIn": {
+        "additionalProperties": false,
+        "properties": {
+          "attendu": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attendu"
+          },
+          "complet": {
+            "default": true,
+            "title": "Complet",
+            "type": "boolean"
+          },
+          "confirmer_disparitions": {
+            "default": false,
+            "title": "Confirmer Disparitions",
+            "type": "boolean"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/Decision"
+            },
+            "maxItems": 5000,
+            "title": "Decisions",
+            "type": "array"
+          },
+          "fichier": {
+            "description": "Export VMware (.xlsx, onglet vInfo) en base64, 2 Mo au plus",
+            "maxLength": 2900000,
+            "minLength": 1,
+            "title": "Fichier",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_nom": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Nom"
+          }
+        },
+        "required": [
+          "fichier"
+        ],
+        "title": "ImportVmIn",
+        "type": "object"
+      },
+      "ImportVmOut": {
+        "properties": {
+          "avertissements_materiel": {
+            "description": "Noms de nouvelles VM identiques a l'identifiant d'un materiel",
+            "items": {
+              "type": "string"
+            },
+            "title": "Avertissements Materiel",
+            "type": "array"
+          },
+          "complet": {
+            "title": "Complet",
+            "type": "boolean"
+          },
+          "compte": {
+            "$ref": "#/components/schemas/CompteImportOut"
+          },
+          "confirmation_requise": {
+            "title": "Confirmation Requise",
+            "type": "boolean"
+          },
+          "disparues": {
+            "items": {
+              "$ref": "#/components/schemas/DisparueOut"
+            },
+            "title": "Disparues",
+            "type": "array"
+          },
+          "doublons": {
+            "items": {
+              "$ref": "#/components/schemas/DoublonOut"
+            },
+            "title": "Doublons",
+            "type": "array"
+          },
+          "empreinte": {
+            "description": "A renvoyer dans `attendu` pour valider exactement cet apercu",
+            "title": "Empreinte",
+            "type": "string"
+          },
+          "modifiees": {
+            "items": {
+              "$ref": "#/components/schemas/ModifieeOut"
+            },
+            "title": "Modifiees",
+            "type": "array"
+          },
+          "nouvelles": {
+            "items": {
+              "$ref": "#/components/schemas/NouvelleOut"
+            },
+            "title": "Nouvelles",
+            "type": "array"
+          },
+          "refusees": {
+            "items": {
+              "$ref": "#/components/schemas/RefuseeOut"
+            },
+            "title": "Refusees",
+            "type": "array"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceImportOut"
+          },
+          "sources": {
+            "description": "Sources existantes compatibles avec le fichier",
+            "items": {
+              "$ref": "#/components/schemas/SourceChoixOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "simulation",
+          "empreinte",
+          "complet",
+          "confirmation_requise",
+          "source",
+          "sources",
+          "compte",
+          "nouvelles",
+          "modifiees",
+          "disparues",
+          "doublons",
+          "refusees",
+          "avertissements_materiel"
+        ],
+        "title": "ImportVmOut",
+        "type": "object"
+      },
       "IntegriteAuditOut": {
         "properties": {
           "ancres_purge": {
@@ -7906,6 +8335,32 @@
         "title": "ModeleTotalOut",
         "type": "object"
       },
+      "ModifieeOut": {
+        "properties": {
+          "changements": {
+            "items": {
+              "$ref": "#/components/schemas/ChangementOut"
+            },
+            "title": "Changements",
+            "type": "array"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "vm_id": {
+            "title": "Vm Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vm_id",
+          "nom",
+          "changements"
+        ],
+        "title": "ModifieeOut",
+        "type": "object"
+      },
       "MouvementsMoisOut": {
         "properties": {
           "achetes": {
@@ -8292,6 +8747,55 @@
           "note"
         ],
         "title": "NoteVmIn",
+        "type": "object"
+      },
+      "NouvelleOut": {
+        "properties": {
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "ram_mo": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ram Mo"
+          },
+          "systeme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Systeme"
+          },
+          "vcpu": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vcpu"
+          }
+        },
+        "required": [
+          "nom",
+          "systeme",
+          "vcpu",
+          "ram_mo"
+        ],
+        "title": "NouvelleOut",
         "type": "object"
       },
       "ParametresTicketsEcritsOut": {
@@ -9877,6 +10381,25 @@
         "title": "ReformeMaterielLotOut",
         "type": "object"
       },
+      "RefuseeOut": {
+        "properties": {
+          "ligne": {
+            "title": "Ligne",
+            "type": "integer"
+          },
+          "motif": {
+            "description": "sans_nom ou identifiant_en_double",
+            "title": "Motif",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ligne",
+          "motif"
+        ],
+        "title": "RefuseeOut",
+        "type": "object"
+      },
       "ReglageApplicationOut": {
         "properties": {
           "apercu": {
@@ -11178,6 +11701,54 @@
         "title": "ResultatElement",
         "type": "object"
       },
+      "RetentionVmEcritureOut": {
+        "properties": {
+          "mois": {
+            "title": "Mois",
+            "type": "integer"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mois",
+          "simulation"
+        ],
+        "title": "RetentionVmEcritureOut",
+        "type": "object"
+      },
+      "RetentionVmIn": {
+        "additionalProperties": false,
+        "description": "Duree de conservation des VM disparues.",
+        "properties": {
+          "mois": {
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Mois",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mois"
+        ],
+        "title": "RetentionVmIn",
+        "type": "object"
+      },
+      "RetentionVmOut": {
+        "properties": {
+          "mois": {
+            "title": "Mois",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mois"
+        ],
+        "title": "RetentionVmOut",
+        "type": "object"
+      },
       "RetourStockOut": {
         "properties": {
           "asset_id": {
@@ -12066,6 +12637,63 @@
           "applications"
         ],
         "title": "SituationPeriodiqueOut",
+        "type": "object"
+      },
+      "SourceChoixOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nom"
+        ],
+        "title": "SourceChoixOut",
+        "type": "object"
+      },
+      "SourceImportOut": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Vide : la source sera creee",
+            "title": "Id"
+          },
+          "nom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nom"
+          },
+          "reconnue": {
+            "default": false,
+            "description": "Reconnue par l'identifiant du vCenter lu dans le fichier",
+            "title": "Reconnue",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "nom"
+        ],
+        "title": "SourceImportOut",
         "type": "object"
       },
       "SousCategorieTotalOut": {
@@ -38641,6 +39269,559 @@
           "api-v1"
         ],
         "x-kikan-droit": "vm_lecture"
+      }
+    },
+    "/v1/vm/import": {
+      "post": {
+        "description": "Jeton outil a portee globale ; sans le droit vm_lecture, la reponse ne porte que des nombres, des numeros de ligne et des identifiants. Les avertissements sur le materiel restent a l'ecran. `attendu` = empreinte rendue par l'apercu ; aucune suppression.",
+        "operationId": "importer_vm_v1_v1_vm_import_post",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportVmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportVmOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Fichier refuse (illisible, a macros, sans colonne VM...)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Source, apercu ou confirmation a revoir"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Fichier trop volumineux"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Donnees invalides"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Importer un export VMware apres apercu",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "vm_ecriture"
+      }
+    },
+    "/v1/vm/import/apercu": {
+      "post": {
+        "description": "Jeton outil a portee globale ; sans le droit vm_lecture, la reponse ne porte que des nombres, des numeros de ligne et des identifiants. Les avertissements sur le materiel restent a l'ecran.",
+        "operationId": "apercu_import_vm_v1_v1_vm_import_apercu_post",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportVmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportVmOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Fichier refuse (illisible, a macros, sans colonne VM...)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Source, apercu ou confirmation a revoir"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Fichier trop volumineux"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Donnees invalides"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Apercu de l'import d'un export VMware (rien n'est ecrit)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "vm_ecriture"
+      }
+    },
+    "/v1/vm/reglages": {
+      "get": {
+        "operationId": "get_reglages_vm_v1_v1_vm_reglages_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionVmOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Duree de conservation des machines virtuelles disparues",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "vm_lecture"
+      },
+      "put": {
+        "description": "Jeton outil a portee globale. Allongement seulement : une baisse rendrait des machines purgeables plus tot et se fait a l'ecran (422). ?dry_run=true simule sans ecrire.",
+        "operationId": "regler_vm_v1_v1_vm_reglages_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionVmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionVmEcritureOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Baisse de la duree ou valeur hors bornes"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Allonger la conservation des machines virtuelles disparues",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "vm_ecriture"
       }
     },
     "/v1/vm/sources": {
