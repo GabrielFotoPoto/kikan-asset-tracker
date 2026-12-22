@@ -701,8 +701,8 @@ show("images : toutes les versions Python sont figees (nom==version)", not _non_
 show("images : chaque requirements.txt est audite par la CI (tests/audit_deps.py)", not _non_audites, _non_audites)
 show("images : chaque requirements.txt est suivi par Dependabot", not _non_suivis, _non_suivis)
 _trivy = re.findall(r"uses: aquasecurity/trivy-action@[0-9a-f]{40}.*\n +with:\n +image-ref: (\S+)", texts.get(".github/workflows/ci.yml", ""))
-show("ci.yml : Trivy analyse les images api, converter et sauvegarde",
-     {"kikan-api", "kikan-converter", "kikan-backup"} <= set(_trivy), _trivy)
+show("ci.yml : Trivy analyse les images api, web, converter et sauvegarde",
+     {"kikan-api", "kikan-web", "kikan-converter", "kikan-backup"} <= set(_trivy), _trivy)
 
 bad_json = []
 for p in files:
