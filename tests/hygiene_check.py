@@ -29,6 +29,7 @@
 Code de sortie 1 si un controle echoue.
 """
 import ast
+import importlib.util
 import json
 import os
 import re
@@ -58,6 +59,19 @@ def detecter_imagemath(sources: dict[str, str | None]) -> list[str]:
     return hits_im
 
 
+def verifier_fragments_changelog(racine: Path) -> list[str]:
+    """Valide le dossier changelog/ via scripts/assembler_changelog.py."""
+    script = ROOT / "scripts" / "assembler_changelog.py"
+    spec = importlib.util.spec_from_file_location("kikan_assembler_changelog", script)
+    if spec is None or spec.loader is None:
+        return [f"Script introuvable : {script}"]
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    _, erreurs = mod.valider_dossier_changelog(racine)
+    return erreurs
+
+
 if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--check-imagemath":
     racine = Path(sys.argv[2])
     textes_im = {
@@ -69,6 +83,16 @@ if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--check-ima
         print("FAIL aucun usage de PIL.ImageMath dans le code source | " + ", ".join(trouves_im[:5]))
         sys.exit(1)
     print("PASS aucun usage de PIL.ImageMath dans le code source")
+    sys.exit(0)
+
+
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--check-changelog":
+    racine = Path(sys.argv[2])
+    errs_cl = verifier_fragments_changelog(racine)
+    if errs_cl:
+        print("FAIL fragments CHANGELOG (changelog/) valides | " + " ; ".join(errs_cl[:5]))
+        sys.exit(1)
+    print("PASS fragments CHANGELOG (changelog/) valides")
     sys.exit(0)
 
 
@@ -114,6 +138,8 @@ dashes = [f"{p}:{n}" for p, t in texts.items() if t and p not in SKIP_DASH and p
 show("aucun tiret long (utiliser '-')", not dashes, dashes[:5])
 non_ascii = [p for p in files if p.startswith(("tests/", "backend/tests/")) and p.endswith(".py") and texts.get(p) and not texts[p].isascii()]
 show("les tests (tests/*.py, backend/tests/*.py) sont en ASCII", not non_ascii, non_ascii)
+changelog_errs = verifier_fragments_changelog(ROOT)
+show("fragments CHANGELOG (changelog/) valides", not changelog_errs, " ; ".join(changelog_errs[:5]))
 
 print("== Chaine d'approvisionnement ==")
 UNPINNED = []
