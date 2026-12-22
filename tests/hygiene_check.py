@@ -619,12 +619,60 @@ if _ci.is_file() and _yaml:
     show("ci.yml : les suites tournent en deux parties independantes",
          _strategie.get("fail-fast") is False and _strategie.get("matrix", {}).get("partie") == [1, 2]
          and "bash tests/run_all.sh --partie=${{ matrix.partie }}" in _commandes("suites"), _strategie)
-    show("ci.yml : l'audit d'accessibilite tourne dans son propre job, toujours bloquant sur critiques et graves",
-         "run_e2e.sh --accessibilite" in _commandes("accessibilite")
+    _a11y = _jobs.get("accessibilite_parties", {})
+    _strategie_a11y = _a11y.get("strategy", {})
+    show("ci.yml : l'audit d'accessibilite tourne en deux parties independantes, toujours bloquant sur critiques et graves",
+         _strategie_a11y.get("fail-fast") is False and _strategie_a11y.get("matrix", {}).get("partie") == [1, 2]
+         and "run_e2e.sh --accessibilite --partie=${{ matrix.partie }}" in _commandes("accessibilite_parties")
+         and "critical,serious" in str(_a11y) and "continue-on-error" not in str(_a11y)
          and "run_e2e.sh --accessibilite" not in _commandes("navigateur")
-         and "critical,serious" in str(_jobs.get("accessibilite", {}))
-         and "continue-on-error" not in str(_jobs.get("accessibilite", {}))
          and "proxy_confiance_check.sh" in _commandes("navigateur") and "run_e2e.sh" in _commandes("navigateur"), sorted(_jobs))
+    _cle, _verdict = _par_nom.get("Accessibilite (axe-core)", ("", {}))
+    _besoins = _verdict.get("needs")
+    _besoins = [_besoins] if isinstance(_besoins, str) else (_besoins or [])
+    show("ci.yml : le verdict d'accessibilite juge les deux parties, leur couverture, et ne peut etre ni ignore ni vert a tort",
+         _besoins == ["accessibilite_parties"] and "always()" in str(_verdict.get("if", ""))
+         and '"$RESULTAT" = success' in _commandes(_cle) and "node verifier_parties.mjs" in _commandes(_cle)
+         and "needs.accessibilite_parties.result" in str(_verdict.get("steps", ""))
+         and "continue-on-error" not in str(_verdict), f"needs={_besoins} if={_verdict.get('if')}")
+
+if (ROOT / "tests/e2e/run_e2e.sh").is_file():
+    # Option --partie de tests/e2e/run_e2e.sh, jouee sur une copie avec un faux docker : la partie demandee atteint le
+    # navigateur de test, et une valeur ou une combinaison invalide est refusee avant tout appel a docker.
+    import shutil
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmpe:
+        for _sous in ("tests/e2e", "scripts", "bin"):
+            (Path(tmpe) / _sous).mkdir(parents=True)
+        shutil.copy(ROOT / "tests/e2e/run_e2e.sh", Path(tmpe) / "tests/e2e/run_e2e.sh")
+        (Path(tmpe) / "tests/generer_secrets_test.sh").write_text("exit 0\n", encoding="utf-8")
+        (Path(tmpe) / "scripts/demo.sh").write_text("exit 0\n", encoding="utf-8")
+        (Path(tmpe) / "bin/docker").write_text(
+            '#!/usr/bin/env bash\n'
+            'echo "partie=${KIKAN_A11Y_PARTIE-absente} args=$*" | tr "\\n" " " >> "$FAUX_DOCKER_LOG"; echo >> "$FAUX_DOCKER_LOG"\n'
+            'if [[ "$*" == *" config --images"* ]]; then echo "faux-api"; fi\n'
+            'exit 0\n', encoding="utf-8")
+        (Path(tmpe) / "bin/docker").chmod(0o755)
+        _log_e = Path(tmpe) / "docker.log"
+
+        def _run_e2e(*args):
+            _log_e.write_text("", encoding="utf-8")
+            r = subprocess.run(["bash", str(Path(tmpe) / "tests/e2e/run_e2e.sh"), *args], cwd=tmpe, capture_output=True,
+                               text=True, timeout=120, env={**os.environ, "KIKAN_A11Y_PARTIE": "heritee",
+                               "FAUX_DOCKER_LOG": str(_log_e), "PATH": f"{Path(tmpe) / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"})
+            return r, _log_e.read_text(encoding="utf-8").splitlines()
+
+        for _args, _attendue in ((["--accessibilite", "--partie=2"], "2"), (["--accessibilite"], "")):
+            r, log = _run_e2e(*_args)
+            _nav = [c for c in log if "--shm-size" in c]
+            show(f"run_e2e.sh {' '.join(_args)} : partie transmise au navigateur (valeur heritee du terminal ignoree)",
+                 r.returncode == 0 and len(_nav) == 1 and _nav[0].startswith(f"partie={_attendue} ")
+                 and "-e KIKAN_A11Y_PARTIE " in _nav[0], f"rc={r.returncode} appels={_nav} err={r.stderr[-160:]}")
+        for _args in (["--accessibilite", "--partie=0"], ["--accessibilite", "--partie=3"], ["--accessibilite", "--partie="],
+                      ["--accessibilite", "--partie=1", "--partie=2"], ["--partie=1"], ["--captures", "--partie=1"]):
+            r, log = _run_e2e(*_args)
+            show(f"run_e2e.sh {' '.join(_args)} : refus (code 2) avant tout appel a docker",
+                 r.returncode == 2 and not log, f"rc={r.returncode} docker={log[:2]}")
 bad_json = []
 for p in files:
     if p.endswith(".json") and texts.get(p):
