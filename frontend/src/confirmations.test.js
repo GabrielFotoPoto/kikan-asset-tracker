@@ -211,6 +211,11 @@ describe("recu", () => {
     assert.deepEqual(lienReference("ticket_securite_niveau.qualifier", "42"), { to: "/tickets/42", texte: "Ouvrir le ticket" });
     assert.deepEqual(lienReference("ticket_securite_dossier.modifier", "42"), { to: "/tickets/42", texte: "Ouvrir le ticket" });
   });
+  it("fiche du correctif : bouton, recu et lien vers le ticket", () => {
+    assert.equal(libelleBouton("ticket_correctif.modifier"), "Valider et modifier la fiche du correctif");
+    assert.equal(texteRecu("ticket_correctif.modifier", "modifie", "42"), "Fiche du correctif modifiée : référence Kikan 42.");
+    assert.deepEqual(lienReference("ticket_correctif.modifier", "42"), { to: "/tickets/42", texte: "Ouvrir le ticket" });
+  });
   it("actions d'exploitation (lot 1h) : boutons, recus, lien vers le parametrage et motif d'echec", () => {
     assert.equal(libelleBouton("emails_test.envoyer"), "Valider et m'envoyer un e-mail de test");
     assert.equal(libelleBouton("stockage_test.tester"), "Valider et tester le stockage");
