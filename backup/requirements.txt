@@ -1,0 +1,7 @@
+# Toute la chaine est figee (memes versions que backend/requirements.txt) : la construction echoue s'il en manque une.
+cffi==2.1.1
+cryptography==51.0.1
+psycopg2-binary==2.9.13
+pycparser==3.12
+pyspnego==0.13.0
+smbprotocol==1.17.0
