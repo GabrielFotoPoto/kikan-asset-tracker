@@ -93,6 +93,9 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
 
 - **Veille CERT-FR** : verrou consultatif de session `pg_try_advisory_lock(4_100_861)` (`depot_verrou.verrou_unique`), une seule instance lit les flux à la fois ; aucune session ouverte pendant l'appel réseau. Écarter et rétablir verrouillent les lignes `CertfrAvisPropose` par identifiant croissant (rang 7).
 - **Purge du journal d'audit (manuelle et planifiée)** : un verrou consultatif de session `pg_try_advisory_lock(4_100_842)` sur connexion dédiée hors pool (`depot_verrou.verrou_unique`) sérialise les purges manuelle et planifiée (409 côté manuel, passage reporté côté planificateur) ; il ne bloque pas les écritures d'audit, le verrou de chaîne `4_100_841` restant pris par lot court. La planification passe par le fil existant `reminders.start_scheduler` / `reminders.tick` (03:00 heure locale de l'organisation, une fois par jour, acteur `systeme`).
+
+**Tickets de plusieurs salariés.** La suppression en lot, la purge RGPD et l'annulation d'un import verrouillent d'abord tous les tickets concernés en une requête `ORDER BY id` (`ordre_verrous.verrouiller_tickets_salaries`), comme les traitements de tickets (essai : `tests/verrous_tickets_salaries_check.py`).
+
 **Limites connues.** Un compte de connexion rattaché à un salarié *pendant* l'attente du verrou est verrouillé à son tour, après les autres (seule entorse à l'ordre, fenêtre très étroite). Les chemins qui prennent des actifs avant le compte d'un salarié (restitution, constat de non-restitution) tiennent d'abord la ligne `User` de ce salarié : deux opérations sur des salariés différents ne partagent ni actif ni compte.
 
 **Précisions de relecture.**
