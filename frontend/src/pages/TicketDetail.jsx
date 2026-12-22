@@ -34,6 +34,7 @@ import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, formaterDateHeure, libelleCanalTicket, libelleCriticiteTicket, libelleSecuriteTicket } from "../format.js";
 import { t } from "../i18n.js";
 import {
+  expediteurInconnu,
   actionsSecurite, descriptionSuspicion, estCampagne, estFinal, etatSuspicion, formatDuree, messageNiveauSecurite,
   messageSuspicionEcartee, messageTransition, peutEcarterSuspicion, securiteActive, texteDelai72h, libelleMails, transitionsTicket, versSaisieLocale,
 } from "../support.js";
@@ -246,8 +247,10 @@ export default function TicketDetail() {
 
       {!ticket.demandeur_verifie && (
         <p className="k-encadre attention k-encadre-ticket">
-          <span><strong>{t("tickets.detail.expediteur_non_verifie_titre")}</strong> {t("tickets.detail.expediteur_non_verifie_texte", { canal: libelleCanalTicket(ticket.canal) })}</span>
-          {!clos && <Bouton petit onClick={() => qualifier({ demandeur_verifie: true })}>{t("tickets.detail.confirmer_demandeur")}</Bouton>}
+          {expediteurInconnu(ticket)
+            ? <span><strong>{t("tickets.detail.expediteur_inconnu_titre")}</strong> {t("tickets.detail.expediteur_inconnu_texte")}</span>
+            : <span><strong>{t("tickets.detail.expediteur_non_verifie_titre")}</strong> {t("tickets.detail.expediteur_non_verifie_texte", { canal: libelleCanalTicket(ticket.canal) })}</span>}
+          {!clos && !expediteurInconnu(ticket) && <Bouton petit onClick={() => qualifier({ demandeur_verifie: true })}>{t("tickets.detail.confirmer_demandeur")}</Bouton>}
         </p>
       )}
 
@@ -297,7 +300,7 @@ export default function TicketDetail() {
           <section className="card" aria-labelledby="titre-informations">
             <h2 id="titre-informations">{t("tickets.detail.informations_titre")}</h2>
             <dl className="k-liste-def">
-              <dt>{t("tickets.detail.info_salarie")}</dt><dd>{ticket.user_nom || t("tickets.liste.interne_it")}</dd>
+              <dt>{t("tickets.detail.info_salarie")}</dt><dd>{ticket.user_nom || t(expediteurInconnu(ticket) ? "tickets.liste.expediteur_inconnu" : "tickets.liste.interne_it")}</dd>
               <dt>{t("tickets.detail.info_entite")}</dt><dd>{ticket.entite_nom || "-"}</dd>
               <dt>{t("tickets.detail.info_materiel")}</dt><dd>{ticket.materiel_modele ? `${ticket.materiel_marque || ""} ${ticket.materiel_modele}`.trim() : "-"}</dd>
               <dt>{t("tickets.detail.info_assigne")}</dt><dd>{ticket.assigne_a ? <span className="k-id">{ticket.assigne_a}</span> : "-"}</dd>

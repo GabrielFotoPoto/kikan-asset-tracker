@@ -132,6 +132,8 @@ export function texteDelai72h(iso, maintenant = Date.now()) {
 
 // Campagne de mails identiques : un ticket qui en regroupe plusieurs (nb_mails vient du serveur, jamais calcule ici).
 export const estCampagne = (ticket) => Number(ticket?.nb_mails) > 1;
+// Mail sans salarie correspondant : a ne pas confondre avec un ticket interne de l'informatique.
+export const expediteurInconnu = (ticket) => ticket?.canal === "email" && !ticket.user_id;
 export const libelleMails = (n) => tn("tickets.campagne.mails", Number(n) || 0);
 
 // Precision sous « Securite a qualifier » : combien de ces tickets sont des campagnes, et leur nombre de mails.

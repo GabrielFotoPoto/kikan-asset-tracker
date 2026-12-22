@@ -27,6 +27,7 @@ le bas, jamais en sens inverse :
      distincte de la forme a un seul : un verrou par campagne, pris avant la ligne du ticket parent (rang 7) ;
   2. ligne ApiToken (revocation d'un jeton, ouverture d'une delegation) ;
   3. lignes User (le salarie vise : depart, cloture, remise, suppression), par identifiant croissant ;
+     au meme rang, les places d'un expediteur inconnu (lignes echeance_notification, anti_flood.py), par rang croissant ;
   4. lignes Account, TOUJOURS en une seule requete ORDER BY accounts.id : le compte de la personne, le compte de connexion du
      salarie vise, les comptes informatique actifs que l'on retire ;
   5. lignes PasswordResetToken d'un compte (apres son compte : desactivation, reinitialisation par lien, demande de lien) ;

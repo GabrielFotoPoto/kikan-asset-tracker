@@ -35,7 +35,7 @@ import { choixCorrespond, corpsRechercheChoix, libelleSalarieChoix } from "../ch
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, libelleCanalTicket } from "../format.js";
 import { t, tn } from "../i18n.js";
-import { SUSPICIONS_FILTRE, corpsRechercheTickets, dernierePageDepassee, estCampagne, etatSuspicion, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, pageValide, texteCampagnesSecurite } from "../support.js";
+import { SUSPICIONS_FILTRE, corpsRechercheTickets, dernierePageDepassee, estCampagne, etatSuspicion, expediteurInconnu, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, pageValide, texteCampagnesSecurite } from "../support.js";
 import { pagination } from "../tableau.js";
 import { conserverAssetPourSalarie, grouperParType, menuMaterielAffecte } from "../ticketsMateriel.js";
 import { useTableau } from "../useTableau.js";
@@ -251,7 +251,7 @@ export default function Tickets() {
     {
       cle: "salarie", titre: t("tickets.liste.colonne.salarie"), rendu: (tk) => (
         <div className="k-pile k-serre">
-          <span>{tk.user_nom || <span className="muted">{t("tickets.liste.interne_it")}</span>}</span>
+          <span>{tk.user_nom || <span className="muted">{t(expediteurInconnu(tk) ? "tickets.liste.expediteur_inconnu" : "tickets.liste.interne_it")}</span>}</span>
           {tk.materiel_modele && <span className="muted">{tk.materiel_marque} {tk.materiel_modele}</span>}
         </div>
       ),

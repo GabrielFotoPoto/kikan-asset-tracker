@@ -43,6 +43,7 @@ Usage :
 
 Donnees fictives marquees ZZSU (nettoyage en fin de passage). Code de sortie 1 si un test echoue.
 """
+import itertools
 import json
 import os
 import sys
@@ -156,11 +157,18 @@ def a_qualifier_v1(jeton):
     return corps["securite_a_qualifier"]
 
 
+NB_SALARIES = 5
+tour = itertools.count()
+
+
 def mail(jeton, id_externe, suspicion=None, titre=None, canal="email", dry_run=False, extra=None):
     corps = {"nature_code": "autre", "titre": titre or f"ZZSU ticket {id_externe}", "canal": canal, "entite_code": "ZZSU"}
     if suspicion is not None:
         corps["suspicion_securite"] = suspicion
     corps.update(extra or {})
+    # Sans demandeur le mail releverait du plafond des expediteurs inconnus (20 par heure) : salaries fictifs a tour de role.
+    if canal == "email" and "demandeur_email" not in corps and corps["entite_code"] == "ZZSU":
+        corps["demandeur_matricule"] = f"ZZSU-S{next(tour) % NB_SALARIES}"
     return appel("PUT", f"/v1/tickets/{id_externe}" + ("?dry_run=true" if dry_run else ""), corps, jeton)
 
 
@@ -197,6 +205,10 @@ def essais(admin):
     statut, salarie = appel("POST", "/users", {"matricule": "ZZSU-001", "nom": "ZZSU_Dupont", "prenom": "Alice",
                                                "email": ADRESSE, "entite_id": ent["id"]}, admin)
     assert statut in (200, 201), salarie
+    for i in range(NB_SALARIES):
+        statut, autre = appel("POST", "/users", {"matricule": f"ZZSU-S{i}", "nom": "ZZSU_Martin", "prenom": f"N{i}",
+                                                 "email": f"s{i}.zzsu@exemple.test", "entite_id": ent["id"]}, admin)
+        assert statut in (200, 201), autre
     for nom, role in (("zzsu_rh", "rh"), ("zzsu_lec", "lecture")):
         appel("POST", "/auth/accounts", {"username": nom, "password": MDP, "role": role}, admin)
     jeton_rh, jeton_lec = connexion("zzsu_rh", MDP), connexion("zzsu_lec", MDP)
@@ -714,7 +726,7 @@ def essais(admin):
     corps_refuse = {"suspicion": "phishing", "extra": {"signaler_securite": True}}
     statut, _ = mail(lecture_seule, "zzsu-15f", **corps_refuse)
     show("jeton sans tickets_ecriture : 403, aucune trace", statut == 403 and len(annoncees()) == avant, statut)
-    statut, _ = mail(ecriture_autre, "zzsu-15g", **corps_refuse)
+    statut, _ = mail(ecriture_autre, "zzsu-15g", "phishing", extra={"signaler_securite": True, "demandeur_email": ADRESSE})
     show("jeton hors perimetre : refus (403 ou 404), aucune trace", statut in (403, 404) and len(annoncees()) == avant, statut)
     statut, _ = mail(None, "zzsu-15h", **corps_refuse)
     show("sans jeton : 401, aucune trace", statut == 401 and len(annoncees()) == avant, statut)

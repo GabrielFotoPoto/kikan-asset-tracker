@@ -127,6 +127,8 @@ Le champ `notes` d'un matériel est un texte libre (2 000 caractères à l'écra
 
 ## Demandes d'ajout de poste (lot 0b-2)
 
+**Mail d'expéditeur inconnu** : 1. *Donnée* : l'adresse annoncée par un expéditeur sans fiche salarié. 2. *Finalité* : permettre à l'informatique de qualifier le ticket et de répondre. 3. *Qui la voit* : l'informatique (note interne du ticket ; jetons `tickets_lecture` + `tickets_interne`) ; jamais un journal, l'audit ni le portail. 4. *Conservation* : celle du ticket ; l'empreinte HMAC du plafond est purgée après une heure. 5. *Effacement* : anonymisation du ticket clos (notes supprimées).
+
 Une demande d'ajout de poste garde le libellé proposé, un motif court (200 caractères, avec l'avertissement « ne pas indiquer de nom de salarié »), le compte ou le jeton demandeur, la décision, le commentaire du validateur et le compte validateur ; **aucun salarié**. Elle est visible du rôle informatique et de son demandeur (un jeton ne lit que les siennes). Une demande **traitée** est effacée **automatiquement 12 mois après son traitement** par le planificateur (passage toutes les 5 minutes, entrée d'audit `postes_demandes_purge` avec le seul nombre) ; une demande en attente reste jusqu'à son traitement. La notification et l'e-mail au demandeur ne contiennent que le libellé, la décision et le commentaire.
 
 ## Rôle lecture : service, poste et dates retirés des autres écrans

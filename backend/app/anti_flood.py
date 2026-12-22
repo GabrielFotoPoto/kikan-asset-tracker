@@ -61,6 +61,7 @@ from .models import CompteurEnvoi, EcheanceNotification, Ticket, User, utcnow
 HEURE_SEC = 3600
 CAMPAGNE_FENETRE_SEC = 24 * HEURE_SEC  # une alerte par campagne qualifiee et par categorie : voir regroupement
 COOLDOWN_TICKET_SEC = 600              # un e-mail par ticket, destinataire et categorie toutes les 10 minutes
+REFUS_PAR_EXPEDITEUR = "Trop de tickets créés par e-mail pour cet expéditeur : réessayez plus tard"
 PURGE_SEUIL = 2000                     # au-dela, les traces d'audit (en memoire) sont purgees (empreinte bornee)
 PURGE_INTERVALLE_SEC = 60              # au plus un balayage par minute : le verrou ne reste pas tenu a chaque envoi
 PURGE_LOT_COMPTEURS = 500              # lignes supprimees au plus par appel de purger_compteurs_notification
@@ -230,6 +231,30 @@ def purger_compteurs_notification(now: datetime | None = None, *, db_engine=None
         return int(n1) + n2
 
 
+def reserver_place_expediteur_inconnu(session: Session, adresse: str, acteur: str) -> None:
+    """Plafond par expediteur d'une adresse sans fiche salarie (meme valeur que pour un salarie, heure glissante).
+
+    Aucune ligne salarie a compter ni a verrouiller : chaque creation reserve une des N places de l'adresse dans
+    `echeance_notification`, cle HMAC (jamais l'adresse en clair), dans la transaction de l'appelant : abandonnee, la place
+    est rendue. Les places sont prises par rang croissant (pas d'interblocage) et purgees avec les autres echeances."""
+    maximum = reglage("tickets_email")
+    if maximum <= 0:
+        return
+    maintenant = utcnow()
+    empreinte = cle_echeance("inconnu", adresse)
+    cles = [cle_echeance("inconnu", adresse, rang) for rang in range(maximum)]
+    prises = dict(session.exec(select(EcheanceNotification.cle, EcheanceNotification.expire_le).where(
+        EcheanceNotification.cle.in_(cles), EcheanceNotification.expire_le > maintenant)).all())
+    for cle in cles:
+        if cle not in prises and _reclamer_echeance(session, cle, maintenant, maintenant + timedelta(seconds=HEURE_SEC)):
+            return
+    session.rollback()
+    fin = min(prises.values(), default=maintenant + timedelta(seconds=HEURE_SEC))
+    reste = max(1, min(HEURE_SEC, math.ceil((fin - maintenant).total_seconds())))
+    tracer_plafond("ticket_plafond_email_inconnu", f"expediteur#{empreinte[:12]}", f"plafond={maximum}/h", acteur=acteur)
+    raise HTTPException(429, REFUS_PAR_EXPEDITEUR, headers={"Retry-After": str(reste)})
+
+
 def autoriser_notification(
     ticket_id: int, destinataire: str, categorie: str, *, regroupement: str | None = None, db_engine=None,
 ) -> bool:
@@ -292,10 +317,7 @@ def _refuser_plafond_tickets(session: Session, user_id: int, acteur: str, maximu
     session.rollback()
     reste = max(1, min(HEURE_SEC, math.ceil((n_ieme + timedelta(seconds=HEURE_SEC) - maintenant).total_seconds())))
     tracer_plafond("ticket_plafond_email", f"salarie#{user_id}", f"plafond={maximum}/h", acteur=acteur)
-    raise HTTPException(
-        429, "Trop de tickets créés par e-mail pour cet expéditeur : réessayez plus tard",
-        headers={"Retry-After": str(reste)},
-    )
+    raise HTTPException(429, REFUS_PAR_EXPEDITEUR, headers={"Retry-After": str(reste)})
 
 
 def verifier_plafond_tickets_email(session: Session, user_id: int, acteur: str) -> None:
