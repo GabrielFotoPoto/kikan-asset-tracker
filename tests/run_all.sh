@@ -13,12 +13,35 @@
 #   tests/run_all.sh --avec-navigateur   # + tests navigateur Playwright (tests/e2e/run_e2e.sh, pile jetable kike2e a part)
 #   tests/run_all.sh security_check crud_check   # seulement ces suites (mode normal)
 #   tests/run_all.sh pytest_backend              # seulement les tests unitaires du backend (backend/tests, pytest)
+#   tests/run_all.sh --partie=1          # une moitie des suites (--partie=2 : l'autre), jouees en parallele par la CI ; chaque suite
+#                                         #   d'un passage complet est dans une partie et une seule (verifie par tests/hygiene_check.py)
 #
 # Prerequis : Docker, un fichier .env (POSTGRES_PASSWORD, KIKAN_ADMIN_PASSWORD, KIKAN_SECRET_KEY) ; la pile db, converter et api
 # est demarree par ce script. Code de sortie 1 si une suite echoue, 2 si un garde-fou arrete le script avant Docker (voir plus bas).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
+
+WITH_BACKUP=0
+WITH_BROWSER=0
+PARTIE=""
+ONLY=()
+for a in "$@"; do
+  case "$a" in
+    --avec-sauvegarde) WITH_BACKUP=1 ;;
+    --avec-navigateur) WITH_BROWSER=1 ;;
+    --partie=*)
+      [ -z "$PARTIE" ] && { [ "${a#--partie=}" = 1 ] || [ "${a#--partie=}" = 2 ]; } \
+        || { echo "ARRET : --partie=1 ou --partie=2, une seule fois." >&2; exit 2; }
+      PARTIE="${a#--partie=}" ;;
+    *) ONLY+=("$a") ;;
+  esac
+done
+# Une partie ne se combine avec rien : sinon des suites pourraient etre ignorees en silence.
+if [ -n "$PARTIE" ] && { [ ${#ONLY[@]} -gt 0 ] || [ "$WITH_BACKUP" -eq 1 ] || [ "$WITH_BROWSER" -eq 1 ]; }; then
+  echo "ARRET : --partie ne se combine ni avec des noms de suites ni avec --avec-sauvegarde ou --avec-navigateur." >&2
+  exit 2
+fi
 
 # Pile de TEST separee de votre instance : autre projet Docker (conteneurs, reseau et volumes propres), autre port, et un fichier
 # d'environnement reduit aux secrets. Les tests creent puis effacent des donnees et des reglages : ils ne touchent jamais a votre base
@@ -82,12 +105,6 @@ EOF
   exit 2
 fi
 unset EXISTING_DB_PW DB_PW
-WITH_BACKUP=0
-WITH_BROWSER=0
-ONLY=()
-for a in "$@"; do
-  case "$a" in --avec-sauvegarde) WITH_BACKUP=1 ;; --avec-navigateur) WITH_BROWSER=1 ;; *) ONLY+=("$a") ;; esac
-done
 
 NORMAL_SUITES=(security_check functional_smoke signature_check cle_scellement_check policy_check import_check crud_check parametres_check accounts_check
                acces_pdf_check catalogue_check xlsx_check besoins_check scope_check search_check integrite_check arrivee_check parcours_depart_check depart_exception_check api_check storage_check verrous_check audit_chaine_check index_check purge_check purge_audit_concurrence_check purge_audit_planifiee_check import_annulation_check
@@ -304,72 +321,86 @@ if [ ${#ONLY[@]} -gt 0 ]; then
     else suite "$s"; fi
   done
 else
-  echo "== Hygiene du depot =="
-  if python3 tests/hygiene_check.py >/tmp/hygiene.out 2>&1 || python tests/hygiene_check.py >/tmp/hygiene.out 2>&1; then
-    SUMMARY+=("$(printf '%-34s OK' 'hygiene_check')")
-  else
-    enregistrer_echec "hygiene_check" "$?" "$(cat /tmp/hygiene.out)" ; SUMMARY+=("$(printf '%-34s ECHEC' 'hygiene_check')"); FAILED=1
-  fi
+  # Suites en configuration normale, partagees en deux moities (--partie), dans l'ordre du tableau.
+  MILIEU=$(( (${#NORMAL_SUITES[@]} + 1) / 2 ))
+  case "$PARTIE" in
+    1) SUITES_NORMALES=("${NORMAL_SUITES[@]:0:MILIEU}") ;;
+    2) SUITES_NORMALES=("${NORMAL_SUITES[@]:MILIEU}") ;;
+    *) SUITES_NORMALES=("${NORMAL_SUITES[@]}") ;;
+  esac
 
-  echo "== Tests du script de revue mecanique =="
-  if python3 tests/revue_mecanique_check.py >/tmp/revue_mecanique.out 2>&1 || python tests/revue_mecanique_check.py >/tmp/revue_mecanique.out 2>&1; then
-    SUMMARY+=("$(printf '%-34s OK' 'revue_mecanique_check')")
-  else
-    enregistrer_echec "revue_mecanique_check" "$?" "$(cat /tmp/revue_mecanique.out)" ; SUMMARY+=("$(printf '%-34s ECHEC' 'revue_mecanique_check')"); FAILED=1
-  fi
+  # Controles du depot et tests unitaires : une seule fois, dans la partie 1.
+  if [ "$PARTIE" != 2 ]; then
+    echo "== Hygiene du depot =="
+    if python3 tests/hygiene_check.py >/tmp/hygiene.out 2>&1 || python tests/hygiene_check.py >/tmp/hygiene.out 2>&1; then
+      SUMMARY+=("$(printf '%-34s OK' 'hygiene_check')")
+    else
+      enregistrer_echec "hygiene_check" "$?" "$(cat /tmp/hygiene.out)" ; SUMMARY+=("$(printf '%-34s ECHEC' 'hygiene_check')"); FAILED=1
+    fi
 
-  echo "== Tests des hooks Claude Code =="
-  if python3 tests/hooks_claude_check.py >/tmp/hooks_claude.out 2>&1 || python tests/hooks_claude_check.py >/tmp/hooks_claude.out 2>&1; then
-    SUMMARY+=("$(printf '%-34s OK' 'hooks_claude_check')")
-  else
-    enregistrer_echec "hooks_claude_check" "$?" "$(cat /tmp/hooks_claude.out)" ; SUMMARY+=("$(printf '%-34s ECHEC' 'hooks_claude_check')"); FAILED=1
-  fi
+    echo "== Tests du script de revue mecanique =="
+    if python3 tests/revue_mecanique_check.py >/tmp/revue_mecanique.out 2>&1 || python tests/revue_mecanique_check.py >/tmp/revue_mecanique.out 2>&1; then
+      SUMMARY+=("$(printf '%-34s OK' 'revue_mecanique_check')")
+    else
+      enregistrer_echec "revue_mecanique_check" "$?" "$(cat /tmp/revue_mecanique.out)" ; SUMMARY+=("$(printf '%-34s ECHEC' 'revue_mecanique_check')"); FAILED=1
+    fi
 
-  echo "== Tests unitaires du backend (pytest) =="
-  pytest_backend
+    echo "== Tests des hooks Claude Code =="
+    if python3 tests/hooks_claude_check.py >/tmp/hooks_claude.out 2>&1 || python tests/hooks_claude_check.py >/tmp/hooks_claude.out 2>&1; then
+      SUMMARY+=("$(printf '%-34s OK' 'hooks_claude_check')")
+    else
+      enregistrer_echec "hooks_claude_check" "$?" "$(cat /tmp/hooks_claude.out)" ; SUMMARY+=("$(printf '%-34s ECHEC' 'hooks_claude_check')"); FAILED=1
+    fi
+
+    echo "== Tests unitaires du backend (pytest) =="
+    pytest_backend
+  fi
 
   echo "== Suites en configuration normale =="
-  for s in "${NORMAL_SUITES[@]}"; do suite "$s"; done
+  for s in "${SUITES_NORMALES[@]}"; do suite "$s"; done
 
-  echo "== Compression gzip et budgets via nginx (E9 lot 3) =="
-  suite_web_compression
+  # Le reste (services simules, configurations particulieres) va dans la partie 2.
+  if [ "$PARTIE" != 1 ]; then
+    echo "== Compression gzip et budgets via nginx (E9 lot 3) =="
+    suite_web_compression
 
-  echo "== Suites sans planificateur de l'API (rappels et purge periodique) =="
-  for s in "${SANS_PLANIFICATEUR[@]}"; do suite_sans_planificateur "$s"; done
+    echo "== Suites sans planificateur de l'API (rappels et purge periodique) =="
+    for s in "${SANS_PLANIFICATEUR[@]}"; do suite_sans_planificateur "$s"; done
 
-  echo "== Connecteur GLPI (faux GLPI integre) =="
-  up_api -f docker-compose.yml -f tests/glpi-test.override.yml
-  suite glpi_check
-  suite connecteurs_actions_v1_check
-  suite glpi_verrou_check
+    echo "== Connecteur GLPI (faux GLPI integre) =="
+    up_api -f docker-compose.yml -f tests/glpi-test.override.yml
+    suite glpi_check
+    suite connecteurs_actions_v1_check
+    suite glpi_verrou_check
 
-  echo "== Stockage SharePoint et DocuWare (faux services integres) =="
-  up_api -f docker-compose.yml -f tests/storage-sharepoint.override.yml
-  suite documents_check "documents_check (sharepoint)"
-  up_api -f docker-compose.yml -f tests/storage-docuware.override.yml
-  suite documents_check "documents_check (docuware)"
+    echo "== Stockage SharePoint et DocuWare (faux services integres) =="
+    up_api -f docker-compose.yml -f tests/storage-sharepoint.override.yml
+    suite documents_check "documents_check (sharepoint)"
+    up_api -f docker-compose.yml -f tests/storage-docuware.override.yml
+    suite documents_check "documents_check (docuware)"
 
-  echo "== Connexion Microsoft 365 (faux fournisseur d'identite) =="
-  up_api -f docker-compose.yml -f tests/sso-test.override.yml
-  suite sso_check
+    echo "== Connexion Microsoft 365 (faux fournisseur d'identite) =="
+    up_api -f docker-compose.yml -f tests/sso-test.override.yml
+    suite sso_check
 
-  echo "== Mot de passe oublie (adresse publique d'essai) =="
-  up_api -f docker-compose.yml -f tests/reset-test.override.yml
-  suite reset_check
+    echo "== Mot de passe oublie (adresse publique d'essai) =="
+    up_api -f docker-compose.yml -f tests/reset-test.override.yml
+    suite reset_check
 
-  echo "== Mode production (documentation de l'API masquee) =="
-  up_api -f docker-compose.yml -f tests/production.override.yml
-  suite openapi_v1_check "openapi_v1_check (production)"
+    echo "== Mode production (documentation de l'API masquee) =="
+    up_api -f docker-compose.yml -f tests/production.override.yml
+    suite openapi_v1_check "openapi_v1_check (production)"
 
-  echo "== Deux instances de l'API sur la meme base =="
-  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
-  wait_api && wait_api2
-  suite multi_instances_check
-  dc -f docker-compose.yml -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
+    echo "== Deux instances de l'API sur la meme base =="
+    dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
+    wait_api && wait_api2
+    suite multi_instances_check
+    dc -f docker-compose.yml -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
 
-  echo "== Retour a la configuration normale =="
-  up_api -f docker-compose.yml
-  cleanup_data
+    echo "== Retour a la configuration normale =="
+    up_api -f docker-compose.yml
+    cleanup_data
+  fi
 
   if [ "$WITH_BACKUP" -eq 1 ]; then
     echo "== Sauvegarde et restauration de bout en bout =="
