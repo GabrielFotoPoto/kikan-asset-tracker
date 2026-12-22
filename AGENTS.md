@@ -84,7 +84,7 @@ Hooks Claude Code (scripts Python stdlib du depot, sans reseau, Windows et Linux
 
 ## Definition de fini
 - Tests qui echouent avant le changement et passent apres (fonctionnels, securite/droits, verrous si concurrence).
-- `CHANGELOG.md` mis a jour, documentation et captures a jour si l'interface change, `tests/hygiene_check.py` et CI verts.
+- Entree de journal des changements ajoutee dans un fragment `changelog/non-publie/<sujet>.md` (format dans `changelog/README.md`) plutot que dans `CHANGELOG.md` directement, pour eviter les conflits de fusion entre PR ; `python3 scripts/assembler_changelog.py` les rassemble au moment d'une version (les PR deja ouvertes modifiant `CHANGELOG.md` restent acceptees). Documentation et captures a jour si l'interface change, `tests/hygiene_check.py` et CI verts.
 - Compte rendu honnete : nombres de tests reellement executes et liste explicite de ce qui n'est pas verifie.
 
 ## References utiles (a lire a la demande)
