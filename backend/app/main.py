@@ -72,6 +72,7 @@ from .routers import (
     parcours,
     policies,
     postes,
+    vm,
     portail,
     previsions,
     renouvellements,
@@ -357,6 +358,7 @@ app.include_router(users.router)
 app.include_router(assets.router)
 app.include_router(assets_duplication.router)
 app.include_router(applications.router)
+app.include_router(vm.router)
 app.include_router(assignments.router)
 app.include_router(import_data.router)
 app.include_router(lifecycle.router)

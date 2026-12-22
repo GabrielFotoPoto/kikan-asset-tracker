@@ -51,7 +51,7 @@ from .. import exploitation_actions, exploitation_actions_regles as actions_regl
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
-from .. import duplication_materiel, suppressions_api, suppressions_regles
+from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_service
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, HorodatageUTC, PosteDemande, Ticket, TicketComment,
@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.48.0"
+API_V1_VERSION = "1.49.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -5546,3 +5546,51 @@ def modifier_entite_v1(request: Request, data: EntiteModificationIn, entite_id: 
     auth.need("entites_action")
     return _preparer_compte_entite(request, session, auth, comptes_entites_regles.ENTITE_MODIFICATION,
                                    {"entite_id": entite_id, **data.model_dump(exclude_none=True)}, dry_run)
+# --- Machines virtuelles : reservees aux jetons a portee globale (aucune entite), sans aucune suppression par /v1 ---
+
+@router.get("/vm", response_model=list[vm_service.VmOut], summary="Lister les machines virtuelles (pagine)",
+            description="Jeton a portee globale. Ordre : nom. La note n'est rendue que par la fiche.",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
+def list_vm_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=2_147_483_647),
+               source_id: int | None = Query(None, ge=1, le=2_147_483_647),
+               disparue: bool | None = Query(None, description="true : disparues seulement ; false : presentes"),
+               auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("vm_lecture")
+    _exiger_portee_globale(auth)
+    return vm_service.lister(session, source_id, disparue, limit, offset)
+
+
+@router.get("/vm/sources", response_model=list[vm_service.VmSourceOut], summary="Sources des machines virtuelles",
+            description="Jeton a portee globale. Nombres de machines et de disparues par source.",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
+def list_vm_sources_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("vm_lecture")
+    _exiger_portee_globale(auth)
+    return vm_service.lister_sources(session)
+
+
+@router.get("/vm/{vm_id}", response_model=vm_service.VmDetailOut, summary="Lire une machine virtuelle",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("vm_lecture"))
+def get_vm_v1(vm_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
+              session: Session = Depends(get_session)):
+    auth.need("vm_lecture")
+    _exiger_portee_globale(auth)
+    return vm_service.fiche(session, vm_service.trouver(session, vm_id))
+
+
+@router.put("/vm/{vm_id}", response_model=vm_service.VmNoteOut, summary="Ecrire la note d'une machine virtuelle",
+            description=("Note seule : tout autre champ est refuse (422). Jeton outil a portee globale ; jeton assistant : "
+                         "refuse. ?dry_run=true simule sans ecrire. La reponse ne porte que id, note et simulation."),
+            responses=_erreurs({403: ECRITURE_REFUSEE, 404: INTROUVABLE, 422: "Donnees invalides"}),
+            openapi_extra=_droit("vm_ecriture"))
+def noter_vm_v1(request: Request, data: vm_service.NoteVmIn, vm_id: int = Path(ge=1, le=2_147_483_647),
+                dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("vm_ecriture")
+    _exiger_portee_globale(auth)
+    vm = vm_service.trouver(session, vm_id)
+    if not dry_run:
+        vm.note = data.note
+        session.add(vm)
+        session.commit()
+    audit(auth.actor, "api_vm_note_simulation" if dry_run else "api_vm_note", target=f"vm/{vm_id}", ip=client_ip(request))
+    return {"id": vm_id, "note": data.note, "simulation": dry_run}
