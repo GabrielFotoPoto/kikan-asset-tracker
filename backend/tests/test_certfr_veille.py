@@ -695,52 +695,72 @@ def test_dates_futures_et_annee_future_exclues_puis_reprises():
     jour = date(2026, 12, 22)
     entrees = [
         _entree_fictive("CERTFR-2026-AVI-9001", date(2026, 12, 22)),
-        _entree_fictive("CERTFR-2026-AVI-9002", date(2026, 12, 23)),  # J+1 : tolerance fuseau
+        _entree_fictive("CERTFR-2026-AVI-9002", date(2026, 12, 23)),  # J+1 : future (aucune tolerance)
         _entree_fictive("CERTFR-2026-AVI-9005", date(2026, 12, 24)),  # J+2 : future
         _entree_fictive("CERTFR-2027-AVI-001", date(2026, 12, 22)),   # annee future malgre date normale
     ]
 
-    # Selection le 22/12 : 9005 et 2027-001 exclues
+    # Selection le 22/12 : 9002, 9005 et 2027-001 exclues
     retenues_j0 = certfr_veille.selectionner_nouvelles_entrees(
         entrees,
         activee_le=date(2026, 12, 1),
         aujourd_hui=jour,
     )
-    assert [e.reference for e in retenues_j0] == ["CERTFR-2026-AVI-9002", "CERTFR-2026-AVI-9001"]
+    assert [e.reference for e in retenues_j0] == ["CERTFR-2026-AVI-9001"]
 
-    # Trou de lecture le 22/12 : 9005 et 2027-001 n'avancent pas plus_haute_reference et ne creent pas de trous
+    # Trou de lecture le 22/12 : 9002, 9005 et 2027-001 n'avancent pas plus_haute_reference
     etat_j0 = certfr_veille.calculer_trou_lecture(
         "avis",
         entrees,
         plus_haute_precedente="CERTFR-2026-AVI-9000",
         aujourd_hui=jour,
     )
-    assert etat_j0.plus_haute_reference == "CERTFR-2026-AVI-9002"
+    assert etat_j0.plus_haute_reference == "CERTFR-2026-AVI-9001"
     assert etat_j0.nombre_non_lus == 0
     assert etat_j0.trous == ()
 
-    # Reprise le 24/12 : 9005 devient eligible et cree le trou 9003..9004 sans avoir ete masquee
+    # Reprise le 23/12 : 9002 devient eligible et est comptee dans plus_haute_reference
     connues_j0 = {e.reference for e in retenues_j0}
+    retenues_j1 = certfr_veille.selectionner_nouvelles_entrees(
+        entrees,
+        activee_le=date(2026, 12, 1),
+        aujourd_hui=date(2026, 12, 23),
+        references_connues=connues_j0,
+    )
+    assert [e.reference for e in retenues_j1] == ["CERTFR-2026-AVI-9002"]
+
+    etat_j1 = certfr_veille.calculer_trou_lecture(
+        "avis",
+        entrees,
+        plus_haute_precedente=etat_j0.plus_haute_reference,
+        trous_precedents=etat_j0.trous,
+        aujourd_hui=date(2026, 12, 23),
+    )
+    assert etat_j1.plus_haute_reference == "CERTFR-2026-AVI-9002"
+    assert etat_j1.nombre_non_lus == 0
+
+    # Reprise le 24/12 : 9005 devient eligible et cree le trou 9003..9004 sans avoir ete masquee
+    connues_j1 = connues_j0 | {e.reference for e in retenues_j1}
     retenues_j2 = certfr_veille.selectionner_nouvelles_entrees(
         entrees,
         activee_le=date(2026, 12, 1),
         aujourd_hui=date(2026, 12, 24),
-        references_connues=connues_j0,
+        references_connues=connues_j1,
     )
     assert [e.reference for e in retenues_j2] == ["CERTFR-2026-AVI-9005"]
 
     etat_j2 = certfr_veille.calculer_trou_lecture(
         "avis",
         entrees,
-        plus_haute_precedente=etat_j0.plus_haute_reference,
-        trous_precedents=etat_j0.trous,
+        plus_haute_precedente=etat_j1.plus_haute_reference,
+        trous_precedents=etat_j1.trous,
         aujourd_hui=date(2026, 12, 24),
     )
     assert etat_j2.plus_haute_reference == "CERTFR-2026-AVI-9005"
     assert [t.reference for t in etat_j2.trous] == ["CERTFR-2026-AVI-9003", "CERTFR-2026-AVI-9004"]
 
     # Reprise au 01/01/2027 : 2027-AVI-001 devient eligible (annee 2027 <= 2027)
-    connues_j2 = connues_j0 | {e.reference for e in retenues_j2}
+    connues_j2 = connues_j1 | {e.reference for e in retenues_j2}
     retenues_2027 = certfr_veille.selectionner_nouvelles_entrees(
         entrees,
         activee_le=date(2026, 12, 1),
@@ -779,14 +799,15 @@ def test_decompte_trou_incomplet_plafonds_et_propagation():
     )
     assert etat_mem.nombre_non_lus == certfr_veille.MAX_TROUS_MEMORISES
     assert etat_mem.decompte_incomplet is True
+    assert etat_mem.decompte_incomplet_le == jour
 
-    # Conservation de l'indicateur tant que les trous restent actifs, puis extinction a J+7
+    # Conservation de l'indicateur tant que la duree d'affichage (7 jours) court, puis extinction a J+7
     etat_j1 = certfr_veille.calculer_trou_lecture(
         "avis",
         [_entree_fictive("CERTFR-2026-AVI-0602", date(2026, 12, 23))],
         plus_haute_precedente=etat_mem.plus_haute_reference,
         trous_precedents=etat_mem.trous,
-        decompte_incomplet_precedent=etat_mem.decompte_incomplet,
+        decompte_incomplet_le_precedent=etat_mem.decompte_incomplet_le,
         aujourd_hui=date(2026, 12, 23),
     )
     assert etat_j1.nombre_non_lus == certfr_veille.MAX_TROUS_MEMORISES
@@ -797,13 +818,14 @@ def test_decompte_trou_incomplet_plafonds_et_propagation():
         [_entree_fictive("CERTFR-2026-AVI-0602", date(2026, 12, 29))],
         plus_haute_precedente=etat_j1.plus_haute_reference,
         trous_precedents=etat_j1.trous,
-        decompte_incomplet_precedent=etat_j1.decompte_incomplet,
+        decompte_incomplet_le_precedent=etat_j1.decompte_incomplet_le,
         aujourd_hui=date(2026, 12, 29),
     )
     assert etat_j7.nombre_non_lus == 0
     assert etat_j7.decompte_incomplet is False
+    assert etat_j7.decompte_incomplet_le is None
 
-    # 2. Depassement du plafond de scan (5000) meme avec peu de trous memorises
+    # 2. Depassement du plafond de scan (5000) sans trou memorise : conservation sur lecture vide pendant 7 jours
     entrees_denses = [_entree_fictive(f"CERTFR-2026-AVI-{n:04d}", jour) for n in range(10, 5201)]
     etat_scan = certfr_veille.calculer_trou_lecture(
         "avis",
@@ -813,6 +835,40 @@ def test_decompte_trou_incomplet_plafonds_et_propagation():
     )
     assert etat_scan.nombre_non_lus == 0
     assert etat_scan.decompte_incomplet is True
+    assert etat_scan.decompte_incomplet_le == jour
+
+    etat_vide_j1 = certfr_veille.calculer_trou_lecture(
+        "avis",
+        [],
+        plus_haute_precedente=etat_scan.plus_haute_reference,
+        trous_precedents=etat_scan.trous,
+        decompte_incomplet_le_precedent=etat_scan.decompte_incomplet_le,
+        aujourd_hui=date(2026, 12, 23),
+    )
+    assert etat_vide_j1.nombre_non_lus == 0
+    assert etat_vide_j1.decompte_incomplet is True
+    assert etat_vide_j1.decompte_incomplet_le == jour
+
+    etat_vide_j6 = certfr_veille.calculer_trou_lecture(
+        "avis",
+        [],
+        plus_haute_precedente=etat_vide_j1.plus_haute_reference,
+        trous_precedents=etat_vide_j1.trous,
+        decompte_incomplet_le_precedent=etat_vide_j1.decompte_incomplet_le,
+        aujourd_hui=date(2026, 12, 28),
+    )
+    assert etat_vide_j6.decompte_incomplet is True
+
+    etat_vide_j7 = certfr_veille.calculer_trou_lecture(
+        "avis",
+        [],
+        plus_haute_precedente=etat_vide_j6.plus_haute_reference,
+        trous_precedents=etat_vide_j6.trous,
+        decompte_incomplet_le_precedent=etat_vide_j6.decompte_incomplet_le,
+        aujourd_hui=date(2026, 12, 29),
+    )
+    assert etat_vide_j7.decompte_incomplet is False
+    assert etat_vide_j7.decompte_incomplet_le is None
 
 
 def test_xml_tres_imbrique_sous_512_ko_sans_exception_non_gere():

@@ -116,7 +116,11 @@ class TrouLectureCertFr:
 class EtatTrouTypeCertFr:
     plus_haute_reference: str | None
     trous: tuple[TrouLectureCertFr, ...]
-    decompte_incomplet: bool = False
+    decompte_incomplet_le: date | None = None
+
+    @property
+    def decompte_incomplet(self) -> bool:
+        return self.decompte_incomplet_le is not None
 
     @property
     def nombre_non_lus(self) -> int:
@@ -318,14 +322,8 @@ def analyser_flux_rss(
 
 
 def _est_entree_future(entree: EntreeFluxCertFr, ref_jour: date) -> bool:
-    """Indique si une entree est future (date > J+1 ou annee de reference > annee en cours)."""
-    # Tolerance de +1 jour sur publie_le pour absorber un ecart de fuseau horaire
-    # entre la source RSS (ou UTC) et le fuseau local KIKAN_TIMEZONE ; au-dela,
-    # ou si l'annee de la reference depasse l'annee en cours meme avec une date
-    # normale, l'entree est exclue afin de ne pas bloquer plus_haute_reference
-    # et sera reprise des que sa date arrivera.
-    date_max = ref_jour + timedelta(days=1)
-    return entree.publie_le > date_max or entree.annee > ref_jour.year
+    """Indique si une entree est future (date locale > aujourd'hui ou annee > annee en cours)."""
+    return entree.publie_le > ref_jour or entree.annee > ref_jour.year
 
 
 def selectionner_nouvelles_entrees(
@@ -377,13 +375,29 @@ def _generer_trous_plage(
     return trous, scan_tronque
 
 
+def _est_dans_duree_affichage(detecte_le: date, ref_jour: date) -> bool:
+    return 0 <= (ref_jour - detecte_le).days < DUREE_AFFICHAGE_TROU_JOURS
+
+
+def _resoudre_decompte_incomplet_le(
+    tronque: bool,
+    precedent: date | None,
+    ref_jour: date,
+) -> date | None:
+    if tronque:
+        return ref_jour
+    if precedent is not None and _est_dans_duree_affichage(precedent, ref_jour):
+        return precedent
+    return None
+
+
 def calculer_trou_lecture(
     type_doc: str,
     entrees: Sequence[EntreeFluxCertFr],
     *,
     plus_haute_precedente: str | None = None,
     trous_precedents: Sequence[TrouLectureCertFr] = (),
-    decompte_incomplet_precedent: bool = False,
+    decompte_incomplet_le_precedent: date | None = None,
     aujourd_hui: date | None = None,
 ) -> EtatTrouTypeCertFr:
     """Met a jour la plus haute reference lue et la liste des numeros possiblement manques."""
@@ -406,17 +420,17 @@ def calculer_trou_lecture(
     for trou in trous_precedents:
         if trou.type_doc != type_valide or trou.reference in refs_lues:
             continue
-        age = (ref_jour - trou.detecte_le).days
-        if 0 <= age < DUREE_AFFICHAGE_TROU_JOURS:
+        if _est_dans_duree_affichage(trou.detecte_le, ref_jour):
             par_ref.setdefault(trou.reference, trou)
-    a_trou_precedent_actif = bool(par_ref)
 
     if not entrees_type:
         trous_tries, mem_tronque = _trier_trous(par_ref.values())
         return EtatTrouTypeCertFr(
             plus_haute_reference=plus_haute_precedente,
             trous=trous_tries,
-            decompte_incomplet=mem_tronque or (decompte_incomplet_precedent and a_trou_precedent_actif),
+            decompte_incomplet_le=_resoudre_decompte_incomplet_le(
+                mem_tronque, decompte_incomplet_le_precedent, ref_jour
+            ),
         )
 
     par_annee: dict[int, set[int]] = {}
@@ -475,8 +489,8 @@ def calculer_trou_lecture(
     return EtatTrouTypeCertFr(
         plus_haute_reference=formater_reference(type_valide, nouvelle_cle[0], nouvelle_cle[1]),
         trous=trous_tries,
-        decompte_incomplet=(
-            scan_tronque or mem_tronque or (decompte_incomplet_precedent and a_trou_precedent_actif)
+        decompte_incomplet_le=_resoudre_decompte_incomplet_le(
+            scan_tronque or mem_tronque, decompte_incomplet_le_precedent, ref_jour
         ),
     )
 
