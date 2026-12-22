@@ -81,7 +81,7 @@ def _extraire_catalogue_ui() -> dict[str, dict]:
 
     motif_objet = re.compile(
         r'\{\s*cle:\s*"([a-z0-9_]+)"\s*,\s*domaine:\s*"([a-z_]+)"\s*,\s*genre:\s*"(lecture|action)"\s*,'
-        r'\s*modeAssistant:\s*"([a-z_]+)"\s*,\s*outilPermis:\s*(true|false)\s*,\s*rolesAssistant:\s*(INFO|RH_INFO|TOUS_ROLES)\b',
+        r'\s*modeAssistant:\s*"([a-z_]+)"\s*,\s*outilPermis:\s*(true|false)\s*,\s*rolesAssistant:\s*(INFO\b|RH_INFO\b|TOUS_ROLES\b|\[\])',
         re.DOTALL,
     )
     for cle, domaine, genre, mode_assistant, outil_permis, roles_const in motif_objet.findall(bloc):
@@ -91,7 +91,7 @@ def _extraire_catalogue_ui() -> dict[str, dict]:
             "genre": genre,
             "modeAssistant": mode_assistant,
             "outilPermis": outil_permis == "true",
-            "roles": set(CONSTANTES_ROLES[roles_const]),
+            "roles": set() if roles_const == "[]" else set(CONSTANTES_ROLES[roles_const]),
         }
     return catalogue
 
@@ -227,7 +227,7 @@ def test_parite_modes_confirmation_et_roles_delegants():
     interdits_assistant_ui = {
         cle for cle, meta in catalogue.items() if meta["modeAssistant"] == "interdit"
     }
-    assert interdits_assistant_ui == {"tickets_ecriture", "tickets_creation"}
+    assert interdits_assistant_ui == {"tickets_ecriture", "tickets_creation", "vm_lecture", "vm_ecriture"}
 
     demandes_sans_conf_ui = {
         cle for cle, meta in catalogue.items() if meta["modeAssistant"] == "demande"

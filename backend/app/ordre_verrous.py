@@ -33,7 +33,7 @@ le bas, jamais en sens inverse :
   5. lignes PasswordResetToken d'un compte (apres son compte : desactivation, reinitialisation par lien, demande de lien) ;
   6. lignes Confirmation, par identifiant croissant : le crochet de session _fin_automatique_des_delegations les prend apres
      le compte, comme tout le reste ;
-  7. lignes metier (Asset, Besoin, Ticket, Revue, Application, Setting...), chacune par identifiant croissant quand il y en a
+  7. lignes metier (Asset, Signature, Besoin, Ticket, Revue, Application, Setting...), chacune par identifiant croissant quand il y en a
      plusieurs. Les chemins qui prennent des actifs avant le compte d'un salarie (restitution, constat de non-restitution) tiennent
      d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie ;
      l'export SIEM (`siem.py`) pose `FOR UPDATE SKIP LOCKED` sur la ligne Setting `siem_exportateur` (rang 7) dans une

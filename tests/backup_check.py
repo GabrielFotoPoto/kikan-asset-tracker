@@ -128,6 +128,17 @@ SHA = seed["empreinte"]
 ASG_ID = seed["assignment"]
 COUNTS = {t: psql(f"{PFX}-db", f"select count(*) from {t}") for t in ("accounts", "users", "assets", "assignments", "signatures")}
 MIG = psql(f"{PFX}-db", "select version_num from alembic_version")
+
+
+def etat_chaine(*env):
+    """(code de sortie, statut) du controle du journal d'audit sur la base de la pile, ou sur celle de `env`."""
+    rc_, o_ = sh(["docker", "exec", *env, f"{PFX}-api", "python", "-m", "app.audit_chaine"])
+    statut = re.search(r'"statut": "(\w+)"', o_)
+    return rc_, statut and statut.group(1)
+
+
+CHAINE = etat_chaine()
+show("journal d'audit source : controle ok", CHAINE == (0, "ok"), CHAINE)
 show("etat de reference releve", all(v is not None for v in COUNTS.values()) and MIG, (COUNTS, MIG))
 
 print("== Sauvegarde vers un dossier ==")
@@ -204,6 +215,8 @@ show("restauration reussie et verifiee", rc == 0 and "Verification reussie" in o
 rest = {t: psql("kikan-dr-db", f"select count(*) from {t}") for t in COUNTS}
 show("memes volumes de donnees que la source", rest == COUNTS, (rest, COUNTS))
 show("meme version de migration", psql("kikan-dr-db", "select version_num from alembic_version") == MIG)
+restauree = etat_chaine("-e", "DATABASE_URL=postgresql+psycopg2://kikan:drpass@kikan-dr-db:5432/kikan")
+show("journal d'audit restaure : controle ok", restauree == (0, "ok"), restauree)
 rc, shaout = sh(["docker", "run", "--rm", "-v", "kikan_dr_archive:/a:ro", "alpine", "sha256sum", f"/a/{KEY}"])
 show("le PDF scelle restaure est identique a l'original (empreinte)", rc == 0 and shaout.split()[0] == SHA, shaout[:100])
 # le fichier restaure appartient a root (0600) : on le relit par un conteneur, pas depuis l'hote
@@ -290,6 +303,10 @@ show("un PDF scelle altere est detecte (empreinte differente)", rc != 0 and "PDF
 sh(["docker", "run", "--rm", "-v", "kikan_dr_archive:/a", "alpine", "rm", "-f", f"/a/{KEY}"])
 rc, out = dr_restore(["verify"], TMP / "backups", TMP / "keys", TMP / "out")
 show("un PDF scelle manquant est detecte", rc != 0 and "PDF manquant" in out, out[-250:])
+psql("kikan-dr-db", "insert into revues_acces (titre, statut, cree_le, rapport_ref, rapport_empreinte) values "
+     "('ZZBK revue', 'cloturee', now(), 'local:2026/2026_01_02_REVUE-ACCES_999.pdf', repeat('0', 64))")
+rc, out = dr_restore(["verify"], TMP / "backups", TMP / "keys", TMP / "out")
+show("un rapport de revue d'acces manquant est detecte", rc != 0 and "PDF manquant (revue " in out, out[-250:])
 rc, out = dr_restore(["restore", f"/backups/{arch.name}", "--identity", "/keys/identity.txt", "--force"], TMP / "backups", TMP / "keys", TMP / "out")
 show("une restauration repare l'instance", rc == 0 and "Verification reussie" in out, out[-150:])
 

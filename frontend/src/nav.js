@@ -38,6 +38,7 @@ export const A_VALIDER = { to: "/a-valider", get label() { return t("cadre.nav.a
 export const SECTIONS = [
   { id: "parc", label: "Parc", items: [
     { to: "/materiel", label: "Matériel", vues: ["/renouvellements", "/previsions"], badge: "retard", alerte: true },
+    { to: "/machines-virtuelles", label: "Machines virtuelles", roles: IT },
     { to: "/besoins", label: "Besoins", badge: "besoins" },
     { to: "/remises", label: "Remises" },
     { to: "/statistiques", label: "Rapports et statistiques", vues: ["/rapports"] },
@@ -109,6 +110,7 @@ export function routeVisible(path, role) {
 const CLES_ENTREES = {
   "/materiel": "cadre.nav.item.materiel",
   "/besoins": "cadre.nav.item.besoins",
+  "/machines-virtuelles": "cadre.nav.item.vm",
   "/remises": "cadre.nav.item.remises",
   "/statistiques": "cadre.nav.item.statistiques",
   "/utilisateurs": "cadre.nav.item.utilisateurs",

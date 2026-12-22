@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.47.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.50.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -96,6 +96,10 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `POST /v1/remises/{remise_id}/non-restitution` | `remises_ecriture` | Constat définitif de non-restitution (informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `GET /v1/applications?actif=&limit=100&offset=0` | `applications_lecture` | Catalogue des applications du périmètre (commun et entités), `id` à envoyer pour un accès (voir [Accès applicatifs](#accès-applicatifs-et-report-déchéance-contrat-1120-lot-0d-5)) |
 | `GET /v1/applications/{application_id}` | `applications_lecture` | Une application du catalogue |
+| `GET /v1/vm?source_id=&disparue=&limit=100&offset=0` | `vm_lecture` | Machines virtuelles (sans la note), jeton à portée globale (voir [Machines virtuelles](#machines-virtuelles-contrat-1490-lot-a1)) |
+| `GET /v1/vm/sources` | `vm_lecture` | Sources et nombres de machines et de disparues |
+| `GET /v1/vm/{vm_id}` | `vm_lecture` | Fiche d'une machine, note comprise |
+| `PUT /v1/vm/{vm_id}` | `vm_ecriture` | Écrit la note seule (`{"note": "..."}` ou `null`) ; jeton outil ; `?dry_run=true` simule |
 | `GET /v1/users/{id_externe}/applications` | `applications_lecture` | Accès applicatifs d'un salarié (accordés, refusés ou retirés ; lecture tracée) |
 | `POST /v1/users/{id_externe}/applications` | `applications_ecriture` | Accorde, modifie ou enregistre comme refusé l'accès à une application (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `DELETE /v1/acces-applicatifs/{acces_id}` | `applications_ecriture` | Retire un accès (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
@@ -639,6 +643,10 @@ Toutes leurs écritures exigent un jeton **assistant** sous confirmation humaine
   - `GET /v1/chartes/{policy_id}/source` (fichier d'origine PDF, Markdown ou DOCX non nettoyé) : réservé au rôle `informatique` via un jeton **assistant** (`403` pour un jeton outil ou le rôle `rh`, qui utilisent `/fichier`) ;
   - `POST /v1/chartes` et `POST /v1/chartes/{policy_id}/archiver` (`chartes_ecriture`, rôle `informatique`, jeton assistant sous confirmation prouvée) : dépôt (PDF, DOCX ou Markdown jusqu'à 10 Mo en base64, normalisé et validé en simulation sans écriture disque ; au plus 3 dépôts en attente simultanés par compte) et archivage ; une charte globale exige la portée globale (`403` en portée limitée), une charte d'entité exige une entité du périmètre (`404` hors périmètre).
 
+### Machines virtuelles (contrat 1.49.0, lot A1)
+
+Les machines virtuelles n'appartiennent à aucune entité : les quatre routes `/v1/vm` exigent un jeton à **portée globale** (`403` sinon), avec `vm_lecture` ou `vm_ecriture`. `PUT /v1/vm/{vm_id}` n'accepte que `note` (2000 caractères au plus, tout autre champ refusé en `422`) ; un jeton assistant n'a aucun accès aux machines virtuelles, ni en lecture ni en écriture. La réponse de `PUT` ne porte que `id`, `note` et `simulation`. La suppression d'une machine disparue ou d'une source se fait à l'écran seulement.
+
 ### Lectures complémentaires (contrat 1.16.0, lot 1d)
 
 Chaque route exige un droit dédié à sélectionner dans *Paramétrage > Intégrations*. Les jetons outil utilisent leurs
@@ -681,7 +689,7 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
 | Route | Droit du jeton | Rôles délégants | Données |
 |---|---|---|---|
 | `GET /v1/audit` | `audit_lecture` | informatique | Journal paginé (`action` = début de l'action, `confirmees`, `limit` de 1 à 1000, `offset`, `tri`, `sens`), portée globale, **lecture incrémentale pour un SIEM** (`apres_seq`, contrat `1.46.1`) : les entrées de rang de chaîne supérieur par rang croissant, chacune avec `chaine_seq` et `chaine_empreinte` (HMAC, non réversible), `dernier_seq` à redonner dans `apres_seq` pour continuer et `a_suite` ; dédoublonner sur `chaine_seq` ; sans filtre `action`, la première entrée rendue doit avoir le rang `apres_seq + 1`, sinon il y a un trou (purge RGPD du journal ou perte), que le collecteur doit signaler ; `tri`, `sens` et `offset` sont refusés avec `apres_seq` (422), `apres_seq` va de 0 à 9223372036854775807 ; la lecture de la page est elle-même tracée (une entrée par appel, lue à l'appel suivant) ; pseudonymes `dem-<id>` des demandeurs masqués en `demandeur` (`actor`, `target` et tri `tri=actor`, contrat `1.33.0`), **lecture toujours tracée** |
-| `GET /v1/audit/integrite` | `audit_lecture` | informatique | Vérification de l'intégrité de la chaîne HMAC-SHA-256 (`ok` / `rupture` / `non_chaine`), compteurs, identifiant technique de première rupture éventuelle et état synthétique de l'export SIEM (sans hôte, port, secret ni donnée personnelle), portée globale, **lecture toujours tracée** (contrat `1.31.0`, signal de vie SIEM etendu contrat `1.47.0` : dernier envoi reussi, curseur, retard, categorie d'erreur et alerte de retard, sans hote, port, chemin ni secret) |
+| `GET /v1/audit/integrite` | `audit_lecture` | informatique | Vérification de l'intégrité de la chaîne HMAC-SHA-256 (`ok` / `rupture` ; `non_chaine` reste au contrat mais n'est plus renvoyé : une chaîne sans origine est une `rupture`), compteurs, identifiant technique de première rupture éventuelle et état synthétique de l'export SIEM (sans hôte, port, secret ni donnée personnelle), portée globale, **lecture toujours tracée** (contrat `1.31.0`, signal de vie SIEM etendu contrat `1.47.0` : dernier envoi reussi, curseur, retard, categorie d'erreur et alerte de retard, sans hote, port, chemin ni secret) |
 | `GET /v1/revues` | `revues_lecture` | informatique, RH, lecture | Revues visibles et compteurs du périmètre |
 | `GET /v1/revues/{revue_id}` | `revues_lecture` | informatique, RH, lecture | Une revue et ses compteurs du périmètre |
 | `POST /v1/revues/{revue_id}/lignes/recherche` | `revues_lecture` | informatique, RH, lecture | Lignes filtrées (`q`, `decision`, `anomalies`, `limit`, `offset` dans le corps), lecture tracée |

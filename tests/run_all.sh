@@ -107,7 +107,7 @@ fi
 unset EXISTING_DB_PW DB_PW
 
 NORMAL_SUITES=(security_check functional_smoke signature_check cle_scellement_check policy_check import_check crud_check parametres_check accounts_check
-               acces_pdf_check catalogue_check xlsx_check besoins_check scope_check search_check integrite_check arrivee_check parcours_depart_check depart_exception_check api_check storage_check verrous_check audit_chaine_check index_check purge_check purge_audit_concurrence_check purge_audit_planifiee_check import_annulation_check
+               acces_pdf_check catalogue_check xlsx_check besoins_check scope_check search_check integrite_check arrivee_check parcours_depart_check depart_exception_check api_check storage_check verrous_check audit_chaine_check audit_chaine_origine_check index_check purge_check purge_audit_concurrence_check purge_audit_planifiee_check import_annulation_check
                revue_check stats_check apropos_check previsions_check branding_check echange_check perimetre_salarie_check perimetre_parc_check notes_materiel_check renouvellements_check audit_pagination_check assets_suppression_lot_check duplication_materiel_check users_suppression_lot_check users_minimisation_check lecture_minimisation_check tickets_check tickets_recherche_check tickets_sql_check attachments_check portail_demandeur_check tickets_securite_check stats_tickets_check api_tickets_check campagne_check tickets_plafond_v1_check mail_expediteur_inconnu_check tickets_suspicion_check correctifs_nature_delais_check ldap_check
                api_couverture_check openapi_v1_check referentiels_check mode_strict_check jetons_duree_check postes_check confirmation_check
                lecture_routes_check
@@ -116,11 +116,11 @@ NORMAL_SUITES=(security_check functional_smoke signature_check cle_scellement_ch
                acces_echeance_v1_check parametrage_v1_check postes_v1_check chartes_apparence_v1_check
                lectures_v1_check tickets_securite_v1_check audit_revues_v1_check rgpd_v1_check
                exploitation_v1_check connecteurs_v1_check
-               exploitation_actions_v1_check depot_verrou_check
+               exploitation_actions_v1_check depot_verrou_check reprise_documents_check
                revues_rgpd_actions_v1_check perf_v1_listes_check revue_lancement_unique_check revue_cloture_concurrence_check anti_flood_check recherche_plafond_check
                comptes_entites_v1_check comptes_jetons_pagination_check
                suppressions_v1_check comptes_reductions_v1_check
-               jetons_hebergement_check verrous_departs_check perf_accueil_compteurs_check perf_accueil_check)
+               vm_check jetons_hebergement_check verrous_departs_check perf_accueil_compteurs_check perf_accueil_check)
 SUMMARY=()
 FAIL_DETAILS=()
 FAILED=0
