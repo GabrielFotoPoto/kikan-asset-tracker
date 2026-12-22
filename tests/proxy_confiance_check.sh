@@ -52,7 +52,7 @@ set -a
 # shellcheck disable=SC1090
 . "$ENVF"
 set +a
-dc() { docker compose --env-file "$ENVF" "$@"; }
+dc() { docker compose --env-file "$ENVF" -f docker-compose.yml -f tests/certfr-hors-ligne.override.yml "$@"; }
 
 ECHECS=0
 show() { if [ "$2" = 1 ]; then echo "PASS $1"; else echo "FAIL $1"; ECHECS=$((ECHECS + 1)); fi; }

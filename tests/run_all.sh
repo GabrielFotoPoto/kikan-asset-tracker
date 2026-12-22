@@ -78,7 +78,9 @@ fi
 echo "KIKAN_UPDATE_CHECK=false" >> "$TESTENV"
 echo "KIKAN_ENV=development" >> "$TESTENV"  # la pile de test tourne en developpement (cle de session generee, /docs expose)
 trap 'rm -f "$TESTENV"; rm -rf "$SECRETS_TEST"' EXIT
-dc() { docker compose --env-file "$TESTENV" "$@"; }
+# Fichiers compose de la pile de test ; une configuration particuliere ajoute sa surcharge derriere (-f tests/...).
+COMPOSE_TEST=(-f docker-compose.yml -f tests/certfr-hors-ligne.override.yml)
+dc() { docker compose --env-file "$TESTENV" "${COMPOSE_TEST[@]}" "$@"; }
 
 # valeur_env <NOM> : valeur dans .env, comme la lit Docker Compose (derniere occurrence, guillemets et fin de ligne Windows retires)
 valeur_env() { grep "^$1=" .env | tail -1 | cut -d= -f2- | tr -d '\r' | sed -E "s/^\"(.*)\"$/\\1/; s/^'(.*)'$/\\1/"; }
@@ -175,7 +177,7 @@ wait_api() {
   return 1
 }
 
-# up_api <fichiers compose -f ...> ; env GLPI_TEST_TOKEN facultatif
+# up_api <surcharges -f ...> ; env GLPI_TEST_TOKEN facultatif
 up_api() {
   dc "$@" up -d --force-recreate api >/dev/null 2>&1 || true
   wait_api
@@ -243,9 +245,9 @@ copier_contrats_v1() {
 # sur une API sans planificateur (tests/planificateur-off.override.yml), remise ensuite en configuration normale.
 SANS_PLANIFICATEUR=(mail_check rapport_alerte_check session_cookie_check)
 suite_sans_planificateur() {
-  up_api -f docker-compose.yml -f tests/planificateur-off.override.yml
+  up_api -f tests/planificateur-off.override.yml
   suite "$1"
-  up_api -f docker-compose.yml
+  up_api
   copier_contrats_v1
 }
 
@@ -259,11 +261,11 @@ wait_api2() {
 }
 
 suite_multi_instances() {
-  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
+  dc -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
   wait_api && wait_api2
   suite multi_instances_check
-  dc -f docker-compose.yml -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
-  up_api -f docker-compose.yml
+  dc -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
+  up_api
   copier_contrats_v1
 }
 
@@ -368,37 +370,37 @@ else
     for s in "${SANS_PLANIFICATEUR[@]}"; do suite_sans_planificateur "$s"; done
 
     echo "== Connecteur GLPI (faux GLPI integre) =="
-    up_api -f docker-compose.yml -f tests/glpi-test.override.yml
+    up_api -f tests/glpi-test.override.yml
     suite glpi_check
     suite connecteurs_actions_v1_check
     suite glpi_verrou_check
 
     echo "== Stockage SharePoint et DocuWare (faux services integres) =="
-    up_api -f docker-compose.yml -f tests/storage-sharepoint.override.yml
+    up_api -f tests/storage-sharepoint.override.yml
     suite documents_check "documents_check (sharepoint)"
-    up_api -f docker-compose.yml -f tests/storage-docuware.override.yml
+    up_api -f tests/storage-docuware.override.yml
     suite documents_check "documents_check (docuware)"
 
     echo "== Connexion Microsoft 365 (faux fournisseur d'identite) =="
-    up_api -f docker-compose.yml -f tests/sso-test.override.yml
+    up_api -f tests/sso-test.override.yml
     suite sso_check
 
     echo "== Mot de passe oublie (adresse publique d'essai) =="
-    up_api -f docker-compose.yml -f tests/reset-test.override.yml
+    up_api -f tests/reset-test.override.yml
     suite reset_check
 
     echo "== Mode production (documentation de l'API masquee) =="
-    up_api -f docker-compose.yml -f tests/production.override.yml
+    up_api -f tests/production.override.yml
     suite openapi_v1_check "openapi_v1_check (production)"
 
     echo "== Deux instances de l'API sur la meme base =="
-    dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
+    dc -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
     wait_api && wait_api2
     suite multi_instances_check
-    dc -f docker-compose.yml -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
+    dc -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
 
     echo "== Retour a la configuration normale =="
-    up_api -f docker-compose.yml
+    up_api
     cleanup_data
   fi
 
