@@ -114,6 +114,10 @@ def operations():
             yield methode.upper(), chemin, op.get("parameters", []), json_["schema"] if json_ else None, "multipart/form-data" in contenu
 
 
+# Aucun champ obligatoire au contrat, mais la route refuse un corps vide avant de chercher l'objet.
+CORPS_MINIMAL = {("PUT", "/v1/tickets/{reference}/correctif"): {"titre": "ZZNUL"}}
+
+
 def url(chemin, params, nom_nul=None, valeur=NUL):
     for p in params:
         if p["in"] == "path":
@@ -156,7 +160,7 @@ def essais(admin):
     for methode, chemin, params, schema, multipart in operations():
         noms = [p["name"] for p in params if p["in"] == "path" and resoudre(p["schema"]).get("type") != "integer"]
         for nom in noms:
-            corps = fichier() if multipart else {"corps": exemple(schema)} if schema else {}
+            corps = fichier() if multipart else {"corps": CORPS_MINIMAL.get((methode, chemin), exemple(schema))} if schema else {}
             avec = appel(methode, url(chemin, params, nom), jeton=jeton, **corps)
             sans = appel(methode, url(chemin, params), jeton=jeton, **corps)
             if methode == "PUT" and nom == "id_externe":
@@ -171,6 +175,10 @@ def essais(admin):
     show("sans jeton -> 401", s == 401, s)
     s, _ = appel("GET", f"/v1/tickets/{NUL}", jeton=pauvre)
     show("jeton sans le droit -> 403", s == 403, s)
+
+    # Liste sans identifiant et sans parametre texte libre : le balayage plus bas ne la vise pas.
+    s, r = appel("GET", "/v1/correctifs/avis?statut=a%00b", jeton=jeton)
+    show("GET /v1/correctifs/avis NUL -> 422", s == 422 and "NUL" in r.decode("utf-8"), (s, r))
 
     # 3. Rejeu et mise a jour d'un ticket existant : 422, rien de modifie.
     corps = {"nature_code": "autre", "titre": "ZZNUL ticket", "entite_code": "ZZNUL"}
