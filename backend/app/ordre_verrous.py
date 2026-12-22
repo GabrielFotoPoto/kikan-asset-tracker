@@ -56,8 +56,12 @@ ligne Confirmation est la premiere et la seule verrouillee.
 
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Les etapes de lecture sans verrou (appartenance,
 perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
+La purge de plusieurs salaries (suppression en lot, purge RGPD, annulation d'un import) prend tous leurs tickets en une fois, par
+identifiant (verrouiller_tickets_salaries), comme les traitements de tickets ; salarie par salarie, les deux ordres se croisent.
+
 Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
-tests/multi_instances_check.py, tests/verrous_departs_check.py et tests/audit_chaine_check.py (concurrence reelle).
+tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py et
+tests/audit_chaine_check.py (concurrence reelle).
 Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session
 `pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge a la fois) ; le verrou
 de chaine `4_100_841` reste pris par lot court, dans l'ordre de l'ecrivain. La veille CERT-FR prend de meme
@@ -70,7 +74,15 @@ from collections.abc import Iterable
 
 from sqlmodel import Session, select
 
-from .models import Account, User
+from .models import Account, Ticket, User
+
+
+def verrouiller_tickets_salaries(session: Session, salaries_ids: Iterable[int]) -> None:
+    """Rang 7, avant de purger plusieurs salaries : tous leurs tickets en une requete ORDER BY id, comme les autres traitements de
+    plusieurs tickets. Pris salarie par salarie, leurs identifiants se croisent. Les salaries doivent deja etre verrouilles (rang 3) :
+    aucun ticket ne peut alors leur etre rattache entre cette requete et la purge."""
+    session.exec(select(Ticket.id).where(Ticket.user_id.in_(list(salaries_ids)), Ticket.anonymise_le.is_(None))
+                 .order_by(Ticket.id).with_for_update()).all()
 
 
 def verrouiller_salaries_et_comptes(session: Session, salaries_ids: Iterable[int], comptes_ids: Iterable[int] = ()) -> None:
