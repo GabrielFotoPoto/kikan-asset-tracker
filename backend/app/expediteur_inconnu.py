@@ -35,6 +35,11 @@ def normaliser_adresse(brut: str) -> str:
     return "".join(c if not c.isascii() and c.lower().isascii() else c.lower() for c in brut.strip())
 
 
+def est_cherchable(adresse: str) -> bool:
+    """Faux pour un caractere NUL ou un demi-code isole : PostgreSQL les refuse, la requete finirait en erreur 500."""
+    return "\x00" not in adresse and not any("\ud800" <= c <= "\udfff" for c in adresse)
+
+
 def est_une_adresse(adresse: str) -> bool:
     local, _, domaine = adresse.partition("@")
     return bool(local and domaine) and "@" not in domaine and not any(c.isspace() or c in _INTERDITS for c in adresse)

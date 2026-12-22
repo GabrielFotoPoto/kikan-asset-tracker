@@ -148,3 +148,29 @@ def test_campagne_inconnue_jamais_fondue_avec_une_campagne_de_salaries(session):
     inconnu = campagnes.empreinte_du_mail(session, adresse_demandeur="b@exemple.test", expediteur_inconnu=True, **args)
     meme = campagnes.empreinte_du_mail(session, adresse_demandeur="c@exemple.test", expediteur_inconnu=True, **args)
     assert connu and inconnu and connu != inconnu and inconnu == meme
+
+
+def test_une_adresse_inconnue_est_limitee_a_5_par_heure_sans_bloquer_les_autres(session):
+    for _ in range(5):
+        anti_flood.reserver_place_expediteur_inconnu(session, ADRESSE, "api:x")
+    session.commit()
+    with pytest.raises(HTTPException) as refus:
+        anti_flood.reserver_place_expediteur_inconnu(session, ADRESSE, "api:x")
+    assert refus.value.status_code == 429
+    anti_flood.reserver_place_expediteur_inconnu(session, "autre@exemple.test", "api:x")
+
+
+@pytest.mark.parametrize("canal", ["email", "api"])
+@pytest.mark.parametrize("adresse", ["a\x00b@exemple.test", "a\ud800@exemple.test"])
+def test_adresse_impossible_a_chercher_refusee_avant_toute_requete(canal, adresse):
+    from app.routers import api_v1
+
+    class SansBase:
+        def exec(self, *_):
+            raise AssertionError("requete SQL envoyee")
+
+    data = SimpleNamespace(demandeur_email=adresse, demandeur_matricule=None, demandeur_id_externe=None, canal=canal)
+    acces = SimpleNamespace(scope=SimpleNamespace(users=lambda stmt: stmt))
+    with pytest.raises(HTTPException) as refus:
+        api_v1._resolve_v1_demandeur(SansBase(), acces, data)
+    assert refus.value.status_code == 422 and "exemple" not in str(refus.value.detail)

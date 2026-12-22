@@ -44,7 +44,7 @@ ADMIN_USER = os.environ["TEST_ADMIN_USER"]
 ADMIN_PASS = os.environ["TEST_ADMIN_PASSWORD"]
 DOMAINE = "exemple.test"
 PLAFOND_GLOBAL = 20
-PLAFOND_EXPEDITEUR = 20
+PLAFOND_EXPEDITEUR = 5
 ok_count = 0
 fail_count = 0
 
@@ -167,6 +167,11 @@ def essais(admin):
     st, x = mail(tok, "zzei-nom", f"Kim ZZEI_Martin <faux@{DOMAINE}>")
     show("nom affiche dans le champ adresse : 422, comme avant", st == 422, (st, x))
 
+    for canal in ("email", "api"):
+        st, x = appel("PUT", f"/v1/tickets/zzei-nul-{canal}", {"nature_code": "autre", "titre": "ZZEI caractere nul", "canal": canal,
+                                                              "demandeur_email": f"a\x00.zzei@{DOMAINE}"}, tok)
+        show(f"caractere NUL dans l'adresse, canal {canal} : 422", st == 422, (st, x))
+
     print("== 3. Droits ==")
     st, _ = mail("kik_inconnu", "zzei-401", f"a.zzei@{DOMAINE}")
     show("jeton inconnu : 401", st == 401, st)
@@ -179,7 +184,10 @@ def essais(admin):
     print("== 4. Plafond par expediteur inconnu ==")
     purger_inconnus()
     codes = [mail(tok, f"zzei-e-{i}", f"meme.zzei@{DOMAINE}")[0] for i in range(PLAFOND_EXPEDITEUR + 2)]
-    show("meme inconnu : 20 puis 429", codes == [200] * PLAFOND_EXPEDITEUR + [429] * 2, codes)
+    show("meme inconnu : 5 puis 429, le 6e refuse", codes == [200] * PLAFOND_EXPEDITEUR + [429] * 2, codes)
+
+    st, x = mail(tok, "zzei-e-autre", f"autre.zzei@{DOMAINE}")
+    show("une autre adresse inconnue passe toujours", st == 200 and x["resultat"] == "cree", (st, x))
 
     print("== 5. Plafond global des inconnus, adresse changeante, salaries epargnes ==")
     purger_inconnus()

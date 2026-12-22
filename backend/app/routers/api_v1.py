@@ -1812,6 +1812,8 @@ def _resolve_v1_demandeur(session: Session, auth: ApiAuth, data: TicketPut) -> U
         raise HTTPException(422, "Indiquez un seul identifiant de demandeur (email, matricule ou id_externe)")
     if data.demandeur_email:
         email = expediteur_inconnu.normaliser_adresse(data.demandeur_email)
+        if not expediteur_inconnu.est_cherchable(email):
+            raise HTTPException(422, "Adresse e-mail invalide")
         matches = session.exec(
             auth.scope.users(
                 select(User).where(func.lower(User.email) == email, User.statut == EmployeeStatus.actif)

@@ -62,6 +62,7 @@ HEURE_SEC = 3600
 CAMPAGNE_FENETRE_SEC = 24 * HEURE_SEC  # une alerte par campagne qualifiee et par categorie : voir regroupement
 COOLDOWN_TICKET_SEC = 600              # un e-mail par ticket, destinataire et categorie toutes les 10 minutes
 REFUS_PAR_EXPEDITEUR = "Trop de tickets créés par e-mail pour cet expéditeur : réessayez plus tard"
+PLAFOND_PAR_ADRESSE_INCONNUE = 5
 PURGE_SEUIL = 2000                     # au-dela, les traces d'audit (en memoire) sont purgees (empreinte bornee)
 PURGE_INTERVALLE_SEC = 60              # au plus un balayage par minute : le verrou ne reste pas tenu a chaque envoi
 PURGE_LOT_COMPTEURS = 500              # lignes supprimees au plus par appel de purger_compteurs_notification
@@ -232,14 +233,13 @@ def purger_compteurs_notification(now: datetime | None = None, *, db_engine=None
 
 
 def reserver_place_expediteur_inconnu(session: Session, adresse: str, acteur: str) -> None:
-    """Plafond par expediteur d'une adresse sans fiche salarie (meme valeur que pour un salarie, heure glissante).
+    """Plafond par expediteur d'une adresse sans fiche salarie (5 par heure glissante, ou celui des salaries s'il est plus
+    bas) : sous le total des inconnus, pour qu'une seule adresse ne l'epuise pas.
 
     Aucune ligne salarie a compter ni a verrouiller : chaque creation reserve une des N places de l'adresse dans
     `echeance_notification`, cle HMAC (jamais l'adresse en clair), dans la transaction de l'appelant : abandonnee, la place
     est rendue. Les places sont prises par rang croissant (pas d'interblocage) et purgees avec les autres echeances."""
-    maximum = reglage("tickets_email")
-    if maximum <= 0:
-        return
+    maximum = min(reglage("tickets_email") or PLAFOND_PAR_ADRESSE_INCONNUE, PLAFOND_PAR_ADRESSE_INCONNUE)
     maintenant = utcnow()
     empreinte = cle_echeance("inconnu", adresse)
     cles = [cle_echeance("inconnu", adresse, rang) for rang in range(maximum)]
