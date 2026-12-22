@@ -67,7 +67,8 @@ et disparaissent avec la pile.
 ## Audit d'accessibilité (axe-core)
 
 ```bash
-bash tests/e2e/run_e2e.sh --accessibilite                          # 135 écrans x 2 thèmes = 270 audits (bloquant sur critical et serious)
+bash tests/e2e/run_e2e.sh --accessibilite                          # tous les écrans, clair et sombre (bloquant sur critical et serious)
+bash tests/e2e/run_e2e.sh --accessibilite --partie=1               # la moitié des écrans (--partie=2 pour le reste)
 KIKAN_A11Y_CAPTURES=1 bash tests/e2e/run_e2e.sh --accessibilite    # avec une capture pleine page par écran et par thème
 KIKAN_A11Y_BLOQUANT=aucun bash tests/e2e/run_e2e.sh --accessibilite -- --grep tickets  # rapport seul sans échec sur violation
 ```
@@ -113,7 +114,11 @@ une fois tous les écrans audités, quel que soit le nombre de workers.
 `moderate`, `minor`, séparés par des virgules, ou `aucun` pour un rapport seul) ; il vaut **`critical,serious` par défaut**
 en local comme dans la CI (`.github/workflows/ci.yml`), afin d'interdire toute régression critique ou grave (#166). L'étape
 échoue aussi si l'audit ne peut pas tourner. Le résumé s'affiche dans la page du job et le dossier est joint en artefact
-(`rapport-accessibilite`, 14 jours ; données fictives uniquement).
+(`rapport-accessibilite-1` et `-2`, 14 jours ; données fictives uniquement).
+
+En CI, l'audit tourne en **deux parties parallèles** (un écran sur deux, avec ses deux thèmes et ses sondes), chacune sur sa
+pile. Le job « Accessibilite (axe-core) » n'est vert que si les deux le sont et si `node verifier_parties.mjs` confirme que,
+réunies, elles jouent chaque test d'un passage complet une fois et une seule.
 
 **Aucun appel extérieur** : axe-core est injecté dans la page et analyse le DOM sur place ; son seul accès réseau possible
 est la relecture des feuilles de style déjà chargées par la page (même origine). Le test le vérifie : il échoue si une
