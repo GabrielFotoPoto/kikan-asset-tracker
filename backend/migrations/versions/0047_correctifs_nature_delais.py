@@ -57,7 +57,7 @@ def upgrade() -> None:
     if existant is not None:
         bind.execute(
             sa.text(
-                "UPDATE ticket_natures SET suivi_correctif = :vrai, signale_securite = :faux "
+                "UPDATE ticket_natures SET suivi_correctif = :vrai, signale_securite = :faux, actif = :vrai "
                 "WHERE code = :code"
             ),
             {"vrai": True, "faux": False, "code": "correctif_securite"},
@@ -92,6 +92,10 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     bind = op.get_bind()
+    bind.execute(
+        sa.text("UPDATE ticket_natures SET actif = :faux WHERE code = :code"),
+        {"faux": False, "code": "correctif_securite"},
+    )
     op.drop_index("ix_ticket_correctifs_actif_echeance", table_name="ticket_correctifs")
     op.drop_table("ticket_correctifs")
     if bind.dialect.name == "postgresql":

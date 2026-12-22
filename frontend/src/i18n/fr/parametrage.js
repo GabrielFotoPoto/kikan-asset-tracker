@@ -503,6 +503,7 @@ export default {
   "parametrage.tickets.champ_seuil": "Seuil de regroupement (tickets, 1 à 50)",
   "parametrage.tickets.aide_seuil": "Sous ce nombre de tickets identiques, chaque mail garde le sien (5 par défaut). À partir du seuil, les mails suivants sont regroupés dans le premier ticket de la campagne.",
   "parametrage.tickets.natures_titre": "Catalogue des natures de tickets",
+  "parametrage.tickets.natures_aide": "Activer le suivi de correctif sur une nature ne s'applique qu'aux nouveaux tickets : les tickets déjà ouverts restent sans échéance.",
   "parametrage.tickets.natures_legende": "Natures de tickets",
   "parametrage.tickets.natures_vide": "Aucune nature.",
   "parametrage.tickets.nouveau_code": "Nouveau code (snake_case)",

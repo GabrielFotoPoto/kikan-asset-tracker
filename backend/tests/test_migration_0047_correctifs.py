@@ -113,14 +113,19 @@ def test_upgrade_downgrade_reupgrade_sur_base_peuplee():
             assert "suivi_correctif" not in _colonnes(c, "ticket_natures")
             assert "ticket_correctifs" not in sa.inspect(c).get_table_names()
             assert c.execute(sa.text("SELECT COUNT(*) FROM tickets")).one()[0] == 1
+            actif_cor = c.execute(sa.text(
+                "SELECT actif FROM ticket_natures WHERE code = 'correctif_securite'"
+            )).one()[0]
+            assert bool(actif_cor) is False
 
     with moteur.begin() as c:
         with Operations.context(MigrationContext.configure(c)):
             migration.upgrade()
             cor = c.execute(sa.text(
-                "SELECT suivi_correctif FROM ticket_natures WHERE code = 'correctif_securite'"
-            )).one()[0]
-            assert bool(cor) is True
+                "SELECT suivi_correctif, actif FROM ticket_natures WHERE code = 'correctif_securite'"
+            )).one()
+            assert bool(cor[0]) is True
+            assert bool(cor[1]) is True
 
 
 def test_upgrade_coche_nature_existante_si_code_deja_present():
@@ -149,3 +154,5 @@ def test_modele_et_migration_alignes():
         "delai_court_jours", "delai_long_jours", "alerte_avant_jours", "echeance_le",
     }
     assert attendues.issubset(cols)
+    index_names = {idx.name for idx in TicketCorrectif.__table__.indexes}
+    assert "ix_ticket_correctifs_actif_echeance" in index_names

@@ -503,6 +503,7 @@ export default {
   "parametrage.tickets.champ_seuil": "Grouping threshold (tickets, 1 to 50)",
   "parametrage.tickets.aide_seuil": "Below this number of identical tickets, each email keeps its own ticket (5 by default). From the threshold onwards, subsequent emails are grouped into the campaign's first ticket.",
   "parametrage.tickets.natures_titre": "Ticket types catalogue",
+  "parametrage.tickets.natures_aide": "Enabling patch tracking on a ticket type only applies to new tickets: already open tickets remain without a deadline.",
   "parametrage.tickets.natures_legende": "Ticket types",
   "parametrage.tickets.natures_vide": "No ticket types.",
   "parametrage.tickets.nouveau_code": "New code (snake_case)",

@@ -27,11 +27,13 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, "/app")
 
+from sqlalchemy import text  # noqa: E402
+from sqlalchemy.exc import IntegrityError  # noqa: E402
 from sqlmodel import Session, func, select  # noqa: E402
 
 from app.auth import hash_password  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import Account, AuditLog, EmployeeStatus, Role, Ticket, TicketComment, TicketCorrectif, TicketNature, User  # noqa: E402
+from app.models import Account, ApiDelegation, ApiToken, AuditLog, Confirmation, EmployeeStatus, ExternalLink, Role, Ticket, TicketComment, TicketCorrectif, TicketNature, User  # noqa: E402
 from app.docname import jour_local  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -48,10 +50,14 @@ def show(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (f" ({detail})" if detail else ""))
 
 
-def call(method, path, payload=None, cookie=None):
+def call(method, path, payload=None, cookie=None, token=None, delegation=None):
     h = {"Content-Type": "application/json", "X-Kikan-Request": "1"}
     if cookie:
         h["Cookie"] = "kikan_session=" + cookie
+    if token:
+        h["Authorization"] = "Bearer " + token
+    if delegation:
+        h["X-Kikan-Delegation"] = delegation
     req = urllib.request.Request(
         B + path,
         data=json.dumps(payload).encode("utf-8") if payload is not None else None,
@@ -89,6 +95,8 @@ created_tickets = []
 created_users = []
 created_accounts = []
 created_natures = []
+created_tokens = []
+created_ext_ids = []
 orig_cfg = None
 
 try:
@@ -247,6 +255,224 @@ try:
          and tk2["correctif"]["alerte_avant_jours"] == 3,
          f"cor2={tk2.get('correctif') if isinstance(tk2, dict) else tk2}")
 
+    # Restaurer les reglages 14/30/4 pour la suite des tests
+    call("PUT", "/parametres/tickets", {
+        "correctif_delai_court_jours": 14,
+        "correctif_delai_long_jours": 30,
+        "correctif_alerte_avant_jours": 4,
+    }, cookie=it_cookie)
+
+    # Point 8 : booleen JSON true refuse en 422 sur /parametres/tickets
+    st_bool, _, _ = call("PUT", "/parametres/tickets", {"correctif_delai_court_jours": True}, cookie=it_cookie)
+    show("Point 8 : booleen true refuse en 422 sur PUT /parametres/tickets", st_bool == 422, f"st={st_bool}")
+
+    # Point 1 : ticket de salarie requalifie en suivi_correctif masque comme "autre" (liste, fiche, filtre)
+    st, tk_dem, _ = call("POST", "/tickets", {
+        "nature_code": "panne_materiel", "titre": "ZZCOR1 Demande salarie",
+    }, cookie=dem_cookie)
+    if st == 201:
+        created_tickets.append(tk_dem["id"])
+        call("PUT", f"/tickets/{tk_dem['id']}", {"nature_code": "correctif_securite"}, cookie=it_cookie)
+        st_f, fiche_dem, _ = call("GET", f"/tickets/{tk_dem['id']}", cookie=dem_cookie)
+        st_l, liste_dem, _ = call("GET", "/tickets", cookie=dem_cookie)
+        st_ign, liste_ign, _ = call("GET", "/tickets?nature=correctif_securite", cookie=dem_cookie)
+        st_aut, liste_aut, _ = call("GET", "/tickets?nature=autre", cookie=dem_cookie)
+        item_l = next((x for x in (liste_dem or {}).get("items", []) if x["id"] == tk_dem["id"]), None)
+        show("Point 1 : fiche et liste portail masquent suivi_correctif en autre",
+             st_f == 200 and fiche_dem.get("nature_code") == "autre" and fiche_dem.get("nature_libelle") == "Autre"
+             and st_l == 200 and item_l is not None and item_l.get("nature_code") == "autre",
+             f"fiche={fiche_dem.get('nature_code')}/{fiche_dem.get('nature_libelle')} liste={item_l}")
+        show("Point 1 : filtre ?nature=correctif_securite ignore et ?nature=autre inclut le ticket",
+             st_ign == 200 and any(x["id"] == tk_dem["id"] for x in (liste_ign or {}).get("items", []))
+             and st_aut == 200 and any(x["id"] == tk_dem["id"] for x in (liste_aut or {}).get("items", [])),
+             f"ign={st_ign} aut={st_aut}")
+
+    # Point 4 : ticket ferme dans les temps se fige a la resolution (pas de depassement apres cloture)
+    st, tk_clos, _ = call("POST", "/tickets", {
+        "nature_code": "correctif_securite", "titre": "ZZCOR1 Ferme a temps", "criticite": "critique",
+    }, cookie=it_cookie)
+    if st == 201:
+        created_tickets.append(tk_clos["id"])
+        ancien_cree = datetime.utcnow() - timedelta(days=60)
+        ancien_ech = jour_local(ancien_cree) + timedelta(days=14)
+        ancien_resolu = ancien_cree + timedelta(days=10)
+        ancien_ferme = ancien_cree + timedelta(days=12)
+        with Session(engine) as s:
+            t_db = s.get(Ticket, tk_clos["id"])
+            t_db.cree_le = ancien_cree
+            t_db.statut = "ferme"
+            t_db.resolu_le = ancien_resolu
+            t_db.ferme_le = ancien_ferme
+            c_db = s.get(TicketCorrectif, tk_clos["id"])
+            c_db.echeance_le = ancien_ech
+            s.add(t_db)
+            s.add(c_db)
+            s.commit()
+        st_cl, fiche_clos, _ = call("GET", f"/tickets/{tk_clos['id']}", cookie=it_cookie)
+        show("Point 4 : ticket ferme dans les temps fige a la resolution (depasse=False, jours_restants=4)",
+             st_cl == 200 and fiche_clos["correctif"]["depasse"] is False and fiche_clos["correctif"]["jours_restants"] == 4,
+             f"cor={fiche_clos.get('correctif') if isinstance(fiche_clos, dict) else fiche_clos}")
+
+    # Point 6 : effacement de l'importance via API
+    st, tk_eff, _ = call("POST", "/tickets", {
+        "nature_code": "correctif_securite", "titre": "ZZCOR1 Effacement",
+    }, cookie=it_cookie)
+    if st == 201:
+        created_tickets.append(tk_eff["id"])
+        call("PUT", f"/tickets/{tk_eff['id']}", {"criticite": "moyenne"}, cookie=it_cookie)
+        aid = dernier_audit_id()
+        st_e, tk_e, _ = call("PUT", f"/tickets/{tk_eff['id']}", {"importance_choisie_effacer": True}, cookie=it_cookie)
+        expected_14 = (jour_local() + timedelta(days=14)).isoformat()
+        with Session(engine) as s:
+            eff_logs = s.exec(select(AuditLog).where(AuditLog.id > aid, AuditLog.action == "ticket_correctif_importance")).all()
+        show("Point 6 : effacement importance remet None, delai court et trace audit",
+             st_e == 200 and tk_e["correctif"]["importance_choisie"] is None
+             and tk_e["correctif"]["echeance_le"] == expected_14 and len(eff_logs) == 1,
+             f"cor={tk_e.get('correctif') if isinstance(tk_e, dict) else tk_e} logs={len(eff_logs)}")
+
+    # Point 6 : contrainte CHECK en base PostgreSQL (signale_securite AND suivi_correctif interdit)
+    check_ok = False
+    with Session(engine) as s:
+        try:
+            s.execute(text(
+                "INSERT INTO ticket_natures (code, libelle, signale_securite, suivi_correctif, actif, ordre) "
+                "VALUES ('zzcor1_pg_check', 'Check PG', true, true, true, 999)"
+            ))
+            s.commit()
+        except IntegrityError:
+            s.rollback()
+            check_ok = True
+    show("Point 6 : contrainte CHECK PostgreSQL refuse signale_securite + suivi_correctif", check_ok)
+
+    # Points 2, 6, 7, 8 : API /v1 (correctifs, reglages, natures, traces)
+    st_tok, tok_res, _ = call("POST", "/integrations/tokens", {
+        "nom": "ZZCOR1 API Outil", "source": "zzcor1_api",
+        "droits": ["tickets_lecture", "tickets_ecriture", "parametrage_lecture"],
+        "portee_globale": True, "entites": [], "jours": 7,
+    }, cookie=it_cookie)
+    assert st_tok in (200, 201), f"creation token outil -> {st_tok} {tok_res}"
+    api_tok = tok_res["jeton"]
+    created_tokens.append(tok_res["id"])
+
+    st_atok, atok_res, _ = call("POST", "/integrations/tokens", {
+        "nom": "ZZCOR1 API Assistant", "source": "zzcor1_asst",
+        "droits": ["parametrage_lecture", "parametrage_ecriture"],
+        "usage": "assistant", "roles_delegants": ["informatique"],
+        "portee_globale": True, "duree_jours": 7, "mode_strict": True,
+    }, cookie=it_cookie)
+    assert st_atok in (200, 201), f"creation token assistant -> {st_atok} {atok_res}"
+    asst_tok = atok_res["jeton"]
+    created_tokens.append(atok_res["id"])
+    st_del, del_res, _ = call("POST", "/delegations", {"token_id": atok_res["id"]}, cookie=it_cookie)
+    assert st_del == 201, f"delegation -> {st_del} {del_res}"
+    asst_deleg = del_res["delegation"]
+
+    def valider_conf(conf_id):
+        sc, carte, _ = call("GET", f"/confirmations/{conf_id}", cookie=it_cookie)
+        assert sc == 200 and carte["statut"] == "en_attente", f"carte {conf_id}: {sc} {carte}"
+        sv, val, _ = call("POST", f"/confirmations/{conf_id}/valider", {"empreinte": carte["empreinte"]}, cookie=it_cookie)
+        assert sv == 200 and val["statut"] == "validee", f"valider {conf_id}: {sv} {val}"
+        return val
+
+    ext_id = "ZZCOR1-V1-001"
+    created_ext_ids.append(ext_id)
+    st_v1c, r_v1c, _ = call("PUT", f"/v1/tickets/{ext_id}", {
+        "nature_code": "correctif_securite", "titre": "ZZCOR1 V1 Ticket", "criticite": "moyenne",
+    }, token=api_tok)
+    if st_v1c == 200 and r_v1c.get("id"):
+        created_tickets.append(r_v1c["id"])
+    ref_v1 = r_v1c.get("reference")
+    st_v1g, t_v1g, _ = call("GET", f"/v1/tickets/{ref_v1}", token=api_tok)
+    ech_init = t_v1g["correctif"]["echeance_le"]
+    show("Point 6 : /v1 creation + lecture correctif (importance None, 14j)",
+         st_v1c == 200 and st_v1g == 200 and t_v1g["correctif"]["importance_choisie"] is None
+         and t_v1g["correctif"]["delai_court_jours"] == 14,
+         f"st={st_v1c}/{st_v1g} cor={t_v1g.get('correctif')}")
+
+    # Point 2 : renvoyer le meme PUT /v1 avec "moyenne" ne repousse pas l'echeance
+    st_rep, r_rep, _ = call("PUT", f"/v1/tickets/{ext_id}", {
+        "nature_code": "correctif_securite", "titre": "ZZCOR1 V1 Ticket", "criticite": "moyenne",
+    }, token=api_tok)
+    _, t_v1g2, _ = call("GET", f"/v1/tickets/{ref_v1}", token=api_tok)
+    show("Point 2 : PUT /v1 meme criticite moyenne ne repousse pas l'echeance",
+         st_rep == 200 and r_rep["resultat"] == "inchange"
+         and t_v1g2["correctif"]["importance_choisie"] is None
+         and t_v1g2["correctif"]["echeance_le"] == ech_init,
+         f"res={r_rep} cor={t_v1g2.get('correctif')}")
+
+    # Point 7 : changement d'importance par /v1 porte auteur dans note interne et dates dans audit
+    aid = dernier_audit_id()
+    st_upd, r_upd, _ = call("PUT", f"/v1/tickets/{ext_id}", {
+        "nature_code": "correctif_securite", "titre": "ZZCOR1 V1 Ticket", "criticite": "faible",
+    }, token=api_tok)
+    _, t_v1g3, _ = call("GET", f"/v1/tickets/{ref_v1}", token=api_tok)
+    with Session(engine) as s:
+        v1_notes = s.exec(select(TicketComment).where(TicketComment.ticket_id == r_v1c["id"], TicketComment.interne == True)).all()  # noqa: E712
+        v1_imp_logs = s.exec(select(AuditLog).where(AuditLog.id > aid, AuditLog.action == "ticket_correctif_importance")).all()
+    expected_30 = (jour_local() + timedelta(days=30)).isoformat()
+    show("Points 6 & 7 : /v1 passage en faible -> +30j, note porte auteur, audit porte dates avant/apres",
+         st_upd == 200 and r_upd["resultat"] == "modifie"
+         and t_v1g3["correctif"]["importance_choisie"] == "faible"
+         and t_v1g3["correctif"]["echeance_le"] == expected_30
+         and any("api:" in n.contenu for n in v1_notes)
+         and any(ech_init in (l.detail or "") and expected_30 in (l.detail or "") for l in v1_imp_logs),
+         f"cor={t_v1g3.get('correctif')} notes={[n.contenu for n in v1_notes]} logs={[l.detail for l in v1_imp_logs]}")
+
+    # Point 2 : PUT /v1 sans criticite n'ecrase pas le choix du technicien
+    st_no_crit, r_no_crit, _ = call("PUT", f"/v1/tickets/{ext_id}", {
+        "nature_code": "correctif_securite", "titre": "ZZCOR1 V1 Ticket",
+    }, token=api_tok)
+    _, t_v1g4, _ = call("GET", f"/v1/tickets/{ref_v1}", token=api_tok)
+    show("Point 2 : PUT /v1 sans criticite n'ecrase pas le choix existant",
+         st_no_crit == 200 and r_no_crit["resultat"] == "inchange"
+         and t_v1g4["correctif"]["importance_choisie"] == "faible",
+         f"res={r_no_crit} cor={t_v1g4.get('correctif')}")
+
+    # Point 6 & 8 : /v1/parametres/tickets bornes croisees, booleen true, audit (jeton assistant + confirmation)
+    st_v1b1, _, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {"correctif_delai_court_jours": True}, token=asst_tok, delegation=asst_deleg)
+    st_v1b2, _, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {"correctif_delai_court_jours": 25, "correctif_delai_long_jours": 20}, token=asst_tok, delegation=asst_deleg)
+    st_v1b3, _, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {"correctif_delai_court_jours": 10, "correctif_alerte_avant_jours": 10}, token=asst_tok, delegation=asst_deleg)
+    show("Points 6 & 8 : /v1/parametres/tickets refuse booleen true et bornes croisees en 422",
+         st_v1b1 == 422 and st_v1b2 == 422 and st_v1b3 == 422,
+         f"b1={st_v1b1} b2={st_v1b2} b3={st_v1b3}")
+
+    aid = dernier_audit_id()
+    st_v1p, r_v1p, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {
+        "correctif_delai_court_jours": 12, "correctif_delai_long_jours": 24, "correctif_alerte_avant_jours": 2,
+    }, token=asst_tok, delegation=asst_deleg)
+    assert st_v1p == 200 and r_v1p.get("confirmation"), f"v1p={st_v1p} {r_v1p}"
+    valider_conf(r_v1p["confirmation"]["id"])
+    with Session(engine) as s:
+        v1_p_logs = s.exec(select(AuditLog).where(AuditLog.id > aid, AuditLog.action == "api_parametres_tickets")).all()
+    show("Point 6 : /v1/parametres/tickets valide audite ancien->nouveau",
+         any("correctif_delai_court_jours=14->12" in (l.detail or "") for l in v1_p_logs),
+         f"st={st_v1p} logs={[l.detail for l in v1_p_logs]}")
+
+    # Points 6, 7, 8 : /v1/tickets/natures non-cumul 422 et audit suivi_correctif avant->apres (via confirmation)
+    st_v1n_bad, _, _ = call("POST", "/v1/tickets/natures?dry_run=true", {
+        "code": "zzcor1_v1_cumul", "libelle": "Cumul V1", "signale_securite": True, "suivi_correctif": True,
+    }, token=asst_tok, delegation=asst_deleg)
+    show("Points 6 & 8 : POST /v1/tickets/natures cumul -> 422 clair", st_v1n_bad == 422, f"st={st_v1n_bad}")
+
+    st_v1nc, r_v1nc, _ = call("POST", "/v1/tickets/natures?dry_run=true", {
+        "code": "zzcor1_v1_nat", "libelle": "Nature V1 test", "signale_securite": False, "suivi_correctif": False,
+    }, token=asst_tok, delegation=asst_deleg)
+    assert st_v1nc in (200, 201) and r_v1nc.get("confirmation"), f"v1nc={st_v1nc} {r_v1nc}"
+    valider_conf(r_v1nc["confirmation"]["id"])
+    with Session(engine) as s:
+        nat_v1 = s.exec(select(TicketNature).where(TicketNature.code == "zzcor1_v1_nat")).first()
+    if nat_v1 is not None:
+        created_natures.append(nat_v1.id)
+        aid = dernier_audit_id()
+        st_v1nm, r_v1nm, _ = call("PUT", f"/v1/tickets/natures/{nat_v1.id}?dry_run=true", {"suivi_correctif": True}, token=asst_tok, delegation=asst_deleg)
+        assert st_v1nm == 200 and r_v1nm.get("confirmation"), f"v1nm={st_v1nm} {r_v1nm}"
+        valider_conf(r_v1nm["confirmation"]["id"])
+        with Session(engine) as s:
+            v1_n_logs = s.exec(select(AuditLog).where(AuditLog.id > aid, AuditLog.action == "api_nature_ticket_modification")).all()
+        show("Points 6 & 7 : PUT /v1/tickets/natures audite suivi_correctif=False->True",
+             any("suivi_correctif=False->True" in (l.detail or "") for l in v1_n_logs),
+             f"st={st_v1nm} logs={[l.detail for l in v1_n_logs]}")
+
 finally:
     if orig_cfg is not None:
         try:
@@ -259,6 +485,9 @@ finally:
         except Exception:
             pass
     with Session(engine) as s:
+        for ext in created_ext_ids:
+            for lk in s.exec(select(ExternalLink).where(ExternalLink.externe_id == ext)).all():
+                s.delete(lk)
         for tid in created_tickets:
             for c in s.exec(select(TicketComment).where(TicketComment.ticket_id == tid)).all():
                 s.delete(c)
@@ -268,6 +497,18 @@ finally:
             t = s.get(Ticket, tid)
             if t:
                 s.delete(t)
+        for nid in created_natures:
+            n = s.get(TicketNature, nid)
+            if n:
+                s.delete(n)
+        for tok_id in created_tokens:
+            for c in s.exec(select(Confirmation).where(Confirmation.token_id == tok_id)).all():
+                s.delete(c)
+            for d in s.exec(select(ApiDelegation).where(ApiDelegation.token_id == tok_id)).all():
+                s.delete(d)
+            tk_obj = s.get(ApiToken, tok_id)
+            if tk_obj:
+                s.delete(tk_obj)
         for aid_acc in created_accounts:
             acc = s.get(Account, aid_acc)
             if acc:

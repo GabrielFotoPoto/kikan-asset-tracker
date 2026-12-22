@@ -563,7 +563,7 @@ function TicketsSettings({ setErr, setMsg }) {
         </div>
       </CarteParametre>
 
-      <CarteParametre titre={t("parametrage.tickets.natures_titre")}>
+      <CarteParametre titre={t("parametrage.tickets.natures_titre")} aide={t("parametrage.tickets.natures_aide")}>
         <Tableau legende={t("parametrage.tickets.natures_legende")} legendeMasquee colonnes={colonnesNatures} lignes={natures} empilable vide={t("parametrage.tickets.natures_vide")} />
         <form className="k-grille-form k-espace-haut" onSubmit={addNature}>
           <Champ libelle={t("parametrage.tickets.nouveau_code")} value={nouvelle.code} onChange={(e) => setNouvelle({ ...nouvelle, code: e.target.value })} placeholder={t("parametrage.tickets.placeholder_code")} required />

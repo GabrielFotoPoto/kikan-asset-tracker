@@ -23,7 +23,7 @@ Toute la logique metier est deleguee a app/tickets.py.
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import and_, exists, func, or_
 from sqlmodel import Session, select
 
@@ -83,6 +83,12 @@ class NatureCreate(BaseModel):
     actif: bool = True
     ordre: int = 100
 
+    @model_validator(mode="after")
+    def _pas_cumul_securite_correctif(self):
+        if self.signale_securite and self.suivi_correctif:
+            raise ValueError("Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif")
+        return self
+
 
 class NatureUpdate(BaseModel):
     libelle: str | None = Field(default=None, min_length=1, max_length=100)
@@ -90,6 +96,12 @@ class NatureUpdate(BaseModel):
     suivi_correctif: bool | None = None
     actif: bool | None = None
     ordre: int | None = None
+
+    @model_validator(mode="after")
+    def _pas_cumul_securite_correctif(self):
+        if self.signale_securite and self.suivi_correctif:
+            raise ValueError("Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif")
+        return self
 
 
 class TicketsParametresUpdate(BaseModel):
@@ -102,6 +114,13 @@ class TicketsParametresUpdate(BaseModel):
     correctif_delai_court_jours: int | None = Field(default=None, ge=svc.CORRECTIF_DELAI_COURT_MIN, le=svc.CORRECTIF_DELAI_COURT_MAX)
     correctif_delai_long_jours: int | None = Field(default=None, ge=svc.CORRECTIF_DELAI_COURT_MIN, le=svc.CORRECTIF_DELAI_LONG_MAX)
     correctif_alerte_avant_jours: int | None = Field(default=None, ge=0, le=svc.CORRECTIF_DELAI_COURT_MAX - 1)
+
+    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
+    @classmethod
+    def _refuser_booleen(cls, v):
+        if isinstance(v, bool):
+            raise ValueError("entier attendu, pas un booléen")
+        return v
 
 
 class SecuriteNiveauUpdate(BaseModel):
@@ -183,7 +202,7 @@ def _serialize_ticket(
         "mtta_sec": svc.calculer_mtta_sec(ticket),
         "mttr_sec": svc.calculer_mttr_sec(ticket),
         "hors_delai": _hors_delai(ticket, delais, now, est_correctif_actif=est_cor),
-        "correctif": svc.serialiser_correctif(cor, now),
+        "correctif": svc.serialiser_correctif(cor, now, ticket=ticket),
         "maj_le": ticket.maj_le.isoformat() if ticket.maj_le else None,
         "maj_publique_le": ticket.maj_publique_le.isoformat() if ticket.maj_publique_le else None,
     }
@@ -211,8 +230,16 @@ def _serialize_ticket_portail(
     *,
     natures_map: dict[str, TicketNature],
 ) -> dict:
-    """Vue salarie : jamais de maj_le interne, jamais de niveau_securite detaille (seul booleen signalement_securite)."""
+    """Vue salarie : jamais de maj_le interne, jamais de niveau_securite detaille (seul booleen signalement_securite),
+    et toute nature en suivi_correctif est masquee comme 'autre'."""
     nat = natures_map.get(ticket.nature_code)
+    if nat is not None and nat.suivi_correctif:
+        autre = natures_map.get("autre")
+        nature_code_out = "autre"
+        nature_libelle_out = autre.libelle if autre else "Autre"
+    else:
+        nature_code_out = ticket.nature_code
+        nature_libelle_out = nat.libelle if nat else ticket.nature_code
     return {
         "id": ticket.id,
         "reference": ticket.reference,
@@ -220,8 +247,8 @@ def _serialize_ticket_portail(
         "materiel_type": ticket.materiel_type,
         "materiel_marque": ticket.materiel_marque,
         "materiel_modele": ticket.materiel_modele,
-        "nature_code": ticket.nature_code,
-        "nature_libelle": nat.libelle if nat else ticket.nature_code,
+        "nature_code": nature_code_out,
+        "nature_libelle": nature_libelle_out,
         "criticite": ticket.criticite,
         "statut": ticket.statut,
         "titre": ticket.titre,
@@ -444,7 +471,19 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
     if f.statut:
         filtres.append(Ticket.statut == f.statut)
     if f.nature:
-        filtres.append(Ticket.nature_code == f.nature)
+        if account.role == Role.demandeur:
+            nat_filtre = session.exec(select(TicketNature).where(TicketNature.code == f.nature)).first()
+            if nat_filtre is not None and nat_filtre.suivi_correctif:
+                pass  # filtre ignore cote portail salarie
+            elif f.nature == "autre":
+                codes_cor = session.exec(
+                    select(TicketNature.code).where(TicketNature.suivi_correctif == True)  # noqa: E712
+                ).all()
+                filtres.append(Ticket.nature_code.in_(["autre", *codes_cor]))
+            else:
+                filtres.append(Ticket.nature_code == f.nature)
+        else:
+            filtres.append(Ticket.nature_code == f.nature)
     if f.criticite:
         filtres.append(Ticket.criticite == f.criticite)
     ordre = (Ticket.cree_le.desc(), Ticket.id.desc())

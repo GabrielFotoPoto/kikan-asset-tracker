@@ -1165,9 +1165,18 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
     if genre == "parametres_tickets":
         diffs = resultat.get("diffs") or f"cloture_auto={resultat.get('cloture_auto_jours')}j"
         return ("api_parametres_tickets", "parametres/tickets", f"{diffs} ; {base}")
-    if genre in ("nature_creation", "nature_modification"):
+    if genre == "nature_creation":
         return (regles.action_clic(genre), f"natures_ticket/{conf.reference}",
-                f"{contenu_avant.get('code', '')} ; {base}")
+                f"{contenu_avant.get('code', '')} suivi_correctif={bool(resultat.get('suivi_correctif'))} ; {base}")
+    if genre == "nature_modification":
+        avant_cor = resultat.get("suivi_correctif_precedent", contenu_avant.get("suivi_correctif_precedent"))
+        apres_cor = resultat.get("suivi_correctif")
+        detail_cor = (
+            f" suivi_correctif={avant_cor}->{apres_cor}"
+            if avant_cor is not None and apres_cor is not None and avant_cor != apres_cor else ""
+        )
+        return (regles.action_clic(genre), f"natures_ticket/{conf.reference}",
+                f"{contenu_avant.get('code', '')}{detail_cor} ; {base}")
     if genre == "categorie_gammes":
         return (regles.action_clic(genre), f"categories-besoin/{conf.reference}",
                 f"{len(resultat.get('gammes') or [])} gamme(s) ; {base}")

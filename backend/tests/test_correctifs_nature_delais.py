@@ -248,3 +248,154 @@ def test_criteres_23_et_24_depassement_et_sortie_hors_delai_heures(session_db, m
     assert ser["jours_restants"] == -3
     assert ser["echeance_le"] == "2027-01-01"
     assert ser["alerte_le"] == "2026-12-28"
+
+
+def test_point_1_portail_masque_nature_suivi_correctif_comme_autre(session_db):
+    from app.routers.tickets import _serialize_ticket_portail
+    s, acc, _ = session_db
+    s.add(TicketNature(code="autre", libelle="Autre", signale_securite=False, suivi_correctif=False, actif=True, ordre=99))
+    s.commit()
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Requalifie")
+    natures_map = {n.code: n for n in s.exec(select(TicketNature)).all()}
+    vue = _serialize_ticket_portail(t, natures_map=natures_map)
+    assert vue["nature_code"] == "autre"
+    assert vue["nature_libelle"] == "Autre"
+
+
+def test_point_3_nature_decochee_meme_nature_renvoyee_garde_suivi(session_db):
+    s, acc, _ = session_db
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Deja suivi")
+    nat = s.exec(select(TicketNature).where(TicketNature.code == "correctif_securite")).one()
+    svc.modifier_nature(s, acc.username, nat.id, suivi_correctif=False)
+    # Renvoyer la meme nature ne doit pas desactiver le suivi
+    svc.modifier_ticket(s, acc, t.id, nature_code="correctif_securite")
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor is not None and cor.actif is True
+
+
+def test_regle_critique_hors_suivi_recalcule_au_retour(session_db, monkeypatch):
+    s, acc, _ = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Aller retour critique")
+    svc.modifier_ticket(s, acc, t.id, criticite="moyenne")
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor.echeance_le == date(2027, 1, 17)
+
+    # Sort du suivi puis passe critique hors suivi
+    svc.modifier_ticket(s, acc, t.id, nature_code="incident_logiciel")
+    svc.modifier_ticket(s, acc, t.id, criticite="critique")
+    # Revient dans le suivi : recalcule avec la criticite critique -> 14j
+    svc.modifier_ticket(s, acc, t.id, nature_code="correctif_securite")
+    s.refresh(cor)
+    assert cor.actif is True
+    assert cor.importance_choisie == "critique"
+    assert cor.echeance_le == date(2027, 1, 1)
+
+
+def test_regle_faible_a_la_creation_et_en_modification_delai_long(session_db, monkeypatch):
+    s, acc, _ = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Faible crea", criticite="faible")
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor.importance_choisie == "faible"
+    assert cor.echeance_le == date(2027, 1, 17)
+
+    t2 = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Faible modif")
+    svc.modifier_ticket(s, acc, t2.id, criticite="faible")
+    cor2 = s.get(TicketCorrectif, t2.id)
+    assert cor2.importance_choisie == "faible"
+    assert cor2.echeance_le == date(2027, 1, 17)
+
+
+def test_point_4_ticket_resolu_ou_ferme_fige_etat_a_la_resolution(session_db, monkeypatch):
+    s, acc, _ = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Ferme a temps")
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor.echeance_le == date(2027, 1, 1)
+
+    t.statut = "ferme"
+    t.resolu_le = datetime(2026, 12, 28, 15, 0, 0)
+    t.ferme_le = datetime(2027, 1, 4, 15, 0, 0)
+    # 46 jours apres l'echeance : reste fige a resolu_le (4 jours restants, non depasse)
+    ser = svc.serialiser_correctif(cor, now=datetime(2027, 2, 16, 12, 0, 0), ticket=t)
+    assert ser["depasse"] is False
+    assert ser["jours_restants"] == 4
+
+
+def test_point_6_fuseau_horaire_paris_minuit(session_db, monkeypatch):
+    s, acc, _ = session_db
+    # 23h30 UTC le 18/12 en hiver (CET = UTC+1) -> 19/12 00h30 heure locale Paris
+    monkeypatch.setattr(svc, "utcnow", lambda: datetime(2026, 12, 18, 23, 30, 0))
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Fuseau")
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor.echeance_le == date(2027, 1, 2)
+
+
+def test_point_6_effacement_importance_et_audit_nature(session_db, monkeypatch):
+    s, acc, audits = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Effacement")
+    svc.modifier_ticket(s, acc, t.id, criticite="moyenne")
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor.echeance_le == date(2027, 1, 17)
+
+    svc.modifier_ticket(s, acc, t.id, importance_choisie_effacer=True)
+    s.refresh(cor)
+    assert cor.importance_choisie is None
+    assert cor.echeance_le == date(2027, 1, 1)
+    assert any(
+        a["action"] == "ticket_correctif_importance"
+        and "moyenne->non_renseignee" in (a["detail"] or "")
+        and "2027-01-17->2027-01-01" in (a["detail"] or "")
+        for a in audits
+    )
+
+    nat = s.exec(select(TicketNature).where(TicketNature.code == "panne_materiel")).one()
+    svc.modifier_nature(s, acc.username, nat.id, suivi_correctif=True)
+    svc.modifier_nature(s, acc.username, nat.id, suivi_correctif=False)
+    assert any(a["action"] == "ticket_nature_maj" and "suivi_correctif=False->True" in (a["detail"] or "") for a in audits)
+    assert any(a["action"] == "ticket_nature_maj" and "suivi_correctif=True->False" in (a["detail"] or "") for a in audits)
+
+
+def test_point_7_note_interne_porte_auteur_api_v1(session_db, monkeypatch):
+    s, _, _ = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+    t = svc.creer_ticket(s, None, nature_code="correctif_securite", titre="Via API", actor_name="api:bot-secu")
+    svc.modifier_ticket(s, None, t.id, criticite="moyenne", actor_name="api:bot-secu")
+    notes = s.exec(select(TicketComment).where(TicketComment.ticket_id == t.id, TicketComment.interne == True)).all()  # noqa: E712
+    assert len(notes) == 1
+    assert "api:bot-secu" in notes[0].contenu
+
+
+def test_point_8_refus_booleen_json_dans_schemas_parametres():
+    from pydantic import ValidationError
+    from app.routers.tickets import TicketsParametresUpdate
+    from app.routers.api_v1 import ParametresTicketsIn
+
+    for cls in (TicketsParametresUpdate, ParametresTicketsIn):
+        for champ in ("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours"):
+            with pytest.raises(ValidationError):
+                cls.model_validate({champ: True})
+
+
+def test_point_7_audit_clic_nature_modification_suivi_correctif():
+    from types import SimpleNamespace
+    from app.confirmations import _audit_clic
+
+    conf = SimpleNamespace(id="8f2c1234", reference="7", resultat="modifie", operation="nature_modification.modifier", delegation_id=3)
+    action, cible, detail = _audit_clic(
+        "nature_modification",
+        conf,
+        {"code": "panne_materiel", "suivi_correctif_precedent": False},
+        {"suivi_correctif": True, "suivi_correctif_precedent": False},
+        "abc123",
+    )
+    assert action == "api_nature_ticket_modification"
+    assert cible == "natures_ticket/7"
+    assert "suivi_correctif=False->True" in detail

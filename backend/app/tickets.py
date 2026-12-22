@@ -29,6 +29,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
+from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
@@ -42,10 +43,12 @@ from .docname import heure_locale, jour_local
 from .i18n import tr, trn
 from .langue import LANGUE_DEFAUT, langue_instance
 from .models import (
-    Account, Asset, Assignment, Role, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketSecurityDetail, User, utcnow,
+    Account, Asset, Assignment, Role, Setting, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketSecurityDetail, User, utcnow,
 )
 
 log = logging.getLogger("kikan.tickets")
+
+VERROU_PARAMETRES_TICKETS = 4100731
 
 STATUTS = ("nouveau", "en_cours", "en_attente", "resolu", "ferme", "annule")
 STATUTS_FINAUX = ("ferme", "annule")
@@ -271,11 +274,21 @@ def calculer_echeance_correctif(
     return jour_local(cree_le) + timedelta(days=delai)
 
 
-def serialiser_correctif(cor: TicketCorrectif | None, now: datetime | None = None) -> dict | None:
-    """Representation API du suivi de correctif ; None si absent ou inactif (sorti du suivi)."""
+def serialiser_correctif(
+    cor: TicketCorrectif | None,
+    now: datetime | None = None,
+    *,
+    ticket: Ticket | None = None,
+) -> dict | None:
+    """Representation API du suivi de correctif ; None si absent ou inactif (sorti du suivi).
+    Sur un ticket resolu, ferme ou annule, l'etat se fige a la date de resolution/cloture."""
     if cor is None or not cor.actif:
         return None
-    aujourd_hui = jour_local(now)
+    if ticket is not None and ticket.statut in ("resolu", "ferme", "annule"):
+        ref_dt = ticket.resolu_le or ticket.ferme_le or ticket.maj_le or now
+    else:
+        ref_dt = now
+    aujourd_hui = jour_local(ref_dt)
     jours_restants = (cor.echeance_le - aujourd_hui).days
     alerte_le = (
         (cor.echeance_le - timedelta(days=cor.alerte_avant_jours)).isoformat()
@@ -343,6 +356,24 @@ def sauver_parametres(
         raise HTTPException(422, f"Taille max PJ hors bornes ({att_svc.TAILLE_MAX_MIN_MIO} à {att_svc.TAILLE_MAX_MAX_MIO} Mio)")
     if pj_plafond_global_mio is not None and not (att_svc.PLAFOND_GLOBAL_MIN_MIO <= pj_plafond_global_mio <= att_svc.PLAFOND_GLOBAL_MAX_MIO):
         raise HTTPException(422, f"Plafond global PJ hors bornes ({att_svc.PLAFOND_GLOBAL_MIN_MIO} à {att_svc.PLAFOND_GLOBAL_MAX_MIO} Mio)")
+
+    if session.get_bind().dialect.name == "postgresql":
+        cles = sorted([
+            CLOTURE_AUTO_KEY,
+            *(f"tickets_delai_{c}_h" for c in CRITICITES),
+            att_svc.TAILLE_MAX_KEY,
+            att_svc.PLAFOND_GLOBAL_KEY,
+            campagnes.FENETRE_KEY,
+            campagnes.SEUIL_KEY,
+            CORRECTIF_DELAI_COURT_KEY,
+            CORRECTIF_DELAI_LONG_KEY,
+            CORRECTIF_ALERTE_AVANT_KEY,
+        ])
+        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_PARAMETRES_TICKETS})
+        session.exec(
+            select(Setting).where(Setting.key.in_(cles)).order_by(Setting.key)
+            .with_for_update().execution_options(populate_existing=True)
+        ).all()
 
     maj_correctifs = any(v is not None for v in (correctif_delai_court_jours, correctif_delai_long_jours, correctif_alerte_avant_jours))
     if maj_correctifs:
@@ -434,7 +465,10 @@ def modifier_nature(
     libelle: str | None = None, signale_securite: bool | None = None,
     suivi_correctif: bool | None = None, actif: bool | None = None, ordre: int | None = None,
 ) -> TicketNature:
-    nature = session.get(TicketNature, nature_id)
+    nature = session.exec(
+        select(TicketNature).where(TicketNature.id == nature_id).with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
     if not nature:
         raise HTTPException(404, "Nature introuvable")
     nouv_sec = nature.signale_securite if signale_securite is None else bool(signale_securite)
@@ -639,14 +673,15 @@ def creer_ticket(
         court = correctif_delai_court_jours(session)
         long_j = correctif_delai_long_jours(session)
         alerte = correctif_alerte_avant_jours(session)
+        imp_init = "faible" if criticite == "faible" else None
         session.add(TicketCorrectif(
             ticket_id=ticket.id,
             actif=True,
-            importance_choisie=None,
+            importance_choisie=imp_init,
             delai_court_jours=court,
             delai_long_jours=long_j,
             alerte_avant_jours=alerte,
-            echeance_le=calculer_echeance_correctif(ticket.cree_le, None, court, long_j),
+            echeance_le=calculer_echeance_correctif(ticket.cree_le, imp_init, court, long_j),
         ))
     if commit:
         session.commit()
@@ -694,6 +729,7 @@ def modifier_ticket(
         nature = session.exec(select(TicketNature).where(TicketNature.code == nature_code)).first()
         if not nature or (not nature.actif and nature.code != ticket.nature_code):
             raise HTTPException(422, "Nature de ticket inconnue ou inactive")
+        nature_change = nature.code != ticket.nature_code
         ticket.nature_code = nature.code
         if nature.signale_securite and ticket.niveau_securite == "aucun":
             ticket.niveau_securite = "signale"
@@ -702,27 +738,39 @@ def modifier_ticket(
                 session.add(TicketSecurityDetail(
                     ticket_id=ticket.id, signale_le=now, signale_par="informatique",
                 ))
-        if nature.suivi_correctif:
-            if cor is None:
-                court = correctif_delai_court_jours(session)
-                long_j = correctif_delai_long_jours(session)
-                alerte = correctif_alerte_avant_jours(session)
-                cor = TicketCorrectif(
-                    ticket_id=ticket.id,
-                    actif=True,
-                    importance_choisie=None,
-                    delai_court_jours=court,
-                    delai_long_jours=long_j,
-                    alerte_avant_jours=alerte,
-                    echeance_le=calculer_echeance_correctif(ticket.cree_le, None, court, long_j),
-                )
+        if nature_change:
+            if nature.suivi_correctif:
+                if cor is None:
+                    court = correctif_delai_court_jours(session)
+                    long_j = correctif_delai_long_jours(session)
+                    alerte = correctif_alerte_avant_jours(session)
+                    imp_init = "faible" if ticket.criticite == "faible" else None
+                    cor = TicketCorrectif(
+                        ticket_id=ticket.id,
+                        actif=True,
+                        importance_choisie=imp_init,
+                        delai_court_jours=court,
+                        delai_long_jours=long_j,
+                        alerte_avant_jours=alerte,
+                        echeance_le=calculer_echeance_correctif(ticket.cree_le, imp_init, court, long_j),
+                    )
+                    session.add(cor)
+                elif not cor.actif:
+                    cor.actif = True
+                    if criticite is None and not importance_choisie_effacer:
+                        doit_recalculer = (
+                            (cor.importance_choisie is not None and cor.importance_choisie != ticket.criticite)
+                            or (cor.importance_choisie is None and ticket.criticite != "moyenne")
+                        )
+                        if doit_recalculer:
+                            cor.importance_choisie = ticket.criticite
+                            cor.echeance_le = calculer_echeance_correctif(
+                                ticket.cree_le, cor.importance_choisie, cor.delai_court_jours, cor.delai_long_jours,
+                            )
+                    session.add(cor)
+            elif cor is not None and cor.actif:
+                cor.actif = False
                 session.add(cor)
-            elif not cor.actif:
-                cor.actif = True
-                session.add(cor)
-        elif cor is not None and cor.actif:
-            cor.actif = False
-            session.add(cor)
 
     if criticite is not None:
         if criticite not in CRITICITES:
@@ -741,12 +789,13 @@ def modifier_ticket(
             session.add(cor)
             lib_avant = _LIBELLES_IMPORTANCE.get(ancienne_imp, str(ancienne_imp))
             lib_apres = _LIBELLES_IMPORTANCE.get(nouvelle_imp, str(nouvelle_imp))
+            prefixe_auteur = f" par {actor_name}" if (actor_account is None and actor_name) else ""
             session.add(TicketComment(
                 ticket_id=ticket.id,
                 auteur_account_id=actor_account.id if actor_account is not None else None,
                 interne=True,
                 contenu=(
-                    f"Importance modifiée ({lib_avant} -> {lib_apres}) : "
+                    f"Importance modifiée{prefixe_auteur} ({lib_avant} -> {lib_apres}) : "
                     f"échéance recalculée du {ancienne_ech.strftime('%d/%m/%Y')} "
                     f"au {cor.echeance_le.strftime('%d/%m/%Y')}."
                 ),

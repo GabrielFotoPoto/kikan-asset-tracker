@@ -25,7 +25,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
@@ -1801,7 +1801,7 @@ def _ticket_v1_dict(
         "texte_masque": sensible,
         "titre": None if sensible else ticket.titre,
         "description": None if sensible else ticket.description,
-        "correctif": tickets_svc.serialiser_correctif(correctif),
+        "correctif": tickets_svc.serialiser_correctif(correctif, ticket=ticket),
         "cree_le": ticket.cree_le,
         "resolu_le": ticket.resolu_le,
         "ferme_le": ticket.ferme_le,
@@ -2057,10 +2057,7 @@ def put_ticket_v1(
         asset_changed = asset_fourni and ((asset_upd.id if asset_upd else None) != ticket.asset_id)
         cor_existant = session.get(TicketCorrectif, ticket.id)
         crit_fournie = "criticite" in data.model_fields_set
-        crit_changed = (data.criticite != ticket.criticite) or (
-            crit_fournie and cor_existant is not None and cor_existant.actif
-            and cor_existant.importance_choisie != data.criticite
-        )
+        crit_changed = crit_fournie and (data.criticite != ticket.criticite)
         changed = (data.nature_code != ticket.nature_code) or crit_changed or asset_changed
         if not changed:
             return {
@@ -2070,6 +2067,9 @@ def put_ticket_v1(
             }
         niveau_avant = ticket.niveau_securite
         suspicion_avant = ticket.suspicion_securite
+        cor_actif_avant = bool(cor_existant and cor_existant.actif)
+        imp_avant = cor_existant.importance_choisie if cor_actif_avant else None
+        ech_avant = cor_existant.echeance_le if cor_actif_avant else None
         hors_aff_upd = False
         if asset_changed and asset_upd is not None and ticket.user_id is not None:
             from ..detentions import detenteur_actuel_actif
@@ -2091,6 +2091,20 @@ def put_ticket_v1(
             session.commit()
             session.refresh(ticket)
             audit(auth.actor, "ticket_maj", target=ticket.reference, detail=f"id_externe={ext_id}")
+            cor_apres = session.get(TicketCorrectif, ticket.id)
+            if (
+                cor_actif_avant and cor_apres is not None and cor_apres.actif
+                and (cor_apres.importance_choisie != imp_avant or cor_apres.echeance_le != ech_avant)
+            ):
+                audit(
+                    auth.actor,
+                    "ticket_correctif_importance",
+                    target=ticket.reference,
+                    detail=(
+                        f"{imp_avant or 'non_renseignee'}->{cor_apres.importance_choisie or 'non_renseignee'} "
+                        f"echeance={ech_avant.isoformat()}->{cor_apres.echeance_le.isoformat()}"
+                    ),
+                )
             if suspicion_avant != ticket.suspicion_securite:
                 tickets_svc.auditer_suspicion_effacee(auth.actor, ticket.reference, suspicion_avant, ticket.suspicion_securite)
             if hors_aff_upd and ticket.asset_id is not None and ticket.user_id is not None:
@@ -2400,6 +2414,12 @@ class NatureCreationIn(BaseModel):
     actif: bool = True
     ordre: int = Field(default=100, ge=0, le=9999)
 
+    @model_validator(mode="after")
+    def _pas_cumul_securite_correctif(self):
+        if self.signale_securite and self.suivi_correctif:
+            raise ValueError("Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif")
+        return self
+
 
 class NatureModificationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -2408,6 +2428,12 @@ class NatureModificationIn(BaseModel):
     suivi_correctif: bool | None = None
     actif: bool | None = None
     ordre: int | None = Field(default=None, ge=0, le=9999)
+
+    @model_validator(mode="after")
+    def _pas_cumul_securite_correctif(self):
+        if self.signale_securite and self.suivi_correctif:
+            raise ValueError("Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif")
+        return self
 
 
 class NatureEcriteOut(BaseModel):
@@ -2439,6 +2465,13 @@ class ParametresTicketsIn(BaseModel):
     correctif_alerte_avant_jours: int | None = Field(
         default=None, ge=0, le=tickets_svc.CORRECTIF_DELAI_COURT_MAX - 1,
     )
+
+    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
+    @classmethod
+    def _refuser_booleen(cls, v):
+        if isinstance(v, bool):
+            raise ValueError("entier attendu, pas un booléen")
+        return v
 
 
 class ParametresTicketsOut(BaseModel):
@@ -2695,7 +2728,7 @@ def creer_nature_ticket_v1(request: Request, data: NatureCreationIn, dry_run: bo
     resultat = _appliquer(session, lambda: parametrage_api.creer_nature_ticket(session, auth.scope, item, profil=profil), dry_run)
     audit(auth.actor, "api_nature_ticket_creation_simulation" if dry_run else "api_nature_ticket_creation",
           target=None if dry_run else f"natures_ticket/{resultat['id']}", ip=client_ip(request),
-          detail=f"{resultat['code']}" + _pour(auth))
+          detail=f"{resultat['code']} suivi_correctif={resultat['suivi_correctif']}" + _pour(auth))
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],
                "code": resultat["code"], "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
                "suivi_correctif": resultat["suivi_correctif"], "actif": resultat["actif"], "ordre": resultat["ordre"]}
@@ -2721,14 +2754,19 @@ def modifier_nature_ticket_v1(request: Request, data: NatureModificationIn,
     profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
     resultat = _appliquer(session, lambda: parametrage_api.modifier_nature_ticket(
         session, auth.scope, nature_id, item, profil=profil), dry_run)
+    suivi_avant = resultat.get("suivi_correctif_precedent")
+    suivi_apres = resultat["suivi_correctif"]
+    detail_suivi = f" suivi_correctif={suivi_avant}->{suivi_apres}" if suivi_avant is not None and suivi_avant != suivi_apres else ""
     audit(auth.actor, "api_nature_ticket_modification_simulation" if dry_run else "api_nature_ticket_modification",
-          target=f"natures_ticket/{nature_id}", ip=client_ip(request), detail=f"{resultat['code']}" + _pour(auth))
+          target=f"natures_ticket/{nature_id}", ip=client_ip(request),
+          detail=f"{resultat['code']}{detail_suivi}" + _pour(auth))
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": nature_id, "code": resultat["code"],
                "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
                "suivi_correctif": resultat["suivi_correctif"], "actif": resultat["actif"], "ordre": resultat["ordre"]}
     if auth.assistant:
         contenu = {"nature_id": nature_id, "code": resultat["code"], "libelle_precedent": resultat["libelle_precedent"],
                    "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
+                   "suivi_correctif_precedent": suivi_avant,
                    "suivi_correctif": resultat["suivi_correctif"], "actif": resultat["actif"], "ordre": resultat["ordre"]}
         reponse["confirmation"] = _proposer(session, auth, "nature_modification", contenu, resultats.MODIFIE, nature_id,
                                             resultat["etat"])

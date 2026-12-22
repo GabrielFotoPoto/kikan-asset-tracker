@@ -38,7 +38,7 @@ from .parametrage_regles import (LISTE_INCONNUE, nettoyer_gammes, nettoyer_nom, 
 from .rules import count
 
 _INCHANGE = object()
-_VERROU_PARAMETRES_TICKETS = 4100731
+_VERROU_PARAMETRES_TICKETS = tickets_svc.VERROU_PARAMETRES_TICKETS
 
 _MODELES_LISTES = {
     "types": (AssetType, "actif(s)"),
@@ -397,7 +397,8 @@ def modifier_nature_ticket(session: Session, nature_id: int, libelle: str | None
     session.add(n)
     session.flush()
     return {"id": n.id, "code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite,
-            "suivi_correctif": n.suivi_correctif, "actif": n.actif, "ordre": n.ordre,
+            "suivi_correctif": n.suivi_correctif, "suivi_correctif_precedent": situation["suivi_correctif"],
+            "actif": n.actif, "ordre": n.ordre,
             "libelle_precedent": situation["libelle"], "situation": situation}
 
 
@@ -439,6 +440,13 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         v is not None for v in (correctif_delai_court_jours, correctif_delai_long_jours, correctif_alerte_avant_jours)
     )
     if maj_correctifs:
+        for nom, val in (
+            ("correctif_delai_court_jours", correctif_delai_court_jours),
+            ("correctif_delai_long_jours", correctif_delai_long_jours),
+            ("correctif_alerte_avant_jours", correctif_alerte_avant_jours),
+        ):
+            if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
+                raise Refus(422, f"{nom} doit être un entier")
         eff_court = (
             correctif_delai_court_jours
             if correctif_delai_court_jours is not None

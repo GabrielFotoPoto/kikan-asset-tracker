@@ -688,7 +688,10 @@ class AuditAncre(SQLModel, table=True):
 
 class TicketNature(SQLModel, table=True):
     __tablename__ = "ticket_natures"
-    __table_args__ = (UniqueConstraint("code"),)
+    __table_args__ = (
+        UniqueConstraint("code"),
+        CheckConstraint("NOT (signale_securite AND suivi_correctif)", name="ck_ticket_natures_pas_cumul_securite_correctif"),
+    )
     id: Optional[int] = Field(default=None, primary_key=True)
     code: str = Field(index=True, unique=True, max_length=40)
     libelle: str = Field(max_length=100)
@@ -813,6 +816,9 @@ class TicketComment(SQLModel, table=True):
 class TicketCorrectif(SQLModel, table=True):
     """Suivi d'echeance d'un ticket de correctif de securite (1-1 avec tickets, reserve au role informatique)."""
     __tablename__ = "ticket_correctifs"
+    __table_args__ = (
+        Index("ix_ticket_correctifs_actif_echeance", "actif", "echeance_le"),
+    )
     ticket_id: int = Field(sa_column=Column(Integer, ForeignKey("tickets.id", ondelete="CASCADE"), primary_key=True))
     actif: bool = Field(default=True, sa_column=Column(Boolean, nullable=False, server_default=text("true")))
     importance_choisie: Optional[str] = Field(default=None, max_length=16)

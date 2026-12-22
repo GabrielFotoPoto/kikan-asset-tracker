@@ -129,6 +129,7 @@ def modifier_nature_ticket(session: Session, scope: Scope, nature_id: int, item:
                                      profil=profil, portee_globale=_globale(scope))
     return {"resultat": MODIFIE, "id": res["id"], "code": res["code"], "libelle": res["libelle"],
             "signale_securite": res["signale_securite"], "suivi_correctif": res["suivi_correctif"],
+            "suivi_correctif_precedent": res["suivi_correctif_precedent"],
             "actif": res["actif"], "ordre": res["ordre"],
             "libelle_precedent": res["libelle_precedent"], "etat": empreinte_etat(res["situation"])}
 
