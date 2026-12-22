@@ -1417,10 +1417,11 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
     """
     if ticket.anonymise_le is not None:
         return False
-    from . import attachments as att_svc, integration as integ_svc, purge as purge_svc
+    from . import attachments as att_svc, confirmations, integration as integ_svc, purge as purge_svc
 
     echeance = jour_local(now) + timedelta(days=purge_svc.delai_grace(session))
     now = now or utcnow()
+    confirmations.annuler_pour_ticket(session, ticket.reference)
     att_svc.planifier_purge_attachments(session, "ticket", ticket.id, echeance)
     integ_svc.retirer_liens(session, "ticket", ticket.id)
 

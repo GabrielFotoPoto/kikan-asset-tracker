@@ -31,7 +31,8 @@ le bas, jamais en sens inverse :
      salarie vise, les comptes informatique actifs que l'on retire ;
   5. lignes PasswordResetToken d'un compte (apres son compte : desactivation, reinitialisation par lien, demande de lien) ;
   6. lignes Confirmation, par identifiant croissant : le crochet de session _fin_automatique_des_delegations les prend apres
-     le compte, comme tout le reste ;
+     le compte, comme tout le reste. Seule exception, l'anonymisation d'un ticket (rang 7 deja tenu) vide les confirmations qui le
+     visent par `FOR UPDATE SKIP LOCKED` (confirmations.annuler_pour_ticket) : elle n'attend jamais, donc aucun interblocage ;
   7. lignes metier (Asset, Besoin, Ticket, Revue, Application, Setting...), chacune par identifiant croissant quand il y en a
      plusieurs. Les chemins qui prennent des actifs avant le compte d'un salarie (restitution, constat de non-restitution) tiennent
      d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie ;

@@ -220,11 +220,14 @@ export function materielPreselectionne(param, materiel = []) {
   return (Array.isArray(materiel) ? materiel : []).some((a) => String(a.id) === param) ? param : "";
 }
 
-// Lien d'un avis : cliquable seulement s'il respecte la regle du serveur (correctifs.valider_lien). Controle sur la valeur brute,
-// car new URL la normalise (barres obliques inverses, sauts de ligne) avant de la lire.
-export function estLienHttps(lien) {
+// Lien d'un avis, pret a cliquer, ou null s'il ne respecte pas la regle du serveur (correctifs.valider_lien). Controle sans new URL,
+// qui normalise (barres obliques inverses, sauts de ligne) avant de lire ; seuls les espaces ordinaires des bords sont retires.
+export function lienHttps(lien) {
   const brut = lien || "";
-  return [...brut].length <= 500 && !/[\s\\\p{C}]/u.test(brut) && /^https:\/\/[^/?#@]+([/?#]|$)/i.test(brut) && URL.canParse(brut);
+  const propre = brut.replace(/^ +| +$/g, "");
+  const valide = [...brut].length <= 500 && !/[\s\\\p{C}]/u.test(propre) && /^https:\/\/[^/?#@]+([/?#]|$)/i.test(propre)
+    && URL.canParse(propre);
+  return valide ? propre : null;
 }
 
 // Suivi de correctif : libelle court (« 10 jours restants », « Echeance aujourd'hui », « Depasse de 3 jours ») et ton du badge.

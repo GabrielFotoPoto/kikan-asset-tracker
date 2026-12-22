@@ -698,7 +698,7 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 ## 16. Tickets de correctif de sécurité - Étape 2 (fiche du correctif)
 
 - **Saisie à la main par l'informatique** (`GET`/`PUT /tickets/{id}/correctif`, carte *Fiche du correctif* du ticket ; colonnes de `ticket_correctifs`, migration `0049`) : lien et titre de l'avis, applicabilité (`concerne`, `non_concerne`, `a_analyser` par défaut), importance, correctif publié ou non par l'éditeur, analyse d'applicabilité et contournement. Modification partielle : un champ absent garde sa valeur, `null` l'efface. Un ticket fermé ou annulé se lit mais ne se modifie plus (`409`).
-- **Lien** : `https` seulement, 500 caractères au plus, sans identifiant, espace, caractère de contrôle ni barre oblique inverse (`422` sinon). Kikan ne l'appelle jamais. L'écran le revérifie avant de le rendre cliquable ; à défaut, il l'affiche en texte.
+- **Lien** : `https` seulement, 500 caractères au plus tel que saisi, sans identifiant, espace intérieur, caractère de contrôle ou invisible ni barre oblique inverse (`422` sinon) ; seuls les espaces ordinaires au début et à la fin sont retirés. Kikan ne l'appelle jamais. L'écran le revérifie avec la même règle avant de le rendre cliquable ; à défaut, il l'affiche en texte.
 - **Non concerné** : exige un motif dans l'analyse d'applicabilité (`422` sinon) ; le statut du ticket ne change pas.
 - **En attente de correctif, contournement en place** : affiché quand aucun correctif n'est publié et qu'un contournement est saisi. L'échéance ne change pas.
 - **Importance** : règle de l'étape 1 inchangée (recalcul de l'échéance depuis l'ouverture, note interne et trace `ticket_correctif_importance`) ; elle se choisit maintenant dans la fiche.

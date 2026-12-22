@@ -39,9 +39,11 @@ TICKET_SECURITE_RESERVE = "Ticket sécurité réservé à l'interface informatiq
 
 def valider_lien(lien: str | None) -> str | None:
     """Adresse https affichable telle quelle, ou None si vide. La barre oblique inverse est refusee : un navigateur la lit comme
-    « / », donc un autre hote que celui controle ici."""
-    propre = (lien or "").strip()
-    if not propre:
+    « / », donc un autre hote que celui controle ici. Seuls les espaces ordinaires des extremites sont retires ; meme regle a
+    l'ecran (support.js, lienHttps)."""
+    brut = lien or ""
+    propre = brut.strip(" ")
+    if not propre and len(brut) <= LIEN_MAX:
         return None
     try:
         url = urlsplit(propre)
@@ -49,7 +51,7 @@ def valider_lien(lien: str | None) -> str | None:
         valide = url.scheme == "https" and bool(url.hostname) and "@" not in url.netloc
     except ValueError:
         valide = False
-    if not valide or len(propre) > LIEN_MAX or "\\" in propre or any(c.isspace() for c in propre) or invisible(propre):
+    if not valide or len(brut) > LIEN_MAX or "\\" in propre or any(c.isspace() for c in propre) or invisible(propre):
         raise HTTPException(422, "Lien invalide : adresse https sans identifiants ni espace, 500 caractères au plus")
     return propre
 

@@ -492,6 +492,8 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
     sous la graphie du referentiel. Calcule AVANT la simulation, l'empreinte, le stockage et le recapitulatif : la
     personne voit exactement ce que Kikan ecrira. Retourne (contenu, motif de refus ou None)."""
     contenu = dict(item)
+    if genre == "ticket_correctif" and "lien" in contenu:   # avant la reduction des blancs, qui accepterait un saut de ligne
+        contenu["lien"] = correctifs.valider_lien(contenu["lien"])
     refus = _textes_propres(contenu, TEXTES[genre])
     if refus:
         return contenu, refus
@@ -626,7 +628,22 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
     session.refresh(conf)
     audit(f"api:{token.nom}", "confirmation_creee", target=f"confirmations/{conf.id}",
           detail=f"operation {operation}, pour {account.username}, empreinte {conf.empreinte[:8]}, expire {conf.expire_le:%H:%M:%S}")
+    if cible.startswith("tickets/"):
+        _annuler_si_ticket_anonymise(session, conf)
     return conf
+
+
+def _annuler_si_ticket_anonymise(session: Session, conf: Confirmation) -> None:
+    """Une anonymisation commencee avant l'enregistrement de la confirmation ne l'a pas vue. Appele apres le commit : attendre
+    le ticket sans tenir aucun verrou ne peut pas creer d'interblocage."""
+    conf_id, reference = conf.id, conf.cible.split("/")[1]
+    present = session.exec(select(Ticket.id).where(Ticket.reference == reference).with_for_update(read=True)).first()
+    session.commit()
+    if present is None:
+        annuler_pour_ticket(session, reference)
+        session.commit()
+        raise HTTPException(404, "Ticket introuvable")
+    session.refresh(conf)
 
 
 # --- Etats ---
@@ -645,6 +662,16 @@ def _terminer(session: Session, conf: Confirmation, statut: str, motif: str | No
         _differer(session, "systeme", "confirmation_expiree", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, contenu efface")
     elif statut == "annulee":
         _differer(session, "systeme", "confirmation_annulee", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, motif {motif}")
+
+
+def annuler_pour_ticket(session: Session, reference: str) -> None:
+    """Annule et vide les confirmations en attente qui visent ce ticket, dans la transaction de l'appelant, qui tient deja le
+    ticket. SKIP LOCKED : un clic prend sa confirmation puis le ticket, l'attendre ici serait un interblocage ; la confirmation
+    sautee est videe par ce clic, qui ne trouve plus le ticket."""
+    for conf in session.exec(select(Confirmation).where(
+            Confirmation.statut == "en_attente", Confirmation.cible.startswith(f"tickets/{reference.upper()}/"))
+            .order_by(Confirmation.id).with_for_update(skip_locked=True).execution_options(populate_existing=True)).all():
+        _terminer(session, conf, "annulee", "situation_modifiee")
 
 
 def _a_jour(session: Session, conf: Confirmation) -> None:

@@ -20,7 +20,7 @@
 import { useState } from "react";
 import { CRITICITE_TICKET_LABELS } from "../format.js";
 import { t } from "../i18n.js";
-import { estLienHttps } from "../support.js";
+import { lienHttps } from "../support.js";
 import LienExterne from "./LienExterne.jsx";
 import Bouton from "./charte/Bouton.jsx";
 import Champ from "./charte/Champ.jsx";
@@ -55,8 +55,8 @@ export default function FicheCorrectif({ fiche, clos, onEnregistrer }) {
           {fiche.lien && (
             <p>
               {t("tickets.correctif.source")}{" "}
-              {estLienHttps(fiche.lien)
-                ? <LienExterne href={fiche.lien}>{fiche.titre || fiche.lien}</LienExterne>
+              {lienHttps(fiche.lien)
+                ? <LienExterne href={lienHttps(fiche.lien)}>{fiche.titre || fiche.lien}</LienExterne>
                 : <span>{fiche.lien}</span>}
             </p>
           )}

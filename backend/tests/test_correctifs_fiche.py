@@ -30,7 +30,7 @@ from sqlmodel import select  # noqa: E402
 
 from app import confirmation_regles, correctifs, tickets as svc  # noqa: E402
 from app.apitoken import ApiAuth  # noqa: E402
-from app.models import Account, ApiToken, Ticket, TicketComment, TicketCorrectif  # noqa: E402
+from app.models import Account, ApiToken, Confirmation, Ticket, TicketComment, TicketCorrectif  # noqa: E402
 from app.routers import api_v1, tickets as routeur_tickets  # noqa: E402
 from app.scope import GLOBAL  # noqa: E402
 from tests.test_correctifs_nature_delais import session_db as base_correctifs  # noqa: E402,F401
@@ -86,7 +86,9 @@ def test_fiche_vide_a_l_ouverture_puis_saisie_partielle(fiche):
     "https://editeur.exemple.test/a\nb", "https://editeur.exemple.test/a\tb", "https://editeur.exemple.test/a\u0000b",
     "https://editeur.exemple.test/\u202eb", "https://editeur.exemple.test/\u200bb", "https://editeur.exemple.test/\ufeffb",
     "https://editeur.exemple.test:abc/", "https://editeur.exemple.test:99999/", "https://[::1/",
-    "https://editeur.exemple.test/" + "a" * 472,
+    "\thttps://editeur.exemple.test/", "https://editeur.exemple.test/\n", "\u00a0https://editeur.exemple.test/",
+    "https://editeur.exemple.test/\u200b", "https://editeur.exemple.test/\u3000",
+    "https://editeur.exemple.test/" + "a" * 472, "https://editeur.exemple.test/" + "a" * 471 + " ",
 ])
 def test_lien_refuse_rien_n_est_ecrit(fiche, lien):
     s, _, audits, ticket, modifier = fiche
@@ -101,6 +103,11 @@ def test_lien_refuse_rien_n_est_ecrit(fiche, lien):
 ])
 def test_lien_accepte_tel_quel(fiche, lien):
     assert fiche[4](lien=lien)["lien"] == lien
+
+
+@pytest.mark.parametrize("lien", ["  https://editeur.exemple.test/ ", "https://editeur.exemple.test/" + " " * 471])
+def test_lien_espaces_ordinaires_retires_aux_extremites(fiche, lien):
+    assert fiche[4](lien=lien)["lien"] == "https://editeur.exemple.test/"
 
 
 def test_lien_efface_par_null_ou_vide(fiche):
@@ -260,6 +267,57 @@ def test_commit_en_echec_aucune_trace(fiche, monkeypatch):
     with pytest.raises(RuntimeError):
         modifier(titre="ZZ Avis", importance_choisie="faible")
     assert audits == []
+
+
+def _confirmation(cible, statut="en_attente", operation="ticket_correctif.modifier"):
+    n = datetime(2026, 12, 22, 10, 0)
+    return Confirmation(id=secrets.token_hex(16), token_id=1, delegation_id=1, account_id=1, jti="zz", operation=operation, cible=cible,
+                        contenu={"lien": LIEN}, empreinte="0" * 64, version_contrat="1", statut=statut, cree_le=n,
+                        expire_le=n + timedelta(minutes=5))
+
+
+@pytest.fixture()
+def anonymisable(fiche, monkeypatch):
+    from app import attachments, confirmations, integration, purge
+    monkeypatch.setattr(attachments, "planifier_purge_attachments", lambda *a, **k: None)
+    monkeypatch.setattr(integration, "retirer_liens", lambda *a, **k: None)
+    monkeypatch.setattr(purge, "delai_grace", lambda _s: 0)
+    monkeypatch.setattr(purge, "deplacer_en_attente", lambda *_a: None)
+    monkeypatch.setattr(confirmations, "audit", svc.audit)
+    return fiche
+
+
+def test_anonymisation_annule_toutes_les_confirmations_en_attente_du_ticket(anonymisable):
+    s, _, audits, ticket, _ = anonymisable
+    ref = ticket.reference
+    visees = [_confirmation(f"tickets/{ref}/correctif"), _confirmation(f"tickets/{ref}/securite", operation="ticket_securite_dossier.modifier"),
+              _confirmation(f"tickets/{ref}/securite/niveau", operation="ticket_securite_niveau.qualifier"),
+              _confirmation(f"tickets/{ref}/pieces-jointes/7", operation="piece_jointe_suppression.supprimer")]
+    autres = [_confirmation(f"tickets/{ref}0/correctif"), _confirmation("users/zz")]
+    s.add_all(visees + autres)
+    s.commit()
+    assert svc.anonymiser_ticket(s, ticket) is True
+    assert audits == []   # trace apres le commit seulement
+    s.commit()
+    assert {(c.statut, c.motif, c.contenu, c.cible) for c in visees} == {("annulee", "situation_modifiee", None, "")}
+    assert all(c.statut == "en_attente" and c.contenu for c in autres)
+    assert sorted(a["target"] for a in audits) == sorted(f"confirmations/{c.id}" for c in visees)
+    assert {a["action"] for a in audits} == {"confirmation_annulee"} and "exemple.test" not in str(audits)
+
+
+@pytest.mark.parametrize("chemin", ["salarie", "tickets_clos"])
+def test_chaque_purge_annule_les_confirmations_de_tous_ses_tickets(anonymisable, chemin):
+    s, acc, _, ticket, _ = anonymisable
+    second = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="ZZ Second")
+    confs = [_confirmation(f"tickets/{t.reference}/correctif") for t in (ticket, second)]
+    for t in (ticket, second):
+        t.user_id, t.statut, t.ferme_le = 77, "ferme", datetime(2020, 1, 1)
+        s.add(t)
+    s.add_all(confs)
+    s.commit()
+    faits = svc.purger_tickets_salarie(s, 77) if chemin == "salarie" else svc.purger_tickets_clos(s, "zz")
+    s.commit()
+    assert faits == 2 and all(c.statut == "annulee" and c.contenu is None for c in confs)
 
 
 def test_carte_de_confirmation_liste_les_champs_effaces():

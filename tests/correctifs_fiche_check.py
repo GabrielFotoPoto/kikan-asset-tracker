@@ -26,10 +26,12 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 
 sys.path.insert(0, "/app")
 
-from sqlmodel import Session, func, select  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
+from sqlmodel import Session, func, select, text  # noqa: E402
 
 from app import confirmations, tickets as svc  # noqa: E402
 from app.db import engine  # noqa: E402
@@ -330,16 +332,153 @@ def main():
     show("clic : recu normal, chaque trace ecrite une seule fois", recu["statut"] == "validee" and ligne(cid) is None
          and sorted(noms) == ["api_ticket_correctif_maj", "ticket_correctif_fiche", "ticket_correctif_importance"], (recu, noms))
 
-    eid, eref = ouvrir("anonymise avec une carte en attente")
-    conf_id = proposer(eref, {"lien": LIEN, "contournement": SECRET})
+    def carte(conf_id):
+        with Session(engine) as s:
+            return s.get(Confirmation, conf_id).model_dump()
+
+    def sans_copie(conf_id, statut):
+        c = carte(conf_id)
+        return c["statut"] == statut and c["contenu"] is None and c["cible"] == "" and SECRET not in str(c) and LIEN not in str(c)
+
+    def cliquer(conf_id, sortie):
+        sortie.append(call("POST", f"/confirmations/{conf_id}/valider", {"empreinte": carte(conf_id)["empreinte"]}, cookie=adm)[0])
+
+    def traces_de(conf_id):
+        with Session(engine) as s:
+            return [a.action for a in s.exec(select(AuditLog).where(AuditLog.target == f"confirmations/{conf_id}")).all()]
+
+    corps_carte = {"lien": LIEN, "contournement": SECRET}
+    echue = proposer(ouvrir("carte echue")[1], corps_carte)
+    with Session(engine) as s:
+        confirmations.purger(s, svc.utcnow() + confirmations.regles.DUREE_CONFIRMATION)
+    show("carte echue : passage du planificateur, plus aucune copie de la fiche", sans_copie(echue, "expiree"), carte(echue)["statut"])
+
+    print("== 6 ter. Anonymisation et cartes en attente ==")
+    eid, eref = ouvrir("anonymise, puis clic")
+    conf_id, sortie = proposer(eref, corps_carte), []
     with Session(engine) as s:
         svc.anonymiser_ticket(s, s.get(Ticket, eid))
         s.commit()
-        confirmations.purger(s, svc.utcnow() + confirmations.regles.DUREE_CONFIRMATION)
+    show("anonymisation : carte annulee et videe aussitot", sans_copie(conf_id, "annulee"), carte(conf_id)["statut"])
+    cliquer(conf_id, sortie)
+    show("clic ensuite : 409, rien d'ecrit, une seule trace d'annulation", sortie == [409] and ligne(eid)["lien"] is None
+         and traces_de(conf_id).count("confirmation_annulee") == 1, (sortie, traces_de(conf_id)))
+
+    for nom, carte_prise in (("le clic attend la carte", False), ("le clic tient la carte et attend le ticket", True)):
+        eid, eref = ouvrir("anonymisation d'abord")
+        conf_id, sortie = proposer(eref, corps_carte), []
+        with Session(engine) as s:
+            t = s.exec(select(Ticket).where(Ticket.id == eid).with_for_update()).one()
+            fil = threading.Thread(target=cliquer, args=(conf_id, sortie))
+            if carte_prise:
+                fil.start()
+                time.sleep(0.7)
+            # Toute attente de verrou ici echoue aussitot : sinon PostgreSQL sacrifie le clic et cache l'interblocage.
+            s.exec(text("SET LOCAL lock_timeout = '50ms'"))
+            svc.anonymiser_ticket(s, t)
+            s.flush()
+            if not carte_prise:
+                fil.start()
+                time.sleep(0.7)
+            attend = fil.is_alive()
+            s.commit()
+        fil.join()
+        show(f"anonymisation d'abord ({nom}) : refus, carte videe, rien d'ecrit, une trace",
+             attend and sortie[0] in (404, 409) and sans_copie(conf_id, "annulee") and ligne(eid)["lien"] is None
+             and traces_de(conf_id).count("confirmation_annulee") == 1, (attend, sortie, traces_de(conf_id)))
+
+    eid, eref = ouvrir("clic d'abord")
+    conf_id, erreurs = proposer(eref, corps_carte), []
+
+    def anonymiser_a_part():
+        try:
+            with Session(engine) as autre:
+                svc.anonymiser_ticket(autre, autre.exec(select(Ticket).where(Ticket.id == eid).with_for_update()).one())
+                autre.commit()
+        except Exception as exc:  # noqa: BLE001
+            erreurs.append(type(exc).__name__)
+
+    fil = threading.Thread(target=anonymiser_a_part)
+    with Session(engine) as s:
         conf = s.get(Confirmation, conf_id)
-        show("carte echue : passage du planificateur, plus aucune copie de la fiche", conf.statut == "expiree"
-             and conf.contenu is None and conf.cible == "" and SECRET not in str(conf.model_dump())
-             and LIEN not in str(conf.model_dump()), conf.statut)
+        clic = confirmations.Clic(account=s.get(Account, conf.account_id), jti=conf.jti, empreinte=conf.empreinte)
+        commit, attentes = s.commit, []
+
+        def commit_pendant_l_anonymisation():
+            if not attentes:
+                fil.start()
+                time.sleep(0.7)
+                attentes.append(fil.is_alive())
+            commit()
+
+        s.commit = commit_pendant_l_anonymisation
+        recu = confirmations.valider(s, conf_id, clic)
+    fil.join()
+    show("clic d'abord : valide, puis tout est efface par l'anonymisation", attentes == [True] and not erreurs
+         and recu["statut"] == "validee" and sans_copie(conf_id, "validee") and ligne(eid)["lien"] is None
+         and ligne(eid)["contournement"] is None, (attentes, erreurs, recu["statut"]))
+
+    eid, eref = ouvrir("carte creee pendant l'anonymisation")
+    modele, sortie = proposer(eref, corps_carte), []
+
+    def proposer_a_part():
+        """Etat exact apres une simulation reussie : la demande s'enregistre alors que l'anonymisation a deja cherche les cartes."""
+        with Session(engine) as autre:
+            m = autre.get(Confirmation, modele)
+            try:
+                confirmations.proposer(
+                    autre, token=autre.get(ApiToken, m.token_id), delegation=autre.get(ApiDelegation, m.delegation_id),
+                    account=autre.get(Account, m.account_id), genre="ticket_correctif",
+                    contenu={**corps_carte, "reference": eref, "champs_modifies": ["contournement", "lien"]},
+                    resultat_simule="modifie", objet_id=eid, version_contrat="1")
+                sortie.append(200)
+            except HTTPException as exc:
+                sortie.append(exc.status_code)
+
+    with Session(engine) as s:
+        t = s.exec(select(Ticket).where(Ticket.id == eid).with_for_update()).one()
+        svc.anonymiser_ticket(s, t)
+        s.flush()
+        s.expunge_all()
+        fil = threading.Thread(target=proposer_a_part)
+        fil.start()
+        time.sleep(0.7)
+        s.commit()
+    fil.join()
+    with Session(engine) as s:
+        restantes = s.exec(select(Confirmation).where(Confirmation.objet_id == eid)).all()
+        show("carte creee pendant l'anonymisation : 404, aucune copie gardee", sortie == [404] and restantes
+             and all(c.contenu is None and c.statut == "annulee" for c in restantes), (sortie, [c.statut for c in restantes]))
+
+    ids_sal, confs = [], []
+    for n in (1, 2):
+        s, u = call("POST", "/users", {"matricule": f"ZZ-TEST-CFS{n}", "nom": f"ZZCFS{n}", "prenom": "Test",
+                                       "email": f"zzcf.s{n}@exemple.test", "entite_id": ents["A"]}, cookie=adm)
+        assert s == 201, (s, u)
+        users[f"S{n}"] = u["id"]
+        ids_sal.append(u["id"])
+        for k in range(2):
+            confs.append(proposer(ouvrir(f"salarie {n} {k}", f"S{n}")[1], corps_carte))
+    s, b = call("POST", "/users/suppression-lot", {"ids": ids_sal, "simulation": False}, cookie=adm)
+    show("suppression de deux salaries en lot : les quatre cartes sont videes", s == 200 and len(b["supprimes"]) == 2
+         and all(sans_copie(c, "annulee") for c in confs), (s, b, [carte(c)["statut"] for c in confs]))
+
+    clos, confs = [], []
+    for k in range(2):
+        eid, eref = ouvrir(f"clos {k}")
+        clos.append(eid)
+        confs.append(proposer(eref, corps_carte))
+    with Session(engine) as s:
+        for eid in clos:
+            t = s.get(Ticket, eid)
+            t.statut, t.ferme_le = "ferme", datetime(2015, 1, 1)
+            s.add(t)
+        s.commit()
+    s, b = call("POST", "/rgpd/purge-tickets", {"ids": clos}, cookie=adm)
+    show("purge de deux tickets clos : les deux cartes sont videes", s == 200 and b["anonymises"] == 2
+         and all(sans_copie(c, "annulee") for c in confs), (s, b))
+    s, b = call("PUT", v1 + "?dry_run=true", {"lien": LIEN + "\n"}, bearer=ass, delegation=d)
+    show("assistant : lien termine par un saut de ligne refuse comme a l'ecran", s == 422, (s, b))
     with Session(engine) as s:
         restes = s.exec(select(AuditLog).where(AuditLog.id > depuis)).all()
         show("audit des confirmations : ni lien ni texte", restes and not any(

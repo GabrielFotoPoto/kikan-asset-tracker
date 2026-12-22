@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { LANGUE_DEFAUT, definirLangue, t, tn } from "./i18n.js";
 import { statut } from "./statuts.js";
 import {
-  actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estFinal, estLienHttps, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
+  actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estFinal, formatDuree, identifiantMateriel, lienHttps, materielPreselectionne, mentionMessage, messageNiveauSecurite,
   corpsRechercheTickets, estCampagne, filtresSansResultatPossible, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
   texteEcheanceCorrectif, tonEcheanceCorrectif, SUSPICIONS_FILTRE, transitionsTicket, versSaisieLocale,
 } from "./support.js";
@@ -271,7 +271,7 @@ test("correctif : seul un lien accepte par le serveur est cliquable", () => {
     "https://editeur.exemple.test/avis?a=1#b", "HTTPS://editeur.exemple.test", "https://editeur.exemple.test:8443/a@b",
     "https://editeur.exemple.test/\u00e9", "https://editeur.exemple.test/" + "a".repeat(471),
   ]) {
-    assert.equal(estLienHttps(lien), true, JSON.stringify(lien));
+    assert.equal(lienHttps(lien), lien);
   }
   for (const lien of [
     "http://editeur.exemple.test/avis", "javascript:alert(1)", "//editeur.exemple.test/avis", "editeur.exemple.test",
@@ -282,9 +282,14 @@ test("correctif : seul un lien accepte par le serveur est cliquable", () => {
     "https://editeur.exemple.test/a\nb", "https://editeur.exemple.test/a\tb", "https://editeur.exemple.test/a\u0000b",
     "https://editeur.exemple.test/\u202eb", "https://editeur.exemple.test/\u200bb", "https://editeur.exemple.test/\ufeffb",
     "https://editeur.exemple.test:abc/", "https://editeur.exemple.test:99999/", "https://[::1/",
-    "https://editeur.exemple.test/" + "a".repeat(472), "", null,
+    "\thttps://editeur.exemple.test/", "https://editeur.exemple.test/\n", "\u00a0https://editeur.exemple.test/",
+    "https://editeur.exemple.test/\u200b", "https://editeur.exemple.test/\u3000",
+    "https://editeur.exemple.test/" + "a".repeat(472), "https://editeur.exemple.test/" + "a".repeat(471) + " ", "", null,
   ]) {
-    assert.equal(estLienHttps(lien), false, JSON.stringify(lien));
+    assert.equal(lienHttps(lien), null, JSON.stringify(lien));
+  }
+  for (const lien of ["  https://editeur.exemple.test/ ", "https://editeur.exemple.test/" + " ".repeat(471)]) {
+    assert.equal(lienHttps(lien), "https://editeur.exemple.test/");
   }
 });
 
