@@ -76,7 +76,17 @@ def test_requete_ordinaire_acceptee():
 @pytest.mark.parametrize("brut", [b'{"a":"x\u0000"}', b'{"a":[{"b":"\u0000"}]}', b'{"x\u0000":1}', b'"\u0000"'])
 def test_corps_nul_detecte(brut):
     assert corps_nul(brut) is True
-    assert statut(requete("POST"), True) == 422
+    assert statut(requete("POST", {"reference": "TCK-1"}), True) == 422
+
+
+@pytest.mark.parametrize("chemin", [{}, {"id_externe": "a"}])
+def test_corps_nul_laisse_aux_routes_ailleurs(chemin):
+    assert statut(requete("PUT", chemin), True) == 200
+
+
+def test_refus_du_pilote_reconnu():
+    assert nul_v1.est_refus_nul(ValueError("A string literal cannot contain NUL (0x00) characters."))
+    assert not nul_v1.est_refus_nul(ValueError("autre"))
 
 
 @pytest.mark.parametrize("brut", [b'{"a":"\\\\u0000 en texte"}', b"{}", b"", b"pas du json", b'{"a":1,"b":null}'])

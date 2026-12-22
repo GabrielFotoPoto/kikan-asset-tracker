@@ -833,7 +833,8 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
             with session.begin_nested():
                 results.append(fn(session, auth.systeme, auth.scope, item, strict=auth.token.mode_strict or auth.assistant))
         except Exception:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
-            results.append({"id_externe": item.get("id_externe"), "resultat": resultats.REFUSE, "message": "Données non traitables"})
+            results.append({"id_externe": item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
+                            "message": "Données non traitables"})
     ids_simules = [r.get("id") for r in results]
     if dry_run:
         session.rollback()

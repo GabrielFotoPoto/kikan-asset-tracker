@@ -17,12 +17,15 @@
 
 """Caractere NUL sur /v1 : PostgreSQL ne le stocke pas, toute requete qui en porte un finissait en 500.
 
-Un seul point d'application, api_auth, apres l'authentification (401 et 403 inchanges) et avant la lecture des parametres par
+Application dans api_auth, apres l'authentification (401 et 403 inchanges) et avant la lecture des parametres par
 la route :
 - chemin : la valeur est remplacee par un caractere qu'aucun objet ne porte ; la route rend son propre 404, comme pour un
   objet inexistant ;
 - PUT /v1/.../{id_externe} : 422, ce chemin cree l'objet, il ne faut rien creer sous le caractere de remplacement ;
-- parametres de requete et corps JSON (noms et valeurs, a toute profondeur) : 422, avant toute lecture ou ecriture."""
+- parametres de requete : 422 ;
+- corps JSON des routes d'un ticket existant (/v1/tickets/{reference}/...) : 422, avant toute lecture ou ecriture.
+Ailleurs, les corps restent traites par les routes, dont certaines retirent deja le caractere (fiches, lots d'import, mails
+entrants). Si un NUL atteint quand meme la base, le pilote le refuse : est_refus_nul permet a main.py de rendre 422, pas 500."""
 import json
 
 from fastapi import HTTPException, Request
@@ -56,8 +59,13 @@ async def corps_contient_nul(request: Request) -> bool:
         return False  # corps illisible : FastAPI le refuse lui-meme
 
 
+def est_refus_nul(exc: ValueError) -> bool:
+    """Refus du pilote PostgreSQL (psycopg2), leve avant tout envoi a la base."""
+    return "NUL (0x00)" in str(exc)
+
+
 def refuser_nul(request: Request, corps_nul: bool) -> None:
-    if corps_nul or any("\x00" in k or "\x00" in v for k, v in request.query_params.multi_items()):
+    if (corps_nul and "reference" in request.path_params) or any("\x00" in k or "\x00" in v for k, v in request.query_params.multi_items()):
         raise HTTPException(422, REFUS)
     for nom, valeur in request.path_params.items():
         if isinstance(valeur, str) and "\x00" in valeur:

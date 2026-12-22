@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Caractere NUL sur /v1 : 404 identique a un objet inexistant sur le chemin, 422 ailleurs, rien d'ecrit, jamais 500.
+"""Caractere NUL sur /v1 : 404 identique a un objet inexistant sur le chemin, jamais 500, tickets existants non modifies.
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kiktest-api python - < tests/v1_nul_check.py
@@ -182,7 +182,10 @@ def essais(admin):
     for champ in ("titre", "description", "nature_code", "criticite", "demandeur_email", "demandeur_matricule",
                   "demandeur_id_externe", "asset_id_externe", "asset_identifiant"):
         s, r = appel("PUT", "/v1/tickets/ZZNUL-1", {**corps, champ: "ZZ\x00NUL"}, jeton)
-        show(f"rejeu PUT {champ} avec NUL -> 422", s == 422, (s, r))
+        show(f"rejeu PUT {champ} avec NUL -> 422 ou inchange",
+             s == 422 or (s == 200 and json.loads(r)["resultat"] == "inchange"), (s, r))
+    s, r = appel("PUT", "/v1/tickets/ZZNUL-2", {**corps, "titre": "ZZNUL mail\x00 recu"}, jeton)
+    show("creation avec NUL dans le titre : nettoye, ticket non perdu", s in (200, 201), (s, r))
     s, r = appel("PUT", "/v1/tickets/ZZNUL-1", corps, jeton)
     show("rejeu PUT sans NUL -> reponse normale", s == 200 and json.loads(r)["resultat"] == "inchange", (s, r))
     for suite, c in (("statut", {"statut": "en_cours\x00"}), ("commentaires", {"contenu": "ZZ\x00"}),
