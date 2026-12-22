@@ -407,7 +407,7 @@ def test_point_5_correctif_securite_decoche_reste_cache_au_portail(session_db):
 def test_point_5_code_metier_cumul_nature():
     from app.codes_erreurs import code_pour_message
     assert code_pour_message(
-        "Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif"
+        "Une nature ne peut pas cumuler signalement de s\u00e9curit\u00e9 et suivi de correctif"
     ) == "ticket_nature_cumul_interdit"
 
 
