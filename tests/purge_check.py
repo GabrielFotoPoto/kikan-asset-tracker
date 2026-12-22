@@ -311,7 +311,7 @@ with Session(engine) as ss:
 
 print("== Conservation et purge manuelle du journal d'audit ==")
 from datetime import datetime  # noqa: E402
-from app import purge as purge_mod  # noqa: E402
+from app import audit_chaine, purge as purge_mod  # noqa: E402
 from app.auth import hash_password  # noqa: E402
 from app.models import Account, AuditLog, Role, utcnow  # noqa: E402
 
@@ -389,9 +389,8 @@ try:
         row_old = AuditLog(id=id_anterieur, ts=old_ts, actor="zzpg_actor", action="zzpg_old_entry", detail="ZZPG-OLD")
         row_intruse = AuditLog(ts=old_ts, actor="zzpg_actor", action="zzpg_sans_rang", detail="ZZPG-SANS-RANG")
         ss.add(row_intruse)
-        row_rec = AuditLog(ts=recent_ts, actor="zzpg_actor", action="zzpg_recent_entry", detail="ZZPG-RECENT")
         ss.add(row_old)
-        ss.add(row_rec)
+        row_rec = audit_chaine.ecrire_entree(ss, "zzpg_actor", "zzpg_recent_entry", detail="ZZPG-RECENT", ts=recent_ts)
         ss.commit()
         ss.refresh(row_old)
         ss.refresh(row_rec)
@@ -406,14 +405,19 @@ try:
          (pv6.get("audit_count"), pv6.get("audit_date_limite"), expected_limit))
 
     s, res_pa = j("POST", "/rgpd/purge-audit", {})
+    with Session(engine) as ss:
+        show("entree sans rang apres le debut de la chaine : purge suspendue, rien de supprime (trace de rupture)",
+             s == 200 and res_pa.get("supprimees") == 0 and res_pa.get("raison_suspension_chaine") == "ligne_sans_rang"
+             and ss.get(AuditLog, intruse_id) is not None and ss.get(AuditLog, old_id) is not None, res_pa)
+        ss.delete(ss.get(AuditLog, intruse_id))
+        ss.commit()
+    s, res_pa = j("POST", "/rgpd/purge-audit", {})
     show("POST /rgpd/purge-audit supprime les entrees anciennes",
          s == 200 and res_pa.get("supprimees", 0) >= 1 and res_pa.get("date_limite") == expected_limit and res_pa.get("retention_audit_mois") == 6,
          res_pa)
     with Session(engine) as ss:
         show("entree ancienne supprimee en base", ss.get(AuditLog, old_id) is None)
         show("entree recente conservee en base", ss.get(AuditLog, recent_id) is not None)
-        show("entree ancienne sans rang apres le debut de la chaine conservee (trace de rupture)",
-             ss.get(AuditLog, intruse_id) is not None and res_pa.get("raison_suspension_chaine") == "ligne_sans_rang", res_pa)
         ap_rows = ss.exec(select(AuditLog).where(AuditLog.action == "audit_purge").order_by(AuditLog.id.desc())).all()
         show("entree audit_purge presente dans la meme transaction, sans donnee personnelle",
              bool(ap_rows) and expected_limit in (ap_rows[0].detail or "") and "ZZPG" not in (ap_rows[0].detail or ""),
@@ -532,7 +536,7 @@ finally:
             ud = ss.get(UserModel, dem_user_id)
             if ud:
                 ss.delete(ud)
-        for lid in (old_id, recent_id):
+        for lid in (old_id, intruse_id):  # l'entree recente est chainee : la supprimer romprait la chaine
             if lid:
                 row = ss.get(AuditLog, lid)
                 if row:
