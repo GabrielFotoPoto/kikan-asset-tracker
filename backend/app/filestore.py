@@ -1003,6 +1003,21 @@ def signature_meta(session, sig) -> dict:
     return meta_for(kind, year, numero, entite, user, sig.horodatage)
 
 
+def revue_meta(session, revue) -> dict:
+    """Memes informations d'indexation qu'a la cloture (revue_acces.cloturer)."""
+    return meta_for("Revue des acces", revue.cloture_le.year, numero=revue.id, when=revue.cloture_le)
+
+
+def documents_scelles() -> tuple:
+    """Une ligne par type de PDF scelle suivi en base : reference, empreinte, informations d'indexation. La reprise du tampon,
+    la copie vers le moteur actif et les compteurs de la page Stockage parcourent cette liste."""
+    from .models import RevueAcces, Signature
+    return (
+        (Signature.ged_reference, Signature.empreinte_doc, signature_meta),
+        (RevueAcces.rapport_ref, RevueAcces.rapport_empreinte, revue_meta),
+    )
+
+
 def check_active() -> dict:
     """Ecrit, relit et supprime un petit fichier de test sur le backend actif."""
     name = active_name()
@@ -1021,71 +1036,113 @@ def check_active() -> dict:
         return {"backend": name, "ok": False, "latency_ms": int((time.time() - started) * 1000), "detail": _motif_erreur(exc)}
 
 
+def _ecarter_copie_inutile(session, ref_col, reference: str, copie: str, empreinte: str | None) -> None:
+    """Un PDF purge pendant sa reprise ne doit pas rester sur le partage. La copie est gardee si la base designe encore l'original
+    (la prochaine reprise la remplacera), si une autre reprise l'a deposee sous la meme cle, ou si la purge la suit deja."""
+    from sqlmodel import select
+    from .audit import audit
+    from .docname import jour_local
+    from .models import PurgeDocument
+
+    session.rollback()
+    en_base = session.exec(select(ref_col).where(ref_col.in_((reference, copie)))).first()
+    a_purger = session.exec(select(PurgeDocument.id).where(PurgeDocument.reference == copie,
+                                                           PurgeDocument.statut != "quarantaine")).first()
+    if en_base or a_purger:
+        return
+    cible = parse_reference(copie)[0]
+    if cible not in DOCUMENT_ONLY and delete_document(copie):
+        audit("systeme", "rgpd_document_supprime", target=empreinte, detail=f"{cible} : copie faite pendant la purge")
+        return
+    # Suivie comme un PDF purge : la GED supprime elle-meme ses documents, ou le partage est en panne. Apres un depot en echec,
+    # rien ne dit si le document est arrive : un suivi en trop vaut mieux qu'un PDF oublie.
+    session.add(PurgeDocument(reference=copie, moteur=cible, empreinte=empreinte, echeance=jour_local(),
+                              statut="ged_a_supprimer" if cible in DOCUMENT_ONLY else "a_deplacer"))
+    session.commit()
+
+
+def _redeposer(session, type_scelle: tuple, doc) -> bool:
+    """Copie un PDF scelle vers le moteur actif, puis change sa reference. Faux si une purge ou une autre reprise est passee
+    entre-temps. La copie se fait sans verrou : la reference n'est donc changee que si elle est encore celle qui a ete copiee."""
+    from sqlalchemy import update
+
+    ref_col, empreinte_col, indexation = type_scelle
+    modele = ref_col.class_
+    doc_id, reference, empreinte = doc.id, getattr(doc, ref_col.key), getattr(doc, empreinte_col.key)
+    moteur, key = parse_reference(reference)
+    data = get_backend(moteur).read(key)
+    if empreinte and sha256_hex(data) != empreinte:
+        raise StorageError("Empreinte du document différente de celle enregistrée")
+    cible = target_for(key)
+    copie, change = make_reference(cible, key), 0
+    try:
+        copie = make_reference(cible, _push_verified(cible, key, data, indexation(session, doc)))
+        change = session.exec(update(modele).where(modele.id == doc_id, ref_col == reference).values({ref_col: copie})
+                              .execution_options(synchronize_session=False)).rowcount
+        session.commit()
+    finally:
+        if not change:
+            _ecarter_copie_inutile(session, ref_col, reference, copie, empreinte)
+    if change and moteur == "local":
+        get_backend("local").delete(key)
+    return bool(change)
+
+
+def _redeposer_tous(session, concerne, simulation: bool = False) -> tuple[int, int, list[dict]]:
+    """Redepose les PDF scelles dont la reference verifie `concerne`. Renvoie (concernes, deposes, erreurs)."""
+    from sqlalchemy.orm.exc import ObjectDeletedError
+    from sqlmodel import select
+
+    concernes, deposes, erreurs = 0, 0, []
+    for type_scelle in documents_scelles():
+        ref_col = type_scelle[0]
+        modele = ref_col.class_
+        for doc in session.exec(select(modele).order_by(modele.id)).all():
+            try:
+                document, reference = f"{modele.__tablename__}#{doc.id}", getattr(doc, ref_col.key)
+            except ObjectDeletedError:   # purge pendant la reprise d'un document precedent
+                continue
+            if not concerne(reference):
+                continue
+            concernes += 1
+            if simulation:
+                continue
+            try:
+                deposes += _redeposer(session, type_scelle, doc)
+            except Exception as exc:  # noqa: BLE001
+                session.rollback()
+                log.error("Reprise du depot impossible pour %s : %s", document, _detail_journal(exc))
+                erreurs.append({"document": document, "detail": _motif_erreur(exc)[:200]})
+    return concernes, deposes, erreurs
+
+
+def _sur_ancien_moteur(ref: str | None) -> bool:
+    """Document range sur un moteur distant qui n'est plus l'actif (le tampon local est repris par sync_pending)."""
+    try:
+        return parse_reference(ref)[0] not in ("local", ACTIVE)
+    except StorageError:
+        return False
+
+
 def migrate_to_active(session, dry_run: bool = True) -> dict:
     """Copie vers le moteur actif les documents rangés sur un AUTRE moteur distant (SMB, WebDAV...). Rien n'est supprime
     de l'ancien emplacement ; chaque copie est relue et comparee a l'empreinte enregistree avant que la reference change."""
-    from sqlmodel import select
-    from .models import Signature
-
     result = {"active": ACTIVE, "a_copier": 0, "copies": 0, "echecs": 0, "erreurs": [], "simulation": dry_run}
     if ACTIVE == "local":
         result["erreurs"].append({"detail": "Choisissez d'abord un moteur distant (KIKAN_STORAGE_BACKEND)"})
         return result
-    for sig in session.exec(select(Signature)).all():
-        if not sig.ged_reference:
-            continue
-        try:
-            backend, key = parse_reference(sig.ged_reference)
-        except StorageError:
-            continue
-        if backend in ("local", ACTIVE):   # le tampon local est repris par la synchronisation, pas par la copie
-            continue
-        result["a_copier"] += 1
-        if dry_run:
-            continue
-        try:
-            data = get_backend(backend).read(key)
-            if sig.empreinte_doc and sha256_hex(data) != sig.empreinte_doc:
-                raise StorageError("Empreinte de l'ancien document différente de celle enregistrée")
-            stored = _push_verified(target_for(key), key, data, signature_meta(session, sig))
-            sig.ged_reference = make_reference(target_for(key), stored)
-            session.add(sig)
-            session.commit()
-            result["copies"] += 1
-        except Exception as exc:  # noqa: BLE001
-            session.rollback()
-            result["echecs"] += 1
-            result["erreurs"].append({"signature_id": sig.id, "detail": _motif_erreur(exc)[:200]})
+    result["a_copier"], result["copies"], result["erreurs"] = _redeposer_tous(session, _sur_ancien_moteur, simulation=dry_run)
+    result["echecs"] = len(result["erreurs"])
     return result
 
 
 def sync_pending(session) -> dict:
     """Depose sur le partage distant les documents restes dans le tampon local."""
-    from sqlmodel import select
-    from .models import Signature
-
     result = {"active": ACTIVE, "pending": 0, "synced": 0, "failed": 0, "errors": []}
     if ACTIVE == "local":
         return result
-    for sig in session.exec(select(Signature)).all():
-        if not is_pending(sig.ged_reference):
-            continue
-        result["pending"] += 1
-        try:
-            _, key = parse_reference(sig.ged_reference)
-            data = get_backend("local").read(key)
-            if sig.empreinte_doc and sha256_hex(data) != sig.empreinte_doc:
-                raise StorageError("Empreinte du tampon local différente de celle enregistrée")
-            stored = _push_verified(target_for(key), key, data, signature_meta(session, sig))
-            sig.ged_reference = make_reference(target_for(key), stored)
-            session.add(sig)
-            session.commit()
-            get_backend("local").delete(key)
-            result["synced"] += 1
-        except Exception as exc:  # noqa: BLE001
-            session.rollback()
-            result["failed"] += 1
-            result["errors"].append({"signature_id": sig.id, "detail": _motif_erreur(exc)[:200]})
+    result["pending"], result["synced"], result["errors"] = _redeposer_tous(session, is_pending)
+    result["failed"] = len(result["errors"])
     pj = sync_pending_attachments(session)
     result["pending"] += pj["pending"]
     result["synced"] += pj["synced"]
