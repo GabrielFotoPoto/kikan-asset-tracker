@@ -27,6 +27,9 @@ compte ; deux sources distinctes sont independantes. Un ticket supprime ou purge
 cree ne cree rien : il n'est ni compte ni refuse (il rend « inchange »). Une simulation (dry_run) ne cree rien : elle n'est pas
 comptee, mais elle est refusee quand le plafond est atteint, comme la vraie creation.
 
+Expediteurs inconnus (ticket e-mail sans demandeur) : plafond propre, toutes sources confondues, qui ne consomme pas celui
+des salaries (KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE, 20).
+
 Limite assumee : le canal est declare par l'appelant (canal=api ou email). Le plafond protege le flux de messagerie ; il ne protege
 pas d'un jeton vole utilise sur l'autre canal, a plafonner a part (KIKAN_TICKETS_PLAFOND_API_PAR_HEURE) ou a revoquer.
 
@@ -61,6 +64,8 @@ PLAFOND_MAX = 100_000
 CANAUX = {
     "email": ("KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE", 60),
     "api": ("KIKAN_TICKETS_PLAFOND_API_PAR_HEURE", 0),
+    # Canal e-mail sans demandeur (expediteur inconnu) : compte a part, toutes sources confondues.
+    "email_inconnu": ("KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE", 20),
 }
 
 _verrou = threading.Lock()  # protege seulement les deux tables ci-dessous (aucun appel sous ce verrou)
@@ -118,10 +123,19 @@ def plafond(canal: str) -> int:
 
 
 def _jointure(systeme: str, canal: str):
+    """`canal` est une cle de CANAUX : « email » (avec demandeur) et « email_inconnu » (sans) ne se comptent jamais ensemble."""
+    lien = (ExternalLink.kikan_id == Ticket.id) & (ExternalLink.objet == "ticket")
+    canal_ticket, filtres = canal, []
+    if canal == "email":
+        filtres = [ExternalLink.systeme == systeme, Ticket.user_id.is_not(None)]
+    elif canal == "email_inconnu":
+        canal_ticket, filtres = "email", [Ticket.user_id.is_(None)]
+    else:
+        filtres = [ExternalLink.systeme == systeme]
     return (
         select(Ticket.cree_le)
-        .join(ExternalLink, (ExternalLink.kikan_id == Ticket.id) & (ExternalLink.objet == "ticket") & (ExternalLink.systeme == systeme))
-        .where(Ticket.canal == canal, Ticket.cree_le > utcnow() - FENETRE)
+        .join(ExternalLink, lien)
+        .where(Ticket.canal == canal_ticket, Ticket.cree_le > utcnow() - FENETRE, *filtres)
     )
 
 
@@ -139,10 +153,13 @@ def _secondes_avant_une_place(session: Session, systeme: str, canal: str, a_libe
     return min(int(FENETRE.total_seconds()), max(1, math.ceil((cree_le + FENETRE - utcnow()).total_seconds())))
 
 
-def controler(session: Session, auth, canal: str, *, creation_en_cours: bool = False) -> None:
+def controler(session: Session, auth, canal: str, *, inconnu: bool = False, creation_en_cours: bool = False) -> None:
     """Leve PlafondCreationsAtteint si le plafond du canal est atteint (sans rien tracer). `creation_en_cours` : la creation de ce
     ticket est deja dans la transaction (lien compris) : elle compte, donc le plafond est depasse au-dela de sa valeur et non a
-    sa valeur. Retry-After : le temps de liberer assez de places pour que cette creation passe."""
+    sa valeur. Retry-After : le temps de liberer assez de places pour que cette creation passe. `inconnu` : ticket sans
+    demandeur, qui ne vise sur le canal email que le plafond des expediteurs inconnus."""
+    if inconnu and canal == "email":
+        canal = "email_inconnu"
     limite = plafond(canal)
     if limite <= 0:
         return

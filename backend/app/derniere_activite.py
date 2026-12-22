@@ -55,7 +55,7 @@ def avec_derniere_activite(salaries):
         .subquery()
     )
     return (
-        select(User, activites.c.dernier_evenement)
+        select(*salaries.selected_columns, activites.c.dernier_evenement)
         .join(perimetre, perimetre.c.id == User.id)
         .outerjoin(activites, activites.c.user_id == User.id)
         .order_by(User.id)

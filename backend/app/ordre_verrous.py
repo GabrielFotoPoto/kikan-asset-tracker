@@ -27,13 +27,15 @@ le bas, jamais en sens inverse :
      distincte de la forme a un seul : un verrou par campagne, pris avant la ligne du ticket parent (rang 7) ;
   2. ligne ApiToken (revocation d'un jeton, ouverture d'une delegation) ;
   3. lignes User (le salarie vise : depart, cloture, remise, suppression), par identifiant croissant ;
+     au meme rang, les places d'un expediteur inconnu (lignes echeance_notification, anti_flood.py), par rang croissant ;
   4. lignes Account, TOUJOURS en une seule requete ORDER BY accounts.id : le compte de la personne, le compte de connexion du
      salarie vise, les comptes informatique actifs que l'on retire ;
   5. lignes PasswordResetToken d'un compte (apres son compte : desactivation, reinitialisation par lien, demande de lien) ;
   6. lignes Confirmation, par identifiant croissant : le crochet de session _fin_automatique_des_delegations les prend apres
-     le compte, comme tout le reste ;
-  7. lignes metier (Asset, Signature, Besoin, Ticket, Revue, Application, Setting...), chacune par identifiant croissant quand il y en a
-     plusieurs. Les chemins qui prennent des actifs avant le compte d'un salarie (restitution, constat de non-restitution) tiennent
+     le compte, comme tout le reste. Seule exception, l'anonymisation d'un ticket (rang 7 deja tenu) vide les confirmations qui le
+     visent par `FOR UPDATE SKIP LOCKED` (confirmations.annuler_pour_ticket) : elle n'attend jamais, donc aucun interblocage ;
+  7. lignes metier (Asset, Signature, Besoin, Ticket, Attachment, Revue, Application, Setting...), chacune par identifiant croissant quand
+     il y en a plusieurs. Les chemins qui prennent des actifs avant le compte d'un salarie (restitution, constat de non-restitution) tiennent
      d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie ;
      l'export SIEM (`siem.py`) pose `FOR UPDATE SKIP LOCKED` sur la ligne Setting `siem_exportateur` (rang 7) dans une
      transaction courte, jamais pendant l'envoi reseau, et avance `siem_derniere_seq` par UPDATE CAS sans verrou tenu ;
@@ -58,7 +60,9 @@ Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), b
 tests/multi_instances_check.py, tests/verrous_departs_check.py et tests/audit_chaine_check.py (concurrence reelle).
 Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session
 `pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge a la fois) ; le verrou
-de chaine `4_100_841` reste pris par lot court, dans l'ordre de l'ecrivain.
+de chaine `4_100_841` reste pris par lot court, dans l'ordre de l'ecrivain. La veille CERT-FR prend de meme
+`pg_try_advisory_lock(4_100_861)` (une seule instance lit les flux) ; ecarter et retablir verrouillent les lignes
+CertfrAvisPropose par identifiant croissant (rang 7).
 
 Documentation : SECURITY.md, section « Ordre des verrous ».
 """

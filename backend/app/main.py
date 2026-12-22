@@ -36,7 +36,7 @@ from .audit import audit
 from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
-from . import auth as auth_mod, horloge, journal_securise, proxies_confiance, reminders, siem, signing, webhooks
+from . import auth as auth_mod, horloge, journal_securise, nul_v1, proxies_confiance, reminders, siem, signing, webhooks
 from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .limite_corps import LimiteCorpsMiddleware
@@ -59,6 +59,7 @@ from .routers import (
     backup_admin,
     besoins,
     branding,
+    certfr_veille,
     confirmations,
     entites,
     import_data,
@@ -252,6 +253,14 @@ async def integrity_error_handler(request: Request, exc: IntegrityError):
     raise exc
 
 
+@app.exception_handler(ValueError)
+async def caractere_nul_handler(request: Request, exc: ValueError):
+    """/v1 : un NUL qui atteint la base est une saisie refusee (422), pas une erreur du serveur. Le reste est inchange."""
+    if _est_v1(request.url.path) and nul_v1.est_refus_nul(exc):
+        return _reponse_erreur(request, 422, nul_v1.REFUS)
+    raise exc
+
+
 # Les refus (401/403) sont journalises, mais plafonnes pour que des requetes en boucle ne remplissent pas la table
 # d'audit. Le plafond est par couple (adresse IP, appelant) et non par adresse seule : sinon des requetes anonymes
 # (401) en rafale, ou derriere le meme proxy, epuiseraient le budget et masqueraient les refus (403) d'un compte
@@ -381,5 +390,6 @@ app.include_router(api_v1.router)
 app.include_router(confirmations.router)
 app.include_router(tickets_router.router)
 app.include_router(portail.router)
+app.include_router(certfr_veille.router)
 app.include_router(ldap_admin.router)
 app.include_router(webhooks_api.router)
