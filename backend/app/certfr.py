@@ -19,30 +19,36 @@
 
 Garanties de securite et de sobriete :
 - Analyse stricte d'une reference (CERTFR-AAAA-AVI-NNN ou CERTFR-AAAA-ALE-NNN)
-  ou d'une URL https sur un hote autorise a la saisie (cert.cyber.gouv.fr ou
-  l'ancien www.cert.ssi.gouv.fr), sans port, sans identifiants, sans traversee
-  de chemin ni texte autour.
-- L'URL interrogee est toujours construite par Kikan sur l'hote fixe unique
-  (https://cert.cyber.gouv.fr/avis/<ref>/json/ ou /alerte/<ref>/json/),
-  jamais reprise de la saisie (l'ancien hote n'est jamais appele).
+  ou d'une URL https sur un hote autorise a la saisie (l'hote regle, par
+  defaut cert.cyber.gouv.fr, ainsi que les hotes connus cert.cyber.gouv.fr et
+  www.cert.ssi.gouv.fr), sans port, sans identifiants, sans traversee de chemin
+  ni texte autour.
+- L'URL interrogee est toujours construite par Kikan sur l'hote regle valide
+  (https://<hote>/avis/<ref>/json/ ou /alerte/<ref>/json/), jamais reprise de
+  la saisie. L'hote est valide strictement (nom de domaine public RFC, ni IP,
+  ni port, ni chemin, ni identifiant, ni nom local/interne).
 - Appel sortant protege via netguard (epinglage DNS, refus des adresses privees
   et reservees), TLS verifie, sans proxy (trust_env=False), sans redirection
   (allow_redirects=False), User-Agent generique ("Kikan"), delai global unique
   et limite de taille appliquee pendant la lecture par morceaux.
 - Normalisation en structure typee de texte simple, listes et longueurs bornees ;
-  le champ HTML/Markdown `content` n'est jamais renvoye ; un lien non https est
-  conserve en texte simple et marque non cliquable.
+  le champ HTML/Markdown `content` n'est jamais renvoye ; attention : `summary`
+  peut contenir du HTML ou du Markdown et doit etre affiche en texte brut.
+  Un lien non https ou depassant 2 048 caracteres est conserve en texte simple
+  et marque non cliquable (jamais tronque et cliquable).
 - Journalisation minimale : uniquement la reference normalisee et le code
   d'erreur type, sans corps de reponse ni detail interne.
 """
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import ipaddress
 import json
 import logging
 import re
 import socket
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 
 import aiohttp
 from aiohttp.abc import AbstractResolver
@@ -68,10 +74,12 @@ MAX_CVES = 200
 MAX_PRODUITS = 200
 MAX_RISQUES = 50
 MAX_LIENS = 100
+MAX_AVIS_EDITEURS = 100
 MAX_REVISIONS = 50
 
 # Codes d'erreur types (sans detail interne)
 CODE_REFERENCE_INVALIDE = "reference_invalide"
+CODE_HOTE_INVALIDE = "hote_invalide"
 CODE_REDIRECTION = "redirection"
 CODE_DELAI_DEPASSE = "delai_depasse"
 CODE_TROP_VOLUMINEUX = "trop_volumineux"
@@ -89,21 +97,32 @@ _RESEAU_PRIVE_AUTORISE = False
 # Pool DNS dedie pour que asyncio.timeout puisse interrompre l'attente meme si getaddrinfo bloque.
 _POOL_DNS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="kikan-certfr-dns")
 
-_RE_REFERENCE = re.compile(r"CERTFR-(\d{4})-(AVI|ALE)-(\d{3,6})", re.IGNORECASE)
+_TLDS_LOCAUX = frozenset({"localhost", "local", "internal", "localdomain", "lan", "arpa"})
+_RE_LABEL_HOTE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.ASCII)
+_RE_TLD_PUBLIC = re.compile(r"(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59}[a-z0-9])", re.ASCII)
+_RE_REFERENCE = re.compile(r"CERTFR-([0-9]{4})-(AVI|ALE)-([0-9]{3,6})", re.IGNORECASE | re.ASCII)
 _RE_CHEMIN_URL = re.compile(
-    r"/(avis|alerte)/(CERTFR-\d{4}-(AVI|ALE)-\d{3,6})(?:/json)?/?",
-    re.IGNORECASE,
+    r"/(avis|alerte)/(CERTFR-[0-9]{4}-(AVI|ALE)-[0-9]{3,6})(?:/json)?/?",
+    re.IGNORECASE | re.ASCII,
 )
+_RE_DATE_ISO = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    r"(?:[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})?)?",
+    re.ASCII,
+)
+_DT_MIN_UTC = datetime.min.replace(tzinfo=timezone.utc)
 _TYPE_PAR_CODE = {"AVI": "avis", "ALE": "alerte"}
 _CHAMPS_COMPARES = (
     "titre",
     "resume",
     "date_publication",
     "date_revision",
+    "date_cloture",
     "cves",
     "produits",
     "risques",
     "liens",
+    "avis_editeurs",
     "revisions",
 )
 
@@ -121,6 +140,11 @@ class ErreurCertFr(Exception):
 class ReferenceCertFrInvalideError(ErreurCertFr):
     code = CODE_REFERENCE_INVALIDE
     message_defaut = "Reference ou lien CERT-FR invalide"
+
+
+class HoteCertFrInvalideError(ErreurCertFr):
+    code = CODE_HOTE_INVALIDE
+    message_defaut = "Nom d'hote CERT-FR invalide"
 
 
 class RedirectionCertFrError(ErreurCertFr):
@@ -199,6 +223,14 @@ class LienCertFr:
 
 
 @dataclass(frozen=True)
+class AvisEditeurCertFr:
+    titre: str
+    url: str
+    date_publication: str
+    cliquable: bool
+
+
+@dataclass(frozen=True)
 class RevisionCertFr:
     date: str
     description: str
@@ -213,28 +245,64 @@ class AvisCertFr:
     resume: str
     date_publication: str
     date_revision: str
+    date_cloture: str | None
     cves: tuple[str, ...]
     produits: tuple[str, ...]
     risques: tuple[str, ...]
     liens: tuple[LienCertFr, ...]
+    avis_editeurs: tuple[AvisEditeurCertFr, ...]
     revisions: tuple[RevisionCertFr, ...]
     champs_manquants: tuple[str, ...]
 
 
-def construire_url_json(ref: ReferenceCertFr) -> str:
-    """Construit l'URL JSON sur l'hote fixe, sans jamais reprendre la saisie utilisateur."""
+def valider_hote_certfr(hote: str) -> str:
+    """Valide strictement un nom de domaine public CERT-FR (RFC, ni IP, ni port, ni chemin, ni local)."""
+    if not isinstance(hote, str) or not hote or len(hote) > 253:
+        raise HoteCertFrInvalideError()
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in hote):
+        raise HoteCertFrInvalideError()
+    normalise = hote.lower()
+    if any(ch in normalise for ch in ":/?#\\@%[]"):
+        raise HoteCertFrInvalideError()
+    try:
+        ipaddress.ip_address(normalise)
+    except ValueError:
+        pass
+    else:
+        raise HoteCertFrInvalideError()
+    labels = normalise.split(".")
+    if len(labels) < 2 or any(not _RE_LABEL_HOTE.fullmatch(label) for label in labels):
+        raise HoteCertFrInvalideError()
+    tld = labels[-1]
+    if tld in _TLDS_LOCAUX or not _RE_TLD_PUBLIC.fullmatch(tld):
+        raise HoteCertFrInvalideError()
+    return normalise
+
+
+def construire_url_page(ref: ReferenceCertFr, hote: str = HOTE_CERTFR) -> str:
+    """Construit l'URL de page publique sur l'hote regle valide."""
+    hote_valide = valider_hote_certfr(hote)
     if ref.type_doc not in ("avis", "alerte") or not _RE_REFERENCE.fullmatch(ref.reference):
         raise ReferenceCertFrInvalideError()
-    return f"https://{HOTE_CERTFR}/{ref.type_doc}/{ref.reference}/json/"
+    return f"https://{hote_valide}/{ref.type_doc}/{ref.reference}/"
 
 
-def _url_transport(ref: ReferenceCertFr) -> str:
+def construire_url_json(ref: ReferenceCertFr, hote: str = HOTE_CERTFR) -> str:
+    """Construit l'URL JSON sur l'hote regle valide, sans jamais reprendre la saisie utilisateur."""
+    hote_valide = valider_hote_certfr(hote)
+    if ref.type_doc not in ("avis", "alerte") or not _RE_REFERENCE.fullmatch(ref.reference):
+        raise ReferenceCertFrInvalideError()
+    return f"https://{hote_valide}/{ref.type_doc}/{ref.reference}/json/"
+
+
+def _url_transport(ref: ReferenceCertFr, hote: str = HOTE_CERTFR) -> str:
     """Point d'indirection interne pour les tests locaux ; en production, toujours construire_url_json."""
-    return construire_url_json(ref)
+    return construire_url_json(ref, hote=hote)
 
 
-def analyser_reference(saisie: str) -> ReferenceCertFr:
-    """Analyse et normalise une reference CERT-FR ou une URL https sur cert.cyber.gouv.fr ou www.cert.ssi.gouv.fr."""
+def analyser_reference(saisie: str, *, hote: str = HOTE_CERTFR) -> ReferenceCertFr:
+    """Analyse et normalise une reference CERT-FR ou une URL https sur l'hote regle ou un hote connu."""
+    hote_valide = valider_hote_certfr(hote)
     if not isinstance(saisie, str):
         raise ReferenceCertFrInvalideError()
     propre = saisie.strip()
@@ -245,7 +313,7 @@ def analyser_reference(saisie: str) -> ReferenceCertFr:
         raise ReferenceCertFrInvalideError()
 
     if "://" in propre or "/" in propre:
-        return _analyser_url(propre)
+        return _analyser_url(propre, HOTES_SAISIE_CERTFR | {hote_valide})
 
     m = _RE_REFERENCE.fullmatch(propre)
     if not m:
@@ -254,7 +322,7 @@ def analyser_reference(saisie: str) -> ReferenceCertFr:
     return ReferenceCertFr(reference=propre.upper(), type_doc=_TYPE_PAR_CODE[code_type])
 
 
-def _analyser_url(brut: str) -> ReferenceCertFr:
+def _analyser_url(brut: str, hotes_autorises: frozenset[str]) -> ReferenceCertFr:
     try:
         parsed = urllib.parse.urlsplit(brut)
     except ValueError:
@@ -265,7 +333,7 @@ def _analyser_url(brut: str) -> ReferenceCertFr:
     # Refus strict des identifiants, ports explicites et hotes differents
     if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
         raise ReferenceCertFrInvalideError()
-    if ":" in parsed.netloc or parsed.netloc.lower() not in HOTES_SAISIE_CERTFR:
+    if ":" in parsed.netloc or parsed.netloc.lower() not in hotes_autorises:
         raise ReferenceCertFrInvalideError()
     if parsed.query or parsed.fragment:
         raise ReferenceCertFrInvalideError()
@@ -390,16 +458,31 @@ async def _telecharger_json(
 
     try:
         brut = json.loads(donnees.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
         raise JsonInvalideCertFrError() from None
     if not isinstance(brut, dict):
         raise JsonInvalideCertFrError()
     return brut
 
 
+def _caractere_texte_autorise(ch: str) -> bool:
+    if ch in ("\n", "\t"):
+        return True
+    code = ord(ch)
+    if code < 32 or code == 127:
+        return False
+    if 0x80 <= code <= 0x9F:  # controles C1
+        return False
+    if 0xD800 <= code <= 0xDFFF:  # surrogates isoles
+        return False
+    if 0x202A <= code <= 0x202E or 0x2066 <= code <= 0x2069:  # inversion de sens bidi
+        return False
+    return True
+
+
 def _nettoyer_texte(valeur: str, limite: int) -> str:
     normalise = valeur.replace("\r\n", "\n").replace("\r", "\n")
-    propre = "".join(ch for ch in normalise if ch in ("\n", "\t") or (ord(ch) >= 32 and ord(ch) != 127))
+    propre = "".join(ch for ch in normalise if _caractere_texte_autorise(ch))
     return propre.strip()[:limite]
 
 
@@ -482,6 +565,16 @@ def _extraire_risques(brut: dict, manquants: list[str]) -> tuple[str, ...]:
     return tuple(resultat)
 
 
+def _nettoyer_url_et_cliquable(raw_url: str) -> tuple[str, bool]:
+    """Nettoie une URL et refuse de rendre cliquable un lien tronque ou non https."""
+    url_brute = _nettoyer_texte(raw_url, MAX_URL + 1)
+    if not url_brute:
+        return "", False
+    trop_long = len(url_brute) > MAX_URL
+    url = url_brute[:MAX_URL]
+    return url, (not trop_long) and _url_https_sure(url)
+
+
 def _extraire_liens(brut: dict, manquants: list[str]) -> tuple[LienCertFr, ...]:
     valeur = brut.get("links")
     if not isinstance(valeur, list):
@@ -501,36 +594,105 @@ def _extraire_liens(brut: dict, manquants: list[str]) -> tuple[LienCertFr, ...]:
             continue
         if not isinstance(raw_url, str):
             continue
-        url = _nettoyer_texte(raw_url, MAX_URL)
+        url, cliquable = _nettoyer_url_et_cliquable(raw_url)
         if not url:
             continue
         titre = _nettoyer_texte(raw_titre, MAX_TITRE) if isinstance(raw_titre, str) else ""
-        resultat.append(LienCertFr(titre=titre, url=url, cliquable=_url_https_sure(url)))
+        resultat.append(LienCertFr(titre=titre, url=url, cliquable=cliquable))
     return tuple(resultat)
 
 
-def _extraire_revisions(brut: dict, manquants: list[str]) -> tuple[RevisionCertFr, ...]:
-    valeur = brut.get("revisions")
+def _extraire_avis_editeurs(brut: dict, manquants: list[str]) -> tuple[AvisEditeurCertFr, ...]:
+    valeur = brut.get("vendor_advisories")
     if not isinstance(valeur, list):
-        manquants.append("revisions")
+        manquants.append("avis_editeurs")
         return ()
-    resultat: list[RevisionCertFr] = []
+    resultat: list[AvisEditeurCertFr] = []
     for element in valeur:
-        if len(resultat) >= MAX_REVISIONS:
+        if len(resultat) >= MAX_AVIS_EDITEURS:
             break
         if not isinstance(element, dict):
             continue
-        raw_date = element.get("revision_date")
-        raw_desc = element.get("description")
-        date = _nettoyer_texte(raw_date, MAX_DATE) if isinstance(raw_date, str) else ""
-        desc = _nettoyer_texte(raw_desc, MAX_ELEMENT_TEXTE) if isinstance(raw_desc, str) else ""
-        if date or desc:
-            resultat.append(RevisionCertFr(date=date, description=desc))
+        raw_url = element.get("url")
+        raw_titre = element.get("title")
+        raw_date = element.get("published_at")
+        url, cliquable = _nettoyer_url_et_cliquable(raw_url) if isinstance(raw_url, str) else ("", False)
+        titre = _nettoyer_texte(raw_titre, MAX_TITRE) if isinstance(raw_titre, str) else ""
+        date_pub = _nettoyer_texte(raw_date, MAX_DATE) if isinstance(raw_date, str) else ""
+        if url or titre:
+            resultat.append(
+                AvisEditeurCertFr(titre=titre, url=url, date_publication=date_pub, cliquable=cliquable)
+            )
     return tuple(resultat)
 
 
-def normaliser_avis(brut: dict, ref: ReferenceCertFr) -> AvisCertFr:
+def _valider_date_iso(valeur: object) -> tuple[str, datetime | None]:
+    if not isinstance(valeur, str):
+        return "", None
+    propre = _nettoyer_texte(valeur, MAX_DATE)
+    if not propre or not _RE_DATE_ISO.fullmatch(propre):
+        return "", None
+    try:
+        dt = datetime.fromisoformat(propre)
+    except ValueError:
+        return "", None
+    dt_utc = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    return propre, dt_utc
+
+
+def _extraire_revisions_et_dates(
+    brut: dict,
+    manquants: list[str],
+) -> tuple[str, str, tuple[RevisionCertFr, ...]]:
+    valeur = brut.get("revisions")
+    if not isinstance(valeur, list):
+        manquants.append("date_publication")
+        manquants.append("date_revision")
+        manquants.append("revisions")
+        return "", "", ()
+
+    entrees: list[tuple[datetime | None, int, RevisionCertFr]] = []
+    valides: list[tuple[datetime, int, str]] = []
+    for idx, element in enumerate(valeur):
+        if not isinstance(element, dict):
+            continue
+        date_iso, dt_utc = _valider_date_iso(element.get("revision_date"))
+        raw_desc = element.get("description")
+        desc = _nettoyer_texte(raw_desc, MAX_ELEMENT_TEXTE) if isinstance(raw_desc, str) else ""
+        if dt_utc is not None:
+            valides.append((dt_utc, idx, date_iso))
+        if date_iso or desc:
+            entrees.append((dt_utc, idx, RevisionCertFr(date=date_iso, description=desc)))
+
+    if valides:
+        date_publication = min(valides, key=lambda item: (item[0], item[1]))[2]
+        date_revision = max(valides, key=lambda item: (item[0], item[1]))[2]
+    else:
+        date_publication = ""
+        date_revision = ""
+        manquants.append("date_publication")
+        manquants.append("date_revision")
+
+    # Conserver les MAX_REVISIONS les plus recentes dans l'ordre chronologique
+    entrees.sort(key=lambda item: (item[0] is not None, item[0] or _DT_MIN_UTC, item[1]))
+    recentes = tuple(item[2] for item in entrees[-MAX_REVISIONS:])
+    return date_publication, date_revision, recentes
+
+
+def _extraire_date_cloture(brut: dict, manquants: list[str]) -> str | None:
+    raw = brut.get("closed_at")
+    if raw is None:
+        return None
+    date_iso, dt_utc = _valider_date_iso(raw)
+    if dt_utc is None:
+        manquants.append("date_cloture")
+        return None
+    return date_iso
+
+
+def normaliser_avis(brut: dict, ref: ReferenceCertFr, *, hote: str = HOTE_CERTFR) -> AvisCertFr:
     """Normalise un objet JSON CERT-FR en structure typee de texte simple, sans `content`."""
+    hote_valide = valider_hote_certfr(hote)
     if not isinstance(brut, dict):
         raise JsonInvalideCertFrError()
     ref_recue = brut.get("reference")
@@ -540,26 +702,28 @@ def normaliser_avis(brut: dict, ref: ReferenceCertFr) -> AvisCertFr:
     manquants: list[str] = []
     titre = _extraire_texte(brut, "title", "titre", MAX_TITRE, manquants)
     resume = _extraire_texte(brut, "summary", "resume", MAX_RESUME, manquants)
-    date_publication = _extraire_texte(brut, "initial_release_date", "date_publication", MAX_DATE, manquants)
-    date_revision = _extraire_texte(brut, "last_revision_date", "date_revision", MAX_DATE, manquants)
+    date_publication, date_revision, revisions = _extraire_revisions_et_dates(brut, manquants)
+    date_cloture = _extraire_date_cloture(brut, manquants)
     cves = _extraire_cves(brut, manquants)
     produits = _extraire_produits(brut, manquants)
     risques = _extraire_risques(brut, manquants)
     liens = _extraire_liens(brut, manquants)
-    revisions = _extraire_revisions(brut, manquants)
+    avis_editeurs = _extraire_avis_editeurs(brut, manquants)
 
     return AvisCertFr(
         reference=ref.reference,
         type_doc=ref.type_doc,
-        url_source=ref.url_page,
+        url_source=construire_url_page(ref, hote=hote_valide),
         titre=titre,
         resume=resume,
         date_publication=date_publication,
         date_revision=date_revision,
+        date_cloture=date_cloture,
         cves=cves,
         produits=produits,
         risques=risques,
         liens=liens,
+        avis_editeurs=avis_editeurs,
         revisions=revisions,
         champs_manquants=tuple(manquants),
     )
@@ -573,15 +737,17 @@ def comparer_avis(ancien: AvisCertFr, nouveau: AvisCertFr) -> list[str]:
 async def recuperer_avis_async(
     saisie: str,
     *,
+    hote: str = HOTE_CERTFR,
     timeout_sec: float = TIMEOUT_SEC,
     max_octets: int = REPONSE_MAX_OCTETS,
 ) -> AvisCertFr:
-    """Analyse la saisie, telecharge l'avis JSON depuis l'hote fixe et renvoie sa version normalisee."""
-    ref = analyser_reference(saisie)
-    url = _url_transport(ref)
+    """Analyse la saisie, telecharge l'avis JSON depuis l'hote regle valide et renvoie sa version normalisee."""
+    hote_valide = valider_hote_certfr(hote)
+    ref = analyser_reference(saisie, hote=hote_valide)
+    url = _url_transport(ref, hote=hote_valide)
     try:
         brut = await _telecharger_json(url, timeout_sec=timeout_sec, max_octets=max_octets)
-        return normaliser_avis(brut, ref)
+        return normaliser_avis(brut, ref, hote=hote_valide)
     except ErreurCertFr as exc:
         log.warning("CERT-FR %s : %s", ref.reference, exc.code)
         raise
@@ -590,8 +756,11 @@ async def recuperer_avis_async(
 def recuperer_avis(
     saisie: str,
     *,
+    hote: str = HOTE_CERTFR,
     timeout_sec: float = TIMEOUT_SEC,
     max_octets: int = REPONSE_MAX_OCTETS,
 ) -> AvisCertFr:
     """Variante synchrone de recuperer_avis_async."""
-    return asyncio.run(recuperer_avis_async(saisie, timeout_sec=timeout_sec, max_octets=max_octets))
+    return asyncio.run(
+        recuperer_avis_async(saisie, hote=hote, timeout_sec=timeout_sec, max_octets=max_octets)
+    )

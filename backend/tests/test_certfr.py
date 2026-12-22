@@ -34,14 +34,13 @@ import pytest
 from app import certfr, netguard
 
 
-def _payload_avis_valide(reference: str = "CERTFR-2026-AVI-1746") -> dict:
+def _payload_avis_valide(reference: str = "CERTFR-2026-AVI-1746", *, closed_at: str | None = None) -> dict:
     return {
         "reference": reference,
         "title": "Multiples vulnerabilites dans Produit Fictif (< 8.2.30)",
         "summary": "Des failles permettent une execution de code a distance.",
         "content": "<script>alert('xss')</script><p>Contenu HTML complet</p>",
-        "initial_release_date": "2026-12-17T00:00:00",
-        "last_revision_date": "2026-12-18T00:00:00",
+        "closed_at": closed_at,
         "cves": [
             {"name": "CVE-2026-99001", "url": "https://www.cve.org/CVERecord?id=CVE-2026-99001"},
             {"name": "CVE-2026-99002", "url": "https://www.cve.org/CVERecord?id=CVE-2026-99002"},
@@ -60,6 +59,18 @@ def _payload_avis_valide(reference: str = "CERTFR-2026-AVI-1746") -> dict:
             {"title": "Bulletin editeur", "url": "https://editeur.exemple.test/avis/1"},
             {"title": "Lien HTTP non securise", "url": "http://editeur.exemple.test/avis/2"},
             {"title": "Lien script", "url": "javascript:alert(1)"},
+        ],
+        "vendor_advisories": [
+            {
+                "published_at": "2026-12-17",
+                "title": "Avis Editeur ZZ 2026-01",
+                "url": "https://editeur.exemple.test/securite/2026-01",
+            },
+            {
+                "published_at": "2026-12-18",
+                "title": "Lien HTTP editeur",
+                "url": "http://editeur.exemple.test/securite/2026-02",
+            },
         ],
         "revisions": [
             {"revision_date": "2026-12-17", "description": "Version initiale"},
@@ -80,6 +91,7 @@ class _FauxServeurCertFr:
         entetes: dict[str, str] | None = None,
         delai: float = 0.0,
         stream_chunks: tuple[bytes, int] | None = None,
+        chunk_delai: float = 0.0,
     ):
         self.statut = statut
         self.content_type = content_type
@@ -87,6 +99,7 @@ class _FauxServeurCertFr:
         self.entetes = entetes or {}
         self.delai = delai
         self.stream_chunks = stream_chunks
+        self.chunk_delai = chunk_delai
         self.requetes: list[dict] = []
         self.chunks_envoyes = 0
         parent = self
@@ -118,6 +131,8 @@ class _FauxServeurCertFr:
                         self.end_headers()
                         morceau, nb = parent.stream_chunks
                         for _ in range(nb):
+                            if parent.chunk_delai > 0:
+                                time.sleep(parent.chunk_delai)
                             entete_chunk = f"{len(morceau):x}\r\n".encode("ascii")
                             self.wfile.write(entete_chunk + morceau + b"\r\n")
                             self.wfile.flush()
@@ -149,8 +164,8 @@ def _brancher_serveur_local(monkeypatch, serveur: _FauxServeurCertFr) -> list[st
     """Redirige uniquement le transport vers le serveur local dans les tests."""
     urls_appelees: list[str] = []
 
-    def _fausse_url(ref: certfr.ReferenceCertFr) -> str:
-        url_officielle = certfr.construire_url_json(ref)
+    def _fausse_url(ref: certfr.ReferenceCertFr, hote: str = certfr.HOTE_CERTFR) -> str:
+        url_officielle = certfr.construire_url_json(ref, hote=hote)
         urls_appelees.append(url_officielle)
         return serveur.url_pour(f"/{ref.type_doc}/{ref.reference}/json/")
 
@@ -231,6 +246,10 @@ def test_critere_1_analyser_reference_valide(saisie, ref_attendue, type_attendu)
         "https://www.cert.ssi.gouv.fr/avis/CERTFR-2026-AVI-1746/ extra",
         "CERTFR-26-AVI-1746",
         "CERTFR-2026-AVI-12",
+        "CERTFR-\u0662\u0660\u0662\u0666-AVI-1746",
+        "CERTFR-\uff12\uff10\uff12\uff16-AVI-1746",
+        "https://cert.cyber.gouv.fr/avis/CERTFR-\u0662\u0660\u0662\u0666-AVI-1746/",
+        "https://cert.cyber.gouv.fr/avis/CERTFR-\uff12\uff10\uff12\uff16-AVI-1746/",
     ],
 )
 def test_critere_2_refus_type_sans_appel_sortant(monkeypatch, saisie_invalide):
@@ -467,12 +486,12 @@ def test_critere_7_champs_absents_ou_mauvais_type():
         "reference": "CERTFR-2026-AVI-1746",
         "title": 12345,  # mauvais type
         # summary absent
-        "initial_release_date": "",  # vide
-        "last_revision_date": None,  # absent
+        "closed_at": "pas-une-date",  # format ISO invalide
         "cves": "CVE-2026-99001",  # mauvais type (str au lieu de list)
         "affected_systems": {"description": "bad"},  # mauvais type
         "risks": [{"description": "Risque valide"}, 42],  # un valide + un mauvais element
         "links": [],  # liste vide valide
+        # vendor_advisories absent
         # revisions absent
     }
     ref = certfr.analyser_reference("CERTFR-2026-AVI-1746")
@@ -482,18 +501,22 @@ def test_critere_7_champs_absents_ou_mauvais_type():
     assert avis.resume == ""
     assert avis.date_publication == ""
     assert avis.date_revision == ""
+    assert avis.date_cloture is None
     assert avis.cves == ()
     assert avis.produits == ()
     assert avis.risques == ("Risque valide",)
     assert avis.liens == ()
+    assert avis.avis_editeurs == ()
     assert avis.revisions == ()
     assert set(avis.champs_manquants) == {
         "titre",
         "resume",
         "date_publication",
         "date_revision",
+        "date_cloture",
         "cves",
         "produits",
+        "avis_editeurs",
         "revisions",
     }
 
@@ -506,16 +529,215 @@ def test_critere_7_champs_absents_ou_mauvais_type():
 def test_critere_8_comparer_avis_fonction_pure():
     ref = certfr.analyser_reference("CERTFR-2026-AVI-1746")
     p1 = _payload_avis_valide("CERTFR-2026-AVI-1746")
-    p2 = _payload_avis_valide("CERTFR-2026-AVI-1746")
-    p2["last_revision_date"] = "2026-12-20T00:00:00"
+    p2 = _payload_avis_valide("CERTFR-2026-AVI-1746", closed_at="2026-12-21T12:00:00")
     p2["cves"].append({"name": "CVE-2026-99003", "url": "https://www.cve.org/CVERecord?id=CVE-2026-99003"})
     p2["revisions"].append({"revision_date": "2026-12-20", "description": "Ajout CVE-2026-99003"})
+    p2["vendor_advisories"].append(
+        {
+            "published_at": "2026-12-20",
+            "title": "Correctif complementaire",
+            "url": "https://editeur.exemple.test/securite/2026-03",
+        }
+    )
 
     v1 = certfr.normaliser_avis(p1, ref)
     v2 = certfr.normaliser_avis(p2, ref)
 
     assert certfr.comparer_avis(v1, v1) == []
-    assert certfr.comparer_avis(v1, v2) == ["date_revision", "cves", "revisions"]
+    assert certfr.comparer_avis(v1, v2) == ["date_revision", "date_cloture", "cves", "avis_editeurs", "revisions"]
     # Purete : v1 et v2 sont immuables et inchanges
     assert len(v1.cves) == 2
     assert len(v2.cves) == 3
+
+
+# ---------------------------------------------------------------------------
+# Retouches revue securite et structure reelle CERT-FR
+# ---------------------------------------------------------------------------
+
+
+def test_json_tres_imbrique_et_grand_entier_refuses(monkeypatch):
+    json_imbrique = (b'{"a":' * 2000 + b"1" + b"}" * 2000)
+    json_grand_entier = b'{"reference": "CERTFR-2026-AVI-1746", "n": ' + (b"9" * 5000) + b"}"
+    for corps in (json_imbrique, json_grand_entier):
+        serveur = _FauxServeurCertFr(statut=200, content_type="application/json", corps=corps)
+        try:
+            _brancher_serveur_local(monkeypatch, serveur)
+            with pytest.raises(certfr.JsonInvalideCertFrError) as exc_info:
+                certfr.recuperer_avis("CERTFR-2026-AVI-1746")
+            assert exc_info.value.code == certfr.CODE_JSON_INVALIDE
+        finally:
+            serveur.fermer()
+
+
+def test_nettoyer_texte_retire_surrogates_c1_et_bidi():
+    brut = (
+        "Debut"
+        "\u0080\u009f"  # controles C1
+        "\ud800\udfff"  # surrogates isoles
+        "\u202a\u202e"  # bidi LRE / RLO
+        "\u2066\u2069"  # bidi LRI / PDI
+        "Fin"
+    )
+    assert certfr._nettoyer_texte(brut, 100) == "DebutFin"
+
+
+def test_lien_trop_long_jamais_tronque_et_cliquable():
+    url_longue = "https://editeur.exemple.test/" + ("a" * (certfr.MAX_URL + 50))
+    payload = _payload_avis_valide("CERTFR-2026-AVI-1746")
+    payload["links"] = [{"title": "Lien trop long", "url": url_longue}]
+    payload["vendor_advisories"] = [
+        {"published_at": "2026-12-17", "title": "Avis trop long", "url": url_longue}
+    ]
+    ref = certfr.analyser_reference("CERTFR-2026-AVI-1746")
+    avis = certfr.normaliser_avis(payload, ref)
+
+    for lien in avis.liens:
+        assert not (len(lien.url) <= certfr.MAX_URL and lien.cliquable)
+    for ae in avis.avis_editeurs:
+        assert not (len(ae.url) <= certfr.MAX_URL and ae.cliquable)
+
+
+def test_dates_calculees_avant_coupe_50_revisions_et_closed_at():
+    payload = _payload_avis_valide("CERTFR-2026-ALE-014", closed_at="2026-12-22T09:30:00Z")
+    # 60 revisions (ordre volontairement melange) + une date invalide ignoree
+    revisions = [
+        {"revision_date": f"2026-01-{jour:02d}", "description": f"Rev jan {jour}"}
+        for jour in range(1, 32)
+    ] + [
+        {"revision_date": f"2026-02-{jour:02d}", "description": f"Rev fev {jour}"}
+        for jour in range(1, 29)
+    ] + [
+        {"revision_date": "2026-03-01", "description": "Rev mars 1"},
+        {"revision_date": "pas-une-date", "description": "Date cassee"},
+    ]
+    revisions.reverse()
+    payload["revisions"] = revisions
+
+    ref = certfr.analyser_reference("CERTFR-2026-ALE-014")
+    avis = certfr.normaliser_avis(payload, ref)
+
+    assert avis.date_publication == "2026-01-01"
+    assert avis.date_revision == "2026-03-01"
+    assert avis.date_cloture == "2026-12-22T09:30:00Z"
+    assert len(avis.revisions) == certfr.MAX_REVISIONS
+    assert avis.revisions[-1].date == "2026-03-01"
+    assert avis.revisions[0].date == "2026-01-11"
+    assert "date_publication" not in avis.champs_manquants
+    assert "date_revision" not in avis.champs_manquants
+    assert "date_cloture" not in avis.champs_manquants
+
+
+def test_vendor_advisories_normalisation_et_bornes():
+    payload = _payload_avis_valide("CERTFR-2026-AVI-1746")
+    payload["vendor_advisories"].append(
+        {
+            "published_at": "2026-12-19",
+            "title": "Script " + ("X" * certfr.MAX_TITRE),
+            "url": "javascript:alert(1)",
+        }
+    )
+    ref = certfr.analyser_reference("CERTFR-2026-AVI-1746")
+    avis = certfr.normaliser_avis(payload, ref)
+
+    assert len(avis.avis_editeurs) == 3
+    assert avis.avis_editeurs[0].cliquable is True
+    assert avis.avis_editeurs[0].date_publication == "2026-12-17"
+    assert avis.avis_editeurs[1].cliquable is False
+    assert avis.avis_editeurs[2].cliquable is False
+    assert len(avis.avis_editeurs[2].titre) == certfr.MAX_TITRE
+
+
+@pytest.mark.parametrize(
+    "hote_invalide",
+    [
+        "",
+        "   ",
+        "127.0.0.1",
+        "192.168.1.10",
+        "8.8.8.8",
+        "::1",
+        "[::1]",
+        "2001:db8::1",
+        "localhost",
+        "test.localhost",
+        "cert.local",
+        "cert.internal",
+        "intranet",
+        "cert.cyber.gouv.fr:443",
+        "https://cert.cyber.gouv.fr",
+        "cert.cyber.gouv.fr/avis",
+        "user@cert.cyber.gouv.fr",
+        "cert cyber.gouv.fr",
+        "cert.cyber.gouv.fr\n",
+        "-bad.exemple.org",
+        "bad-.exemple.org",
+        "a..b.exemple.org",
+        "cert.1234",
+    ],
+)
+def test_hote_parametre_invalide_refuse_sans_appel(monkeypatch, hote_invalide):
+    appels = []
+
+    async def _interdit(*args, **kwargs):
+        appels.append((args, kwargs))
+        raise AssertionError("Aucun appel sortant ne doit avoir lieu")
+
+    monkeypatch.setattr(certfr, "_telecharger_json", _interdit)
+
+    with pytest.raises(certfr.HoteCertFrInvalideError) as exc_info:
+        certfr.recuperer_avis("CERTFR-2026-AVI-1746", hote=hote_invalide)
+    assert exc_info.value.code == certfr.CODE_HOTE_INVALIDE
+    assert appels == []
+
+
+def test_hote_parametre_valide_saisie_et_url_construite(monkeypatch):
+    hote_custom = "cert.nouveau.exemple.org"
+    payload = _payload_avis_valide("CERTFR-2026-AVI-1746")
+    serveur = _FauxServeurCertFr(corps=json.dumps(payload).encode("utf-8"))
+    try:
+        urls = _brancher_serveur_local(monkeypatch, serveur)
+        for saisie in (
+            "CERTFR-2026-AVI-1746",
+            f"https://{hote_custom}/avis/CERTFR-2026-AVI-1746/",
+            "https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-1746/",
+            "https://www.cert.ssi.gouv.fr/avis/CERTFR-2026-AVI-1746/",
+        ):
+            avis = certfr.recuperer_avis(saisie, hote=hote_custom)
+            assert avis.url_source == f"https://{hote_custom}/avis/CERTFR-2026-AVI-1746/"
+
+        assert urls == [f"https://{hote_custom}/avis/CERTFR-2026-AVI-1746/json/"] * 4
+
+        with pytest.raises(certfr.ReferenceCertFrInvalideError):
+            certfr.analyser_reference("https://autre.exemple.org/avis/CERTFR-2026-AVI-1746/", hote=hote_custom)
+    finally:
+        serveur.fermer()
+
+
+def test_envoi_compte_gouttes_coupe_par_delai(monkeypatch):
+    serveur = _FauxServeurCertFr(stream_chunks=(b" ", 30), chunk_delai=0.05)
+    try:
+        _brancher_serveur_local(monkeypatch, serveur)
+        with pytest.raises(certfr.DelaiCertFrError) as exc_info:
+            certfr.recuperer_avis("CERTFR-2026-AVI-1746", timeout_sec=0.15)
+        assert exc_info.value.code == certfr.CODE_DELAI_DEPASSE
+        assert serveur.chunks_envoyes < 30
+    finally:
+        serveur.fermer()
+
+
+def test_netguard_refus_bout_en_bout_ip_privee_dns(monkeypatch):
+    def _faux_getaddrinfo(host, port, *args, **kwargs):
+        return [(2, 1, 6, "", ("10.0.0.42", port or 443))]
+
+    monkeypatch.setattr(certfr, "_RESEAU_PRIVE_AUTORISE", False)
+    monkeypatch.setattr(netguard.socket, "getaddrinfo", _faux_getaddrinfo)
+
+    with pytest.raises(certfr.AdresseRefuseeCertFrError) as exc_info:
+        certfr.recuperer_avis("CERTFR-2026-AVI-1746")
+    assert exc_info.value.code == certfr.CODE_ADRESSE_REFUSEE
+
+
+def test_docstring_signale_summary_texte_brut():
+    doc = certfr.__doc__ or ""
+    assert "summary" in doc
+    assert "texte brut" in doc.lower()
