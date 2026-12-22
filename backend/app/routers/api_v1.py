@@ -2067,9 +2067,9 @@ def put_ticket_v1(
             }
         niveau_avant = ticket.niveau_securite
         suspicion_avant = ticket.suspicion_securite
-        cor_actif_avant = bool(cor_existant and cor_existant.actif)
-        imp_avant = cor_existant.importance_choisie if cor_actif_avant else None
-        ech_avant = cor_existant.echeance_le if cor_actif_avant else None
+        cor_existait_avant = cor_existant is not None
+        imp_avant = cor_existant.importance_choisie if cor_existait_avant else None
+        ech_avant = cor_existant.echeance_le if cor_existait_avant else None
         hors_aff_upd = False
         if asset_changed and asset_upd is not None and ticket.user_id is not None:
             from ..detentions import detenteur_actuel_actif
@@ -2093,7 +2093,7 @@ def put_ticket_v1(
             audit(auth.actor, "ticket_maj", target=ticket.reference, detail=f"id_externe={ext_id}")
             cor_apres = session.get(TicketCorrectif, ticket.id)
             if (
-                cor_actif_avant and cor_apres is not None and cor_apres.actif
+                cor_existait_avant and ech_avant is not None and cor_apres is not None and cor_apres.actif
                 and (cor_apres.importance_choisie != imp_avant or cor_apres.echeance_le != ech_avant)
             ):
                 audit(
@@ -2414,12 +2414,6 @@ class NatureCreationIn(BaseModel):
     actif: bool = True
     ordre: int = Field(default=100, ge=0, le=9999)
 
-    @model_validator(mode="after")
-    def _pas_cumul_securite_correctif(self):
-        if self.signale_securite and self.suivi_correctif:
-            raise ValueError("Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif")
-        return self
-
 
 class NatureModificationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -2428,12 +2422,6 @@ class NatureModificationIn(BaseModel):
     suivi_correctif: bool | None = None
     actif: bool | None = None
     ordre: int | None = Field(default=None, ge=0, le=9999)
-
-    @model_validator(mode="after")
-    def _pas_cumul_securite_correctif(self):
-        if self.signale_securite and self.suivi_correctif:
-            raise ValueError("Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif")
-        return self
 
 
 class NatureEcriteOut(BaseModel):

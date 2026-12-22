@@ -124,8 +124,9 @@ def test_upgrade_downgrade_reupgrade_sur_base_peuplee():
             cor = c.execute(sa.text(
                 "SELECT suivi_correctif, actif FROM ticket_natures WHERE code = 'correctif_securite'"
             )).one()
-            assert bool(cor[0]) is True
-            assert bool(cor[1]) is True
+            # Apres 0047 -> 0046 -> 0047, correctif_securite reste inactive (actif=False) et suivi_correctif=False
+            assert bool(cor[0]) is False
+            assert bool(cor[1]) is False
 
 
 def test_upgrade_coche_nature_existante_si_code_deja_present():
@@ -140,10 +141,53 @@ def test_upgrade_coche_nature_existante_si_code_deja_present():
         with Operations.context(MigrationContext.configure(c)):
             migration.upgrade()
             row = c.execute(sa.text(
-                "SELECT libelle, suivi_correctif FROM ticket_natures WHERE code = 'correctif_securite'"
+                "SELECT libelle, signale_securite, suivi_correctif, actif "
+                "FROM ticket_natures WHERE code = 'correctif_securite'"
             )).one()
             assert row[0] == "Correctif perso"
-            assert bool(row[1]) is True
+            assert bool(row[1]) is False
+            assert bool(row[2]) is True
+            assert bool(row[3]) is True
+
+
+def test_upgrade_ne_touche_pas_nature_existante_desactivee():
+    moteur = sa.create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    migration = _migration()
+    with moteur.begin() as c:
+        _setup_tables(c)
+        c.execute(sa.text(
+            "INSERT INTO ticket_natures (code, libelle, signale_securite, actif, ordre) "
+            "VALUES ('correctif_securite', 'Correctif inactif', 0, 0, 65)"
+        ))
+        with Operations.context(MigrationContext.configure(c)):
+            migration.upgrade()
+            row = c.execute(sa.text(
+                "SELECT signale_securite, suivi_correctif, actif "
+                "FROM ticket_natures WHERE code = 'correctif_securite'"
+            )).one()
+            assert bool(row[0]) is False
+            assert bool(row[1]) is False
+            assert bool(row[2]) is False
+
+
+def test_upgrade_ne_touche_pas_nature_existante_signale_securite():
+    moteur = sa.create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    migration = _migration()
+    with moteur.begin() as c:
+        _setup_tables(c)
+        c.execute(sa.text(
+            "INSERT INTO ticket_natures (code, libelle, signale_securite, actif, ordre) "
+            "VALUES ('correctif_securite', 'Alerte secu perso', 1, 1, 65)"
+        ))
+        with Operations.context(MigrationContext.configure(c)):
+            migration.upgrade()
+            row = c.execute(sa.text(
+                "SELECT signale_securite, suivi_correctif, actif "
+                "FROM ticket_natures WHERE code = 'correctif_securite'"
+            )).one()
+            assert bool(row[0]) is True
+            assert bool(row[1]) is False
+            assert bool(row[2]) is True
 
 
 def test_modele_et_migration_alignes():

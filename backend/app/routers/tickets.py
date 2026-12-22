@@ -23,8 +23,8 @@ Toute la logique metier est deleguee a app/tickets.py.
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import and_, exists, func, or_
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import and_, exists, false, func, or_
 from sqlmodel import Session, select
 
 from .. import attachments as att_svc, campagnes, filestore, tickets as svc
@@ -83,12 +83,6 @@ class NatureCreate(BaseModel):
     actif: bool = True
     ordre: int = 100
 
-    @model_validator(mode="after")
-    def _pas_cumul_securite_correctif(self):
-        if self.signale_securite and self.suivi_correctif:
-            raise ValueError("Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif")
-        return self
-
 
 class NatureUpdate(BaseModel):
     libelle: str | None = Field(default=None, min_length=1, max_length=100)
@@ -96,12 +90,6 @@ class NatureUpdate(BaseModel):
     suivi_correctif: bool | None = None
     actif: bool | None = None
     ordre: int | None = None
-
-    @model_validator(mode="after")
-    def _pas_cumul_securite_correctif(self):
-        if self.signale_securite and self.suivi_correctif:
-            raise ValueError("Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif")
-        return self
 
 
 class TicketsParametresUpdate(BaseModel):
@@ -233,7 +221,7 @@ def _serialize_ticket_portail(
     """Vue salarie : jamais de maj_le interne, jamais de niveau_securite detaille (seul booleen signalement_securite),
     et toute nature en suivi_correctif est masquee comme 'autre'."""
     nat = natures_map.get(ticket.nature_code)
-    if nat is not None and nat.suivi_correctif:
+    if svc.est_nature_masquee_portail(nat, ticket.nature_code):
         autre = natures_map.get("autre")
         nature_code_out = "autre"
         nature_libelle_out = autre.libelle if autre else "Autre"
@@ -272,7 +260,10 @@ def list_natures(
     if not inclure_inactives or account.role == Role.demandeur:
         stmt = stmt.where(TicketNature.actif == True)  # noqa: E712
     if account.role == Role.demandeur:
-        stmt = stmt.where(TicketNature.suivi_correctif == False)  # noqa: E712
+        stmt = stmt.where(
+            TicketNature.suivi_correctif == False,  # noqa: E712
+            TicketNature.code != svc.CODE_NATURE_CORRECTIF_SECURITE,
+        )
     rows = session.exec(stmt.order_by(TicketNature.ordre, TicketNature.id)).all()
     if account.role == Role.demandeur:
         return [
@@ -473,13 +464,14 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
     if f.nature:
         if account.role == Role.demandeur:
             nat_filtre = session.exec(select(TicketNature).where(TicketNature.code == f.nature)).first()
-            if nat_filtre is not None and nat_filtre.suivi_correctif:
-                pass  # filtre ignore cote portail salarie
+            if svc.est_nature_masquee_portail(nat_filtre, f.nature):
+                filtres.append(false())  # meme comportement qu'un code inconnu : 0 resultat
             elif f.nature == "autre":
-                codes_cor = session.exec(
+                codes_masques = set(session.exec(
                     select(TicketNature.code).where(TicketNature.suivi_correctif == True)  # noqa: E712
-                ).all()
-                filtres.append(Ticket.nature_code.in_(["autre", *codes_cor]))
+                ).all())
+                codes_masques.add(svc.CODE_NATURE_CORRECTIF_SECURITE)
+                filtres.append(Ticket.nature_code.in_(["autre", *codes_masques]))
             else:
                 filtres.append(Ticket.nature_code == f.nature)
         else:

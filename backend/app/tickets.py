@@ -112,6 +112,7 @@ CORRECTIF_DELAI_LONG_MAX = 180
 CORRECTIF_ALERTE_AVANT_KEY = "correctif_alerte_avant_jours"
 CORRECTIF_ALERTE_AVANT_DEFAUT = 4
 
+CODE_NATURE_CORRECTIF_SECURITE = "correctif_securite"
 IMPORTANCES_DELAI_LONG = frozenset({"moyenne", "faible"})
 _LIBELLES_IMPORTANCE = {
     None: "Non renseignée",
@@ -261,6 +262,12 @@ def valider_parametres_correctifs(
             f"Marge d'alerte hors bornes (0 à {eff_court - 1} jours, strictement inférieure au délai court)",
         )
     return eff_court, eff_long, eff_alerte
+
+
+def est_nature_masquee_portail(nature: TicketNature | None, nature_code: str | None = None) -> bool:
+    """True si la nature doit rester invisible sur le portail salarie (suivi_correctif ou code correctif_securite)."""
+    code = nature.code if nature is not None else (nature_code or "")
+    return code == CODE_NATURE_CORRECTIF_SECURITE or bool(nature is not None and nature.suivi_correctif)
 
 
 def calculer_echeance_correctif(
@@ -591,7 +598,7 @@ def creer_ticket(
     commit: bool = True,
 ) -> Ticket:
     nature = session.exec(select(TicketNature).where(TicketNature.code == nature_code)).first()
-    if not nature or not nature.actif or (canal == "portail" and nature.suivi_correctif):
+    if not nature or not nature.actif or (canal == "portail" and est_nature_masquee_portail(nature)):
         raise HTTPException(422, "Nature de ticket inconnue ou inactive")
     if criticite not in CRITICITES:
         raise HTTPException(422, "Criticité invalide")
@@ -725,6 +732,35 @@ def modifier_ticket(
 
     cor = session.get(TicketCorrectif, ticket.id)
 
+    def _maj_importance_correctif(nouvelle_imp: str | None) -> str | None:
+        if nouvelle_imp == cor.importance_choisie:
+            return None
+        ancienne_imp = cor.importance_choisie
+        ancienne_ech = cor.echeance_le
+        cor.importance_choisie = nouvelle_imp
+        cor.echeance_le = calculer_echeance_correctif(
+            ticket.cree_le, nouvelle_imp, cor.delai_court_jours, cor.delai_long_jours,
+        )
+        session.add(cor)
+        lib_avant = _LIBELLES_IMPORTANCE.get(ancienne_imp, str(ancienne_imp))
+        lib_apres = _LIBELLES_IMPORTANCE.get(nouvelle_imp, str(nouvelle_imp))
+        prefixe_auteur = f" par {actor_name}" if (actor_account is None and actor_name) else ""
+        session.add(TicketComment(
+            ticket_id=ticket.id,
+            auteur_account_id=actor_account.id if actor_account is not None else None,
+            interne=True,
+            contenu=(
+                f"Importance modifiée{prefixe_auteur} ({lib_avant} -> {lib_apres}) : "
+                f"échéance recalculée du {ancienne_ech.strftime('%d/%m/%Y')} "
+                f"au {cor.echeance_le.strftime('%d/%m/%Y')}."
+            ),
+            cree_le=now,
+        ))
+        return (
+            f"{ancienne_imp or 'non_renseignee'}->{nouvelle_imp or 'non_renseignee'} "
+            f"echeance={ancienne_ech.isoformat()}->{cor.echeance_le.isoformat()}"
+        )
+
     if nature_code is not None:
         nature = session.exec(select(TicketNature).where(TicketNature.code == nature_code)).first()
         if not nature or (not nature.actif and nature.code != ticket.nature_code):
@@ -744,7 +780,8 @@ def modifier_ticket(
                     court = correctif_delai_court_jours(session)
                     long_j = correctif_delai_long_jours(session)
                     alerte = correctif_alerte_avant_jours(session)
-                    imp_init = "faible" if ticket.criticite == "faible" else None
+                    # L'importance choisie par un salarie (canal portail) ne compte pas : delai court tant qu'un technicien n'a pas choisi.
+                    imp_init = "faible" if (ticket.criticite == "faible" and ticket.canal != "portail") else None
                     cor = TicketCorrectif(
                         ticket_id=ticket.id,
                         actif=True,
@@ -758,15 +795,8 @@ def modifier_ticket(
                 elif not cor.actif:
                     cor.actif = True
                     if criticite is None and not importance_choisie_effacer:
-                        doit_recalculer = (
-                            (cor.importance_choisie is not None and cor.importance_choisie != ticket.criticite)
-                            or (cor.importance_choisie is None and ticket.criticite != "moyenne")
-                        )
-                        if doit_recalculer:
-                            cor.importance_choisie = ticket.criticite
-                            cor.echeance_le = calculer_echeance_correctif(
-                                ticket.cree_le, cor.importance_choisie, cor.delai_court_jours, cor.delai_long_jours,
-                            )
+                        if cor.importance_choisie is not None and cor.importance_choisie != ticket.criticite:
+                            audit_importance = _maj_importance_correctif(ticket.criticite)
                     session.add(cor)
             elif cor is not None and cor.actif:
                 cor.actif = False
@@ -779,32 +809,9 @@ def modifier_ticket(
 
     if (criticite is not None or importance_choisie_effacer) and cor is not None and cor.actif:
         nouvelle_imp = None if importance_choisie_effacer else criticite
-        if nouvelle_imp != cor.importance_choisie:
-            ancienne_imp = cor.importance_choisie
-            ancienne_ech = cor.echeance_le
-            cor.importance_choisie = nouvelle_imp
-            cor.echeance_le = calculer_echeance_correctif(
-                ticket.cree_le, nouvelle_imp, cor.delai_court_jours, cor.delai_long_jours,
-            )
-            session.add(cor)
-            lib_avant = _LIBELLES_IMPORTANCE.get(ancienne_imp, str(ancienne_imp))
-            lib_apres = _LIBELLES_IMPORTANCE.get(nouvelle_imp, str(nouvelle_imp))
-            prefixe_auteur = f" par {actor_name}" if (actor_account is None and actor_name) else ""
-            session.add(TicketComment(
-                ticket_id=ticket.id,
-                auteur_account_id=actor_account.id if actor_account is not None else None,
-                interne=True,
-                contenu=(
-                    f"Importance modifiée{prefixe_auteur} ({lib_avant} -> {lib_apres}) : "
-                    f"échéance recalculée du {ancienne_ech.strftime('%d/%m/%Y')} "
-                    f"au {cor.echeance_le.strftime('%d/%m/%Y')}."
-                ),
-                cree_le=now,
-            ))
-            audit_importance = (
-                f"{ancienne_imp or 'non_renseignee'}->{nouvelle_imp or 'non_renseignee'} "
-                f"echeance={ancienne_ech.isoformat()}->{cor.echeance_le.isoformat()}"
-            )
+        res_audit = _maj_importance_correctif(nouvelle_imp)
+        if res_audit:
+            audit_importance = res_audit
 
     if assigne_fourni:
         _valider_assigne(session, assigne_a_account_id)

@@ -150,11 +150,13 @@ try:
          st_cor == 422 and st_inc == 422 and body_cor == body_inc,
          f"inc={st_inc}/{body_inc} cor={st_cor}/{body_cor}")
 
-    # Non cumulable avec signale_securite
-    st, _, _ = call("POST", "/tickets/natures", {
+    # Non cumulable avec signale_securite -> 422 avec code metier explicite
+    st, body_cumul, _ = call("POST", "/tickets/natures", {
         "code": "zzcor1_cumul", "libelle": "Cumul", "signale_securite": True, "suivi_correctif": True,
     }, cookie=it_cookie)
-    show("Nature non cumulable signale_securite + suivi_correctif -> 422", st == 422, f"st={st}")
+    show("Nature non cumulable signale_securite + suivi_correctif -> 422 avec code metier",
+         st == 422 and isinstance(body_cumul, dict) and body_cumul.get("code") == "ticket_nature_cumul_interdit",
+         f"st={st} body={body_cumul}")
 
     # Critere 19 : RH et lecture -> 403 + refus trace
     aid = dernier_audit_id()
@@ -276,16 +278,34 @@ try:
         st_f, fiche_dem, _ = call("GET", f"/tickets/{tk_dem['id']}", cookie=dem_cookie)
         st_l, liste_dem, _ = call("GET", "/tickets", cookie=dem_cookie)
         st_ign, liste_ign, _ = call("GET", "/tickets?nature=correctif_securite", cookie=dem_cookie)
+        st_inc_f, liste_inc_f, _ = call("GET", "/tickets?nature=zz_inconnue", cookie=dem_cookie)
         st_aut, liste_aut, _ = call("GET", "/tickets?nature=autre", cookie=dem_cookie)
         item_l = next((x for x in (liste_dem or {}).get("items", []) if x["id"] == tk_dem["id"]), None)
         show("Point 1 : fiche et liste portail masquent suivi_correctif en autre",
              st_f == 200 and fiche_dem.get("nature_code") == "autre" and fiche_dem.get("nature_libelle") == "Autre"
              and st_l == 200 and item_l is not None and item_l.get("nature_code") == "autre",
              f"fiche={fiche_dem.get('nature_code')}/{fiche_dem.get('nature_libelle')} liste={item_l}")
-        show("Point 1 : filtre ?nature=correctif_securite ignore et ?nature=autre inclut le ticket",
-             st_ign == 200 and any(x["id"] == tk_dem["id"] for x in (liste_ign or {}).get("items", []))
+        show("Regle 1 : filtre ?nature=correctif_securite renvoie 0 resultat comme code inconnu et ?nature=autre inclut le ticket",
+             st_ign == 200 and (liste_ign or {}).get("total") == 0 and (liste_ign or {}).get("items") == []
+             and st_inc_f == 200 and (liste_inc_f or {}).get("total") == 0
              and st_aut == 200 and any(x["id"] == tk_dem["id"] for x in (liste_aut or {}).get("items", [])),
-             f"ign={st_ign} aut={st_aut}")
+             f"ign={st_ign}/{liste_ign} aut={st_aut}")
+
+        # Point 5 : nature correctif_securite decochee (suivi_correctif=False) reste cachee au salarie
+        try:
+            call("PUT", f"/tickets/natures/{cor_nat['id']}", {"suivi_correctif": False}, cookie=it_cookie)
+            st_nd, nats_dec, _ = call("GET", "/tickets/natures", cookie=dem_cookie)
+            st_cd, _, _ = call("POST", "/tickets", {"nature_code": "correctif_securite", "titre": "ZZCOR1"}, cookie=dem_cookie)
+            st_fd, fiche_dec, _ = call("GET", f"/tickets/{tk_dem['id']}", cookie=dem_cookie)
+            st_ld, liste_dec, _ = call("GET", "/tickets?nature=correctif_securite", cookie=dem_cookie)
+            show("Point 5 : correctif_securite decochee reste cachee au salarie (natures, creation 422, fiche autre, filtre 0)",
+                 st_nd == 200 and all(n["code"] != "correctif_securite" for n in (nats_dec or []))
+                 and st_cd == 422
+                 and st_fd == 200 and fiche_dec.get("nature_code") == "autre"
+                 and st_ld == 200 and (liste_dec or {}).get("total") == 0,
+                 f"nd={st_nd} cd={st_cd} fd={fiche_dec.get('nature_code')} ld={liste_dec}")
+        finally:
+            call("PUT", f"/tickets/natures/{cor_nat['id']}", {"suivi_correctif": True}, cookie=it_cookie)
 
     # Point 4 : ticket ferme dans les temps se fige a la resolution (pas de depassement apres cloture)
     st, tk_clos, _ = call("POST", "/tickets", {
@@ -428,13 +448,49 @@ try:
          and t_v1g4["correctif"]["importance_choisie"] == "faible",
          f"res={r_no_crit} cor={t_v1g4.get('correctif')}")
 
-    # Point 6 & 8 : /v1/parametres/tickets bornes croisees, booleen true, audit (jeton assistant + confirmation)
+    # Regle 12 : correctif dans la liste /v1
+    st_v1l, liste_v1, _ = call("GET", "/v1/tickets?nature=correctif_securite&limit=50", token=api_tok)
+    item_v1 = next((x for x in (liste_v1 or []) if x.get("reference") == ref_v1), None)
+    show("Regle 12 : GET /v1/tickets expose le bloc correctif dans la liste",
+         st_v1l == 200 and item_v1 is not None and item_v1.get("correctif") is not None
+         and item_v1["correctif"].get("echeance_le") == expected_30,
+         f"st={st_v1l} item={item_v1}")
+
+    # Regle 5 : etat fige dans /v1 sur ticket ferme dans les temps
+    st_v1cl, t_v1cl, _ = call("GET", f"/v1/tickets/{tk_clos['reference']}", token=api_tok)
+    show("Regle 5 : GET /v1/tickets/{ref} fige l'etat sur ticket ferme (depasse=False, jours_restants=4)",
+         st_v1cl == 200 and t_v1cl.get("correctif") is not None
+         and t_v1cl["correctif"]["depasse"] is False and t_v1cl["correctif"]["jours_restants"] == 4,
+         f"st={st_v1cl} cor={t_v1cl.get('correctif') if isinstance(t_v1cl, dict) else t_v1cl}")
+
+    # Point 3 /v1 : retour dans le suivi via PUT /v1 avec criticite changee ne saute plus l'audit
+    call("PUT", f"/v1/tickets/{ext_id}", {
+        "nature_code": "incident_logiciel", "titre": "ZZCOR1 V1 Ticket", "criticite": "critique",
+    }, token=api_tok)
+    aid = dernier_audit_id()
+    st_ret, r_ret, _ = call("PUT", f"/v1/tickets/{ext_id}", {
+        "nature_code": "correctif_securite", "titre": "ZZCOR1 V1 Ticket",
+    }, token=api_tok)
+    with Session(engine) as s:
+        v1_ret_logs = s.exec(select(AuditLog).where(AuditLog.id > aid, AuditLog.action == "ticket_correctif_importance")).all()
+    show("Point 3 (/v1) : retour dans le suivi avec criticite modifiee audite ticket_correctif_importance",
+         st_ret == 200 and r_ret.get("resultat") == "modifie" and len(v1_ret_logs) == 1,
+         f"st={st_ret} r={r_ret} logs={[l.detail for l in v1_ret_logs]}")
+
+    # Point 6 & 8 & Regle 10 : /v1/parametres/tickets bornes court, bornes croisees, booleen true, audit (jeton assistant + confirmation)
     st_v1b1, _, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {"correctif_delai_court_jours": True}, token=asst_tok, delegation=asst_deleg)
     st_v1b2, _, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {"correctif_delai_court_jours": 25, "correctif_delai_long_jours": 20}, token=asst_tok, delegation=asst_deleg)
     st_v1b3, _, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {"correctif_delai_court_jours": 10, "correctif_alerte_avant_jours": 10}, token=asst_tok, delegation=asst_deleg)
+    st_v1c0, _, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {"correctif_delai_court_jours": 0}, token=asst_tok, delegation=asst_deleg)
+    st_v1c91, _, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {
+        "correctif_delai_court_jours": 91, "correctif_delai_long_jours": 100, "correctif_alerte_avant_jours": 4,
+    }, token=asst_tok, delegation=asst_deleg)
     show("Points 6 & 8 : /v1/parametres/tickets refuse booleen true et bornes croisees en 422",
          st_v1b1 == 422 and st_v1b2 == 422 and st_v1b3 == 422,
          f"b1={st_v1b1} b2={st_v1b2} b3={st_v1b3}")
+    show("Regle 10 : /v1/parametres/tickets borne delai court (0 et 91 avec long=100 -> 422)",
+         st_v1c0 == 422 and st_v1c91 == 422,
+         f"c0={st_v1c0} c91={st_v1c91}")
 
     aid = dernier_audit_id()
     st_v1p, r_v1p, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {
@@ -448,30 +504,177 @@ try:
          any("correctif_delai_court_jours=14->12" in (l.detail or "") for l in v1_p_logs),
          f"st={st_v1p} logs={[l.detail for l in v1_p_logs]}")
 
-    # Points 6, 7, 8 : /v1/tickets/natures non-cumul 422 et audit suivi_correctif avant->apres (via confirmation)
+    # Points 6, 7, 8 & Regles 8, 9 : /v1/tickets/natures non-cumul 422 et audit creation/modification suivi_correctif (via confirmation)
     st_v1n_bad, _, _ = call("POST", "/v1/tickets/natures?dry_run=true", {
         "code": "zzcor1_v1_cumul", "libelle": "Cumul V1", "signale_securite": True, "suivi_correctif": True,
     }, token=asst_tok, delegation=asst_deleg)
-    show("Points 6 & 8 : POST /v1/tickets/natures cumul -> 422 clair", st_v1n_bad == 422, f"st={st_v1n_bad}")
+    nat_sec_id = next((n["id"] for n in (nats_it or []) if n.get("signale_securite")), None)
+    st_v1n_bad2, _, _ = call("PUT", f"/v1/tickets/natures/{nat_sec_id}?dry_run=true", {
+        "suivi_correctif": True,
+    }, token=asst_tok, delegation=asst_deleg)
+    show("Regle 9 : POST et PUT /v1/tickets/natures cumul -> 422 clair",
+         st_v1n_bad == 422 and st_v1n_bad2 == 422, f"post={st_v1n_bad} put={st_v1n_bad2}")
 
+    aid = dernier_audit_id()
     st_v1nc, r_v1nc, _ = call("POST", "/v1/tickets/natures?dry_run=true", {
-        "code": "zzcor1_v1_nat", "libelle": "Nature V1 test", "signale_securite": False, "suivi_correctif": False,
+        "code": "zzcor1_v1_nat", "libelle": "Nature V1 test", "signale_securite": False, "suivi_correctif": True,
     }, token=asst_tok, delegation=asst_deleg)
     assert st_v1nc in (200, 201) and r_v1nc.get("confirmation"), f"v1nc={st_v1nc} {r_v1nc}"
     valider_conf(r_v1nc["confirmation"]["id"])
     with Session(engine) as s:
+        v1_crea_logs = s.exec(select(AuditLog).where(AuditLog.id > aid, AuditLog.action == "api_nature_ticket_creation")).all()
         nat_v1 = s.exec(select(TicketNature).where(TicketNature.code == "zzcor1_v1_nat")).first()
+    show("Regle 8 : POST /v1/tickets/natures valide audite api_nature_ticket_creation avec suivi_correctif=True",
+         any("suivi_correctif=True" in (l.detail or "") for l in v1_crea_logs),
+         f"logs={[l.detail for l in v1_crea_logs]}")
     if nat_v1 is not None:
         created_natures.append(nat_v1.id)
         aid = dernier_audit_id()
-        st_v1nm, r_v1nm, _ = call("PUT", f"/v1/tickets/natures/{nat_v1.id}?dry_run=true", {"suivi_correctif": True}, token=asst_tok, delegation=asst_deleg)
+        st_v1nm, r_v1nm, _ = call("PUT", f"/v1/tickets/natures/{nat_v1.id}?dry_run=true", {"suivi_correctif": False}, token=asst_tok, delegation=asst_deleg)
         assert st_v1nm == 200 and r_v1nm.get("confirmation"), f"v1nm={st_v1nm} {r_v1nm}"
         valider_conf(r_v1nm["confirmation"]["id"])
         with Session(engine) as s:
             v1_n_logs = s.exec(select(AuditLog).where(AuditLog.id > aid, AuditLog.action == "api_nature_ticket_modification")).all()
-        show("Points 6 & 7 : PUT /v1/tickets/natures audite suivi_correctif=False->True",
-             any("suivi_correctif=False->True" in (l.detail or "") for l in v1_n_logs),
+        show("Points 6 & 7 : PUT /v1/tickets/natures audite suivi_correctif=True->False",
+             any("suivi_correctif=True->False" in (l.detail or "") for l in v1_n_logs),
              f"st={st_v1nm} logs={[l.detail for l in v1_n_logs]}")
+
+    # Regle 6 : verrou pg_advisory_xact_lock dans sauver_parametres (PostgreSQL reel)
+    from app import tickets as svc_mod
+    from sqlalchemy.exc import OperationalError as SAOperationalError
+    lock_param_ok = False
+    with engine.connect() as c_hold:
+        t_hold = c_hold.begin()
+        c_hold.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": svc_mod.VERROU_PARAMETRES_TICKETS})
+        try:
+            with Session(engine) as s2:
+                s2.execute(text("SET LOCAL lock_timeout = '150ms'"))
+                try:
+                    svc_mod.sauver_parametres(s2, "zzcor1_lock", correctif_delai_court_jours=14)
+                except SAOperationalError:
+                    lock_param_ok = True
+                    s2.rollback()
+        finally:
+            t_hold.rollback()
+    show("Regle 6 : verrou des reglages pg_advisory_xact_lock bloque une ecriture concurrente", lock_param_ok)
+
+    # Regle 7 : verrou de la nature with_for_update dans modifier_nature (PostgreSQL reel)
+    lock_nat_ok = False
+    if cor_nat is not None:
+        with engine.connect() as c_hold:
+            t_hold = c_hold.begin()
+            c_hold.execute(text("SELECT id FROM ticket_natures WHERE id = :nid FOR UPDATE"), {"nid": cor_nat["id"]})
+            try:
+                with Session(engine) as s2:
+                    s2.execute(text("SET LOCAL lock_timeout = '150ms'"))
+                    try:
+                        svc_mod.modifier_nature(s2, "zzcor1_lock", cor_nat["id"], libelle=cor_nat["libelle"])
+                    except SAOperationalError:
+                        lock_nat_ok = True
+                        s2.rollback()
+            finally:
+                t_hold.rollback()
+    show("Regle 7 : verrou de la nature with_for_update bloque une modification concurrente", lock_nat_ok)
+
+    # Regle 14 : cascade ON DELETE CASCADE a la purge des statistiques de tickets (PostgreSQL reel)
+    st_p, tk_p, _ = call("POST", "/tickets", {
+        "nature_code": "correctif_securite", "titre": "ZZCOR1 Purge cascade",
+    }, cookie=it_cookie)
+    cascade_ok = False
+    if st_p == 201:
+        pid = tk_p["id"]
+        with Session(engine) as s:
+            tp = s.get(Ticket, pid)
+            tp.cree_le = datetime.utcnow() - timedelta(days=365 * 7)
+            tp.statut = "ferme"
+            tp.ferme_le = tp.cree_le + timedelta(days=1)
+            tp.anonymise_le = tp.cree_le + timedelta(days=2)
+            s.add(tp)
+            s.commit()
+            assert s.get(TicketCorrectif, pid) is not None
+            supprimes = svc_mod.purger_stats_tickets(s, "zzcor1_purge", ids=[pid])
+            cor_restant = s.get(TicketCorrectif, pid)
+            cascade_ok = (supprimes == 1 and cor_restant is None and s.get(Ticket, pid) is None)
+        if not cascade_ok:
+            created_tickets.append(pid)
+    show("Regle 14 : cascade ON DELETE CASCADE supprime ticket_correctifs a la purge", cascade_ok)
+
+    # Point 1 : tests PostgreSQL reels de la migration 0047 (schema temporaire isole)
+    import importlib.util
+    import pathlib
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    mig_path = pathlib.Path("/app/migrations/versions/0047_correctifs_nature_delais.py")
+    spec = importlib.util.spec_from_file_location("mig_0047_pg_check", mig_path)
+    mig_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mig_mod)
+
+    schema_pg = "zzcor1_mig0047"
+    pg_mig_ok = True
+    pg_mig_err = ""
+    try:
+        for cas in ("desactivee", "admin_securite", "aller_retour"):
+            with engine.begin() as conn:
+                conn.execute(text(f"DROP SCHEMA IF EXISTS {schema_pg} CASCADE"))
+                conn.execute(text(f"CREATE SCHEMA {schema_pg}"))
+                conn.execute(text(f"SET LOCAL search_path TO {schema_pg}"))
+                conn.execute(text(
+                    "CREATE TABLE ticket_natures ("
+                    "id SERIAL PRIMARY KEY, code VARCHAR(40) UNIQUE NOT NULL, libelle VARCHAR(100) NOT NULL, "
+                    "signale_securite BOOLEAN NOT NULL DEFAULT false, actif BOOLEAN NOT NULL DEFAULT true, "
+                    "ordre INTEGER NOT NULL DEFAULT 0)"
+                ))
+                conn.execute(text(
+                    "CREATE TABLE tickets (id SERIAL PRIMARY KEY, reference VARCHAR(20) UNIQUE NOT NULL, nature_code VARCHAR(40) NOT NULL)"
+                ))
+                if cas == "desactivee":
+                    conn.execute(text(
+                        "INSERT INTO ticket_natures (code, libelle, signale_securite, actif, ordre) "
+                        "VALUES ('correctif_securite', 'Desactivee', false, false, 65)"
+                    ))
+                    with Operations.context(MigrationContext.configure(conn)):
+                        mig_mod.upgrade()
+                    row = conn.execute(text(
+                        "SELECT actif, signale_securite, suivi_correctif FROM ticket_natures WHERE code = 'correctif_securite'"
+                    )).one()
+                    if row != (False, False, False):
+                        pg_mig_ok, pg_mig_err = False, f"desactivee={row}"
+                elif cas == "admin_securite":
+                    conn.execute(text(
+                        "INSERT INTO ticket_natures (code, libelle, signale_securite, actif, ordre) "
+                        "VALUES ('correctif_securite', 'Admin secu', true, true, 65)"
+                    ))
+                    with Operations.context(MigrationContext.configure(conn)):
+                        mig_mod.upgrade()
+                    row = conn.execute(text(
+                        "SELECT actif, signale_securite, suivi_correctif FROM ticket_natures WHERE code = 'correctif_securite'"
+                    )).one()
+                    if row != (True, True, False):
+                        pg_mig_ok, pg_mig_err = False, f"admin_securite={row}"
+                else:
+                    with Operations.context(MigrationContext.configure(conn)):
+                        mig_mod.upgrade()
+                    conn.execute(text("INSERT INTO tickets (reference, nature_code) VALUES ('TKT-2026-9999', 'correctif_securite')"))
+                    tid_m = conn.execute(text("SELECT id FROM tickets WHERE reference = 'TKT-2026-9999'")).one()[0]
+                    conn.execute(text(
+                        "INSERT INTO ticket_correctifs (ticket_id, actif, delai_court_jours, delai_long_jours, alerte_avant_jours, echeance_le) "
+                        "VALUES (:tid, true, 14, 30, 4, DATE '2027-01-01')"
+                    ), {"tid": tid_m})
+                    with Operations.context(MigrationContext.configure(conn)):
+                        mig_mod.downgrade()
+                    with Operations.context(MigrationContext.configure(conn)):
+                        mig_mod.upgrade()
+                    row = conn.execute(text(
+                        "SELECT actif, suivi_correctif FROM ticket_natures WHERE code = 'correctif_securite'"
+                    )).one()
+                    nb_cor = conn.execute(text("SELECT COUNT(*) FROM ticket_correctifs")).one()[0]
+                    if row != (False, False) or nb_cor != 0:
+                        pg_mig_ok, pg_mig_err = False, f"aller_retour={row} nb_cor={nb_cor}"
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text(f"DROP SCHEMA IF EXISTS {schema_pg} CASCADE"))
+    show("Point 1 (PG) : migration 0047 (desactivee, admin signale_securite, aller-retour 0047->0046->0047)", pg_mig_ok, pg_mig_err)
 
 finally:
     if orig_cfg is not None:

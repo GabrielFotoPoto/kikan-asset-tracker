@@ -274,7 +274,7 @@ def test_point_3_nature_decochee_meme_nature_renvoyee_garde_suivi(session_db):
 
 
 def test_regle_critique_hors_suivi_recalcule_au_retour(session_db, monkeypatch):
-    s, acc, _ = session_db
+    s, acc, audits = session_db
     ouverture = datetime(2026, 12, 18, 10, 0, 0)
     monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
     t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Aller retour critique")
@@ -285,12 +285,130 @@ def test_regle_critique_hors_suivi_recalcule_au_retour(session_db, monkeypatch):
     # Sort du suivi puis passe critique hors suivi
     svc.modifier_ticket(s, acc, t.id, nature_code="incident_logiciel")
     svc.modifier_ticket(s, acc, t.id, criticite="critique")
-    # Revient dans le suivi : recalcule avec la criticite critique -> 14j
+    nb_notes_avant = len(s.exec(select(TicketComment).where(TicketComment.ticket_id == t.id, TicketComment.interne == True)).all())  # noqa: E712
+    nb_audits_avant = len([a for a in audits if a["action"] == "ticket_correctif_importance"])
+    # Revient dans le suivi : recalcule avec la criticite critique -> 14j + note interne + audit
     svc.modifier_ticket(s, acc, t.id, nature_code="correctif_securite")
     s.refresh(cor)
     assert cor.actif is True
     assert cor.importance_choisie == "critique"
     assert cor.echeance_le == date(2027, 1, 1)
+    nb_notes_apres = len(s.exec(select(TicketComment).where(TicketComment.ticket_id == t.id, TicketComment.interne == True)).all())  # noqa: E712
+    nb_audits_apres = len([a for a in audits if a["action"] == "ticket_correctif_importance"])
+    assert nb_notes_apres == nb_notes_avant + 1
+    assert nb_audits_apres == nb_audits_avant + 1
+
+
+def test_regle_3_retour_suivi_importance_vide_ne_recalcule_pas(session_db, monkeypatch):
+    s, acc, audits = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Importance effacee")
+    svc.modifier_ticket(s, acc, t.id, criticite="moyenne")
+    svc.modifier_ticket(s, acc, t.id, importance_choisie_effacer=True)
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor.importance_choisie is None
+    assert cor.echeance_le == date(2027, 1, 1)
+
+    # Sort du suivi, change la criticite en faible hors suivi, puis revient dans le suivi
+    svc.modifier_ticket(s, acc, t.id, nature_code="incident_logiciel")
+    svc.modifier_ticket(s, acc, t.id, criticite="faible")
+    nb_audits_avant = len([a for a in audits if a["action"] == "ticket_correctif_importance"])
+    svc.modifier_ticket(s, acc, t.id, nature_code="correctif_securite")
+    s.refresh(cor)
+    assert cor.actif is True
+    assert cor.importance_choisie is None
+    assert cor.echeance_le == date(2027, 1, 1)
+    assert len([a for a in audits if a["action"] == "ticket_correctif_importance"]) == nb_audits_avant
+
+
+def test_regle_2_faible_requalification_technicien_vs_salarie(session_db, monkeypatch):
+    s, acc, _ = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+
+    # Ticket cree par un technicien (canal it) en faible puis requalifie -> 30j
+    t_it = svc.creer_ticket(s, acc, nature_code="incident_logiciel", titre="IT faible", criticite="faible", canal="it")
+    svc.modifier_ticket(s, acc, t_it.id, nature_code="correctif_securite")
+    cor_it = s.get(TicketCorrectif, t_it.id)
+    assert cor_it.importance_choisie == "faible"
+    assert cor_it.echeance_le == date(2027, 1, 17)
+
+    # Ticket cree par un salarie (canal portail) en faible puis requalifie -> 14j (importance vide)
+    t_sal = svc.creer_ticket(s, acc, nature_code="panne_materiel", titre="Salarie faible", criticite="faible", canal="portail")
+    svc.modifier_ticket(s, acc, t_sal.id, nature_code="correctif_securite")
+    cor_sal = s.get(TicketCorrectif, t_sal.id)
+    assert cor_sal.importance_choisie is None
+    assert cor_sal.echeance_le == date(2027, 1, 1)
+
+    # Puis le technicien choisit faible -> 30j
+    svc.modifier_ticket(s, acc, t_sal.id, criticite="faible")
+    s.refresh(cor_sal)
+    assert cor_sal.importance_choisie == "faible"
+    assert cor_sal.echeance_le == date(2027, 1, 17)
+
+
+def test_regle_4_etat_fige_si_ticket_annule(session_db, monkeypatch):
+    s, acc, _ = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Annule a temps")
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor.echeance_le == date(2027, 1, 1)
+
+    t.statut = "annule"
+    t.resolu_le = None
+    t.ferme_le = datetime(2026, 12, 23, 12, 0, 0)
+    ser = svc.serialiser_correctif(cor, now=datetime(2027, 2, 16, 12, 0, 0), ticket=t)
+    assert ser["depasse"] is False
+    assert ser["jours_restants"] == 9
+
+
+def test_regle_11_fuseau_jour_courant_dans_serialiser_correctif(session_db, monkeypatch):
+    s, acc, _ = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Fuseau jour courant")
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor.echeance_le == date(2027, 1, 1)
+    # 2026-12-31 23:30 UTC = 2027-01-01 00:30 Europe/Paris -> 0 jour restant (en UTC ce serait 1)
+    ser = svc.serialiser_correctif(cor, now=datetime(2026, 12, 31, 23, 30, 0), ticket=t)
+    assert ser["jours_restants"] == 0
+
+
+def test_regle_13_audit_creation_nature_suivi_correctif(session_db):
+    s, acc, audits = session_db
+    svc.creer_nature(s, acc.username, code="patch_serveur", libelle="Patch serveur", suivi_correctif=True)
+    assert any(
+        a["action"] == "ticket_nature_creation"
+        and a["target"] == "patch_serveur"
+        and "suivi_correctif=True" in (a["detail"] or "")
+        for a in audits
+    )
+
+
+def test_point_5_correctif_securite_decoche_reste_cache_au_portail(session_db):
+    from app.routers.tickets import _serialize_ticket_portail
+    s, acc, _ = session_db
+    s.add(TicketNature(code="autre", libelle="Autre", signale_securite=False, suivi_correctif=False, actif=True, ordre=99))
+    s.commit()
+    nat = s.exec(select(TicketNature).where(TicketNature.code == "correctif_securite")).one()
+    svc.modifier_nature(s, acc.username, nat.id, suivi_correctif=False)
+    with pytest.raises(HTTPException) as exc:
+        svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Refus portail", canal="portail")
+    assert exc.value.status_code == 422
+    t = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Cree IT")
+    natures_map = {n.code: n for n in s.exec(select(TicketNature)).all()}
+    vue = _serialize_ticket_portail(t, natures_map=natures_map)
+    assert vue["nature_code"] == "autre"
+    assert vue["nature_libelle"] == "Autre"
+
+
+def test_point_5_code_metier_cumul_nature():
+    from app.codes_erreurs import code_pour_message
+    assert code_pour_message(
+        "Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif"
+    ) == "ticket_nature_cumul_interdit"
 
 
 def test_regle_faible_a_la_creation_et_en_modification_delai_long(session_db, monkeypatch):
