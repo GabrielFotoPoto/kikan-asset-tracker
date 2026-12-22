@@ -1846,6 +1846,98 @@
         "title": "AssetStatus",
         "type": "string"
       },
+      "AvisProposeOut": {
+        "properties": {
+          "lien": {
+            "title": "Lien",
+            "type": "string"
+          },
+          "lu_le": {
+            "format": "date-time",
+            "title": "Lu Le",
+            "type": "string"
+          },
+          "publie_le": {
+            "format": "date",
+            "title": "Publie Le",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "resume": {
+            "title": "Resume",
+            "type": "string"
+          },
+          "statut": {
+            "title": "Statut",
+            "type": "string"
+          },
+          "titre": {
+            "title": "Titre",
+            "type": "string"
+          },
+          "traite_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traite Le"
+          },
+          "type": {
+            "enum": [
+              "avis",
+              "alerte"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "type",
+          "titre",
+          "resume",
+          "publie_le",
+          "lu_le",
+          "statut",
+          "traite_le",
+          "lien"
+        ],
+        "title": "AvisProposeOut",
+        "type": "object"
+      },
+      "AvisProposesOut": {
+        "properties": {
+          "lignes": {
+            "items": {
+              "$ref": "#/components/schemas/AvisProposeOut"
+            },
+            "title": "Lignes",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "veille": {
+            "$ref": "#/components/schemas/VeilleOut"
+          }
+        },
+        "required": [
+          "veille",
+          "total",
+          "lignes"
+        ],
+        "title": "AvisProposesOut",
+        "type": "object"
+      },
       "BesoinCreationIn": {
         "additionalProperties": false,
         "properties": {
@@ -8334,6 +8426,44 @@
           "libelle"
         ],
         "title": "NatureTotalOut",
+        "type": "object"
+      },
+      "NonLusOut": {
+        "properties": {
+          "au_moins": {
+            "title": "Au Moins",
+            "type": "boolean"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "integer"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "title": "References",
+            "type": "array"
+          },
+          "url_liste": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url Liste"
+          }
+        },
+        "required": [
+          "nombre",
+          "au_moins",
+          "references",
+          "url_liste"
+        ],
+        "title": "NonLusOut",
         "type": "object"
       },
       "NonRestitutionIn": {
@@ -15109,6 +15239,48 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "VeilleOut": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "derniere_lecture": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derniere Lecture"
+          },
+          "erreur": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erreur"
+          },
+          "non_lus": {
+            "$ref": "#/components/schemas/NonLusOut"
+          }
+        },
+        "required": [
+          "active",
+          "derniere_lecture",
+          "erreur",
+          "non_lus"
+        ],
+        "title": "VeilleOut",
+        "type": "object"
+      },
       "VmDetailOut": {
         "properties": {
           "cree_le": {
@@ -15546,7 +15718,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.52.0"
+    "version": "1.53.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -19466,6 +19638,153 @@
         "tags": [
           "api-v1"
         ]
+      }
+    },
+    "/v1/correctifs/avis": {
+      "get": {
+        "description": "Droit correctifs_lecture. Avis publics du CERT-FR (Licence ouverte 2.0) : aucune portee d'entite et aucun compte dans la reponse. Titre et resume sont du texte non fiable venu de l'exterieur.",
+        "operationId": "list_avis_certfr_v1_v1_correctifs_avis_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "statut",
+            "required": false,
+            "schema": {
+              "default": "a_valider",
+              "enum": [
+                "a_valider",
+                "ecarte"
+              ],
+              "title": "Statut",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvisProposesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Parametre invalide"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lister les avis CERT-FR proposes par la veille (a valider ou ecartes)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "correctifs_lecture"
       }
     },
     "/v1/emails/apercu": {

@@ -1,0 +1,264 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Integration de la veille CERT-FR (lot 9b, partie 1) : veille non activable, droits, ecarter et retablir sous concurrence,
+/v1, accueil, planificateur et purge sur PostgreSQL. Aucun appel a la vraie source : le transport est remplace dans ce
+processus. Donnees fictives ZZVEI1* et references CERTFR-2026-AVI-99xxxx, nettoyees en fin d'execution. ASCII strict.
+"""
+import json
+import os
+import sys
+import threading
+import urllib.error
+import urllib.request
+from datetime import timedelta
+
+sys.path.insert(0, "/app")
+
+from sqlmodel import Session, func, select  # noqa: E402
+
+from app import appsettings, certfr, certfr_veille_service as service  # noqa: E402
+from app.auth import hash_password  # noqa: E402
+from app.db import engine  # noqa: E402
+from app.depot_verrou import verrou_unique  # noqa: E402
+from app.docname import jour_local  # noqa: E402
+from app.models import Account, ApiToken, AuditLog, CertfrAvisPropose, EmployeeStatus, Role, Setting, User, utcnow  # noqa: E402
+
+B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
+ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
+ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
+PW = "Sec-Test-Passw0rd-2026!"
+REFS = [f"CERTFR-2026-AVI-99{n:04d}" for n in range(1, 7)]
+INCONNUE = "CERTFR-2026-AVI-990999"
+fails = 0
+
+
+def show(name, ok, detail=""):
+    global fails
+    if not ok:
+        fails += 1
+    print(("PASS " if ok else "FAIL ") + name + (f" ({detail})" if detail else ""))
+
+
+def call(method, path, payload=None, cookie=None, token=None):
+    h = {"Content-Type": "application/json", "X-Kikan-Request": "1"}
+    if cookie:
+        h["Cookie"] = "kikan_session=" + cookie
+    if token:
+        h["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(
+        B + path, data=json.dumps(payload).encode("utf-8") if payload is not None else None, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            raw = r.read().decode("utf-8")
+            return r.status, (json.loads(raw) if raw else None), r.headers
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8")
+        try:
+            data = json.loads(raw) if raw else None
+        except Exception:
+            data = raw
+        return e.code, data, e.headers
+
+
+def login(username, password):
+    st, _, hdrs = call("POST", "/auth/login", {"username": username, "password": password})
+    assert st == 200, f"login {username} -> {st}"
+    for h in hdrs.get_all("Set-Cookie") or []:
+        if "kikan_session=" in h:
+            return h.split("kikan_session=", 1)[1].split(";", 1)[0]
+    raise RuntimeError(f"cookie absent pour {username}")
+
+
+def proposer(*refs):
+    with Session(engine) as s:
+        for ref in refs:
+            s.add(CertfrAvisPropose(reference=ref, type="avis", titre="DEMO ZZVEI1 " + ref, resume="DEMO",
+                                    publie_le=jour_local(), lu_le=utcnow()))
+        s.commit()
+
+
+def statuts():
+    with Session(engine) as s:
+        return {a.reference: a.statut for a in s.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference.in_(REFS)))}
+
+
+def nettoyer_veille():
+    with Session(engine) as s:
+        for avis in s.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference.in_(REFS))).all():
+            s.delete(avis)
+        for cle in (service.CLE_VEILLE, service.CLE_ETAT):
+            ligne = s.get(Setting, cle)
+            if ligne:
+                s.delete(ligne)
+        s.commit()
+
+
+async def faux_telechargement(url, **_options):
+    type_doc = "alerte" if "/alerte/" in url else "avis"
+    ref = REFS[5] if type_doc == "avis" else "CERTFR-2026-ALE-990001"
+    date_rss = utcnow().strftime("%a, %d %b %Y 00:00:00 +0000")
+    return (f'<rss version="2.0"><channel><item><title>DEMO ZZVEI1</title>'
+            f"<link>https://autre.exemple.test/{type_doc}/{ref}/</link><pubDate>{date_rss}</pubDate>"
+            "</item></channel></rss>").encode()
+
+
+comptes, salaries, jetons = [], [], []
+try:
+    nettoyer_veille()
+    it = login(ADMIN, ADMIN_PW)
+    with Session(engine) as s:
+        dem = User(nom="ZZVEI1Dem", prenom="Test", email="zzvei1.dem@exemple.test", matricule="ZZ-TEST-VEI1",
+                   statut=EmployeeStatus.actif)
+        s.add(dem)
+        s.flush()
+        salaries.append(dem.id)
+        for nom, role, uid in (("zzvei1_rh", Role.rh, None), ("zzvei1_lec", Role.lecture, None),
+                               ("zzvei1_dem", Role.demandeur, dem.id)):
+            compte = Account(username=nom, hashed_password=hash_password(PW), role=role, actif=True,
+                             portee_globale=(role != Role.demandeur), user_id=uid)
+            s.add(compte)
+            s.flush()
+            comptes.append(compte.id)
+        s.commit()
+    autres = {nom: login(nom, PW) for nom in ("zzvei1_rh", "zzvei1_lec", "zzvei1_dem")}
+    proposer(*REFS[:5])
+
+    st, vue, _ = call("GET", "/correctifs/avis", cookie=it)
+    show("informatique : liste des avis, veille inactive",
+         st == 200 and vue["veille"]["active"] is False and vue["total"] >= 5, f"st={st}")
+    ligne = next(x for x in vue["lignes"] if x["reference"] == REFS[0])
+    show("lien reconstruit sur l'hote officiel",
+         ligne["lien"] == f"https://cert.cyber.gouv.fr/avis/{REFS[0]}/", ligne["lien"])
+
+    for nom, cookie in autres.items():
+        reponses = []
+        for ref in (REFS[0], INCONNUE):
+            reponses += [call("POST", "/correctifs/avis/ecarter", {"references": [ref]}, cookie=cookie)[:2],
+                         call("POST", "/correctifs/avis/retablir", {"references": [ref]}, cookie=cookie)[:2]]
+        reponses.append(call("GET", "/correctifs/avis", cookie=cookie)[:2])
+        show(f"{nom} : 404 identique, que la reference existe ou non",
+             all(r[0] == 404 and r[1] == reponses[0][1] for r in reponses), str(reponses))
+    show("aucun avis modifie par les autres roles", set(statuts().values()) == {"a_valider"})
+
+    st, _, _ = call("PUT", "/parametres/tickets", {"correctif_veille_certfr": True}, cookie=it)
+    with Session(engine) as s:
+        ecrit = appsettings.get(s, service.CLE_VEILLE)
+    show("le serveur n'ecrit aucun reglage de veille par les parametres", st == 200 and ecrit is None, f"st={st} {ecrit}")
+    with Session(engine) as s:
+        appsettings.put(s, service.CLE_VEILLE, "1")
+        appsettings.put(s, "correctif_import_certfr", "1")
+        s.commit()
+    st, vue, _ = call("GET", "/correctifs/avis", cookie=it)
+    show("reglage force en base : le serveur repond toujours veille inactive",
+         st == 200 and vue["veille"]["active"] is False, f"st={st}")
+    with Session(engine) as s:
+        for cle in (service.CLE_VEILLE, "correctif_import_certfr"):
+            s.delete(s.get(Setting, cle))
+        s.commit()
+
+    for corps in ({"references": []}, {"references": ["x"]}, {"references": [REFS[0]] * 101},
+                  {"references": [REFS[0]], "autre": 1}):
+        st, _, _ = call("POST", "/correctifs/avis/ecarter", corps, cookie=it)
+        show(f"corps refuse en 422 ({str(corps)[:40]})", st == 422, f"st={st}")
+
+    st, body, _ = call("POST", "/correctifs/avis/ecarter", {"references": [REFS[0]]}, cookie=it)
+    show("ecarter un avis", st == 200 and body == {"ecartes": 1}, f"{st} {body}")
+    st, body, _ = call("POST", "/correctifs/avis/ecarter", {"references": REFS[:3]}, cookie=it)
+    show("3 avis dont 1 deja traite : 409 et aucun ne change",
+         st == 409 and body.get("code") == "avis_certfr_deja_traite"
+         and [statuts()[r] for r in REFS[1:3]] == ["a_valider", "a_valider"], f"{st} {body}")
+    st, body, _ = call("POST", "/correctifs/avis/ecarter", {"references": [REFS[1], INCONNUE]}, cookie=it)
+    show("une reference inconnue : 404 et rien ne change",
+         st == 404 and statuts()[REFS[1]] == "a_valider", f"{st} {body}")
+
+    resultats = []
+    fils = [threading.Thread(target=lambda: resultats.append(
+        call("POST", "/correctifs/avis/ecarter", {"references": [REFS[2]]}, cookie=it)[0])) for _ in range(2)]
+    [f.start() for f in fils]
+    [f.join() for f in fils]
+    show("deux clics simultanes : un 200 et un 409", sorted(resultats) == [200, 409], str(resultats))
+
+    st, body, _ = call("POST", "/correctifs/avis/retablir", {"references": [REFS[0]]}, cookie=it)
+    show("retablir : l'avis revient a valider", st == 200 and statuts()[REFS[0]] == "a_valider", f"{st} {body}")
+
+    with Session(engine) as s:
+        traces = s.exec(select(AuditLog).where(AuditLog.action.in_(("certfr_avis_ecarte", "certfr_avis_retabli")),
+                                               AuditLog.target.in_(REFS))).all()
+    show("audit : auteur et reference, sans titre",
+         {t.action for t in traces} == {"certfr_avis_ecarte", "certfr_avis_retabli"}
+         and all(t.actor == ADMIN and not t.detail for t in traces), str(len(traces)))
+
+    st, compteurs, _ = call("GET", "/accueil/compteurs", cookie=it)
+    show("accueil informatique : avis_a_valider", st == 200 and compteurs.get("avis_a_valider", 0) >= 3, str(compteurs))
+    st, compteurs, _ = call("GET", "/accueil/compteurs", cookie=autres["zzvei1_rh"])
+    show("accueil rh : aucune cle de veille",
+         st == 200 and "avis_a_valider" not in compteurs and "veille_jours_sans_lecture" not in compteurs, str(compteurs))
+
+    jeton_v1 = {}
+    for nom, droits in (("lecture", ["correctifs_lecture"]), ("sans", ["tickets_lecture"])):
+        st, res, _ = call("POST", "/integrations/tokens", {
+            "nom": "ZZVEI1 " + nom, "source": "zzvei1_" + nom, "droits": droits, "portee_globale": True,
+            "entites": [], "jours": 7}, cookie=it)
+        assert st in (200, 201), f"jeton {nom} -> {st} {res}"
+        jeton_v1[nom] = res["jeton"]
+        jetons.append(res["id"])
+    st, vue, _ = call("GET", "/v1/correctifs/avis?statut=ecarte", token=jeton_v1["lecture"])
+    texte = json.dumps(vue)
+    show("/v1 : liste des ecartes sans aucun compte",
+         st == 200 and REFS[2] in texte and "account" not in texte and ADMIN not in texte, f"st={st}")
+    st, _, _ = call("GET", "/v1/correctifs/avis", token=jeton_v1["sans"])
+    show("/v1 : sans le droit correctifs_lecture -> 403", st == 403, f"st={st}")
+    st, _, _ = call("POST", "/v1/correctifs/avis", {}, token=jeton_v1["lecture"])
+    show("/v1 : aucune ecriture", st == 405, f"st={st}")
+
+    # Planificateur sur PostgreSQL : le transport et la condition sur l'import (absent) sont remplaces dans ce processus.
+    certfr.telecharger_octets = faux_telechargement
+    service.import_certfr_actif = lambda _session: True
+    with Session(engine) as s:
+        appsettings.put(s, service.CLE_VEILLE, "1")
+        s.commit()
+    with verrou_unique(service.VERROU_VEILLE) as pris:
+        show("verrou deja tenu par une autre instance : aucune lecture", pris and service.lire_si_due() is False)
+    lu = service.lire_si_due()
+    with Session(engine) as s:
+        nouveaux = s.exec(select(func.count()).select_from(CertfrAvisPropose)
+                          .where(CertfrAvisPropose.reference.in_([REFS[5], "CERTFR-2026-ALE-990001"]))).one()
+    show("lecture due : les deux flux proposes", lu is True and nouveaux == 2, f"lu={lu} n={nouveaux}")
+    show("seconde lecture avant 6 h : rien", service.lire_si_due() is False)
+
+    with Session(engine) as s:
+        appsettings.put(s, service.CLE_VEILLE, "0")
+        s.commit()
+        service.purger(s, utcnow() + timedelta(days=91))
+    restants = statuts()
+    show("purge : les avis traites depuis 90 jours partent, les non traites restent",
+         REFS[2] not in restants and set(restants.values()) == {"a_valider"}, str(restants))
+finally:
+    nettoyer_veille()
+    with Session(engine) as s:
+        alerte = s.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference == "CERTFR-2026-ALE-990001")).first()
+        if alerte:
+            s.delete(alerte)
+        for modele, ids in ((ApiToken, jetons), (Account, comptes), (User, salaries)):
+            for ident in ids:
+                ligne = s.get(modele, ident)
+                if ligne:
+                    s.delete(ligne)
+        s.commit()
+
+sys.exit(1 if fails else 0)

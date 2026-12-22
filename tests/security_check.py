@@ -144,6 +144,14 @@ show("jeton alg=none refuse", s == 401, f"HTTP {s}")
 s, _, _ = call("GET", "/auth/me", token="pas.un.jwt")
 show("jeton mal forme refuse", s == 401, f"HTTP {s}")
 
+print("== Veille CERT-FR : avis proposes, informatique seule ==")
+for name, tok, attendu in (("anonyme", None, 401), ("lecture", lect, 404), ("rh", rh, 404)):
+    for method, path, body in [("GET", "/correctifs/avis", None),
+                               ("POST", "/correctifs/avis/ecarter", {"references": ["CERTFR-2026-AVI-9999"]}),
+                               ("POST", "/correctifs/avis/retablir", {"references": ["CERTFR-2026-AVI-9999"]})]:
+        s, _, _ = call(method, path, body, tok)
+        show(f"{name}: {method} {path} -> {attendu}", s == attendu, f"HTTP {s}")
+
 print("== 3. Contournement des roles ==")
 for name, tok in (("lecture", lect), ("rh", rh)):
     for method, path, body in [
