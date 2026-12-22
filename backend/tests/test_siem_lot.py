@@ -677,7 +677,10 @@ def test_fermeture_spontanee_collecteur_pendant_unwrap_et_fenetre(pki, moteur, m
 def test_compose_expose_tls_par_lot_eteint_par_defaut():
     from pathlib import Path
     racine = Path(__file__).resolve().parents[2]
-    compose = (racine / "docker-compose.yml").read_text(encoding="utf-8")
+    compose_path = racine / "docker-compose.yml"
+    if not compose_path.is_file():
+        pytest.skip("docker-compose.yml hors du conteneur backend")
+    compose = compose_path.read_text(encoding="utf-8")
     assert "KIKAN_SIEM_TLS_PAR_LOT: ${KIKAN_SIEM_TLS_PAR_LOT:-false}" in compose
     env_exemple = (racine / ".env.example").read_text(encoding="utf-8")
     assert "KIKAN_SIEM_TLS_PAR_LOT=false" in env_exemple
