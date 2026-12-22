@@ -402,9 +402,15 @@ function TicketsSettings({ setErr, setMsg }) {
     campagne_fenetre_heures: 48,
     campagne_seuil: 5,
   });
+  const [cfgCor, setCfgCor] = useState({
+    correctif_delai_court_jours: 14,
+    correctif_delai_long_jours: 30,
+    correctif_alerte_avant_jours: 4,
+  });
   const [natures, setNatures] = useState([]);
   const [ref, setRef] = useState(null);   // reglages du dernier enregistrement
-  const [nouvelle, setNouvelle] = useState({ code: "", libelle: "", signale_securite: false, ordre: 90 });
+  const [refCor, setRefCor] = useState(null);
+  const [nouvelle, setNouvelle] = useState({ code: "", libelle: "", signale_securite: false, suivi_correctif: false, ordre: 90 });
 
   const corps = () => ({
     cloture_auto_jours: Number(cfg.cloture_auto_jours),
@@ -417,10 +423,35 @@ function TicketsSettings({ setErr, setMsg }) {
     campagne_seuil: Number(cfg.campagne_seuil ?? 5),
   });
 
+  const corpsCor = () => ({
+    correctif_delai_court_jours: Number(cfgCor.correctif_delai_court_jours),
+    correctif_delai_long_jours: Number(cfgCor.correctif_delai_long_jours),
+    correctif_alerte_avant_jours: Number(cfgCor.correctif_alerte_avant_jours),
+  });
+
+  const extraireClassique = (p) => ({
+    cloture_auto_jours: p.cloture_auto_jours,
+    delais_cibles_heures: p.delais_cibles_heures,
+    pj_taille_max_mio: p.pj_taille_max_mio,
+    pj_plafond_global_mio: p.pj_plafond_global_mio,
+    campagne_fenetre_heures: p.campagne_fenetre_heures,
+    campagne_seuil: p.campagne_seuil,
+  });
+
+  const extraireCorrectifs = (p) => ({
+    correctif_delai_court_jours: p.correctif_delai_court_jours ?? 14,
+    correctif_delai_long_jours: p.correctif_delai_long_jours ?? 30,
+    correctif_alerte_avant_jours: p.correctif_alerte_avant_jours ?? 4,
+  });
+
   const load = async () => {
     const [p, n] = await Promise.all([api.get("/parametres/tickets"), api.get("/tickets/natures?inclure_inactives=true")]);
-    setCfg(p);
-    setRef(empreinte(p));
+    const cl = extraireClassique(p);
+    const co = extraireCorrectifs(p);
+    setCfg(cl);
+    setRef(empreinte(cl));
+    setCfgCor(co);
+    setRefCor(empreinte(co));
     setNatures(n || []);
   };
   useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
@@ -430,9 +461,22 @@ function TicketsSettings({ setErr, setMsg }) {
     setErr(null); setMsg(null);
     try {
       const r = await api.put("/parametres/tickets", corps());
-      setCfg(r);
-      setRef(empreinte(r));
+      const cl = extraireClassique(r);
+      setCfg(cl);
+      setRef(empreinte(cl));
       setMsg(t("parametrage.tickets.msg_enregistres"));
+    } catch (e2) { setErr(errorText(e2)); }
+  };
+
+  const saveCorrectifs = async (e) => {
+    e.preventDefault();
+    setErr(null); setMsg(null);
+    try {
+      const r = await api.put("/parametres/tickets", corpsCor());
+      const co = extraireCorrectifs(r);
+      setCfgCor(co);
+      setRefCor(empreinte(co));
+      setMsg(t("parametrage.tickets.msg_correctifs_enregistres"));
     } catch (e2) { setErr(errorText(e2)); }
   };
 
@@ -450,7 +494,7 @@ function TicketsSettings({ setErr, setMsg }) {
     setErr(null); setMsg(null);
     try {
       await api.post("/tickets/natures", { ...nouvelle, ordre: Number(nouvelle.ordre) });
-      setNouvelle({ code: "", libelle: "", signale_securite: false, ordre: 90 });
+      setNouvelle({ code: "", libelle: "", signale_securite: false, suivi_correctif: false, ordre: 90 });
       await load();
       setMsg(t("parametrage.tickets.msg_nature_ajoutee"));
     } catch (e2) { setErr(errorText(e2)); }
@@ -460,8 +504,14 @@ function TicketsSettings({ setErr, setMsg }) {
     { cle: "code", titre: t("parametrage.tickets.col_code"), rendu: (n) => <span className="k-id">{n.code}</span> },
     { cle: "libelle", titre: t("parametrage.tickets.col_libelle"), rendu: (n) => <Donnee>{n.libelle}</Donnee> },
     { cle: "securite", titre: t("parametrage.tickets.col_securite"), rendu: (n) => (
-      <input type="checkbox" className="k-coche" aria-label={t("parametrage.tickets.securite_aria", { libelle: n.libelle })} checked={n.signale_securite}
+      <input type="checkbox" className="k-coche" aria-label={t("parametrage.tickets.securite_aria", { libelle: n.libelle })}
+             checked={n.signale_securite} disabled={Boolean(n.suivi_correctif)}
              onChange={(e) => toggleNature(n, { signale_securite: e.target.checked })} />
+    ) },
+    { cle: "correctif", titre: t("parametrage.tickets.col_correctif"), rendu: (n) => (
+      <input type="checkbox" className="k-coche" aria-label={t("parametrage.tickets.correctif_aria", { libelle: n.libelle })}
+             checked={Boolean(n.suivi_correctif)} disabled={Boolean(n.signale_securite)}
+             onChange={(e) => toggleNature(n, { suivi_correctif: e.target.checked })} />
     ) },
     { cle: "actif", titre: t("parametrage.tickets.col_actif"), rendu: (n) => (
       <input type="checkbox" className="k-coche" aria-label={t("parametrage.tickets.actif_aria", { libelle: n.libelle })} checked={n.actif} onChange={(e) => toggleNature(n, { actif: e.target.checked })} />
@@ -498,14 +548,35 @@ function TicketsSettings({ setErr, setMsg }) {
         </div>
       </CarteParametre>
 
-      <CarteParametre titre={t("parametrage.tickets.natures_titre")}>
+      <CarteParametre titre={t("parametrage.tickets.correctifs_titre")} aide={t("parametrage.tickets.correctifs_aide")}
+        modifie={estModifie(refCor, corpsCor())} onEnregistrer={saveCorrectifs} onAnnuler={() => setCfgCor(JSON.parse(refCor))}>
+        <div className="k-grille-form">
+          <Champ libelle={t("parametrage.tickets.correctif_delai_court")} type="number" min="1" max="90" required
+                 value={cfgCor.correctif_delai_court_jours}
+                 onChange={(e) => setCfgCor({ ...cfgCor, correctif_delai_court_jours: e.target.value })} />
+          <Champ libelle={t("parametrage.tickets.correctif_delai_long")} type="number" min={cfgCor.correctif_delai_court_jours || 1} max="180" required
+                 value={cfgCor.correctif_delai_long_jours}
+                 onChange={(e) => setCfgCor({ ...cfgCor, correctif_delai_long_jours: e.target.value })} />
+          <Champ libelle={t("parametrage.tickets.correctif_alerte")} type="number" min="0" max={Math.max(0, Number(cfgCor.correctif_delai_court_jours || 1) - 1)} required
+                 value={cfgCor.correctif_alerte_avant_jours}
+                 onChange={(e) => setCfgCor({ ...cfgCor, correctif_alerte_avant_jours: e.target.value })} />
+        </div>
+      </CarteParametre>
+
+      <CarteParametre titre={t("parametrage.tickets.natures_titre")} aide={t("parametrage.tickets.natures_aide")}>
         <Tableau legende={t("parametrage.tickets.natures_legende")} legendeMasquee colonnes={colonnesNatures} lignes={natures} empilable vide={t("parametrage.tickets.natures_vide")} />
         <form className="k-grille-form k-espace-haut" onSubmit={addNature}>
           <Champ libelle={t("parametrage.tickets.nouveau_code")} value={nouvelle.code} onChange={(e) => setNouvelle({ ...nouvelle, code: e.target.value })} placeholder={t("parametrage.tickets.placeholder_code")} required />
           <Champ libelle={t("parametrage.tickets.col_libelle")} value={nouvelle.libelle} onChange={(e) => setNouvelle({ ...nouvelle, libelle: e.target.value })} placeholder={t("parametrage.tickets.placeholder_libelle")} required />
           <label className="k-case k-pleine">
-            <input type="checkbox" checked={nouvelle.signale_securite} onChange={(e) => setNouvelle({ ...nouvelle, signale_securite: e.target.checked })} />
+            <input type="checkbox" checked={nouvelle.signale_securite}
+                   onChange={(e) => setNouvelle({ ...nouvelle, signale_securite: e.target.checked, suivi_correctif: e.target.checked ? false : nouvelle.suivi_correctif })} />
             <span>{t("parametrage.tickets.signale_securite")}</span>
+          </label>
+          <label className="k-case k-pleine">
+            <input type="checkbox" checked={nouvelle.suivi_correctif}
+                   onChange={(e) => setNouvelle({ ...nouvelle, suivi_correctif: e.target.checked, signale_securite: e.target.checked ? false : nouvelle.signale_securite })} />
+            <span>{t("parametrage.tickets.suivi_correctif")}</span>
           </label>
           <div className="k-rangee k-pleine"><Bouton type="submit">{t("parametrage.tickets.ajouter_nature")}</Bouton></div>
         </form>

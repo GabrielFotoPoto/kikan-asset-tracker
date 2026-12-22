@@ -71,6 +71,7 @@ Points d'attention, vérifiés à l'essai réel (n8n 2.44.6, HTTP local) sauf me
 - `$env` est **bloqué par défaut** depuis n8n 2.0 dans les expressions et dans le nœud Code (`N8N_BLOCK_ENV_ACCESS_IN_NODE=true`) : le nœud Code de l'exemple échoue tant que la variable n'est pas mise à `false` (voir ci-dessous) ;
 - `require('crypto')` est **refusé** dans le nœud Code tant que n8n n'est pas lancé avec `NODE_FUNCTION_ALLOW_BUILTIN=crypto` (constaté à l'essai réel, n8n 2.44.6) : la vérification échoue, Kikan reçoit un `500` ;
 - secret par variable d'environnement n8n ou identifiant (« credential »), différente de celle de Kikan mais de même valeur ;
+- **refus par défaut** : si `KIKAN_WEBHOOK_SECRET` est absent, vide ou de moins de 32 caractères côté n8n, tout envoi reçoit `401` ;
 - mémorisation des `id` vus par `$getWorkflowStaticData('global')` avec purge au-delà de 10 minutes ;
 - purge des exécutions n8n (`EXECUTIONS_DATA_PRUNE`, `EXECUTIONS_DATA_MAX_AGE`) : c'est la durée de conservation côté destinataire, à inscrire au registre ;
 - répondre 2xx immédiatement avant les actions longues.
@@ -87,12 +88,13 @@ Extrait du nœud Code (signature en temps constant et horodatage trop ancien ref
 
 ```javascript
 const crypto = require('crypto'); // exige NODE_FUNCTION_ALLOW_BUILTIN=crypto
-const secret = $env.KIKAN_WEBHOOK_SECRET; // exemple factice : 0123...cdef ; exige N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+const secret = $env.KIKAN_WEBHOOK_SECRET || ''; // exemple factice : 0123...cdef ; exige N8N_BLOCK_ENV_ACCESS_IN_NODE=false
 const entetes = $input.first().json.headers;
 const corpsBrut = await this.helpers.getBinaryDataBuffer(0, 'data');
 const ts = Number(entetes['x-kikan-timestamp']);
 const maintenant = Math.floor(Date.now() / 1000);
-let valide = Number.isInteger(ts) && Math.abs(maintenant - ts) <= 300; // trop ancien ou trop futur : refusé
+// refusé : secret absent ou de moins de 32 caractères (la règle de Kikan), envoi trop ancien ou trop futur
+let valide = secret.length >= 32 && Number.isInteger(ts) && Math.abs(maintenant - ts) <= 300;
 if (valide) {
   const attendu = Buffer.from('v1=' + crypto.createHmac('sha256', secret).update(`${ts}.`).update(corpsBrut).digest('hex'));
   const recu = Buffer.from(entetes['x-kikan-signature'] || '');
