@@ -28,6 +28,8 @@ Tous les rôles consultent la page **dans leur périmètre** (comptes limités �
    - les accès « à retirer » passent à **non** dans Kikan (la ligne et son historique sont conservés) ;
    - un **rapport PDF scellé** (signature PAdES, comme les remises) est enregistré dans le stockage actif, avec son empreinte SHA-256 ;
    - les retraits deviennent des tâches.
+
+   Si une décision ou un accès à retirer change pendant la clôture, elle est refusée (409) et rien n'est écrit : vérifier les décisions, puis relancer.
 4. **Confirmer les retraits** (informatique) : Kikan est un **registre**, il ne coupe pas le droit dans l'application. Une fois l'action faite dans l'application
    (annuaire, ERP...), cocher *Retiré dans le système*. La confirmation est journalisée.
 

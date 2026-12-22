@@ -96,6 +96,8 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
 
 **Tickets de plusieurs salariés.** La suppression en lot, la purge RGPD et l'annulation d'un import verrouillent d'abord tous les tickets concernés en une requête `ORDER BY id` (`ordre_verrous.verrouiller_tickets_salaries`), comme les traitements de tickets (essai : `tests/verrous_tickets_salaries_check.py`).
 
+**Clôture d'une revue des accès.** Le rapport PDF est scellé et déposé sans aucun verrou (stockage et horodatage peuvent être lents), sous un nom propre à chaque tentative. `revue_acces.cloturer` verrouille ensuite les salariés des accès à retirer (rang 3), leurs comptes (rang 4), la ligne `RevueAcces` puis les lignes `UserApplication` par identifiant (rang 7), et relit tout. Si une décision, une ligne ou un accès à retirer a changé, ou si la revue est déjà close : `409`, rien n'est écrit et le PDF est retiré du stockage (dans une GED, il est suivi comme document à y supprimer). Essai : `tests/revue_cloture_concurrence_check.py`.
+
 **Limites connues.** Un compte de connexion rattaché à un salarié *pendant* l'attente du verrou est verrouillé à son tour, après les autres (seule entorse à l'ordre, fenêtre très étroite). Les chemins qui prennent des actifs avant le compte d'un salarié (restitution, constat de non-restitution) tiennent d'abord la ligne `User` de ce salarié : deux opérations sur des salariés différents ne partagent ni actif ni compte.
 
 **Précisions de relecture.**
