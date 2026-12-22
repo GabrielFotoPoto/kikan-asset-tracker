@@ -89,6 +89,8 @@ export default {
   "jetons.droit.tickets_ecriture.libelle": "Écrire les tickets",
   "jetons.droit.tickets_creation.libelle": "Créer un ticket (sans le modifier, ni son statut, ses commentaires ou ses pièces jointes)",
   "jetons.droit.tickets_creation.court": "Créer un ticket",
+  "jetons.droit.correctifs_lecture.libelle": "Lire les avis CERT-FR proposés par la veille des correctifs de sécurité (avis publics, sans aucun compte)",
+  "jetons.droit.correctifs_lecture.court": "Lire les avis CERT-FR",
   "jetons.droit.tickets_securite_ecriture.libelle": "Qualifier et instruire les dossiers sécurité des tickets (droit sensible, informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
   "jetons.droit.tickets_securite_ecriture.court": "Qualifier la sécurité des tickets",
   "jetons.droit.pieces_jointes_tickets_suppression.libelle": "Supprimer définitivement des pièces jointes de tickets (hors tickets sensibles) : informatique, jeton assistant seulement",

@@ -103,7 +103,7 @@ export const CATALOGUE_DROITS = [
     "Déposer ou archiver une charte informatique (informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Gérer les chartes"),
 
-  // 4. Tickets (10)
+  // 4. Tickets (11)
   lecture("tickets_lecture", "tickets", INFO, "Lire les tickets (droit sensible : textes libres)", "Lire les tickets"),
   lecture("tickets_interne", "tickets", INFO,
     "Lire les notes internes des tickets (et en ajouter pour un jeton outil doté aussi d'Écrire les tickets)",
@@ -115,6 +115,9 @@ export const CATALOGUE_DROITS = [
   lecture("tickets_securite_lecture", "tickets", INFO,
     "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
     "Lire la sécurité des tickets"),
+  lecture("correctifs_lecture", "tickets", INFO,
+    "Lire les avis CERT-FR proposés par la veille des correctifs de sécurité (avis publics, sans aucun compte)",
+    "Lire les avis CERT-FR"),
   {
     cle: "tickets_ecriture",
     domaine: "tickets",

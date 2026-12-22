@@ -89,6 +89,8 @@ export default {
   "jetons.droit.tickets_ecriture.libelle": "Write tickets",
   "jetons.droit.tickets_creation.libelle": "Create a ticket (without modifying it, its status, comments or attachments)",
   "jetons.droit.tickets_creation.court": "Create a ticket",
+  "jetons.droit.correctifs_lecture.libelle": "Read the CERT-FR advisories suggested by the security patch watch (public advisories, no account data)",
+  "jetons.droit.correctifs_lecture.court": "Read CERT-FR advisories",
   "jetons.droit.tickets_securite_ecriture.libelle": "Qualify and investigate ticket security files (sensitive permission, IT; refused with 403 for tool tokens on /v1, not offered to tools in UI)",
   "jetons.droit.tickets_securite_ecriture.court": "Qualify ticket security",
   "jetons.droit.pieces_jointes_tickets_suppression.libelle": "Permanently delete ticket attachments (excluding security tickets): IT, assistant token only",

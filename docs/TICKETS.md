@@ -694,3 +694,27 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 - **Suivi d'échéance (`ticket_correctifs`)** : une ligne par ticket (`actif`, `importance_choisie` vide au départ, `delai_court_jours`, `delai_long_jours`, `alerte_avant_jours`, `echeance_le` en jours calendaires depuis le jour local d'ouverture, sans pause `en_attente`). Un ticket créé avec la criticité `moyenne` par défaut garde `importance_choisie = null` et part donc sur le délai court tant qu'aucune importance n'a été choisie. Sur un ticket `resolu`, `ferme` ou `annule`, l'état d'échéance (`jours_restants`, `depasse`) reste figé à la date de résolution/clôture.
 - **Changement d'importance et de nature** : choisir ou changer l'importance recalcule `echeance_le` depuis la date d'ouverture et laisse une trace dans le journal d'audit (`ticket_correctif_importance`) ainsi qu'une note interne sur le ticket (auteur, ancienne et nouvelle date). Passer un ticket ordinaire en nature de correctif calcule son échéance depuis sa date d'ouverture avec les réglages en vigueur ; l'importance choisie par un salarié (`canal = portail`) ne compte pas (`importance_choisie` reste vide et le délai reste de 14 jours tant qu'un technicien n'a pas choisi, puis 30 jours si le technicien choisit `faible`). Sortir un ticket du suivi désactive `actif = false` sans effacer les données ; le ramener réactive les délais figés, laisse `importance_choisie` vide si elle était vide (sans la remplir depuis la criticité du ticket), et recalcule `echeance_le` avec note interne et audit seulement si `importance_choisie` était renseignée et diffère de la criticité actuelle du ticket.
 - **Hors délai en heures** : les tickets de correctif actifs sont exclus du drapeau `hors_delai` et du compteur `hors_delai` (`GET /tickets/compteurs`, `GET /v1/tickets/compteurs`). Les autres tickets gardent leur comportement inchangé.
+
+## 16. Veille CERT-FR : avis proposés (lot 9b, partie 1)
+
+**Inactive dans cette version** : l'activation et la création d'un ticket depuis un avis viendront avec l'import d'un avis (étape 3 des correctifs). Rien n'est jamais créé sans la décision d'une personne.
+
+États d'un avis proposé (diagramme BPMN 2.0 : [processus/correctifs-02-veille-certfr-etats.drawio](processus/correctifs-02-veille-certfr-etats.drawio) ; processus de lecture : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio)) :
+
+```mermaid
+stateDiagram-v2
+    [*] --> a_valider : avis lu par la veille
+    a_valider --> ecarte : écarter
+    ecarte --> a_valider : rétablir
+    a_valider --> ticket_cree : créer le ticket (partie 2)
+    ecarte --> [*] : purge 90 jours après la décision
+    ticket_cree --> [*] : purge 90 jours après la décision
+```
+
+| Route (informatique seule, `404` sinon) | Effet |
+|---|---|
+| `GET /correctifs/avis?statut=a_valider\|ecarte&limit=&offset=` | État de la veille (dernière lecture, motif d'échec, numéros peut-être non lus) et avis, alertes d'abord |
+| `POST /correctifs/avis/ecarter`, `POST /correctifs/avis/retablir` | `{"references": [1 à 100]}`, tout ou rien : `404` si une référence est inconnue, `409` si une est déjà traitée ; audit avec l'auteur et la référence |
+| `GET /v1/correctifs/avis` | Même liste, droit `correctifs_lecture`, lecture seule, sans aucun compte |
+
+`GET /accueil/compteurs` et `GET /accueil` ajoutent, pour l'informatique seule et seulement quand il y a quelque chose à signaler, `avis_a_valider` et `veille_jours_sans_lecture` (48 heures sans lecture réussie, veille active).
