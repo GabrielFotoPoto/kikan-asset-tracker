@@ -226,8 +226,7 @@ def _refuser_ecriture_directe(request: Request) -> None:
 def api_auth(request: Request, session: Session = Depends(get_session),
              x_kikan_delegation: str | None = Header(
                  default=None, alias="X-Kikan-Delegation",
-                 description="Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)"),
-             corps_nul: bool = Depends(nul_v1.corps_contient_nul)) -> ApiAuth:
+                 description="Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)")) -> ApiAuth:
     header = request.headers.get("authorization", "")
     raw = header[7:].strip() if header.lower().startswith("bearer ") else ""
     if not raw.startswith(PREFIX):
@@ -245,13 +244,13 @@ def api_auth(request: Request, session: Session = Depends(get_session),
     session.add(token)
     session.commit()
     if not token.confirmation_requise:
-        nul_v1.refuser_nul(request, corps_nul is True)  # "is True" : un appel direct laisse la valeur par defaut Depends
+        nul_v1.refuser_nul(request)
         return ApiAuth(token, token_scope(session, token), regles.droits_outil_effectifs(token.droits))
     trouvee = delegation_valide(session, token, x_kikan_delegation)
     if trouvee is None:
         raise HTTPException(401, DELEGATION_INVALIDE)
     _refuser_ecriture_directe(request)
-    nul_v1.refuser_nul(request, corps_nul is True)
+    nul_v1.refuser_nul(request)
     delegation, account = trouvee
     droits = regles.droits_effectifs(token.droits, getattr(account.role, "value", account.role), token.roles_delegants)
     portee = regles.intersection_portee(token_scope(session, token), compute_scope(session, account))

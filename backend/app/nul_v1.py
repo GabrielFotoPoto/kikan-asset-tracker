@@ -26,7 +26,6 @@ la route :
 - corps JSON des routes d'un ticket existant (/v1/tickets/{reference}/...) : 422, avant toute lecture ou ecriture.
 Ailleurs, les corps restent traites par les routes, dont certaines retirent deja le caractere (fiches, lots d'import, mails
 entrants). Si un NUL atteint quand meme la base, le pilote le refuse : est_refus_nul permet a main.py de rendre 422, pas 500."""
-import json
 import secrets
 
 from fastapi import HTTPException, Request
@@ -51,28 +50,16 @@ def _contient_nul(valeur) -> bool:
     return False
 
 
-async def corps_contient_nul(request: Request) -> bool:
-    """Le corps JSON d'une action sur un ticket porte-t-il un NUL ? Rend un drapeau : le refus attend l'authentification.
-
-    Aucun autre corps n'est lu ici (avant authentification) : seules ces routes en ont besoin, et elles le lisent deja."""
-    if request.method not in ("POST", "PUT", "PATCH") or "reference" not in request.path_params:
-        return False
-    media = request.headers.get("content-type", "application/json").split(";")[0].strip().lower()
-    if not (media.startswith("application/") and media.endswith("json")):
-        return False
-    try:
-        return _contient_nul(await request.json())
-    except (ValueError, RecursionError):
-        return False  # corps illisible : FastAPI le refuse lui-meme
-
-
 def est_refus_nul(exc: ValueError) -> bool:
     """Refus du pilote PostgreSQL (psycopg2), leve avant tout envoi a la base."""
     return "NUL (0x00)" in str(exc)
 
 
-def refuser_nul(request: Request, corps_nul: bool) -> None:
-    if (corps_nul and "reference" in request.path_params) or any("\x00" in k or "\x00" in v for k, v in request.query_params.multi_items()):
+def refuser_nul(request: Request) -> None:
+    """A appeler apres l'authentification. Ne lit jamais le corps : reprend le JSON que FastAPI a deja analyse avant les
+    dependances (cache `_json` de Starlette), selon sa propre regle de type media."""
+    corps = getattr(request, "_json", None) if "reference" in request.path_params else None
+    if _contient_nul(corps) or any("\x00" in k or "\x00" in v for k, v in request.query_params.multi_items()):
         raise HTTPException(422, REFUS)
     for nom, valeur in request.path_params.items():
         if isinstance(valeur, str) and "\x00" in valeur:

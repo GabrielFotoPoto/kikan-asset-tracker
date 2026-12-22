@@ -191,6 +191,12 @@ def essais(admin):
                      ("securite/niveau", {"niveau": "faible\x00"})):
         s, r = appel("POST", f"/v1/tickets/{ref}/{suite}", c, jeton)
         show(f"POST {suite} avec NUL -> 422", s in (403, 422), (s, r))
+    mail = b'{"contenu":"ZZ\\u0000"}'
+    for type_contenu in ("application/JSON", "Application/Json; charset=utf-8", "application/problem+json"):
+        s, r = appel("POST", f"/v1/tickets/{ref}/commentaires", jeton=jeton, brut=mail, type_contenu=type_contenu)
+        show(f"commentaire avec NUL en {type_contenu} -> 422", s == 422, (s, r))
+    s, r = appel("POST", f"/v1/tickets/{ref}/commentaires", brut=mail)
+    show("commentaire avec NUL sans jeton -> 401", s == 401, (s, r))
     show("ticket inchange", etat(ref) == avant, (avant, etat(ref)))
 
     # 4. Balayage de tous les parametres et champs texte : jamais 500.

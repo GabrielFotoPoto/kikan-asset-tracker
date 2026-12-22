@@ -35,16 +35,19 @@ def requete(methode="GET", chemin=None, query=b"", corps=b"", type_contenu=b"app
                     "path_params": dict(chemin or {})}, recevoir)
 
 
-def statut(r, corps_nul=False):
+def statut(r):
     try:
-        nul_v1.refuser_nul(r, corps_nul)
+        nul_v1.refuser_nul(r)
     except HTTPException as e:
         return e.status_code
     return 200
 
 
-def corps_nul(brut, methode="POST", chemin=(("reference", "TCK-1"),), **kw):
-    return asyncio.run(nul_v1.corps_contient_nul(requete(methode, dict(chemin), corps=brut, **kw)))
+def apres_lecture(brut, chemin=(("reference", "TCK-1"),)):
+    """Requete dont le corps a deja ete analyse, comme FastAPI le fait avant les dependances."""
+    r = requete("POST", dict(chemin), corps=brut)
+    asyncio.run(r.json())
+    return r
 
 
 @pytest.mark.parametrize("methode", ["GET", "POST", "PATCH", "DELETE", "PUT"])
@@ -74,14 +77,13 @@ def test_requete_ordinaire_acceptee():
 
 
 @pytest.mark.parametrize("brut", [rb'{"a":"x\u0000"}', rb'{"a":[{"b":"\u0000"}]}', rb'{"x\u0000":1}', rb'"\u0000"'])
-def test_corps_nul_detecte(brut):
-    assert corps_nul(brut) is True
-    assert statut(requete("POST", {"reference": "TCK-1"}), True) == 422
+def test_corps_nul_422(brut):
+    assert statut(apres_lecture(brut)) == 422
 
 
 @pytest.mark.parametrize("chemin", [{}, {"id_externe": "a"}])
 def test_corps_nul_laisse_aux_routes_ailleurs(chemin):
-    assert statut(requete("PUT", chemin), True) == 200
+    assert statut(apres_lecture(rb'"\u0000"', chemin)) == 200
 
 
 def test_refus_du_pilote_reconnu():
@@ -89,34 +91,23 @@ def test_refus_du_pilote_reconnu():
     assert not nul_v1.est_refus_nul(ValueError("autre"))
 
 
-@pytest.mark.parametrize("brut", [rb'{"a":"\\u0000 en texte"}', b"{}", b"", b"pas du json", b'{"a":1,"b":null}'])
+@pytest.mark.parametrize("brut", [rb'{"a":"\\u0000 en texte"}', b"{}", b'{"a":1,"b":null}'])
 def test_corps_sans_nul(brut):
-    assert corps_nul(brut) is False
+    assert statut(apres_lecture(brut)) == 200
 
 
 def test_corps_tres_imbrique():
-    assert corps_nul(b'{"a":' + b"[" * 900 + rb'"\u0000"' + b"]" * 900 + b"}") is True
+    assert statut(apres_lecture(b'{"a":' + b"[" * 900 + rb'"\u0000"' + b"]" * 900 + b"}")) == 422
 
 
-@pytest.mark.parametrize("type_contenu", [b"Application/JSON", b"application/problem+json; charset=utf-8"])
-def test_type_json_sans_tenir_compte_de_la_casse(type_contenu):
-    assert corps_nul(rb'{"a":"\u0000"}', type_contenu=type_contenu) is True
+def test_corps_jamais_lu_par_le_controle():
+    r = requete("POST", {"reference": "TCK-1"})
 
-
-@pytest.mark.parametrize("cas", [{"methode": "GET"}, {"methode": "DELETE"}, {"chemin": ()},
-                                 {"type_contenu": b"multipart/form-data; boundary=json1"}])
-def test_corps_jamais_lu_hors_actions_ticket(cas):
     async def interdit():
         raise AssertionError("corps lu")
-    r = requete(cas.get("methode", "POST"), dict(cas.get("chemin", (("reference", "TCK-1"),))),
-                type_contenu=cas.get("type_contenu", b"application/json"))
     r._receive = interdit
-    assert asyncio.run(nul_v1.corps_contient_nul(r)) is False
+    assert statut(r) == 200
 
 
 def test_remplacant_impossible_a_pre_creer():
     assert len(nul_v1._REMPLACANT) > 16 and len(nul_v1._REMPLACANT) <= 32
-
-
-def test_corps_non_json_non_lu():
-    assert corps_nul(rb'{"a":"\u0000"}', type_contenu=b"multipart/form-data; boundary=z") is False
