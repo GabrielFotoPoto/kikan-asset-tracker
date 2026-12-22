@@ -17,8 +17,8 @@
 
 """Minimisation de /users selon le role (RGPD) : quels champs chaque role recoit, et ne recoit pas.
 
-- GET /users : informatique = fiche complete ; rh = CHAMPS_LISTE seulement (ni e-mail, ni acronyme, ni compteur de
-  documents, ni dates techniques : champs ABSENTS, pas vides) ; lecture = CHAMPS_LECTURE (sans service, poste ni dates,
+- GET /users : informatique et rh = CHAMPS_LISTE seulement (ni e-mail, ni acronyme, ni compteur de documents, ni dates
+  techniques : champs ABSENTS, pas vides) ; lecture = CHAMPS_LECTURE (sans service, poste ni dates,
   detail dans tests/lecture_minimisation_check.py).
 - GET /users/{id} : complete pour informatique et rh (formulaire de modification), minimale pour lecture.
 - Regles existantes inchangees : 404 hors perimetre (identique a inexistant), 403 pour une ecriture refusee au role,
@@ -47,7 +47,7 @@ TEST_PW = "Zz-" + secrets.token_urlsafe(18) + "-9a"
 LISTE = {"id", "matricule", "nom", "prenom", "entite_id", "service", "code_poste", "statut", "date_arrivee", "date_sortie"}
 RETIRES = {"email", "acronyme", "compteur_documents", "cree_le", "maj_le"}
 LECTURE = {"id", "matricule", "nom", "prenom", "entite_id", "statut"}
-ATTENDUS = {"rh": LISTE | {"derniere_activite"}, "lecture": LECTURE}
+ATTENDUS = {"informatique": LISTE | {"derniere_activite"}, "rh": LISTE | {"derniere_activite"}, "lecture": LECTURE}
 COMPLETE = LISTE | RETIRES
 EMAIL = "zzum.fictif@exemple.test"
 fails = 0
@@ -126,11 +126,13 @@ def ligne(liste, uid):
     return next((u for u in liste or [] if u.get("id") == uid), None)
 
 
-# --- Informatique : fiche complete partout ---
+# --- Informatique : liste sans contact ni champs techniques, fiche complete ---
 s, liste = j("GET", "/users", token=TOK["informatique"])
 la = ligne(liste, ua["id"])
-show("informatique : GET /users renvoie la fiche complete", s == 200 and la is not None and COMPLETE <= set(la), la)
-show("informatique : GET /users porte l'e-mail et l'acronyme", la and la.get("email") == EMAIL and la.get("acronyme") == "ZZU")
+show("informatique : GET /users renvoie exactement les champs de la liste",
+     s == 200 and la is not None and set(la) == ATTENDUS["informatique"], la)
+s, b = call("GET", "/users", token=TOK["informatique"])
+show("informatique : l'e-mail n'apparait nulle part dans la liste", s == 200 and b"exemple.test" not in b)
 s, f = j("GET", f"/users/{ua['id']}", token=TOK["informatique"])
 show("informatique : GET /users/{id} complete", s == 200 and COMPLETE <= set(f) and f["email"] == EMAIL)
 

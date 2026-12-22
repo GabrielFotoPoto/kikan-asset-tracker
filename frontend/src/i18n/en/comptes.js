@@ -76,6 +76,7 @@ export default {
   "comptes.fiche.action_modifier": "Edit profile",
   "comptes.fiche.champ_matricule": "Employee ID",
   "comptes.fiche.champ_acronyme": "Acronym",
+  "comptes.fiche.contact_indisponible": "Email and acronym not loaded.",
   "comptes.fiche.champ_email": "Email",
   "comptes.fiche.champ_entite": "Subsidiary / entity",
   "comptes.fiche.champ_service": "Department",

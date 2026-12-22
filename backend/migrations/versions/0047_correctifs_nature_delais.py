@@ -23,8 +23,9 @@
 
 Migration additive : les tickets et natures existants sont preserves. Retour arriere : la table
 ticket_correctifs et la colonne suivi_correctif sont supprimees (les fiches ticket_correctifs sont
-perdues) et la nature correctif_securite non securite est passee a actif=false ; apres un retour
-a 0046 puis une remontee 0047, correctif_securite reste inactive (actif=false).
+perdues) et toutes les natures suivies, ainsi que correctif_securite meme decochee, sont passees a
+actif=false, sauf signale_securite ; apres un retour a 0046 puis une remontee 0047, elles restent
+inactives et sans suivi.
 """
 from typing import Sequence, Union
 
@@ -96,9 +97,13 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     bind = op.get_bind()
+    # La 0046 ne sait pas cacher ces natures au salarie : actives, elles seraient publiques. A faire avant de supprimer la colonne.
     bind.execute(
-        sa.text("UPDATE ticket_natures SET actif = :faux WHERE code = :code AND signale_securite = :faux"),
-        {"faux": False, "code": "correctif_securite"},
+        sa.text(
+            "UPDATE ticket_natures SET actif = :faux "
+            "WHERE signale_securite = :faux AND (suivi_correctif = :vrai OR code = :code)"
+        ),
+        {"faux": False, "vrai": True, "code": "correctif_securite"},
     )
     op.drop_index("ix_ticket_correctifs_actif_echeance", table_name="ticket_correctifs")
     op.drop_table("ticket_correctifs")

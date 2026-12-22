@@ -69,7 +69,7 @@ export default {
   "jetons.droit.documents_lecture.court": "Lire les documents signés",
   "jetons.droit.vm_lecture.libelle": "Lire les machines virtuelles (jeton outil, portée globale)",
   "jetons.droit.vm_lecture.court": "Lire les machines virtuelles",
-  "jetons.droit.vm_ecriture.libelle": "Écrire la note des machines virtuelles (jeton outil, portée globale)",
+  "jetons.droit.vm_ecriture.libelle": "Écrire la note des machines virtuelles et les importer, avec la lecture (jeton outil, portée globale)",
   "jetons.droit.vm_ecriture.court": "Noter les machines virtuelles",
   "jetons.droit.chartes_lecture.libelle": "Lire les chartes informatiques du périmètre et télécharger leur PDF normalisé (fichier source réservé à un assistant informatique ; lecture tracée)",
   "jetons.droit.chartes_lecture.court": "Lire les chartes",

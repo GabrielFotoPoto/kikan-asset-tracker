@@ -810,33 +810,15 @@ def check_attachments() -> dict:
 
 def sync_pending_attachments(session) -> dict:
     """Depose sur le moteur PJ distant les pieces jointes restees dans le tampon local."""
-    from sqlmodel import select
     from .models import Attachment
 
-    target = attachments_active_name()
-    result = {"active": target, "pending": 0, "synced": 0, "failed": 0, "errors": []}
-    if target == "local":
+    result = {"active": attachments_active_name(), "pending": 0, "synced": 0, "failed": 0, "errors": []}
+    if result["active"] == "local":
         return result
-    local = get_backend("local", profile="attachments")
-    for att in session.exec(select(Attachment).order_by(Attachment.id)).all():
-        if not is_attachment_pending(att.storage_ref):
-            continue
-        result["pending"] += 1
-        try:
-            _, key = parse_reference(att.storage_ref)
-            data = local.read(key)
-            if att.sha256 and sha256_hex(data) != att.sha256:
-                raise StorageError("Empreinte du tampon local différente de celle enregistrée")
-            stored = _push_verified(target, key, data, {"type": "PieceJointe"}, profile="attachments")
-            att.storage_ref = make_reference(target, stored)
-            session.add(att)
-            session.commit()
-            local.delete(key)
-            result["synced"] += 1
-        except Exception as exc:  # noqa: BLE001
-            session.rollback()
-            result["failed"] += 1
-            result["errors"].append({"attachment_id": att.id, "detail": _motif_erreur(exc)[:200]})
+    pieces = (Attachment.storage_ref, Attachment.sha256, lambda _session, _pj: {"type": "PieceJointe"})
+    result["pending"], result["synced"], result["errors"] = _redeposer_tous(session, is_attachment_pending, types=(pieces,),
+                                                                            profile="attachments")
+    result["failed"] = len(result["errors"])
     return result
 
 
@@ -1036,9 +1018,9 @@ def check_active() -> dict:
         return {"backend": name, "ok": False, "latency_ms": int((time.time() - started) * 1000), "detail": _motif_erreur(exc)}
 
 
-def _ecarter_copie_inutile(session, ref_col, reference: str, copie: str, empreinte: str | None) -> None:
-    """Un PDF purge pendant sa reprise ne doit pas rester sur le partage. La copie est gardee si la base designe encore l'original
-    (la prochaine reprise la remplacera), si une autre reprise l'a deposee sous la meme cle, ou si la purge la suit deja."""
+def _ecarter_copie_inutile(session, ref_col, reference: str, copie: str, empreinte: str | None, profile: str) -> None:
+    """Un document purge pendant sa reprise ne doit pas rester sur le partage. La copie est gardee si la base designe encore
+    l'original (la prochaine reprise la remplacera), si une autre reprise l'a deposee sous la meme cle, ou si la purge la suit deja."""
     from sqlmodel import select
     from .audit import audit
     from .docname import jour_local
@@ -1051,50 +1033,54 @@ def _ecarter_copie_inutile(session, ref_col, reference: str, copie: str, emprein
     if en_base or a_purger:
         return
     cible = parse_reference(copie)[0]
-    if cible not in DOCUMENT_ONLY and delete_document(copie):
+    supprimer, type_doc = (delete_attachment, "piece_jointe") if profile == "attachments" else (delete_document, "pdf_scelle")
+    if cible not in DOCUMENT_ONLY and supprimer(copie):
         audit("systeme", "rgpd_document_supprime", target=empreinte, detail=f"{cible} : copie faite pendant la purge")
         return
     # Suivie comme un PDF purge : la GED supprime elle-meme ses documents, ou le partage est en panne. Apres un depot en echec,
     # rien ne dit si le document est arrive : un suivi en trop vaut mieux qu'un PDF oublie.
-    session.add(PurgeDocument(reference=copie, moteur=cible, empreinte=empreinte, echeance=jour_local(),
+    session.add(PurgeDocument(reference=copie, moteur=cible, type_doc=type_doc, empreinte=empreinte, echeance=jour_local(),
                               statut="ged_a_supprimer" if cible in DOCUMENT_ONLY else "a_deplacer"))
     session.commit()
 
 
-def _redeposer(session, type_scelle: tuple, doc) -> bool:
-    """Copie un PDF scelle vers le moteur actif, puis change sa reference. Faux si une purge ou une autre reprise est passee
-    entre-temps. La copie se fait sans verrou : la reference n'est donc changee que si elle est encore celle qui a ete copiee."""
+def _redeposer(session, type_scelle: tuple, doc, profile: str) -> bool:
+    """Copie un PDF scelle, ou une piece jointe (profil `attachments`), vers le moteur actif, puis change sa reference. Faux si
+    une purge ou une autre reprise est passee entre-temps. La copie se fait sans verrou : la reference n'est donc changee que si
+    elle est encore celle qui a ete copiee."""
     from sqlalchemy import update
 
     ref_col, empreinte_col, indexation = type_scelle
     modele = ref_col.class_
     doc_id, reference, empreinte = doc.id, getattr(doc, ref_col.key), getattr(doc, empreinte_col.key)
     moteur, key = parse_reference(reference)
-    data = get_backend(moteur).read(key)
+    data = get_backend(moteur, profile=profile).read(key)
     if empreinte and sha256_hex(data) != empreinte:
         raise StorageError("Empreinte du document différente de celle enregistrée")
-    cible = target_for(key)
+    cible = attachments_active_name() if profile == "attachments" else target_for(key)
     copie, change = make_reference(cible, key), 0
     try:
-        copie = make_reference(cible, _push_verified(cible, key, data, indexation(session, doc)))
+        copie = make_reference(cible, _push_verified(cible, key, data, indexation(session, doc), profile=profile))
         change = session.exec(update(modele).where(modele.id == doc_id, ref_col == reference).values({ref_col: copie})
                               .execution_options(synchronize_session=False)).rowcount
         session.commit()
     finally:
         if not change:
-            _ecarter_copie_inutile(session, ref_col, reference, copie, empreinte)
+            _ecarter_copie_inutile(session, ref_col, reference, copie, empreinte, profile)
     if change and moteur == "local":
-        get_backend("local").delete(key)
+        get_backend("local", profile=profile).delete(key)
     return bool(change)
 
 
-def _redeposer_tous(session, concerne, simulation: bool = False) -> tuple[int, int, list[dict]]:
-    """Redepose les PDF scelles dont la reference verifie `concerne`. Renvoie (concernes, deposes, erreurs)."""
+def _redeposer_tous(session, concerne, simulation: bool = False, *, types: tuple | None = None,
+                    profile: str = "default") -> tuple[int, int, list[dict]]:
+    """Redepose les documents (par defaut les PDF scelles) dont la reference verifie `concerne`.
+    Renvoie (concernes, deposes, erreurs)."""
     from sqlalchemy.orm.exc import ObjectDeletedError
     from sqlmodel import select
 
     concernes, deposes, erreurs = 0, 0, []
-    for type_scelle in documents_scelles():
+    for type_scelle in types or documents_scelles():
         ref_col = type_scelle[0]
         modele = ref_col.class_
         for doc in session.exec(select(modele).order_by(modele.id)).all():
@@ -1108,7 +1094,7 @@ def _redeposer_tous(session, concerne, simulation: bool = False) -> tuple[int, i
             if simulation:
                 continue
             try:
-                deposes += _redeposer(session, type_scelle, doc)
+                deposes += _redeposer(session, type_scelle, doc, profile)
             except Exception as exc:  # noqa: BLE001
                 session.rollback()
                 log.error("Reprise du depot impossible pour %s : %s", document, _detail_journal(exc))
