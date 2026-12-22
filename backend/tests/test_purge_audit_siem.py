@@ -38,6 +38,8 @@ from app.db import get_session
 from app.models import AuditAncre, AuditLog, Setting
 from app.routers import rgpd as rgpd_router
 
+pytestmark = pytest.mark.usefixtures("origine_implicite")
+
 
 def _moteur():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -418,6 +420,7 @@ def test_purge_ligne_sans_rang_ancienne_supprimee_sans_typeerror(monkeypatch):
         s.add(AuditLog(ts=vieux, actor="zz_actor", action="ancienne_sans_rang", detail="ZZ-TEST-OLD"))
         s.add(AuditLog(ts=maintenant - timedelta(days=1), actor="zz_actor", action="recente_sans_rang"))
         s.commit()
+        audit_chaine.ecrire_entree(s, "admin", "origine")
         res = purge.purger_audit(s, "admin", now_utc=maintenant)
         assert res["supprimees"] == 1
         actions = [l.action for l in s.exec(select(AuditLog).order_by(AuditLog.id)).all()]
