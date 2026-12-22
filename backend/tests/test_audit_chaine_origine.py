@@ -229,6 +229,51 @@ def test_origine_supprimee_en_rupture(session):
     assert purge._resultat_execution(resultat) == (0, "suspendue", "origine_absente")
 
 
+def _purger(session, jours=0):
+    return purge.purger_audit(session, "zz-test", now_utc=MAINTENANT + timedelta(days=jours))
+
+
+def _reste_en_rupture(session, motif):
+    """La rupture survit a de nouvelles ecritures et a des purges ulterieures."""
+    for etape in (lambda: None, lambda: _ecrire(session, RECENT), lambda: _purger(session, 400), lambda: _purger(session, 800)):
+        etape()
+        rapport = audit_chaine.verifier_chaine(session)
+        assert (rapport["statut"], rapport["motif_rupture"]) == ("rupture", motif)
+
+
+def _deux_ancres(session):
+    _chaine_active(session, VIEUX, RECENT, MAINTENANT, MAINTENANT + timedelta(days=300), activee_le=VIEUX)
+    _purger(session)
+    _purger(session, 200)
+    assert _statut(session) == "ok"
+    ancres = session.exec(select(AuditAncre).order_by(AuditAncre.id)).all()
+    assert len(ancres) == 2
+    return ancres
+
+
+@pytest.mark.parametrize("rang", [0, 1])
+def test_ancre_recopiee_en_rupture(session, rang):
+    copie = _deux_ancres(session)[rang].model_dump(exclude={"id"})
+    session.add(AuditAncre(**copie))
+    session.commit()
+    _reste_en_rupture(session, "ancre_alteree")
+
+
+def test_ancienne_ancre_seule_en_rupture(session):
+    session.delete(_deux_ancres(session)[1])
+    session.commit()
+    _reste_en_rupture(session, "sequence_rompue")
+
+
+@pytest.mark.parametrize("purge_prealable", [False, True])
+def test_colonnes_videes_au_milieu_seulement_en_rupture(session, purge_prealable):
+    _chaine_active(session, VIEUX, RECENT, RECENT, RECENT, activee_le=VIEUX)
+    if purge_prealable:
+        assert _purger(session)["supprimees"] == 2
+    _vider(session, COLONNES, AuditLog.chaine_seq == 4)
+    _reste_en_rupture(session, "ligne_non_chainee")
+
+
 def test_origine_ecrite_par_une_version_anterieure_acceptee(session):
     """Avant l'activation explicite, la premiere ecriture ordinaire portait deja l'origine signee."""
     session.add(AuditLog(actor="zz-test", action="zz_historique", ts=VIEUX))

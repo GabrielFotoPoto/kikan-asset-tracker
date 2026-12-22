@@ -138,6 +138,7 @@ def etat_chaine(*env):
 
 
 CHAINE = etat_chaine()
+show("journal d'audit source : controle ok", CHAINE == (0, "ok"), CHAINE)
 show("etat de reference releve", all(v is not None for v in COUNTS.values()) and MIG, (COUNTS, MIG))
 
 print("== Sauvegarde vers un dossier ==")
@@ -215,7 +216,7 @@ rest = {t: psql("kikan-dr-db", f"select count(*) from {t}") for t in COUNTS}
 show("memes volumes de donnees que la source", rest == COUNTS, (rest, COUNTS))
 show("meme version de migration", psql("kikan-dr-db", "select version_num from alembic_version") == MIG)
 restauree = etat_chaine("-e", "DATABASE_URL=postgresql+psycopg2://kikan:drpass@kikan-dr-db:5432/kikan")
-show("journal d'audit restaure : meme etat de la chaine que la source (ok sur une pile neuve)", CHAINE[1] is not None and restauree == CHAINE, (CHAINE, restauree))
+show("journal d'audit restaure : controle ok", restauree == (0, "ok"), restauree)
 rc, shaout = sh(["docker", "run", "--rm", "-v", "kikan_dr_archive:/a:ro", "alpine", "sha256sum", f"/a/{KEY}"])
 show("le PDF scelle restaure est identique a l'original (empreinte)", rc == 0 and shaout.split()[0] == SHA, shaout[:100])
 # le fichier restaure appartient a root (0600) : on le relit par un conteneur, pas depuis l'hote

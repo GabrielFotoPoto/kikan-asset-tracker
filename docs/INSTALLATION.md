@@ -393,6 +393,12 @@ Sur un serveur Linux (Debian, Ubuntu, RHEL), vous pouvez utiliser le **script de
 Ou procéder manuellement :
 
 1. **Sauvegardez** (étape 9), et lisez le [CHANGELOG](../CHANGELOG.md) : les changements qui demandent une action y sont signalés. Le passage de PostgreSQL 16 à 19 (de la 0.13.x à la **0.14.0** ou plus) ne se fait **pas** par une mise à jour ordinaire : `scripts/update.sh` s'arrête avant toute sauvegarde ou téléchargement, et la méthode A ne remplace pas les fichiers compose ; voir [MIGRATION-POSTGRESQL-19.md](MIGRATION-POSTGRESQL-19.md), qui donne aussi le retour arrière.
+   **Journal d'audit, avant de basculer** (instance en 0.10.0 ou plus, quelle que soit la méthode, script guidé compris) :
+   - connectez-vous une fois à Kikan sous l'ancienne version (cette connexion est inscrite au journal) ;
+   - lancez `docker compose exec api python -m app.audit_chaine` et lisez le champ `statut` : il doit valoir `"ok"`. Ne vous fiez pas au seul code de sortie : les versions antérieures renvoient aussi `0` pour `"non_chaine"` (aucune entrée chaînée : la connexion n'a pas été inscrite, ne basculez pas). Pour `"rupture"`, ne basculez pas non plus : analysez-la d'abord ;
+   - arrêtez toutes les anciennes instances de l'API (`docker compose stop api`, sur chaque serveur s'il y en a plusieurs), puis basculez sans attendre : une ancienne version ne doit plus écrire dans la base une fois la nouvelle démarrée.
+
+   Sans cela, une base qui n'a reçu aucune écriture d'audit depuis la migration `0040` est signalée `origine_absente` par la nouvelle version, sans réparation possible (voir [SECURITY.md](../SECURITY.md)).
 2. **Méthode A** :
 
    ```bash
