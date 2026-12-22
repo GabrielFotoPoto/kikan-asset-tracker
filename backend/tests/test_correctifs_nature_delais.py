@@ -517,3 +517,134 @@ def test_point_7_audit_clic_nature_modification_suivi_correctif():
     assert action == "api_nature_ticket_modification"
     assert cible == "natures_ticket/7"
     assert "suivi_correctif=False->True" in detail
+
+
+def test_t2_point1_portail_masque_ticket_suivi_nature_custom_decochee(session_db):
+    from app.models import EmployeeStatus, User
+    from app.routers.tickets import RechercheTicketsIn, _lister_tickets, get_ticket
+
+    s, acc, _ = session_db
+    s.add(TicketNature(code="autre", libelle="Autre", signale_securite=False, suivi_correctif=False, actif=True, ordre=99))
+    u_dem = User(nom="ZZDemT2", prenom="Test", email="zzdem.t2@exemple.test", matricule="ZZ-TEST-T2P1", statut=EmployeeStatus.actif)
+    s.add(u_dem)
+    s.flush()
+    acc_dem = Account(username="zzdem.t2", nom_affiche="Dem T2", password_hash="x", role=Role.demandeur, actif=True, user_id=u_dem.id)
+    s.add(acc_dem)
+    s.commit()
+    s.refresh(acc_dem)
+
+    nat_custom = svc.creer_nature(s, acc.username, code="patch_custom", libelle="Correctif specifique", suivi_correctif=True)
+    # Ticket suivi cree alors que suivi_correctif=True
+    t_suivi = svc.creer_ticket(s, acc, nature_code="patch_custom", titre="Ticket suivi", user_id=u_dem.id)
+    assert s.get(TicketCorrectif, t_suivi.id) is not None
+
+    # L'administrateur decoche suivi_correctif sur cette nature
+    svc.modifier_nature(s, acc.username, nat_custom.id, suivi_correctif=False)
+
+    # Ticket ordinaire cree apres decochage (sans ligne ticket_correctifs)
+    t_ordinaire = svc.creer_ticket(s, acc, nature_code="patch_custom", titre="Ticket ordinaire", user_id=u_dem.id)
+    assert s.get(TicketCorrectif, t_ordinaire.id) is None
+
+    ctx_dem = (acc_dem, u_dem)
+
+    # 1. Liste portail : ticket suivi masque en autre, ticket ordinaire garde sa nature
+    res_liste = _lister_tickets(RechercheTicketsIn.model_construct(limit=50, offset=0), ctx_dem, s)
+    par_id = {it["id"]: it for it in res_liste["items"]}
+    assert par_id[t_suivi.id]["nature_code"] == "autre"
+    assert par_id[t_suivi.id]["nature_libelle"] == "Autre"
+    assert par_id[t_ordinaire.id]["nature_code"] == "patch_custom"
+    assert par_id[t_ordinaire.id]["nature_libelle"] == "Correctif specifique"
+
+    # 2. Fiche detail portail : ticket suivi masque en autre, ticket ordinaire inchange
+    fiche_suivi = get_ticket(t_suivi.id, ctx=ctx_dem, session=s)
+    assert fiche_suivi["nature_code"] == "autre"
+    assert fiche_suivi["nature_libelle"] == "Autre"
+    fiche_ord = get_ticket(t_ordinaire.id, ctx=ctx_dem, session=s)
+    assert fiche_ord["nature_code"] == "patch_custom"
+    assert fiche_ord["nature_libelle"] == "Correctif specifique"
+
+    # 3. Filtre ?nature=patch_custom : exclut le ticket suivi, retourne uniquement le ticket ordinaire
+    res_filtre_custom = _lister_tickets(RechercheTicketsIn.model_construct(nature="patch_custom", limit=50, offset=0), ctx_dem, s)
+    ids_custom = [it["id"] for it in res_filtre_custom["items"]]
+    assert t_suivi.id not in ids_custom
+    assert ids_custom == [t_ordinaire.id]
+
+    # 4. Filtre ?nature=autre : inclut le ticket suivi, exclut le ticket ordinaire
+    res_filtre_autre = _lister_tickets(RechercheTicketsIn.model_construct(nature="autre", limit=50, offset=0), ctx_dem, s)
+    ids_autre = [it["id"] for it in res_filtre_autre["items"]]
+    assert t_suivi.id in ids_autre
+    assert t_ordinaire.id not in ids_autre
+
+
+def test_t2_point2_canal_email_faible_delai_court_puis_technicien_30j(session_db, monkeypatch):
+    s, acc, _ = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+
+    # Creation directe par canal email en faible -> delai court (14j), importance_choisie=None
+    t_crea = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Email direct faible", criticite="faible", canal="email")
+    cor_crea = s.get(TicketCorrectif, t_crea.id)
+    assert cor_crea is not None
+    assert cor_crea.importance_choisie is None
+    assert cor_crea.echeance_le == date(2027, 1, 1)
+
+    # Creation par canal email en nature normale faible, puis requalification -> delai court (14j)
+    t_req = svc.creer_ticket(s, acc, nature_code="panne_materiel", titre="Email requalif faible", criticite="faible", canal="email")
+    svc.modifier_ticket(s, acc, t_req.id, nature_code="correctif_securite")
+    cor_req = s.get(TicketCorrectif, t_req.id)
+    assert cor_req is not None
+    assert cor_req.importance_choisie is None
+    assert cor_req.echeance_le == date(2027, 1, 1)
+
+    # Un technicien choisit ensuite faible -> 30j
+    for tk, cor in ((t_crea, cor_crea), (t_req, cor_req)):
+        svc.modifier_ticket(s, acc, tk.id, criticite="faible")
+        s.refresh(cor)
+        assert cor.importance_choisie == "faible"
+        assert cor.echeance_le == date(2027, 1, 17)
+
+
+def test_t2_point3_v1_premiere_entree_suivi_avec_changement_criticite_audite(session_db, monkeypatch):
+    from fastapi import BackgroundTasks
+    from app.models import ExternalLink
+    from app.routers import api_v1
+    from app.scope import GLOBAL
+
+    s, acc, audits = session_db
+    ouverture = datetime(2026, 12, 18, 10, 0, 0)
+    monkeypatch.setattr(svc, "utcnow", lambda: ouverture)
+    monkeypatch.setattr(api_v1, "audit", lambda actor, action, target=None, ip=None, detail=None: audits.append(
+        {"actor": actor, "action": action, "target": target, "detail": detail}
+    ))
+
+    # Ticket cree hors suivi (incident_logiciel, moyenne), lie a un id_externe /v1
+    t = svc.creer_ticket(s, None, nature_code="incident_logiciel", titre="Ticket V1", criticite="moyenne", canal="api", actor_name="api:bot-t2")
+    s.add(ExternalLink(systeme="bot-t2", objet="ticket", externe_id="EXT-T2-P3", kikan_id=t.id))
+    s.commit()
+    assert s.get(TicketCorrectif, t.id) is None
+
+    class FakeAuth:
+        systeme = "bot-t2"
+        actor = "api:bot-t2"
+        scope = GLOBAL
+
+        def need(self, *_args, **_kwargs):
+            return None
+
+        def need_un(self, *_args, **_kwargs):
+            return None
+
+    # Premiere entree dans le suivi combinee a un changement de criticite (moyenne -> faible) via PUT /v1/tickets/{id}
+    data = api_v1.TicketPut(nature_code="correctif_securite", titre="Ticket V1", criticite="faible")
+    res = api_v1.put_ticket_v1("EXT-T2-P3", data, BackgroundTasks(), dry_run=False, auth=FakeAuth(), session=s)
+    assert res["resultat"] == "modifie"
+
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor is not None and cor.actif is True
+    assert cor.importance_choisie == "faible"
+    assert cor.echeance_le == date(2027, 1, 17)
+
+    imp_audits = [a for a in audits if a["action"] == "ticket_correctif_importance" and a["target"] == t.reference]
+    assert len(imp_audits) == 1
+    assert "non_renseignee->faible" in (imp_audits[0]["detail"] or "")
+    assert "2027-01-01->2027-01-17" in (imp_audits[0]["detail"] or "")

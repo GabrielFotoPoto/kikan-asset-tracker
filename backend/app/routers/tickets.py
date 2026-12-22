@@ -217,11 +217,12 @@ def _serialize_ticket_portail(
     ticket: Ticket,
     *,
     natures_map: dict[str, TicketNature],
+    a_correctif: bool = False,
 ) -> dict:
     """Vue salarie : jamais de maj_le interne, jamais de niveau_securite detaille (seul booleen signalement_securite),
-    et toute nature en suivi_correctif est masquee comme 'autre'."""
+    et toute nature en suivi_correctif ou tout ticket ayant une ligne ticket_correctifs est masque comme 'autre'."""
     nat = natures_map.get(ticket.nature_code)
-    if svc.est_nature_masquee_portail(nat, ticket.nature_code):
+    if svc.est_nature_masquee_portail(nat, ticket.nature_code, a_correctif=a_correctif):
         autre = natures_map.get("autre")
         nature_code_out = "autre"
         nature_libelle_out = autre.libelle if autre else "Autre"
@@ -464,6 +465,7 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
     if f.nature:
         if account.role == Role.demandeur:
             nat_filtre = session.exec(select(TicketNature).where(TicketNature.code == f.nature)).first()
+            a_ligne_correctif = exists(select(1).where(TicketCorrectif.ticket_id == Ticket.id))
             if svc.est_nature_masquee_portail(nat_filtre, f.nature):
                 filtres.append(false())  # meme comportement qu'un code inconnu : 0 resultat
             elif f.nature == "autre":
@@ -471,9 +473,9 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
                     select(TicketNature.code).where(TicketNature.suivi_correctif == True)  # noqa: E712
                 ).all())
                 codes_masques.add(svc.CODE_NATURE_CORRECTIF_SECURITE)
-                filtres.append(Ticket.nature_code.in_(["autre", *codes_masques]))
+                filtres.append(or_(Ticket.nature_code.in_(["autre", *codes_masques]), a_ligne_correctif))
             else:
-                filtres.append(Ticket.nature_code == f.nature)
+                filtres.append(and_(Ticket.nature_code == f.nature, ~a_ligne_correctif))
         else:
             filtres.append(Ticket.nature_code == f.nature)
     if f.criticite:
@@ -514,7 +516,17 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
 
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
-        return {"items": [_serialize_ticket_portail(t, natures_map=natures_map) for t in page], "total": total}
+        ticket_ids = {t.id for t in page if t.id is not None}
+        correctif_ids = set(session.exec(
+            select(TicketCorrectif.ticket_id).where(TicketCorrectif.ticket_id.in_(ticket_ids))
+        ).all()) if ticket_ids else set()
+        return {
+            "items": [
+                _serialize_ticket_portail(t, natures_map=natures_map, a_correctif=(t.id in correctif_ids))
+                for t in page
+            ],
+            "total": total,
+        }
 
     users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, page)
     now = utcnow()
@@ -569,7 +581,8 @@ def create_ticket(
                     "Événement de sécurité signalé", dests,
                 )
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
-        return _serialize_ticket_portail(ticket, natures_map=natures_map)
+        a_cor = ticket.id is not None and session.get(TicketCorrectif, ticket.id) is not None
+        return _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor)
 
     ticket = svc.creer_ticket(
         session,
@@ -661,7 +674,8 @@ def get_ticket(
 
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
-        out = _serialize_ticket_portail(ticket, natures_map=natures_map)
+        a_cor = ticket.id is not None and session.get(TicketCorrectif, ticket.id) is not None
+        out = _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor)
         out["commentaires"] = [
             {
                 "id": c.id,
@@ -758,7 +772,8 @@ def update_ticket_status(
     )
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
-        return _serialize_ticket_portail(ticket, natures_map=natures_map)
+        a_cor = ticket.id is not None and session.get(TicketCorrectif, ticket.id) is not None
+        return _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor)
     if ticket.statut == "resolu" and ticket.user_id:
         user = session.get(User, ticket.user_id)
         if user and user.email:

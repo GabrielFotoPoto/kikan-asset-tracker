@@ -2055,7 +2055,6 @@ def put_ticket_v1(
         asset_upd = _resolve_v1_asset(session, auth, data)
         asset_fourni = bool(data.asset_id_externe or data.asset_identifiant)
         asset_changed = asset_fourni and ((asset_upd.id if asset_upd else None) != ticket.asset_id)
-        cor_existant = session.get(TicketCorrectif, ticket.id)
         crit_fournie = "criticite" in data.model_fields_set
         crit_changed = crit_fournie and (data.criticite != ticket.criticite)
         changed = (data.nature_code != ticket.nature_code) or crit_changed or asset_changed
@@ -2067,14 +2066,12 @@ def put_ticket_v1(
             }
         niveau_avant = ticket.niveau_securite
         suspicion_avant = ticket.suspicion_securite
-        cor_existait_avant = cor_existant is not None
-        imp_avant = cor_existant.importance_choisie if cor_existait_avant else None
-        ech_avant = cor_existant.echeance_le if cor_existait_avant else None
         hors_aff_upd = False
         if asset_changed and asset_upd is not None and ticket.user_id is not None:
             from ..detentions import detenteur_actuel_actif
             det = detenteur_actuel_actif(session, asset_upd.id)
             hors_aff_upd = bool(det is not None and det != ticket.user_id and data.materiel_hors_affectation)
+        audit_out: dict[str, str] = {}
         with session.begin_nested():
             tickets_svc.modifier_ticket(
                 session, None, ticket.id,
@@ -2084,6 +2081,7 @@ def put_ticket_v1(
                 asset_fourni=asset_changed,
                 materiel_hors_affectation=data.materiel_hors_affectation,
                 actor_name=auth.actor, commit=False,
+                audit_out=audit_out,
             )
         if dry_run:
             session.rollback()
@@ -2091,19 +2089,13 @@ def put_ticket_v1(
             session.commit()
             session.refresh(ticket)
             audit(auth.actor, "ticket_maj", target=ticket.reference, detail=f"id_externe={ext_id}")
-            cor_apres = session.get(TicketCorrectif, ticket.id)
-            if (
-                cor_existait_avant and ech_avant is not None and cor_apres is not None and cor_apres.actif
-                and (cor_apres.importance_choisie != imp_avant or cor_apres.echeance_le != ech_avant)
-            ):
+            audit_imp = audit_out.get("ticket_correctif_importance")
+            if audit_imp:
                 audit(
                     auth.actor,
                     "ticket_correctif_importance",
                     target=ticket.reference,
-                    detail=(
-                        f"{imp_avant or 'non_renseignee'}->{cor_apres.importance_choisie or 'non_renseignee'} "
-                        f"echeance={ech_avant.isoformat()}->{cor_apres.echeance_le.isoformat()}"
-                    ),
+                    detail=audit_imp,
                 )
             if suspicion_avant != ticket.suspicion_securite:
                 tickets_svc.auditer_suspicion_effacee(auth.actor, ticket.reference, suspicion_avant, ticket.suspicion_securite)

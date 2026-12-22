@@ -477,6 +477,90 @@ try:
          st_ret == 200 and r_ret.get("resultat") == "modifie" and len(v1_ret_logs) == 1,
          f"st={st_ret} r={r_ret} logs={[l.detail for l in v1_ret_logs]}")
 
+    # T2-Point 1 : nature custom suivie puis decochee -> ticket ayant ticket_correctifs reste masque en "autre" cote portail
+    st_nc, nat_cust, _ = call("POST", "/tickets/natures", {
+        "code": "zzcor1_custom_suivi", "libelle": "ZZCOR1 Correctif custom",
+        "signale_securite": False, "suivi_correctif": True,
+    }, cookie=it_cookie)
+    assert st_nc == 201 and nat_cust, f"creation nature custom -> {st_nc} {nat_cust}"
+    created_natures.append(nat_cust["id"])
+    st_ts, tk_cust_suivi, _ = call("POST", "/tickets", {
+        "nature_code": "zzcor1_custom_suivi", "titre": "ZZCOR1 Suivi custom", "user_id": created_users[0],
+    }, cookie=it_cookie)
+    assert st_ts == 201, f"ticket suivi custom -> {st_ts} {tk_cust_suivi}"
+    created_tickets.append(tk_cust_suivi["id"])
+    call("PUT", f"/tickets/natures/{nat_cust['id']}", {"suivi_correctif": False}, cookie=it_cookie)
+    st_to, tk_cust_ord, _ = call("POST", "/tickets", {
+        "nature_code": "zzcor1_custom_suivi", "titre": "ZZCOR1 Ordinaire custom", "user_id": created_users[0],
+    }, cookie=it_cookie)
+    assert st_to == 201, f"ticket ordinaire custom -> {st_to} {tk_cust_ord}"
+    created_tickets.append(tk_cust_ord["id"])
+    st_cl, l_dem_c, _ = call("GET", "/tickets", cookie=dem_cookie)
+    st_cfs, f_dem_s, _ = call("GET", f"/tickets/{tk_cust_suivi['id']}", cookie=dem_cookie)
+    st_cfo, f_dem_o, _ = call("GET", f"/tickets/{tk_cust_ord['id']}", cookie=dem_cookie)
+    st_cfc, l_fil_c, _ = call("GET", "/tickets?nature=zzcor1_custom_suivi", cookie=dem_cookie)
+    st_cfa, l_fil_a, _ = call("GET", "/tickets?nature=autre", cookie=dem_cookie)
+    par_id_c = {x["id"]: x for x in (l_dem_c or {}).get("items", [])}
+    ids_fil_c = [x["id"] for x in (l_fil_c or {}).get("items", [])]
+    ids_fil_a = [x["id"] for x in (l_fil_a or {}).get("items", [])]
+    show("T2-Point 1 : portail masque ticket suivi sur nature custom decochee (liste, fiche, filtres)",
+         st_cl == 200 and st_cfs == 200 and st_cfo == 200 and st_cfc == 200 and st_cfa == 200
+         and par_id_c.get(tk_cust_suivi["id"], {}).get("nature_code") == "autre"
+         and par_id_c.get(tk_cust_ord["id"], {}).get("nature_code") == "zzcor1_custom_suivi"
+         and f_dem_s.get("nature_code") == "autre" and f_dem_s.get("nature_libelle") == "Autre"
+         and f_dem_o.get("nature_code") == "zzcor1_custom_suivi"
+         and tk_cust_suivi["id"] not in ids_fil_c and tk_cust_ord["id"] in ids_fil_c
+         and tk_cust_suivi["id"] in ids_fil_a and tk_cust_ord["id"] not in ids_fil_a,
+         f"suivi={f_dem_s.get('nature_code')} ord={f_dem_o.get('nature_code')} fil_c={ids_fil_c} fil_a={ids_fil_a}")
+
+    # T2-Point 2 : canal email en criticite faible -> delai court (14j) a la creation et a la requalification, puis 30j par technicien
+    expected_14_t2 = (jour_local() + timedelta(days=14)).isoformat()
+    expected_30_t2 = (jour_local() + timedelta(days=30)).isoformat()
+    ext_em1 = "ZZCOR1-V1-EMAIL-1"
+    ext_em2 = "ZZCOR1-V1-EMAIL-2"
+    created_ext_ids.extend([ext_em1, ext_em2])
+    st_em1, r_em1, _ = call("PUT", f"/v1/tickets/{ext_em1}", {
+        "nature_code": "correctif_securite", "titre": "ZZCOR1 Email direct faible", "criticite": "faible", "canal": "email",
+    }, token=api_tok)
+    if st_em1 == 200 and r_em1.get("id"):
+        created_tickets.append(r_em1["id"])
+    st_em1g, t_em1, _ = call("GET", f"/v1/tickets/{r_em1['reference']}", token=api_tok)
+    st_em2, r_em2, _ = call("PUT", f"/v1/tickets/{ext_em2}", {
+        "nature_code": "panne_materiel", "titre": "ZZCOR1 Email requalif faible", "criticite": "faible", "canal": "email",
+    }, token=api_tok)
+    if st_em2 == 200 and r_em2.get("id"):
+        created_tickets.append(r_em2["id"])
+    st_em2r, t_em2r, _ = call("PUT", f"/tickets/{r_em2['id']}", {"nature_code": "correctif_securite"}, cookie=it_cookie)
+    st_em2f, t_em2f, _ = call("PUT", f"/tickets/{r_em2['id']}", {"criticite": "faible"}, cookie=it_cookie)
+    show("T2-Point 2 : canal email faible -> 14j (creation et requalif) puis 30j quand technicien choisit faible",
+         st_em1 == 200 and st_em1g == 200 and t_em1["correctif"]["importance_choisie"] is None
+         and t_em1["correctif"]["echeance_le"] == expected_14_t2
+         and st_em2r == 200 and t_em2r["correctif"]["importance_choisie"] is None
+         and t_em2r["correctif"]["echeance_le"] == expected_14_t2
+         and st_em2f == 200 and t_em2f["correctif"]["importance_choisie"] == "faible"
+         and t_em2f["correctif"]["echeance_le"] == expected_30_t2,
+         f"em1={t_em1.get('correctif')} em2r={t_em2r.get('correctif')} em2f={t_em2f.get('correctif')}")
+
+    # T2-Point 3 : premiere entree dans le suivi + changement de criticite via PUT /v1 audite ticket_correctif_importance
+    ext_ent = "ZZCOR1-V1-ENTREE"
+    created_ext_ids.append(ext_ent)
+    st_ent0, r_ent0, _ = call("PUT", f"/v1/tickets/{ext_ent}", {
+        "nature_code": "incident_logiciel", "titre": "ZZCOR1 V1 premiere entree", "criticite": "moyenne",
+    }, token=api_tok)
+    if st_ent0 == 200 and r_ent0.get("id"):
+        created_tickets.append(r_ent0["id"])
+    aid = dernier_audit_id()
+    st_ent1, r_ent1, _ = call("PUT", f"/v1/tickets/{ext_ent}", {
+        "nature_code": "correctif_securite", "titre": "ZZCOR1 V1 premiere entree", "criticite": "faible",
+    }, token=api_tok)
+    with Session(engine) as s:
+        ent_logs = s.exec(select(AuditLog).where(AuditLog.id > aid, AuditLog.action == "ticket_correctif_importance")).all()
+    show("T2-Point 3 : PUT /v1 premiere entree suivi + changement criticite audite ticket_correctif_importance",
+         st_ent1 == 200 and r_ent1.get("resultat") == "modifie" and len(ent_logs) == 1
+         and "non_renseignee->faible" in (ent_logs[0].detail or "")
+         and expected_14_t2 in (ent_logs[0].detail or "") and expected_30_t2 in (ent_logs[0].detail or ""),
+         f"st={st_ent1} r={r_ent1} logs={[l.detail for l in ent_logs]}")
+
     # Point 6 & 8 & Regle 10 : /v1/parametres/tickets bornes court, bornes croisees, booleen true, audit (jeton assistant + confirmation)
     st_v1b1, _, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {"correctif_delai_court_jours": True}, token=asst_tok, delegation=asst_deleg)
     st_v1b2, _, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {"correctif_delai_court_jours": 25, "correctif_delai_long_jours": 20}, token=asst_tok, delegation=asst_deleg)

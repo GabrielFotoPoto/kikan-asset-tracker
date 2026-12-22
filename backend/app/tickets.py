@@ -113,6 +113,7 @@ CORRECTIF_ALERTE_AVANT_KEY = "correctif_alerte_avant_jours"
 CORRECTIF_ALERTE_AVANT_DEFAUT = 4
 
 CODE_NATURE_CORRECTIF_SECURITE = "correctif_securite"
+CANAUX_CRITICITE_NON_IT = frozenset({"portail", "email"})
 IMPORTANCES_DELAI_LONG = frozenset({"moyenne", "faible"})
 _LIBELLES_IMPORTANCE = {
     None: "Non renseignée",
@@ -264,8 +265,15 @@ def valider_parametres_correctifs(
     return eff_court, eff_long, eff_alerte
 
 
-def est_nature_masquee_portail(nature: TicketNature | None, nature_code: str | None = None) -> bool:
-    """True si la nature doit rester invisible sur le portail salarie (suivi_correctif ou code correctif_securite)."""
+def est_nature_masquee_portail(
+    nature: TicketNature | None,
+    nature_code: str | None = None,
+    *,
+    a_correctif: bool = False,
+) -> bool:
+    """True si la nature doit rester invisible sur le portail salarie (suivi_correctif, code correctif_securite, ou ticket suivi)."""
+    if a_correctif:
+        return True
     code = nature.code if nature is not None else (nature_code or "")
     return code == CODE_NATURE_CORRECTIF_SECURITE or bool(nature is not None and nature.suivi_correctif)
 
@@ -680,7 +688,7 @@ def creer_ticket(
         court = correctif_delai_court_jours(session)
         long_j = correctif_delai_long_jours(session)
         alerte = correctif_alerte_avant_jours(session)
-        imp_init = "faible" if criticite == "faible" else None
+        imp_init = "faible" if (criticite == "faible" and canal not in CANAUX_CRITICITE_NON_IT) else None
         session.add(TicketCorrectif(
             ticket_id=ticket.id,
             actif=True,
@@ -699,6 +707,8 @@ def creer_ticket(
             auditer_materiel_hors_affectation(actor, ticket.reference, asset.id, user.id)
     else:
         session.flush()
+        if audit_out is not None and audit_importance:
+            audit_out["ticket_correctif_importance"] = audit_importance
     return ticket
 
 
@@ -720,6 +730,7 @@ def modifier_ticket(
     materiel_hors_affectation: bool = False,
     actor_name: str | None = None,
     commit: bool = True,
+    audit_out: dict[str, str] | None = None,
 ) -> Ticket:
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
     if not ticket or ticket.anonymise_le is not None:
@@ -780,8 +791,8 @@ def modifier_ticket(
                     court = correctif_delai_court_jours(session)
                     long_j = correctif_delai_long_jours(session)
                     alerte = correctif_alerte_avant_jours(session)
-                    # L'importance choisie par un salarie (canal portail) ne compte pas : delai court tant qu'un technicien n'a pas choisi.
-                    imp_init = "faible" if (ticket.criticite == "faible" and ticket.canal != "portail") else None
+                    # L'importance choisie hors informatique (portail, email) ne compte pas : delai court tant qu'un technicien n'a pas choisi.
+                    imp_init = "faible" if (ticket.criticite == "faible" and ticket.canal not in CANAUX_CRITICITE_NON_IT) else None
                     cor = TicketCorrectif(
                         ticket_id=ticket.id,
                         actif=True,
@@ -859,6 +870,8 @@ def modifier_ticket(
             auditer_materiel_hors_affectation(actor, ticket.reference, ticket.asset_id, ticket.user_id)
     else:
         session.flush()
+        if audit_out is not None and audit_importance:
+            audit_out["ticket_correctif_importance"] = audit_importance
     return ticket
 
 
