@@ -172,6 +172,11 @@ def _brancher_serveur_local(monkeypatch, serveur: _FauxServeurCertFr) -> list[st
         ("  \tCERTFR-2026-AVI-1746  \n", "CERTFR-2026-AVI-1746", "avis"),
         ("CERTFR-2026-ALE-014", "CERTFR-2026-ALE-014", "alerte"),
         ("  certfr-2026-ale-014 ", "CERTFR-2026-ALE-014", "alerte"),
+        ("https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-1746/", "CERTFR-2026-AVI-1746", "avis"),
+        ("https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-1746", "CERTFR-2026-AVI-1746", "avis"),
+        ("https://CERT.CYBER.GOUV.FR/avis/certfr-2026-avi-1746/", "CERTFR-2026-AVI-1746", "avis"),
+        ("  https://cert.cyber.gouv.fr/alerte/CERTFR-2026-ALE-014/  ", "CERTFR-2026-ALE-014", "alerte"),
+        ("https://cert.cyber.gouv.fr/alerte/CERTFR-2026-ALE-014/json/", "CERTFR-2026-ALE-014", "alerte"),
         ("https://www.cert.ssi.gouv.fr/avis/CERTFR-2026-AVI-1746/", "CERTFR-2026-AVI-1746", "avis"),
         ("https://www.cert.ssi.gouv.fr/avis/CERTFR-2026-AVI-1746", "CERTFR-2026-AVI-1746", "avis"),
         ("https://WWW.CERT.SSI.GOUV.FR/avis/certfr-2026-avi-1746/", "CERTFR-2026-AVI-1746", "avis"),
@@ -197,10 +202,17 @@ def test_critere_1_analyser_reference_valide(saisie, ref_attendue, type_attendu)
         "   ",
         "https://evil.exemple.test/avis/CERTFR-2026-AVI-1746/",
         "https://cert.ssi.gouv.fr/avis/CERTFR-2026-AVI-1746/",
+        "https://www.cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-1746/",
+        "https://cert.ssi.gouv.fr.exemple.test/avis/CERTFR-2026-AVI-1746/",
+        "https://cert.cyber.gouv.fr.exemple.test/avis/CERTFR-2026-AVI-1746/",
+        "https://cert.cyber.gouv.fr@exemple.test/avis/CERTFR-2026-AVI-1746/",
         "https://www.cert.ssi.gouv.fr.evil.test/avis/CERTFR-2026-AVI-1746/",
+        "http://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-1746/",
         "http://www.cert.ssi.gouv.fr/avis/CERTFR-2026-AVI-1746/",
+        "https://cert.cyber.gouv.fr:443/avis/CERTFR-2026-AVI-1746/",
         "https://www.cert.ssi.gouv.fr:443/avis/CERTFR-2026-AVI-1746/",
         "https://www.cert.ssi.gouv.fr:8443/avis/CERTFR-2026-AVI-1746/",
+        "https://user:pass@cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-1746/",
         "https://user:pass@www.cert.ssi.gouv.fr/avis/CERTFR-2026-AVI-1746/",
         "https://user@www.cert.ssi.gouv.fr/avis/CERTFR-2026-AVI-1746/",
         "https://www.cert.ssi.gouv.fr/avis/../alerte/CERTFR-2026-ALE-014/",
@@ -243,23 +255,32 @@ def test_critere_2_refus_type_sans_appel_sortant(monkeypatch, saisie_invalide):
 
 
 def test_critere_3_url_construite_sur_hote_fixe(monkeypatch):
+    assert certfr.HOTE_CERTFR == "cert.cyber.gouv.fr"
+    assert certfr.HOTES_SAISIE_CERTFR == frozenset({"cert.cyber.gouv.fr", "www.cert.ssi.gouv.fr"})
     payload = _payload_avis_valide("CERTFR-2026-AVI-1746")
     serveur = _FauxServeurCertFr(corps=json.dumps(payload).encode("utf-8"))
     try:
         urls = _brancher_serveur_local(monkeypatch, serveur)
         avis = certfr.recuperer_avis("  https://WWW.CERT.SSI.GOUV.FR/avis/certfr-2026-avi-1746  ")
-        assert urls == ["https://www.cert.ssi.gouv.fr/avis/CERTFR-2026-AVI-1746/json/"]
+        assert urls == ["https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-1746/json/"]
         assert serveur.requetes[0]["path"] == "/avis/CERTFR-2026-AVI-1746/json/"
         assert serveur.requetes[0]["user_agent"] == "Kikan"
-        assert avis.url_source == "https://www.cert.ssi.gouv.fr/avis/CERTFR-2026-AVI-1746/"
+        assert avis.url_source == "https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-1746/"
+
+        avis2 = certfr.recuperer_avis("  https://CERT.CYBER.GOUV.FR/avis/certfr-2026-avi-1746/  ")
+        assert urls == [
+            "https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-1746/json/",
+            "https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-1746/json/",
+        ]
+        assert avis2.url_source == "https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-1746/"
     finally:
         serveur.fermer()
 
 
 def test_critere_3_url_alerte_construite_sur_hote_fixe():
     ref = certfr.analyser_reference("certfr-2026-ale-014")
-    assert certfr.construire_url_json(ref) == "https://www.cert.ssi.gouv.fr/alerte/CERTFR-2026-ALE-014/json/"
-    assert ref.url_page == "https://www.cert.ssi.gouv.fr/alerte/CERTFR-2026-ALE-014/"
+    assert certfr.construire_url_json(ref) == "https://cert.cyber.gouv.fr/alerte/CERTFR-2026-ALE-014/json/"
+    assert ref.url_page == "https://cert.cyber.gouv.fr/alerte/CERTFR-2026-ALE-014/"
 
 
 # ---------------------------------------------------------------------------
@@ -385,7 +406,7 @@ def test_critere_4_netguard_refuse_adresse_privee(monkeypatch):
     resolveur = certfr._ResolveurCertFr(reseau_prive=False)
 
     with pytest.raises(certfr._AdresseRefusee):
-        asyncio.run(resolveur.resolve("www.cert.ssi.gouv.fr", 443))
+        asyncio.run(resolveur.resolve(certfr.HOTE_CERTFR, 443))
 
 
 # ---------------------------------------------------------------------------

@@ -19,11 +19,12 @@
 
 Garanties de securite et de sobriete :
 - Analyse stricte d'une reference (CERTFR-AAAA-AVI-NNN ou CERTFR-AAAA-ALE-NNN)
-  ou d'une URL https sur l'hote fixe www.cert.ssi.gouv.fr, sans port, sans
-  identifiants, sans traversee de chemin ni texte autour.
-- L'URL interrogee est toujours construite par Kikan sur l'hote fixe
-  (https://www.cert.ssi.gouv.fr/avis/<ref>/json/ ou /alerte/<ref>/json/),
-  jamais reprise de la saisie.
+  ou d'une URL https sur un hote autorise a la saisie (cert.cyber.gouv.fr ou
+  l'ancien www.cert.ssi.gouv.fr), sans port, sans identifiants, sans traversee
+  de chemin ni texte autour.
+- L'URL interrogee est toujours construite par Kikan sur l'hote fixe unique
+  (https://cert.cyber.gouv.fr/avis/<ref>/json/ ou /alerte/<ref>/json/),
+  jamais reprise de la saisie (l'ancien hote n'est jamais appele).
 - Appel sortant protege via netguard (epinglage DNS, refus des adresses privees
   et reservees), TLS verifie, sans proxy (trust_env=False), sans redirection
   (allow_redirects=False), User-Agent generique ("Kikan"), delai global unique
@@ -50,7 +51,8 @@ from . import netguard
 
 log = logging.getLogger("kikan.certfr")
 
-HOTE_CERTFR = "www.cert.ssi.gouv.fr"
+HOTE_CERTFR = "cert.cyber.gouv.fr"
+HOTES_SAISIE_CERTFR = frozenset({"cert.cyber.gouv.fr", "www.cert.ssi.gouv.fr"})
 USER_AGENT = "Kikan"
 TIMEOUT_SEC = 10.0
 REPONSE_MAX_OCTETS = 512 * 1024  # 512 Ko : largement au-dessus d'un avis JSON standard
@@ -232,7 +234,7 @@ def _url_transport(ref: ReferenceCertFr) -> str:
 
 
 def analyser_reference(saisie: str) -> ReferenceCertFr:
-    """Analyse et normalise une reference CERT-FR ou l'URL https de sa page sur www.cert.ssi.gouv.fr."""
+    """Analyse et normalise une reference CERT-FR ou une URL https sur cert.cyber.gouv.fr ou www.cert.ssi.gouv.fr."""
     if not isinstance(saisie, str):
         raise ReferenceCertFrInvalideError()
     propre = saisie.strip()
@@ -263,7 +265,7 @@ def _analyser_url(brut: str) -> ReferenceCertFr:
     # Refus strict des identifiants, ports explicites et hotes differents
     if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
         raise ReferenceCertFrInvalideError()
-    if ":" in parsed.netloc or parsed.netloc.lower() != HOTE_CERTFR:
+    if ":" in parsed.netloc or parsed.netloc.lower() not in HOTES_SAISIE_CERTFR:
         raise ReferenceCertFrInvalideError()
     if parsed.query or parsed.fragment:
         raise ReferenceCertFrInvalideError()
