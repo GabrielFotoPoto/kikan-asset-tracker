@@ -21,6 +21,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, downloadFile } from "../api.js";
 import { useAuth } from "../auth.jsx";
+import Pagination from "../components/Pagination.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { ErrorState, Loading } from "../components/State.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
@@ -30,6 +31,8 @@ import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { t, tn } from "../i18n.js";
 import { barres, courbeTickets, heures, requeteStats } from "../pilotage.js";
+import { paginer } from "../tableau.js";
+import { useTableau } from "../useTableau.js";
 
 const CRITICITES_CODES = ["faible", "moyenne", "haute", "critique"];
 const SOUS_CAT_CODES = new Set(["phishing", "perte_vol_materiel", "malware", "acces_non_autorise", "fuite_donnees", "autre"]);
@@ -339,6 +342,9 @@ export default function Stats() {
   const [entiteId, setEntiteId] = useState("");
   const [du, setDu] = useState("");
   const [au, setAu] = useState("");
+  const { taille, page, changerTaille, changerPage } = useTableau(searchParams, setSearchParams, []);
+  // Tout changement de filtre ramene la liste des renouvellements a la premiere page.
+  const filtrer = (poser) => (valeur) => { poser(valeur); changerPage(1); };
 
   const query = (fmt) => requeteStats("/stats", fmt, { entite_id: entiteId, du, au });
   useEffect(() => { api.get("/entites").then(setEntites).catch(() => {}); }, []);
@@ -383,9 +389,9 @@ export default function Stats() {
     <section className="card" aria-labelledby="titre-filtres-stats">
       <h2 id="titre-filtres-stats">{t("accueil.stats.filtres_exports")}</h2>
       <div className="k-filtres">
-        <ChampEntite entites={entites} valeur={entiteId} onChange={setEntiteId} />
-        <ChampsPeriode du={du} au={au} setDu={setDu} setAu={setAu} />
-        {(du || au) && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => { setDu(""); setAu(""); }}>{t("accueil.stats.effacer_periode")}</Bouton></div>}
+        <ChampEntite entites={entites} valeur={entiteId} onChange={filtrer(setEntiteId)} />
+        <ChampsPeriode du={du} au={au} setDu={filtrer(setDu)} setAu={filtrer(setAu)} />
+        {(du || au) && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => { setDu(""); setAu(""); changerPage(1); }}>{t("accueil.stats.effacer_periode")}</Bouton></div>}
       </div>
       <Exports formats={["csv", "xlsx", "pdf"]} onExporter={dl} />
       <p className="k-aide">{t("accueil.stats.aide_parc")}</p>
@@ -397,6 +403,7 @@ export default function Stats() {
       {err ? <ErrorState message={err} onRetry={() => { setErr(null); api.get(query("json")).then(setS).catch((e) => setErr(e.message)); }} /> : <Loading />}</div>
   );
   const ren = s.renouvellements;
+  const pag = paginer(ren.items, page, taille);
   const mv = s.mouvements;
 
   return (
@@ -448,13 +455,17 @@ export default function Stats() {
       <section className="card" aria-labelledby="titre-stats-renouvellements">
         <h2 id="titre-stats-renouvellements">{t("accueil.stats.renouvellements_du_au", { du: ren.du, au: ren.au })}</h2>
         {ren.count === 0 ? <p className="muted">{t("accueil.stats.aucun")}</p> : (
-          <Tableau legende={t("accueil.stats.legende_renouvellements")} legendeMasquee lignes={ren.items} empilable colonnes={[
+          <>
+          <Tableau legende={t("accueil.stats.legende_renouvellements")} legendeMasquee lignes={pag.tranche} empilable colonnes={[
             { cle: "identifiant_interne", titre: t("accueil.previsions.col_id_interne"), rendu: (r) => (r.identifiant_interne ? <span className="k-id">{r.identifiant_interne}</span> : "-") },
             { cle: "type", titre: t("accueil.previsions.col_type") },
             { cle: "marque", titre: t("accueil.previsions.col_marque") },
             { cle: "modele", titre: t("accueil.previsions.col_modele") },
             { cle: "echeance", titre: t("accueil.previsions.col_echeance") },
           ]} />
+          <Pagination pag={pag} taille={taille} objet={t("materiel.pagination.materiel.one")}
+                      objetPluriel={t("materiel.pagination.materiel.other")} onTaille={changerTaille} onPage={changerPage} />
+          </>
         )}
       </section>
     </div>
