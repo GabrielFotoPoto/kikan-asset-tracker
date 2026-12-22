@@ -39,6 +39,7 @@ import SsoReturn from "./pages/SsoReturn.jsx";
 import Comptes from "./pages/Comptes.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import Entites from "./pages/Entites.jsx";
+import MachinesVirtuelles from "./pages/MachinesVirtuelles.jsx";
 import Users from "./pages/Users.jsx";
 import Materiel from "./pages/Materiel.jsx";
 import Assignments from "./pages/Assignments.jsx";
@@ -94,6 +95,7 @@ const ROUTES_GESTION = [
   { path: "/materiel", element: <Materiel /> },
   { path: "/acces", element: <AccesRevues /> },
   { path: "/besoins", element: <Besoins /> },
+  { path: "/machines-virtuelles", element: <MachinesVirtuelles /> },
   { path: "/tickets", element: <Tickets /> },
   { path: "/tickets/:id", element: <TicketDetail /> },
   { path: "/remises", element: <Assignments /> },

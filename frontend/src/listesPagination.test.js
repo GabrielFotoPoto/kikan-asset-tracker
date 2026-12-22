@@ -199,3 +199,19 @@ describe("Lot listes A - Rapport des detentions (pagination cote navigateur)", (
     assert.match(src, /colonnesPourRole\(COLONNES, user\.role, \["service"\]\)/);
   });
 });
+
+describe("Listes Renouvellements, Previsions et Statistiques (pagination cote navigateur)", () => {
+  const source = (page) => readFileSync(new URL(`./pages/${page}.jsx`, import.meta.url), "utf8");
+
+  for (const [page, lignes] of [["Renouvellements", "data\\??\\.items"], ["Previsions", "p\\.items"], ["Stats", "ren\\.items"]]) {
+    it(`${page} : le tableau de detail n'affiche qu'une page, dans l'ordre du serveur`, () => {
+      const src = source(page);
+      assert.match(src, /import Pagination from "\.\.\/components\/Pagination\.jsx"/);
+      assert.match(src, /useTableau\(\w+,\s*\w+,\s*\[\]\)/);
+      assert.match(src, new RegExp(`paginer\\([^;]*${lignes}[^;]*page,\\s*taille\\)`));
+      assert.match(src, /lignes=\{pag\.tranche\}/);
+      assert.match(src, /<Pagination[\s\S]*pag=\{pag\}/);
+      assert.match(src, /changerPage\(1\)/, "un changement de filtre revient a la page 1");
+    });
+  }
+});
