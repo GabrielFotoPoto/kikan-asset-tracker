@@ -290,6 +290,10 @@ show("un PDF scelle altere est detecte (empreinte differente)", rc != 0 and "PDF
 sh(["docker", "run", "--rm", "-v", "kikan_dr_archive:/a", "alpine", "rm", "-f", f"/a/{KEY}"])
 rc, out = dr_restore(["verify"], TMP / "backups", TMP / "keys", TMP / "out")
 show("un PDF scelle manquant est detecte", rc != 0 and "PDF manquant" in out, out[-250:])
+psql("kikan-dr-db", "insert into revues_acces (titre, statut, cree_le, rapport_ref, rapport_empreinte) values "
+     "('ZZBK revue', 'cloturee', now(), 'local:2026/2026_01_02_REVUE-ACCES_999.pdf', repeat('0', 64))")
+rc, out = dr_restore(["verify"], TMP / "backups", TMP / "keys", TMP / "out")
+show("un rapport de revue d'acces manquant est detecte", rc != 0 and "PDF manquant (revue " in out, out[-250:])
 rc, out = dr_restore(["restore", f"/backups/{arch.name}", "--identity", "/keys/identity.txt", "--force"], TMP / "backups", TMP / "keys", TMP / "out")
 show("une restauration repare l'instance", rc == 0 and "Verification reussie" in out, out[-150:])
 
