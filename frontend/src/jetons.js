@@ -55,7 +55,7 @@ const actionAssistant = (cle, domaine, rolesAssistant, libelle, court = libelle)
   cle, domaine, genre: "action", modeAssistant: "confirmation", outilPermis: false, rolesAssistant, libelle, court,
 });
 
-// Les 68 permissions exactes de backend/app/apitoken.py (DROITS), reparties dans les 7 domaines metier.
+// Les 70 permissions exactes de backend/app/apitoken.py (DROITS), reparties dans les 7 domaines metier.
 export const CATALOGUE_DROITS = [
   // 1. Salaries (9)
   lecture("users_lecture", "salaries", RH_INFO, "Lire les salariés"),
@@ -75,7 +75,7 @@ export const CATALOGUE_DROITS = [
     "Supprimer définitivement des salariés (unitaire ou en lot) : informatique, jeton assistant seulement",
     "Supprimer des salariés"),
 
-  // 2. Materiel (7)
+  // 2. Materiel (9)
   lecture("assets_lecture", "materiel", RH_INFO, "Lire le matériel"),
   lecture("fiche_materiel_lecture", "materiel", TOUS_ROLES, "Lire les fiches du matériel (lecture tracée)", "Lire les fiches matériel"),
   lecture("retours_stock_lecture", "materiel", TOUS_ROLES, "Lire les retours en stock"),
@@ -86,6 +86,17 @@ export const CATALOGUE_DROITS = [
   actionAssistant("materiel_suppression", "materiel", INFO,
     "Supprimer définitivement du matériel jamais remis (unitaire ou en lot) : informatique, jeton assistant seulement",
     "Supprimer du matériel"),
+  lecture("vm_lecture", "materiel", INFO, "Lire les machines virtuelles (informatique, portée globale)", "Lire les machines virtuelles"),
+  {
+    cle: "vm_ecriture",
+    domaine: "materiel",
+    genre: "action",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: INFO,
+    libelle: "Écrire la note des machines virtuelles (jeton outil, portée globale)",
+    court: "Noter les machines virtuelles",
+  },
 
   // 3. Remises et chartes (5)
   lecture("remises_lecture", "remises", RH_INFO,

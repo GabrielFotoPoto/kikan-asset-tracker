@@ -384,6 +384,12 @@ entrée en cause). Aucun secret et aucun contenu de jeton n'y figure : seulement
 
 ![Panneau Reçus des demandes d'assistant](captures/recus-assistant.png)
 
+### 5.11 Machines virtuelles (informatique)
+
+La page **Machines virtuelles** (menu Parc) liste les machines par source, avec leur état, leur système et leur mémoire. Ouvrez une ligne pour lire la fiche et écrire une note. Une machine marquée **disparue** peut être supprimée depuis sa fiche ; supprimer une source efface toutes ses machines et leurs notes, après confirmation. La liste se remplira par l'import d'un fichier, qui arrive dans une prochaine version.
+
+![Page Machines virtuelles](captures/machines-virtuelles.png)
+
 ## 6. Contrôler et rendre compte
 
 | Page | Pour quoi faire |

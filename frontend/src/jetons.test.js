@@ -147,7 +147,8 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
     const attrAssistantInfo = new Set(droitsAttribuables("assistant", ["informatique"]).map((d) => d.cle));
     assert.equal(attrAssistantInfo.has("tickets_ecriture"), false, "tickets_ecriture est interdit aux assistants");
     assert.equal(attrAssistantInfo.has("tickets_creation"), false, "tickets_creation est interdit aux assistants");
-    assert.equal(attrAssistantInfo.size, CATALOGUE_DROITS.length - 2);
+    assert.equal(attrAssistantInfo.has("vm_ecriture"), false, "vm_ecriture est interdit aux assistants");
+    assert.equal(attrAssistantInfo.size, CATALOGUE_DROITS.length - 3);
 
     const attrAssistantRh = new Set(droitsAttribuables("assistant", ["rh"]).map((d) => d.cle));
     assert.equal(attrAssistantRh.has("audit_lecture"), false, "audit_lecture est reserve a l'informatique");
@@ -164,7 +165,7 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
       assert.equal(droitImpossible(reserveAssistant, "outil"), true, reserveAssistant);
     }
     assert.equal(nbDroitsAttribuables("outil"), CATALOGUE_DROITS.length - refusesOutilOpenApi.size);
-    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), CATALOGUE_DROITS.length - 2);
+    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), CATALOGUE_DROITS.length - 3);
   });
 });
 

@@ -302,6 +302,9 @@ export default {
 
   // Catalogue d'applications (applications.py)
   "erreurs.code.application_deja_presente": "Cette application existe déjà",
+  "erreurs.code.vm_introuvable": "Machine virtuelle introuvable",
+  "erreurs.code.vm_source_introuvable": "Source de machines virtuelles introuvable",
+  "erreurs.code.vm_presente_non_supprimable": "Seule une machine virtuelle disparue peut être supprimée",
 
   // Entites (entites.py)
   "erreurs.code.entite_code_et_nom_obligatoires": "Le code et le nom sont obligatoires",

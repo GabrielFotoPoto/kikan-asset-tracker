@@ -844,3 +844,17 @@ routes:
     exclusion:
       categorie: technique
       motif: "Sonde de disponibilité, publique et sans donnée."
+  "GET /vm":
+    v1: "GET /v1/vm"
+    note: "Droit vm_lecture, jeton a portee globale."
+  "GET /vm/sources":
+    v1: "GET /v1/vm/sources"
+  "GET /vm/{vm_id}":
+    v1: "GET /v1/vm/{vm_id}"
+  "PUT /vm/{vm_id}/note":
+    v1: "PUT /v1/vm/{vm_id}"
+    note: "Note seule, droit vm_ecriture, jeton outil a portee globale."
+  "DELETE /vm/{vm_id}":
+    exclusion: {categorie: suppression-ecran, motif: "Suppression definitive d'une VM disparue et de sa note : ecran seulement (cadrage)."}
+  "DELETE /vm/sources/{source_id}":
+    exclusion: {categorie: suppression-ecran, motif: "Suppression d'une source avec toutes ses VM : ecran seulement (cadrage)."}

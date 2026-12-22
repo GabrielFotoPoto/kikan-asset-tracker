@@ -91,6 +91,7 @@ _DROITS_OUTIL_ECRITURE = frozenset({
     "assets_ecriture", "users_ecriture", "tickets_ecriture", "tickets_creation", "tickets_interne",
     "postes_demande", "arrivees_ecriture", "users_correction",
     "besoins_ecriture", "besoins_statut", "depart_ecriture",
+    "vm_ecriture",
 })
 
 

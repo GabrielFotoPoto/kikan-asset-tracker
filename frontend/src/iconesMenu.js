@@ -56,6 +56,11 @@ export const ICONES_MENU = {
     ["rect", { x: "5", y: "5.5", width: "14", height: "10", rx: "1.8" }],
     ["path", { d: "M3 19h18" }],
   ],
+  "/machines-virtuelles": [
+    ["rect", { x: "4", y: "4", width: "16", height: "7", rx: "1.8" }],
+    ["rect", { x: "4", y: "13", width: "16", height: "7", rx: "1.8" }],
+    ["path", { d: "M8 7.5h.01M8 16.5h.01" }],
+  ],
   "/besoins": [
     ["path", { d: "M9 18h6M10 21h4" }],
     ["path", { d: "M12 3a6 6 0 0 1 4 10.5c-.8.7-1 1.5-1 2.5h-6c0-1-.2-1.8-1-2.5A6 6 0 0 1 12 3z" }],

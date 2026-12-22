@@ -105,6 +105,7 @@ export default {
   "cadre.nav.section.admin": "Administration",
   "cadre.nav.item.materiel": "Equipment",
   "cadre.nav.item.besoins": "Needs",
+  "cadre.nav.item.vm": "Virtual machines",
   "cadre.nav.item.remises": "Handovers",
   "cadre.nav.item.statistiques": "Reports and statistics",
   "cadre.nav.item.utilisateurs": "Employees",
