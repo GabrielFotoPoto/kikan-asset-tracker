@@ -303,6 +303,11 @@ def main():
          st_ap == 200 and isinstance(ap_data, dict) and "version" in ap_data and st_ap_maj == 404,
          f"{st_ap},{st_ap_maj}")
 
+    for chemin in ("/users", "/assets"):
+        st_liste, corps_liste = call("GET", chemin, token=tok_a)
+        show(f"GET {chemin} (liste) refuse au demandeur par un 404 neutre",
+             st_liste == 404 and corps_liste == corps_inconnue, f"{st_liste}")
+
     # Methodes IT interdites sur chemins partages + creation demandeur via /auth/accounts refusee
     for label, method, path, body in (
         ("POST /tickets/natures", "POST", "/tickets/natures", {"code": "zz_hack", "libelle": "Hack"}),
