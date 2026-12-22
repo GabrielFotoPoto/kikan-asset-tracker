@@ -918,11 +918,11 @@ def _ecrire_postes(session: Session, genre: str, contenu: dict, portee, account:
     if genre == "poste_demande_acceptation":
         item = PosteAcceptationIn.model_validate({c: contenu.get(c) for c in PosteAcceptationIn.model_fields}).model_dump()
         return postes_api.accepter_demande(session, portee, int(contenu["demande_id"]), item,
-                                           profil=profil, account=account, acteur=acteur)
+                                           profil=profil, account=account, acteur=acteur, ecrire_audit=True)
     if genre == "poste_demande_refus":
         item = PosteRefusIn.model_validate({c: contenu.get(c) for c in PosteRefusIn.model_fields}).model_dump()
         return postes_api.refuser_demande(session, portee, int(contenu["demande_id"]), item,
-                                          profil=profil, account=account, acteur=acteur)
+                                          profil=profil, account=account, acteur=acteur, ecrire_audit=True)
     if genre == "poste_creation":
         item = PosteCreationIn.model_validate({c: contenu.get(c) for c in PosteCreationIn.model_fields}).model_dump()
         return postes_api.creer_poste(session, portee, item, profil=profil, acteur=acteur, ecrire_audit=True)

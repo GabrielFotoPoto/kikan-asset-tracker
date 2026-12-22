@@ -44,7 +44,18 @@ test("Fiche du correctif : saisie, motif exigé, état en attente, lien https cl
   await fiche.getByRole("button", { name: "Enregistrer la fiche" }).click();
   await expect(fiche.getByLabel("Analyse d'applicabilité"), "motif exigé avant l'envoi").toBeFocused();
   await fiche.getByLabel("Analyse d'applicabilité").fill("Produit absent.");
+  // Un collegue change la fiche, puis une autre action recharge la page : la saisie en cours reste, le reste suit le serveur.
+  const collegue = await page.request.put(`/api/tickets/${ticket.id}/correctif`, { headers: { "X-Kikan-Request": "1" }, data: { titre: "Avis du collègue" } });
+  expect(collegue.status()).toBe(200);
+  await page.getByLabel("Réponse publique").last().fill("Message fictif.");
+  await page.getByRole("button", { name: /Publier la réponse/ }).click();
+  await expect(fiche.getByLabel("Titre de l'avis")).toHaveValue("Avis du collègue");
+  await expect(fiche.getByLabel("Analyse d'applicabilité")).toHaveValue("Produit absent.");
   await enregistrer(200);
+  await page.route("**/api/tickets/*/correctif", (r) => r.fulfill({ status: 500, json: { detail: "Panne fictive" } }));
+  await page.reload();
+  await expect(page.getByText("Donnée fictive de test."), "fiche en panne : le ticket reste affiché").toBeVisible();
+  await page.unroute("**/api/tickets/*/correctif");
   await page.reload();
   await expect(fiche.getByRole("group", { name: "Applicabilité" }).getByRole("button", { name: "Non concerné" })).toHaveAttribute("aria-pressed", "true");
 });

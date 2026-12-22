@@ -89,8 +89,9 @@ export default function TicketDetail() {
         api.get("/tickets/natures?inclure_inactives=true"),
         api.get(`/tickets/${id}/securite`),
       ]);
-      setFiche(tk.correctif ? await api.get(`/tickets/${id}/correctif`) : null);
       setTicket(tk);
+      // Fiche illisible (nature changee entre-temps, panne passagere) : message, mais le ticket reste affiche.
+      setFiche(tk.correctif ? await api.get(`/tickets/${id}/correctif`).catch((e) => { setErr(errorText(e)); return null; }) : null);
       setNatures((n || []).filter((x) => x.actif || x.code === tk.nature_code));
       const avecDossier = sec && sec.dossier !== null;
       setSecurite(avecDossier ? sec : null);
@@ -299,7 +300,7 @@ export default function TicketDetail() {
           </section>
 
           {fiche && (
-            <FicheCorrectif key={JSON.stringify(fiche)} fiche={fiche} clos={clos}
+            <FicheCorrectif key={id} fiche={fiche} clos={clos}
                             onEnregistrer={(patch) => agir(() => api.put(`/tickets/${id}/correctif`, patch), t("tickets.correctif.msg_enregistree"))} />
           )}
         </div>

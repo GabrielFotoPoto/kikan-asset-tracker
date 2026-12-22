@@ -26,8 +26,6 @@ import Bouton from "./charte/Bouton.jsx";
 import Champ from "./charte/Champ.jsx";
 import Segmente from "./charte/Segmente.jsx";
 
-const CHAMPS = ["lien", "titre", "applicabilite", "importance_choisie", "correctif_disponible", "analyse", "contournement"];
-
 function Choix({ libelle, ...segmente }) {
   return (
     <div className="k-champ">
@@ -39,13 +37,14 @@ function Choix({ libelle, ...segmente }) {
 
 // Fiche du correctif (informatique) : saisie a la main, envoyee en une fois. Lien, motif et echeance sont controles par le serveur.
 export default function FicheCorrectif({ fiche, clos, onEnregistrer }) {
-  const [saisie, setSaisie] = useState(() => Object.fromEntries(CHAMPS.map((c) => [c, fiche[c]])));
-  const poser = (champ) => (valeur) => setSaisie((s) => ({ ...s, [champ]: valeur }));
+  // Seuls les champs changes sont gardes et envoyes : un rechargement ne perd pas la saisie, et le reste suit le serveur.
+  const [modifs, setModifs] = useState({});
+  const saisie = { ...fiche, ...modifs };
+  const poser = (champ) => (valeur) => setModifs((m) => ({ ...m, [champ]: valeur === "" ? null : valeur }));
   const texte = (champ) => ({ value: saisie[champ] || "", onChange: (e) => poser(champ)(e.target.value) });
-  // Seuls les champs changes partent : une saisie d'un collegue sur un autre champ n'est pas ecrasee.
-  const enregistrer = (e) => {
+  const enregistrer = async (e) => {
     e.preventDefault();
-    onEnregistrer(Object.fromEntries(CHAMPS.filter((c) => saisie[c] !== fiche[c]).map((c) => [c, saisie[c] === "" ? null : saisie[c]])));
+    if (await onEnregistrer(modifs)) setModifs({});
   };
 
   return (
