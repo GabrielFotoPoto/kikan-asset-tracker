@@ -30,7 +30,7 @@ from ..csv_io import ecrire_csv
 from ..asset_catalog import AssetCatalog
 from ..catalogs import canonical_service, canonical_type
 from ..db import get_session
-from .. import import_undo, integration, xlsx_io
+from .. import acces_service, import_undo, integration, xlsx_io
 from ..hierarchie_entites import motif_parent_invalide
 from ..importer import aligner_entetes, as_bool, as_date, as_str, read_csv, refus_creation_entite, refus_entite
 from ..models import (
@@ -46,6 +46,7 @@ from ..models import (
     User,
     UserApplication,
 )
+from ..resultats import CREE
 from ..scope import Scope, scope_dep
 
 router = APIRouter(
@@ -162,6 +163,8 @@ class Report:
         self.errors_total = 0
         self.lignes: list[dict] = []
         self.extra: dict = {}
+        self.acces_crees: list = []   # changements a tracer (acces_regles.Changement), jamais dans la reponse
+        self.sans_attente = False   # clic /v1 : la ligne Confirmation est deja verrouillee
 
     def _line(self, ligne: int, action: str, message: str):
         if len(self.lignes) < MAX_DETAILS:
@@ -438,7 +441,14 @@ def _import_affectations(rows, session, rep, scope):
 
 
 def _import_acces(rows, session, rep, scope):
-    users = {u.matricule: u for u in session.exec(scope.users(select(User))).all() if u.matricule}  # hors perimetre : inconnu
+    stmt = scope.users(select(User))   # hors perimetre : inconnu
+    if not rep.dry_run:
+        # Salaries du fichier verrouilles par identifiant (app/ordre_verrous.py), avant de lire leurs acces : sinon les lignes
+        # inserees les prendraient dans l'ordre du fichier. Mode "no key" : une creation de ticket ou de remise n'attend pas.
+        matricules = {m for row in rows if (m := as_str(row.get("matricule_utilisateur"))) and "\x00" not in m}   # NUL : inconnu
+        stmt = (stmt.where(User.matricule.in_(matricules)).order_by(User.id)
+                .with_for_update(key_share=True, nowait=rep.sans_attente).execution_options(populate_existing=True))
+    users = {u.matricule: u for u in session.exec(stmt).all() if u.matricule}
     # Catalogue commun (sans entite) et applications des entites du perimetre, comme la liste des applications.
     apps = {a.nom: a for a in session.exec(select(Application)).all() if a.entite_id is None or scope.allows(a.entite_id)}
     existing = {(x.user_id, x.application_id) for x in session.exec(select(UserApplication)).all()}
@@ -461,11 +471,9 @@ def _import_acces(rows, session, rep, scope):
         if key in existing:
             rep.skip(i, f"accès déjà présent : {mat} / {app_nom}")
             continue
-        session.add(UserApplication(
-            user_id=users[mat].id, application_id=apps[app_nom].id,
-            acces=as_bool(row.get("acces")), note=as_str(row.get("note")),
-            attribue_par="import",
-        ))
+        accorde, note = as_bool(row.get("acces")), as_str(row.get("note"))
+        session.add(UserApplication(user_id=key[0], application_id=key[1], acces=accorde, note=note, attribue_par="import"))
+        rep.acces_crees.append((*key, None, (accorde, note)))
         existing.add(key)
         rep.imported += 1
         rep.created(i, f"{mat} / {app_nom}")
@@ -609,6 +617,7 @@ def _importer(kind: str, raw: bytes, dry_run: bool, strict: bool, attendu: str |
         raise HTTPException(400, "Le fichier ne contient aucune ligne de données")
 
     rep = Report(kind, dry_run)
+    rep.sans_attente = not commit
     rep.extra = {"sha256": digest, "colonnes_ignorees": [h for h in headers if h and h not in known], **info}
     tracker = None if dry_run else import_undo.Tracker(session)  # lignes creees par cet import (pour pouvoir l'annuler)
     statuts = import_undo.snapshot_statuts(session) if (tracker and kind == "affectations") else None
@@ -633,12 +642,13 @@ def _importer(kind: str, raw: bytes, dry_run: bool, strict: bool, attendu: str |
                                  "Corrigez le fichier puis relancez la simulation.")
     else:
         lot = import_undo.record(session, kind, account.username, digest, tracker, statuts)
-        if commit:
-            session.commit()
-        else:
-            session.flush()
+        session.flush()
         if lot is not None:
             rep.extra["lot_id"] = lot.id
+            acces_service.tracer_en_masse(session, acteur, "acces_applicatif", CREE, rep.acces_crees,
+                                          target=f"imports/lot/{lot.id}", confirme_par=confirme_par)
+        if commit:
+            session.commit()
     detail = (f"lignes={rep.total} creees={rep.imported} ignorees={rep.skipped} "
               f"erreurs={rep.errors_total} sha256={digest[:12]}")
     if commit:

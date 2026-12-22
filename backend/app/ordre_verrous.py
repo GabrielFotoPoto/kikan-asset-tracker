@@ -53,16 +53,21 @@ departs, clotures, remises, constats de non-restitution, suppressions de salarie
 compte mais verrouille de la meme maniere les lignes User des acces vises (rang 3), car son ecriture (revue_acces.retirer_anomalies)
 relit ces memes lignes sous verrou : les prendre apres la ligne Confirmation inverserait l'ordre pour une transaction concurrente
 qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ecran suit la meme sequence
-(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). Les autres genres ne touchent a aucun compte ni a aucun User : leur
-ligne Confirmation est la premiere et la seule verrouillee.
+(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). Les autres genres ne touchent a aucun compte : leur
+ligne Confirmation est la premiere verrouillee. Reste a aligner : l'attribution et le retrait d'un acces par /v1 prennent le
+salarie (rang 3) apres elle.
 
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Les etapes de lecture sans verrou (appartenance,
 perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
+Les acces changes en masse sont pris par identifiant, juste avant l'ecriture (acces_service.verrouiller_lignes) : cloture d'une revue
+(apres la revue et le depot du PDF) et annulation d'un import (apres les salaries et leurs tickets). L'import d'acces verrouille d'abord
+les salaries du fichier par identifiant (rang 3, FOR NO KEY UPDATE : une suppression ou une modification d'acces attend, une creation
+de ticket non) ; au clic /v1, la ligne Confirmation etant deja tenue, il n'attend jamais (NOWAIT, refus 409).
 La purge de plusieurs salaries (suppression en lot, purge RGPD, annulation d'un import) prend tous leurs tickets en une fois, par
 identifiant (verrouiller_tickets_salaries), comme les traitements de tickets ; salarie par salarie, les deux ordres se croisent.
 
 Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
-tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py et
+tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py, tests/acces_traces_check.py et
 tests/audit_chaine_check.py (concurrence reelle).
 Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session
 `pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge ou reprise a la fois) ; le verrou

@@ -96,6 +96,8 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
 
 **Tickets de plusieurs salariés.** La suppression en lot, la purge RGPD et l'annulation d'un import verrouillent d'abord tous les tickets concernés en une requête `ORDER BY id` (`ordre_verrous.verrouiller_tickets_salaries`), comme les traitements de tickets (essai : `tests/verrous_tickets_salaries_check.py`).
 
+**Accès applicatifs changés en masse.** La clôture d'une revue et l'annulation d'un import verrouillent les accès par identifiant et les relisent avant l'écriture ; l'import verrouille d'abord les salariés du fichier, par identifiant (rang 3), sans jamais attendre au clic `/v1` (refus `409`). La trace est écrite dans la même transaction (essai : `tests/acces_traces_check.py`).
+
 **Limites connues.** Un compte de connexion rattaché à un salarié *pendant* l'attente du verrou est verrouillé à son tour, après les autres (seule entorse à l'ordre, fenêtre très étroite). Les chemins qui prennent des actifs avant le compte d'un salarié (restitution, constat de non-restitution) tiennent d'abord la ligne `User` de ce salarié : deux opérations sur des salariés différents ne partagent ni actif ni compte.
 
 **Précisions de relecture.**

@@ -25,13 +25,15 @@ meme application au meme salarie se suivent : la seconde voit la ligne de la pre
 l'appelant ecrit, ou annule une simulation. Chaque ecriture rend aussi la "situation" lue sous verrou (salarie, application,
 acces actuel) : l'API /v1 en fait l'empreinte comparee au clic d'une confirmation.
 """
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from sqlmodel import Session, select
 
-from .acces_regles import refus_acces, refus_etat, resultat_attribution
-from .arrivees import Refus, lever
+from .acces_regles import Changement, details_groupes, refus_acces, refus_etat, resultat_attribution
+from .arrivees import INTROUVABLE, Refus, lever
+from .audit import ecrire_dans_session
 from .depart_service import statut_de, verrouiller
 from .models import Application, User, UserApplication
 from .remise_service import salarie_vu
@@ -39,6 +41,20 @@ from .scope import Scope
 
 APPLICATION_INTROUVABLE = "Application introuvable"
 ACCES_INTROUVABLE = "Accès introuvable"
+
+
+def tracer_en_masse(session: Session, acteur: str, action: str, resultat: str, changements: Iterable[Changement], *, target: str,
+                    confirme_par: str | None = None) -> None:
+    """Trace un changement en masse dans sa transaction, apres ses ecritures (le verrou du journal est le dernier pris)."""
+    for detail in details_groupes(resultat, changements):
+        ecrire_dans_session(session, acteur, action, target=target, detail=detail, confirme_par=confirme_par)
+
+
+def verrouiller_lignes(session: Session, acces_ids: list[int]) -> dict[int, UserApplication]:
+    """Lignes d'acces encore presentes, verrouillees par identifiant croissant et relues en base."""
+    stmt = select(UserApplication).where(UserApplication.id.in_(acces_ids)).order_by(UserApplication.id)
+    lignes = session.exec(stmt.with_for_update().execution_options(populate_existing=True)).all() if acces_ids else []
+    return {ligne.id: ligne for ligne in lignes}
 
 
 def application_visible(scope: Scope, application: Application | None) -> bool:
@@ -95,6 +111,8 @@ def attribuer(session: Session, scope: Scope, user: User, application_id: int, a
     acces et meme note : inchange, rien n'est ecrit. Salarie sorti (statut relu sous verrou) : rien n'est accorde (409)."""
     lever(refus_acces(profil))
     user = verrouiller(session, user)
+    if user is None:   # supprime pendant l'attente du verrou
+        raise Refus(404, INTROUVABLE)
     lever(refus_etat(statut_de(user), accorde))
     application = application_lue(session, scope, application_id, verrou=True)
     existante = session.exec(select(UserApplication).where(UserApplication.user_id == user.id,
@@ -129,6 +147,8 @@ def retirer(session: Session, scope: Scope, acces_id: int, *, profil: str | None
     lever(refus_acces(profil))
     vue, user = acces_visible(session, scope, acces_id)
     user = verrouiller(session, user)
+    if user is None:
+        raise Refus(404, ACCES_INTROUVABLE)
     try:
         application = application_lue(session, scope, vue.application_id, verrou=True)
     except Refus as exc:   # meme 404 qu'un acces inexistant : ne pas reveler qu'un acces pointe vers cette application

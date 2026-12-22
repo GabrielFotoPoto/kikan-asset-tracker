@@ -202,7 +202,8 @@ def _executer_retrait(session, contenu, scope, account, acteur, etat_attendu) ->
     if empreinte_etat(situation) != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
     try:
-        rapport = revue_acces.retirer_anomalies(session, account, contenu["acces_ids"], scope, commit=False)
+        rapport = revue_acces.retirer_anomalies(session, account, contenu["acces_ids"], scope, commit=False,
+                                                 acteur=acteur, confirme_par=account.username)
     except HTTPException as exc:
         raise _refus(exc) from exc
     if rapport["retires"]:
