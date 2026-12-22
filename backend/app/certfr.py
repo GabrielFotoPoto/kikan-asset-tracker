@@ -97,7 +97,23 @@ _RESEAU_PRIVE_AUTORISE = False
 # Pool DNS dedie pour que asyncio.timeout puisse interrompre l'attente meme si getaddrinfo bloque.
 _POOL_DNS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="kikan-certfr-dns")
 
-_TLDS_LOCAUX = frozenset({"localhost", "local", "internal", "localdomain", "lan", "arpa"})
+_TLDS_LOCAUX = frozenset(
+    {
+        "localhost",
+        "local",
+        "internal",
+        "localdomain",
+        "lan",
+        "arpa",
+        "corp",
+        "home",
+        "intranet",
+        "interne",
+        "private",
+        "test",
+        "onion",
+    }
+)
 _RE_LABEL_HOTE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.ASCII)
 _RE_TLD_PUBLIC = re.compile(r"(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59}[a-z0-9])", re.ASCII)
 _RE_REFERENCE = re.compile(r"CERTFR-([0-9]{4})-(AVI|ALE)-([0-9]{3,6})", re.IGNORECASE | re.ASCII)
@@ -257,7 +273,7 @@ class AvisCertFr:
 
 def valider_hote_certfr(hote: str) -> str:
     """Valide strictement un nom de domaine public CERT-FR (RFC, ni IP, ni port, ni chemin, ni local)."""
-    if not isinstance(hote, str) or not hote or len(hote) > 253:
+    if not isinstance(hote, str) or not hote or len(hote) > 253 or not hote.isascii():
         raise HoteCertFrInvalideError()
     if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in hote):
         raise HoteCertFrInvalideError()
@@ -634,9 +650,9 @@ def _valider_date_iso(valeur: object) -> tuple[str, datetime | None]:
         return "", None
     try:
         dt = datetime.fromisoformat(propre)
-    except ValueError:
+        dt_utc = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
         return "", None
-    dt_utc = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
     return propre, dt_utc
 
 

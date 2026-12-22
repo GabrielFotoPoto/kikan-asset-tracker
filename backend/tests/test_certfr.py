@@ -741,3 +741,42 @@ def test_docstring_signale_summary_texte_brut():
     doc = certfr.__doc__ or ""
     assert "summary" in doc
     assert "texte brut" in doc.lower()
+
+
+@pytest.mark.parametrize(
+    "date_borne",
+    [
+        "0001-01-01T00:00:00+14:00",
+        "9999-12-31T23:59:59-14:00",
+    ],
+)
+def test_date_iso_debordement_utc_traitee_comme_manquante(date_borne):
+    brut = _payload_avis_valide(closed_at=date_borne)
+    brut["revisions"] = [{"revision_date": date_borne, "description": "borne"}]
+    ref = certfr.analyser_reference("CERTFR-2026-AVI-1746")
+    avis = certfr.normaliser_avis(brut, ref)
+    assert avis.date_cloture is None
+    assert avis.date_publication == ""
+    assert avis.date_revision == ""
+    assert "date_cloture" in avis.champs_manquants
+    assert "date_publication" in avis.champs_manquants
+    assert "date_revision" in avis.champs_manquants
+
+
+@pytest.mark.parametrize(
+    "hote_refuse",
+    [
+        "cert.corp",
+        "cert.home",
+        "cert.intranet",
+        "cert.interne",
+        "cert.private",
+        "cert.test",
+        "cert.onion",
+        "cert.\u212aikan.example",
+        "cert.cyber.gouv.\u212a",
+    ],
+)
+def test_hote_suffixes_internes_et_non_ascii_kelvin_refuses(hote_refuse):
+    with pytest.raises(certfr.HoteCertFrInvalideError):
+        certfr.valider_hote_certfr(hote_refuse)
