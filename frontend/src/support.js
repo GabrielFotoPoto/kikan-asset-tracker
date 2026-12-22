@@ -221,3 +221,28 @@ export function materielPreselectionne(param, materiel = []) {
   if (typeof param !== "string" || !/^[1-9][0-9]{0,15}$/.test(param)) return "";
   return (Array.isArray(materiel) ? materiel : []).some((a) => String(a.id) === param) ? param : "";
 }
+
+// Suivi de correctif : libelle court (« 10 jours restants », « Echeance aujourd'hui », « Depasse de 3 jours ») et ton du badge.
+export function texteEcheanceCorrectif(correctif) {
+  if (!correctif || !correctif.actif) return null;
+  const j = Number(correctif.jours_restants);
+  if (Number.isNaN(j)) return null;
+  if (j < 0) return tn("tickets.correctif.depasse", Math.abs(j));
+  if (j === 0) return t("tickets.correctif.aujourdhui");
+  return tn("tickets.correctif.jours_restants", j);
+}
+
+export function tonEcheanceCorrectif(correctif) {
+  if (!correctif || !correctif.actif) return "neutre";
+  const j = Number(correctif.jours_restants);
+  if (j < 0) return "danger";
+  if (j <= Number(correctif.alerte_avant_jours ?? 0)) return "attention";
+  return "info";
+}
+
+export function delaiAppliqueCorrectif(correctif) {
+  if (!correctif) return null;
+  return (correctif.importance_choisie === "moyenne" || correctif.importance_choisie === "faible")
+    ? correctif.delai_long_jours
+    : correctif.delai_court_jours;
+}

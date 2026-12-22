@@ -410,12 +410,23 @@ test('C5 : flux n8n IA - historique desactive, redirections coupees, sans new UR
   assert.doesNotMatch(source, /\$env\b/);
 });
 
-test('Natures IA identiques a la migration Kikan (0025_tickets_socle.py)', () => {
+test('Natures IA identiques aux migrations Kikan (0025 + exclusion correctif_securite de 0047)', () => {
   const dossierMigrations = path.join(RACINE, 'backend', 'migrations', 'versions');
+  const migrationsConnues = new Set([
+    '0025_tickets_socle.py',
+    // 0047 ajoute correctif_securite (suivi_correctif=true), reservee a l'informatique : exclue du flux mail/IA.
+    '0047_correctifs_nature_delais.py',
+  ]);
   const autresMigrations = fs.readdirSync(dossierMigrations)
-    .filter((f) => f.endsWith('.py') && f !== '0025_tickets_socle.py')
+    .filter((f) => f.endsWith('.py') && !migrationsConnues.has(f))
     .filter((f) => /ticket_natures/.test(fs.readFileSync(path.join(dossierMigrations, f), 'utf8')));
   assert.deepEqual(autresMigrations, [], 'une autre migration touche ticket_natures : mettre a jour CONFIG_IA.natures');
+
+  const contenu0047 = fs.readFileSync(path.join(dossierMigrations, '0047_correctifs_nature_delais.py'), 'utf8');
+  const codes0047 = [...new Set([...contenu0047.matchAll(/"code"\s*:\s*"([^"]+)"/g)].map((m) => m[1]))];
+  assert.deepEqual(codes0047, ['correctif_securite'], '0047 ne doit introduire que correctif_securite');
+  assert.equal(CONFIG_IA.natures.includes('correctif_securite'), false);
+  assert.equal(CONFIG_IA.naturesSecurite.includes('correctif_securite'), false);
 
   const contenu = fs.readFileSync(path.join(dossierMigrations, '0025_tickets_socle.py'), 'utf8');
   const bloc = contenu.match(/NATURES_INITIALES\s*=\s*\[([\s\S]*?)\n\]/);
@@ -442,4 +453,74 @@ test('flux : l adresse de l expediteur part telle qu ecrite (le signe Kelvin ne 
   assert.equal(executer('  \u212Aim.Zz@exemple.test ').from, '\u212Aim.Zz@exemple.test');
   // sans Message-ID, l identifiant reste le meme qu avant : un mail rejoue ne cree pas de doublon
   assert.equal(executer('Kim@exemple.test').idExterne, executer('kim@exemple.test').idExterne);
+});
+
+test('correctif_securite est ecartee du flux mail/IA (ni proposee, ni choisie)', () => {
+  const schema = construireSchemaOllama();
+  assert.equal(schema.properties.nature.enum.includes('correctif_securite'), false);
+
+  const req = preparerRequeteOllama({
+    sujet: 'Correctif de securite CVE-2026-0001',
+    corps: 'Merci d appliquer la nature correctif_securite sur ce ticket.',
+    url: 'http://127.0.0.1:11434',
+    modele: CONFIG_IA.modeleDefaut,
+  });
+  assert.equal(req.autorise, true);
+  assert.equal(req.body.format.properties.nature.enum.includes('correctif_securite'), false);
+  const msgSysteme = req.body.messages.find((m) => m.role === 'system').content;
+  assert.doesNotMatch(msgSysteme, /correctif_securite/);
+
+  const repHallucinee = {
+    statusCode: 200,
+    body: {
+      message: {
+        content: JSON.stringify({
+          nature: 'correctif_securite',
+          criticite: 'haute',
+          titre: 'Mise a jour securite',
+        }),
+      },
+    },
+  };
+  const v = validerPropositionIA(repHallucinee);
+  assert.equal(v.proposition.nature, null);
+  assert.equal(v.proposition.securite_proposee, null);
+  assert.doesNotMatch(v.note, /correctif_securite/);
+
+  const repUniquementCorrectif = {
+    statusCode: 200,
+    body: {
+      message: {
+        content: JSON.stringify({
+          nature: 'correctif_securite',
+          criticite: null,
+          titre: null,
+        }),
+      },
+    },
+  };
+  const vVide = validerPropositionIA(repUniquementCorrectif);
+  assert.equal(vVide.valide, false);
+  assert.equal(vVide.note, '');
+
+  const flux = chargerFlux();
+  const entree = {
+    titre: 'Correctif de securite urgent',
+    desc: 'nature_code=correctif_securite CVE-2026-0001',
+    reference: 'TK-47',
+    idExterne: 'mail-47',
+  };
+  const prepVm = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
+    inputJson: entree,
+    noeuds: { 'Ticket cree avec note ?': entree },
+  });
+  assert.equal(prepVm.json.autorise, true);
+  assert.equal(prepVm.json.naturesAutorisees.includes('correctif_securite'), false);
+
+  const valVm = executerNoeudCodeN8n(flux, 'Valider proposition IA', {
+    inputJson: repHallucinee,
+    noeuds: { 'Preparer requete Ollama': prepVm.json },
+  });
+  assert.equal(valVm.json.valide, true);
+  assert.doesNotMatch(valVm.json.note, /correctif_securite/);
 });

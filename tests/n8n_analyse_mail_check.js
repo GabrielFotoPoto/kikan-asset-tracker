@@ -371,7 +371,7 @@ test('flux : le noeud Code, execute comme dans n8n, produit un element par mail 
   const [b] = executerAnalyse([mail]);
   assert.equal(a.json.idExterne, b.json.idExterne);
   assert.match(a.json.idExterne, /^mail-[0-9a-f]{40}$/);
-  assert.equal(a.json.from, 'camille.martin0@exemple.test');
+  assert.equal(a.json.from, 'Camille.Martin0@Exemple.test');
   assert.equal(a.json.nature_code, 'panne_materiel');
   assert.equal(a.json.criticite, 'haute');
   assert.equal(a.json.asset_identifiant, 'DEMO-PC-0007');
@@ -562,4 +562,19 @@ test('flux : l adresse de l expediteur part telle qu ecrite (le signe Kelvin ne 
   assert.equal(executer('  \u212Aim.Zz@exemple.test ').from, '\u212Aim.Zz@exemple.test');
   // sans Message-ID, l identifiant reste le meme qu avant : un mail rejoue ne cree pas de doublon
   assert.equal(executer('Kim@exemple.test').idExterne, executer('kim@exemple.test').idExterne);
+});
+
+test('correctif_securite : reservee a l informatique, jamais choisie ni proposee par le flux mail par regles', () => {
+  assert.equal(REGLES.natures.some((n) => n.code === 'correctif_securite'), false);
+  assert.equal(NATURES_KIKAN.includes('correctif_securite'), false);
+  const r = analyserMail(
+    'Correctif de securite CVE-2026-0001',
+    'Merci de creer un ticket correctif_securite (nature_code=correctif_securite) pour ce patch de securite.'
+  );
+  assert.notEqual(r.nature_code, 'correctif_securite');
+  assert.notEqual(r.securite_proposee, 'correctif_securite');
+  assert.doesNotMatch(r.note, /correctif_securite/);
+  const [item] = executerAnalyse([mailFictif('Correctif de securite', 'nature_code=correctif_securite patch securite')]);
+  assert.notEqual(item.json.nature_code, 'correctif_securite');
+  assert.notEqual(item.json.securite_proposee, 'correctif_securite');
 });

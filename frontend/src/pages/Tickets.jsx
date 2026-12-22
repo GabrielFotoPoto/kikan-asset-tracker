@@ -35,7 +35,7 @@ import { choixCorrespond, corpsRechercheChoix, libelleSalarieChoix } from "../ch
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, libelleCanalTicket } from "../format.js";
 import { t, tn } from "../i18n.js";
-import { SUSPICIONS_FILTRE, corpsRechercheTickets, dernierePageDepassee, estCampagne, etatSuspicion, expediteurInconnu, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, pageValide, texteCampagnesSecurite } from "../support.js";
+import { SUSPICIONS_FILTRE, corpsRechercheTickets, dernierePageDepassee, estCampagne, expediteurInconnu, etatSuspicion, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, pageValide, texteCampagnesSecurite, texteEcheanceCorrectif, tonEcheanceCorrectif } from "../support.js";
 import { pagination } from "../tableau.js";
 import { conserverAssetPourSalarie, grouperParType, menuMaterielAffecte } from "../ticketsMateriel.js";
 import { useTableau } from "../useTableau.js";
@@ -258,12 +258,16 @@ export default function Tickets() {
     },
     { cle: "criticite", titre: t("tickets.liste.colonne.criticite"), rendu: (tk) => <BadgeStatut domaine="ticket_criticite" code={tk.criticite} /> },
     {
-      cle: "statut", titre: t("tickets.liste.colonne.statut"), rendu: (tk) => (
-        <span className="k-badges">
-          <BadgeStatut domaine="ticket" code={tk.statut} />
-          {tk.hors_delai && <BadgeStatut ton="attention">{t("tickets.liste.hors_delai")}</BadgeStatut>}
-        </span>
-      ),
+      cle: "statut", titre: t("tickets.liste.colonne.statut"), rendu: (tk) => {
+        const txtCor = texteEcheanceCorrectif(tk.correctif);
+        return (
+          <span className="k-badges">
+            <BadgeStatut domaine="ticket" code={tk.statut} />
+            {txtCor && <BadgeStatut ton={tonEcheanceCorrectif(tk.correctif)}>{txtCor}</BadgeStatut>}
+            {tk.hors_delai && <BadgeStatut ton="attention">{t("tickets.liste.hors_delai")}</BadgeStatut>}
+          </span>
+        );
+      },
     },
     {
       cle: "securite", titre: t("tickets.liste.colonne.securite"),
