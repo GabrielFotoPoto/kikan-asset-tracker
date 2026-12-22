@@ -38,7 +38,7 @@ class _Enregistreuse:
 
 def test_cles_de_conservation_identiques_a_l_ecran():
     ecran = {purge.RETENTION_KEY, purge.GRACE_KEY, tickets.RETENTION_TICKETS_CLOS_KEY, tickets.RETENTION_VIOLATIONS_KEY,
-             tickets.RETENTION_STATS_TICKETS_KEY, purge.AUDIT_RETENTION_KEY}
+             tickets.RETENTION_STATS_TICKETS_KEY, purge.AUDIT_RETENTION_KEY, purge.REPRISE_RETENTION_KEY}
     assert set(regles.CLES_CONSERVATION) == ecran
     assert list(regles.CLES_CONSERVATION) == sorted(regles.CLES_CONSERVATION)
     assert regles.AUDIT_RETENTION_BORNES == (6, 120)

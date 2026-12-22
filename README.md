@@ -705,7 +705,7 @@ backend/              API FastAPI
     parcours.py       parcours guide d'arrivee et de depart
     integration.py    moteur d'import/export des integrations ; apitoken.py : jetons de l'API ; glpi.py : connecteur GLPI
     netguard.py       protection SSRF sur les appels sortants ; appsettings.py : reglages en base ; theme.py : personnalisation
-    reset_admin.py    commande de secours (mot de passe provisoire)
+    reset_admin.py    commande de secours (mot de passe provisoire) ; audit_reprise.py : reprise de la purge du journal
     routers/          endpoints (entites, users, assets, assignments, lifecycle, besoins, revues, import_data, reports,
                       rgpd, stats, applications, user_apps, parametres, parcours, policies, auth, sso, ldap_admin,
                       tickets, portail, audit_log, mail_admin, storage_admin, backup_admin, integrations, glpi_admin,

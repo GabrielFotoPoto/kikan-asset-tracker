@@ -45,7 +45,7 @@ from .filestore import (
 from .models import (
     Assignment, AssignmentAsset, AuditAncre, AuditLog, Besoin, EchangeRetour, EmployeeStatus, ExternalLink, Policy, PurgeDocument, RevueLigne, Signature, User, UserApplication, utcnow,
 )
-from .revues_rgpd_actions_regles import AUDIT_RETENTION_BORNES
+from .revues_rgpd_actions_regles import AUDIT_RETENTION_BORNES, REPRISE_RETENTION_BORNES
 
 log = logging.getLogger("kikan.purge")
 
@@ -61,9 +61,12 @@ class RefusPurgeAudit(HTTPException):
 RETENTION_KEY = "retention_apres_sortie_mois"
 GRACE_KEY = "purge_delai_grace_jours"
 AUDIT_RETENTION_KEY = "retention_audit_mois"
+REPRISE_RETENTION_KEY = "retention_reprise_audit_mois"
 RETENTION_DEFAUT = 12      # valeurs proposees a l'installation ; modifiables dans la page RGPD
 GRACE_DEFAUT = 30
 AUDIT_RETENTION_DEFAUT = 0  # 0 = illimitee par defaut (ne change rien aux installations existantes)
+REPRISE_RETENTION_DEFAUT = 60  # trace d'une reprise du journal d'audit : 5 ans
+REPRISE_RETENTION_MIN, REPRISE_RETENTION_MAX = REPRISE_RETENTION_BORNES
 RETENTION_MAX = 240
 GRACE_MAX = 365
 AUDIT_RETENTION_MIN, AUDIT_RETENTION_MAX = AUDIT_RETENTION_BORNES
@@ -74,7 +77,7 @@ HEURE_PURGE_AUDIT = 3
 VERROU_PURGE_AUDIT = 4_100_842
 CLE_DERNIERE_EXECUTION = "purge_audit_derniere_execution"
 ISSUES_PURGE = frozenset({"ok", "limitee", "suspendue", "refusee", "illimitee"})
-MOTIFS_PURGE = frozenset({"garde_syslog", "ligne_sans_rang", "origine_absente", "retention_illimitee", "refusee"})
+MOTIFS_PURGE = frozenset({"garde_syslog", "ligne_sans_rang", "origine_absente", "chaine_rompue", "retention_illimitee", "refusee"})
 
 
 def _int(session: Session, key: str, default: int) -> int:
@@ -94,14 +97,21 @@ def retention_audit_mois(session: Session) -> int:
     return _int(session, AUDIT_RETENTION_KEY, AUDIT_RETENTION_DEFAUT)
 
 
+def retention_reprise_audit_mois(session: Session) -> int:
+    """Duree reglee pour la trace d'une reprise du journal ; la purge applique au moins celle du journal."""
+    mois = _int(session, REPRISE_RETENTION_KEY, REPRISE_RETENTION_DEFAUT)
+    return min(max(mois, REPRISE_RETENTION_MIN), REPRISE_RETENTION_MAX)
+
+
+def _date_limite(mois: int, now_utc: datetime | None) -> datetime:
+    limite = add_months((now_utc or utcnow()).date(), -mois)
+    return datetime(limite.year, limite.month, limite.day)
+
+
 def audit_date_limite(session: Session, now_utc: datetime | None = None) -> datetime | None:
     """Date limite UTC (00:00:00 naive) avant laquelle les entrees d'audit sont purgeables, ou None si illimitee."""
     mois = retention_audit_mois(session)
-    if mois <= 0:
-        return None
-    ref = now_utc or utcnow()
-    limite = add_months(ref.date(), -mois)
-    return datetime(limite.year, limite.month, limite.day)
+    return _date_limite(mois, now_utc) if mois > 0 else None
 
 
 def candidats_audit_count(session: Session, now_utc: datetime | None = None) -> tuple[int, date | None]:
@@ -109,7 +119,8 @@ def candidats_audit_count(session: Session, now_utc: datetime | None = None) -> 
     cutoff = audit_date_limite(session, now_utc)
     if cutoff is None:
         return 0, None
-    count = session.exec(select(func.count()).select_from(AuditLog).where(AuditLog.ts < cutoff)).one()
+    count = session.exec(select(func.count()).select_from(AuditLog)
+                         .where(AuditLog.ts < cutoff, AuditLog.action != audit_chaine.ACTION_REPRISE)).one()
     return int(count or 0), cutoff.date()
 
 
@@ -255,8 +266,9 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
     la chaine et refuse toute ligne sans rang des qu'une ancre existe) ; les lots chanes ne sont traites que s'il
     n'en reste aucune et suivent un prefixe continu de `chaine_seq` : un rang non purgeable (date ou curseur SIEM)
     ou discontinu arrete la purge au lieu de laisser un trou. Chaque lot chane consigne l'ancre signee de son
-    dernier `chaine_seq` supprime dans la meme transaction. Le verrou n'est jamais tenu entre deux lots, donc les
-    ecritures d'audit concurrentes aboutissent entre les lots ; une interruption entre deux lots laisse la chaine
+    dernier `chaine_seq` supprime dans la meme transaction. Toute la chaine est controlee avant la premiere suppression : une
+    rupture non reconnue par une reprise suspend la purge, qui sinon en effacerait la trace. Le verrou n'est jamais tenu entre
+    deux lots, donc les ecritures d'audit concurrentes aboutissent entre les lots ; une interruption entre deux lots laisse la chaine
     verifiable. La duree d'attente du verrou et sa duree de detention sont mesurees par lot. L'entree finale
     `audit_purge` (sans donnee personnelle) resume le total, la limite et les ancres.
     """
@@ -284,17 +296,22 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
         cond_suppression = cond_date
         entrees_conservees_siem = 0
     limitee_par_siem = bool(siem_actif and entrees_conservees_siem > 0)
-    ancres = list(session.exec(select(AuditAncre).order_by(col(AuditAncre.id).asc())).all())
-    derniere_ancre = ancres[-1] if ancres else None
-    origine = audit_chaine.origine_valide(session) if derniere_ancre is None else None
-    # Sans ancres ni origine authentiques, purger effacerait la trace de la rupture : rien n'est supprime.
-    purge_chaine_suspendue = not audit_chaine.ancres_authentiques(ancres) or (derniere_ancre is None and origine is None)
-    raison_suspension_chaine: str | None = "origine_absente" if purge_chaine_suspendue else None
+    motif_rupture = audit_chaine.verifier_chaine(session)["motif_rupture"]
+    purge_chaine_suspendue = motif_rupture not in (None, audit_chaine.RUPTURE_RECONNUE)
+    raison_suspension_chaine = _raison_suspension(session, motif_rupture) if purge_chaine_suspendue else None
+    ancres = [] if purge_chaine_suspendue else audit_chaine.lire_ancres(session)
+    segment = None if purge_chaine_suspendue else audit_chaine.segment_repris(session, ancres)
+    origine = None if purge_chaine_suspendue or ancres or segment else audit_chaine.origine_valide(session)
     debut_chaine_id = int(origine.id) if origine is not None else 0
-    seq_attendu = int(derniere_ancre.prochain_seq) if derniere_ancre is not None else 1
+    seq_attendu = segment.prochain_seq if segment else int(ancres[-1].prochain_seq) if ancres else 1
+    id_max_passe = segment.id_max if segment else 0
     session.commit()  # ferme la transaction de lecture : chaque lot commence par le verrou de chaine
     supprimees = 0
     ancres_ids: list[int] = []
+    trace_effacee = False
+    if segment is not None and segment.reprise is not None:
+        supprimees, ancres_ids, trace_effacee = _purger_avant_reprise(
+            session, segment, cutoff, _date_limite(max(mois, retention_reprise_audit_mois(session)), now_utc), curseur_siem)
     lots = 0
     attente_max_verrou = 0.0
     duree_max_verrou = 0.0
@@ -344,7 +361,8 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
             audit_chaine.verrouiller_chaine(session)
             debut_detention = time.perf_counter()
             reste_sans_rang = int(session.exec(
-                select(func.count()).select_from(AuditLog).where(col(AuditLog.chaine_seq).is_(None))
+                select(func.count()).select_from(AuditLog)
+                .where(col(AuditLog.chaine_seq).is_(None), col(AuditLog.id) > id_max_passe)
             ).one() or 0)
             if reste_sans_rang > 0:
                 purge_chaine_suspendue = True
@@ -394,7 +412,10 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
                 nb_supprimees=supprimees_lot,
                 dernier_seq_purge=seq_max,
                 dernier_empreinte_purgee=retenues[-1][1],
+                ancre_prec=segment.lien_ancre if segment else None,
             )
+            if segment:
+                segment.lien_ancre = ancre.ancre_empreinte
             ancres_ids.append(int(ancre.id))
             session.commit()
         except Exception:
@@ -410,6 +431,8 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
         detail += f" ; ancre #{ancres_ids[0]}"
     elif ancres_ids:
         detail += " ; ancres #" + ", #".join(str(i) for i in ancres_ids)
+    if trace_effacee:
+        detail += " ; trace de reprise echue effacee"
     if purge_chaine_suspendue:
         detail += f" ; suspendue ({raison_suspension_chaine})"
     if limitee_par_siem:
@@ -438,6 +461,70 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
         "purge_chaine_suspendue": purge_chaine_suspendue,
         "raison_suspension_chaine": raison_suspension_chaine,
     }
+
+
+def _raison_suspension(session: Session, motif_rupture: str) -> str:
+    if motif_rupture == audit_chaine.LIGNE_ILLISIBLE:
+        return "chaine_rompue"
+    ancres = audit_chaine.lire_ancres(session)
+    if audit_chaine.segment_repris(session, ancres) is None:
+        depart_authentique = audit_chaine.ancres_authentiques(ancres) if ancres else audit_chaine.origine_valide(session)
+        if not depart_authentique:
+            return "origine_absente"
+    return "ligne_sans_rang" if motif_rupture in ("ligne_non_chainee", "colonnes_incompletes") else "chaine_rompue"
+
+
+def _purger_avant_reprise(session: Session, segment: audit_chaine.Segment, limite: datetime, limite_trace: datetime,
+                          curseur_siem: int | None) -> tuple[int, list[int], bool]:
+    """Lignes anterieures a la reprise : leur date n'est pas prouvee, elles partent au plus tard avec l'echeance de la reprise.
+    Les entrees de reprise suivent leur propre duree. La derniere part seulement quand il ne reste aucune ligne anterieure, et
+    une ancre signee en garde le nombre. Rend le nombre de lignes supprimees, les ancres posees et si la trace a ete effacee."""
+    reprise = segment.reprise
+    reprise_id, reprise_ts, reprise_seq = int(reprise.id), reprise.ts, int(reprise.chaine_seq)
+    est_reprise = col(AuditLog.action) == audit_chaine.ACTION_REPRISE
+    conditions = [col(AuditLog.id) <= segment.id_max]
+    if reprise_ts >= limite:
+        conditions.append(or_(est_reprise, col(AuditLog.ts) < limite))
+    if reprise_ts >= limite_trace:
+        conditions.append(or_(~est_reprise, col(AuditLog.ts) < limite_trace))
+    if curseur_siem is not None:
+        conditions.append(or_(col(AuditLog.chaine_seq).is_(None), col(AuditLog.chaine_seq) <= curseur_siem))
+    ancres_ids: list[int] = []
+
+    def ancrer(motif: str, nb: int, dernier_seq: int, empreinte: str) -> None:
+        ancre = audit_chaine.enregistrer_ancre_purge(
+            session, date_limite=limite.date().isoformat(), nb_supprimees=nb, dernier_seq_purge=dernier_seq,
+            dernier_empreinte_purgee=empreinte, motif=motif, ancre_prec=segment.lien_ancre)
+        ancres_ids.append(int(ancre.id))
+        segment.lien_ancre = ancre.ancre_empreinte
+        session.commit()
+
+    supprimees = 0
+    trace_effacee = False
+    try:
+        while True:
+            audit_chaine.verrouiller_chaine(session)
+            lignes = session.exec(select(AuditLog).where(*conditions).order_by(col(AuditLog.id).asc()).limit(LOT_PURGE_AUDIT)
+                                  .execution_options(populate_existing=True)).all()
+            if not lignes:
+                break
+            segment.passe_sceau = audit_chaine.sceau_hex(int(segment.passe_sceau, 16) - audit_chaine.sceau_lignes(lignes))
+            segment.passe_nb -= len(lignes)
+            supprimees += len(lignes)
+            session.exec(delete(AuditLog).where(col(AuditLog.id).in_([ligne.id for ligne in lignes])))
+            ancrer(audit_chaine.ANCRE_PASSE, len(lignes), 0, segment.passe_sceau)
+        exportee = curseur_siem is None or reprise_seq <= curseur_siem
+        passe_vide = segment.passe_sceau == audit_chaine.sceau_hex(0)
+        if passe_vide and reprise_ts < limite_trace and exportee:
+            trace_effacee = True
+            supprimees += 1
+            session.exec(delete(AuditLog).where(col(AuditLog.id) == reprise_id))
+            ancrer(audit_chaine.ANCRE_REPRISE_EFFACEE, segment.reprises, segment.prochain_seq - 1, segment.precedent)
+        session.rollback()
+    except Exception:
+        session.rollback()
+        raise
+    return supprimees, ancres_ids, trace_effacee
 
 
 def purger_audit_planifie(session: Session, now: datetime | None = None) -> dict | None:

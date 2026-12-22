@@ -73,7 +73,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.52.0"
+API_V1_VERSION = "1.53.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -5078,6 +5078,10 @@ class ConservationIn(BaseModel):
             f"Duree bornee en mois ({revues_rgpd_regles.AUDIT_RETENTION_MIN} a "
             f"{revues_rgpd_regles.AUDIT_RETENTION_MAX}) ; 0 (illimitee) est toujours refuse par l'API (422)"
         ),
+    )
+    retention_reprise_audit_mois: int | None = Field(
+        default=None, ge=revues_rgpd_regles.REPRISE_RETENTION_BORNES[0], le=revues_rgpd_regles.REPRISE_RETENTION_BORNES[1],
+        description="Trace d'une reprise du journal d'audit, en mois ; la purge applique au moins la duree du journal",
     )
 
 
