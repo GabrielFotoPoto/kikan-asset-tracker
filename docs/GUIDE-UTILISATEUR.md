@@ -397,6 +397,10 @@ La page **Machines virtuelles** (menu Parc) liste les machines par source, avec 
 - Un nom déjà connu avec un autre identifiant est un **doublon** : choisissez *Même VM* (note gardée), *Nouvelle VM* ou *Ignorer*. Sans choix, la ligne n'est pas importée.
 - Si beaucoup de machines disparaissent, cochez la confirmation après avoir vérifié que l'export est complet (un compte en lecture limitée sur le vCenter ne voit qu'une partie des machines).
 
+- Seule la colonne `VM` est indispensable : sans elle, le refus la nomme. Les autres colonnes manquantes sont listées dans l'aperçu et les champs correspondants ne changent pas ; les colonnes en plus ou dans un autre ordre ne gênent pas.
+
+Pour essayer sans donnée réelle : `python backend/tests/export_vmware_fictif.py essai.xlsx 200` fabrique un export entièrement fictif.
+
 Les machines disparues sont effacées après 12 mois, durée réglable sous le tableau des sources.
 
 ![Aperçu d'un import](captures/machines-virtuelles-import.png)
