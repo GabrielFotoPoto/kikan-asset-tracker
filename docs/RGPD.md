@@ -217,7 +217,7 @@ Processus de bout en bout (diagramme BPMN 2.0 : [processus/webhooks-01-emission.
 
 ## Veille CERT-FR (avis proposés)
 
-**Inactive dans cette version** : la veille ne peut pas être activée, ni à l'écran, ni par l'API, ni en écrivant le réglage en base, tant que l'import d'un avis n'est pas livré. Une fois activable, Kikan lira les deux flux RSS publics du CERT-FR (avis et alertes) toutes les 6 heures, sans compte ni identifiant : seuls sortent l'adresse IP du serveur et l'agent générique « Kikan ». Source : CERT-FR, Licence ouverte 2.0.
+**Inactive dans cette version** : la veille ne peut pas être activée, ni à l'écran, ni par l'API, ni en écrivant le réglage en base, tant que sa partie 2 (création d'un ticket depuis un avis proposé) n'est pas livrée. Une fois activable, Kikan lira les deux flux RSS publics du CERT-FR (avis et alertes) toutes les 6 heures, sans compte ni identifiant : seuls sortent l'adresse IP du serveur et l'agent générique « Kikan ». Source : CERT-FR, Licence ouverte 2.0.
 
 Les cinq questions :
 1. **Quelle donnée** : des avis publics (référence, type, titre, résumé, date de publication) et, pour un avis traité, le compte qui a décidé et la date de la décision.
@@ -227,6 +227,19 @@ Les cinq questions :
 5. **Comment l'effacer** : purge automatique ; à la suppression d'un compte, la référence à ce compte est mise à vide. Le journal d'audit garde l'auteur et la référence de l'avis, jamais le titre.
 
 Processus : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio). États d'un avis : [TICKETS.md](TICKETS.md), section 17.
+
+## Import d'un avis CERT-FR sur un ticket de correctif
+
+**Désactivé par défaut** (réglage `correctif_import_certfr`). À la demande d'un technicien seulement, Kikan lit l'avis demandé sur l'adresse réglée (`cert.cyber.gouv.fr` par défaut) : seuls sortent la référence de l'avis, l'adresse IP du serveur et l'agent générique « Kikan ». Source : CERT-FR, Licence ouverte 2.0.
+
+Les cinq questions :
+1. **Quelle donnée** : sur le ticket de correctif, la référence, le lien, une copie de l'avis public (texte), sa date et le niveau d'exploitation saisi. Aucune donnée personnelle nouvelle ; la copie ne porte pas le nom de qui l'a importée.
+2. **Pourquoi** : traiter le correctif avec le contenu de l'avis, même si la page change ou disparaît.
+3. **Qui la voit** : le rôle `informatique` ; par `/v1`, les jetons portant `correctifs_lecture` (masqué sur un ticket de sécurité).
+4. **Combien de temps** : comme le ticket.
+5. **Comment l'effacer** : l'anonymisation du ticket vide la référence, le lien, la copie, sa date et l'exploitation. Le journal d'audit garde l'auteur et la référence de l'avis.
+
+Processus : [processus/correctifs-03-import-avis.drawio](processus/correctifs-03-import-avis.drawio).
 
 ## Tests
 

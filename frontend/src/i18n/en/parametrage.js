@@ -519,6 +519,14 @@ export default {
   "parametrage.tickets.correctif_delai_long": "Deadline for medium or low importance (days, from short deadline to 180)",
   "parametrage.tickets.correctif_alerte": "Alert before deadline (days, less than short deadline)",
   "parametrage.tickets.msg_correctifs_enregistres": "Patch settings saved.",
+  "parametrage.tickets.certfr_import": "Import CERT-FR advisories (outbound call, off by default)",
+  "parametrage.tickets.certfr_hote": "CERT-FR address",
+  "parametrage.tickets.certfr_hote_aide": "Host name only. A new address is tested before it is saved.",
+  "parametrage.tickets.certfr_tester": "Test",
+  "parametrage.tickets.certfr_retablir": "Restore the default address",
+  "parametrage.tickets.certfr_essai_en_cours": "Reading an advisory…",
+  "parametrage.tickets.certfr_essai_reussi": "Advisory {reference} read at this address: “{titre}”. You can save.",
+  "parametrage.tickets.certfr_test_requis": "Test the new CERT-FR address before saving it.",
   "parametrage.tickets.ajouter_nature": "Add ticket type",
 
   // ParametresRevue et revuePeriode.js

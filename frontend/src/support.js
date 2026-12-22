@@ -256,3 +256,40 @@ export function delaiAppliqueCorrectif(correctif) {
     ? correctif.delai_long_jours
     : correctif.delai_court_jours;
 }
+
+// Import CERT-FR. Les identifiants viennent d'un contenu distant : seul un identifiant bien forme devient un lien.
+export function lienCve(cve) {
+  return /^CVE-\d{4}-\d{4,}$/.test(cve) ? `https://www.cve.org/CVERecord?id=${cve}` : null;
+}
+
+export const HOTE_CERTFR_DEFAUT = "cert.cyber.gouv.fr";
+
+const texteElementAvis = (e) => (typeof e === "string" ? e
+  : [e.date_publication ?? e.date, e.titre ?? e.description, e.url].filter(Boolean).join(" - "));
+
+// Ce qui change entre la copie gardee et l'avis relu : elements ajoutes et retires d'une liste, avant et apres d'un texte.
+export function differencesAvis(differences) {
+  return differences.map(({ champ, avant, apres }) => {
+    if (!Array.isArray(avant) && !Array.isArray(apres)) return { champ, liste: false, avant: avant ?? "", apres: apres ?? "" };
+    const anciens = (avant ?? []).map(texteElementAvis);
+    const nouveaux = (apres ?? []).map(texteElementAvis);
+    return {
+      champ, liste: true,
+      ajoutes: nouveaux.filter((e) => !anciens.includes(e)),
+      retires: anciens.filter((e) => !nouveaux.includes(e)),
+    };
+  });
+}
+
+export function testRequisHoteCertFr({ saisi, enregistre, teste }) {
+  const hote = saisi.trim().toLowerCase();
+  return hote !== enregistre && hote !== HOTE_CERTFR_DEFAUT && hote !== teste;
+}
+
+export function codeErreur(ex) {
+  try {
+    return JSON.parse(ex.message)?.code ?? null;
+  } catch {
+    return null;
+  }
+}

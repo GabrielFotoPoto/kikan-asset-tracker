@@ -197,6 +197,14 @@ def _incrementer_seau(session: Session, categorie: str, fenetre_debut: datetime,
     return session.exec(stmt).first() is not None
 
 
+def consommer(categorie: str, plafond: int) -> bool:
+    """Compte un appel dans le seau horaire de la categorie ; False quand le plafond de l'heure est atteint."""
+    with Session(engine_annexe) as session:
+        accorde = _incrementer_seau(session, categorie, _fenetre_debut(utcnow()), plafond)
+        session.commit()
+    return accorde
+
+
 def purger_compteurs_notification(now: datetime | None = None, *, db_engine=None, lot: int = PURGE_LOT_COMPTEURS) -> int:
     """Supprime par lots bornes les echeances expirees et les seaux de fenetres closes (planificateur, reminders.tick).
 
