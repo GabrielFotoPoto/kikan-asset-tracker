@@ -6,3 +6,7 @@
   - Qui la voit : informatique ; jetons `correctifs_lecture` (masqué sur un ticket de sécurité).
   - Combien de temps : comme le ticket.
   - Comment l'effacer : anonymisation du ticket.
+
+### Sécurité
+
+- Lecture des avis, des alertes et des flux du CERT-FR durcie.
