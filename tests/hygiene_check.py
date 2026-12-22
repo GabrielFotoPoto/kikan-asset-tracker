@@ -510,6 +510,26 @@ if (ROOT / "tests/run_all.sh").is_file():
         show("run_all.sh : session_cookie_check tourne sans le planificateur de l'API",
              r7.returncode == 0 and "planificateur-off.override.yml" in log7,
              f"rc={r7.returncode} log={log7[:240]}")
+# Banc n8n (manuel) : le faux Kikan n'ecoute jamais sur toutes les interfaces (alerte CodeQL py/bind-socket-all-network-interfaces).
+_banc = ROOT / "tests/n8n_banc_reel.py"
+if _banc.is_file():
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("_banc_n8n", _banc)
+    _mod = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_mod)
+    _lire = getattr(_mod, "adresse_ecoute", None)
+    _desktop = [_lire(pf, lambda: "172.17.0.1") for pf in ("win32", "darwin")] if _lire else []
+    _linux = _lire("linux", lambda: "172.17.0.1\n") if _lire else ""
+    show("n8n_banc_reel.py : boucle locale avec Docker Desktop, passerelle du pont Docker sous Linux, jamais toutes les interfaces",
+         _desktop == ["127.0.0.1", "127.0.0.1"] and _linux == "172.17.0.1"
+         and '"0.0.0.0"' not in _banc.read_text(encoding="utf-8"), f"desktop={_desktop} linux={_linux!r}")
+    _refus = []
+    for _valeur in ("", "0.0.0.0", "::", "pas une adresse"):
+        try:
+            _lire("linux", lambda v=_valeur: v)
+        except (RuntimeError, TypeError):
+            _refus.append(_valeur)
+    show("n8n_banc_reel.py : passerelle Docker introuvable ou non bornee refusee", _lire is not None and len(_refus) == 4, _refus)
 bad_json = []
 for p in files:
     if p.endswith(".json") and texts.get(p):
