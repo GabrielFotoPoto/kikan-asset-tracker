@@ -17,9 +17,12 @@
 
 """Import de fichier des machines virtuelles (lot A2) : lecture d'un export VMware (onglet vInfo) et tri, sans base.
 Toutes les donnees sont fictives. ASCII."""
+import ast
 import datetime
 import io
+import re
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import openpyxl
@@ -30,7 +33,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app import revues_rgpd_actions_regles as rgpd_regles
-from app import vm_import, vm_service
+from app import audit_chaine, ordre_verrous, purge, vm_import, vm_service
 from app.routers import rgpd
 
 ENTETES = ["VM", "Powerstate", "Template", "CPUs", "Memory", "Host", "Cluster",
@@ -307,3 +310,34 @@ def test_conservation_des_disparues_reglee_avec_les_durees_rgpd():
     assert modifies == ["retention_vm_disparues_mois"] and nouvelles["retention_vm_disparues_mois"] == 24
     with pytest.raises(ValueError):
         rgpd_regles.conservation_demandee(actuelles, {"retention_vm_disparues_mois": 6})
+
+
+def _numeros_de_verrou():
+    """Constantes entieres des verrous consultatifs declares dans app/ : {numero: [fichier:nom]}."""
+    numeros = {}
+    for fichier in Path(vm_import.__file__).parent.rglob("*.py"):
+        for noeud in ast.parse(fichier.read_text(encoding="utf-8")).body:
+            if not isinstance(noeud, ast.Assign) or not re.search("VERROU|LOCK", noeud.targets[0].id if isinstance(
+                    noeud.targets[0], ast.Name) else ""):
+                continue
+            for valeur in ast.walk(noeud.value):
+                if isinstance(valeur, ast.Constant) and type(valeur.value) is int and valeur.value >= 1000:
+                    numeros.setdefault(valeur.value, []).append(f"{fichier.name}:{noeud.targets[0].id}")
+    return numeros
+
+
+def test_aucun_numero_de_verrou_consultatif_en_double():
+    numeros = _numeros_de_verrou()
+    assert {vm_import.VERROU, audit_chaine.VERROU_CHAINE, purge.VERROU_PURGE_AUDIT} <= set(numeros)
+    assert {n: ou for n, ou in numeros.items() if len(ou) > 1} == {}
+
+
+def test_verrou_de_l_import_declare_dans_l_ordre_des_verrous():
+    # 4_100_861 est pris par la veille CERT-FR.
+    assert vm_import.VERROU == 4_100_871
+    assert "4_100_871" in ordre_verrous.__doc__
+
+
+@pytest.mark.parametrize("motif", ["classeur a macros", "classeur protege par mot de passe"])
+def test_refus_de_classeur_sans_proposer_le_csv(motif):
+    assert "CSV" not in vm_import._refus_classeur(motif.replace("protege", "prot\u00e9g\u00e9")).detail

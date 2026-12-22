@@ -37,6 +37,10 @@ CODES: dict[str, str] = {
     "Ce nom de source est déjà pris.": "vm_import_nom_pris",
     "Décision de doublon invalide.": "vm_import_decision_invalide",
     "Fichier : encodage base64 invalide.": "vm_import_base64",
+    "Les classeurs avec macros sont refusés : enregistrez-les en .xlsx sans macro.": "vm_import_macros",
+    "Format Excel ancien (.xls) ou classeur protégé par mot de passe : enregistrez-le en .xlsx sans mot de passe.": (
+        "vm_import_mot_de_passe"
+    ),
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (

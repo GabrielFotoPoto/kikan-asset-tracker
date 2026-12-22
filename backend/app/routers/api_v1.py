@@ -5599,14 +5599,13 @@ def _fichier_vm(data: ImportVmIn) -> bytes:
 _REPONSES_IMPORT_VM = {400: "Fichier refuse (illisible, a macros, sans colonne VM...)", 403: ECRITURE_REFUSEE,
                        404: INTROUVABLE, 409: "Source, apercu ou confirmation a revoir", 413: "Fichier trop volumineux",
                        422: "Donnees invalides"}
-_DESCRIPTION_IMPORT_VM = ("Jeton outil a portee globale ; sans le droit vm_lecture, la reponse ne porte que des nombres, des "
-                          "numeros de ligne et des identifiants. Les avertissements sur le materiel restent a l'ecran.")
+_DESCRIPTION_IMPORT_VM = ("Jeton outil a portee globale, avec vm_ecriture ET vm_lecture : l'apercu nomme les machines de "
+                          "l'inventaire. Les avertissements sur le materiel restent a l'ecran.")
 
 
-def _sans_materiel(auth: ApiAuth, resultat: dict) -> dict:
-    """/v1 : jamais d'avertissement sur le materiel (autre droit) ; rien de l'inventaire sans vm_lecture."""
-    resultat = {**resultat, "avertissements_materiel": []}
-    return resultat if auth.has("vm_lecture") else vm_import.sans_fiches(resultat)
+def _sans_materiel(resultat: dict) -> dict:
+    """/v1 : jamais d'avertissement sur le materiel (autre droit)."""
+    return {**resultat, "avertissements_materiel": []}
 
 
 @router.post("/vm/import/apercu", response_model=vm_import.ImportVmOut,
@@ -5615,10 +5614,11 @@ def _sans_materiel(auth: ApiAuth, resultat: dict) -> dict:
 def apercu_import_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
                         session: Session = Depends(get_session)):
     auth.need("vm_ecriture")
+    auth.need("vm_lecture")  # l'apercu laisse lire les machines presentes : ecrire ne suffit pas
     _exiger_portee_globale(auth)
     resultat = vm_import.apercu(session, _fichier_vm(data), data, auth.scope)
     audit(auth.actor, "api_vm_import_simulation", target="vm", ip=client_ip(request))
-    return _sans_materiel(auth, resultat)
+    return _sans_materiel(resultat)
 
 
 @router.post("/vm/import", response_model=vm_import.ImportVmOut, summary="Importer un export VMware apres apercu",
@@ -5627,11 +5627,12 @@ def apercu_import_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depe
 def importer_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
                    session: Session = Depends(get_session)):
     auth.need("vm_ecriture")
+    auth.need("vm_lecture")  # l'apercu laisse lire les machines presentes : ecrire ne suffit pas
     _exiger_portee_globale(auth)
     resultat = vm_import.importer(session, _fichier_vm(data), data, auth.scope, auth.actor)
     audit(auth.actor, "api_vm_import", target=f"vm_sources/{resultat['source']['id']}", ip=client_ip(request),
           detail=vm_import.detail_trace(resultat["compte"]))
-    return _sans_materiel(auth, resultat)
+    return _sans_materiel(resultat)
 
 
 @router.get("/vm/{vm_id}", response_model=vm_service.VmDetailOut, summary="Lire une machine virtuelle",

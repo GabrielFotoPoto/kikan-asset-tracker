@@ -40,7 +40,7 @@ from . import vm_service, xlsx_io
 from .models import Asset, HorodatageUTC, IntegrationRun, MachineVirtuelle, VmSource, utcnow
 from .scope import Scope
 
-VERROU = 4_100_861  # un import de VM a la fois (la creation d'une source n'a pas d'autre cle unique que son nom)
+VERROU = 4_100_871  # un import de VM a la fois (la creation d'une source n'a pas d'autre cle unique que son nom)
 MAX_COLONNES = 300  # les identifiants VMware sont apres la 60e colonne
 MAX_LIGNES = 20_000
 FEUILLE = "vInfo"
@@ -134,13 +134,13 @@ def _cle(vm_uuid: Optional[str], smbios: Optional[str], nom: Optional[str]) -> O
 def _refus_classeur(motif: str) -> HTTPException:
     """Raison du refus, en message litteral : chacun a son code d'erreur."""
     if "macros" in motif:
-        return HTTPException(400, "Les classeurs avec macros sont refusés : enregistrez-les en .xlsx sans macro, ou en CSV.")
+        return HTTPException(400, "Les classeurs avec macros sont refusés : enregistrez-les en .xlsx sans macro.")
     if "liens vers" in motif:
         return HTTPException(
             400, "Le classeur contient des liens vers d'autres fichiers : collez les valeurs puis enregistrez-le.")
     if "mot de passe" in motif:
         return HTTPException(400, "Format Excel ancien (.xls) ou classeur protégé par mot de passe : "
-                                  "enregistrez-le en .xlsx sans mot de passe, ou en CSV.")
+                                  "enregistrez-le en .xlsx sans mot de passe.")
     if "volumineuse" in motif:
         return HTTPException(400, "Classeur refusé (archive anormalement volumineuse).")
     return HTTPException(400, "Classeur Excel illisible ou corrompu.")
@@ -395,7 +395,7 @@ class CandidateOut(BaseModel):
 class DoublonOut(BaseModel):
     cle: str
     ligne: int
-    nom: Optional[str]
+    nom: str
     choix: Optional[str]
     candidates: list[CandidateOut]
 
@@ -420,14 +420,6 @@ class ImportVmOut(BaseModel):
     doublons: list[DoublonOut]
     refusees: list[RefuseeOut]
     avertissements_materiel: list[str] = Field(description="Noms de nouvelles VM identiques a l'identifiant d'un materiel")
-
-
-def sans_fiches(reponse: dict) -> dict:
-    """Pour un jeton sans droit de lecture : des nombres, des numeros de ligne et des identifiants, rien de l'inventaire."""
-    return {**reponse, "source": {**reponse["source"], "nom": None}, "sources": [], "nouvelles": [], "modifiees": [],
-            "disparues": [], "avertissements_materiel": [],
-            "doublons": [{**d, "nom": None, "candidates": [{"vm_id": c["vm_id"]} for c in d["candidates"]]}
-                         for d in reponse["doublons"]]}
 
 
 # --- Source, apercu, ecriture ---

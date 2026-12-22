@@ -319,6 +319,8 @@ export default {
   "erreurs.code.vm_import_nom_pris": "This source name is already taken.",
   "erreurs.code.vm_import_decision_invalide": "Invalid duplicate decision.",
   "erreurs.code.vm_import_base64": "File: invalid base64 encoding.",
+  "erreurs.code.vm_import_macros": "Workbooks with macros are refused: save them as .xlsx without macros.",
+  "erreurs.code.vm_import_mot_de_passe": "Old Excel format (.xls) or password-protected workbook: save it as .xlsx without a password.",
   "erreurs.code.vm_import_fichier_trop_volumineux": "Virtual machine file is too large (5 MB maximum)",
 
   // Entities (entites.py)

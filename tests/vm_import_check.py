@@ -366,31 +366,23 @@ s, b = call("POST", "/entites", {"code": "ZZVMI-ENT", "nom": "ZZVMI entite", "ac
 ent = b["id"] if s in (200, 201) else next(e["id"] for e in call("GET", "/entites", token=ADM)[1] if e["code"] == "ZZVMI-ENT")
 RESTREINT = jeton("ZZVMI-restreint", ["vm_lecture", "vm_ecriture"], globale=False, entites=[ent])
 V1 = ("/v1/vm/import/apercu", "/v1/vm/import")
-for libelle, tok in (("lecture seule", LECTEUR), ("portee restreinte", RESTREINT)):
-    statuts = [v1(p, TROIS, tok)[0] for p in V1]
-    show(f"/v1 jeton {libelle} : 403", tok is not None and statuts == [403] * 2, statuts)
-s, vu = v1(V1[0], AVEC_MATERIEL, ECRIVAIN, complet=False)
-show("/v1 apercu sans vm_lecture : des nombres, aucun nom de l'inventaire ni du materiel", s == 200
-     and vu["compte"]["nouvelles"] == 1 and vu["nouvelles"] == [] and vu["sources"] == []
-     and vu["source"]["nom"] is None and vu["avertissements_materiel"] == [] and "ZZVMI" not in json.dumps(vu), vu)
-s, vu = v1(V1[0], classeur([vm(2), vm(50, "zzvmi-srv-03")]), ECRIVAIN)
-show("/v1 sans vm_lecture : disparues et candidats sans nom ni systeme", s == 200 and vu["disparues"] == []
-     and vu["modifiees"] == [] and vu["doublons"]
-     and all(set(k for k, v in c.items() if v is not None) == {"vm_id"} for c in vu["doublons"][0]["candidates"]), vu)
-show("/v1 sans vm_lecture : aucun nom sur les doublons", s == 200 and vu["doublons"][0]["nom"] is None, vu["doublons"])
+for libelle, tok in (("lecture seule", LECTEUR), ("ecriture seule", ECRIVAIN), ("portee restreinte", RESTREINT)):
+    reponses = [v1(p, AVEC_MATERIEL, tok, complet=False, attendu="0" * 64, source_id=SRC) for p in V1]
+    show(f"/v1 jeton {libelle} : 403, rien de revele", tok is not None and [r[0] for r in reponses] == [403] * 2
+         and all("ZZVMI" not in json.dumps(r[1]) and "vm_id" not in json.dumps(r[1]) for r in reponses), reponses)
 s, vu = v1(V1[0], AVEC_MATERIEL, COMPLET, complet=False)
 show("/v1 apercu avec vm_lecture : noms, sans avertissement materiel", s == 200
      and vu["nouvelles"][0]["nom"] == "ZZVMI-SRV-40" and vu["avertissements_materiel"] == [], f"HTTP {s} {vu}")
-s, fait = v1(V1[1], AVEC_MATERIEL, ECRIVAIN, complet=False, source_id=SRC, attendu=vu["empreinte"] if s == 200 else "")
-show("/v1 import apres apercu", s == 200 and fait["simulation"] is False and "zzvmi-40" in machines(SRC)
-     and "ZZVMI" not in json.dumps(fait), f"HTTP {s} {fait}")
-s, b = v1(V1[1], AVEC_MATERIEL, ECRIVAIN, complet=False, source_id=SRC, attendu="0" * 64)
+s, fait = v1(V1[1], AVEC_MATERIEL, COMPLET, complet=False, source_id=SRC, attendu=vu["empreinte"] if s == 200 else "")
+show("/v1 import apres apercu, avec les deux droits", s == 200 and fait["simulation"] is False and "zzvmi-40" in machines(SRC)
+     and fait["avertissements_materiel"] == [], f"HTTP {s} {fait}")
+s, b = v1(V1[1], AVEC_MATERIEL, COMPLET, complet=False, source_id=SRC, attendu="0" * 64)
 show("/v1 empreinte perimee : 409", s == 409, f"HTTP {s}")
-s, b = call("POST", V1[0], {"fichier": "pas du base64 !"}, ECRIVAIN)
+s, b = call("POST", V1[0], {"fichier": "pas du base64 !"}, COMPLET)
 show("/v1 base64 invalide : 422", s == 422, f"HTTP {s}")
-s, b = v1(V1[0], b"0" * (2 * 1024 * 1024 + 1), ECRIVAIN)
+s, b = v1(V1[0], b"0" * (2 * 1024 * 1024 + 1), COMPLET)
 show("/v1 plus de 2 Mo : 413", s == 413, f"HTTP {s}")
-s, b = v1(V1[0], TROIS, ECRIVAIN, inconnu=1)
+s, b = v1(V1[0], TROIS, COMPLET, inconnu=1)
 show("/v1 champ inconnu : 422", s == 422, f"HTTP {s}")
 
 # --- A-16 : conservation (ecran RGPD) et purge ---
@@ -421,8 +413,9 @@ show("conservation hors bornes : 422", statuts == [422] * 2, statuts)
 s, b = call("PUT", "/vm/reglages", {"mois": 1}, ADM)
 show("la page Machines virtuelles n'ecrit plus la duree", s == 405 and conservation_lue() == (12, {"mois": 12}),
      f"HTTP {s} {conservation_lue()}")
+# Le chemin retire tombe sur PUT /v1/vm/{vm_id} : identifiant illisible.
 s, b = call("PUT", "/v1/vm/reglages", {"mois": 24}, ECRIVAIN)
-show("ni /v1/vm/reglages", s == 405 and conservation_lue() == (12, {"mois": 12}), f"HTTP {s}")
+show("ni /v1/vm/reglages", s == 422 and conservation_lue() == (12, {"mois": 12}), f"HTTP {s}")
 statuts = [regler(1, compte(f"zz_vmi_{role}", role))[0] for role in ("rh", "lecture")]
 show("duree a l'ecran RGPD : informatique seulement", statuts == [403] * 2 and conservation_lue()[0] == 12, statuts)
 

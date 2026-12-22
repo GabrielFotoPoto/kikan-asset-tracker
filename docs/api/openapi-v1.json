@@ -4709,15 +4709,8 @@
             "type": "integer"
           },
           "nom": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nom"
+            "title": "Nom",
+            "type": "string"
           }
         },
         "required": [
@@ -39464,7 +39457,7 @@
     },
     "/v1/vm/import": {
       "post": {
-        "description": "Jeton outil a portee globale ; sans le droit vm_lecture, la reponse ne porte que des nombres, des numeros de ligne et des identifiants. Les avertissements sur le materiel restent a l'ecran. `attendu` = empreinte rendue par l'apercu ; aucune suppression.",
+        "description": "Jeton outil a portee globale, avec vm_ecriture ET vm_lecture : l'apercu nomme les machines de l'inventaire. Les avertissements sur le materiel restent a l'ecran. `attendu` = empreinte rendue par l'apercu ; aucune suppression.",
         "operationId": "importer_vm_v1_v1_vm_import_post",
         "parameters": [
           {
@@ -39623,7 +39616,7 @@
     },
     "/v1/vm/import/apercu": {
       "post": {
-        "description": "Jeton outil a portee globale ; sans le droit vm_lecture, la reponse ne porte que des nombres, des numeros de ligne et des identifiants. Les avertissements sur le materiel restent a l'ecran.",
+        "description": "Jeton outil a portee globale, avec vm_ecriture ET vm_lecture : l'apercu nomme les machines de l'inventaire. Les avertissements sur le materiel restent a l'ecran.",
         "operationId": "apercu_import_vm_v1_v1_vm_import_apercu_post",
         "parameters": [
           {

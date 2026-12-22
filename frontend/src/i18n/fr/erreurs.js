@@ -319,6 +319,8 @@ export default {
   "erreurs.code.vm_import_nom_pris": "Ce nom de source est déjà pris.",
   "erreurs.code.vm_import_decision_invalide": "Décision de doublon invalide.",
   "erreurs.code.vm_import_base64": "Fichier : encodage base64 invalide.",
+  "erreurs.code.vm_import_macros": "Les classeurs avec macros sont refusés : enregistrez-les en .xlsx sans macro.",
+  "erreurs.code.vm_import_mot_de_passe": "Format Excel ancien (.xls) ou classeur protégé par mot de passe : enregistrez-le en .xlsx sans mot de passe.",
   "erreurs.code.vm_import_fichier_trop_volumineux": "Fichier de machines virtuelles trop volumineux (maximum 5 Mo)",
 
   // Entites (entites.py)

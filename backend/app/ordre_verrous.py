@@ -25,6 +25,8 @@ le bas, jamais en sens inverse :
      (connecteurs, exploitation, revues et RGPD, parametrage, lots d'integration) ont leur propre cle et ne se croisent pas ;
      le regroupement de campagne (campagnes.py) prend `pg_advisory_xact_lock(4_100_851, hashtext(empreinte))`, forme a deux entiers
      distincte de la forme a un seul : un verrou par campagne, pris avant la ligne du ticket parent (rang 7) ;
+     l'import de machines virtuelles (vm_import.py) prend `pg_advisory_xact_lock(4_100_871)`, puis la ligne de la source
+     (rang 7) avant celles de ses machines, comme la suppression d'une source ;
   2. ligne ApiToken (revocation d'un jeton, ouverture d'une delegation) ;
   3. lignes User (le salarie vise : depart, cloture, remise, suppression), par identifiant croissant ;
   4. lignes Account, TOUJOURS en une seule requete ORDER BY accounts.id : le compte de la personne, le compte de connexion du
