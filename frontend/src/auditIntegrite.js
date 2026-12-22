@@ -28,6 +28,8 @@ const MOTIFS_RUPTURE = {
   ancre_alteree: () => t("exploitation.integrite.motif_ancre_alteree"),
   origine_absente: () => t("exploitation.integrite.motif_origine_absente"),
   journal_vide_apres_ancre: () => t("exploitation.integrite.motif_journal_vide_apres_ancre"),
+  rupture_reconnue: () => t("exploitation.integrite.motif_rupture_reconnue"),
+  passe_altere: () => t("exploitation.integrite.motif_passe_altere"),
 };
 
 /**

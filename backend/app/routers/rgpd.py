@@ -48,6 +48,7 @@ class RetentionSetting(BaseModel):
         default=None, ge=tickets_svc.RETENTION_STATS_TICKETS_MIN, le=tickets_svc.RETENTION_STATS_TICKETS_MAX,
     )
     retention_audit_mois: int | None = None
+    retention_reprise_audit_mois: int | None = Field(default=None, ge=purge.REPRISE_RETENTION_MIN, le=purge.REPRISE_RETENTION_MAX)
     purge_audit_planifiee: bool | None = None
 
     @field_validator("retention_audit_mois")
@@ -79,6 +80,7 @@ def reglages(session: Session) -> dict:
         "retention_violations_mois": tickets_svc.retention_violations_mois(session),
         "retention_stats_tickets_mois": tickets_svc.retention_stats_tickets_mois(session),
         "retention_audit_mois": purge.retention_audit_mois(session),
+        "retention_reprise_audit_mois": purge.retention_reprise_audit_mois(session),
         "purge_audit_planifiee": purge.planification_active(session),
     }
 
@@ -109,6 +111,8 @@ def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict,
         appsettings.put(session, tickets_svc.RETENTION_STATS_TICKETS_KEY, str(data.retention_stats_tickets_mois))
     if data.retention_audit_mois is not None:
         appsettings.put(session, purge.AUDIT_RETENTION_KEY, str(data.retention_audit_mois))
+    if data.retention_reprise_audit_mois is not None:
+        appsettings.put(session, purge.REPRISE_RETENTION_KEY, str(data.retention_reprise_audit_mois))
     if data.purge_audit_planifiee is not None:
         purge.regler_planification(session, bool(data.purge_audit_planifiee))
     session.flush()
@@ -125,6 +129,8 @@ def detail_retention(before: dict, after: dict) -> str:
         f"stats tickets {before['retention_stats_tickets_mois']} -> {after['retention_stats_tickets_mois']} mois, "
         f"audit {before['retention_audit_mois']} -> {after['retention_audit_mois']} mois"
     )
+    if before.get("retention_reprise_audit_mois") != after.get("retention_reprise_audit_mois"):
+        detail += f", trace de reprise {before.get('retention_reprise_audit_mois')} -> {after.get('retention_reprise_audit_mois')} mois"
     if before.get("purge_audit_planifiee") != after.get("purge_audit_planifiee"):
         detail += f", purge audit planifiee {before.get('purge_audit_planifiee')} -> {after.get('purge_audit_planifiee')}"
     return detail

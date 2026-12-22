@@ -38,11 +38,16 @@ Conception :
 - Origine : la ligne de rang 1, reliee a GENESIS_HASH, n'est ecrite que par `activer_chaine`, appelee dans la
   transaction de la migration 0040 (migrations/env.py). Une ecriture ordinaire qui ne trouve ni chaine ni ancre se relie a
   ORIGINE_ABSENTE : la chaine continue, mais le controle reste en rupture.
+- Reprise apres rupture (`audit_reprise.py`) : une entree signee, reliee a REPRISE, ouvre un nouveau segment et signe le nombre de
+  lignes anterieures et le sceau de leur contenu. Le controle reste en rupture, motif RUPTURE_RECONNUE, et la purge repart. Chaque
+  purge de lignes anterieures signe le sceau de celles qui restent. Une chaine jamais reprise n'a pas ce sceau.
 
 Commande autonome (administration / supervision) :
   docker exec kikan-api python -m app.audit_chaine
-  (code 0 si integre, code 2 si rupture detectee)
+  (code 0 si integre, code 2 si rupture detectee, code 3 si la seule rupture est reconnue par une reprise)
 """
+from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime
 import hashlib
 import hmac
@@ -50,7 +55,7 @@ import json
 import os
 import sys
 
-from sqlalchemy import event, inspect as sa_inspect, text
+from sqlalchemy import event, func, inspect as sa_inspect, text
 from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
@@ -60,10 +65,20 @@ from .models import AuditAncre, AuditLog, utcnow
 VERROU_CHAINE = 4_100_841  # Rang 8 (feuille stricte) dans ordre_verrous.py et SECURITY.md
 GENESIS_HASH = "0" * 64
 ORIGINE_ABSENTE = "f" * 64  # Precedent d'une chaine reprise sans origine : jamais accepte par le controle
+AVANT_TOUTE_LIGNE = -(2**63)  # le controle lit toutes les lignes, quel que soit leur id
+REPRISE = "e" * 64  # Precedent d'une entree de reprise : jamais accepte pour une ecriture ordinaire
+ACTION_REPRISE = "audit_chaine_reprise"
+RUPTURE_RECONNUE = "rupture_reconnue"
+ANCRE_PASSE = "purge_passe"  # `dernier_empreinte_purgee` = sceau des lignes anterieures restantes
+ANCRE_REPRISE_EFFACEE = "reprise_effacee"  # Trace echue : `nb_supprimees` = nombre de reprises connues
 VERSION_CHAINE = 1
 _DOMAINE_ENTREE = b"kikan-audit-chaine-v1"
 _DOMAINE_ANCRE = b"kikan-audit-ancre-v1"
+_DOMAINE_PASSE = b"kikan-audit-passe-v1"
 _TAILLE_LOT_VERIF = 2000
+# Liste figee : un champ ajoute au modele ne doit pas changer les sceaux deja signes.
+_CHAMPS_SCELLES = ("id", "actor", "action", "target", "status", "ip", "detail", "confirme_par", "chaine_seq", "chaine_precedent",
+                   "chaine_empreinte")
 
 
 def _secret_base() -> bytes:
@@ -179,10 +194,17 @@ def verrouiller_chaine(session: Session) -> None:
         session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_CHAINE})
 
 
+def lire_ancres(session: Session) -> list[AuditAncre]:
+    if not _table_ancres_presente(session):
+        return []
+    return list(session.exec(select(AuditAncre).order_by(col(AuditAncre.id).asc())).all())
+
+
 def _derniere_ancre(session: Session) -> AuditAncre | None:
+    """Derniere ancre qui porte une position dans la chaine (celle des lignes anterieures a une reprise n'en porte pas)."""
     if not hasattr(session, "exec") or not _table_ancres_presente(session):
         return None
-    return session.exec(select(AuditAncre).order_by(col(AuditAncre.id).desc()).limit(1)).first()
+    return session.exec(select(AuditAncre).where(AuditAncre.motif != ANCRE_PASSE).order_by(col(AuditAncre.id).desc()).limit(1)).first()
 
 
 def _tete_chaine(session: Session) -> tuple[int, str]:
@@ -190,15 +212,15 @@ def _tete_chaine(session: Session) -> tuple[int, str]:
     if not hasattr(session, "exec"):
         return 1, GENESIS_HASH
     dernier = session.exec(
-        select(AuditLog.chaine_seq, AuditLog.chaine_empreinte)
+        select(AuditLog.chaine_seq, AuditLog.chaine_empreinte, AuditLog.action)
         .where(col(AuditLog.chaine_empreinte).is_not(None), col(AuditLog.chaine_seq).is_not(None))
         .order_by(col(AuditLog.id).desc())
         .limit(1)
     ).first()
-    if dernier is not None:
-        seq, empreinte = dernier
-        return int(seq) + 1, str(empreinte)
-    ancre = _derniere_ancre(session)
+    # L'entree de reprise survit a la purge de ses suivantes : l'ancre de celles-ci porte alors la position la plus recente.
+    ancre = _derniere_ancre(session) if dernier is None or dernier.action == ACTION_REPRISE else None
+    if dernier is not None and (ancre is None or int(ancre.prochain_seq) <= int(dernier.chaine_seq) + 1):
+        return int(dernier.chaine_seq) + 1, str(dernier.chaine_empreinte)
     if ancre is not None:
         return int(ancre.prochain_seq), str(ancre.dernier_empreinte_purgee)
     return 1, ORIGINE_ABSENTE
@@ -209,21 +231,24 @@ def _identiques(lue: str | None, attendue: str) -> bool:
     return hmac.compare_digest((lue or "").encode(), attendue.encode())
 
 
+def _ancre_conforme(ancre: AuditAncre) -> bool:
+    return _identiques(ancre.ancre_empreinte, calculer_empreinte_ancre(
+        ts=ancre.ts,
+        motif=ancre.motif,
+        date_limite=ancre.date_limite,
+        nb_supprimees=ancre.nb_supprimees,
+        dernier_seq_purge=ancre.dernier_seq_purge,
+        dernier_empreinte_purgee=ancre.dernier_empreinte_purgee,
+        prochain_seq=ancre.prochain_seq,
+        ancre_precedente=ancre.ancre_precedente,
+    ))
+
+
 def ancres_authentiques(ancres: list[AuditAncre]) -> bool:
     """Vrai si chaque ancre de purge, dans l'ordre, est signee et reliee a la precedente (vrai aussi sans ancre)."""
     precedente = GENESIS_HASH
     for ancre in ancres:
-        attendue = calculer_empreinte_ancre(
-            ts=ancre.ts,
-            motif=ancre.motif,
-            date_limite=ancre.date_limite,
-            nb_supprimees=ancre.nb_supprimees,
-            dernier_seq_purge=ancre.dernier_seq_purge,
-            dernier_empreinte_purgee=ancre.dernier_empreinte_purgee,
-            prochain_seq=ancre.prochain_seq,
-            ancre_precedente=ancre.ancre_precedente,
-        )
-        if not _identiques(ancre.ancre_precedente, precedente) or not _identiques(ancre.ancre_empreinte, attendue):
+        if not _identiques(ancre.ancre_precedente, precedente) or not _ancre_conforme(ancre):
             return False
         precedente = ancre.ancre_empreinte
     return True
@@ -252,6 +277,76 @@ def origine_valide(session: Session) -> AuditLog | None:
     if origine is None or origine.chaine_precedent != GENESIS_HASH or not _empreinte_conforme(origine):
         return None
     return origine
+
+
+def sceau_lignes(lignes: Iterable[AuditLog]) -> int:
+    """Somme, modulo 2**256, des HMAC de tous les champs (`id` compris) : retrancher les lignes purgees suffit a sceller le reste."""
+    cle = _cle_hmac(_DOMAINE_PASSE)
+    total = 0
+    for ligne in lignes:
+        champs = {champ: getattr(ligne, champ) for champ in _CHAMPS_SCELLES} | {"ts": _horodatage_canonique(ligne.ts)}
+        charge = json.dumps(champs, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8", "surrogatepass")
+        total += int.from_bytes(hmac.new(cle, charge, hashlib.sha256).digest(), "big")
+    return total % 2**256
+
+
+def sceau_hex(sceau: int) -> str:
+    return f"{sceau % 2**256:064x}"
+
+
+@dataclass
+class Segment:
+    """Segment ouvert par une reprise. Etat courant : l'entree de reprise, puis les ancres signees qui la suivent."""
+    reprise: AuditLog | None  # None : trace effacee a l'echeance
+    reprises: int
+    id_max: int  # derniere ligne anterieure a la reprise
+    passe_nb: int
+    passe_sceau: str
+    prochain_seq: int
+    precedent: str
+    lien_ancre: str  # empreinte que la prochaine ancre doit suivre
+
+
+def segment_repris(session: Session, ancres: list[AuditAncre]) -> Segment | None:
+    """Dernier segment ouvert par une reprise authentique, ou None. Rien n'y vient d'une valeur non signee."""
+    lignes = session.exec(
+        select(AuditLog).where(AuditLog.action == ACTION_REPRISE, AuditLog.chaine_precedent == REPRISE)
+        .order_by(col(AuditLog.chaine_seq).desc())
+    )
+    reprise = next((ligne for ligne in lignes if ligne.chaine_seq is not None and _empreinte_conforme(ligne)), None)
+    signees = [ancre for ancre in ancres if _ancre_conforme(ancre)]
+    effacee = max((a for a in signees if a.motif == ANCRE_REPRISE_EFFACEE), key=lambda a: a.dernier_seq_purge, default=None)
+    if effacee is not None and (reprise is None or effacee.dernier_seq_purge >= reprise.chaine_seq):
+        segment = Segment(None, effacee.nb_supprimees, 0, 0, sceau_hex(0), effacee.prochain_seq, effacee.dernier_empreinte_purgee,
+                          effacee.ancre_empreinte)
+    elif reprise is not None:
+        etat = json.loads(reprise.detail or "{}")
+        segment = Segment(reprise, etat["reprises"], etat["id_max"], etat["lignes_anterieures"], etat["sceau"],
+                          reprise.chaine_seq + 1, reprise.chaine_empreinte, reprise.chaine_empreinte)
+    else:
+        return None
+    suivantes = {ancre.ancre_precedente: ancre for ancre in signees}
+    while (ancre := suivantes.get(segment.lien_ancre)) is not None:
+        segment.lien_ancre = ancre.ancre_empreinte
+        if ancre.motif == ANCRE_PASSE:
+            segment.passe_nb -= ancre.nb_supprimees
+            segment.passe_sceau = ancre.dernier_empreinte_purgee
+        else:
+            segment.prochain_seq, segment.precedent = ancre.prochain_seq, ancre.dernier_empreinte_purgee
+    return segment
+
+
+def cle_semble_changee(session: Session) -> bool:
+    """Vrai si les deux plus anciennes signatures sont fausses sans qu'aucune reprise soit lisible avec la cle actuelle."""
+    ancres = lire_ancres(session)
+    if segment_repris(session, ancres) is not None:
+        return False
+    lignes = session.exec(
+        select(AuditLog).where(col(AuditLog.chaine_seq).is_not(None), col(AuditLog.chaine_empreinte).is_not(None))
+        .order_by(col(AuditLog.id).asc()).limit(2)
+    ).all()
+    conformes = [_ancre_conforme(ancre) for ancre in ancres[:2]] + [_empreinte_conforme(ligne) for ligne in lignes]
+    return bool(conformes) and not any(conformes[:2])
 
 
 def _enregistrer_pour_siem(session: Session, row: AuditLog) -> None:
@@ -311,10 +406,12 @@ def ecrire_entree(
     confirme_par: str | None = None,
     ts: datetime | None = None,
     activation: bool = False,
+    reprise: bool = False,
 ) -> AuditLog:
     """Point d'ecriture unique d'une entree chainee dans une session SQLModel.
 
-    `activation` cree l'origine de la chaine : reserve a `activer_chaine`.
+    `activation` cree l'origine de la chaine : reserve a `activer_chaine`. `reprise` ouvre un nouveau segment apres une rupture :
+    reserve a `audit_reprise`.
 
     1. Pousse les modifications metier en attente (`flush`) AVANT de prendre le verrou de rang 8, afin que
        tous les crochets metier (rangs 1 a 7) s'executent avant `VERROU_CHAINE`.
@@ -330,7 +427,9 @@ def ecrire_entree(
         if precedent != ORIGINE_ABSENTE:
             raise RuntimeError("La chaine du journal d'audit est deja active.")
         precedent = GENESIS_HASH
-    elif prochain_seq <= 1 or precedent == GENESIS_HASH:
+    elif reprise:
+        prochain_seq, precedent = _seq_max(session) + 1, REPRISE
+    elif prochain_seq <= 1 or precedent in (GENESIS_HASH, REPRISE):
         # La tete lue en base n'est pas verifiee : une valeur falsifiee ne doit pas faire signer une nouvelle origine.
         precedent = ORIGINE_ABSENTE
     horodatage = (ts or utcnow()).replace(tzinfo=None)
@@ -366,6 +465,13 @@ def ecrire_entree(
     return row
 
 
+def _seq_max(session: Session) -> int:
+    """Plus grand rang deja utilise, purge comprise : une reprise ne reutilise jamais un rang."""
+    en_place = session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0
+    purge = session.exec(select(func.max(AuditAncre.dernier_seq_purge))).one() or 0
+    return max(int(en_place), int(purge))
+
+
 def activer_chaine(session: Session) -> AuditLog:
     """Ecrit l'origine signee de la chaine (a appeler une seule fois, dans la transaction de la migration 0040)."""
     return ecrire_entree(session, "systeme", "audit_chaine_activee", activation=True)
@@ -379,15 +485,20 @@ def enregistrer_ancre_purge(
     dernier_seq_purge: int,
     dernier_empreinte_purgee: str,
     ts: datetime | None = None,
+    motif: str = "purge_rgpd",
+    ancre_prec: str | None = None,
 ) -> AuditAncre:
-    """Consigne un point d'ancrage signe dans `audit_ancres` (a appeler sous VERROU_CHAINE)."""
-    precedente = _derniere_ancre(session)
-    ancre_prec = precedente.ancre_empreinte if precedente is not None else GENESIS_HASH
+    """Consigne un point d'ancrage signe dans `audit_ancres` (a appeler sous VERROU_CHAINE).
+
+    `ancre_prec` : empreinte a suivre dans un segment repris ; par defaut, celle de la derniere ancre."""
+    if ancre_prec is None:
+        precedente = _derniere_ancre(session)
+        ancre_prec = precedente.ancre_empreinte if precedente is not None else GENESIS_HASH
     horodatage = (ts or utcnow()).replace(tzinfo=None)
     prochain_seq = int(dernier_seq_purge) + 1
     empreinte = calculer_empreinte_ancre(
         ts=horodatage,
-        motif="purge_rgpd",
+        motif=motif,
         date_limite=date_limite,
         nb_supprimees=nb_supprimees,
         dernier_seq_purge=dernier_seq_purge,
@@ -397,7 +508,7 @@ def enregistrer_ancre_purge(
     )
     ancre = AuditAncre(
         ts=horodatage,
-        motif="purge_rgpd",
+        motif=motif,
         date_limite=date_limite,
         nb_supprimees=nb_supprimees,
         dernier_seq_purge=dernier_seq_purge,
@@ -417,12 +528,13 @@ def verifier_chaine(session: Session) -> dict:
 
     Ne renvoie aucune donnee personnelle (aucun nom de compte, detail, cible ou IP) : seulement
     l'etat global, les compteurs, et le cas echeant l'identifiant technique de la premiere rupture.
+    Apres une reprise, les lignes anterieures sont comparees a leur sceau et les suivantes controlees normalement : si tout
+    concorde, le statut reste `rupture` avec le motif `rupture_reconnue`, jamais `ok`.
     """
-    ancres: list[AuditAncre] = []
-    if _table_ancres_presente(session):
-        ancres = list(session.exec(select(AuditAncre).order_by(col(AuditAncre.id).asc())).all())
+    ancres = lire_ancres(session)
+    segment = segment_repris(session, ancres)
 
-    if not ancres_authentiques(ancres):
+    if segment is None and not ancres_authentiques(ancres):
         return {
             "statut": "rupture",
             "total": 0,
@@ -434,6 +546,8 @@ def verifier_chaine(session: Session) -> dict:
             "ancres_purge": len(ancres),
             "premiere_rupture_id": None,
             "motif_rupture": "ancre_alteree",
+            "reprises": 0,
+            "derniere_reprise_id": None,
             "siem": siem.etat(session),
         }
     derniere_ancre = ancres[-1] if ancres else None
@@ -449,8 +563,13 @@ def verifier_chaine(session: Session) -> dict:
     attendu_prev = str(derniere_ancre.dernier_empreinte_purgee) if derniere_ancre is not None else GENESIS_HASH
     premiere_rupture_id: int | None = None
     motif_rupture: str | None = None
+    reprise = None
+    passe_nb = passe_sceau = 0
+    if segment is not None:
+        reprise = segment.reprise
+        chaine_demarree, attendu_seq, attendu_prev = True, segment.prochain_seq, segment.precedent
 
-    dernier_id_lu = 0
+    dernier_id_lu = AVANT_TOUTE_LIGNE
     while True:
         lot = session.exec(
             select(AuditLog)
@@ -463,7 +582,19 @@ def verifier_chaine(session: Session) -> dict:
         for row in lot:
             dernier_id_lu = int(row.id)
             total += 1
+            if segment is not None and dernier_id_lu <= segment.id_max:
+                non_chainees_avant += 1
+                passe_nb += 1
+                passe_sceau += sceau_lignes([row])
+                continue
             if premiere_rupture_id is not None:
+                continue
+            if reprise is not None and row.chaine_empreinte == reprise.chaine_empreinte:
+                # Deja verifiee par segment_repris ; une copie sera refusee par le controle du rang.
+                chainees += 1
+                premier_id_chaine = premier_id_chaine or dernier_id_lu
+                dernier_id_chaine, dernier_seq = dernier_id_lu, int(row.chaine_seq)
+                reprise = None
                 continue
 
             vide = row.chaine_seq is None and row.chaine_precedent is None and row.chaine_empreinte is None
@@ -507,6 +638,10 @@ def verifier_chaine(session: Session) -> dict:
 
     if premiere_rupture_id is not None:
         statut = "rupture"
+    elif segment is not None and (passe_nb, sceau_hex(passe_sceau)) != (segment.passe_nb, segment.passe_sceau):
+        statut, motif_rupture = "rupture", "passe_altere"
+    elif segment is not None and chainees > 0:
+        statut, motif_rupture = "rupture", RUPTURE_RECONNUE
     elif chainees == 0:
         statut = "rupture"
         motif_rupture = "journal_vide_apres_ancre" if derniere_ancre is not None else "origine_absente"
@@ -524,16 +659,20 @@ def verifier_chaine(session: Session) -> dict:
         "ancres_purge": len(ancres),
         "premiere_rupture_id": premiere_rupture_id,
         "motif_rupture": motif_rupture,
+        "reprises": segment.reprises if segment is not None else 0,
+        "derniere_reprise_id": segment.reprise.id if segment is not None and segment.reprise is not None else None,
         "siem": siem.etat(session),
     }
 
 
 def main() -> int:
-    """Verification en ligne de commande (code 0 si integre, 2 si rupture)."""
+    """Verification en ligne de commande (code 0 si integre, 2 si rupture, 3 si la seule rupture est reconnue par une reprise)."""
     from .db import engine
     with Session(engine) as session:
         rapport = verifier_chaine(session)
     print(json.dumps(rapport, ensure_ascii=False, indent=2))
+    if rapport["motif_rupture"] == RUPTURE_RECONNUE:
+        return 3
     return 2 if rapport["statut"] == "rupture" else 0
 
 
