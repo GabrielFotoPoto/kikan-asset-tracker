@@ -56,6 +56,9 @@ qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ec
 (revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). Les autres genres ne touchent a aucun compte ni a aucun User : leur
 ligne Confirmation est la premiere et la seule verrouillee.
 
+L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les actifs en FOR KEY SHARE, par identifiant, avant la
+ligne du ticket : la suppression d'un materiel verrouille dans le meme sens (materiel puis lignes qui le citent).
+
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Les etapes de lecture sans verrou (appartenance,
 perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
 La purge de plusieurs salaries (suppression en lot, purge RGPD, annulation d'un import) prend tous leurs tickets en une fois, par

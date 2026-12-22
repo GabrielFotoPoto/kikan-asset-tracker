@@ -36,7 +36,7 @@ PRODUCTEURS = ("resultats.py", "arrivees.py", "besoins_api.py", "depart_api.py",
                "apparence_chartes_api.py", "tickets_securite_api.py", "correctifs.py", "exploitation_actions.py", "connecteurs_actions.py", "revues_rgpd_actions.py",
                "comptes_entites_actions.py", "suppressions_api.py",
                "integration.py", "confirmations.py",
-               "routers/api_v1.py")
+               "routers/api_v1.py", "routers/api_v1_correctifs_appareils.py")
 # Rapports propres, hors du contrat d'ecriture /v1 : synchronisation GLPI (ignore, erreur), import des postes (a_creer),
 # essai d'envoi d'un e-mail (ecran Parametrage) et envoi d'un evenement de test des webhooks (ecran Parametrage).
 HORS_CONTRAT = ("glpi.py", "postes.py", "routers/mail_admin.py", "routers/webhooks_api.py")

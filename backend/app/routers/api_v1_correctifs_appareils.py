@@ -1,0 +1,170 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+"""Appareils d'un ticket de correctif sur /v1, droits dedies correctifs_lecture et correctifs_ecriture.
+
+Importe en fin de api_v1.py : ses routes rejoignent le meme routeur, donc le contrat OpenAPI et la garde des jetons. Aucune de ces
+ecritures n'est « confirmable » : un jeton assistant y est refuse (apitoken._refuser_ecriture_directe), seuls un jeton outil ou
+une personne ecrivent la liste.
+"""
+from datetime import date
+from typing import Literal
+
+from fastapi import Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlmodel import Session
+
+from .. import arrivees, correctifs, correctifs_appareils as appareils, lectures_regles, resultats, tickets_securite_api
+from ..apitoken import ApiAuth, api_auth
+from ..audit import audit
+from ..db import get_session
+from ..auth import client_ip
+from .api_v1 import (DROIT_INSUFFISANT, ECRITURE_REFUSEE, INTROUVABLE, ReferenceSansNul, _appliquer, _auditer_lecture, _droit,
+                     _erreurs, _pour, _refuser_assistant_hors_simulation, _ticket_by_ref, router)
+from .correctifs_appareils import AjoutAppareils, Deploiement, IdLigne, LigneAppareil
+
+_BASE = "/tickets/{reference}/correctif"
+_REFUS = _erreurs({403: ECRITURE_REFUSEE + " ; ou ticket de securite", 404: INTROUVABLE,
+                   409: "Ticket ferme ou annule, resultat non modifiable ou nombre annonce depasse", 422: "Demande refusee"})
+
+
+class AppareilMaterielOut(BaseModel):
+    identifiant_interne: str | None
+    type: str | None
+    marque: str | None
+    modele: str | None
+    numero_serie: str | None
+
+
+class AppareilOut(BaseModel):
+    id: int = Field(description="Numero de ligne")
+    asset_id: int | None
+    libelle: str | None = Field(description="Ligne libre")
+    materiel: AppareilMaterielOut | None = Field(description="Null pour une ligne libre ou un materiel supprime")
+    pilote: bool
+    etat: str = Field(description="a_faire, en_echec, corrige ; les autres etats viendront avec le traitement cas par cas")
+    resultat_le: date | None
+
+
+class AppareilsOut(BaseModel):
+    reference: str
+    texte_masque: bool = Field(description="Vrai pour un ticket de securite : lignes et outil masques, nombres seuls")
+    appareils: list[AppareilOut]
+    total: int
+    a_faire: int
+    en_echec: int
+    corriges: int
+    pilotes: int
+    outil: str | None
+
+
+class AppareilsEcritsOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie"]
+    reference: str
+    ajoutes: int | None = Field(default=None, description="Ajout : rendu au seul jeton qui a aussi correctifs_lecture")
+    deja_presents: int | None = None
+    lignes: list[int] | None = Field(default=None, description="Numeros des lignes ajoutees (hors simulation)")
+    corriges: int | None = Field(default=None, description="Deploiement : appareils notes corriges")
+    en_echec: int | None = None
+
+
+def _ecrire_v1(request: Request, session: Session, auth: ApiAuth, reference: str, dry_run: bool, action: str, ecriture,
+               **demande) -> tuple[dict, dict]:
+    """L'appelant a deja exige correctifs_ecriture."""
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    acteur, pour = auth.actor, _pour(auth)   # lus avant le commit : le jeton peut disparaitre aussitot apres
+    traces: list[tuple] = []
+
+    def appliquer() -> dict:
+        ticket = tickets_securite_api._trouver_ticket(session, auth.scope, reference)
+        if ticket.niveau_securite in lectures_regles.TICKET_SENSIBLE:
+            raise arrivees.Refus(403, correctifs.TICKET_SECURITE_RESERVE)
+        try:
+            resultat, nouvelles = ecriture(session, auth.account, ticket.id, scope=auth.scope, **demande)
+        except HTTPException as exc:
+            raise arrivees.Refus(exc.status_code, str(exc.detail)) from exc
+        traces.extend(nouvelles)
+        return {**resultat, "reference": ticket.reference}
+
+    resultat = _appliquer(session, appliquer, dry_run)
+    if not dry_run:
+        correctifs.tracer(acteur, traces)
+    audit(acteur, action + ("_simulation" if dry_run else ""), target=resultat["reference"], ip=client_ip(request),
+          detail=pour.removeprefix(", ") or None)
+    return resultat, {"simulation": dry_run, "resultat": resultats.MODIFIE, "reference": resultat["reference"]}
+
+
+@router.get(_BASE + "/appareils", response_model=AppareilsOut,
+            summary="Lister les appareils d'un ticket de correctif (lecture tracee)",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("correctifs_lecture"))
+def get_appareils_v1(reference: str = ReferenceSansNul, auth: ApiAuth = Depends(api_auth),
+                     session: Session = Depends(get_session)):
+    auth.need("correctifs_lecture")
+    ticket = _ticket_by_ref(session, auth, reference)
+    liste = appareils.lister(session, ticket.id, auth.scope)
+    masque = ticket.niveau_securite in lectures_regles.TICKET_SENSIBLE
+    if masque:
+        liste.update(appareils=[], outil=None)
+    _auditer_lecture(auth, "api_ticket_correctif_appareils_lecture", ticket.reference)
+    return {**liste, "reference": ticket.reference, "texte_masque": masque}
+
+
+@router.post(_BASE + "/appareils", response_model=AppareilsEcritsOut, response_model_exclude_unset=True,
+             summary="Ajouter des appareils a un ticket de correctif", responses=_REFUS,
+             openapi_extra=_droit("correctifs_ecriture"))
+def post_appareils_v1(request: Request, data: AjoutAppareils, reference: str = ReferenceSansNul, dry_run: bool = False,
+                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("correctifs_ecriture")
+    resultat, reponse = _ecrire_v1(request, session, auth, reference, dry_run, "api_ticket_correctif_appareils_ajout",
+                                   appareils.ajouter, **data.model_dump())
+    if auth.has("correctifs_lecture"):   # sinon « deja present » apprendrait le contenu de la liste
+        reponse.update(ajoutes=resultat["ajoutes"], deja_presents=resultat["deja_presents"])
+    if not dry_run:
+        reponse["lignes"] = resultat["lignes"]
+    return reponse
+
+
+@router.put(_BASE + "/appareils/{ligne_id}", response_model=AppareilsEcritsOut, response_model_exclude_unset=True,
+            summary="Marquer une ligne du groupe pilote ou noter son resultat", responses=_REFUS,
+            openapi_extra=_droit("correctifs_ecriture"))
+def put_appareil_v1(request: Request, data: LigneAppareil, ligne_id: IdLigne, reference: str = ReferenceSansNul,
+                    dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("correctifs_ecriture")
+    return _ecrire_v1(request, session, auth, reference, dry_run, "api_ticket_correctif_appareil_maj",
+                      appareils.modifier_ligne, ligne_id=ligne_id, **data.model_dump())[1]
+
+
+@router.delete(_BASE + "/appareils/{ligne_id}", response_model=AppareilsEcritsOut, response_model_exclude_unset=True,
+               summary="Retirer une ligne d'appareil saisie par erreur", responses=_REFUS,
+               openapi_extra=_droit("correctifs_ecriture"))
+def delete_appareil_v1(request: Request, ligne_id: IdLigne, reference: str = ReferenceSansNul, dry_run: bool = False,
+                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("correctifs_ecriture")
+    return _ecrire_v1(request, session, auth, reference, dry_run, "api_ticket_correctif_appareil_retrait",
+                      appareils.retirer_ligne, ligne_id=ligne_id)[1]
+
+
+@router.post(_BASE + "/deploiement", response_model=AppareilsEcritsOut, response_model_exclude_unset=True,
+             summary="Valider le deploiement general : les echecs sont saisis, les autres appareils a faire sont corriges",
+             description="Exige aussi correctifs_lecture : le nombre annonce vient de la liste.", responses=_REFUS,
+             openapi_extra=_droit("correctifs_ecriture"))
+def post_deploiement_v1(request: Request, data: Deploiement, reference: str = ReferenceSansNul, dry_run: bool = False,
+                        auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("correctifs_ecriture")
+    auth.need("correctifs_lecture")   # le nombre annonce vient de la liste
+    resultat, reponse = _ecrire_v1(request, session, auth, reference, dry_run, "api_ticket_correctif_deploiement",
+                                   appareils.deployer, **data.model_dump())
+    return {**reponse, "corriges": resultat["corriges"], "en_echec": resultat["en_echec"]}

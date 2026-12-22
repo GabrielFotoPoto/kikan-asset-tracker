@@ -1452,7 +1452,7 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
     """
     if ticket.anonymise_le is not None:
         return False
-    from . import attachments as att_svc, confirmations, integration as integ_svc, purge as purge_svc
+    from . import attachments as att_svc, confirmations, correctifs_appareils, integration as integ_svc, purge as purge_svc
 
     echeance = jour_local(now) + timedelta(days=purge_svc.delai_grace(session))
     now = now or utcnow()
@@ -1489,6 +1489,7 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
         cor.lien = cor.titre = cor.analyse = cor.contournement = cor.correctif_disponible = None
         cor.applicabilite = "a_analyser"
         cor.reference_certfr = cor.avis_copie = cor.avis_copie_le = cor.exploitation = None
+        correctifs_appareils.anonymiser(session, cor)   # avant l'arrondi : « a temps » se juge sur l'echeance exacte
         cor.echeance_le = cor.echeance_le.replace(day=1)
         session.add(cor)
 

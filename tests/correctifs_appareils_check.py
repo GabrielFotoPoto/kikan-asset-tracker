@@ -1,0 +1,350 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Appareils d'un ticket de correctif (etape 4 du lot T2), de bout en bout : droits a l'ecran et sur /v1, ajout, pilote,
+deploiement general, ecritures simultanees, suppression d'un materiel, anonymisation. Donnees fictives ZZCA* uniquement,
+nettoyees en fin d'execution. ASCII strict.
+"""
+import json
+import os
+import sys
+import threading
+import urllib.error
+import urllib.request
+from datetime import date, timedelta
+
+sys.path.insert(0, "/app")
+
+from sqlmodel import Session, func, select  # noqa: E402
+
+from app import tickets as svc  # noqa: E402
+from app.db import engine  # noqa: E402
+from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AuditLog,  # noqa: E402
+                        Entite, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketSecurityDetail, User)
+
+B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
+ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
+ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
+PW = "Sec-Test-Passw0rd-2026"
+fails = 0
+tickets_crees = []
+
+
+def show(name, ok, detail=""):
+    global fails
+    if not ok:
+        fails += 1
+    print(("PASS " if ok else "FAIL ") + name + (" | " + str(detail)[:300] if detail and not ok else ""))
+
+
+def call(method, path, payload=None, cookie=None, bearer=None, delegation=None):
+    h = {"Content-Type": "application/json"}
+    if bearer:
+        h["Authorization"] = "Bearer " + bearer
+    if cookie:
+        h.update({"Cookie": "kikan_session=" + cookie, "X-Kikan-Request": "1"})
+    if delegation:
+        h["X-Kikan-Delegation"] = delegation
+    req = urllib.request.Request(B + path, data=json.dumps(payload).encode() if payload is not None else None,
+                                 method=method, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            status, body = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        status, body = e.code, e.read()
+    try:
+        return status, json.loads(body) if body else None
+    except ValueError:
+        return status, body
+
+
+def login(user, pw):
+    s, b = call("POST", "/auth/login", {"username": user, "password": pw})
+    assert s == 200, (user, s)
+    return b["access_token"]
+
+
+def jeton(adm, nom, droits, *, assistant=False, entites=None):
+    corps = {"nom": nom, "source": nom.lower().replace("_", "-"), "droits": droits, "duree_jours": 30, "mode_strict": True,
+             "usage": "assistant" if assistant else "outil", "portee_globale": entites is None}
+    if assistant:
+        corps["roles_delegants"] = ["informatique"]
+    if entites is not None:
+        corps["entites"] = entites
+    s, b = call("POST", "/integrations/tokens", corps, cookie=adm)
+    assert s == 201, (nom, s, b)
+    return b["id"], b["jeton"]
+
+
+def audits(reference, depuis):
+    with Session(engine) as s:
+        return [(a.action, a.detail or "") for a in s.exec(
+            select(AuditLog).where(AuditLog.target == reference, AuditLog.id > depuis).order_by(AuditLog.id)).all()]
+
+
+def dernier_audit():
+    with Session(engine) as s:
+        return s.exec(select(func.max(AuditLog.id))).one() or 0
+
+
+def lignes(ticket_id):
+    with Session(engine) as s:
+        return [x.model_dump() for x in s.exec(select(TicketCorrectifAppareil).where(
+            TicketCorrectifAppareil.ticket_id == ticket_id).order_by(TicketCorrectifAppareil.id)).all()]
+
+
+def etats(ticket_id):
+    return [x["etat"] for x in lignes(ticket_id)]
+
+
+def cleanup():
+    with Session(engine) as s:
+        toks = [t.id for t in s.exec(select(ApiToken).where(ApiToken.nom.like("ZZCA%"))).all()]
+        for modele in (ApiDelegation, ApiTokenScope):
+            for x in s.exec(select(modele).where(modele.token_id.in_(toks))).all():
+                s.delete(x)
+        s.flush()
+        for t in s.exec(select(ApiToken).where(ApiToken.id.in_(toks))).all():
+            s.delete(t)
+        ids_tickets = set(s.exec(select(Ticket.id).where(Ticket.titre.like("ZZCA%"))).all()) | set(tickets_crees)
+        for tid in ids_tickets:
+            for modele in (TicketComment, TicketCorrectifAppareil, TicketCorrectif, TicketSecurityDetail):
+                for x in s.exec(select(modele).where(modele.ticket_id == tid)).all():
+                    s.delete(x)
+            s.flush()
+            t = s.get(Ticket, tid)
+            if t:
+                s.delete(t)
+        s.flush()
+        for x in s.exec(select(Asset).where(Asset.identifiant_interne.like("ZZCA-%"))).all():
+            s.delete(x)
+        for a in s.exec(select(Account).where(Account.username.like("zzca_%"))).all():
+            for x in s.exec(select(AccountScope).where(AccountScope.account_id == a.id)).all():
+                s.delete(x)
+            s.flush()
+            s.delete(a)
+        s.flush()
+        for u in s.exec(select(User).where(User.matricule.like("ZZ-TEST-CA%"))).all():
+            s.delete(u)
+        s.flush()
+        for e in s.exec(select(Entite).where(Entite.code.like("ZZCA%"))).all():
+            s.delete(e)
+        s.commit()
+
+
+def en_parallele(*appels):
+    sorties = [None] * len(appels)
+
+    def lancer(i):
+        sorties[i] = appels[i]()
+
+    fils = [threading.Thread(target=lancer, args=(i,)) for i in range(len(appels))]
+    for f in fils:
+        f.start()
+    for f in fils:
+        f.join()
+    return sorties
+
+
+def main():
+    adm = login(ADMIN, ADMIN_PW)
+    ents, users = {}, {}
+    for c in "AB":
+        s, e = call("POST", "/entites", {"nom": f"ZZCA Entite {c}", "code": f"ZZCA{c}"}, cookie=adm)
+        assert s == 201, (s, e)
+        ents[c] = e["id"]
+        s, u = call("POST", "/users", {"matricule": f"ZZ-TEST-CA{c}", "nom": f"ZZCANOM{c}", "prenom": "Test",
+                                       "email": f"zzca.{c.lower()}@exemple.test", "entite_id": e["id"]}, cookie=adm)
+        assert s == 201, (s, u)
+        users[c] = u["id"]
+    from app.auth import hash_password
+    with Session(engine) as s:
+        for nom, role in (("rh", "rh"), ("lec", "lecture"), ("dem", "demandeur")):
+            s.add(Account(username="zzca_" + nom, hashed_password=hash_password(PW), role=role, actif=True,
+                          portee_globale=role != "demandeur", user_id=users["A"] if role == "demandeur" else None))
+        actifs = [Asset(identifiant_interne=f"ZZCA-PC-{n:02d}", numero_serie=f"ZZCASN{n:02d}", type="ZZCA poste",
+                        entite_id=ents["A"]) for n in range(1, 25)]
+        actifs.append(Asset(identifiant_interne="ZZCA-HORS", entite_id=ents["B"]))
+        for a in actifs:
+            s.add(a)
+        s.commit()
+        ids = [a.id for a in actifs]
+
+    def ouvrir(titre):
+        s, t = call("POST", "/tickets", {"nature_code": "correctif_securite", "titre": "ZZCA " + titre, "description": "ZZCA",
+                                         "user_id": users["A"]}, cookie=adm)
+        assert s == 201, (s, t)
+        tickets_crees.append(t["id"])
+        return t["id"], t["reference"]
+
+    tid, ref = ouvrir("principal")
+    base = f"/tickets/{tid}/correctif"
+    url = base + "/appareils"
+
+    def routes(i, ligne=1):
+        racine = f"/tickets/{i}/correctif"
+        return [("GET", racine + "/appareils", None), ("POST", racine + "/appareils", {"libelle": "ZZCA intrus"}),
+                ("POST", racine + "/appareils", {"inconnu": 1}), ("PUT", f"{racine}/appareils/{ligne}", {"pilote": True}),
+                ("DELETE", f"{racine}/appareils/{ligne}", None),
+                ("POST", racine + "/deploiement", {"date_deploiement": str(date.today()), "outil": "z", "corriges_attendus": 0})]
+
+    print("== 1. Ecran : droits ==")
+    call("POST", url, {"libelle": "ZZCA temoin"}, cookie=adm)
+    temoin = lignes(tid)[0]["id"]
+    absent = call("GET", "/tickets/99999999/correctif/appareils", cookie=adm)
+    show("ticket inexistant -> 404", absent[0] == 404, absent)
+    for role in ("rh", "lec", "dem"):
+        ck = login("zzca_" + role, PW)
+        vus = [call(m, p, c, cookie=ck) for i in (tid, 99999999) for m, p, c in routes(i, temoin)]
+        show(f"{role} : 404 identique a un ticket inexistant sur les cinq routes, corps invalide compris",
+             all(v == absent for v in vus), vus)
+    show("sans session -> 401", all(call(m, p, c)[0] == 401 for m, p, c in routes(tid, temoin)))
+    show("aucun refus n'a ecrit", [(x["libelle"], x["pilote"]) for x in lignes(tid)] == [("ZZCA temoin", False)])
+    s, _ = call("DELETE", f"{url}/{temoin}", cookie=adm)
+    show("retrait d'une erreur de saisie", s == 200 and lignes(tid) == [], s)
+
+    print("== 2. Ajout, pilote, deploiement ==")
+    depuis = dernier_audit()
+    s, r = call("POST", url, {"asset_ids": ids[:2], "pilote": True}, cookie=adm)
+    show("ajout par ids au groupe pilote", s == 200 and r["ajoutes"] == 2, r)
+    colles = ", ".join(f"zzca-pc-{n:02d}" for n in range(3, 24)) + "\nZZCASN24"
+    s, r = call("POST", url, {"identifiants": colles}, cookie=adm)
+    show("ajout par identifiants colles, serie comprise", s == 200 and r["ajoutes"] == 22 and len(lignes(tid)) == 24, r)
+    s, r = call("POST", url, {"identifiants": "ZZCA-HORS, ZZCA-INCONNU"}, cookie=adm)
+    show("identifiant inconnu -> 422 qui le nomme, rien d'ajoute", s == 422 and "ZZCA-INCONNU" in str(r) and len(lignes(tid)) == 24, r)
+    s, vue = call("GET", url, cookie=adm)
+    show("liste : materiel rendu, aucun nom de salarie", s == 200 and vue["total"] == 24 and vue["pilotes"] == 2
+         and vue["appareils"][0]["materiel"]["identifiant_interne"] == "ZZCA-PC-01" and "ZZCANOM" not in str(vue), vue)
+    pilote = vue["appareils"][0]["id"]
+    s, _ = call("PUT", f"{url}/{pilote}", {"etat": "en_echec"}, cookie=adm)
+    show("pilote en echec note", s == 200 and etats(tid)[0] == "en_echec")
+    echecs = [a["id"] for a in vue["appareils"][1:5]]
+    depl = {"echecs": echecs, "date_deploiement": str(date.today()), "outil": "ZZCA outil", "corriges_attendus": 19}
+    for nom, corps, code in (("nombre annonce faux", {**depl, "corriges_attendus": 18}, 409),
+                             ("ligne inconnue", {**depl, "echecs": [999999999]}, 422),
+                             ("date future", {**depl, "date_deploiement": str(date.today() + timedelta(days=3))}, 422),
+                             ("outil vide", {**depl, "outil": " "}, 422),
+                             ("identifiant en echec inconnu", {**depl, "echecs_identifiants": "ZZCA-HORS"}, 422),
+                             ("champ inconnu", {**depl, "zz": 1}, 422)):
+        s, b = call("POST", base + "/deploiement", corps, cookie=adm)
+        show(f"{nom} -> {code}", s == code, (s, b))
+    show("aucun refus n'a modifie", etats(tid) == ["en_echec"] + ["a_faire"] * 23, etats(tid))
+    s, r = call("POST", base + "/deploiement", depl, cookie=adm)
+    show("24 appareils dont 1 pilote deja en echec, 4 echecs : 19 corriges, 5 en echec",
+         s == 200 and r == {"corriges": 19, "en_echec": 5}, r)
+    faits = lignes(tid)
+    show("corriges avec date et auteur, outil garde", all(x["resultat_le"] == date.today() and x["technicien_account_id"]
+         for x in faits if x["etat"] == "corrige") and call("GET", url, cookie=adm)[1]["outil"] == "ZZCA outil")
+    traces = audits(ref, depuis)
+    show("audit : numeros de ligne seulement", {a for a, _ in traces} >= {"ticket_correctif_appareils_ajout",
+         "ticket_correctif_appareil_resultat", "ticket_correctif_deploiement"} and "ZZCA" not in str(traces).upper(), traces)
+    s, t = call("GET", f"/tickets/{tid}", cookie=adm)
+    show("fiche du ticket : aucun appareil", "ZZCA-PC" not in str(t))
+    s, p = call("GET", "/tickets", cookie=login("zzca_dem", PW))
+    show("portail salarie : rien", s == 200 and "ZZCA-PC" not in str(p) and "appareil" not in str(p), p)
+
+    print("== 3. /v1 ==")
+    _, sans = jeton(adm, "ZZCA_SANS", ["tickets_lecture", "tickets_ecriture"])
+    _, lec = jeton(adm, "ZZCA_LEC", ["correctifs_lecture"])
+    _, ecr = jeton(adm, "ZZCA_ECR", ["correctifs_ecriture"])
+    _, les2 = jeton(adm, "ZZCA_LES2", ["correctifs_lecture", "correctifs_ecriture"])
+    _, lim = jeton(adm, "ZZCA_LIM", ["correctifs_lecture", "correctifs_ecriture"], entites=[ents["B"]])
+    id2, ref2 = ouvrir("v1")
+    v1 = f"/v1/tickets/{ref2}/correctif"
+    ecritures = [("POST", v1 + "/appareils", {"libelle": "ZZCA v1"}), ("PUT", v1 + "/appareils/1", {"pilote": True}),
+                 ("DELETE", v1 + "/appareils/1", None),
+                 ("POST", v1 + "/deploiement", {"date_deploiement": str(date.today()), "outil": "z", "corriges_attendus": 0})]
+    show("jeton sans droit -> 403 partout", call("GET", v1 + "/appareils", bearer=sans)[0] == 403
+         and all(call(m, p, c, bearer=sans)[0] == 403 for m, p, c in ecritures))
+    show("lecture seule n'ecrit pas, ecriture seule ne lit pas",
+         all(call(m, p, c, bearer=lec)[0] == 403 for m, p, c in ecritures) and call("GET", v1 + "/appareils", bearer=ecr)[0] == 403)
+    show("deploiement avec la seule ecriture -> 403", call(*ecritures[3], bearer=ecr)[0] == 403)
+    s, r = call("POST", v1 + "/appareils?dry_run=true", {"asset_ids": ids[:3]}, bearer=les2)
+    show("dry_run : nombres annonces, rien d'ecrit", s == 200 and r["ajoutes"] == 3 and "lignes" not in r and lignes(id2) == [], r)
+    s, r = call("POST", v1 + "/appareils", {"asset_ids": ids[:1]}, bearer=ecr)
+    s2, r2 = call("POST", v1 + "/appareils", {"asset_ids": ids[:1]}, bearer=ecr)
+    show("ecriture seule : ne dit pas si l'appareil etait deja la", s == s2 == 200 and "ajoutes" not in r
+         and "deja_presents" not in r2 and len(lignes(id2)) == 1, (r, r2))
+    depuis = dernier_audit()
+    s, vue = call("GET", v1 + "/appareils", bearer=lec)
+    show("lecture tracee, sans nom de technicien", s == 200 and vue["total"] == 1 and "technicien" not in str(vue)
+         and [a for a, _ in audits(ref2, depuis)] == ["api_ticket_correctif_appareils_lecture"], vue)
+    s, vue = call("GET", v1 + "/appareils", bearer=lim)
+    inexistant = call("GET", "/v1/tickets/TKT-1999-9999/correctif/appareils", bearer=lim)
+    show("jeton d'une autre entite : 404 identique a un ticket inexistant", (s, vue) == inexistant and s == 404, (s, vue))
+
+    id_ass, ass = jeton(adm, "ZZCA_ASS", ["correctifs_lecture", "correctifs_ecriture"], assistant=True)
+    s, d = call("POST", "/delegations", {"token_id": id_ass}, cookie=adm)
+    assert s == 201, (s, d)
+    d = d["delegation"]
+    show("assistant : lit", call("GET", v1 + "/appareils", bearer=ass, delegation=d)[0] == 200)
+    avant = lignes(id2)
+    sorties = [call(m, p + suffixe, c, bearer=ass, delegation=d)[0] for m, p, c in ecritures for suffixe in ("", "?dry_run=true")]
+    show("assistant : aucune ecriture, meme simulee", sorties == [403] * 8 and lignes(id2) == avant, sorties)
+
+    print("== 4. Ticket de securite ==")
+    s, b = call("POST", f"/tickets/{id2}/securite/niveau", {"niveau_securite": "signale"}, cookie=adm)
+    assert s == 200, (s, b)
+    s, vue = call("GET", v1 + "/appareils", bearer=lec)
+    show("/v1 : lignes masquees, nombres gardes", s == 200 and vue["texte_masque"] is True and vue["appareils"] == []
+         and vue["total"] == 1 and "ZZCA-PC" not in str(vue), vue)
+    show("/v1 : ecritures refusees 403", all(call(m, p, c, bearer=les2)[0] == 403 for m, p, c in ecritures))
+
+    print("== 5. Ecritures simultanees ==")
+    id3, _ = ouvrir("concurrence")
+    url3 = f"/tickets/{id3}/correctif/appareils"
+    sorties = en_parallele(*[lambda: call("POST", url3, {"asset_ids": ids[:10], "libelle": "ZZCA Srv"}, cookie=adm)] * 4)
+    show("meme ajout en parallele : ni doublon ni 500", [s for s, _ in sorties] == [200] * 4 and len(lignes(id3)) == 11, sorties)
+    depl3 = {"date_deploiement": str(date.today()), "outil": "ZZCA", "corriges_attendus": 11}
+    sorties = en_parallele(*[lambda: call("POST", f"/tickets/{id3}/correctif/deploiement", depl3, cookie=adm)] * 2)
+    show("deux validations du meme nombre : une passe, l'autre 409", sorted(s for s, _ in sorties) == [200, 409], sorties)
+
+    print("== 6. Nature, cloture, materiel supprime, anonymisation ==")
+    call("PUT", f"/tickets/{id3}", {"nature_code": "autre"}, cookie=adm)
+    show("hors suivi : liste introuvable, lignes gardees", call("GET", url3, cookie=adm)[0] == 404 and len(lignes(id3)) == 11)
+    call("PUT", f"/tickets/{id3}", {"nature_code": "correctif_securite"}, cookie=adm)
+    show("retour : les appareils reapparaissent", call("GET", url3, cookie=adm)[1]["total"] == 11)
+    with Session(engine) as s:
+        s.delete(s.get(Asset, ids[9]))
+        s.commit()
+    s, vue = call("GET", url3, cookie=adm)
+    show("materiel supprime : ligne gardee et comptee", s == 200 and vue["total"] == 11
+         and sum(a["materiel"] is None and a["libelle"] is None for a in vue["appareils"]) == 1, vue)
+    with Session(engine) as s:
+        t = s.get(Ticket, id3)
+        t.statut = "ferme"
+        s.add(t)
+        s.commit()
+    show("ticket ferme : lecture seule", call("GET", url3, cookie=adm)[0] == 200
+         and call("POST", url3, {"libelle": "ZZCA tard"}, cookie=adm)[0] == 409)
+    with Session(engine) as s:
+        svc.anonymiser_ticket(s, s.get(Ticket, id3))
+        s.commit()
+        cor = s.get(TicketCorrectif, id3).model_dump()
+    show("anonymisation : lignes et outil effaces, nombres gardes", lignes(id3) == [] and cor["outil"] is None
+         and (cor["nb_appareils"], cor["nb_corriges"], cor["nb_corriges_a_temps"]) == (11, 11, 11), cor)
+    show("ticket anonymise -> 404", call("GET", url3, cookie=adm)[0] == 404)
+
+
+if __name__ == "__main__":
+    cleanup()
+    try:
+        main()
+    finally:
+        cleanup()
+    print("ECHECS: %d" % fails)
+    sys.exit(1 if fails else 0)
