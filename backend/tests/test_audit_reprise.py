@@ -488,6 +488,13 @@ def test_ancre_non_signee_sans_effet_sur_la_reprise(rompue, rang, avant_reprise)
     assert _purger(rompue)["purge_chaine_suspendue"] is False
 
 
+def test_rangs_negatifs_sans_effet_apres_la_reprise(rompue):
+    _modifier(rompue, AuditLog.id > 0, chaine_seq=AuditLog.chaine_seq - 10**9)
+    assert _reprendre(rompue, cle_changee=True).chaine_seq == 1
+    _ecrire(rompue, MAINTENANT, MAINTENANT)
+    assert _etat(rompue) == RECONNUE
+
+
 def test_rang_demesure_refuse(rompue):
     _modifier(rompue, AuditLog.id == 5, chaine_seq=2**63 - 1)
     avant = _nombre(rompue)

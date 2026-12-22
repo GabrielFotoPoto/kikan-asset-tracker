@@ -477,7 +477,7 @@ def ecrire_entree(
 def rang_max(session: Session) -> int:
     """Plus grand rang en place ou purge selon une ancre signee : une reprise ne reutilise pas un rang."""
     en_place = session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0
-    return max([int(en_place)] + [ancre.dernier_seq_purge for ancre in lire_ancres(session) if _ancre_conforme(ancre)])
+    return max([0, int(en_place)] + [ancre.dernier_seq_purge for ancre in lire_ancres(session) if _ancre_conforme(ancre)])
 
 
 def activer_chaine(session: Session) -> AuditLog:

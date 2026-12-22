@@ -64,7 +64,7 @@ def constater(session: Session, cle_changee: bool) -> dict:
     if rapport["motif_rupture"] in (None, audit_chaine.RUPTURE_RECONNUE):
         raise RefusReprise("Aucune rupture à reprendre : le journal est sain, ou sa rupture est déjà reconnue.")
     if rapport["motif_rupture"] == audit_chaine.LIGNE_ILLISIBLE:
-        raise RefusReprise("Une ligne du journal est illisible (date hors plage) : analyse manuelle requise avant une reprise.")
+        raise RefusReprise("Une ligne du journal ou une de ses ancres est illisible (date hors plage) : analyse manuelle requise avant une reprise.")
     if not cle_changee and audit_chaine.cle_semble_changee(session):
         raise RefusReprise("Les plus anciennes signatures ne sont pas vérifiables : la clé HMAC a sans doute changé. Remettez "
                            "l'ancienne clé et relancez le contrôle. Si elle est définitivement perdue, ajoutez --cle-changee.")
