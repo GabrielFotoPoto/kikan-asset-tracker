@@ -540,8 +540,12 @@ if (ROOT / "tests/run_all.sh").is_file():
                  r.returncode == 2 and log == "", f"rc={r.returncode} docker={log.split()[:4]}")
 
 _ci = ROOT / ".github/workflows/ci.yml"
-if _ci.is_file():
+try:
     import yaml as _yaml
+except ImportError:
+    _yaml = None  # la verification obligatoire 'Hygiene du depot' installe PyYAML : ces controles y tournent toujours
+    print("SKIP forme de ci.yml (PyYAML absent)")
+if _ci.is_file() and _yaml:
     _jobs = _yaml.safe_load(_ci.read_text(encoding="utf-8"))["jobs"]
     _commandes = lambda j: "\n".join(str(st.get("run", "")) for st in _jobs.get(j, {}).get("steps", []))
     _par_nom = {j.get("name"): (cle, j) for cle, j in _jobs.items()}
