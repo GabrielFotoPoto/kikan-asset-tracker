@@ -218,7 +218,7 @@ et refaites une sauvegarde : les suivantes seront utilisables.
 ## Vérifications
 
 - `docker compose --profile restore run --rm restore verify` (ou automatiquement en fin de restauration) contrôle la base (migrations,
-  comptages) et **relit chaque PDF scellé local pour comparer son empreinte** à celle enregistrée à la signature ; il signale les
+  comptages) et **relit chaque PDF scellé local (signatures et rapports de revue d'accès) pour comparer son empreinte** à celle enregistrée au scellement ; il signale les
   documents manquants ou altérés et le nombre de documents sur stockage externe (non couverts par cette sauvegarde).
 - La suite `tests/backup_check.py` rejoue tout le parcours dans des conteneurs jetables ; `backup/test_retention.py` teste la rétention.
 
