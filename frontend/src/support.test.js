@@ -28,7 +28,7 @@ import { LANGUE_DEFAUT, definirLangue, t, tn } from "./i18n.js";
 import { statut } from "./statuts.js";
 import {
   actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estFinal, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
-  corpsRechercheTickets, estCampagne, filtresSansResultatPossible, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
+  corpsRechercheTickets, estCampagne, expediteurInconnu, filtresSansResultatPossible, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
   texteEcheanceCorrectif, tonEcheanceCorrectif, SUSPICIONS_FILTRE, transitionsTicket, versSaisieLocale,
 } from "./support.js";
 
@@ -263,6 +263,12 @@ test("campagne : un ticket qui regroupe plusieurs mails, la precision de Securit
   assert.equal(texteCampagnesSecurite({}), null);
   assert.equal(texteCampagnesSecurite({ securite_campagnes: 1, securite_campagnes_mails: 37 }), "dont 1 campagne de 37 mails");
   assert.equal(texteCampagnesSecurite({ securite_campagnes: 2, securite_campagnes_mails: 52 }), "dont 2 campagnes (52 mails)");
+});
+
+test("expediteur inconnu : canal e-mail sans demandeur seulement", () => {
+  assert.equal(expediteurInconnu({ canal: "email", user_id: null }), true);
+  assert.equal(expediteurInconnu({ canal: "email", user_id: 3 }), false);
+  assert.equal(expediteurInconnu({ canal: "it", user_id: null }), false);
 });
 
 test("correctif : echeance en jours restants, aujourd'hui, depassee et delai applique", () => {
