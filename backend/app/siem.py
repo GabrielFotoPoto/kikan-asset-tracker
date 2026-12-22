@@ -1,6 +1,6 @@
 # Kikan - suivi des actifs et remise de materiel signee
 # Copyright (C) 2026 Gabriel Chollet
-# Developpe avec l'assistance d'une IA (Gemini, Google).
+# Developpe avec l'assistance d'une IA (Gemini, Google ; Claude, Anthropic).
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -28,10 +28,18 @@ mot de passe ou jeton.
 
 Resilience : la base audit_log est la source de verite. Un fil dedie lit les rangs
 superieurs au curseur persistant (settings) par lots, les envoie dans l'ordre et
-n'avance le curseur qu'apres un envoi reussi (au moins une fois, doublons bornes a un
-lot apres une panne). Une panne ou une lenteur du SIEM ne bloque ni ne fait echouer
-l'ecriture du journal ni les requetes HTTP. UDP ne garantit pas la livraison.
+n'avance le curseur qu'apres un envoi reussi (au moins une fois). En TLS, un lot passe
+par une seule connexion, close en ordre, et le curseur n'avance qu'une fois que le
+collecteur a lu jusqu'au bout : une coupure renvoie tout le lot (doublons bornes a
+LOT_MAX, a dedoublonner par seq), en lots plus petits jusqu'au rattrapage. En UDP et
+TCP, le curseur avance toutes les PERSISTANCE_TRAMES trames. Une panne ou une
+lenteur du SIEM ne bloque ni ne fait echouer l'ecriture du journal ni les requetes
+HTTP. UDP ne garantit pas la livraison.
+
+Sans evenement a envoyer, une trame "signal-vie" sans donnee personnelle part tous les
+KIKAN_SIEM_SIGNAL_VIE_SEC (0 = desactive) pour que le SIEM detecte un silence anormal.
 """
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 import logging
@@ -109,6 +117,7 @@ class ConfigSiem:
     nom_serveur: str = ""
     fenetre_alerte_ms: int = 50
     seuil_alerte_retard_sec: int = 900
+    signal_vie_sec: int = 300
     categorie_erreur: str | None = None
     contexte_tls: ssl.SSLContext | None = field(default=None, repr=False, compare=False)
 
@@ -248,6 +257,7 @@ def charger_config() -> ConfigSiem:
     nom_serveur = (os.environ.get("KIKAN_SIEM_NOM_SERVEUR") or "").strip()
     fenetre_alerte_ms = entier_borne_env("KIKAN_SIEM_FENETRE_ALERTE_MS", 50, 10, 1000)
     seuil_alerte_retard_sec = entier_borne_env("KIKAN_SIEM_ALERTE_RETARD_SEC", 900, 0, 86400)
+    signal_vie_sec = entier_borne_env("KIKAN_SIEM_SIGNAL_VIE_SEC", 300, 0, 86400)
     app_name = _nettoyer_printusascii(os.environ.get("KIKAN_SIEM_APP_NAME"), 48, "kikan")
     hote_local = (os.environ.get("KIKAN_SIEM_HOSTNAME") or "").strip() or socket.gethostname()
     hostname = _nettoyer_printusascii(hote_local, 255, "-")
@@ -289,6 +299,7 @@ def charger_config() -> ConfigSiem:
         nom_serveur=nom_serveur,
         fenetre_alerte_ms=fenetre_alerte_ms,
         seuil_alerte_retard_sec=seuil_alerte_retard_sec,
+        signal_vie_sec=signal_vie_sec,
     )
     if actif and proto == "tls":
         try:
@@ -397,9 +408,6 @@ def formater_rfc5424(entree: EntreeSiem, cfg: ConfigSiem) -> bytes:
     """Formate une entree d'audit minimisee en trame syslog RFC 5424 UTF-8 (jamais de champ `detail`)."""
     alerte = (entree.status is not None and entree.status >= 400) or entree.action in ACTIONS_ALERTE
     severite = SEVERITE_AVERTISSEMENT if alerte else SEVERITE_INFO
-    pri = FACILITE_AUTHPRIV * 8 + severite
-    ts_utc = entree.ts.replace(tzinfo=None).isoformat(timespec="microseconds") + "Z"
-    procid = str(os.getpid())
     msgid = _nettoyer_printusascii(entree.action, 32, "-")
 
     params: list[tuple[str, str]] = []
@@ -430,8 +438,28 @@ def formater_rfc5424(entree: EntreeSiem, cfg: ConfigSiem) -> bytes:
         msg_parts.append(f"seq={entree.chaine_seq}")
     msg = _nettoyer_msg(" ".join(msg_parts))
 
-    trame = f"<{pri}>1 {ts_utc} {cfg.hostname} {cfg.app_name} {procid} {msgid} {sd} {msg}"
+    return _trame_rfc5424(cfg, severite, entree.ts, msgid, sd, msg)
+
+
+def _trame_rfc5424(cfg: ConfigSiem, severite: int, ts: datetime, msgid: str, sd: str, msg: str) -> bytes:
+    pri = FACILITE_AUTHPRIV * 8 + severite
+    ts_utc = ts.replace(tzinfo=None).isoformat(timespec="microseconds") + "Z"
+    trame = f"<{pri}>1 {ts_utc} {cfg.hostname} {cfg.app_name} {os.getpid()} {msgid} {sd} {msg}"
     return trame.encode("utf-8")
+
+
+def formater_signal_vie(cfg: ConfigSiem, curseur: int) -> bytes:
+    """Trame de battement de coeur : intervalle annonce et curseur seulement, aucune donnee personnelle.
+
+    Le MSGID porte un trait d'union pour ne pas se confondre avec une action d'audit ; le parametre
+    s'appelle `curseur` et non `seq` pour ne pas perturber le dedoublonnage cote SIEM.
+    """
+    sd = f'[{SD_ID} intervalle="{cfg.signal_vie_sec}" curseur="{curseur}"]'
+    return _trame_rfc5424(cfg, SEVERITE_INFO, datetime.now(timezone.utc), "signal-vie", sd, "signal de vie")
+
+
+def _comptage_octets(trame: bytes) -> bytes:
+    return f"{len(trame)} ".encode("ascii") + trame
 
 
 def envoyer_trame(trame: bytes, cfg: ConfigSiem) -> None:
@@ -439,30 +467,66 @@ def envoyer_trame(trame: bytes, cfg: ConfigSiem) -> None:
 
     - UDP : RFC 5426 (un datagramme par message)
     - TCP : RFC 6587 (comptage d'octets : "<longueur> <trame>")
-    - TLS : RFC 5425 (TLS avec verification certificat + nom d'hote SNI + comptage d'octets)
+    - TLS : RFC 5425 (voir envoyer_lot_tls)
     """
+    if cfg.protocole == "tls":
+        envoyer_lot_tls([trame], cfg)
+        return
     if cfg.protocole == "udp":
         cibles = netguard.resoudre_cible(cfg.hote, cfg.port, socktype=socket.SOCK_DGRAM)
         netguard.envoyer_udp_epingle(cibles, trame, timeout=cfg.timeout_sec)
         return
 
-    charge = f"{len(trame)} ".encode("ascii") + trame
     cibles = netguard.resoudre_cible(cfg.hote, cfg.port, socktype=socket.SOCK_STREAM)
     sock = netguard.connecter_epingle(cibles, timeout=cfg.timeout_sec)
     try:
-        if cfg.protocole == "tls":
-            ctx = cfg.contexte_tls if cfg.contexte_tls is not None else _construire_contexte_tls(cfg)
-            tls_sock = ctx.wrap_socket(sock, server_hostname=cfg.nom_serveur or cfg.hote)
-            try:
-                tls_sock.settimeout(cfg.timeout_sec)
-                tls_sock.sendall(charge)
-                _lire_alerte_bornee(tls_sock, cfg.fenetre_alerte_ms / 1000.0)
-            finally:
-                tls_sock.close()
-        else:
-            sock.sendall(charge)
+        sock.sendall(_comptage_octets(trame))
     finally:
         sock.close()
+
+
+def envoyer_lot_tls(trames: Iterable[bytes], cfg: ConfigSiem) -> None:
+    """RFC 5425 : une seule connexion TLS (certificat et nom d'hote verifies) pour toutes les trames.
+
+    Ne rend la main que si le collecteur a lu jusqu'a la fin du flux : l'appelant ne doit rien
+    tenir pour envoye quand une exception remonte, meme pour les premieres trames.
+    """
+    cibles = netguard.resoudre_cible(cfg.hote, cfg.port, socktype=socket.SOCK_STREAM)
+    sock = netguard.connecter_epingle(cibles, timeout=cfg.timeout_sec)
+    try:
+        ctx = cfg.contexte_tls if cfg.contexte_tls is not None else _construire_contexte_tls(cfg)
+        tls_sock = ctx.wrap_socket(sock, server_hostname=cfg.nom_serveur or cfg.hote)
+        try:
+            fenetre_sec = cfg.fenetre_alerte_ms / 1000.0
+            # Refus du certificat client (TLS 1.3) lu avant toute trame : des donnees non lues par le
+            # serveur provoqueraient un RST qui ecrase l'alerte, et rien ne part vers un serveur qui refuse.
+            _lire_alerte_bornee(tls_sock, fenetre_sec)
+            for trame in trames:
+                tls_sock.settimeout(cfg.timeout_sec)
+                tls_sock.sendall(_comptage_octets(trame))
+            _lire_alerte_bornee(tls_sock, fenetre_sec)
+            _fermer_en_ordre(tls_sock, cfg.timeout_sec)
+        finally:
+            tls_sock.close()
+    finally:
+        sock.close()
+
+
+def _fermer_en_ordre(tls_sock: ssl.SSLSocket, delai_sec: float) -> None:
+    """RFC 5425 section 4.4 : close_notify, puis attente de la fin cote collecteur.
+
+    Un collecteur qui n'a pas lu tout le flux coupe en RST ou ne repond pas : echec. Une fin TCP
+    sans close_notify est admise, le flux ayant alors ete lu jusqu'au bout.
+    """
+    tls_sock.settimeout(delai_sec)
+    try:
+        tls_sock.unwrap()
+    except ssl.SSLEOFError:
+        return
+    except ssl.SSLError:
+        raise
+    except OSError as exc:
+        raise _FermeturePrematuree() from exc
 
 
 def _lire_alerte_bornee(tls_sock: ssl.SSLSocket, fenetre_sec: float) -> None:
@@ -511,6 +575,9 @@ class ExpediteurSiem:
         self._categorie_erreur: str | None = self._cfg.categorie_erreur
         self._depuis = time.time()
         self._dernier_log_retard = 0.0
+        self._derniere_emission = time.monotonic()
+        self._taille_lot = LOT_MAX
+        self._lot_entame = False
         if self._cfg.actif and self._cfg.protocole == "tls" and self._cfg.contexte_tls is None:
             try:
                 self._cfg = replace(self._cfg, contexte_tls=_construire_contexte_tls(self._cfg))
@@ -754,20 +821,51 @@ class ExpediteurSiem:
                 with self._lock:
                     self._envoyes += nb_envoyes
 
+    def _preparer_envoi(self) -> None:
+        """Avant chaque trame : arret demande, bail a renouveler, plafond de debit."""
+        if self._arret.is_set():
+            raise _Interrompu()
+        if time.time() - self._dernier_renouvellement >= VERROU_RENOUVELLE_SEC:
+            if not self._renouveler_verrou():
+                raise _VerrouPerdu()
+        self._respecter_debit()
+
+    def _noter_envoi(self) -> None:
+        with self._lock:
+            self._dernier_envoi_reussi = time.time()
+            self._derniere_emission = time.monotonic()
+
+    def _trames_du_lot(self, entrees: list[EntreeSiem]):
+        self._lot_entame = False
+        for entree in entrees:
+            self._preparer_envoi()
+            self._lot_entame = True
+            yield formater_rfc5424(entree, self._cfg)
+
+    def _envoyer_lot_en_une_connexion(self, entrees: list[EntreeSiem]) -> None:
+        try:
+            envoyer_lot_tls(self._trames_du_lot(entrees), self._cfg)
+        except (OSError, _FermeturePrematuree):
+            # Un collecteur qui coupe avant la fin (quota par connexion) bloquerait l'export pour
+            # toujours : les lots suivants sont reduits de moitie jusqu'au rattrapage. Lot non
+            # entame (injoignable, certificat refuse) : la taille ne change pas.
+            if self._lot_entame:
+                self._taille_lot = max(1, len(entrees) // 2)
+            raise
+
     def _envoyer_lot(self, curseur: int, entrees: list[EntreeSiem]) -> None:
+        if self._cfg.protocole == "tls":
+            self._envoyer_lot_en_une_connexion(entrees)
+            self._noter_envoi()
+            self._avancer_curseur(curseur, int(entrees[-1].chaine_seq), len(entrees))
+            return
         dernier_envoi = curseur
         nb_depuis = 0
         dernier_persist = time.monotonic()
         for entree in entrees:
-            if self._arret.is_set():
-                raise _Interrompu()
-            if time.time() - self._dernier_renouvellement >= VERROU_RENOUVELLE_SEC:
-                if not self._renouveler_verrou():
-                    raise _VerrouPerdu()
-            self._respecter_debit()
+            self._preparer_envoi()
             envoyer_trame(formater_rfc5424(entree, self._cfg), self._cfg)
-            with self._lock:
-                self._dernier_envoi_reussi = time.time()
+            self._noter_envoi()
             dernier_envoi = int(entree.chaine_seq)
             nb_depuis += 1
             if nb_depuis >= PERSISTANCE_TRAMES or (time.monotonic() - dernier_persist) >= PERSISTANCE_SEC:
@@ -778,11 +876,22 @@ class ExpediteurSiem:
         if nb_depuis > 0:
             self._avancer_curseur(curseur, dernier_envoi, nb_depuis)
 
+    def _signaler_vie(self, curseur: int) -> None:
+        """Signal de vie cote SIEM : ne compte ni comme evenement envoye ni comme dernier envoi reussi."""
+        intervalle = self._cfg.signal_vie_sec
+        if intervalle <= 0 or time.monotonic() - self._derniere_emission < intervalle:
+            return
+        self._derniere_emission = time.monotonic()
+        try:
+            envoyer_trame(formater_signal_vie(self._cfg, curseur), self._cfg)
+        except Exception as exc:  # noqa: BLE001 (compte sans attente de reprise : les evenements ne patientent pas)
+            self._noter_echec(exc)
+
     def _cycle(self) -> str:
         if time.time() - self._dernier_renouvellement >= VERROU_RENOUVELLE_SEC:
             if not self._renouveler_verrou():
                 raise _VerrouPerdu()
-        etat, curseur, donnees = self._lire_lot(LOT_MAX)
+        etat, curseur, donnees = self._lire_lot(self._taille_lot)
         if etat == "absent":
             _initialiser_curseur()
             self._curseur_pret = True
@@ -790,6 +899,8 @@ class ExpediteurSiem:
         if etat in ("vide", "lot"):
             self._trou = None
         if etat == "vide":
+            self._taille_lot = LOT_MAX
+            self._signaler_vie(curseur)
             return "vide"
         if etat == "trou":
             premier, purge_connue = donnees
@@ -816,6 +927,22 @@ class ExpediteurSiem:
             return "trou_attente"
         self._envoyer_lot(curseur, donnees)
         return "envoye"
+
+    def _noter_echec(self, exc: BaseException) -> None:
+        maintenant = time.monotonic()
+        categorie = classer_erreur(exc, self._cfg)
+        with self._lock:
+            self._echecs += 1
+            self._categorie_erreur = categorie
+            total = self._echecs
+            signaler = (maintenant - self._dernier_log_echec) >= _INTERVALLE_LOG_SEC
+            if signaler:
+                self._dernier_log_echec = maintenant
+        if signaler:
+            log.warning(
+                "Export SIEM : echec d'envoi ou de curseur (%s, categorie=%s, protocole=%s, echecs=%d)",
+                type(exc).__name__, categorie, self._cfg.protocole, total,
+            )
 
     def _boucle(self) -> None:
         while not self._arret.is_set():
@@ -848,20 +975,7 @@ class ExpediteurSiem:
                 log.warning("Export SIEM : verrou d'exportateur perdu, reprise en attente")
                 self._arret.wait(ATTENTE_SEC)
             except Exception as exc:  # noqa: BLE001 (une panne SIEM ne doit jamais arreter le fil)
-                maintenant = time.monotonic()
-                categorie = classer_erreur(exc, self._cfg)
-                with self._lock:
-                    self._echecs += 1
-                    self._categorie_erreur = categorie
-                    total = self._echecs
-                    signaler = (maintenant - self._dernier_log_echec) >= _INTERVALLE_LOG_SEC
-                    if signaler:
-                        self._dernier_log_echec = maintenant
-                if signaler:
-                    log.warning(
-                        "Export SIEM : echec d'envoi ou de curseur (%s, categorie=%s, protocole=%s, echecs=%d)",
-                        type(exc).__name__, categorie, self._cfg.protocole, total,
-                    )
+                self._noter_echec(exc)
                 self._backoff = min(BACKOFF_MAX_SEC, self._backoff * 2 if self._backoff > 0 else BACKOFF_MIN_SEC)
                 self._arret.wait(self._backoff)
 
