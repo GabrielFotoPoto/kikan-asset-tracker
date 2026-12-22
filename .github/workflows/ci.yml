@@ -166,6 +166,7 @@ jobs:
         run: |
           node --test tests/n8n_analyse_mail_check.js
           node --test tests/n8n_ia_mail_check.js
+          node --test tests/n8n_webhooks_check.js
 
   unitaires:
     name: Tests unitaires du backend (pytest)
