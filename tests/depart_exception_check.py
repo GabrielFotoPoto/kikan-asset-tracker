@@ -35,6 +35,7 @@ from datetime import timedelta
 
 sys.path.insert(0, "/app")
 from PIL import Image, ImageDraw  # noqa: E402
+from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
@@ -485,6 +486,10 @@ show(
 )
 
 # 2. Test Alembic de retour arriere (downgrade refuse si donnees non_restitue existantes)
+with Session(engine) as session:
+    nat_cor_avant = session.execute(text(
+        "SELECT actif, suivi_correctif FROM ticket_natures WHERE code = 'correctif_securite'"
+    )).first()
 cfg = Config("/app/alembic.ini")
 downgrade_refused = False
 try:
@@ -511,6 +516,14 @@ try:
 except Exception as e:
     migration_cycle_ok = False
     print("Erreur cycle migration:", e)
+finally:
+    command.upgrade(cfg, "head")
+    if nat_cor_avant is not None:
+        with Session(engine) as session:
+            session.execute(text(
+                "UPDATE ticket_natures SET actif = :a, suivi_correctif = :sc WHERE code = 'correctif_securite'"
+            ), {"a": bool(nat_cor_avant[0]), "sc": bool(nat_cor_avant[1])})
+            session.commit()
 
 show("C1bis-8c - cycle de migration descente puis remontee reussi sans donnees", migration_cycle_ok)
 

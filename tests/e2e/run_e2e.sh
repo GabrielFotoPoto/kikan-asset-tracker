@@ -12,6 +12,7 @@
 #   tests/e2e/run_e2e.sh --captures      # jeu de demonstration fictif + captures d'ecran dans tests/e2e/sortie/captures (a relire)
 #   tests/e2e/run_e2e.sh --accessibilite # jeu de demonstration fictif + audit axe-core (WCAG 2.2 A/AA, clair et sombre),
 #                                        #   rapport dans tests/e2e/sortie/accessibilite (resume.md, rapport.json)
+#   tests/e2e/run_e2e.sh --accessibilite --partie=1|2   # la moitie des ecrans (CI : les deux parties en parallele)
 #   tests/e2e/run_e2e.sh --garder       # ne detruit pas la pile a la fin (inspection : https://localhost:3543)
 #   tests/e2e/run_e2e.sh -- --grep jetons    # arguments passes tels quels a "playwright test"
 #
@@ -28,17 +29,26 @@ PW_IMAGE="mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b739
 PFX="${KIKAN_E2E_PREFIX:-kike2e}"
 MODE=parcours
 GARDER=0
+PARTIE=""
 PW_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --captures) MODE=captures ;;
     --accessibilite) MODE=accessibilite ;;
     --garder) GARDER=1 ;;
+    --partie=1|--partie=2)
+      [ -z "$PARTIE" ] || { echo "--partie ne se donne qu'une fois" >&2; exit 2; }
+      PARTIE="${1#--partie=}" ;;
     --) shift; PW_ARGS=("$@"); break ;;
     *) echo "Option inconnue : $1 (voir l'en-tete de tests/e2e/run_e2e.sh)" >&2; exit 2 ;;
   esac
   shift
 done
+if [ -n "$PARTIE" ] && [ "$MODE" != accessibilite ]; then
+  echo "--partie ne s'emploie qu'avec --accessibilite" >&2; exit 2
+fi
+# Toujours defini ici : une valeur restee dans le terminal ne doit pas reduire l'audit sans qu'on le demande.
+export KIKAN_A11Y_PARTIE="$PARTIE"
 
 export COMPOSE_PROJECT_NAME="$PFX" KIKAN_PREFIX="$PFX"
 ENVF="tests/e2e/.env.e2e.tmp"
@@ -103,10 +113,13 @@ attendre() {  # attendre <description> <commande...>
 
 echo "== Pile de test $PFX (repart de zero) =="
 dc down -v --remove-orphans >/dev/null 2>&1 || true
-dc build api >/dev/null 2>&1 || { echo "Construction de l'image API impossible" >&2; exit 1; }
+# Image Playwright telechargee pendant la construction ; en cas d'echec, "docker run" la retelechargera et dira pourquoi.
+docker pull -q "$PW_IMAGE" >/dev/null 2>&1 &
+TELECHARGEMENT=$!
+dc build api converter web >/dev/null 2>&1 || { echo "Construction des images impossible" >&2; exit 1; }
 API_IMG=$(dc config --images | grep -E -- '-api$' | head -n 1)
 bash tests/generer_secrets_test.sh "$SECRETS_TEST" "$API_IMG" || { echo "Generation des secrets de test impossible" >&2; exit 1; }
-dc up -d --build db converter api web >/dev/null 2>&1 || { echo "Demarrage de la pile impossible" >&2; dc logs --tail 40 2>&1; exit 1; }
+dc up -d db converter api web >/dev/null 2>&1 || { echo "Demarrage de la pile impossible" >&2; dc logs --tail 40 2>&1; exit 1; }
 attendre "L'API" docker exec "$PFX-api" python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)" \
   || { dc logs --tail 60 api; exit 1; }
 # Interface vue depuis le reseau de la pile, comme le navigateur de test (certificat auto-signe : verification desactivee ici seulement).
@@ -124,12 +137,13 @@ fi
 
 echo "== Playwright ($PROJET) =="
 mkdir -p "$SORTIE"
+wait "$TELECHARGEMENT" || true
 # Le rapport d'accessibilite ne reprend que les resultats de ce passage.
 [ "$MODE" = accessibilite ] && rm -rf "$SORTIE/accessibilite"
 # Sources montees en lecture seule puis copiees dans le conteneur : node_modules et resultats ne polluent pas le depot.
 docker run --rm --network "${PFX}_default" --shm-size=1g \
   -e KIKAN_E2E_BASE_URL=https://web -e KIKAN_E2E_USER=admin -e KIKAN_E2E_PASSWORD -e KIKAN_E2E_SORTIE=/sortie -e CI \
-  -e KIKAN_A11Y_BLOQUANT -e KIKAN_A11Y_CAPTURES -e LANGUAGE=fr -e NPM_CONFIG_UPDATE_NOTIFIER=false \
+  -e KIKAN_A11Y_BLOQUANT -e KIKAN_A11Y_CAPTURES -e KIKAN_A11Y_PARTIE -e LANGUAGE=fr -e NPM_CONFIG_UPDATE_NOTIFIER=false \
   -v "$HOTE/tests/e2e:/src:ro" -v "$HOTE/$SORTIE:/sortie" \
   "$PW_IMAGE" bash -c '
     set -e

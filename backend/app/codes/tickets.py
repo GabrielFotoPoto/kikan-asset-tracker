@@ -41,6 +41,7 @@ CODES: dict[str, str] = {
     "Le compte assigné doit être un compte informatique actif": "ticket_assigne_informatique_requis",
     "Nature de ticket inconnue ou inactive": "ticket_nature_inconnue_ou_inactive",
     "Nature introuvable": "ticket_nature_introuvable",
+    "Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif": "ticket_nature_cumul_interdit",
     "Niveau de sécurité invalide": "ticket_securite_niveau_invalide",
     "Notes internes réservées à l'informatique": "ticket_notes_internes_informatique",
     "Remise introuvable": "remise_introuvable",
@@ -64,6 +65,19 @@ CODES: dict[str, str] = {
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^[a-z_]+ obligatoire$"), "champ_obligatoire"),
     (re.compile(r"^[a-z_]+ trop long \(max \d+ caractères\)$"), "champ_trop_long"),
+    (re.compile(r"^[a-z_]+ doit être un entier$"), "champ_entier_requis"),
+    (
+        re.compile(r"^Délai court de correctif hors bornes \(\d+ à \d+ jours\)$"),
+        "ticket_correctif_delai_court_hors_bornes",
+    ),
+    (
+        re.compile(r"^Délai long de correctif hors bornes \(du délai court \d+ à \d+ jours\)$"),
+        "ticket_correctif_delai_long_hors_bornes",
+    ),
+    (
+        re.compile(r"^Marge d'alerte hors bornes \(0 à \d+ jours, strictement inférieure au délai court\)$"),
+        "ticket_correctif_alerte_hors_bornes",
+    ),
     (
         re.compile(
             r"^Fenêtre de regroupement de campagne hors bornes \(0 pour désactiver, ou \d+ à \d+ h\)$"
