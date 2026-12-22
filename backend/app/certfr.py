@@ -40,6 +40,7 @@ Garanties de securite et de sobriete :
   d'erreur type, sans corps de reponse ni detail interne.
 """
 import asyncio
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -416,13 +417,16 @@ def _est_content_type_json(valeur: str | None) -> bool:
     return media == "application/json" or (media.startswith("application/") and media.endswith("+json"))
 
 
-async def _telecharger_json(
+async def telecharger_octets(
     url: str,
     *,
+    accept: str,
+    est_type_valide: Callable[[str | None], bool],
+    erreur_type: type[ErreurCertFr] = TypeReponseCertFrError,
     timeout_sec: float = TIMEOUT_SEC,
     max_octets: int = REPONSE_MAX_OCTETS,
-) -> dict:
-    """Telecharge et decode un objet JSON avec garde netguard, TLS verifie, sans redirection ni proxy."""
+) -> bytes:
+    """Telecharge un corps borne avec garde netguard, TLS verifie, sans redirection ni proxy."""
     hote = urllib.parse.urlsplit(url).hostname or ""
     try:
         async with asyncio.timeout(timeout_sec):
@@ -438,7 +442,7 @@ async def _telecharger_json(
                 use_dns_cache=False,
                 force_close=True,
             )
-            headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+            headers = {"User-Agent": USER_AGENT, "Accept": accept}
             async with (
                 aiohttp.ClientSession(connector=connecteur, trust_env=False) as session,
                 session.get(
@@ -454,8 +458,8 @@ async def _telecharger_json(
                     raise AvisIntrouvableCertFrError()
                 if reponse.status != 200:
                     raise ErreurHttpCertFrError()
-                if not _est_content_type_json(reponse.headers.get("Content-Type")):
-                    raise TypeReponseCertFrError()
+                if not est_type_valide(reponse.headers.get("Content-Type")):
+                    raise erreur_type()
                 if (annonce := reponse.content_length) is not None and annonce > max_octets:
                     raise ReponseTropVolumineuseCertFrError()
 
@@ -464,6 +468,7 @@ async def _telecharger_json(
                     donnees += morceau
                     if len(donnees) > max_octets:
                         raise ReponseTropVolumineuseCertFrError()
+                return bytes(donnees)
     except ErreurCertFr:
         raise
     except TimeoutError:
@@ -473,6 +478,22 @@ async def _telecharger_json(
             raise AdresseRefuseeCertFrError() from None
         raise CertFrInjoignableError() from None
 
+
+async def _telecharger_json(
+    url: str,
+    *,
+    timeout_sec: float = TIMEOUT_SEC,
+    max_octets: int = REPONSE_MAX_OCTETS,
+) -> dict:
+    """Telecharge et decode un objet JSON avec garde netguard, TLS verifie, sans redirection ni proxy."""
+    donnees = await telecharger_octets(
+        url,
+        accept="application/json",
+        est_type_valide=_est_content_type_json,
+        erreur_type=TypeReponseCertFrError,
+        timeout_sec=timeout_sec,
+        max_octets=max_octets,
+    )
     try:
         brut = json.loads(donnees.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
