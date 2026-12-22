@@ -1,0 +1,9 @@
+# Surcharge de TEST seulement (tests/run_all.sh, tests/e2e/run_e2e.sh, CI) : les hotes du CERT-FR pointent vers la boucle
+# locale du conteneur. Aucun test ne peut ainsi l'appeler, y compris par "Tester" : Kikan refuse l'adresse avant tout envoi.
+# Meme liste dans tests/multi-instances.override.yml (api2).
+services:
+  api:
+    extra_hosts:
+      - "cert.cyber.gouv.fr:127.0.0.1"
+      - "www.cert.ssi.gouv.fr:127.0.0.1"
+      - "www.cert.cyber.gouv.fr:127.0.0.1"

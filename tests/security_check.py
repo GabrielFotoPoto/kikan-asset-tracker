@@ -29,6 +29,7 @@ import datetime
 import json
 import os
 import secrets
+import socket
 import sys
 import urllib.error
 import urllib.parse
@@ -167,6 +168,16 @@ for hote in ("127.0.0.1", "localhost", "https://cert.cyber.gouv.fr", "cert.cyber
     show(f"adresse du CERT-FR refusee : {hote} -> 422", s == 422, f"HTTP {s}")
 s, _, _ = call("POST", "/correctifs/apercu", {"reference": "https://evil.exemple.test/avis/CERTFR-2026-AVI-0001/"}, adm)
 show("lien d'un autre hote -> 422, aucun appel", s == 422, f"HTTP {s}")
+try:
+    _certfr_adresses = sorted({info[4][0] for info in socket.getaddrinfo("cert.cyber.gouv.fr", 443)})
+except OSError as _exc:
+    _certfr_adresses = [str(_exc)]
+_certfr_hors_ligne = _certfr_adresses == ["127.0.0.1"]
+show("pile de test : le CERT-FR pointe vers la boucle locale", _certfr_hors_ligne, str(_certfr_adresses))
+if _certfr_hors_ligne:  # sinon l'essai appellerait vraiment le CERT-FR
+    s, b, _ = call("POST", "/correctifs/certfr/tester", {"hote": "cert.cyber.gouv.fr"}, adm)
+    show("pile de test : essai de l'adresse par defaut refuse sans appel",
+         s == 422 and json.loads(b).get("code") == "certfr_essai_adresse_refusee", f"HTTP {s} {b[:120]}")
 
 print("== 3. Contournement des roles ==")
 for name, tok in (("lecture", lect), ("rh", rh)):
