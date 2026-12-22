@@ -27,7 +27,7 @@ fichiers (suppression PJ, mise en quarantaine) ne s'executent qu'apres le commit
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from . import arrivees, suppressions_regles as regles, tickets as tickets_svc
+from . import arrivees, ordre_verrous, suppressions_regles as regles, tickets as tickets_svc
 from .confirmation_regles import empreinte_etat
 from .lectures_regles import TICKET_SENSIBLE
 from .models import Asset, AssetStatus, AssignmentAsset, Attachment, Entite, Ticket, User
@@ -241,6 +241,7 @@ def _executer_lot_salaries(session: Session, contenu: dict, scope, etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
     supprimes_ids = [u.id for u in supprimables]
     nb_tkt = 0
+    ordre_verrous.verrouiller_tickets_salaries(session, supprimes_ids)
     for obj in supprimables:
         nb_tkt += users_ui.supprimer_salarie_dans_transaction(session, obj)
     return {

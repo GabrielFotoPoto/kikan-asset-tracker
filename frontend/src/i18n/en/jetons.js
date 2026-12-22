@@ -69,7 +69,7 @@ export default {
   "jetons.droit.documents_lecture.court": "Read signed documents",
   "jetons.droit.vm_lecture.libelle": "Read virtual machines (tool token, global scope)",
   "jetons.droit.vm_lecture.court": "Read virtual machines",
-  "jetons.droit.vm_ecriture.libelle": "Write the note of virtual machines (tool token, global scope)",
+  "jetons.droit.vm_ecriture.libelle": "Write virtual machine notes and import machines, with the read right (tool token, global scope)",
   "jetons.droit.vm_ecriture.court": "Annotate virtual machines",
   "jetons.droit.chartes_lecture.libelle": "Read IT policies within scope and download normalised PDF (source file reserved for an IT assistant; audited read)",
   "jetons.droit.chartes_lecture.court": "Read policies",

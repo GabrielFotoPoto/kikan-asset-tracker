@@ -25,6 +25,8 @@ le bas, jamais en sens inverse :
      (connecteurs, exploitation, revues et RGPD, parametrage, lots d'integration) ont leur propre cle et ne se croisent pas ;
      le regroupement de campagne (campagnes.py) prend `pg_advisory_xact_lock(4_100_851, hashtext(empreinte))`, forme a deux entiers
      distincte de la forme a un seul : un verrou par campagne, pris avant la ligne du ticket parent (rang 7) ;
+     l'import de machines virtuelles (vm_import.py) prend `pg_advisory_xact_lock(4_100_871)`, puis la ligne de la source
+     (rang 7) avant celles de ses machines, comme la suppression d'une source ;
   2. ligne ApiToken (revocation d'un jeton, ouverture d'une delegation) ;
   3. lignes User (le salarie vise : depart, cloture, remise, suppression), par identifiant croissant ;
      au meme rang, les places d'un expediteur inconnu (lignes echeance_notification, anti_flood.py), par rang croissant ;
@@ -41,7 +43,7 @@ le bas, jamais en sens inverse :
      transaction courte, jamais pendant l'envoi reseau, et avance `siem_derniere_seq` par UPDATE CAS sans verrou tenu ;
   8. verrou consultatif du journal d'audit chaine (`pg_advisory_xact_lock(4_100_841)`, `audit_chaine.VERROU_CHAINE`) : feuille
      stricte en fin de transaction (apres `session.flush()` des ecritures metier), utilise par le point d'ecriture unique
-     `audit_chaine.ecrire_entree` et par `purge.purger_audit` (apres la suppression des lignes, pour ne pas bloquer le journal). Aucun verrou de rang 1 a 7 n'est jamais pris apres lui, et aucun
+     `audit_chaine.ecrire_entree` et par `purge.purger_audit` (apres la suppression des lignes, pour ne pas bloquer le journal) et `audit_reprise`. Aucun verrou de rang 1 a 7 n'est jamais pris apres lui, et aucun
      appel `audit()` sur `engine_annexe` n'a lieu avant le `commit` d'une transaction qui le tient.
 
 Les verrous de rang 1 a 4 sont pris AVANT la ligne Confirmation (confirmations.valider) pour tout genre dont l'action peut
@@ -56,10 +58,14 @@ ligne Confirmation est la premiere et la seule verrouillee.
 
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Les etapes de lecture sans verrou (appartenance,
 perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
+La purge de plusieurs salaries (suppression en lot, purge RGPD, annulation d'un import) prend tous leurs tickets en une fois, par
+identifiant (verrouiller_tickets_salaries), comme les traitements de tickets ; salarie par salarie, les deux ordres se croisent.
+
 Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
-tests/multi_instances_check.py, tests/verrous_departs_check.py et tests/audit_chaine_check.py (concurrence reelle).
+tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py et
+tests/audit_chaine_check.py (concurrence reelle).
 Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session
-`pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge a la fois) ; le verrou
+`pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge ou reprise a la fois) ; le verrou
 de chaine `4_100_841` reste pris par lot court, dans l'ordre de l'ecrivain. La veille CERT-FR prend de meme
 `pg_try_advisory_lock(4_100_861)` (une seule instance lit les flux) ; ecarter et retablir verrouillent les lignes
 CertfrAvisPropose par identifiant croissant (rang 7).
@@ -70,7 +76,15 @@ from collections.abc import Iterable
 
 from sqlmodel import Session, select
 
-from .models import Account, User
+from .models import Account, Ticket, User
+
+
+def verrouiller_tickets_salaries(session: Session, salaries_ids: Iterable[int]) -> None:
+    """Rang 7, avant de purger plusieurs salaries : tous leurs tickets en une requete ORDER BY id, comme les autres traitements de
+    plusieurs tickets. Pris salarie par salarie, leurs identifiants se croisent. Les salaries doivent deja etre verrouilles (rang 3) :
+    aucun ticket ne peut alors leur etre rattache entre cette requete et la purge."""
+    session.exec(select(Ticket.id).where(Ticket.user_id.in_(list(salaries_ids)), Ticket.anonymise_le.is_(None))
+                 .order_by(Ticket.id).with_for_update()).all()
 
 
 def verrouiller_salaries_et_comptes(session: Session, salaries_ids: Iterable[int], comptes_ids: Iterable[int] = ()) -> None:
