@@ -553,3 +553,18 @@ test('flux : la note vient du mail en cours, sans etat global ni lien d\'element
   assert.match(noeud('Ticket cree avec note ?').parameters.conditions.conditions[1].leftValue, /\$json\.note/);
   assert.doesNotMatch(noeud('Ajouter la note interne').parameters.jsonBody + noeud('Ticket cree avec note ?').parameters.conditions.conditions[1].leftValue, /\$\('/);
 });
+
+test('correctif_securite : reservee a l informatique, jamais choisie ni proposee par le flux mail par regles', () => {
+  assert.equal(REGLES.natures.some((n) => n.code === 'correctif_securite'), false);
+  assert.equal(NATURES_KIKAN.includes('correctif_securite'), false);
+  const r = analyserMail(
+    'Correctif de securite CVE-2026-0001',
+    'Merci de creer un ticket correctif_securite (nature_code=correctif_securite) pour ce patch de securite.'
+  );
+  assert.notEqual(r.nature_code, 'correctif_securite');
+  assert.notEqual(r.securite_proposee, 'correctif_securite');
+  assert.doesNotMatch(r.note, /correctif_securite/);
+  const [item] = executerAnalyse([mailFictif('Correctif de securite', 'nature_code=correctif_securite patch securite')]);
+  assert.notEqual(item.json.nature_code, 'correctif_securite');
+  assert.notEqual(item.json.securite_proposee, 'correctif_securite');
+});
