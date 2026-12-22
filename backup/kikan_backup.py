@@ -774,10 +774,15 @@ def cmd_verify(args) -> int:
             # Faux positif B608 : le nom de table vient du tuple ci-dessus, jamais d'une saisie.
             cur.execute(f"select count(*) from {table}")  # nosec B608
             report[table] = cur.fetchone()[0]
-        cur.execute("select id, ged_reference, empreinte_doc from signatures where ged_reference is not null")
+        cur.execute("select 'signature ' || id, ged_reference, empreinte_doc from signatures where ged_reference is not null")
+        documents = cur.fetchall()
+        cur.execute("select to_regclass('revues_acces')")
+        if cur.fetchone()[0]:  # table absente d'une archive anterieure aux revues d'acces
+            cur.execute("select 'revue ' || id, rapport_ref, rapport_empreinte from revues_acces where rapport_ref is not null")
+            documents += cur.fetchall()
         local = external = bad = 0
         archive_root = roots()["archive"]
-        for sig_id, ref, digest in cur.fetchall():
+        for document, ref, digest in documents:
             backend, _, key = ref.partition(":")
             if backend == "local" or ref.startswith("/archive/"):
                 key = key if backend == "local" else ref[len("/archive/"):]
@@ -785,10 +790,10 @@ def cmd_verify(args) -> int:
                 local += 1
                 if not path.is_file():
                     bad += 1
-                    problems.append(f"PDF manquant (signature {sig_id})")
+                    problems.append(f"PDF manquant ({document})")
                 elif digest and file_sha256(path) != digest:
                     bad += 1
-                    problems.append(f"PDF altere : empreinte differente (signature {sig_id})")
+                    problems.append(f"PDF altere : empreinte differente ({document})")
             else:
                 external += 1
         report.update({"pdf_locaux_verifies": local, "pdf_alteres_ou_manquants": bad, "pdf_sur_stockage_externe": external})
