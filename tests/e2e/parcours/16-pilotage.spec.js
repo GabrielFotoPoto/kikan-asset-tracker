@@ -248,6 +248,14 @@ test("Rapports et statistiques : pages jumelles fusionnées, /rapports redirige 
   await expect(page.getByRole("group", { name: "Vue des rapports et statistiques" })).toBeVisible();
 });
 
+test("Rapports : un PDF trop long affiche le conseil du serveur, pas une erreur générale", async ({ page }) => {
+  const conseil = "PDF trop long à produire : aucun fichier n'a été remis. Choisissez Excel ou CSV, ou filtrez par entité";
+  await page.route("**/api/reports/holdings?format=pdf*", (route) => route.fulfill({ status: 503, json: { detail: conseil, code: "export_pdf_trop_long" } }));
+  await page.goto("/statistiques?vue=rapports");
+  await page.getByRole("button", { name: "Exporter PDF" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: conseil })).toBeVisible();
+});
+
 test("Pilotage et administration : aucun style en ligne, pas de défilement horizontal à 320 px", async ({ page }) => {
   const chemins = ["/materiel", "/materiel?vue=renouvellements", "/materiel?vue=previsions", "/rapports", "/statistiques", "/statistiques?vue=rapports", "/statistiques?tab=tickets", "/rgpd", "/import", "/comptes", "/stockage", "/stockage?vue=sauvegarde", "/journal"];
   for (const chemin of chemins) {

@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, champErreur, downloadFile, errorText } from "../api.js";
+import { useNotify } from "../components/Notifications.jsx";
 import PolicyViewer from "../components/PolicyViewer.jsx";
 import SignaturePad from "../components/SignaturePad.jsx";
 import { Loading, MessageErreur, useFocusErreur } from "../components/State.jsx";
@@ -52,6 +53,7 @@ export default function Sign() {
   const [empty, setEmpty] = useState(true);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
+  const notify = useNotify();
   const [err, setErr] = useState(null);
   const [errEnvoi, setErrEnvoi] = useState(null);   // erreur de soumission seule : seule elle declenche le focus
   const [champErr, setChampErr] = useState(null);
@@ -99,7 +101,7 @@ export default function Sign() {
 
   const s = recap.salarie;
   const titre = isRestitution ? t("chartes.sign.titre_restitution") : t("chartes.sign.titre_remise");
-  const telecharger = () => downloadFile(`/assignments/${id}/document`, `remise_${id}.pdf`);
+  const telecharger = () => downloadFile(`/assignments/${id}/document`, `remise_${id}.pdf`).catch((e) => notify.err(errorText(e)));
 
   if (done) {
     return (
