@@ -741,7 +741,7 @@ def statut_et_etats(ticket_id):
 
 
 def cas_par_cas(adm, ouvrir):
-    print("== 7. Cas par cas et cloture ==")
+    print("== 9. Cas par cas et cloture ==")
     tid, ref = ouvrir("cas par cas")
     url = f"/tickets/{tid}/correctif/appareils"
     for libelle in ("ZZCA A", "ZZCA B", "ZZCA C"):
@@ -759,8 +759,8 @@ def cas_par_cas(adm, ouvrir):
     show("corrige sans action -> 422", s == 422 and r["code"] == "ticket_appareil_action_requise", (s, r))
     s, r = changer_statut(tid, "resolu", adm)
     show("resolution avec 3 appareils restants -> 409 avec le nombre", s == 409 and ": 3." in r["detail"], (s, r))
-    _, sans = jeton(adm, "ZZCA_TKT", ["tickets_ecriture", "tickets_lecture"])
-    _, avec = jeton(adm, "ZZCA_TKTC", ["tickets_ecriture", "tickets_lecture", "correctifs_lecture"])
+    _, sans = jeton(adm, "ZZCA_E5T", ["tickets_ecriture", "tickets_lecture"])
+    _, avec = jeton(adm, "ZZCA_E5TC", ["tickets_ecriture", "tickets_lecture", "correctifs_lecture"])
     v1 = f"/v1/tickets/{ref}/statut"
     s, r = call("POST", v1, {"statut": "resolu"}, bearer=sans)
     show("/v1 sans lecture de la liste : 409 sans aucun nombre", s == 409 and not any(x.isdigit() for x in r["detail"]), (s, r))
@@ -820,8 +820,29 @@ def cas_par_cas(adm, ouvrir):
          and etats(tid)[0] == "corrige", (s, r, s2, r2))
 
 
+def technicien_supprime(adm, ouvrir):
+    from app.auth import hash_password
+
+    print("== 12. Technicien supprime pendant l'ecriture d'un appareil ==")
+    with Session(engine) as session:
+        compte = Account(username="zzca_part_tech", hashed_password=hash_password(PW), role="informatique",
+                         actif=True, portee_globale=True)
+        session.add(compte)
+        session.commit()
+        compte_id = compte.id
+    tid, _ = ouvrir("technicien supprime")
+    url = f"/tickets/{tid}/correctif/appareils"
+    call("POST", url, {"libelle": "ZZCA T"}, cookie=adm)
+    ligne = lignes(tid)[0]["id"]
+    bloques, sorties = lancer_en_retenant(
+        "DELETE FROM accounts WHERE id = :i", {"i": compte_id},
+        lambda: call("PUT", f"{url}/{ligne}", {"etat": "en_echec", "technicien_id": compte_id}, cookie=adm)[0])
+    show("technicien supprime pendant l'ecriture : 422, rien d'ecrit",
+         bloques == [True] and sorties == [422] and etats(tid) == ["a_faire"], (bloques, sorties, etats(tid)))
+
+
 def non_concerne(adm, ouvrir):
-    print("== 8. Non concerne : le ticket est resolu avec la fiche ==")
+    print("== 10. Non concerne : le ticket est resolu avec la fiche ==")
     fiche = {"applicabilite": "non_concerne", "analyse": "ZZCA secret analyse"}
     tid, ref = ouvrir("non concerne")
     call("POST", f"/tickets/{tid}/correctif/appareils", {"libelle": "ZZCA A"}, cookie=adm)
@@ -860,7 +881,7 @@ def non_concerne(adm, ouvrir):
 
 
 def cloture_croisee(adm, ouvrir, jeton_v1, ents):
-    print("== 9. Cloture, appareils et suppression en meme temps ==")
+    print("== 11. Cloture, appareils et suppression en meme temps ==")
     preparations = SUPPRESSIONS + (("un seul a l'ecran", un_seul_a_l_ecran), ("un seul /v1", un_seul_v1))
     ecritures = (("remise a faire", "corrige", {"etat": "a_faire"}),
                  ("correction a la main", "en_echec", {"etat": "corrige", "cause": "autre", "action": "ZZCA"}))
@@ -1185,6 +1206,7 @@ def main():
 
     cas_par_cas(adm, ouvrir)
     non_concerne(adm, ouvrir)
+    technicien_supprime(adm, ouvrir)
     cloture_croisee(adm, ouvrir, jeton_v1, ents)
 
 

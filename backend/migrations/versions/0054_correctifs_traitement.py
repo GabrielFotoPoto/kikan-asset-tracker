@@ -16,7 +16,6 @@
 """Etape 5 du lot T2 : traitement cas par cas d'un appareil (relance, cause, action, motif, date de revue).
 
 Migration additive : six colonnes (antecedent reprend les appareils deja en echec) sur ticket_correctif_appareils. Retour arriere : ces colonnes et leur contenu sont supprimes.
-Numero provisoire : 0053 est pris par un lot mene en parallele, down_revision a reprendre a la fusion.
 """
 from typing import Sequence, Union
 
@@ -25,7 +24,7 @@ import sqlalchemy as sa
 
 
 revision: str = "0054"
-down_revision: Union[str, None] = "0052"
+down_revision: Union[str, None] = "0053"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

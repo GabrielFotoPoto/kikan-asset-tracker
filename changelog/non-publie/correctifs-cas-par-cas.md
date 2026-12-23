@@ -1,6 +1,6 @@
 ### Ajouté
 
-- **Tickets de correctif de sécurité - Étape 5 : cas par cas et clôture (T2, migration `0054`, contrat `/v1` 1.61.0)** :
+- **Tickets de correctif de sécurité - Étape 5 : cas par cas et clôture (T2, migration `0054`, contrat `/v1` 1.62.0)** :
   - File des appareils à traiter : cause constatée, « Je m'en occupe », une seule relance ciblée, régression, action faite à la main, exception (motif et date de revue), non concerné (motif).
   - Un ticket ne se résout plus tant qu'un appareil reste à traiter (`409`) ; un ticket résolu doit être rouvert avant d'en ajouter un.
   - « Non concerné » sur la fiche (avec son motif) résout directement le ticket, à l'écran et sur `/v1` (droit `tickets_ecriture` requis, jeton assistant refusé) ; `409` s'il reste des appareils à traiter.

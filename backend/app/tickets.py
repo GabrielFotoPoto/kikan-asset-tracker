@@ -902,9 +902,7 @@ def modifier_ticket(
                     cor.actif = True
                     if ticket.statut == "resolu":
                         from . import correctifs_appareils
-                        # Sans flush : une seconde ecriture du ticket reverrouillerait le materiel apres lui.
-                        with session.no_autoflush:
-                            correctifs_appareils.refuser_restants(session, ticket.id, None)
+                        correctifs_appareils.refuser_restants(session, ticket.id, None)
                     if criticite is None and not importance_choisie_effacer:
                         if cor.importance_choisie is not None and cor.importance_choisie != ticket.criticite:
                             audit_importance = _maj_importance_correctif(ticket.criticite)

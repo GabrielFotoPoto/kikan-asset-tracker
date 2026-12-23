@@ -250,6 +250,8 @@ def modifier_ligne(session: Session, account: Account | None, ticket_id: int, li
         raise HTTPException(422, "Aucun champ à modifier")
     if etat is not None and etat not in traitement.ETATS:
         raise HTTPException(422, "État d'appareil invalide")
+    # Les comptes que la ligne va citer, avant le ticket (rang 4).
+    svc.retenir_comptes(session, account.id if account is not None else None, demande.get("technicien_id"))
     ticket, _ = _suivi_ouvert(session, ticket_id)
     ligne = _ligne(session, ticket.id, ligne_id, scope)
     changes = []
@@ -351,6 +353,7 @@ def deployer(session: Session, account: Account | None, ticket_id: int, *, scope
         raise HTTPException(422, "Indiquez l'outil de déploiement")
     if "\x00" in propre:
         raise HTTPException(422, "Caractère nul refusé")
+    svc.retenir_comptes(session, account.id if account is not None else None)   # technicien des lignes soldees (rang 4)
     ticket, cor = _suivi_ouvert(session, ticket_id)
     bornes = bornes_deploiement(ticket)
     if date_deploiement > bornes["deploiement_max"]:

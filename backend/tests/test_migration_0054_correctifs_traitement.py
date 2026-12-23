@@ -14,7 +14,7 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""Migration 0054 (numero provisoire) : colonnes du traitement cas par cas, descente et remontee sur 0052. SQLite
+"""Migration 0054 : colonnes du traitement cas par cas, descente et remontee, apres 0053. SQLite
 memoire, donnees fictives. ASCII strict."""
 import importlib.util
 import os
@@ -49,7 +49,7 @@ def _colonnes(c) -> set[str]:
 
 def test_montee_descente_remontee_sur_base_peuplee():
     appareils, traitement = _migration("0052_correctifs_appareils"), _migration("0054_correctifs_traitement")
-    assert traitement.down_revision == appareils.revision
+    assert traitement.down_revision == _migration("0053_ticket_propositions_ia").revision
     moteur = sa.create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     with moteur.begin() as c, Operations.context(MigrationContext.configure(c)):
         for parent in ("tickets", "assets", "accounts"):
