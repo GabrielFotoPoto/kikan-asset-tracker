@@ -32,11 +32,9 @@ import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
 import { t } from "../i18n.js";
-import { horizonsRenouvellement, identifiantMateriel, situationEcheance } from "../parc.js";
+import { dansTroisMois, horizonsRenouvellement, identifiantMateriel, situationEcheance } from "../parc.js";
 import { paginer } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
-
-const dansTroisMois = () => { const d = new Date(); d.setMonth(d.getMonth() + 3); return d.toISOString().slice(0, 10); };
 
 // Renouvellements (informatique) : l'informatique decide quand renouveler ; l'echeance n'est qu'un repere. Elle peut renouveler
 // avant ou apres, ou reporter (ou avancer) l'echeance, avec un motif facultatif, dans une feuille.

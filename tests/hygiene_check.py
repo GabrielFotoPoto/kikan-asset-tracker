@@ -191,6 +191,10 @@ show("nginx : redirection HTTP sans $host non valide (F4)",
      "return 301 https://$host:" not in conf and "include /etc/nginx/kikan/http-redirect.conf;" in conf)
 
 print("== Validite ==")
+code_v1 = re.search(r'^API_V1_VERSION = "([0-9.]+)"', texts.get("backend/app/routers/api_v1.py") or "", re.M)
+doc_v1 = re.search(r"Version courante du contrat `/v1` : ([0-9]+(?:\.[0-9]+)+)", texts.get("docs/API.md") or "")
+show("docs/API.md annonce la version du contrat /v1 (API_V1_VERSION)", bool(code_v1 and doc_v1) and code_v1[1] == doc_v1[1],
+     f"code {code_v1[1] if code_v1 else '?'} / doc {doc_v1[1] if doc_v1 else '?'}")
 bad_py = []
 for p in files:
     if p.endswith(".py") and texts.get(p):
