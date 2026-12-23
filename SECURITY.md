@@ -78,7 +78,7 @@ du dépôt) plutôt qu'une issue publique. Décrivez le problème, comment le re
 
 ## Ordre des verrous (interblocages PostgreSQL)
 
-Deux transactions qui prennent les mêmes verrous de lignes dans des ordres différents peuvent s'attendre mutuellement : PostgreSQL en annule une (`40P01`) et l'utilisateur voit une erreur `500` ou un refus trompeur. Kikan impose donc **un ordre unique**, du haut vers le bas, jamais en sens inverse. La source de référence est le commentaire de `backend/app/ordre_verrous.py`.
+Deux transactions qui prennent les mêmes verrous de lignes dans des ordres différents peuvent s'attendre mutuellement : PostgreSQL en annule une (`40P01`) et l'écriture perdante est refusée par un `409` `modification_concurrente` à réessayer (filet commun `backend/app/conflit_concurrence.py`, sans nouvel essai automatique). Kikan impose donc **un ordre unique**, du haut vers le bas, jamais en sens inverse. La source de référence est le commentaire de `backend/app/ordre_verrous.py`.
 
 | Rang | Verrou | Prise |
 |---|---|---|

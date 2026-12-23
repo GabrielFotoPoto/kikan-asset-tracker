@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.59.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.61.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -306,7 +306,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - RenouvellementsOut : date:date, horizon_mois:int, filtres:FiltreEntiteOut, totaux:{str:int}, items:[RenouvellementOut]
 - ReouverturesTicketsOut : tickets_reouverts:int, tickets_resolus:int, taux_pourcent:num
 - ReportEcheanceOut : simulation:bool, resultat:modifie, id:int, id_externe:str, echeance_precedente:date?, echeance:date, confirmation:ConfirmationProposeeOut?
-- ResultatElement : id_externe:str?, resultat:cree|modifie|inchange|lie|conflit|refuse, id:int?, message:str?, champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
+- ResultatElement : id_externe:str?, resultat:cree|modifie|inchange|lie|conflit|refuse, id:int?, message:str?, champs_ignores:[str]?, code:modification_concurrente?, confirmation:ConfirmationProposeeOut?
 - RetentionVmOut : mois:int
 - RetourStockOut : asset_id:int, retour_le:date-time?
 - RetraitAccesOut : simulation:bool, resultat:supprime, id:int, salarie_id_externe:str?, application_id:int, acces:bool, confirmation:ConfirmationProposeeOut?
