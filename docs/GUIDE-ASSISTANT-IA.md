@@ -43,7 +43,29 @@ Les garde-fous sont appliqués côté serveur : même un jeton qui coche tous le
    - les **réglages de l'annuaire LDAP**, les **réglages Microsoft 365 (SSO)**, ainsi que l'**activation et la désactivation du SSO** ;
    - la suppression d'une échéance de renouvellement, l'annulation d'une demande de poste, et la modification de l'e-mail ou du matricule d'un salarié lié à un compte Kikan (refus `409`).
 
-> **État de la couverture actuelle (contrat `/v1` `1.28.0`)** : un assistant peut, pour l'informatique de portée globale, lister les comptes (sans nom ni e-mail), lister les jetons (métadonnées seulement, jamais le secret), lire les entités, créer une entité, la renommer ou changer son état, révoquer un autre jeton que lui-même et désactiver un compte (lot `1e`), ainsi que supprimer des salariés, du matériel jamais remis ou des pièces jointes et réformer du matériel en lot (lot `1b`), toujours sous confirmation humaine. Restent à l'écran sur cette version : la création, la réactivation, le changement de rôle ou de portée et la réinitialisation du mot de passe des comptes, les comptes du portail, le code, la parente et la suppression des entités, ainsi que la création d'un jeton et la restriction de son accès réseau (« Restreindre… »).
+> **État de la couverture actuelle (contrat `/v1` `1.63.0`)** : un assistant peut, pour l'informatique de portée globale, lister les comptes (sans nom ni e-mail), lister les jetons (métadonnées seulement, jamais le secret), lire les entités, créer une entité, la renommer ou changer son état, révoquer un autre jeton que lui-même et désactiver un compte (lot `1e`), ainsi que supprimer des salariés, du matériel jamais remis ou des pièces jointes et réformer du matériel en lot (lot `1b`), toujours sous confirmation humaine. Restent à l'écran sur cette version : la création, la réactivation, le changement de rôle ou de portée et la réinitialisation du mot de passe des comptes, les comptes du portail, le code, la parente et la suppression des entités, ainsi que la création d'un jeton et la restriction de son accès réseau (« Restreindre… »).
+
+### Machines virtuelles : aucun droit pour un assistant
+
+Un jeton assistant n'a aucun droit sur les machines virtuelles, lecture comprise (`403`), quel que soit le rôle de la personne. La lecture (`vm_lecture`), la note et l'import (`vm_ecriture`) passent par un jeton outil de portée globale ; la suppression d'une machine ou d'une source se fait à l'écran.
+
+### Sauvegarde, restauration et mise à jour : sur le serveur
+
+`/v1` ne lance ni sauvegarde, ni restauration, ni mise à jour de Kikan : ces opérations se font sur le serveur. `/v1` permet seulement de lire l'état de la dernière sauvegarde (`GET /v1/sauvegardes/etat`) et l'information de mise à jour (`GET /v1/apropos/mise-a-jour`). Voir [SAUVEGARDE.md](SAUVEGARDE.md) et [INSTALLATION.md](INSTALLATION.md#10-mettre-à-jour-kikan).
+
+### Principales limites de `/v1`
+
+| Limite | Valeur |
+|---|---|
+| Requêtes | 300 par minute et par jeton, puis `429` avec `Retry-After: 60` |
+| Lot d'import `_batch` (jeton outil) | 100 éléments |
+| Lot de suppression ou de réforme (jeton assistant) | 500 identifiants |
+| Délégation d'une conversation | 30 minutes au plus, sans dépasser la session de la personne |
+| Carte de confirmation | 5 minutes |
+| Confirmations en attente | 20 par compte, dont 3 dépôts de charte |
+| Demandes de poste en attente | 10 par compte demandeur ou par jeton outil |
+| Création de tickets, canal `email` | 20 par heure et par expéditeur, 60 par heure et par source de jeton, 20 par heure pour l'ensemble des expéditeurs inconnus (valeurs par défaut, réglables dans `.env`) |
+| Durée de vie d'un jeton | 1 à 365 jours, 90 par défaut |
 
 ---
 
