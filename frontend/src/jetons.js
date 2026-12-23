@@ -150,6 +150,16 @@ export const CATALOGUE_DROITS = [
     court: "Écrire les tickets",
   },
   {
+    cle: "tickets_proposition",
+    domaine: "tickets",
+    genre: "action",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: INFO,
+    libelle: "Proposer la nature, la criticité et le titre d'un ticket qu'il a créé, sans le modifier (IA locale)",
+    court: "Proposer une qualification",
+  },
+  {
     cle: "tickets_creation",
     domaine: "tickets",
     genre: "action",

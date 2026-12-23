@@ -227,7 +227,7 @@ def test_parite_modes_confirmation_et_roles_delegants():
     interdits_assistant_ui = {
         cle for cle, meta in catalogue.items() if meta["modeAssistant"] == "interdit"
     }
-    assert interdits_assistant_ui == {"tickets_ecriture", "tickets_creation", "vm_lecture", "vm_ecriture"}
+    assert interdits_assistant_ui == {"tickets_ecriture", "tickets_creation", "tickets_proposition", "vm_lecture", "vm_ecriture"}
 
     demandes_sans_conf_ui = {
         cle for cle, meta in catalogue.items() if meta["modeAssistant"] == "demande"

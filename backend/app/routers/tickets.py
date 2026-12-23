@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import and_, exists, false, func, or_
 from sqlmodel import Session, select
 
-from .. import attachments as att_svc, campagnes, correctifs, filestore, tickets as svc
+from .. import attachments as att_svc, campagnes, correctifs, filestore, propositions_ia, tickets as svc
 from ..asset_catalog import fold
 from ..audit import audit
 from ..auth import audit_actor, demandeur_dep, require_roles, require_roles_or_404
@@ -66,6 +66,23 @@ class TicketUpdate(BaseModel):
     assignment_id: int | None = None
     demandeur_verifie: bool | None = None
     materiel_hors_affectation: bool = False
+
+
+class DecisionPropositionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=1, le=2_147_483_647)
+
+
+class ChampsVusIn(BaseModel):
+    """Champs a appliquer, chacun avec la valeur actuelle vue a l'ecran."""
+    model_config = ConfigDict(extra="forbid")
+    nature_code: str | None = Field(default=None, max_length=40)
+    criticite: str | None = Field(default=None, max_length=16)
+    titre: str | None = Field(default=None, max_length=200)
+
+
+class AppliquerPropositionIn(DecisionPropositionIn):
+    champs: ChampsVusIn
 
 
 class StatutUpdate(BaseModel):
@@ -720,6 +737,7 @@ def get_ticket(
         entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
         delais=svc.delais_cibles(session), now=utcnow(),
     )
+    out["proposition_ia"] = propositions_ia.lire(session, ticket.id)
     out["commentaires"] = [
         {
             "id": c.id,
@@ -1086,6 +1104,48 @@ def actualiser_ticket_correctif(
     _exiger_ticket(ticket_id, session)
     return correctifs.actualiser(session, ticket_id, appliquer=data.appliquer, empreinte=data.empreinte,
                                  acteur=audit_actor(admin), cle=cle_compte(admin))
+
+
+def _ticket_et_proposition(session: Session, ticket: Ticket) -> dict:
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
+    out = _serialize_ticket(
+        ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
+        entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+        delais=svc.delais_cibles(session), now=utcnow(),
+    )
+    out["proposition_ia"] = propositions_ia.lire(session, ticket.id)
+    return out
+
+
+@router.post("/tickets/{ticket_id}/proposition/appliquer")
+def appliquer_proposition(
+    ticket_id: int,
+    data: AppliquerPropositionIn,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+):
+    champs = data.champs.model_dump(exclude_unset=True)
+    return _ticket_et_proposition(session, propositions_ia.appliquer(session, admin, ticket_id, data.version, champs))
+
+
+@router.post("/tickets/{ticket_id}/proposition/ecarter")
+def ecarter_proposition(
+    ticket_id: int,
+    data: DecisionPropositionIn,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+):
+    return _ticket_et_proposition(session, propositions_ia.ecarter(session, admin, ticket_id, data.version))
+
+
+@router.post("/tickets/{ticket_id}/proposition/retablir-titre")
+def retablir_titre_proposition(
+    ticket_id: int,
+    data: DecisionPropositionIn,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+):
+    return _ticket_et_proposition(session, propositions_ia.retablir_titre(session, admin, ticket_id, data.version))
 
 
 @router.get("/parametres/tickets", dependencies=[Depends(require_roles("informatique"))])
