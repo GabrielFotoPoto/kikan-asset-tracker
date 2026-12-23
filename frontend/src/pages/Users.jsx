@@ -20,6 +20,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, champErreur, errorText } from "../api.js";
+import { raisonIgnore, trierIgnores } from "../comptesPortail.js";
 import { acronymePropose } from "../translitteration.js";
 import { localeActive, t, tn } from "../i18n.js";
 import { canWrite, useAuth } from "../auth.jsx";
@@ -325,7 +326,7 @@ export default function Users() {
       setPortailRes(r);
       const ignores = r.ignores.length ? t("comptes.users.lot_ignores", { nb: tn("comptes.nb.ignore", r.ignores.length) }) : "";
       setMsg(tn("comptes.users.portail_lot_cree", r.crees.length, { ignores }));
-      setSel(new Set());
+      setSel(new Set(trierIgnores(r.ignores).aRenvoyer.map((i) => i.user_id)));  // restent coches pour le nouvel envoi
       requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
     } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
   };
@@ -861,6 +862,7 @@ function FormulaireSalarie({ form, setForm, editing, entites, services, postes, 
 
 // Comptes du portail salarie crees : identifiants et mots de passe provisoires, montres une seule fois.
 function ComptesPortailCrees({ resultat, onFermer }) {
+  const { aRenvoyer, autres } = trierIgnores(resultat.ignores);
   return (
     <form className="k-formulaire" onSubmit={(e) => { e.preventDefault(); onFermer(); }}>
       <p className="k-aide">{t("comptes.users.portail_aide")}</p>
@@ -877,9 +879,10 @@ function ComptesPortailCrees({ resultat, onFermer }) {
           </table>
         </div>
       )}
-      {resultat.ignores?.length > 0 && (
-        <p className="muted">{tn("comptes.users.portail_ignores", resultat.ignores.length)}</p>
+      {aRenvoyer.length > 0 && (
+        <p className="muted">{tn("comptes.users.portail_a_renvoyer", aRenvoyer.length, { raison: raisonIgnore(aRenvoyer[0]) })}</p>
       )}
+      {autres.length > 0 && <p className="muted">{tn("comptes.users.portail_ignores", autres.length)}</p>}
       <div className="k-rangee fin">
         <Bouton variante="principal" type="submit">{t("comptes.users.portail_note_btn")}</Bouton>
       </div>
