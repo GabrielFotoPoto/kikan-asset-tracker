@@ -39,7 +39,7 @@ DESCRIPTION = (
     "Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation "
     "unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. "
     "Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. "
-    "Mode d'emploi : docs/API.md."
+    "Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md."
 )
 
 

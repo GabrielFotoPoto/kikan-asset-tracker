@@ -38,7 +38,7 @@ from datetime import datetime
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from . import appsettings, docname, integration, netguard
+from . import appsettings, conflit_concurrence, docname, integration, netguard
 from .accents import translitterer
 from .auth import IS_PROD
 from .integration import clean
@@ -489,8 +489,8 @@ def import_apply(session: Session, cfg: GlpiConfig, snap: Snapshot, actifs: list
         try:
             with session.begin_nested():
                 res = integration.upsert_user(session, SYSTEME, GLOBAL, item)
-        except Exception:  # noqa: BLE001
-            res = {"id_externe": u["externe_id"], "resultat": "refuse", "message": "Données non traitables"}
+        except Exception as exc:  # noqa: BLE001
+            res = {"id_externe": u["externe_id"], "resultat": "refuse", **conflit_concurrence.refus_element(exc)}
         results.append({"objet": "salarie", **res})
     for sel in actifs:
         it = snap.items.get(sel.get("externe_id"))
@@ -507,8 +507,8 @@ def import_apply(session: Session, cfg: GlpiConfig, snap: Snapshot, actifs: list
         try:
             with session.begin_nested():
                 res = integration.upsert_asset(session, SYSTEME, GLOBAL, item, allow_update=False)
-        except Exception:  # noqa: BLE001
-            res = {"id_externe": it["externe_id"], "resultat": "refuse", "message": "Données non traitables"}
+        except Exception as exc:  # noqa: BLE001
+            res = {"id_externe": it["externe_id"], "resultat": "refuse", **conflit_concurrence.refus_element(exc)}
         results.append({"objet": "actif", **res})
     session.commit()
     return summarize(results)
