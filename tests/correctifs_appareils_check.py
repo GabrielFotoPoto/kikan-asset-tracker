@@ -36,7 +36,7 @@ from sqlmodel import Session, func, select  # noqa: E402
 from app import import_undo, tickets as svc  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, Assignment, AssignmentAsset,  # noqa: E402
+from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, Assignment, AssignmentAsset, Attachment,  # noqa: E402
                         AuditLog,
                         Confirmation, Entite, ExternalLink, ImportLot, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketNature,  # noqa: E402
                         TicketPropositionIA, TicketSecurityDetail, User)
@@ -75,6 +75,25 @@ def call(method, path, payload=None, cookie=None, bearer=None, delegation=None):
         return status, json.loads(body) if body else None
     except ValueError:
         return status, body
+
+
+def joindre(ticket, cookie=None, bearer=None):
+    """Piece jointe (multipart) sur un ticket, a l'ecran (identifiant) ou sur /v1 (reference) : rend le statut."""
+    bord = "zzcaBord"
+    corps = (f'--{bord}\r\nContent-Disposition: form-data; name="file"; filename="zzca.txt"\r\n'
+             f'Content-Type: text/plain\r\n\r\nZZCA\r\n--{bord}--\r\n').encode()
+    entetes = {"Content-Type": "multipart/form-data; boundary=" + bord}
+    if bearer:
+        entetes["Authorization"] = "Bearer " + bearer
+    else:
+        entetes.update({"Cookie": "kikan_session=" + cookie, "X-Kikan-Request": "1"})
+    url = f"{B}/v1/tickets/{ticket}" if bearer else f"{B}/tickets/{ticket}"
+    req = urllib.request.Request(url + "/pieces-jointes", data=corps, method="POST", headers=entetes)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
 
 
 def login(user, pw):
@@ -132,6 +151,8 @@ def cleanup():
             for modele in (TicketComment, TicketCorrectifAppareil, TicketCorrectif, TicketSecurityDetail, TicketPropositionIA):
                 for x in s.exec(select(modele).where(modele.ticket_id == tid)).all():
                     s.delete(x)
+            for x in s.exec(select(Attachment).where(Attachment.entity_type == "ticket", Attachment.entity_id == tid)).all():
+                s.delete(x)
             s.flush()
             t = s.get(Ticket, tid)
             if t:
@@ -537,12 +558,16 @@ def ticket_face_aux_clics(adm, entite_id):
             session.commit()
         return u["id"]
 
-    def clic(methode, url, corps=None, cookie=adm, jeton_de=assistant):
+    def clic(methode, url, corps=None, cookie=adm, jeton_de=assistant, avec_code=False):
         s, b = call(methode, url + "?dry_run=true", corps, **jeton_de)
         assert s == 200 and b.get("confirmation"), (s, b)
         url_conf = "/confirmations/" + b["confirmation"]["id"]
         empreinte = call("GET", url_conf, cookie=cookie)[1]["empreinte"]
-        return lambda: call("POST", url_conf + "/valider", {"empreinte": empreinte}, cookie=cookie)[0]
+
+        def valider():
+            statut, rendu = call("POST", url_conf + "/valider", {"empreinte": empreinte}, cookie=cookie)
+            return (statut, (rendu or {}).get("code")) if avec_code else statut
+        return valider
 
     def ticket(titre, **champs):
         s, t = call("POST", "/tickets", {"nature_code": "correctif_securite", "titre": "ZZCA " + titre, "description": "ZZCA",
@@ -654,6 +679,97 @@ def ticket_face_aux_clics(adm, entite_id):
             lambda: call("PUT", f"/auth/accounts/{compte_id}", {"actif": False}, cookie=adm)[0])
         show(f"clic de fiche correctif ({libelle}) puis desactivation du compte qui clique : les deux aboutissent",
              bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
+
+    # Niveau de securite et piece jointe : le dossier et la piece sont signes du compte qui agit, apres le ticket.
+    jeton_sec, bearer_sec = jeton(adm, "ZZCA_TKN", ["tickets_securite_ecriture"], assistant=True)
+    s, d = call("POST", "/delegations", {"token_id": jeton_sec}, cookie=adm)
+    assert s == 201, (s, d)
+    assistant_sec = {"bearer": bearer_sec, "delegation": d["delegation"]}
+
+    def portail(n, uid):
+        nom = f"zzca_pj{n}"
+        with Session(engine) as session:
+            session.add(Account(username=nom, hashed_password=hash_password(PW), role="demandeur", actif=True, user_id=uid))
+            session.commit()
+        return login(nom, PW)
+
+    def niveau(tid, cookie):
+        return call("POST", f"/tickets/{tid}/securite/niveau", {"niveau_securite": "incident"}, cookie=cookie)[0]
+
+    def croiser_ticket(libelle, tid, premiere, seconde, attendus):
+        bloques, sorties = lancer_en_retenant("SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid}, premiere, seconde)
+        show(f"{libelle} : les deux aboutissent", bloques == [True, True] and sorties == attendus, (bloques, sorties))
+
+    uid = salarie(50)
+    tid = ticket("niveau ecran", user_id=uid, signaler_securite=True)
+    croiser_ticket("niveau de securite a l'ecran puis clic de suppression du salarie", tid,
+                   lambda: niveau(tid, adm), clic("DELETE", f"/v1/salaries/{uid}"), [200, 200])
+
+    uid = salarie(51)
+    tid = ticket("niveau clic", user_id=uid, signaler_securite=True)
+    valider_niveau = clic("POST", f"/v1/tickets/{reference(tid)}/securite/niveau", {"niveau_securite": "incident"},
+                          jeton_de=assistant_sec)
+    croiser_ticket("clic de niveau de securite puis clic de suppression du salarie", tid,
+                   valider_niveau, clic("DELETE", f"/v1/salaries/{uid}"), [200, 200])
+
+    # Le clic de suppression compte les pieces jointes : une piece arrivee entre-temps l'annule, sans rien ecrire.
+    refus = (409, "confirmation_situation_modifiee")
+    uid = salarie(52)
+    tid = ticket("piece ecran", user_id=uid)
+    croiser_ticket("piece jointe a l'ecran puis clic de suppression du salarie", tid,
+                   lambda: joindre(tid, adm), clic("DELETE", f"/v1/salaries/{uid}", avec_code=True), [201, refus])
+
+    bearer_pj = jeton(adm, "ZZCA_TKJ", ["tickets_ecriture"])[1]
+    uid = salarie(60)
+    tid = ticket("piece v1", user_id=uid)
+    croiser_ticket("piece jointe sur /v1 puis suppression du salarie (ecran)", tid,
+                   (lambda r: lambda: joindre(r, bearer=bearer_pj))(reference(tid)),
+                   (lambda u: lambda: call("DELETE", f"/users/{u}", cookie=adm)[0])(uid), [201, 204])
+
+    # Portail : le compte du salarie signe ; la suppression le tient, a l'ecran comme au clic.
+    ecritures_portail = (("piece jointe", lambda tid, cookie: joindre(tid, cookie)),
+                         ("commentaire", lambda tid, cookie: call("POST", f"/tickets/{tid}/commentaires", {"contenu": "ZZCA"},
+                                                                  cookie=cookie)[0]))
+    n = 52
+    for libelle, ecrire in ecritures_portail:
+        for voie in ("ecran", "clic"):
+            n += 1
+            uid = salarie(n)
+            tid = ticket(f"portail {n}", user_id=uid)
+            cookie = portail(n, uid)
+            avec_code = libelle == "piece jointe"
+            supprimer = (clic("DELETE", f"/v1/salaries/{uid}", avec_code=avec_code) if voie == "clic"
+                         else (lambda u: lambda: call("DELETE", f"/users/{u}", cookie=adm)[0])(uid))
+            croiser_ticket(f"{libelle} du portail puis suppression du salarie ({voie})", tid,
+                           (lambda t, c, f: lambda: f(t, c))(tid, cookie, ecrire), supprimer,
+                           [201, 204 if voie == "ecran" else refus if avec_code else 200])
+
+    # Desactivation du compte qui agit : au clic elle attend la confirmation tenue ; a l'ecran elle attend au plus l'ecriture.
+    n = 56
+    for libelle, preparer_ecriture, attendu in (
+            ("niveau de securite a l'ecran", lambda tid, cookie, deleg: lambda: niveau(tid, cookie), 200),
+            ("clic de niveau de securite", lambda tid, cookie, deleg: clic(
+                "POST", f"/v1/tickets/{reference(tid)}/securite/niveau", {"niveau_securite": "incident"},
+                cookie=cookie, jeton_de=deleg), 200),
+            ("piece jointe a l'ecran", lambda tid, cookie, deleg: lambda: joindre(tid, cookie), 201)):
+        n += 1
+        nom = f"zzca_sec{n}"
+        with Session(engine) as session:
+            compte = Account(username=nom, hashed_password=hash_password(PW), role="informatique", actif=True, portee_globale=True)
+            session.add(compte)
+            session.commit()
+            compte_id = compte.id
+        cookie = login(nom, PW)
+        jeton_n, bearer_n = jeton(adm, f"ZZCA_TKN{n}", ["tickets_securite_ecriture"], assistant=True)
+        s, d = call("POST", "/delegations", {"token_id": jeton_n}, cookie=cookie)
+        assert s == 201, (s, d)
+        tid = ticket(f"compte {n}", signaler_securite=True)
+        appel = preparer_ecriture(tid, cookie, {"bearer": bearer_n, "delegation": d["delegation"]})
+        bloques, sorties = lancer_en_retenant(
+            "SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid}, appel,
+            lambda: call("PUT", f"/auth/accounts/{compte_id}", {"actif": False}, cookie=adm)[0])
+        show(f"{libelle} puis desactivation du compte qui agit : les deux aboutissent",
+             bloques[0] and sorties == [attendu, 200], (bloques, sorties))
 
     # Decision sur une proposition de l'IA locale : elle signe la proposition du compte qui decide.
     jeton_ia = jeton(adm, "ZZCA_TKP", ["tickets_creation", "tickets_proposition"])[1]

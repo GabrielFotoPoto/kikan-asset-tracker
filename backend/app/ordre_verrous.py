@@ -54,7 +54,9 @@ compte mais verrouille de la meme maniere les lignes User des acces vises (rang 
 relit ces memes lignes sous verrou : les prendre apres la ligne Confirmation inverserait l'ordre pour une transaction concurrente
 qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ecran suit la meme sequence
 (revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). La fiche correctif (ticket_correctif)
-prend le compte de la personne en FOR KEY SHARE avant la confirmation et le ticket : elle en signe le commentaire. Les autres
+et le niveau de securite d'un ticket (ticket_securite_niveau) prennent le compte de la personne en FOR KEY SHARE avant la
+confirmation et le ticket : elle en signe le commentaire ou la qualification. A l'ecran, le niveau de securite et la piece jointe
+d'un ticket le prennent de meme avant le ticket. Les autres
 genres ne touchent a aucun compte : leur ligne Confirmation est la premiere verrouillee. Reste a aligner : l'attribution et le
 retrait d'un acces par /v1 prennent le salarie (rang 3) apres elle.
 

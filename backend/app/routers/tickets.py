@@ -887,6 +887,7 @@ def upload_ticket_attachment(
     stmt = select(Ticket).where(Ticket.id == ticket_id)
     if dem_user is not None:
         stmt = stmt.where(Ticket.user_id == dem_user.id)
+    svc.retenir_comptes(session, account.id)
     ticket = session.exec(stmt.with_for_update()).first()
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
@@ -894,6 +895,8 @@ def upload_ticket_attachment(
         raise HTTPException(409, "Impossible d'ajouter une pièce jointe sur un ticket fermé ou annulé")
     max_read = (att_svc.taille_max_mio(session) * 1024 * 1024) + 1
     data = file.file.read(max_read)
+    ticket.maj_le = ticket.maj_publique_le = utcnow()   # valide avec la piece : le ticket est encore tenu
+    session.add(ticket)
     att = att_svc.ajouter_piece_jointe(
         session,
         account,
@@ -903,11 +906,6 @@ def upload_ticket_attachment(
         data=data,
         target_audit=ticket.reference,
     )
-    now = utcnow()
-    ticket.maj_le = now
-    ticket.maj_publique_le = now
-    session.add(ticket)
-    session.commit()
     return {
         "id": att.id,
         "display_name": att.display_name,

@@ -1137,6 +1137,7 @@ def changer_niveau_securite(
     if sous_categorie is not None and sous_categorie not in SOUS_CATEGORIES_SECURITE:
         raise HTTPException(422, "Sous-catégorie sécurité invalide")
 
+    retenir_comptes(session, actor_account.id if actor_account is not None else None)
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
