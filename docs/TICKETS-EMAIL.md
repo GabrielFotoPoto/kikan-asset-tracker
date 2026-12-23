@@ -219,7 +219,7 @@ Le jeton ne peut plus ajouter de note, changer un statut ni modifier un ticket :
 
 ### Bilan et mails en échec
 
-Un ticket non créé ou une proposition non envoyée (`403`, `404`, `409`, `422`, `5xx` ou délai dépassé) fait échouer l'exécution à la fin du lot, avec l'identifiant du mail, le statut et la raison, jamais son contenu. L'envoi de la proposition n'est pas rejoué : le ticket existe, qualifiez-le à la main.
+Un ticket non créé ou une proposition non envoyée (`403`, `404`, `409`, `422`, `5xx` ou délai dépassé) fait échouer l'exécution à la fin du lot, avec l'identifiant du mail, le statut et la raison, jamais son contenu. L'envoi de la proposition n'est pas rejoué : le ticket existe. Un refus `4xx` est noté « non envoyée » ; une réponse perdue (`5xx`, délai dépassé, coupure) est notée « non confirmée » : la proposition a pu être enregistrée, regardez la fiche avant de qualifier à la main.
 
 Contrairement à la variante sans IA, ce flux **ne conserve pas l'exécution en erreur** (critère 5) : le message du bilan se lit dans le journal de n8n ou par un **Error Workflow**, à brancher sur ce flux. Le mail reste dans la boîte, marqué lu.
 

@@ -380,13 +380,17 @@ test('16c : une proposition non envoyee est au bilan, sans contenu du mail', () 
   });
   assert.equal(noter({ statusCode: 200, body: { resultat: 'enregistree' } }).echec, false);
   assert.equal(noter({ statusCode: 200, body: { resultat: 'inchange' } }).echec, false);
-  for (const rep of [{ statusCode: 403 }, { statusCode: 404 }, { statusCode: 409 }, { statusCode: 422, body: { detail: 'Contenu venu du mail' } },
-    { statusCode: 500 }, { error: { message: 'Contenu venu du mail' } }]) {
-    const out = noter(rep);
-    assert.equal(out.echec, true);
-    assert.doesNotMatch(JSON.stringify(out), /Contenu venu du mail/);
-    assert.throws(() => bilan(flux, [out]), /mail-1 \(.*ticket TK-1 créé, proposition IA non envoyée/);
-  }
+  const attendre = (reponses, mention) => {
+    for (const rep of reponses) {
+      const out = noter(rep);
+      assert.equal(out.echec, true);
+      assert.doesNotMatch(JSON.stringify(out), /Contenu venu du mail/);
+      assert.throws(() => bilan(flux, [out]), new RegExp(`mail-1 \\(.*ticket TK-1 créé, proposition IA ${mention}`));
+    }
+  };
+  attendre([{ statusCode: 403 }, { statusCode: 404 }, { statusCode: 409 }, { statusCode: 422, body: { detail: 'Contenu venu du mail' } }], 'non envoyée');
+  // reponse perdue : Kikan a pu enregistrer la proposition avant la coupure
+  attendre([{ statusCode: 500 }, { statusCode: 504 }, { error: { message: 'Contenu venu du mail' } }], 'non confirmée');
 });
 
 test('16c : un caractere invalide du titre est retire, un caractere valide hors BMP reste', () => {

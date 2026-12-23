@@ -420,7 +420,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// L'envoi n'est pas rejoue : le ticket existe, on le signale au bilan, sans lever d'erreur. Aucun contenu de mail ni d'IA.\nconst statut = Number($input.item.json.statusCode);\nconst { idExterne, reference } = $('Valider proposition IA').item.json;\nif (statut >= 200 && statut < 300) return { json: { idExterne, echec: false } };\nreturn { json: { idExterne, echec: true, statut: Number.isFinite(statut) ? statut : null, raison: 'ticket ' + reference + ' créé, proposition IA non envoyée' } };\n"
+        "jsCode": "// L'envoi n'est pas rejoue : le ticket existe, on le signale au bilan, sans lever d'erreur. Aucun contenu de mail ni d'IA.\nconst statut = Number($input.item.json.statusCode);\nconst { idExterne, reference } = $('Valider proposition IA').item.json;\nif (statut >= 200 && statut < 300) return { json: { idExterne, echec: false } };\n// Sans statut ou en 5xx, la reponse est perdue : Kikan a pu enregistrer la proposition avant la coupure.\nconst sort = statut >= 400 && statut < 500 ? 'non envoyée' : 'non confirmée';\nreturn { json: { idExterne, echec: true, statut: Number.isFinite(statut) ? statut : null, raison: 'ticket ' + reference + ' créé, proposition IA ' + sort } };\n"
       },
       "id": "noter-proposition",
       "name": "Noter la proposition",
