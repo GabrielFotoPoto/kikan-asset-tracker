@@ -51,7 +51,8 @@ ROLES_DELEGANTS = ("rh", "informatique", "lecture")
 ROLE_DROITS = {
     "informatique": frozenset({
         "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
-        "tickets_lecture", "tickets_ecriture", "tickets_creation", "tickets_interne", "referentiels_lecture", "postes_demande",
+        "tickets_lecture", "tickets_ecriture", "tickets_creation", "tickets_proposition", "tickets_interne", "referentiels_lecture",
+        "postes_demande",
         "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
         "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
         "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
@@ -435,7 +436,7 @@ DROITS_RESERVES_ASSISTANT = frozenset({
 # jointes. Nuance : sur le canal e-mail, regrouper un mail dans le ticket parent d'une campagne deja ouverte
 # (_regrouper_mail_v1, api_v1.py) reste le flux de creation (met a jour nb_mails et la criticite du parent), pas une
 # modification d'un ticket deja cree par ce jeton.
-DROITS_RESERVES_OUTIL = frozenset({"tickets_creation"})
+DROITS_RESERVES_OUTIL = frozenset({"tickets_creation", "tickets_proposition"})
 
 
 def droits_outil_effectifs(droits_jeton: str | set | frozenset) -> frozenset:
