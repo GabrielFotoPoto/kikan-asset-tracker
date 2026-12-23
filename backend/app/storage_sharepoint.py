@@ -230,7 +230,7 @@ class SharePointBackend:
             raise StorageError("SharePoint : adresse de téléversement inattendue") from exc
         up = urllib.parse.urlparse(upload_url)
         graph_scheme = urllib.parse.urlparse(self.graph).scheme
-        if up.scheme != graph_scheme or not up.hostname or up.username or up.password or netguard.probleme_hote(up.hostname):
+        if up.scheme != graph_scheme or not up.hostname or up.username or up.password or netguard.probleme_url(upload_url):
             raise StorageError("SharePoint : adresse de téléversement inattendue")
         total, start = len(data), 0
         while start < total:
@@ -258,7 +258,7 @@ class SharePointBackend:
             location = headers.get("Location") or headers.get("location")
             loc = urllib.parse.urlparse(location or "")
             graph_scheme = urllib.parse.urlparse(self.graph).scheme
-            if not location or loc.scheme != graph_scheme or not loc.hostname or loc.username or loc.password or netguard.probleme_hote(loc.hostname):
+            if not location or loc.scheme != graph_scheme or not loc.hostname or loc.username or loc.password or netguard.probleme_url(location):
                 raise StorageError("SharePoint : adresse de téléchargement invalide")
             status, _, raw = self._raw("GET", location)   # adresse pre-autorisee : jamais d'en-tete Authorization
             if status != 200:

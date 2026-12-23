@@ -34,6 +34,11 @@ function lit(cheminRelatif) {
   return readFileSync(join(RACINE, cheminRelatif), "utf8");
 }
 
+test("detailAudit : accès de 200 salariés, chaque identifiant reste affiché", () => {
+  const detail = `cree, application 3, acces oui, salaries ${Array.from({ length: 200 }, (_, i) => 2147483000 + i).join(" ")}, acces precedent aucun`;
+  assert.equal(detailAudit(detail), detail);
+});
+
 test("detailAudit : transition a->b affichée en phrase, codes conservés", () => {
   assert.equal(detailAudit("nouveau->en_cours"), "de nouveau à en cours");
   // Code statut réel écrit par le backend (tickets.py STATUTS) : « resolu » s'affiche « résolu ».

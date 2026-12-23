@@ -62,6 +62,12 @@ Le journal d'audit enregistre la purge (nombre de salariés et de documents), ch
 changements de réglage, **sans nom ni matricule**. Pour chaque PDF supprimé, il garde son **empreinte SHA-256** : on peut prouver qu'un document a
 existé sans conserver de donnée personnelle.
 
+Un accès applicatif attribué, modifié, retiré, importé ou annulé laisse au journal les **identifiants techniques** du salarié et de
+l'application, l'accès avant et après, et le fait que la note a changé (jamais son texte). Un changement en masse est résumé par application,
+200 salariés au plus par entrée ; le journal n'a pas de recherche par salarié dans ce détail. La **purge RGPD d'un salarié** supprime aussi ses
+accès **sans ajouter ses identifiants au journal** ; ceux des entrées précédentes ne renvoient alors plus à aucune fiche et disparaissent avec
+la purge du journal.
+
 Le journal ne conserve pas non plus ce qu'une personne a tapé en se connectant avec un compte inconnu (parfois l'adresse d'un tiers ou un mot
 de passe saisi dans le mauvais champ) : il garde `inconnu:` suivi d'une empreinte non réversible, qui permet de reconnaître des tentatives
 répétées sans donnée personnelle. La purge d'un salarié supprime aussi sa ligne de correspondance avec un système externe (GLPI par exemple).
