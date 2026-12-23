@@ -633,6 +633,13 @@ def auditer_materiel_hors_affectation(actor: str, reference: str, asset_id: int,
     audit(actor, "ticket_materiel_hors_affectation", target=reference, detail=f"asset_id={asset_id} user_id={user_id}")
 
 
+def retenir_materiel(session: Session, asset_id: int) -> Asset | None:
+    """Materiel choisi pour un ticket, en FOR KEY SHARE AVANT la ligne du ticket (app/ordre_verrous.py) : une suppression le prend
+    en premier. None s'il a ete supprime pendant l'attente."""
+    return session.exec(select(Asset).where(Asset.id == asset_id).with_for_update(read=True, key_share=True)
+                        .execution_options(populate_existing=True)).first()
+
+
 def creer_ticket(
     session: Session,
     actor_account: Account | None,
@@ -674,7 +681,7 @@ def creer_ticket(
     if user_id is not None and not user:
         raise HTTPException(404, "Salarié introuvable")
 
-    asset = session.get(Asset, asset_id) if asset_id is not None else None
+    asset = retenir_materiel(session, asset_id) if asset_id is not None else None
     if asset_id is not None and not asset:
         raise HTTPException(404, "Matériel introuvable")
 
@@ -780,6 +787,7 @@ def modifier_ticket(
     commit: bool = True,
     audit_out: dict[str, str] | None = None,
 ) -> Ticket:
+    materiel = retenir_materiel(session, asset_id) if asset_fourni and asset_id is not None else None
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
@@ -882,17 +890,16 @@ def modifier_ticket(
             ticket.asset_id = None
             _copier_materiel(ticket, None)
         else:
-            asset = session.get(Asset, asset_id)
-            if not asset:
+            if materiel is None:
                 raise HTTPException(404, "Matériel introuvable")
             hors_affectation_utilise = verifier_materiel_salarie(
                 session,
                 ticket.user_id,
-                asset.id,
+                materiel.id,
                 materiel_hors_affectation=materiel_hors_affectation,
             )
-            ticket.asset_id = asset.id
-            _copier_materiel(ticket, asset)
+            ticket.asset_id = materiel.id
+            _copier_materiel(ticket, materiel)
 
     if assignment_fourni:
         if assignment_id is not None and not session.get(Assignment, assignment_id):

@@ -273,6 +273,82 @@ def creer_paire(nom, entite_id):
         return [a.id for a in paire]
 
 
+def materiel_supprime_pendant_un_ticket(adm, entite_id, ouvrir, jeton_suppression):
+    """Choisir comme materiel d'un ticket celui qu'on supprime : ni interblocage ni 500, et rien d'ecrit a moitie."""
+    jeton_tickets = jeton(adm, "ZZCA_TKT", ["tickets_ecriture", "tickets_creation"])[1]
+    suppressions = SUPPRESSIONS + (("un seul a l'ecran", un_seul_a_l_ecran), ("un seul /v1", un_seul_v1))
+
+    def etat(tid):
+        with Session(engine) as s:
+            t = s.get(Ticket, tid)
+            return t.asset_id, t.criticite
+
+    def existe(asset_id):
+        with Session(engine) as s:
+            return s.get(Asset, asset_id) is not None
+
+    def modifier_a_l_ecran(nom, asset_id):
+        tid = ouvrir("mat " + nom)[0]
+        corps = {"asset_id": asset_id, "criticite": "critique"}
+        return tid, lambda: call("PUT", f"/tickets/{tid}", corps, cookie=adm)[0]
+
+    def modifier_v1(nom, asset_id):
+        url, corps = "/v1/tickets/zzca-" + nom, {"nature_code": "correctif_securite", "titre": "ZZCA v1 " + nom}
+        s, b = call("PUT", url, corps, bearer=jeton_tickets)
+        assert s == 200, (s, b)
+        tickets_crees.append(b["id"])
+        with Session(engine) as session:
+            identifiant = session.get(Asset, asset_id).identifiant_interne
+        corps = {**corps, "criticite": "critique", "asset_identifiant": identifiant}
+        return b["id"], lambda: call("PUT", url, corps, bearer=jeton_tickets)[0]
+
+    def creer_a_l_ecran(nom, asset_id):
+        corps = {"nature_code": "autre", "titre": "ZZCA neuf " + nom, "description": "ZZCA", "asset_id": asset_id}
+        return "ZZCA neuf " + nom, lambda: call("POST", "/tickets", corps, cookie=adm)[0]
+
+    def creer_v1(nom, asset_id):
+        with Session(engine) as session:
+            identifiant = session.get(Asset, asset_id).identifiant_interne
+        corps = {"nature_code": "autre", "titre": "ZZCA neuf " + nom, "asset_identifiant": identifiant}
+        return "ZZCA neuf " + nom, lambda: call("PUT", "/v1/tickets/zzca-" + nom, corps, bearer=jeton_tickets)[0]
+
+    def crees(titre):
+        with Session(engine) as s:
+            return s.exec(select(func.count(Ticket.id)).where(Ticket.titre == titre)).one()
+
+    verrou_ticket = "SELECT id FROM tickets WHERE id = :i FOR UPDATE"
+    for i, (nom, preparer) in enumerate(suppressions):
+        # La modification arrive la premiere : le materiel est deja une ligne du ticket, que la suppression verrouille.
+        for voie, (cle, modifier) in enumerate((("ecran", modifier_a_l_ecran), ("/v1", modifier_v1))):
+            paire = creer_paire(f"M{i}{voie}a", entite_id)
+            tid, ecrire = modifier(f"a{i}{voie}", paire[0])
+            s, b = call("POST", f"/tickets/{tid}/correctif/appareils", {"asset_ids": [paire[0]]}, cookie=adm)
+            assert s == 200, (s, b)
+            supprimer = preparer(paire, adm, jeton_suppression)
+            bloques, sorties = lancer_en_retenant(verrou_ticket, {"i": tid}, ecrire, supprimer)
+            show(f"modification {cle} puis suppression ({nom}) : ni interblocage ni 500",
+                 bloques == [True, True] and sorties[0] == 200 and sorties[1] in (200, 204, 409)
+                 and etat(tid) == ((None, "critique") if not existe(paire[0]) else (paire[0], "critique")),
+                 (bloques, sorties, etat(tid), existe(paire[0])))
+
+        # La suppression arrive la premiere et attend un autre ticket qui cite le materiel.
+        for voie, (cle, preparer_ecriture) in enumerate((("modification a l'ecran", modifier_a_l_ecran),
+                                                         ("modification /v1", modifier_v1),
+                                                         ("creation a l'ecran", creer_a_l_ecran), ("creation /v1", creer_v1))):
+            paire = creer_paire(f"M{i}{voie}b", entite_id)
+            temoin = ouvrir(f"temoin {i} {voie}")[0]
+            s, b = call("PUT", f"/tickets/{temoin}", {"asset_id": paire[0]}, cookie=adm)
+            assert s == 200, (s, b)
+            sujet, ecrire = preparer_ecriture(f"b{i}{voie}", paire[0])
+            avant = etat(sujet) if cle.startswith("modification") else 0
+            supprimer = preparer(paire, adm, jeton_suppression)
+            bloques, sorties = lancer_en_retenant(verrou_ticket, {"i": temoin}, supprimer, ecrire)
+            apres = etat(sujet) if cle.startswith("modification") else crees(sujet)
+            show(f"suppression ({nom}) puis {cle} : 404 et rien d'ecrit",
+                 bloques == [True, True] and sorties[0] in (200, 204) and sorties[1] == 404 and apres == avant,
+                 (bloques, sorties, avant, apres))
+
+
 def main():
     adm = login(ADMIN, ADMIN_PW)
     ents, users = {}, {}
@@ -551,6 +627,9 @@ def main():
     show("anonymisation : lignes et outil effaces, nombres gardes", lignes(id3) == [] and cor["outil"] is None
          and (cor["nb_appareils"], cor["nb_corriges"], cor["nb_corriges_a_temps"]) == (11, 11, 11), cor)
     show("ticket anonymise -> 404", call("GET", url3, cookie=adm)[0] == 404)
+
+    print("== 7. Materiel choisi pendant sa suppression ==")
+    materiel_supprime_pendant_un_ticket(adm, ents["A"], ouvrir, jeton_v1)
 
 
 if __name__ == "__main__":

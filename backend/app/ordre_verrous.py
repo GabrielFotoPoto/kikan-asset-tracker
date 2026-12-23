@@ -57,7 +57,8 @@ qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ec
 ligne Confirmation est la premiere et la seule verrouillee.
 
 L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les actifs en FOR KEY SHARE, par identifiant, avant la
-ligne du ticket. La suppression de materiels (unitaire, en lot, annulation d'un import) prend, dans le meme sens et chacun par
+ligne du ticket. La creation d'un ticket avec un materiel et le choix d'un materiel sur un ticket (tickets.retenir_materiel,
+ecran et /v1) le prennent de meme en FOR KEY SHARE avant la ligne du ticket : supprime entre-temps, 404. La suppression de materiels (unitaire, en lot, annulation d'un import) prend, dans le meme sens et chacun par
 identifiant : les materiels, puis tous les tickets qui les citent (par leurs lignes d'appareils ou par tickets.asset_id), puis
 leurs lignes (correctifs_appareils.verrouiller_avant_suppression) : deploiement, anonymisation et purge tiennent le ticket avant
 ses lignes. L'annulation d'un import prend les tickets de ses salaries dans la meme requete (verrouiller_tickets). Essai :
