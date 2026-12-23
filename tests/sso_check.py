@@ -758,6 +758,20 @@ show("critere 4 : depart declare, date effacee et refus ; une nouvelle fiche act
      refus == ("erreur", "compte") and jour_de(u8) is None and sso_login(personne(8))[0] == "ticket"
      and compte_de(u9) is not None and compte_de(u8) is None, refus)
 
+# Fiche avec un compte du portail : remplir son adresse arrete le delai ; sans compte, rien ne change
+u60, u61 = fiche(60), fiche(61)
+j("PUT", "/auth/sso/admin/reglages", {"mode_local": "autorise"}, ADM)
+s_c, _ = j("POST", f"/users/{u60}/compte-demandeur", {"mode": "mot_de_passe"}, ADM)
+j("PUT", "/auth/sso/admin/reglages", {"mode_local": "secours"}, ADM)
+for uid, num in ((u60, 60), (u61, 61)):
+    j("PUT", f"/users/{uid}", {"email": adresse(num), "matricule": f"ZZG4B-P{num}", "nom": f"ZZG4B_P{num}", "prenom": "ZZ_Pl",
+                               "entite_id": ent_g4b["id"]}, ADM)
+avant = comptes()
+refus = sso_login(personne(60))
+show("fiche avec compte, adresse remplie : meme refus qu'un inconnu, compte inchange",
+     s_c == 201 and jour_de(u60) is None and refus == sso_login(personne(62)) == ("erreur", "compte") and comptes() == avant, refus)
+show("fiche sans compte, adresse remplie : liee comme avant", sso_login(personne(61))[0] == "ticket" and compte_de(u61) is not None)
+
 for role in ("informatique", "rh"):
     num = {"informatique": 10, "rh": 11}[role]
     uid, cid = fiche(num, adresse(num)), mk_local(adresse(num), role)
