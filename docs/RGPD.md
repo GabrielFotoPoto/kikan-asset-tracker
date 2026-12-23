@@ -86,6 +86,8 @@ personnelles**.
   le téléchargement est allé au bout. Une génération qui échoue ne laisse pas d'entrée.
 - **Pas de trace, pas de fichier** : si l'entrée ne peut pas être écrite, la réponse est `503` et aucun octet du fichier ne part. La limite est
   de 45 s depuis l'arrivée de la requête, génération comprise, sous les 60 s où nginx coupe : pas d'entrée pour un fichier jamais reçu.
+- **PDF des détentions trop long** : la production s'arrête à cette limite, avec un message qui conseille Excel, CSV ou le filtre par entité
+  (mesures dans le [guide utilisateur](GUIDE-UTILISATEUR.md), section 6.3). Un journal bloqué garde son propre message.
 - **Limites** : l'affichage d'une page n'est pas un export et n'est pas tracé, même si ses données peuvent être copiées. Les pièces jointes des
   tickets ne le sont pas non plus à l'écran : la même adresse sert à les afficher. Le CSV des erreurs d'import est fabriqué dans le navigateur avec le
   résultat déjà affiché : le serveur ne voit pas ce téléchargement ; il ne contient que les numéros de ligne et les messages d'erreur du

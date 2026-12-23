@@ -83,6 +83,7 @@ export default {
   "erreurs.code.service_surcharge": "Service temporarily overloaded: try again in a few seconds",
   "erreurs.code.service_sature": "Service temporarily busy, try again in a moment.",
   "erreurs.code.export_non_trace": "This export could not be logged: no file was delivered, try again in a few moments",
+  "erreurs.code.export_pdf_trop_long": "This PDF takes too long to produce: no file was delivered. Choose Excel or CSV, or filter by entity",
   "erreurs.code.valeur_deja_utilisee": "This value is already in use (another record has just taken it)",
 
   // Server error codes (L17: tickets, attachments, GLPI, email, access reviews, import, integrations, settings, policies, stats, webhooks)

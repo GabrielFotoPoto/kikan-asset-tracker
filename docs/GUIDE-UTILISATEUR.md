@@ -476,6 +476,15 @@ dépassées** avant la période (matériel non renouvelé) sont signalées à pa
 
 La destination **Rapports et statistiques** (espace Parc) réunit deux vues : **Rapports** (détentions à l'instant T) et **Statistiques** (chiffres du parc), basculées par le contrôle segmenté en haut de page ; l'adresse garde la vue ouverte (`?vue=rapports`), et l'ancienne adresse `/rapports` redirige vers la vue Rapports.
 
+Sur la vue **Rapports**, l'export **PDF** des détentions s'arrête au bout de **45 s**, soit au-delà d'environ **14 000 lignes** selon la machine et sa charge. Kikan affiche alors « PDF trop long à produire : aucun fichier n'a été remis. Choisissez Excel ou CSV, ou filtrez par entité ». Mesures de décembre 2026, données fictives :
+
+| Lignes | PDF, premier essai | PDF, second essai | CSV et Excel, second essai |
+|---|---|---|---|
+| 14 000 | 35,7 s | 27,0 s | - |
+| 16 000 | refusé | 34,5 s | - |
+| 20 000 | refusé | - | - |
+| 25 000 | - | refusé à 45,0 s | 3,1 s et 5,1 s |
+
 Sur la vue **Statistiques**, choisissez une **entité** (ses sous-entités sont comprises) et, si vous le souhaitez, une **période**. Les répartitions (modèles, entités, services,
 âge moyen) décrivent toujours le parc **à ce jour** ; la période sert aux **mouvements** (matériels remis, restitués et achetés, mois par mois) et à la fenêtre des
 renouvellements. Les boutons **Exporter CSV, Excel ou PDF** reprennent ce qui est affiché. Un compte limité à certaines entités ne voit et n'exporte que son périmètre.

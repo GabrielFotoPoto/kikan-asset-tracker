@@ -31,6 +31,7 @@ import io
 import json
 import os
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -38,13 +39,16 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, "/app")
 
+import uvicorn  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, delete, func, select  # noqa: E402
 
-from app import audit_chaine  # noqa: E402
+from app import audit_chaine, trace_export  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.main import app  # noqa: E402
 from app.models import AuditLog, RevueLigne  # noqa: E402
+from app.routers import reports  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 PW = "Sec-Test-Passw0rd-2026"
@@ -271,6 +275,33 @@ for (chemin, _), travail in zip(simultanes, travaux):
 show("aucune entree ecrite apres coup", entrees_depuis(repere) == [], entrees_depuis(repere))
 une_entree("verrou rendu, l'export repart", "/revues/acces?format=csv", ADM,
            (ADMIN, "export_acces", None, 200, None, f"format=csv lignes={TOUT_ACCES} filtre=non portee=globale"), "csv")
+print("== PDF trop long a produire : conseil de format, et seulement dans ce cas ==")
+# Vrai serveur dans ce conteneur, limite abaissee et lignes multipliees : pas de gros jeu de donnees en base.
+trace_export.LIMITE_SEC = 4
+lire_lignes = reports.lignes_detention
+reports.lignes_detention = lambda *a, **k: (lire_lignes(*a, **k) * 6000)[:6000]
+serveur = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=18094, log_level="warning", log_config=None))
+threading.Thread(target=serveur.run, daemon=True).start()
+while not serveur.started:
+    time.sleep(0.1)
+serveur_principal, B = B, "http://127.0.0.1:18094"
+repere = dernier_id()
+s, b, h = call("GET", "/reports/holdings?format=pdf", token=ADM)
+show("PDF trop long : 503, conseil exact, aucun octet du fichier",
+     s == 503 and json.loads(b) == {"detail": trace_export.EXPORT_PDF_TROP_LONG, "code": "export_pdf_trop_long"}
+     and h.get("Retry-After") is None and h.get("Content-Disposition") is None, (s, b[:160]))
+show("PDF trop long : aucune entree", entrees_depuis(repere) == [], entrees_depuis(repere))
+for f in ("csv", "xlsx"):
+    s, b, _ = call("GET", f"/reports/holdings?format={f}", token=ADM)
+    show(f"memes lignes en {f}, le format conseille : fichier rendu", s == 200 and b.startswith(DEBUTS[f]), (s, b[:60]))
+reports.lignes_detention = lire_lignes
+with engine.connect() as c:
+    c.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": audit_chaine.VERROU_CHAINE})
+    refus_sans_fichier("PDF rapide, journal bloque : message du journal", call("GET", "/reports/holdings?format=pdf", token=ADM))
+    c.rollback()
+B = serveur_principal
+serveur.should_exit = True
+
 show("les exports n'ajoutent aucune rupture a la chaine du journal", etat_chaine() == CHAINE_AVANT, (CHAINE_AVANT, etat_chaine()))
 
 print(f"{chr(10)}{'ECHEC' if fails else 'OK'} : {fails} echec(s)")

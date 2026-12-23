@@ -17,6 +17,8 @@
 
 """Reporting : detentions a l'instant T, export CSV et PDF."""
 import io
+from collections.abc import Callable
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from reportlab.lib import colors
@@ -40,7 +42,7 @@ from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..libelles_export import LIBELLES
 from ..models import Account, Asset, Assignment, AssignmentAsset, Entite, User
 from ..polices_pdf import feuille_de_styles, style_tableau, tableau_ajuste
-from ..trace_export import tracer_export
+from ..trace_export import production_pdf_bornee, tracer_export
 
 router = APIRouter(
     prefix="/reports", tags=["reports"],
@@ -94,7 +96,9 @@ def _csv(rows: list[dict], columns: list[tuple[str, str]] = COLUMNS) -> bytes:
     return ecrire_csv([[label for _, label in columns], *([cellule_sure(r[key]) for key, _ in columns] for r in rows)])
 
 
-def _pdf(rows: list[dict], jour: str, template: dict | None = None, columns: list[tuple[str, str]] = COLUMNS) -> bytes:
+def _pdf(rows: list[dict], jour: str, template: dict | None = None, columns: list[tuple[str, str]] = COLUMNS,
+         controler: Callable[[], None] = lambda: None) -> bytes:
+    """`controler` est appele a chaque page : une exception arrete la production."""
     buf = io.BytesIO()
     doc = DocBalise(buf, pagesize=landscape(A4), title="Détentions de matériel")
     styles = feuille_de_styles()
@@ -118,10 +122,13 @@ def _pdf(rows: list[dict], jour: str, template: dict | None = None, columns: lis
     story.append(table)
     story.extend(mentions_flowables(template, styles))
     footer = footer_callback(template, landscape(A4))
-    if footer:
-        doc.build(story, onFirstPage=footer, onLaterPages=footer)
-    else:
-        doc.build(story)
+
+    def a_chaque_page(canvas, document) -> None:
+        controler()
+        if footer:
+            footer(canvas, document)
+
+    doc.build(story, onFirstPage=a_chaque_page, onLaterPages=a_chaque_page)
     return ajouter_structure(buf.getvalue(), doc.etat.racine, doc.title)
 
 
@@ -153,7 +160,8 @@ def holdings_report(
             "Detentions", [label for _, label in columns], [[r[key] for key, _ in columns] for r in rows],
             date_columns={[k for k, _ in columns].index("date_remise")}), xlsx_io.XLSX_MIME
     else:
-        contenu, mime = _pdf(rows, jour, load_template(session), columns), "application/pdf"
+        with production_pdf_bornee() as controler:
+            contenu, mime = _pdf(rows, jour, load_template(session), columns, controler), "application/pdf"
     tracer_export(session, account, scope, "export_detentions", format=format, lignes=len(rows),
                   filtre=entite_id is not None or bool(service))
     return Response(content=contenu, media_type=mime, headers={
