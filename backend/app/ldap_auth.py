@@ -193,10 +193,18 @@ def escape_filter(value: str) -> str:
     return escape_filter_chars(value)
 
 
+def _hote_vise(entree: str) -> str:
+    """Nom que ldap3 joindra : il retire lui-meme un schema ldap(s):// et un port de l'entree."""
+    try:
+        return Server(entree).host
+    except LDAPException:
+        return entree
+
+
 def _validate_hosts(hosts: list[str], *, expose_detail: bool = False) -> list[str]:
     valid: list[str] = []
     for h in hosts:
-        err = netguard.probleme_hote(h)
+        err = netguard.probleme_hote(_hote_vise(h))
         if err:
             if expose_detail:
                 raise HTTPException(400, f"Hote LDAP refusé ({h}) : {err}")
