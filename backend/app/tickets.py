@@ -43,7 +43,7 @@ from .docname import heure_locale, jour_local
 from .i18n import tr, trn
 from .langue import LANGUE_DEFAUT, langue_instance
 from .models import (
-    Account, Asset, Assignment, Role, Setting, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketSecurityDetail, User, utcnow,
+    Account, Asset, Assignment, Role, Setting, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketPropositionIA, TicketSecurityDetail, User, utcnow,
 )
 
 log = logging.getLogger("kikan.tickets")
@@ -776,6 +776,8 @@ def modifier_ticket(
     assignment_fourni: bool = False,
     demandeur_verifie: bool | None = None,
     materiel_hors_affectation: bool = False,
+    titre: str | None = None,
+    titre_fourni: bool = False,
     actor_name: str | None = None,
     commit: bool = True,
     audit_out: dict[str, str] | None = None,
@@ -901,6 +903,9 @@ def modifier_ticket(
 
     if demandeur_verifie is not None:
         ticket.demandeur_verifie = demandeur_verifie
+
+    if titre_fourni:   # hors de TicketUpdate : seule l'application d'une proposition (et son retour) change un titre
+        ticket.titre = titre
 
     ticket.maj_le = now
     ticket.maj_publique_le = now
@@ -1479,6 +1484,9 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
         session.delete(comment)
     for mail in session.exec(select(TicketMailRegroupe).where(TicketMailRegroupe.ticket_id == ticket.id)).all():
         session.delete(mail)
+    proposition = session.get(TicketPropositionIA, ticket.id)   # titre propose et ancien titre viennent d'un mail
+    if proposition:
+        session.delete(proposition)
     ticket.empreinte_campagne = None
     ticket.suspicion_securite = "aucune"
 
