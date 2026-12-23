@@ -47,7 +47,7 @@ Les garde-fous sont appliqués côté serveur : même un jeton qui coche tous le
 
 ### Machines virtuelles : aucun droit pour un assistant
 
-Un jeton assistant n'a aucun droit sur les machines virtuelles, lecture comprise (`403`), quel que soit le rôle de la personne. La lecture (`vm_lecture`), la note et l'import (`vm_ecriture`) passent par un jeton outil de portée globale ; la suppression d'une machine ou d'une source se fait à l'écran.
+Un jeton assistant n'a aucun droit sur les machines virtuelles, lecture comprise (`403`), quel que soit le rôle de la personne. La lecture (`vm_lecture`), la note (`vm_ecriture`) et l'import, aperçu compris (`vm_ecriture` et `vm_lecture`), passent par un jeton outil de portée globale ; la suppression d'une machine ou d'une source se fait à l'écran.
 
 ### Sauvegarde, restauration et mise à jour : sur le serveur
 
