@@ -24,6 +24,7 @@ import AvisImporte from "../components/AvisImporte.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import AppareilsCorrectif from "../components/AppareilsCorrectif.jsx";
 import FicheCorrectif from "../components/FicheCorrectif.jsx";
+import PropositionIa from "../components/PropositionIa.jsx";
 import { CartePiecesJointes, EnteteTicket, ListeMessages } from "../components/FicheTicket.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { Loading } from "../components/State.jsx";
@@ -81,6 +82,7 @@ export default function TicketDetail() {
   const [envoi, setEnvoi] = useState(false);
   const [vignettes, setVignettes] = useState({});
   const titreSuspicion = useRef(null);
+  const titreSecurite = useRef(null);
   const [focusApresEcartement, setFocusApresEcartement] = useState(false);
 
   const load = useCallback(async () => {
@@ -254,6 +256,10 @@ export default function TicketDetail() {
       />
       <Feedback err={err} msg={msg} />
 
+      <PropositionIa key={`proposition-${id}`} ticket={ticket}
+                     onDecide={async () => { await load(); rechargerCompteurs(); }}
+                     onVersSecurite={() => titreSecurite.current?.focus()} />
+
       {!ticket.demandeur_verifie && (
         <p className="k-encadre attention k-encadre-ticket">
           {expediteurInconnu(ticket)
@@ -360,7 +366,7 @@ export default function TicketDetail() {
 
           <section className={securiteActive(ticket.niveau_securite) ? "card k-pile k-carte-alerte" : "card k-pile"} aria-labelledby="titre-securite">
             <div className="k-entete-liste">
-              <h2 id="titre-securite">{t("tickets.detail.securite_titre")}</h2>
+              <h2 id="titre-securite" ref={titreSecurite} tabIndex={-1}>{t("tickets.detail.securite_titre")}</h2>
               <BadgeStatut domaine="ticket_securite" code={ticket.niveau_securite}>{t("tickets.detail.badge_niveau", { valeur: libelleSecuriteTicket(ticket.niveau_securite) })}</BadgeStatut>
             </div>
             <p className="k-aide">{t("tickets.detail.reserve_it")}</p>

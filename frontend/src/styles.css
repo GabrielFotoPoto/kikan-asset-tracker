@@ -1009,6 +1009,16 @@ dialog.palette::backdrop { background: var(--voile); }
 .k-entete-ticket h1 { margin: 0; }
 .k-retour { font-size: var(--fs-2); }
 .k-encadre-ticket { margin-bottom: var(--sp-4); }
+/* Proposition de l'IA : filet tirete, pour la distinguer de ce que Kikan ou une personne affirme. */
+.k-proposition { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0 0 var(--sp-4); padding: var(--sp-4);
+  border: 2px dashed var(--brand); border-radius: var(--r-2); background: var(--card); }
+.k-proposition > :is(h2, p), .k-proposition-zone > .card > :is(h2, p) { margin: 0; }
+.k-proposition-champs { margin: 0; padding: 0; list-style: none; }
+.k-proposition-champs li { border-top: 1px solid var(--line); }
+.k-proposition-champs label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--sp-3); align-items: start;
+  min-height: 44px; margin: 0; padding: var(--sp-2) 0; color: var(--ink); font-size: var(--fs-2); cursor: pointer; }
+.k-proposition-champs input { grid-row: span 2; width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; padding: 0; accent-color: var(--brand); }
+.k-proposition-valeurs { grid-column: 2; overflow-wrap: anywhere; }
 .k-fiche-ticket { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
 .k-fiche-ticket .card { margin-bottom: 0; }
 .k-carte-alerte { border-color: var(--danger); }
