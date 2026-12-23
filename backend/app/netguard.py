@@ -23,21 +23,33 @@ multicast, non specifiee, et quelques adresses de metadonnees connues hors link-
 Par defaut (KIKAN_CONNECTEURS_RESEAU_PRIVE=autoriser), les reseaux prives et le bouclage restent permis pour
 ne rien casser sur les installations internes (GLPI, relais SMTP local). Avec KIKAN_CONNECTEURS_RESEAU_PRIVE=refuser,
 les adresses de bouclage, privees (RFC 1918 / ULA), CGNAT (100.64.0.0/10) et reservees sont egalement rejetees.
+Une IPv4 contenue dans une IPv6 (NAT64, 6to4, Teredo...) suit les memes regles que l'IPv4 seule.
 
 Un NOM de serveur est resolu une seule fois et l'adresse validee est epinglee pour la connexion reelle
 (resoudre_cible + connecter_epingle), ce qui supprime le risque de DNS rebinding entre le controle et la connexion.
+Les appelants qui ne font que controler (probleme_hote) laissent le client relire le nom : une ecriture qu'il pourrait
+transformer (%xx, @, espace, port ou URL a la place du nom...) est donc refusee d'emblee.
 """
 import ipaddress
 import logging
 import os
 import socket
+import unicodedata
+import urllib.parse
 from collections.abc import Callable
 
 log = logging.getLogger("kikan.netguard")
 
-# Metadonnees hors link-local : Alibaba Cloud, Azure (service d'hote), AWS en IPv6.
-_EXPLICITES = {ipaddress.ip_address(a) for a in ("100.100.100.200", "168.63.129.16", "fd00:ec2::254")}
-_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+_REFUS_ECRITURE = "Écriture du nom de serveur non autorisée"
+
+# Metadonnees hors link-local : Alibaba Cloud, Azure (service d'hote), Oracle Cloud, AWS en IPv6.
+_EXPLICITES = {ipaddress.ip_address(a) for a in ("100.100.100.200", "168.63.129.16", "192.0.0.192", "fd00:ec2::254")}
+_COMPATIBLE, _TRADUITE, _NAT64, _NAT64_LOCAL, _TEREDO, _6TO4 = _FORMES = tuple(ipaddress.ip_network(n) for n in (
+    "::/96", "::ffff:0:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16"))
+# Refusees avec le reseau prive, en plus de is_private et is_reserved dont la liste change selon la version de Python : CGNAT,
+# protocoles IETF (IPv4 et IPv6), documentation 3fff::/20, ancien site-local, et toute IPv6 qui contient une IPv4 sauf la forme mappee et le NAT64 public (juges sur la seule IPv4).
+_PRIVEES = (*(ipaddress.ip_network(n) for n in ("100.64.0.0/10", "192.0.0.0/24", "2001::/23", "3fff::/20", "fec0::/10")),
+            *(f for f in _FORMES if f != _NAT64))
 
 
 class AdresseInterditeError(ValueError):
@@ -55,20 +67,46 @@ def reseau_prive_autorise() -> bool:
     return False
 
 
+def _ipv4_contenues(ip: ipaddress.IPv6Address) -> list[ipaddress.IPv4Address]:
+    """IPv4 que cette IPv6 peut designer : celle du tunnel, ou toutes les places possibles quand le prefixe reel est inconnu."""
+    n = int(ip)
+    if ip in _COMPATIBLE or ip in _TRADUITE:
+        valeurs = [n]
+    elif ip in _6TO4:
+        valeurs = [n >> 80]
+    elif ip in _TEREDO:
+        valeurs = [n >> 64, ~n]   # serveur, puis client (bits inverses)
+    elif ip in _NAT64_LOCAL:
+        # RFC 6052 : place de l'IPv4 pour un prefixe /96, /64, /56 ou /48. Une place vide (0) n'est pas la bonne, sauf si toutes le sont.
+        # Une seule place interdite suffit : quelques adresses internes sont donc refusees par prudence, jamais l'inverse.
+        places = [n, n >> 24, (n >> 64 & 0xFF) << 24 | n >> 32 & 0xFFFFFF, (n >> 64 & 0xFFFF) << 16 | n >> 40 & 0xFFFF]
+        valeurs = [v for v in places if v & 0xFFFFFFFF] or [0]
+    else:
+        valeurs = []
+    return [ipaddress.IPv4Address(v & 0xFFFFFFFF) for v in valeurs]
+
+
+def _toujours_interdite(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip in _EXPLICITES
+
+
 def adresse_interdite(
     ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
     *,
     reseau_prive: bool | None = None,
 ) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-    if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip in _EXPLICITES:
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        elif ip in _NAT64:
+            ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        elif any(_toujours_interdite(v4) for v4 in _ipv4_contenues(ip)):
+            return True
+    if _toujours_interdite(ip):
         return True
     autoriser = reseau_prive_autorise() if reseau_prive is None else reseau_prive
     if not autoriser:
-        if ip.is_loopback or ip.is_private or ip.is_reserved:
-            return True
-        if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT:
+        if ip.is_loopback or ip.is_private or ip.is_reserved or any(ip in reseau for reseau in _PRIVEES):
             return True
     return False
 
@@ -84,14 +122,34 @@ def _parser_ip(hote: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | Non
         return None
 
 
+def _parser_ip_saisie(hote: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Comme _parser_ip, pour un hote configure ou recu : un % n'y est admis que comme zone d'une IPv6 dont le decodage
+    par urllib ne change pas l'adresse."""
+    ip = _parser_ip(hote)
+    if ip is None or "%" not in hote:
+        return ip
+    if ip.version == 6 and urllib.parse.unquote(hote).partition("%")[0] == hote.partition("%")[0]:
+        return ip
+    return None
+
+
+def _nom_ambigu(nom: str) -> bool:
+    """Liste blanche : lettres, chiffres et marques (noms internationaux compris), tiret, point et soulignement."""
+    if any(not (c.isalnum() or c in "-._" or unicodedata.category(c).startswith("M")) for c in nom):
+        return True
+    return nom.endswith(".") and _parser_ip(nom.rstrip(".")) is not None
+
+
 def probleme_hote(hote: str, *, reseau_prive: bool | None = None) -> str | None:
     """Motif de refus d'un nom de serveur ou d'une adresse IP (None si acceptable ou non resolvable ici)."""
     propre = _nettoyer_hote(hote)
     if not propre:
         return None
-    ip = _parser_ip(propre)
+    ip = _parser_ip_saisie(propre)
     if ip is not None:
         return "Adresse de serveur non autorisée" if adresse_interdite(ip, reseau_prive=reseau_prive) else None
+    if _nom_ambigu(propre):
+        return _REFUS_ECRITURE
     try:
         infos = socket.getaddrinfo(propre, None, type=socket.SOCK_STREAM)
     except (socket.gaierror, UnicodeError, OSError):
@@ -101,6 +159,17 @@ def probleme_hote(hote: str, *, reseau_prive: bool | None = None) -> str | None:
         if ip_res is not None and adresse_interdite(ip_res, reseau_prive=reseau_prive):
             return "Adresse de serveur non autorisée (le nom pointe vers une adresse réservée)"
     return None
+
+
+def probleme_url(url: str) -> str | None:
+    """probleme_hote pour une URL recue. urlparse coupe le port au premier deux-points et http.client au dernier :
+    sans crochets, fd00:ec2::254:443 serait controle comme fd00. Un port illisible est donc un refus."""
+    try:
+        analyse = urllib.parse.urlparse(url)
+        analyse.port  # noqa: B018 (leve ValueError)
+    except ValueError:
+        return _REFUS_ECRITURE
+    return probleme_hote(analyse.hostname or "")
 
 
 def resoudre_cible(
@@ -118,7 +187,9 @@ def resoudre_cible(
     if not propre:
         raise AdresseInterditeError("Adresse de serveur non autorisée")
     proto_defaut = socket.IPPROTO_UDP if socktype == socket.SOCK_DGRAM else socket.IPPROTO_TCP
-    ip = _parser_ip(propre)
+    ip = _parser_ip_saisie(propre)
+    if ip is None and _nom_ambigu(propre):
+        raise AdresseInterditeError(_REFUS_ECRITURE)
     if ip is not None:
         if adresse_interdite(ip, reseau_prive=reseau_prive):
             raise AdresseInterditeError("Adresse de serveur non autorisée")

@@ -374,6 +374,10 @@ def verifier_retention_audit_bornee(admin, cookie_it, profil_it):
     statut_clic, _, _ = valider(cookie_it, sim["confirmation"]["id"])
     verifier("API /v1 : duree bornee valide (24) ecrite au clic",
              statut_clic == 200 and reglage(purge.AUDIT_RETENTION_KEY) == "24")
+    statut_84, sim_84 = appel("PUT", "/v1/rgpd/retention?dry_run=true", {"retention_audit_mois": 84}, **profil_it)
+    verifier("API /v1 : l'apercu donne la duree appliquee a la trace d'une reprise (journal 84 mois, trace 60)",
+             statut_84 == 200 and sim_84["apercu"]["retention_reprise_audit_mois"] == 60
+             and sim_84["apercu"]["retention_reprise_audit_appliquee_mois"] == 84)
     statut_ui0, _ = appel("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 0}, cookie=admin)
     verifier("ecran RGPD non affecte : retour a 0 (illimitee) accepte (200)",
              statut_ui0 == 200 and reglage(purge.AUDIT_RETENTION_KEY) == "0")

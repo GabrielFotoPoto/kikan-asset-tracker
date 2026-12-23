@@ -185,7 +185,8 @@ def en_erreur(sortie):
     if isinstance(sortie, dict):   # import GLPI dans le processus
         return any(r["resultat"] == "refuse" for r in sortie["resultats"])
     statut, corps = sortie
-    return statut == "exception" or statut >= 500 or (isinstance(corps, dict) and corps.get("resultat") == "refuse")
+    return statut == "exception" or statut >= 500 or (
+        isinstance(corps, dict) and (corps.get("resultat") == "refuse" or corps.get("code") == "modification_concurrente"))
 
 
 def resume(sortie):

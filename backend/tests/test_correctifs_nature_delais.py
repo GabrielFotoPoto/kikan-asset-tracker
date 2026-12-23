@@ -576,6 +576,42 @@ def test_t2_point1_portail_masque_ticket_suivi_nature_custom_decochee(session_db
     assert t_ordinaire.id not in ids_autre
 
 
+def test_filtre_autre_ne_revele_pas_les_natures_cachees(session_db):
+    from app.models import EmployeeStatus, User
+    from app.routers.tickets import RechercheTicketsIn, _lister_tickets
+
+    s, acc, _ = session_db
+    s.add(TicketNature(code="autre", libelle="Autre", signale_securite=False, suivi_correctif=False, actif=True, ordre=99))
+    u_dem = User(nom="ZZDemFiltre", prenom="Test", email="zzdem.filtre@exemple.test", matricule="ZZ-TEST-FILTRE", statut=EmployeeStatus.actif)
+    s.add(u_dem)
+    s.flush()
+    acc_dem = Account(username="zzdem.filtre", nom_affiche="Dem Filtre", password_hash="x", role=Role.demandeur, actif=True, user_id=u_dem.id)
+    s.add(acc_dem)
+    s.commit()
+
+    t_suivi = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Ouvert avant", user_id=u_dem.id)
+    nat = s.exec(select(TicketNature).where(TicketNature.code == "correctif_securite")).one()
+    svc.modifier_nature(s, acc.username, nat.id, suivi_correctif=False)
+    t_sans_suivi = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="Ouvert apres", user_id=u_dem.id)
+    assert s.get(TicketCorrectif, t_sans_suivi.id) is None
+    nat_tardive = svc.creer_nature(s, acc.username, code="zz_suivie_tard", libelle="Suivie tard")
+    t_avant_suivi = svc.creer_ticket(s, acc, nature_code="zz_suivie_tard", titre="Ouvert avant le suivi", user_id=u_dem.id)
+    svc.modifier_nature(s, acc.username, nat_tardive.id, suivi_correctif=True)
+    t_autre = svc.creer_ticket(s, acc, nature_code="autre", titre="Vrai autre", user_id=u_dem.id)
+    svc.creer_ticket(s, acc, nature_code="panne_materiel", titre="Panne", user_id=u_dem.id)
+
+    def lister(nature=None):
+        return _lister_tickets(RechercheTicketsIn.model_construct(nature=nature, limit=50, offset=0), (acc_dem, u_dem), s)
+
+    filtre_autre = lister("autre")
+    # Un ticket affiche "autre" dans la liste mais absent du filtre "autre" trahirait sa nature cachee.
+    assert filtre_autre["items"] == [it for it in lister()["items"] if it["nature_code"] == "autre"]
+    assert {it["id"] for it in filtre_autre["items"]} == {t_suivi.id, t_sans_suivi.id, t_avant_suivi.id, t_autre.id}
+    assert filtre_autre["total"] == 4
+    assert {it["nature_libelle"] for it in filtre_autre["items"]} == {"Autre"}
+    assert lister("correctif_securite") == lister("zz_inconnue") == {"items": [], "total": 0}
+
+
 def test_t2_point2_canal_email_faible_delai_court_puis_technicien_30j(session_db, monkeypatch):
     s, acc, _ = session_db
     ouverture = datetime(2026, 12, 18, 10, 0, 0)

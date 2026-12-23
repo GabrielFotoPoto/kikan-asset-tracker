@@ -19,7 +19,8 @@
 
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
+import { readFileSync, readdirSync } from "node:fs";
+import { LANGUE_DEFAUT, definirLangue, t } from "./i18n.js";
 import { ACCUEIL, A_VALIDER, SECTIONS, fil, libelleEntree, libelleSection, titreDocument, titreEcran, titreIntrouvable } from "./nav.js";
 import { annonceResultats, groupesPalette } from "./palette.js";
 import { messageConnexion } from "./connexion.js";
@@ -92,5 +93,30 @@ describe("i18n cadre (lot L4)", () => {
     assert.deepEqual(choixTheme(), [["systeme", "Système"], ["clair", "Clair"], ["sombre", "Nuit"]]);
     definirLangue("en");
     assert.deepEqual(choixTheme(), [["systeme", "System"], ["clair", "Light"], ["sombre", "Night"]]);
+  });
+});
+
+// Composants partages ou du francais reste ecrit en dur (anterieur). Ne rien ajouter a cette liste : la vider au fil des lots.
+// Bouton n'y est que pour des noms de touches du clavier.
+const FRANCAIS_EN_DUR = [
+  "Autocomplete.jsx", "DupliquerMateriel.jsx", "State.jsx", "ThTri.jsx",
+  "charte/BadgeSuspicion.jsx", "charte/Bouton.jsx", "charte/DialogueSuppression.jsx", "charte/Tableau.jsx",
+];
+
+describe("i18n composants partages", () => {
+  it("aucun texte francais en dur (lettre accentuee hors commentaire) hors des exceptions connues", () => {
+    const racine = new URL("./components/", import.meta.url);
+    const fautifs = readdirSync(racine, { recursive: true }).map((f) => f.replaceAll("\\", "/"))
+      .filter((f) => f.endsWith(".jsx"))
+      .filter((f) => /[\u00c0-\u00ff]/.test(readFileSync(new URL(f, racine), "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")));
+    assert.deepEqual(fautifs.sort(), [...FRANCAIS_EN_DUR].sort());
+  });
+
+  it("lien externe et interrupteur : textes en francais et en anglais", () => {
+    const cles = ["cadre.lien_externe.nouvelle_fenetre", "cadre.interrupteur.active", "cadre.interrupteur.desactive"];
+    assert.deepEqual(cles.map((c) => t(c)), ["(nouvelle fenêtre)", "Activé", "Désactivé"]);
+    definirLangue("en");
+    assert.deepEqual(cles.map((c) => t(c)), ["(new window)", "On", "Off"]);
   });
 });

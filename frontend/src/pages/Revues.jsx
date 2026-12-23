@@ -29,7 +29,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { formaterDate, formaterDateHeure, pluriel } from "../format.js";
+import { formaterDate, formaterDateHeure, formaterJour, pluriel } from "../format.js";
 import { messageRetrait } from "../retraitAnomalies.js";
 import { t, tn } from "../i18n.js";
 import { tonDeClasse } from "../personnes.js";
@@ -38,7 +38,6 @@ import {
 } from "../revuePeriode.js";
 
 const LIGNES_MAX = 500;
-const jour = (d) => formaterDate(String(d || "").slice(0, 10));
 const TON_ENCADRE = { info: "info", warn: "attention", err: "danger" };
 
 // Badge d'une pastille calculee par revuePeriode.js : texte d'origine, ton de la charte.
@@ -220,7 +219,7 @@ function Campagnes({ it, setErr, setMsg }) {
     },
     {
       cle: "statut", titre: t("chartes.acces.etat"), rendu: (r) => (r.statut === "cloturee"
-        ? <BadgeStatut ton="ok">{t("chartes.revues.cloturee_le", { date: jour(r.cloture_le) })}</BadgeStatut>
+        ? <BadgeStatut ton="ok">{t("chartes.revues.cloturee_le", { date: formaterJour(r.cloture_le) })}</BadgeStatut>
         : <BadgeStatut domaine="revue" code={r.statut} />),
     },
     {
@@ -271,7 +270,7 @@ function RevuePeriodique({ situation: s, it, onAllerAuLancement }) {
         <dt>{t("chartes.revues.periode_smsi")}</dt>
         <dd><strong>{libellePeriode(s.periode_mois)}</strong>{it && <> <Link to="/parametres?onglet=revue-acces">{t("chartes.revues.modifier_parametrage")}</Link></>}</dd>
         <dt>{t("chartes.revues.derniere_complete")}</dt>
-        <dd>{s.derniere_complete ? t("chartes.acces.derniere_revue", { titre: s.derniere_complete.titre, date: jour(s.derniere_complete.cloture_le) }) : t("chartes.commun.aucune")}</dd>
+        <dd>{s.derniere_complete ? t("chartes.acces.derniere_revue", { titre: s.derniere_complete.titre, date: formaterJour(s.derniere_complete.cloture_le) }) : t("chartes.commun.aucune")}</dd>
         <dt>{t("chartes.acces.prochaine_echeance")}</dt>
         <dd><strong>{texteEcheance(s.echeance)}</strong></dd>
       </dl>
@@ -295,7 +294,7 @@ function EcheancesApplications({ applications, peutPreselectionner, onPreselecti
       ),
     },
     { cle: "periode", titre: t("chartes.acces.periode"), rendu: (a) => libellePeriode(a.periode_mois) },
-    { cle: "derniere", titre: t("chartes.revues.derniere_revue_couvrant"), rendu: (a) => (a.derniere_revue ? `${a.derniere_revue.titre}, ${jour(a.derniere_revue.cloture_le)}` : t("chartes.commun.aucune")) },
+    { cle: "derniere", titre: t("chartes.revues.derniere_revue_couvrant"), rendu: (a) => (a.derniere_revue ? `${a.derniere_revue.titre}, ${formaterJour(a.derniere_revue.cloture_le)}` : t("chartes.commun.aucune")) },
     { cle: "echeance", titre: t("chartes.acces.prochaine_echeance"), classe: "chiffres", rendu: (a) => (a.echeance ? formaterDate(a.echeance) : t("chartes.acces.des_maintenant")) },
     { cle: "etat", titre: t("chartes.acces.etat"), rendu: (a) => <BadgeEtat badge={badgeEtatApplication(a.etat, a.jours_restants)} /> },
   ];

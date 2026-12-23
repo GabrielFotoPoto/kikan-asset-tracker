@@ -297,9 +297,19 @@ Page **Tickets** (section *Support*, réservée au rôle `informatique` ; aucun 
 ![Fiche ticket IT avec dossier d'investigation sécurité et pièce jointe](captures/tickets-detail-securite.png)
 
 - **Fiche en deux colonnes** : à gauche la description et les échanges, à droite les informations et la qualification (nature, criticité qualifiée), le dossier de sécurité et les pièces jointes. Sur un écran étroit, les colonnes passent l'une sous l'autre.
+- **Proposition de l'IA locale** (ticket venu d'un mail, si le flux sur site l'envoie) : une carte sous l'en-tête montre la valeur actuelle et la valeur proposée de la nature, de la criticité et du titre, cochées d'avance. **Appliquer** écrit les champs cochés, **Écarter** ferme la proposition, **Rétablir l'ancien titre** annule un titre appliqué. Rien ne change sans ce geste ; une nature de sécurité se qualifie dans le bloc Sécurité.
 - **Cycle de vie** : une seule action principale selon l'état (*Prendre en charge*, *Marquer résolu*, *Reprendre en cours*, *Fermer définitivement*), à côté des actions secondaires *Mettre en attente* (le temps d'attente est déduit du MTTR net), *Réouvrir* ou **Annuler le ticket…**, qui demande confirmation (un ticket annulé ne se modifie plus). *Marquer résolu* déclenche la clôture automatique après 7 jours par défaut (réglable, sauf tickets de sécurité).
 - **Échanges et pièces jointes** : choisissez **Réponse publique** (visible par le salarié) ou **Note interne IT** (strictement invisible du salarié) au-dessus du champ, puis **Ctrl Entrée** ou le bouton. Une note interne se reconnaît à son fond **et** à la mention « Note interne IT - invisible du salarié ». Jusqu'à 5 pièces jointes par ticket (PNG, JPEG, WEBP réencodés sans métadonnées EXIF, PDF, TXT, LOG) ; **Supprimer…** passe par la fenêtre de confirmation commune.
 - **Événement et incident de sécurité** : un ticket signalé peut être qualifié en **Incident** ou classé **Sans suite**. Le dossier d'investigation (IT uniquement) suit la sous-catégorie, le confinement, la cause racine, les actions correctives et, en cas de **violation potentielle de données personnelles**, le délai indicatif de **72 h DPO / CNIL (RGPD art. 33)**. Le détail complet est dans [TICKETS.md](TICKETS.md).
+- **Correctif de sécurité** : **Importer un avis CERT-FR** demande une référence ou un lien, montre l'aperçu de l'avis, puis **Créer le ticket**. L'avis reste sur le ticket ; **Actualiser** montre ce qui a changé et ne l'applique qu'après accord. Dans la **Fiche du correctif**, *Exploitation* active fait proposer l'importance « Critique », sans changer votre choix. L'import est désactivé par défaut (*Paramétrage > Support*) : sans lui, le ticket garde la référence et le lien.
+
+- **Veille du CERT-FR** (désactivée par défaut) : dans *Paramétrage > Support*, carte des correctifs, **Proposer les nouveaux avis** s'active une fois l'import des avis enregistré. Kikan lit alors les avis publics toutes les 6 heures et les propose dans **Tickets > Avis à valider** : **Créer le ticket**, **Écarter** (un ou plusieurs), **Rétablir** depuis « Avis écartés ». Aucun ticket n'est créé sans vous. L'accueil signale les avis à valider et une veille sans lecture depuis 48 heures.
+
+  ![Vue des avis à valider](captures/tickets-avis-a-valider.png)
+
+  ![Aperçu d'un avis avant la création du ticket](captures/tickets-correctif-apercu.png)
+
+  ![Ticket de correctif avec l'avis importé et la fiche](captures/tickets-correctif-avis.png)
 
 ### 5.9 Portail salarié : Mes tickets et Mon matériel (demandeur)
 
@@ -384,6 +394,31 @@ entrée en cause). Aucun secret et aucun contenu de jeton n'y figure : seulement
 
 ![Panneau Reçus des demandes d'assistant](captures/recus-assistant.png)
 
+### 5.11 Machines virtuelles (informatique)
+
+La page **Machines virtuelles** (menu Parc) liste les machines par source, avec leur état, leur système et leur mémoire. Ouvrez une ligne pour lire la fiche et écrire une note. Une machine marquée **disparue** peut être supprimée depuis sa fiche ; supprimer une source efface toutes ses machines et leurs notes, après confirmation.
+
+![Page Machines virtuelles](captures/machines-virtuelles.png)
+
+**Importer** (onglet *Importer*) : déposez l'export VMware `.xlsx` (onglet `vInfo`) ou un CSV au modèle Kikan, relisez l'aperçu puis **Valider l'import**. Rien n'est écrit avant.
+
+- La **source** (un vCenter) est reconnue d'un import à l'autre ; au premier, donnez-lui un nom.
+- Laissez coché **« Ce fichier contient toute la source »** seulement si c'est vrai : les machines absentes sont alors marquées disparues (jamais supprimées).
+- Un nom déjà connu avec un autre identifiant est un **doublon** : choisissez *Même VM* (note gardée), *Nouvelle VM* ou *Ignorer*. Sans choix, la ligne n'est pas importée.
+- Si beaucoup de machines disparaissent, cochez la confirmation après avoir vérifié que l'export est complet (un compte en lecture limitée sur le vCenter ne voit qu'une partie des machines).
+
+- Seule la colonne `VM` est indispensable : sans elle, le refus la nomme. Les autres colonnes manquantes sont listées dans l'aperçu et les champs correspondants ne changent pas ; les colonnes en plus ou dans un autre ordre ne gênent pas.
+
+**Fichier CSV** : le lien *Télécharger le modèle CSV* donne les colonnes `nom` (seule obligatoire), `identifiant`, `type` (`vm` ou `conteneur`), `etat` (`marche`, `arret`, `suspendue`), `systeme`, `vcpu`, `ram_go`, `hote`, `grappe`, `gabarit` (`oui` pour un modèle, ignoré). Séparateur `;` ou `,`. Gardez la même source d'un import à l'autre : un CSV ne la reconnaît pas tout seul.
+
+**Hyper-V** : sur un serveur Hyper-V, avec un compte autorisé à lire les machines, lancez `scripts/export_hyperv.ps1 -Sortie machines.csv`, puis importez `machines.csv`. Le script ne fait que lire (aucune machine n'est démarrée, arrêtée ni modifiée), ne demande aucun mot de passe et n'écrit que ce fichier. En grappe, il interroge tous les nœuds ; si l'un ne répond pas, il n'écrit rien.
+
+Pour essayer sans donnée réelle : `python backend/tests/export_vmware_fictif.py essai.xlsx 200` fabrique un export entièrement fictif.
+
+Les machines disparues sont effacées après 12 mois, durée réglable à l'écran **RGPD** avec les autres durées ; la page l'affiche sous le tableau des sources.
+
+![Aperçu d'un import](captures/machines-virtuelles-import.png)
+
 ## 6. Contrôler et rendre compte
 
 | Page | Pour quoi faire |
@@ -442,6 +477,15 @@ dépassées** avant la période (matériel non renouvelé) sont signalées à pa
 
 La destination **Rapports et statistiques** (espace Parc) réunit deux vues : **Rapports** (détentions à l'instant T) et **Statistiques** (chiffres du parc), basculées par le contrôle segmenté en haut de page ; l'adresse garde la vue ouverte (`?vue=rapports`), et l'ancienne adresse `/rapports` redirige vers la vue Rapports.
 
+Sur la vue **Rapports**, l'export **PDF** des détentions s'arrête au bout de **45 s**, soit au-delà d'environ **14 000 lignes** selon la machine et sa charge. Kikan affiche alors « PDF trop long à produire : aucun fichier n'a été remis. Choisissez Excel ou CSV, ou filtrez par entité ». Mesures de décembre 2026, données fictives :
+
+| Lignes | PDF, premier essai | PDF, second essai | CSV et Excel, second essai |
+|---|---|---|---|
+| 14 000 | 35,7 s | 27,0 s | - |
+| 16 000 | refusé | 34,5 s | - |
+| 20 000 | refusé | - | - |
+| 25 000 | - | refusé à 45,0 s | 3,1 s et 5,1 s |
+
 Sur la vue **Statistiques**, choisissez une **entité** (ses sous-entités sont comprises) et, si vous le souhaitez, une **période**. Les répartitions (modèles, entités, services,
 âge moyen) décrivent toujours le parc **à ce jour** ; la période sert aux **mouvements** (matériels remis, restitués et achetés, mois par mois) et à la fenêtre des
 renouvellements. Les boutons **Exporter CSV, Excel ou PDF** reprennent ce qui est affiché. Un compte limité à certaines entités ne voit et n'exporte que son périmètre.
@@ -489,7 +533,7 @@ développement » : le numéro n'est renseigné que sur les images publiées. Ut
 | **Paramétrage** | présenté en **réglages** : la liste des sections à gauche (au-dessus sur téléphone), le contenu de la section choisie à droite, par groupes ; l'adresse garde la section ouverte (`?onglet=`). Renommer un élément, modifier un poste ou traiter une demande de poste se font dans une **feuille** ; les fusions, envois immédiats, imports GLPI, révocations de jeton et la désactivation du SSO demandent confirmation. Sections : types et services, **postes** (liste fermée, section 7.5), catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **revue des accès** (période de la revue périodique), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
 | **Comptes** | **Nouveau compte…** ouvre une feuille : identifiant, nom, e-mail, rôle et **périmètre** (RH, lecture). Le mot de passe provisoire s'affiche ensuite **une seule fois**, dans une feuille que seul **J'ai noté le mot de passe** ferme (Échap ne la ferme pas). Un clic ou **Entrée** sur une ligne ouvre l'**inspecteur** du compte : détail, interrupteur **Compte de secours**, **Modifier…**, **Réinitialiser le mot de passe…**, **Lier à Microsoft 365…**, **Délier de Microsoft 365…**, **Désactiver…** (chacune de ces actions demande confirmation) ou **Réactiver**. Les comptes portail `demandeur` locaux se créent depuis la page **Utilisateurs** (unitaire ou en lot) |
 | **Stockage et sauvegarde** | une page, deux vues (bascule en haut de page, l'adresse garde la vue ouverte) : *Stockage* - où sont rangés les PDF scellés (et profil dédié aux pièces jointes des tickets), test de connexion (résultat écrit **OK** ou **Échec**), copie vers un nouveau moteur (**Copier maintenant…**, après confirmation) ; *Sauvegarde* - état de la dernière sauvegarde chiffrée (badge **À jour** ou **À vérifier**) et l'alerte du tableau de bord |
-| **RGPD** | durées de conservation (salariés sortis, tickets clos, violations de données, statistiques tickets) et **purge** (section 7.1) |
+| **RGPD** | durées de conservation (salariés sortis, tickets clos, violations de données, statistiques tickets, machines virtuelles disparues) et **purge** (section 7.1) |
 
 ![Import : imports réalisés et annulation](captures/import-annulation.png)
 

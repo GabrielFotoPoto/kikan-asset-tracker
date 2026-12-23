@@ -25,7 +25,7 @@
 import { request as requeteExterne } from "@playwright/test";
 import {
   simulerDelegationActive, simulerDelegationAucunAssistant, simulerDelegationAucune, simulerDelegationProche, simulerRevueEnCours,
-  simulerWebhooks,
+  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, REFERENCE_FICTIVE, simulerVeille,
 } from "../accessibilite/simulations.js";
 import { delegationChoix, delegationCode, delegationCoupee, delegationTerminee } from "../lib/delegation-ecran.js";
 import { apiGet, apiPost } from "../lib/session.js";
@@ -39,6 +39,26 @@ export async function ticketIncident(page) {
   const { items } = await apiGet(page.request, "/tickets?niveau_securite=incident");
   if (!items?.length) throw new Error("aucun ticket incident dans le jeu de demonstration");
   return `/tickets/${items[0].id}`;
+}
+
+// Ticket de correctif avec ses appareils (un pilote en echec, une ligne libre), cree une seule fois par jeu de demonstration.
+export async function ticketAppareils(page) {
+  const titre = "Correctif fictif avec appareils";
+  const { items } = await apiGet(page.request, "/tickets");
+  let ticket = items?.find((t) => t.titre === titre);
+  if (!ticket) {
+    for (const n of [1, 2, 3, 4]) {
+      await apiPost(page.request, "/assets", { type: "Ordinateur portable", marque: "DEMO", modele: "Modèle A", identifiant_interne: `DEMO-COR-0${n}` });
+    }
+    ticket = await apiPost(page.request, "/tickets", { nature_code: "correctif_securite", titre, description: "Donnée fictive." });
+    const url = `/tickets/${ticket.id}/correctif/appareils`;
+    await apiPost(page.request, url, { identifiants: "DEMO-COR-01", pilote: true });
+    await apiPost(page.request, url, { identifiants: "DEMO-COR-02 ; DEMO-COR-03 ; DEMO-COR-04", libelle: "Application DEMO (serveur)" });
+    const { appareils } = await apiGet(page.request, url);
+    const r = await page.request.put(`/api${url}/${appareils[0].id}`, { headers: { "X-Kikan-Request": "1" }, data: { etat: "en_echec" } });
+    if (!r.ok()) throw new Error(`resultat du pilote refuse : ${r.status()}`);
+  }
+  return `/tickets/${ticket.id}`;
 }
 
 // Lot 2 anti-phishing : le courriel suspect du jeu de demonstration est une campagne de 37 mails regroupes dans un seul ticket.
@@ -84,6 +104,28 @@ async function creerTicketsSuspects(page) {
   }
   return ticketsSuspects;
 }
+// Ticket de correctif fictif, cree une seule fois par passage.
+let ticketCorrectifCree = null;
+export async function ticketCorrectif(page) {
+  ticketCorrectifCree ??= await apiPost(page.request, "/tickets", {
+    nature_code: "correctif_securite", criticite: "moyenne", titre: "Multiples vulnérabilités dans Logiciel Fictif",
+  });
+  return `/tickets/${ticketCorrectifCree.id}`;
+}
+
+export async function feuilleImportAvis(page) {
+  await page.getByRole("button", { name: "Importer un avis CERT-FR" }).click();
+  const feuille = page.getByRole("dialog", { name: "Ticket de correctif depuis un avis" });
+  await feuille.getByLabel("Référence ou lien CERT-FR").fill(REFERENCE_FICTIVE);
+  await feuille.getByRole("button", { name: "Voir l'aperçu" }).click();
+  await feuille.getByRole("heading", { name: "Aperçu avant création" }).waitFor();
+}
+
+export async function relireAvis(page) {
+  await page.getByRole("button", { name: "Actualiser" }).click();
+  await page.getByRole("heading", { name: "L'avis a changé" }).waitFor();
+}
+
 export const ficheSuspecte = (prenom) => async (page) => `/tickets/${(await creerTicketsSuspects(page))[prenom].id}`;
 export const listeSuspecte = async (page) => { await creerTicketsSuspects(page); return "/tickets"; };
 // Filtre « Suspicion » de la liste : choisit la valeur (et un niveau de securite) puis attend la liste rechargee.
@@ -378,6 +420,7 @@ export const CAPTURES = [
   { nom: "besoins-file-informatique", chemin: "/besoins", cadre: "contenu" },
   { nom: "tickets-liste", chemin: "/tickets", hauteur: 1296 },
   { nom: "tickets-detail-securite", chemin: ticketIncident, hauteur: 1650 },
+  { nom: "tickets-correctif-appareils", chemin: ticketAppareils, hauteur: 1900 },
   { nom: "tickets-detail-campagne", chemin: ticketCampagne, hauteur: 1650 },
   { nom: "tickets-detail-campagne-sombre", chemin: ticketCampagne, theme: "dark", hauteur: 1650 },
   // Domaine Support et portail (lot 5) : creation dans une feuille, fiche en sombre, portail sur telephone
@@ -965,4 +1008,8 @@ export const CAPTURES = [
   // Filtre « Suspicion » : « Active » ne garde que le hameconnage et le vol ; avec Incident ou Sans suite, la liste est toujours vide et le dit
   { nom: "suspicion-filtre", chemin: listeSuspecte, hauteur: 1000, preparer: filtrerSuspicion("active") },
   { nom: "suspicion-filtre-vide", chemin: listeSuspecte, hauteur: 1000, preparer: filtrerSuspicion("active", "incident") },
+  // Correctifs de securite : avis fictif, aucun appel au CERT-FR.
+  { nom: "tickets-correctif-apercu", chemin: "/tickets", simuler: simulerApercuCertFr, preparer: feuilleImportAvis, hauteur: 1100 },
+  { nom: "tickets-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte, cadre: "contenu", hauteur: 1400 },
+  { nom: "tickets-avis-a-valider", chemin: "/tickets?vue=avis", simuler: simulerVeille, hauteur: 1000 },
 ];

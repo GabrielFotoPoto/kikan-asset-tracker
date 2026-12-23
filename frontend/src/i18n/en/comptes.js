@@ -76,6 +76,7 @@ export default {
   "comptes.fiche.action_modifier": "Edit profile",
   "comptes.fiche.champ_matricule": "Employee ID",
   "comptes.fiche.champ_acronyme": "Acronym",
+  "comptes.fiche.contact_indisponible": "Email and acronym not loaded.",
   "comptes.fiche.champ_email": "Email",
   "comptes.fiche.champ_entite": "Subsidiary / entity",
   "comptes.fiche.champ_service": "Department",
@@ -191,6 +192,8 @@ export default {
   "comptes.users.portail_lien_envoye": "(link sent)",
   "comptes.users.portail_ignores.one": "{n} employee skipped: account already exists or employee is not active.",
   "comptes.users.portail_ignores.other": "{n} employees skipped: account already exists or employee is not active.",
+  "comptes.users.portail_a_renvoyer.one": "{n} employee not processed: {raison}. Still selected: run the account creation again.",
+  "comptes.users.portail_a_renvoyer.other": "{n} employees not processed: {raison}. Still selected: run the account creation again.",
   "comptes.users.portail_note_btn": "I have noted the passwords",
 
   // Employee form

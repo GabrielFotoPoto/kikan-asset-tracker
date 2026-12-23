@@ -29,6 +29,7 @@ import datetime
 import json
 import os
 import secrets
+import socket
 import sys
 import urllib.error
 import urllib.parse
@@ -115,7 +116,7 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
@@ -143,6 +144,41 @@ s, _, _ = call("GET", "/auth/me", token=none_tok)
 show("jeton alg=none refuse", s == 401, f"HTTP {s}")
 s, _, _ = call("GET", "/auth/me", token="pas.un.jwt")
 show("jeton mal forme refuse", s == 401, f"HTTP {s}")
+
+print("== Veille CERT-FR : avis proposes, informatique seule ==")
+for name, tok, attendu in (("anonyme", None, 401), ("lecture", lect, 404), ("rh", rh, 404)):
+    for method, path, body in [("GET", "/correctifs/avis", None),
+                               ("POST", "/correctifs/avis/ecarter", {"references": ["CERTFR-2026-AVI-9999"]}),
+                               ("POST", "/correctifs/avis/retablir", {"references": ["CERTFR-2026-AVI-9999"]}),
+                               ("POST", "/correctifs/avis/CERTFR-2026-AVI-9999/ticket", None)]:
+        s, _, _ = call(method, path, body, tok)
+        show(f"{name}: {method} {path} -> {attendu}", s == attendu, f"HTTP {s}")
+
+print("== Import CERT-FR : creation et essai d'adresse, informatique seule ==")
+# Aucune de ces requetes ne doit sortir sur Internet : toutes sont refusees avant l'appel.
+_certfr_ecritures = [("POST", "/correctifs/apercu", {"reference": "CERTFR-2026-AVI-0001"}),
+                     ("POST", "/correctifs", {"reference": "CERTFR-2026-AVI-0001"}),
+                     ("POST", "/correctifs/certfr/tester", {"hote": "certfr.zz-test.invalid"}),
+                     ("POST", "/tickets/1/correctif/actualisation", {"appliquer": False})]
+for name, tok, attendu in (("anonyme", None, 401), ("lecture", lect, 404), ("rh", rh, 404)):
+    for method, path, body in _certfr_ecritures:
+        s, _, _ = call(method, path, body, tok)
+        show(f"{name}: {method} {path} -> {attendu}", s == attendu, f"HTTP {s}")
+for hote in ("127.0.0.1", "localhost", "https://cert.cyber.gouv.fr", "cert.cyber.gouv.fr:8443"):
+    s, _, _ = call("PUT", "/parametres/tickets", {"correctif_certfr_hote": hote}, adm)
+    show(f"adresse du CERT-FR refusee : {hote} -> 422", s == 422, f"HTTP {s}")
+s, _, _ = call("POST", "/correctifs/apercu", {"reference": "https://evil.exemple.test/avis/CERTFR-2026-AVI-0001/"}, adm)
+show("lien d'un autre hote -> 422, aucun appel", s == 422, f"HTTP {s}")
+try:
+    _certfr_adresses = sorted({info[4][0] for info in socket.getaddrinfo("cert.cyber.gouv.fr", 443)})
+except OSError as _exc:
+    _certfr_adresses = [str(_exc)]
+_certfr_hors_ligne = _certfr_adresses == ["127.0.0.1"]
+show("pile de test : le CERT-FR pointe vers la boucle locale", _certfr_hors_ligne, str(_certfr_adresses))
+if _certfr_hors_ligne:  # sinon l'essai appellerait vraiment le CERT-FR
+    s, b, _ = call("POST", "/correctifs/certfr/tester", {"hote": "cert.cyber.gouv.fr"}, adm)
+    show("pile de test : essai de l'adresse par defaut refuse sans appel",
+         s == 422 and json.loads(b).get("code") == "certfr_essai_adresse_refusee", f"HTTP {s} {b[:120]}")
 
 print("== 3. Contournement des roles ==")
 for name, tok in (("lecture", lect), ("rh", rh)):
@@ -257,6 +293,24 @@ try:
              f"HTTP {_s_dt1}/{_s_dt2}/{_s_dinc}")
         _s_dan, _, _ = call("GET", "/tickets/compteurs")
         show("anonyme: GET /tickets/compteurs -> 401 (inchange)", _s_dan == 401, f"HTTP {_s_dan}")
+        _fiche = [call(_m, "/tickets/1/correctif", _c, _tok_dem) for _m, _c in (("GET", None), ("PUT", {"titre": "ZZ"}))]
+        _fiche_an = [call(_m, "/tickets/1/correctif", _c)[0] for _m, _c in (("GET", None), ("PUT", {"titre": "ZZ"}))]
+        show("fiche du correctif : demandeur -> 404 identique a une route inconnue, anonyme -> 401 (GET et PUT)",
+             all(_r[0] == 404 and _r[1] == _b_dinc for _r in _fiche) and _fiche_an == [401, 401],
+             f"HTTP {[_r[0] for _r in _fiche]}/{_fiche_an}")
+        _app = [("GET", "/tickets/1/correctif/appareils", None), ("POST", "/tickets/1/correctif/appareils", {"libelle": "ZZ"}),
+                ("PUT", "/tickets/1/correctif/appareils/1", {"pilote": True}), ("DELETE", "/tickets/1/correctif/appareils/1", None),
+                ("POST", "/tickets/1/correctif/deploiement", {"date_deploiement": "2026-01-01", "outil": "ZZ", "corriges_attendus": 0})]
+        _app_dem = [call(_m, _p, _c, _tok_dem) for _m, _p, _c in _app]
+        _app_an = [call(_m, _p, _c)[0] for _m, _p, _c in _app]
+        _prop = [("POST", "/tickets/1/proposition/appliquer", {"version": 1, "champs": {"criticite": "haute"}}),
+                 ("POST", "/tickets/1/proposition/ecarter", {"version": 1}),
+                 ("POST", "/tickets/1/proposition/retablir-titre", {"version": 1})]
+        show("proposition de l'IA : demandeur -> 404, anonyme -> 401",
+             all(call(m, p, c, _tok_dem)[0] == 404 for m, p, c in _prop) and all(call(m, p, c)[0] == 401 for m, p, c in _prop))
+        show("appareils de correctif : demandeur -> 404 identique a une route inconnue, anonyme -> 401",
+             all(_r[0] == 404 and _r[1] == _b_dinc for _r in _app_dem) and _app_an == [401] * 5,
+             f"HTTP {[_r[0] for _r in _app_dem]}/{_app_an}")
         _s_du_list, _b_du_list, _ = call("GET", "/users", token=_tok_dem) if _tok_dem else (0, b"", {})
         _s_dm, _b_dm, _ = call("GET", "/mon-espace/materiel", token=_tok_dem) if _tok_dem else (0, b"", {})
         show("demandeur : /users refuse et activite absente du portail",

@@ -25,7 +25,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  actionLigneImport, actionsCompte, aTraiterRgpd, barres, corpsCreationCompte, corpsModificationCompte, corpsRetention,
+  actionLigneImport, actionsCompte, aTraiterRgpd, barres, corpsCreationCompte, corpsModificationCompte, corpsRetention, dureeTraceAppliquee,
   courbeTickets, descriptionEmplacement, editionCompte, etatLotImport, etatSauvegarde, formatFichierImport, heures, horodatage,
   horodatageAudit, horodatageUtc, libelleMois, libellePerimetre, libelleRole, lignesNumerotees, origineCompte, requeteStats,
   resultatTest, tailleSauvegarde, typeDocumentRgpd,
@@ -159,10 +159,18 @@ test("RGPD : files à traiter dans l'ordre, réglages envoyés comme avant", () 
     ["2 salariés à purger.", "3 entrées du journal d'audit à purger.", "1 document en quarantaine dont le délai de grâce est écoulé."]);
   assert.deepEqual(corpsRetention({ mois: "12", delai_grace_jours: "30" }), {
     mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60, retention_stats_tickets_mois: 60,
-    retention_audit_mois: 0, purge_audit_planifiee: false,
+    retention_audit_mois: 0, retention_reprise_audit_mois: 60, purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
   });
+  assert.equal("retention_reprise_audit_appliquee_mois" in corpsRetention({ retention_reprise_audit_appliquee_mois: 84 }), false);
+  assert.equal(corpsRetention({ retention_vm_disparues_mois: "6" }).retention_vm_disparues_mois, 6);
   assert.equal(typeDocumentRgpd({ type_doc: "piece_jointe" }), "Pièce jointe");
   assert.equal(typeDocumentRgpd({ type_doc: "remise" }), "PDF scellé");
+});
+
+test("RGPD : durée appliquée à la trace d'une reprise, telle que le serveur la renvoie", () => {
+  assert.equal(dureeTraceAppliquee({}), "");
+  assert.equal(dureeTraceAppliquee({ retention_reprise_audit_appliquee_mois: 84 }), "Durée appliquée : 84 mois.");
+  assert.equal(dureeTraceAppliquee({ retention_reprise_audit_appliquee_mois: 0 }), "Durée appliquée : illimitée.");
 });
 
 test("horodatages tronqués comme avant la charte", () => {

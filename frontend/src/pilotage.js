@@ -244,8 +244,17 @@ export function corpsRetention(reg) {
     retention_violations_mois: Number(reg.retention_violations_mois ?? 60),
     retention_stats_tickets_mois: Number(reg.retention_stats_tickets_mois ?? 60),
     retention_audit_mois: Number(reg.retention_audit_mois ?? 0),
+    retention_reprise_audit_mois: Number(reg.retention_reprise_audit_mois ?? 60),
     purge_audit_planifiee: Boolean(reg.purge_audit_planifiee),
+    retention_vm_disparues_mois: Number(reg.retention_vm_disparues_mois ?? 12),
   };
+}
+
+// Duree calculee par le serveur pour la trace d'une reprise ; 0 : illimitee, comme le journal d'audit.
+export function dureeTraceAppliquee(reg) {
+  const mois = reg.retention_reprise_audit_appliquee_mois;
+  if (mois == null) return "";
+  return mois === 0 ? t("accueil.pilotage.trace_appliquee_illimitee") : t("accueil.pilotage.trace_appliquee", { mois });
 }
 
 export const typeDocumentRgpd = (d) => (d.type_doc === "piece_jointe" ? t("accueil.pilotage.type_piece_jointe") : t("accueil.pilotage.type_pdf_scelle"));

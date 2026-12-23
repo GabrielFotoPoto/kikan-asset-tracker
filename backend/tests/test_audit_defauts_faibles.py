@@ -27,6 +27,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
+from starlette.datastructures import QueryParams
 from pydantic import ValidationError
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -297,7 +298,8 @@ def test_f11_api_auth_utilise_hmac_compare_digest(monkeypatch):
         return real_compare(a, b)
 
     monkeypatch.setattr(apitoken.hmac, "compare_digest", spy_compare)
-    req = SimpleNamespace(headers={"authorization": f"Bearer {raw}"}, client=SimpleNamespace(host="127.0.0.1"))
+    req = SimpleNamespace(headers={"authorization": f"Bearer {raw}"}, client=SimpleNamespace(host="127.0.0.1"),
+                          query_params=QueryParams(), path_params={})
     auth = apitoken.api_auth(req, session=_FakeSession(), x_kikan_delegation=None)
     assert auth.token.id == 42
     assert len(appels) >= 1, "api_auth doit appeler hmac.compare_digest sur l'empreinte du jeton"

@@ -105,6 +105,7 @@ export default {
   "cadre.nav.section.admin": "Administration",
   "cadre.nav.item.materiel": "Matériel",
   "cadre.nav.item.besoins": "Besoins",
+  "cadre.nav.item.vm": "Machines virtuelles",
   "cadre.nav.item.remises": "Remises",
   "cadre.nav.item.statistiques": "Rapports et statistiques",
   "cadre.nav.item.utilisateurs": "Salariés",
@@ -226,4 +227,7 @@ export default {
   "cadre.pagination.precedent": "Précédent",
   "cadre.pagination.suivant": "Suivant",
   "cadre.pagination.page": "Page {n}",
+  "cadre.lien_externe.nouvelle_fenetre": "(nouvelle fenêtre)",
+  "cadre.interrupteur.active": "Activé",
+  "cadre.interrupteur.desactive": "Désactivé",
 };

@@ -26,7 +26,12 @@ const MOTIFS_RUPTURE = {
   ligne_non_chainee: () => t("exploitation.integrite.motif_ligne_non_chainee"),
   colonnes_incompletes: () => t("exploitation.integrite.motif_colonnes_incompletes"),
   ancre_alteree: () => t("exploitation.integrite.motif_ancre_alteree"),
+  origine_absente: () => t("exploitation.integrite.motif_origine_absente"),
   journal_vide_apres_ancre: () => t("exploitation.integrite.motif_journal_vide_apres_ancre"),
+  rupture_reconnue: () => t("exploitation.integrite.motif_rupture_reconnue"),
+  passe_altere: () => t("exploitation.integrite.motif_passe_altere"),
+  export_discordant: () => t("exploitation.integrite.motif_export_discordant"),
+  ligne_illisible: () => t("exploitation.integrite.motif_ligne_illisible"),
 };
 
 /**

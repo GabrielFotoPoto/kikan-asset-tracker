@@ -191,6 +191,10 @@ show("nginx : redirection HTTP sans $host non valide (F4)",
      "return 301 https://$host:" not in conf and "include /etc/nginx/kikan/http-redirect.conf;" in conf)
 
 print("== Validite ==")
+code_v1 = re.search(r'^API_V1_VERSION = "([0-9.]+)"', texts.get("backend/app/routers/api_v1.py") or "", re.M)
+doc_v1 = re.search(r"Version courante du contrat `/v1` : ([0-9]+(?:\.[0-9]+)+)", texts.get("docs/API.md") or "")
+show("docs/API.md annonce la version du contrat /v1 (API_V1_VERSION)", bool(code_v1 and doc_v1) and code_v1[1] == doc_v1[1],
+     f"code {code_v1[1] if code_v1 else '?'} / doc {doc_v1[1] if doc_v1 else '?'}")
 bad_py = []
 for p in files:
     if p.endswith(".py") and texts.get(p):
@@ -701,8 +705,8 @@ show("images : toutes les versions Python sont figees (nom==version)", not _non_
 show("images : chaque requirements.txt est audite par la CI (tests/audit_deps.py)", not _non_audites, _non_audites)
 show("images : chaque requirements.txt est suivi par Dependabot", not _non_suivis, _non_suivis)
 _trivy = re.findall(r"uses: aquasecurity/trivy-action@[0-9a-f]{40}.*\n +with:\n +image-ref: (\S+)", texts.get(".github/workflows/ci.yml", ""))
-show("ci.yml : Trivy analyse les images api, converter et sauvegarde",
-     {"kikan-api", "kikan-converter", "kikan-backup"} <= set(_trivy), _trivy)
+show("ci.yml : Trivy analyse les images api, web, converter et sauvegarde",
+     {"kikan-api", "kikan-web", "kikan-converter", "kikan-backup"} <= set(_trivy), _trivy)
 
 bad_json = []
 for p in files:

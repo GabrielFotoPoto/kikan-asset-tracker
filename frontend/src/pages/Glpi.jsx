@@ -58,7 +58,7 @@ function Outcome({ outcome }) {
     <GroupeReglages titre={t("tickets.glpi.resultat_titre")}>
       <p>{texteResume(outcome.resume) || t("tickets.glpi.rien_a_faire")}</p>
       {notable.length > 0 && (
-        <ul className="k-liste-puces">{notable.map((r, i) => <li key={i}>{r.objet} {r.id_externe || r.id || ""} - {RESULTATS_CLES[r.resultat] ? t(RESULTATS_CLES[r.resultat]) : r.resultat} : {r.message}</li>)}</ul>
+        <ul className="k-liste-puces">{notable.map((r, i) => <li key={i}>{r.objet} {r.id_externe || r.id || ""} - {RESULTATS_CLES[r.resultat] ? t(RESULTATS_CLES[r.resultat]) : r.resultat} : {r.code ? t(`erreurs.code.${r.code}`) : r.message}</li>)}</ul>
       )}
     </GroupeReglages>
   );

@@ -413,11 +413,12 @@ def test_sql_agregats_et_limites_sans_scan_complet(engine_memoire):
         with capturer_sql(engine_memoire) as sql_lec:
             tableau_de_bord_accueil(session, scope_a, Role.lecture.value, aujourd_hui=aujourd_hui)
 
-        # IT : 2 GROUP BY (users, assets) + 3 COUNT (besoins, retard, anomalies) + 2 SELECT LIMIT (< 50 -> pas de COUNT sortis).
-        assert len(sql_it) == 7, sql_it
+        # IT : 2 GROUP BY (users, assets) + 3 COUNT (besoins, retard, anomalies) + 2 SELECT LIMIT (< 50 -> pas de COUNT sortis)
+        # + veille CERT-FR : 1 COUNT des avis a valider et 1 lecture du reglage par sa cle.
+        assert len(sql_it) == 9, sql_it
         assert sum("group by" in q.lower() for q in sql_it) == 2
         assert sum("limit" in q.lower() for q in sql_it) == 2
-        assert all(("count(" in q.lower() or "limit" in q.lower()) for q in sql_it), sql_it
+        assert all(("count(" in q.lower() or "limit" in q.lower() or 'where settings."key" = ?' in q.lower()) for q in sql_it), sql_it
         # RH : saute besoins et retard -> 5 requetes.
         assert len(sql_rh) == 5, sql_rh
         # Lecture : saute retard et sortis_recents -> 5 requetes, aucun tri sur date_sortie.

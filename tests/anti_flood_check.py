@@ -138,7 +138,7 @@ show("Bob peut creer un ticket par e-mail pendant que le plafond d'Alice est att
 s, corps, _ = mail_ticket(tok_rw, "ZZ-FLD-A-api", "ZZFLD-A", canal="api")
 show("Alice garde l'API (canal api) : le plafond ne vise que le canal e-mail", s == 200 and corps["resultat"] == "cree", (s, corps))
 s, corps, _ = mail_ticket(tok_rw, "ZZ-FLD-X", "zzfld.inconnu@exemple.test")
-show("expediteur inconnu : toujours 422 (pas de ticket, pas de 429)", s == 422, s)
+show("expediteur inconnu : non touche par le plafond d'Alice (ticket sans demandeur)", s == 200 and corps["resultat"] == "cree", (s, corps))
 
 print("== 4. Droits : la garde passe avant le plafond ==")
 s, corps, _ = mail_ticket(tok_ro, "ZZ-FLD-RO", "zzfld.alice@exemple.test")

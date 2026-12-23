@@ -105,6 +105,7 @@ for (const ecran of ecransDeLaPartie(ECRANS)) {
         expect(sorties, "requetes hors de la pile de test").toEqual([]);
         const bloquantes = resume.violations.filter((v) => bloquants.includes(v.impact)).map((v) => `${v.id} (${v.impact}, ${v.noeuds})`);
         expect(bloquantes, `violations bloquantes (${bloquants.join(", ") || "aucune"})`).toEqual([]);
+        await page.unrouteAll({ behavior: "wait" });  // une simulation peut encore lire le serveur
       } finally {
         await contexte.close();
       }
