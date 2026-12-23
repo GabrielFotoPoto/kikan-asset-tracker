@@ -709,7 +709,7 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 
 ## 17. Veille CERT-FR : avis proposés (lot 9b)
 
-**Désactivée par défaut.** Réglage `correctif_veille_certfr` (`PUT /parametres/tickets` ou `PUT /v1/parametres/tickets` ; l'interrupteur à l'écran viendra avec la vue des avis) : `422` si l'import CERT-FR est désactivé, et couper l'import coupe la veille dans la même écriture. Chaque activation repart de zéro : seuls les avis publiés depuis ce jour (30 jours au plus) sont proposés, jamais une référence déjà portée par un ticket. La veille lit l'adresse réglée (`correctif_certfr_hote`). Rien n'est jamais créé sans la décision d'une personne.
+**Désactivée par défaut.** Réglage `correctif_veille_certfr` (`PUT /parametres/tickets` ou `PUT /v1/parametres/tickets` ; à l'écran, l'interrupteur **Proposer les nouveaux avis** de *Paramétrage > Support* ; les avis se traitent dans **Tickets > Avis à valider**, `/tickets?vue=avis`) : `422` si l'import CERT-FR est désactivé, et couper l'import coupe la veille dans la même écriture. Chaque activation repart de zéro : seuls les avis publiés depuis ce jour (30 jours au plus) sont proposés, jamais une référence déjà portée par un ticket. La veille lit l'adresse réglée (`correctif_certfr_hote`). Rien n'est jamais créé sans la décision d'une personne.
 
 États d'un avis proposé (diagramme BPMN 2.0 : [processus/correctifs-02-veille-certfr-etats.drawio](processus/correctifs-02-veille-certfr-etats.drawio) ; processus de lecture : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio)) :
 
@@ -757,3 +757,26 @@ Processus (BPMN 2.0) : [processus/correctifs-03-import-avis.drawio](processus/co
 
 L'API `/v1` équivalente est décrite dans [API.md](API.md).
 
+## 19. Tickets de correctif de sécurité - Étape 4 (appareils, pilote, déploiement général)
+
+![Carte des appareils concernés](captures/tickets-correctif-appareils.png)
+
+- **Liste des appareils** (carte *Appareils concernés*, table `ticket_correctif_appareils`) : une ligne par appareil, soit un matériel du parc, soit une ligne libre (200 caractères). Aucun nom de salarié n'est recopié.
+- **Ajout** : matériels choisis par type, marque ou modèle, identifiants collés (identifiant interne d'abord, puis numéro de série) ou ligne libre. Un identifiant inconnu fait tout refuser (`422`). Les doublons sont ignorés. 500 appareils au plus par ajout, 2000 par ticket.
+- **Pilote et résultats** : chaque ligne peut entrer au groupe pilote et être notée « corrigé » ou « en échec », avec la date et le technicien.
+- **Déploiement général** : on saisit la date, l'outil et les échecs (cases ou identifiants collés). Les autres lignes « à faire » passent « corrigé ». Le nombre annoncé est vérifié : s'il a changé, rien n'est écrit (`409`). La date du déploiement va du jour d'ouverture du ticket à aujourd'hui (`422` sinon).
+- **Limites de cette étape** : un échec peut être remis « à faire » mais pas passer directement « corrigé ». Causes, relance, régression, exceptions et clôture bloquée viennent avec l'étape 5.
+- **Droits** : rôle `informatique` seul ; `rh`, `lecture` et salarié reçoivent `404`. Avec un périmètre limité, seuls les matériels de ses entités sont visibles et modifiables. Ticket fermé ou annulé : lecture seule (`409`).
+- **API `/v1`** : voir [API.md](API.md).
+
+États d'un appareil à cette étape (diagramme BPMN 2.0 : [processus/correctifs-04-appareils-etats.drawio](processus/correctifs-04-appareils-etats.drawio)) :
+
+```mermaid
+stateDiagram-v2
+    [*] --> a_faire : appareil ajouté
+    a_faire --> corrige : résultat ou déploiement
+    a_faire --> en_echec : résultat ou déploiement
+    corrige --> a_faire : remettre à faire
+    en_echec --> a_faire : remettre à faire
+    corrige --> en_echec : échec saisi au déploiement
+```
