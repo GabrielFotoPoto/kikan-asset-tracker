@@ -7,7 +7,7 @@
 
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { postForm, setSession } from "./api.js";
+import { downloadFile, postForm, setSession } from "./api.js";
 
 // Depot de fichier et 401 tardif : meme regle que les autres requetes. Un 401 est refuse avant toute ecriture, donc un seul
 // rejeu ne depose jamais deux fois. Donnees fictives, aucun reseau (fetch simule).
@@ -85,4 +85,49 @@ test("un autre refus ou une coupure reseau n'est jamais rejoue", async () => {
   simuler(() => { throw new TypeError("reseau"); });
   await assert.rejects(postForm("/tickets/1/pieces-jointes", {}), TypeError);
   assert.equal(depots(), 1);
+});
+
+const URL_FICHIER = "/api/policies/1/fichier";
+const FICHIER = `GET ${URL_FICHIER}`;
+const lectures = () => appels.filter((a) => a === FICHIER).length;
+const telecharger = () => downloadFile("/policies/1/fichier", "charte.pdf");
+const fichier = () => ({ ...reponse(200), blob: async () => new Blob(["fictif"]) });
+
+test("401 tardif sur un telechargement, session ouverte : rejoue une fois, sans deconnexion", async () => {
+  const avant = { document: globalThis.document, creer: URL.createObjectURL, liberer: URL.revokeObjectURL };
+  const liens = [];
+  globalThis.document = { createElement: () => ({ click() { liens.push(this.download); }, remove() {} }), body: { appendChild() {} } };
+  URL.createObjectURL = () => "blob:fictif";
+  URL.revokeObjectURL = () => {};
+  try {
+    globalThis.fetch = async (url, opts = {}) => {
+      appels.push(`${opts.method || "GET"} ${url}`);
+      if (url === "/api/auth/session") return reponse(200);
+      return lectures() === 1 ? reponse(401) : fichier();
+    };
+    await telecharger();
+    assert.deepEqual(appels, [FICHIER, "GET /api/auth/session", FICHIER]);
+    assert.deepEqual(liens, ["charte.pdf"]);
+    assert.deepEqual(evenements, []);
+    assert.equal(stockage.get("kikan_session"), "1");
+  } finally {
+    globalThis.document = avant.document;
+    URL.createObjectURL = avant.creer;
+    URL.revokeObjectURL = avant.liberer;
+  }
+});
+
+test("telechargement avec session fermee : une seule lecture et retour a la connexion", async () => {
+  simuler(() => reponse(401));
+  await assert.rejects(telecharger(), (e) => e.status === 401);
+  assert.equal(lectures(), 1);
+  assert.deepEqual(evenements, ["kikan-unauth"]);
+  assert.equal(stockage.has("kikan_session"), false);
+});
+
+test("un second 401 sur le telechargement deconnecte, sans troisieme lecture", async () => {
+  simuler((url) => (url === "/api/auth/session" ? reponse(200) : reponse(401)));
+  await assert.rejects(telecharger(), (e) => e.status === 401);
+  assert.equal(lectures(), 2);
+  assert.deepEqual(evenements, ["kikan-unauth"]);
 });

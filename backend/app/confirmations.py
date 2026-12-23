@@ -584,8 +584,8 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
     un PUT et un PATCH de la meme fiche ne s'empilent pas. objet_id : element existant que la simulation a designe (completer, lier, modifier) ; le clic doit viser
     le meme. etat_attendu : situation vue a la simulation, revue au clic sous verrou (sinon 409 situation_modifiee).
     entite_id : besoins et remises seulement, entite du salarie (ni un besoin ni une remise n'a d'entite propre).
-    recue_le : arrivee de la requete ; une proposition identique enregistree depuis vient d'une simulation simultanee et est
-    rendue telle quelle. L'objet rendu est detache : il reste tel qu'enregistre, meme remplace avant la reponse.
+    recue_le : arrivee de la requete ; une proposition identique encore en attente, enregistree apres cette arrivee (requete
+    recue avant l'enregistrement de la premiere), est rendue telle quelle. L'objet rendu est detache : il reste tel qu'enregistre, meme remplace avant la reponse.
     401 si la delegation, le jeton ou le compte ont ete revoques depuis l'authentification de la requete."""
     maintenant = utcnow()
     if etat_attendu is not None:
@@ -613,6 +613,8 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
         if jumelle is not None:
             session.expunge(jumelle)
             session.commit()
+            if cible.startswith("tickets/"):
+                _annuler_si_ticket_anonymise(session, jumelle)
             return jumelle
     # Seule une remplacee encore valable libere une place ; une echue (pas encore purgee) n'est deja plus comptee.
     liberees = sum(1 for c in remplacees if c.expire_le > maintenant)
@@ -626,13 +628,14 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
             raise HTTPException(429, TROP_EN_ATTENTE)
     for ancienne in remplacees:
         _terminer(session, ancienne, "annulee", "remplacee")
+    cree_le = utcnow()   # apres l'attente du verrou : une jumelle en attente derriere nous est arrivee avant cet instant
     conf = Confirmation(
         id=secrets.token_hex(16), token_id=token.id, delegation_id=delegation.id, account_id=account.id, jti=delegation.jti,
         operation=operation, cible=cible,
         entite_id=entite_id if genre in regles.GENRES_ENTITE_DU_SALARIE else entite_de(session, genre, contenu, objet_id),
         contenu=contenu,
         empreinte=empreinte, version_contrat=version_contrat,
-        resultat=resultat_simule, objet_id=objet_id, cree_le=maintenant, expire_le=maintenant + regles.DUREE_CONFIRMATION)
+        resultat=resultat_simule, objet_id=objet_id, cree_le=cree_le, expire_le=cree_le + regles.DUREE_CONFIRMATION)
     session.add(conf)
     session.flush()
     session.expunge(conf)   # ni relue ni reecrite : une simulation suivante peut la remplacer des le commit

@@ -120,13 +120,12 @@ async function req(path, opts = {}) {
   return { data, total: Number.isFinite(total) && res.headers.has("X-Total-Count") ? total : data.length };
 }
 
-export async function downloadFile(path, filename) {
+export async function downloadFile(path, filename, rejoue = false) {
   const headers = { ...CSRF };
   const res = await fetch(BASE + path, { headers });
   if (res.status === 401) {
-    setSession(false);
-    window.dispatchEvent(new Event("kikan-unauth"));
-    throw new Error(t("erreurs.api.session_expiree"));
+    await verifier401(path, rejoue);
+    return downloadFile(path, filename, true);
   }
   if (!res.ok) throw new Error((await res.text()) || t("erreurs.api.erreur_http", { status: res.status }));
   const blob = await res.blob();
