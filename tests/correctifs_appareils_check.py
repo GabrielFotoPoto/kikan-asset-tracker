@@ -15,8 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Appareils d'un ticket de correctif (etape 4 du lot T2), de bout en bout : droits a l'ecran et sur /v1, ajout, pilote,
-deploiement general, ecritures simultanees, suppression d'un materiel, anonymisation. Donnees fictives ZZCA* uniquement,
+"""Appareils d'un ticket de correctif (etapes 4 et 5 du lot T2), de bout en bout : droits a l'ecran et sur /v1, ajout, pilote,
+deploiement general, traitement cas par cas, cloture, ecritures simultanees, suppression d'un materiel, anonymisation. Donnees fictives ZZCA* uniquement,
 nettoyees en fin d'execution. ASCII strict.
 """
 import json
@@ -768,6 +768,191 @@ def ticket_face_aux_clics(adm, entite_id):
          (bloques, sorties, recu, criticite))
 
 
+def changer_statut(ticket_id, statut, cookie):
+    return call("POST", f"/tickets/{ticket_id}/statut", {"statut": statut}, cookie=cookie)
+
+
+def statut_et_etats(ticket_id):
+    with Session(engine) as s:
+        return s.get(Ticket, ticket_id).statut, etats(ticket_id)
+
+
+def cas_par_cas(adm, ouvrir):
+    print("== 9. Cas par cas et cloture ==")
+    tid, ref = ouvrir("cas par cas")
+    url = f"/tickets/{tid}/correctif/appareils"
+    for libelle in ("ZZCA A", "ZZCA B", "ZZCA C"):
+        call("POST", url, {"libelle": libelle}, cookie=adm)
+    a, b, c = [x["id"] for x in lignes(tid)]
+    changer_statut(tid, "en_cours", adm)
+    depuis = dernier_audit()
+    call("PUT", f"{url}/{a}", {"etat": "en_echec"}, cookie=adm)
+    call("PUT", f"{url}/{b}", {"etat": "regression"}, cookie=adm)
+    s, r = call("PUT", f"{url}/{a}", {"etat": "relance", "cause": "poste_eteint"}, cookie=adm)
+    show("relance d'un poste eteint : toujours dans la file", s == 200 and r["etat"] == "relance", r)
+    s, r = call("PUT", f"{url}/{a}", {"etat": "relance", "cause": "poste_eteint"}, cookie=adm)
+    show("seconde relance -> 409", s == 409 and r["code"] == "ticket_appareil_deja_relance", (s, r))
+    s, r = call("PUT", f"{url}/{a}", {"etat": "corrige", "cause": "autre"}, cookie=adm)
+    show("corrige sans action -> 422", s == 422 and r["code"] == "ticket_appareil_action_requise", (s, r))
+    s, r = changer_statut(tid, "resolu", adm)
+    show("resolution avec 3 appareils restants -> 409 avec le nombre", s == 409 and ": 3." in r["detail"], (s, r))
+    _, sans = jeton(adm, "ZZCA_E5T", ["tickets_ecriture", "tickets_lecture"])
+    _, avec = jeton(adm, "ZZCA_E5TC", ["tickets_ecriture", "tickets_lecture", "correctifs_lecture"])
+    v1 = f"/v1/tickets/{ref}/statut"
+    s, r = call("POST", v1, {"statut": "resolu"}, bearer=sans)
+    show("/v1 sans lecture de la liste : 409 sans aucun nombre", s == 409 and not any(x.isdigit() for x in r["detail"]), (s, r))
+    s, r = call("POST", v1, {"statut": "resolu"}, bearer=avec)
+    show("/v1 avec lecture : 409 avec le nombre", s == 409 and ": 3." in r["detail"], (s, r))
+    _, les2 = jeton(adm, "ZZCA_CAS", ["correctifs_lecture", "correctifs_ecriture"])
+    s, r = call("PUT", f"/v1/tickets/{ref}/correctif/appareils/{a}", {"etat": "a_la_main"}, bearer=les2)
+    show("jeton sans compte : prise en charge sans technicien -> 422", s == 422, (s, r))
+    s, r = call("PUT", f"/v1/tickets/{ref}/correctif/appareils/{a}",
+                {"etat": "corrige", "cause": "autre", "action": "ZZCA secret action"}, bearer=les2)
+    show("/v1 : corrige avec cause et action", s == 200, (s, r))
+    s, r = call("PUT", f"{url}/{b}", {"etat": "a_la_main"}, cookie=adm)
+    s, r = call("PUT", f"{url}/{b}", {"etat": "exception", "motif": "ZZCA secret motif",
+                                      "date_revue": str(date.today() + timedelta(days=30))}, cookie=adm)
+    show("regression prise en charge puis en exception", s == 200, (s, r))
+    s, r = call("PUT", f"{url}/{c}", {"etat": "non_concerne", "motif": "ZZCA absent"}, cookie=adm)
+    s, vue = call("GET", url, cookie=adm)
+    show("liste : compteurs, cause, motif, date de revue", vue["restants"] == 0 and vue["exceptions"] == 1
+         and vue["non_concernes"] == 1 and vue["appareils"][1]["cause"] == "regression" and vue["appareils"][1]["date_revue"], vue)
+    traces = str(audits(ref, depuis))
+    show("audit : ni action, ni motif, ni libelle", "secret" not in traces and "ZZCA" not in traces
+         and "etat=exception cause=regression" in traces, traces)
+    s, r = call("PUT", f"/v1/tickets/{ref}/correctif/appareils/{a}", {"etat": "corrige", "cause": "poste_eteint"}, bearer=les2)
+    s2, vue = call("GET", url, cookie=adm)
+    ligne_a = vue["appareils"][0]
+    show("/v1 : cause corrigee, action et technicien gardes, tracee", s == 200 and ligne_a["action"] == "ZZCA secret action"
+         and ligne_a["cause"] == "poste_eteint" and ligne_a["antecedent"] == "en_echec"
+         and "correction=cause" in str(audits(ref, depuis)), (s, r, ligne_a))
+    tid2, _ = ouvrir("memoire")
+    url2 = f"/tickets/{tid2}/correctif/appareils"
+    call("POST", url2, {"libelle": "ZZCA M"}, cookie=adm)
+    m = lignes(tid2)[0]["id"]
+    call("PUT", f"{url2}/{m}", {"etat": "en_echec"}, cookie=adm)
+    call("PUT", f"{url2}/{m}", {"etat": "a_faire"}, cookie=adm)
+    call("PUT", f"{url2}/{m}", {"etat": "en_echec"}, cookie=adm)
+    call("PUT", f"{url2}/{m}", {"etat": "a_la_main"}, cookie=adm)
+    with Session(engine) as se:
+        technicien = se.get(TicketCorrectifAppareil, m).technicien_account_id
+        depuis2 = se.exec(select(func.max(AuditLog.id))).one()
+    ref2 = call("GET", f"/tickets/{tid2}", cookie=adm)[1]["reference"]
+    s, r = call("PUT", f"/v1/tickets/{ref2}/correctif/appareils/{m}",
+                {"etat": "en_echec", "cause": "autre", "action": "ZZCA", "technicien_id": technicien}, bearer=les2)
+    with Session(engine) as se:
+        auteurs = set(se.exec(select(AuditLog.actor).where(AuditLog.target == ref2, AuditLog.id > depuis2)).all())
+    show("technicien declare par un jeton : accepte, le journal nomme le jeton", s == 200 and auteurs == {"api:ZZCA_CAS"},
+         (s, r, auteurs))
+    call("PUT", f"{url2}/{m}", {"etat": "a_faire"}, cookie=adm)
+    s, r = call("PUT", f"{url2}/{m}", {"etat": "corrige"}, cookie=adm)
+    show("echec remis a faire : corrige sans cause -> 422", s == 422, (s, r))
+    s, r = call("DELETE", f"/v1/tickets/{ref}/correctif/appareils/{a}", bearer=les2)
+    show("appareil deja en echec : pas de retrait", s == 409 and "terminez-le" in r["detail"], (s, r))
+    s, r = changer_statut(tid, "resolu", adm)
+    show("tout solde : ticket resolu", s == 200 and r["statut"] == "resolu", (s, r))
+    s, r = call("POST", url, {"libelle": "ZZCA tardif"}, cookie=adm)
+    s2, r2 = call("PUT", f"{url}/{a}", {"etat": "a_faire"}, cookie=adm)
+    show("ticket resolu : aucun appareil a traiter de plus", s == s2 == 409 and len(lignes(tid)) == 3
+         and etats(tid)[0] == "corrige", (s, r, s2, r2))
+
+
+def technicien_supprime(adm, ouvrir):
+    from app.auth import hash_password
+
+    print("== 12. Technicien supprime pendant l'ecriture d'un appareil ==")
+    with Session(engine) as session:
+        compte = Account(username="zzca_part_tech", hashed_password=hash_password(PW), role="informatique",
+                         actif=True, portee_globale=True)
+        session.add(compte)
+        session.commit()
+        compte_id = compte.id
+    tid, _ = ouvrir("technicien supprime")
+    url = f"/tickets/{tid}/correctif/appareils"
+    call("POST", url, {"libelle": "ZZCA T"}, cookie=adm)
+    ligne = lignes(tid)[0]["id"]
+    bloques, sorties = lancer_en_retenant(
+        "DELETE FROM accounts WHERE id = :i", {"i": compte_id},
+        lambda: call("PUT", f"{url}/{ligne}", {"etat": "en_echec", "technicien_id": compte_id}, cookie=adm)[0])
+    show("technicien supprime pendant l'ecriture : 422, rien d'ecrit",
+         bloques == [True] and sorties == [422] and etats(tid) == ["a_faire"], (bloques, sorties, etats(tid)))
+
+
+def non_concerne(adm, ouvrir):
+    print("== 10. Non concerne : le ticket est resolu avec la fiche ==")
+    fiche = {"applicabilite": "non_concerne", "analyse": "ZZCA secret analyse"}
+    tid, ref = ouvrir("non concerne")
+    call("POST", f"/tickets/{tid}/correctif/appareils", {"libelle": "ZZCA A"}, cookie=adm)
+    ligne = lignes(tid)[0]["id"]
+    s, r = call("PUT", f"/tickets/{tid}/correctif", fiche, cookie=adm)
+    with Session(engine) as se:
+        ecrit = se.get(TicketCorrectif, tid).applicabilite
+    show("appareil restant : 409 avec le nombre, rien d'ecrit", s == 409 and ": 1." in r["detail"] and ecrit == "a_analyser"
+         and statut_et_etats(tid)[0] == "nouveau", (s, r, ecrit))
+    call("PUT", f"/tickets/{tid}/correctif/appareils/{ligne}", {"etat": "non_concerne", "motif": "ZZCA"}, cookie=adm)
+    v1 = f"/v1/tickets/{ref}/correctif"
+    droits = ["correctifs_ecriture", "tickets_ecriture", "tickets_lecture", "correctifs_lecture"]
+    _, seul = jeton(adm, "ZZCA_NC_SEUL", ["correctifs_ecriture"])
+    _, complet = jeton(adm, "ZZCA_NC_TOUT", droits)
+    id_ass, ass = jeton(adm, "ZZCA_NC_ASS", droits, assistant=True)
+    s, d = call("POST", "/delegations", {"token_id": id_ass}, cookie=adm)
+    assert s == 201, (s, d)
+    s, r = call("PUT", v1, fiche, bearer=seul)
+    show("/v1 sans droit de statut : 403, rien d'ecrit", s == 403 and statut_et_etats(tid)[0] == "nouveau", (s, r))
+    s, r = call("PUT", v1 + "?dry_run=true", fiche, bearer=ass, delegation=d["delegation"])
+    show("jeton assistant : 403, rien d'ecrit", s == 403 and statut_et_etats(tid)[0] == "nouveau", (s, r))
+    s, r = call("PUT", v1 + "?dry_run=true", fiche, bearer=complet)
+    show("dry_run : accepte, rien d'ecrit", s == 200 and statut_et_etats(tid)[0] == "nouveau", (s, r))
+    depuis = dernier_audit()
+    s, r = call("PUT", v1, fiche, bearer=complet)
+    traces = audits(ref, depuis)
+    show("/v1 : ticket resolu et trace, sans le motif", s == 200 and statut_et_etats(tid)[0] == "resolu"
+         and ("ticket_statut", "nouveau->resolu") in [tuple(t) for t in traces] and "secret" not in str(traces), (s, r, traces))
+    depuis = dernier_audit()
+    s, r = call("PUT", v1, {**fiche, "contournement": "ZZCA"}, bearer=seul)
+    show("ticket deja resolu : fiche ecrite sans second statut", s == 200
+         and "ticket_statut" not in [a for a, _ in audits(ref, depuis)], (s, r))
+    tid, _ = ouvrir("non concerne ecran")
+    s, r = call("PUT", f"/tickets/{tid}/correctif", {**fiche, "importance_choisie": "faible"}, cookie=adm)
+    show("ecran, avec changement d'importance : resolu", s == 200 and statut_et_etats(tid)[0] == "resolu", (s, r))
+
+
+def cloture_croisee(adm, ouvrir, jeton_v1, ents):
+    print("== 11. Cloture, appareils et suppression en meme temps ==")
+    preparations = SUPPRESSIONS + (("un seul a l'ecran", un_seul_a_l_ecran), ("un seul /v1", un_seul_v1))
+    ecritures = (("remise a faire", "corrige", {"etat": "a_faire"}),
+                 ("correction a la main", "en_echec", {"etat": "corrige", "cause": "autre", "action": "ZZCA"}))
+    for i, (nom, preparer) in enumerate(preparations):
+        for j, (ecriture, depart, corps) in enumerate(ecritures):
+            for resolution_d_abord, par_la_fiche in ((True, False), (False, False), (True, True), (False, True)):
+                paire = creer_paire(f"R{i}{j}{int(resolution_d_abord)}{int(par_la_fiche)}", ents["A"])
+                tid, _ = ouvrir(f"cloture {i} {j} {resolution_d_abord} {par_la_fiche}")
+                url = f"/tickets/{tid}/correctif/appareils"
+                call("POST", url, {"asset_ids": [paire[0]]}, cookie=adm)
+                ligne = lignes(tid)[0]["id"]
+                call("PUT", f"{url}/{ligne}", {"etat": depart}, cookie=adm)
+                with Session(engine) as s:
+                    t = s.get(Ticket, tid)
+                    t.asset_id, t.statut = paire[0], "en_cours"
+                    s.add(t)
+                    s.commit()
+                supprimer = preparer(paire, adm, jeton_v1)
+                resoudre = lambda: changer_statut(tid, "resolu", adm)[0]
+                if par_la_fiche:
+                    resoudre = lambda: call("PUT", f"/tickets/{tid}/correctif", {
+                        "applicabilite": "non_concerne", "analyse": "ZZCA", "importance_choisie": "faible"}, cookie=adm)[0]
+                ecrire = lambda: call("PUT", f"{url}/{ligne}", corps, cookie=adm)[0]
+                suite = (resoudre, ecrire) if resolution_d_abord else (ecrire, resoudre)
+                bloques, sorties = lancer_en_retenant(
+                    "SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid}, supprimer, *suite)
+                statut, finals = statut_et_etats(tid)
+                codes = sorties[1:]
+                show(f"{nom}, {ecriture}, {'fiche' if par_la_fiche else 'statut'}, {'resolution' if resolution_d_abord else 'ecriture'} d'abord : ni interblocage ni 500",
+                     bloques == [True] * 3 and sorties[0] in (200, 204) and all(x in (200, 409) for x in codes)
+                     and not (statut == "resolu" and set(finals) - {"corrige", "non_concerne", "exception"}),
+                     (bloques, sorties, statut, finals))
+
+
 def main():
     adm = login(ADMIN, ADMIN_PW)
     ents, users = {}, {}
@@ -807,6 +992,7 @@ def main():
         racine = f"/tickets/{i}/correctif"
         return [("GET", racine + "/appareils", None), ("POST", racine + "/appareils", {"libelle": "ZZCA intrus"}),
                 ("POST", racine + "/appareils", {"inconnu": 1}), ("PUT", f"{racine}/appareils/{ligne}", {"pilote": True}),
+                ("PUT", f"{racine}/appareils/{ligne}", {"etat": "exception", "motif": "z", "date_revue": str(date.today())}),
                 ("DELETE", f"{racine}/appareils/{ligne}", None),
                 ("POST", racine + "/deploiement", {"date_deploiement": str(date.today()), "outil": "z", "corriges_attendus": 0})]
 
@@ -855,7 +1041,7 @@ def main():
     show("aucun refus n'a modifie", etats(tid) == ["en_echec"] + ["a_faire"] * 23, etats(tid))
     s, r = call("POST", base + "/deploiement", depl, cookie=adm)
     show("24 appareils dont 1 pilote deja en echec, 4 echecs : 19 corriges, 5 en echec",
-         s == 200 and r == {"corriges": 19, "en_echec": 5}, r)
+         s == 200 and (r["corriges"], r["en_echec"], set(r["laisses"].values())) == (19, 5, {0}), r)
     faits = lignes(tid)
     show("corriges avec date et auteur, outil garde", all(x["resultat_le"] == date.today() and x["technicien_account_id"]
          for x in faits if x["etat"] == "corrige") and call("GET", url, cookie=adm)[1]["outil"] == "ZZCA outil")
@@ -1053,6 +1239,12 @@ def main():
     print("== 8. Ticket face aux autres ecritures ==")
     ticket_face_aux_autres_ecritures(adm, ents["A"], ents["B"])
     ticket_face_aux_clics(adm, ents["A"])
+
+
+    cas_par_cas(adm, ouvrir)
+    non_concerne(adm, ouvrir)
+    technicien_supprime(adm, ouvrir)
+    cloture_croisee(adm, ouvrir, jeton_v1, ents)
 
 
 if __name__ == "__main__":

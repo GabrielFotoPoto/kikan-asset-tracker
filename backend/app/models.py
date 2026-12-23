@@ -866,6 +866,12 @@ class TicketCorrectifAppareil(SQLModel, table=True):
     technicien_account_id: Optional[int] = Field(
         default=None, sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), index=True, nullable=True))
     resultat_le: Optional[date] = None
+    relance_le: Optional[date] = None          # posee une fois pour toutes : une seule relance par appareil
+    cause: Optional[str] = Field(default=None, max_length=24)
+    action: Optional[str] = Field(default=None, max_length=1000)
+    motif: Optional[str] = Field(default=None, max_length=1000)
+    date_revue: Optional[date] = None
+    antecedent: Optional[str] = Field(default=None, max_length=16)   # "en_echec" ou "regression" : survit a « a faire »
 
 
 class TicketPropositionIA(SQLModel, table=True):

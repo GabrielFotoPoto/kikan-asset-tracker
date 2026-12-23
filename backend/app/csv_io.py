@@ -64,14 +64,23 @@ def mention_encodage(encodage: str) -> str | None:
 
 
 # Texte qu'un tableur peut prendre pour une formule : = + - @, meme derriere des espaces, des sauts de ligne ou la marque
-# invisible U+FEFF ; ou commencant par une tabulation ou un retour a la ligne. Meme regle que scripts/export_hyperv.ps1.
+# invisible U+FEFF ; ou commencant par une tabulation ou un retour a la ligne. scripts/export_hyperv.ps1 ajoute en plus une
+# apostrophe a un texte qui commence deja par des apostrophes suivies de cela ('=x devient ''=x) ; le serveur le laisse tel quel.
 _FORMULE = re.compile(r"[\s\ufeff]*[=+\-@]|[\t\r\n]")
+# Apostrophe de protection a retirer a l'import : celle de cellule_sure comme celle du script. Une valeur qui commencait
+# vraiment par '= et vient d'un export du serveur perd donc son apostrophe ; un nouvel export la neutralise.
+_PROTECTION = re.compile(r"'(?='*(?:" + _FORMULE.pattern + r"))")
 
 
 def cellule_sure(valeur) -> str:
     """Cellule de texte d'un export CSV : une apostrophe devant ce qu'un tableur pourrait executer."""
     texte = "" if valeur is None else str(valeur)
     return "'" + texte if _FORMULE.match(texte) else texte
+
+
+def sans_protection(valeur: str) -> str:
+    """Cellule lue d'un CSV : retire l'apostrophe ajoutee contre les formules ; une autre apostrophe est gardee."""
+    return valeur[1:] if _PROTECTION.match(valeur) else valeur
 
 
 def ecrire_csv(lignes: Iterable[Iterable]) -> bytes:

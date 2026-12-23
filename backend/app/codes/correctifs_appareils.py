@@ -13,7 +13,7 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-"""Codes d'erreur des appareils d'un ticket de correctif (etape 4)."""
+"""Codes d'erreur des appareils d'un ticket de correctif."""
 import re
 
 CODES: dict[str, str] = {
@@ -27,6 +27,21 @@ CODES: dict[str, str] = {
     "La date du déploiement ne peut pas être dans le futur": "ticket_deploiement_date_future",
     "La date du déploiement ne peut pas précéder l'ouverture du ticket": "ticket_deploiement_date_avant_ouverture",
     "Aucun appareil à traiter": "ticket_deploiement_sans_appareil",
+    "Cet appareil est déjà pris en charge": "ticket_appareil_deja_pris",
+    "Cet appareil a connu un échec : terminez-le au lieu de le retirer": "ticket_appareil_retrait_apres_echec",
+    "Cet appareil a déjà été relancé": "ticket_appareil_deja_relance",
+    "Seul un appareil éteint ou hors ligne se relance": "ticket_appareil_relance_refusee",
+    "Indiquez le résultat que ces champs accompagnent": "ticket_appareil_resultat_requis",
+    "Cause inconnue": "ticket_appareil_cause_inconnue",
+    "Choisissez la cause constatée": "ticket_appareil_cause_requise",
+    "Indiquez l'action faite": "ticket_appareil_action_requise",
+    "Non concerné : le motif est obligatoire": "ticket_appareil_motif_requis",
+    "Exception : motif et date de revue obligatoires": "ticket_appareil_exception_incomplete",
+    "La date de revue ne peut pas être passée": "ticket_appareil_revue_passee",
+    "La date du résultat doit aller de l'ouverture du ticket à aujourd'hui": "ticket_appareil_date_resultat",
+    "Indiquez le technicien": "ticket_appareil_technicien_requis",
+    "Ticket résolu : rouvrez-le avant de laisser un appareil à traiter": "ticket_appareil_ticket_resolu",
+    "Des appareils restent à traiter : le ticket ne peut pas être résolu": "ticket_resolution_appareils_restants",
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -40,4 +55,6 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
      "ticket_deploiement_echecs_inconnus"),
     (re.compile(r"^\d+ appareils seraient notés corrigés, pas \d+ : rechargez la liste puis confirmez$"),
      "ticket_deploiement_nombre_change"),
+    (re.compile(r"^Appareils restant à traiter : \d+\. Le ticket ne peut pas être résolu$"),
+     "ticket_resolution_appareils_restants_nombre"),
 )

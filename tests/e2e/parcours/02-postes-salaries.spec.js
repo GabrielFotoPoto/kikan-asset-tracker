@@ -81,3 +81,21 @@ test("Demande de poste : le demandeur annule sa demande en attente, apres confir
   const miennes = await apiGet(page.request, "/postes/demandes/miennes");
   expect(miennes.find((d) => d.libelle_propose === libelle)?.statut, "annulee cote serveur").toBe("annulee");
 });
+
+test("Ecritures simultanees : le 409 affiche son message et garde la saisie", async ({ page }) => {
+  // Le serveur est simule : l'interblocage reel est couvert par tests/interblocage_409_check.py.
+  const message = "Une autre modification était en cours, réessayez";
+  await page.route("**/api/users", (route) => (route.request().method() === "POST"
+    ? route.fulfill({ status: 409, json: { detail: message, code: "modification_concurrente" } })
+    : route.continue()));
+  await page.goto("/utilisateurs");
+  await page.getByRole("button", { name: "Ajouter un salarié…" }).click();
+  const fiche = page.getByRole("dialog", { name: "Ajouter un salarié" });
+  await fiche.getByLabel("Nom", { exact: true }).fill("ZZConflit");
+  await fiche.getByLabel("Prénom").fill("Camille");
+  await fiche.getByRole("button", { name: "Ajouter", exact: true }).click();
+
+  await expect(fiche.getByText(message)).toBeVisible();
+  await expect(fiche.getByLabel("Nom", { exact: true })).toHaveValue("ZZConflit");
+  await expect(fiche.getByLabel("Prénom")).toHaveValue("Camille");
+});

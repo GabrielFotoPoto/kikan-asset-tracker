@@ -53,6 +53,6 @@ Kikan limite les tentatives de connexion a **5 echecs** par couple (adresse IP, 
 |---|---|
 | `401 Identifiants invalides` | Mot de passe incorrect, utilisateur hors `KIKAN_LDAP_BASE_DN`, absent du groupe AD autorise, compte LDAP desactive, aucune fiche salarie active correspondante, plusieurs fiches actives avec le meme attribut, ou salarie passe `sorti` (refus uniforme pour ne jamais confirmer un mot de passe AD valide). |
 | `502 Annuaire LDAP injoignable` au test | Pare-feu, port `636`/`389`, certificat CA manquant dans `./ca`, ou identifiants du compte de service invalides. |
-| `502 ... (Port LDAP 636 incompatible avec KIKAN_LDAP_TLS=starttls)` ou `(Adresse LDAP refusée ...)` | Accordez le port et le mode dans `.env`, et n'ecrivez que `serveur` ou `serveur:port` dans `KIKAN_LDAP_HOSTS`. |
+| `502 ... (Port LDAP 636 incompatible avec KIKAN_LDAP_TLS=starttls : utilisez 389)` ou `(Adresse LDAP refusée ...)` | Utilisez dans `.env` le port indique par le message (catalogue global : `3269` avec `ldaps`, `3268` avec `starttls`), et n'ecrivez que `serveur` ou `serveur:port` dans `KIKAN_LDAP_HOSTS`. |
 
 > **Encodage** : le futur script PowerShell de création des comptes (lot 0e) devra être servi en UTF-8 avec BOM et testé sous Windows PowerShell 5.1 ; voir [ENCODAGE.md](ENCODAGE.md).

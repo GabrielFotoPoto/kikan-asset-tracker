@@ -55,7 +55,7 @@ from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_re
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
 from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_import, vm_service
-from .. import certfr_veille_service
+from .. import certfr_veille_service, conflit_concurrence
 from .certfr_veille import AvisProposesOut
 from .. import correctifs_import
 from .correctifs import ActualisationIn, ApercuCorrectifIn, CorrectifImportIn
@@ -78,7 +78,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.60.0"
+API_V1_VERSION = "1.62.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -277,6 +277,8 @@ class ResultatElement(BaseModel):
     id: int | None = Field(description="Identifiant Kikan, null en simulation ou si refuse")
     message: str | None = Field(default=None, description="Present seulement si utile (motif de refus ou de conflit)")
     champs_ignores: list[str] | None = Field(default=None, description="Present seulement si des champs ont ete ignores")
+    code: Literal["modification_concurrente"] | None = Field(default=None, description=(
+        "Present seulement si l'element a ete refuse parce qu'une autre ecriture etait en cours (a renvoyer tel quel)"))
     confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
         "Jeton assistant seulement, simulation d'un resultat cree, modifie ou lie : confirmation a faire valider par la personne"))
 
@@ -829,7 +831,7 @@ def _refuser_assistant_hors_simulation(auth: ApiAuth, dry_run: bool) -> None:
         raise HTTPException(403, CONFIRMATION_REQUISE)
 
 
-def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run: bool) -> dict:
+def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run: bool, *, unitaire: bool = False) -> dict:
     _refuser_assistant_hors_simulation(auth, dry_run)
     fn = integration.upsert_asset if kind == "asset" else integration.upsert_user
     if kind == "user":
@@ -842,9 +844,11 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
         try:
             with session.begin_nested():
                 results.append(fn(session, auth.systeme, auth.scope, item, strict=auth.token.mode_strict or auth.assistant))
-        except Exception:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
+        except Exception as exc:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
+            if unitaire and conflit_concurrence.est_conflit(exc):
+                raise   # une seule ecriture : toute la requete repond 409
             results.append({"id_externe": item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
-                            "message": "Données non traitables"})
+                            **conflit_concurrence.refus_element(exc)})
     ids_simules = [r.get("id") for r in results]
     if dry_run:
         session.rollback()
@@ -875,7 +879,7 @@ def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dr
         if refus:
             return {"id_externe": None if "id_externe" in refus else item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
                     "message": refus}
-    lot = _run(session, auth, genre[:-1], [item], dry_run)
+    lot = _run(session, auth, genre[:-1], [item], dry_run, unitaire=True)
     resultat = lot["resultats"][0]
     if not auth.assistant or resultat["resultat"] not in regles.RESULTATS_ECRITS:
         return resultat
@@ -2283,16 +2287,10 @@ def change_ticket_statut_v1(
     auth.need("tickets_ecriture")
     ticket = _ticket_by_ref(session, auth, reference)
     _refuser_si_securite(ticket)
-    updated = tickets_svc.changer_statut(session, None, ticket.id, data.statut, actor_name=auth.actor)
-    if updated.statut == "resolu" and updated.user_id:
-        user = session.get(User, updated.user_id)
-        if user and user.email:
-            cloture_j = tickets_svc.cloture_auto_jours(session)
-            background.add_task(
-                tickets_svc.envoyer_notification_ticket,
-                updated.id, updated.reference, updated.criticite, "Ticket résolu", user.email,
-                cloture_jours=cloture_j if updated.niveau_securite not in ("signale", "incident") else None,
-            )
+    updated = tickets_svc.changer_statut(session, None, ticket.id, data.statut, actor_name=auth.actor,
+                                         scope_appareils=auth.scope if auth.has("correctifs_lecture") else None)
+    if avis := tickets_svc.avis_resolution(session, updated):
+        background.add_task(avis)
     ents = {e.id: e.code for e in session.exec(select(Entite)).all()}
     link = integration.link_of(session, auth.systeme, "ticket", updated.id)
     cor = session.get(TicketCorrectif, updated.id)
@@ -4151,22 +4149,27 @@ def get_ticket_correctif_v1(reference: str = ReferenceSansNul, auth: ApiAuth = D
 @router.put("/tickets/{reference}/correctif", response_model=TicketCorrectifEcritOut, response_model_exclude_unset=True,
             summary="Modifier la fiche du correctif d'un ticket en suivi de correctif",
             description=("Modification partielle : un champ absent garde sa valeur, null l'efface. La reponse ne rend aucune valeur "
-                         "de la fiche. Jeton assistant : ?dry_run=true seulement, puis confirmation."),
-            responses=_erreurs({403: ECRITURE_REFUSEE + " ; ou ticket de securite", 404: INTROUVABLE,
-                                409: "Ticket ferme ou annule", 422: "Lien non https, motif absent ou texte trop long",
+                         "de la fiche. Jeton assistant : ?dry_run=true seulement, puis confirmation. "
+                         "Passer a non_concerne resout le ticket : droit tickets_ecriture en plus, refuse a un jeton assistant."),
+            responses=_erreurs({403: ECRITURE_REFUSEE + " ; ou ticket de securite ; ou droit de changer le statut manquant", 404: INTROUVABLE,
+                                409: "Ticket ferme ou annule, ou appareils restant a traiter", 422: "Lien non https, motif absent ou texte trop long",
                                 429: TROP_EN_ATTENTE}),
             openapi_extra=_droit("correctifs_ecriture"))
-def put_ticket_correctif_v1(request: Request, data: tickets_ui.CorrectifFicheUpdate, reference: str = ReferenceSansNul,
-                            dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+def put_ticket_correctif_v1(request: Request, data: tickets_ui.CorrectifFicheUpdate, background: BackgroundTasks,
+                            reference: str = ReferenceSansNul, dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("correctifs_ecriture")
     _refuser_assistant_hors_simulation(auth, dry_run)
     champs = _normaliser_assistant(session, auth, "ticket_correctif", data.model_dump(exclude_unset=True))
     # Lus avant le commit : le jeton ou le compte peuvent disparaitre aussitot apres.
     acteur, pour, assistant = auth.actor, _pour(auth), auth.assistant
     resultat = _appliquer(session, lambda: correctifs.modifier_par_reference(
-        session, auth.scope, reference, champs, account=auth.account, acteur=acteur), dry_run)
+        session, auth.scope, reference, champs, account=auth.account, acteur=acteur,
+        peut_resoudre=auth.has("tickets_ecriture") and not assistant,
+        scope_appareils=auth.scope if auth.has("correctifs_lecture") else None), dry_run)
     if not dry_run:
         correctifs.tracer(acteur, resultat["traces"])
+        if resultat["avis_resolution"]:
+            background.add_task(resultat["avis_resolution"])
     audit(acteur, "api_ticket_correctif_maj_simulation" if dry_run else "api_ticket_correctif_maj",
           target=resultat["reference"], ip=client_ip(request), detail=f"champs={','.join(sorted(champs))}" + pour)
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],
