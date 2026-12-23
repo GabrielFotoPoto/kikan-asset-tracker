@@ -18,8 +18,10 @@
  */
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, downloadFile } from "../api.js";
 import { useAuth } from "../auth.jsx";
+import Pagination from "../components/Pagination.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { ErrorState, Loading } from "../components/State.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
@@ -29,6 +31,8 @@ import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate, formaterMontant } from "../format.js";
 import { t, tn } from "../i18n.js";
 import { largeurBarre } from "../parc.js";
+import { paginer } from "../tableau.js";
+import { useTableau } from "../useTableau.js";
 
 const montant = (v) => <span className="chiffres">{formaterMontant(v)}</span>;
 
@@ -65,6 +69,10 @@ export default function Previsions() {
   const [entiteId, setEntiteId] = useState("");
   const [du, setDu] = useState("");
   const [au, setAu] = useState("");
+  const [params, setParams] = useSearchParams();
+  const { taille, page, changerTaille, changerPage } = useTableau(params, setParams, []);
+  // Tout changement de filtre ramene le detail a la premiere page.
+  const filtrer = (poser) => (valeur) => { poser(valeur); changerPage(1); };
 
   const query = (fmt) => {
     const q = new URLSearchParams({ format: fmt });
@@ -85,13 +93,13 @@ export default function Previsions() {
   const filtres = (
     <section className="card k-pile" aria-label={t("accueil.previsions.periode_exports")}>
       <div className="k-filtres">
-        <Champ libelle={t("accueil.previsions.filtre_entite")} element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
+        <Champ libelle={t("accueil.previsions.filtre_entite")} element="select" value={entiteId} onChange={(e) => filtrer(setEntiteId)(e.target.value)}>
           <option value="">{t("accueil.previsions.toutes")}</option>
           {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
         </Champ>
-        <Champ libelle={t("accueil.previsions.echeances_du")} type="date" value={du} max={au || undefined} onChange={(e) => setDu(e.target.value)} />
-        <Champ libelle={t("accueil.previsions.jusqu_au")} type="date" value={au} min={du || undefined} onChange={(e) => setAu(e.target.value)} />
-        {(du || au) && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => { setDu(""); setAu(""); }}>{t("accueil.previsions.revenir_12_mois")}</Bouton></div>}
+        <Champ libelle={t("accueil.previsions.echeances_du")} type="date" value={du} max={au || undefined} onChange={(e) => filtrer(setDu)(e.target.value)} />
+        <Champ libelle={t("accueil.previsions.jusqu_au")} type="date" value={au} min={du || undefined} onChange={(e) => filtrer(setAu)(e.target.value)} />
+        {(du || au) && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => { setDu(""); setAu(""); changerPage(1); }}>{t("accueil.previsions.revenir_12_mois")}</Bouton></div>}
       </div>
       <div className="k-rangee" role="group" aria-labelledby="libelle-exporter">
         <span className="k-libelle" id="libelle-exporter">{t("accueil.previsions.exporter")}</span>
@@ -108,6 +116,7 @@ export default function Previsions() {
       {err ? <ErrorState message={err} onRetry={charger} /> : <Loading />}</div>
   );
   const tot = p.total;
+  const pag = paginer(p.items, page, taille);
   const maxMois = Math.max(1, ...p.par_mois.map((m) => m.montant));
   const colonnesMois = [
     { cle: "mois", titre: t("accueil.previsions.col_mois") },
@@ -163,7 +172,9 @@ export default function Previsions() {
 
       <section className="card" aria-labelledby="titre-detail-previsions">
         <h2 id="titre-detail-previsions">{t("accueil.previsions.detail_titre")}</h2>
-        <Tableau legende={t("accueil.previsions.detail_legende")} legendeMasquee colonnes={colonnesDetail} lignes={p.items} vide={t("accueil.previsions.aucune_echeance_periode")} empilable />
+        <Tableau legende={t("accueil.previsions.detail_legende")} legendeMasquee colonnes={colonnesDetail} lignes={pag.tranche} vide={t("accueil.previsions.aucune_echeance_periode")} empilable />
+        <Pagination pag={pag} taille={taille} objet={t("materiel.pagination.materiel.one")}
+                    objetPluriel={t("materiel.pagination.materiel.other")} onTaille={changerTaille} onPage={changerPage} />
       </section>
     </div>
   );

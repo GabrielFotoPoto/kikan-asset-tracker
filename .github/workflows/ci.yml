@@ -123,6 +123,9 @@ jobs:
       - name: Dependances Python de developpement (pip-audit, pytest)
         run: |
           docker run --rm -v "$PWD/backend/requirements-dev.txt:/r.txt:ro" -v "$PWD/tests/audit_deps.py:/a.py:ro" python:3.12-slim python /a.py
+      - name: Dependances Python de l'image de sauvegarde (pip-audit)
+        run: |
+          docker run --rm -v "$PWD/backup/requirements.txt:/r.txt:ro" -v "$PWD/tests/audit_deps.py:/a.py:ro" python:3.12-slim python /a.py
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
@@ -166,6 +169,7 @@ jobs:
         run: |
           node --test tests/n8n_analyse_mail_check.js
           node --test tests/n8n_ia_mail_check.js
+          node --test tests/n8n_webhooks_check.js
 
   unitaires:
     name: Tests unitaires du backend (pytest)
@@ -333,6 +337,8 @@ jobs:
     env:
       KIKAN_PREFIX: kiktest
       COMPOSE_PROJECT_NAME: kiktest
+      # Aucun appel reel au CERT-FR depuis la pile de test (run_all.sh et run_e2e.sh appliquent le meme fichier).
+      COMPOSE_FILE: docker-compose.yml:tests/certfr-hors-ligne.override.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -379,11 +385,38 @@ jobs:
           sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=ci-build-only|" .env
       - name: Images api, web, converter et sauvegarde
         run: docker compose --profile backup build
-      - name: Analyse des vulnerabilites des images (information, ne bloque pas)
+      - name: Analyse des vulnerabilites de l'image API (information, ne bloque pas)
         continue-on-error: true   # l'installation de l'outil depend d'un service externe : jamais bloquant
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: kikan-api
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+      - name: Analyse des vulnerabilites de l'image convertisseur (information, ne bloque pas)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: kikan-converter
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+      - name: Analyse des vulnerabilites de l'image sauvegarde (information, ne bloque pas)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: kikan-backup
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+      - name: Analyse des vulnerabilites de l'image web (information, ne bloque pas)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: kikan-web
           format: table
           severity: CRITICAL,HIGH
           ignore-unfixed: true

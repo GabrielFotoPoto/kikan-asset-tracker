@@ -15,6 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+from collections import Counter
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -23,7 +24,7 @@ from sqlmodel import Session, select
 
 from ..audit import audit
 from ..auth import get_current_account, require_roles, writer_guard
-from .. import integration, postes
+from .. import audit_chaine, integration, ordre_verrous, postes, premiere_liaison
 from ..catalogs import canonical_service
 from ..db import get_session
 from ..derniere_activite import avec_derniere_activite
@@ -34,6 +35,7 @@ from ..models import (
     Besoin,
     EmployeeStatus,
     Entite,
+    Role,
     User,
     Service,
     UserApplication,
@@ -41,7 +43,7 @@ from ..models import (
 )
 from ..scope import Scope, require_in_scope, scope_dep, visible_user
 from ..rules import audit_change, changed_fields, count, refuse_delete, taken
-from ..vue_salarie import ROLES_DERNIERE_ACTIVITE, UserListeLu, UserLu, salarie_lu, salaries_listes
+from ..vue_salarie import ROLES_DERNIERE_ACTIVITE, UserListeLu, UserLu, colonnes_liste_salarie, salarie_lu, salaries_listes
 
 class UserSaisie(UserBase):
     """Fiche saisie dans l'interface : champs du salarie et poste (code de la liste fermee, facultatif)."""
@@ -66,6 +68,7 @@ def list_users(
     session: Session = Depends(get_session),
     entite_id: int | None = None,
     statut: EmployeeStatus | None = None,
+    premiere_liaison_a_valider: bool = False,
     q: str | None = Query(default=None, include_in_schema=False),
     scope: Scope = Depends(scope_dep),
     account: Account = Depends(get_current_account),
@@ -73,18 +76,26 @@ def list_users(
     """Salaries du perimetre. La recherche par nom, prenom ou matricule se fait dans le navigateur, sur cette liste deja
     autorisee : le terme ne passe ni dans l'adresse ni dans les journaux d'acces. Un ?q= est refuse plutot qu'ignore, pour
     qu'un ancien client ne recoive pas toute la liste en la croyant filtree (puis la coche en entier).
-    Champs renvoyes selon le role : voir app/vue_salarie.py."""
+    Champs renvoyes selon le role : voir app/vue_salarie.py. Le filtre premiere_liaison_a_valider est reserve a l'informatique."""
+    if premiere_liaison_a_valider and account.role != Role.informatique:
+        raise HTTPException(403, "Droits insuffisants")
     if q is not None:
         raise HTTPException(400, "La recherche de salariés se fait dans le navigateur : le terme ne doit pas figurer dans l'adresse")
-    stmt = scope.users(select(User))
+    stmt = scope.users(select(*[getattr(User, c) for c in colonnes_liste_salarie(account.role)]))
     if entite_id is not None:
         stmt = stmt.where(User.entite_id == entite_id)
     if statut is not None:
         stmt = stmt.where(User.statut == statut)
     if account.role in ROLES_DERNIERE_ACTIVITE:
-        rows = session.exec(avec_derniere_activite(stmt)).all()
-        dates = {u.id: jour_local(dernier) for u, dernier in rows if dernier is not None}
-        return salaries_listes([u for u, _ in rows], account, dates)
+        lignes = session.exec(avec_derniere_activite(stmt)).all()
+        dates = {x.id: jour_local(x.dernier_evenement) for x in lignes if x.dernier_evenement is not None}
+        if account.role != Role.informatique:
+            return salaries_listes(lignes, account, dates)
+        regle_active = premiere_liaison.regle_active(session)
+        liaisons = premiere_liaison.etats(session) if regle_active or premiere_liaison_a_valider else {}
+        if premiere_liaison_a_valider:
+            lignes = [x for x in lignes if x.id in liaisons and liaisons[x.id].a_valider]
+        return salaries_listes(lignes, account, dates, liaisons if regle_active else None)
     return salaries_listes(session.exec(stmt.order_by(User.id)).all(), account)
 
 
@@ -134,7 +145,7 @@ def get_user(user_id: int, session: Session = Depends(get_session), scope: Scope
 def _garder_les_champs_absents(data: UserSaisie, actuel: User) -> None:
     """Un champ absent de la requete garde sa valeur en base ; un null explicite (`"email": null`) l'efface.
 
-    GET /users ne renvoie plus l'e-mail ni l'acronyme aux roles autres qu'informatique : un client qui renverrait une ligne
+    GET /users ne renvoie ni l'e-mail ni l'acronyme : un client qui renverrait une ligne
     de cette liste telle quelle ne doit pas effacer ces champs en silence. La protection est cote serveur, pas seulement
     dans le formulaire de l'interface."""
     for champ in UserSaisie.model_fields:
@@ -153,6 +164,8 @@ def update_user(
     require_in_scope(scope, data.entite_id)  # ni sortir un salarie du perimetre, ni y en introduire un hors perimetre
     _identifiants_libres(session, data, obj)
     _check_entite(session, data.entite_id)
+    if not ordre_verrous.verrouiller_salaries(session, User.id == obj.id):   # avant d'ajouter un service absent de la liste
+        raise HTTPException(404, "Utilisateur introuvable")
     data.service = canonical_service(session, data.service)
     data.code_poste = _poste(session, data.code_poste, obj.code_poste)
     new = data.model_dump()
@@ -177,6 +190,33 @@ def update_user(
 class SuppressionLot(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=500)
     simulation: bool = True   # vrai : ne supprime rien, annonce seulement ce qui serait supprime ou refuse
+
+
+class PremiereLiaisonLot(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+
+
+@router.post("/premiere-liaison", dependencies=[Depends(require_roles("informatique"))])
+def autoriser_premiere_liaison(
+    data: PremiereLiaisonLot, session: Session = Depends(get_session),
+    scope: Scope = Depends(scope_dep), account: Account = Depends(get_current_account),
+):
+    """Autorise pendant 7 jours la premiere connexion par l'annuaire d'une ou plusieurs fiches actives, une fois la personne
+    verifiee. Les fiches ignorees sont listees avec leur motif ; les autres sont autorisees et tracees ensemble."""
+    ids = list(dict.fromkeys(data.ids))
+    ordre_verrous.verrouiller_salaries(session, User.id.in_(ids))
+    visibles = scope.users(select(User.id).where(User.id.in_(ids)))
+    motifs = premiere_liaison.motifs_sans_autorisation(session, User.id.in_(visibles))
+    motif_de = {i: motifs[i][0] if i in motifs else "introuvable" for i in ids}
+    autorises = [i for i in ids if motif_de[i] is None]
+    ignores = [{"id": i, "motif": motif_de[i]} for i in ids if motif_de[i]]
+    jusqu_au = premiere_liaison.autoriser(session, autorises) if autorises else None
+    for user_id in autorises:   # meme transaction : aucune autorisation sans sa trace
+        audit_chaine.ecrire_entree(session, account.username, "premiere_liaison_autorisee", target=f"users/{user_id}",
+                                   detail=f"jusqu'au {jusqu_au.isoformat()}")
+    session.commit()
+    return {"nb_autorises": len(autorises), "nb_ignores": len(ignores), "jusqu_au": jusqu_au, "autorises": autorises,
+            "ignores": ignores, "ignores_par_motif": Counter(x["motif"] for x in ignores)}
 
 
 def _usages_user(session: Session, user_id: int) -> dict[str, int]:
@@ -218,6 +258,7 @@ def delete_users_batch(
     # puis l'usage est relu avant de supprimer. Pas de verrou en simulation : l'apercu ne bloque personne.
     stmt = select(User).where(User.id.in_(ids)).order_by(User.id)
     if not data.simulation:
+        ordre_verrous.verrouiller_salaries_et_comptes(session, ids)   # comptes avant les confirmations videes avec les tickets
         stmt = stmt.with_for_update()
     locked = {u.id: u for u in session.exec(stmt).all()}
     for user_id in ids:
@@ -243,6 +284,7 @@ def delete_users_batch(
     if not data.simulation:
         from .. import purge as purge_svc
         nb_tkt = 0
+        ordre_verrous.verrouiller_tickets_salaries(session, supprimes_ids)
         for obj in supprimables:
             nb_tkt += supprimer_salarie_dans_transaction(session, obj)
         session.commit()
@@ -260,6 +302,7 @@ def delete_users_batch(
 
 @router.delete("/{user_id}", status_code=204, dependencies=[Depends(require_roles("informatique"))])
 def delete_user(user_id: int, session: Session = Depends(get_session)):
+    ordre_verrous.verrouiller_salaries_et_comptes(session, [user_id])   # comptes avant les confirmations videes avec les tickets
     obj = session.exec(select(User).where(User.id == user_id).with_for_update()).first()
     if not obj:
         raise HTTPException(404, "Utilisateur introuvable")

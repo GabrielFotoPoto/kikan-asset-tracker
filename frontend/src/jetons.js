@@ -55,7 +55,7 @@ const actionAssistant = (cle, domaine, rolesAssistant, libelle, court = libelle)
   cle, domaine, genre: "action", modeAssistant: "confirmation", outilPermis: false, rolesAssistant, libelle, court,
 });
 
-// Les 68 permissions exactes de backend/app/apitoken.py (DROITS), reparties dans les 7 domaines metier.
+// Les 70 permissions exactes de backend/app/apitoken.py (DROITS), reparties dans les 7 domaines metier.
 export const CATALOGUE_DROITS = [
   // 1. Salaries (9)
   lecture("users_lecture", "salaries", RH_INFO, "Lire les salariés"),
@@ -75,7 +75,7 @@ export const CATALOGUE_DROITS = [
     "Supprimer définitivement des salariés (unitaire ou en lot) : informatique, jeton assistant seulement",
     "Supprimer des salariés"),
 
-  // 2. Materiel (7)
+  // 2. Materiel (9)
   lecture("assets_lecture", "materiel", RH_INFO, "Lire le matériel"),
   lecture("fiche_materiel_lecture", "materiel", TOUS_ROLES, "Lire les fiches du matériel (lecture tracée)", "Lire les fiches matériel"),
   lecture("retours_stock_lecture", "materiel", TOUS_ROLES, "Lire les retours en stock"),
@@ -86,6 +86,27 @@ export const CATALOGUE_DROITS = [
   actionAssistant("materiel_suppression", "materiel", INFO,
     "Supprimer définitivement du matériel jamais remis (unitaire ou en lot) : informatique, jeton assistant seulement",
     "Supprimer du matériel"),
+  // Droits VM : jamais delegues a un assistant (inventaire hors perimetre de l'assistant IA), d'ou rolesAssistant vide.
+  {
+    cle: "vm_lecture",
+    domaine: "materiel",
+    genre: "lecture",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: [],
+    libelle: "Lire les machines virtuelles (jeton outil, portée globale)",
+    court: "Lire les machines virtuelles",
+  },
+  {
+    cle: "vm_ecriture",
+    domaine: "materiel",
+    genre: "action",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: [],
+    libelle: "Écrire la note des machines virtuelles et les importer, avec la lecture (jeton outil, portée globale)",
+    court: "Noter les machines virtuelles",
+  },
 
   // 3. Remises et chartes (5)
   lecture("remises_lecture", "remises", RH_INFO,
@@ -103,7 +124,7 @@ export const CATALOGUE_DROITS = [
     "Déposer ou archiver une charte informatique (informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Gérer les chartes"),
 
-  // 4. Tickets (10)
+  // 4. Tickets (12)
   lecture("tickets_lecture", "tickets", INFO, "Lire les tickets (droit sensible : textes libres)", "Lire les tickets"),
   lecture("tickets_interne", "tickets", INFO,
     "Lire les notes internes des tickets (et en ajouter pour un jeton outil doté aussi d'Écrire les tickets)",
@@ -115,6 +136,9 @@ export const CATALOGUE_DROITS = [
   lecture("tickets_securite_lecture", "tickets", INFO,
     "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
     "Lire la sécurité des tickets"),
+  lecture("correctifs_lecture", "tickets", INFO,
+    "Lire la fiche des tickets de correctif de sécurité (droit sensible : lien, analyse, contournement ; lecture tracée) et les avis publics du CERT-FR proposés par la veille",
+    "Lire les fiches et avis de correctif"),
   {
     cle: "tickets_ecriture",
     domaine: "tickets",
@@ -126,6 +150,16 @@ export const CATALOGUE_DROITS = [
     court: "Écrire les tickets",
   },
   {
+    cle: "tickets_proposition",
+    domaine: "tickets",
+    genre: "action",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: INFO,
+    libelle: "Proposer la nature, la criticité et le titre d'un ticket qu'il a créé, sans le modifier (IA locale)",
+    court: "Proposer une qualification",
+  },
+  {
     cle: "tickets_creation",
     domaine: "tickets",
     genre: "action",
@@ -135,6 +169,8 @@ export const CATALOGUE_DROITS = [
     libelle: "Créer un ticket (sans le modifier, ni son statut, ses commentaires ou ses pièces jointes)",
     court: "Créer un ticket",
   },
+  actionMixte("correctifs_ecriture", "tickets", INFO,
+    "Modifier la fiche des tickets de correctif de sécurité, dont l'importance qui fixe l'échéance", "Modifier les fiches de correctif"),
   actionAssistant("tickets_securite_ecriture", "tickets", INFO,
     "Qualifier et instruire les dossiers sécurité des tickets (droit sensible, informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Qualifier la sécurité des tickets"),

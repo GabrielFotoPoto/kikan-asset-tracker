@@ -39,6 +39,7 @@ import SsoReturn from "./pages/SsoReturn.jsx";
 import Comptes from "./pages/Comptes.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import Entites from "./pages/Entites.jsx";
+import MachinesVirtuelles from "./pages/MachinesVirtuelles.jsx";
 import Users from "./pages/Users.jsx";
 import Materiel from "./pages/Materiel.jsx";
 import Assignments from "./pages/Assignments.jsx";
@@ -65,7 +66,7 @@ import StockageSauvegarde from "./pages/StockageSauvegarde.jsx";
 import Sign from "./pages/Sign.jsx";
 import Arrivant from "./pages/Arrivant.jsx";
 import DepartParcours from "./pages/DepartParcours.jsx";
-import Tickets from "./pages/Tickets.jsx";
+import TicketsVues from "./pages/TicketsVues.jsx";
 import TicketDetail from "./pages/TicketDetail.jsx";
 import MesTickets from "./pages/MesTickets.jsx";
 import MonTicketDetail from "./pages/MonTicketDetail.jsx";
@@ -94,7 +95,8 @@ const ROUTES_GESTION = [
   { path: "/materiel", element: <Materiel /> },
   { path: "/acces", element: <AccesRevues /> },
   { path: "/besoins", element: <Besoins /> },
-  { path: "/tickets", element: <Tickets /> },
+  { path: "/machines-virtuelles", element: <MachinesVirtuelles /> },
+  { path: "/tickets", element: <TicketsVues /> },
   { path: "/tickets/:id", element: <TicketDetail /> },
   { path: "/remises", element: <Assignments /> },
   { path: "/chartes", element: <Policies /> },

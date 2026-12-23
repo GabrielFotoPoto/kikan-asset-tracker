@@ -97,7 +97,7 @@ Pour couvrir aussi bien les organisations sous Microsoft 365, les PME équipées
 
 ### 3.4 Règles de combinaison des trois modes
 - **Un seul compte par salarié** (`accounts.user_id` unique), donc une seule source d'authentification à la fois. Changer de source (local vers SSO, par exemple) convertit le compte existant, sans en créer un second ; ses tickets restent attachés à la fiche salarié, pas au compte.
-- **Aiguillage de `/auth/login`** (identifiant + mot de passe) : si un compte existe, sa `source_auth` décide (local : bcrypt ; `ldap` : annuaire ; `sso` : refus, connexion Microsoft). Si aucun compte n'existe et que LDAP est actif, l'annuaire est interrogé. Un mot de passe n'est jamais envoyé à l'annuaire pour un compte local, ni l'inverse. Durée de réponse et message identiques dans tous les cas d'échec.
+- **Aiguillage de `/auth/login`** (identifiant + mot de passe) : si un compte existe, sa `source_auth` décide (local : bcrypt ; `ldap` : annuaire ; `sso` : refus, connexion Microsoft). Si aucun compte n'existe et que LDAP est actif, l'annuaire est interrogé ; un compte `demandeur` local désactivé, ou dont le salarié n'est plus actif, et un compte `demandeur` lié à Microsoft 365 seul comptent alors comme absents. Un mot de passe n'est jamais envoyé à l'annuaire pour un compte local, ni l'inverse. Durée de réponse et message identiques dans tous les cas d'échec.
 - **SSO actif et comptes locaux** : le réglage existant `sso_mode_local = secours` bloque tout compte local qui n'est pas de secours, ce qui bloquerait les demandeurs locaux. Règle retenue : quand le SSO est actif en mode `secours`, les comptes `demandeur` locaux ne peuvent pas être créés (les salariés passent par Microsoft) ; en mode `autorise`, ils coexistent.
 - Les comptes de secours restent réservés au rôle `informatique` (règle existante inchangée) : si le SSO est indisponible, les administrateurs gardent leur accès local pour diagnostiquer et dépanner.
 - **Conséquence assumée** : en mode `secours`, une panne du SSO prive les salariés du portail tant qu'elle dure. Pendant ce temps, l'informatique saisit les tickets pour eux (canal `it`), ou ils passent par le canal e-mail s'il est branché (§8bis).
@@ -119,10 +119,10 @@ flowchart TD
     F -->|"Hors groupe autorise"| X1
     E -->|"Echec"| X1
 
-    F -->|"Valide"| H["1re connexion : recherche fiche User active (ensuite identifiant stable)"]
+    F -->|"Valide"| H["1re connexion : recherche fiche User active, premiere connexion permise (ensuite identifiant stable)"]
     G -->|"Valide"| H
     H -->|"User trouve et actif"| I["Creation ou synchro Account (role demandeur, lien user_id)"]
-    H -->|"Aucun User actif ou plusieurs fiches"| X2["Refus 403 : acces non provisionne"]
+    H -->|"Aucun User actif, plusieurs fiches ou 1re connexion a valider"| X2["Refus uniforme, comme un inconnu"]
 
     E -->|"Valide (compte actif)"| J["Verification changement MDP impose"]
     I --> K["Emission cookie HttpOnly SameSite=Strict"]
@@ -381,7 +381,7 @@ Conçue dès le départ pour les tickets (`entity_type = "ticket"`) et prête à
 ### Règles techniques et de sécurité
 - **Moteur de stockage (Option 1 - profil indépendant)** : `backend/app/filestore.py` gère un profil dédié aux pièces jointes (`KIKAN_ATTACHMENTS_BACKEND`, `inherit` par défaut, ou `local`, `smb`, `webdav`, `sharepoint`, `docuware`) et des variables d'environnement indépendantes `KIKAN_ATTACHMENTS_*` (sans interférer avec le stockage des PDF scellés `KIKAN_STORAGE_BACKEND`), avec préfixe `pieces-jointes/AAAA/<uuid>.<ext>`.
   - En mode `inherit`, si `KIKAN_STORAGE_BACKEND` vaut `sharepoint` ou `docuware`, les pièces jointes basculent automatiquement en `local` ; un backend dédié `sharepoint` ou `docuware` reste possible lorsqu'il est explicitement configuré via `KIKAN_ATTACHMENTS_BACKEND`.
-  - **Reprise après panne du partage** : `sync_pending_attachments` et `migrate_to_active` couvrent les `attachments` en plus des `Signature` (tampon local durable + vérification SHA-256).
+  - **Reprise après panne du partage** : `sync_pending` (*Reprendre les dépôts en attente*) redépose les PDF scellés (signatures et rapports de revue d'accès) **et** les pièces jointes ; `sync_pending_attachments` ne reprend que les pièces jointes. Même protection pour tous : copie relue (SHA-256), référence changée en base seulement si elle est restée la même pendant la copie, puis tampon vidé ; une pièce supprimée ou purgée pendant sa reprise ne reste pas sur le partage (copie retirée, ou suivie dans `purge_documents`). `migrate_to_active` (*Copier vers le stockage actif*) ne copie que les PDF scellés : les pièces jointes déjà rangées sur un ancien partage y restent.
   - **Espace disque** : un plafond global des pièces jointes (réglable, 2 Gio par défaut) et un contrôle de l'espace libre avant écriture sur `/archive` refusent le dépôt (`507`) avant de saturer le volume ; l'état et le test de connexion du profil pièces jointes sont visibles dans la page *Stockage*.
 - **Liste blanche stricte** (vérification des octets magiques côté serveur, jamais sur la seule extension ni sur le `Content-Type` HTTP) :
   - Images : `image/png`, `image/jpeg`, `image/webp`, **toujours ré-encodées** par Pillow avant stockage (**SVG interdit**). Le ré-encodage retire les métadonnées EXIF (position GPS et modèle du téléphone sur une photo d'écran) et neutralise les fichiers à double format. Dimensions plafonnées (25 mégapixels) contre les images piégées ; l'empreinte SHA-256 est celle du fichier ré-encodé.
@@ -540,13 +540,14 @@ Kikan est sur site, mais l'inondation reste possible : boîte interne compromise
 |---|---|---|
 | Plafond de créations par expéditeur (canal `email`) | `KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE` (20 ; 0 = sans plafond) | au-delà, `PUT /api/v1/tickets/{id_externe}` répond **429** avec `Retry-After` (secondes) et **ne crée rien** ; l'expéditeur est le salarié trouvé par `demandeur_email` |
 | Plafond de créations par jeton (canal `email`) | `KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE` (60 ; 0 = sans plafond), `KIKAN_TICKETS_PLAFOND_API_PAR_HEURE` (0 : pas de plafond sur le canal `api`) | au-delà, `PUT /api/v1/tickets/{id_externe}` répond **429** avec `Retry-After` et ne crée rien ; compte lu en base sur la dernière heure, par **source** du jeton et par canal du ticket, indépendant du plafond par expéditeur (le premier atteint refuse) ; un rejeu d'un `id_externe` déjà créé et un mail regroupé ne sont ni comptés ni refusés ; refus tracé `ticket_creation_plafond_refusee` au plus une fois par heure, source et canal (détail : [TICKETS-EMAIL.md](TICKETS-EMAIL.md), [API.md](API.md)) |
+| Plafond des expéditeurs inconnus (ticket sans demandeur) | `KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE` (20 ; 0 = sans plafond) | global, toutes sources ; ces tickets ne comptent pas dans le plafond par jeton des salariés ; par adresse, 5 par heure (ou le plafond par expéditeur s'il est plus bas), comptés par empreinte HMAC dans `echeance_notification` (détail : [TICKETS-EMAIL.md](TICKETS-EMAIL.md), *Expéditeur inconnu*) |
 | Accusé « Ticket créé » agrégé | `KIKAN_ACCUSE_FENETRE_MIN` (60), `KIKAN_ACCUSES_MAX_PAR_HEURE` (100) | au plus **un accusé par salarié et par fenêtre** (les tickets suivants du même salarié ne renvoient rien ; ils restent visibles dans son portail) et un plafond horaire global vers les salariés |
 | Autres e-mails vers les salariés (réponse, résolution) | `KIKAN_MAIL_SALARIES_MAX_PAR_HEURE` (300) | seau séparé des accusés : une rafale d'accusés ne prive pas un salarié de la réponse de l'informatique |
 | Alertes vers l'informatique : un seau par catégorie | `KIKAN_ALERTES_BRUIT_MAX_PAR_HEURE` (30), `KIKAN_ALERTES_SIGNALE_MAX_PAR_HEURE` (30), `KIKAN_ALERTES_INCIDENT_MAX_PAR_HEURE` (30) | le **bruit** (réponse d'un salarié...), les **signalements** de sécurité et les **incidents confirmés** ont chacun leur quota : une rafale de bruit ou de signalements ne masque jamais l'alerte d'un incident confirmé |
 
 Choix et justifications :
 - **429 plutôt qu'une mise en attente** : une file de tickets en attente stockerait du contenu non vérifié d'un expéditeur qui inonde (nouvelle table, nouvelle donnée personnelle, purge à prévoir) et la vider créerait la même inondation plus tard. Le 429 ne stocke rien. Contrepartie : dans le flux n8n d'exemple, le mail est déjà marqué lu quand Kikan répond 429 (voir [TICKETS-EMAIL.md](TICKETS-EMAIL.md)) ; il reste dans la boîte et dans l'exécution n8n en erreur, et peut être rejoué (remettre le mail en non lu) une fois l'expéditeur identifié comme légitime ou le plafond relevé.
-- **Le plafond par expéditeur se compte en base** (tickets `canal = email` de l'heure écoulée) : il survit au redémarrage et vaut pour toutes les instances. Un premier contrôle se fait **sans verrou** : une rafale déjà au plafond reçoit son `429` sans se sérialiser sur la fiche du salarié ni retenir de connexion (la transaction est close avant l'écriture d'audit). Sous le plafond, la fiche du salarié est verrouillée (rang 3 de l'ordre des verrous, transaction courte) et le compte est refait : des mails simultanés du même expéditeur ne dépassent pas le plafond (testé avec 40 requêtes parallèles). Il ne vise pas le canal `api` ni `it`, ni un ticket sans demandeur (la limite par source de jeton est un autre plafond, indépendant, décrit dans la ligne du tableau ci-dessus) ; un mail d'expéditeur inconnu ou ambigu reste refusé (`422`) sans rien créer.
+- **Le plafond par expéditeur se compte en base** (tickets `canal = email` de l'heure écoulée) : il survit au redémarrage et vaut pour toutes les instances. Un premier contrôle se fait **sans verrou** : une rafale déjà au plafond reçoit son `429` sans se sérialiser sur la fiche du salarié ni retenir de connexion (la transaction est close avant l'écriture d'audit). Sous le plafond, la fiche du salarié est verrouillée (rang 3 de l'ordre des verrous, transaction courte) et le compte est refait : des mails simultanés du même expéditeur ne dépassent pas le plafond (testé avec 40 requêtes parallèles). Il ne vise pas le canal `api` ni `it`, les expéditeurs inconnus ont leurs propres plafonds (ligne du tableau) ; un mail d'expéditeur ambigu reste refusé (`422`) sans rien créer.
 - **Limite connue, adresse non vérifiée** : l'expéditeur est celui de l'en-tête `From`, que Kikan ne peut pas authentifier (`demandeur_verifie = false`). Quelqu'un qui usurpe l'adresse d'un salarié peut donc épuiser son plafond horaire et retarder ses vrais mails (429) ; l'informatique n'est pas touchée (aucune restriction sur l'interface), et les tickets forgés restent visibles. À traiter au niveau de la passerelle de messagerie (SPF, DKIM, DMARC, rejet des expéditeurs internes venant de l'extérieur) avant n8n.
 - **Les compteurs de notification sont persistés en base (lot 3 bis)** : `echeance_notification` (fin de fenêtre de déduplication : ticket/campagne, accusé par salarié, emplacement de seau partagé par une alerte) et `compteur_envoi` (seau horaire par catégorie, `(categorie, fenetre_debut)` incrémenté par `INSERT ... ON CONFLICT DO UPDATE ... WHERE nombre < plafond ... RETURNING`, une seule instruction SQL atomique). **Fenêtre fixe, alignée sur l'époque Unix, pas glissante** : volontairement sobre, comme envisagé ci-dessus ; un envoi juste avant la limite d'une fenêtre peut donc avoir une fenêtre effective plus courte qu'une heure pleine, sans jamais dépasser le plafond. Survit à un redémarrage et vaut pour toutes les instances (non rejoué en conditions réelles multi-instances : correct par construction grâce à l'instruction atomique). Purge par lots bornés (`anti_flood.purger_compteurs_notification`, `FOR UPDATE SKIP LOCKED` et ordre stable pour ne jamais interbloquer `autoriser_notification`, branchée sur le planificateur). Clé opaque (condensat HMAC-SHA-256, clé secrète applicative) : jamais une adresse ni un contenu de mail, non ré-identifiable sans la clé secrète de l'installation. Aucune route n'expose ces deux tables.
 - **Une seule alerte par campagne qualifiée** : l'alerte de sécurité accepte un paramètre `regroupement` (identifiant opaque d'une campagne, `tickets.alerter_securite_en_fond(..., regroupement=...)`). Renseigné, une seule alerte part par campagne, destinataire et catégorie sur 24 h, quel que soit le nombre de tickets ; une escalade (signalé puis incident) alerte de nouveau. **État avec le regroupement de campagne (lot 2, fusionné)** : le regroupement ne crée aucun ticket pour les mails identiques suivants, donc ni « Ticket créé » ni alerte : seul le ticket parent notifie, ce qui donne déjà une alerte par campagne ordinaire. Il ne regroupe jamais un signalement de sécurité (le mail garde son propre ticket), si bien que rien ne renseigne encore `regroupement` : une alerte part par ticket signalé, dans la limite du quota « signalé » (30 par heure par défaut) et du plafond par expéditeur ; au-delà les signalements restent visibles dans la liste des tickets et l'indicateur « Sécurité à qualifier », sans e-mail. Brancher le paramètre sur l'empreinte de campagne reviendrait à taire les alertes suivantes d'un même objet et d'un même domaine pendant 24 h : choix de produit laissé à un lot ultérieur. Un mail regroupé ne crée pas de ticket, donc ne compte pas dans le plafond par expéditeur (testé : 25 mails identiques, un ticket, aucun `429`).
@@ -685,7 +686,7 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 
 ## 15. Tickets de correctif de sécurité - Étape 1 (nature avec suivi, délais, échéance)
 
-- **Nature avec suivi (`ticket_natures.suivi_correctif`, migration `0047`)** : booléen faux par défaut, non cumulable avec `signale_securite` (refus `422` avec code `ticket_nature_cumul_interdit` côté API et contrainte PostgreSQL). La migration crée la nature `correctif_securite` (« Correctif de sécurité ») cochée ; si le code existe déjà, elle ne touche jamais `actif` ni `signale_securite` et ne coche `suivi_correctif` que si la ligne est active et n'a pas `signale_securite = true`. En cas de retour arrière à `0046` puis remontée `0047`, les fiches `ticket_correctifs` sont supprimées (perdues) et la nature `correctif_securite` reste inactive (`actif = false`). Toute nature portant `suivi_correctif = true` ainsi que le code `correctif_securite` (même si `suivi_correctif` a été décoché) restent cachés au salarié : absents de `GET /tickets/natures`, masqués comme `autre` sur la liste et la fiche, `0` résultat sur le filtre `?nature=` (comme un code inconnu) et `422` (« Nature de ticket inconnue ou inactive ») à la création portail. Décocher la case sur une nature ne modifie pas les tickets déjà ouverts.
+- **Nature avec suivi (`ticket_natures.suivi_correctif`, migration `0047`)** : booléen faux par défaut, non cumulable avec `signale_securite` (refus `422` avec code `ticket_nature_cumul_interdit` côté API et contrainte PostgreSQL). La migration crée la nature `correctif_securite` (« Correctif de sécurité ») cochée ; si le code existe déjà, elle ne touche jamais `actif` ni `signale_securite` et ne coche `suivi_correctif` que si la ligne est active et n'a pas `signale_securite = true`. Le retour arrière à `0046` supprime les fiches `ticket_correctifs` (perdues) et désactive toutes les natures suivies, ainsi que `correctif_securite` même décochée, car l'ancienne version ne sait pas les cacher au salarié ; une nature `signale_securite` n'est jamais touchée. Après remontée en `0047`, ces natures restent inactives et sans suivi : **recocher « Suivi de correctif » avant de les réactiver à la main**, sinon leurs nouveaux tickets n'ont pas d'échéance et, sauf `correctif_securite`, la nature devient visible au portail salarié. En `0046`, le salarié lit la vraie nature sur ses tickets déjà ouverts ; après remontée aussi, tant que le suivi n'est pas recoché (sauf `correctif_securite`). Toute nature portant `suivi_correctif = true` ainsi que le code `correctif_securite` (même si `suivi_correctif` a été décoché) restent cachés au salarié : absents de `GET /tickets/natures`, masqués comme `autre` sur la liste et la fiche, `0` résultat sur le filtre `?nature=` (comme un code inconnu) et `422` (« Nature de ticket inconnue ou inactive ») à la création portail. Décocher la case sur une nature ne modifie pas les tickets déjà ouverts.
 - **Réglages de correctif (`GET`/`PUT /parametres/tickets` et `/v1/parametres/tickets`)** :
   - `correctif_delai_court_jours` : 14 par défaut, de 1 à 90 jours (importance `critique`, `haute` ou non renseignée).
   - `correctif_delai_long_jours` : 30 par défaut, du délai court à 180 jours (importance `moyenne` ou `faible` explicitement choisie).
@@ -694,3 +695,151 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 - **Suivi d'échéance (`ticket_correctifs`)** : une ligne par ticket (`actif`, `importance_choisie` vide au départ, `delai_court_jours`, `delai_long_jours`, `alerte_avant_jours`, `echeance_le` en jours calendaires depuis le jour local d'ouverture, sans pause `en_attente`). Un ticket créé avec la criticité `moyenne` par défaut garde `importance_choisie = null` et part donc sur le délai court tant qu'aucune importance n'a été choisie. Sur un ticket `resolu`, `ferme` ou `annule`, l'état d'échéance (`jours_restants`, `depasse`) reste figé à la date de résolution/clôture.
 - **Changement d'importance et de nature** : choisir ou changer l'importance recalcule `echeance_le` depuis la date d'ouverture et laisse une trace dans le journal d'audit (`ticket_correctif_importance`) ainsi qu'une note interne sur le ticket (auteur, ancienne et nouvelle date). Passer un ticket ordinaire en nature de correctif calcule son échéance depuis sa date d'ouverture avec les réglages en vigueur ; l'importance choisie par un salarié (`canal = portail`) ne compte pas (`importance_choisie` reste vide et le délai reste de 14 jours tant qu'un technicien n'a pas choisi, puis 30 jours si le technicien choisit `faible`). Sortir un ticket du suivi désactive `actif = false` sans effacer les données ; le ramener réactive les délais figés, laisse `importance_choisie` vide si elle était vide (sans la remplir depuis la criticité du ticket), et recalcule `echeance_le` avec note interne et audit seulement si `importance_choisie` était renseignée et diffère de la criticité actuelle du ticket.
 - **Hors délai en heures** : les tickets de correctif actifs sont exclus du drapeau `hors_delai` et du compteur `hors_delai` (`GET /tickets/compteurs`, `GET /v1/tickets/compteurs`). Les autres tickets gardent leur comportement inchangé.
+
+## 16. Tickets de correctif de sécurité - Étape 2 (fiche du correctif)
+
+- **Saisie à la main par l'informatique** (`GET`/`PUT /tickets/{id}/correctif`, carte *Fiche du correctif* du ticket ; colonnes de `ticket_correctifs`, migration `0049`) : lien et titre de l'avis, applicabilité (`concerne`, `non_concerne`, `a_analyser` par défaut), importance, correctif publié ou non par l'éditeur, analyse d'applicabilité et contournement. Modification partielle : un champ absent garde sa valeur, `null` l'efface. Un ticket fermé ou annulé se lit mais ne se modifie plus (`409`).
+- **Lien** : `https` seulement, 500 caractères au plus tel que saisi, sans identifiant, espace intérieur, caractère de contrôle ou invisible ni barre oblique inverse (`422` sinon) ; seuls les espaces ordinaires au début et à la fin sont retirés. Kikan ne l'appelle jamais. L'écran le revérifie avec la même règle avant de le rendre cliquable ; à défaut, il l'affiche en texte.
+- **Non concerné** : exige un motif dans l'analyse d'applicabilité (`422` sinon). Passer à « non concerné » **résout le ticket dans la même transaction** (un ticket nouveau ou en attente est pris en charge au passage), l'écran l'annonce avant l'enregistrement, et le demandeur reçoit l'avis habituel de résolution. S'il reste des appareils à traiter : `409` avec le nombre, rien d'écrit. Un ticket déjà résolu garde son statut, et réenregistrer la fiche d'un ticket rouvert ne le referme pas. Sur `/v1`, résoudre ainsi exige aussi `tickets_ecriture` (`403` sinon, rien d'écrit) ; un jeton assistant ne le peut pas, comme pour un changement de statut.
+- **En attente de correctif, contournement en place** : affiché quand aucun correctif n'est publié et qu'un contournement est saisi. L'échéance ne change pas.
+- **Importance** : règle de l'étape 1 inchangée (recalcul de l'échéance depuis l'ouverture, note interne et trace `ticket_correctif_importance`) ; elle se choisit maintenant dans la fiche.
+- **Changement de nature** : la fiche est gardée mais introuvable (`404`) hors suivi, et revient à l'identique si le ticket y revient.
+- **Droits** : rôle `informatique` seul. `rh`, `lecture`, salarié et ticket inexistant ou anonymisé reçoivent le même `404`, en lecture comme en écriture ; rien n'apparaît au portail. Le journal d'audit garde la référence et le nom des champs modifiés, jamais leur contenu.
+- **API `/v1`** : `GET`/`PUT /v1/tickets/{reference}/correctif`, droits `correctifs_lecture` et `correctifs_ecriture` (voir [API.md](API.md)).
+
+## 17. Veille CERT-FR : avis proposés (lot 9b)
+
+**Désactivée par défaut.** Réglage `correctif_veille_certfr` (`PUT /parametres/tickets` ou `PUT /v1/parametres/tickets` ; à l'écran, l'interrupteur **Proposer les nouveaux avis** de *Paramétrage > Support* ; les avis se traitent dans **Tickets > Avis à valider**, `/tickets?vue=avis`) : `422` si l'import CERT-FR est désactivé, et couper l'import coupe la veille dans la même écriture. Chaque activation repart de zéro : seuls les avis publiés depuis ce jour (30 jours au plus) sont proposés, jamais une référence déjà portée par un ticket. La veille lit l'adresse réglée (`correctif_certfr_hote`). Rien n'est jamais créé sans la décision d'une personne.
+
+**Produits suivis** (réglage `correctif_veille_mots`, même écriture, sous l'interrupteur) : 0 à 50 mots de 2 à 60 caractères, sans virgule (un point-virgule ou un retour à la ligne sépare deux mots), cherchés dans le titre et le résumé entiers, avant leur coupe, sans tenir compte de la casse ni des accents ; tirets et apostrophes valent une espace. Un changement de liste s'applique à la lecture suivante. Liste vide : tout est proposé. Les alertes le sont toujours. Un avis non retenu n'est jamais enregistré ; seul leur nombre à la dernière lecture est rendu (`veille.ignores`). Il reste proposable tant qu'il figure dans le flux, si la liste change. Les mots nomment des produits du parc : lus par le rôle `informatique` et, par `/v1`, par les seuls jetons portant `parametrage_ecriture` (`null` sinon) ; l'audit n'en garde que le nombre.
+
+États d'un avis proposé (diagramme BPMN 2.0 : [processus/correctifs-02-veille-certfr-etats.drawio](processus/correctifs-02-veille-certfr-etats.drawio) ; processus de lecture : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio)) :
+
+```mermaid
+stateDiagram-v2
+    [*] --> a_valider : avis lu par la veille
+    a_valider --> ecarte : écarter
+    ecarte --> a_valider : rétablir
+    a_valider --> ticket_cree : créer le ticket, ou ticket saisi pour la référence
+    ecarte --> [*] : purge 90 jours après la décision
+    ticket_cree --> [*] : purge 90 jours après la décision
+```
+
+| Route (informatique seule, `404` sinon) | Effet |
+|---|---|
+| `GET /correctifs/avis?statut=a_valider\|ecarte&limit=&offset=` | État de la veille (dernière lecture, motif d'échec, numéros peut-être non lus) et avis, alertes d'abord |
+| `POST /correctifs/avis/ecarter`, `POST /correctifs/avis/retablir` | `{"references": [1 à 100]}`, tout ou rien : `404` si une référence est inconnue, `409` si une est déjà traitée ; audit avec l'auteur et la référence |
+| `POST /correctifs/avis/{reference}/ticket` | Même service que la création à partir d'une référence (section 18) : `201` `{ticket_id, reference, echeance, avis_importe}` ; `404` avis inconnu ; `409` déjà traité ou aucune nature active avec suivi. Avis injoignable : ticket créé avec le lien. Un ticket non annulé porte déjà la référence (ouvert, fermé ou sorti du suivi) : `200` avec ce ticket, son `statut` et `suivi_actif`, aucun second ticket, l'avis passe à `ticket_cree`. Un ticket annulé ne compte pas : nouveau ticket |
+| `GET /v1/correctifs/avis` | Même liste, droit `correctifs_lecture`, lecture seule, sans aucun compte |
+
+Un ticket créé à la main pour la référence d'un avis **à valider** le passe à `ticket_cree` dans la même transaction. Un avis **écarté** reste écarté ; rétabli, il rejoint le ticket existant non annulé. Journal d'audit : `ticket_creation` (avec `avis=<référence>`), `certfr_avis_ticket_existant`, `certfr_avis_ecarte`, `certfr_avis_retabli`.
+
+`GET /accueil/compteurs` et `GET /accueil` ajoutent, pour l'informatique seule et seulement quand il y a quelque chose à signaler, `avis_a_valider` et `veille_jours_sans_lecture` (48 heures sans lecture réussie, veille active).
+
+## 18. Tickets de correctif de sécurité - Étape 3 (création depuis un avis CERT-FR)
+
+Processus (BPMN 2.0) : [processus/correctifs-03-import-avis.drawio](processus/correctifs-03-import-avis.drawio). Réservé au rôle `informatique` (`404` sinon).
+
+- **Saisie** (écran *Tickets*, bouton *Importer un avis CERT-FR*) : référence `CERTFR-AAAA-AVI-NNNN` ou `CERTFR-AAAA-ALE-NNN`, ou lien de l'avis sur `cert.cyber.gouv.fr`, `www.cert.ssi.gouv.fr` ou l'adresse réglée. L'URL appelée est toujours reconstruite sur l'adresse réglée. Référence hors format ou autre hôte : `422` sans aucun appel sortant.
+- **Aperçu avant création** : titre, résumé, CVE, produits touchés, risques, bulletins de l'éditeur et source ; un champ absent de l'avis est signalé. Rien n'est écrit. L'avis est affiché comme du texte ; seul un lien `https` est cliquable.
+- **Création** : ticket de la première nature active avec suivi de correctif, importance non renseignée (donc délai court). Titre repris de l'avis, ou `Avis <référence>`. Kikan garde la référence, le lien et, si l'avis a été lu, sa copie datée (sans le champ `content`).
+- **Avis non lu** (introuvable, injoignable, redirection, réponse trop grosse ou au mauvais format, adresse refusée) ou **import désactivé** : le ticket est créé avec la référence et le lien. Une redirection vers un autre hôte est refusée et le message dit où régler l'adresse.
+- **Actualiser** (carte *Avis importé*, ticket ouvert et import activé) : relit l'avis, montre les différences, ne les applique qu'après accord (`409` si l'avis a encore changé entre-temps). Les saisies du technicien ne sont jamais touchées. Sert aussi à importer plus tard un avis non lu à la création.
+- **Exploitation** (fiche du correctif) : *aucune connue*, *preuve de concept* ou *active*. Active : l'importance « Critique » est **proposée** avec sa raison et un contournement immédiat est demandé ; le choix du technicien n'est pas modifié.
+- **Réglages** (*Paramétrage > Support*, carte *Correctifs de sécurité*) : `correctif_import_certfr`, désactivé par défaut ; `correctif_certfr_hote`, `cert.cyber.gouv.fr` par défaut. Nom d'hôte public seul (ni adresse IP, ni nom interne, ni port, chemin ou identifiant) ; l'adresse publique est revérifiée à chaque appel. *Tester* lit un avis connu sur l'adresse saisie sans rien enregistrer, l'écran demande ce test avant d'enregistrer une nouvelle adresse (l'API ne l'exige pas), *Rétablir l'adresse par défaut* revient à `cert.cyber.gouv.fr`. Chaque changement est tracé.
+- **Appel sortant** : TLS vérifié, adresse DNS épinglée et publique, sans proxy ni redirection, 10 secondes, 512 Ko, 60 appels par heure et par compte ou jeton (`429`).
+- **Journal d'audit** : `ticket_correctif_avis_import` et `ticket_correctif_avis_actualisation` (référence seule).
+
+| Route | Effet |
+|---|---|
+| `POST /correctifs/apercu` | `{"reference": "..."}` : ce que la création importerait, sans rien écrire |
+| `POST /correctifs` | Crée le ticket |
+| `POST /tickets/{id}/correctif/actualisation` | `{"appliquer": false}` puis `{"appliquer": true, "empreinte": "..."}` |
+| `POST /correctifs/certfr/tester` | `{"hote": "..."}` : lit un avis sur cette adresse, écran seulement |
+
+L'API `/v1` équivalente est décrite dans [API.md](API.md).
+
+## 19. Tickets de correctif de sécurité - Étape 4 (appareils, pilote, déploiement général)
+
+![Carte des appareils concernés](captures/tickets-correctif-appareils.png)
+
+- **Liste des appareils** (carte *Appareils concernés*, table `ticket_correctif_appareils`) : une ligne par appareil, soit un matériel du parc, soit une ligne libre (200 caractères). Aucun nom de salarié n'est recopié.
+- **Ajout** : matériels choisis par type, marque ou modèle, identifiants collés (identifiant interne d'abord, puis numéro de série) ou ligne libre. Un identifiant inconnu fait tout refuser (`422`). Les doublons sont ignorés. 500 appareils au plus par ajout, 2000 par ticket.
+- **Pilote et résultats** : chaque ligne peut entrer au groupe pilote et recevoir un résultat (section 20), avec la date et le technicien.
+- **Déploiement général** : on saisit la date, l'outil et les échecs (cases ou identifiants collés). Les autres lignes « à faire » passent « corrigé ». Le nombre annoncé est vérifié : s'il a changé, rien n'est écrit (`409`). La date du déploiement va du jour d'ouverture du ticket à aujourd'hui (`422` sinon).
+- **Droits** : rôle `informatique` seul ; `rh`, `lecture` et salarié reçoivent `404`. Avec un périmètre limité, seuls les matériels de ses entités sont visibles et modifiables. Ticket fermé ou annulé : lecture seule (`409`).
+- **API `/v1`** : voir [API.md](API.md).
+
+Les états et la clôture sont décrits section 20.
+
+## 20. Tickets de correctif de sécurité - Étape 5 (cas par cas et clôture)
+
+- **File à traiter** : en échec, régression, relancé et à la main. La carte peut n'afficher qu'elle.
+- **Je m'en occupe** : l'appareil passe « à la main » au nom de la personne ; une autre reçoit `409`.
+- **Relance ciblée** : une seule par appareil, pour un poste éteint ou un agent hors ligne (`422` pour une autre cause, `409` à la seconde, même après une remise « à faire »). L'appareil reste dans la file, « relancé, à vérifier ».
+- **Depuis la file** : la cause constatée est exigée ; « corrigé » et « toujours en échec » exigent aussi l'action faite (`422`).
+- **Exception** : motif et date de revue (aujourd'hui ou plus tard). **Non concerné** : motif.
+- **Régression** : le déploiement général ne la touche pas ; elle se solde par « corrigé » (avec l'action) ou par une exception, jamais par une relance ni par « non concerné ». Une prise en charge ne l'efface pas.
+- **Remettre à faire** corrige une erreur de saisie ou libère un appareil : cause, action, motif et date de revue sont effacés, la relance et la mémoire d'un échec ou d'une régression restent. Un tel appareil ne se note « corrigé » qu'avec la cause et l'action (`422`), et le déploiement général ne le solde pas.
+- **Appareil pris en charge** : seul son technicien note un résultat (`409` pour les autres). Absent, n'importe quel compte informatique le libère avec « Remettre à faire », tracé `libere=oui`.
+- **Retrait** : `409` pour un appareil pris par un autre compte, ou qui a déjà connu un échec ou une régression (il se termine : corrigé, exception ou « non concerné »). Retirer puis rajouter n'efface donc rien.
+- **Laissés de côté par le déploiement général** : la réponse (`laisses`) et l'écran donnent le nombre d'appareils cochés en échec mais déjà pris en charge, relancés ou en régression, et celui des appareils déjà en échec une fois, qui ne sont pas soldés en masse.
+- **Corriger une saisie soldée** (API) : renvoyer le même état avec les seuls champs à changer ; les autres champs, la date et le technicien restent. Les noms des champs corrigés vont au journal. « Relance » et « Je m'en occupe » gardent l'action précédente jusqu'au résultat suivant.
+- **Clôture** : le ticket ne se résout pas tant qu'un appareil n'est pas corrigé, non concerné ou en exception (`409` avec le nombre pour qui peut lire la liste, sans nombre sinon). Un ticket résolu doit être rouvert avant tout nouvel appareil à traiter. Preuves : la fiche de chaque appareil, le journal d'audit et le rapport de l'outil joint au ticket.
+- **Journal d'audit** : numéro de ligne, état et cause ; jamais l'action, le motif ni un nom d'appareil.
+- **Droits** : ceux de la section 19. Le technicien noté est le compte connecté ; l'API accepte `technicien_id` (compte informatique actif), nécessaire à un jeton sans compte pour une prise en charge.
+
+États d'un appareil (diagramme BPMN 2.0 : [processus/correctifs-04-appareils-etats.drawio](processus/correctifs-04-appareils-etats.drawio)) :
+
+```mermaid
+stateDiagram-v2
+    [*] --> a_faire : appareil ajouté
+    a_faire --> corrige : résultat ou déploiement
+    a_faire --> en_echec : résultat ou déploiement
+    a_faire --> regression : résultat
+    a_faire --> exception : motif et date de revue
+    a_faire --> non_concerne : motif
+    corrige --> en_echec : échec saisi
+    corrige --> regression : régression constatée
+    state file_a_traiter {
+        en_echec --> relance : poste éteint ou hors ligne, une fois
+        en_echec --> a_la_main : je m'en occupe
+        en_echec --> regression : régression constatée
+        relance --> en_echec : toujours en échec
+        relance --> a_la_main : je m'en occupe
+        relance --> regression : régression constatée
+        a_la_main --> relance : une fois
+        a_la_main --> en_echec : toujours en échec
+        a_la_main --> regression : régression constatée
+        regression --> a_la_main : je m'en occupe
+    }
+    file_a_traiter --> corrige : cause et action
+    file_a_traiter --> exception : motif et date de revue
+    file_a_traiter --> non_concerne : motif (hors régression)
+    corrige --> a_faire : remettre à faire
+    file_a_traiter --> a_faire : remettre à faire
+    exception --> a_faire : remettre à faire
+    non_concerne --> a_faire : remettre à faire
+```
+
+## 20. Proposition de l'IA locale sur un ticket venu d'un mail (lot 16a)
+
+Kikan n'appelle jamais l'IA. Le flux qui a créé le ticket dépose sa proposition (`PUT /v1/tickets/{reference}/proposition`, voir [API.md](API.md)) ; **elle ne change rien** tant qu'une personne de l'informatique ne l'applique pas.
+
+- **Écran** : `GET /tickets/{id}` rend `proposition_ia` à l'informatique seule. `POST /tickets/{id}/proposition/appliquer` (champs choisis, chacun avec la valeur vue), `/ecarter`, `/retablir-titre`. Autres rôles : `404`. L'envoi par le flux n8n est décrit dans [TICKETS-EMAIL.md](TICKETS-EMAIL.md) (lot 16c).
+- **Carte** (lot 16b) : sous l'en-tête du ticket, les seuls champs différents, cochés d'avance ; « Appliquer » ou « Écarter », puis « Rétablir l'ancien titre » tant que le titre appliqué est en place. Un refus s'affiche, le ticket est relu et le message demande de le vérifier avant de recommencer : après une réponse perdue, la décision a pu être enregistrée.
+- **États** : `a_verifier` puis `appliquee` ou `ecartee` (définitifs : un renvoi répond `inchange`) ; `indisponible` quand l'IA n'a pas répondu, remplacé par une vraie proposition ; il ne remplace jamais une proposition en attente (`inchange`).
+- **Refus** : `409` si la version, l'état ou la valeur actuelle ont changé, ou si le ticket est clos ; `422` pour un champ sans valeur proposée ou une nature devenue interdite. Une nature de sécurité n'est jamais applicable.
+- **Traces** : `ticket_proposition_ia_recue`, `_appliquee`, `_ecartee`, `_titre_retabli` ; codes et noms de champs, jamais le titre.
+
+États (diagramme BPMN 2.0 : [processus/tickets-proposition-ia-etats.drawio](processus/tickets-proposition-ia-etats.drawio)) :
+
+```mermaid
+stateDiagram-v2
+    [*] --> a_verifier : proposition reçue
+    [*] --> indisponible : IA sans réponse
+    indisponible --> a_verifier : proposition reçue ensuite
+    a_verifier --> a_verifier : nouvelle réception
+    a_verifier --> appliquee : Appliquer
+    a_verifier --> ecartee : Écarter
+```

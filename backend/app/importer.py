@@ -23,7 +23,7 @@ from datetime import date
 from typing import Protocol
 
 from .accents import replier
-from .csv_io import decoder_csv, mention_encodage
+from .csv_io import decoder_csv, mention_encodage, sans_protection
 
 
 class Portee(Protocol):
@@ -34,8 +34,10 @@ class Portee(Protocol):
 
 
 def read_csv(raw: bytes) -> tuple[list[dict], list[str], dict]:
-    """Lignes (dict), en-tetes nettoyes et informations de lecture (encodage, separateur)."""
-    if b"\x00" in raw[:4096]:
+    """Lignes (dict), en-tetes nettoyes et informations de lecture (encodage, separateur).
+
+    L'apostrophe ajoutee contre les formules par les exports de Kikan est retiree des cellules (csv_io.sans_protection)."""
+    if b"\x00" in raw:  # tout le fichier : PostgreSQL refuse cet octet (500 a l'ecriture)
         raise ValueError("fichier binaire, un CSV (texte) est attendu")
     text, encoding = decoder_csv(raw)
     first = next((ligne for ligne in text.splitlines() if ligne.strip()), "")
@@ -44,7 +46,7 @@ def read_csv(raw: bytes) -> tuple[list[dict], list[str], dict]:
     headers = [(h or "").strip() for h in (reader.fieldnames or [])]
     rows = []
     for raw_row in reader:
-        rows.append({(k or "").strip(): (v.strip() if isinstance(v, str) else v)
+        rows.append({(k or "").strip(): (sans_protection(v.strip()) if isinstance(v, str) else v)
                      for k, v in raw_row.items() if k is not None})
     info = {"encodage": encoding, "separateur": delim}
     mention = mention_encodage(encoding)

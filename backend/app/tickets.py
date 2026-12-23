@@ -23,17 +23,20 @@ anonymisation RGPD). Les routeurs de session et la future API /v1 ne sont que de
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
+from functools import partial, wraps
 
 from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
-from . import anti_flood, appsettings, mailer
+from . import anti_flood, appsettings, certfr, mailer
 from .audit import audit
 from .auth import audit_actor
 from .charte import assainir_texte
@@ -43,8 +46,9 @@ from .docname import heure_locale, jour_local
 from .i18n import tr, trn
 from .langue import LANGUE_DEFAUT, langue_instance
 from .models import (
-    Account, Asset, Assignment, Role, Setting, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketSecurityDetail, User, utcnow,
+    Account, Asset, Assignment, Role, Setting, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketPropositionIA, TicketSecurityDetail, User, utcnow,
 )
+from .scope import Scope
 
 log = logging.getLogger("kikan.tickets")
 
@@ -113,6 +117,14 @@ CORRECTIF_ALERTE_AVANT_KEY = "correctif_alerte_avant_jours"
 CORRECTIF_ALERTE_AVANT_DEFAUT = 4
 
 CODE_NATURE_CORRECTIF_SECURITE = "correctif_securite"
+
+CORRECTIF_IMPORT_KEY = "correctif_import_certfr"
+CORRECTIF_HOTE_KEY = "correctif_certfr_hote"
+CORRECTIF_VEILLE_KEY = "correctif_veille_certfr"
+CORRECTIF_VEILLE_MOTS_KEY = "correctif_veille_mots"
+MOTS_VEILLE_REFUSES = "Produits suivis : 50 mots au plus, de 2 à 60 caractères chacun, sans virgule"
+HOTE_CERTFR_REFUSE = "Adresse du CERT-FR invalide : nom de domaine public seul, sans http, port, chemin ni identifiant"
+IMPORT_DESACTIVE = "L'import des avis CERT-FR est désactivé"
 CANAUX_CRITICITE_NON_IT = frozenset({"portail", "email"})
 IMPORTANCES_DELAI_LONG = frozenset({"moyenne", "faible"})
 _LIBELLES_IMPORTANCE = {
@@ -229,6 +241,30 @@ def correctif_alerte_avant_jours(session: Session) -> int:
     )
 
 
+def correctif_import_certfr(session: Session) -> bool:
+    return appsettings.get(session, CORRECTIF_IMPORT_KEY) == "1"
+
+
+def correctif_veille_certfr(session: Session) -> bool:
+    """La veille ne vaut qu'avec l'import : un reglage ecrit sans lui reste sans effet."""
+    return appsettings.get(session, CORRECTIF_VEILLE_KEY) == "1" and correctif_import_certfr(session)
+
+
+def valider_hote_certfr(hote: str) -> str:
+    try:
+        return certfr.valider_hote_certfr(hote)
+    except certfr.HoteCertFrInvalideError:
+        raise HTTPException(422, HOTE_CERTFR_REFUSE) from None
+
+
+def correctif_certfr_hote(session: Session) -> str:
+    """Hote regle, revalide a chaque lecture ; une valeur absente ou abimee rend l'hote officiel."""
+    try:
+        return certfr.valider_hote_certfr(appsettings.get(session, CORRECTIF_HOTE_KEY) or certfr.HOTE_CERTFR)
+    except certfr.HoteCertFrInvalideError:
+        return certfr.HOTE_CERTFR
+
+
 def valider_parametres_correctifs(
     session: Session,
     *,
@@ -322,6 +358,26 @@ def serialiser_correctif(
     }
 
 
+def correctif_veille_mots(session: Session) -> list[str]:
+    return json.loads(appsettings.get(session, CORRECTIF_VEILLE_MOTS_KEY) or "[]")
+
+
+def mots_veille_a_ecrire(mots: list[str] | None) -> str | None:
+    """Valeur du reglage, ou None s'il n'est pas demande ; ValueError hors bornes."""
+    from . import certfr_veille
+    if mots is None:
+        return None
+    return json.dumps(certfr_veille.valider_mots(mots), ensure_ascii=False)
+
+
+def trace_mots_veille(avant: dict, apres: dict) -> list[str]:
+    """Ligne d'audit : le nombre de mots seul, les mots nomment des produits du parc."""
+    anciens, nouveaux = avant["correctif_veille_mots"], apres["correctif_veille_mots"]
+    if anciens == nouveaux:
+        return []
+    return [f"correctif_veille_mots={len(anciens)}->{len(nouveaux)} mots"]
+
+
 def charger_parametres(session: Session) -> dict:
     from . import attachments as att_svc, campagnes
     return {
@@ -334,6 +390,10 @@ def charger_parametres(session: Session) -> dict:
         "correctif_delai_court_jours": correctif_delai_court_jours(session),
         "correctif_delai_long_jours": correctif_delai_long_jours(session),
         "correctif_alerte_avant_jours": correctif_alerte_avant_jours(session),
+        "correctif_import_certfr": correctif_import_certfr(session),
+        "correctif_certfr_hote": correctif_certfr_hote(session),
+        "correctif_veille_certfr": correctif_veille_certfr(session),
+        "correctif_veille_mots": correctif_veille_mots(session),
     }
 
 
@@ -350,8 +410,17 @@ def sauver_parametres(
     correctif_delai_court_jours: int | None = None,
     correctif_delai_long_jours: int | None = None,
     correctif_alerte_avant_jours: int | None = None,
+    correctif_import_certfr: bool | None = None,
+    correctif_certfr_hote: str | None = None,
+    correctif_veille_certfr: bool | None = None,
+    correctif_veille_mots: list[str] | None = None,
 ) -> dict:
-    from . import attachments as att_svc, campagnes
+    from . import attachments as att_svc, campagnes, certfr_veille_service
+    hote = None if correctif_certfr_hote is None else valider_hote_certfr(correctif_certfr_hote)
+    try:
+        mots = mots_veille_a_ecrire(correctif_veille_mots)
+    except ValueError as exc:
+        raise HTTPException(422, MOTS_VEILLE_REFUSES) from exc
     if campagne_fenetre_heures is not None and campagne_fenetre_heures != campagnes.FENETRE_DESACTIVE and not (
             campagnes.FENETRE_MIN <= campagne_fenetre_heures <= campagnes.FENETRE_MAX):
         raise HTTPException(422, f"Fenêtre de regroupement de campagne hors bornes (0 pour désactiver, ou {campagnes.FENETRE_MIN} à {campagnes.FENETRE_MAX} h)")
@@ -383,6 +452,11 @@ def sauver_parametres(
             CORRECTIF_DELAI_COURT_KEY,
             CORRECTIF_DELAI_LONG_KEY,
             CORRECTIF_ALERTE_AVANT_KEY,
+            CORRECTIF_IMPORT_KEY,
+            CORRECTIF_HOTE_KEY,
+            CORRECTIF_VEILLE_KEY,
+            CORRECTIF_VEILLE_MOTS_KEY,
+            certfr_veille_service.CLE_ETAT,
         ])
         session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_PARAMETRES_TICKETS})
         session.exec(
@@ -400,6 +474,10 @@ def sauver_parametres(
         )
 
     avant = charger_parametres(session)
+    import_apres = avant["correctif_import_certfr"] if correctif_import_certfr is None else correctif_import_certfr
+    if correctif_veille_certfr and not import_apres:
+        raise HTTPException(422, IMPORT_DESACTIVE)
+    certfr_veille_service.regler_veille(session, correctif_veille_certfr, import_apres=import_apres)
     if cloture_jours is not None:
         appsettings.put(session, CLOTURE_AUTO_KEY, str(cloture_jours))
     for crit, h in valides.items():
@@ -419,6 +497,12 @@ def sauver_parametres(
             appsettings.put(session, CORRECTIF_DELAI_LONG_KEY, str(eff_long))
         if correctif_alerte_avant_jours is not None:
             appsettings.put(session, CORRECTIF_ALERTE_AVANT_KEY, str(eff_alerte))
+    if correctif_import_certfr is not None:
+        appsettings.put(session, CORRECTIF_IMPORT_KEY, "1" if correctif_import_certfr else "0")
+    if hote is not None:
+        appsettings.put(session, CORRECTIF_HOTE_KEY, hote)
+    if mots is not None:
+        appsettings.put(session, CORRECTIF_VEILLE_MOTS_KEY, mots)
     session.commit()
     apres = charger_parametres(session)
     diffs: list[str] = []
@@ -426,12 +510,14 @@ def sauver_parametres(
         "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio",
         "campagne_fenetre_heures", "campagne_seuil",
         "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+        "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_certfr",
     ):
         if avant.get(cle) != apres.get(cle):
             diffs.append(f"{cle}={avant.get(cle)}->{apres.get(cle)}")
     for crit in CRITICITES:
         if avant["delais_cibles_heures"].get(crit) != apres["delais_cibles_heures"].get(crit):
             diffs.append(f"delai_{crit}_h={avant['delais_cibles_heures'].get(crit)}->{apres['delais_cibles_heures'].get(crit)}")
+    diffs += trace_mots_veille(avant, apres)
     audit(actor, "tickets_parametres_maj", detail=" ".join(diffs) or None)
     return apres
 
@@ -583,6 +669,29 @@ def auditer_materiel_hors_affectation(actor: str, reference: str, asset_id: int,
     audit(actor, "ticket_materiel_hors_affectation", target=reference, detail=f"asset_id={asset_id} user_id={user_id}")
 
 
+class MaterielDisparu(HTTPException):
+    """Materiel supprime avant d'avoir pu etre retenu ; /v1 le refuse comme un materiel inconnu."""
+
+    def __init__(self):
+        super().__init__(404, "Matériel introuvable")
+
+
+def retenir_comptes(session: Session, *comptes_ids: int | None) -> None:
+    """Comptes que le ticket va citer (auteur, assigne), en FOR KEY SHARE avant le materiel et le ticket (rang 4) : un clic de
+    confirmation tient le compte de la personne puis demande ces lignes."""
+    ids = sorted({i for i in comptes_ids if i is not None})
+    if ids:
+        session.exec(select(Account.id).where(Account.id.in_(ids)).order_by(Account.id)
+                     .with_for_update(read=True, key_share=True)).all()
+
+
+def retenir_materiel(session: Session, asset_id: int) -> Asset | None:
+    """Materiel choisi pour un ticket, en FOR KEY SHARE AVANT la ligne du ticket (app/ordre_verrous.py) : une suppression le prend
+    en premier. None s'il a ete supprime pendant l'attente."""
+    return session.exec(select(Asset).where(Asset.id == asset_id).with_for_update(read=True, key_share=True)
+                        .execution_options(populate_existing=True)).first()
+
+
 def creer_ticket(
     session: Session,
     actor_account: Account | None,
@@ -620,13 +729,16 @@ def creer_ticket(
     clean_titre = nettoyer_texte(titre, 200, requis=True, champ="titre")
     clean_desc = nettoyer_texte(description, 5000, requis=False, champ="description")
 
-    user = session.get(User, user_id) if user_id is not None else None
+    # Salarie, comptes puis materiel (rangs 3, 4, 7) : l'INSERT prend ces lignes par ses cles etrangeres, trop tard apres le materiel.
+    user = session.exec(select(User).where(User.id == user_id).with_for_update(read=True, key_share=True)
+                        .execution_options(populate_existing=True)).first() if user_id is not None else None
     if user_id is not None and not user:
         raise HTTPException(404, "Salarié introuvable")
+    retenir_comptes(session, actor_account.id if actor_account is not None else None, assigne_a_account_id)
 
-    asset = session.get(Asset, asset_id) if asset_id is not None else None
+    asset = retenir_materiel(session, asset_id) if asset_id is not None else None
     if asset_id is not None and not asset:
-        raise HTTPException(404, "Matériel introuvable")
+        raise MaterielDisparu()
 
     hors_affectation_utilise = verifier_materiel_salarie(
         session,
@@ -710,6 +822,17 @@ def creer_ticket(
     return ticket
 
 
+def _sans_flush_anticipe(ecriture):
+    """Une seule ecriture du ticket, a la fin : au second UPDATE d'une transaction, PostgreSQL reverrouille toutes ses cles
+    etrangeres (salarie, materiel) apres le ticket, a l'inverse de l'ordre des verrous."""
+    @wraps(ecriture)
+    def enveloppe(session: Session, *args, **kwargs):
+        with session.no_autoflush:
+            return ecriture(session, *args, **kwargs)
+    return enveloppe
+
+
+@_sans_flush_anticipe
 def modifier_ticket(
     session: Session,
     actor_account: Account | None,
@@ -726,11 +849,19 @@ def modifier_ticket(
     assignment_fourni: bool = False,
     demandeur_verifie: bool | None = None,
     materiel_hors_affectation: bool = False,
+    titre: str | None = None,
+    titre_fourni: bool = False,
     actor_name: str | None = None,
     commit: bool = True,
     audit_out: dict[str, str] | None = None,
+    flush: bool = True,
 ) -> Ticket:
-    ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
+    retenir_comptes(session, actor_account.id if actor_account is not None else None,
+                    assigne_a_account_id if assigne_fourni else None)
+    materiel = retenir_materiel(session, asset_id) if asset_fourni and asset_id is not None else None
+    # Relu sous verrou : l'appelant l'a deja lu, il a pu etre clos ou anonymise pendant l'attente.
+    ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()
+                          .execution_options(populate_existing=True)).first()
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in STATUTS_FINAUX:
@@ -803,6 +934,9 @@ def modifier_ticket(
                     session.add(cor)
                 elif not cor.actif:
                     cor.actif = True
+                    if ticket.statut == "resolu":
+                        from . import correctifs_appareils
+                        correctifs_appareils.refuser_restants(session, ticket.id, None)
                     if criticite is None and not importance_choisie_effacer:
                         if cor.importance_choisie is not None and cor.importance_choisie != ticket.criticite:
                             audit_importance = _maj_importance_correctif(ticket.criticite)
@@ -832,17 +966,16 @@ def modifier_ticket(
             ticket.asset_id = None
             _copier_materiel(ticket, None)
         else:
-            asset = session.get(Asset, asset_id)
-            if not asset:
-                raise HTTPException(404, "Matériel introuvable")
+            if materiel is None:
+                raise MaterielDisparu()
             hors_affectation_utilise = verifier_materiel_salarie(
                 session,
                 ticket.user_id,
-                asset.id,
+                materiel.id,
                 materiel_hors_affectation=materiel_hors_affectation,
             )
-            ticket.asset_id = asset.id
-            _copier_materiel(ticket, asset)
+            ticket.asset_id = materiel.id
+            _copier_materiel(ticket, materiel)
 
     if assignment_fourni:
         if assignment_id is not None and not session.get(Assignment, assignment_id):
@@ -851,6 +984,9 @@ def modifier_ticket(
 
     if demandeur_verifie is not None:
         ticket.demandeur_verifie = demandeur_verifie
+
+    if titre_fourni:   # hors de TicketUpdate : seule l'application d'une proposition (et son retour) change un titre
+        ticket.titre = titre
 
     ticket.maj_le = now
     ticket.maj_publique_le = now
@@ -867,10 +1003,35 @@ def modifier_ticket(
         if hors_affectation_utilise and ticket.asset_id is not None and ticket.user_id is not None:
             auditer_materiel_hors_affectation(actor, ticket.reference, ticket.asset_id, ticket.user_id)
     else:
-        session.flush()
+        if flush:
+            session.flush()
         if audit_out is not None and audit_importance:
             audit_out["ticket_correctif_importance"] = audit_importance
     return ticket
+
+
+def _effets_transition(ticket: Ticket, actor_account: Account | None, ancien: str, nouveau: str, now) -> None:
+    if ancien == "nouveau" and nouveau == "en_cours":
+        if ticket.premiere_reponse_le is None:
+            ticket.premiere_reponse_le = now
+        if ticket.assigne_a_account_id is None and actor_account is not None and actor_account.role == Role.informatique:
+            ticket.assigne_a_account_id = actor_account.id
+    elif ancien == "nouveau" and nouveau == "annule":
+        ticket.ferme_le = now
+    elif ancien == "en_cours" and nouveau == "en_attente":
+        ticket.en_attente_depuis = now
+    elif ancien == "en_attente" and nouveau == "en_cours":
+        if ticket.en_attente_depuis is not None:
+            delta = max(0, int((now - ticket.en_attente_depuis).total_seconds()))
+            ticket.duree_attente_sec += delta
+            ticket.en_attente_depuis = None
+    elif ancien == "en_cours" and nouveau == "resolu":
+        ticket.resolu_le = now
+    elif ancien == "resolu" and nouveau == "en_cours":
+        ticket.nb_reouvertures += 1
+        ticket.resolu_le = None
+    elif ancien == "resolu" and nouveau == "ferme":
+        ticket.ferme_le = now
 
 
 def changer_statut(
@@ -881,9 +1042,16 @@ def changer_statut(
     *,
     demandeur_user_id: int | None = None,
     actor_name: str | None = None,
+    scope_appareils: Scope | None = None,
+    directement: bool = False,
+    commit: bool = True,
 ) -> Ticket:
+    """scope_appareils : portee de qui peut lire la liste des appareils, pour dire combien restent a traiter.
+    directement : enchaine la prise en charge quand le nouveau statut l'exige, en une seule ecriture.
+    commit=False : ni validation, ni ecriture, ni trace ; l'appelant s'en charge."""
     if nouveau_statut not in STATUTS:
         raise HTTPException(422, "Statut invalide")
+    retenir_comptes(session, actor_account.id if actor_account is not None else None)
     stmt = select(Ticket).where(Ticket.id == ticket_id)
     if demandeur_user_id is not None:
         stmt = stmt.where(Ticket.user_id == demandeur_user_id)
@@ -893,7 +1061,10 @@ def changer_statut(
 
     ancien = ticket.statut
     table = TRANSITIONS_DEMANDEUR if demandeur_user_id is not None else TRANSITIONS_IT
-    if nouveau_statut not in table.get(ancien, set()):
+    chemin = [ancien, nouveau_statut]
+    if directement and nouveau_statut not in table.get(ancien, set()) and "en_cours" in table.get(ancien, set()):
+        chemin.insert(1, "en_cours")
+    if chemin[-1] not in table.get(chemin[-2], set()):
         raise HTTPException(409, f"Transition interdite : {ancien} -> {nouveau_statut}")
 
     if nouveau_statut in ("ferme", "annule") and ticket.niveau_securite == "signale":
@@ -902,29 +1073,13 @@ def changer_statut(
         sec = session.get(TicketSecurityDetail, ticket.id)
         if sec and sec.violation_donnees_potentielle and sec.notification_cnil_requise in (None, "a_evaluer"):
             raise HTTPException(409, "Clôture refusée : évaluez d'abord l'obligation de notification CNIL (oui ou non)")
+    if nouveau_statut == "resolu":
+        from . import correctifs_appareils   # importe ce module : import differe
+        correctifs_appareils.refuser_resolution(session, ticket.id, scope_appareils)
 
     now = utcnow()
-    if ancien == "nouveau" and nouveau_statut == "en_cours":
-        if ticket.premiere_reponse_le is None:
-            ticket.premiere_reponse_le = now
-        if ticket.assigne_a_account_id is None and actor_account is not None and actor_account.role == Role.informatique:
-            ticket.assigne_a_account_id = actor_account.id
-    elif ancien == "nouveau" and nouveau_statut == "annule":
-        ticket.ferme_le = now
-    elif ancien == "en_cours" and nouveau_statut == "en_attente":
-        ticket.en_attente_depuis = now
-    elif ancien == "en_attente" and nouveau_statut == "en_cours":
-        if ticket.en_attente_depuis is not None:
-            delta = max(0, int((now - ticket.en_attente_depuis).total_seconds()))
-            ticket.duree_attente_sec += delta
-            ticket.en_attente_depuis = None
-    elif ancien == "en_cours" and nouveau_statut == "resolu":
-        ticket.resolu_le = now
-    elif ancien == "resolu" and nouveau_statut == "en_cours":
-        ticket.nb_reouvertures += 1
-        ticket.resolu_le = None
-    elif ancien == "resolu" and nouveau_statut == "ferme":
-        ticket.ferme_le = now
+    for avant, apres in zip(chemin, chemin[1:]):
+        _effets_transition(ticket, actor_account, avant, apres, now)
 
     ticket.statut = nouveau_statut
     if nouveau_statut in ("resolu", "ferme", "annule"):
@@ -932,6 +1087,8 @@ def changer_statut(
     ticket.maj_le = now
     ticket.maj_publique_le = now
     session.add(ticket)
+    if not commit:
+        return ticket
     session.commit()
     session.refresh(ticket)
     audit(_actor_label(actor_account, actor_name), "ticket_statut", target=ticket.reference, detail=f"{ancien}->{nouveau_statut}")
@@ -952,6 +1109,7 @@ def ajouter_commentaire(
 ) -> tuple[Ticket, TicketComment]:
     if demandeur_user_id is not None and interne:
         raise HTTPException(403, "Notes internes réservées à l'informatique")
+    retenir_comptes(session, actor_account.id if actor_account is not None else None)
     stmt = select(Ticket).where(Ticket.id == ticket_id)
     if demandeur_user_id is not None:
         stmt = stmt.where(Ticket.user_id == demandeur_user_id)
@@ -1032,12 +1190,17 @@ def changer_niveau_securite(
     actor_name: str | None = None,
     commit: bool = True,
     ecrire_audit: bool = True,
+    verifier_auteur: Callable[[], object] | None = None,
 ) -> tuple[Ticket, TicketSecurityDetail]:
     if nouveau_niveau not in NIVEAUX_SECURITE:
         raise HTTPException(422, "Niveau de sécurité invalide")
     if sous_categorie is not None and sous_categorie not in SOUS_CATEGORIES_SECURITE:
         raise HTTPException(422, "Sous-catégorie sécurité invalide")
 
+    retenir_comptes(session, actor_account.id if actor_account is not None else None)
+    if verifier_auteur is not None:   # le compte a pu etre desactive ou retrograde pendant l'attente
+        session.expire_all()
+        verifier_auteur()
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
@@ -1345,6 +1508,20 @@ _CLES_EVENEMENT = {
 }
 
 
+def avis_resolution(session: Session, ticket: Ticket):
+    """Envoi a programmer quand le ticket vient d'etre resolu, ou None. Lu avant tout commit si l'appelant en fait un."""
+    if ticket.statut != "resolu" or not ticket.user_id:
+        return None
+    user = session.get(User, ticket.user_id)
+    if not user or not user.email:
+        return None
+    sensible = ticket.niveau_securite in ("signale", "incident")
+    return partial(
+        envoyer_notification_ticket, ticket.id, ticket.reference, ticket.criticite, "Ticket résolu", user.email,
+        cloture_jours=None if sensible else cloture_auto_jours(session),
+    )
+
+
 def envoyer_notification_ticket(
     ticket_id: int,
     reference: str,
@@ -1417,10 +1594,11 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
     """
     if ticket.anonymise_le is not None:
         return False
-    from . import attachments as att_svc, integration as integ_svc, purge as purge_svc
+    from . import attachments as att_svc, confirmations, correctifs_appareils, integration as integ_svc, purge as purge_svc
 
     echeance = jour_local(now) + timedelta(days=purge_svc.delai_grace(session))
     now = now or utcnow()
+    confirmations.annuler_pour_ticket(session, ticket.reference)
     att_svc.planifier_purge_attachments(session, "ticket", ticket.id, echeance)
     integ_svc.retirer_liens(session, "ticket", ticket.id)
 
@@ -1428,6 +1606,9 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
         session.delete(comment)
     for mail in session.exec(select(TicketMailRegroupe).where(TicketMailRegroupe.ticket_id == ticket.id)).all():
         session.delete(mail)
+    proposition = session.get(TicketPropositionIA, ticket.id)   # titre propose et ancien titre viennent d'un mail
+    if proposition:
+        session.delete(proposition)
     ticket.empreinte_campagne = None
     ticket.suspicion_securite = "aucune"
 
@@ -1447,6 +1628,15 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
             sec.date_decouverte_violation = _debut_mois(sec.date_decouverte_violation)
             sec.notification_dpo_le = _debut_mois(sec.notification_dpo_le)
         session.add(sec)
+
+    cor = session.get(TicketCorrectif, ticket.id)
+    if cor:   # fiche effacee meme sortie du suivi ; echeance au mois : au jour pres elle redonnerait la date d'ouverture
+        cor.lien = cor.titre = cor.analyse = cor.contournement = cor.correctif_disponible = None
+        cor.applicabilite = "a_analyser"
+        cor.reference_certfr = cor.avis_copie = cor.avis_copie_le = cor.exploitation = None
+        correctifs_appareils.anonymiser(session, cor)   # avant l'arrondi : « a temps » se juge sur l'echeance exacte
+        cor.echeance_le = cor.echeance_le.replace(day=1)
+        session.add(cor)
 
     if ticket.statut not in STATUTS_FINAUX:
         if ticket.en_attente_depuis is not None:

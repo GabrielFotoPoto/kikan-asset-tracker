@@ -38,6 +38,8 @@ from app.db import get_session
 from app.models import AuditAncre, AuditLog, Setting
 from app.routers import rgpd as rgpd_router
 
+pytestmark = pytest.mark.usefixtures("origine_implicite")
+
 
 def _moteur():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)

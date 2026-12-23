@@ -30,7 +30,7 @@ import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { libelleCharte } from "../cycle.js";
-import { formaterDate } from "../format.js";
+import { formaterJour } from "../format.js";
 import { t, tn } from "../i18n.js";
 
 const FORMATS = () => ({ pdf: "PDF", markdown: "Markdown", docx: t("chartes.policies.format_word") });
@@ -141,7 +141,7 @@ export default function Policies() {
     { cle: "statut", titre: t("chartes.policies.col_statut"), rendu: (p) => <BadgeStatut domaine="charte" code={p.statut} /> },
     { cle: "format", titre: t("chartes.policies.col_format"), rendu: (p) => formats[p.format_source] || p.format_source },
     { cle: "pages", titre: t("chartes.policies.col_pages"), classe: "k-nombre", rendu: (p) => p.nb_pages },
-    { cle: "depot", titre: t("chartes.policies.col_depot"), rendu: (p) => <><span className="chiffres">{formaterDate((p.depose_le || "").slice(0, 10))}</span> <span className="muted">{p.depose_par}</span></> },
+    { cle: "depot", titre: t("chartes.policies.col_depot"), rendu: (p) => <><span className="chiffres">{formaterJour(p.depose_le)}</span> <span className="muted">{p.depose_par}</span></> },
     {
       cle: "actions", titre: t("chartes.commun.actions"), classe: "k-actions", rendu: (p) => (
         <div className="k-rangee">

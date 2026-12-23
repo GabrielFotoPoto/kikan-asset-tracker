@@ -89,3 +89,9 @@ test("appliquerCompteursAccueil : conserve les valeurs nulles (0) et ignore une 
     { anomalies: 2 },
   );
 });
+
+test("appliquerCompteursAccueil : les compteurs de la veille, omis par le serveur a zero, sont effaces", () => {
+  const avant = appliquerCompteursAccueil({}, { avis_a_valider: 3, veille_jours_sans_lecture: 4 });
+  assert.deepEqual(avant, { avis_a_valider: 3, veille_jours_sans_lecture: 4 });
+  assert.deepEqual(appliquerCompteursAccueil(avant, { besoins: 1 }), { besoins: 1 });
+});

@@ -21,7 +21,7 @@ test("ouvrir la session d'un salarie du portail", async ({ browser }) => {
   const { items: tickets } = await apiGet(admin.request, "/tickets");
   const avecTickets = new Set(tickets.map((t) => t.user_id));
   const salaries = (await apiGet(admin.request, "/users"))
-    .filter((u) => u.statut === "actif" && (u.email || u.matricule))
+    .filter((u) => u.statut === "actif")
     .sort((a, b) => avecTickets.has(b.id) - avecTickets.has(a.id));
   let compte = null;
   for (const u of salaries) {

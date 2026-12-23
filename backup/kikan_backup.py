@@ -59,6 +59,9 @@ WARNING_LEGACY_KEY = "cle_en_clair"
 _BEGIN = b"-----" + b"BEGIN "  # morceaux separes : le fichier lui-meme ne doit pas ressembler a une cle (tests/hygiene_check.py)
 PLAIN_KEY_MARKERS = tuple(_BEGIN + kind + b"PRIVATE KEY-----" for kind in (b"", b"RSA ", b"EC ", b"DSA ", b"OPENSSH "))  # ENCRYPTED : chiffree, gardee
 PEM_SNIFF_BYTES = 65536
+# Copie de backend/app/filestore.py (BACKENDS sans local, _KEY_RE), absent de cette image : test_backup_verification_references.py
+MOTEURS_EXTERNES = ("smb", "webdav", "sharepoint", "docuware")
+CLE_RE = re.compile(r"[A-Za-z0-9_.\-]+(/[A-Za-z0-9_.\-]+)*")
 
 
 def env(name: str, default: str = "") -> str:
@@ -752,6 +755,29 @@ def cmd_restore(args) -> int:
         return 1
 
 
+def anomalie_pdf(archive: Path, cle: str, empreinte: str | None) -> str | None:
+    """Anomalie d'un PDF de l'archive, ou None s'il est conforme. La cle vient de la base : comme dans l'application
+    (backend/app/filestore.py, safe_key et LocalBackend), aucun fichier hors de l'archive n'est ouvert."""
+    try:
+        racine = archive.resolve()
+        chemin = (racine / cle).resolve()
+        if cle.startswith("/") or ".." in cle.split("/") or not chemin.is_relative_to(racine):
+            return "Reference de PDF invalide ou hors de l'archive"
+        if not chemin.is_file():
+            return "PDF manquant"
+        if empreinte and file_sha256(chemin) != empreinte:
+            return "PDF altere : empreinte differente"
+    except (OSError, ValueError, RuntimeError):  # nom trop long, octet nul, boucle de liens : l'erreur citerait le chemin
+        return "PDF illisible"
+    return None
+
+
+def sur_stockage_externe(ref: str) -> bool:
+    """Reference que l'application sait lire sur un stockage externe (memes regles que filestore.parse_reference)."""
+    moteur, _, cle = ref.partition(":")
+    return moteur in MOTEURS_EXTERNES and bool(CLE_RE.fullmatch(cle)) and not {".", ".."} & set(cle.split("/"))
+
+
 def cmd_verify(args) -> int:
     """Controle d'integrite : base lisible, migrations, et chaque PDF scelle local relu et compare a son empreinte enregistree."""
     import psycopg2
@@ -774,24 +800,33 @@ def cmd_verify(args) -> int:
             # Faux positif B608 : le nom de table vient du tuple ci-dessus, jamais d'une saisie.
             cur.execute(f"select count(*) from {table}")  # nosec B608
             report[table] = cur.fetchone()[0]
-        cur.execute("select id, ged_reference, empreinte_doc from signatures where ged_reference is not null")
-        local = external = bad = 0
+        cur.execute("select 'signature ' || id, ged_reference, empreinte_doc from signatures where ged_reference is not null")
+        documents = cur.fetchall()
+        cur.execute("select to_regclass('revues_acces')")
+        if cur.fetchone()[0]:  # table absente d'une archive anterieure aux revues d'acces
+            cur.execute("select 'revue ' || id, rapport_ref, rapport_empreinte from revues_acces where rapport_ref is not null")
+            documents += cur.fetchall()
+        local = external = bad = sans_empreinte = inconnues = 0
         archive_root = roots()["archive"]
-        for sig_id, ref, digest in cur.fetchall():
-            backend, _, key = ref.partition(":")
-            if backend == "local" or ref.startswith("/archive/"):
-                key = key if backend == "local" else ref[len("/archive/"):]
-                path = archive_root / key
+        for document, ref, digest in documents:
+            if ref.startswith(("local:", "/archive/")):
+                key = ref.removeprefix("local:" if ref.startswith("local:") else "/archive/")
+                anomalie = anomalie_pdf(archive_root, key, digest)
+                if not anomalie and not digest:   # l'application enregistre toujours l'empreinte avec la reference
+                    sans_empreinte += 1
+                    problems.append(f"PDF non verifiable : aucune empreinte enregistree ({document})")
+                    continue
                 local += 1
-                if not path.is_file():
+                if anomalie:
                     bad += 1
-                    problems.append(f"PDF manquant (signature {sig_id})")
-                elif digest and file_sha256(path) != digest:
-                    bad += 1
-                    problems.append(f"PDF altere : empreinte differente (signature {sig_id})")
-            else:
+                    problems.append(f"{anomalie} ({document})")
+            elif sur_stockage_externe(ref):
                 external += 1
-        report.update({"pdf_locaux_verifies": local, "pdf_alteres_ou_manquants": bad, "pdf_sur_stockage_externe": external})
+            else:
+                inconnues += 1
+                problems.append(f"Reference de PDF non reconnue ({document})")
+        report.update({"pdf_locaux_verifies": local, "pdf_alteres_ou_manquants": bad, "pdf_non_verifiables": sans_empreinte,
+                       "pdf_sur_stockage_externe": external, "references_non_reconnues": inconnues})
     conn.close()
     say("Verification : " + json.dumps(report))
     if external:

@@ -18,14 +18,15 @@
 // simulations.js). Signature et parcours de depart : premiers elements du jeu de demonstration (cycleDeVie) ;
 // voir tests/e2e/README.md.
 import {
-  departEnCours, ficheSuspecte, filtrerSuspicion, listeSuspecte, ouvrirConfirmationSuspicion, remiseNonSignee, ticketCampagne, ticketIncident,
+  departEnCours, ficheSuspecte, filtrerSuspicion, listeSuspecte, ouvrirConfirmationSuspicion, remiseNonSignee, ticketAppareils, ticketCampagne, ticketIncident,
+  feuilleImportAvis, relireAvis, ticketCorrectif,
 } from "../captures/catalogue.js";
 import { apiGet } from "../lib/session.js";
 import {
   ID_CONFIRMATION_SIMULEE, simulerAProposMaj, simulerAValider, simulerAccueilRole, simulerCarteConfirmation,
-  simulerDemandePoste, simulerGlpi, simulerMaterielVide, simulerMotDePasseProvisoire, simulerNotification,
+  simulerDemandePoste, simulerGlpi, simulerMaterielVide, simulerMotDePasseProvisoire, simulerNotification, simulerPremiereConnexion,
   simulerOubliMotDePasse, simulerRetraits, simulerRevueEnCours, simulerSsoActif, simulerTicketsVide,
-  simulerWebhooks,
+  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, simulerVeille, simulerVeilleEnEchec, simulerPropositionIa,
 } from "./simulations.js";
 
 // Sections du parametrage : libelle (nom du rapport) et cle de l'adresse (/parametres?onglet=cle, liens de la liste des sections).
@@ -190,6 +191,19 @@ async function filtresUtilisateursActifs(page) {
   await page.locator(".k-puces-liste").waitFor();
 }
 
+async function fichePremiereConnexion(page) {
+  await page.getByRole("button", { name: /^Filtres/ }).click();
+  await page.getByLabel("Première connexion à valider").check();
+  await page.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr").first().click();
+  await page.getByRole("button", { name: "Autoriser la première connexion…" }).waitFor();
+}
+
+async function confirmationPremiereConnexion(page) {
+  await fichePremiereConnexion(page);
+  await page.getByRole("button", { name: "Autoriser la première connexion…" }).click();
+  await page.getByRole("dialog", { name: "Autoriser la première connexion ?" }).waitFor();
+}
+
 // Etats du domaine Cycle de vie (lot 5) : feuilles de creation, de depot et de constat (adresses : catalogue.js).
 async function feuilleNouvelleRemise(page) {
   await page.getByRole("button", { name: "Nouvelle remise…" }).click();
@@ -220,6 +234,11 @@ async function feuilleNouveauTicket(page) {
 async function feuilleTicketPortail(page) {
   await page.getByRole("button", { name: "Ouvrir un ticket…" }).click();
   await page.getByRole("dialog", { name: "Ouvrir un ticket" }).waitFor();
+}
+
+async function deploiementOuvert(page) {
+  await page.getByRole("button", { name: "Déploiement général terminé" }).click();
+  await page.getByLabel("Outil utilisé").waitFor();
 }
 
 async function ticketDuPortail(page) {
@@ -325,8 +344,16 @@ export const ECRANS = [
   { nom: "acces", chemin: "/acces" },
   { nom: "besoins", chemin: "/besoins" },
   { nom: "tickets", chemin: "/tickets" },
+  { nom: "tickets-avis", chemin: "/tickets?vue=avis", simuler: simulerVeille },
+  { nom: "tickets-avis-echec", chemin: "/tickets?vue=avis", simuler: simulerVeilleEnEchec },
+  { nom: "accueil-veille", chemin: "/", simuler: simulerVeilleEnEchec },
   { nom: "ticket-detail", chemin: ticketIncident },
   { nom: "ticket-detail-campagne", chemin: ticketCampagne },
+  { nom: "ticket-proposition-ia", chemin: ticketIncident, simuler: simulerPropositionIa },
+  { nom: "ticket-correctif-apercu", chemin: "/tickets", simuler: simulerApercuCertFr, preparer: feuilleImportAvis },
+  { nom: "ticket-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte },
+  { nom: "ticket-correctif-differences", chemin: ticketCorrectif, simuler: simulerAvisImporte, preparer: relireAvis },
+  { nom: "ticket-correctif-appareils", chemin: ticketAppareils, preparer: deploiementOuvert },
   { nom: "remises", chemin: "/remises" },
   { nom: "chartes", chemin: "/chartes" },
   { nom: "sorties", chemin: "/sorties" },
@@ -400,6 +427,9 @@ export const ECRANS = [
   { nom: "personnes-utilisateurs-feuille-ajout", chemin: "/utilisateurs", preparer: feuilleAjoutSalarie },
   { nom: "personnes-utilisateurs-390px-filtres", chemin: "/utilisateurs", largeur: 390, preparer: feuilleFiltresUtilisateurs },
   { nom: "personnes-utilisateurs-puces-actives", chemin: "/utilisateurs", preparer: filtresUtilisateursActifs },
+  { nom: "personnes-premiere-connexion-fiche", chemin: "/utilisateurs", simuler: simulerPremiereConnexion, preparer: fichePremiereConnexion },
+  { nom: "personnes-premiere-connexion-confirmation", chemin: "/utilisateurs", simuler: simulerPremiereConnexion, preparer: confirmationPremiereConnexion },
+  { nom: "personnes-premiere-connexion-390px-filtres", chemin: "/utilisateurs", largeur: 390, simuler: simulerPremiereConnexion, preparer: feuilleFiltresUtilisateurs },
   { nom: "personnes-utilisateurs-320px", chemin: "/utilisateurs", largeur: 320 },
   { nom: "personnes-entites-feuille-ajout", chemin: "/entites", preparer: feuilleAjoutEntite },
   { nom: "personnes-acces-salarie-320px", chemin: "/acces", largeur: 320, preparer: accesDunSalarie },
@@ -421,6 +451,8 @@ export const ECRANS = [
   { nom: "support-tickets-320px", chemin: "/tickets", largeur: 320 },
   { nom: "support-ticket-detail-320px", chemin: ticketIncident, largeur: 320 },
   { nom: "support-ticket-campagne-320px", chemin: ticketCampagne, largeur: 320 },
+  { nom: "support-ticket-appareils-320px", chemin: ticketAppareils, largeur: 320 },
+  { nom: "support-ticket-proposition-ia-320px", chemin: ticketIncident, simuler: simulerPropositionIa, largeur: 320 },
   { nom: "support-portail-feuille", chemin: "/mes-tickets", session: "demandeur", preparer: feuilleTicketPortail },
   { nom: "support-portail-ticket", chemin: ticketDuPortail, session: "demandeur" },
   { nom: "support-portail-ticket-320px", chemin: ticketDuPortail, session: "demandeur", largeur: 320 },

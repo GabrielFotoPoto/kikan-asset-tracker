@@ -79,7 +79,7 @@ try:
     with Session(engine) as s:
         appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
         for i in range(5000):
-            audit_chaine.ecrire_entree(s, "zz-purge-pg", f"evt_{i + 1}", ts=vieux + timedelta(seconds=i))
+            audit_chaine.ecrire_entree(s, "zz-purge-pg", f"evt_{i + 1}", ts=vieux + timedelta(seconds=i), activation=i == 0)
         s.commit()
 
     debut = threading.Event()

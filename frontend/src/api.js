@@ -234,6 +234,11 @@ function texteParCode(code) {
   return null;
 }
 
+// Le serveur n'a rien ecrit parce qu'une autre ecriture etait en cours : la saisie reste valable, l'appelant la garde.
+export function estModificationConcurrente(ex) {
+  try { return JSON.parse(ex.message).code === "modification_concurrente"; } catch { return false; }
+}
+
 export function errorText(ex) {
   let corps;
   try { corps = JSON.parse(ex.message); } catch { return ex.message; }

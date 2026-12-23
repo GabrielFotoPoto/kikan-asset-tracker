@@ -33,7 +33,9 @@ from sqlmodel import Session, create_engine, select  # noqa: E402
 
 import app  # noqa: E402
 from app import audit_chaine, tickets  # noqa: E402
-from app.models import AuditAncre, AuditLog  # noqa: E402
+from app.models import AuditAncre, AuditLog, Setting  # noqa: E402
+
+pytestmark = pytest.mark.usefixtures("origine_implicite")
 
 # Les migrations sont a cote du paquet app (depot : backend/migrations ; image de l'API : /app/migrations), pas a cote des tests.
 CHEMIN = pathlib.Path(app.__file__).resolve().parent.parent / "migrations" / "versions" / "0044_suspicion_tickets_qualifies.py"
@@ -51,6 +53,7 @@ def moteur():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     AuditLog.__table__.create(moteur)
     AuditAncre.__table__.create(moteur)
+    Setting.__table__.create(moteur)
     with moteur.begin() as c:
         c.execute(sa.text("CREATE TABLE tickets (id INTEGER PRIMARY KEY, reference VARCHAR(20), niveau_securite VARCHAR(16), "
                           "suspicion_securite VARCHAR(16), anonymise_le DATETIME)"))

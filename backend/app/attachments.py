@@ -224,10 +224,14 @@ def ajouter_piece_jointe(
         uploaded_by_account_id=actor_account.id if actor_account is not None else None,
         cree_le=now,
     )
-    session.add(att)
-    session.commit()
-    session.refresh(att)
     who = actor_name or (audit_actor(actor_account) if actor_account is not None else "systeme")
+    # Un seul commit, avec ce que l'appelant a modifie (le ticket) ; des qu'il rend les verrous, une suppression peut effacer
+    # la piece : elle est detachee avant, rien n'est relu ensuite.
+    session.add(att)
+    session.flush()
+    session.refresh(att)
+    session.expunge(att)
+    session.commit()
     audit(who, "pj_ajout", target=target_audit, detail=f"mime={mime} size={len(final_bytes)}")
     return att
 
@@ -264,7 +268,9 @@ def planifier_purge_attachments(
     echeance: date,
 ) -> int:
     """Supprime les lignes Attachment et enregistre leur quarantaine/suppression dans purge_documents."""
-    rows = lister_pieces_jointes(session, entity_type, entity_id)
+    # Verrou de ligne : une reprise du stockage ne change pas la reference entre cette lecture et la suppression.
+    rows = session.exec(select(Attachment).where(Attachment.entity_type == entity_type, Attachment.entity_id == entity_id)
+                        .order_by(Attachment.id).with_for_update()).all()
     count = 0
     for att in rows:
         try:

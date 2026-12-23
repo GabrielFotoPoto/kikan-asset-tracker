@@ -38,7 +38,7 @@ from datetime import datetime
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from . import appsettings, docname, integration, netguard
+from . import appsettings, conflit_concurrence, docname, integration, netguard
 from .accents import translitterer
 from .auth import IS_PROD
 from .integration import clean
@@ -132,8 +132,12 @@ def load_config(session: Session) -> GlpiConfig:
 
 
 def _url_syntax_problem(url: str) -> str | None:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    try:
+        parsed = urllib.parse.urlparse(url)
+        parsed.port  # noqa: B018 (leve ValueError, dont pour une IPv6 sans crochets)
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.scheme not in ("http", "https") or not parsed.hostname:
         return "Adresse invalide : http(s)://serveur attendu"
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
         return "L'adresse ne doit contenir ni identifiants ni paramètres"
@@ -472,7 +476,9 @@ def _asset_item(cfg: GlpiConfig, it: dict, entite_kikan: int | None) -> dict | N
 
 def import_apply(session: Session, cfg: GlpiConfig, snap: Snapshot, actifs: list[dict], salaries: list[dict]) -> dict:
     results: list[dict] = []
-    integration.verrouiller_identifiants(session, [snap.users.get(sel.get("externe_id")) or {} for sel in salaries])
+    fiches = [{**u, "id_externe": u["externe_id"]} for sel in salaries if (u := snap.users.get(sel.get("externe_id")))]
+    integration.verrouiller_identifiants(session, fiches)
+    integration.verrouiller_fiches(session, SYSTEME, fiches)
     for sel in salaries:
         u = snap.users.get(sel.get("externe_id"))
         if u is None:
@@ -483,8 +489,8 @@ def import_apply(session: Session, cfg: GlpiConfig, snap: Snapshot, actifs: list
         try:
             with session.begin_nested():
                 res = integration.upsert_user(session, SYSTEME, GLOBAL, item)
-        except Exception:  # noqa: BLE001
-            res = {"id_externe": u["externe_id"], "resultat": "refuse", "message": "Données non traitables"}
+        except Exception as exc:  # noqa: BLE001
+            res = {"id_externe": u["externe_id"], "resultat": "refuse", **conflit_concurrence.refus_element(exc)}
         results.append({"objet": "salarie", **res})
     for sel in actifs:
         it = snap.items.get(sel.get("externe_id"))
@@ -501,8 +507,8 @@ def import_apply(session: Session, cfg: GlpiConfig, snap: Snapshot, actifs: list
         try:
             with session.begin_nested():
                 res = integration.upsert_asset(session, SYSTEME, GLOBAL, item, allow_update=False)
-        except Exception:  # noqa: BLE001
-            res = {"id_externe": it["externe_id"], "resultat": "refuse", "message": "Données non traitables"}
+        except Exception as exc:  # noqa: BLE001
+            res = {"id_externe": it["externe_id"], "resultat": "refuse", **conflit_concurrence.refus_element(exc)}
         results.append({"objet": "actif", **res})
     session.commit()
     return summarize(results)

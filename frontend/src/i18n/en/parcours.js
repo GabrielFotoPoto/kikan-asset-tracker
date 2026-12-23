@@ -92,6 +92,14 @@ export default {
   "parcours.arrivee.lien_besoins": "Add or edit needs",
 
   // pages/Departures.jsx
+  "parcours.sorties.compte.depart_date": "Departure of {nom} on {date}",
+  "parcours.sorties.compte.depart": "Departure of {nom}",
+  "parcours.sorties.compte.information": "{depart}: their Kikan account \"{compte}\" ({role}) is active. Remember to disable it when they leave.",
+  "parcours.sorties.compte.avertissement": "{depart}: their Kikan account \"{compte}\" ({role}) is still active. Disable it in Accounts.",
+  "parcours.sorties.compte.role.informatique": "IT",
+  "parcours.sorties.compte.role.rh": "HR",
+  "parcours.sorties.compte.role.lecture": "read-only",
+  "parcours.sorties.compte.ouvrir_comptes": "Open Accounts",
   "parcours.sorties.titre": "Departures and returns",
   "parcours.sorties.declarer_bouton": "Declare a departure...",
   "parcours.sorties.section_titre": "Ongoing departures - equipment to recover",

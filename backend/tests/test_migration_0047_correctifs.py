@@ -190,6 +190,52 @@ def test_upgrade_ne_touche_pas_nature_existante_signale_securite():
             assert bool(row[2]) is True
 
 
+def _natures_avant_et_apres_retour_a_0046(preparation: str):
+    """Monte en 0047, applique la preparation, puis redescend : natures, hors colonne de suivi, avant et apres le retour."""
+    lire = sa.text("SELECT code, libelle, signale_securite, actif, ordre FROM ticket_natures")
+    moteur = sa.create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    migration = _migration()
+    with moteur.begin() as c:
+        _setup_tables(c)
+        with Operations.context(MigrationContext.configure(c)):
+            migration.upgrade()
+            c.execute(sa.text(preparation))
+            avant = {n.code: n._asdict() for n in c.execute(lire)}
+            migration.downgrade()
+            return avant, {n.code: n._asdict() for n in c.execute(lire)}
+
+
+def test_downgrade_desactive_toutes_les_natures_suivies_et_elles_seules():
+    avant, apres = _natures_avant_et_apres_retour_a_0046(
+        "INSERT INTO ticket_natures (code, libelle, signale_securite, suivi_correctif, actif, ordre) VALUES "
+        "('zz_suivie_poste', 'Suivie poste', 0, 1, 1, 70), "
+        "('zz_suivie_serveur', 'Suivie serveur', 0, 1, 1, 71), "
+        "('zz_suivie_inactive', 'Suivie inactive', 0, 1, 0, 72), "
+        "('zz_ordinaire_inactive', 'Ordinaire inactive', 0, 0, 0, 73), "
+        "('zz_alerte', 'Alerte', 1, 0, 1, 74)"
+    )
+    desactivees = {"correctif_securite", "zz_suivie_poste", "zz_suivie_serveur"}
+    assert all(avant[code]["actif"] for code in desactivees)
+    assert apres == {code: {**n, "actif": 0} if code in desactivees else n for code, n in avant.items()}
+
+
+def test_downgrade_desactive_correctif_securite_meme_decochee():
+    # Le portail la cache par son code (est_nature_masquee_portail) : laissee active, elle serait publique en 0046.
+    avant, apres = _natures_avant_et_apres_retour_a_0046(
+        "UPDATE ticket_natures SET suivi_correctif = 0 WHERE code = 'correctif_securite'"
+    )
+    assert avant["correctif_securite"]["actif"]
+    assert apres == {**avant, "correctif_securite": {**avant["correctif_securite"], "actif": 0}}
+
+
+def test_downgrade_laisse_intacte_correctif_securite_signale_securite():
+    avant, apres = _natures_avant_et_apres_retour_a_0046(
+        "UPDATE ticket_natures SET suivi_correctif = 0, signale_securite = 1 WHERE code = 'correctif_securite'"
+    )
+    assert avant["correctif_securite"]["signale_securite"] and avant["correctif_securite"]["actif"]
+    assert apres == avant
+
+
 def test_modele_et_migration_alignes():
     assert TicketNature.__table__.c.suivi_correctif.nullable is False
     cols = set(TicketCorrectif.__table__.c.keys())

@@ -21,6 +21,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, champErreur, errorText } from "../api.js";
 import Autocomplete from "../components/Autocomplete.jsx";
+import ImportAvisCertFr from "../components/ImportAvisCertFr.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
@@ -35,7 +36,7 @@ import { choixCorrespond, corpsRechercheChoix, libelleSalarieChoix } from "../ch
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, libelleCanalTicket } from "../format.js";
 import { t, tn } from "../i18n.js";
-import { SUSPICIONS_FILTRE, corpsRechercheTickets, dernierePageDepassee, estCampagne, etatSuspicion, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, pageValide, texteCampagnesSecurite, texteEcheanceCorrectif, tonEcheanceCorrectif } from "../support.js";
+import { SUSPICIONS_FILTRE, corpsRechercheTickets, dernierePageDepassee, estCampagne, expediteurInconnu, etatSuspicion, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, pageValide, texteCampagnesSecurite, texteEcheanceCorrectif, tonEcheanceCorrectif } from "../support.js";
 import { pagination } from "../tableau.js";
 import { conserverAssetPourSalarie, grouperParType, menuMaterielAffecte } from "../ticketsMateriel.js";
 import { useTableau } from "../useTableau.js";
@@ -74,6 +75,7 @@ export default function Tickets() {
   const [champErr, setChampErr] = useState(null);
   useFocusErreur(errFeuille, champErr);
   const [envoi, setEnvoi] = useState(false);
+  const [importOuvert, setImportOuvert] = useState(false);
   const demande = useRef(0);
 
   useEffect(() => { if (searchParams.get("nouveau") === "1") setFeuilleOuverte(true); }, [searchParams]);
@@ -251,7 +253,7 @@ export default function Tickets() {
     {
       cle: "salarie", titre: t("tickets.liste.colonne.salarie"), rendu: (tk) => (
         <div className="k-pile k-serre">
-          <span>{tk.user_nom || <span className="muted">{t("tickets.liste.interne_it")}</span>}</span>
+          <span>{tk.user_nom || <span className="muted">{t(expediteurInconnu(tk) ? "tickets.liste.expediteur_inconnu" : "tickets.liste.interne_it")}</span>}</span>
           {tk.materiel_modele && <span className="muted">{tk.materiel_marque} {tk.materiel_modele}</span>}
         </div>
       ),
@@ -286,7 +288,10 @@ export default function Tickets() {
     <div>
       <div className="k-entete-page">
         <h1>{t("tickets.liste.titre")}</h1>
-        <Bouton variante="principal" onClick={ouvrir}>{t("tickets.liste.nouveau_bouton")}</Bouton>
+        <div className="k-rangee">
+          {natures.some((n) => n.suivi_correctif && n.actif) && <Bouton onClick={() => setImportOuvert(true)}>{t("tickets.certfr.bouton")}</Bouton>}
+          <Bouton variante="principal" onClick={ouvrir}>{t("tickets.liste.nouveau_bouton")}</Bouton>
+        </div>
       </div>
       <Feedback err={err} />
 
@@ -348,6 +353,11 @@ export default function Tickets() {
             </>
           )}
       </section>
+
+      <Feuille ouverte={importOuvert} onFermer={() => setImportOuvert(false)} titre={t("tickets.certfr.feuille_titre")}>
+        <ImportAvisCertFr onFermer={() => setImportOuvert(false)}
+                          onCree={(cree) => { setImportOuvert(false); rechargerCompteurs(); navigate(`/tickets/${cree.ticket_id}`); }} />
+      </Feuille>
 
       <Feuille ouverte={feuilleOuverte} onFermer={fermer} titre={t("tickets.liste.feuille_titre")}>
         <form className="k-formulaire k-grille-form" onSubmit={creer}>
