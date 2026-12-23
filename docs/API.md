@@ -228,9 +228,8 @@ Règles :
   Repasser en externe, ajouter ou élargir une adresse, ou vider la liste élargirait l'accès : `422`, créez un nouveau jeton.
 - **Par l'API** : aucune route `/v1` ne modifie l'hébergement ni les adresses d'un jeton. `GET /v1/jetons` montre
   l'hébergement et `restreint_par_ip` (oui ou non), jamais la liste des adresses (minimisation).
-- **Actions qui produisent un secret** (création de comptes demandeurs, réinitialisation d'un mot de passe) : elles ne sont
-  pas encore ouvertes à l'API. Elles le seront seulement pour un jeton local, appelé depuis une adresse de sa liste
-  (`jetons_reseau.jeton_est_local`).
+- **Actions qui produisent un secret** (création de comptes demandeurs, réinitialisation d'un mot de passe) : elles restent à
+  l'écran (exclusions `decision-ecran`, décision du 2026-12-23) : aucun jeton ne les appelle.
 
 ### Mode strict des jetons
 
@@ -735,8 +734,9 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
   `api_revue_anomalies_lues`, `api_revue_retraits_lus`. Identifiants techniques seulement ; pour un assistant, le compte
   délégant et la délégation, comme les autres lectures `/v1`. Le terme de recherche des lignes ne figure ni dans l'adresse,
   ni dans l'audit, ni dans la réponse de validation (`422` neutre).
-- **Hors de cette partie** : le rapport d'une revue et les lectures RGPD sont couverts par la partie 2 (ci-dessous) ; toutes
-  les écritures (lancement d'une revue, période, conservation) restent à couvrir sous confirmation prouvée (0c) ; la clôture
+- **Hors de cette partie** : le rapport d'une revue et les lectures RGPD sont couverts par la partie 2 (ci-dessous) ; les
+  écritures (lancement d'une revue, période, conservation) sont couvertes, sous confirmation prouvée (0c), par les parties
+  suivantes ; la clôture
   d'une revue, la confirmation des retraits, les purges, la quarantaine et la confirmation GED restent à l'écran. La décision de revue reste exclue de l'API (attestation humaine).
 
 ### Rapport de revue et RGPD en lecture (contrat 1.19.0, lot 1f partie 2)
@@ -788,8 +788,8 @@ contient de secret, d'adresse e-mail, de serveur, de compte, de chemin ni de mes
   `api_apercu_emails_lu`, `api_apropos_lu`, `api_mise_a_jour_lue`, sans cible ni détail (pour un assistant : compte délégant
   et délégation).
 - **Hors de cette partie** : toute action ou écriture (test et synchronisation du stockage, réglages et test des
-  e-mails, exécution d'un cycle, lancement d'une sauvegarde ou d'une mise à jour), à couvrir sous confirmation prouvée (0c) ;
-  la migration du stockage reste à l'écran.
+  e-mails, exécution d'un cycle), couverte plus loin sous confirmation prouvée (0c) ; aucune route ne lance une sauvegarde ni
+  une mise à jour (elles se font sur le serveur) ; la migration du stockage reste à l'écran.
   `GET /v1/apropos` est réservé à l'informatique, alors que l'écran À propos est ouvert à tous les comptes.
 ### Import et connecteurs en lecture (contrat 1.21.0, lot 1g partie 1)
 
@@ -818,7 +818,8 @@ vérifie pas l'adresse du serveur (l'écran la résout dans le DNS).
   délégation). La
   description des imports, statique, n'est pas tracée.
 - **Hors de cette partie** : import d'un fichier, annulation d'un import, réglages, tests de connexion, aperçus et
-  synchronisations GLPI, à couvrir sous confirmation prouvée (0c) ; l'activation de Microsoft 365 reste à l'écran.
+  synchronisations GLPI, couverts plus loin sous confirmation prouvée (0c) ; les réglages Microsoft 365 et annuaire LDAP
+  restent à l'écran.
 ### Actions d'exploitation sous confirmation prouvée (contrat 1.22.0, lot 1h partie 2)
 
 Chaque action passe par la confirmation prouvée (0c) : un jeton **assistant**, délégué par un compte `informatique` de
@@ -1156,7 +1157,8 @@ et `POST /v1/jetons/{token_id}/revoquer` (droit `jetons_action`, confirmation hu
 **Décisions de revue d'accès : humaines.** `POST /revues/{revue_id}/decisions` est une exclusion `signature-humaine` : une décision
 de revue est une attestation du réviseur (ISO 27001, A.5.18). Les lectures des revues (liste, accès, anomalies, rapport,
 retraits, période) et leur lancement sont couverts (lot 1f) ; la clôture (PDF scellé au nom d'une personne) est une
-exclusion `decision-ecran`, comme la confirmation des retraits.
+exclusion `decision-ecran`, comme la confirmation des retraits. Un assistant peut retirer un accès sous confirmation
+humaine, mais la confirmation que le retrait est fait reste à l'écran.
 
 **Règle des exclusions.** Une exclusion se limite à ce qu'une machine ne doit jamais faire, ou qui n'a pas de sens par API. Les
 catégories forment une liste fermée :
@@ -1171,9 +1173,7 @@ catégories forment une liste fermée :
 | `suppression-ecran` | suppression définitive d'une machine virtuelle ou d'une source (liste fermée de deux routes) |
 | `decision-ecran` | décision laissée à une personne, à l'écran (liste fermée dans le test) : purges RGPD, clôture d'une revue d'accès, réglages Microsoft 365 et annuaire LDAP, activation et désactivation du SSO, migration du stockage, création de compte, réinitialisation d'un mot de passe, liaison et déliaison d'un compte Microsoft 365, suppression d'une entité, confirmation GED, restauration et suppression de la quarantaine, confirmation d'un retrait de droits |
 
-Tout le reste est `a_couvrir` : paramétrage, référentiels, chartes, habillage, comptes, jetons (hors création et changement de mode), entités, suppressions, réforme,
-import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécurité, statistiques, prévisions, recherche et version
-(`GET /apropos`).
+Toute autre route a un équivalent `/v1`. Une route sans équivalent ni exclusion serait `a_couvrir` : il n'y en a aucune.
 
 **Lots.** La clé `lots` du fichier associe chaque code de lot à son objet ; un lot entièrement couvert en est retiré.
 
