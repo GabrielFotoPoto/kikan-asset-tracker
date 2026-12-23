@@ -18,10 +18,12 @@
  */
 
 // Lien qui s'ouvre dans un nouvel onglet : la mention « nouvelle fenetre » est lue apres l'intitule (RGAA 6.1, bonne pratique), rel evite le detournement de l'onglet d'origine.
+import { t } from "../i18n.js";
+
 export default function LienExterne({ href, children }) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer">
-      {children}<span className="visually-hidden"> (nouvelle fenêtre)</span>
+      {children}<span className="visually-hidden"> {t("cadre.lien_externe.nouvelle_fenetre")}</span>
     </a>
   );
 }

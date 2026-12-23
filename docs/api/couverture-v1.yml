@@ -276,6 +276,21 @@ routes:
   "PUT /tickets/{ticket_id}/correctif":
     v1: "PUT /v1/tickets/{reference}/correctif"
     note: "Droit dedie correctifs_ecriture : jeton outil en direct, jeton assistant sous confirmation prouvee (0c) ; reponse sans valeur de la fiche, ticket de securite refuse (403)."
+  "GET /tickets/{ticket_id}/correctif/appareils":
+    v1: "GET /v1/tickets/{reference}/correctif/appareils"
+    note: "Droit correctifs_lecture, lecture tracee ; lignes et outil masques sur un ticket de securite."
+  "POST /tickets/{ticket_id}/correctif/appareils":
+    v1: "POST /v1/tickets/{reference}/correctif/appareils"
+    note: "Droit correctifs_ecriture : jeton outil ou personne, jeton assistant refuse ; ticket de securite refuse (403)."
+  "PUT /tickets/{ticket_id}/correctif/appareils/{ligne_id}":
+    v1: "PUT /v1/tickets/{reference}/correctif/appareils/{ligne_id}"
+    note: "Droit correctifs_ecriture, memes regles que l'ajout."
+  "DELETE /tickets/{ticket_id}/correctif/appareils/{ligne_id}":
+    v1: "DELETE /v1/tickets/{reference}/correctif/appareils/{ligne_id}"
+    note: "Droit correctifs_ecriture, memes regles que l'ajout."
+  "POST /tickets/{ticket_id}/correctif/deploiement":
+    v1: "POST /v1/tickets/{reference}/correctif/deploiement"
+    note: "Droits correctifs_ecriture et correctifs_lecture, memes regles que l'ajout."
   "DELETE /tickets/{ticket_id}/securite/suspicion":
     v1: "POST /v1/tickets/{reference}/securite/niveau"
     note: "Equivalent PARTIEL : qualifier le ticket (signale, puis sans_suite si fausse alerte) remplace la suspicion, jeton assistant sous confirmation prouvee. L'effacement seul de la suspicion n'a pas de route /v1 (limite connue : un jeton outil ne l'efface jamais) ; a couvrir avec un genre de confirmation dedie si le besoin se confirme."

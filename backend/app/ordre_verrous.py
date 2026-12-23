@@ -56,6 +56,13 @@ qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ec
 (revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). Les autres genres ne touchent a aucun compte ni a aucun User : leur
 ligne Confirmation est la premiere et la seule verrouillee.
 
+L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les actifs en FOR KEY SHARE, par identifiant, avant la
+ligne du ticket. La suppression de materiels (unitaire, en lot, annulation d'un import) prend, dans le meme sens et chacun par
+identifiant : les materiels, puis tous les tickets qui les citent (par leurs lignes d'appareils ou par tickets.asset_id), puis
+leurs lignes (correctifs_appareils.verrouiller_avant_suppression) : deploiement, anonymisation et purge tiennent le ticket avant
+ses lignes. L'annulation d'un import prend les tickets de ses salaries dans la meme requete (verrouiller_tickets). Essai :
+tests/correctifs_appareils_check.py.
+
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
 sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs
 comptes et celui de l'auteur (rang 4), la ligne RevueAcces et les lignes UserApplication par identifiant croissant ; elle recontrole
