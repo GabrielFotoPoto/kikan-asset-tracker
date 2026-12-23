@@ -29,7 +29,7 @@ import json
 import re
 from datetime import date, datetime
 
-from sqlalchemy import func, or_, text, tuple_
+from sqlalchemy import and_, func, or_, text, tuple_
 from sqlmodel import Session, select
 
 from . import ordre_verrous, postes
@@ -115,6 +115,19 @@ def verrouiller_fiches(session: Session, systeme: str, items: list[dict]) -> Non
         User.matricule.in_({v for i in items if (v := clean(i.get("matricule"), 50))}),
         func.lower(User.email).in_({v.lower() for i in items if (v := clean(i.get("email")))}),
         tuple_(func.lower(User.nom), func.lower(User.prenom)).in_(noms)))
+
+
+def verrouiller_materiels_du_lot(session: Session, systeme: str, scope: Scope, items: list[dict]) -> None:
+    """Materiels existants qu'un lot peut completer ou lier (memes criteres que upsert_asset), par identifiant : completes un a un,
+    ils seraient pris dans l'ordre du lot. Hors de la portee : jamais attendu, l'attente revelerait son existence."""
+    liens = select(ExternalLink.kikan_id).where(
+        ExternalLink.systeme == systeme, ExternalLink.objet == "asset",
+        ExternalLink.externe_id.in_({v for i in items if (v := clean(i.get("id_externe"), 100))}))
+    series = {v.lower() for i in items if (v := clean(i.get("numero_serie"), 100))}
+    vises = or_(Asset.id.in_(liens), func.lower(Asset.numero_serie).in_(series))
+    if not scope.globale:
+        vises = and_(vises, Asset.entite_id.in_(scope.ids))
+    ordre_verrous.verrouiller_materiels_vises(session, vises)
 
 
 def identifiant_pris(session: Session, champ: str, valeur: str | None, sauf: int | None = None) -> bool:

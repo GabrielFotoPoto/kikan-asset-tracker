@@ -70,11 +70,6 @@ class Tracker:
         return sum(len(v) for k, v in self.ids.items() if k != "affectation_actif")
 
 
-def snapshot_statuts(session: Session) -> dict[str, str]:
-    """Statuts des actifs avant un import d'affectations (pour les remettre en cas d'annulation)."""
-    return {str(a.id): a.statut.value for a in session.exec(select(Asset)).all()}
-
-
 def record(session: Session, kind: str, account: str, digest: str, tracker: Tracker, statuts: dict | None) -> ImportLot | None:
     if tracker.total() == 0:
         return None
@@ -198,17 +193,32 @@ def analyser(session: Session, lot: ImportLot, portee: Portee) -> dict:
             "a_supprimer": {k: v for k, v in a_supprimer.items() if v}, "deja_absents": absents, "bloquants": bloquants}
 
 
+def salaries_du_lot(session: Session, lot: ImportLot) -> list[int]:
+    """Salaries crees par l'import et salaries de ses affectations."""
+    affectations = [int(i) for i in _ids(lot, "affectation")]
+    porteurs = session.exec(select(Assignment.user_id).where(Assignment.id.in_(affectations))).all() if affectations else []
+    return sorted({int(i) for i in _ids(lot, "salarie")} | set(porteurs))
+
+
+def verrouiller(session: Session, lot: ImportLot) -> None:
+    """Ordre unique des verrous (app/ordre_verrous.py) : salaries (ceux crees par l'import et ceux de ses affectations) puis comptes
+    des crees, avant les actifs (crees ou remis par l'import). Ce qui a ete lu avant est oublie : la suite relit la base."""
+    ordre_verrous.verrouiller_salaries(session, User.id.in_(salaries_du_lot(session, lot)))
+    ordre_verrous.verrouiller_salaries_et_comptes(session, [int(i) for i in _ids(lot, "salarie")])
+    actifs = [int(i) for i in _ids(lot, "actif")] + [int(actif) for _, actif in _ids(lot, "affectation_actif")]
+    correctifs_appareils.verrouiller_materiels(session, actifs)
+    session.expire_all()
+
+
 def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = True, acteur: str | None = None,
             confirme_par: str | None = None) -> dict:
     """Supprime ce que le lot a cree (l'appelant a verifie `analyser`). Valide en une seule transaction. commit=False (clic
     d'une confirmation /v1) : rien n'est valide ici et le rangement des PDF en quarantaine revient a l'appelant, apres son
     commit (tickets_purges). acteur : jeton /v1, confirme_par : la personne qui a clique."""
     statuts = (lot.elements or {}).get("statuts_actifs", {})
-    # Ordre unique des verrous (app/ordre_verrous.py) : les salaries crees par l'import et leurs comptes, ordonnes, avant les actifs.
+    verrouiller(session, lot)
     salaries_ids = [int(i) for i in _ids(lot, "salarie")]
-    ordre_verrous.verrouiller_salaries_et_comptes(session, salaries_ids)
     actifs_ids = [int(i) for i in _ids(lot, "actif")]
-    correctifs_appareils.verrouiller_materiels(session, actifs_ids)
     correctifs_appareils.verrouiller_tickets(session, actifs_ids, salaries_ids)
     for aid, prev in statuts.items():  # les actifs remis par un import d'affectations reprennent leur statut d'avant
         asset = session.get(Asset, int(aid))
