@@ -215,3 +215,9 @@ test("styles.css : les classes d'avant du domaine sont retirées, ConfirmButton 
   assert.ok(!/form\.grid/.test(css), "form.grid encore définie");
   assert.ok(!existsSync(join(ici, "components/ConfirmButton.jsx")), "ConfirmButton.jsx encore présent");
 });
+
+test("compte du portail : l'adresse vient de la fiche, elle n'est pas envoyée", () => {
+  const edition = editionCompte({ id: 1, username: "zz", role: "demandeur", email: "zz@exemple.test", portee_globale: false, entites: [] });
+  assert.equal("email" in corpsModificationCompte(edition), false);
+  assert.equal(corpsModificationCompte({ ...edition, role: "rh" }).email, "zz@exemple.test");
+});

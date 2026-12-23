@@ -267,6 +267,48 @@ with Session(engine) as ses:
 for jeton in (TOKEN, TOKEN2):
     j("POST", "/auth/reset", {"token": jeton, "new_password": NEW_PW + "z"})
 
+print("== Adresse changee : elle attend la confirmation de l'informatique ==")
+
+
+def remise_a_zero():
+    with Session(engine) as ses:
+        for essai in ses.exec(select(LoginAttempt)).all():
+            ses.delete(essai)
+        ses.commit()
+
+
+AVANT, APRES = "zzrs4@exemple.test", "zzrs4.apres@exemple.test"
+a4 = portail("ZZRS4", AVANT)
+with Session(engine) as ses:
+    uid = ses.get(Account, a4).user_id
+account("sec_rs_rh")
+rh = login("sec_rs_rh", PW)["access_token"]
+s, r = j("PUT", "/users/%d" % uid, {"nom": "Reset", "prenom": "ZZ", "matricule": "ZZRS4", "email": APRES,
+                                    "statut": "actif"}, rh)
+show("un compte RH change l'adresse de la fiche", s == 200, (s, r))
+remise_a_zero()
+for saisie in (APRES, AVANT):
+    s, r = j("POST", "/auth/forgot", {"identifiant": saisie})
+    show("aucun message tant que l'informatique n'a pas confirme, reponse d'un inconnu", s == 202 and r == inconnu, (s, r))
+time.sleep(1.5)
+show("aucun message a la nouvelle adresse", not mails_for(APRES), len(mails_for(APRES)))
+s, r = j("PUT", "/auth/accounts/%d" % a4, {"adresse_confirmee": APRES}, rh)
+show("RH ne peut pas confirmer (403)", s == 403, (s, r))
+s, liste = j("GET", "/auth/accounts", token=ADM)
+vu = next(c for c in liste if c["id"] == a4)
+show("la liste donne l'adresse de la fiche, a confirmer", vu["email"] == APRES and vu["adresse_a_confirmer"] is True, vu)
+s, r = j("PUT", "/auth/accounts/%d" % a4, {"email": APRES}, ADM)
+show("renvoyer la meme adresse ne confirme rien", s == 200 and r["adresse_a_confirmer"] is True, (s, r))
+s, r = j("PUT", "/auth/accounts/%d" % a4, {"adresse_confirmee": AVANT}, ADM)
+show("confirmation d'une adresse qui n'est plus celle de la fiche : 422", s == 422, (s, r))
+s, r = j("PUT", "/auth/accounts/%d" % a4, {"adresse_confirmee": APRES}, ADM)
+show("l'informatique confirme l'adresse", s == 200 and r["adresse_a_confirmer"] is False, (s, r))
+s, r = j("POST", "/auth/forgot", {"identifiant": APRES})
+show("le lien part a l'adresse confirmee", s == 202 and len(attendre(APRES)) == 1, len(mails_for(APRES)))
+remise_a_zero()
+for jeton in (TOKEN, TOKEN2):   # meme nombre de liens refuses qu'avant cette section
+    j("POST", "/auth/reset", {"token": jeton, "new_password": NEW_PW + "z"})
+
 print("== Expiration et limites ==")
 
 with Session(engine) as ses:

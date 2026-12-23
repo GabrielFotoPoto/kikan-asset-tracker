@@ -183,6 +183,8 @@ def _meme_identifiant(avant: str | None, apres: str | None) -> bool:
 def _premiere_liaison_suit_la_fiche(_mapper, connexion, cible: User) -> None:
     """Quel que soit le chemin d'ecriture, tant que la date limite n'est ni absente ni depassee (jamais rouverte ici) :
     - autorisation de l'informatique : valable pour l'e-mail et le matricule verifies, annulee si l'un d'eux change ;
+    - delai normal : arrete (fiche a valider) si un e-mail ou un matricule deja rempli change ou est vide, ou si l'un d'eux est
+      rempli alors que la fiche a deja un compte du portail ;
     - delai normal d'une fiche encore prevue : la date suit l'arrivee ; passee, du jour ou retiree, elle ne l'allonge jamais."""
     from .docname import jour_local
     etat = sa_inspect(cible).attrs
@@ -197,12 +199,17 @@ def _premiere_liaison_suit_la_fiche(_mapper, connexion, cible: User) -> None:
     limite = avant.premiere_liaison_jusqu_au
     if limite is None or limite < aujourd_hui:
         return
-    if avant.premiere_liaison_autorisee:
-        if _meme_identifiant(avant.email, cible.email) and _meme_identifiant(avant.matricule, cible.matricule):
-            return
+    autorisee = avant.premiere_liaison_autorisee
+    # Sans autorisation, un champ vide rempli pour la premiere fois ne compte que si la fiche a deja un compte du portail.
+    ecarts = [ancien for ancien, recu in ((avant.email, cible.email), (avant.matricule, cible.matricule))
+              if not _meme_identifiant(ancien, recu)]
+    crees = [o.id for o in object_session(cible).new if isinstance(o, Account) and o.id is not None]   # ecrits avec la fiche : pas "deja" la
+    if ecarts and (autorisee or any((ancien or "").strip() for ancien in ecarts) or connexion.execute(select(Account.id).where(
+            Account.user_id == cible.id, Account.role == Role.demandeur,
+            Account.id.notin_(crees)).limit(1)).first()):
         nouvelle = None
         object_session(cible).info.setdefault(LIAISONS_ANNULEES, set()).add(cible.id)   # tracee a la validation
-    elif avant.statut == EmployeeStatus.prevu and avant.date_arrivee != cible.date_arrivee:
+    elif not autorisee and avant.statut == EmployeeStatus.prevu and avant.date_arrivee != cible.date_arrivee:
         suivie = _premiere_liaison_depuis(cible.date_arrivee)
         a_venir = cible.date_arrivee is not None and cible.date_arrivee > aujourd_hui
         nouvelle = suivie if a_venir else min(limite, suivie)

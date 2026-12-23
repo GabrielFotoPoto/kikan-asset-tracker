@@ -259,7 +259,7 @@ Les cinq questions :
 2. **Pourquoi** : ne rattacher une fiche à une identité de l'annuaire que pendant une période courte ou après vérification par l'informatique.
 3. **Qui la voit** : le rôle `informatique` seul, dans la page *Utilisateurs* et seulement si LDAP ou Microsoft 365 est actif : fiche liée ou non, date en cours, à valider ou non. `rh` et `lecture` ne reçoivent rien (`403` sur le filtre et l'autorisation) ; la date ne sort pas de `/v1`.
 4. **Combien de temps** : jusqu'à la première connexion ou la déclaration du départ, qui l'effacent ; une date dépassée reste sur la fiche sans effet.
-5. **Comment l'effacer** : avec la fiche (suppression ou purge RGPD). Le journal d'audit garde les traces `premiere_liaison_a_valider` (cible : la fiche ; adresse IP, comme tout refus), `premiere_liaison_autorisee` (auteur, fiche, date) et `premiere_liaison_annulee` (fiche), sans nom ni e-mail.
+5. **Comment l'effacer** : avec la fiche (suppression ou purge RGPD). Le journal d'audit garde les traces `premiere_liaison_a_valider` (cible : la fiche ; adresse IP, comme tout refus), `premiere_liaison_autorisee` (auteur, fiche, date) et `premiere_liaison_annulee` (fiche ; autorisation annulée ou délai arrêté par un changement d'e-mail ou de matricule), sans nom ni e-mail.
 
 ## Veille CERT-FR (avis proposés)
 

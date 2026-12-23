@@ -653,11 +653,66 @@ s, r = call("POST", "/v1/arrivees", {"id_externe": "zzav-lp21", "nom": "FICTIF",
                                      "date_arrivee": AUJOURDHUI}, bearer=OUTIL)
 uid = liens("zzav-lp21")[0].kikan_id
 rh_put = {"nom": "FICTIF", "prenom": "ZZAV LP21", "entite_id": fiche(uid).entite_id, "date_arrivee": AUJOURDHUI}
-statuts = [call("PUT", f"/users/{uid}", {**rh_put, "email": e, "matricule": "ZZAVLP21"}, bearer=JWT["sec_av_rh"])[0]
-           for e in ("zzav.lp21@exemple.test", NEUF.format(21))]
+def rh_ecrit(email):
+    s, _ = call("PUT", f"/users/{uid}", {**rh_put, "email": email, "matricule": "ZZAVLP21"}, bearer=JWT["sec_av_rh"])
+    u = fiche(uid)
+    return s, u.email, (u.premiere_liaison_jusqu_au, u.premiere_liaison_autorisee)
+
+
+complete = rh_ecrit("zzav.lp21@exemple.test")
+show("delai normal : la RH complete un champ vide, le delai reste", complete[:2] == (200, "zzav.lp21@exemple.test")
+     and complete[2] == (jour_local() + timedelta(days=90), False), complete)
+corrige = rh_ecrit(NEUF.format(21))
+show("delai normal : la RH corrige un e-mail deja rempli, la fiche passe a valider",
+     corrige == (200, NEUF.format(21), (None, False)), corrige)
+
+print("== Fiche avec un compte du portail : champ vide rempli, par chaque chemin ==")
+
+
+def avec_compte(n, **champs):
+    """Fiche jamais liee, dans son delai automatique, qui a un compte du portail ; rend son identifiant."""
+    corps = {"matricule": f"ZZAVLP{n}", "nom": "FICTIF", "prenom": f"ZZAV LP{n}", "entite_code": "ZZAVA",
+             "email": f"zzav.lp{n}@exemple.test", "date_arrivee": AUJOURDHUI, **champs}
+    st, rep = call("POST", "/v1/arrivees", {"id_externe": f"zzav-lp{n}", **{c: v for c, v in corps.items() if v}}, bearer=OUTIL)
+    assert st in (200, 201), (st, rep)
+    uid = liens(f"zzav-lp{n}")[0].kikan_id
+    with Session(engine) as ses:
+        rh = ses.exec(select(Account).where(Account.username == "sec_av_rh")).one()
+        ses.add(ExternalLink(systeme=f"{SRC}#{rh.id}", objet="user", externe_id=f"zzav-lp{n}", kikan_id=uid))
+        ses.commit()
+    st, rep = adm("POST", f"/users/{uid}/compte-demandeur", {"mode": "mot_de_passe"})
+    assert st == 201, (st, rep)
+    return uid
+
+
+def rh_complete(uid, n):
+    lue = call("GET", f"/users/{uid}", cookie=JWT["sec_av_rh"])[1]
+    corps = {c: lue[c] for c in ("matricule", "nom", "prenom", "entite_id", "date_arrivee")}
+    return call("PUT", f"/users/{uid}", {**corps, "email": NEUF.format(n)}, bearer=JWT["sec_av_rh"])
+
+
+REMPLIR = [("ecran RH, e-mail", {"email": None}, rh_complete),
+           ("ecran informatique, matricule", {"matricule": None}, lambda uid, n: ecran(uid, n, matricule=f"ZZAVLP{n}"))]
+REMPLIR += [(c, champs, ecrire) for c, champs, ecrire in CHEMINS
+            if c in ("PUT /v1, e-mail complete", "lot /v1, matricule complete", "connecteur GLPI, e-mail complete",
+                     "assistant, fiche completee")]
+for n, (chemin, champs, ecrire) in enumerate(REMPLIR, 40):
+    uid = avec_compte(n, **champs)
+    avant, debut = fiche(uid), max_audit()
+    s, r = ecrire(uid, n)
+    u, lignes = fiche(uid), [a for a in audit_depuis(debut) if a.action == "premiere_liaison_annulee"]
+    show(f"{chemin}, fiche avec compte : a valider, une trace sans valeur", s == 200
+         and avant.premiere_liaison_jusqu_au is not None and (u.email, u.matricule) != (avant.email, avant.matricule)
+         and u.premiere_liaison_jusqu_au is None
+         and [(a.target, a.detail) for a in lignes] == [(f"users/{uid}", "e-mail ou matricule modifie")],
+         (s, u.premiere_liaison_jusqu_au, len(lignes), r))
+
+uid = avec_compte(49, email=None)
+avant = fiche(uid)
+s, r = call("PATCH", "/v1/users/zzav-lp49", {"email": NEUF.format(49)}, bearer=OUTIL)
 u = fiche(uid)
-show("delai normal : la RH complete puis corrige l'e-mail, rien ne se ferme", statuts == [200, 200] and u.email == NEUF.format(21)
-     and (u.premiere_liaison_jusqu_au, u.premiere_liaison_autorisee) == (jour_local() + timedelta(days=90), False), (statuts, u.premiere_liaison_jusqu_au))
+show("PATCH /v1, fiche avec compte : ecriture refusee (409), fiche et delai inchanges",
+     s == 409 and (u.email, u.premiere_liaison_jusqu_au) == (None, avant.premiere_liaison_jusqu_au), (s, r))
 
 print("== Bilan ==")
 print("ECHECS : %d" % fails)

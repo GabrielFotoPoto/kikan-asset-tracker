@@ -1,0 +1,39 @@
+name: Proposer une idée
+description: Une amélioration ou une fonction qui manque.
+title: "Idée : "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Ce dépôt est public.** N'écrivez aucune donnée personnelle (nom, e-mail, matricule), ne joignez aucune capture d'un Kikan réel et ne collez aucun mot de passe, jeton ou clé. Utilisez des valeurs fictives (`jeanne@exemple.test`).
+
+        **Faille de sécurité ?** N'ouvrez pas d'issue : utilisez le [signalement privé](https://github.com/GabrielFotoPoto/kikan-asset-tracker/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Version de Kikan
+      description: Affichée dans la page « À propos ».
+      placeholder: "0.20.0"
+    validations:
+      required: true
+  - type: textarea
+    id: attendu
+    attributes:
+      label: Ce que vous voudriez pouvoir faire
+      description: Le besoin d'usage, avant la solution.
+    validations:
+      required: true
+  - type: textarea
+    id: constate
+    attributes:
+      label: Ce qui se passe aujourd'hui
+      description: Comment vous faites actuellement, ou ce qui vous bloque.
+    validations:
+      required: true
+  - type: checkboxes
+    id: public
+    attributes:
+      label: Avant d'envoyer
+      options:
+        - label: Ce texte ne contient ni donnée personnelle, ni capture réelle, ni secret, et ne décrit pas une faille de sécurité.
+          required: true

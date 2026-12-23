@@ -176,7 +176,6 @@ def _resolve_demandeur_account(session: Session, claims: dict) -> Account:
             raise sso.SsoError("compte", "demandeur non provisionne")
         account.sso_upn = upn or account.sso_upn
         account.nom_affiche = f"{user.prenom} {user.nom}".strip()[:120] or account.nom_affiche
-        account.email = user.email or account.email
         account.derniere_connexion = now
         session.add(account)
         session.commit()
