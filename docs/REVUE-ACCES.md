@@ -28,6 +28,10 @@ Tous les rôles consultent la page **dans leur périmètre** (comptes limités �
    - les accès « à retirer » passent à **non** dans Kikan (la ligne et son historique sont conservés) ;
    - un **rapport PDF scellé** (signature PAdES, comme les remises) est enregistré dans le stockage actif, avec son empreinte SHA-256 ;
    - les retraits deviennent des tâches.
+
+   Si une décision, un accès à retirer ou une autre donnée du rapport (nom d'une entité, modèle de PDF) change pendant la clôture, ou si un salarié de la revue est
+   purgé, elle est refusée (409) et rien n'est écrit : vérifier les décisions, puis relancer. Elle est refusée de même (401 ou 403) si le compte qui clôture est
+   désactivé, change de rôle ou se déconnecte avant la fin.
 4. **Confirmer les retraits** (informatique) : Kikan est un **registre**, il ne coupe pas le droit dans l'application. Une fois l'action faite dans l'application
    (annuaire, ERP...), cocher *Retiré dans le système*. La confirmation est journalisée.
 
@@ -158,4 +162,4 @@ dans le journal d'audit qui a eu accès au stockage.
 `tests/revue_check.py` (anomalies, rapport, droits, cloisonnement, décisions, clôture scellée, retraits, rappels, purge RGPD ; période : 404 pour *rh* et
 *lecture*, 401 pour un jeton d'API, 422 hors liste, 409, audit, revue complète ou partielle, rappels à J-7 et en retard, signalement d'un allongement ;
 période d'application : mêmes contrôles, contrainte de la base, revue couvrante, sortie du cycle global, revue en cours, cloisonnement, rappels),
-`backend/tests/test_revue_periode.py` (mois calendaires, fin de mois, année bissextile, états) et `frontend/src/revuePeriode.test.js` ; voir [SECURITY.md](../SECURITY.md).
+`backend/tests/test_revue_periode.py` (mois calendaires, fin de mois, année bissextile, états), `tests/revue_cloture_concurrence_check.py` et `backend/tests/test_revue_cloture_rapport.py` (modifications pendant la clôture) et `frontend/src/revuePeriode.test.js` ; voir [SECURITY.md](../SECURITY.md).

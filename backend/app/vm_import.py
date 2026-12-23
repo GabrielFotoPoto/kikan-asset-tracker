@@ -202,7 +202,7 @@ def _memoire_mo(gigaoctets: str) -> str:
 
 
 # Meme regle que ConvertTo-TexteSur (scripts/export_hyperv.ps1).
-_PROTEGE = re.compile(r"'(?='*(\s*[=+\-@]|[\t\r\n]))")
+_PROTEGE = re.compile(r"'(?='*([\s\ufeff]*[=+\-@]|[\t\r\n]))")
 
 
 def _sans_protection(valeur: str) -> str:

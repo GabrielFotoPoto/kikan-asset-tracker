@@ -62,6 +62,11 @@ MAX_TROUS_MEMORISES = 500
 
 CODE_FORMAT_INATTENDU = "format_inattendu"
 
+# Etats d'un avis propose (table certfr_avis_proposes).
+A_VALIDER = "a_valider"
+ECARTE = "ecarte"
+TICKET_CREE = "ticket_cree"
+
 _CODE_PAR_TYPE = {"avis": "AVI", "alerte": "ALE"}
 _CHIFFRES_PAR_TYPE = {"avis": 4, "alerte": 3}   # CERTFR-2026-AVI-0005, CERTFR-2026-ALE-009
 _TYPE_PAR_CODE = {"AVI": "avis", "ALE": "alerte"}

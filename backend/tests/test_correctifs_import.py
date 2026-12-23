@@ -243,7 +243,7 @@ def test_traces_d_import_avec_la_reference_seulement(base, source):
     audits.clear()
     correctifs_import.tracer_creation("tech.test", ticket, preparation)
     assert [(a["action"], a["target"], a["detail"]) for a in audits] == [
-        ("ticket_creation", ticket.reference, "nature=correctif_securite criticite=moyenne"),
+        ("ticket_creation", ticket.reference, f"nature=correctif_securite criticite=moyenne avis={REF}"),
         ("ticket_correctif_avis_import", ticket.reference, REF)]
 
 
