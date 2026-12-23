@@ -33,12 +33,14 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import timedelta
 
 sys.path.insert(0, "/app")
 
+from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
@@ -509,6 +511,65 @@ for i in range(20):
 s, r = call("PUT", "/v1/assets/zzgn-rem-x?dry_run=true", {"type": "ZZGN Portable", "numero_serie": "ZZGN-REM-X", "notes": "ZZGN"},
             bearer=ASSIST_INFO, delegation=DEL_I4)
 show("8b plafond : remplacer une confirmation deja echue ne libere pas de place (429)", s == 429, (s, r))
+
+# 8c. Deux simulations en meme temps : le compte est tenu jusqu'a ce que les deux attendent leur confirmation.
+ASSIST_JUM, VUE_JUM = jeton("ZZGN Assistant jumelles", usage="assistant", roles_delegants=["informatique"])
+DEL_JUM, DID_JUM = deleguer("sec_gn_info", VUE_JUM["id"])
+CORPS_JUM = {"type": "ZZGN Portable", "numero_serie": "ZZGN-JUMELLE"}
+reponses = []
+
+
+def simuler_jumelle():
+    reponses.append(call("PUT", "/v1/assets/zzgn-jumelle?dry_run=true", CORPS_JUM, bearer=ASSIST_JUM, delegation=DEL_JUM))
+
+
+with engine.connect() as tenue:
+    transaction = tenue.begin()
+    tenue.execute(text("SELECT id FROM accounts WHERE id = :i FOR UPDATE"), {"i": ACC["sec_gn_info"]})
+    fils = [threading.Thread(target=simuler_jumelle) for _ in range(2)]
+    for f in fils:
+        f.start()
+    time.sleep(4)
+    transaction.commit()
+for f in fils:
+    f.join()
+ids = [r.get("confirmation", {}).get("id") if isinstance(r, dict) else None for _, r in reponses]
+show("8c deux simulations identiques en meme temps : 200 et la meme confirmation, une seule creee",
+     [c for c, _ in reponses] == [200, 200] and len(set(ids)) == 1 and len(confirmations_de(DID_JUM)) == 1,
+     ([c for c, _ in reponses], ids, len(confirmations_de(DID_JUM))))
+s, r = call("PUT", "/v1/assets/zzgn-jumelle?dry_run=true", CORPS_JUM, bearer=ASSIST_JUM, delegation=DEL_JUM)
+show("8c la meme simulation refaite ensuite remplace toujours la precedente",
+     s == 200 and r["confirmation"]["id"] != ids[0] and conf_db(ids[0]).motif == "remplacee", (s, r, ids))
+
+
+def remplacee_avant_de_repondre(genre, premier, second):
+    """La seconde proposition passe entre l'enregistrement de la premiere et sa reponse."""
+    with Session(engine) as s1, Session(engine) as s2:
+        jeton_ = s1.get(ApiToken, VUE_JUM["id"])
+        d, acc = _conf.delegation_valide(s1, jeton_, DEL_JUM)
+        communs = {"genre": genre, "resultat_simule": "modifie", "objet_id": None, "version_contrat": "1.6.0"}
+        valider_en_base = s1.commit
+
+        def entre_deux():
+            valider_en_base()
+            s1.commit = valider_en_base
+            autre = s2.get(ApiToken, VUE_JUM["id"])
+            d2, acc2 = _conf.delegation_valide(s2, autre, DEL_JUM)
+            _conf.proposer(s2, token=autre, delegation=d2, account=acc2, contenu=dict(second), **communs)
+
+        s1.commit = entre_deux
+        try:
+            return _conf.proposer(s1, token=jeton_, delegation=d, account=acc, contenu=dict(premier), **communs).statut
+        except Exception as exc:  # noqa: BLE001
+            return type(exc).__name__
+
+s, t = adm("POST", "/tickets", {"titre": "ZZGN jumelles", "nature_code": "autre", "criticite": "faible"})
+obtenu = remplacee_avant_de_repondre("users", {"id_externe": "zzgn-jum", "nom": "FICTIF"},
+                                     {"id_externe": "zzgn-jum", "nom": "FICTIF DEUX"})
+show("8c proposition remplacee avant sa reponse : rendue telle qu'enregistree", obtenu == "en_attente", obtenu)
+obtenu = remplacee_avant_de_repondre("ticket_securite_niveau", {"reference": t["reference"], "niveau_securite": "signale"},
+                                     {"reference": t["reference"], "niveau_securite": "incident"})
+show("8c proposition sur un ticket remplacee avant sa reponse : aucune erreur", obtenu == "en_attente", obtenu)
 
 OUTIL2, VUE_OUTIL2 = jeton("ZZGN Outil course", mode_strict=False)
 codes = []

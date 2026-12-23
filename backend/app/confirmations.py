@@ -578,12 +578,14 @@ def _en_attente_actives(session: Session, account: Account, maintenant: datetime
 
 def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, account: Account, genre: str, contenu: dict,
              resultat_simule: str, objet_id: int | None, version_contrat: str, etat_attendu: str | None = None,
-             entite_id: int | None = None) -> Confirmation:
+             entite_id: int | None = None, recue_le: datetime | None = None) -> Confirmation:
     """Enregistre la confirmation d'une ecriture simulee. Une nouvelle proposition sur le meme element (meme objet metier,
     meme cible, meme delegation, meme espace de cibles regles.ESPACE_CIBLE) remplace la precedente, quelle que soit la route :
     un PUT et un PATCH de la meme fiche ne s'empilent pas. objet_id : element existant que la simulation a designe (completer, lier, modifier) ; le clic doit viser
     le meme. etat_attendu : situation vue a la simulation, revue au clic sous verrou (sinon 409 situation_modifiee).
     entite_id : besoins et remises seulement, entite du salarie (ni un besoin ni une remise n'a d'entite propre).
+    recue_le : arrivee de la requete ; une proposition identique enregistree depuis vient d'une simulation simultanee et est
+    rendue telle quelle. L'objet rendu est detache : il reste tel qu'enregistre, meme remplace avant la reponse.
     401 si la delegation, le jeton ou le compte ont ete revoques depuis l'authentification de la requete."""
     maintenant = utcnow()
     if etat_attendu is not None:
@@ -604,6 +606,14 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
         Confirmation.delegation_id == delegation.id, Confirmation.cible == cible,
         Confirmation.statut == "en_attente").order_by(Confirmation.id).with_for_update()).all()
         if regles.meme_espace(regles.genre_de(c.operation), genre)]
+    empreinte = regles.empreinte(operation, cible, contenu, version_contrat)
+    if recue_le is not None:
+        jumelle = next((c for c in remplacees if c.operation == operation and c.empreinte == empreinte and c.cree_le >= recue_le),
+                       None)
+        if jumelle is not None:
+            session.expunge(jumelle)
+            session.commit()
+            return jumelle
     # Seule une remplacee encore valable libere une place ; une echue (pas encore purgee) n'est deja plus comptee.
     liberees = sum(1 for c in remplacees if c.expire_le > maintenant)
     if _en_attente_actives(session, account, maintenant) - liberees >= regles.MAX_EN_ATTENTE:
@@ -621,11 +631,12 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
         operation=operation, cible=cible,
         entite_id=entite_id if genre in regles.GENRES_ENTITE_DU_SALARIE else entite_de(session, genre, contenu, objet_id),
         contenu=contenu,
-        empreinte=regles.empreinte(operation, cible, contenu, version_contrat), version_contrat=version_contrat,
+        empreinte=empreinte, version_contrat=version_contrat,
         resultat=resultat_simule, objet_id=objet_id, cree_le=maintenant, expire_le=maintenant + regles.DUREE_CONFIRMATION)
     session.add(conf)
+    session.flush()
+    session.expunge(conf)   # ni relue ni reecrite : une simulation suivante peut la remplacer des le commit
     session.commit()
-    session.refresh(conf)
     audit(f"api:{token.nom}", "confirmation_creee", target=f"confirmations/{conf.id}",
           detail=f"operation {operation}, pour {account.username}, empreinte {conf.empreinte[:8]}, expire {conf.expire_le:%H:%M:%S}")
     if cible.startswith("tickets/"):
@@ -643,7 +654,6 @@ def _annuler_si_ticket_anonymise(session: Session, conf: Confirmation) -> None:
         annuler_pour_ticket(session, reference)
         session.commit()
         raise HTTPException(404, "Ticket introuvable")
-    session.refresh(conf)
 
 
 # --- Etats ---

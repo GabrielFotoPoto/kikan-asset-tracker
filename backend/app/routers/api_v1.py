@@ -892,7 +892,8 @@ def _proposer(session: Session, auth: ApiAuth, genre: str, contenu: dict, result
     etat_attendu : situation de la simulation (resultat["etat"] d'arrivees.py), revue au clic. entite_id : besoins."""
     conf = confirmations.proposer(session, token=auth.token, delegation=auth.delegation, account=auth.account, genre=genre,
                                   contenu=contenu, resultat_simule=resultat_simule, objet_id=objet_id,
-                                  version_contrat=API_V1_VERSION, etat_attendu=etat_attendu, entite_id=entite_id)
+                                  version_contrat=API_V1_VERSION, etat_attendu=etat_attendu, entite_id=entite_id,
+                                  recue_le=auth.recue_le)
     return {"id": conf.id, "statut": conf.statut, "operation": conf.operation, "empreinte": conf.empreinte,
             "expire_le": conf.expire_le, "recapitulatif": regles.recapitulatif(conf.operation, contenu)}
 

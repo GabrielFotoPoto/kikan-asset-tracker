@@ -28,7 +28,7 @@ import secrets
 import threading
 import time
 from collections import defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from fastapi import Depends, Header, HTTPException, Request
@@ -46,7 +46,7 @@ from . import jetons_reseau
 from .audit import audit
 from .auth import MUTATING, client_ip
 from .db import get_session
-from .models import Account, ApiDelegation, ApiToken, ApiTokenScope
+from .models import Account, ApiDelegation, ApiToken, ApiTokenScope, utcnow
 from .docname import jour_local
 from .scope import GLOBAL, Scope, compute_scope, expand_scope
 
@@ -95,6 +95,7 @@ class ApiAuth:
     droits: frozenset
     delegation: ApiDelegation | None = None
     account: Account | None = None
+    recue_le: datetime = field(default_factory=utcnow)
 
     @property
     def assistant(self) -> bool:
