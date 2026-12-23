@@ -576,6 +576,19 @@ try:
     ecart = max(durees["a_valider"]) - min(durees["inconnu"]), max(durees["inconnu"]) - min(durees["a_valider"])
     show("critere 2 : meme duree qu'un inconnu (plancher commun)", max(ecart) < 0.15, durees)
 
+    # Fiche avec un compte du portail : remplir son adresse arrete le delai
+    u60 = fiche(60)
+    j("POST", f"/users/{u60}/compte-demandeur", {"mode": "mot_de_passe"}, tok_it)
+    lue = j("GET", f"/users/{u60}", token=tok_it)[1]
+    j("PUT", f"/users/{u60}", {**{c: lue[c] for c in ("matricule", "nom", "prenom", "entite_id")}, "email": adresse(60)}, tok_it)
+    mdp60, mdp61 = annuaire(60, adresse(60)), annuaire(61, adresse(61))
+    limiteur_vide()
+    avant = comptes()
+    rep60, rep_inconnu = login(adresse(60), mdp60), login(adresse(61), mdp61)
+    show("fiche avec compte, adresse remplie : meme reponse qu'un inconnu, aucun compte cree ni modifie",
+         jour_de(u60) is None and rep60 == rep_inconnu and rep60[0] == 401 and comptes() == avant, (rep60, rep_inconnu))
+    limiteur_vide()
+
     # Critere 2, compte local existant (attribut matricule : l'identifiant saisi n'est pas le nom du compte)
     u_loc = fiche(5, adresse(5))
     j("POST", f"/users/{u_loc}/compte-demandeur", {"mode": "mot_de_passe"}, tok_it)

@@ -201,6 +201,15 @@ def test_le_compte_est_verrouille_avant_le_lien(session):
     assert Account in verrous_pris(session, lambda: demander(session, "zz-portail"))
 
 
+@pytest.mark.parametrize("saisie", ["zz-portail", "zz-inconnu"])
+def test_aucune_transaction_ouverte_pendant_l_attente(session, monkeypatch, saisie):
+    portail(session)
+    pendant = []
+    monkeypatch.setattr(comptes.time, "sleep", lambda duree: pendant.append(session.in_transaction()))
+    demander(session, saisie)
+    assert pendant == [False]
+
+
 # --- Liens deja emis ---
 
 @pytest.mark.parametrize("adresse", [NOUVELLE, None])
