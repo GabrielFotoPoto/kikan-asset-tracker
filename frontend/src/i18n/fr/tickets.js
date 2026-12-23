@@ -145,6 +145,7 @@ export default {
   "tickets.correctif.contournement": "Contournement",
   "tickets.correctif.aide_textes": "Rédigez sans nommer aucune personne ni aucun appareil.",
   "tickets.correctif.enregistrer": "Enregistrer la fiche",
+  "tickets.correctif.annonce_resolution": "« Non concerné » : à l'enregistrement, le ticket passera directement à résolu. Des appareils restant à traiter l'empêchent.",
   "tickets.correctif.msg_enregistree": "Fiche du correctif enregistrée",
   "tickets.appareils.titre": "Appareils concernés",
   "tickets.appareils.vide": "Aucun appareil sur ce ticket.",

@@ -90,3 +90,8 @@ export function demandeResultat(a, etat, saisie) {
     ...(champs.revue && { date_revue: saisie.date_revue }),
   };
 }
+
+// Meme regle que le serveur (correctifs._ecrire) : sert a l'annoncer avant l'enregistrement.
+export function resoutLeTicket(fiche, saisie, statut) {
+  return saisie.applicabilite === "non_concerne" && fiche.applicabilite !== "non_concerne" && statut !== "resolu";
+}

@@ -20,7 +20,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  champsAttendus, demandeResultat, lignesColees, materielsFiltres, nomAppareil, nombreCorriges, resultatsPossibles,
+  champsAttendus, demandeResultat, lignesColees, materielsFiltres, nomAppareil, nombreCorriges, resoutLeTicket, resultatsPossibles,
 } from "./appareils.js";
 
 const materiel = (identifiant_interne, numero_serie = null) => ({ identifiant_interne, numero_serie });
@@ -71,4 +71,12 @@ test("champs attendus et demande envoyee : rien d'inutile", () => {
   const saisie = { cause: "autre", action: " ZZ ", motif: "cache", date_revue: "2027-01-01", date_resultat: "2026-12-20" };
   assert.deepEqual(demandeResultat({ etat: "en_echec" }, "corrige", saisie),
     { etat: "corrige", date_resultat: "2026-12-20", cause: "autre", action: " ZZ " });
+});
+
+test("annonce : seul le passage a « Non concerné » d'un ticket non resolu le resout", () => {
+  const fiche = { applicabilite: "a_analyser" };
+  assert.equal(resoutLeTicket(fiche, { applicabilite: "non_concerne" }, "nouveau"), true);
+  assert.equal(resoutLeTicket(fiche, { applicabilite: "non_concerne" }, "resolu"), false);
+  assert.equal(resoutLeTicket(fiche, { applicabilite: "concerne" }, "en_cours"), false);
+  assert.equal(resoutLeTicket({ applicabilite: "non_concerne" }, { applicabilite: "non_concerne" }, "en_cours"), false);
 });

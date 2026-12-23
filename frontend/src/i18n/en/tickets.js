@@ -145,6 +145,7 @@ export default {
   "tickets.correctif.contournement": "Workaround",
   "tickets.correctif.aide_textes": "Write without naming any person or device.",
   "tickets.correctif.enregistrer": "Save details",
+  "tickets.correctif.annonce_resolution": "“Not affected”: saving will move the ticket straight to resolved. Devices still to be processed prevent it.",
   "tickets.correctif.msg_enregistree": "Patch details saved",
   "tickets.appareils.titre": "Affected devices",
   "tickets.appareils.vide": "No device on this ticket.",

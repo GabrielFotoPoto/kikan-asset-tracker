@@ -791,16 +791,55 @@ def cas_par_cas(adm, ouvrir):
          and etats(tid)[0] == "corrige", (s, r, s2, r2))
 
 
+def non_concerne(adm, ouvrir):
+    print("== 8. Non concerne : le ticket est resolu avec la fiche ==")
+    fiche = {"applicabilite": "non_concerne", "analyse": "ZZCA secret analyse"}
+    tid, ref = ouvrir("non concerne")
+    call("POST", f"/tickets/{tid}/correctif/appareils", {"libelle": "ZZCA A"}, cookie=adm)
+    ligne = lignes(tid)[0]["id"]
+    s, r = call("PUT", f"/tickets/{tid}/correctif", fiche, cookie=adm)
+    with Session(engine) as se:
+        ecrit = se.get(TicketCorrectif, tid).applicabilite
+    show("appareil restant : 409 avec le nombre, rien d'ecrit", s == 409 and ": 1." in r["detail"] and ecrit == "a_analyser"
+         and statut_et_etats(tid)[0] == "nouveau", (s, r, ecrit))
+    call("PUT", f"/tickets/{tid}/correctif/appareils/{ligne}", {"etat": "non_concerne", "motif": "ZZCA"}, cookie=adm)
+    v1 = f"/v1/tickets/{ref}/correctif"
+    droits = ["correctifs_ecriture", "tickets_ecriture", "tickets_lecture", "correctifs_lecture"]
+    _, seul = jeton(adm, "ZZCA_NC_SEUL", ["correctifs_ecriture"])
+    _, complet = jeton(adm, "ZZCA_NC_TOUT", droits)
+    id_ass, ass = jeton(adm, "ZZCA_NC_ASS", droits, assistant=True)
+    s, d = call("POST", "/delegations", {"token_id": id_ass}, cookie=adm)
+    assert s == 201, (s, d)
+    s, r = call("PUT", v1, fiche, bearer=seul)
+    show("/v1 sans droit de statut : 403, rien d'ecrit", s == 403 and statut_et_etats(tid)[0] == "nouveau", (s, r))
+    s, r = call("PUT", v1 + "?dry_run=true", fiche, bearer=ass, delegation=d["delegation"])
+    show("jeton assistant : 403, rien d'ecrit", s == 403 and statut_et_etats(tid)[0] == "nouveau", (s, r))
+    s, r = call("PUT", v1 + "?dry_run=true", fiche, bearer=complet)
+    show("dry_run : accepte, rien d'ecrit", s == 200 and statut_et_etats(tid)[0] == "nouveau", (s, r))
+    depuis = dernier_audit()
+    s, r = call("PUT", v1, fiche, bearer=complet)
+    traces = audits(ref, depuis)
+    show("/v1 : ticket resolu et trace, sans le motif", s == 200 and statut_et_etats(tid)[0] == "resolu"
+         and ("ticket_statut", "nouveau->resolu") in [tuple(t) for t in traces] and "secret" not in str(traces), (s, r, traces))
+    depuis = dernier_audit()
+    s, r = call("PUT", v1, {**fiche, "contournement": "ZZCA"}, bearer=seul)
+    show("ticket deja resolu : fiche ecrite sans second statut", s == 200
+         and "ticket_statut" not in [a for a, _ in audits(ref, depuis)], (s, r))
+    tid, _ = ouvrir("non concerne ecran")
+    s, r = call("PUT", f"/tickets/{tid}/correctif", {**fiche, "importance_choisie": "faible"}, cookie=adm)
+    show("ecran, avec changement d'importance : resolu", s == 200 and statut_et_etats(tid)[0] == "resolu", (s, r))
+
+
 def cloture_croisee(adm, ouvrir, jeton_v1, ents):
-    print("== 8. Cloture, appareils et suppression en meme temps ==")
+    print("== 9. Cloture, appareils et suppression en meme temps ==")
     preparations = SUPPRESSIONS + (("un seul a l'ecran", un_seul_a_l_ecran), ("un seul /v1", un_seul_v1))
     ecritures = (("remise a faire", "corrige", {"etat": "a_faire"}),
                  ("correction a la main", "en_echec", {"etat": "corrige", "cause": "autre", "action": "ZZCA"}))
     for i, (nom, preparer) in enumerate(preparations):
         for j, (ecriture, depart, corps) in enumerate(ecritures):
-            for resolution_d_abord in (True, False):
-                paire = creer_paire(f"R{i}{j}{int(resolution_d_abord)}", ents["A"])
-                tid, _ = ouvrir(f"cloture {i} {j} {resolution_d_abord}")
+            for resolution_d_abord, par_la_fiche in ((True, False), (False, False), (True, True), (False, True)):
+                paire = creer_paire(f"R{i}{j}{int(resolution_d_abord)}{int(par_la_fiche)}", ents["A"])
+                tid, _ = ouvrir(f"cloture {i} {j} {resolution_d_abord} {par_la_fiche}")
                 url = f"/tickets/{tid}/correctif/appareils"
                 call("POST", url, {"asset_ids": [paire[0]]}, cookie=adm)
                 ligne = lignes(tid)[0]["id"]
@@ -812,13 +851,16 @@ def cloture_croisee(adm, ouvrir, jeton_v1, ents):
                     s.commit()
                 supprimer = preparer(paire, adm, jeton_v1)
                 resoudre = lambda: changer_statut(tid, "resolu", adm)[0]
+                if par_la_fiche:
+                    resoudre = lambda: call("PUT", f"/tickets/{tid}/correctif", {
+                        "applicabilite": "non_concerne", "analyse": "ZZCA", "importance_choisie": "faible"}, cookie=adm)[0]
                 ecrire = lambda: call("PUT", f"{url}/{ligne}", corps, cookie=adm)[0]
                 suite = (resoudre, ecrire) if resolution_d_abord else (ecrire, resoudre)
                 bloques, sorties = lancer_en_retenant(
                     "SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid}, supprimer, *suite)
                 statut, finals = statut_et_etats(tid)
                 codes = sorties[1:]
-                show(f"{nom}, {ecriture}, {'resolution' if resolution_d_abord else 'ecriture'} d'abord : ni interblocage ni 500",
+                show(f"{nom}, {ecriture}, {'fiche' if par_la_fiche else 'statut'}, {'resolution' if resolution_d_abord else 'ecriture'} d'abord : ni interblocage ni 500",
                      bloques == [True] * 3 and sorties[0] in (200, 204) and all(x in (200, 409) for x in codes)
                      and not (statut == "resolu" and set(finals) - {"corrige", "non_concerne", "exception"}),
                      (bloques, sorties, statut, finals))
@@ -1113,6 +1155,7 @@ def main():
 
 
     cas_par_cas(adm, ouvrir)
+    non_concerne(adm, ouvrir)
     cloture_croisee(adm, ouvrir, jeton_v1, ents)
 
 

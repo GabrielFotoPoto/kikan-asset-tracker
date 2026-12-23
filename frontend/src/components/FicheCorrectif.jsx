@@ -18,6 +18,7 @@
  */
 
 import { useState } from "react";
+import { resoutLeTicket } from "../appareils.js";
 import { CRITICITE_TICKET_LABELS } from "../format.js";
 import { t } from "../i18n.js";
 import { lienHttps } from "../support.js";
@@ -36,7 +37,7 @@ function Choix({ libelle, ...segmente }) {
 }
 
 // Fiche du correctif (informatique) : saisie a la main, envoyee en une fois. Lien, motif et echeance sont controles par le serveur.
-export default function FicheCorrectif({ fiche, clos, onEnregistrer }) {
+export default function FicheCorrectif({ fiche, statut, clos, onEnregistrer }) {
   // Seuls les champs changes sont gardes et envoyes : un rechargement ne perd pas la saisie, et le reste suit le serveur.
   const [modifs, setModifs] = useState({});
   const saisie = { ...fiche, ...modifs };
@@ -86,6 +87,11 @@ export default function FicheCorrectif({ fiche, clos, onEnregistrer }) {
                  required={saisie.applicabilite === "non_concerne"} aide={t("tickets.correctif.aide_textes")} {...texte("analyse")} />
           <Champ libelle={t("tickets.correctif.contournement")} element="textarea" rows={2} maxLength={3000}
                  aide={t("tickets.correctif.aide_textes")} {...texte("contournement")} />
+          {!clos && resoutLeTicket(fiche, saisie, statut) && (
+            <p className="k-encadre attention" role="status">
+              <span>{t("tickets.correctif.annonce_resolution")}</span>
+            </p>
+          )}
           {!clos && (
             <div className="k-rangee fin">
               <Bouton variante="principal" type="submit">{t("tickets.correctif.enregistrer")}</Bouton>

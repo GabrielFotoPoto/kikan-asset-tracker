@@ -146,3 +146,20 @@ test("Appareils d'un correctif : relance unique, cas par cas et résolution bloq
   await page.getByRole("button", { name: "Marquer résolu" }).click();
   await expect(page.getByRole("button", { name: "Marquer résolu" })).toBeHidden();
 });
+
+test("Fiche d'un correctif : « Non concerné » annonce puis résout le ticket", async ({ page }) => {
+  const ticket = await apiPost(page.request, "/tickets", {
+    nature_code: "correctif_securite", titre: `Correctif non concerne ${PASSAGE}`, description: "Donnée fictive de test.",
+  });
+  await page.goto(`/tickets/${ticket.id}`);
+  const fiche = page.getByRole("region", { name: "Fiche du correctif" });
+  const annonce = fiche.getByText(/le ticket passera directement à résolu/);
+  await expect(annonce).toBeHidden();
+  await fiche.getByRole("group", { name: "Applicabilité" }).getByText("Non concerné").click();
+  await expect(annonce).toBeVisible();
+  await fiche.getByLabel("Analyse d'applicabilité").fill("Composant DEMO absent");
+  await fiche.getByRole("button", { name: "Enregistrer la fiche" }).click();
+  await expect(page.getByRole("button", { name: "Marquer résolu" })).toBeHidden();
+  await expect(annonce).toBeHidden();
+  await expect(page.getByRole("button", { name: "Prendre en charge" })).toBeHidden();
+});

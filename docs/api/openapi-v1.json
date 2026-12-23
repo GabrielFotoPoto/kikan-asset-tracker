@@ -38858,7 +38858,7 @@
         "x-kikan-droit": "correctifs_lecture"
       },
       "put": {
-        "description": "Modification partielle : un champ absent garde sa valeur, null l'efface. La reponse ne rend aucune valeur de la fiche. Jeton assistant : ?dry_run=true seulement, puis confirmation.",
+        "description": "Modification partielle : un champ absent garde sa valeur, null l'efface. La reponse ne rend aucune valeur de la fiche. Jeton assistant : ?dry_run=true seulement, puis confirmation. Passer a non_concerne resout le ticket : droit tickets_ecriture en plus, refuse a un jeton assistant.",
         "operationId": "put_ticket_correctif_v1_v1_tickets__reference__correctif_put",
         "parameters": [
           {
@@ -38940,7 +38940,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou ticket de securite"
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou ticket de securite ; ou droit de changer le statut manquant"
           },
           "404": {
             "content": {
@@ -38960,7 +38960,7 @@
                 }
               }
             },
-            "description": "Ticket ferme ou annule"
+            "description": "Ticket ferme ou annule, ou appareils restant a traiter"
           },
           "422": {
             "content": {

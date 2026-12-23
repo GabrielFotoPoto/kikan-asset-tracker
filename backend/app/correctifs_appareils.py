@@ -90,7 +90,13 @@ def _restantes(session: Session, ticket_id: int) -> list[tuple[TicketCorrectifAp
 def refuser_resolution(session: Session, ticket_id: int, scope: Scope | None) -> None:
     """Le nombre n'est donne qu'a qui peut lire la liste (scope), et seulement pour les appareils qu'il voit."""
     cor = session.exec(select(TicketCorrectif.actif).where(TicketCorrectif.ticket_id == ticket_id)).first()
-    restantes = _restantes(session, ticket_id) if cor else []
+    if cor:
+        refuser_restants(session, ticket_id, scope)
+
+
+def refuser_restants(session: Session, ticket_id: int, scope: Scope | None) -> None:
+    """Meme refus, pour un appelant qui sait le suivi actif sans que ce soit encore ecrit."""
+    restantes = _restantes(session, ticket_id)
     if not restantes:
         return
     visibles = sum(scope is not None and (actif is None or scope.allows(actif.entite_id)) for _, actif in restantes)
