@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.js";
+import { api, errorText, estModificationConcurrente } from "../api.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { GroupeReglages } from "../components/Reglages.jsx";
 import { Loading } from "../components/State.jsx";
@@ -115,7 +115,7 @@ export default function ParametresRevue({ setErr, setMsg }) {
     } catch (e) {
       // 409 : un autre compte a change la valeur entre-temps ; on recharge la valeur a jour.
       setErr(errorText(e));
-      charger();
+      if (!estModificationConcurrente(e)) charger();
     }
   };
 

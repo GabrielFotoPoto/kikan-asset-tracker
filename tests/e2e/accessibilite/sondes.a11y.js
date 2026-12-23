@@ -62,6 +62,7 @@ for (const ecran of ECRANS_AUDITES.filter((e) => !e.sansSession)) {
             .toContain("columnheader");
         }
       }
+      await page.unrouteAll({ behavior: "wait" });  // une simulation peut encore lire le serveur
     } finally {
       await contexte.close();
     }

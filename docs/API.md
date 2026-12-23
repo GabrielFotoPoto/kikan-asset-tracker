@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.60.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:80` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.62.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:80` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -43,6 +43,7 @@ le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Co
 - **Surcharge** : toutes les connexions à la base occupées pendant 30 s (réglable) : `503` avec `Retry-After` (secondes). Réessayer après ce délai ; une écriture par `id_externe` se rejoue sans doublon, une écriture sans `id_externe` (statut, commentaire) se relit avant d'être rejouée.
 - Toute utilisation est tracée dans le journal d'audit (nom du jeton, compteurs), jamais le contenu des messages ni le jeton.
 - **Pas de champ `code` sur `/v1`** (langue de l'instance, issue #539) : les erreurs de `/v1` gardent le corps `{"detail": "texte français"}` du contrat, quelle que soit la langue de l'instance. Hors `/v1` (l'API de l'interface), une erreur dont le message est enregistré porte en plus un champ `code` à côté du `detail` : `{"detail": "texte français", "code": "…"}` (`backend/app/main.py:188-197`). Le `code` est **stable** (minuscules, chiffres et `_`, `backend/app/codes_erreurs.py:34`), **technique** (jamais une valeur saisie ni un identifiant) et absent quand le message n'est pas enregistré (les erreurs de validation `422` n'en portent pas, `backend/app/main.py:186`). Un client se fie à `detail` pour le texte français et à `code` pour le traduire ; il ne doit pas supposer que `code` est présent.
+- **Écritures simultanées** (contrat `1.61.0`, seule exception à la règle précédente) : quand PostgreSQL annule une écriture pour interblocage (`40P01`) ou échec de sérialisation (`40001`), la réponse est `409` `{"detail": "Une autre modification était en cours, réessayez", "code": "modification_concurrente"}`, sur `/v1` comme hors `/v1`, rien n'est écrit et Kikan ne réessaie pas de lui-même : l'appelant renvoie la même requête. Dans un lot (`_batch`), seuls les éléments touchés portent `resultat: "refuse"`, ce `message` et ce `code` ; les autres sont traités normalement. Au clic de confirmation, la demande reste `en_attente` et peut être validée de nouveau. Si une route valide en plusieurs transactions, seule la transaction annulée n'est pas écrite.
 
 ## Authentification
 
@@ -125,9 +126,10 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `PUT /v1/tickets/{reference}/securite` | `tickets_securite_ecriture` | Met à jour le dossier d'investigation sécurité d'un ticket `signale` ou `incident` (informatique, jeton assistant sous confirmation prouvée 0c ; `403` pour un jeton outil) |
 | `GET /v1/tickets/{reference}/correctif` | `correctifs_lecture` | Fiche du correctif d'un ticket en suivi (`404` hors suivi), lecture tracée ; lien et textes masqués (`texte_masque: true`) sur un ticket de sécurité |
 | `PUT /v1/tickets/{reference}/correctif` | `correctifs_ecriture` | Modifie la fiche (partiel, `null` efface, `?dry_run=true` supporté) ; la réponse ne rend aucune valeur de la fiche. Jeton outil en direct, jeton assistant (informatique) sous confirmation prouvée 0c ; `403` sur un ticket de sécurité, `409` s'il est fermé ou annulé |
-| `GET /v1/tickets/{reference}/correctif/appareils` | `correctifs_lecture` | Appareils d'un ticket de correctif, sans le technicien, lecture tracée ; masqués sur un ticket de sécurité |
+| `GET /v1/tickets/{reference}/correctif/appareils` | `correctifs_lecture` | Appareils d'un ticket de correctif (état, cause, action, motif, date de revue), sans le technicien, lecture tracée ; masqués sur un ticket de sécurité |
 | `POST /v1/tickets/{reference}/correctif/appareils` | `correctifs_ecriture` | Ajoute des appareils (`asset_ids`, `identifiants`, `libelle`, `pilote` ; `?dry_run=true`) ; les nombres et les numéros de ligne ne sont rendus qu'avec `correctifs_lecture` |
-| `PUT` et `DELETE /v1/tickets/{reference}/correctif/appareils/{ligne_id}` | `correctifs_ecriture` | Marque pilote, résultat, ou retrait d'une ligne |
+| `PUT /v1/tickets/{reference}/correctif` (« non concerné ») | `correctifs_ecriture` et `tickets_ecriture` | Résout le ticket dans la même écriture ; `403` sans le droit de statut ou avec un jeton assistant, `409` s'il reste des appareils (contrat `1.62.0`) |
+| `PUT` et `DELETE /v1/tickets/{reference}/correctif/appareils/{ligne_id}` | `correctifs_ecriture` | Marque pilote, résultat cas par cas (relance, prise en charge, cause, action, exception, non concerné ; contrat `1.62.0`), ou retrait d'une ligne |
 | `POST /v1/tickets/{reference}/correctif/deploiement` | `correctifs_ecriture` et `correctifs_lecture` | Déploiement général avec échecs et nombre de corrigés attendu (`409` s'il diffère). Les jetons assistant lisent la liste mais ne peuvent rien écrire (`403`) ; contrat `1.59.0` |
 | `GET /v1/correctifs/avis?statut=a_valider` | `correctifs_lecture` | Avis CERT-FR proposés par la veille (ou `statut=ecarte`), lecture seule, sans aucun compte ; titre et résumé sont du texte externe non fiable (contrat `1.52.0`) ; valider un avis reste un geste à l'écran |
 | `POST /v1/correctifs/apercu` | `correctifs_lecture` | Ce qu'un avis CERT-FR importerait (référence ou lien), sans rien écrire ; import désactivé : aucun appel sortant. Jeton outil (contrat `1.55.0`) |
@@ -148,6 +150,8 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/parametres/couts` | `parametrage_lecture` | Liste globale des coûts de remplacement estimés (portée globale) |
 | `PUT /v1/parametres/couts` | `parametrage_ecriture` | Crée ou met à jour un coût de remplacement (informatique, portée globale, assistant sous 0c) |
 | `DELETE /v1/parametres/couts/{cout_id}` | `parametrage_suppression` | Supprime un coût de remplacement (informatique, portée globale, assistant sous 0c) |
+
+**Technicien déclaré** : un jeton qui porte `correctifs_ecriture` peut donner `technicien_id`, y compris celui du technicien qui a pris l'appareil, et noter alors son résultat : c'est voulu, pour qu'un outil écrive au nom de la personne. Le droit est donc à réserver à un outil de confiance. Le journal d'audit nomme toujours le jeton (`api:<nom du jeton>`) comme auteur, quel que soit le technicien déclaré. Sans `technicien_id`, un jeton sans compte reçoit `409` sur un appareil pris.
 
 Ajoutez `?dry_run=1` à une écriture pour une **simulation** : le résultat annonce ce qui serait fait, rien n'est écrit.
 
