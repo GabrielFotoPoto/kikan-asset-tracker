@@ -119,7 +119,7 @@ NORMAL_SUITES=(security_check functional_smoke signature_check cle_scellement_ch
                lectures_v1_check tickets_securite_v1_check audit_revues_v1_check rgpd_v1_check
                exploitation_v1_check connecteurs_v1_check
                exploitation_actions_v1_check depot_verrou_check reprise_documents_check reprise_pieces_jointes_check
-               revues_rgpd_actions_v1_check perf_v1_listes_check revue_lancement_unique_check revue_cloture_concurrence_check anti_flood_check recherche_plafond_check
+               revues_rgpd_actions_v1_check perf_v1_listes_check revue_lancement_unique_check revue_cloture_concurrence_check exports_trace_check anti_flood_check recherche_plafond_check
                comptes_entites_v1_check comptes_jetons_pagination_check v1_nul_check
                suppressions_v1_check comptes_reductions_v1_check
                vm_check vm_import_check jetons_hebergement_check verrous_departs_check verrous_tickets_salaries_check interblocage_409_check perf_accueil_compteurs_check perf_accueil_check)

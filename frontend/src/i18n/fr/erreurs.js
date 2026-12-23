@@ -83,6 +83,8 @@ export default {
   "erreurs.code.droits_insuffisants": "Droits insuffisants",
   "erreurs.code.service_surcharge": "Service momentanément surchargé : réessayez dans quelques secondes",
   "erreurs.code.service_sature": "Service momentanément saturé, réessayez dans un instant.",
+  "erreurs.code.export_non_trace": "Export impossible à tracer : aucun fichier n'a été remis, réessayez dans quelques instants",
+  "erreurs.code.export_pdf_trop_long": "PDF trop long à produire : aucun fichier n'a été remis. Choisissez Excel ou CSV, ou filtrez par entité",
   "erreurs.code.valeur_deja_utilisee": "Cette valeur est déjà utilisée (un autre enregistrement vient de la prendre)",
 
   // Codes d'erreur serveur (lot L17 : tickets, pieces jointes, GLPI, mail, revues, import, integrations, parametrage, chartes, stats, webhooks)
