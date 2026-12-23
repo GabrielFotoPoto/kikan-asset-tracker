@@ -316,5 +316,6 @@ def delete_asset(asset_id: int, session: Session = Depends(get_session), scope: 
         ("Un matériel non restitué se conserve dans l'inventaire (son statut est figé)." if obj.statut == AssetStatus.non_restitue
          else "Un actif déjà remis se conserve : passez-le au statut réformé."),
     )
+    correctifs_appareils.verrouiller_avant_suppression(session, [obj.id])
     supprimer_actif_dans_transaction(session, obj)
     session.commit()

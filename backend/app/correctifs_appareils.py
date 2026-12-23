@@ -24,7 +24,7 @@ from datetime import date
 
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, func, select
+from sqlmodel import Session, and_, func, or_, select
 
 from . import correctifs, tickets as svc
 from .docname import jour_local
@@ -241,10 +241,21 @@ def verrouiller_materiels(session: Session, actifs_ids: list[int]) -> None:
     session.exec(select(Asset.id).where(Asset.id.in_(actifs_ids)).order_by(Asset.id).with_for_update()).all()
 
 
+def verrouiller_tickets(session: Session, actifs_ids: list[int], salaries_ids: list[int] = ()) -> None:
+    """Tickets qui citent ces materiels, par leurs lignes ou par tickets.asset_id, et tickets des salaries : une seule requete par
+    identifiant, apres les materiels."""
+    cites = [Ticket.asset_id.in_(actifs_ids), Ticket.id.in_(
+        select(TicketCorrectifAppareil.ticket_id).where(TicketCorrectifAppareil.asset_id.in_(actifs_ids)))]
+    if salaries_ids:
+        cites.append(and_(Ticket.user_id.in_(salaries_ids), Ticket.anonymise_le.is_(None)))
+    session.exec(select(Ticket.id).where(or_(*cites)).order_by(Ticket.id).with_for_update()).all()
+
+
 def verrouiller_avant_suppression(session: Session, actifs_ids: list[int]) -> None:
-    """Materiels puis lignes qui les citent, chacun par identifiant : un deploiement ecrit ses lignes dans ce sens. Sans cela,
-    la suppression les prend dans l'ordre des materiels et les deux s'attendent (interblocage)."""
+    """Materiels, tickets qui les citent puis lignes, chacun par identifiant. Deploiement et anonymisation tiennent le ticket avant
+    ses lignes : sans cet ordre, la suppression et eux s'attendent (interblocage)."""
     verrouiller_materiels(session, actifs_ids)
+    verrouiller_tickets(session, actifs_ids)
     session.exec(select(TicketCorrectifAppareil.id).where(TicketCorrectifAppareil.asset_id.in_(actifs_ids))
                  .order_by(TicketCorrectifAppareil.id).with_for_update()).all()
 

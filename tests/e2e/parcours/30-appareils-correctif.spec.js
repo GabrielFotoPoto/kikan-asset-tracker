@@ -58,3 +58,52 @@ test("Appareils d'un correctif : ajout collé, pilote en échec, déploiement g�
   await page.getByRole("alertdialog").getByRole("button", { name: "Retirer" }).click();
   await expect(carte.getByText(/Appareils : 4\./)).toBeVisible();
 });
+
+// Retient les envois d'une route pour observer l'ecran pendant qu'ils sont en cours, puis les fait echouer.
+async function retenirEnvois(page, motif) {
+  const envois = [];
+  await page.route(motif, (route) => (route.request().method() === "GET" ? route.continue() : envois.push(route)));
+  const echouer = () => Promise.all(envois.splice(0).map((route) => route.fulfill({
+    status: 500, contentType: "application/json", body: JSON.stringify({ detail: "Panne DEMO" }),
+  })));
+  return { envois, echouer };
+}
+
+test("Appareils d'un correctif : un seul envoi par double clic, bouton rendu après une erreur, date bornée", async ({ page }) => {
+  const ticket = await apiPost(page.request, "/tickets", {
+    nature_code: "correctif_securite", titre: `Correctif envois ${PASSAGE}`, description: "Donnée fictive de test.",
+  });
+  await apiPost(page.request, `/tickets/${ticket.id}/correctif/appareils`, { libelle: "Serveur DEMO" });
+  await page.goto(`/tickets/${ticket.id}`);
+  const carte = page.getByRole("region", { name: "Appareils concernés" });
+  const { envois, echouer } = await retenirEnvois(page, `**/tickets/${ticket.id}/correctif/**`);
+  const unSeulEnvoi = async (bouton, declencher) => {
+    await declencher();
+    await expect(bouton).toBeDisabled();
+    await page.waitForTimeout(300); // laisse le temps a une seconde requete de partir
+    expect(envois).toHaveLength(1);
+    await echouer();
+    await expect(bouton).toBeEnabled();
+  };
+
+  await carte.getByText("Ajouter des appareils").click();
+  await carte.getByLabel("Ligne libre (serveur, application absente du parc)").fill("Application DEMO");
+  const ajouter = carte.getByRole("button", { name: "Ajouter", exact: true });
+  await unSeulEnvoi(ajouter, () => ajouter.dblclick());
+
+  const corrige = carte.getByRole("button", { name: "Corrigé : Serveur DEMO" });
+  await unSeulEnvoi(corrige, () => corrige.dblclick());
+
+  await carte.getByRole("button", { name: "Déploiement général terminé" }).click();
+  // Ticket ouvert aujourd'hui : les deux bornes sont le jour de Paris.
+  const jour = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date());
+  const champDate = carte.getByLabel("Date du déploiement");
+  await expect(champDate).toHaveAttribute("min", jour);
+  await expect(champDate).toHaveAttribute("max", jour);
+  await carte.getByLabel("Outil utilisé").fill("Outil DEMO");
+  const valider = carte.getByRole("button", { name: "Valider le déploiement" });
+  await unSeulEnvoi(valider, async () => {
+    await valider.click();
+    await page.getByRole("dialog").getByRole("button", { name: "Valider le déploiement" }).dblclick();
+  });
+});

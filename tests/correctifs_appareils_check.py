@@ -26,18 +26,17 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 sys.path.insert(0, "/app")
 
 from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, func, select  # noqa: E402
 
-from app import import_undo, suppressions_api, tickets as svc  # noqa: E402
+from app import import_undo, tickets as svc  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AuditLog,  # noqa: E402
-                        Entite, ImportLot, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketSecurityDetail, User)
-from app.scope import GLOBAL  # noqa: E402
+                        Confirmation, Entite, ImportLot, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketSecurityDetail, User)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -117,7 +116,7 @@ def etats(ticket_id):
 def cleanup():
     with Session(engine) as s:
         toks = [t.id for t in s.exec(select(ApiToken).where(ApiToken.nom.like("ZZCA%"))).all()]
-        for modele in (ApiDelegation, ApiTokenScope):
+        for modele in (Confirmation, ApiDelegation, ApiTokenScope):
             for x in s.exec(select(modele).where(modele.token_id.in_(toks))).all():
                 s.delete(x)
         s.flush()
@@ -176,25 +175,6 @@ def attendre_blocages(nombre):
     return False
 
 
-def supprimer_en_lot_ecran(ids, adm):
-    return call("POST", "/assets/suppression-lot", {"ids": ids, "simulation": False}, cookie=adm)[0]
-
-
-def supprimer_en_lot_v1(ids, adm):
-    with Session(engine) as s:
-        etat = suppressions_api._analyser_lot_suppression_materiel(s, ids, GLOBAL, verrou=False)[2]
-        suppressions_api._executer_lot_suppression_materiel(s, {"ids": ids}, GLOBAL, etat)
-        s.commit()
-    return 200
-
-
-def anonymiser(ticket_id):
-    with Session(engine) as s:
-        svc.anonymiser_ticket(s, s.get(Ticket, ticket_id))
-        s.commit()
-    return 200
-
-
 def lancer_en_retenant(requete, parametres, *appels):
     """Une transaction tient un verrou pendant que les appels demarrent dans l'ordre et s'arretent, puis le rend."""
     sorties, bloques = [None] * len(appels), []
@@ -218,13 +198,78 @@ def lancer_en_retenant(requete, parametres, *appels):
     return bloques, sorties
 
 
-def annuler_un_import(ids, adm):
+# Chaque preparation rend l'appel qui supprime : seul cet appel est joue en concurrence.
+def lot_a_l_ecran(ids, adm, jeton_v1):
+    return lambda: call("POST", "/assets/suppression-lot", {"ids": ids, "simulation": False}, cookie=adm)[0]
+
+
+def lot_v1(ids, adm, jeton_v1):
+    bearer, delegation = jeton_v1
+    s, b = call("POST", "/v1/materiel/suppression-lot?dry_run=true", {"ids": ids}, bearer=bearer, delegation=delegation)
+    assert s == 200 and b.get("confirmation"), (s, b)
+    url = "/confirmations/" + b["confirmation"]["id"]
+    s, carte = call("GET", url, cookie=adm)
+    assert s == 200, (s, carte)
+    return lambda: call("POST", url + "/valider", {"empreinte": carte["empreinte"]}, cookie=adm)[0]
+
+
+def annulation_d_import(ids, adm, jeton_v1):
     with Session(engine) as s:
         lot = ImportLot(cree_par="zzca", kind="materiel", elements={"ids": {"actif": ids}})
         s.add(lot)
         s.commit()
-        import_undo.annuler(s, lot, "zzca")
-    return 200
+        url = f"/import/lots/{lot.id}/annuler"
+    return lambda: call("POST", url, cookie=adm)[0]
+
+
+def un_seul_a_l_ecran(ids, adm, jeton_v1):
+    return lambda: call("DELETE", f"/assets/{ids[0]}", cookie=adm)[0]
+
+
+def un_seul_v1(ids, adm, jeton_v1):
+    bearer, delegation = jeton_v1
+    s, b = call("DELETE", f"/v1/materiel/{ids[0]}?dry_run=true", bearer=bearer, delegation=delegation)
+    assert s == 200 and b.get("confirmation"), (s, b)
+    url = "/confirmations/" + b["confirmation"]["id"]
+    carte = call("GET", url, cookie=adm)[1]
+    return lambda: call("POST", url + "/valider", {"empreinte": carte["empreinte"]}, cookie=adm)[0]
+
+
+def recreer_la_cle_materiel_des_tickets():
+    """Apres une restauration, PostgreSQL peut vider les lignes avant tickets.asset_id : on reproduit cet ordre."""
+    trouver = text("SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
+                   "WHERE confrelid = 'assets'::regclass AND conrelid = 'tickets'::regclass")
+    with engine.begin() as c:
+        nom, definition = c.execute(trouver).one()
+        c.execute(text(f"ALTER TABLE tickets DROP CONSTRAINT {nom}"))
+        c.execute(text(f"ALTER TABLE tickets ADD CONSTRAINT {nom} {definition}"))
+
+
+SUPPRESSIONS = (("lot a l'ecran", lot_a_l_ecran), ("lot /v1", lot_v1), ("annulation d'un import", annulation_d_import))
+
+
+def anonymiser(*ticket_ids):
+    """Comme la purge RGPD des tickets clos : tous les tickets dans la meme transaction."""
+    with Session(engine) as s:
+        for tid in ticket_ids:
+            t = s.get(Ticket, tid)
+            t.statut, t.ferme_le = "ferme", datetime(2000, 1, 1)
+            s.add(t)
+        s.commit()
+
+    def appel():
+        with Session(engine) as s:
+            return 200 if svc.purger_tickets_clos(s, "zzca", ids=list(ticket_ids)) == len(ticket_ids) else 0
+
+    return appel
+
+
+def creer_paire(nom, entite_id):
+    with Session(engine) as s:
+        paire = [Asset(identifiant_interne=f"ZZCA-{nom}-{n}", type="ZZCA poste", entite_id=entite_id) for n in (1, 2)]
+        s.add_all(paire)
+        s.commit()
+        return [a.id for a in paire]
 
 
 def main():
@@ -380,29 +425,73 @@ def main():
     sorties = en_parallele(*[lambda: call("POST", f"/tickets/{id3}/correctif/deploiement", depl3, cookie=adm)] * 2)
     show("deux validations du meme nombre : une passe, l'autre 409", sorted(s for s, _ in sorties) == [200, 409], sorties)
 
+    s_, t_ = jeton(adm, "ZZCA_SUP", ["materiel_suppression"], assistant=True)
+    sd, d = call("POST", "/delegations", {"token_id": s_}, cookie=adm)
+    assert sd == 201, (sd, d)
+    jeton_v1 = (t_, d["delegation"])
+
     # Lignes creees dans l'ordre inverse des materiels : la suppression et l'autre traitement les prenaient en sens contraire.
-    for i, (nom, supprimer) in enumerate((("lot a l'ecran", supprimer_en_lot_ecran), ("lot /v1", supprimer_en_lot_v1),
-                                          ("annulation d'un import", annuler_un_import))):
+    # "cite" : le materiel est aussi celui du ticket (tickets.asset_id), que la suppression vide.
+    for i, (nom, preparer) in enumerate(SUPPRESSIONS):
         for autre in ("deploiement", "anonymisation"):
-            with Session(engine) as s:
-                paire = [Asset(identifiant_interne=f"ZZCA-X{i}{autre[0]}-{n}", entite_id=ents["A"]) for n in (1, 2)]
-                s.add_all(paire)
-                s.commit()
-                paire = [a.id for a in paire]
-            id4, _ = ouvrir(f"croise {i} {autre}")
-            url4 = f"/tickets/{id4}/correctif"
-            for asset_id in reversed(paire):
-                call("POST", url4 + "/appareils", {"asset_ids": [asset_id]}, cookie=adm)
-            depl4 = {"date_deploiement": str(date.today()), "outil": "ZZCA", "corriges_attendus": 2}
-            second = ((lambda: call("POST", url4 + "/deploiement", depl4, cookie=adm)[0]) if autre == "deploiement"
-                      else (lambda: anonymiser(id4)))
-            bloques, sorties = lancer_en_retenant(
-                "SELECT id FROM ticket_correctif_appareils WHERE id = :i FOR UPDATE", {"i": lignes(id4)[1]["id"]},
-                lambda: supprimer(paire, adm), second)
-            finales = [(x["asset_id"], x["etat"]) for x in lignes(id4)]
-            attendu = [(None, "corrige")] * 2 if autre == "deploiement" else []
-            show(f"suppression ({nom}) pendant : {autre} : ni interblocage ni 500, rien a moitie",
-                 bloques == [True, True] and sorties == [200, 200] and finales == attendu, (bloques, sorties, finales))
+            for cite in (False, True):
+                paire = creer_paire(f"X{i}{autre[0]}{int(cite)}", ents["A"])
+                id4, _ = ouvrir(f"croise {i} {autre} {cite}")
+                url4 = f"/tickets/{id4}/correctif"
+                for asset_id in reversed(paire):
+                    call("POST", url4 + "/appareils", {"asset_ids": [asset_id]}, cookie=adm)
+                if cite:
+                    with Session(engine) as s:
+                        t = s.get(Ticket, id4)
+                        t.asset_id = paire[0]
+                        s.add(t)
+                        s.commit()
+                depl4 = {"date_deploiement": str(date.today()), "outil": "ZZCA", "corriges_attendus": 2}
+                supprimer = preparer(paire, adm, jeton_v1)
+                second = ((lambda: call("POST", url4 + "/deploiement", depl4, cookie=adm)[0]) if autre == "deploiement"
+                          else anonymiser(id4))
+                bloques, sorties = lancer_en_retenant(
+                    "SELECT id FROM ticket_correctif_appareils WHERE id = :i FOR UPDATE", {"i": lignes(id4)[1]["id"]},
+                    supprimer, second)
+                finales = [(x["asset_id"], x["etat"]) for x in lignes(id4)]
+                attendu = [(None, "corrige")] * 2 if autre == "deploiement" else []
+                show(f"suppression ({nom}{', materiel du ticket' if cite else ''}) pendant : {autre} : ni interblocage ni 500",
+                     bloques == [True, True] and sorties == [200, 200] and finales == attendu, (bloques, sorties, finales))
+
+        # Deux tickets anonymises ensemble ; la ligne du second ticket est la plus ancienne.
+        paire = creer_paire(f"D{i}", ents["A"])
+        premier, second = ouvrir(f"deux {i} a")[0], ouvrir(f"deux {i} b")[0]
+        for tid2, asset_id in ((second, paire[0]), (premier, paire[1])):
+            call("POST", f"/tickets/{tid2}/correctif/appareils", {"asset_ids": [asset_id]}, cookie=adm)
+        sc, note = call("POST", f"/tickets/{second}/commentaires", {"contenu": "ZZCA note"}, cookie=adm)
+        assert sc in (200, 201), (sc, note)
+        supprimer = preparer(paire, adm, jeton_v1)
+        bloques, sorties = lancer_en_retenant(
+            "SELECT id FROM ticket_comments WHERE ticket_id = :i FOR UPDATE", {"i": second},
+            anonymiser(premier, second), supprimer)
+        show(f"suppression ({nom}) pendant l'anonymisation de deux tickets : ni interblocage ni 500",
+             bloques == [True, True] and sorties == [200, 200] and lignes(premier) + lignes(second) == [], (bloques, sorties))
+
+    recreer_la_cle_materiel_des_tickets()
+    for i, (nom, preparer) in enumerate((("un seul a l'ecran", un_seul_a_l_ecran), ("un seul /v1", un_seul_v1))):
+        paire = creer_paire(f"S{i}", ents["A"])
+        id6, _ = ouvrir(f"seul {i}")
+        url6 = f"/tickets/{id6}/correctif"
+        call("POST", url6 + "/appareils", {"libelle": "ZZCA srv"}, cookie=adm)
+        call("POST", url6 + "/appareils", {"asset_ids": [paire[0]]}, cookie=adm)
+        with Session(engine) as s:
+            t = s.get(Ticket, id6)
+            t.asset_id = paire[0]
+            s.add(t)
+            s.commit()
+        depl6 = {"date_deploiement": str(date.today()), "outil": "ZZCA", "corriges_attendus": 2}
+        supprimer = preparer(paire, adm, jeton_v1)
+        bloques, sorties = lancer_en_retenant(
+            "SELECT id FROM ticket_correctif_appareils WHERE id = :i FOR UPDATE", {"i": lignes(id6)[0]["id"]},
+            lambda: call("POST", url6 + "/deploiement", depl6, cookie=adm)[0], supprimer)
+        show(f"suppression ({nom}) pendant un deploiement, apres restauration : ni interblocage ni 500",
+             bloques == [True, True] and sorties[0] == 200 and sorties[1] in (200, 204) and etats(id6) == ["corrige"] * 2,
+             (bloques, sorties))
 
     # Annulation d'un import pendant un ajout : salarie importe avec un ticket, dont le materiel importe est ajoute au meme moment.
     s_, u5 = call("POST", "/users", {"matricule": "ZZ-TEST-CAI", "nom": "ZZCANOMI", "prenom": "Test",

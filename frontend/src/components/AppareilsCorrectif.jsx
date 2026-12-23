@@ -17,8 +17,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useCallback, useEffect, useState } from "react";
-import { lignesColees, materielsFiltres, nomAppareil, nombreCorriges } from "../appareils.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { jourParis, lignesColees, materielsFiltres, nomAppareil, nombreCorriges } from "../appareils.js";
 import { api, errorText } from "../api.js";
 import { formaterDate } from "../format.js";
 import { t, tn } from "../i18n.js";
@@ -32,7 +32,6 @@ import Tableau from "./charte/Tableau.jsx";
 const TONS = { a_faire: "neutre", en_echec: "danger", regression: "danger", corrige: "ok", a_la_main: "ok" };
 const CRITERES = ["type", "marque", "modele"];
 const SANS_FILTRE = { type: "", marque: "", modele: "" };
-const aujourdhui = () => new Date().toLocaleDateString("en-CA"); // AAAA-MM-JJ, heure locale
 
 function Case({ libelle, coche, onChange }) {
   return (
@@ -43,7 +42,7 @@ function Case({ libelle, coche, onChange }) {
   );
 }
 
-function Ajout({ appareils, onAjouter }) {
+function Ajout({ appareils, envoi, onAjouter }) {
   const [materiels, setMateriels] = useState(null);
   const [filtre, setFiltre] = useState(SANS_FILTRE);
   const [identifiants, setIdentifiants] = useState("");
@@ -77,7 +76,7 @@ function Ajout({ appareils, onAjouter }) {
               {valeurs(champ).map((v) => <option key={v} value={v}>{v}</option>)}
             </Champ>
           ))}
-          <Bouton disabled={!choisis.length} onClick={() => onAjouter({ asset_ids: choisis.map((m) => m.id), pilote })}>
+          <Bouton disabled={envoi || !choisis.length} onClick={() => onAjouter({ asset_ids: choisis.map((m) => m.id), pilote })}>
             {tn("tickets.appareils.ajouter_materiels", choisis.length)}
           </Bouton>
         </div>
@@ -88,7 +87,7 @@ function Ajout({ appareils, onAjouter }) {
                  value={libelle} onChange={(e) => setLibelle(e.target.value)} />
           <Case libelle={t("tickets.appareils.au_pilote")} coche={pilote} onChange={setPilote} />
           <div className="k-rangee fin">
-            <Bouton type="submit" disabled={!identifiants.trim() && !libelle.trim()}>{t("tickets.appareils.ajouter")}</Bouton>
+            <Bouton type="submit" disabled={envoi || (!identifiants.trim() && !libelle.trim())}>{t("tickets.appareils.ajouter")}</Bouton>
           </div>
         </form>
       </div>
@@ -96,10 +95,10 @@ function Ajout({ appareils, onAjouter }) {
   );
 }
 
-function Deploiement({ appareils, coches, outilPrecedent, onValider, onAbandonner }) {
+function Deploiement({ appareils, coches, outilPrecedent, ouvertLe, envoi, onValider, onAbandonner }) {
   const confirmer = useConfirm();
   const [outil, setOutil] = useState(outilPrecedent || "");
-  const [date, setDate] = useState(aujourdhui);
+  const [date, setDate] = useState(() => jourParis());
   const [colles, setColles] = useState("");
   const { ids, inconnus } = lignesColees(appareils, colles);
   const echecs = new Set([...coches, ...ids]);
@@ -122,7 +121,7 @@ function Deploiement({ appareils, coches, outilPrecedent, onValider, onAbandonne
       <p>{t("tickets.appareils.deploiement_aide")}</p>
       <div className="k-rangee">
         <Champ libelle={t("tickets.appareils.outil")} required maxLength={100} value={outil} onChange={(e) => setOutil(e.target.value)} />
-        <Champ libelle={t("tickets.appareils.date")} type="date" required max={aujourdhui()} value={date}
+        <Champ libelle={t("tickets.appareils.date")} type="date" required min={jourParis(ouvertLe)} max={jourParis()} value={date}
                onChange={(e) => setDate(e.target.value)} />
       </div>
       <Champ element="textarea" rows={3} libelle={t("tickets.appareils.echecs_colles")} spellCheck={false} value={colles}
@@ -130,15 +129,15 @@ function Deploiement({ appareils, coches, outilPrecedent, onValider, onAbandonne
              erreur={inconnus.length ? t("tickets.appareils.inconnus", { liste: inconnus.slice(0, 20).join(", ") }) : null} />
       <p role="status">{t("tickets.appareils.deploiement_compte", { echecs: echecs.size, corriges })}</p>
       <div className="k-rangee fin">
-        <Bouton onClick={onAbandonner}>{t("tickets.appareils.abandonner")}</Bouton>
-        <Bouton variante="principal" type="submit" disabled={inconnus.length > 0}>{t("tickets.appareils.deploiement_valider")}</Bouton>
+        <Bouton disabled={envoi} onClick={onAbandonner}>{t("tickets.appareils.abandonner")}</Bouton>
+        <Bouton variante="principal" type="submit" disabled={envoi || inconnus.length > 0}>{t("tickets.appareils.deploiement_valider")}</Bouton>
       </div>
     </form>
   );
 }
 
 // Liste des appareils d'un ticket de correctif (informatique) : pilote, resultats, deploiement general.
-export default function AppareilsCorrectif({ ticketId, clos }) {
+export default function AppareilsCorrectif({ ticketId, ouvertLe, clos }) {
   const base = `/tickets/${ticketId}/correctif`;
   const confirmer = useConfirm();
   const [liste, setListe] = useState(null);
@@ -147,12 +146,18 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
   const [deploiement, setDeploiement] = useState(false);
   const [coches, setCoches] = useState(() => new Set());
 
+  const [envoi, setEnvoi] = useState(false);
+  const enCours = useRef(false); // bloque un second clic arrive avant que les boutons soient rendus inactifs
+
   const charger = useCallback(async () => {
     try { setListe(await api.get(`${base}/appareils`)); } catch (ex) { setErreur(errorText(ex)); }
   }, [base]);
   useEffect(() => { charger(); }, [charger]);
 
   const agir = async (appel, texte) => {
+    if (enCours.current) return false;
+    enCours.current = true;
+    setEnvoi(true);
     setErreur(null); setMessage(null);
     try {
       const reponse = await appel();
@@ -163,6 +168,9 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
       setErreur(errorText(ex));
       await charger(); // la liste a pu changer (409) : on montre l'etat du serveur
       return false;
+    } finally {
+      enCours.current = false;
+      setEnvoi(false);
     }
   };
 
@@ -186,7 +194,7 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
   const nom = (a) => nomAppareil(a) || t("tickets.appareils.supprime");
   const appareils = liste?.appareils || [];
   const action = (a, cle, onClick, variante = "secondaire") => (
-    <Bouton petit variante={variante} onClick={onClick} aria-label={t(`tickets.appareils.${cle}_nom`, { nom: nom(a) })}>
+    <Bouton petit variante={variante} disabled={envoi} onClick={onClick} aria-label={t(`tickets.appareils.${cle}_nom`, { nom: nom(a) })}>
       {t(`tickets.appareils.${cle}`)}
     </Bouton>
   );
@@ -236,10 +244,11 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
             </div>
           )}
           {!clos && deploiement && (
-            <Deploiement appareils={appareils} coches={coches} outilPrecedent={liste.outil} onValider={deployer}
+            <Deploiement appareils={appareils} coches={coches} outilPrecedent={liste.outil} ouvertLe={ouvertLe} envoi={envoi}
+                         onValider={deployer}
                          onAbandonner={fermerDeploiement} />
           )}
-          {!clos && !deploiement && <Ajout appareils={appareils} onAjouter={ajouter} />}
+          {!clos && !deploiement && <Ajout appareils={appareils} envoi={envoi} onAjouter={ajouter} />}
         </>
       )}
     </section>

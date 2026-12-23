@@ -307,6 +307,7 @@ def _executer_materiel(session: Session, contenu: dict, scope, etat_attendu: str
     etat = _etat_materiel(obj, nb_aff)
     if etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
+    correctifs_appareils.verrouiller_avant_suppression(session, [asset_id])
     assets_ui.supprimer_actif_dans_transaction(session, obj)
     return {
         "resultat": SUPPRIME,

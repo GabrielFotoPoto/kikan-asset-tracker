@@ -207,7 +207,7 @@ def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = Tr
     ordre_verrous.verrouiller_salaries_et_comptes(session, salaries_ids)
     actifs_ids = [int(i) for i in _ids(lot, "actif")]
     correctifs_appareils.verrouiller_materiels(session, actifs_ids)
-    ordre_verrous.verrouiller_tickets_salaries(session, salaries_ids)
+    correctifs_appareils.verrouiller_tickets(session, actifs_ids, salaries_ids)
     for aid, prev in statuts.items():  # les actifs remis par un import d'affectations reprennent leur statut d'avant
         asset = session.get(Asset, int(aid))
         if asset is not None and asset.statut == AssetStatus.affecte:
