@@ -207,15 +207,18 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
   pratique. Les journaux Docker ne sont pas purgés par Kikan.
 - **Journaux des conteneurs et chaîne de requête** : le journal d'accès de l'API et celui de Nginx gardent la méthode, le chemin et le
   statut, jamais la chaîne de requête. Le journal d'**erreurs** de Nginx recopie la requête entière et son format ne se règle pas : il
-  est coupé pour le retour de connexion Microsoft 365 (`/api/auth/sso/callback`), le journal d'audit (`/api/audit`) et la liste des
-  salariés de `/v1` (`/api/v1/users`), où une panne se lit au statut du journal d'accès (`502`, `504`). Limite : pour les autres
-  routes, il reste actif et peut contenir la chaîne de requête quand l'API ne répond pas. L'API refuse les WebSocket (`--ws none`),
-  que Kikan n'utilise pas : aucune adresse complète n'est journalisée par ce chemin.
+  est coupé pour le retour de connexion Microsoft 365 (`/api/auth/sso/callback`), le journal d'audit (`/api/audit`) et les listes
+  `/v1` des salariés, besoins et remises (`/api/v1/users`, `/api/v1/besoins`, `/api/v1/remises`), où une panne se lit
+  au statut du journal d'accès (`502`, `504`). Limite : pour les autres routes, il reste actif et peut contenir la chaîne de requête
+  quand l'API ne répond pas. L'API refuse les WebSocket (`--ws none`), que Kikan n'utilise pas : aucune adresse complète n'est
+  journalisée par ce chemin.
   Testé sur la pile réelle, API arrêtée comprise (`tests/proxy_confiance_check.sh`).
 - **Erreurs SQL sans les valeurs** : une erreur de base de données écrite dans les journaux de l'API garde la requête, jamais les valeurs
-  de ses paramètres (`hide_parameters` sur tous les moteurs, Alembic compris ; `backend/tests/test_traces_sql.py`). Limite : le
-  message de PostgreSQL lui-même peut citer une valeur refusée, et le journal du conteneur `db` garde les requêtes en erreur avec
-  leurs valeurs : réserver l'accès aux journaux Docker aux administrateurs et borner leur conservation (voir ci-dessus).
+  de ses paramètres (`hide_parameters` sur tous les moteurs, Alembic compris ; `backend/tests/test_traces_sql.py`). Le message de
+  PostgreSQL, qui peut citer une valeur refusée, y est remplacé par le SQLSTATE et le nom de la contrainte (ou de la colonne pour un
+  `NOT NULL`). Testé avec de vraies erreurs (`tests/journaux_sql_check.py`). Limites : une erreur de conversion levée par Python avant
+  l'envoi à la base garde son message ; le journal du conteneur `db` garde les requêtes en erreur avec leurs valeurs : réserver
+  l'accès aux journaux Docker aux administrateurs et borner leur conservation (voir ci-dessus).
 - **Recherche hors de l'adresse** : un terme de recherche nominatif (nom, prénom, matricule) ne passe jamais dans l'adresse d'une
   route interne, où il finirait dans les journaux d'accès (Nginx, uvicorn) et l'historique du navigateur. Recherche dans une revue
   d'accès : `POST /revues/{id}/lignes/recherche`, terme dans le corps (une lecture : mêmes droits qu'un `GET`, pas de ligne
@@ -224,8 +227,8 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
   `GET /tickets?q=` est refusé (`400`). Testé avec un serveur uvicorn réel (`tests/revue_check.py`, `tests/tickets_recherche_check.py`)
   et dans le navigateur (`02-postes-salaries.spec.js`, `15-support.spec.js`).
   La palette (Ctrl K) suit la même règle : `POST /palette`. Reste connu, avec une chaîne de requête absente des journaux d'accès :
-  `GET /v1/users?recherche=` (contrat `/v1`) et `GET /audit?actor=` (filtre du journal d'audit), absents aussi du journal d'erreurs de
-  Nginx ; `GET /v1/besoins?salarie_id_externe=` et `GET /v1/remises?salarie_id_externe=`, qui peuvent y figurer si l'API ne répond pas.
+  `GET /v1/users?recherche=`, `GET /v1/besoins?salarie_id_externe=` et `GET /v1/remises?salarie_id_externe=` (contrat `/v1`), et
+  `GET /audit?actor=` (filtre du journal d'audit), absents aussi du journal d'erreurs de Nginx.
 - **Assistant : refus d'unicité** : un assistant (comme tout jeton) apprend qu'un matricule, un e-mail ou un numéro de série existe
   ailleurs quand Kikan refuse un doublon (texte neutre ci-dessus), simulation comprise ; c'est la contrepartie de l'unicité sur
   toute la base. Exception : l'e-mail ou le matricule d'une fiche rattachée à un compte Kikan est refusé avant tout contrôle
