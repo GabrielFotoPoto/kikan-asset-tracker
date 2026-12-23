@@ -13,6 +13,9 @@
 import { expect, test } from "@playwright/test";
 import { simulerVeille, simulerVeilleEnEchec } from "../accessibilite/simulations.js";
 
+// Les compteurs simules relaient le serveur : un test fini pendant cette lecture ferme le contexte sous l'interception.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "wait" }));
+
 test("Accueil : cartes de la veille, puis la vue des avis et ses actions au clavier", async ({ page }) => {
   await simulerVeille(page);
   await page.goto("/");
@@ -108,8 +111,6 @@ test("Ticket déjà fermé pour la référence : le message le dit, sans annonce
   await avis.first().getByRole("button", { name: /Créer le ticket/ }).click();
   await expect(page.getByText("porté par le ticket TKT-2026-0001, déjà fermé : aucun nouveau ticket n'est créé.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Ouvrir le ticket" })).toHaveAttribute("href", "/tickets/1");
-  // Les compteurs se rechargent apres l'action : la route simulee peut etre encore en cours.
-  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("Produits suivis : le nombre d'avis ignorés à la dernière lecture, à 360 px sans débordement", async ({ page }) => {

@@ -201,15 +201,6 @@ def _memoire_mo(gigaoctets: str) -> str:
     return str(round(float(valeur) * 1024)) if _DECIMAL.match(valeur) else ""
 
 
-# Meme regle que ConvertTo-TexteSur (scripts/export_hyperv.ps1).
-_PROTEGE = re.compile(r"'(?='*([\s\ufeff]*[=+\-@]|[\t\r\n]))")
-
-
-def _sans_protection(valeur: str) -> str:
-    """Retire l'apostrophe que le script d'export ajoute devant un texte qu'un tableur prendrait pour une formule."""
-    return valeur[1:] if _PROTEGE.match(valeur) else valeur
-
-
 def _modele_csv(raw: bytes) -> _Tableau:
     try:
         lignes, entetes, _ = read_csv(raw)
@@ -223,7 +214,6 @@ def _modele_csv(raw: bytes) -> _Tableau:
     if "nom" not in tableau.colonnes:
         raise HTTPException(422, SANS_COLONNE_CSV)
     for ligne in tableau.lignes:
-        ligne.update({champ: _sans_protection(valeur) for champ, valeur in ligne.items()})
         ligne["etat"] = ETATS_CSV.get(replier(ligne.get("etat", "")), "inconnu")
         ligne["genre"] = "conteneur" if replier(ligne.get("genre", "")) == "conteneur" else "vm"
         ligne["ram_mo"] = _memoire_mo(ligne.get("ram_mo", ""))
