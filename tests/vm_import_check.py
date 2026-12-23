@@ -317,7 +317,8 @@ show("A-11 meme identifiant deux fois : les deux refusees avec leur numero, lign
 
 # --- A-13 : refus sans ecriture ---
 avant, sources_avant = machines(SRC), nb_sources()
-CAS = (("pas un classeur", b"VM;Powerstate\n", 400),
+CAS = (("ni classeur ni CSV", b"\x00\x01binaire", 400),
+       ("CSV sans colonne nom", b"VM;Powerstate\n", 422),
        ("classeur illisible", b"PK\x03\x04" + b"x" * 100, 400),
        ("sans colonne VM", classeur([vm(1)], entetes=["Name"] + ENTETES[1:]), 422),
        ("plusieurs vCenter", classeur([vm(1), vm(2, **AUTRE_VC)]), 400),
@@ -384,6 +385,20 @@ s, b = v1(V1[0], b"0" * (2 * 1024 * 1024 + 1), COMPLET)
 show("/v1 plus de 2 Mo : 413", s == 413, f"HTTP {s}")
 s, b = v1(V1[0], TROIS, COMPLET, inconnu=1)
 show("/v1 champ inconnu : 422", s == 422, f"HTTP {s}")
+
+# --- A3 : CSV au modele Kikan, meme tri que l'export VMware ---
+CSV = ("nom;identifiant;type;etat;vcpu;ram_go;Adresse IP\r\n"
+       f"ZZVMI-CSV-01;zzvmi-csv-1;conteneur;marche;2;1,5;{INTERDIT}\r\n").encode("utf-8-sig")
+s, vu = apercu(CSV, source_nom="ZZVMI-CSV", complet="false")
+show("CSV : apercu a l'ecran, colonnes absentes signalees, rien d'ecrit", s == 200 and vu["compte"]["nouvelles"] == 1
+     and vu["colonnes_absentes"] == ["systeme", "hote", "grappe", "gabarit"] and INTERDIT not in json.dumps(vu), f"HTTP {s} {vu}")
+s, vu = v1(V1[0], CSV, COMPLET, source_nom="ZZVMI-CSV", complet=False)
+s, fait = v1(V1[1], CSV, COMPLET, source_nom="ZZVMI-CSV", complet=False, attendu=vu["empreinte"] if s == 200 else "")
+ecrite = machines(fait["source"]["id"]).get("zzvmi-csv-1") if s == 200 else None
+show("CSV : import par /v1, conteneur et memoire en Go", ecrite is not None and (ecrite["genre"], ecrite["ram_mo"]) == ("conteneur", 1536),
+     f"HTTP {s} {fait}")
+s, b = apercu(b"Machine;vcpu\r\nZZVMI-CSV-02;1\r\n")
+show("CSV sans colonne nom : 422 qui la nomme", s == 422 and "nom" in b["detail"], f"HTTP {s} {b}")
 
 # --- A-16 : conservation (ecran RGPD) et purge ---
 def regler(mois_vm, token=ADM):

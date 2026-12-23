@@ -77,7 +77,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.56.0"
+API_V1_VERSION = "1.58.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -5862,7 +5862,7 @@ def get_reglages_vm_v1(auth: ApiAuth = Depends(api_auth), session: Session = Dep
 class ImportVmIn(vm_import.Demande):
     model_config = ConfigDict(extra="forbid")
     fichier: str = Field(min_length=1, max_length=2_900_000,
-                         description="Export VMware (.xlsx, onglet vInfo) en base64, 2 Mo au plus")
+                         description="Export VMware (.xlsx, onglet vInfo) ou CSV au modele Kikan, en base64, 2 Mo au plus")
 
 
 def _fichier_vm(data: ImportVmIn) -> bytes:
@@ -5888,7 +5888,7 @@ def _sans_materiel(resultat: dict) -> dict:
 
 
 @router.post("/vm/import/apercu", response_model=vm_import.ImportVmOut,
-             summary="Apercu de l'import d'un export VMware (rien n'est ecrit)", description=_DESCRIPTION_IMPORT_VM,
+             summary="Apercu de l'import d'un fichier de machines virtuelles (rien n'est ecrit)", description=_DESCRIPTION_IMPORT_VM,
              responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droit("vm_ecriture"))
 def apercu_import_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
                         session: Session = Depends(get_session)):
@@ -5900,7 +5900,7 @@ def apercu_import_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depe
     return _sans_materiel(resultat)
 
 
-@router.post("/vm/import", response_model=vm_import.ImportVmOut, summary="Importer un export VMware apres apercu",
+@router.post("/vm/import", response_model=vm_import.ImportVmOut, summary="Importer un fichier de machines virtuelles apres apercu",
              description=_DESCRIPTION_IMPORT_VM + " `attendu` = empreinte rendue par l'apercu ; aucune suppression.",
              responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droit("vm_ecriture"))
 def importer_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),

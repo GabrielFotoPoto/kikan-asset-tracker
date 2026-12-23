@@ -24,7 +24,6 @@ from alembic import op
 import sqlalchemy as sa
 
 
-# NUMERO PROVISOIRE : a confirmer a la fusion (suit 0051, etape 3).
 revision: str = "0052"
 down_revision: Union[str, None] = "0051"
 branch_labels: Union[str, Sequence[str], None] = None

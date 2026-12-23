@@ -62,14 +62,17 @@ de plusieurs materiels prend ensuite toutes leurs lignes par identifiant, comme 
 (correctifs_appareils.verrouiller_avant_suppression). L'annulation d'un import prend ses materiels avant les tickets de ses
 salaries, pour ne pas croiser un ajout.
 
-La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Les etapes de lecture sans verrou (appartenance,
-perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
+La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
+sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs
+comptes et celui de l'auteur (rang 4), la ligne RevueAcces et les lignes UserApplication par identifiant croissant ; elle recontrole
+l'auteur, relit tout et refuse (409) si le contenu a change depuis la lecture.
+Les etapes de lecture sans verrou (appartenance, perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
 La purge de plusieurs salaries (suppression en lot, purge RGPD, annulation d'un import) prend tous leurs tickets en une fois, par
 identifiant (verrouiller_tickets_salaries), comme les traitements de tickets ; salarie par salarie, les deux ordres se croisent.
 
 Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
-tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py et
-tests/audit_chaine_check.py (concurrence reelle).
+tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py,
+tests/revue_cloture_concurrence_check.py et tests/audit_chaine_check.py (concurrence reelle).
 Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session
 `pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge ou reprise a la fois) ; le verrou
 de chaine `4_100_841` reste pris par lot court, dans l'ordre de l'ecrivain. La veille CERT-FR prend de meme
