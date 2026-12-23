@@ -15,7 +15,9 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Une erreur SQL ne recopie jamais les valeurs de la requete dans les traces (adresses e-mail, noms recherches)."""
+"""SQLAlchemy n'ajoute pas les valeurs des parametres (adresses e-mail, noms recherches) a la trace d'une erreur SQL.
+
+Essai sur SQLite : le message de PostgreSQL, qui peut aussi citer des valeurs, est couvert par tests/journaux_sql_check.py."""
 import ast
 import os
 import subprocess
@@ -28,6 +30,7 @@ import app
 
 BACKEND = Path(app.__file__).resolve().parent.parent   # dans l'image, le code n'est pas a cote des tests
 VALEUR = "zz-test-trace@exemple.test"
+FABRIQUES = {"create_engine", "create_async_engine", "engine_from_config", "async_engine_from_config"}
 # Vrais moteurs de l'application, sur une base SQLite vide : la table n'existe pas, la requete echoue pour de vrai.
 ERREUR_SQL = """
 import sys
@@ -49,16 +52,47 @@ def test_erreur_sql_sans_valeur_dans_la_trace(moteur, tmp_path):
     assert VALEUR not in r.stdout + r.stderr
 
 
+def moteurs(source: str) -> tuple[int, list[int]]:
+    """Nombre d'appels qui creent un moteur, et lignes en faute : reglage absent, ou fabrique utilisee sans etre appelee
+    directement (autre nom, functools.partial), ce qui rendrait le reglage invisible ici."""
+    arbre = ast.parse(source)
+    noms = {alias.asname or alias.name: alias.name for noeud in ast.walk(arbre) if isinstance(noeud, ast.ImportFrom) for alias in noeud.names}
+
+    def est_fabrique(noeud: ast.AST) -> bool:
+        if isinstance(noeud, ast.Attribute):
+            return noeud.attr in FABRIQUES
+        return isinstance(noeud, ast.Name) and noms.get(noeud.id, noeud.id) in FABRIQUES
+
+    appels = [noeud for noeud in ast.walk(arbre) if isinstance(noeud, ast.Call) and est_fabrique(noeud.func)]
+    regles = {id(a.func) for a in appels
+              if any(k.arg == "hide_parameters" and getattr(k.value, "value", None) is True for k in a.keywords)}
+    return len(appels), sorted(noeud.lineno for noeud in ast.walk(arbre) if est_fabrique(noeud) and id(noeud) not in regles)
+
+
+@pytest.mark.parametrize("source", [
+    "from sqlmodel import create_engine\ncreate_engine(url{})",
+    "from sqlmodel import create_engine as fabrique\nfabrique(url{})",
+    "import sqlalchemy as sa\nsa.create_engine(url{})",
+    "from sqlalchemy.ext.asyncio import create_async_engine\ncreate_async_engine(url{})",
+    "from sqlalchemy.ext.asyncio import create_async_engine as fabrique\nfabrique(url{})",
+    "import sqlalchemy.ext.asyncio as aio\naio.create_async_engine(url{})",
+    "from sqlalchemy.ext.asyncio import async_engine_from_config as fabrique\nfabrique(url{})",
+])
+def test_moteur_sans_reglage_repere(source):
+    assert moteurs(source.format("")) == (1, [2])
+    assert moteurs(source.format(", hide_parameters=False")) == (1, [2])
+    assert moteurs(source.format(", hide_parameters=True")) == (1, [])
+
+
+def test_fabrique_renommee_refusee():
+    assert moteurs("from sqlmodel import create_engine\nfabrique = create_engine\nfabrique(url)") == (0, [2])
+
+
 def test_tous_les_moteurs_masquent_les_valeurs():
     """Moteurs de l'application et d'Alembic : aucun ne peut etre ajoute sans le reglage."""
     appels, sans_reglage = 0, []
     for fichier in [*(BACKEND / "app").rglob("*.py"), BACKEND / "migrations" / "env.py"]:
-        for noeud in ast.walk(ast.parse(fichier.read_text(encoding="utf-8"))):
-            if not isinstance(noeud, ast.Call):
-                continue
-            nom = getattr(noeud.func, "id", getattr(noeud.func, "attr", ""))
-            if nom in ("create_engine", "engine_from_config"):
-                appels += 1
-                if not any(k.arg == "hide_parameters" and getattr(k.value, "value", None) is True for k in noeud.keywords):
-                    sans_reglage.append(f"{fichier.name}:{noeud.lineno}")
+        nombre, lignes = moteurs(fichier.read_text(encoding="utf-8"))
+        appels += nombre
+        sans_reglage += [f"{fichier.name}:{ligne}" for ligne in lignes]
     assert appels >= 4 and sans_reglage == []

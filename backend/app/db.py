@@ -24,7 +24,7 @@ from pathlib import Path
 import anyio
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, event, inspect, text
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 from starlette.concurrency import run_in_threadpool
 from sqlmodel import Session, create_engine
@@ -59,8 +59,9 @@ ANNEXE_POOL_SIZE = entier_env("KIKAN_DB_ANNEXE_POOL_SIZE", 3, 1, 20)
 
 @event.listens_for(Engine, "handle_error")
 def _message_sans_valeur(contexte) -> None:
-    """Le message de PostgreSQL peut citer une valeur refusee (doublon, conversion, ligne en echec) : il est remplace par le
-    SQLSTATE et la contrainte, ou la colonne d'un NOT NULL. Vaut pour tous les moteurs du processus ; pgcode et diag restent lisibles."""
+    """Le message de PostgreSQL peut citer des valeurs, meme valides (conversion refusee, DETAIL, LINE n:) : il est remplace
+    en entier par le SQLSTATE et la contrainte, ou la colonne d'un NOT NULL. Vaut pour tous les moteurs du
+    processus ; pgcode et diag restent lisibles."""
     origine, enveloppe = contexte.original_exception, contexte.sqlalchemy_exception
     code = getattr(origine, "pgcode", None)
     if code is None:   # panne de connexion ou refus du pilote : le message ne vient pas d'une requete refusee
@@ -75,7 +76,8 @@ def _message_sans_valeur(contexte) -> None:
         enveloppe.args = (f"({type(origine).__module__}.{type(origine).__name__}) {message}",)
 
 
-# hide_parameters : une erreur SQL ne recopie pas les valeurs de la requete (adresse e-mail, nom recherche) dans les traces.
+# hide_parameters : SQLAlchemy n'ajoute pas les valeurs des parametres (adresse e-mail, nom recherche) a la trace d'une erreur SQL.
+# Le message de PostgreSQL, qui peut aussi en citer, est remplace par _message_sans_valeur.
 engine = create_engine(settings.database_url, echo=False, hide_parameters=True, pool_pre_ping=True, pool_size=POOL_SIZE,
                        max_overflow=POOL_MAX_OVERFLOW, pool_timeout=POOL_TIMEOUT_SEC)
 

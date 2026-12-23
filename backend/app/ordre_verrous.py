@@ -56,6 +56,13 @@ qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ec
 (revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). Les autres genres ne touchent a aucun compte ni a aucun User : leur
 ligne Confirmation est la premiere et la seule verrouillee.
 
+L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les actifs en FOR KEY SHARE, par identifiant, avant la
+ligne du ticket. La suppression de materiels (unitaire, en lot, annulation d'un import) prend, dans le meme sens et chacun par
+identifiant : les materiels, puis tous les tickets qui les citent (par leurs lignes d'appareils ou par tickets.asset_id), puis
+leurs lignes (correctifs_appareils.verrouiller_avant_suppression) : deploiement, anonymisation et purge tiennent le ticket avant
+ses lignes. L'annulation d'un import prend les tickets de ses salaries dans la meme requete (verrouiller_tickets). Essai :
+tests/correctifs_appareils_check.py.
+
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
 sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs
 comptes et celui de l'auteur (rang 4), la ligne RevueAcces et les lignes UserApplication par identifiant croissant ; elle recontrole
@@ -71,7 +78,11 @@ Hors table des verrous de lignes : la purge du journal d'audit (manuelle et plan
 `pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge ou reprise a la fois) ; le verrou
 de chaine `4_100_841` reste pris par lot court, dans l'ordre de l'ecrivain. La veille CERT-FR prend de meme
 `pg_try_advisory_lock(4_100_861)` (une seule instance lit les flux) ; ecarter et retablir verrouillent les lignes
-CertfrAvisPropose par identifiant croissant (rang 7).
+CertfrAvisPropose par identifiant croissant (rang 7) ;
+toute creation d'un ticket de correctif depuis un avis verrouille la ligne CertfrAvisPropose avant le compteur des tickets. La
+lecture prend le verrou consultatif des reglages des tickets `pg_advisory_xact_lock(4_100_731)` (il vaut meme quand les lignes
+n'existent pas encore), puis les reglages `certfr_veille_etat`, import et veille (rang 7, cles croissantes), comme les ecrivains
+de ces reglages, avant de recontroler la veille ; jamais pendant l'appel reseau.
 
 Documentation : SECURITY.md, section « Ordre des verrous ».
 """

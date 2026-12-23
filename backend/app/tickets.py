@@ -116,7 +116,9 @@ CODE_NATURE_CORRECTIF_SECURITE = "correctif_securite"
 
 CORRECTIF_IMPORT_KEY = "correctif_import_certfr"
 CORRECTIF_HOTE_KEY = "correctif_certfr_hote"
+CORRECTIF_VEILLE_KEY = "correctif_veille_certfr"
 HOTE_CERTFR_REFUSE = "Adresse du CERT-FR invalide : nom de domaine public seul, sans http, port, chemin ni identifiant"
+IMPORT_DESACTIVE = "L'import des avis CERT-FR est désactivé"
 CANAUX_CRITICITE_NON_IT = frozenset({"portail", "email"})
 IMPORTANCES_DELAI_LONG = frozenset({"moyenne", "faible"})
 _LIBELLES_IMPORTANCE = {
@@ -235,6 +237,11 @@ def correctif_alerte_avant_jours(session: Session) -> int:
 
 def correctif_import_certfr(session: Session) -> bool:
     return appsettings.get(session, CORRECTIF_IMPORT_KEY) == "1"
+
+
+def correctif_veille_certfr(session: Session) -> bool:
+    """La veille ne vaut qu'avec l'import : un reglage ecrit sans lui reste sans effet."""
+    return appsettings.get(session, CORRECTIF_VEILLE_KEY) == "1" and correctif_import_certfr(session)
 
 
 def valider_hote_certfr(hote: str) -> str:
@@ -359,6 +366,7 @@ def charger_parametres(session: Session) -> dict:
         "correctif_alerte_avant_jours": correctif_alerte_avant_jours(session),
         "correctif_import_certfr": correctif_import_certfr(session),
         "correctif_certfr_hote": correctif_certfr_hote(session),
+        "correctif_veille_certfr": correctif_veille_certfr(session),
     }
 
 
@@ -377,8 +385,9 @@ def sauver_parametres(
     correctif_alerte_avant_jours: int | None = None,
     correctif_import_certfr: bool | None = None,
     correctif_certfr_hote: str | None = None,
+    correctif_veille_certfr: bool | None = None,
 ) -> dict:
-    from . import attachments as att_svc, campagnes
+    from . import attachments as att_svc, campagnes, certfr_veille_service
     hote = None if correctif_certfr_hote is None else valider_hote_certfr(correctif_certfr_hote)
     if campagne_fenetre_heures is not None and campagne_fenetre_heures != campagnes.FENETRE_DESACTIVE and not (
             campagnes.FENETRE_MIN <= campagne_fenetre_heures <= campagnes.FENETRE_MAX):
@@ -413,6 +422,8 @@ def sauver_parametres(
             CORRECTIF_ALERTE_AVANT_KEY,
             CORRECTIF_IMPORT_KEY,
             CORRECTIF_HOTE_KEY,
+            CORRECTIF_VEILLE_KEY,
+            certfr_veille_service.CLE_ETAT,
         ])
         session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_PARAMETRES_TICKETS})
         session.exec(
@@ -430,6 +441,10 @@ def sauver_parametres(
         )
 
     avant = charger_parametres(session)
+    import_apres = avant["correctif_import_certfr"] if correctif_import_certfr is None else correctif_import_certfr
+    if correctif_veille_certfr and not import_apres:
+        raise HTTPException(422, IMPORT_DESACTIVE)
+    certfr_veille_service.regler_veille(session, correctif_veille_certfr, import_apres=import_apres)
     if cloture_jours is not None:
         appsettings.put(session, CLOTURE_AUTO_KEY, str(cloture_jours))
     for crit, h in valides.items():
@@ -460,7 +475,7 @@ def sauver_parametres(
         "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio",
         "campagne_fenetre_heures", "campagne_seuil",
         "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
-        "correctif_import_certfr", "correctif_certfr_hote",
+        "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_certfr",
     ):
         if avant.get(cle) != apres.get(cle):
             diffs.append(f"{cle}={avant.get(cle)}->{apres.get(cle)}")
@@ -1452,7 +1467,7 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
     """
     if ticket.anonymise_le is not None:
         return False
-    from . import attachments as att_svc, confirmations, integration as integ_svc, purge as purge_svc
+    from . import attachments as att_svc, confirmations, correctifs_appareils, integration as integ_svc, purge as purge_svc
 
     echeance = jour_local(now) + timedelta(days=purge_svc.delai_grace(session))
     now = now or utcnow()
@@ -1489,6 +1504,7 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
         cor.lien = cor.titre = cor.analyse = cor.contournement = cor.correctif_disponible = None
         cor.applicabilite = "a_analyser"
         cor.reference_certfr = cor.avis_copie = cor.avis_copie_le = cor.exploitation = None
+        correctifs_appareils.anonymiser(session, cor)   # avant l'arrondi : « a temps » se juge sur l'echeance exacte
         cor.echeance_le = cor.echeance_le.replace(day=1)
         session.add(cor)
 

@@ -318,6 +318,7 @@ show("A-11 meme identifiant deux fois : les deux refusees avec leur numero, lign
 # --- A-13 : refus sans ecriture ---
 avant, sources_avant = machines(SRC), nb_sources()
 CAS = (("ni classeur ni CSV", b"\x00\x01binaire", 400),
+       ("CSV avec un octet nul apres 4096 octets", b"nom\n" + b"ZZVMI-N\n" * 700 + b"ZZVMI-\x00N\n", 400),
        ("CSV sans colonne nom", b"VM;Powerstate\n", 422),
        ("classeur illisible", b"PK\x03\x04" + b"x" * 100, 400),
        ("sans colonne VM", classeur([vm(1)], entetes=["Name"] + ENTETES[1:]), 422),

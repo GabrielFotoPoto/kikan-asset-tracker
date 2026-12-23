@@ -27,6 +27,7 @@ import BadgeStatut from "../../components/charte/BadgeStatut.jsx";
 import Bouton from "../../components/charte/Bouton.jsx";
 import Champ from "../../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../../components/charte/DialogueSuppression.jsx";
+import Interrupteur from "../../components/charte/Interrupteur.jsx";
 import Tableau from "../../components/charte/Tableau.jsx";
 import { Donnee } from "../../donnee.js";
 import { t, tn } from "../../i18n.js";
@@ -413,6 +414,7 @@ function TicketsSettings({ setErr, setMsg }) {
   const [essai, setEssai] = useState(null);   // resultat du dernier « Tester » : { erreur, texte }
   const [ref, setRef] = useState(null);   // reglages du dernier enregistrement
   const [refCor, setRefCor] = useState(null);
+  const [veille, setVeille] = useState(false);
   const [nouvelle, setNouvelle] = useState({ code: "", libelle: "", signale_securite: false, suivi_correctif: false, ordre: 90 });
 
   const corps = () => ({
@@ -459,6 +461,7 @@ function TicketsSettings({ setErr, setMsg }) {
     setRef(empreinte(cl));
     setCfgCor(co);
     setRefCor(empreinte(co));
+    setVeille(Boolean(p.correctif_veille_certfr));
     setNatures(n || []);
   };
   useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
@@ -485,7 +488,18 @@ function TicketsSettings({ setErr, setMsg }) {
       const co = extraireCorrectifs(r);
       setCfgCor(co);
       setRefCor(empreinte(co));
+      setVeille(Boolean(r.correctif_veille_certfr));   // couper l'import coupe la veille
       setMsg(t("parametrage.tickets.msg_correctifs_enregistres"));
+    } catch (e2) { setErr(errorText(e2)); }
+  };
+
+  // Applique tout de suite, sans toucher aux autres reglages de la carte en cours de saisie.
+  const basculerVeille = async (active) => {
+    setErr(null); setMsg(null);
+    try {
+      const r = await api.put("/parametres/tickets", { correctif_veille_certfr: active });
+      setVeille(Boolean(r.correctif_veille_certfr));
+      setMsg(t(r.correctif_veille_certfr ? "parametrage.tickets.veille_activee" : "parametrage.tickets.veille_desactivee"));
     } catch (e2) { setErr(errorText(e2)); }
   };
 
@@ -523,6 +537,8 @@ function TicketsSettings({ setErr, setMsg }) {
       setMsg(t("parametrage.tickets.msg_nature_ajoutee"));
     } catch (e2) { setErr(errorText(e2)); }
   };
+
+  const importEnregistre = Boolean(refCor && JSON.parse(refCor).correctif_import_certfr);
 
   const colonnesNatures = [
     { cle: "code", titre: t("parametrage.tickets.col_code"), rendu: (n) => <span className="k-id">{n.code}</span> },
@@ -598,6 +614,10 @@ function TicketsSettings({ setErr, setMsg }) {
           <Bouton onClick={() => saisirHote(HOTE_CERTFR_DEFAUT)}>{t("parametrage.tickets.certfr_retablir")}</Bouton>
         </div>
         <p className={essai?.erreur ? "k-msg-erreur" : "k-aide"} role="status">{essai ? essai.texte : ""}</p>
+        <h3>{t("parametrage.tickets.veille_titre")}</h3>
+        <Interrupteur libelle={t("parametrage.tickets.veille_interrupteur")} coche={veille} onChange={basculerVeille}
+                      disabled={!importEnregistre}
+                      aide={t(importEnregistre ? "parametrage.tickets.veille_aide" : "parametrage.tickets.veille_sans_import")} />
       </CarteParametre>
 
       <CarteParametre titre={t("parametrage.tickets.natures_titre")} aide={t("parametrage.tickets.natures_aide")}>

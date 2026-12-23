@@ -149,7 +149,8 @@ print("== Veille CERT-FR : avis proposes, informatique seule ==")
 for name, tok, attendu in (("anonyme", None, 401), ("lecture", lect, 404), ("rh", rh, 404)):
     for method, path, body in [("GET", "/correctifs/avis", None),
                                ("POST", "/correctifs/avis/ecarter", {"references": ["CERTFR-2026-AVI-9999"]}),
-                               ("POST", "/correctifs/avis/retablir", {"references": ["CERTFR-2026-AVI-9999"]})]:
+                               ("POST", "/correctifs/avis/retablir", {"references": ["CERTFR-2026-AVI-9999"]}),
+                               ("POST", "/correctifs/avis/CERTFR-2026-AVI-9999/ticket", None)]:
         s, _, _ = call(method, path, body, tok)
         show(f"{name}: {method} {path} -> {attendu}", s == attendu, f"HTTP {s}")
 
@@ -297,6 +298,14 @@ try:
         show("fiche du correctif : demandeur -> 404 identique a une route inconnue, anonyme -> 401 (GET et PUT)",
              all(_r[0] == 404 and _r[1] == _b_dinc for _r in _fiche) and _fiche_an == [401, 401],
              f"HTTP {[_r[0] for _r in _fiche]}/{_fiche_an}")
+        _app = [("GET", "/tickets/1/correctif/appareils", None), ("POST", "/tickets/1/correctif/appareils", {"libelle": "ZZ"}),
+                ("PUT", "/tickets/1/correctif/appareils/1", {"pilote": True}), ("DELETE", "/tickets/1/correctif/appareils/1", None),
+                ("POST", "/tickets/1/correctif/deploiement", {"date_deploiement": "2026-01-01", "outil": "ZZ", "corriges_attendus": 0})]
+        _app_dem = [call(_m, _p, _c, _tok_dem) for _m, _p, _c in _app]
+        _app_an = [call(_m, _p, _c)[0] for _m, _p, _c in _app]
+        show("appareils de correctif : demandeur -> 404 identique a une route inconnue, anonyme -> 401",
+             all(_r[0] == 404 and _r[1] == _b_dinc for _r in _app_dem) and _app_an == [401] * 5,
+             f"HTTP {[_r[0] for _r in _app_dem]}/{_app_an}")
         _s_du_list, _b_du_list, _ = call("GET", "/users", token=_tok_dem) if _tok_dem else (0, b"", {})
         _s_dm, _b_dm, _ = call("GET", "/mon-espace/materiel", token=_tok_dem) if _tok_dem else (0, b"", {})
         show("demandeur : /users refuse et activite absente du portail",

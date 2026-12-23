@@ -25,7 +25,7 @@ from ..auth import get_current_account, writer_guard
 from ..asset_catalog import AssetCatalog
 from ..plafond_recherche import plafond_recherche
 from ..audit import audit
-from .. import integration
+from .. import correctifs_appareils, integration
 from ..catalogs import canonical_type
 from ..db import get_session
 from ..models import Account, Asset, AssetBase, AssetStatus, AssetType, AssignmentAsset, EcheanceReport, Entite
@@ -293,6 +293,7 @@ def delete_assets_batch(
         for o in supprimables
     ]
     if not data.simulation:
+        correctifs_appareils.verrouiller_avant_suppression(session, supprimes_ids)
         for obj in supprimables:
             supprimer_actif_dans_transaction(session, obj)
         session.commit()
@@ -315,5 +316,6 @@ def delete_asset(asset_id: int, session: Session = Depends(get_session), scope: 
         ("Un matériel non restitué se conserve dans l'inventaire (son statut est figé)." if obj.statut == AssetStatus.non_restitue
          else "Un actif déjà remis se conserve : passez-le au statut réformé."),
     )
+    correctifs_appareils.verrouiller_avant_suppression(session, [obj.id])
     supprimer_actif_dans_transaction(session, obj)
     session.commit()
