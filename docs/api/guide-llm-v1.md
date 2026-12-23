@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.56.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.57.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -172,7 +172,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ConfigGlpiOut : config:ReglagesGlpiOut, jeton_defini:bool, jeton_application_defini:bool, configure:bool
 - ConfirmationProposeeOut : id:str, statut:en_attente, operation:str, empreinte:str, expire_le:date-time, recapitulatif:[ChampRecapitulatif]
 - ConfirmationStatutOut : id:str, operation:str, statut:en_attente|validee|refusee|expiree|annulee, motif:str?, expire_le:date-time, resultat:cree|modifie|lie?, effet:cree|modifie|lie|supprime?, reference:str?, retires:[int]?, refuses:[RetraitAnomalieRefusOut]?
-- ConservationOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, retention_reprise_audit_mois:int, retention_vm_disparues_mois:int
+- ConservationOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, retention_reprise_audit_mois:int, retention_reprise_audit_appliquee_mois:int, retention_vm_disparues_mois:int
 - CopieAvisOut : titre:str, resume:str, date_publication:str, date_revision:str, date_cloture:str?, cves:[str], produits:[str], risques:[str], liens:[LienAvisOut], avis_editeurs:[AvisEditeurOut], revisions:[RevisionAvisOut], champs_manquants:[str], url_source:str
 - CorrectifImporteOut : simulation:bool, resultat:cree|inchange, id:int?, reference:str?, id_externe:str, avis_importe:bool, erreur:str?
 - CorrectionOut : simulation:bool, resultat:modifie|inchange, id:int, id_externe:str, champs:[str], champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
@@ -206,7 +206,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EtatLdapOut : configure:bool, manque:[str], port:int, tls:str, mot_de_passe_present:bool, autorite_ca_definie:bool, delai_sec:int, reglages:ReglagesLdapOut, actif:bool
 - EtatParametresOut : certificat_etat:present|absent, certificat:CertificatOut?, chaine:ChaineOut, autorite_de_temps:bool, horloge:HorlogeOut, horodatage:HorodatageOut, signature_manuscrite_obligatoire:bool, stockage:str, limites:LimitesOut
 - EtatPurgeAuditOut : planification_active:bool, retention_audit_mois:int, derniere_execution:DerniereExecutionPurgeAuditOut?, prochaine_execution:str?
-- EtatRgpdOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, retention_reprise_audit_mois:int, retention_vm_disparues_mois:int, candidats:int, a_deplacer:int, quarantaine:int, quarantaine_echus:int, ged:int, ged_echus:int, tickets_clos:int, tickets_stats:int, audit:int
+- EtatRgpdOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, retention_reprise_audit_mois:int, retention_reprise_audit_appliquee_mois:int, retention_vm_disparues_mois:int, candidats:int, a_deplacer:int, quarantaine:int, quarantaine_echus:int, ged:int, ged_echus:int, tickets_clos:int, tickets_stats:int, audit:int
 - EtatSiemOut : actif:bool, protocole:udp|tcp|tls?, envoyes:int, abandonnes:int, echecs:int, dernier_envoi_reussi:str?, curseur:int?, retard:int?, categorie_erreur:str?, alerte_retard:bool, seuil_retard_sec:int
 - EtatSsoOut : configure:bool, secret_present:bool, manque:[str], reglages:ReglagesSsoOut, actif:bool, dernier_test:DernierTestSsoOut?, comptes_secours:int, avertissement:str?
 - EtatWebhooksOut : actif:bool, etat:str, motif_desactivation:str?, hote_defini:bool, evenements:[str], envoyes:int, echecs_definitifs:int, abandonnes:int, file:int, file_max:int, dernier_succes:str?, dernier_echec:str?, derniere_erreur:str?, tentatives_max:int, delai_sec:num, secret_defini:bool, depuis:str
