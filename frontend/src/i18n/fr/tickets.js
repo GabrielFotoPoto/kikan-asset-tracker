@@ -625,6 +625,8 @@ export default {
   "tickets.avis.derniere_aujourdhui": "Dernière lecture aujourd'hui à {heure}. Prochaine vers {prochaine}.",
   "tickets.avis.derniere_le": "Dernière lecture le {date} à {heure}. Prochaine vers {prochaine}.",
   "tickets.avis.premiere_lecture": "Première lecture dans les prochaines minutes.",
+  "tickets.avis.prise_en_compte": "Pris en compte à la prochaine lecture.",
+  "tickets.avis.prise_en_compte_vers": "Pris en compte à la prochaine lecture, vers {heure}.",
   "tickets.avis.echec.injoignable": "Le CERT-FR ne répond pas",
   "tickets.avis.echec.adresse_changee": "L'adresse du CERT-FR a peut-être changé",
   "tickets.avis.echec.format": "La réponse du CERT-FR a été rejetée (format ou taille)",

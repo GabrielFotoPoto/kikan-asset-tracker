@@ -65,6 +65,7 @@ CODES: dict[str, str] = {
     "Aucun suivi de correctif sur ce ticket": "ticket_correctif_absent",
     "Aucune référence CERT-FR sur ce ticket": "ticket_correctif_reference_absente",
     "L'import des avis CERT-FR est désactivé": "certfr_import_desactive",
+    "Produits suivis : 50 mots au plus, de 2 à 60 caractères chacun, sans virgule": "veille_mots_refuses",
     "L'avis a changé depuis l'aperçu : relancez « Actualiser »": "certfr_avis_modifie",
     "Référence CERT-FR invalide : CERTFR-AAAA-AVI-NNNN, CERTFR-AAAA-ALE-NNN ou lien de l'avis. Si un lien est refusé, collez la référence seule.": "certfr_reference_invalide",
     "Trop d'appels au CERT-FR : réessayez dans une heure": "certfr_trop_d_appels",

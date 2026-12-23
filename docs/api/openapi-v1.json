@@ -10322,6 +10322,13 @@
             "title": "Correctif Veille Certfr",
             "type": "boolean"
           },
+          "correctif_veille_mots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Correctif Veille Mots",
+            "type": "array"
+          },
           "delais_cibles_heures": {
             "additionalProperties": {
               "type": "integer"
@@ -10357,6 +10364,7 @@
           "correctif_import_certfr",
           "correctif_certfr_hote",
           "correctif_veille_certfr",
+          "correctif_veille_mots",
           "simulation",
           "resultat"
         ],
@@ -10455,6 +10463,21 @@
             "description": "Lecture planifiee des flux CERT-FR ; 422 si l'import est desactive",
             "title": "Correctif Veille Certfr"
           },
+          "correctif_veille_mots": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Produits suivis par la veille : 0 a 50 mots de 2 a 60 caracteres, sans virgule ; liste vide = tous les avis",
+            "title": "Correctif Veille Mots"
+          },
           "delais_cibles_heures": {
             "anyOf": [
               {
@@ -10539,6 +10562,21 @@
             "title": "Correctif Veille Certfr",
             "type": "boolean"
           },
+          "correctif_veille_mots": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null sans le droit parametrage_ecriture : les mots nomment des produits du parc",
+            "title": "Correctif Veille Mots"
+          },
           "delais_cibles_heures": {
             "additionalProperties": {
               "type": "integer"
@@ -10566,6 +10604,7 @@
           "correctif_import_certfr",
           "correctif_certfr_hote",
           "correctif_veille_certfr",
+          "correctif_veille_mots",
           "campagne_fenetre_heures",
           "campagne_seuil"
         ],
@@ -17329,6 +17368,11 @@
             ],
             "title": "Erreur"
           },
+          "ignores": {
+            "description": "Avis non retenus par les produits suivis a la derniere lecture ; jamais enregistres",
+            "title": "Ignores",
+            "type": "integer"
+          },
           "non_lus": {
             "$ref": "#/components/schemas/NonLusOut"
           }
@@ -17337,6 +17381,7 @@
           "active",
           "derniere_lecture",
           "erreur",
+          "ignores",
           "non_lus"
         ],
         "title": "VeilleOut",
@@ -17779,7 +17824,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.62.0"
+    "version": "1.63.0"
   },
   "openapi": "3.1.0",
   "paths": {
