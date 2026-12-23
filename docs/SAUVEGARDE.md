@@ -220,7 +220,18 @@ et refaites une sauvegarde : les suivantes seront utilisables.
 - `docker compose --profile restore run --rm restore verify` (ou automatiquement en fin de restauration) contrôle la base (migrations,
   comptages) et **relit chaque PDF scellé local (signatures et rapports de revue d'accès) pour comparer son empreinte** à celle enregistrée au scellement ; il signale les
   documents manquants, altérés ou illisibles, les références locales qui sortent de l'archive (chemin absolu, `..`, lien symbolique : le fichier
-  n'est jamais ouvert) et le nombre de documents sur stockage externe (non couverts par cette sauvegarde).
+  n'est jamais ouvert), les références que Kikan ne reconnaît pas, les PDF présents sans empreinte enregistrée (« non vérifiables ») et le
+  nombre de documents sur stockage externe (non couverts par cette sauvegarde). Chaque anomalie nomme le document (`signature 12`, `revue 3`)
+  et donne le code de sortie 1, y compris en fin de restauration : les données sont alors restaurées, mais un document est à examiner.
+- Compteurs de PDF dans la ligne `Verification : {...}` :
+
+  | Clé | Sens |
+  |---|---|
+  | `pdf_locaux_verifies` | références locales contrôlées, anomalies de la ligne suivante comprises, PDF non vérifiables exclus |
+  | `pdf_alteres_ou_manquants` | parmi elles : PDF manquant, altéré, illisible, ou référence qui sort de l'archive |
+  | `pdf_non_verifiables` | PDF local présent, mais sans empreinte en base : rien ne prouve qu'il est intact |
+  | `pdf_sur_stockage_externe` | référence valide vers SMB, WebDAV, SharePoint ou DocuWare : à vérifier dans Kikan (page Stockage) |
+  | `references_non_reconnues` | référence vide, mal formée ou d'un moteur inconnu : l'application ne peut pas lire ce document non plus |
 - La suite `tests/backup_check.py` rejoue tout le parcours dans des conteneurs jetables ; `backup/test_retention.py` teste la rétention.
 
 ## Objectifs réalistes

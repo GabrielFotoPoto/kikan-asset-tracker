@@ -381,7 +381,7 @@ Conçue dès le départ pour les tickets (`entity_type = "ticket"`) et prête à
 ### Règles techniques et de sécurité
 - **Moteur de stockage (Option 1 - profil indépendant)** : `backend/app/filestore.py` gère un profil dédié aux pièces jointes (`KIKAN_ATTACHMENTS_BACKEND`, `inherit` par défaut, ou `local`, `smb`, `webdav`, `sharepoint`, `docuware`) et des variables d'environnement indépendantes `KIKAN_ATTACHMENTS_*` (sans interférer avec le stockage des PDF scellés `KIKAN_STORAGE_BACKEND`), avec préfixe `pieces-jointes/AAAA/<uuid>.<ext>`.
   - En mode `inherit`, si `KIKAN_STORAGE_BACKEND` vaut `sharepoint` ou `docuware`, les pièces jointes basculent automatiquement en `local` ; un backend dédié `sharepoint` ou `docuware` reste possible lorsqu'il est explicitement configuré via `KIKAN_ATTACHMENTS_BACKEND`.
-  - **Reprise après panne du partage** : `sync_pending_attachments` et `migrate_to_active` couvrent les `attachments` en plus des `Signature` (tampon local durable + vérification SHA-256).
+  - **Reprise après panne du partage** : `sync_pending` (*Reprendre les dépôts en attente*) redépose les PDF scellés (signatures et rapports de revue d'accès) **et** les pièces jointes ; `sync_pending_attachments` ne reprend que les pièces jointes. Même protection pour tous : copie relue (SHA-256), référence changée en base seulement si elle est restée la même pendant la copie, puis tampon vidé ; une pièce supprimée ou purgée pendant sa reprise ne reste pas sur le partage (copie retirée, ou suivie dans `purge_documents`). `migrate_to_active` (*Copier vers le stockage actif*) ne copie que les PDF scellés : les pièces jointes déjà rangées sur un ancien partage y restent.
   - **Espace disque** : un plafond global des pièces jointes (réglable, 2 Gio par défaut) et un contrôle de l'espace libre avant écriture sur `/archive` refusent le dépôt (`507`) avant de saturer le volume ; l'état et le test de connexion du profil pièces jointes sont visibles dans la page *Stockage*.
 - **Liste blanche stricte** (vérification des octets magiques côté serveur, jamais sur la seule extension ni sur le `Content-Type` HTTP) :
   - Images : `image/png`, `image/jpeg`, `image/webp`, **toujours ré-encodées** par Pillow avant stockage (**SVG interdit**). Le ré-encodage retire les métadonnées EXIF (position GPS et modèle du téléphone sur une photo d'écran) et neutralise les fichiers à double format. Dimensions plafonnées (25 mégapixels) contre les images piégées ; l'empreinte SHA-256 est celle du fichier ré-encodé.
@@ -686,7 +686,7 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 
 ## 15. Tickets de correctif de sécurité - Étape 1 (nature avec suivi, délais, échéance)
 
-- **Nature avec suivi (`ticket_natures.suivi_correctif`, migration `0047`)** : booléen faux par défaut, non cumulable avec `signale_securite` (refus `422` avec code `ticket_nature_cumul_interdit` côté API et contrainte PostgreSQL). La migration crée la nature `correctif_securite` (« Correctif de sécurité ») cochée ; si le code existe déjà, elle ne touche jamais `actif` ni `signale_securite` et ne coche `suivi_correctif` que si la ligne est active et n'a pas `signale_securite = true`. En cas de retour arrière à `0046` puis remontée `0047`, les fiches `ticket_correctifs` sont supprimées (perdues) et la nature `correctif_securite` reste inactive (`actif = false`). Toute nature portant `suivi_correctif = true` ainsi que le code `correctif_securite` (même si `suivi_correctif` a été décoché) restent cachés au salarié : absents de `GET /tickets/natures`, masqués comme `autre` sur la liste et la fiche, `0` résultat sur le filtre `?nature=` (comme un code inconnu) et `422` (« Nature de ticket inconnue ou inactive ») à la création portail. Décocher la case sur une nature ne modifie pas les tickets déjà ouverts.
+- **Nature avec suivi (`ticket_natures.suivi_correctif`, migration `0047`)** : booléen faux par défaut, non cumulable avec `signale_securite` (refus `422` avec code `ticket_nature_cumul_interdit` côté API et contrainte PostgreSQL). La migration crée la nature `correctif_securite` (« Correctif de sécurité ») cochée ; si le code existe déjà, elle ne touche jamais `actif` ni `signale_securite` et ne coche `suivi_correctif` que si la ligne est active et n'a pas `signale_securite = true`. Le retour arrière à `0046` supprime les fiches `ticket_correctifs` (perdues) et désactive toutes les natures suivies, ainsi que `correctif_securite` même décochée, car l'ancienne version ne sait pas les cacher au salarié ; une nature `signale_securite` n'est jamais touchée. Après remontée en `0047`, ces natures restent inactives et sans suivi : **recocher « Suivi de correctif » avant de les réactiver à la main**, sinon leurs nouveaux tickets n'ont pas d'échéance et, sauf `correctif_securite`, la nature devient visible au portail salarié. En `0046`, le salarié lit la vraie nature sur ses tickets déjà ouverts ; après remontée aussi, tant que le suivi n'est pas recoché (sauf `correctif_securite`). Toute nature portant `suivi_correctif = true` ainsi que le code `correctif_securite` (même si `suivi_correctif` a été décoché) restent cachés au salarié : absents de `GET /tickets/natures`, masqués comme `autre` sur la liste et la fiche, `0` résultat sur le filtre `?nature=` (comme un code inconnu) et `422` (« Nature de ticket inconnue ou inactive ») à la création portail. Décocher la case sur une nature ne modifie pas les tickets déjà ouverts.
 - **Réglages de correctif (`GET`/`PUT /parametres/tickets` et `/v1/parametres/tickets`)** :
   - `correctif_delai_court_jours` : 14 par défaut, de 1 à 90 jours (importance `critique`, `haute` ou non renseignée).
   - `correctif_delai_long_jours` : 30 par défaut, du délai court à 180 jours (importance `moyenne` ou `faible` explicitement choisie).
@@ -709,7 +709,7 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 
 ## 17. Veille CERT-FR : avis proposés (lot 9b, partie 1)
 
-**Inactive dans cette version** : l'activation et la création d'un ticket depuis un avis viendront avec l'import d'un avis (étape 3 des correctifs). Rien n'est jamais créé sans la décision d'une personne.
+**Inactive dans cette version** : l'activation de la veille et la création d'un ticket depuis un avis proposé viendront dans sa partie 2 (l'import d'un avis à la demande est décrit en section 18). Rien n'est jamais créé sans la décision d'une personne.
 
 États d'un avis proposé (diagramme BPMN 2.0 : [processus/correctifs-02-veille-certfr-etats.drawio](processus/correctifs-02-veille-certfr-etats.drawio) ; processus de lecture : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio)) :
 
@@ -730,3 +730,27 @@ stateDiagram-v2
 | `GET /v1/correctifs/avis` | Même liste, droit `correctifs_lecture`, lecture seule, sans aucun compte |
 
 `GET /accueil/compteurs` et `GET /accueil` ajoutent, pour l'informatique seule et seulement quand il y a quelque chose à signaler, `avis_a_valider` et `veille_jours_sans_lecture` (48 heures sans lecture réussie, veille active).
+
+## 18. Tickets de correctif de sécurité - Étape 3 (création depuis un avis CERT-FR)
+
+Processus (BPMN 2.0) : [processus/correctifs-03-import-avis.drawio](processus/correctifs-03-import-avis.drawio). Réservé au rôle `informatique` (`404` sinon).
+
+- **Saisie** (écran *Tickets*, bouton *Importer un avis CERT-FR*) : référence `CERTFR-AAAA-AVI-NNNN` ou `CERTFR-AAAA-ALE-NNN`, ou lien de l'avis sur `cert.cyber.gouv.fr`, `www.cert.ssi.gouv.fr` ou l'adresse réglée. L'URL appelée est toujours reconstruite sur l'adresse réglée. Référence hors format ou autre hôte : `422` sans aucun appel sortant.
+- **Aperçu avant création** : titre, résumé, CVE, produits touchés, risques, bulletins de l'éditeur et source ; un champ absent de l'avis est signalé. Rien n'est écrit. L'avis est affiché comme du texte ; seul un lien `https` est cliquable.
+- **Création** : ticket de la première nature active avec suivi de correctif, importance non renseignée (donc délai court). Titre repris de l'avis, ou `Avis <référence>`. Kikan garde la référence, le lien et, si l'avis a été lu, sa copie datée (sans le champ `content`).
+- **Avis non lu** (introuvable, injoignable, redirection, réponse trop grosse ou au mauvais format, adresse refusée) ou **import désactivé** : le ticket est créé avec la référence et le lien. Une redirection vers un autre hôte est refusée et le message dit où régler l'adresse.
+- **Actualiser** (carte *Avis importé*, ticket ouvert et import activé) : relit l'avis, montre les différences, ne les applique qu'après accord (`409` si l'avis a encore changé entre-temps). Les saisies du technicien ne sont jamais touchées. Sert aussi à importer plus tard un avis non lu à la création.
+- **Exploitation** (fiche du correctif) : *aucune connue*, *preuve de concept* ou *active*. Active : l'importance « Critique » est **proposée** avec sa raison et un contournement immédiat est demandé ; le choix du technicien n'est pas modifié.
+- **Réglages** (*Paramétrage > Support*, carte *Correctifs de sécurité*) : `correctif_import_certfr`, désactivé par défaut ; `correctif_certfr_hote`, `cert.cyber.gouv.fr` par défaut. Nom d'hôte public seul (ni adresse IP, ni nom interne, ni port, chemin ou identifiant) ; l'adresse publique est revérifiée à chaque appel. *Tester* lit un avis connu sur l'adresse saisie sans rien enregistrer, l'écran demande ce test avant d'enregistrer une nouvelle adresse (l'API ne l'exige pas), *Rétablir l'adresse par défaut* revient à `cert.cyber.gouv.fr`. Chaque changement est tracé.
+- **Appel sortant** : TLS vérifié, adresse DNS épinglée et publique, sans proxy ni redirection, 10 secondes, 512 Ko, 60 appels par heure et par compte ou jeton (`429`).
+- **Journal d'audit** : `ticket_correctif_avis_import` et `ticket_correctif_avis_actualisation` (référence seule).
+
+| Route | Effet |
+|---|---|
+| `POST /correctifs/apercu` | `{"reference": "..."}` : ce que la création importerait, sans rien écrire |
+| `POST /correctifs` | Crée le ticket |
+| `POST /tickets/{id}/correctif/actualisation` | `{"appliquer": false}` puis `{"appliquer": true, "empreinte": "..."}` |
+| `POST /correctifs/certfr/tester` | `{"hote": "..."}` : lit un avis sur cette adresse, écran seulement |
+
+L'API `/v1` équivalente est décrite dans [API.md](API.md).
+

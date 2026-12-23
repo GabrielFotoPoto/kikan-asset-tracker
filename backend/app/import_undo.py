@@ -203,7 +203,9 @@ def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = Tr
     commit (tickets_purges)."""
     statuts = (lot.elements or {}).get("statuts_actifs", {})
     # Ordre unique des verrous (app/ordre_verrous.py) : les salaries crees par l'import et leurs comptes, ordonnes, avant les actifs.
-    ordre_verrous.verrouiller_salaries_et_comptes(session, [int(i) for i in _ids(lot, "salarie")])
+    salaries_ids = [int(i) for i in _ids(lot, "salarie")]
+    ordre_verrous.verrouiller_salaries_et_comptes(session, salaries_ids)
+    ordre_verrous.verrouiller_tickets_salaries(session, salaries_ids)
     for aid, prev in statuts.items():  # les actifs remis par un import d'affectations reprennent leur statut d'avant
         asset = session.get(Asset, int(aid))
         if asset is not None and asset.statut == AssetStatus.affecte:

@@ -39,6 +39,8 @@ _MARGE_VIDANGE = 4 * 1024 * 1024
 _DELAI_VIDANGE_S = 2.0
 _RE_IMPORT = re.compile(r"^/import/[^/]+$")
 _RE_V1_IMPORT = re.compile(r"^/v1/import/[^/]+$")
+_RE_VM_IMPORT = re.compile(r"^/vm/import(/apercu)?$")
+_RE_V1_VM_IMPORT = re.compile(r"^/v1/vm/import(/apercu)?$")
 _RE_PJ = re.compile(r"^(?:/v1)?/tickets/[^/]+/pieces-jointes$")
 _RE_SIGN = re.compile(r"^/assignments/\d+/sign$")
 _ROUTES_LOGO = frozenset({
@@ -67,9 +69,9 @@ class _CorpsTropVolumineux(BaseException):
 def plafond_corps_octets(path: str) -> int:
     """Plafond maximal du corps HTTP (en octets) pour un chemin donne."""
     chemin = "/" + path.lstrip("/")
-    if _RE_IMPORT.match(chemin):
+    if _RE_IMPORT.match(chemin) or _RE_VM_IMPORT.match(chemin):
         return entier_env("KIKAN_MAX_IMPORT_MB", 5, 1, 50) * 1024 * 1024 + _MARGE_MULTIPART
-    if _RE_V1_IMPORT.match(chemin):
+    if _RE_V1_IMPORT.match(chemin) or _RE_V1_VM_IMPORT.match(chemin):
         # Import /v1 en base64 : 2 Mo bruts (~2,7 Mo base64) + enveloppe JSON.
         return 4 * 1024 * 1024
     if chemin == "/policies":

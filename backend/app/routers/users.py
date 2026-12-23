@@ -244,6 +244,7 @@ def delete_users_batch(
     if not data.simulation:
         from .. import purge as purge_svc
         nb_tkt = 0
+        ordre_verrous.verrouiller_tickets_salaries(session, supprimes_ids)
         for obj in supprimables:
             nb_tkt += supprimer_salarie_dans_transaction(session, obj)
         session.commit()

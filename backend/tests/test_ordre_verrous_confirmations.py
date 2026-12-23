@@ -428,3 +428,41 @@ def test_suppression_de_salaries_a_l_ecran_verrouille_les_comptes_avant_les_tick
     else:
         users.delete_user(1, session)
         assert ordre == [("verrous", [1]), ("suppression", 1)]
+
+
+def test_cloture_de_revue_depose_le_pdf_sans_verrou_puis_verrouille_dans_l_ordre(monkeypatch):
+    """Rien n'est verrouille avant ni pendant le depot du PDF ; ensuite : salaries, comptes, auteur
+    recontrole une fois son compte verrouille, revue, acces, chacun par identifiant."""
+    from sqlalchemy import event
+    from sqlalchemy.pool import StaticPool
+    from sqlmodel import Session, SQLModel, create_engine
+
+    from app import revue_acces
+    from app.models import Application, RevueAcces, RevueLigne, User, UserApplication
+    ordre = []
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(engine)
+    monkeypatch.setattr(revue_acces, "seal_pdf", lambda pdf, **_k: pdf)
+    monkeypatch.setattr(revue_acces, "audit", lambda *_a, **_k: None)
+    monkeypatch.setattr(revue_acces, "store_document", lambda key, *_a: ordre.append("depot") or f"local:{key}")
+    with Session(engine) as session:
+        session.add_all([User(id=i, matricule=f"ZZ-TEST-{i}", nom="FICTIF", prenom="Test") for i in (1, 2)])
+        session.add_all([Account(id=9, username="zz_demandeur", role=Role.demandeur, hashed_password="x", user_id=2),
+                         Application(id=1, nom="ZZ-ERP"), RevueAcces(id=1, titre="ZZ revue")])
+        session.flush()
+        session.add_all([UserApplication(id=5, user_id=2, application_id=1), UserApplication(id=6, user_id=1, application_id=1)])
+        session.add_all([RevueLigne(id=i, revue_id=1, user_id=u, user_application_id=a, application="ZZ-ERP", decision="a_retirer")
+                         for i, u, a in ((1, 1, 6), (2, 2, 5))])
+        session.commit()
+
+        @event.listens_for(session, "do_orm_execute")
+        def noter(etat):
+            sql = _sql_pg(etat.statement) if etat.is_select else ""
+            if "FOR UPDATE" in sql:
+                ordre.append((etat.statement.get_final_froms()[0].name, sql.partition("ORDER BY ")[2].partition(" FOR UPDATE")[0].strip()))
+
+        rapport = revue_acces.cloturer(session, Account(id=10, username="admin_a", role=Role.informatique, hashed_password="x"),
+                                       session.get(RevueAcces, 1), lambda: ordre.append("auteur"))
+    assert rapport["acces_retires"] == 2
+    assert ordre == ["depot", ("users", "users.id"), ("accounts", "accounts.id"), "auteur", ("revues_acces", ""),
+                     ("user_applications", "user_applications.id")]

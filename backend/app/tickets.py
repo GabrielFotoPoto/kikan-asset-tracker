@@ -33,7 +33,7 @@ from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
-from . import anti_flood, appsettings, mailer
+from . import anti_flood, appsettings, certfr, mailer
 from .audit import audit
 from .auth import audit_actor
 from .charte import assainir_texte
@@ -113,6 +113,10 @@ CORRECTIF_ALERTE_AVANT_KEY = "correctif_alerte_avant_jours"
 CORRECTIF_ALERTE_AVANT_DEFAUT = 4
 
 CODE_NATURE_CORRECTIF_SECURITE = "correctif_securite"
+
+CORRECTIF_IMPORT_KEY = "correctif_import_certfr"
+CORRECTIF_HOTE_KEY = "correctif_certfr_hote"
+HOTE_CERTFR_REFUSE = "Adresse du CERT-FR invalide : nom de domaine public seul, sans http, port, chemin ni identifiant"
 CANAUX_CRITICITE_NON_IT = frozenset({"portail", "email"})
 IMPORTANCES_DELAI_LONG = frozenset({"moyenne", "faible"})
 _LIBELLES_IMPORTANCE = {
@@ -229,6 +233,25 @@ def correctif_alerte_avant_jours(session: Session) -> int:
     )
 
 
+def correctif_import_certfr(session: Session) -> bool:
+    return appsettings.get(session, CORRECTIF_IMPORT_KEY) == "1"
+
+
+def valider_hote_certfr(hote: str) -> str:
+    try:
+        return certfr.valider_hote_certfr(hote)
+    except certfr.HoteCertFrInvalideError:
+        raise HTTPException(422, HOTE_CERTFR_REFUSE) from None
+
+
+def correctif_certfr_hote(session: Session) -> str:
+    """Hote regle, revalide a chaque lecture ; une valeur absente ou abimee rend l'hote officiel."""
+    try:
+        return certfr.valider_hote_certfr(appsettings.get(session, CORRECTIF_HOTE_KEY) or certfr.HOTE_CERTFR)
+    except certfr.HoteCertFrInvalideError:
+        return certfr.HOTE_CERTFR
+
+
 def valider_parametres_correctifs(
     session: Session,
     *,
@@ -334,6 +357,8 @@ def charger_parametres(session: Session) -> dict:
         "correctif_delai_court_jours": correctif_delai_court_jours(session),
         "correctif_delai_long_jours": correctif_delai_long_jours(session),
         "correctif_alerte_avant_jours": correctif_alerte_avant_jours(session),
+        "correctif_import_certfr": correctif_import_certfr(session),
+        "correctif_certfr_hote": correctif_certfr_hote(session),
     }
 
 
@@ -350,8 +375,11 @@ def sauver_parametres(
     correctif_delai_court_jours: int | None = None,
     correctif_delai_long_jours: int | None = None,
     correctif_alerte_avant_jours: int | None = None,
+    correctif_import_certfr: bool | None = None,
+    correctif_certfr_hote: str | None = None,
 ) -> dict:
     from . import attachments as att_svc, campagnes
+    hote = None if correctif_certfr_hote is None else valider_hote_certfr(correctif_certfr_hote)
     if campagne_fenetre_heures is not None and campagne_fenetre_heures != campagnes.FENETRE_DESACTIVE and not (
             campagnes.FENETRE_MIN <= campagne_fenetre_heures <= campagnes.FENETRE_MAX):
         raise HTTPException(422, f"Fenêtre de regroupement de campagne hors bornes (0 pour désactiver, ou {campagnes.FENETRE_MIN} à {campagnes.FENETRE_MAX} h)")
@@ -383,6 +411,8 @@ def sauver_parametres(
             CORRECTIF_DELAI_COURT_KEY,
             CORRECTIF_DELAI_LONG_KEY,
             CORRECTIF_ALERTE_AVANT_KEY,
+            CORRECTIF_IMPORT_KEY,
+            CORRECTIF_HOTE_KEY,
         ])
         session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_PARAMETRES_TICKETS})
         session.exec(
@@ -419,6 +449,10 @@ def sauver_parametres(
             appsettings.put(session, CORRECTIF_DELAI_LONG_KEY, str(eff_long))
         if correctif_alerte_avant_jours is not None:
             appsettings.put(session, CORRECTIF_ALERTE_AVANT_KEY, str(eff_alerte))
+    if correctif_import_certfr is not None:
+        appsettings.put(session, CORRECTIF_IMPORT_KEY, "1" if correctif_import_certfr else "0")
+    if hote is not None:
+        appsettings.put(session, CORRECTIF_HOTE_KEY, hote)
     session.commit()
     apres = charger_parametres(session)
     diffs: list[str] = []
@@ -426,6 +460,7 @@ def sauver_parametres(
         "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio",
         "campagne_fenetre_heures", "campagne_seuil",
         "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+        "correctif_import_certfr", "correctif_certfr_hote",
     ):
         if avant.get(cle) != apres.get(cle):
             diffs.append(f"{cle}={avant.get(cle)}->{apres.get(cle)}")
@@ -1453,6 +1488,7 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
     if cor:   # fiche effacee meme sortie du suivi ; echeance au mois : au jour pres elle redonnerait la date d'ouverture
         cor.lien = cor.titre = cor.analyse = cor.contournement = cor.correctif_disponible = None
         cor.applicabilite = "a_analyser"
+        cor.reference_certfr = cor.avis_copie = cor.avis_copie_le = cor.exploitation = None
         cor.echeance_le = cor.echeance_le.replace(day=1)
         session.add(cor)
 

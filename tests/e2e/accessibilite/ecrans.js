@@ -19,13 +19,14 @@
 // voir tests/e2e/README.md.
 import {
   departEnCours, ficheSuspecte, filtrerSuspicion, listeSuspecte, ouvrirConfirmationSuspicion, remiseNonSignee, ticketCampagne, ticketIncident,
+  feuilleImportAvis, relireAvis, ticketCorrectif,
 } from "../captures/catalogue.js";
 import { apiGet } from "../lib/session.js";
 import {
   ID_CONFIRMATION_SIMULEE, simulerAProposMaj, simulerAValider, simulerAccueilRole, simulerCarteConfirmation,
   simulerDemandePoste, simulerGlpi, simulerMaterielVide, simulerMotDePasseProvisoire, simulerNotification,
   simulerOubliMotDePasse, simulerRetraits, simulerRevueEnCours, simulerSsoActif, simulerTicketsVide,
-  simulerWebhooks,
+  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte,
 } from "./simulations.js";
 
 // Sections du parametrage : libelle (nom du rapport) et cle de l'adresse (/parametres?onglet=cle, liens de la liste des sections).
@@ -327,6 +328,9 @@ export const ECRANS = [
   { nom: "tickets", chemin: "/tickets" },
   { nom: "ticket-detail", chemin: ticketIncident },
   { nom: "ticket-detail-campagne", chemin: ticketCampagne },
+  { nom: "ticket-correctif-apercu", chemin: "/tickets", simuler: simulerApercuCertFr, preparer: feuilleImportAvis },
+  { nom: "ticket-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte },
+  { nom: "ticket-correctif-differences", chemin: ticketCorrectif, simuler: simulerAvisImporte, preparer: relireAvis },
   { nom: "remises", chemin: "/remises" },
   { nom: "chartes", chemin: "/chartes" },
   { nom: "sorties", chemin: "/sorties" },

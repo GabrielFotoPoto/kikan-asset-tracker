@@ -28,6 +28,10 @@ services:
     build: ./backend
     container_name: ${KIKAN_PREFIX:-kikan}-api2
     restart: "no"
+    extra_hosts:   # meme liste que tests/certfr-hors-ligne.override.yml
+      - "cert.cyber.gouv.fr:127.0.0.1"
+      - "www.cert.ssi.gouv.fr:127.0.0.1"
+      - "www.cert.cyber.gouv.fr:127.0.0.1"
     environment:
       DATABASE_URL: postgresql+psycopg2://kikan:${POSTGRES_PASSWORD}@db:5432/kikan
       KIKAN_ENV: ${KIKAN_ENV:-development}
