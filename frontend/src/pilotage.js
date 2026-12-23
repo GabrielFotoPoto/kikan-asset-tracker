@@ -188,7 +188,9 @@ export function corpsCreationCompte(form) {
 }
 
 export function corpsModificationCompte(edition) {
-  return { nom_affiche: edition.nom_affiche, email: edition.email, role: edition.role, ...champsPerimetre(edition.role, edition.portee) };
+  // Compte du portail : l'adresse vient de la fiche du salarie, elle n'est pas envoyee.
+  const adresse = edition.role === "demandeur" ? {} : { email: edition.email };
+  return { nom_affiche: edition.nom_affiche, ...adresse, role: edition.role, ...champsPerimetre(edition.role, edition.portee) };
 }
 
 export const editionCompte = (a) => ({

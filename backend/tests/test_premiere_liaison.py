@@ -290,13 +290,81 @@ def test_autorisation_gardee_si_rien_ne_change_pour_le_rapprochement(session, au
     assert permission(session, autorisee) == (jour_local() + 7 * JOUR, True) and annulations(session) == []
 
 
-@pytest.mark.parametrize("statut", [EmployeeStatus.actif, EmployeeStatus.prevu])
-def test_delai_normal_garde_quand_l_identifiant_change(session, statut):
-    user = fiche(session, statut=statut)
-    for champs in (CLES, {"email": "autre@exemple.test", "matricule": "ZZ-TEST-2"}, {"email": None}):
-        changer(session, user, **champs)
-        assert permission(session, user) == (jour_local() + 90 * JOUR, False)
+STATUTS_EN_DELAI = [EmployeeStatus.actif, EmployeeStatus.prevu]
+
+
+def en_delai(session, statut=EmployeeStatus.actif, **champs) -> User:
+    """Fiche jamais liee, dans son delai automatique."""
+    arrivee = jour_local() + 10 * JOUR if statut == EmployeeStatus.prevu else None
+    user = fiche(session, statut=statut, date_arrivee=arrivee, **{**CLES, **champs})
+    assert user.premiere_liaison_jusqu_au is not None and not user.premiere_liaison_autorisee
+    return user
+
+
+@pytest.mark.parametrize("statut", STATUTS_EN_DELAI)
+@pytest.mark.parametrize("champs", [
+    {"email": "autre@exemple.test"}, {"email": None}, {"email": ""}, {"email": "   "}, {"matricule": "ZZ-TEST-2"},
+    {"matricule": None},
+])
+def test_identifiant_rempli_change_ou_vide_arrete_le_delai(session, statut, champs):
+    user = en_delai(session, statut)
+    changer(session, user, **champs)
+    assert permission(session, user) == (None, False)
+    assert annulations(session) == [("systeme", f"users/{user.id}", "e-mail ou matricule modifie")]
+    premiere_liaison.autoriser(session, [user.id])   # l'autorisation existante sert a valider
+    assert permission(session, user) == (jour_local() + 7 * JOUR, True)
+
+
+@pytest.mark.parametrize("statut", STATUTS_EN_DELAI)
+@pytest.mark.parametrize("vide", ["email", "matricule"])
+def test_champ_vide_rempli_pour_la_premiere_fois_garde_le_delai(session, statut, vide):
+    user = en_delai(session, statut, **{vide: None})
+    limite = user.premiere_liaison_jusqu_au
+    assert changer(session, user, **{vide: CLES[vide]}) == limite
     assert annulations(session) == []
+
+
+@pytest.mark.parametrize("champs", [
+    dict(CLES), {"email": f" {ADRESSE.upper()} "}, {"email": "\t" + ADRESSE}, {"matricule": " zz-test-1 "}, {"nom": "Autre"},
+])
+def test_casse_ou_espaces_seulement_gardent_le_delai(session, champs):
+    user = en_delai(session)
+    limite = user.premiere_liaison_jusqu_au
+    assert changer(session, user, **champs) == limite and annulations(session) == []
+
+
+def test_vider_puis_remplir_ne_rouvre_rien(session):
+    user = en_delai(session)
+    assert changer(session, user, email=None) is None
+    assert changer(session, user, email="autre@exemple.test") is None
+
+
+def test_fiche_prevue_a_valider_la_date_d_arrivee_ne_rouvre_rien(session):
+    user = en_delai(session, EmployeeStatus.prevu)
+    assert changer(session, user, email="autre@exemple.test") is None
+    assert changer(session, user, date_arrivee=jour_local() + 60 * JOUR) is None
+    assert changer(session, user, date_arrivee=None, statut=EmployeeStatus.actif) is None
+
+
+def test_identifiant_et_arrivee_dans_la_meme_ecriture(session):
+    user = en_delai(session, EmployeeStatus.prevu)
+    assert changer(session, user, matricule="ZZ-TEST-2", date_arrivee=jour_local() + 60 * JOUR) is None
+
+
+def test_delai_arrete_connexion_refusee_comme_un_inconnu(session):
+    user = en_delai(session)
+    changer(session, user, email="autre@exemple.test")
+    with pytest.raises(premiere_liaison.LiaisonAValider):
+        premiere_liaison.consommer(session, user)
+
+
+def test_delai_arrete_abandon_sans_trace(session):
+    user = en_delai(session)
+    limite = user.premiere_liaison_jusqu_au
+    user.email = "autre@exemple.test"
+    session.flush()
+    session.rollback()
+    assert permission(session, user) == (limite, False) and annulations(session) == []
 
 
 def test_marque_effacee_par_l_utilisation_et_le_depart(session, autorisee):
