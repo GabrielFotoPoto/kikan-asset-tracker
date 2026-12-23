@@ -736,8 +736,8 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
   délégant et la délégation, comme les autres lectures `/v1`. Le terme de recherche des lignes ne figure ni dans l'adresse,
   ni dans l'audit, ni dans la réponse de validation (`422` neutre).
 - **Hors de cette partie** : le rapport d'une revue et les lectures RGPD sont couverts par la partie 2 (ci-dessous) ; toutes
-  les écritures (lancement d'une revue, confirmation des retraits, période, conservation, quarantaine,
-  GED) restent à couvrir sous confirmation prouvée (0c) ; la clôture d'une revue et les purges restent à l'écran. La décision de revue reste exclue de l'API (attestation humaine).
+  les écritures (lancement d'une revue, période, conservation) restent à couvrir sous confirmation prouvée (0c) ; la clôture
+  d'une revue, la confirmation des retraits, les purges, la quarantaine et la confirmation GED restent à l'écran. La décision de revue reste exclue de l'API (attestation humaine).
 
 ### Rapport de revue et RGPD en lecture (contrat 1.19.0, lot 1f partie 2)
 
@@ -1119,7 +1119,7 @@ Il est **généré depuis le code**, ne décrit que les chemins `/v1`, ne contie
 
 **Objectif.** Un assistant (LLM) doit pouvoir piloter **l'entièreté de Kikan** par `/v1`, sans connexion MCP : un appel HTTP
 décrit par l'OpenAPI coûte moins de tokens que des schémas d'outils MCP chargés à chaque conversation. L'API vise donc une
-couverture totale, administration comprise. Deux limites ne bougent pas : un LLM ne **signe jamais** à la place d'un salarié et ne
+couverture totale, administration comprise, hors décisions laissées à une personne (`decision-ecran`). Deux limites ne bougent pas : un LLM ne **signe jamais** à la place d'un salarié et ne
 **s'attribue jamais de droits** ; toute écriture à effet de bord d'une brique passera par une confirmation humaine prouvée côté
 serveur (sous-lot 0c : l'écriture n'a lieu qu'après le clic d'un humain connecté sur une carte rendue par Kikan).
 
@@ -1156,7 +1156,7 @@ et `POST /v1/jetons/{token_id}/revoquer` (droit `jetons_action`, confirmation hu
 **Décisions de revue d'accès : humaines.** `POST /revues/{revue_id}/decisions` est une exclusion `signature-humaine` : une décision
 de revue est une attestation du réviseur (ISO 27001, A.5.18). Les lectures des revues (liste, accès, anomalies, rapport,
 retraits, période) et leur lancement sont couverts (lot 1f) ; la clôture (PDF scellé au nom d'une personne) est une
-exclusion `decision-ecran`, et la confirmation des retraits reste `a_couvrir`, à l'écran.
+exclusion `decision-ecran`, comme la confirmation des retraits.
 
 **Règle des exclusions.** Une exclusion se limite à ce qu'une machine ne doit jamais faire, ou qui n'a pas de sens par API. Les
 catégories forment une liste fermée :
@@ -1169,7 +1169,7 @@ catégories forment une liste fermée :
 | `technique` | sonde de disponibilité |
 | `acces-machine` | création d'un jeton d'API ou changement de son mode : une IA ne fabrique jamais de nouvel accès machine et n'élargit pas celui d'un jeton |
 | `suppression-ecran` | suppression définitive d'une machine virtuelle ou d'une source (liste fermée de deux routes) |
-| `decision-ecran` | décision laissée à une personne, à l'écran (liste fermée dans le test) : purges RGPD, clôture d'une revue d'accès, réglages Microsoft 365 et annuaire LDAP, activation et désactivation du SSO, migration du stockage, création de compte, réinitialisation d'un mot de passe |
+| `decision-ecran` | décision laissée à une personne, à l'écran (liste fermée dans le test) : purges RGPD, clôture d'une revue d'accès, réglages Microsoft 365 et annuaire LDAP, activation et désactivation du SSO, migration du stockage, création de compte, réinitialisation d'un mot de passe, liaison et déliaison d'un compte Microsoft 365, suppression d'une entité, confirmation GED, restauration et suppression de la quarantaine, confirmation d'un retrait de droits |
 
 Tout le reste est `a_couvrir` : paramétrage, référentiels, chartes, habillage, comptes, jetons (hors création et changement de mode), entités, suppressions, réforme,
 import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécurité, statistiques, prévisions, recherche et version
@@ -1184,8 +1184,8 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot ; **couvert** (contrat 1.27.0), retiré du fichier |
 | `1c-tickets-securite` | dossier et qualification des tickets de sécurité ; **couvert** (contrat 1.17.0), retiré du fichier |
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche ; **couvert** (contrat 1.16.0), retiré du fichier |
-| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres ; lectures des comptes, des jetons et des entités et création d'une entité **couvertes** (contrat 1.26.0, partie 1) ; révocation d'un jeton, désactivation d'un compte, nom et état d'une entité **couverts** (contrat 1.28.0, partie 2) ; 3 entrées restent à couvrir : liaison et déliaison SSO, suppression d'entité ; la création de compte, le mot de passe et les comptes du portail sont exclus (à l'écran) |
-| `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2) et écritures réversibles **couvertes** (contrat 1.24.0, partie 3) ; 4 entrées restent à couvrir, à l'écran avec une note : la suppression et la restauration de la quarantaine, la confirmation GED et la confirmation des retraits ; les quatre purges et la clôture d'une revue sont exclues |
+| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres ; lectures des comptes, des jetons et des entités et création d'une entité **couvertes** (contrat 1.26.0, partie 1) ; révocation d'un jeton, désactivation d'un compte, nom et état d'une entité **couverts** (contrat 1.28.0, partie 2) ; la création de compte, le mot de passe, les comptes du portail, la liaison et déliaison SSO et la suppression d'entité sont exclus (à l'écran) ; lot retiré du fichier |
+| `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2) et écritures réversibles **couvertes** (contrat 1.24.0, partie 3) ; les quatre purges, la clôture d'une revue, la suppression et la restauration de la quarantaine, la confirmation GED et la confirmation des retraits sont exclues (à l'écran) ; lot retiré du fichier |
 | `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 ; lectures **couvertes** (contrat 1.21.0, partie 1) et actions **couvertes** sous confirmation prouvée (contrat 1.23.0, partie 2) ; réglages de l'annuaire LDAP et de Microsoft 365, activation et désactivation du SSO exclus (à l'écran) ; lot retiré du fichier |
 | `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1) et actions **couvertes** sous confirmation prouvée (contrat 1.22.0, partie 2) ; migration du stockage exclue (à l'écran) ; lot retiré du fichier |
 
@@ -1204,7 +1204,7 @@ Le réglage (URL, secret, liste blanche d'hôtes) reste dans l'environnement : a
 routes sont déclarées en `v1` dans [`docs/api/couverture-v1.yml`](api/couverture-v1.yml) ; la catégorie `technique` reste
 réservée aux sondes de santé et ce lot ne change pas le seuil `a_couvrir`.
 
-**État au contrat 1.63.0** : 7 entrées `a_couvrir`, égal au seuil : 1e 3, 1f 4. Les décisions laissées à une personne (catégorie `decision-ecran`) sont des exclusions et ne sont plus comptées.
+**État au contrat 1.63.0** : aucune entrée `a_couvrir`, seuil à 0. Les décisions laissées à une personne (catégorie `decision-ecran`) sont des exclusions et ne sont plus comptées.
 
 **Seuil.** `seuil_a_couvrir` est le nombre maximal d'entrées `a_couvrir`. Il ne doit **jamais augmenter** : quand un lot couvre des
 routes, il passe leurs entrées en `v1` et baisse le seuil dans la même demande de fusion. Les routes `/v1` elles-mêmes et les pages

@@ -22,7 +22,9 @@
 #                                                        n'elargit pas celui d'un jeton et ne se delegue rien ;
 #                                     decision-ecran     decision laissee a une personne, a l'ecran : purges RGPD, cloture d'une
 #                                                        revue d'acces, reglages de connexion (Microsoft 365, annuaire),
-#                                                        migration du stockage, creation de compte, mot de passe ;
+#                                                        migration du stockage, creation de compte, mot de passe, liaison
+#                                                        d'un compte a Microsoft 365, suppression d'une entite, confirmation
+#                                                        GED, quarantaine (restaurer, supprimer), confirmation d'un retrait ;
 #   a_couvrir: {lot}                  dette declaree, a couvrir dans le lot indique, qui doit figurer dans "lots" ci-dessous.
 # Une cle "note" facultative precise un equivalent partiel, un choix de classement ou le risque de la route.
 #
@@ -38,12 +40,10 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 7
+seuil_a_couvrir: 0
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
-lots:
-  "1e-comptes-jetons-et-entites": "Comptes, roles, comptes du portail, jetons d'API, entites et perimetres."
-  "1f-rgpd-audit-et-revues": "Journal d'audit, RGPD (conservation, purges, quarantaine), revues d'acces."
+lots: {}
 
 routes:
   # ---- Salaries (users.py, arrivee.py, user_apps.py, portail.py) ----
@@ -567,11 +567,9 @@ routes:
   "POST /auth/accounts/{account_id}/reset-password":
     exclusion: {categorie: decision-ecran, motif: "Réinitialisation d'un mot de passe : un assistant ne réinitialise pas de mot de passe."}
   "POST /auth/accounts/{account_id}/lier-sso":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (identité de connexion d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Ecartee de la partie 2 du lot 1e : comptes du portail et SSO restent a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Lier ou délier un compte Microsoft 365 touche aux accès : reste à l'écran."}
   "POST /auth/accounts/{account_id}/delier-sso":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (identité de connexion d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Ecartee de la partie 2 du lot 1e : comptes du portail et SSO restent a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Lier ou délier un compte Microsoft 365 touche aux accès : reste à l'écran."}
   "GET /auth/sso/admin/etat":
     v1: "GET /v1/sso/etat"
     note: "Droit connecteurs_lecture, portee globale, tracee ; sans tenant, client, adresses, compte ni blocages propres au compte connecte ; aucun appel a Microsoft (1g)."
@@ -603,8 +601,7 @@ routes:
     v1: "PATCH /v1/entites/{entite_id}"
     note: "Equivalent partiel (1e, partie 2) : nom et etat (actif) seulement, droit entites_action, confirmation prouvee (0c) ; l'etat d'une entite n'entre pas dans le calcul des perimetres (scope.py). Exclus definitivement : changement de code ou de parente, qui change le perimetre de comptes existants."
   "DELETE /entites/{entite_id}":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Ecartee de la partie 2 du lot 1e : suppression, hors du perimetre (retirer un acces ou n'en changer aucun)."
+    exclusion: {categorie: decision-ecran, motif: "Suppression d'une entité, difficile à annuler : reste à l'écran."}
   "GET /integrations/tokens":
     v1: "GET /v1/jetons"
     note: "Droit jetons_lecture, informatique, portee globale, lecture tracee ; metadonnees seulement (nom, usage, mode, droits, echeance, revoque, creation, createur en identifiant technique), jamais le secret, le prefixe ni l'empreinte (1e)."
@@ -663,14 +660,11 @@ routes:
     v1: "GET /v1/rgpd/documents"
     note: "Droit rgpd_lecture, informatique, portee globale, pagine, lecture tracee ; sans la reference de stockage, nominative (1f)."
   "POST /rgpd/ged/confirmer":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 : attestation humaine que la GED a supprime des documents (irreversible). Decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Confirmation de suppression dans la GED, difficile à annuler : reste à l'écran."}
   "POST /rgpd/quarantaine/restaurer":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 (ambigue) : restaurer remet en circulation des documents d'un salarie purge ; decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Restauration d'un document en quarantaine, qui le remet en circulation : reste à l'écran."}
   "POST /rgpd/quarantaine/supprimer":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 : action irreversible ; une carte ne peut pas rattraper une erreur. Decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Suppression d'un document en quarantaine, difficile à annuler : reste à l'écran."}
   "GET /revues":
     v1: "GET /v1/revues"
     note: "Droit revues_lecture, perimetre du jeton ; sans compte createur ni cloturant (1f)."
@@ -722,8 +716,7 @@ routes:
     v1: "GET /v1/revues/retraits"
     note: "Droit revues_retraits_lecture, informatique, perimetre du jeton, lecture tracee ; sans commentaire (1f)."
   "POST /revues/retraits/confirmer":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 : attestation humaine que l'acces a ete retire dans l'application concernee. Decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Confirmation d'un retrait de droits, qui touche aux accès : reste à l'écran."}
   "GET /import/specs":
     v1: "GET /v1/import/specs"
     note: "Droit import_lecture (1g)."

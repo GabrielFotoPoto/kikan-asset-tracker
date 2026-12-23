@@ -43,7 +43,7 @@ CATEGORIES = {"authentification", "signature-humaine", "portail-salarie", "techn
               "decision-ecran"}
 # suppression-ecran n'est pas une categorie fourre-tout : elle ne vaut que pour ces suppressions irreversibles de l'inventaire VM.
 ROUTES_SUPPRESSION_ECRAN = {"DELETE /vm/{vm_id}", "DELETE /vm/sources/{source_id}"}
-# decision-ecran : liste fermee des decisions laissees a une personne (2026-12-23). Aucune autre route ne prend cette
+# decision-ecran : liste fermee des decisions laissees a une personne (2026-12-23 et 2026-12-24). Aucune autre route ne prend cette
 # categorie, et aucune de celles-ci ne redevient une dette ou une route /v1 sans modifier cette liste.
 ROUTES_DECISION_ECRAN = {
     "POST /users/comptes-demandeurs-lot",
@@ -60,6 +60,13 @@ ROUTES_DECISION_ECRAN = {
     "POST /rgpd/purge-stats-tickets",
     "POST /revues/{revue_id}/cloturer",
     "POST /storage/migrer",
+    "POST /auth/accounts/{account_id}/lier-sso",
+    "POST /auth/accounts/{account_id}/delier-sso",
+    "DELETE /entites/{entite_id}",
+    "POST /rgpd/ged/confirmer",
+    "POST /rgpd/quarantaine/restaurer",
+    "POST /rgpd/quarantaine/supprimer",
+    "POST /revues/retraits/confirmer",
 }
 STATUTS = ("v1", "exclusion", "a_couvrir")
 # Sous-lots du lot 0 ("0d-3") ou lots ulterieurs nommes ("1b-suppressions-et-reforme"), declares dans la cle "lots".
@@ -339,7 +346,7 @@ def nature_decision_ecran(route):
 
 show("decision-ecran acceptee sur les seules decisions listees",
      all(not nature_decision_ecran(r) for r in ROUTES_DECISION_ECRAN))
-refusees = ("DELETE /entites/{entite_id}", "POST /rgpd/quarantaine/supprimer", "GET /rgpd/purge-preview", "GET /admin/ldap")
+refusees = ("DELETE /assets/{asset_id}", "GET /entites/{entite_id}", "GET /rgpd/purge-preview", "GET /admin/ldap")
 show("decision-ecran refusee ailleurs (autre route ou autre methode)",
      all("format" in nature_decision_ecran(r) for r in refusees))
 
