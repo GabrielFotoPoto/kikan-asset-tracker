@@ -227,4 +227,7 @@ export default {
   "cadre.pagination.precedent": "Previous",
   "cadre.pagination.suivant": "Next",
   "cadre.pagination.page": "Page {n}",
+  "cadre.lien_externe.nouvelle_fenetre": "(new window)",
+  "cadre.interrupteur.active": "On",
+  "cadre.interrupteur.desactive": "Off",
 };
