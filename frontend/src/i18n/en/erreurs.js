@@ -503,6 +503,7 @@ export default {
   "erreurs.code.ticket_appareil_resultat_bloque": "This result cannot be changed here: set the device back to \"to do\" first",
   "erreurs.code.ticket_deploiement_outil_requis": "Enter the deployment tool",
   "erreurs.code.ticket_deploiement_date_future": "The deployment date cannot be in the future",
+  "erreurs.code.ticket_deploiement_date_avant_ouverture": "The deployment date cannot be before the ticket was opened",
   "erreurs.code.ticket_deploiement_sans_appareil": "No device to process",
   "erreurs.code.ticket_appareil_materiel_inconnu": "Unknown equipment: nothing was added",
   "erreurs.code.ticket_appareil_identifiants_inconnus": "Unknown identifiers: nothing was added",

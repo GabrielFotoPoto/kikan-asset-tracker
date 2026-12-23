@@ -76,7 +76,7 @@ class AppareilsEcritsOut(BaseModel):
     reference: str
     ajoutes: int | None = Field(default=None, description="Ajout : rendu au seul jeton qui a aussi correctifs_lecture")
     deja_presents: int | None = None
-    lignes: list[int] | None = Field(default=None, description="Numeros des lignes ajoutees (hors simulation)")
+    lignes: list[int] | None = Field(default=None, description="Numeros des lignes ajoutees, avec correctifs_lecture (hors simulation)")
     corriges: int | None = Field(default=None, description="Deploiement : appareils notes corriges")
     en_echec: int | None = None
 
@@ -130,10 +130,10 @@ def post_appareils_v1(request: Request, data: AjoutAppareils, reference: str = R
     auth.need("correctifs_ecriture")
     resultat, reponse = _ecrire_v1(request, session, auth, reference, dry_run, "api_ticket_correctif_appareils_ajout",
                                    appareils.ajouter, **data.model_dump())
-    if auth.has("correctifs_lecture"):   # sinon « deja present » apprendrait le contenu de la liste
+    if auth.has("correctifs_lecture"):   # sinon les nombres ou les numeros apprendraient le contenu de la liste
         reponse.update(ajoutes=resultat["ajoutes"], deja_presents=resultat["deja_presents"])
-    if not dry_run:
-        reponse["lignes"] = resultat["lignes"]
+        if not dry_run:
+            reponse["lignes"] = resultat["lignes"]
     return reponse
 
 

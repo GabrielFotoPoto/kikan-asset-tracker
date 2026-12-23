@@ -503,6 +503,7 @@ export default {
   "erreurs.code.ticket_appareil_resultat_bloque": "Ce résultat ne se change pas ici : remettez d'abord l'appareil « à faire »",
   "erreurs.code.ticket_deploiement_outil_requis": "Indiquez l'outil de déploiement",
   "erreurs.code.ticket_deploiement_date_future": "La date du déploiement ne peut pas être dans le futur",
+  "erreurs.code.ticket_deploiement_date_avant_ouverture": "La date du déploiement ne peut pas précéder l'ouverture du ticket",
   "erreurs.code.ticket_deploiement_sans_appareil": "Aucun appareil à traiter",
   "erreurs.code.ticket_appareil_materiel_inconnu": "Matériel inconnu : rien n'a été ajouté",
   "erreurs.code.ticket_appareil_identifiants_inconnus": "Identifiants inconnus : rien n'a été ajouté",

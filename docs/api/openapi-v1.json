@@ -1364,7 +1364,7 @@
                 "type": "null"
               }
             ],
-            "description": "Numeros des lignes ajoutees (hors simulation)",
+            "description": "Numeros des lignes ajoutees, avec correctifs_lecture (hors simulation)",
             "title": "Lignes"
           },
           "reference": {

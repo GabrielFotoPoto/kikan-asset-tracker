@@ -234,6 +234,21 @@ def retirer_ligne(session: Session, account: Account | None, ticket_id: int, lig
     return {"id": ligne_id}, [("ticket_correctif_appareil_retrait", ticket.reference, f"ligne={ligne_id}")]
 
 
+# --- Suppression de plusieurs materiels ---
+
+def verrouiller_materiels(session: Session, actifs_ids: list[int]) -> None:
+    """Rang des materiels, avant les tickets : un ajout d'appareils les prend dans ce sens."""
+    session.exec(select(Asset.id).where(Asset.id.in_(actifs_ids)).order_by(Asset.id).with_for_update()).all()
+
+
+def verrouiller_avant_suppression(session: Session, actifs_ids: list[int]) -> None:
+    """Materiels puis lignes qui les citent, chacun par identifiant : un deploiement ecrit ses lignes dans ce sens. Sans cela,
+    la suppression les prend dans l'ordre des materiels et les deux s'attendent (interblocage)."""
+    verrouiller_materiels(session, actifs_ids)
+    session.exec(select(TicketCorrectifAppareil.id).where(TicketCorrectifAppareil.asset_id.in_(actifs_ids))
+                 .order_by(TicketCorrectifAppareil.id).with_for_update()).all()
+
+
 # --- Deploiement general ---
 
 def _echecs_colles(lignes: list[tuple[TicketCorrectifAppareil, Asset | None]], texte: str) -> set[int]:
@@ -268,6 +283,8 @@ def deployer(session: Session, account: Account | None, ticket_id: int, *, scope
     if date_deploiement > jour_local():
         raise HTTPException(422, "La date du déploiement ne peut pas être dans le futur")
     ticket, cor = _suivi_ouvert(session, ticket_id)
+    if date_deploiement < jour_local(ticket.cree_le):
+        raise HTTPException(422, "La date du déploiement ne peut pas précéder l'ouverture du ticket")
     visibles = _lignes_visibles(session, ticket.id, scope)
     lignes = [ligne for ligne, _ in visibles]
     if not lignes:

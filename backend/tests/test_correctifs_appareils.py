@@ -29,6 +29,7 @@ from fastapi import HTTPException  # noqa: E402
 from sqlmodel import select  # noqa: E402
 
 from app import correctifs, correctifs_appareils as appareils, tickets as svc  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import Asset, Entite, TicketCorrectif, TicketCorrectifAppareil  # noqa: E402
 from app.scope import GLOBAL, Scope  # noqa: E402
 from tests.test_correctifs_nature_delais import session_db as base_correctifs  # noqa: E402,F401
@@ -41,7 +42,7 @@ JOUR = date(2026, 12, 20)
 def parc(base_correctifs, monkeypatch):  # noqa: F811
     s, acc, audits = base_correctifs
     monkeypatch.setattr(svc, "utcnow", lambda: OUVERTURE)
-    monkeypatch.setattr(appareils, "jour_local", lambda instant=None: JOUR)
+    monkeypatch.setattr(appareils, "jour_local", lambda instant=None: jour_local(instant) if instant else JOUR)
     monkeypatch.setattr(correctifs, "audit", svc.audit)
     s.add(Entite(id=1, nom="ZZ A", code="ZZA"))
     s.add(Entite(id=2, nom="ZZ B", code="ZZB"))
@@ -257,6 +258,23 @@ def test_anonymisation_efface_les_lignes_et_garde_les_nombres(parc):
     cor = s.get(TicketCorrectif, ticket.id)
     assert lignes(parc) == []
     assert (cor.nb_appareils, cor.nb_corriges, cor.nb_corriges_a_temps, cor.outil) == (4, 3, 2, None)
+
+
+def test_plafond_d_appareils_par_ticket(parc):
+    s, _, _, ticket, ids = parc
+    s.add_all([TicketCorrectifAppareil(ticket_id=ticket.id, libelle=f"ZZ L{n}") for n in range(appareils.TICKET_MAX - 1)])
+    s.commit()
+    code, detail = _refus(ajouter, parc, asset_ids=ids[:2])
+    assert code == 422 and str(appareils.TICKET_MAX) in detail and len(lignes(parc)) == appareils.TICKET_MAX - 1
+    assert ajouter(parc, asset_ids=ids[:1])["ajoutes"] == 1
+
+
+def test_date_de_deploiement_pas_avant_l_ouverture_du_ticket(parc):
+    ajouter(parc, libelle="ZZ Serveur")
+    for jour in (date(1, 1, 1), OUVERTURE.date() - timedelta(days=1)):
+        assert _refus(deployer, parc, jour=jour)[0] == 422
+    assert [l.etat for l in lignes(parc)] == ["a_faire"]
+    assert deployer(parc, jour=OUVERTURE.date())["corriges"] == 1
 
 
 def test_deploiement_echecs_colles(parc):

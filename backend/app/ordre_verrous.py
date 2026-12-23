@@ -57,7 +57,10 @@ qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ec
 ligne Confirmation est la premiere et la seule verrouillee.
 
 L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les actifs en FOR KEY SHARE, par identifiant, avant la
-ligne du ticket : la suppression d'un materiel verrouille dans le meme sens (materiel puis lignes qui le citent).
+ligne du ticket : la suppression d'un materiel verrouille dans le meme sens (materiel puis lignes qui le citent). La suppression
+de plusieurs materiels prend ensuite toutes leurs lignes par identifiant, comme le deploiement les ecrit
+(correctifs_appareils.verrouiller_avant_suppression). L'annulation d'un import prend ses materiels avant les tickets de ses
+salaries, pour ne pas croiser un ajout.
 
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Les etapes de lecture sans verrou (appartenance,
 perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.

@@ -23,18 +23,21 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
 
 sys.path.insert(0, "/app")
 
+from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, func, select  # noqa: E402
 
-from app import tickets as svc  # noqa: E402
+from app import import_undo, suppressions_api, tickets as svc  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AuditLog,  # noqa: E402
-                        Entite, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketSecurityDetail, User)
+                        Entite, ImportLot, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketSecurityDetail, User)
+from app.scope import GLOBAL  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -129,6 +132,8 @@ def cleanup():
             t = s.get(Ticket, tid)
             if t:
                 s.delete(t)
+        for x in s.exec(select(ImportLot).where(ImportLot.cree_par == "zzca")).all():
+            s.delete(x)
         s.flush()
         for x in s.exec(select(Asset).where(Asset.identifiant_interne.like("ZZCA-%"))).all():
             s.delete(x)
@@ -158,6 +163,68 @@ def en_parallele(*appels):
     for f in fils:
         f.join()
     return sorties
+
+
+def attendre_blocages(nombre):
+    """Attend que `nombre` requetes soient arretees sur un verrou."""
+    requete = text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'")
+    for _ in range(100):
+        with engine.connect() as c:
+            if c.execute(requete).scalar() >= nombre:
+                return True
+        time.sleep(0.05)
+    return False
+
+
+def supprimer_en_lot_ecran(ids, adm):
+    return call("POST", "/assets/suppression-lot", {"ids": ids, "simulation": False}, cookie=adm)[0]
+
+
+def supprimer_en_lot_v1(ids, adm):
+    with Session(engine) as s:
+        etat = suppressions_api._analyser_lot_suppression_materiel(s, ids, GLOBAL, verrou=False)[2]
+        suppressions_api._executer_lot_suppression_materiel(s, {"ids": ids}, GLOBAL, etat)
+        s.commit()
+    return 200
+
+
+def anonymiser(ticket_id):
+    with Session(engine) as s:
+        svc.anonymiser_ticket(s, s.get(Ticket, ticket_id))
+        s.commit()
+    return 200
+
+
+def lancer_en_retenant(requete, parametres, *appels):
+    """Une transaction tient un verrou pendant que les appels demarrent dans l'ordre et s'arretent, puis le rend."""
+    sorties, bloques = [None] * len(appels), []
+
+    def lancer(i):
+        try:
+            sorties[i] = appels[i]()
+        except Exception as exc:  # noqa: BLE001
+            sorties[i] = type(exc).__name__
+
+    fils = [threading.Thread(target=lancer, args=(i,)) for i in range(len(appels))]
+    with engine.connect() as c:
+        tenue = c.begin()
+        c.execute(text(requete), parametres)
+        for attendus, f in enumerate(fils, 1):
+            f.start()
+            bloques.append(attendre_blocages(attendus))
+        tenue.commit()
+    for f in fils:
+        f.join()
+    return bloques, sorties
+
+
+def annuler_un_import(ids, adm):
+    with Session(engine) as s:
+        lot = ImportLot(cree_par="zzca", kind="materiel", elements={"ids": {"actif": ids}})
+        s.add(lot)
+        s.commit()
+        import_undo.annuler(s, lot, "zzca")
+    return 200
 
 
 def main():
@@ -277,8 +344,8 @@ def main():
     show("dry_run : nombres annonces, rien d'ecrit", s == 200 and r["ajoutes"] == 3 and "lignes" not in r and lignes(id2) == [], r)
     s, r = call("POST", v1 + "/appareils", {"asset_ids": ids[:1]}, bearer=ecr)
     s2, r2 = call("POST", v1 + "/appareils", {"asset_ids": ids[:1]}, bearer=ecr)
-    show("ecriture seule : ne dit pas si l'appareil etait deja la", s == s2 == 200 and "ajoutes" not in r
-         and "deja_presents" not in r2 and len(lignes(id2)) == 1, (r, r2))
+    show("ecriture seule : ne dit pas si l'appareil etait deja la", s == s2 == 200 and set(r) == set(r2)
+         and not {"ajoutes", "deja_presents", "lignes"} & set(r2) and len(lignes(id2)) == 1, (r, r2))
     depuis = dernier_audit()
     s, vue = call("GET", v1 + "/appareils", bearer=lec)
     show("lecture tracee, sans nom de technicien", s == 200 and vue["total"] == 1 and "technicien" not in str(vue)
@@ -312,6 +379,60 @@ def main():
     depl3 = {"date_deploiement": str(date.today()), "outil": "ZZCA", "corriges_attendus": 11}
     sorties = en_parallele(*[lambda: call("POST", f"/tickets/{id3}/correctif/deploiement", depl3, cookie=adm)] * 2)
     show("deux validations du meme nombre : une passe, l'autre 409", sorted(s for s, _ in sorties) == [200, 409], sorties)
+
+    # Lignes creees dans l'ordre inverse des materiels : la suppression et l'autre traitement les prenaient en sens contraire.
+    for i, (nom, supprimer) in enumerate((("lot a l'ecran", supprimer_en_lot_ecran), ("lot /v1", supprimer_en_lot_v1),
+                                          ("annulation d'un import", annuler_un_import))):
+        for autre in ("deploiement", "anonymisation"):
+            with Session(engine) as s:
+                paire = [Asset(identifiant_interne=f"ZZCA-X{i}{autre[0]}-{n}", entite_id=ents["A"]) for n in (1, 2)]
+                s.add_all(paire)
+                s.commit()
+                paire = [a.id for a in paire]
+            id4, _ = ouvrir(f"croise {i} {autre}")
+            url4 = f"/tickets/{id4}/correctif"
+            for asset_id in reversed(paire):
+                call("POST", url4 + "/appareils", {"asset_ids": [asset_id]}, cookie=adm)
+            depl4 = {"date_deploiement": str(date.today()), "outil": "ZZCA", "corriges_attendus": 2}
+            second = ((lambda: call("POST", url4 + "/deploiement", depl4, cookie=adm)[0]) if autre == "deploiement"
+                      else (lambda: anonymiser(id4)))
+            bloques, sorties = lancer_en_retenant(
+                "SELECT id FROM ticket_correctif_appareils WHERE id = :i FOR UPDATE", {"i": lignes(id4)[1]["id"]},
+                lambda: supprimer(paire, adm), second)
+            finales = [(x["asset_id"], x["etat"]) for x in lignes(id4)]
+            attendu = [(None, "corrige")] * 2 if autre == "deploiement" else []
+            show(f"suppression ({nom}) pendant : {autre} : ni interblocage ni 500, rien a moitie",
+                 bloques == [True, True] and sorties == [200, 200] and finales == attendu, (bloques, sorties, finales))
+
+    # Annulation d'un import pendant un ajout : salarie importe avec un ticket, dont le materiel importe est ajoute au meme moment.
+    s_, u5 = call("POST", "/users", {"matricule": "ZZ-TEST-CAI", "nom": "ZZCANOMI", "prenom": "Test",
+                                     "email": "zzca.i@exemple.test", "entite_id": ents["A"]}, cookie=adm)
+    assert s_ == 201, (s_, u5)
+    with Session(engine) as s:
+        actif = Asset(identifiant_interne="ZZCA-IMP-1", entite_id=ents["A"])
+        lot = ImportLot(cree_par="zzca", kind="materiel")
+        s.add_all([actif, lot])
+        s.commit()
+        lot.elements = {"ids": {"actif": [actif.id], "salarie": [u5["id"]]}}
+        s.add(lot)
+        s.commit()
+        lot_id, actif_id = lot.id, actif.id
+    s_, t5 = call("POST", "/tickets", {"nature_code": "correctif_securite", "titre": "ZZCA import", "description": "ZZCA",
+                                       "user_id": u5["id"]}, cookie=adm)
+    assert s_ == 201, (s_, t5)
+    tickets_crees.append(t5["id"])
+
+    def annuler_le_lot():
+        with Session(engine) as s:
+            import_undo.annuler(s, s.get(ImportLot, lot_id), "zzca")
+        return 200
+
+    # L'annulation demarre la premiere : elle prenait le ticket puis le materiel, l'ajout le materiel puis le ticket.
+    bloques, sorties = lancer_en_retenant(
+        "SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": t5["id"]}, annuler_le_lot,
+        lambda: call("POST", f"/tickets/{t5['id']}/correctif/appareils", {"asset_ids": [actif_id]}, cookie=adm)[0])
+    show("annulation d'un import pendant un ajout : ni interblocage ni 500", bloques == [True, True]
+         and sorties[0] == 200 and sorties[1] in (404, 409, 422) and lignes(t5["id"]) == [], (bloques, sorties))
 
     print("== 6. Nature, cloture, materiel supprime, anonymisation ==")
     call("PUT", f"/tickets/{id3}", {"nature_code": "autre"}, cookie=adm)

@@ -25,6 +25,7 @@ CODES: dict[str, str] = {
     "Ce résultat ne se change pas ici : remettez d'abord l'appareil « à faire »": "ticket_appareil_resultat_bloque",
     "Indiquez l'outil de déploiement": "ticket_deploiement_outil_requis",
     "La date du déploiement ne peut pas être dans le futur": "ticket_deploiement_date_future",
+    "La date du déploiement ne peut pas précéder l'ouverture du ticket": "ticket_deploiement_date_avant_ouverture",
     "Aucun appareil à traiter": "ticket_deploiement_sans_appareil",
 }
 
