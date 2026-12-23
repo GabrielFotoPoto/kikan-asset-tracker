@@ -251,7 +251,7 @@ def verifier_panne_puis_retour():
         revue = RevueAcces(titre=f"{MARQUEUR} cloture pendant la panne")
         s.add(revue)
         s.commit()
-        revue_acces.cloturer(s, SimpleNamespace(username="zz_demo"), revue)
+        revue_acces.cloturer(s, SimpleNamespace(id=None, username="zz_demo"), revue, lambda: None)
         rapport = SimpleNamespace(type=RevueAcces, id=revue.id, cle=revue.rapport_ref.partition(":")[2], ref=revue.rapport_ref)
     verifier("panne : le rapport de revue scelle reste dans le tampon local", rapport.ref.startswith("local:"), rapport.ref)
     verifier("etat du stockage : la signature ET le rapport de revue sont en attente", en_attente() - avant == 2, en_attente() - avant)

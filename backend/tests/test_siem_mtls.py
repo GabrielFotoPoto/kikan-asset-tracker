@@ -41,6 +41,7 @@ from sqlmodel import Session, create_engine, select
 
 from app import siem
 from app.models import AuditAncre, AuditLog, Setting
+from tests.lignes_signees import ajouter_a_la_suite, poser_position_zero
 
 
 @pytest.fixture
@@ -58,6 +59,8 @@ def _moteur_siem(tmp_path, nom="siem"):
     AuditLog.__table__.create(moteur)
     AuditAncre.__table__.create(moteur)
     Setting.__table__.create(moteur)
+    with Session(moteur) as s:
+        poser_position_zero(s)
     return moteur
 
 
@@ -75,11 +78,7 @@ def _curseur(moteur):
 
 def _ajouter_audit(moteur, seq, action="evt_test", status=200):
     with Session(moteur) as s:
-        s.add(AuditLog(
-            ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action=action, status=status,
-            chaine_seq=seq, chaine_empreinte="ab" * 32,
-        ))
-        s.commit()
+        ajouter_a_la_suite(s, seq, action=action, status=status)
 
 
 def _entree(seq, action="evt_test"):

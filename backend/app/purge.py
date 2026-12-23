@@ -98,9 +98,15 @@ def retention_audit_mois(session: Session) -> int:
 
 
 def retention_reprise_audit_mois(session: Session) -> int:
-    """Duree reglee pour la trace d'une reprise du journal ; la purge applique au moins celle du journal."""
+    """Duree reglee pour la trace d'une reprise du journal (voir retention_reprise_appliquee_mois)."""
     mois = _int(session, REPRISE_RETENTION_KEY, REPRISE_RETENTION_DEFAUT)
     return min(max(mois, REPRISE_RETENTION_MIN), REPRISE_RETENTION_MAX)
+
+
+def retention_reprise_appliquee_mois(session: Session) -> int:
+    """Duree appliquee a cette trace : jamais plus courte que celle du journal ; 0 = illimitee, comme le journal."""
+    mois = retention_audit_mois(session)
+    return max(mois, retention_reprise_audit_mois(session)) if mois > 0 else 0
 
 
 def _date_limite(mois: int, now_utc: datetime | None) -> datetime:
@@ -282,6 +288,9 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
     limite_iso = cutoff.date().isoformat()
     siem_actif = siem.demande_actif()
     curseur_siem = _curseur_siem(session) if siem_actif else None
+    point = audit_chaine.lire_point_export(session) if siem_actif else None
+    if point is not None:
+        curseur_siem = min(curseur_siem, point.seq)  # le curseur n'est pas signe
     cond_date = col(AuditLog.ts) < cutoff
     if siem_actif:
         cond_suppression = and_(
@@ -301,6 +310,11 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
     raison_suspension_chaine = _raison_suspension(session, motif_rupture) if purge_chaine_suspendue else None
     ancres = [] if purge_chaine_suspendue else audit_chaine.lire_ancres(session)
     segment = None if purge_chaine_suspendue else audit_chaine.segment_repris(session, ancres)
+    if siem_actif and segment is not None and segment.reprise is not None and not siem.reprise_annoncee(session, segment):
+        raise RefusPurgeAudit(
+            "Purge du journal d'audit refusée : l'export SIEM syslog n'a pas encore annoncé au SIEM les entrées antérieures à la reprise",
+            "garde_syslog",
+        )
     origine = None if purge_chaine_suspendue or ancres or segment else audit_chaine.origine_valide(session)
     debut_chaine_id = int(origine.id) if origine is not None else 0
     seq_attendu = segment.prochain_seq if segment else int(ancres[-1].prochain_seq) if ancres else 1
@@ -311,7 +325,7 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
     trace_effacee = False
     if segment is not None and segment.reprise is not None:
         supprimees, ancres_ids, trace_effacee = _purger_avant_reprise(
-            session, segment, cutoff, _date_limite(max(mois, retention_reprise_audit_mois(session)), now_utc), curseur_siem)
+            session, segment, cutoff, _date_limite(retention_reprise_appliquee_mois(session), now_utc), curseur_siem)
     lots = 0
     attente_max_verrou = 0.0
     duree_max_verrou = 0.0
@@ -514,7 +528,7 @@ def _purger_avant_reprise(session: Session, segment: audit_chaine.Segment, limit
             session.exec(delete(AuditLog).where(col(AuditLog.id).in_([ligne.id for ligne in lignes])))
             ancrer(audit_chaine.ANCRE_PASSE, len(lignes), 0, segment.passe_sceau)
         exportee = curseur_siem is None or reprise_seq <= curseur_siem
-        passe_vide = segment.passe_sceau == audit_chaine.sceau_hex(0)
+        passe_vide = (segment.passe_nb, segment.passe_sceau) == (0, audit_chaine.sceau_hex(0))
         if passe_vide and reprise_ts < limite_trace and exportee:
             trace_effacee = True
             supprimees += 1

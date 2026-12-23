@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.56.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:78` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.57.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:80` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -735,7 +735,7 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
 | Route | Droit du jeton | Rôles délégants | Données |
 |---|---|---|---|
 | `GET /v1/revues/{revue_id}/rapport` | `revues_rapport_lecture` | informatique | Revue clôturée : PDF scellé relu et comparé à son empreinte, puis lignes du périmètre en JSON (`limit` de 1 à 1000, `offset`), lecture tracée. PDF altéré : `409` neutre, détection tracée (`revue_rapport_altere`) et alerte e-mail aux comptes informatique, une fois par revue et par 24 h ([REVUE-ACCES.md](REVUE-ACCES.md)) |
-| `GET /v1/rgpd/retention` | `rgpd_lecture` | informatique | Durées de conservation, portée globale, lecture tracée |
+| `GET /v1/rgpd/retention` | `rgpd_lecture` | informatique | Durées de conservation, portée globale, lecture tracée ; `retention_reprise_audit_appliquee_mois` (contrat 1.57.0) : durée réellement appliquée à la trace d'une reprise, la plus longue de sa durée réglée et de celle du journal, `0` si le journal est illimité |
 | `GET /v1/rgpd/etat` | `rgpd_lecture` | informatique | Réglages et compteurs de la purge, portée globale, lecture tracée |
 | `GET /v1/rgpd/purge-audit/etat` | `rgpd_lecture` | informatique | Dernière exécution et prochaine échéance de la purge du journal d'audit, portée globale, lecture tracée, aucune donnée personnelle ; droit ou portée insuffisants : 404 |
 | `GET /v1/rgpd/purge-preview` | `rgpd_lecture` | informatique | Aperçu de la purge : réglages et comptes par catégorie, portée globale, lecture tracée |
@@ -910,7 +910,7 @@ Droits `revues_action` et `rgpd_action`, jamais cochés par défaut.
 | `POST /v1/revues` | `revues_action` | Lance une revue des accès (`echeance`, `entite_ids`, `application_ids`) ; titre fixé par Kikan, au nom de la personne qui clique |
 | `PUT /v1/parametres/revue-acces` | `revues_action` | Change la période de la revue (1, 3, 6 ou 12 mois) ; un allongement est signalé sur la carte et aux comptes informatique, comme à l'écran |
 | `PUT /v1/parametres/revue-acces/applications/{application_id}` | `revues_action` | Change la période propre d'une application (`null` : période globale) |
-| `PUT /v1/rgpd/retention` | `rgpd_action` | **Allonge** des durées de conservation (champs envoyés seulement ; `retention_audit_mois` borné de 6 à 120 mois, `0`/illimitée refusé en `422` par `/v1`, contrat 1.32.0 ; `retention_reprise_audit_mois`, durée de la trace d'une reprise du journal, borné de 12 à 120 mois, contrat 1.53.0) |
+| `PUT /v1/rgpd/retention` | `rgpd_action` | **Allonge** des durées de conservation (champs envoyés seulement ; `retention_audit_mois` borné de 6 à 120 mois, `0`/illimitée refusé en `422` par `/v1`, contrat 1.32.0 ; `retention_reprise_audit_mois`, durée de la trace d'une reprise du journal, borné de 12 à 120 mois, contrat 1.53.0). L'aperçu donne aussi la durée appliquée à cette trace (1.57.0) |
 
 - **Aucun texte libre de l'assistant** : le titre d'une revue est fixé par Kikan (« Revue des accès du JJ/MM/AAAA ») ; la
   référence SMSI d'un changement de période n'est pas acceptée par l'API (`422`), elle se saisit à l'écran.

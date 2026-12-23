@@ -95,7 +95,7 @@ _TYPES_JOURNAL = {
     "PieceJointe": "pj",
 }
 _REF_CHARTE_RE = re.compile(r"^(?:[a-z]+:)?(?:A_PURGER/)?chartes/(\d+)/")
-_REF_REVUE_RE = re.compile(r"^(?:[a-z]+:)?(?:A_PURGER/)?\d{4}/\d{4}_\d{2}_\d{2}_REVUE-ACCES_(\d+)\.pdf$")
+_REF_REVUE_RE = re.compile(r"^(?:[a-z]+:)?(?:A_PURGER/)?\d{4}/\d{4}_\d{2}_\d{2}_REVUE-ACCES_(\d+)(?:_[0-9a-f]{32})?\.pdf$")
 _REF_DOCUWARE_RE = re.compile(r"^docuware:(\d+)/")
 _NOM_DOC_RE = re.compile(r"[^\s/\\\"']+\.pdf\b", re.IGNORECASE)
 
@@ -1018,9 +1018,10 @@ def check_active() -> dict:
         return {"backend": name, "ok": False, "latency_ms": int((time.time() - started) * 1000), "detail": _motif_erreur(exc)}
 
 
-def _ecarter_copie_inutile(session, ref_col, reference: str, copie: str, empreinte: str | None, profile: str) -> None:
-    """Un document purge pendant sa reprise ne doit pas rester sur le partage. La copie est gardee si la base designe encore
-    l'original (la prochaine reprise la remplacera), si une autre reprise l'a deposee sous la meme cle, ou si la purge la suit deja."""
+def ecarter_copie_inutile(session, ref_col, reference: str, copie: str, empreinte: str | None, profile: str) -> None:
+    """Un document purge pendant sa reprise, ou le rapport d'une cloture de revue refusee (revue_acces.cloturer), ne doit pas rester
+    sur le stockage. La copie est gardee si la base designe encore l'original (la prochaine reprise la remplacera), si une autre
+    reprise l'a deposee sous la meme cle, ou si la purge la suit deja."""
     from sqlmodel import select
     from .audit import audit
     from .docname import jour_local
@@ -1035,7 +1036,7 @@ def _ecarter_copie_inutile(session, ref_col, reference: str, copie: str, emprein
     cible = parse_reference(copie)[0]
     supprimer, type_doc = (delete_attachment, "piece_jointe") if profile == "attachments" else (delete_document, "pdf_scelle")
     if cible not in DOCUMENT_ONLY and supprimer(copie):
-        audit("systeme", "rgpd_document_supprime", target=empreinte, detail=f"{cible} : copie faite pendant la purge")
+        audit("systeme", "rgpd_document_supprime", target=empreinte, detail=f"{cible} : copie sans reference en base")
         return
     # Suivie comme un PDF purge : la GED supprime elle-meme ses documents, ou le partage est en panne. Apres un depot en echec,
     # rien ne dit si le document est arrive : un suivi en trop vaut mieux qu'un PDF oublie.
@@ -1066,7 +1067,7 @@ def _redeposer(session, type_scelle: tuple, doc, profile: str) -> bool:
         session.commit()
     finally:
         if not change:
-            _ecarter_copie_inutile(session, ref_col, reference, copie, empreinte, profile)
+            ecarter_copie_inutile(session, ref_col, reference, copie, empreinte, profile)
     if change and moteur == "local":
         get_backend("local", profile=profile).delete(key)
     return bool(change)
