@@ -509,7 +509,6 @@ def resolve_ldap_account(session: Session, ident: LdapIdentity) -> Account | Non
         if not user or user.statut != EmployeeStatus.actif:
             return None
         account.nom_affiche = f"{user.prenom} {user.nom}".strip()[:120] or ident.display_name or account.nom_affiche
-        account.email = user.email or ident.email or account.email
         account.derniere_connexion = now
         session.add(account)
         session.commit()
@@ -575,7 +574,7 @@ def resolve_ldap_account(session: Session, ident: LdapIdentity) -> Account | Non
         portee_globale=False,
         user_id=user.id,
         nom_affiche=f"{user.prenom} {user.nom}".strip()[:120] or ident.display_name,
-        email=user.email or ident.email,
+        email=user.email,
         derniere_connexion=now,
     )
     session.add(account)

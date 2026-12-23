@@ -222,11 +222,12 @@ input, select, textarea {
   background: var(--input-bg);
   color: var(--ink);
 }
-input:disabled, select:disabled, textarea:disabled, .k-saisie:disabled {
+input:disabled, select:disabled, textarea:disabled, .k-saisie:disabled, input[readonly] {
   background: var(--disabled-bg);
   color: var(--disabled-ink);
   cursor: not-allowed;
 }
+input[readonly] { cursor: auto; }  /* lecture seule : reste atteignable et copiable */
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .skip-link {
   position: absolute; left: -9999px; top: 8px; z-index: 100;

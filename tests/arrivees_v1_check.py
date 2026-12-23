@@ -653,11 +653,18 @@ s, r = call("POST", "/v1/arrivees", {"id_externe": "zzav-lp21", "nom": "FICTIF",
                                      "date_arrivee": AUJOURDHUI}, bearer=OUTIL)
 uid = liens("zzav-lp21")[0].kikan_id
 rh_put = {"nom": "FICTIF", "prenom": "ZZAV LP21", "entite_id": fiche(uid).entite_id, "date_arrivee": AUJOURDHUI}
-statuts = [call("PUT", f"/users/{uid}", {**rh_put, "email": e, "matricule": "ZZAVLP21"}, bearer=JWT["sec_av_rh"])[0]
-           for e in ("zzav.lp21@exemple.test", NEUF.format(21))]
-u = fiche(uid)
-show("delai normal : la RH complete puis corrige l'e-mail, rien ne se ferme", statuts == [200, 200] and u.email == NEUF.format(21)
-     and (u.premiere_liaison_jusqu_au, u.premiere_liaison_autorisee) == (jour_local() + timedelta(days=90), False), (statuts, u.premiere_liaison_jusqu_au))
+def rh_ecrit(email):
+    s, _ = call("PUT", f"/users/{uid}", {**rh_put, "email": email, "matricule": "ZZAVLP21"}, bearer=JWT["sec_av_rh"])
+    u = fiche(uid)
+    return s, u.email, (u.premiere_liaison_jusqu_au, u.premiere_liaison_autorisee)
+
+
+complete = rh_ecrit("zzav.lp21@exemple.test")
+show("delai normal : la RH complete un champ vide, le delai reste", complete[:2] == (200, "zzav.lp21@exemple.test")
+     and complete[2] == (jour_local() + timedelta(days=90), False), complete)
+corrige = rh_ecrit(NEUF.format(21))
+show("delai normal : la RH corrige un e-mail deja rempli, la fiche passe a valider",
+     corrige == (200, NEUF.format(21), (None, False)), corrige)
 
 print("== Bilan ==")
 print("ECHECS : %d" % fails)
