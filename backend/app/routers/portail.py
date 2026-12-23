@@ -49,6 +49,11 @@ ACTIVATION_HEURES_DEFAUT = 72
 ACTIVATION_HEURES_MIN = 24
 ACTIVATION_HEURES_MAX = 168
 
+COMPTE_DEJA_EXISTANT = "Ce salarié possède déjà un compte"
+IDENTIFIANT_DEJA_UTILISE = "Cet identifiant de connexion est déjà utilisé par un autre compte"
+# Index uniques de `accounts` qu'un envoi simultane peut heurter apres le controle : tout autre refus de la base reste une erreur.
+_DOUBLONS_DE_COMPTE = {"uq_accounts_user_id": COMPTE_DEJA_EXISTANT, "uq_accounts_username_lower": IDENTIFIANT_DEJA_UTILISE}
+
 
 def _activation_heures(session: Session) -> int:
     raw = appsettings.get(session, ACTIVATION_HEURES_KEY)
@@ -104,7 +109,7 @@ def _creer_compte_demandeur(
         raise HTTPException(409, "Le salarié n'est pas actif")
     existant = session.exec(select(Account).where(Account.user_id == user.id)).first()
     if existant:
-        raise HTTPException(409, "Ce salarié possède déjà un compte")
+        raise HTTPException(409, COMPTE_DEJA_EXISTANT)
 
     username = (user.email or "").strip().lower()
     if not username and user.matricule:
@@ -117,7 +122,7 @@ def _creer_compte_demandeur(
         raise HTTPException(422, "Identifiant invalide ou réservé : ce nom ne peut pas être utilisé pour un compte") from exc
 
     if session.exec(select(Account).where(func.lower(Account.username) == username)).first():
-        raise HTTPException(409, "Cet identifiant de connexion est déjà utilisé par un autre compte")
+        raise HTTPException(409, IDENTIFIANT_DEJA_UTILISE)
 
     if mode not in ("mot_de_passe", "lien"):
         raise HTTPException(422, "Mode de provisionnement invalide (mot_de_passe ou lien)")
@@ -145,6 +150,7 @@ def _creer_compte_demandeur(
     session.flush()
 
     lien_envoye = False
+    destinataire = user.email  # lu avant la validation : la fiche peut changer juste apres, pas l'adresse du compte
     heures = _activation_heures(session)
     if mode == "lien":
         token = secrets.token_urlsafe(32)
@@ -158,7 +164,7 @@ def _creer_compte_demandeur(
 
     session.commit()
     if lien_envoye:  # apres la validation : jamais de lien vers un compte annule
-        background.add_task(_envoyer_mail_activation, user.email, lien, heures)
+        background.add_task(_envoyer_mail_activation, destinataire, lien, heures)
     session.refresh(acc)
     # Audit sans identifiant ni e-mail du salarie : cible pseudonyme dem-<id>
     audit(audit_actor(admin), "portail_compte_cree", target=audit_actor(acc), detail=f"mode={mode}")
@@ -213,6 +219,16 @@ def provision_one_demandeur(
     return _creer_compte_demandeur(session, admin, user, data.mode, background)
 
 
+def _refus_decriture(exc: DBAPIError) -> dict | None:
+    """Motif d'un salarie ignore quand la base refuse son ecriture ; None : erreur a laisser remonter."""
+    if conflit_concurrence.est_conflit(exc):
+        return {"raison": conflit_concurrence.MESSAGE, "code": conflit_concurrence.CODE}
+    contrainte = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+    if getattr(exc.orig, "pgcode", None) == "23505" and contrainte in _DOUBLONS_DE_COMPTE:
+        return {"raison": _DOUBLONS_DE_COMPTE[contrainte]}
+    return None
+
+
 @router.post("/users/comptes-demandeurs-lot", status_code=201)
 def provision_batch_demandeurs(
     data: ProvisionBatchRequest,
@@ -234,8 +250,9 @@ def provision_batch_demandeurs(
             session.rollback()
             ignores.append({"user_id": uid, "raison": exc.detail})
         except DBAPIError as exc:  # les comptes deja crees et leurs mots de passe provisoires restent rendus
-            if not conflit_concurrence.est_conflit(exc):
+            refus = _refus_decriture(exc)
+            if refus is None:
                 raise
             session.rollback()
-            ignores.append({"user_id": uid, "raison": conflit_concurrence.MESSAGE, "code": conflit_concurrence.CODE})
+            ignores.append({"user_id": uid, **refus})
     return {"crees": crees, "ignores": ignores}
