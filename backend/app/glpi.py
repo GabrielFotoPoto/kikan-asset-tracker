@@ -132,8 +132,12 @@ def load_config(session: Session) -> GlpiConfig:
 
 
 def _url_syntax_problem(url: str) -> str | None:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    try:
+        parsed = urllib.parse.urlparse(url)
+        parsed.port  # noqa: B018 (leve ValueError, dont pour une IPv6 sans crochets)
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.scheme not in ("http", "https") or not parsed.hostname:
         return "Adresse invalide : http(s)://serveur attendu"
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
         return "L'adresse ne doit contenir ni identifiants ni paramètres"

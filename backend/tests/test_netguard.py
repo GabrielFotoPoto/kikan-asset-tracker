@@ -21,11 +21,15 @@ La resolution DNS est toujours remplacee par une fausse : aucun test ne sort de 
 reserve .test) et adresses de documentation (192.0.2.0/24, 2001:db8::/32) quand l'adresse importe peu.
 """
 import ipaddress
+import os
+import secrets
 import socket
 
 import pytest
 
-from app import ldap_auth, netguard
+os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
+
+from app import glpi, ldap_auth, netguard, storage_docuware, storage_sharepoint  # noqa: E402
 from app.netguard import AdresseInterditeError, adresse_interdite, probleme_hote, resoudre_cible
 
 
@@ -225,7 +229,7 @@ def test_nom_non_resolu_laisse_la_connexion_decider(monkeypatch, erreur):
 
 # --- ecarts entre le nom controle et le nom que le client HTTP ou LDAP utilise vraiment ---
 
-REFUS = "Adresse de serveur non autoris\u00e9e"
+REFUS = "\u00c9criture du nom de serveur non autoris\u00e9e"
 
 
 @pytest.mark.parametrize("hote", [
@@ -255,13 +259,13 @@ REFUS = "Adresse de serveur non autoris\u00e9e"
 def test_nom_ambigu_refuse_sans_resolution(hote):
     for reseau_prive in (True, False):
         assert probleme_hote(hote, reseau_prive=reseau_prive) == REFUS
-        with pytest.raises(AdresseInterditeError):
+        with pytest.raises(AdresseInterditeError, match=REFUS):
             resoudre_cible(hote, 443, reseau_prive=reseau_prive)
 
 
 @pytest.mark.parametrize("hote", ["fe80::1%eth0", "[fe80::1%25eth0]"])
 def test_zone_ipv6_link_local_toujours_refusee(hote):
-    assert probleme_hote(hote) == REFUS
+    assert probleme_hote(hote) == "Adresse de serveur non autoris\u00e9e"
 
 
 @pytest.mark.parametrize("hote", ["2001:db8::1%eth0", "[2001:db8::1%25eth0]", "2001:db8::1%3"])
@@ -317,3 +321,74 @@ def test_blocs_ipv6_refuses_avec_le_reseau_prive_sans_dependre_de_python(monkeyp
         monkeypatch.setattr(ipaddress.IPv6Address, attribut, property(lambda self: False))
     verifier(monkeypatch, adresse, True, False)
     verifier(monkeypatch, adresse, False, True)
+
+
+# --- URL recue : sans crochets, urlparse lit "fd00" et http.client "fd00:ec2::254" (port coupe au dernier deux-points) ---
+
+URL_SANS_CROCHETS = ["https://fd00:ec2::254:443/x", "https://fe80::1:443/x", "https://fd00:ec2::254/x"]
+
+
+def sans_dns(monkeypatch):
+    def getaddrinfo(*args, **kwargs):
+        raise socket.gaierror("introuvable")
+    monkeypatch.setattr(netguard.socket, "getaddrinfo", getaddrinfo)
+
+
+def interdit_de_sortir(*args, **kwargs):
+    raise AssertionError("la requete est partie")
+
+
+@pytest.mark.parametrize("url", URL_SANS_CROCHETS)
+def test_url_au_port_illisible_refusee(monkeypatch, url):
+    sans_dns(monkeypatch)
+    assert netguard.probleme_url(url) == REFUS
+
+
+@pytest.mark.parametrize("url", ["https://[2001:db8::1]:443/x", "https://10.0.0.5:8443/x", "https://10.0.0.5/x"])
+def test_url_bien_ecrite_acceptee(url):
+    assert netguard.probleme_url(url) is None
+
+
+@pytest.mark.parametrize("url", URL_SANS_CROCHETS)
+def test_sharepoint_televersement_refuse_l_adresse_sans_crochets(monkeypatch, url):
+    sans_dns(monkeypatch)
+    depot = storage_sharepoint.SharePointBackend.__new__(storage_sharepoint.SharePointBackend)
+    depot.graph = "https://graph.exemple.test/v1.0"
+    monkeypatch.setattr(depot, "_item", lambda key: "/item", raising=False)
+    monkeypatch.setattr(depot, "_graph", lambda *a, **k: (200, {}, ('{"uploadUrl": "%s"}' % url).encode()), raising=False)
+    monkeypatch.setattr(depot, "_raw", interdit_de_sortir, raising=False)
+    with pytest.raises(storage_sharepoint.StorageError, match="adresse de t"):
+        depot.write("cle.pdf", b"x" * (storage_sharepoint.CHUNK * 2))
+
+
+@pytest.mark.parametrize("url", URL_SANS_CROCHETS)
+def test_sharepoint_telechargement_refuse_l_adresse_sans_crochets(monkeypatch, url):
+    sans_dns(monkeypatch)
+    depot = storage_sharepoint.SharePointBackend.__new__(storage_sharepoint.SharePointBackend)
+    depot.graph = "https://graph.exemple.test/v1.0"
+    monkeypatch.setattr(depot, "_item", lambda key: "/item", raising=False)
+    monkeypatch.setattr(depot, "_graph", lambda *a, **k: (302, {"Location": url}, b""), raising=False)
+    monkeypatch.setattr(depot, "_raw", interdit_de_sortir, raising=False)
+    with pytest.raises(storage_sharepoint.StorageError, match="adresse de t"):
+        depot.read("cle.pdf")
+
+
+@pytest.mark.parametrize("url", URL_SANS_CROCHETS)
+def test_docuware_refuse_l_adresse_d_identite_sans_crochets(monkeypatch, url):
+    sans_dns(monkeypatch)
+    depot = storage_docuware.DocuWareBackend.__new__(storage_docuware.DocuWareBackend)
+    depot.url, depot._identity = "https://docuware.exemple.test/DocuWare/Platform", None
+    monkeypatch.setattr(depot, "_raw", lambda *a, **k: (200, {}, ('{"IdentityServiceUrl": "%s"}' % url).encode()), raising=False)
+    with pytest.raises(storage_docuware.StorageError, match="adresse du service"):
+        depot._identity_url()
+
+
+@pytest.mark.parametrize("url", URL_SANS_CROCHETS + ["https://glpi.exemple.test:abc", "https://glpi.exemple.test:70000"])
+def test_glpi_port_illisible_refuse_proprement(monkeypatch, url):
+    sans_dns(monkeypatch)
+    assert glpi.url_problem(url) is not None
+    monkeypatch.setenv("KIKAN_GLPI_USER_TOKEN", secrets.token_urlsafe(16))
+    cfg = glpi.GlpiConfig(actif=True, url=url, verifier_cert=True, types_computer=[], types_phone=[], entites={}, champs={},
+                          entite_kikan=None, entite_glpi=0, profil="")
+    with pytest.raises(glpi.GlpiError):
+        glpi.GlpiClient(cfg)

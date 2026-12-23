@@ -40,6 +40,8 @@ from collections.abc import Callable
 
 log = logging.getLogger("kikan.netguard")
 
+_REFUS_ECRITURE = "Écriture du nom de serveur non autorisée"
+
 # Metadonnees hors link-local : Alibaba Cloud, Azure (service d'hote), Oracle Cloud, AWS en IPv6.
 _EXPLICITES = {ipaddress.ip_address(a) for a in ("100.100.100.200", "168.63.129.16", "192.0.0.192", "fd00:ec2::254")}
 _COMPATIBLE, _TRADUITE, _NAT64, _NAT64_LOCAL, _TEREDO, _6TO4 = _FORMES = tuple(ipaddress.ip_network(n) for n in (
@@ -147,7 +149,7 @@ def probleme_hote(hote: str, *, reseau_prive: bool | None = None) -> str | None:
     if ip is not None:
         return "Adresse de serveur non autorisée" if adresse_interdite(ip, reseau_prive=reseau_prive) else None
     if _nom_ambigu(propre):
-        return "Adresse de serveur non autorisée"
+        return _REFUS_ECRITURE
     try:
         infos = socket.getaddrinfo(propre, None, type=socket.SOCK_STREAM)
     except (socket.gaierror, UnicodeError, OSError):
@@ -157,6 +159,17 @@ def probleme_hote(hote: str, *, reseau_prive: bool | None = None) -> str | None:
         if ip_res is not None and adresse_interdite(ip_res, reseau_prive=reseau_prive):
             return "Adresse de serveur non autorisée (le nom pointe vers une adresse réservée)"
     return None
+
+
+def probleme_url(url: str) -> str | None:
+    """probleme_hote pour une URL recue. urlparse coupe le port au premier deux-points et http.client au dernier :
+    sans crochets, fd00:ec2::254:443 serait controle comme fd00. Un port illisible est donc un refus."""
+    try:
+        analyse = urllib.parse.urlparse(url)
+        analyse.port  # noqa: B018 (leve ValueError)
+    except ValueError:
+        return _REFUS_ECRITURE
+    return probleme_hote(analyse.hostname or "")
 
 
 def resoudre_cible(
@@ -176,7 +189,7 @@ def resoudre_cible(
     proto_defaut = socket.IPPROTO_UDP if socktype == socket.SOCK_DGRAM else socket.IPPROTO_TCP
     ip = _parser_ip_saisie(propre)
     if ip is None and _nom_ambigu(propre):
-        raise AdresseInterditeError("Adresse de serveur non autorisée")
+        raise AdresseInterditeError(_REFUS_ECRITURE)
     if ip is not None:
         if adresse_interdite(ip, reseau_prive=reseau_prive):
             raise AdresseInterditeError("Adresse de serveur non autorisée")
