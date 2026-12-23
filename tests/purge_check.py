@@ -119,6 +119,7 @@ def audit_rows():
 
 print("== Reglages (jamais codes en dur) ==")
 s, r = j("GET", "/rgpd/retention")
+REGLAGES_AVANT = r
 show("valeurs par defaut : 12 mois, 30 jours de grace, 24 mois tickets clos, 60 mois violations, 60 mois stats, 0 mois audit",
      s == 200 and r == {"mois": 12, "delai_grace_jours": 30, "retention_tickets_clos_mois": 24,
                         "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
@@ -550,5 +551,8 @@ finally:
                 if row:
                     ss.delete(row)
         ss.commit()
+j("PUT", "/rgpd/retention", REGLAGES_AVANT)
+s, r = j("GET", "/rgpd/retention")
+show("reglages de conservation remis comme avant le passage", s == 200 and r == REGLAGES_AVANT, r)
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)

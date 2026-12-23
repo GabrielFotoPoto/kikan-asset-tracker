@@ -54,10 +54,10 @@ if (-not $Serveur) {
 }
 
 # Un tableur peut executer comme une formule un texte qui commence par = + - @ (meme apres des espaces), une tabulation
-# ou un retour a la ligne : une apostrophe devant, que Kikan retire a l'import. Un texte qui commence deja par des
+# ou un retour a la ligne (ou derriere la marque invisible U+FEFF) : une apostrophe devant, que Kikan retire a l'import. Un texte qui commence deja par des
 # apostrophes suivies de cela en recoit une de plus, pour revenir intact. Meme regle dans backend/app/vm_import.py.
 function ConvertTo-TexteSur([string]$Texte) {
-    if ($Texte -match "^'*(\s*[=+\-@]|[\t\r\n])") { return "'" + $Texte }
+    if ($Texte -match "^'*([\s\uFEFF]*[=+\-@]|[\t\r\n])") { return "'" + $Texte }
     return $Texte
 }
 

@@ -160,6 +160,24 @@ show "/api/health : Cache-Control no-store conserve" \
 show "page d'accueil : CSP avec script-src 'self'" \
   "$(printf '%s\n' "$ENTETES_PAGE" | grep -i '^content-security-policy:' | grep -q "script-src 'self'" && echo 1 || echo 0)"
 
+echo "== Journaux des conteneurs web et api : jamais la chaine de requete du retour SSO, meme API arretee =="
+RETOUR=/api/auth/sso/callback
+appel() { curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1:${KIKAN_PX_HTTPS_PORT:-3553}$1"; }
+show "API active : retour SSO sans session -> renvoye a la connexion (303)" "$([ "$(appel "$RETOUR?code=ZZCODE1&state=ZZETAT1")" = 303 ] && echo 1 || echo 0)"
+curl -s -o /dev/null "http://127.0.0.1:${KIKAN_PX_HTTP_PORT:-3190}$RETOUR?code=ZZCODE2&state=ZZETAT2"
+dc stop api >/dev/null 2>&1
+CODE=$(appel "$RETOUR?code=ZZCODE3&state=ZZETAT3")
+show "API arretee : retour SSO -> 502 ou 504 ($CODE)" "$([[ "$CODE" = 50[24] ]] && echo 1 || echo 0)"
+appel "/api/health?essai=1" >/dev/null
+sleep 1
+JOURNAUX=$(dc logs web api 2>&1)
+contient() { grep -qE "$1" <<< "$JOURNAUX" && echo 1 || echo 0; }   # sans tube : grep -q l'interromprait (pipefail)
+show "ni code ni state dans les journaux de nginx et de l'API" "$([ "$(contient 'ZZCODE|ZZETAT')" = 0 ] && echo 1 || echo 0)"
+show "journal d'acces de l'API : methode, chemin et statut du retour SSO" "$(contient '"GET /auth/sso/callback HTTP/1.1" 303')"
+show "journal d'acces de nginx : methode, chemin et statut 303 puis 502 ou 504" \
+  "$([ "$(contient "\"GET $RETOUR HTTP/1.1\" 303")$(contient "\"GET $RETOUR HTTP/1.1\" 50[24]")" = 11 ] && echo 1 || echo 0)"
+show "journal d'erreurs de nginx conserve pour les autres routes" "$(contient '\[error\].*GET /api/health')"
+
 echo "== Ancien defaut (KIKAN_TRUSTED_PROXIES=reseaux-prives) : avertissement, et la faille corrigee reapparait =="
 sed -i 's/^KIKAN_TRUSTED_PROXIES=.*/KIKAN_TRUSTED_PROXIES=reseaux-prives/' "$ENVF"
 export KIKAN_TRUSTED_PROXIES=reseaux-prives

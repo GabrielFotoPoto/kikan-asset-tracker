@@ -707,9 +707,9 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 - **Droits** : rôle `informatique` seul. `rh`, `lecture`, salarié et ticket inexistant ou anonymisé reçoivent le même `404`, en lecture comme en écriture ; rien n'apparaît au portail. Le journal d'audit garde la référence et le nom des champs modifiés, jamais leur contenu.
 - **API `/v1`** : `GET`/`PUT /v1/tickets/{reference}/correctif`, droits `correctifs_lecture` et `correctifs_ecriture` (voir [API.md](API.md)).
 
-## 17. Veille CERT-FR : avis proposés (lot 9b, partie 1)
+## 17. Veille CERT-FR : avis proposés (lot 9b)
 
-**Inactive dans cette version** : l'activation de la veille et la création d'un ticket depuis un avis proposé viendront dans sa partie 2 (l'import d'un avis à la demande est décrit en section 18). Rien n'est jamais créé sans la décision d'une personne.
+**Désactivée par défaut.** Réglage `correctif_veille_certfr` (`PUT /parametres/tickets` ou `PUT /v1/parametres/tickets` ; l'interrupteur à l'écran viendra avec la vue des avis) : `422` si l'import CERT-FR est désactivé, et couper l'import coupe la veille dans la même écriture. Chaque activation repart de zéro : seuls les avis publiés depuis ce jour (30 jours au plus) sont proposés, jamais une référence déjà portée par un ticket. La veille lit l'adresse réglée (`correctif_certfr_hote`). Rien n'est jamais créé sans la décision d'une personne.
 
 États d'un avis proposé (diagramme BPMN 2.0 : [processus/correctifs-02-veille-certfr-etats.drawio](processus/correctifs-02-veille-certfr-etats.drawio) ; processus de lecture : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio)) :
 
@@ -718,7 +718,7 @@ stateDiagram-v2
     [*] --> a_valider : avis lu par la veille
     a_valider --> ecarte : écarter
     ecarte --> a_valider : rétablir
-    a_valider --> ticket_cree : créer le ticket (partie 2)
+    a_valider --> ticket_cree : créer le ticket, ou ticket saisi pour la référence
     ecarte --> [*] : purge 90 jours après la décision
     ticket_cree --> [*] : purge 90 jours après la décision
 ```
@@ -727,7 +727,10 @@ stateDiagram-v2
 |---|---|
 | `GET /correctifs/avis?statut=a_valider\|ecarte&limit=&offset=` | État de la veille (dernière lecture, motif d'échec, numéros peut-être non lus) et avis, alertes d'abord |
 | `POST /correctifs/avis/ecarter`, `POST /correctifs/avis/retablir` | `{"references": [1 à 100]}`, tout ou rien : `404` si une référence est inconnue, `409` si une est déjà traitée ; audit avec l'auteur et la référence |
+| `POST /correctifs/avis/{reference}/ticket` | Même service que la création à partir d'une référence (section 18) : `201` `{ticket_id, reference, echeance, avis_importe}` ; `404` avis inconnu ; `409` déjà traité ou aucune nature active avec suivi. Avis injoignable : ticket créé avec le lien. Un ticket non annulé porte déjà la référence (ouvert, fermé ou sorti du suivi) : `200` avec ce ticket, son `statut` et `suivi_actif`, aucun second ticket, l'avis passe à `ticket_cree`. Un ticket annulé ne compte pas : nouveau ticket |
 | `GET /v1/correctifs/avis` | Même liste, droit `correctifs_lecture`, lecture seule, sans aucun compte |
+
+Un ticket créé à la main pour la référence d'un avis **à valider** le passe à `ticket_cree` dans la même transaction. Un avis **écarté** reste écarté ; rétabli, il rejoint le ticket existant non annulé. Journal d'audit : `ticket_creation` (avec `avis=<référence>`), `certfr_avis_ticket_existant`, `certfr_avis_ecarte`, `certfr_avis_retabli`.
 
 `GET /accueil/compteurs` et `GET /accueil` ajoutent, pour l'informatique seule et seulement quand il y a quelque chose à signaler, `avis_a_valider` et `veille_jours_sans_lecture` (48 heures sans lecture réussie, veille active).
 
@@ -754,3 +757,26 @@ Processus (BPMN 2.0) : [processus/correctifs-03-import-avis.drawio](processus/co
 
 L'API `/v1` équivalente est décrite dans [API.md](API.md).
 
+## 19. Tickets de correctif de sécurité - Étape 4 (appareils, pilote, déploiement général)
+
+![Carte des appareils concernés](captures/tickets-correctif-appareils.png)
+
+- **Liste des appareils** (carte *Appareils concernés*, table `ticket_correctif_appareils`) : une ligne par appareil, soit un matériel du parc, soit une ligne libre (200 caractères). Aucun nom de salarié n'est recopié.
+- **Ajout** : matériels choisis par type, marque ou modèle, identifiants collés (identifiant interne d'abord, puis numéro de série) ou ligne libre. Un identifiant inconnu fait tout refuser (`422`). Les doublons sont ignorés. 500 appareils au plus par ajout, 2000 par ticket.
+- **Pilote et résultats** : chaque ligne peut entrer au groupe pilote et être notée « corrigé » ou « en échec », avec la date et le technicien.
+- **Déploiement général** : on saisit la date, l'outil et les échecs (cases ou identifiants collés). Les autres lignes « à faire » passent « corrigé ». Le nombre annoncé est vérifié : s'il a changé, rien n'est écrit (`409`). La date du déploiement va du jour d'ouverture du ticket à aujourd'hui (`422` sinon).
+- **Limites de cette étape** : un échec peut être remis « à faire » mais pas passer directement « corrigé ». Causes, relance, régression, exceptions et clôture bloquée viennent avec l'étape 5.
+- **Droits** : rôle `informatique` seul ; `rh`, `lecture` et salarié reçoivent `404`. Avec un périmètre limité, seuls les matériels de ses entités sont visibles et modifiables. Ticket fermé ou annulé : lecture seule (`409`).
+- **API `/v1`** : voir [API.md](API.md).
+
+États d'un appareil à cette étape (diagramme BPMN 2.0 : [processus/correctifs-04-appareils-etats.drawio](processus/correctifs-04-appareils-etats.drawio)) :
+
+```mermaid
+stateDiagram-v2
+    [*] --> a_faire : appareil ajouté
+    a_faire --> corrige : résultat ou déploiement
+    a_faire --> en_echec : résultat ou déploiement
+    corrige --> a_faire : remettre à faire
+    en_echec --> a_faire : remettre à faire
+    corrige --> en_echec : échec saisi au déploiement
+```
