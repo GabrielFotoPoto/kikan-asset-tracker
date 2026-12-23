@@ -42,7 +42,8 @@ AUCUNE_VALEUR = "Aucun champ valable dans la proposition"
 INDISPONIBLE_SEUL = "Une réponse indisponible ne porte aucun champ"
 CHAMP_NON_PROPOSE = "Aucune valeur proposée à appliquer pour ce champ"
 NATURE_INTERDITE = "Cette nature ne peut pas être appliquée depuis une proposition"
-# Une seule reponse pour un ticket clos, de securite ou une proposition deja traitee : elle ne dit pas lequel.
+# Une seule reponse pour un ticket clos, de securite, une proposition deja traitee ou un "indisponible" arrive apres une
+# proposition en attente : elle ne dit pas lequel.
 _INCHANGE = {"resultat": resultats.INCHANGE, "version": None, "champs_retenus": [], "champs_ignores": []}
 
 
@@ -99,7 +100,8 @@ def recevoir(session: Session, ticket_id: int, *, acteur: str, indisponible: boo
     ticket = _verrouiller_ticket(session, ticket_id)
     ligne = session.get(TicketPropositionIA, ticket.id)
     if (ticket.statut in svc.STATUTS_FINAUX or ticket.niveau_securite in ("signale", "incident")
-            or (ligne is not None and ligne.statut in (APPLIQUEE, ECARTEE))):
+            or (ligne is not None and ligne.statut in (APPLIQUEE, ECARTEE))
+            or (indisponible and ligne is not None and ligne.statut == A_VERIFIER)):
         session.commit()   # rend le verrou
         return dict(_INCHANGE)
     colonnes, retenus, ignores = _trier(session, nature_code, criticite, titre)
@@ -193,15 +195,17 @@ def appliquer(session: Session, account: Account, ticket_id: int, version: int, 
         details.append("titre modifié")
         ligne.titre_precedent = ticket.titre
     sortie: dict[str, str] = {}
+    # La criticite est transmise meme egale a l'actuelle : sur un correctif suivi, la choisir enregistre l'importance.
     svc.modifier_ticket(session, account, ticket.id, nature_code=changes.get("nature_code"),
-                        criticite=changes.get("criticite"), titre=changes.get("titre"), titre_fourni="titre" in changes,
-                        commit=False, audit_out=sortie)
+                        criticite=ligne.criticite if "criticite" in champs else None, titre=changes.get("titre"),
+                        titre_fourni="titre" in changes, commit=False, audit_out=sortie)
+    importance = sortie.get("ticket_correctif_importance")
     ligne.statut = APPLIQUEE
-    ligne.champs_appliques = ",".join(changes)
+    ligne.champs_appliques = ",".join(c for c in CHAMPS if c in changes or (c == "criticite" and importance))
     ligne.traitee_par_account_id = account.id
     ligne.traitee_le = utcnow()
     return _terminer(session, ticket, ligne, account, "ticket_proposition_ia_appliquee", ", ".join(details) or None,
-                     sortie.get("ticket_correctif_importance"))
+                     importance)
 
 
 def ecarter(session: Session, account: Account, ticket_id: int, version: int) -> Ticket:

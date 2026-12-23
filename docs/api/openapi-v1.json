@@ -11546,7 +11546,7 @@
             "type": "string"
           },
           "resultat": {
-            "description": "inchange : ticket clos, de securite ou proposition deja traitee",
+            "description": "inchange : ticket clos, de securite, proposition deja traitee, ou indisponible alors qu'une proposition attend",
             "enum": [
               "enregistree",
               "inchange"

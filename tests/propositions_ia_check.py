@@ -289,6 +289,9 @@ def main():
          and proposition(tid2)["statut"] == "indisponible")
     s, r = envoyer(ref2, {"nature_code": "message_suspect", "criticite": "haute"})
     show("vraie proposition ensuite : remplace la ligne", (s, r["version"]) == (200, 2), r)
+    s, r = envoyer(ref2, {"indisponible": True})
+    show("indisponible sur une proposition en attente -> inchange, proposition gardee",
+         (s, r["resultat"]) == (200, "inchange") and proposition(tid2)["statut"] == "a_verifier", r)
     s, r = appliquer(tid2, {"nature_code": "panne_materiel"}, version=2)
     show("nature de securite -> 422, niveau inchange", s == 422 and valeurs(tid2)[4] == "aucun", (s, r))
     depuis = dernier_audit()

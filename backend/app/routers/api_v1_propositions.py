@@ -45,7 +45,7 @@ class PropositionIn(BaseModel):
 class PropositionOut(BaseModel):
     reference: str
     resultat: Literal["enregistree", "inchange"] = Field(
-        description="inchange : ticket clos, de securite ou proposition deja traitee")
+        description="inchange : ticket clos, de securite, proposition deja traitee, ou indisponible alors qu'une proposition attend")
     version: int | None
     champs_retenus: list[str]
     champs_ignores: list[str]

@@ -27,7 +27,7 @@ import pytest  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
 
 from app import propositions_ia as ia, tickets as svc  # noqa: E402
-from app.models import TicketNature, TicketPropositionIA  # noqa: E402
+from app.models import TicketCorrectif, TicketNature, TicketPropositionIA  # noqa: E402
 from tests.test_correctifs_nature_delais import session_db  # noqa: E402,F401
 
 CHANGE = "Le ticket a chang\u00e9 entre-temps"
@@ -185,6 +185,40 @@ def test_indisponible_remplace_par_une_vraie_proposition_et_ne_s_ecarte_pas(mail
     assert recevoir(mail, criticite="haute")["version"] == 2
     assert ligne(mail).statut == "a_verifier"
     assert refus(mail, recevoir, mail, indisponible=True, criticite="haute")[0] == 422
+
+
+def test_indisponible_ne_remplace_pas_une_proposition_en_attente(mail):
+    recevoir(mail, **TOUT)
+    r = recevoir(mail, indisponible=True)
+    assert r == {"resultat": "inchange", "version": None, "champs_retenus": [], "champs_ignores": []}
+    gardee = ligne(mail)
+    assert (gardee.statut, gardee.version, gardee.titre) == ("a_verifier", 1, "DEMO : ecran fige")
+
+
+def _suivre(mail):
+    s, acc, audits, ticket = mail
+    svc.modifier_ticket(s, acc, ticket.id, nature_code="correctif_securite")
+    audits.clear()
+    return s.get(TicketCorrectif, ticket.id)
+
+
+def test_criticite_egale_sur_un_correctif_suivi_enregistre_l_importance_comme_a_la_main(mail):
+    s, acc, audits, ticket = mail
+    cor = _suivre(mail)
+    court = cor.echeance_le
+    assert cor.importance_choisie is None
+    recevoir(mail, criticite="moyenne")
+    appliquer(mail, {"criticite": "moyenne"})
+    s.expire_all()
+    applique = (cor.importance_choisie, cor.echeance_le)
+    assert applique[0] == "moyenne" and applique[1] > court
+    assert ligne(mail).champs_appliques == "criticite"
+    assert [a["action"] for a in audits][-2:] == ["ticket_proposition_ia_appliquee", "ticket_correctif_importance"]
+    cor.importance_choisie, cor.echeance_le = None, court
+    s.add(cor)
+    s.commit()
+    svc.modifier_ticket(s, acc, ticket.id, criticite="moyenne")   # la meme saisie a la main
+    assert (cor.importance_choisie, cor.echeance_le) == applique
 
 
 @pytest.mark.parametrize("champ, valeur", [("statut", "ferme"), ("niveau_securite", "incident")])
