@@ -191,6 +191,15 @@ def test_starttls_refuse_par_le_serveur_rien_envoye(annuaire):
     assert lie is None and erreur is not None
 
 
+@pytest.mark.parametrize(("serveur", "tls"), [("ldaps", "ldaps"), ("starttls", "starttls")])
+def test_certificat_dun_autre_nom_refuse_sans_rien_envoyer(annuaire, serveur, tls):
+    ecouteur = annuaire(serveur, tls)
+    lie, erreur = _tenter("127.0.0.1")
+    _rien_en_clair(ecouteur)
+    assert lie is None and "doesn't match" in str(erreur)
+    assert SERVICE_MDP.encode() not in ecouteur.chiffre
+
+
 @pytest.mark.parametrize(("tls", "hote", "port_reglage"), [
     ("ldaps", "ldap://annuaire.exemple.test:389", ""),
     ("ldaps", "annuaire.exemple.test", "389"),
