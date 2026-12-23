@@ -126,7 +126,8 @@ def _ecrire(session: Session, account: Account | None, ticket_id: int, champs: d
         raise HTTPException(422, "Non concerné : indiquez le motif dans l'analyse d'applicabilité")
 
     traces = []
-    if "importance_choisie" in champs and champs["importance_choisie"] != cor.importance_choisie:
+    importance_changee = "importance_choisie" in champs and champs["importance_choisie"] != cor.importance_choisie
+    if importance_changee:
         importance, audits = champs["importance_choisie"], {}
         svc.modifier_ticket(session, account, ticket.id, criticite=importance, importance_choisie_effacer=importance is None,
                             actor_name=actor_name, commit=False, audit_out=audits)
@@ -135,7 +136,8 @@ def _ecrire(session: Session, account: Account | None, ticket_id: int, champs: d
     if modifies:
         for champ in modifies:
             setattr(cor, champ, propres[champ])
-        ticket.maj_le = utcnow()
+        if not importance_changee:   # sinon deja date par modifier_ticket : un second UPDATE reverrouillerait le materiel
+            ticket.maj_le = utcnow()
         session.add(cor)
         session.add(ticket)
         traces.append(("ticket_correctif_fiche", ticket.reference, "champs=" + ",".join(modifies)))

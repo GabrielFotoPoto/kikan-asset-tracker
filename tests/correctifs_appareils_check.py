@@ -36,7 +36,8 @@ from sqlmodel import Session, func, select  # noqa: E402
 from app import import_undo, tickets as svc  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AuditLog,  # noqa: E402
+from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, Assignment, AssignmentAsset,  # noqa: E402
+                        AuditLog,
                         Confirmation, Entite, ImportLot, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketSecurityDetail, User)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -134,6 +135,15 @@ def cleanup():
                 s.delete(t)
         for x in s.exec(select(ImportLot).where(ImportLot.cree_par == "zzca")).all():
             s.delete(x)
+        s.flush()
+        salaries = select(User.id).where(User.matricule.like("ZZ-TEST-CA%"))
+        remises = s.exec(select(Assignment).where(Assignment.user_id.in_(salaries))).all()
+        for r in remises:
+            for x in s.exec(select(AssignmentAsset).where(AssignmentAsset.assignment_id == r.id)).all():
+                s.delete(x)
+        s.flush()
+        for r in remises:
+            s.delete(r)
         s.flush()
         for x in s.exec(select(Asset).where(Asset.identifiant_interne.like("ZZCA-%"))).all():
             s.delete(x)
@@ -347,6 +357,158 @@ def materiel_supprime_pendant_un_ticket(adm, entite_id, ouvrir, jeton_suppressio
             show(f"suppression ({nom}) puis {cle} : 404 et rien d'ecrit",
                  bloques == [True, True] and sorties[0] in (200, 204) and sorties[1] == 404 and apres == avant,
                  (bloques, sorties, avant, apres))
+
+
+def ticket_face_aux_autres_ecritures(adm, entite_id, autre_entite_id):
+    """Ticket contre une remise, la suppression de son materiel, sa cloture ou la suppression du salarie."""
+    jeton_tickets = jeton(adm, "ZZCA_TKS", ["tickets_ecriture", "tickets_creation"])[1]
+    jeton_borne = jeton(adm, "ZZCA_TKB", ["tickets_ecriture", "tickets_creation"], entites=[entite_id])[1]
+    numeros = iter(range(1, 100))
+
+    def salarie():
+        n = next(numeros)
+        s, u = call("POST", "/users", {"matricule": f"ZZ-TEST-CAV{n}", "nom": f"ZZCAV{n}", "prenom": "Test",
+                                       "email": f"zzca.v{n}@exemple.test", "entite_id": entite_id}, cookie=adm)
+        assert s == 201, (s, u)
+        return u["id"], f"ZZ-TEST-CAV{n}"
+
+    def materiel():
+        return creer_paire(f"V{next(numeros)}", entite_id)[0]
+
+    def identifiant(asset_id):
+        with Session(engine) as s:
+            return s.get(Asset, asset_id).identifiant_interne
+
+    def etat(tid):
+        with Session(engine) as s:
+            t = s.get(Ticket, tid)
+            return t.asset_id, t.criticite, t.nature_code
+
+    def nombre(titre):
+        with Session(engine) as s:
+            return s.exec(select(func.count(Ticket.id)).where(Ticket.titre == titre)).one()
+
+    def v1(cle, corps, bearer=jeton_tickets):
+        return call("PUT", "/v1/tickets/" + cle, corps, bearer=bearer)
+
+    def ticket(voie, **champs):
+        """Ticket ouvert par la voie donnee ; rend son id et l'appel qui le modifie par la meme voie."""
+        cle = f"zzca-v{next(numeros)}"
+        asset_id, matricule = champs.get("asset_id"), champs.pop("matricule", None)
+        if voie == "ecran":
+            s, t = call("POST", "/tickets", {"nature_code": "autre", "titre": "ZZCA " + cle, "description": "ZZCA", **champs},
+                        cookie=adm)
+            assert s == 201, (s, t)
+            tickets_crees.append(t["id"])
+            return t["id"], lambda m: (lambda: call("PUT", f"/tickets/{t['id']}", m, cookie=adm)[0])
+        corps = {"nature_code": "autre", "titre": "ZZCA " + cle}
+        if asset_id:
+            corps["asset_identifiant"] = identifiant(asset_id)
+        if matricule:
+            corps["demandeur_matricule"] = matricule
+        s, t = v1(cle, corps)
+        assert s == 200, (s, t)
+        tickets_crees.append(t["id"])
+
+        def modifier(m):
+            envoi = {**corps, **{k: v for k, v in m.items() if k != "asset_id"}}
+            if "asset_id" in m:
+                envoi["asset_identifiant"] = identifiant(m["asset_id"])
+            return lambda: v1(cle, envoi)[0]
+
+        return t["id"], modifier
+
+    def remise(user_id, asset_id):
+        return lambda: call("POST", "/assignments", {"user_id": user_id, "asset_ids": [asset_id], "sans_charte": True},
+                            cookie=adm)[0]
+
+    verrou_materiel = "SELECT id FROM assets WHERE id = :i FOR UPDATE"
+    verrou_ticket = "SELECT id FROM tickets WHERE id = :i FOR UPDATE"
+    for voie in ("ecran", "/v1"):
+        (uid, matricule), asset_id, titre = salarie(), materiel(), f"ZZCA remise creation {voie}"
+        corps = {"nature_code": "autre", "titre": titre}
+        if voie == "ecran":
+            creation = {**corps, "description": "ZZCA", "asset_id": asset_id, "user_id": uid}
+            creer = lambda: call("POST", "/tickets", creation, cookie=adm)[0]  # noqa: E731
+        else:
+            creation = {**corps, "asset_identifiant": identifiant(asset_id), "demandeur_matricule": matricule}
+            creer = lambda: v1(f"zzca-v{next(numeros)}", creation)[0]  # noqa: E731
+        bloques, sorties = lancer_en_retenant(verrou_materiel, {"i": asset_id}, creer, remise(uid, asset_id))
+        show(f"creation {voie} puis remise du meme materiel : les deux aboutissent",
+             bloques == [True, True] and sorties[0] in (200, 201) and sorties[1] == 201 and nombre(titre) == 1,
+             (bloques, sorties, nombre(titre)))
+
+        (uid, matricule), asset_id = salarie(), materiel()
+        tid, modifier = ticket(voie, **({"user_id": uid} if voie == "ecran" else {"matricule": matricule}))
+        ecrire = modifier({"asset_id": asset_id, "criticite": "critique"})
+        bloques, sorties = lancer_en_retenant(verrou_materiel, {"i": asset_id}, ecrire, remise(uid, asset_id))
+        show(f"modification {voie} (materiel et criticite) puis remise : les deux aboutissent",
+             bloques == [True, True] and sorties == [200, 201] and etat(tid)[:2] == (asset_id, "critique"),
+             (bloques, sorties, etat(tid)))
+
+        asset_id = materiel()
+        tid, modifier = ticket(voie, asset_id=asset_id)
+        bloques, sorties = lancer_en_retenant(verrou_ticket, {"i": tid}, modifier({"nature_code": "correctif_securite"}),
+                                              un_seul_a_l_ecran([asset_id], adm, None))
+        show(f"passage en nature correctif {voie} puis suppression du materiel : ni interblocage ni 500",
+             bloques == [True, True] and sorties[0] == 200 and sorties[1] in (200, 204)
+             and etat(tid)[::2] == (None, "correctif_securite"), (bloques, sorties, etat(tid)))
+
+        for libelle, ecriture, attendu in (("clos", "statut = 'ferme'", 409), ("anonymise", "anonymise_le = now()", 404)):
+            tid, modifier = ticket(voie)
+            avant = etat(tid)
+            bloques, sorties = lancer_en_retenant(f"UPDATE tickets SET {ecriture} WHERE id = :i", {"i": tid},
+                                                  modifier({"criticite": "critique"}))
+            show(f"ticket {libelle} pendant l'attente d'une modification {voie} : {attendu}, rien d'ecrit",
+                 bloques == [True] and sorties == [attendu] and etat(tid) == avant, (bloques, sorties, avant, etat(tid)))
+
+        (uid, matricule), titre = salarie(), f"ZZCA salarie supprime {voie}"
+        corps = {"nature_code": "autre", "titre": titre}
+        if voie == "ecran":
+            creation = {**corps, "description": "ZZCA", "user_id": uid}
+            creer = lambda: call("POST", "/tickets", creation, cookie=adm)[0]  # noqa: E731
+        else:
+            creation = {**corps, "demandeur_matricule": matricule}
+            creer = lambda: v1(f"zzca-v{next(numeros)}", creation)[0]  # noqa: E731
+        bloques, sorties = lancer_en_retenant("DELETE FROM users WHERE id = :i", {"i": uid}, creer)
+        show(f"salarie supprime pendant une creation {voie} : 404, aucun ticket",
+             bloques == [True] and sorties == [404] and nombre(titre) == 0, (bloques, sorties, nombre(titre)))
+
+    asset_id = materiel()
+    s, b = call("POST", "/tickets", {"nature_code": "correctif_securite", "titre": "ZZCA fiche", "description": "ZZCA",
+                                     "asset_id": asset_id}, cookie=adm)
+    assert s == 201, (s, b)
+    tickets_crees.append(b["id"])
+    fiche = lambda: call("PUT", f"/tickets/{b['id']}/correctif", {"importance_choisie": "critique", "analyse": "ZZCA"},  # noqa: E731
+                         cookie=adm)[0]
+    bloques, sorties = lancer_en_retenant(verrou_ticket, {"i": b["id"]}, fiche, un_seul_a_l_ecran([asset_id], adm, None))
+    show("fiche correctif puis suppression du materiel : ni interblocage ni 500",
+         bloques == [True, True] and sorties[0] == 200 and sorties[1] in (200, 204) and etat(b["id"])[:2] == (None, "critique"),
+         (bloques, sorties, etat(b["id"])))
+
+    # Le jeton borne a l'entite A a vu le materiel ou le salarie en A ; ils en sortent avant le verrou.
+    changer = ("WITH v AS (SELECT id FROM {t} WHERE id = :i FOR UPDATE) "
+               "UPDATE {t} SET entite_id = :e FROM v WHERE {t}.id = v.id")
+    for objet, table, refus in (("materiel", "assets", 422), ("salarie", "users", 404)):
+        (uid, matricule), asset_id, titre = salarie(), materiel(), f"ZZCA entite {objet}"
+        corps = {"nature_code": "autre", "titre": titre}
+        corps.update({"asset_identifiant": identifiant(asset_id)} if objet == "materiel" else {"demandeur_matricule": matricule})
+        bloques, sorties = lancer_en_retenant(
+            changer.format(t=table), {"i": asset_id if objet == "materiel" else uid, "e": autre_entite_id},
+            lambda: v1(f"zzca-v{next(numeros)}", corps, jeton_borne)[0])
+        show(f"{objet} change d'entite pendant une creation /v1 : {refus}, aucun ticket",
+             bloques == [True] and sorties == [refus] and nombre(titre) == 0, (bloques, sorties, nombre(titre)))
+
+    asset_id, cle = materiel(), "zzca-ventite"
+    corps = {"nature_code": "autre", "titre": "ZZCA entite modification", "entite_code": "ZZCAA"}
+    s, t = v1(cle, corps, jeton_borne)
+    assert s == 200, (s, t)
+    tickets_crees.append(t["id"])
+    envoi = {**corps, "asset_identifiant": identifiant(asset_id)}
+    bloques, sorties = lancer_en_retenant(changer.format(t="assets"), {"i": asset_id, "e": autre_entite_id},
+                                          lambda: v1(cle, envoi, jeton_borne)[0])
+    show("materiel change d'entite pendant une modification /v1 : 422, rien d'ecrit",
+         bloques == [True] and sorties == [422] and etat(t["id"])[0] is None, (bloques, sorties, etat(t["id"])))
 
 
 def main():
@@ -630,6 +792,9 @@ def main():
 
     print("== 7. Materiel choisi pendant sa suppression ==")
     materiel_supprime_pendant_un_ticket(adm, ents["A"], ouvrir, jeton_v1)
+
+    print("== 8. Ticket face aux autres ecritures ==")
+    ticket_face_aux_autres_ecritures(adm, ents["A"], ents["B"])
 
 
 if __name__ == "__main__":

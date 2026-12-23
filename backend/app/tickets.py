@@ -27,6 +27,7 @@ import logging
 import os
 import re
 from datetime import date, datetime, timedelta, timezone
+from functools import wraps
 
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -677,9 +678,15 @@ def creer_ticket(
     clean_titre = nettoyer_texte(titre, 200, requis=True, champ="titre")
     clean_desc = nettoyer_texte(description, 5000, requis=False, champ="description")
 
-    user = session.get(User, user_id) if user_id is not None else None
+    # Salarie, comptes puis materiel (rangs 3, 4, 7) : l'INSERT prend ces lignes par ses cles etrangeres, trop tard apres le materiel.
+    user = session.exec(select(User).where(User.id == user_id).with_for_update(read=True, key_share=True)
+                        .execution_options(populate_existing=True)).first() if user_id is not None else None
     if user_id is not None and not user:
         raise HTTPException(404, "Salarié introuvable")
+    comptes = {i for i in (actor_account.id if actor_account is not None else None, assigne_a_account_id) if i is not None}
+    if asset_id is not None and comptes:
+        session.exec(select(Account.id).where(Account.id.in_(comptes)).order_by(Account.id)
+                     .with_for_update(read=True, key_share=True)).all()
 
     asset = retenir_materiel(session, asset_id) if asset_id is not None else None
     if asset_id is not None and not asset:
@@ -767,6 +774,17 @@ def creer_ticket(
     return ticket
 
 
+def _sans_flush_anticipe(ecriture):
+    """Une seule ecriture du ticket, a la fin : au second UPDATE d'une transaction, PostgreSQL reverrouille toutes ses cles
+    etrangeres (salarie, materiel) apres le ticket, a l'inverse de l'ordre des verrous."""
+    @wraps(ecriture)
+    def enveloppe(session: Session, *args, **kwargs):
+        with session.no_autoflush:
+            return ecriture(session, *args, **kwargs)
+    return enveloppe
+
+
+@_sans_flush_anticipe
 def modifier_ticket(
     session: Session,
     actor_account: Account | None,
@@ -788,7 +806,9 @@ def modifier_ticket(
     audit_out: dict[str, str] | None = None,
 ) -> Ticket:
     materiel = retenir_materiel(session, asset_id) if asset_fourni and asset_id is not None else None
-    ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
+    # Relu sous verrou : l'appelant l'a deja lu, il a pu etre clos ou anonymise pendant l'attente.
+    ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()
+                          .execution_options(populate_existing=True)).first()
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in STATUTS_FINAUX:

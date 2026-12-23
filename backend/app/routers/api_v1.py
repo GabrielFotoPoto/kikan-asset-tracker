@@ -1864,6 +1864,15 @@ def _resolve_v1_demandeur(session: Session, auth: ApiAuth, data: TicketPut) -> U
     return user
 
 
+MATERIEL_HORS_PERIMETRE = "Matériel introuvable dans le périmètre"
+
+
+def _verifier_materiel_retenu(auth: ApiAuth, asset: Asset | None) -> None:
+    """Le service relit le materiel en le verrouillant : il a pu changer d'entite depuis _resolve_v1_asset."""
+    if asset is not None and not auth.scope.allows(asset.entite_id):
+        raise HTTPException(422, MATERIEL_HORS_PERIMETRE)
+
+
 def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset | None:
     if data.asset_id_externe and data.asset_identifiant:
         raise HTTPException(422, "Indiquez un seul identifiant de matériel")
@@ -1871,7 +1880,7 @@ def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset
         link = integration.get_link(session, auth.systeme, "asset", data.asset_id_externe.strip())
         asset = session.get(Asset, link.kikan_id) if link else None
         if not asset or not auth.scope.allows(asset.entite_id):
-            raise HTTPException(422, "Matériel introuvable dans le périmètre")
+            raise HTTPException(422, MATERIEL_HORS_PERIMETRE)
         return asset
     if data.asset_identifiant:
         ident = data.asset_identifiant.strip().lower()
@@ -1879,7 +1888,7 @@ def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset
             auth.scope.where(select(Asset), Asset.entite_id).where(func.lower(Asset.identifiant_interne) == ident)
         ).first()
         if not asset:
-            raise HTTPException(422, "Matériel introuvable dans le périmètre")
+            raise HTTPException(422, MATERIEL_HORS_PERIMETRE)
         return asset
     return None
 
@@ -2103,6 +2112,8 @@ def put_ticket_v1(
                 actor_name=auth.actor, commit=False,
                 audit_out=audit_out,
             )
+            if asset_changed:
+                _verifier_materiel_retenu(auth, asset_upd)
         if dry_run:
             session.rollback()
         else:
@@ -2196,6 +2207,9 @@ def put_ticket_v1(
                 actor_name=auth.actor,
                 commit=False,
             )
+            _verifier_materiel_retenu(auth, asset)
+            if not auth.scope.allows(ticket.entite_id):  # salarie relu sous verrou : il a pu changer d'entite
+                raise HTTPException(404, "Entité hors périmètre du jeton")
             session.add(ExternalLink(systeme=auth.systeme, objet="ticket", externe_id=ext_id, kikan_id=ticket.id))
             if inconnu:
                 expediteur_inconnu.noter(session, ticket.id, inconnu)
