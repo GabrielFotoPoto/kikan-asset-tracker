@@ -58,10 +58,23 @@ test("401 tardif mais session toujours ouverte (autre onglet) : la requete est r
   assert.equal(stockage.get("kikan_session"), "1");
 });
 
-test("401 et session reellement fermee : deconnexion comme avant", async () => {
+test("prolongation dont la reponse n'est pas encore arrivee : le controle est refait une fois, personne n'est deconnecte", async () => {
+  let cookieArrive = false;
+  simuler((url) => {
+    if (cookieArrive) return reponse(200, { ok: 1 });
+    if (url === "/api/auth/session") setTimeout(() => { cookieArrive = true; }, 100);
+    return reponse(401);
+  });
+  assert.deepEqual(await api.get("/materiel"), { ok: 1 });
+  assert.deepEqual(appels, ["GET /api/materiel", "GET /api/auth/session", "GET /api/auth/session", "GET /api/materiel"]);
+  assert.deepEqual(evenements, []);
+  assert.equal(stockage.get("kikan_session"), "1");
+});
+
+test("401 et session reellement fermee : deconnexion comme avant, apres deux controles et pas un de plus", async () => {
   simuler((url) => reponse(401));
   await assert.rejects(api.get("/materiel"), (e) => e.status === 401);
-  assert.deepEqual(appels, ["GET /api/materiel", "GET /api/auth/session"]);
+  assert.deepEqual(appels, ["GET /api/materiel", "GET /api/auth/session", "GET /api/auth/session"]);
   assert.deepEqual(evenements, ["kikan-unauth"]);
   assert.equal(stockage.has("kikan_session"), false);
 });
