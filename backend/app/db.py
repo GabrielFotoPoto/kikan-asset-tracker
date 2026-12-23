@@ -24,7 +24,7 @@ from pathlib import Path
 import anyio
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect, text
+from sqlalchemy import Engine, event, inspect, text
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 from starlette.concurrency import run_in_threadpool
 from sqlmodel import Session, create_engine
