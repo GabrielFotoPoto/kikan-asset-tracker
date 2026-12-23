@@ -76,6 +76,13 @@ def _poser_curseur_siem(moteur, valeur="0"):
         poser_position_zero(s)
 
 
+def _demarrer_siem_active(exp, moteur):
+    """Position d'export posee avant le demarrage : le fil ne doit jamais lire un journal sans origine ni position,
+    etat absent en production (origine ecrite par la migration 0040) qui le met en attente 30 s."""
+    _poser_curseur_siem(moteur, "0")
+    exp.demarrer()
+
+
 def _ajouter_audit_siem(moteur, seq, action, actor="admin", status=200):
     with Session(moteur) as s:
         ajouter_a_la_suite(s, seq, action=action, actor=actor, status=status)
@@ -585,11 +592,12 @@ def test_siem_udp_reel(tmp_path, monkeypatch):
     cfg = siem.ConfigSiem(actif=True, hote="127.0.0.1", port=port, protocole="udp", timeout_sec=2.0)
     exp = siem.ExpediteurSiem(cfg)
     try:
-        exp.demarrer()
+        _demarrer_siem_active(exp, moteur)
         _ajouter_audit_siem(moteur, 1, "udp_test")
         exp.enfiler(siem.EntreeSiem(id=99, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="udp_test", status=200, chaine_seq=1))
         assert exp.vider(3.0)
         t.join(timeout=3.0)
+        exp.arreter()  # les compteurs suivent l'ecriture du curseur : fin du fil avant de les lire
         assert len(recus) == 1
         assert "<86>1 " in recus[0]
         assert 'action="udp_test"' in recus[0]
@@ -626,11 +634,12 @@ def test_siem_tcp_reel(tmp_path, monkeypatch):
     cfg = siem.ConfigSiem(actif=True, hote="127.0.0.1", port=port, protocole="tcp", timeout_sec=2.0)
     exp = siem.ExpediteurSiem(cfg)
     try:
-        exp.demarrer()
+        _demarrer_siem_active(exp, moteur)
         _ajouter_audit_siem(moteur, 1, "tcp_test", status=201)
         exp.enfiler(siem.EntreeSiem(id=100, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="tcp_test", status=201, chaine_seq=1))
         assert exp.vider(3.0)
         t.join(timeout=3.0)
+        exp.arreter()  # les compteurs suivent l'ecriture du curseur : fin du fil avant de les lire
         assert len(recus) == 1
         # RFC 6587 octet counting : "<longueur> <trame>"
         longueur_str, trame = recus[0].split(" ", 1)
@@ -700,11 +709,12 @@ def test_siem_tls_reel(tmp_path, monkeypatch):
     )
     exp = siem.ExpediteurSiem(cfg)
     try:
-        exp.demarrer()
+        _demarrer_siem_active(exp, moteur)
         _ajouter_audit_siem(moteur, 1, "tls_test")
         exp.enfiler(siem.EntreeSiem(id=101, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="tls_test", status=200, chaine_seq=1))
         assert exp.vider(3.0)
         t.join(timeout=3.0)
+        exp.arreter()  # les compteurs suivent l'ecriture du curseur : fin du fil avant de les lire
         assert len(recus) == 1
         longueur_str, trame = recus[0].split(" ", 1)
         assert int(longueur_str) == len(trame.encode("utf-8"))
@@ -728,12 +738,14 @@ def test_siem_echec_non_bloquant_et_file_bornee(tmp_path, monkeypatch):
     cfg = siem.ConfigSiem(actif=True, hote="127.0.0.1", port=port_ferme, protocole="tcp", timeout_sec=1.0)
     exp = siem.ExpediteurSiem(cfg)
     try:
-        exp.demarrer()
+        _demarrer_siem_active(exp, moteur)
         _ajouter_audit_siem(moteur, 1, "echec")
         t0 = time.monotonic()
         assert exp.enfiler(siem.EntreeSiem(id=1, ts=datetime(2026, 12, 2, 10, 0, 0), actor="a", action="echec")) is True
         assert (time.monotonic() - t0) < 0.2
-        assert exp.vider(3.0)
+        limite = time.monotonic() + 3.0
+        while exp.etat()["echecs"] < 1 and time.monotonic() < limite:
+            time.sleep(0.02)
         assert exp.etat()["echecs"] >= 1
         assert exp.etat()["envoyes"] == 0
         with Session(moteur) as s:
@@ -775,6 +787,7 @@ def test_siem_echec_non_bloquant_et_file_bornee(tmp_path, monkeypatch):
             if heureux:
                 break
             time.sleep(0.02)
+        exp2.arreter()  # les compteurs suivent l'ecriture du curseur : fin du fil avant de les lire
         assert recus == list(range(1, 31))
         assert exp2.etat()["envoyes"] == 30
         assert exp2.etat()["abandonnes"] == 0
