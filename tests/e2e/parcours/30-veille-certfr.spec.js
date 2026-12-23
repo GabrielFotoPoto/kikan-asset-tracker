@@ -124,6 +124,7 @@ test("Produits suivis : le nombre d'avis ignorés à la dernière lecture, à 36
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/parametres?onglet=tickets");
   await expect(page.getByText("1 avis ignoré à la dernière lecture.")).toBeVisible();
+  await expect(page.getByText("Pris en compte à la prochaine lecture.")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });

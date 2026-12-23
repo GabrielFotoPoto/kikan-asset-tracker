@@ -19,7 +19,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
-import { motsSaisis } from "../../avisVeille.js";
+import { motsSaisis, textePriseEnCompte } from "../../avisVeille.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
 import { ListeProprietes } from "../../components/Reglages.jsx";
@@ -416,7 +416,7 @@ function TicketsSettings({ setErr, setMsg }) {
   const [ref, setRef] = useState(null);   // reglages du dernier enregistrement
   const [refCor, setRefCor] = useState(null);
   const [veille, setVeille] = useState(false);
-  const [ignores, setIgnores] = useState(0);   // avis non retenus a la derniere lecture
+  const [lecture, setLecture] = useState(null);   // etat de la derniere lecture de la veille
   const [nouvelle, setNouvelle] = useState({ code: "", libelle: "", signale_securite: false, suivi_correctif: false, ordre: 90 });
 
   const corps = () => ({
@@ -457,9 +457,9 @@ function TicketsSettings({ setErr, setMsg }) {
     correctif_veille_mots: (p.correctif_veille_mots ?? []).join(", "),
   });
 
-  const lireIgnores = () => api.get("/correctifs/avis?limit=1")
-    .then((r) => setIgnores(r.veille.ignores ?? 0))
-    .catch(() => setIgnores(0));   // le compte est une indication : son absence ne bloque pas le reglage
+  const lireLecture = () => api.get("/correctifs/avis?limit=1")
+    .then((r) => setLecture(r.veille))
+    .catch(() => setLecture(null));   // une indication : son absence ne bloque pas le reglage
 
   const load = async () => {
     const [p, n] = await Promise.all([api.get("/parametres/tickets"), api.get("/tickets/natures?inclure_inactives=true")]);
@@ -471,7 +471,7 @@ function TicketsSettings({ setErr, setMsg }) {
     setRefCor(empreinte(co));
     setVeille(Boolean(p.correctif_veille_certfr));
     setNatures(n || []);
-    await lireIgnores();
+    await lireLecture();
   };
   useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
 
@@ -509,13 +509,14 @@ function TicketsSettings({ setErr, setMsg }) {
     try {
       const r = await api.put("/parametres/tickets", { correctif_veille_certfr: active });
       setVeille(Boolean(r.correctif_veille_certfr));
-      await lireIgnores();   // une nouvelle activation repart de zero
+      await lireLecture();   // une nouvelle activation repart de zero
       setMsg(t(r.correctif_veille_certfr ? "parametrage.tickets.veille_activee" : "parametrage.tickets.veille_desactivee"));
     } catch (e2) { setErr(errorText(e2)); }
   };
 
   const motsEnregistres = Boolean(refCor && JSON.parse(refCor).correctif_veille_mots);
 
+  const priseEnCompte = textePriseEnCompte(lecture);
   const saisirHote = (valeur) => {
     setCfgCor((c) => ({ ...c, correctif_certfr_hote: valeur }));
     setEssai(null);
@@ -636,7 +637,8 @@ function TicketsSettings({ setErr, setMsg }) {
           <Champ className="k-pleine" libelle={t("parametrage.tickets.veille_mots")} aide={t("parametrage.tickets.veille_mots_aide")}
                  value={cfgCor.correctif_veille_mots ?? ""} autoComplete="off" spellCheck={false}
                  onChange={(e) => setCfgCor({ ...cfgCor, correctif_veille_mots: e.target.value })} />
-          {motsEnregistres && ignores > 0 && <p className="k-aide">{tn("parametrage.tickets.veille_ignores", ignores)}</p>}
+          {priseEnCompte && <p className="k-aide">{priseEnCompte}</p>}
+          {motsEnregistres && lecture?.ignores > 0 && <p className="k-aide">{tn("parametrage.tickets.veille_ignores", lecture.ignores)}</p>}
         </details>
       </CarteParametre>
 

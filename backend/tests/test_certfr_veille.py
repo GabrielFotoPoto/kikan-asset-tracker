@@ -964,3 +964,43 @@ def test_9d_3_liste_de_mots_nettoyee():
 def test_9d_3_liste_de_mots_refusee(mots):
     with pytest.raises(ValueError):
         certfr_veille.valider_mots(mots)
+
+
+@pytest.mark.parametrize("mot,titre", [
+    ("spring boot", "Produit Spring-Boot"),
+    ("spring-boot", "Produit Spring Boot"),
+    ("spring boot", "Produit Spring\u2011Boot"),
+    ("spring boot", "Produit Spring\u2013Boot"),
+    ("d'exemple", "Outil d\u2019exemple"),
+    ("d\u2019exemple", "Outil d'exemple"),
+    ("demo serveur", "Demo\u00adnstration, demo\u2014serveur"),
+])
+def test_9d_tirets_et_apostrophes_valent_une_espace_des_deux_cotes(mot, titre):
+    assert certfr_veille.retient_entree(_entree(titre), [mot])
+
+
+def test_9d_mot_cherche_dans_le_texte_complet_avant_la_coupe():
+    flux = _rss_xml(_rss_item(resume="x " * 400 + "zzproduit lointain"))
+    (entree,) = certfr_veille.analyser_flux_rss(flux, type_doc="avis")
+    assert len(entree.resume) == certfr_veille.MAX_RESUME and "zzproduit" not in entree.resume
+    assert certfr_veille.retient_entree(entree, ["zzproduit"])
+
+
+@pytest.mark.parametrize("saisie", [["exchange; fortinet"], ["exchange\nfortinet"], ["exchange;\r\nfortinet;"]])
+def test_9d_point_virgule_et_retour_a_la_ligne_separent_les_mots(saisie):
+    assert certfr_veille.valider_mots(saisie) == ["exchange", "fortinet"]
+
+
+def test_9d_3_le_nombre_de_mots_se_compte_apres_decoupage():
+    with pytest.raises(ValueError):
+        certfr_veille.valider_mots([";".join(f"mot {n}" for n in range(51))])
+
+
+@pytest.mark.parametrize("mots", [["e\u0301"], ["a-"], ["--"], ["''"], [";"]])
+def test_9d_3_mot_trop_court_une_fois_normalise_refuse(mots):
+    with pytest.raises(ValueError):
+        certfr_veille.valider_mots(mots)
+
+
+def test_9d_mot_decompose_enregistre_compose():
+    assert certfr_veille.valider_mots(["de\u0301mo"]) == ["d\u00e9mo"]

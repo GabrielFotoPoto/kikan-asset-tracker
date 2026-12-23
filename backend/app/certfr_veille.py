@@ -37,6 +37,7 @@ from datetime import date, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import logging
 import re
+import unicodedata
 import urllib.parse
 import xml.etree.ElementTree as stdlib_et
 
@@ -62,6 +63,8 @@ MAX_TROUS_MEMORISES = 500
 MOTS_MAX = 50
 MOT_LONGUEUR_MIN = 2
 MOT_LONGUEUR_MAX = 60
+# Apostrophes et signe moins ; les tirets sont reconnus par leur categorie Unicode.
+_SEPARATEURS_DE_MOTS = frozenset("'`\u2018\u2019\u02bc\u2032\u2212")
 
 CODE_FORMAT_INATTENDU = "format_inattendu"
 
@@ -95,6 +98,7 @@ class EntreeFluxCertFr:
     resume: str
     publie_le: date
     url_source: str
+    texte_filtre: str = ""   # titre et resume entiers, pour les produits suivis ; jamais enregistre ni affiche
 
 
 @dataclass(frozen=True)
@@ -258,7 +262,8 @@ def _analyser_item(
     raw_titre = item.findtext("title")
     if not isinstance(raw_titre, str):
         return None
-    titre = certfr._nettoyer_texte(raw_titre, MAX_TITRE)
+    titre_entier = certfr._nettoyer_texte(raw_titre, len(raw_titre))
+    titre = titre_entier[:MAX_TITRE]
     if not titre:
         return None
 
@@ -267,7 +272,8 @@ def _analyser_item(
         return None
 
     raw_resume = item.findtext("description")
-    resume = certfr._nettoyer_texte(raw_resume, MAX_RESUME) if isinstance(raw_resume, str) else ""
+    resume_entier = certfr._nettoyer_texte(raw_resume, len(raw_resume)) if isinstance(raw_resume, str) else ""
+    resume = resume_entier[:MAX_RESUME]
 
     return EntreeFluxCertFr(
         reference=ref.reference,
@@ -278,6 +284,7 @@ def _analyser_item(
         resume=resume,
         publie_le=publie_le,
         url_source=certfr.construire_url_page(ref, hote=hote_valide),
+        texte_filtre=f"{titre_entier}\n{resume_entier}",
     )
 
 
@@ -360,28 +367,42 @@ def selectionner_nouvelles_entrees(
 
 
 def _cle_de_comparaison(texte: str) -> str:
-    return " ".join(accents.translitterer(texte).casefold().split())
+    """Sans casse ni accents ; tirets et apostrophes, quelle que soit leur forme, valent une espace."""
+    plie = accents.translitterer(texte).casefold().replace("\u00ad", "")
+    return " ".join("".join(
+        " " if c in _SEPARATEURS_DE_MOTS or unicodedata.category(c) == "Pd" else c for c in plie
+    ).split())
 
 
 def valider_mots(mots: Sequence[str]) -> list[str]:
-    """Produits suivis, espaces reduits et doublons (casse, accents) retires ; ValueError hors bornes. La virgule est
-    refusee : l'ecran separe les mots par des virgules."""
-    if len(mots) > MOTS_MAX:
-        raise ValueError("trop de mots")
+    """Produits suivis, decoupes aussi aux points-virgules et retours a la ligne, espaces reduits, doublons retires ;
+    ValueError hors bornes. La virgule est refusee : l'ecran separe deja les mots par des virgules."""
     retenus: dict[str, str] = {}
-    for brut in mots:
-        mot = " ".join(brut.split())
-        if not (MOT_LONGUEUR_MIN <= len(mot) <= MOT_LONGUEUR_MAX) or "," in mot or not mot.isprintable():
-            raise ValueError("mot refuse")
-        retenus.setdefault(_cle_de_comparaison(mot), mot)
+    saisis = 0
+    for element in mots:
+        parties = [p for p in re.split(r"[;\r\n]", element) if p.strip()]
+        if not parties:
+            raise ValueError("mot vide")
+        saisis += len(parties)
+        if saisis > MOTS_MAX:
+            raise ValueError("trop de mots")
+        for partie in parties:
+            mot = " ".join(unicodedata.normalize("NFC", partie).split())
+            cle = _cle_de_comparaison(mot)
+            # La cle aussi est bornee : "a-" trouverait presque tout.
+            if not (MOT_LONGUEUR_MIN <= len(mot) <= MOT_LONGUEUR_MAX) or len(cle) < MOT_LONGUEUR_MIN \
+                    or "," in mot or not mot.isprintable():
+                raise ValueError("mot refuse")
+            retenus.setdefault(cle, mot)
     return list(retenus.values())
 
 
 def retient_entree(entree: EntreeFluxCertFr, mots: Sequence[str]) -> bool:
-    """Une alerte est toujours retenue ; un avis l'est sans mot suivi, ou si l'un d'eux figure au titre ou au resume."""
+    """Une alerte est toujours retenue ; un avis l'est sans mot suivi, ou si l'un d'eux figure au titre ou au resume,
+    cherche avant la coupe."""
     if entree.type_doc == "alerte" or not mots:
         return True
-    textes = (_cle_de_comparaison(entree.titre), _cle_de_comparaison(entree.resume))
+    textes = [_cle_de_comparaison(t) for t in (entree.titre, entree.resume, entree.texte_filtre)]
     return any(_cle_de_comparaison(mot) in texte for mot in mots for texte in textes)
 
 

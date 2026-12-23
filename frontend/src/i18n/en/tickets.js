@@ -565,6 +565,8 @@ export default {
   "tickets.avis.derniere_aujourdhui": "Last read today at {heure}. Next around {prochaine}.",
   "tickets.avis.derniere_le": "Last read on {date} at {heure}. Next around {prochaine}.",
   "tickets.avis.premiere_lecture": "First read in the next few minutes.",
+  "tickets.avis.prise_en_compte": "Applied at the next reading.",
+  "tickets.avis.prise_en_compte_vers": "Applied at the next reading, around {heure}.",
   "tickets.avis.echec.injoignable": "CERT-FR is not responding",
   "tickets.avis.echec.adresse_changee": "The CERT-FR address may have changed",
   "tickets.avis.echec.format": "The CERT-FR response was rejected (format or size)",
