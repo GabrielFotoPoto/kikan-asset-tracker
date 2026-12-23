@@ -38,6 +38,7 @@ export default {
   "cadre.connexion.sso_erreur.desactive": "Microsoft 365 sign-in is disabled. Use your username and password or contact the administrator.",
   "cadre.connexion.sso_erreur.trop_de_tentatives": "Too many attempts, try again in a few minutes.",
   "cadre.connexion.oubli_note": "Enter your username or email address: a reset link will be sent to you.",
+  "cadre.connexion.oubli_portail": "For employee portal accounts only. For any other account, ask IT to reset your password.",
   "cadre.connexion.identifiant_ou_email": "Username or email",
   "cadre.connexion.envoi_en_cours": "Sending...",
   "cadre.connexion.envoyer_lien": "Send link",
