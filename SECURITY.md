@@ -215,9 +215,10 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
   Testé sur la pile réelle, API arrêtée comprise (`tests/proxy_confiance_check.sh`).
 - **Erreurs SQL sans les valeurs** : une erreur de base de données écrite dans les journaux de l'API garde la requête, jamais les valeurs
   de ses paramètres (`hide_parameters` sur tous les moteurs, Alembic compris ; `backend/tests/test_traces_sql.py`). Le message de
-  PostgreSQL, qui peut citer une valeur refusée, y est remplacé par le SQLSTATE et le nom de la contrainte (ou de la colonne pour un
-  `NOT NULL`). Testé avec de vraies erreurs (`tests/journaux_sql_check.py`). Limites : une erreur de conversion levée par Python avant
-  l'envoi à la base garde son message ; le journal du conteneur `db`, écrit par PostgreSQL, peut encore citer des valeurs
+  PostgreSQL y est remplacé en entier par le SQLSTATE et le nom de la contrainte (ou de la colonne pour un `NOT NULL`) : ni valeur
+  refusée, ni extrait de la requête (`LINE n:`, `QUERY`), où PostgreSQL recopie aussi des valeurs valides, ni `DETAIL`, `HINT` ou
+  `CONTEXT`. Testé avec de vraies erreurs sur tous les moteurs (`tests/journaux_sql_check.py`). Deux exceptions : une erreur de
+  conversion levée par Python avant l'envoi à la base garde son message ; le journal du conteneur `db`, écrit par PostgreSQL, peut encore citer des valeurs
   (requête en erreur, message et détail) : réserver l'accès aux journaux Docker aux administrateurs et borner leur conservation (voir ci-dessus).
 - **Recherche hors de l'adresse** : un terme de recherche nominatif (nom, prénom, matricule) ne passe jamais dans l'adresse d'une
   route interne, où il finirait dans les journaux d'accès (Nginx, uvicorn) et l'historique du navigateur. Recherche dans une revue
