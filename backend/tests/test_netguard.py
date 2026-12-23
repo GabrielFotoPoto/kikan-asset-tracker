@@ -25,7 +25,7 @@ import socket
 
 import pytest
 
-from app import netguard
+from app import ldap_auth, netguard
 from app.netguard import AdresseInterditeError, adresse_interdite, probleme_hote, resoudre_cible
 
 
@@ -221,3 +221,99 @@ def test_nom_non_resolu_laisse_la_connexion_decider(monkeypatch, erreur):
         raise erreur
     monkeypatch.setattr(netguard.socket, "getaddrinfo", getaddrinfo)
     assert probleme_hote("injoignable.exemple.test") is None
+
+
+# --- ecarts entre le nom controle et le nom que le client HTTP ou LDAP utilise vraiment ---
+
+REFUS = "Adresse de serveur non autoris\u00e9e"
+
+
+@pytest.mark.parametrize("hote", [
+    "%31%32%37.0.0.1",                     # urllib decode : 127.0.0.1
+    "%6cocalhost",
+    "serveur.exemple.test%00",
+    "1.1.1.1%2e127.0.0.1.exemple.test",    # le debut ressemble a une IP publique
+    "127.0.0.1%eth0",                      # pas de zone en IPv4
+    "[::ffff:127.0.0.%31]",
+    "fd00:ec2::25%34",                     # urllib decode : fd00:ec2::254 (metadonnees AWS)
+    "[2001:db8::%31]",
+    "a@127.0.0.1",
+    "serveur.exemple.test\\127.0.0.1",
+    "127.0.0.1 serveur.exemple.test",
+    "serveur\n.exemple.test",
+    "serveur\t.exemple.test",
+    "serveur.exemple.test\x00",
+    "serveur.exemple.test/chemin",
+    "serveur.exemple.test?x",
+    "serveur.exemple.test#x",
+    "169.254.169.254:389",
+    "ldap://169.254.169.254",
+    "\uff05\uff13\uff11.exemple.test",     # pourcent et chiffres pleine chasse
+    "127.0.0.1.",                          # une IP suivie d'un point n'est ni une IP ni un nom
+    "169.254.169.254..",
+])
+def test_nom_ambigu_refuse_sans_resolution(hote):
+    for reseau_prive in (True, False):
+        assert probleme_hote(hote, reseau_prive=reseau_prive) == REFUS
+        with pytest.raises(AdresseInterditeError):
+            resoudre_cible(hote, 443, reseau_prive=reseau_prive)
+
+
+@pytest.mark.parametrize("hote", ["fe80::1%eth0", "[fe80::1%25eth0]"])
+def test_zone_ipv6_link_local_toujours_refusee(hote):
+    assert probleme_hote(hote) == REFUS
+
+
+@pytest.mark.parametrize("hote", ["2001:db8::1%eth0", "[2001:db8::1%25eth0]", "2001:db8::1%3"])
+def test_zone_ipv6_acceptee_comme_avant(hote):
+    assert probleme_hote(hote) is None
+    assert resoudre_cible(hote, 443)[0][0] == socket.AF_INET6
+
+
+@pytest.mark.parametrize("hote", [
+    "glpi.exemple.test", "glpi.exemple.test.", "mon_serveur-1", "b\u00fccher.exemple.test",
+    "\u0939\u093f\u0928\u094d\u0926\u0940.exemple.test",   # marques combinantes d'un nom international
+])
+def test_noms_ordinaires_toujours_resolus(monkeypatch, hote):
+    demandes = faux_dns(monkeypatch, "10.0.0.5")
+    assert probleme_hote(hote) is None
+    assert demandes == [hote]
+
+
+def test_chiffres_pleine_chasse_juges_sur_l_adresse_resolue(monkeypatch):
+    """La resolution normalise ces chiffres (IDNA), comme a la connexion : l'adresse obtenue est jugee."""
+    demandes = faux_dns(monkeypatch, "169.254.169.254")
+    hote = "\uff11\uff16\uff19.254.169.254"
+    assert probleme_hote(hote) is not None
+    assert demandes == [hote]
+
+
+@pytest.mark.parametrize("entree", [
+    "ldap://169.254.169.254", "ldaps://169.254.169.254:636", "169.254.169.254:389", "169.254.169.254/",
+    "%31%32%37.0.0.1", "ldapi:///run/slapd.sock", "[::1]:389",
+])
+def test_ldap_hote_controle_tel_que_ldap3_le_lit(entree):
+    assert ldap_auth._validate_hosts([entree]) == []
+
+
+@pytest.mark.parametrize("entree", ["ldaps://dc1.exemple.test", "dc1.exemple.test:636", "dc1.exemple.test"])
+def test_ldap_ecritures_habituelles_conservees(monkeypatch, entree):
+    demandes = faux_dns(monkeypatch, "10.0.0.5")
+    assert ldap_auth._validate_hosts([entree]) == [entree]
+    assert demandes == ["dc1.exemple.test"]
+
+
+# --- metadonnees Oracle et blocs IPv6 reserves, quelle que soit la version de Python ---
+
+@pytest.mark.parametrize("adresse", ["192.0.0.192", "::ffff:192.0.0.192", "64:ff9b::c000:c0"])
+def test_metadonnees_oracle_refusees_par_defaut(monkeypatch, adresse):
+    verifier(monkeypatch, adresse, True, True)
+    verifier(monkeypatch, adresse, False, True)
+
+
+@pytest.mark.parametrize("adresse", ["2001:1::1", "2001:3::1", "2001:20::1", "2001:1ff:ffff::1", "3fff::1", "3fff:fff:ffff::1"])
+def test_blocs_ipv6_refuses_avec_le_reseau_prive_sans_dependre_de_python(monkeypatch, adresse):
+    for attribut in ("is_private", "is_reserved"):
+        monkeypatch.setattr(ipaddress.IPv6Address, attribut, property(lambda self: False))
+    verifier(monkeypatch, adresse, True, False)
+    verifier(monkeypatch, adresse, False, True)

@@ -27,22 +27,27 @@ Une IPv4 contenue dans une IPv6 (NAT64, 6to4, Teredo...) suit les memes regles q
 
 Un NOM de serveur est resolu une seule fois et l'adresse validee est epinglee pour la connexion reelle
 (resoudre_cible + connecter_epingle), ce qui supprime le risque de DNS rebinding entre le controle et la connexion.
+Les appelants qui ne font que controler (probleme_hote) laissent le client relire le nom : une ecriture qu'il pourrait
+transformer (%xx, @, espace, port ou URL a la place du nom...) est donc refusee d'emblee.
 """
 import ipaddress
 import logging
 import os
 import socket
+import unicodedata
+import urllib.parse
 from collections.abc import Callable
 
 log = logging.getLogger("kikan.netguard")
 
-# Metadonnees hors link-local : Alibaba Cloud, Azure (service d'hote), AWS en IPv6.
-_EXPLICITES = {ipaddress.ip_address(a) for a in ("100.100.100.200", "168.63.129.16", "fd00:ec2::254")}
+# Metadonnees hors link-local : Alibaba Cloud, Azure (service d'hote), Oracle Cloud, AWS en IPv6.
+_EXPLICITES = {ipaddress.ip_address(a) for a in ("100.100.100.200", "168.63.129.16", "192.0.0.192", "fd00:ec2::254")}
 _COMPATIBLE, _TRADUITE, _NAT64, _NAT64_LOCAL, _TEREDO, _6TO4 = _FORMES = tuple(ipaddress.ip_network(n) for n in (
     "::/96", "::ffff:0:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16"))
 # Refusees avec le reseau prive, en plus de is_private et is_reserved dont la liste change selon la version de Python : CGNAT,
-# protocoles IETF, ancien site-local, et toute IPv6 qui contient une IPv4 sauf la forme mappee et le NAT64 public (juges sur la seule IPv4).
-_PRIVEES = (*(ipaddress.ip_network(n) for n in ("100.64.0.0/10", "192.0.0.0/24", "fec0::/10")), *(f for f in _FORMES if f != _NAT64))
+# protocoles IETF (IPv4 et IPv6), documentation 3fff::/20, ancien site-local, et toute IPv6 qui contient une IPv4 sauf la forme mappee et le NAT64 public (juges sur la seule IPv4).
+_PRIVEES = (*(ipaddress.ip_network(n) for n in ("100.64.0.0/10", "192.0.0.0/24", "2001::/23", "3fff::/20", "fec0::/10")),
+            *(f for f in _FORMES if f != _NAT64))
 
 
 class AdresseInterditeError(ValueError):
@@ -115,14 +120,34 @@ def _parser_ip(hote: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | Non
         return None
 
 
+def _parser_ip_saisie(hote: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Comme _parser_ip, pour un hote configure ou recu : un % n'y est admis que comme zone d'une IPv6 dont le decodage
+    par urllib ne change pas l'adresse."""
+    ip = _parser_ip(hote)
+    if ip is None or "%" not in hote:
+        return ip
+    if ip.version == 6 and urllib.parse.unquote(hote).partition("%")[0] == hote.partition("%")[0]:
+        return ip
+    return None
+
+
+def _nom_ambigu(nom: str) -> bool:
+    """Liste blanche : lettres, chiffres et marques (noms internationaux compris), tiret, point et soulignement."""
+    if any(not (c.isalnum() or c in "-._" or unicodedata.category(c).startswith("M")) for c in nom):
+        return True
+    return nom.endswith(".") and _parser_ip(nom.rstrip(".")) is not None
+
+
 def probleme_hote(hote: str, *, reseau_prive: bool | None = None) -> str | None:
     """Motif de refus d'un nom de serveur ou d'une adresse IP (None si acceptable ou non resolvable ici)."""
     propre = _nettoyer_hote(hote)
     if not propre:
         return None
-    ip = _parser_ip(propre)
+    ip = _parser_ip_saisie(propre)
     if ip is not None:
         return "Adresse de serveur non autorisée" if adresse_interdite(ip, reseau_prive=reseau_prive) else None
+    if _nom_ambigu(propre):
+        return "Adresse de serveur non autorisée"
     try:
         infos = socket.getaddrinfo(propre, None, type=socket.SOCK_STREAM)
     except (socket.gaierror, UnicodeError, OSError):
@@ -149,7 +174,9 @@ def resoudre_cible(
     if not propre:
         raise AdresseInterditeError("Adresse de serveur non autorisée")
     proto_defaut = socket.IPPROTO_UDP if socktype == socket.SOCK_DGRAM else socket.IPPROTO_TCP
-    ip = _parser_ip(propre)
+    ip = _parser_ip_saisie(propre)
+    if ip is None and _nom_ambigu(propre):
+        raise AdresseInterditeError("Adresse de serveur non autorisée")
     if ip is not None:
         if adresse_interdite(ip, reseau_prive=reseau_prive):
             raise AdresseInterditeError("Adresse de serveur non autorisée")
