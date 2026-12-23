@@ -153,8 +153,12 @@ def update_user(
     require_in_scope(scope, data.entite_id)  # ni sortir un salarie du perimetre, ni y en introduire un hors perimetre
     _identifiants_libres(session, data, obj)
     _check_entite(session, data.entite_id)
+    service_lu = obj.service
     if not ordre_verrous.verrouiller_salaries(session, User.id == obj.id):   # avant d'ajouter un service absent de la liste
         raise HTTPException(404, "Utilisateur introuvable")
+    session.refresh(obj)
+    if obj.service != service_lu:   # renomme pendant l'attente : ecrire la saisie recreerait l'ancien service
+        raise HTTPException(409, "Le service de ce salarié vient de changer : rechargez la fiche")
     data.service = canonical_service(session, data.service)
     data.code_poste = _poste(session, data.code_poste, obj.code_poste)
     new = data.model_dump()

@@ -72,6 +72,11 @@ leurs lignes (correctifs_appareils.verrouiller_avant_suppression) : deploiement,
 ses lignes. L'annulation d'un import prend les tickets de ses salaries dans la meme requete (verrouiller_tickets). Essai :
 tests/correctifs_appareils_check.py.
 
+Une ecriture en masse sur des materiels (renommage d'un type, fusion de marques ou de modeles, lot /v1) les prend d'abord par
+identifiant (verrouiller_materiels_vises), comme une reforme, une suppression ou une remise. L'import d'affectations prend les
+salaries puis les materiels du fichier, par identifiant et avant de les lire. L'annulation d'un import verrouille ses salaries et
+ses materiels avant d'analyser ce qui la bloque. Une fiche a l'ecran dont le service a change pendant l'attente repond 409.
+
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
 sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs
 comptes et celui de l'auteur (rang 4), la ligne RevueAcces et les lignes UserApplication par identifiant croissant ; elle recontrole
@@ -111,7 +116,7 @@ from collections.abc import Iterable
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from .models import Account, Ticket, User
+from .models import Account, Asset, Ticket, User
 
 
 def verrouiller_salaries(session: Session, filtre) -> set[int]:
@@ -133,6 +138,12 @@ def verrouiller_service(session: Session, nom: str) -> int:
     salaries). Meme resultat que salaries_si_ajout."""
     filtre = func.lower(User.service) == nom.lower()
     return salaries_si_ajout(session, filtre, verrouiller_salaries(session, filtre))
+
+
+def verrouiller_materiels_vises(session: Session, filtre) -> list[int]:
+    """Rang 7, avant d'ecrire en masse sur des materiels : par identifiant, comme une reforme ou une remise. Sans cela la mise a
+    jour les prend dans l'ordre physique. FOR NO KEY UPDATE, le verrou que prend cette mise a jour."""
+    return list(session.exec(select(Asset.id).where(filtre).order_by(Asset.id).with_for_update(key_share=True)).all())
 
 
 def verrouiller_tickets_salaries(session: Session, salaries_ids: Iterable[int]) -> None:

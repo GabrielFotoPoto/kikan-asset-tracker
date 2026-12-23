@@ -350,6 +350,7 @@ export default {
   "erreurs.code.acces_salarie_sorti": "This employee has left: no access can be granted to them",
 
   // Departures and returns (lifecycle.py)
+  "erreurs.code.fiche_service_modifie": "This employee's department has just changed: reload the record",
   "erreurs.code.utilisateur_introuvable": "Employee not found",
   "erreurs.code.restitution_aucun_materiel": "No equipment to return for this employee",
   "erreurs.code.depart_salarie_deja_sorti": "This employee has already left: their departure cannot be declared again",
@@ -537,6 +538,7 @@ export default {
   "erreurs.code.postes_import_caracteres_invisibles": "Invisible or control characters are not allowed in the CSV",
 
   // Server error codes - settings, appearance and operations (L16f)
+  "erreurs.code.service_salaries_modifies": "The number of employees in the department has changed: confirm again",
   "erreurs.code.element_deja_present": "This item already exists",
   "erreurs.code.langue_inconnue": "Unknown language: fr or en",
   "erreurs.code.modele_pdf_champ_trop_long": "PDF template field is too long",

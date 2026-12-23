@@ -308,31 +308,6 @@ def garnir(t, *noms):
 SANS_ACCES = {"suppression de salaries", "annulation d'import de salaries"}
 AVEC_ACCES = {"annulation d'import d'acces", "cloture de revue", "retrait d'anomalies"}
 
-# Defauts connus, anterieurs a cet essai (rang 7, materiels) : ces ecritures prennent les materiels, ou les salaries d'une remise, dans
-# l'ordre du disque ou du fichier. Leurs croisements ne sont joues que sur demande (CROISES_CONNUS=1) ; retirer d'ici ce qui est corrige.
-MATERIELS_SANS_ORDRE = {"type de materiel (ecran)", "fusion de marques (ecran)", "import d'affectations", "lot de materiels (/v1)"}
-MATERIELS = MATERIELS_SANS_ORDRE | {"reforme de materiels", "suppression de materiels", "annulation d'import de materiels"}
-SALARIES_EN_FOR_UPDATE = SANS_ACCES | {"purge RGPD", "cloture de revue", "retrait d'anomalies"}
-
-
-# Remise contre ecriture en masse, dans cet ordre de depart : lot separe (PR B), a retirer d'ici avec lui.
-REMISE_EN_MASSE = {("annulation d'import de salaries", "remise"), ("suppression de salaries", "remise"),
-                   ("import d'affectations", "remise"), ("remise", "annulation d'import de salaries"),
-                   ("remise", "annulation d'import de materiels"), ("remise", "import d'affectations"),
-                   ("remise", "fusion de marques (ecran)"), ("remise", "type de materiel (ecran)"),
-                   ("remise", "lot de materiels (/v1)")}
-
-
-def defaut_connu(noms):
-    un, deux = noms
-    if noms in REMISE_EN_MASSE:
-        return True
-    if set(noms) == {"import d'acces", "annulation d'import de salaries"}:   # pas un interblocage : lot analyse avant les verrous
-        return True
-    if set(noms) <= MATERIELS and set(noms) & MATERIELS_SANS_ORDRE:
-        return True
-    return "import d'affectations" in noms and bool({un, deux} & SALARIES_EN_FOR_UPDATE)
-
 ATTENTES = text("""WITH RECURSIVE retenues(pid) AS (
     SELECT CAST(:frein AS int) UNION
     SELECT a.pid FROM pg_stat_activity a JOIN retenues r ON r.pid = ANY(pg_blocking_pids(a.pid)))
@@ -440,9 +415,6 @@ for operation in OPERATIONS:
 show("chaque operation, seule, ecrit", fails == 0)
 CHOIX = [c for c in os.environ.get("CROISES", "").split(";") if c]
 COUPLES = [c for c in itertools.product(OPERATIONS, repeat=2) if not CHOIX or set(c) <= set(CHOIX)]
-CONNUS = [] if os.environ.get("CROISES_CONNUS") else [c for c in COUPLES if defaut_connu(c)]
-COUPLES = [c for c in COUPLES if c not in CONNUS]
-print(f"     non joues, defauts connus : {len(CONNUS)} croisements")
 COUPLES.sort(key=lambda c: not any("/v1)" in n for n in c))   # les clics, l'un apres l'autre, commencent les premiers
 with ThreadPoolExecutor(2) as groupe:
     RESULTATS = list(groupe.map(couple, COUPLES))
@@ -484,7 +456,8 @@ def ajoutee_pendant_l_attente(nom, operation, champ):
         with Session(engine) as ses:
             colonne = {"service": "service", "poste": "code_poste"}[champ]
             return {v for v, in ses.execute(text(f"SELECT {colonne} FROM users WHERE prenom = :p"), {"p": t.nom})}
-    refusee = attend and ajoutee and reponse[0][0] == 409 and valeurs() == {ancien.nom if champ == "service" else ancien.code}
+    code = {"service": "service_salaries_modifies", "poste": "poste_salaries_modifies"}[champ]
+    refusee = attend and ajoutee and reponse[0][0] == 409 and reponse[0][1].get("code") == code and valeurs() == {ancien.nom if champ == "service" else ancien.code}
     s, _ = operation(t, 4)
     show(f"{nom} : 409 sans rien ecrire, puis les quatre fiches suivent", refusee and s == 200 and len(valeurs()) == 1
          and valeurs() != {ancien.nom if champ == "service" else ancien.code}, (attend, reponse, s, valeurs()))
@@ -493,6 +466,32 @@ def ajoutee_pendant_l_attente(nom, operation, champ):
 ajoutee_pendant_l_attente("renommage d'un service", lambda t, n: renommer(t, "services", t.service, differe)(), "service")
 ajoutee_pendant_l_attente("changement du code d'un poste", lambda t, n: adm(
     "PUT", f"/parametres/postes/{t.poste.id}/code", {"code": f"{t.poste.code}{next(t.appels)}", "salaries": n}), "poste")
+
+
+def fiche_pendant_un_renommage():
+    """La fiche est lue avec l'ancien service, puis attend le renommage : l'ecrire telle quelle recreerait l'ancien service."""
+    t = Terrain(next(numeros), True)
+    fiche = {"matricule": t.matricule(0), "nom": "FICTIF", "prenom": t.nom, "statut": "sorti", "service": t.service.nom}
+    reponses, fils = {}, []
+    with Session(engine) as frein:
+        frein.execute(text("SELECT id FROM users WHERE id = :i FOR UPDATE"), {"i": t.gens[0]})
+        pid = frein.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        for nom, appel in (("renommage", renommer(t, "services", t.service, differe).__call__),
+                           ("fiche", differe("PUT", f"/users/{t.gens[0]}", fiche))):
+            fils.append(threading.Thread(target=lambda n=nom, a=appel: reponses.update({n: a()})))
+            fils[-1].start()
+            arretees(pid, fils)
+        frein.commit()
+    for f in fils:
+        f.join(60)
+    with Session(engine) as ses:
+        ancien = ses.execute(text("SELECT count(*) FROM services WHERE nom = :n"), {"n": t.service.nom}).scalar_one()
+    statuts = {n: (s, r.get("code") if isinstance(r, dict) else r) for n, (s, r) in reponses.items()}
+    show("fiche pendant le renommage de son service : 409, l'ancien service n'est pas recree",
+         statuts["renommage"][0] == 200 and statuts["fiche"] == (409, "fiche_service_modifie") and ancien == 0, (statuts, ancien))
+
+
+fiche_pendant_un_renommage()
 total = interblocages() - avant
 show("aucun interblocage compte par PostgreSQL", total == 0, total)
 
