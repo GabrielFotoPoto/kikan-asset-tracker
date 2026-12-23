@@ -593,4 +593,10 @@ export default {
   "parametrage.periode.echeance_aucune": "due immediately (no full review)",
   "parametrage.periode.globale": "Global ({periode})",
   "parametrage.periode.badge_app_aucune": "no review covering it",
+  "parametrage.tickets.veille_titre": "CERT-FR advisory watch",
+  "parametrage.tickets.veille_interrupteur": "Suggest new advisories",
+  "parametrage.tickets.veille_aide": "Kikan reads public advisories every 6 hours. No data is sent. No ticket is created without you. Off by default.",
+  "parametrage.tickets.veille_sans_import": "First enable and save the CERT-FR advisory import.",
+  "parametrage.tickets.veille_activee": "CERT-FR watch enabled.",
+  "parametrage.tickets.veille_desactivee": "CERT-FR watch disabled.",
 };
