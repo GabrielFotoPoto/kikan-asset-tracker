@@ -77,7 +77,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.59.0"
+API_V1_VERSION = "1.62.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -2478,6 +2478,9 @@ class ParametresTicketsIn(BaseModel):
                                               description="Nom d'hote public seul ; cert.cyber.gouv.fr par defaut")
     correctif_veille_certfr: StrictBool | None = Field(
         default=None, description="Lecture planifiee des flux CERT-FR ; 422 si l'import est desactive")
+    correctif_veille_mots: list[str] | None = Field(
+        default=None, description="Produits suivis par la veille : 0 a 50 mots de 2 a 60 caracteres, sans virgule ; "
+                                  "liste vide = tous les avis")
 
     @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
     @classmethod
@@ -2498,9 +2501,12 @@ class ParametresTicketsOut(BaseModel):
     correctif_import_certfr: bool
     correctif_certfr_hote: str
     correctif_veille_certfr: bool
+    correctif_veille_mots: list[str]
 
 
 class ParametresTicketsLuOut(ParametresTicketsOut):
+    correctif_veille_mots: list[str] | None = Field(description="null sans le droit parametrage_ecriture : les mots nomment "
+                                                                "des produits du parc")
     campagne_fenetre_heures: int = Field(description="Fenetre de regroupement des mails d'une campagne : 48 par defaut, 0 = desactive, "
                                                      "sinon 24 a 72 heures depuis le premier mail ; reglage par l'ecran, sans ecriture par /v1")
     campagne_seuil: int = Field(description="Nombre de tickets d'une campagne (meme objet, meme domaine, meme entite, dans la fenetre) "
@@ -2795,7 +2801,10 @@ def modifier_nature_ticket_v1(request: Request, data: NatureModificationIn,
 def lire_parametres_tickets_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("parametrage_lecture")
     _exiger_portee_globale(auth)
-    return tickets_svc.charger_parametres(session)
+    parametres = tickets_svc.charger_parametres(session)
+    if not auth.has("parametrage_ecriture"):
+        parametres["correctif_veille_mots"] = None
+    return parametres
 
 
 @router.put("/parametres/tickets", response_model=ParametresTicketsEcritsOut, response_model_exclude_unset=True,
@@ -2825,7 +2834,8 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"],
                "correctif_import_certfr": resultat["correctif_import_certfr"],
                "correctif_certfr_hote": resultat["correctif_certfr_hote"],
-               "correctif_veille_certfr": resultat["correctif_veille_certfr"]}
+               "correctif_veille_certfr": resultat["correctif_veille_certfr"],
+               "correctif_veille_mots": resultat["correctif_veille_mots"]}
     if auth.assistant:
         contenu = {"cloture_auto_jours": resultat["cloture_auto_jours"],
                    "delais_cibles_heures": resultat["delais_cibles_heures"],
@@ -2836,7 +2846,8 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                    "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"],
                    "correctif_import_certfr": resultat["correctif_import_certfr"],
                    "correctif_certfr_hote": resultat["correctif_certfr_hote"],
-                   "correctif_veille_certfr": resultat["correctif_veille_certfr"]}
+                   "correctif_veille_certfr": resultat["correctif_veille_certfr"],
+                   "correctif_veille_mots": resultat["correctif_veille_mots"]}
         reponse["confirmation"] = _proposer(session, auth, "parametres_tickets", contenu, resultats.MODIFIE, 0,
                                             resultat["etat"])
     return reponse

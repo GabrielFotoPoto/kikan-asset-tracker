@@ -227,6 +227,8 @@ Les cinq questions :
 4. **Combien de temps** : un avis écarté (ou devenu un ticket) est supprimé 90 jours après la décision, même veille désactivée ; un avis non traité reste.
 5. **Comment l'effacer** : purge automatique ; à la suppression d'un compte, la référence à ce compte est mise à vide. Le journal d'audit garde l'auteur et la référence de l'avis (écarter, rétablir, ticket créé ou rejoint), jamais le titre.
 
+**Produits suivis** (`correctif_veille_mots`) : des noms de produits du parc, pas une donnée personnelle. **Quelle donnée** : 0 à 50 mots saisis par l'informatique. **Pourquoi** : ne proposer que les avis utiles. **Qui la voit** : le rôle `informatique` ; par `/v1`, les jetons portant `parametrage_ecriture` ; jamais dans les journaux techniques, et l'audit ne garde que le nombre de mots. **Combien de temps** : tant que le réglage les porte. **Comment l'effacer** : vider la liste. Les mots ne quittent pas le serveur : le filtre s'applique après la lecture du flux.
+
 Processus : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio). États d'un avis : [TICKETS.md](TICKETS.md), section 17.
 
 ## Import d'un avis CERT-FR sur un ticket de correctif

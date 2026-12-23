@@ -32,6 +32,9 @@ const MOTIFS = {
 
 export const motifEchecVeille = (code) => (Object.hasOwn(MOTIFS, code) ? MOTIFS[code] : "injoignable");
 
+// Produits suivis saisis en un champ ; le serveur controle leur nombre et leur longueur.
+export const motsSaisis = (texte) => texte.split(",").map((mot) => mot.trim()).filter(Boolean);
+
 // Message apres « Créer le ticket ». Un ticket existant ferme ou sorti du suivi ne traite peut-etre plus la faille.
 export function messageTicket({ reference: ticket, echeance, statut, suivi_actif: suivi }, reference) {
   if (!suivi) return { attention: true, texte: t("tickets.avis.ticket_hors_suivi", { reference, ticket, statut: libelleStatutTicket(statut) }) };

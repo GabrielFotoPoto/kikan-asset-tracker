@@ -20,7 +20,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  alerteLecture, avisDisponible, enteteLecture, messageTicket, motifEchecVeille, rangApresRetrait, texteNonLus, vueTickets,
+  alerteLecture, avisDisponible, enteteLecture, messageTicket, motifEchecVeille, motsSaisis, rangApresRetrait, texteNonLus,
+  vueTickets,
 } from "./avisVeille.js";
 
 const MAINTENANT = new Date(2026, 11, 22, 12, 0);
@@ -100,4 +101,9 @@ test("ticket deja existant : ferme ou sorti du suivi, le message le dit et passe
   const sorti = messageTicket({ ...reponse, statut: "en_cours", suivi_actif: false }, avis);
   assert.equal(sorti.attention, true);
   assert.match(sorti.texte, /TKT-2026-0007 \(En cours\), sorti du suivi des correctifs : aucun nouveau ticket/);
+});
+
+test("produits suivis : mots séparés par des virgules, blancs et vides retirés", () => {
+  assert.deepEqual(motsSaisis(" produit demo a,produit demo b , ,"), ["produit demo a", "produit demo b"]);
+  assert.deepEqual(motsSaisis("  "), []);
 });

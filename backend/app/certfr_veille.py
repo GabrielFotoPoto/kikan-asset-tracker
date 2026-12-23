@@ -43,7 +43,7 @@ import xml.etree.ElementTree as stdlib_et
 from defusedxml import ElementTree as defused_et
 from defusedxml.common import DefusedXmlException
 
-from . import certfr, docname
+from . import accents, certfr, docname
 
 log = logging.getLogger("kikan.certfr_veille")
 
@@ -59,6 +59,9 @@ DUREE_AFFICHAGE_TROU_JOURS = 7
 MAX_TROUS_AFFICHES = 5
 MAX_TROU_SCAN = 5000
 MAX_TROUS_MEMORISES = 500
+MOTS_MAX = 50
+MOT_LONGUEUR_MIN = 2
+MOT_LONGUEUR_MAX = 60
 
 CODE_FORMAT_INATTENDU = "format_inattendu"
 
@@ -354,6 +357,32 @@ def selectionner_nouvelles_entrees(
         vus.add(entree.reference)
         retenues.append(entree)
     return _trier_entrees(retenues)
+
+
+def _cle_de_comparaison(texte: str) -> str:
+    return " ".join(accents.translitterer(texte).casefold().split())
+
+
+def valider_mots(mots: Sequence[str]) -> list[str]:
+    """Produits suivis, espaces reduits et doublons (casse, accents) retires ; ValueError hors bornes. La virgule est
+    refusee : l'ecran separe les mots par des virgules."""
+    if len(mots) > MOTS_MAX:
+        raise ValueError("trop de mots")
+    retenus: dict[str, str] = {}
+    for brut in mots:
+        mot = " ".join(brut.split())
+        if not (MOT_LONGUEUR_MIN <= len(mot) <= MOT_LONGUEUR_MAX) or "," in mot or not mot.isprintable():
+            raise ValueError("mot refuse")
+        retenus.setdefault(_cle_de_comparaison(mot), mot)
+    return list(retenus.values())
+
+
+def retient_entree(entree: EntreeFluxCertFr, mots: Sequence[str]) -> bool:
+    """Une alerte est toujours retenue ; un avis l'est sans mot suivi, ou si l'un d'eux figure au titre ou au resume."""
+    if entree.type_doc == "alerte" or not mots:
+        return True
+    textes = (_cle_de_comparaison(entree.titre), _cle_de_comparaison(entree.resume))
+    return any(_cle_de_comparaison(mot) in texte for mot in mots for texte in textes)
 
 
 def _generer_trous_plage(

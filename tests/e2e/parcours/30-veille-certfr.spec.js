@@ -80,6 +80,21 @@ test("Interrupteur : activable seulement avec l'import enregistré, coupé avec 
 
   await page.goto("/parametres?onglet=tickets");
   await expect(interrupteur).toHaveAttribute("aria-checked", "true");
+
+  const suivis = page.getByLabel("Mots à suivre, séparés par des virgules");
+  await page.getByText("Produits suivis", { exact: true }).click();
+  await suivis.fill("a");
+  await enregistrer.click();
+  await expect(page.getByText("Produits suivis : 50 mots au plus", { exact: false })).toBeVisible();
+  await suivis.fill("produit demo a,  produit demo b ,");
+  await enregistrer.click();
+  await expect(suivis).toHaveValue("produit demo a, produit demo b");
+  await page.reload();
+  await expect(suivis, "la liste enregistrée s'affiche d'elle-même").toHaveValue("produit demo a, produit demo b");
+  await suivis.fill("");
+  await enregistrer.click();
+  await expect(page.getByText("Réglages des correctifs enregistrés")).toBeVisible();
+
   await importer.uncheck();
   await enregistrer.click();
   await expect(interrupteur).toHaveAttribute("aria-checked", "false");
@@ -94,5 +109,20 @@ test("Ticket déjà fermé pour la référence : le message le dit, sans annonce
   await expect(page.getByText("porté par le ticket TKT-2026-0001, déjà fermé : aucun nouveau ticket n'est créé.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Ouvrir le ticket" })).toHaveAttribute("href", "/tickets/1");
   // Les compteurs se rechargent apres l'action : la route simulee peut etre encore en cours.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("Produits suivis : le nombre d'avis ignorés à la dernière lecture, à 360 px sans débordement", async ({ page }) => {
+  await page.route(/\/api\/parametres\/tickets$/, async (route) => {
+    const reglages = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...reglages, correctif_veille_mots: ["produit demo a"] } });
+  });
+  await page.route(/\/api\/correctifs\/avis\?/, (route) => route.fulfill({
+    json: { veille: { active: true, ignores: 1, erreur: null, derniere_lecture: null,
+      non_lus: { nombre: 0, au_moins: false, references: [], url_liste: null } }, total: 0, lignes: [] } }));
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/parametres?onglet=tickets");
+  await expect(page.getByText("1 avis ignoré à la dernière lecture.")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
