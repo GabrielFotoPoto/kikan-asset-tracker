@@ -833,6 +833,7 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
     fn = integration.upsert_asset if kind == "asset" else integration.upsert_user
     if kind == "user":
         integration.verrouiller_identifiants(session, items)   # tout le lot d'abord, dans l'ordre : ni doublon ni interblocage
+        integration.verrouiller_fiches(session, auth.systeme, items)
     results = []
     for item in items:
         try:
