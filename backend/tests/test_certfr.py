@@ -95,6 +95,7 @@ class _FauxServeurCertFr:
         delai: float = 0.0,
         stream_chunks: tuple[bytes, int] | None = None,
         chunk_delai: float = 0.0,
+        retenir_apres: int | None = None,
     ):
         self.statut = statut
         self.content_type = content_type
@@ -103,6 +104,8 @@ class _FauxServeurCertFr:
         self.delai = delai
         self.stream_chunks = stream_chunks
         self.chunk_delai = chunk_delai
+        self.retenir_apres = retenir_apres
+        self.coupe_par_le_client = threading.Event()
         self.requetes: list[dict] = []
         self.chunks_envoyes = 0
         parent = self
@@ -112,6 +115,19 @@ class _FauxServeurCertFr:
 
             def log_message(self, *args):
                 return None
+
+            def _attendre_la_coupure(self):
+                """La suite du flux n'est jamais envoyee : seul le client peut mettre fin a l'echange."""
+                self.close_connection = True
+                self.connection.settimeout(5)
+                try:
+                    coupe = self.connection.recv(1) == b""
+                except TimeoutError:
+                    coupe = False
+                except OSError:   # fermeture avec des octets non lus : reinitialisation
+                    coupe = True
+                if coupe:
+                    parent.coupe_par_le_client.set()
 
             def do_GET(self):
                 parent.requetes.append(
@@ -135,6 +151,9 @@ class _FauxServeurCertFr:
                         self.end_headers()
                         morceau, nb = parent.stream_chunks
                         for _ in range(nb):
+                            if parent.chunks_envoyes == parent.retenir_apres:
+                                self._attendre_la_coupure()
+                                return
                             if parent.chunk_delai > 0:
                                 time.sleep(parent.chunk_delai)
                             entete_chunk = f"{len(morceau):x}\r\n".encode("ascii")
@@ -341,14 +360,17 @@ def test_critere_4_delai_depasse(monkeypatch):
 
 
 def test_critere_4_limite_taille_arret_pendant_lecture(monkeypatch):
-    # Flux chunked sans Content-Length : 200 morceaux de 4 Ko = 800 Ko > limite de 16 Ko
-    serveur = _FauxServeurCertFr(stream_chunks=(b"a" * 4096, 200))
+    # Flux chunked sans Content-Length : 200 morceaux de 4 Ko = 800 Ko > limite de 16 Ko. Le serveur s'arrete apres 5 morceaux
+    # (20 Ko) sans terminer le flux : le refus ne peut venir que d'une limite appliquee pendant la lecture. Compter les morceaux
+    # ecrits sans cette retenue ne prouvait rien : le noyau peut tous les accepter avant que le client ait lu.
+    serveur = _FauxServeurCertFr(stream_chunks=(b"a" * 4096, 200), retenir_apres=5)
     try:
         _brancher_serveur_local(monkeypatch, serveur)
         with pytest.raises(certfr.ReponseTropVolumineuseCertFrError) as exc_info:
             certfr.recuperer_avis("CERTFR-2026-AVI-1746", max_octets=16384)
         assert exc_info.value.code == certfr.CODE_TROP_VOLUMINEUX
         assert serveur.chunks_envoyes < 200
+        assert serveur.coupe_par_le_client.wait(5)
     finally:
         serveur.fermer()
 
