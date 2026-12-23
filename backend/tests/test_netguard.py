@@ -21,11 +21,15 @@ La resolution DNS est toujours remplacee par une fausse : aucun test ne sort de 
 reserve .test) et adresses de documentation (192.0.2.0/24, 2001:db8::/32) quand l'adresse importe peu.
 """
 import ipaddress
+import os
+import secrets
 import socket
 
 import pytest
 
-from app import netguard
+os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
+
+from app import glpi, ldap_auth, netguard, storage_docuware, storage_sharepoint  # noqa: E402
 from app.netguard import AdresseInterditeError, adresse_interdite, probleme_hote, resoudre_cible
 
 
@@ -221,3 +225,170 @@ def test_nom_non_resolu_laisse_la_connexion_decider(monkeypatch, erreur):
         raise erreur
     monkeypatch.setattr(netguard.socket, "getaddrinfo", getaddrinfo)
     assert probleme_hote("injoignable.exemple.test") is None
+
+
+# --- ecarts entre le nom controle et le nom que le client HTTP ou LDAP utilise vraiment ---
+
+REFUS = "\u00c9criture du nom de serveur non autoris\u00e9e"
+
+
+@pytest.mark.parametrize("hote", [
+    "%31%32%37.0.0.1",                     # urllib decode : 127.0.0.1
+    "%6cocalhost",
+    "serveur.exemple.test%00",
+    "1.1.1.1%2e127.0.0.1.exemple.test",    # le debut ressemble a une IP publique
+    "127.0.0.1%eth0",                      # pas de zone en IPv4
+    "[::ffff:127.0.0.%31]",
+    "fd00:ec2::25%34",                     # urllib decode : fd00:ec2::254 (metadonnees AWS)
+    "[2001:db8::%31]",
+    "a@127.0.0.1",
+    "serveur.exemple.test\\127.0.0.1",
+    "127.0.0.1 serveur.exemple.test",
+    "serveur\n.exemple.test",
+    "serveur\t.exemple.test",
+    "serveur.exemple.test\x00",
+    "serveur.exemple.test/chemin",
+    "serveur.exemple.test?x",
+    "serveur.exemple.test#x",
+    "169.254.169.254:389",
+    "ldap://169.254.169.254",
+    "\uff05\uff13\uff11.exemple.test",     # pourcent et chiffres pleine chasse
+    "127.0.0.1.",                          # une IP suivie d'un point n'est ni une IP ni un nom
+    "169.254.169.254..",
+])
+def test_nom_ambigu_refuse_sans_resolution(hote):
+    for reseau_prive in (True, False):
+        assert probleme_hote(hote, reseau_prive=reseau_prive) == REFUS
+        with pytest.raises(AdresseInterditeError, match=REFUS):
+            resoudre_cible(hote, 443, reseau_prive=reseau_prive)
+
+
+@pytest.mark.parametrize("hote", ["fe80::1%eth0", "[fe80::1%25eth0]"])
+def test_zone_ipv6_link_local_toujours_refusee(hote):
+    assert probleme_hote(hote) == "Adresse de serveur non autoris\u00e9e"
+
+
+@pytest.mark.parametrize("hote", ["2001:db8::1%eth0", "[2001:db8::1%25eth0]", "2001:db8::1%3"])
+def test_zone_ipv6_acceptee_comme_avant(hote):
+    assert probleme_hote(hote) is None
+    assert resoudre_cible(hote, 443)[0][0] == socket.AF_INET6
+
+
+@pytest.mark.parametrize("hote", [
+    "glpi.exemple.test", "glpi.exemple.test.", "mon_serveur-1", "b\u00fccher.exemple.test",
+    "\u0939\u093f\u0928\u094d\u0926\u0940.exemple.test",   # marques combinantes d'un nom international
+])
+def test_noms_ordinaires_toujours_resolus(monkeypatch, hote):
+    demandes = faux_dns(monkeypatch, "10.0.0.5")
+    assert probleme_hote(hote) is None
+    assert demandes == [hote]
+
+
+def test_chiffres_pleine_chasse_juges_sur_l_adresse_resolue(monkeypatch):
+    """La resolution normalise ces chiffres (IDNA), comme a la connexion : l'adresse obtenue est jugee."""
+    demandes = faux_dns(monkeypatch, "169.254.169.254")
+    hote = "\uff11\uff16\uff19.254.169.254"
+    assert probleme_hote(hote) is not None
+    assert demandes == [hote]
+
+
+@pytest.mark.parametrize("entree", [
+    "ldap://169.254.169.254", "ldaps://169.254.169.254:636", "169.254.169.254:389", "169.254.169.254/",
+    "%31%32%37.0.0.1", "ldapi:///run/slapd.sock", "[::1]:389",
+])
+def test_ldap_hote_controle_tel_que_ldap3_le_lit(entree):
+    assert ldap_auth._validate_hosts([entree]) == []
+
+
+@pytest.mark.parametrize("entree", ["ldaps://dc1.exemple.test", "dc1.exemple.test:636", "dc1.exemple.test"])
+def test_ldap_ecritures_habituelles_conservees(monkeypatch, entree):
+    demandes = faux_dns(monkeypatch, "10.0.0.5")
+    assert ldap_auth._validate_hosts([entree]) == [entree]
+    assert demandes == ["dc1.exemple.test"]
+
+
+# --- metadonnees Oracle et blocs IPv6 reserves, quelle que soit la version de Python ---
+
+@pytest.mark.parametrize("adresse", ["192.0.0.192", "::ffff:192.0.0.192", "64:ff9b::c000:c0"])
+def test_metadonnees_oracle_refusees_par_defaut(monkeypatch, adresse):
+    verifier(monkeypatch, adresse, True, True)
+    verifier(monkeypatch, adresse, False, True)
+
+
+@pytest.mark.parametrize("adresse", ["2001:1::1", "2001:3::1", "2001:20::1", "2001:1ff:ffff::1", "3fff::1", "3fff:fff:ffff::1"])
+def test_blocs_ipv6_refuses_avec_le_reseau_prive_sans_dependre_de_python(monkeypatch, adresse):
+    for attribut in ("is_private", "is_reserved"):
+        monkeypatch.setattr(ipaddress.IPv6Address, attribut, property(lambda self: False))
+    verifier(monkeypatch, adresse, True, False)
+    verifier(monkeypatch, adresse, False, True)
+
+
+# --- URL recue : sans crochets, urlparse lit "fd00" et http.client "fd00:ec2::254" (port coupe au dernier deux-points) ---
+
+URL_SANS_CROCHETS = ["https://fd00:ec2::254:443/x", "https://fe80::1:443/x", "https://fd00:ec2::254/x"]
+
+
+def sans_dns(monkeypatch):
+    def getaddrinfo(*args, **kwargs):
+        raise socket.gaierror("introuvable")
+    monkeypatch.setattr(netguard.socket, "getaddrinfo", getaddrinfo)
+
+
+def interdit_de_sortir(*args, **kwargs):
+    raise AssertionError("la requete est partie")
+
+
+@pytest.mark.parametrize("url", URL_SANS_CROCHETS)
+def test_url_au_port_illisible_refusee(monkeypatch, url):
+    sans_dns(monkeypatch)
+    assert netguard.probleme_url(url) == REFUS
+
+
+@pytest.mark.parametrize("url", ["https://[2001:db8::1]:443/x", "https://10.0.0.5:8443/x", "https://10.0.0.5/x"])
+def test_url_bien_ecrite_acceptee(url):
+    assert netguard.probleme_url(url) is None
+
+
+@pytest.mark.parametrize("url", URL_SANS_CROCHETS)
+def test_sharepoint_televersement_refuse_l_adresse_sans_crochets(monkeypatch, url):
+    sans_dns(monkeypatch)
+    depot = storage_sharepoint.SharePointBackend.__new__(storage_sharepoint.SharePointBackend)
+    depot.graph = "https://graph.exemple.test/v1.0"
+    monkeypatch.setattr(depot, "_item", lambda key: "/item", raising=False)
+    monkeypatch.setattr(depot, "_graph", lambda *a, **k: (200, {}, ('{"uploadUrl": "%s"}' % url).encode()), raising=False)
+    monkeypatch.setattr(depot, "_raw", interdit_de_sortir, raising=False)
+    with pytest.raises(storage_sharepoint.StorageError, match="adresse de t"):
+        depot.write("cle.pdf", b"x" * (storage_sharepoint.CHUNK * 2))
+
+
+@pytest.mark.parametrize("url", URL_SANS_CROCHETS)
+def test_sharepoint_telechargement_refuse_l_adresse_sans_crochets(monkeypatch, url):
+    sans_dns(monkeypatch)
+    depot = storage_sharepoint.SharePointBackend.__new__(storage_sharepoint.SharePointBackend)
+    depot.graph = "https://graph.exemple.test/v1.0"
+    monkeypatch.setattr(depot, "_item", lambda key: "/item", raising=False)
+    monkeypatch.setattr(depot, "_graph", lambda *a, **k: (302, {"Location": url}, b""), raising=False)
+    monkeypatch.setattr(depot, "_raw", interdit_de_sortir, raising=False)
+    with pytest.raises(storage_sharepoint.StorageError, match="adresse de t"):
+        depot.read("cle.pdf")
+
+
+@pytest.mark.parametrize("url", URL_SANS_CROCHETS)
+def test_docuware_refuse_l_adresse_d_identite_sans_crochets(monkeypatch, url):
+    sans_dns(monkeypatch)
+    depot = storage_docuware.DocuWareBackend.__new__(storage_docuware.DocuWareBackend)
+    depot.url, depot._identity = "https://docuware.exemple.test/DocuWare/Platform", None
+    monkeypatch.setattr(depot, "_raw", lambda *a, **k: (200, {}, ('{"IdentityServiceUrl": "%s"}' % url).encode()), raising=False)
+    with pytest.raises(storage_docuware.StorageError, match="adresse du service"):
+        depot._identity_url()
+
+
+@pytest.mark.parametrize("url", URL_SANS_CROCHETS + ["https://glpi.exemple.test:abc", "https://glpi.exemple.test:70000"])
+def test_glpi_port_illisible_refuse_proprement(monkeypatch, url):
+    sans_dns(monkeypatch)
+    assert glpi.url_problem(url) is not None
+    monkeypatch.setenv("KIKAN_GLPI_USER_TOKEN", secrets.token_urlsafe(16))
+    cfg = glpi.GlpiConfig(actif=True, url=url, verifier_cert=True, types_computer=[], types_phone=[], entites={}, champs={},
+                          entite_kikan=None, entite_glpi=0, profil="")
+    with pytest.raises(glpi.GlpiError):
+        glpi.GlpiClient(cfg)
