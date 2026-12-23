@@ -1,0 +1,2 @@
+### Corrigé
+- **Export SIEM : un certificat client refusé n'est plus parfois signalé comme une erreur réseau.** En TLS 1.3, si le collecteur coupait la connexion avant la fin de l'envoi, l'alerte de refus n'était pas lue et la catégorie affichée était `reseau` (ou `fermeture_prematuree`). Elle est désormais lue et donne `certificat_refuse`. Une coupure sans alerte reste classée comme avant. Le curseur n'avançait pas dans ces cas et n'avance toujours pas. Aucune migration, aucune dépendance, aucune nouvelle donnée.

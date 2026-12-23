@@ -99,8 +99,11 @@ def _text(value) -> str:
     return str(value).strip()
 
 
-def read_xlsx(raw: bytes, max_rows: int) -> tuple[list[dict], list[str], dict]:
-    """(lignes, en-tetes, informations) comme read_csv. info : encodage, separateur, feuille, numeros de ligne."""
+def read_xlsx(raw: bytes, max_rows: int, *, max_colonnes: int = MAX_COLUMNS,
+              feuille: str | None = None) -> tuple[list[dict], list[str], dict]:
+    """(lignes, en-tetes, informations) comme read_csv. info : encodage, separateur, feuille, numeros de ligne.
+
+    feuille : nom de la feuille a lire si elle est visible, sinon la premiere visible."""
     check_archive(raw)
     try:
         values = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
@@ -111,10 +114,10 @@ def read_xlsx(raw: bytes, max_rows: int) -> tuple[list[dict], list[str], dict]:
         visible = [ws.title for ws in values.worksheets if ws.sheet_state == "visible"]
         if not visible:
             raise XlsxError("Le classeur ne contient aucune feuille visible.")
-        sheet = visible[0]
+        sheet = feuille if feuille in visible else visible[0]
         ws_v, ws_f = values[sheet], formulas[sheet]
-        rows_v = ws_v.iter_rows(values_only=True, max_col=MAX_COLUMNS)
-        rows_f = ws_f.iter_rows(values_only=True, max_col=MAX_COLUMNS)
+        rows_v = ws_v.iter_rows(values_only=True, max_col=max_colonnes)
+        rows_f = ws_f.iter_rows(values_only=True, max_col=max_colonnes)
         try:
             head_v, _ = next(rows_v), next(rows_f)  # la ligne d'en-tete des formules est lue pour avancer l'iterateur
         except StopIteration:

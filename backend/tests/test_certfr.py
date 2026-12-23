@@ -24,12 +24,15 @@ texte simple sans content, champs manquants et comparaison pure.
 Aucun appel reseau reel : serveur HTTP local en boucle locale uniquement.
 """
 import asyncio
+import gzip
 import json
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from aiohttp import compression_utils
 
 from app import certfr, netguard
 
@@ -116,6 +119,7 @@ class _FauxServeurCertFr:
                         "path": self.path,
                         "user_agent": self.headers.get("User-Agent"),
                         "accept": self.headers.get("Accept"),
+                        "accept_encoding": self.headers.get("Accept-Encoding"),
                     }
                 )
                 try:
@@ -785,3 +789,60 @@ def test_date_iso_debordement_utc_traitee_comme_manquante(date_borne):
 def test_hote_suffixes_internes_et_non_ascii_kelvin_refuses(hote_refuse):
     with pytest.raises(certfr.HoteCertFrInvalideError):
         certfr.valider_hote_certfr(hote_refuse)
+
+
+# ---------------------------------------------------------------------------
+# Encodage du corps : seul un corps non encode est lu
+# ---------------------------------------------------------------------------
+
+
+def _espionner_decompression(monkeypatch) -> list[int]:
+    appels: list[int] = []
+    original = compression_utils.ZLibDecompressor.decompress_sync
+
+    def _espion(self, data, *args, **kwargs):
+        appels.append(len(data))
+        return original(self, data, *args, **kwargs)
+
+    monkeypatch.setattr(compression_utils.ZLibDecompressor, "decompress_sync", _espion)
+    return appels
+
+
+_JSON_QUI_DEPASSE_UNE_FOIS_OUVERT = json.dumps(_payload_avis_valide()).encode("utf-8") + b" " * 200_000
+_JSON_COURT = json.dumps(_payload_avis_valide()).encode("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("encodage", "corps"),
+    [
+        ("gzip", gzip.compress(_JSON_QUI_DEPASSE_UNE_FOIS_OUVERT)),
+        ("deflate", zlib.compress(_JSON_QUI_DEPASSE_UNE_FOIS_OUVERT)),
+        ("GZIP", gzip.compress(_JSON_COURT)),
+        ("identity, gzip", gzip.compress(_JSON_COURT)),
+        ("br", _JSON_COURT),
+        ("zstd", _JSON_COURT),
+        ("compress", _JSON_COURT),
+    ],
+)
+def test_corps_encode_refuse_sans_etre_ouvert(monkeypatch, encodage, corps):
+    assert len(corps) < 4096
+    serveur = _FauxServeurCertFr(corps=corps, entetes={"Content-Encoding": encodage})
+    try:
+        _brancher_serveur_local(monkeypatch, serveur)
+        ouvertures = _espionner_decompression(monkeypatch)
+        with pytest.raises(certfr.TypeReponseCertFrError):
+            certfr.recuperer_avis("CERTFR-2026-AVI-1746", max_octets=4096)
+        assert ouvertures == []
+    finally:
+        serveur.fermer()
+
+
+@pytest.mark.parametrize("entetes", [{}, {"Content-Encoding": "identity"}])
+def test_corps_non_encode_demande_et_lu(monkeypatch, entetes):
+    serveur = _FauxServeurCertFr(corps=_JSON_COURT, entetes=entetes)
+    try:
+        _brancher_serveur_local(monkeypatch, serveur)
+        assert certfr.recuperer_avis("CERTFR-2026-AVI-1746").reference == "CERTFR-2026-AVI-1746"
+        assert serveur.requetes[0]["accept_encoding"] == "identity"
+    finally:
+        serveur.fermer()

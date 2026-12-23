@@ -521,7 +521,7 @@ def test_purger_jetons_revoques_concurrence_sans_avertissement(auth_mod, tmp_pat
 def test_reminders_tick_purge_jetons_revoques_et_isole_echec(auth_mod, monkeypatch):
     """Issue #376 : reminders.tick purge revoked_tokens (meme mails inactifs), ignore en manual=True et isole une erreur."""
     from contextlib import contextmanager
-    from app import anti_flood, mailer, postes_demandes, purge, reminders, tickets as tickets_svc
+    from app import anti_flood, mailer, postes_demandes, purge, reminders, tickets as tickets_svc, vm_service
 
     auth, confirmations, _ = auth_mod
     moteur = _creer_base_memoire()
@@ -547,6 +547,7 @@ def test_reminders_tick_purge_jetons_revoques_et_isole_echec(auth_mod, monkeypat
     monkeypatch.setattr(tickets_svc, "cloturer_tickets_resolus_echus", lambda _s: 0)
     monkeypatch.setattr(postes_demandes, "purger", lambda _s: 0)
     monkeypatch.setattr(purge, "purger_chartes_orphelines", lambda _s: 0)
+    monkeypatch.setattr(vm_service, "purger_disparues", lambda _s, _maintenant: 0)
     monkeypatch.setattr(mailer, "load_config", lambda _s: SimpleNamespace(actif=False, pret=False))
     monkeypatch.setattr(anti_flood, "purger_compteurs_notification", lambda _now=None: 0)
 

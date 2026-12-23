@@ -69,6 +69,7 @@ ACTIONS_ALERTE = frozenset({
     "login_fail",
     "login_locked",
     "jeton_api_adresse_refusee",
+    "audit_chaine_reprise",
 })
 _INTERVALLE_LOG_SEC = 60.0
 # Export rejouable : la table audit_log est la file persistante (le rang chaine_seq sert de cle).
@@ -84,6 +85,7 @@ ATTENTE_SEC = 0.5
 BACKOFF_MIN_SEC = 30.0
 BACKOFF_MAX_SEC = 60.0
 TROU_DELAI_SEC = 60.0
+DELAI_ALERTE_EN_ATTENTE_SEC = 0.1
 VERROU_DUREE_SEC = 90.0  # > BACKOFF_MAX_SEC (60 s) : le bail ne peut expirer pendant l'attente de reprise
 VERROU_RENOUVELLE_SEC = 10.0
 TROU_ATTENTE_SEC = 0.2
@@ -502,7 +504,7 @@ def envoyer_trame(trame: bytes, cfg: ConfigSiem) -> None:
             tls_sock = ctx.wrap_socket(sock, server_hostname=cfg.nom_serveur or cfg.hote)
             try:
                 tls_sock.settimeout(cfg.timeout_sec)
-                tls_sock.sendall(charge)
+                _envoyer_tls(tls_sock, charge)
                 _lire_alerte_bornee(tls_sock, cfg.fenetre_alerte_ms / 1000.0)
             finally:
                 tls_sock.close()
@@ -530,13 +532,36 @@ def envoyer_lot_tls(trames: Iterable[bytes], cfg: ConfigSiem) -> None:
             _lire_alerte_bornee(tls_sock, fenetre_sec)
             for trame in trames:
                 tls_sock.settimeout(cfg.timeout_sec)
-                tls_sock.sendall(_comptage_octets(trame))
+                _envoyer_tls(tls_sock, _comptage_octets(trame))
             _lire_alerte_bornee(tls_sock, fenetre_sec)
             _fermer_en_ordre(tls_sock, cfg.timeout_sec)
         finally:
             tls_sock.close()
     finally:
         sock.close()
+
+
+def _lever_alerte_en_attente(tls_sock: ssl.SSLSocket) -> None:
+    """Apres un envoi coupe : leve l'alerte TLS du collecteur si elle attend d'etre lue, sinon ne conclut rien.
+
+    En TLS 1.3, un collecteur qui refuse le certificat client envoie son alerte puis coupe : l'envoi peut echouer sur la
+    coupure avant que l'alerte, deja recue, ait ete lue. Seule une alerte compte ; une coupure seche garde son erreur."""
+    try:
+        tls_sock.settimeout(DELAI_ALERTE_EN_ATTENTE_SEC)
+        tls_sock.recv(1)
+    except ssl.SSLError as exc:
+        if "ALERT" in str(exc.reason or ""):
+            raise
+    except OSError:
+        pass
+
+
+def _envoyer_tls(tls_sock: ssl.SSLSocket, charge: bytes) -> None:
+    try:
+        tls_sock.sendall(charge)
+    except OSError:
+        _lever_alerte_en_attente(tls_sock)
+        raise
 
 
 def _fermer_en_ordre(tls_sock: ssl.SSLSocket, delai_sec: float) -> None:
@@ -556,6 +581,7 @@ def _fermer_en_ordre(tls_sock: ssl.SSLSocket, delai_sec: float) -> None:
     except TimeoutError as exc:
         raise _FinNonConfirmee() from exc
     except OSError as exc:
+        _lever_alerte_en_attente(tls_sock)
         raise _FermeturePrematuree() from exc
 
 

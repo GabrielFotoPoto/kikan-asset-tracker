@@ -29,6 +29,7 @@ import datetime
 import json
 import os
 import secrets
+import socket
 import sys
 import urllib.error
 import urllib.parse
@@ -115,7 +116,7 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
@@ -168,6 +169,16 @@ for hote in ("127.0.0.1", "localhost", "https://cert.cyber.gouv.fr", "cert.cyber
     show(f"adresse du CERT-FR refusee : {hote} -> 422", s == 422, f"HTTP {s}")
 s, _, _ = call("POST", "/correctifs/apercu", {"reference": "https://evil.exemple.test/avis/CERTFR-2026-AVI-0001/"}, adm)
 show("lien d'un autre hote -> 422, aucun appel", s == 422, f"HTTP {s}")
+try:
+    _certfr_adresses = sorted({info[4][0] for info in socket.getaddrinfo("cert.cyber.gouv.fr", 443)})
+except OSError as _exc:
+    _certfr_adresses = [str(_exc)]
+_certfr_hors_ligne = _certfr_adresses == ["127.0.0.1"]
+show("pile de test : le CERT-FR pointe vers la boucle locale", _certfr_hors_ligne, str(_certfr_adresses))
+if _certfr_hors_ligne:  # sinon l'essai appellerait vraiment le CERT-FR
+    s, b, _ = call("POST", "/correctifs/certfr/tester", {"hote": "cert.cyber.gouv.fr"}, adm)
+    show("pile de test : essai de l'adresse par defaut refuse sans appel",
+         s == 422 and json.loads(b).get("code") == "certfr_essai_adresse_refusee", f"HTTP {s} {b[:120]}")
 
 print("== 3. Contournement des roles ==")
 for name, tok in (("lecture", lect), ("rh", rh)):

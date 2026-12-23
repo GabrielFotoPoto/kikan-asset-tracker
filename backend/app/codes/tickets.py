@@ -61,7 +61,7 @@ CODES: dict[str, str] = {
     "Aucune référence CERT-FR sur ce ticket": "ticket_correctif_reference_absente",
     "L'import des avis CERT-FR est désactivé": "certfr_import_desactive",
     "L'avis a changé depuis l'aperçu : relancez « Actualiser »": "certfr_avis_modifie",
-    "Référence CERT-FR invalide : CERTFR-AAAA-AVI-NNNN, CERTFR-AAAA-ALE-NNN ou lien de l'avis": "certfr_reference_invalide",
+    "Référence CERT-FR invalide : CERTFR-AAAA-AVI-NNNN, CERTFR-AAAA-ALE-NNN ou lien de l'avis. Si un lien est refusé, collez la référence seule.": "certfr_reference_invalide",
     "Trop d'appels au CERT-FR : réessayez dans une heure": "certfr_trop_d_appels",
     "Aucune nature de ticket active avec suivi de correctif": "ticket_correctif_nature_absente",
     "Adresse du CERT-FR invalide : nom de domaine public seul, sans http, port, chemin ni identifiant": "certfr_adresse_invalide",

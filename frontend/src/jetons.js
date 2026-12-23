@@ -104,7 +104,7 @@ export const CATALOGUE_DROITS = [
     modeAssistant: "interdit",
     outilPermis: true,
     rolesAssistant: [],
-    libelle: "Écrire la note des machines virtuelles (jeton outil, portée globale)",
+    libelle: "Écrire la note des machines virtuelles et les importer, avec la lecture (jeton outil, portée globale)",
     court: "Noter les machines virtuelles",
   },
 

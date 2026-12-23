@@ -19,6 +19,8 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import erreursEn from "./i18n/en/erreurs.js";
+import erreursFr from "./i18n/fr/erreurs.js";
 import { codeErreur, differencesAvis, lienCve, testRequisHoteCertFr } from "./support.js";
 
 test("lienCve ne construit un lien que pour un identifiant CVE bien forme", () => {
@@ -52,4 +54,10 @@ test("une nouvelle adresse du CERT-FR doit etre testee avant d'etre enregistree"
 test("codeErreur lit le code d'une erreur de l'API, et rien d'un message quelconque", () => {
   assert.equal(codeErreur(new Error(JSON.stringify({ detail: "x", code: "certfr_reference_invalide" }))), "certfr_reference_invalide");
   assert.equal(codeErreur(new Error("panne")), null);
+});
+
+test("une reference refusee finit par la consigne de la coller seule, en francais et en anglais", () => {
+  const cle = "erreurs.code.certfr_reference_invalide";
+  assert.ok(erreursFr[cle].endsWith("collez la référence seule."), erreursFr[cle]);
+  assert.ok(erreursEn[cle].endsWith("paste the reference on its own."), erreursEn[cle]);
 });
