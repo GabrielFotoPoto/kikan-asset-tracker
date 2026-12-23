@@ -140,6 +140,7 @@ def qualifier_niveau(
     ecrire_audit: bool = False,
 ) -> dict[str, Any]:
     _verifier_ecriture(profil)
+    tickets.retenir_comptes(session, account.id if account is not None else None)   # la demande le cite : avant le ticket
     ticket = _trouver_ticket(session, scope, reference, verrou=True)
     sec_avant = _lire_dossier(session, ticket.id, verrou=True)
     situation = _situation(ticket, sec_avant)
