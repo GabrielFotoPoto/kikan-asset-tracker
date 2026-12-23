@@ -25,6 +25,7 @@ seulement. Code de sortie 1 si un test echoue. Ce fichier reste en ASCII (indepe
 """
 import json
 import os
+import socket
 import sys
 import urllib.error
 import urllib.request
@@ -45,12 +46,12 @@ def show(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (" | " + str(detail)[:170] if detail else ""))
 
 
-def call(method, path, payload=None, token=None, headers=None):
+def call(method, path, payload=None, token=None, headers=None, base=B):
     """(statut, corps brut, en-tetes en minuscules) ; le jeton est envoye en Bearer (session ou jeton d'API)."""
     h = {"Content-Type": "application/json", **(headers or {})}
     if token:
         h["Authorization"] = "Bearer " + token
-    req = urllib.request.Request(B + path, data=json.dumps(payload).encode() if payload is not None else None,
+    req = urllib.request.Request(base + path, data=json.dumps(payload).encode() if payload is not None else None,
                                  method=method, headers=h)
     try:
         r = urllib.request.urlopen(req, timeout=60)
@@ -198,6 +199,11 @@ show("reactivation et renommage : la valeur apparait sous son nouveau nom, nouve
      s == 200 and "ZZRF Ancien service renomme" in codes(r) and r["version"] not in (v1, v2), codes(r)[:8])
 
 print("== Journal : aucun jeton en clair ==")
+# Les refus des jetons d'integration partagent un plafond de journalisation (acteur "api", par adresse) que les suites precedentes
+# peuvent avoir epuise : ce refus part de l'adresse reseau du conteneur, et non de localhost, pour avoir son propre plafond.
+IP_RESEAU = socket.gethostbyname(socket.gethostname())
+s, _, _ = call("GET", "/v1/referentiels/services", token=SANS, base=f"http://{IP_RESEAU}:8000")
+show("jeton sans droit depuis l'adresse reseau : 403", s == 403, s)
 from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import AuditLog  # noqa: E402
@@ -205,7 +211,7 @@ with Session(engine) as session:
     lignes = session.exec(select(AuditLog).order_by(AuditLog.id.desc()).limit(500)).all()
 texte_audit = " ".join(f"{a.actor} {a.action} {a.target} {a.detail}" for a in lignes)
 show("le journal ne contient aucun des jetons de test", not any(t and t in texte_audit for t in (LOCAL, GLOBAL, SANS)))
-refus = [a for a in lignes if a.action.startswith("GET /v1/referentiels") and a.status == 403]
+refus = [a for a in lignes if a.action.startswith("GET /v1/referentiels") and a.status == 403 and a.ip == IP_RESEAU]
 show("le refus 403 sans droit est journalise (action et statut, sans corps)", bool(refus), len(refus))
 
 print()
