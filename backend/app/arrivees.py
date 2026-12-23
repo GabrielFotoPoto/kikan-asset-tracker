@@ -210,13 +210,17 @@ def creer_arrivee(session: Session, systeme: str, scope: Scope, item: dict, *, s
     return resultat
 
 
-def salarie_lie(session: Session, systeme: str, scope: Scope, ext: str, *, verrou: bool = False) -> User:
-    """Fiche liee a cet id_externe pour ce systeme, dans le perimetre ; sinon 404 identique (inconnu ou hors perimetre)."""
+def salarie_lie(session: Session, systeme: str, scope: Scope, ext: str, *, verrou: bool = False,
+                partage: bool = False) -> User:
+    """Fiche liee a cet id_externe pour ce systeme, dans le perimetre ; sinon 404 identique (inconnu ou hors perimetre).
+    verrou : FOR UPDATE ; partage : FOR KEY SHARE, pour une ecriture qui cite la fiche sans la modifier."""
     lien = integration.get_link(session, systeme, "user", ext)
     user = None
     if lien is not None:
         stmt = select(User).where(User.id == lien.kikan_id).execution_options(populate_existing=True)
-        user = session.exec(stmt.with_for_update() if verrou else stmt).first()
+        if verrou or partage:
+            stmt = stmt.with_for_update(read=partage, key_share=partage)
+        user = session.exec(stmt).first()
     if user is None or not scope.allows(user.entite_id):
         raise Refus(404, INTROUVABLE)
     return user

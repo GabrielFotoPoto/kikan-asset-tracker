@@ -880,6 +880,34 @@ s, r, _ = transferee(t, lambda: call("POST", f"/v1/remises/{remise}/non-restitut
 show("salarie transfere pendant la simulation d'un constat, jeton limite : 404, aucune confirmation",
      s == 404 and "confirmation" not in r, (s, r))
 
+# Simulation d'une remise (meme jeton limite) : la fiche est relue apres son verrou.
+t = preparer()
+with Session(engine) as ses:
+    ses.add(ExternalLink(systeme=apitoken.regles.espace_liens("zzvc", MOI), objet="user", kikan_id=t.gens[0],
+                         externe_id=t.matricule(0), empreinte=""))
+    ses.commit()
+s, r, _ = transferee(t, lambda: call("POST", "/v1/remises?dry_run=true", {"id_externe": t.nom + "-remise-simulee",
+                                     "salarie_id_externe": t.matricule(0), "materiel_ids": [t.materiels[0]]},
+                                     bearer=LIMITE_CONSTAT, delegation=DELEGATION_CONSTAT))
+show("salarie transfere pendant la simulation d'une remise, jeton limite : 404, aucune confirmation",
+     s == 404 and r.get("detail") == "Salari\u00e9 introuvable" and "confirmation" not in r and affectations(t) == 0, (s, r))
+
+# Besoin par /v1 : un jeton outil limite ecrit directement.
+LIMITE_BESOINS, _ = jeton({"nom": "ZZVC Limite besoins", "droits": ["users_ecriture", "besoins_ecriture"], "usage": "outil",
+                           "mode_strict": False, "portee_globale": False, "entites": [ici.id]})
+ext = f"ZZVC-{PASSAGE}-portee-besoin"
+s, r = call("POST", "/v1/users/_batch", {"items": [{"id_externe": ext, "entite_code": ici.code, "nom": "FICTIF",
+                                                    "prenom": f"ZZVC-{PASSAGE} besoin"}]}, bearer=LIMITE_BESOINS)
+salarie = r["resultats"][0]["id"]
+s, r = pendant([(TENIR.format("users"), {"i": salarie}),
+                ("UPDATE users SET entite_id = :e WHERE id = :i", {"e": ailleurs.id, "i": salarie})],
+               lambda: call("POST", "/v1/besoins", {"id_externe": ext + "-b", "salarie_id_externe": ext, "categorie": BESOIN},
+                            bearer=LIMITE_BESOINS))
+restes = (lire("SELECT count(*) FROM besoins WHERE user_id = :i", i=salarie),
+          lire("SELECT count(*) FROM external_links WHERE externe_id = :x", x=ext + "-b"))
+show("salarie transfere pendant la saisie d'un besoin par /v1, jeton limite : 404, rien d'ecrit",
+     s == 404 and r.get("detail") == "Salari\u00e9 introuvable" and restes == (0, 0), (s, r, restes))
+
 
 def supprime_pendant(t, appel):
     """Le salarie 0 et ses remises sont supprimes pendant que l'appel attend son verrou."""

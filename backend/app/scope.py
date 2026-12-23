@@ -134,9 +134,8 @@ def visible_user(session: Session, scope: Scope, user_id: int) -> User:
 
 def visible_user_verrouille(session: Session, scope: Scope, user_id: int, *, partage: bool = False) -> User:
     """visible_user, puis la fiche verrouillee et relue : supprimee ou sortie de la portee pendant l'attente, elle est
-    introuvable comme a l'entree. Rang 3 d'ordre_verrous.py : a
-    prendre avant tout rang superieur. partage : FOR KEY SHARE, le verrou de la cle etrangere, pour une ecriture qui cite la
-    fiche sans la modifier."""
+    introuvable comme a l'entree. Rang 3 d'ordre_verrous.py : a prendre avant tout rang superieur.
+    partage : FOR KEY SHARE, le verrou de la cle etrangere, pour une ecriture qui cite la fiche sans la modifier."""
     visible_user(session, scope, user_id)   # hors portee : jamais verrouillee, l'attente revelerait son existence
     stmt = select(User).where(User.id == user_id).with_for_update(read=partage, key_share=partage)
     user = session.exec(stmt.execution_options(populate_existing=True)).first()

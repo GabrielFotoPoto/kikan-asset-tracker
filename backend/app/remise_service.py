@@ -156,7 +156,7 @@ def creer_remise(session: Session, scope: Scope, user: User, asset_ids: list[int
     verrouille et relu : une cloture de depart simultanee est vue avant la remise."""
     lever(refus_remise(None, profil))
     user = verrouiller(session, user)
-    if user is None:   # supprime pendant l'attente
+    if user is None or not scope.allows(user.entite_id):   # supprime ou sorti de la portee pendant l'attente
         raise Refus(404, INTROUVABLE)
     lever(refus_remise(statut_de(user), profil))
     if not asset_ids:
