@@ -56,7 +56,7 @@ def test_executer_et_valider_garde_le_rapport_par_ligne_apres_effacement(monkeyp
     monkeypatch.setattr(confirmations, "_executer", lambda *_a, **_k: resultat)
     session = _SessionValidation()
 
-    out = confirmations._executer_et_valider(session, conf, token=None, account=None)
+    out = confirmations._executer_et_valider(session, conf, token=None, account=None, contenu_avant={}, ip=None)
 
     assert out == resultat
     assert conf.contenu is None   # efface comme avant
@@ -71,7 +71,7 @@ def test_executer_et_valider_sans_rapport_par_ligne_laisse_effet_detail_vide(mon
     monkeypatch.setattr(confirmations, "_executer", lambda *_a, **_k: resultat)
     session = _SessionValidation()
 
-    confirmations._executer_et_valider(session, conf, token=None, account=None)
+    confirmations._executer_et_valider(session, conf, token=None, account=None, contenu_avant={}, ip=None)
 
     assert conf.effet_detail is None
 

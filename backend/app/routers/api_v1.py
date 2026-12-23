@@ -77,7 +77,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.57.0"
+API_V1_VERSION = "1.60.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -833,6 +833,7 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
     fn = integration.upsert_asset if kind == "asset" else integration.upsert_user
     if kind == "user":
         integration.verrouiller_identifiants(session, items)   # tout le lot d'abord, dans l'ordre : ni doublon ni interblocage
+        integration.verrouiller_fiches(session, auth.systeme, items)
     results = []
     for item in items:
         try:
@@ -2476,6 +2477,8 @@ class ParametresTicketsIn(BaseModel):
     correctif_import_certfr: StrictBool | None = Field(default=None, description="Appel sortant vers le CERT-FR ; desactive par defaut")
     correctif_certfr_hote: str | None = Field(default=None, max_length=253,
                                               description="Nom d'hote public seul ; cert.cyber.gouv.fr par defaut")
+    correctif_veille_certfr: StrictBool | None = Field(
+        default=None, description="Lecture planifiee des flux CERT-FR ; 422 si l'import est desactive")
 
     @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
     @classmethod
@@ -2495,6 +2498,7 @@ class ParametresTicketsOut(BaseModel):
     correctif_alerte_avant_jours: int
     correctif_import_certfr: bool
     correctif_certfr_hote: str
+    correctif_veille_certfr: bool
 
 
 class ParametresTicketsLuOut(ParametresTicketsOut):
@@ -2821,7 +2825,8 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                "correctif_delai_long_jours": resultat["correctif_delai_long_jours"],
                "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"],
                "correctif_import_certfr": resultat["correctif_import_certfr"],
-               "correctif_certfr_hote": resultat["correctif_certfr_hote"]}
+               "correctif_certfr_hote": resultat["correctif_certfr_hote"],
+               "correctif_veille_certfr": resultat["correctif_veille_certfr"]}
     if auth.assistant:
         contenu = {"cloture_auto_jours": resultat["cloture_auto_jours"],
                    "delais_cibles_heures": resultat["delais_cibles_heures"],
@@ -2831,7 +2836,8 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                    "correctif_delai_long_jours": resultat["correctif_delai_long_jours"],
                    "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"],
                    "correctif_import_certfr": resultat["correctif_import_certfr"],
-                   "correctif_certfr_hote": resultat["correctif_certfr_hote"]}
+                   "correctif_certfr_hote": resultat["correctif_certfr_hote"],
+                   "correctif_veille_certfr": resultat["correctif_veille_certfr"]}
         reponse["confirmation"] = _proposer(session, auth, "parametres_tickets", contenu, resultats.MODIFIE, 0,
                                             resultat["etat"])
     return reponse
@@ -5954,3 +5960,8 @@ def list_avis_certfr_v1(statut: Literal["a_valider", "ecarte"] = "a_valider", li
                         session: Session = Depends(get_session)):
     auth.need("correctifs_lecture")
     return certfr_veille_service.lister(session, statut, limit=limit, offset=offset)
+
+
+# Appareils d'un ticket de correctif : module a part, memes routeur et gardes (en fin de fichier, il reutilise les aides ci-dessus).
+from . import api_v1_correctifs_appareils  # noqa: E402,F401
+from . import api_v1_propositions  # noqa: E402,F401

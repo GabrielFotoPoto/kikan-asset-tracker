@@ -242,6 +242,14 @@ refused("colonne obligatoire absente -> message precis", "entites", b"code;libel
 refused("fichier sans ligne de donnees", "entites", b"code;nom;code_parent;actif\n")
 refused("fichier vide", "entites", b"")
 refused("fichier binaire", "entites", b"\x00\x01\x02" + os.urandom(200))
+TARDIF = b"code;nom\n" + b"".join(b"ZZIM-Z%d;N\n" % i for i in range(500)) + b"ZZIM-ZNUL;a\x00b\n"
+show("octet nul place apres les 4096 premiers octets", TARDIF.index(b"\x00") > 4096)
+refused("octet nul tardif -> refus propre (simulation)", "entites", TARDIF)
+s, _ = post_import("entites", TARDIF)
+show("octet nul tardif -> refus propre (import reel), rien d'ecrit", s == 400 and "ZZIM-Z0" not in codes("/entites", "code"), f"HTTP {s}")
+for nom_role, jeton_role in (("rh", login("sec_imrh", PW)), ("lecture", login("sec_imlect", PW))):
+    show(f"octet nul tardif, {nom_role} : 403 avant toute lecture", post_import("entites", TARDIF, "", jeton_role)[0] == 403)
+show("octet nul tardif sans session : 401", post_import("entites", TARDIF, "", "jeton-invalide")[0] == 401)
 refused("type inconnu", "inconnu", EN)
 refused("plus de 20000 lignes -> 413", "entites", b"code;nom\n" + b"".join(b"ZZIM-N%d;N\n" % i for i in range(20001)), codes=(413,))
 refused("fichier de plus de 5 Mo -> 413", "entites", b"code;nom\n" + b"x" * (6 * 1024 * 1024), codes=(413,))

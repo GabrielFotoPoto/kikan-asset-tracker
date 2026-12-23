@@ -238,12 +238,20 @@ s, lq = j("POST", RECHERCHE, {"q": "' OR '1'='1"}, token=RHA)
 show("injection SQL dans le terme sans effet (0 ligne)", s == 200 and lq["total"] == 0, (s, lq))
 s, _ = j("GET", f"/revues/{RID}/lignes?q=ZZRVdeux", token=RHA)
 show("l'ancienne route GET /revues/{id}/lignes?q= n'existe plus", s in (404, 405), s)
+# Le refus journalise est provoque par un jeton revoque : son compte, propre a cet essai, a son propre plafond de refus. Celui des
+# refus anonymes (60 par minute et par adresse) peut avoir ete epuise par une suite precedente.
+REVOQUE = account("sec_rv_revoque", "lecture", portee_globale=False, entites=[EA])
+s, _ = j("POST", "/auth/logout", token=REVOQUE)
+show("deconnexion du compte dedie (204)", s == 204, s)
+s, _ = j("POST", RECHERCHE, {"q": "ZZRVdeux"}, token=REVOQUE)
+show("recherche avec un jeton revoque : 401", s == 401, s)
 s, log = j("GET", "/audit?limit=200")
 log = log if isinstance(log, list) else log.get("items", [])
 _audit_recherche = [x for x in log if x.get("action") == f"POST {RECHERCHE}"]
 show("la recherche aboutie, une lecture, n'ajoute aucune ligne au journal d'audit", not [x for x in _audit_recherche if x.get("status") == 200],
      _audit_recherche[:3])
-show("le refus sans authentification (401) reste journalise", any(x.get("status") == 401 for x in _audit_recherche), _audit_recherche[:3])
+show("le refus 401 reste journalise", any(x.get("status") == 401 and x.get("actor") == "sec_rv_revoque" for x in _audit_recherche),
+     _audit_recherche[:3])
 
 # Journal d'acces d'uvicorn reel : un serveur uvicorn de test dans ce conteneur, ses lignes captees au vol.
 import logging  # noqa: E402

@@ -150,7 +150,7 @@ def _executer_annulation(session, contenu, scope, account, acteur) -> dict:
     plan = import_undo.analyser(session, lot, scope)
     if not plan["annulable"]:
         raise arrivees.Refus(409, "situation modifiee")
-    resultat = import_undo.annuler(session, lot, account.username, commit=False)
+    resultat = import_undo.annuler(session, lot, account.username, commit=False, acteur=acteur, confirme_par=account.username)
     reponse = {"resultat": SUPPRIME, "id": lot.id, "etat": empreinte_etat(plan),
                "traces": [("import_annule", f"lot/{lot.id}", f"{lot.kind} : {resultat['supprimes']} ligne(s) supprimee(s)")]}
     if resultat["tickets_purges"]:   # PDF des tickets purges : rangement en quarantaine apres le commit, comme l'ecran

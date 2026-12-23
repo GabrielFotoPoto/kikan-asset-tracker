@@ -84,6 +84,7 @@ ECHANTILLONS = {
     "existant.libelle": ("Poste d\u00e9mo",),
     "sorted(communs)[0]": ("Poste d\u00e9mo",),
     "changement.salaries": (3,),
+    "actuels": (3,),
     "exc": ("octets illisibles",),
 }
 # Champs reellement passes a postes._texte (postes.py) et a postes_demandes.nettoyer_texte_court (postes_demandes.py).

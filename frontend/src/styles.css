@@ -1273,3 +1273,15 @@ dialog.k-feuille:has(.k-assistant-jeton) { width: min(760px, calc(100vw - 24px))
   .k-deleg-faits { grid-template-columns: 1fr; }
   .k-deleg-active, .k-deleg-code { padding: var(--sp-3); }
 }
+
+/* ---- Avis CERT-FR a valider (veille, lot 9c) ---- */
+.k-liste-avis { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.k-avis { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 var(--sp-1); min-width: 0; padding: var(--sp-3); background: var(--card);
+  border: 1px solid var(--line); border-radius: var(--r-2); }
+.k-avis.sans-case { grid-template-columns: minmax(0, 1fr); }
+.k-avis-case { display: flex; flex-direction: row; justify-content: center; align-items: flex-start; min-width: 44px; min-height: 44px; cursor: pointer; }
+.k-avis-case input { width: 18px; height: 18px; min-height: 0; margin: var(--sp-1) 0 0; padding: 0; accent-color: var(--brand); }
+.k-avis-corps { min-width: 0; overflow-wrap: anywhere; }
+.k-avis-corps h3, .k-avis-corps p { margin: 0 0 var(--sp-2); }
+.k-avis-corps h3 { font-size: var(--fs-3); }
+.k-avis-alerte p { flex-basis: 100%; margin: 0; }

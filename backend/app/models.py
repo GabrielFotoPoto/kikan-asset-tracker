@@ -838,6 +838,53 @@ class TicketCorrectif(SQLModel, table=True):
     avis_copie: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     avis_copie_le: Optional[NaiveDatetime] = None
     exploitation: Optional[str] = Field(default=None, max_length=16)
+    # Deploiement (0052) : outil du dernier deploiement general ; nombres gardes quand l'anonymisation efface les lignes.
+    outil: Optional[str] = Field(default=None, max_length=100)
+    nb_appareils: Optional[int] = None
+    nb_corriges: Optional[int] = None
+    nb_corriges_a_temps: Optional[int] = None
+
+
+class TicketCorrectifAppareil(SQLModel, table=True):
+    """Appareil a corriger sur un ticket de correctif : un materiel du parc ou une ligne libre. Aucun nom de salarie recopie.
+    Une ligne sans materiel ni libelle est celle d'un materiel supprime depuis : elle reste comptee."""
+    __tablename__ = "ticket_correctif_appareils"
+    __table_args__ = (
+        CheckConstraint("asset_id IS NULL OR libelle IS NULL", name="ck_correctif_appareils_materiel_ou_libelle"),
+        CheckConstraint("etat IN ('a_faire', 'en_echec', 'regression', 'relance', 'a_la_main', 'corrige', 'non_concerne', "
+                        "'exception')", name="ck_correctif_appareils_etat"),
+        Index("uq_correctif_appareils_materiel", "ticket_id", "asset_id", unique=True,
+              postgresql_where=text("asset_id IS NOT NULL"), sqlite_where=text("asset_id IS NOT NULL")),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    ticket_id: int = Field(sa_column=Column(Integer, ForeignKey("tickets.id", ondelete="CASCADE"), index=True, nullable=False))
+    asset_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("assets.id", ondelete="SET NULL"), index=True, nullable=True))
+    libelle: Optional[str] = Field(default=None, max_length=200)
+    pilote: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=text("false")))
+    etat: str = Field(default="a_faire", sa_column=Column(String(16), nullable=False, server_default="a_faire"))
+    technicien_account_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), index=True, nullable=True))
+    resultat_le: Optional[date] = None
+
+
+class TicketPropositionIA(SQLModel, table=True):
+    """Proposition de l'IA locale (une par ticket) : texte non fiable, sans effet tant qu'une personne ne l'applique pas."""
+    __tablename__ = "ticket_propositions_ia"
+    ticket_id: int = Field(sa_column=Column(Integer, ForeignKey("tickets.id", ondelete="CASCADE"), primary_key=True))
+    version: int = 1
+    statut: str = Field(max_length=16)   # a_verifier | appliquee | ecartee | indisponible
+    nature_code: Optional[str] = Field(default=None, max_length=40)
+    nature_securite_code: Optional[str] = Field(default=None, max_length=40)
+    criticite: Optional[str] = Field(default=None, max_length=16)
+    titre: Optional[str] = Field(default=None, max_length=200)
+    modele: Optional[str] = Field(default=None, max_length=80)
+    recue_le: NaiveDatetime = Field(default_factory=utcnow)
+    traitee_par_account_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), index=True, nullable=True))
+    traitee_le: Optional[NaiveDatetime] = None
+    champs_appliques: str = Field(default="", max_length=64)
+    titre_precedent: Optional[str] = Field(default=None, max_length=200)
 
 
 class CertfrAvisPropose(SQLModel, table=True):

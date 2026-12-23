@@ -132,8 +132,12 @@ def load_config(session: Session) -> GlpiConfig:
 
 
 def _url_syntax_problem(url: str) -> str | None:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    try:
+        parsed = urllib.parse.urlparse(url)
+        parsed.port  # noqa: B018 (leve ValueError, dont pour une IPv6 sans crochets)
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.scheme not in ("http", "https") or not parsed.hostname:
         return "Adresse invalide : http(s)://serveur attendu"
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
         return "L'adresse ne doit contenir ni identifiants ni paramètres"
@@ -472,7 +476,9 @@ def _asset_item(cfg: GlpiConfig, it: dict, entite_kikan: int | None) -> dict | N
 
 def import_apply(session: Session, cfg: GlpiConfig, snap: Snapshot, actifs: list[dict], salaries: list[dict]) -> dict:
     results: list[dict] = []
-    integration.verrouiller_identifiants(session, [snap.users.get(sel.get("externe_id")) or {} for sel in salaries])
+    fiches = [{**u, "id_externe": u["externe_id"]} for sel in salaries if (u := snap.users.get(sel.get("externe_id")))]
+    integration.verrouiller_identifiants(session, fiches)
+    integration.verrouiller_fiches(session, SYSTEME, fiches)
     for sel in salaries:
         u = snap.users.get(sel.get("externe_id"))
         if u is None:

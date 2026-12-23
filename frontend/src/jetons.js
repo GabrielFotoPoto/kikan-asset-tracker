@@ -137,8 +137,8 @@ export const CATALOGUE_DROITS = [
     "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
     "Lire la sécurité des tickets"),
   lecture("correctifs_lecture", "tickets", INFO,
-    "Lire la fiche des tickets de correctif de sécurité (droit sensible : lien, analyse, contournement ; lecture tracée)",
-    "Lire les fiches de correctif"),
+    "Lire la fiche des tickets de correctif de sécurité (droit sensible : lien, analyse, contournement ; lecture tracée) et les avis publics du CERT-FR proposés par la veille",
+    "Lire les fiches et avis de correctif"),
   {
     cle: "tickets_ecriture",
     domaine: "tickets",
@@ -148,6 +148,16 @@ export const CATALOGUE_DROITS = [
     rolesAssistant: INFO,
     libelle: "Écrire les tickets",
     court: "Écrire les tickets",
+  },
+  {
+    cle: "tickets_proposition",
+    domaine: "tickets",
+    genre: "action",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: INFO,
+    libelle: "Proposer la nature, la criticité et le titre d'un ticket qu'il a créé, sans le modifier (IA locale)",
+    court: "Proposer une qualification",
   },
   {
     cle: "tickets_creation",
