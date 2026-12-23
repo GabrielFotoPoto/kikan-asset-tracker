@@ -40,6 +40,7 @@ from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..libelles_export import LIBELLES
 from ..models import Account, Asset, Assignment, AssignmentAsset, Entite, User
 from ..polices_pdf import feuille_de_styles, style_tableau, tableau_ajuste
+from ..trace_export import tracer_export
 
 router = APIRouter(
     prefix="/reports", tags=["reports"],
@@ -143,25 +144,17 @@ def holdings_report(
     if columns is COLUMNS_LECTURE:
         rows = [sans_champs(r, "service") for r in rows]
     jour = jour_local().isoformat()
+    if format == "json":
+        return {"date": jour, "count": len(rows), "rows": rows}
     if format == "csv":
-        return Response(
-            content=_csv(rows, columns),
-            media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="kikan-detentions-{jour}.csv"'},
-        )
-    if format == "xlsx":
-        content = xlsx_io.build_table(
+        contenu, mime = _csv(rows, columns), "text/csv; charset=utf-8"
+    elif format == "xlsx":
+        contenu, mime = xlsx_io.build_table(
             "Detentions", [label for _, label in columns], [[r[key] for key, _ in columns] for r in rows],
-            date_columns={[k for k, _ in columns].index("date_remise")})
-        return Response(
-            content=content,
-            media_type=xlsx_io.XLSX_MIME,
-            headers={"Content-Disposition": f'attachment; filename="kikan-detentions-{jour}.xlsx"'},
-        )
-    if format == "pdf":
-        return Response(
-            content=_pdf(rows, jour, load_template(session), columns),
-            media_type="application/pdf",
-            headers={"Content-Disposition": f'attachment; filename="kikan-detentions-{jour}.pdf"'},
-        )
-    return {"date": jour, "count": len(rows), "rows": rows}
+            date_columns={[k for k, _ in columns].index("date_remise")}), xlsx_io.XLSX_MIME
+    else:
+        contenu, mime = _pdf(rows, jour, load_template(session), columns), "application/pdf"
+    tracer_export(account, scope, "export_detentions", format=format, lignes=len(rows),
+                  filtre=entite_id is not None or bool(service))
+    return Response(content=contenu, media_type=mime, headers={
+        "Content-Disposition": f'attachment; filename="kikan-detentions-{jour}.{format}"'})

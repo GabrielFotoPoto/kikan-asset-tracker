@@ -55,7 +55,7 @@ from ..signature_image import (
     SignatureImageError,
     prepare_signature,
 )
-from .. import acces_remise, remise_service, webhooks
+from .. import acces_remise, remise_service, trace_export, webhooks
 from ..arrivees import Refus
 from ..charte import resolve_policy
 from ..signing import seal_pdf
@@ -553,7 +553,8 @@ def sign_assignment(
 
 @router.get("/{assignment_id}/document")
 def get_document(assignment_id: int, type: str = Query("remise", pattern="^(remise|restitution|echange)$"),
-                 session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+                 session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+                 account: Account = Depends(get_current_account)):
     """PDF scelle de la remise (par defaut), de la restitution rattachee a cette affectation (?type=restitution) ou de l'echange
     qui l'a creee (?type=echange).
 
@@ -565,6 +566,7 @@ def get_document(assignment_id: int, type: str = Query("remise", pattern="^(remi
         if exc.code == 404:
             raise HTTPException(404, remise_service.DOCUMENT_INTROUVABLE) from exc
         raise HTTPException(500, remise_service.DOCUMENT_ALTERE) from exc
+    trace_export.tracer_export(account, scope, "export_remise_document", format="pdf", lignes=1, cible=f"remises/{assignment_id}")
     # Nom propose au telechargement : celui du fichier range (AAAA_MM_JJ_NOM_PRENOM_ACR_NNN.pdf), sinon l'ancien nom.
     stored = sig.ged_reference.rsplit("/", 1)[-1]
     filename = stored if re.fullmatch(r"[A-Za-z0-9_.\-]+\.pdf", stored) else f"{type}_{assignment_id}.pdf"

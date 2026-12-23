@@ -62,6 +62,25 @@ Le journal d'audit enregistre la purge (nombre de salariés et de documents), ch
 changements de réglage, **sans nom ni matricule**. Pour chaque PDF supprimé, il garde son **empreinte SHA-256** : on peut prouver qu'un document a
 existé sans conserver de donnée personnelle.
 
+**Exports faits à l'écran** : chaque fichier de données personnelles remis à un compte laisse une entrée, pour savoir **qui a sorti des données
+personnelles**.
+
+| Action au journal | Fichier | Cible |
+|---|---|---|
+| `export_detentions` | détentions (CSV, Excel, PDF) | - |
+| `export_acces` | « Qui a accès à quoi » (CSV, Excel) | - |
+| `export_revue_rapport` | PDF scellé d'une revue des accès | `revues/<id>` |
+| `export_remise_document` | PDF signé d'une remise, d'une restitution ou d'un échange | `remises/<id>` |
+
+- **Contenu** : le compte, le format, le nombre de lignes (0 pour un export vide, 1 pour un PDF de remise), la portée du compte (`globale`, `aucune`
+  ou les identifiants d'entités) et `filtre=oui` ou `non`. Jamais un nom, un matricule, ni la valeur d'un filtre. L'adresse IP n'y est pas.
+- **Sens** : l'entrée est écrite une fois le fichier généré, juste avant l'envoi. Elle prouve que le fichier a été produit pour ce compte, pas que
+  le téléchargement est allé au bout. Une génération qui échoue ne laisse pas d'entrée.
+- **Pas de trace, pas de fichier** : si l'entrée ne peut pas être écrite, la réponse est `503` et aucun octet du fichier ne part.
+- **Limites** : l'affichage d'une page n'est pas un export et n'est pas tracé, même si ses données peuvent être copiées. Les pièces jointes des
+  tickets ne le sont pas non plus à l'écran : la même adresse sert à les afficher.
+- **Conservation, accès et effacement** : ceux du journal d'audit, comme toute autre entrée.
+
 Le journal ne conserve pas non plus ce qu'une personne a tapé en se connectant avec un compte inconnu (parfois l'adresse d'un tiers ou un mot
 de passe saisi dans le mauvais champ) : il garde `inconnu:` suivi d'une empreinte non réversible, qui permet de reconnaître des tentatives
 répétées sans donnée personnelle. La purge d'un salarié supprime aussi sa ligne de correspondance avec un système externe (GLPI par exemple).

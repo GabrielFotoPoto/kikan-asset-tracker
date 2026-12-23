@@ -65,6 +65,7 @@ def export_statistiques_tickets(valeur, monkeypatch):
 def export_acces(valeur, monkeypatch):
     ligne = {cle: valeur for cle, _ in revues.COLONNES}
     monkeypatch.setattr(revues, "lire_acces", lambda *a, **k: (1, [ligne]))
+    monkeypatch.setattr(revues, "tracer_export", lambda *a, **k: None)   # sans base ici : la trace a ses propres tests
     reponse = revues.get_acces(format="csv", entite_id=None, application_id=None, limit=None, offset=0,
                                session=None, scope=None, account=SimpleNamespace(role="informatique"))
     return cellules(reponse.body)[0][0]

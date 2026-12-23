@@ -30,11 +30,13 @@
 """
 import io
 import logging
+import re
 import uuid
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
+from pypdf import PdfReader
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
@@ -417,6 +419,16 @@ def _rapport_pdf(contenu: dict, cloture_le: datetime) -> bytes:
     else:
         doc.build(story)
     return ajouter_structure(buf.getvalue(), doc.etat.racine, doc.title)
+
+
+def lignes_du_rapport(pdf: bytes) -> int | None:
+    """Nombre d'acces annonce par le rapport scelle : la base n'en donne plus le compte exact apres la purge d'un salarie.
+    Derniere occurrence de la page, le titre saisi etant au-dessus ; None si la page ne se lit pas."""
+    try:
+        trouves = re.findall(r"(\d+)\s+accès\s+revus\s*:", PdfReader(io.BytesIO(pdf)).pages[0].extract_text())
+    except Exception:  # noqa: BLE001  (un compte illisible ne doit pas empecher de tracer ni de rendre un rapport verifie)
+        return None
+    return int(trouves[-1]) if trouves else None
 
 
 def _lire_cloture(session: Session, revue: RevueAcces, *, verrouiller: bool = False) -> tuple[list[RevueLigne], list[UserApplication]]:
