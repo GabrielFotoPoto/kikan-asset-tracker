@@ -59,6 +59,7 @@ function nettoyerTexte(brut, max, uneLigne = false) {
   let t = String(brut == null ? '' : brut);
   if (t.length > max * 4) t = t.slice(0, max * 4).replace(/[\uD800-\uDBFF]$/, '');
   t = t.replace(/\r\n?/g, '\n').replace(IA_BIDI_INVISIBLES, '').replace(IA_CONTROLES, '');
+  t = t.replace(/\p{Cs}/gu, ''); // demi-paire isolee : Kikan refuserait toute la proposition (422)
   if (uneLigne) t = t.replace(/\s+/g, ' ');
   return couperPoints(t.trim(), max).trim();
 }

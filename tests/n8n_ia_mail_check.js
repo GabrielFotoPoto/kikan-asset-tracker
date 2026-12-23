@@ -101,6 +101,16 @@ function classer(flux, reponse, base) {
   return executerNoeudCodeN8n(flux, 'Classer la reponse', { inputJson: reponse, noeuds: { 'Preparer essai': base } }).json;
 }
 
+function executer(flux, nomNoeud, globales) {
+  const code = flux.nodes.find((n) => n.name === nomNoeud).parameters.jsCode;
+  const out = vm.runInNewContext(`(function () {\n${code}\n})()`, globales, { timeout: 2000 });
+  return JSON.parse(JSON.stringify(out.json ?? out));
+}
+
+function bilan(flux, items) {
+  return executer(flux, 'Bilan du lot', { $input: { all: () => items.map((json) => ({ json })) } });
+}
+
 function ciblesConnexion(flux, nomNoeud, branche = 0) {
   const sorties = flux.connections[nomNoeud]?.main?.[branche] || [];
   return sorties.map((c) => c.node);
@@ -295,7 +305,7 @@ test('16.14 : IA arretee, trop lente, en erreur ou illisible : le flux envoie se
   assert.deepEqual(ciblesConnexion(flux, 'Valider proposition IA'), ['Proposition a envoyer ?']);
   assert.deepEqual(ciblesConnexion(flux, 'Proposition a envoyer ?', 0), ['Envoyer la proposition IA']);
   assert.deepEqual(ciblesConnexion(flux, 'Proposition a envoyer ?', 1), ['Pause entre deux mails']);
-  assert.deepEqual(ciblesConnexion(flux, 'Envoyer la proposition IA'), ['Pause entre deux mails']);
+  assert.deepEqual(ciblesConnexion(flux, 'Envoyer la proposition IA'), ['Noter la proposition']);
 
   for (const rep of [
     { error: { message: 'timeout of 120000ms exceeded' } },
@@ -347,15 +357,41 @@ test('16c : proposition demandee seulement pour un ticket cree par ce flux, ni r
   assert.equal(ia.parameters.conditions.conditions[0].leftValue, '={{ $json.proposer }}');
 });
 
-test('16c : avec un jeton de creation seule, le 403 d un renvoi apres reponse perdue vaut deja cree', () => {
+test('16c : un 403 n est jamais compte comme reussi (jeton sans droit de creer : le mail serait perdu)', () => {
   const flux = chargerFlux();
   const refus = { statusCode: 403, body: { detail: 'Droit insuffisant pour ce jeton' } };
-  const apresPerte = classer(flux, refus, { essai: 2, reponsePerdue: true, suspicion_securite: 'aucune' });
-  assert.equal(apresPerte.decision, 'ok');
-  assert.equal(apresPerte.proposer, false);
-  const sansPerte = classer(flux, refus, { essai: 1, suspicion_securite: 'aucune' });
-  assert.equal(sansPerte.decision, 'echec');
-  assert.match(sansPerte.raison, /droit du jeton, ou mail deja traite/);
+  for (const base of [{ essai: 1 }, { essai: 2, reponsePerdue: true }]) {
+    const out = classer(flux, refus, { ...base, idExterne: 'mail-1', suspicion_securite: 'aucune' });
+    assert.equal(out.decision, 'echec');
+    assert.equal(out.proposer, false);
+    const note = executer(flux, 'Noter l echec', { $json: out });
+    assert.equal(note.echec, true);
+    assert.throws(() => bilan(flux, [note]), /mail-1 \(403, à vérifier dans Kikan/);
+  }
+});
+
+test('16c : une proposition non envoyee est au bilan, sans contenu du mail', () => {
+  const flux = chargerFlux();
+  assert.deepEqual(ciblesConnexion(flux, 'Envoyer la proposition IA'), ['Noter la proposition']);
+  assert.deepEqual(ciblesConnexion(flux, 'Noter la proposition'), ['Pause entre deux mails']);
+  const noter = (rep) => executer(flux, 'Noter la proposition', {
+    $input: { item: { json: rep } },
+    $: () => ({ item: { json: { idExterne: 'mail-1', reference: 'TK-1', corps: { titre: 'Contenu venu du mail' } } } }),
+  });
+  assert.equal(noter({ statusCode: 200, body: { resultat: 'enregistree' } }).echec, false);
+  assert.equal(noter({ statusCode: 200, body: { resultat: 'inchange' } }).echec, false);
+  for (const rep of [{ statusCode: 403 }, { statusCode: 404 }, { statusCode: 409 }, { statusCode: 422, body: { detail: 'Contenu venu du mail' } },
+    { statusCode: 500 }, { error: { message: 'Contenu venu du mail' } }]) {
+    const out = noter(rep);
+    assert.equal(out.echec, true);
+    assert.doesNotMatch(JSON.stringify(out), /Contenu venu du mail/);
+    assert.throws(() => bilan(flux, [out]), /mail-1 \(.*ticket TK-1 créé, proposition IA non envoyée/);
+  }
+});
+
+test('16c : un caractere invalide du titre est retire, un caractere valide hors BMP reste', () => {
+  const out = valider(chargerFlux(), reponseIA({ nature: null, criticite: null, titre: 'Ecran \ud800noir \udc00\ud83d\ude00' }));
+  assert.equal(out.corps.titre, 'Ecran noir \ud83d\ude00');
 });
 
 test('C5 : flux n8n IA - historique desactive, redirections coupees, sans new URL', () => {

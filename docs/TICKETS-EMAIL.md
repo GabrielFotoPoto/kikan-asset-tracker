@@ -201,7 +201,7 @@ Variante livrée dans [TICKETS-EMAIL-IA-N8N.json](TICKETS-EMAIL-IA-N8N.json) et 
 | Réponse lisible sans aucune valeur valable | N'envoie rien |
 | Mail regroupé dans un ticket parent (campagne) | Ne soumet rien à l'IA, n'envoie rien |
 | Mail suspect (les règles signalent un vol ou un hameçonnage) | Ne soumet rien à l'IA, n'envoie rien : le ticket est à qualifier dans « Sécurité » |
-| Mail déjà traité, ou réponse de création perdue puis renvoi | Ne soumet rien à l'IA (le flux ne sait pas si le mail a été regroupé) |
+| Mail déjà traité, ou réponse de création perdue puis renvoi | Ne soumet rien à l'IA ; le `403` du renvoi est au bilan « à vérifier dans Kikan » |
 | Modèle `abliterated` ou adresse Ollama non locale | Refuse d'appeler l'IA, n'envoie rien |
 
 ### Installation et passage depuis la variante à note interne
@@ -215,7 +215,13 @@ Dans cet ordre, pour qu'aucun mail ne tombe sur une version qui ne sait pas le r
 
 L'ancien flux continue de marcher avec sa note tant qu'il reste actif : la mise à jour de Kikan seule ne change rien. Les notes déjà écrites restent sur leurs tickets.
 
-Le jeton ne peut plus ajouter de note, changer un statut ni modifier un ticket : le risque décrit au principe 1 pour `tickets_interne` disparaît avec cette variante. Conséquence : rejouer un mail déjà créé répond `403` au lieu de `inchange`. Après une réponse perdue, le flux comprend que le ticket existe ; lors d'un rejeu à la main, le bilan le note en échec (« droit du jeton, ou mail déjà traité ») : vérifiez dans Kikan.
+Le jeton ne peut plus ajouter de note, changer un statut ni modifier un ticket : le risque décrit au principe 1 pour `tickets_interne` disparaît avec cette variante. Conséquence : rejouer un mail déjà créé répond `403` au lieu de `inchange`. Ce `403` est le même que celui d'un jeton sans droit de créer, où aucun ticket n'existe : le flux ne le compte donc **jamais** comme réussi, y compris après une réponse perdue. Le bilan le note « à vérifier dans Kikan : droit du jeton, ou mail déjà traité ».
+
+### Bilan et mails en échec
+
+Un ticket non créé ou une proposition non envoyée (`403`, `404`, `409`, `422`, `5xx` ou délai dépassé) fait échouer l'exécution à la fin du lot, avec l'identifiant du mail, le statut et la raison, jamais son contenu. L'envoi de la proposition n'est pas rejoué : le ticket existe, qualifiez-le à la main.
+
+Contrairement à la variante sans IA, ce flux **ne conserve pas l'exécution en erreur** (critère 5) : le message du bilan se lit dans le journal de n8n ou par un **Error Workflow**, à brancher sur ce flux. Le mail reste dans la boîte, marqué lu.
 
 ### Cadrage (lots B1-a puis 16c)
 
