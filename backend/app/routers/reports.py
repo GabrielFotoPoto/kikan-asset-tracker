@@ -32,7 +32,7 @@ from ..pdf_template import footer_callback, header_flowables, load_template, men
 from sqlmodel import Session, select
 
 from ..auth import get_current_account
-from ..csv_io import ecrire_csv
+from ..csv_io import cellule_sure, ecrire_csv
 from ..db import get_session
 from ..detentions import conditions_detention
 from ..docname import jour_local
@@ -89,16 +89,8 @@ def lignes_detention(session: Session, entite_id: int | None, service: str | Non
     return rows
 
 
-def _safe_cell(value) -> str:
-    """Neutralise l'injection de formules : un tableur interprete =, +, -, @ en debut de cellule."""
-    text = "" if value is None else str(value)
-    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + text
-    return text
-
-
 def _csv(rows: list[dict], columns: list[tuple[str, str]] = COLUMNS) -> bytes:
-    return ecrire_csv([[label for _, label in columns], *([_safe_cell(r[key]) for key, _ in columns] for r in rows)])
+    return ecrire_csv([[label for _, label in columns], *([cellule_sure(r[key]) for key, _ in columns] for r in rows)])
 
 
 def _pdf(rows: list[dict], jour: str, template: dict | None = None, columns: list[tuple[str, str]] = COLUMNS) -> bytes:

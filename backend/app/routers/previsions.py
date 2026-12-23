@@ -37,7 +37,7 @@ from sqlmodel import Session, select
 
 from .. import xlsx_io
 from ..auth import get_current_account
-from ..csv_io import ecrire_csv
+from ..csv_io import cellule_sure, ecrire_csv
 from ..db import get_session
 from ..docname import jour_local
 from ..libelles_export import LIBELLES
@@ -172,21 +172,13 @@ def _lignes(p: dict) -> list[list]:
              i["identifiant_interne"] or "", i["cout"], SOURCES[i["source_cout"]]] for i in p["items"]]
 
 
-def _safe_cell(value) -> str:
-    """Neutralise l'injection de formules : un tableur interprete =, +, -, @ en debut de cellule."""
-    text = "" if value is None else str(value)
-    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + text
-    return text
-
-
 def _csv(p: dict) -> bytes:
     return ecrire_csv([COLONNES, *(_ligne_csv(ligne) for ligne in _lignes(p))])
 
 
 def _ligne_csv(ligne: list) -> list:
     cout = ligne[7]
-    return [_safe_cell(v) for v in ligne[:7]] + ["" if cout is None else f"{cout:.2f}".replace(".", ","), ligne[8]]
+    return [cellule_sure(v) for v in ligne[:7]] + ["" if cout is None else f"{cout:.2f}".replace(".", ","), ligne[8]]
 
 
 def _xlsx(p: dict) -> bytes:
