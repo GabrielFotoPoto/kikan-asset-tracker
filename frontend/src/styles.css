@@ -876,6 +876,7 @@ dialog.k-feuille::backdrop, dialog.confirm::backdrop { background: var(--voile);
 .k-liste-def dt { color: var(--muted); }
 .k-liste-def dd { margin: 0; overflow-wrap: anywhere; }
 .k-liste-def > div { display: contents; }
+.k-liste-def .k-def-action { grid-column: 1 / -1; }  /* bouton plus large que la colonne des valeurs */
 .k-panneau-pied { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding-top: var(--sp-3); border-top: 1px solid var(--line); }
 
 /* Fiche 360° d'un salarié (lot D3) : onglets du panneau latéral, liste du matériel, zone de suppression discrète. */
@@ -1116,6 +1117,10 @@ dialog.palette::backdrop { background: var(--voile); }
 .k-propriete dd { margin: 0; overflow-wrap: anywhere; }
 .k-form-ligne { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: var(--sp-2) var(--sp-4); align-items: center; }
 .k-liste-nue.k-lignes-reglage { gap: var(--sp-2); }
+/* Comptes a desactiver (page Sorties) : plusieurs lignes occupent la largeur, le lien passe dessous. */
+.k-comptes-depart .k-liste-nue { gap: var(--sp-2); min-width: 0; }
+.k-comptes-depart .k-liste-nue.k-plusieurs { flex: 1 1 100%; }
+.k-comptes-depart a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; font-weight: 600; min-height: 24px; display: inline-flex; align-items: center; }
 /* Ajout en ligne (un a quatre champs et le bouton), aligne sur le bas des champs. */
 .k-ligne-ajout { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); }
 .k-ligne-ajout .k-champ { flex: 1 1 180px; }

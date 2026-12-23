@@ -1272,23 +1272,25 @@ def _salaries_vises(session: Session, genre: str, conf: Confirmation) -> list[in
         return [int(contenu.get("user_id") or 0)]
     if genre == regles.suppressions.SALARIES_SUPPRESSION_LOT:
         return [int(i) for i in contenu.get("ids") or ()]
-    if genre == regles.connecteurs.IMPORT_ANNULATION:   # les salaries crees par l'import : leurs comptes sont supprimes avec eux
+    if genre == regles.connecteurs.IMPORT_ANNULATION:   # salaries crees ou porteurs d'une affectation : avant la confirmation
         from . import import_undo
         lot = session.get(ImportLot, int(contenu.get("lot_id") or 0))
-        return [int(i) for i in import_undo._ids(lot, "salarie")] if lot is not None else []
+        return import_undo.salaries_du_lot(session, lot) if lot is not None else []
     return []
 
 
 def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirmation, account: Account) -> None:
     """Pour les operations qui touchent aux comptes ou aux jetons, prend les verrous du domaine, du salarie et des comptes (par
     identifiant croissant) AVANT la ligne Confirmation, dans l'ordre unique de app/ordre_verrous.py : l'ecran et le crochet
-    _fin_automatique_des_delegations prennent le compte, puis les confirmations. La fiche correctif prend le compte de la personne
-    (FOR KEY SHARE) ; les autres genres ne touchent a aucun compte."""
+    _fin_automatique_des_delegations prennent le compte, puis les confirmations. La fiche correctif, le niveau de securite d'un
+    ticket et la decision sur une demande de poste prennent le compte de la personne (FOR KEY SHARE) ; les autres genres ne le
+    prennent pas avant (ce qui reste a aligner : app/ordre_verrous.py)."""
     if genre in regles.GENRES_COMPTES_ENTITES:
         from . import comptes_entites_actions
         comptes_entites_actions.verrouiller_avant_clic(session, genre, conf.contenu, account)
         return
-    if genre == "ticket_correctif":   # auteur du commentaire d'importance : son compte se prend avant la confirmation et le ticket
+    # Commentaire, qualification ou decision signes : le compte se prend avant la confirmation et la ligne ecrite.
+    if genre in ("ticket_correctif", "ticket_securite_niveau", "poste_demande_acceptation", "poste_demande_refus"):
         tickets_svc.retenir_comptes(session, account.id)
         return
     salaries = _salaries_vises(session, genre, conf)

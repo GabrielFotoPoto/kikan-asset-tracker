@@ -59,9 +59,9 @@ from ..auth import (
 )
 from ..db import engine_annexe, get_session
 from ..echecs_connexion import plafond as plafond_echecs
-from ..models import Account, AccountScope, Entite, PasswordResetToken, RevokedToken, Role
+from ..models import Account, AccountScope, EmployeeStatus, Entite, PasswordResetToken, RevokedToken, Role, User
 from ..scope import compute_scope
-from .. import jeton_session, ldap_auth, mailer, sso_policy
+from .. import jeton_session, ldap_auth, mailer, premiere_liaison, sso_policy
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 log = logging.getLogger("kikan.security")
@@ -204,6 +204,11 @@ def _tracer_echec(compte_id: int | None, acteur: str, action: str, *, ip: str, s
         audit(acteur, action, ip=ip, status=status, detail=detail)
 
 
+def _salarie_actif(session: Session, account: Account) -> bool:
+    user = session.get(User, account.user_id) if account.user_id is not None else None
+    return bool(user and user.statut == EmployeeStatus.actif)
+
+
 @router.post("/login", response_model=TokenResponse)
 def login(data: LoginRequest, request: Request, response: Response, session: Session = Depends(get_session)):
     ip = client_ip(request)
@@ -214,6 +219,13 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
     ).first()
     t0 = time.monotonic()   # le plancher de duree des 401 couvre aussi cette recherche
     ldap_actif = ldap_auth.is_active(session)
+    # Un compte local du portail ferme (desactive, ou salarie parti) compte comme absent : l'annuaire verifie la saisie.
+    # Un compte informatique, rh ou lecture n'est jamais ecarte.
+    # De meme pour un compte du portail lie a Microsoft 365 seul : il n'a pas de mot de passe ici, l'annuaire decide.
+    if ldap_actif and account is not None and account.role == Role.demandeur and (
+            (account.source_auth == "local" and not (account.actif and _salarie_actif(session, account)))
+            or (account.source_auth == "sso" and account.external_uid is None)):
+        account = None
     vise_id, vise = _compte_au_journal(session, account, username, ldap_actif)
     wait = login_limiter.retry_after(ip, username)
     if wait:
@@ -250,13 +262,21 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
             login_limiter.fail(ip, username)
             _tracer_echec(vise_id, vise, "login_echec", ip=ip, status=401)
             _uniform_401()
-        resolved = ldap_auth.resolve_ldap_account(session, ident)
+        a_valider = None
+        try:
+            resolved = ldap_auth.resolve_ldap_account(session, ident)
+        except premiere_liaison.LiaisonAValider as exc:
+            resolved, a_valider = None, exc
         if resolved is None:
+            session.rollback()   # rend la fiche et le compte avant l'attente du refus uniforme
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            # L'annuaire a prouve l'identite : seul le compte qui lui est lie est nomme, pas celui que la saisie designait.
-            lie = session.exec(select(Account).where(Account.external_uid == ident.external_uid)).first()
-            _tracer_echec(lie.id if lie else None, audit_actor(lie) if lie else "anonyme", "ldap_refuse", ip=ip, status=401, detail="demandeur non provisionne")
+            if a_valider:
+                a_valider.tracer(ip=ip, status=401)
+            else:
+                # L'annuaire a prouve l'identite : seul le compte qui lui est lie est nomme, pas celui que la saisie designait.
+                lie = session.exec(select(Account).where(Account.external_uid == ident.external_uid)).first()
+                _tracer_echec(lie.id if lie else None, audit_actor(lie) if lie else "anonyme", "ldap_refuse", ip=ip, status=401, detail="demandeur non provisionne")
             _uniform_401()
         if not sso_policy.local_login_allowed(session, resolved):
             login_limiter.success(ip, username)
@@ -271,11 +291,7 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
 
     hashed = account.hashed_password if account else _DUMMY_HASH
     valid = verify_password(data.password, hashed)
-    demandeur_ok = True
-    if account and account.role == Role.demandeur:
-        from ..models import EmployeeStatus, User
-        u = session.get(User, account.user_id) if account.user_id is not None else None
-        demandeur_ok = bool(u and u.statut == EmployeeStatus.actif)
+    demandeur_ok = not account or account.role != Role.demandeur or _salarie_actif(session, account)
     if not account or not account.actif or not valid or not demandeur_ok:
         login_limiter.fail(ip, username)
         _tracer_echec(vise_id, vise, "login_echec", ip=ip, status=401)
@@ -414,6 +430,8 @@ RESET_TTL_MIN = 30
 reset_limiter = LoginLimiter(max_per_account=3, max_per_ip=15, window=900, partage=True, portee="reset")
 _RESET_REPONSE = {"detail": "Si un compte correspond et que l'envoi d'e-mails est configuré, un lien de réinitialisation "
                             "vient d'être envoyé à son adresse (valable 30 minutes)."}
+# Toute demande acceptee repond apres cette duree au moins : sa rapidite ne dit pas si un compte existe.
+FORGOT_DUREE_MIN_SEC = 0.25
 
 
 def _empreinte(token: str) -> str:
@@ -462,6 +480,7 @@ def forgot_password(data: ForgotRequest, request: Request, background: Backgroun
     if wait:
         raise HTTPException(429, "Trop de demandes, réessayez plus tard", headers={"Retry-After": str(wait)})
     reset_limiter.fail(ip, ident)  # chaque demande compte, qu'elle aboutisse ou non
+    debut = time.monotonic()
     now = datetime.utcnow()
     account = session.exec(select(Account).where(func.lower(Account.username) == ident)).first()
     if not account:  # a defaut, l'adresse e-mail, a condition qu'elle soit unique
@@ -469,7 +488,9 @@ def forgot_password(data: ForgotRequest, request: Request, background: Backgroun
         account = found[0] if len(found) == 1 else None
 
     def eligible(compte: Account | None) -> bool:
-        return bool(compte and compte.actif and compte.source_auth == "local" and mailer.valid_address((compte.email or "").strip())
+        # Portail salarie seulement, verifie en premier : un autre compte ne coute aucune lecture de reglage de plus.
+        return bool(compte and compte.role == Role.demandeur and compte.actif and compte.source_auth == "local"
+                    and mailer.valid_address((compte.email or "").strip())
                     and sso_policy.local_login_allowed(session, compte) and _reset_disponible(session))
 
     if account and eligible(account):
@@ -494,6 +515,8 @@ def forgot_password(data: ForgotRequest, request: Request, background: Backgroun
     else:
         session.commit()
         audit(acteur_saisi(account, ident), "reset_demande_ignoree", ip=ip, status=202)
+    session.close()   # aucune connexion a la base tenue pendant l'attente
+    time.sleep(max(0.0, FORGOT_DUREE_MIN_SEC - (time.monotonic() - debut)))
     return _RESET_REPONSE
 
 
@@ -516,12 +539,12 @@ def reset_password_with_token(data: ResetRequest, request: Request, session: Ses
     row = session.exec(
         select(PasswordResetToken).where(PasswordResetToken.token_hash == empreinte).with_for_update()
     ).first() if account else None
-    dem_actif = True
+    portail_actif = False   # seul un compte du portail salarie se reinitialise par lien
     if account and account.role == Role.demandeur:
         from ..models import EmployeeStatus, User
         u = session.get(User, account.user_id) if account.user_id is not None else None
-        dem_actif = bool(u and u.statut == EmployeeStatus.actif)
-    if (not row or row.utilise_le or row.expire_le < now or not account or not account.actif or not dem_actif
+        portail_actif = bool(u and u.statut == EmployeeStatus.actif)
+    if (not row or row.utilise_le or row.expire_le < now or not account or not account.actif or not portail_actif
             or not sso_policy.local_login_allowed(session, account)):
         reset_limiter.fail(ip, "lien")
         audit("anonyme", "reset_lien_refuse", ip=ip, status=400)

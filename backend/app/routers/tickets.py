@@ -31,7 +31,7 @@ from sqlmodel import Session, select
 from .. import attachments as att_svc, campagnes, correctifs, filestore, propositions_ia, tickets as svc
 from ..asset_catalog import fold
 from ..audit import audit
-from ..auth import audit_actor, demandeur_dep, require_roles, require_roles_or_404
+from ..auth import audit_actor, demandeur_dep, require_roles, require_roles_or_404, revalidation
 from ..db import get_session
 from ..detentions import actifs_detenus_salarie
 from ..lectures_regles import TICKET_SENSIBLE
@@ -797,6 +797,14 @@ def update_ticket(
     )
 
 
+def _auteur_apres_attente(session: Session, ctx, verifier_auteur):
+    """Le compte qui signe est verrouille puis l'authentification et les droits sont rejoues : une desactivation, un changement
+    de role ou un depart passe pendant l'attente est refuse comme a l'entree, avant toute ecriture."""
+    svc.retenir_comptes(session, ctx[0].id)
+    session.expire_all()
+    return demandeur_dep(verifier_auteur(), session)
+
+
 @router.post("/tickets/{ticket_id}/statut", dependencies=[Depends(require_roles("informatique", "demandeur"))])
 def update_ticket_status(
     ticket_id: int,
@@ -805,8 +813,9 @@ def update_ticket_status(
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
     scope: Scope = Depends(scope_dep),
+    verifier_auteur=Depends(revalidation(require_roles("informatique", "demandeur"))),
 ):
-    account, dem_user = ctx
+    account, dem_user = _auteur_apres_attente(session, ctx, verifier_auteur)
     ticket = svc.changer_statut(
         session, account, ticket_id, data.statut,
         demandeur_user_id=dem_user.id if dem_user else None,
@@ -833,8 +842,9 @@ def add_ticket_comment(
     background: BackgroundTasks,
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
+    verifier_auteur=Depends(revalidation(require_roles("informatique", "demandeur"))),
 ):
-    account, dem_user = ctx
+    account, dem_user = _auteur_apres_attente(session, ctx, verifier_auteur)
     ticket, comment = svc.ajouter_commentaire(
         session, account, ticket_id, contenu=data.contenu, interne=data.interne,
         demandeur_user_id=dem_user.id if dem_user else None,
@@ -878,8 +888,9 @@ def upload_ticket_attachment(
     file: UploadFile = File(...),
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
+    verifier_auteur=Depends(revalidation(require_roles("informatique", "demandeur"))),
 ):
-    account, dem_user = ctx
+    account, dem_user = _auteur_apres_attente(session, ctx, verifier_auteur)   # avant tout depot
     stmt = select(Ticket).where(Ticket.id == ticket_id)
     if dem_user is not None:
         stmt = stmt.where(Ticket.user_id == dem_user.id)
@@ -890,6 +901,8 @@ def upload_ticket_attachment(
         raise HTTPException(409, "Impossible d'ajouter une pièce jointe sur un ticket fermé ou annulé")
     max_read = (att_svc.taille_max_mio(session) * 1024 * 1024) + 1
     data = file.file.read(max_read)
+    ticket.maj_le = ticket.maj_publique_le = utcnow()   # valide avec la piece : le ticket est encore tenu
+    session.add(ticket)
     att = att_svc.ajouter_piece_jointe(
         session,
         account,
@@ -899,11 +912,6 @@ def upload_ticket_attachment(
         data=data,
         target_audit=ticket.reference,
     )
-    now = utcnow()
-    ticket.maj_le = now
-    ticket.maj_publique_le = now
-    session.add(ticket)
-    session.commit()
     return {
         "id": att.id,
         "display_name": att.display_name,
@@ -1037,11 +1045,12 @@ def post_ticket_securite_niveau(
     background: BackgroundTasks,
     session: Session = Depends(get_session),
     admin: Account = Depends(require_roles("informatique")),
+    verifier_auteur=Depends(revalidation(require_roles("informatique"))),
 ):
     avant = session.get(Ticket, ticket_id)
     niveau_avant = avant.niveau_securite if avant else None
     ticket, sec = svc.changer_niveau_securite(
-        session, admin, ticket_id, data.niveau_securite, sous_categorie=data.sous_categorie,
+        session, admin, ticket_id, data.niveau_securite, sous_categorie=data.sous_categorie, verifier_auteur=verifier_auteur,
     )
     evt = svc.evenement_montee_securite(niveau_avant, ticket.niveau_securite)
     if evt:

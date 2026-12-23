@@ -15,13 +15,15 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 from typing import Annotated, Optional
 
 from pydantic import NaiveDatetime, PlainSerializer, field_validator
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event, func, literal_column, select, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Date, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event, func, literal_column, select, text, update
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.orm import Session as SASession, object_session
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlmodel import JSON, Column, Field, SQLModel
 
 from . import jetons_duree
@@ -134,6 +136,26 @@ class UserBase(SQLModel):
         return normaliser_acronyme(v)
 
 
+JOURS_PREMIERE_LIAISON = 90
+LIAISONS_ANNULEES = "premieres_liaisons_annulees"   # session.info : fiches dont la trace reste a ecrire
+
+
+def _premiere_liaison_depuis(arrivee: date | None) -> date:
+    """90 jours, comptes depuis l'arrivee si elle est a venir."""
+    from .docname import jour_local
+    delai = timedelta(days=JOURS_PREMIERE_LIAISON)
+    return min(max(jour_local(), arrivee or date.min), date.max - delai) + delai
+
+
+def _premiere_liaison_initiale(contexte) -> date | None:
+    """Valeur posee a l'insertion, quel que soit le chemin (ecran, import, connecteur, /v1). Aucune pour une fiche creee en
+    depart ou sortie."""
+    valeurs = contexte.get_current_parameters()
+    if valeurs["statut"] in (EmployeeStatus.en_depart, EmployeeStatus.sorti):
+        return None
+    return _premiere_liaison_depuis(valeurs.get("date_arrivee"))
+
+
 class User(UserBase, table=True):
     __tablename__ = "users"
     __table_args__ = (Index("uq_users_matricule_lower", func.lower(literal_column("matricule")), unique=True,
@@ -143,8 +165,67 @@ class User(UserBase, table=True):
     # Poste occupe (lot 0b-2) : code de la liste fermee `postes`, facultatif. La cle etrangere suit un changement de code.
     code_poste: Optional[str] = Field(default=None, sa_column=Column(
         String(30), ForeignKey("postes.code", onupdate="CASCADE", ondelete="RESTRICT"), index=True, nullable=True))
+    # Regle de premiere connexion (premiere_liaison.py). exclude : jamais dans une reponse, quel que soit le role.
+    premiere_liaison_jusqu_au: Optional[date] = Field(
+        default=None, exclude=True, sa_column=Column(Date, default=_premiere_liaison_initiale, nullable=True))
+    # Vrai : la date vient d'une autorisation de l'informatique, donnee pour l'e-mail et le matricule verifies.
+    premiere_liaison_autorisee: bool = Field(
+        default=False, exclude=True, sa_column=Column(Boolean, nullable=False, server_default=text("false")))
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
     maj_le: NaiveDatetime = Field(default_factory=utcnow)
+
+
+def _meme_identifiant(avant: str | None, apres: str | None) -> bool:
+    return (avant or "").strip().lower() == (apres or "").strip().lower()
+
+
+@event.listens_for(User, "before_update")
+def _premiere_liaison_suit_la_fiche(_mapper, connexion, cible: User) -> None:
+    """Quel que soit le chemin d'ecriture, tant que la date limite n'est ni absente ni depassee (jamais rouverte ici) :
+    - autorisation de l'informatique : valable pour l'e-mail et le matricule verifies, annulee si l'un d'eux change ;
+    - delai normal d'une fiche encore prevue : la date suit l'arrivee ; passee, du jour ou retiree, elle ne l'allonge jamais."""
+    from .docname import jour_local
+    etat = sa_inspect(cible).attrs
+    if (not any(getattr(etat, champ).history.has_changes() for champ in ("email", "matricule", "date_arrivee"))
+            or etat.premiere_liaison_jusqu_au.history.has_changes()):
+        return
+    # Valeurs enregistrees, relues sous le verrou de la fiche : l'objet peut dater d'avant une autorisation ou une connexion.
+    table, aujourd_hui = User.__table__, jour_local()
+    avant = connexion.execute(select(table.c.statut, table.c.date_arrivee, table.c.email, table.c.matricule,
+                                     table.c.premiere_liaison_jusqu_au, table.c.premiere_liaison_autorisee).where(
+        table.c.id == cible.id).with_for_update(key_share=True)).one()
+    limite = avant.premiere_liaison_jusqu_au
+    if limite is None or limite < aujourd_hui:
+        return
+    if avant.premiere_liaison_autorisee:
+        if _meme_identifiant(avant.email, cible.email) and _meme_identifiant(avant.matricule, cible.matricule):
+            return
+        nouvelle = None
+        object_session(cible).info.setdefault(LIAISONS_ANNULEES, set()).add(cible.id)   # tracee a la validation
+    elif avant.statut == EmployeeStatus.prevu and avant.date_arrivee != cible.date_arrivee:
+        suivie = _premiere_liaison_depuis(cible.date_arrivee)
+        a_venir = cible.date_arrivee is not None and cible.date_arrivee > aujourd_hui
+        nouvelle = suivie if a_venir else min(limite, suivie)
+    else:
+        return
+    # Ecriture directe : sur un objet lu plus tot, une valeur identique a l'ancienne ne serait pas envoyee.
+    valeurs = {"premiere_liaison_jusqu_au": nouvelle, "premiere_liaison_autorisee": False}
+    connexion.execute(update(table).where(table.c.id == cible.id).values(**valeurs))
+    for champ, valeur in valeurs.items():
+        set_committed_value(cible, champ, valeur)
+
+
+@event.listens_for(SASession, "before_commit")
+def _tracer_les_liaisons_annulees(session: SASession) -> None:
+    """Dans la meme transaction, en dernier (rang 8). Une ecriture abandonnee entre-temps (point de sauvegarde, simulation) a garde
+    son autorisation : pas de trace."""
+    if session.in_nested_transaction():
+        return
+    session.flush()
+    for user_id in sorted(session.info.pop(LIAISONS_ANNULEES, ())):
+        if session.scalar(select(User.id).where(User.id == user_id, User.premiere_liaison_jusqu_au.is_(None))):
+            from .audit_chaine import ecrire_entree
+            ecrire_entree(session, "systeme", "premiere_liaison_annulee", target=f"users/{user_id}", detail="e-mail ou matricule modifie")
 
 
 # --- Actifs (materiel) ---

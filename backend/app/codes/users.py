@@ -23,4 +23,5 @@ CODES: dict[str, str] = {
     "Un salarié sorti ne peut pas être réactivé": "salarie_sorti_non_reactivable",
     "Le départ se déclare depuis la page Sorties (restitution du matériel)": "depart_depuis_page_sorties",
     "Utilisateur introuvable": "utilisateur_introuvable",
+    "Le service de ce salarié vient de changer : rechargez la fiche": "fiche_service_modifie",
 }

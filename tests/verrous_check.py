@@ -207,14 +207,19 @@ from app.models import Account, PasswordResetToken  # noqa: E402
 PW_INIT = "ZzVl-Init-Passw0rd-2026"
 PW_A = "ZzVl-ResetA-Passw0rd-2026"
 PW_B = "ZzVl-ResetB-Passw0rd-2026"
-s_acc, acc_r = j("POST", "/auth/accounts", {"username": "zzvl_reset", "password": PW_INIT, "role": "rh", "portee_globale": True})
-if s_acc == 409:
-    accs = j("GET", "/auth/accounts")[1]
-    acc_id = next(a["id"] for a in accs if a["username"] == "zzvl_reset")
-    j("PUT", f"/auth/accounts/{acc_id}", {"actif": True, "role": "rh", "password": PW_INIT})
-else:
-    acc_id = acc_r["id"]
-s_old, b_old = call("POST", "/auth/login", {"username": "zzvl_reset", "password": PW_INIT})
+# Seul un compte du portail salarie se reinitialise par lien.
+from app.auth import hash_password  # noqa: E402
+
+RESET_ID = "zzvl.reset@exemple.test"
+s_u, u_r = j("POST", "/users", {"nom": "Reset", "prenom": "ZZVL", "matricule": "ZZVLRST", "email": RESET_ID, "statut": "actif"})
+j("POST", f"/users/{u_r.get('id', 0)}/compte-demandeur", {"mode": "mot_de_passe"})
+with Session(engine) as ses:
+    acc_db = ses.exec(select(Account).where(Account.username == RESET_ID)).one()
+    acc_db.hashed_password, acc_db.must_change_password, acc_db.actif = hash_password(PW_INIT), False, True
+    ses.add(acc_db)
+    ses.commit()
+    acc_id = acc_db.id
+s_old, b_old = call("POST", "/auth/login", {"username": RESET_ID, "password": PW_INIT})
 old_tok = json.loads(b_old)["access_token"] if s_old == 200 else None
 show("connexion initiale avant reinitialisation", bool(old_tok) and call("GET", "/auth/me", token=old_tok)[0] == 200)
 
@@ -251,11 +256,11 @@ show("un seul des deux appels simultanes /auth/reset reussit (200 et 400)",
 gagnant_pw = PW_A if res_rst.get("a") == 200 else PW_B
 perdant_pw = PW_B if gagnant_pw == PW_A else PW_A
 show("le mot de passe de l'appel gagnant permet de se connecter",
-     call("POST", "/auth/login", {"username": "zzvl_reset", "password": gagnant_pw})[0] == 200)
+     call("POST", "/auth/login", {"username": RESET_ID, "password": gagnant_pw})[0] == 200)
 show("le mot de passe de l'appel perdant est refuse",
-     call("POST", "/auth/login", {"username": "zzvl_reset", "password": perdant_pw})[0] == 401)
+     call("POST", "/auth/login", {"username": RESET_ID, "password": perdant_pw})[0] == 401)
 show("l'ancien mot de passe ne fonctionne plus",
-     call("POST", "/auth/login", {"username": "zzvl_reset", "password": PW_INIT})[0] == 401)
+     call("POST", "/auth/login", {"username": RESET_ID, "password": PW_INIT})[0] == 401)
 show("les sessions de l'ancien mot de passe sont revoquees (401)",
      call("GET", "/auth/me", token=old_tok)[0] == 401)
 with Session(engine) as ses:

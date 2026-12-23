@@ -837,6 +837,8 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
     if kind == "user":
         integration.verrouiller_identifiants(session, items)   # tout le lot d'abord, dans l'ordre : ni doublon ni interblocage
         integration.verrouiller_fiches(session, auth.systeme, items)
+    else:
+        integration.verrouiller_materiels_du_lot(session, auth.systeme, auth.scope, items)
     results = []
     for item in items:
         try:
@@ -2391,14 +2393,12 @@ def upload_ticket_attachment_v1(
         raise HTTPException(409, "Impossible d'ajouter une pièce jointe à un ticket fermé ou annulé")
     max_bytes = att_svc.taille_max_mio(session) * 1024 * 1024
     raw = file.file.read(max_bytes + 1)
+    locked.maj_le = locked.maj_publique_le = utcnow()   # valide avec la piece : le ticket est encore tenu
+    session.add(locked)
     att = att_svc.ajouter_piece_jointe(
         session, None, entity_type="ticket", entity_id=locked.id,
         filename=file.filename, data=raw, target_audit=locked.reference, actor_name=auth.actor,
     )
-    locked.maj_le = att.cree_le
-    locked.maj_publique_le = att.cree_le
-    session.add(locked)
-    session.commit()
     return {"id": att.id, "nom": att.display_name, "mime_type": att.mime_type, "taille": att.size_bytes, "cree_le": att.cree_le}
 
 
