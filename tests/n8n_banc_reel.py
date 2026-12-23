@@ -23,10 +23,11 @@ Hors integration continue (il faut Docker et l'image n8n) : a rejouer a la main 
 Ce qui est execute pour de vrai : les noeuds Code, Set, IF, Switch, Wait, Loop Over Items et HTTP Request du flux, avec les reprises
 classees par le flux (429, 503, erreur reseau, delai depasse), l'attente du Retry-After, la boucle de reprise et le bilan de fin de lot. Ce qui est remplace : le declencheur IMAP (un noeud Code
 "Mails de test" rend des mails fictifs de meme forme que le format resolved) et l'adresse de Kikan (un faux serveur sur ce poste).
-Le faux Kikan ecoute sur un port libre choisi au hasard, toutes interfaces (le conteneur n8n le joint par l'adresse de la machine hote)
-et refuse toute requete sans le jeton fictif. Aucun secret : le jeton envoye est une valeur fictive. Donnees fictives (@exemple.test, DEMO-*). Code de sortie 1 si un controle echoue.
+Le faux Kikan ecoute sur un port libre choisi au hasard, sur la seule adresse par laquelle le conteneur n8n joint la machine hote
+(jamais toutes les interfaces) : boucle locale avec Docker Desktop, passerelle du pont Docker sous Linux. Il refuse toute requete sans le jeton fictif. Aucun secret : le jeton envoye est une valeur fictive. Donnees fictives (@exemple.test, DEMO-*). Code de sortie 1 si un controle echoue.
 """
 import hashlib
+import ipaddress
 import json
 import os
 import socket
@@ -122,9 +123,28 @@ def id_mail(sujet):
     return "mail-" + hashlib.sha256(f"<{sujet}@exemple.test>".encode()).hexdigest()[:40]
 
 
+def passerelle_docker():
+    return subprocess.run(["docker", "network", "inspect", "bridge", "-f", "{{(index .IPAM.Config 0).Gateway}}"],
+                          capture_output=True, text=True, check=True, timeout=60).stdout
+
+
+def adresse_ecoute(plateforme=sys.platform, lire_passerelle=passerelle_docker):
+    """Adresse ou le faux Kikan ecoute : celle que le conteneur n8n atteint par host.docker.internal, jamais 0.0.0.0."""
+    if not plateforme.startswith("linux"):
+        return "127.0.0.1"  # Docker Desktop relaie host.docker.internal vers la boucle locale de l'hote
+    texte = lire_passerelle().strip()
+    try:
+        adresse = ipaddress.IPv4Address(texte)
+    except ValueError:
+        raise RuntimeError(f"passerelle du pont Docker illisible : {texte!r}") from None
+    if adresse.is_unspecified:
+        raise RuntimeError("passerelle du pont Docker non bornee : ecoute refusee")
+    return texte
+
+
 def port_ferme():
     with socket.socket() as sock:
-        sock.bind(("0.0.0.0", 0))
+        sock.bind((adresse_ecoute(), 0))
         return sock.getsockname()[1]
 
 
@@ -179,7 +199,7 @@ def appels(sujet, methode="PUT"):
 def main():
     global PORT
     debut_banc = time.time()
-    serveur = ThreadingHTTPServer(("0.0.0.0", 0), FauxKikan)
+    serveur = ThreadingHTTPServer((adresse_ecoute(), 0), FauxKikan)
     PORT = serveur.server_address[1]
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
     try:
