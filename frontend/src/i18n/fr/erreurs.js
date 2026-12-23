@@ -77,6 +77,7 @@ export default {
   "erreurs.validation.valeur_non_autorisee": "n'est pas une valeur autorisée.",
 
   // Codes d'erreur serveur (socle commun L14)
+  "erreurs.code.modification_concurrente": "Une autre modification était en cours, réessayez",
   "erreurs.code.introuvable": "Ressource introuvable",
   "erreurs.code.authentification_requise": "Authentification requise",
   "erreurs.code.droits_insuffisants": "Droits insuffisants",

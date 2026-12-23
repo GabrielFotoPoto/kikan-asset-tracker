@@ -28,7 +28,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.utils import is_body_allowed_for_status_code
-from sqlalchemy.exc import IntegrityError, TimeoutError as PoolTimeoutError
+from sqlalchemy.exc import DBAPIError, IntegrityError, TimeoutError as PoolTimeoutError
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -37,7 +37,7 @@ from .audit import audit
 from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
-from . import auth as auth_mod, horloge, journal_securise, nul_v1, proxies_confiance, reminders, siem, signing, trace_export, webhooks
+from . import auth as auth_mod, conflit_concurrence, horloge, journal_securise, nul_v1, proxies_confiance, reminders, siem, signing, trace_export, webhooks
 from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .limite_corps import LimiteCorpsMiddleware
@@ -254,6 +254,17 @@ async def integrity_error_handler(request: Request, exc: IntegrityError):
     if getattr(exc.orig, "pgcode", None) == "23505":
         return _reponse_erreur(request, 409, "Cette valeur est déjà utilisée (un autre enregistrement vient de la prendre)")
     raise exc
+
+
+@app.exception_handler(DBAPIError)
+async def conflit_concurrence_handler(request: Request, exc: DBAPIError):
+    """Interblocage ou echec de serialisation : 409 avec un code stable, sur /v1 aussi (seule exception a « pas de code sur
+    /v1 »). Toute autre erreur de base reste une erreur."""
+    if not conflit_concurrence.est_conflit(exc):
+        raise exc
+    log.warning("Ecritures simultanees (SQLSTATE %s) : 409 renvoye (%s %s)", exc.orig.pgcode, request.method,
+                getattr(request.scope.get("route"), "path", "route inconnue"))
+    return JSONResponse(status_code=409, content={"detail": conflit_concurrence.MESSAGE, "code": conflit_concurrence.CODE})
 
 
 @app.exception_handler(ValueError)
