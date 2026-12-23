@@ -300,6 +300,11 @@ Page **Tickets** (section *Support*, réservée au rôle `informatique` ; aucun 
 - **Cycle de vie** : une seule action principale selon l'état (*Prendre en charge*, *Marquer résolu*, *Reprendre en cours*, *Fermer définitivement*), à côté des actions secondaires *Mettre en attente* (le temps d'attente est déduit du MTTR net), *Réouvrir* ou **Annuler le ticket…**, qui demande confirmation (un ticket annulé ne se modifie plus). *Marquer résolu* déclenche la clôture automatique après 7 jours par défaut (réglable, sauf tickets de sécurité).
 - **Échanges et pièces jointes** : choisissez **Réponse publique** (visible par le salarié) ou **Note interne IT** (strictement invisible du salarié) au-dessus du champ, puis **Ctrl Entrée** ou le bouton. Une note interne se reconnaît à son fond **et** à la mention « Note interne IT - invisible du salarié ». Jusqu'à 5 pièces jointes par ticket (PNG, JPEG, WEBP réencodés sans métadonnées EXIF, PDF, TXT, LOG) ; **Supprimer…** passe par la fenêtre de confirmation commune.
 - **Événement et incident de sécurité** : un ticket signalé peut être qualifié en **Incident** ou classé **Sans suite**. Le dossier d'investigation (IT uniquement) suit la sous-catégorie, le confinement, la cause racine, les actions correctives et, en cas de **violation potentielle de données personnelles**, le délai indicatif de **72 h DPO / CNIL (RGPD art. 33)**. Le détail complet est dans [TICKETS.md](TICKETS.md).
+- **Correctif de sécurité** : **Importer un avis CERT-FR** demande une référence ou un lien, montre l'aperçu de l'avis, puis **Créer le ticket**. L'avis reste sur le ticket ; **Actualiser** montre ce qui a changé et ne l'applique qu'après accord. Dans la **Fiche du correctif**, *Exploitation* active fait proposer l'importance « Critique », sans changer votre choix. L'import est désactivé par défaut (*Paramétrage > Support*) : sans lui, le ticket garde la référence et le lien.
+
+  ![Aperçu d'un avis avant la création du ticket](captures/tickets-correctif-apercu.png)
+
+  ![Ticket de correctif avec l'avis importé et la fiche](captures/tickets-correctif-avis.png)
 
 ### 5.9 Portail salarié : Mes tickets et Mon matériel (demandeur)
 
@@ -390,7 +395,7 @@ La page **Machines virtuelles** (menu Parc) liste les machines par source, avec 
 
 ![Page Machines virtuelles](captures/machines-virtuelles.png)
 
-**Importer** (onglet *Importer*) : déposez l'export VMware `.xlsx` (onglet `vInfo`), relisez l'aperçu puis **Valider l'import**. Rien n'est écrit avant.
+**Importer** (onglet *Importer*) : déposez l'export VMware `.xlsx` (onglet `vInfo`) ou un CSV au modèle Kikan, relisez l'aperçu puis **Valider l'import**. Rien n'est écrit avant.
 
 - La **source** (un vCenter) est reconnue d'un import à l'autre ; au premier, donnez-lui un nom.
 - Laissez coché **« Ce fichier contient toute la source »** seulement si c'est vrai : les machines absentes sont alors marquées disparues (jamais supprimées).
@@ -398,6 +403,10 @@ La page **Machines virtuelles** (menu Parc) liste les machines par source, avec 
 - Si beaucoup de machines disparaissent, cochez la confirmation après avoir vérifié que l'export est complet (un compte en lecture limitée sur le vCenter ne voit qu'une partie des machines).
 
 - Seule la colonne `VM` est indispensable : sans elle, le refus la nomme. Les autres colonnes manquantes sont listées dans l'aperçu et les champs correspondants ne changent pas ; les colonnes en plus ou dans un autre ordre ne gênent pas.
+
+**Fichier CSV** : le lien *Télécharger le modèle CSV* donne les colonnes `nom` (seule obligatoire), `identifiant`, `type` (`vm` ou `conteneur`), `etat` (`marche`, `arret`, `suspendue`), `systeme`, `vcpu`, `ram_go`, `hote`, `grappe`, `gabarit` (`oui` pour un modèle, ignoré). Séparateur `;` ou `,`. Gardez la même source d'un import à l'autre : un CSV ne la reconnaît pas tout seul.
+
+**Hyper-V** : sur un serveur Hyper-V, avec un compte autorisé à lire les machines, lancez `scripts/export_hyperv.ps1 -Sortie machines.csv`, puis importez `machines.csv`. Le script ne fait que lire (aucune machine n'est démarrée, arrêtée ni modifiée), ne demande aucun mot de passe et n'écrit que ce fichier. En grappe, il interroge tous les nœuds ; si l'un ne répond pas, il n'écrit rien.
 
 Pour essayer sans donnée réelle : `python backend/tests/export_vmware_fictif.py essai.xlsx 200` fabrique un export entièrement fictif.
 

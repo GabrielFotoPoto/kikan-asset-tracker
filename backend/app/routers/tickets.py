@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import and_, exists, false, func, or_
 from sqlmodel import Session, select
 
@@ -39,6 +39,7 @@ from ..models import Account, Asset, Attachment, Entite, Role, Ticket, TicketCom
 from ..noms_fichiers import content_disposition
 from ..plafond_recherche import plafond_recherche
 from ..scope import GLOBAL, Scope, scope_dep, visible_user
+from .correctifs import ActualisationIn, cle_compte
 
 router = APIRouter(tags=["tickets"])
 
@@ -103,6 +104,8 @@ class TicketsParametresUpdate(BaseModel):
     correctif_delai_court_jours: int | None = Field(default=None, ge=svc.CORRECTIF_DELAI_COURT_MIN, le=svc.CORRECTIF_DELAI_COURT_MAX)
     correctif_delai_long_jours: int | None = Field(default=None, ge=svc.CORRECTIF_DELAI_COURT_MIN, le=svc.CORRECTIF_DELAI_LONG_MAX)
     correctif_alerte_avant_jours: int | None = Field(default=None, ge=0, le=svc.CORRECTIF_DELAI_COURT_MAX - 1)
+    correctif_import_certfr: StrictBool | None = None
+    correctif_certfr_hote: str | None = Field(default=None, max_length=253)
 
     @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
     @classmethod
@@ -124,6 +127,8 @@ class CorrectifFicheUpdate(BaseModel):
     analyse: str | None = Field(default=None, max_length=correctifs.TEXTES_MAX["analyse"], description="Analyse d'applicabilite ou motif")
     contournement: str | None = Field(default=None, max_length=correctifs.TEXTES_MAX["contournement"])
     correctif_disponible: bool | None = Field(default=None, description="Correctif publie par l'editeur ; null = non renseigne")
+    exploitation: Literal["aucune", "preuve_concept", "active"] | None = Field(
+        default=None, description="Exploitation de la faille ; active propose l'importance critique, sans la choisir")
 
 
 class SecuriteNiveauUpdate(BaseModel):
@@ -1070,6 +1075,18 @@ def put_ticket_correctif(
     return correctifs.modifier_fiche(session, admin, ticket_id, data.model_dump(exclude_unset=True))
 
 
+@router.post("/tickets/{ticket_id}/correctif/actualisation")
+def actualiser_ticket_correctif(
+    ticket_id: int,
+    data: ActualisationIn,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+):
+    _exiger_ticket(ticket_id, session)
+    return correctifs.actualiser(session, ticket_id, appliquer=data.appliquer, empreinte=data.empreinte,
+                                 acteur=audit_actor(admin), cle=cle_compte(admin))
+
+
 @router.get("/parametres/tickets", dependencies=[Depends(require_roles("informatique"))])
 def get_tickets_parametres(session: Session = Depends(get_session)):
     return svc.charger_parametres(session)
@@ -1093,4 +1110,6 @@ def put_tickets_parametres(
         correctif_delai_court_jours=data.correctif_delai_court_jours,
         correctif_delai_long_jours=data.correctif_delai_long_jours,
         correctif_alerte_avant_jours=data.correctif_alerte_avant_jours,
+        correctif_import_certfr=data.correctif_import_certfr,
+        correctif_certfr_hote=data.correctif_certfr_hote,
     )

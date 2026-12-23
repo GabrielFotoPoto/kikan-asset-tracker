@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl, postForm } from "../api.js";
+import AvisImporte from "../components/AvisImporte.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import FicheCorrectif from "../components/FicheCorrectif.jsx";
 import { CartePiecesJointes, EnteteTicket, ListeMessages } from "../components/FicheTicket.jsx";
@@ -235,6 +236,7 @@ export default function TicketDetail() {
           <BadgeStatut domaine="ticket" code={ticket.statut} />
           <BadgeStatut domaine="ticket_criticite" code={ticket.criticite}>{t("tickets.detail.badge_criticite", { valeur: libelleCriticiteTicket(ticket.criticite) })}</BadgeStatut>
           {txtCorrectif && <BadgeStatut ton={tonEcheanceCorrectif(ticket.correctif)}>{txtCorrectif}</BadgeStatut>}
+          {fiche?.exploitation && fiche.exploitation !== "aucune" && <BadgeStatut ton="attention">{t(`tickets.certfr.badge.${fiche.exploitation}`)}</BadgeStatut>}
           <BadgeSuspicion ticket={ticket} />
           {ticket.niveau_securite !== "aucun" && (
             <BadgeStatut domaine="ticket_securite" code={ticket.niveau_securite}>{t("tickets.detail.badge_securite", { valeur: libelleSecuriteTicket(ticket.niveau_securite) })}</BadgeStatut>
@@ -300,6 +302,11 @@ export default function TicketDetail() {
               </form>
             )}
           </section>
+
+          {fiche?.reference_certfr && (
+            <AvisImporte key={`avis-${id}`} ticketId={id} fiche={fiche} clos={clos}
+                         onApplique={async (texte) => { setMsg(texte); await load(); }} />
+          )}
 
           {fiche && (
             <FicheCorrectif key={id} fiche={fiche} clos={clos}

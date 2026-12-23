@@ -339,5 +339,5 @@ def test_verrou_de_l_import_declare_dans_l_ordre_des_verrous():
 
 
 @pytest.mark.parametrize("motif", ["classeur a macros", "classeur protege par mot de passe"])
-def test_refus_de_classeur_sans_proposer_le_csv(motif):
-    assert "CSV" not in vm_import._refus_classeur(motif.replace("protege", "prot\u00e9g\u00e9")).detail
+def test_refus_de_classeur_propose_le_csv(motif):
+    assert "CSV" in vm_import._refus_classeur(motif.replace("protege", "prot\u00e9g\u00e9")).detail
