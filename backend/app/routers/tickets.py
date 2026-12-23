@@ -31,7 +31,7 @@ from sqlmodel import Session, select
 from .. import attachments as att_svc, campagnes, correctifs, filestore, propositions_ia, tickets as svc
 from ..asset_catalog import fold
 from ..audit import audit
-from ..auth import audit_actor, demandeur_dep, require_roles, require_roles_or_404
+from ..auth import audit_actor, demandeur_dep, require_roles, require_roles_or_404, revalidation
 from ..db import get_session
 from ..detentions import actifs_detenus_salarie
 from ..lectures_regles import TICKET_SENSIBLE
@@ -882,12 +882,14 @@ def upload_ticket_attachment(
     file: UploadFile = File(...),
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
+    verifier_auteur=Depends(revalidation(require_roles("informatique", "demandeur"))),
 ):
-    account, dem_user = ctx
+    svc.retenir_comptes(session, ctx[0].id)
+    session.expire_all()   # compte ou fiche changes pendant l'attente : memes refus qu'a l'entree, avant tout depot
+    account, dem_user = demandeur_dep(verifier_auteur(), session)
     stmt = select(Ticket).where(Ticket.id == ticket_id)
     if dem_user is not None:
         stmt = stmt.where(Ticket.user_id == dem_user.id)
-    svc.retenir_comptes(session, account.id)
     ticket = session.exec(stmt.with_for_update()).first()
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
@@ -1039,11 +1041,12 @@ def post_ticket_securite_niveau(
     background: BackgroundTasks,
     session: Session = Depends(get_session),
     admin: Account = Depends(require_roles("informatique")),
+    verifier_auteur=Depends(revalidation(require_roles("informatique"))),
 ):
     avant = session.get(Ticket, ticket_id)
     niveau_avant = avant.niveau_securite if avant else None
     ticket, sec = svc.changer_niveau_securite(
-        session, admin, ticket_id, data.niveau_securite, sous_categorie=data.sous_categorie,
+        session, admin, ticket_id, data.niveau_securite, sous_categorie=data.sous_categorie, verifier_auteur=verifier_auteur,
     )
     evt = svc.evenement_montee_securite(niveau_avant, ticket.niveau_securite)
     if evt:

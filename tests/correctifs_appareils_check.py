@@ -21,6 +21,7 @@ nettoyees en fin d'execution. ASCII strict.
 """
 import json
 import os
+import pathlib
 import sys
 import threading
 import time
@@ -33,7 +34,7 @@ sys.path.insert(0, "/app")
 from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, func, select  # noqa: E402
 
-from app import import_undo, tickets as svc  # noqa: E402
+from app import filestore, import_undo, tickets as svc  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, Assignment, AssignmentAsset, Attachment,  # noqa: E402
@@ -770,6 +771,62 @@ def ticket_face_aux_clics(adm, entite_id):
             lambda: call("PUT", f"/auth/accounts/{compte_id}", {"actif": False}, cookie=adm)[0])
         show(f"{libelle} puis desactivation du compte qui agit : les deux aboutissent",
              bloques[0] and sorties == [attendu, 200], (bloques, sorties))
+
+    # Simulation /v1 du niveau : la demande cite le compte, pris avant le ticket.
+    uid = salarie(61)
+    tid = ticket("niveau simulation", user_id=uid, signaler_securite=True)
+    simuler = (lambda r: lambda: call("POST", f"/v1/tickets/{r}/securite/niveau?dry_run=true", {"niveau_securite": "incident"},
+                                      **assistant_sec)[0])(reference(tid))
+    bloques, sorties = lancer_en_retenant("SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid},
+                                          simuler, clic("DELETE", f"/v1/salaries/{uid}"))
+    # La suppression passe des que la simulation a tout rendu : celle-ci peut ne plus trouver le ticket, anonymise (404).
+    show("simulation /v1 du niveau puis clic de suppression du salarie : pas d'interblocage, la suppression aboutit",
+         bloques == [True, True] and sorties[0] in (200, 404) and sorties[1] == 200, (bloques, sorties))
+
+    # Droits relus apres l'attente du compte : un compte desactive ou retrograde entre-temps est refuse comme a l'entree.
+    tenir = "WITH v AS (SELECT id FROM accounts WHERE id = :i FOR UPDATE) "
+    desactiver = tenir + "UPDATE accounts SET actif = false WHERE id IN (SELECT id FROM v)"
+    retrograder = tenir + "UPDATE accounts SET role = 'rh' WHERE id IN (SELECT id FROM v)"
+    partir = tenir + "UPDATE users SET statut = 'en_depart' WHERE id IN (SELECT user_id FROM accounts WHERE id IN (SELECT id FROM v))"
+
+    def fichiers():
+        return sum(1 for f in (pathlib.Path(filestore.LOCAL_ROOT) / "pieces-jointes").rglob("*") if f.is_file())
+
+    def refus_apres_attente(libelle, compte_id, changement, tid, appel, attendu):
+        with Session(engine) as session:
+            avant = session.get(Ticket, tid).niveau_securite
+        deposes = fichiers()
+        bloques, sorties = lancer_en_retenant(changement, {"i": compte_id}, appel)
+        with Session(engine) as session:
+            niveau_apres = session.get(Ticket, tid).niveau_securite
+            pieces = session.exec(select(func.count()).select_from(Attachment).where(
+                Attachment.entity_type == "ticket", Attachment.entity_id == tid)).one()
+        obtenu = (bloques, sorties, niveau_apres == avant, pieces, fichiers() - deposes)
+        show(f"{libelle} pendant l'attente : refus, rien d'ecrit", obtenu == ([True], [attendu], True, 0, 0), obtenu)
+
+    n = 62
+    for qui, changement, attendu in (("desactive", desactiver, 401), ("retrograde", retrograder, 403)):
+        for libelle, ecrire in (("niveau de securite", niveau), ("piece jointe", joindre)):
+            n += 1
+            nom = f"zzca_dr{n}"
+            with Session(engine) as session:
+                compte = Account(username=nom, hashed_password=hash_password(PW), role="informatique", actif=True,
+                                 portee_globale=True)
+                session.add(compte)
+                session.commit()
+                compte_id = compte.id
+            tid = ticket(f"droits {n}", signaler_securite=True)
+            refus_apres_attente(f"{libelle}, compte {qui}", compte_id, changement, tid,
+                                (lambda t, c, f: lambda: f(t, c))(tid, login(nom, PW), ecrire), attendu)
+    for qui, changement, attendu in (("compte desactive", desactiver, 401), ("salarie en depart", partir, 403)):
+        n += 1
+        uid = salarie(n)
+        tid = ticket(f"droits {n}", user_id=uid)
+        cookie = portail(n, uid)
+        with Session(engine) as session:
+            compte_id = session.exec(select(Account.id).where(Account.user_id == uid)).one()
+        refus_apres_attente(f"piece jointe du portail, {qui}", compte_id, changement, tid,
+                            (lambda t, c: lambda: joindre(t, c))(tid, cookie), attendu)
 
     # Decision sur une proposition de l'IA locale : elle signe la proposition du compte qui decide.
     jeton_ia = jeton(adm, "ZZCA_TKP", ["tickets_creation", "tickets_proposition"])[1]

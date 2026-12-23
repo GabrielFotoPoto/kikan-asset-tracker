@@ -56,9 +56,10 @@ qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ec
 (revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). La fiche correctif (ticket_correctif)
 et le niveau de securite d'un ticket (ticket_securite_niveau) prennent le compte de la personne en FOR KEY SHARE avant la
 confirmation et le ticket : elle en signe le commentaire ou la qualification. A l'ecran, le niveau de securite et la piece jointe
-d'un ticket le prennent de meme avant le ticket. Les autres
-genres ne touchent a aucun compte : leur ligne Confirmation est la premiere verrouillee. Reste a aligner : l'attribution et le
-retrait d'un acces par /v1 prennent le salarie (rang 3) apres elle.
+d'un ticket le prennent de meme avant le ticket, puis rejouent authentification et droits. Les autres genres ne prennent pas le
+compte avant la confirmation. Reste a aligner, car le compte y est cite apres une autre ligne : la decision sur une demande de
+poste au clic (contre la desactivation du compte), le resultat et le deploiement d'appareils d'un correctif (apres le ticket) ;
+l'attribution et le retrait d'un acces par /v1 prennent le salarie (rang 3) apres la confirmation.
 
 L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les actifs en FOR KEY SHARE, par identifiant, avant la
 ligne du ticket. La creation d'un ticket avec un materiel et le choix d'un materiel sur un ticket (tickets.retenir_materiel,

@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 
@@ -1131,6 +1132,7 @@ def changer_niveau_securite(
     actor_name: str | None = None,
     commit: bool = True,
     ecrire_audit: bool = True,
+    verifier_auteur: Callable[[], object] | None = None,
 ) -> tuple[Ticket, TicketSecurityDetail]:
     if nouveau_niveau not in NIVEAUX_SECURITE:
         raise HTTPException(422, "Niveau de sécurité invalide")
@@ -1138,6 +1140,9 @@ def changer_niveau_securite(
         raise HTTPException(422, "Sous-catégorie sécurité invalide")
 
     retenir_comptes(session, actor_account.id if actor_account is not None else None)
+    if verifier_auteur is not None:   # le compte a pu etre desactive ou retrograde pendant l'attente
+        session.expire_all()
+        verifier_auteur()
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
