@@ -19,6 +19,7 @@
 d'un compte existant toujours detaille. Les routes et le journal reel sont couverts par tests/echecs_connexion_check.py."""
 import os
 import secrets
+import sys
 from collections import Counter
 
 os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
@@ -27,8 +28,8 @@ import pytest  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
 
-from app import echecs_connexion as ec, siem  # noqa: E402
-from app.models import AuditAncre, AuditLog  # noqa: E402
+from app import echecs_connexion as ec, ldap_auth, siem  # noqa: E402
+from app.models import Account, AuditAncre, AuditLog, EmployeeStatus, Role, User  # noqa: E402
 
 
 @pytest.fixture
@@ -152,6 +153,74 @@ def test_arret_propre_ecrit_le_total(banc):
     echouer(plafond, 61)
     plafond.arreter()
     assert [e[1:3] for e in lire(moteur)] == [(ec.ACTION_TOTAL, "nombre=1 fenetre_s=1")]
+
+
+def test_fil_mort_relance_au_prochain_echec_mais_pas_apres_l_arret(banc, monkeypatch):
+    plafond, moteur, _ = banc
+    monkeypatch.setattr(ec, "_RYTHME_SEC", 0)
+    ecrire = plafond.ecrire_en_attente
+    monkeypatch.setattr(plafond, "ecrire_en_attente", lambda **k: sys.exit())   # SystemExit termine le fil sans bruit
+    plafond.demarrer()
+    mort = plafond._fil
+    mort.join(5)
+    monkeypatch.setattr(plafond, "ecrire_en_attente", ecrire)
+    echouer(plafond, 61)
+    assert not mort.is_alive() and plafond._fil is not mort
+    plafond.arreter()
+    assert [e[1:3] for e in lire(moteur)] == [(ec.ACTION_TOTAL, "nombre=1 fenetre_s=1")]
+    arrete = plafond._fil
+    echouer(plafond, 1)
+    assert plafond._fil is arrete
+
+
+@pytest.mark.parametrize("attribut, saisi, attendu", [
+    ("sAMAccountName", "zz-test-01", 1),
+    ("sAMAccountName", "actif@exemple.test", None),       # l'annuaire ne chercherait que le sAMAccountName
+    ("sAMAccountName", "zz-test-02", 2),                  # compte desactive
+    ("sAMAccountName", "zz-test-03", None),               # compte d'administration : jamais un compte d'annuaire
+    ("mail", "actif@exemple.test", 1),
+    ("userPrincipalName", "actif@exemple.test", 1),
+    ("mail", "double@exemple.test", None),                # deux comptes possibles
+    ("mail", "absent@exemple.test", None),
+])
+def test_compte_vise_par_un_identifiant_d_annuaire(monkeypatch, attribut, saisi, attendu):
+    moteur = create_engine("sqlite://", poolclass=StaticPool)
+    SQLModel.metadata.create_all(moteur, tables=[Account.__table__, User.__table__])
+    monkeypatch.setattr(ldap_auth, "read_settings", lambda _s: {"attribut": attribut})
+    with Session(moteur) as session:
+        for i, email, actif, role in ((1, "Actif@Exemple.test", True, Role.demandeur), (2, None, False, Role.demandeur),
+                                      (3, None, True, Role.rh), (4, "double@exemple.test", True, Role.demandeur),
+                                      (5, "double@exemple.test", True, Role.demandeur)):
+            session.add(User(id=i, matricule=f"ZZ-TEST-0{i}", nom="ZZ", prenom="Test", email=email))
+            session.add(Account(id=i, username=f"zz-autre-nom-{i}", role=role, actif=actif, user_id=i))
+        session.commit()
+        assert ldap_auth.compte_vise(session, saisi) == attendu
+
+
+ACTIF, PARTI = EmployeeStatus.actif, EmployeeStatus.sorti
+
+
+@pytest.mark.parametrize("fiches, saisi, attendu", [
+    # Fiches (statut, e-mail, a un compte), numerotees a partir de 1 comme leur compte.
+    ([(PARTI, "zz@exemple.test", True), (ACTIF, "zz@exemple.test", False)], "zz@exemple.test", None),   # une fiche sortie, une presente sans compte
+    ([(PARTI, "zz@exemple.test", True), (ACTIF, "zz@exemple.test", True)], "zz@exemple.test", 2),
+    ([(PARTI, "zz@exemple.test", True)], "zz@exemple.test", None),     # fiche sortie seule
+    ([(ACTIF, "zz@exemple.test", True), (ACTIF, "zz@exemple.test", False)], "zz@exemple.test", None),
+    ([(ACTIF, "zz@exemple.test", True), (EmployeeStatus.prevu, "zz@exemple.test", False)], "zz@exemple.test", None),
+    ([(EmployeeStatus.en_depart, "zz@exemple.test", True)], "zz@exemple.test", 1),
+    ([(ACTIF, "", True)], "", None),
+])
+def test_compte_vise_jamais_celui_d_une_autre_personne(monkeypatch, fiches, saisi, attendu):
+    moteur = create_engine("sqlite://", poolclass=StaticPool)
+    SQLModel.metadata.create_all(moteur, tables=[Account.__table__, User.__table__])
+    monkeypatch.setattr(ldap_auth, "read_settings", lambda _s: {"attribut": "mail"})
+    with Session(moteur) as session:
+        for i, (statut, email, compte) in enumerate(fiches, 1):
+            session.add(User(id=i, matricule=f"ZZ-TEST-0{i}", nom="ZZ", prenom="Test", email=email, statut=statut))
+            if compte:
+                session.add(Account(id=i, username=f"zz-autre-nom-{i}", role=Role.demandeur, user_id=i))
+        session.commit()
+        assert ldap_auth.compte_vise(session, saisi) == attendu
 
 
 def test_total_transmis_au_siem_en_alerte_avec_nombre_et_fenetre(banc):

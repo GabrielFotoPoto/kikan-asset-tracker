@@ -188,9 +188,19 @@ class ResetResult(BaseModel):
     mot_de_passe_provisoire: str
 
 
-def _tracer_echec(account: Account | None, acteur: str, action: str, *, ip: str, status: int, detail: str | None = None) -> None:
+def _compte_au_journal(session: Session, account: Account | None, saisi: str, ldap_actif: bool) -> tuple[int | None, str]:
+    """Id et libelle d'audit du compte vise, pour le journal seulement. La recherche par identifiant d'annuaire est faite meme si
+    `account` est trouve : la duree ne doit pas dire si la saisie est un nom de compte."""
+    id_ldap = ldap_auth.compte_vise(session, saisi) if ldap_actif else None
+    acteur = acteur_saisi(account, saisi)
+    if account is None and id_ldap is not None:
+        return id_ldap, f"dem-{id_ldap}"   # meme libelle qu'audit_actor
+    return (account.id if account else None), acteur
+
+
+def _tracer_echec(compte_id: int | None, acteur: str, action: str, *, ip: str, status: int, detail: str | None = None) -> None:
     """Echec de connexion au journal, sous plafond : au-dela, il est compte dans le total (echecs_connexion.py)."""
-    if plafond_echecs.a_detailler(acteur, action, ip=ip, status=status, detail=detail, compte_id=account.id if account else None):
+    if plafond_echecs.a_detailler(acteur, action, ip=ip, status=status, detail=detail, compte_id=compte_id):
         audit(acteur, action, ip=ip, status=status, detail=detail)
 
 
@@ -202,34 +212,33 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
     account = session.exec(
         select(Account).where(func.lower(Account.username) == username)
     ).first()
+    t0 = time.monotonic()   # le plancher de duree des 401 couvre aussi cette recherche
+    ldap_actif = ldap_auth.is_active(session)
+    vise_id, vise = _compte_au_journal(session, account, username, ldap_actif)
     wait = login_limiter.retry_after(ip, username)
     if wait:
-        _tracer_echec(account, acteur_saisi(account, username), "login_bloque", ip=ip, status=429)
+        _tracer_echec(vise_id, vise, "login_bloque", ip=ip, status=429)
         raise HTTPException(429, "Trop de tentatives, réessayez plus tard",
                             headers={"Retry-After": str(wait)})
 
     # Aiguillage strict selon source_auth : un mot de passe local n'est JAMAIS envoye a l'annuaire AD/LDAP.
-    import time as _time
-    t0 = _time.monotonic()
-    ldap_actif = ldap_auth.is_active(session)
-
     def _uniform_401() -> None:
         if ldap_actif:
-            rem = ldap_auth.login_fail_floor_sec() - (_time.monotonic() - t0)
+            rem = ldap_auth.login_fail_floor_sec() - (time.monotonic() - t0)
             if rem > 0:
-                _time.sleep(rem)
+                time.sleep(rem)
         raise HTTPException(401, "Identifiants invalides")
 
     if (account is not None and account.source_auth == "ldap") or (account is None and ldap_actif):
         if not ldap_actif:
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            _tracer_echec(account, acteur_saisi(account, username), "login_echec", ip=ip, status=401)
+            _tracer_echec(vise_id, vise, "login_echec", ip=ip, status=401)
             _uniform_401()
         if sso_policy.is_active(session) and sso_policy.read(session)["mode_local"] != "autorise" and not (account is not None and account.secours):
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            _tracer_echec(account, acteur_saisi(account, username), "login_local_refuse", ip=ip, status=401, detail="reserve a Microsoft 365 ou aux comptes de secours")
+            _tracer_echec(vise_id, vise, "login_local_refuse", ip=ip, status=401, detail="reserve a Microsoft 365 ou aux comptes de secours")
             _uniform_401()
         cfg_ldap = ldap_auth.read_settings(session)
         ident = ldap_auth.authenticate(
@@ -239,13 +248,15 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
         if ident is None:
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            _tracer_echec(account, acteur_saisi(account, username), "login_echec", ip=ip, status=401)
+            _tracer_echec(vise_id, vise, "login_echec", ip=ip, status=401)
             _uniform_401()
         resolved = ldap_auth.resolve_ldap_account(session, ident)
         if resolved is None:
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            _tracer_echec(account, "anonyme", "ldap_refuse", ip=ip, status=401, detail="demandeur non provisionne")
+            # L'annuaire a prouve l'identite : seul le compte qui lui est lie est nomme, pas celui que la saisie designait.
+            lie = session.exec(select(Account).where(Account.external_uid == ident.external_uid)).first()
+            _tracer_echec(lie.id if lie else None, audit_actor(lie) if lie else "anonyme", "ldap_refuse", ip=ip, status=401, detail="demandeur non provisionne")
             _uniform_401()
         if not sso_policy.local_login_allowed(session, resolved):
             login_limiter.success(ip, username)
@@ -267,7 +278,7 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
         demandeur_ok = bool(u and u.statut == EmployeeStatus.actif)
     if not account or not account.actif or not valid or not demandeur_ok:
         login_limiter.fail(ip, username)
-        _tracer_echec(account, acteur_saisi(account, username), "login_echec", ip=ip, status=401)
+        _tracer_echec(vise_id, vise, "login_echec", ip=ip, status=401)
         _uniform_401()
 
     if not sso_policy.local_login_allowed(session, account):

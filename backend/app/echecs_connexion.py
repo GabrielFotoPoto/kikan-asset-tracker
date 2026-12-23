@@ -22,7 +22,8 @@ toutes adresses confondues) ; les suivants sont comptes, et leur total est toujo
 est detaille meme au-dela.
 
 Aucune difference de duree entre compte existant et inconnu : sous le plafond la requete ecrit elle-meme dans les deux cas ;
-au-dela elle n'ecrit dans aucun, et un fil dedie ecrit a rythme fixe. Un arret brutal perd ce que ce fil n'a pas encore ecrit.
+au-dela elle n'ecrit dans aucun, et un fil dedie ecrit a rythme fixe. Un arret brutal perd ce que ce fil n'a pas encore ecrit :
+le total de la fenetre et les premiers echecs de compte en attente.
 """
 import logging
 import math
@@ -73,6 +74,8 @@ class PlafondEchecs:
         """Vrai : l'appelant ecrit l'entree. Faux : l'echec est deja pris en compte ici, l'appelant n'ecrit rien."""
         maintenant = time.monotonic()
         with self._verrou:
+            if self._fil is not None and not self._fil.is_alive() and not self._arret.is_set():
+                self._lancer()   # fil mort par accident : ce qui attend serait garde sans jamais etre ecrit
             if maintenant - self._debut >= FENETRE_SEC:
                 self._ouvrir_fenetre(maintenant)
             premier = compte_id is not None and compte_id not in self._comptes
@@ -139,6 +142,9 @@ class PlafondEchecs:
 
     def demarrer(self) -> None:
         self._arret.clear()
+        self._lancer()
+
+    def _lancer(self) -> None:
         self._fil = threading.Thread(target=self._boucle, name="echecs-connexion", daemon=True)
         self._fil.start()
 
