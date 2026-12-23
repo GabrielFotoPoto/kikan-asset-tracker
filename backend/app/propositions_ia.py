@@ -149,8 +149,10 @@ def lire(session: Session, ticket_id: int) -> dict | None:
     }
 
 
-def _ouvrir_decision(session: Session, ticket_id: int, version: int, statut: str) -> tuple[Ticket, TicketPropositionIA]:
+def _ouvrir_decision(session: Session, account: Account, ticket_id: int, version: int,
+                     statut: str) -> tuple[Ticket, TicketPropositionIA]:
     """Ticket puis proposition, tous deux dans l'etat attendu par la personne ; sinon 404 ou 409, sans rien ecrire."""
+    svc.retenir_comptes(session, account.id)  # la proposition est signee de ce compte : avant le ticket (app/ordre_verrous.py)
     ticket = _verrouiller_ticket(session, ticket_id)
     ligne = session.get(TicketPropositionIA, ticket.id)
     if ligne is None:
@@ -176,7 +178,7 @@ def _terminer(session: Session, ticket: Ticket, ligne: TicketPropositionIA, acco
 
 def appliquer(session: Session, account: Account, ticket_id: int, version: int, champs: dict[str, str | None]) -> Ticket:
     """Ecrit les champs choisis. `champs` porte, pour chacun, la valeur actuelle vue a l'ecran."""
-    ticket, ligne = _ouvrir_decision(session, ticket_id, version, A_VERIFIER)
+    ticket, ligne = _ouvrir_decision(session, account, ticket_id, version, A_VERIFIER)
     if not champs or any(c not in CHAMPS or getattr(ligne, c) is None for c in champs):
         raise HTTPException(422, CHAMP_NON_PROPOSE)
     if any(getattr(ticket, c) != vu for c, vu in champs.items()):
@@ -209,7 +211,7 @@ def appliquer(session: Session, account: Account, ticket_id: int, version: int, 
 
 
 def ecarter(session: Session, account: Account, ticket_id: int, version: int) -> Ticket:
-    ticket, ligne = _ouvrir_decision(session, ticket_id, version, A_VERIFIER)
+    ticket, ligne = _ouvrir_decision(session, account, ticket_id, version, A_VERIFIER)
     ligne.statut = ECARTEE
     ligne.traitee_par_account_id = account.id
     ligne.traitee_le = utcnow()
@@ -218,7 +220,7 @@ def ecarter(session: Session, account: Account, ticket_id: int, version: int) ->
 
 def retablir_titre(session: Session, account: Account, ticket_id: int, version: int) -> Ticket:
     """Le titre n'a pas d'autre champ de saisie : son application doit etre reversible, tant que rien d'autre ne l'a change."""
-    ticket, ligne = _ouvrir_decision(session, ticket_id, version, APPLIQUEE)
+    ticket, ligne = _ouvrir_decision(session, account, ticket_id, version, APPLIQUEE)
     appliques = ligne.champs_appliques.split(",")
     if "titre" not in appliques or ticket.titre != ligne.titre:
         raise HTTPException(409, CHANGE_ENTRE_TEMPS)

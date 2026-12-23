@@ -1,5 +1,6 @@
 ### Corrigé
 
+- **Décision sur une proposition de l'IA locale** (appliquer, écarter, rétablir le titre) pendant la suppression du salarié : les deux opérations aboutissent, au lieu d'un refus.
 - **Validation d'une fiche correctif** pendant la suppression du salarié ou la désactivation du compte qui valide : plus de refus ni d'erreur `500`. Sur `/v1`, un ticket clos pendant l'attente répond `inchange`.
 - **Ticket au même moment qu'un clic de confirmation** (remise, suppression d'un salarié) : la modification du ticket et le clic aboutissent tous les deux, au lieu d'un refus ou d'une erreur `500`. Un compte assigné supprimé pendant l'écriture est refusé comme un compte inconnu ; sur `/v1`, un matériel supprimé pendant l'attente est refusé comme un matériel inconnu (`422`), et un ticket passé en signalement de sécurité n'est plus modifié.
 - **Ticket au même moment qu'une remise, une suppression de matériel, une clôture ou la suppression du salarié** : plus d'erreur `500` due à un interblocage ; un ticket clos ou anonymisé pendant l'attente n'est plus réécrit ; un salarié supprimé pendant une création répond `404` ; sur `/v1`, un matériel ou un salarié sorti du périmètre du jeton pendant l'attente est refusé.

@@ -38,7 +38,8 @@ from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, Assignment, AssignmentAsset,  # noqa: E402
                         AuditLog,
-                        Confirmation, Entite, ExternalLink, ImportLot, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketSecurityDetail, User)
+                        Confirmation, Entite, ExternalLink, ImportLot, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketNature,  # noqa: E402
+                        TicketPropositionIA, TicketSecurityDetail, User)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -128,7 +129,7 @@ def cleanup():
             s.delete(x)
         ids_tickets = set(s.exec(select(Ticket.id).where(Ticket.titre.like("ZZCA%"))).all()) | set(tickets_crees)
         for tid in ids_tickets:
-            for modele in (TicketComment, TicketCorrectifAppareil, TicketCorrectif, TicketSecurityDetail):
+            for modele in (TicketComment, TicketCorrectifAppareil, TicketCorrectif, TicketSecurityDetail, TicketPropositionIA):
                 for x in s.exec(select(modele).where(modele.ticket_id == tid)).all():
                     s.delete(x)
             s.flush()
@@ -616,6 +617,79 @@ def ticket_face_aux_clics(adm, entite_id):
             lambda: call("PUT", f"/auth/accounts/{compte_id}", {"actif": False}, cookie=adm)[0])
         show(f"clic de fiche correctif ({libelle}) puis desactivation du compte qui clique : les deux aboutissent",
              bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
+
+    # Decision sur une proposition de l'IA locale : elle signe la proposition du compte qui decide.
+    jeton_ia = jeton(adm, "ZZCA_TKP", ["tickets_creation", "tickets_proposition"])[1]
+    with Session(engine) as session:
+        nature = session.exec(select(TicketNature.code).where(
+            TicketNature.actif, TicketNature.suivi_correctif.is_(False), TicketNature.signale_securite.is_(False),
+            TicketNature.code != "autre").order_by(TicketNature.code)).first()
+
+    def propose(n, matricule=None):
+        corps = {"nature_code": "autre", "titre": f"ZZCA avant {n}"}
+        if matricule:
+            corps["demandeur_matricule"] = matricule
+        s, t = call("PUT", f"/v1/tickets/zzca-ia{n}", corps, bearer=jeton_ia)
+        assert s == 200, (s, t)
+        tickets_crees.append(t["id"])
+        s, p = call("PUT", f"/v1/tickets/{t['reference']}/proposition",
+                    {"nature_code": nature, "criticite": "critique", "titre": f"ZZCA apres {n}"}, bearer=jeton_ia)
+        assert s == 200, (s, p)
+        return t["id"], t["reference"]
+
+    def decision(action, tid, cookie):
+        corps = {"version": 1}
+        if action == "appliquer":
+            corps["champs"] = {"nature_code": "autre", "criticite": "moyenne", "titre": etat_ia(tid)[0]}
+        return lambda: call("POST", f"/tickets/{tid}/proposition/{action}", corps, cookie=cookie)[0]
+
+    def etat_ia(tid):
+        with Session(engine) as session:
+            t, p = session.get(Ticket, tid), session.get(TicketPropositionIA, tid)
+            return t.titre, t.nature_code, t.criticite, p.statut, p.titre_precedent, p.champs_appliques
+
+    def preparer(action, n, matricule=None):
+        tid, ref = propose(n, matricule)
+        if action == "retablir-titre":
+            assert decision("appliquer", tid, adm)() == 200
+        return tid, ref
+
+    decisions = ("appliquer", "ecarter", "retablir-titre")
+    for i, action in enumerate(decisions):
+        uid = salarie(10 + i)
+        tid, _ = preparer(action, 10 + i, f"ZZ-TEST-CAC{10 + i}")
+        supprimer = clic("DELETE", f"/v1/salaries/{uid}")
+        bloques, sorties = lancer_en_retenant("SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid},
+                                              decision(action, tid, adm), supprimer)
+        show(f"proposition ({action}) puis clic de suppression du salarie : les deux aboutissent",
+             bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
+
+    for i, action in enumerate(decisions):
+        n, nom = 20 + i, f"zzca_dec{i}"
+        with Session(engine) as session:
+            compte = Account(username=nom, hashed_password=hash_password(PW), role="informatique", actif=True, portee_globale=True)
+            session.add(compte)
+            session.commit()
+            compte_id = compte.id
+        cookie = login(nom, PW)
+        tid, ref = preparer(action, n)
+        depuis = dernier_audit()
+        bloques, sorties = lancer_en_retenant(
+            "SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid}, decision(action, tid, cookie),
+            lambda: call("PUT", f"/auth/accounts/{compte_id}", {"actif": False}, cookie=adm)[0])
+        show(f"proposition ({action}) puis desactivation du compte qui decide : les deux aboutissent",
+             bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
+        attendu, trace = {
+            "appliquer": ((f"ZZCA apres {n}", nature, "critique", "appliquee", f"ZZCA avant {n}", "nature_code,criticite,titre"),
+                          ("ticket_proposition_ia_appliquee", f"nature=autre->{nature}, criticite=moyenne->critique, titre modifi")),
+            "ecarter": ((f"ZZCA avant {n}", "autre", "moyenne", "ecartee", None, ""), ("ticket_proposition_ia_ecartee", "")),
+            "retablir-titre": ((f"ZZCA avant {n}", nature, "critique", "appliquee", None, "nature_code,criticite"),
+                               ("ticket_proposition_ia_titre_retabli", "")),
+        }[action]
+        traces = audits(ref, depuis)
+        show(f"proposition ({action}) : ticket, proposition, titre precedent et journal justes",
+             etat_ia(tid) == attendu and any(a == trace[0] and d.startswith(trace[1]) for a, d in traces),
+             (etat_ia(tid), traces))
 
     # Compte assigne supprime pendant l'attente : meme reponse qu'un compte inconnu.
     for voie in ("creation", "modification"):
