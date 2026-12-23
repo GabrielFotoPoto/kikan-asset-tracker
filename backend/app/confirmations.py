@@ -37,7 +37,7 @@ from sqlalchemy import and_, event, func, inspect, or_
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
-from . import (ordre_verrous, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
+from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
                confirmation_regles as regles, correctifs, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api)
@@ -1149,9 +1149,11 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
         _nettoyer_refs_stockees(session)
         motif = "hors perimetre" if exc.code in (403, 404) else exc.message
         _refuser(session, conf, regles.verdict_execution(conf.resultat or "", "refuse", motif))
-    except Exception:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
+    except Exception as exc:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
         point.rollback()
         _nettoyer_refs_stockees(session)
+        if conflit_concurrence.est_conflit(exc):
+            raise   # la demande n'est pas en cause : 409 reessayable, la confirmation reste en attente
         return {"resultat": resultats.REFUSE, "id": None}
     verdict = regles.verdict_execution(conf.resultat or "", resultat["resultat"], resultat.get("message"),
                                        id_attendu=conf.objet_id, id_reel=resultat.get("id"),

@@ -55,7 +55,7 @@ from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_re
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
 from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_import, vm_service
-from .. import certfr_veille_service
+from .. import certfr_veille_service, conflit_concurrence
 from .certfr_veille import AvisProposesOut
 from .. import correctifs_import
 from .correctifs import ActualisationIn, ApercuCorrectifIn, CorrectifImportIn
@@ -277,6 +277,8 @@ class ResultatElement(BaseModel):
     id: int | None = Field(description="Identifiant Kikan, null en simulation ou si refuse")
     message: str | None = Field(default=None, description="Present seulement si utile (motif de refus ou de conflit)")
     champs_ignores: list[str] | None = Field(default=None, description="Present seulement si des champs ont ete ignores")
+    code: Literal["modification_concurrente"] | None = Field(default=None, description=(
+        "Present seulement si l'element a ete refuse parce qu'une autre ecriture etait en cours (a renvoyer tel quel)"))
     confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
         "Jeton assistant seulement, simulation d'un resultat cree, modifie ou lie : confirmation a faire valider par la personne"))
 
@@ -829,7 +831,7 @@ def _refuser_assistant_hors_simulation(auth: ApiAuth, dry_run: bool) -> None:
         raise HTTPException(403, CONFIRMATION_REQUISE)
 
 
-def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run: bool) -> dict:
+def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run: bool, *, unitaire: bool = False) -> dict:
     _refuser_assistant_hors_simulation(auth, dry_run)
     fn = integration.upsert_asset if kind == "asset" else integration.upsert_user
     if kind == "user":
@@ -840,9 +842,11 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
         try:
             with session.begin_nested():
                 results.append(fn(session, auth.systeme, auth.scope, item, strict=auth.token.mode_strict or auth.assistant))
-        except Exception:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
+        except Exception as exc:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
+            if unitaire and conflit_concurrence.est_conflit(exc):
+                raise   # une seule ecriture : toute la requete repond 409
             results.append({"id_externe": item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
-                            "message": "Données non traitables"})
+                            **conflit_concurrence.refus_element(exc)})
     ids_simules = [r.get("id") for r in results]
     if dry_run:
         session.rollback()
@@ -873,7 +877,7 @@ def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dr
         if refus:
             return {"id_externe": None if "id_externe" in refus else item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
                     "message": refus}
-    lot = _run(session, auth, genre[:-1], [item], dry_run)
+    lot = _run(session, auth, genre[:-1], [item], dry_run, unitaire=True)
     resultat = lot["resultats"][0]
     if not auth.assistant or resultat["resultat"] not in regles.RESULTATS_ECRITS:
         return resultat
