@@ -95,7 +95,7 @@ def _register(kind: str, model, usage_label: str) -> None:
     @router.put(f"/{kind}/{{item_id}}", name=f"modifier_{kind}")
     def update_item(item_id: int, data: ItemIn, session: Session = Depends(get_session),
                     account: Account = Depends(get_current_account)):
-        obj = session.get(model, item_id)
+        obj = session.get(model, item_id, with_for_update=True)
         if not obj:
             raise HTTPException(404, "Élément introuvable")
         nom = _clean_name(data.nom)
@@ -103,6 +103,8 @@ def _register(kind: str, model, usage_label: str) -> None:
         if other:
             raise HTTPException(409, f"Déjà présent : {other.nom}")
         old = obj.nom
+        if kind == "services" and nom != old and (n := ordre_verrous.verrouiller_service(session, old)):
+            raise HTTPException(409, f"Le nombre de salariés concernés a changé ({n}) : confirmez de nouveau")
         fields = changed_fields(obj, {"nom": nom, "actif": data.actif})
         obj.nom, obj.actif = nom, data.actif
         session.add(obj)
@@ -115,7 +117,6 @@ def _register(kind: str, model, usage_label: str) -> None:
             elif kind == "categories-besoin":
                 res = session.exec(update(Besoin).where(func.lower(Besoin.type) == old.lower()).values(type=nom))
             else:
-                ordre_verrous.verrouiller_salaries(session, func.lower(User.service) == old.lower())
                 res = session.exec(update(User).where(func.lower(User.service) == old.lower()).values(service=nom))
             renamed = res.rowcount or 0
         session.commit()

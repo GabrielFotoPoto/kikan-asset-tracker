@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from . import journal_securise
+from . import journal_securise, ordre_verrous
 from .accents import translitterer
 from .csv_io import EncodageIllisible, decoder_csv
 from .models import Poste, User, utcnow
@@ -222,6 +222,16 @@ def preparer_changement_code(session: Session, poste: Poste, nouveau) -> Changem
     alias = alias_apres_changement(poste.alias, poste.code, nouveau)
     verifier_unicite(session, poste_id=poste.id, code=nouveau, libelle=poste.libelle, alias=alias, actif=poste.actif)
     return ChangementCode(ancien=poste.code, nouveau=nouveau, salaries=nombre_salaries(session, poste.code))
+
+
+def verrouiller_pour_changer_code(session: Session, poste: Poste) -> list[int]:
+    """Les salaries du poste (rang 3), puis le poste (rang 7) : une fiche ecrite prend son poste apres elle-meme (cle etrangere).
+    Le poste tenu, personne ne peut plus le rejoindre. Rend les salaries, par identifiant."""
+    tenus = ordre_verrous.verrouiller_salaries(session, User.code_poste == poste.code)
+    session.refresh(poste, with_for_update=True)
+    if n := ordre_verrous.salaries_si_ajout(session, User.code_poste == poste.code, tenus):
+        raise PosteConflit(f"Le nombre de salariés concernés a changé ({n}) : confirmez de nouveau")
+    return sorted(tenus)
 
 
 def changer_code(session: Session, poste: Poste, nouveau, salaries_annonces: int | None) -> ChangementCode:

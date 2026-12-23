@@ -26,12 +26,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, select
 
-from .. import ordre_verrous, postes, postes_demandes
+from .. import postes, postes_demandes
 from ..audit import audit
 from ..auth import get_current_account, require_roles
 from ..csv_io import mention_encodage
 from ..db import get_session
-from ..models import Account, Poste, PosteDemande, User, utcnow
+from ..models import Account, Poste, PosteDemande, utcnow
 
 router = APIRouter(
     prefix="/parametres/postes", tags=["parametres"],
@@ -418,9 +418,7 @@ def changer_code(poste_id: int, data: CodeIn, session: Session = Depends(get_ses
             return {"apercu": True, "ancien": ch.ancien, "nouveau": ch.nouveau, "salaries": ch.salaries}
         if data.salaries is None:
             raise postes.PosteInvalide("Confirmation requise : indiquez le nombre de salariés annonce par l'aperçu")
-        # Le poste puis ses salaries, par identifiant, comme par /v1 : la cascade les prendrait dans l'ordre physique.
-        session.refresh(poste, with_for_update=True)
-        ordre_verrous.verrouiller_salaries(session, User.code_poste == poste.code)
+        postes.verrouiller_pour_changer_code(session, poste)
         ch = postes.changer_code(session, poste, data.code, data.salaries)
     except ValueError as exc:
         raise _erreur(exc) from exc

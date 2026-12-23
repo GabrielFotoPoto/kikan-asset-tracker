@@ -73,13 +73,19 @@ L'annulation d'un import prend ses acces par identifiant, juste avant l'ecriture
 salaries et leurs tickets. L'import d'acces verrouille d'abord les salaries du fichier par identifiant (rang 3, FOR NO KEY
 UPDATE : une suppression ou une modification d'acces attend, une creation de ticket non) ; au clic /v1, la ligne Confirmation etant deja tenue, il n'attend jamais (NOWAIT, refus 409).
 Une ecriture sur plusieurs salaries (renommage d'un service, code d'un poste, lot /v1, import GLPI) les prend d'abord par identifiant
-(verrouiller_salaries) : sinon elle croise un import d'acces.
+(verrouiller_salaries) : sinon elle croise un import d'acces. Autour d'elles :
+- le poste se prend APRES les fiches (rang 7), comme toute ligne citee par une cle etrangere (application, entite) : une fiche creee ou
+  dont le poste change retient son poste (FOR KEY SHARE) apres elle-meme, et de nouveau a son second UPDATE dans la transaction. Le
+  changement de code prend donc les fiches, puis le poste (FOR UPDATE), puis verifie que personne ne l'a rejoint (postes.py) ;
+- le nom d'un service est unique : l'ecrire attend celui qui l'ecrit deja. Il s'ecrit APRES les fiches (lot, import GLPI, correction,
+  modification d'une fiche, renommage). Le renommage prend d'abord la ligne Service, que personne d'autre ne prend avec des fiches ;
+- une fiche arrivee pendant l'attente n'est ni oubliee ni prise hors de l'ordre : renommage et changement de code repondent 409.
 La purge de plusieurs salaries (suppression en lot, purge RGPD, annulation d'un import) prend tous leurs tickets en une fois, par
 identifiant (verrouiller_tickets_salaries), comme les traitements de tickets ; salarie par salarie, les deux ordres se croisent.
 
 Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
 tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py,
-tests/revue_cloture_concurrence_check.py, tests/acces_traces_check.py et tests/audit_chaine_check.py (concurrence reelle).
+tests/revue_cloture_concurrence_check.py, tests/acces_traces_check.py, tests/verrous_croises_check.py (ecritures en masse deux a deux) et tests/audit_chaine_check.py (concurrence reelle).
 Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session
 `pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge ou reprise a la fois) ; le verrou
 de chaine `4_100_841` reste pris par lot court, dans l'ordre de l'ecrivain. La veille CERT-FR prend de meme
@@ -94,16 +100,31 @@ Documentation : SECURITY.md, section « Ordre des verrous ».
 """
 from collections.abc import Iterable
 
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from .models import Account, Ticket, User
 
 
-def verrouiller_salaries(session: Session, filtre) -> None:
+def verrouiller_salaries(session: Session, filtre) -> set[int]:
     """Rang 3, avant d'ecrire sur plusieurs salaries dans une transaction : toutes leurs lignes en une requete, par identifiant.
     Une mise a jour en masse les prend dans l'ordre physique, un lot dans celui du fichier : les deux croisent un import d'acces.
-    FOR NO KEY UPDATE, le verrou que prend leur mise a jour : une creation de ticket n'attend pas."""
-    session.exec(select(User.id).where(filtre).order_by(User.id).with_for_update(key_share=True)).all()
+    FOR NO KEY UPDATE, le verrou que prend leur mise a jour : une creation de ticket n'attend pas. Rend les salaries tenus."""
+    return set(session.exec(select(User.id).where(filtre).order_by(User.id).with_for_update(key_share=True)).all())
+
+
+def salaries_si_ajout(session: Session, filtre, tenus: set[int]) -> int:
+    """Nombre de salaries vises si l'un d'eux a rejoint le filtre pendant l'attente de verrouiller_salaries, sinon 0 : le prendre
+    maintenant romprait l'ordre, l'oublier laisserait l'ancienne valeur sur sa fiche. L'appelant refuse (409), on recommence."""
+    actuels = set(session.exec(select(User.id).where(filtre)).all())
+    return 0 if actuels <= tenus else len(actuels)
+
+
+def verrouiller_service(session: Session, nom: str) -> int:
+    """Les salaries d'un service avant son renommage, et avant d'ecrire le nouveau nom (un lot qui cree ce nom tient deja ses
+    salaries). Meme resultat que salaries_si_ajout."""
+    filtre = func.lower(User.service) == nom.lower()
+    return salaries_si_ajout(session, filtre, verrouiller_salaries(session, filtre))
 
 
 def verrouiller_tickets_salaries(session: Session, salaries_ids: Iterable[int]) -> None:
