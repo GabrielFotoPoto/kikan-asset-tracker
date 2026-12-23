@@ -727,10 +727,10 @@ stateDiagram-v2
 |---|---|
 | `GET /correctifs/avis?statut=a_valider\|ecarte&limit=&offset=` | État de la veille (dernière lecture, motif d'échec, numéros peut-être non lus) et avis, alertes d'abord |
 | `POST /correctifs/avis/ecarter`, `POST /correctifs/avis/retablir` | `{"references": [1 à 100]}`, tout ou rien : `404` si une référence est inconnue, `409` si une est déjà traitée ; audit avec l'auteur et la référence |
-| `POST /correctifs/avis/{reference}/ticket` | Même service que la création à partir d'une référence (section 18) : `201` `{ticket_id, reference, echeance, avis_importe}` ; `404` avis inconnu ; `409` déjà traité ou aucune nature active avec suivi. Avis injoignable : ticket créé avec le lien. Un ticket porte déjà la référence : `200` avec ce ticket, aucun second ticket, l'avis passe à `ticket_cree` |
+| `POST /correctifs/avis/{reference}/ticket` | Même service que la création à partir d'une référence (section 18) : `201` `{ticket_id, reference, echeance, avis_importe}` ; `404` avis inconnu ; `409` déjà traité ou aucune nature active avec suivi. Avis injoignable : ticket créé avec le lien. Un ticket non annulé porte déjà la référence (ouvert, fermé ou sorti du suivi) : `200` avec ce ticket, son `statut` et `suivi_actif`, aucun second ticket, l'avis passe à `ticket_cree`. Un ticket annulé ne compte pas : nouveau ticket |
 | `GET /v1/correctifs/avis` | Même liste, droit `correctifs_lecture`, lecture seule, sans aucun compte |
 
-Un ticket créé à la main pour la référence d'un avis **à valider** le passe à `ticket_cree` dans la même transaction. Un avis **écarté** reste écarté ; rétabli, il ne peut que rejoindre le ticket existant. Journal d'audit : `ticket_creation` (avec `avis=<référence>`), `certfr_avis_ticket_existant`, `certfr_avis_ecarte`, `certfr_avis_retabli`.
+Un ticket créé à la main pour la référence d'un avis **à valider** le passe à `ticket_cree` dans la même transaction. Un avis **écarté** reste écarté ; rétabli, il rejoint le ticket existant non annulé. Journal d'audit : `ticket_creation` (avec `avis=<référence>`), `certfr_avis_ticket_existant`, `certfr_avis_ecarte`, `certfr_avis_retabli`.
 
 `GET /accueil/compteurs` et `GET /accueil` ajoutent, pour l'informatique seule et seulement quand il y a quelque chose à signaler, `avis_a_valider` et `veille_jours_sans_lecture` (48 heures sans lecture réussie, veille active).
 

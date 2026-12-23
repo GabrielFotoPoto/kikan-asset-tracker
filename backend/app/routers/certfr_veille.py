@@ -82,6 +82,8 @@ class TicketAvisOut(BaseModel):
     reference: str
     echeance: date
     avis_importe: bool
+    statut: str
+    suivi_actif: bool
 
 
 @router.get("", response_model=AvisProposesOut)
@@ -127,7 +129,7 @@ def retablir_avis(
 
 
 @router.post("/{reference}/ticket", status_code=201, response_model=TicketAvisOut,
-             responses={200: {"model": TicketAvisOut, "description": "Un ticket portait deja la reference : rien de cree"}})
+             responses={200: {"model": TicketAvisOut, "description": "Un ticket non annule portait deja la reference : rien de cree"}})
 def creer_ticket_avis(
     response: Response,
     reference: str = Path(pattern=MOTIF_REFERENCE),
@@ -145,4 +147,4 @@ def creer_ticket_avis(
     else:
         correctifs_import.tracer_creation(acteur, ticket, preparation)
     return {"ticket_id": ticket.id, "reference": ticket.reference, "echeance": correctif.echeance_le,
-            "avis_importe": correctif.avis_copie is not None}
+            "avis_importe": correctif.avis_copie is not None, "statut": ticket.statut, "suivi_actif": correctif.actif}

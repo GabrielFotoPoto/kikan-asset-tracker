@@ -246,7 +246,8 @@ try:
          str(creations))
     show("avis injoignable : ticket cree avec le lien, avis_importe faux",
          creations[0][0] == 201 and cree["avis_importe"] is False and set(cree) == {"ticket_id", "reference", "echeance",
-                                                                                    "avis_importe"}, str(cree))
+                                                                                    "avis_importe", "statut",
+                                                                                    "suivi_actif"}, str(cree))
     with Session(engine) as s:
         fiches = s.exec(select(TicketCorrectif).where(TicketCorrectif.reference_certfr == cible)).all()
         tickets_crees.extend(f.ticket_id for f in fiches)
@@ -258,6 +259,23 @@ try:
          f"{len(fiches)} {lien}")
     show("audit de la creation : auteur et reference, sans titre",
          trace is not None and trace.actor == ADMIN and cible in trace.detail and "ZZVEI1" not in trace.detail)
+
+    # Ticket annule : il ne compte plus, et deux clics simultanes n'en creent toujours qu'un.
+    with Session(engine) as s:
+        s.get(Ticket, cree["ticket_id"]).statut = "annule"
+        avis = s.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference == cible)).one()
+        avis.statut, avis.ticket_id, avis.traite_le, avis.traite_par_account_id = "a_valider", None, None, None
+        s.commit()
+    creations = []
+    fils = [threading.Thread(target=lambda: creations.append(
+        call("POST", f"/correctifs/avis/{cible}/ticket", cookie=it)[:2])) for _ in range(2)]
+    [f.start() for f in fils]
+    [f.join() for f in fils]
+    with Session(engine) as s:
+        ids = [f.ticket_id for f in s.exec(select(TicketCorrectif).where(TicketCorrectif.reference_certfr == cible))]
+    tickets_crees.extend(i for i in ids if i not in tickets_crees)
+    show("ticket annule : un seul nouveau ticket pour deux clics simultanes",
+         sorted(c[0] for c in creations) == [201, 409] and len(ids) == 2, f"{creations} {ids}")
 
     st, cfg, _ = call("PUT", "/parametres/tickets", {"correctif_import_certfr": False}, cookie=it)
     with Session(engine) as s:
@@ -284,9 +302,36 @@ try:
     show("lecture due : les deux flux proposes", lu is True and nouveaux == 2, f"lu={lu} n={nouveaux}")
     show("seconde lecture avant 6 h : rien", service.lire_si_due() is False)
 
+    # Arret demande entre le recontrole et l'ecriture : il attend la fin de la lecture (lignes de reglage verrouillees).
     with Session(engine) as s:
-        appsettings.put(s, service.CLE_VEILLE, "0")
+        etat = service._lire_etat(s)
+        etat.pop("derniere_tentative")
+        service._ecrire_etat(s, etat)
         s.commit()
+    arrets, en_attente = [], []
+    origine = service._references_connues
+
+    def arreter_pendant_l_ecriture(session, references):
+        fil = threading.Thread(target=lambda: arrets.append(
+            call("PUT", "/parametres/tickets", {"correctif_veille_certfr": False}, cookie=it)[0]))
+        fil.start()
+        fil.join(3)
+        en_attente.append((fil, fil.is_alive()))
+        return origine(session, references)
+
+    service._references_connues = arreter_pendant_l_ecriture
+    try:
+        lu = service.lire_si_due()
+    finally:
+        service._references_connues = origine
+    [fil.join() for fil, _ in en_attente]
+    with Session(engine) as s:
+        veille = appsettings.get(s, service.CLE_VEILLE)
+    show("arret pendant l'ecriture : il attend la lecture puis s'applique, sans interblocage",
+         lu is True and [bloque for _, bloque in en_attente] == [True] and arrets == [200] and veille == "0",
+         f"lu={lu} {[b for _, b in en_attente]} {arrets} {veille}")
+
+    with Session(engine) as s:
         service.purger(s, utcnow() + timedelta(days=91))
     restants = statuts()
     show("purge : les avis traites depuis 90 jours partent, les non traites restent",

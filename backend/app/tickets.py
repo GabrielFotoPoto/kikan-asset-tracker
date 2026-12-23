@@ -423,6 +423,7 @@ def sauver_parametres(
             CORRECTIF_IMPORT_KEY,
             CORRECTIF_HOTE_KEY,
             CORRECTIF_VEILLE_KEY,
+            certfr_veille_service.CLE_ETAT,
         ])
         session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_PARAMETRES_TICKETS})
         session.exec(

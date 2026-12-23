@@ -279,7 +279,8 @@ def test_creation_depuis_l_avis(base, sources, avis_distant):
     code, corps = _creer(engine, compte)
     ticket = _tickets(engine)[0]
     assert code == 201 and corps == {"ticket_id": ticket.id, "reference": ticket.reference,
-                                     "echeance": date(2027, 1, 5), "avis_importe": True}
+                                     "echeance": date(2027, 1, 5), "avis_importe": True,
+                                     "statut": "nouveau", "suivi_actif": True}
     assert ticket.nature_code == "correctif_securite" and _avis(engine).statut == "ticket_cree"
     assert _references(engine) == []
 
@@ -381,3 +382,83 @@ def test_9_24_ticket_cree_audit_avec_auteur_et_reference_sans_titre(base, source
     creation = next(t for t in traces if t[1] == "ticket_creation")
     assert creation[0] == "tech.test" and creation[2] == corps["reference"] and f"avis={REF}" in creation[3]
     assert "DEMO-TITRE" not in repr(traces)
+
+
+# --- Ticket deja existant pour la reference : annule, ferme ou sorti du suivi (relecture T2) ---
+
+def _ticket_puis_etat(engine, compte, *, statut=None, suivi_actif=None):
+    """Avis ecarte, saisi a la main, mis dans l'etat voulu, puis retabli : la proposition est de nouveau a valider."""
+    with Session(engine) as s:
+        service.ecarter(s, [REF], compte.id, maintenant=LE_22)
+        s.commit()
+    ticket = _creer_a_la_main(engine, compte)
+    with Session(engine) as s:
+        if statut:
+            s.get(Ticket, ticket.id).statut = statut
+        if suivi_actif is not None:
+            s.get(TicketCorrectif, ticket.id).actif = suivi_actif
+        s.commit()
+        service.retablir(s, [REF])
+        s.commit()
+    return ticket
+
+
+def test_seul_ticket_annule_un_nouveau_ticket_est_cree(base, sources, avis_distant):
+    engine, compte, _ = base
+    _proposer(engine, sources)
+    annule = _ticket_puis_etat(engine, compte, statut="annule")
+    code, corps = _creer(engine, compte)
+    assert code == 201 and corps["ticket_id"] != annule.id and len(_tickets(engine)) == 2
+    assert corps["statut"] == "nouveau" and corps["suivi_actif"] is True
+    assert (_avis(engine).statut, _avis(engine).ticket_id) == ("ticket_cree", corps["ticket_id"])
+
+
+@pytest.mark.parametrize("etat, attendu", [
+    ({"statut": "ferme"}, ("ferme", True)),
+    ({"suivi_actif": False}, ("nouveau", False)),
+])
+def test_ticket_ferme_ou_sorti_du_suivi_rendu_avec_son_statut(base, sources, avis_distant, etat, attendu):
+    engine, compte, _ = base
+    _proposer(engine, sources)
+    existant = _ticket_puis_etat(engine, compte, **etat)
+    code, corps = _creer(engine, compte)
+    assert code == 200 and corps["ticket_id"] == existant.id and len(_tickets(engine)) == 1
+    assert (corps["statut"], corps["suivi_actif"]) == attendu
+
+
+def test_ticket_annule_entre_le_controle_et_le_verrou_un_nouveau_ticket(base, sources, avis_distant, monkeypatch):
+    engine, compte, _ = base
+    _proposer(engine, sources)
+    annule = _ticket_puis_etat(engine, compte)
+    portant = service._ticket_portant
+
+    def voir_puis_annuler(session, reference):
+        trouve = portant(session, reference)
+        monkeypatch.setattr(service, "_ticket_portant", portant)
+        with Session(engine) as s:
+            s.get(Ticket, annule.id).statut = "annule"
+            s.commit()
+        return trouve
+
+    monkeypatch.setattr(service, "_ticket_portant", voir_puis_annuler)
+    code, corps = _creer(engine, compte)
+    assert code == 201 and corps["ticket_id"] != annule.id and len(_tickets(engine)) == 2
+
+
+def test_reactivation_pendant_l_appel_la_lecture_perimee_est_abandonnee(base, sources, monkeypatch):
+    engine, _, _ = base
+    _activer(engine)
+    activations = []
+
+    def couper_puis_reactiver():
+        _regler(engine, correctif_veille_certfr=False)
+        monkeypatch.setattr(service, "utcnow", lambda: LE_22 + timedelta(minutes=1))  # la fixture fige l'horloge
+        _regler(engine, correctif_veille_certfr=True)
+        activations.append(_etat(engine)["activee_le"])
+
+    sources.avis = _rss(_item(REF))
+    sources.pendant_appel = couper_puis_reactiver
+    assert _lire() is False
+    assert _etat(engine) == {"activee_le": activations[-1]}
+    with Session(engine) as s:
+        assert s.exec(select(CertfrAvisPropose)).all() == []

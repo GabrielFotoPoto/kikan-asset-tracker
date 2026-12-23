@@ -444,6 +444,7 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         tickets_svc.CORRECTIF_IMPORT_KEY,
         tickets_svc.CORRECTIF_HOTE_KEY,
         tickets_svc.CORRECTIF_VEILLE_KEY,
+        certfr_veille_service.CLE_ETAT,
     ])
     session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": _VERROU_PARAMETRES_TICKETS})
     session.exec(select(Setting).where(Setting.key.in_(cles)).order_by(Setting.key)
