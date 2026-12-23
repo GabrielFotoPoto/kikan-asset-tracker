@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { Feedback } from "../components/Notifications.jsx";
 import { Loading } from "../components/State.jsx";
@@ -26,14 +26,15 @@ import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import Champ from "../components/charte/Champ.jsx";
+import Pagination from "../components/Pagination.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
 import { t } from "../i18n.js";
-import { horizonsRenouvellement, identifiantMateriel, situationEcheance } from "../parc.js";
-
-const dansTroisMois = () => { const d = new Date(); d.setMonth(d.getMonth() + 3); return d.toISOString().slice(0, 10); };
+import { dansTroisMois, horizonsRenouvellement, identifiantMateriel, situationEcheance } from "../parc.js";
+import { paginer } from "../tableau.js";
+import { useTableau } from "../useTableau.js";
 
 // Renouvellements (informatique) : l'informatique decide quand renouveler ; l'echeance n'est qu'un repere. Elle peut renouveler
 // avant ou apres, ou reporter (ou avancer) l'echeance, avec un motif facultatif, dans une feuille.
@@ -47,6 +48,9 @@ export default function Renouvellements() {
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
   const titreListe = useRef(null);
+  const [params, setParams] = useSearchParams();
+  const { taille, page, changerTaille, changerPage } = useTableau(params, setParams, []);
+  const pag = paginer(data?.items || [], page, taille);
 
   const charger = () => {
     const q = new URLSearchParams({ horizon_mois: String(horizon) });
@@ -118,9 +122,9 @@ export default function Renouvellements() {
       <section className="card k-filtres" aria-label={t("materiel.renouvellements.filtres_aria")}>
         <div className="k-champ">
           <span className="k-libelle">{t("materiel.renouvellements.horizon")}</span>
-          <Segmente libelle={t("materiel.renouvellements.horizon")} options={horizonsRenouvellement()} valeur={horizon} onChange={setHorizon} />
+          <Segmente libelle={t("materiel.renouvellements.horizon")} options={horizonsRenouvellement()} valeur={horizon} onChange={(v) => { setHorizon(v); changerPage(1); }} />
         </div>
-        <Champ libelle={t("materiel.renouvellements.entite")} element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
+        <Champ libelle={t("materiel.renouvellements.entite")} element="select" value={entiteId} onChange={(e) => { setEntiteId(e.target.value); changerPage(1); }}>
           <option value="">{t("materiel.liste.toutes")}</option>
           {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
         </Champ>
@@ -137,8 +141,12 @@ export default function Renouvellements() {
       <section className="card" aria-labelledby="titre-liste-renouvellements">
         <h2 id="titre-liste-renouvellements" ref={titreListe} tabIndex={-1}>{t("materiel.renouvellements.section")}</h2>
         {!data ? <Loading label={t("materiel.renouvellements.chargement")} /> : (
-          <Tableau legende={t("materiel.renouvellements.legende")} legendeMasquee colonnes={colonnes} lignes={data.items}
-                   vide={t("materiel.renouvellements.vide")} empilable />
+          <>
+            <Tableau legende={t("materiel.renouvellements.legende")} legendeMasquee colonnes={colonnes} lignes={pag.tranche}
+                     vide={t("materiel.renouvellements.vide")} empilable />
+            <Pagination pag={pag} taille={taille} objet={t("materiel.pagination.materiel.one")}
+                        objetPluriel={t("materiel.pagination.materiel.other")} onTaille={changerTaille} onPage={changerPage} />
+          </>
         )}
       </section>
 

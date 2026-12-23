@@ -38,6 +38,8 @@ from app.db import get_session
 from app.models import AuditAncre, AuditLog, Setting
 from app.routers import rgpd as rgpd_router
 
+pytestmark = pytest.mark.usefixtures("origine_implicite")
+
 
 def _moteur():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -369,7 +371,10 @@ def test_purge_selectionne_par_chaine_seq_quand_id_et_seq_divergent(monkeypatch)
         avant = s.exec(select(AuditLog).order_by(AuditLog.chaine_seq)).all()
         assert [int(l.chaine_seq) for l in avant] == [1, 2, 3, 4, 5, 6]
         assert [int(l.id) for l in avant] == [6, 5, 4, 3, 2, 1]
-        res = purge.purger_audit(s, "admin", now_utc=maintenant)
+        # Un ordre inverse est une rupture : le controle prealable suspendrait la purge. Seule la selection est testee ici.
+        with monkeypatch.context() as controle_sain:
+            controle_sain.setattr(audit_chaine, "verifier_chaine", lambda session: {"motif_rupture": None})
+            res = purge.purger_audit(s, "admin", now_utc=maintenant)
         assert res["supprimees"] == 6
         ancres = s.exec(select(AuditAncre).order_by(AuditAncre.id)).all()
         assert [a.dernier_seq_purge for a in ancres] == [3, 6]
@@ -418,6 +423,7 @@ def test_purge_ligne_sans_rang_ancienne_supprimee_sans_typeerror(monkeypatch):
         s.add(AuditLog(ts=vieux, actor="zz_actor", action="ancienne_sans_rang", detail="ZZ-TEST-OLD"))
         s.add(AuditLog(ts=maintenant - timedelta(days=1), actor="zz_actor", action="recente_sans_rang"))
         s.commit()
+        audit_chaine.ecrire_entree(s, "admin", "origine")
         res = purge.purger_audit(s, "admin", now_utc=maintenant)
         assert res["supprimees"] == 1
         actions = [l.action for l in s.exec(select(AuditLog).order_by(AuditLog.id)).all()]

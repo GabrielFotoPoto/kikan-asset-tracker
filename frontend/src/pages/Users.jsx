@@ -20,6 +20,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, champErreur, errorText } from "../api.js";
+import { raisonIgnore, trierIgnores } from "../comptesPortail.js";
 import { acronymePropose } from "../translitteration.js";
 import { localeActive, t, tn } from "../i18n.js";
 import { canWrite, useAuth } from "../auth.jsx";
@@ -40,8 +41,8 @@ import Onglets from "../components/charte/Onglets.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import {
-  actionPrincipaleFiche, chargeurDeFiche, formulaireSalarie, libelleOngletFiche, lignesResumeFiche, ongletsFiche,
-  routeParcoursFiche,
+  actionPrincipaleFiche, chargeurDeFiche, formulaireSalarie, libelleOngletFiche, lignesResumeFiche, lireContactFiche,
+  ongletsFiche, premiereConnexionFiche, routeParcoursFiche,
 } from "../ficheSalarie.js";
 import { etapesArrivee } from "../cycle.js";
 import { EtapesParcours, JournalParcours, PastilleParcours } from "../components/EtapesParcours.jsx";
@@ -49,8 +50,8 @@ import { formaterDate } from "../format.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
 import {
   choixStatutSalarie, colonnesTriSalaries,
-  filtrerListeSalaries, formaterDerniereActivite, infoDerniereActivite, nomSalarie, nombreFiltresActifs, pucesFiltresSalaries,
-  salarieVerrouille, statsStatutsSalaries,
+  filtrerListeSalaries, formaterDerniereActivite, infoDerniereActivite, messageAutorisation, nomSalarie, nombreFiltresActifs,
+  pucesFiltresSalaries, regleActive, salarieVerrouille, statsStatutsSalaries,
 } from "../personnes.js";
 import { paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
@@ -58,6 +59,9 @@ import { useTableau } from "../useTableau.js";
 const VIDE = { matricule: "", acronyme: "", nom: "", prenom: "", entite_id: "", service: "", code_poste: "", email: "", statut: "actif", date_arrivee: "", date_sortie: "" };
 const LOT_SUPPRESSION_MAX = 500;
 const LOT_PORTAIL_MAX = 200;
+const LOT_AUTORISATION_MAX = 500;
+
+const FILTRES_VIDES = { entiteId: "", service: "", afficherSortis: false, premiereConnexion: false };
 
 const cle = (v) => (v || "").trim().toLowerCase();
 
@@ -115,13 +119,16 @@ export default function Users() {
   const [filtreEntite, setFiltreEntite] = useState("");
   const [filtreService, setFiltreService] = useState("");
   const [afficherSortis, setAfficherSortis] = useState(false);
+  const [filtrePremiere, setFiltrePremiere] = useState(false);
   const [panneauFiltresOuvert, setPanneauFiltresOuvert] = useState(false);
   const [feuilleFiltresOuverte, setFeuilleFiltresOuverte] = useState(false);
-  const [brouillonFiltres, setBrouillonFiltres] = useState({ entiteId: "", service: "", afficherSortis: false });
+  const [brouillonFiltres, setBrouillonFiltres] = useState(FILTRES_VIDES);
   useEffect(() => { if (!estEtroit) setFeuilleFiltresOuverte(false); }, [estEtroit]);
 
   // Colonne Derniere activite Kikan : visible uniquement si le role y a droit ET si le serveur renvoie le champ.
   const voitActivite = detaille && Array.isArray(items) && items.some((u) => "derniere_activite" in u);
+  const voitPremiere = useMemo(() => regleActive(items), [items]);
+  const premiereConnexion = voitPremiere && filtrePremiere;
   // Colonnes triables ; sans tri choisi : les derniers ajoutes d'abord.
   const colonnesTri = colonnesTriSalaries(detaille, voitActivite);
 
@@ -154,17 +161,17 @@ export default function Users() {
   }, [detaille, services, items]);
   const stats = useMemo(() => statsStatutsSalaries(items, { detaille }), [items, detaille]);
   const visibles = useMemo(() => filtrerListeSalaries(lignes, {
-    q: saisie, statut: filtreStatut, entiteId: filtreEntite, service: filtreService, afficherSortis, detaille,
-  }), [lignes, saisie, filtreStatut, filtreEntite, filtreService, afficherSortis, detaille]);
+    q: saisie, statut: filtreStatut, entiteId: filtreEntite, service: filtreService, afficherSortis, premiereConnexion, detaille,
+  }), [lignes, saisie, filtreStatut, filtreEntite, filtreService, afficherSortis, premiereConnexion, detaille]);
   const triees = useMemo(() => (tri ? trier(visibles, tri, sens) : trier(visibles, "id", "desc")), [visibles, tri, sens]);
   const pag = useMemo(() => paginer(triees, page, taille), [triees, page, taille]);
   const detail = lignes.find((u) => u.id === detailId) || null;
 
   const pucesActives = useMemo(() => pucesFiltresSalaries({
-    entiteId: filtreEntite, service: filtreService, afficherSortis, entites, detaille, estEtroit,
-  }), [filtreEntite, filtreService, afficherSortis, entites, detaille, estEtroit]);
+    entiteId: filtreEntite, service: filtreService, afficherSortis, premiereConnexion, entites, detaille, estEtroit,
+  }), [filtreEntite, filtreService, afficherSortis, premiereConnexion, entites, detaille, estEtroit]);
   const nbFiltres = nombreFiltresActifs({
-    entiteId: filtreEntite, service: filtreService, afficherSortis, entites, detaille, estEtroit,
+    entiteId: filtreEntite, service: filtreService, afficherSortis, premiereConnexion, entites, detaille, estEtroit,
   });
   const nbResultatsBrouillon = useMemo(() => {
     if (!feuilleFiltresOuverte) return 0;
@@ -174,6 +181,7 @@ export default function Users() {
       entiteId: brouillonFiltres.entiteId,
       service: brouillonFiltres.service,
       afficherSortis: brouillonFiltres.afficherSortis,
+      premiereConnexion: brouillonFiltres.premiereConnexion,
       detaille,
     }).length;
   }, [feuilleFiltresOuverte, lignes, saisie, filtreStatut, brouillonFiltres, detaille]);
@@ -183,23 +191,26 @@ export default function Users() {
   const choisirEntite = (id) => { setFiltreEntite(id); setParam("page", ""); };
   const choisirService = (v) => { setFiltreService(v); setParam("page", ""); };
   const basculerSortis = (v) => { setAfficherSortis(Boolean(v)); setParam("page", ""); };
+  const basculerPremiere = (v) => { setFiltrePremiere(v); setParam("page", ""); };
   const effacerFiltres = () => {
     setSaisie("");
     setFiltreStatut("");
     setFiltreEntite("");
     setFiltreService("");
     setAfficherSortis(false);
+    setFiltrePremiere(false);
     setParam("page", "");
   };
   const retirerPuce = (clePuce) => {
     if (clePuce === "entite") setFiltreEntite("");
     else if (clePuce === "service") setFiltreService("");
     else if (clePuce === "sortis") setAfficherSortis(false);
+    else if (clePuce === "premiere_connexion") setFiltrePremiere(false);
     setParam("page", "");
   };
   const ouvrirBoutonFiltres = () => {
     if (estEtroit) {
-      setBrouillonFiltres({ entiteId: filtreEntite, service: filtreService, afficherSortis });
+      setBrouillonFiltres({ entiteId: filtreEntite, service: filtreService, afficherSortis, premiereConnexion });
       setFeuilleFiltresOuverte(true);
     } else {
       setPanneauFiltresOuvert((v) => !v);
@@ -210,14 +221,15 @@ export default function Users() {
     setFiltreEntite(brouillonFiltres.entiteId);
     setFiltreService(detaille ? brouillonFiltres.service : "");
     setAfficherSortis(brouillonFiltres.afficherSortis);
+    setFiltrePremiere(brouillonFiltres.premiereConnexion);
     setParam("page", "");
     setFeuilleFiltresOuverte(false);
   };
-  const effacerBrouillonFiltres = () => setBrouillonFiltres({ entiteId: "", service: "", afficherSortis: false });
+  const effacerBrouillonFiltres = () => setBrouillonFiltres(FILTRES_VIDES);
 
   // ---- Feuille d'ajout et de modification ----
   const ouvrirAjout = () => { setEditing(null); setForm(VIDE); setBesoins({}); setErrFeuille(null); setFeuilleOuverte(true); };
-  // La ligne de liste ne porte pas l'e-mail ni l'acronyme pour les roles autres qu'informatique (GET /users minimise) :
+  // La ligne de liste ne porte ni l'e-mail ni l'acronyme (GET /users minimise) :
   // le formulaire se remplit depuis la fiche complete GET /users/{id}, sinon l'enregistrement les effacerait. Pendant la
   // lecture, la feuille montre l'etat de chargement a la place du formulaire (aucun envoi possible) ; seule la derniere
   // demande compte, et un echec referme la feuille au lieu de la laisser sur un autre salarie.
@@ -325,7 +337,7 @@ export default function Users() {
       setPortailRes(r);
       const ignores = r.ignores.length ? t("comptes.users.lot_ignores", { nb: tn("comptes.nb.ignore", r.ignores.length) }) : "";
       setMsg(tn("comptes.users.portail_lot_cree", r.crees.length, { ignores }));
-      setSel(new Set());
+      setSel(new Set(trierIgnores(r.ignores).aRenvoyer.map((i) => i.user_id)));  // restent coches pour le nouvel envoi
       requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
     } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
   };
@@ -359,9 +371,37 @@ export default function Users() {
       requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
     } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
   };
+  const autoriserPremiereLot = async () => {
+    if (lotEnCours.current) return;
+    lotEnCours.current = true;
+    setErr(null); setMsg(null);
+    try {
+      if (!(await confirm({
+        title: t("comptes.users.premiere_lot_titre", { nb: tn("comptes.nb.salarie", sel.size) }),
+        message: t("comptes.users.premiere_lot_msg"),
+        confirmLabel: t("comptes.users.premiere_autoriser"),
+      }))) return;
+      setMsg(messageAutorisation(await api.post("/users/premiere-liaison", { ids: [...sel] })));
+      setSel(new Set()); await load();
+      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+    } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
+  };
+  const autoriserPremiere = async (u) => {
+    setErr(null); setMsg(null);
+    if (!(await confirm({
+      title: t("comptes.users.premiere_titre"),
+      message: t("comptes.users.premiere_msg", { nom: nomSalarie(u) }),
+      confirmLabel: t("comptes.users.premiere_autoriser"),
+    }))) return;
+    try {
+      const r = await api.post("/users/premiere-liaison", { ids: [u.id] });
+      setMsg(r.nb_autorises ? t("comptes.users.premiere_ok", { date: formaterDate(r.jusqu_au) }) : messageAutorisation(r));
+      await load();
+    } catch (ex) { setErr(errorText(ex)); }
+  };
   const selNb = sel.size;
   const filtreToute = triees.length > 0 && triees.every((u) => sel.has(u.id));
-  const aAutresFiltres = filtreStatut !== "" || filtreEntite !== "" || (detaille && filtreService !== "") || afficherSortis;
+  const aAutresFiltres = filtreStatut !== "" || filtreEntite !== "" || (detaille && filtreService !== "") || afficherSortis || premiereConnexion;
   const estFiltre = saisie.trim() !== "" || aAutresFiltres;
 
   const infoActivite = infoDerniereActivite();
@@ -445,6 +485,12 @@ export default function Users() {
             <input type="checkbox" checked={afficherSortis} onChange={(e) => basculerSortis(e.target.checked)} />
             {t("comptes.users.afficher_sortis")}
           </label>
+          {voitPremiere && (
+            <label className="k-case k-filtre-case">
+              <input type="checkbox" checked={premiereConnexion} onChange={(e) => basculerPremiere(e.target.checked)} />
+              {t("comptes.users.premiere_a_valider")}
+            </label>
+          )}
           <div className="k-panneau-filtres-actions">
             <Bouton variante="discret" onClick={effacerFiltres}>{t("comptes.users.effacer_filtres")}</Bouton>
           </div>
@@ -483,15 +529,25 @@ export default function Users() {
                 <strong>{tn("comptes.nb.selectionne", selNb)}</strong>
                 <Bouton variante="discret" onClick={() => setSel(new Set())}>{t("comptes.users.vider_selection")}</Bouton>
                 <Bouton petit onClick={creerComptesPortailLot} disabled={selNb > LOT_PORTAIL_MAX}>{t("comptes.users.creer_portail_lot")}</Bouton>
+                {voitPremiere && (
+                  <Bouton petit onClick={autoriserPremiereLot} disabled={selNb > LOT_AUTORISATION_MAX}>{t("comptes.users.premiere_btn")}</Bouton>
+                )}
                 <Bouton petit onClick={supprimerLot} disabled={selNb > LOT_SUPPRESSION_MAX}>{t("comptes.users.supprimer_selection")}</Bouton>
                 {selNb > LOT_PORTAIL_MAX && <span className="k-msg-erreur" role="alert">{t("comptes.users.limite_lot", { maxPortail: LOT_PORTAIL_MAX, maxSup: LOT_SUPPRESSION_MAX })}</span>}
+                {voitPremiere && selNb > LOT_AUTORISATION_MAX && (
+                  <span className="k-msg-erreur" role="alert">{t("comptes.users.premiere_limite", { max: LOT_AUTORISATION_MAX })}</span>
+                )}
               </>}
             </div>
           )}
           {items === null ? <Loading label={t("comptes.users.chargement")} />
             : items.length === 0 ? <Empty title={t("comptes.users.vide_titre")} hint={writable ? t("comptes.users.vide_aide_ecriture") : t("comptes.users.vide_aide_lecture")} />
             : visibles.length === 0 ? (
-              !aAutresFiltres && saisie.trim() !== "" ? (
+              premiereConnexion && !items.some((u) => u.premiere_liaison?.a_valider) ? (
+                <Empty title={t("comptes.users.premiere_aucune")}>
+                  <Bouton onClick={effacerFiltres}>{t("comptes.users.effacer_filtres")}</Bouton>
+                </Empty>
+              ) : !aAutresFiltres && saisie.trim() !== "" ? (
                 <Empty title={t("comptes.users.aucun_recherche_titre")} hint={t("comptes.users.aucun_recherche_aide")}>
                   <Bouton onClick={() => chercher("")}>{t("comptes.users.effacer_recherche")}</Bouton>
                 </Empty>
@@ -533,8 +589,9 @@ export default function Users() {
             )}
         </section>
         {detail && (
-          <Fiche360 key={detail.id} u={detail} role={user.role}
-                    onFermer={() => setDetailId(null)} onModifier={ouvrirModification} onSupprimer={supprimer} />
+          <Fiche360 key={detail.id} u={detail} role={user.role} liste={items}
+                    onFermer={() => setDetailId(null)} onModifier={ouvrirModification} onSupprimer={supprimer}
+                    onAutoriserPremiere={autoriserPremiere} />
         )}
       </div>
 
@@ -571,6 +628,13 @@ export default function Users() {
                    onChange={(e) => setBrouillonFiltres((f) => ({ ...f, afficherSortis: e.target.checked }))} />
             {t("comptes.users.afficher_sortis")}
           </label>
+          {voitPremiere && (
+            <label className="k-case">
+              <input type="checkbox" checked={brouillonFiltres.premiereConnexion}
+                     onChange={(e) => setBrouillonFiltres((f) => ({ ...f, premiereConnexion: e.target.checked }))} />
+              {t("comptes.users.premiere_a_valider")}
+            </label>
+          )}
           <div className="k-rangee fin">
             <Bouton variante="discret" onClick={effacerBrouillonFiltres}>{t("comptes.users.effacer")}</Bouton>
             <Bouton onClick={() => setFeuilleFiltresOuverte(false)}>{t("commun.annuler")}</Bouton>
@@ -622,16 +686,35 @@ function useOngletLazy(ongletActif, cle, id, charger) {
   return [donnees, err, () => { setErr(null); setDonnees(null); }];
 }
 
+// E-mail et acronyme du salarié ouvert (informatique) : lus à l'ouverture du panneau et relus après chaque rechargement
+// de la liste, pour qu'une modification enregistrée s'y voie. Les valeurs déjà lues restent affichées pendant la relecture
+// (le panneau est propre à un salarié) ; la réponse d'une lecture dépassée est ignorée.
+function useContactFiche(role, id, liste) {
+  const [lecture, setLecture] = useState(null);
+  const [essai, setEssai] = useState(0);
+  useEffect(() => {
+    if (role !== "informatique") return undefined;
+    let vivant = true;
+    lireContactFiche((x) => api.get(`/users/${x}`), id).then((r) => { if (vivant) setLecture(r); });
+    return () => { vivant = false; };
+  }, [role, id, liste, essai]);
+  return [lecture, () => { setLecture(null); setEssai((n) => n + 1); }];
+}
+
 // Fiche 360° d'un salarié (lot D3, maquette v4 Nuit) : le clic sur une ligne l'ouvre dans le panneau latéral, avec des
 // onglets bornés au rôle (un onglet non permis n'existe pas dans la page). Le pied porte l'action principale selon
 // l'état et le rôle ; la suppression, réservée à l'informatique, reste dans l'onglet Résumé (texte rouge discret).
-// Les données viennent des routes existantes, déjà servies au rôle : GET /users pour le résumé,
-// GET /lifecycle/holdings/{id} (matériel), GET /users/{id}/applications (accès, rh et informatique),
+// Les données viennent des routes existantes, déjà servies au rôle : GET /users pour le résumé (complété pour
+// l'informatique par GET /users/{id} : e-mail et acronyme), GET /lifecycle/holdings/{id} (matériel), GET /users/{id}/applications (accès, rh et informatique),
 // GET /arrivee/{id} ou GET /parcours/depart/{id} (parcours, rh et informatique), POST /tickets/recherche (tickets,
 // informatique seulement) : aucun champ affiché que l'API ne renvoie déjà à ce rôle (minimisation RGPD).
-function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
+function Fiche360({ u, role, liste, onFermer, onModifier, onSupprimer, onAutoriserPremiere }) {
   const onglets = ongletsFiche(role);
   const [onglet, setOnglet] = useState(onglets[0]);
+  const [contact, relireContact] = useContactFiche(role, u.id, liste);
+  const erreurContact = contact && contact.etat !== "ok"
+    ? [t("comptes.fiche.contact_indisponible"), contact.erreur && errorText(contact.erreur)].filter(Boolean).join(" ")
+    : null;
   const [materiel, errMateriel, reessayerMateriel] =
     useOngletLazy(onglet, "materiel", u.id, () => api.get(`/lifecycle/holdings/${u.id}`));
   const [acces, errAcces, reessayerAcces] =
@@ -669,10 +752,12 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
         {onglet === "resume" && (
           <>
             <dl className="k-liste-def">
-              {lignesResumeFiche(u, { role, entite: u.filiale, poste: u.poste }).map(([libelle, valeur, identifiant]) => (
+              {lignesResumeFiche({ ...u, ...contact?.champs }, { role, entite: u.filiale, poste: u.poste }).map(([libelle, valeur, identifiant]) => (
                 <div key={libelle}><dt>{libelle}</dt><dd className={identifiant ? "k-id" : undefined}>{valeur}</dd></div>
               ))}
+              <LignePremiereConnexion u={u} onAutoriser={onAutoriserPremiere} />
             </dl>
+            {role === "informatique" && chargement(contact, erreurContact, relireContact, t("comptes.users.chargement_fiche"))}
             {salarieVerrouille(u.statut) && <p className="muted">{t("comptes.fiche.verrouille_aide")}</p>}
             {role === "informatique" && (
               <div className="k-zone-discrete">
@@ -752,6 +837,24 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
         ))}
       </div>
     </PanneauDetail>
+  );
+}
+
+// Le bouton disparait une fois la fiche autorisee : la valeur mise a jour reprend le focus qu'il perd.
+function LignePremiereConnexion({ u, onAutoriser }) {
+  const valeur = useRef(null);
+  const ligne = premiereConnexionFiche(u);
+  if (!ligne) return null;
+  const autoriser = async () => {
+    await onAutoriser(u);
+    requestAnimationFrame(() => { if (document.activeElement === document.body) valeur.current?.focus(); });
+  };
+  return (
+    <div>
+      <dt>{t("comptes.fiche.champ_premiere")}</dt>
+      <dd ref={valeur} tabIndex={-1}>{ligne.texte}</dd>
+      {ligne.aValider && <dd className="k-def-action"><Bouton petit onClick={autoriser}>{t("comptes.users.premiere_btn")}</Bouton></dd>}
+    </div>
   );
 }
 
@@ -841,6 +944,7 @@ function FormulaireSalarie({ form, setForm, editing, entites, services, postes, 
 
 // Comptes du portail salarie crees : identifiants et mots de passe provisoires, montres une seule fois.
 function ComptesPortailCrees({ resultat, onFermer }) {
+  const { aRenvoyer, autres } = trierIgnores(resultat.ignores);
   return (
     <form className="k-formulaire" onSubmit={(e) => { e.preventDefault(); onFermer(); }}>
       <p className="k-aide">{t("comptes.users.portail_aide")}</p>
@@ -857,9 +961,10 @@ function ComptesPortailCrees({ resultat, onFermer }) {
           </table>
         </div>
       )}
-      {resultat.ignores?.length > 0 && (
-        <p className="muted">{tn("comptes.users.portail_ignores", resultat.ignores.length)}</p>
+      {aRenvoyer.length > 0 && (
+        <p className="muted">{tn("comptes.users.portail_a_renvoyer", aRenvoyer.length, { raison: raisonIgnore(aRenvoyer[0]) })}</p>
       )}
+      {autres.length > 0 && <p className="muted">{tn("comptes.users.portail_ignores", autres.length)}</p>}
       <div className="k-rangee fin">
         <Bouton variante="principal" type="submit">{t("comptes.users.portail_note_btn")}</Bouton>
       </div>

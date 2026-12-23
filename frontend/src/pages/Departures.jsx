@@ -27,6 +27,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { phraseCompteADesactiver, tonDuBandeau } from "../comptesADesactiver.js";
 import { descriptionMateriel } from "../cycle.js";
 import { formaterDate } from "../format.js";
 import { t, tn } from "../i18n.js";
@@ -42,6 +43,7 @@ export default function Departures() {
   const avecDate = voitServiceEtDates(user.role);  // le role lecture ne recoit pas la date de sortie (GET /users)
   const [users, setUsers] = useState(null);
   const [holdings, setHoldings] = useState({});
+  const [comptes, setComptes] = useState([]);   // comptes a desactiver (informatique seule)
   const [depId, setDepId] = useState("");
   const [depDate, setDepDate] = useState("");
   const [feuilleOuverte, setFeuilleOuverte] = useState(false);
@@ -53,6 +55,7 @@ export default function Departures() {
   const [msg, setMsg] = useState(null);
 
   const load = async () => {
+    if (user.role === "informatique") setComptes(await api.get("/lifecycle/comptes-a-desactiver"));
     const tous = await api.get("/users");
     const enDepart = tous.filter((u) => u.statut === "en_depart");
     const h = {};
@@ -119,6 +122,15 @@ export default function Departures() {
         {writable && <Bouton variante="principal" onClick={() => ouvrir()}>{t("parcours.sorties.declarer_bouton")}</Bouton>}
       </div>
       <Feedback err={err} msg={msg} />
+
+      {comptes.length > 0 && (
+        <div className={`${tonDuBandeau(comptes)} k-comptes-depart k-marge-bas`} role="status">
+          <ul className={`k-liste-nue${comptes.length > 1 ? " k-plusieurs" : ""}`}>
+            {comptes.map((c) => <li key={`${c.compte_id}-${c.user_id}`}>{phraseCompteADesactiver(c)}</li>)}
+          </ul>
+          <Link to="/comptes">{t("parcours.sorties.compte.ouvrir_comptes")}</Link>
+        </div>
+      )}
 
       <section className="card" aria-labelledby="titre-departs">
         <div className="k-entete-liste">

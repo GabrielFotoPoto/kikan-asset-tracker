@@ -191,6 +191,10 @@ show("nginx : redirection HTTP sans $host non valide (F4)",
      "return 301 https://$host:" not in conf and "include /etc/nginx/kikan/http-redirect.conf;" in conf)
 
 print("== Validite ==")
+code_v1 = re.search(r'^API_V1_VERSION = "([0-9.]+)"', texts.get("backend/app/routers/api_v1.py") or "", re.M)
+doc_v1 = re.search(r"Version courante du contrat `/v1` : ([0-9]+(?:\.[0-9]+)+)", texts.get("docs/API.md") or "")
+show("docs/API.md annonce la version du contrat /v1 (API_V1_VERSION)", bool(code_v1 and doc_v1) and code_v1[1] == doc_v1[1],
+     f"code {code_v1[1] if code_v1 else '?'} / doc {doc_v1[1] if doc_v1 else '?'}")
 bad_py = []
 for p in files:
     if p.endswith(".py") and texts.get(p):
@@ -694,6 +698,36 @@ if _banc.is_file():
         except (RuntimeError, TypeError):
             _refus.append(_valeur)
     show("n8n_banc_reel.py : passerelle Docker introuvable ou non bornee refusee", _lire is not None and len(_refus) == 4, _refus)
+
+# Dependances Python des images : versions figees, auditees en CI et suivies par Dependabot. Une image n'installe aucun paquet
+# hors d'un fichier requirements.txt, sinon il echapperait aux trois.
+_dependabot = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
+_libres, _non_figes, _non_audites, _non_suivis = [], [], [], []
+for _dockerfile in (p for p in files if Path(p).name == "Dockerfile"):
+    _image = Path(_dockerfile).parent.as_posix()
+    _instructions = re.sub(r"\\\n", " ", texts.get(_dockerfile, ""))
+    _installs = re.findall(r"\bpip3? +install([^&;|\n]*)", _instructions)
+    for _args in _installs:
+        if [Path(a).name for a in _args.split() if not a.startswith("-")] != ["requirements.txt"] or "-r" not in _args.split():
+            _libres.append(f"{_dockerfile}: pip install{_args.rstrip()}")
+    if not _installs:
+        continue
+    _exigences = texts.get(f"{_image}/requirements.txt", "")
+    _lignes = [li.strip() for li in _exigences.splitlines() if li.strip() and not li.strip().startswith("#")]
+    _non_figes += [f"{_image}: {li}" for li in _lignes if not re.fullmatch(r"[A-Za-z0-9._-]+==[0-9][0-9A-Za-z.]*", li)]
+    if not _lignes:
+        _non_figes.append(f"{_image}: requirements.txt absent ou vide")
+    if f"$PWD/{_image}/requirements.txt:/r.txt:ro" not in texts.get(".github/workflows/ci.yml", ""):
+        _non_audites.append(_image)
+    if not re.search(rf"package-ecosystem: pip\n(?:    .*\n)*?    director(?:y: |ies: \[[^\]]*)/{_image}\b", _dependabot):
+        _non_suivis.append(_image)
+show("images : aucun paquet Python installe hors d'un requirements.txt", not _libres, _libres)
+show("images : toutes les versions Python sont figees (nom==version)", not _non_figes, _non_figes)
+show("images : chaque requirements.txt est audite par la CI (tests/audit_deps.py)", not _non_audites, _non_audites)
+show("images : chaque requirements.txt est suivi par Dependabot", not _non_suivis, _non_suivis)
+_trivy = re.findall(r"uses: aquasecurity/trivy-action@[0-9a-f]{40}.*\n +with:\n +image-ref: (\S+)", texts.get(".github/workflows/ci.yml", ""))
+show("ci.yml : Trivy analyse les images api, web, converter et sauvegarde",
+     {"kikan-api", "kikan-web", "kikan-converter", "kikan-backup"} <= set(_trivy), _trivy)
 
 bad_json = []
 for p in files:

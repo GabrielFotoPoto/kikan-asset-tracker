@@ -185,12 +185,12 @@ s, c1_upd = j("PUT", "/v1/tickets/EXT-API-1", {
 }, tok_rw_a)
 show("mise a jour criticite -> modifie", s == 200 and c1_upd["resultat"] == "modifie", c1_upd)
 
-# Canal email : 0 fiche -> 422, 2 fiches -> 422, 1 fiche -> cree + demandeur_verifie=False
-s_0, _ = j("PUT", "/v1/tickets/MAIL-0", {
+# Canal email : 0 fiche -> ticket sans demandeur, 2 fiches -> 422, 1 fiche -> cree + demandeur_verifie=False
+s_0, m0 = j("PUT", "/v1/tickets/MAIL-0", {
     "nature_code": "autre", "titre": "ZZ Mail inconnu", "canal": "email",
     "demandeur_email": "zzg7.inconnu@exemple.test",
 }, tok_rw_a)
-show("canal email : 0 fiche active -> 422", s_0 == 422, s_0)
+show("canal email : 0 fiche active -> cree sans demandeur", s_0 == 200 and m0["resultat"] == "cree", (s_0, m0))
 
 s_2, _ = j("PUT", "/v1/tickets/MAIL-2", {
     "nature_code": "autre", "titre": "ZZ Mail doublon", "canal": "email",

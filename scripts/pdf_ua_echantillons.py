@@ -25,9 +25,8 @@ import secrets
 import shutil
 import sys
 import tempfile
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 _DOSSIERS_TEMPORAIRES: list[str] = []
 if "KIKAN_CERT_DIR" not in os.environ:
@@ -47,6 +46,7 @@ if "KIKAN_SIGN_KEY_PATH" not in os.environ and "KIKAN_SIGN_KEY_PASSPHRASE_FILE" 
 
 from app import charte, revue_acces, signing  # noqa: E402
 from app.pdfgen import build_receipt  # noqa: E402
+from app.pdf_template import load_template  # noqa: E402
 from app.routers import previsions, reports, stats  # noqa: E402
 
 UTILISATEUR = {"nom": "DEMO-NOM", "prenom": "DEMO-PRENOM", "matricule": "DEMO-001"}
@@ -100,13 +100,12 @@ def _statistiques() -> bytes:
 
 
 def _revue_acces() -> bytes:
-    revue = SimpleNamespace(id=1, titre="Revue DEMO", cree_le=datetime(2026, 12, 1), cree_par="demo.informatique@exemple.test",
-                            perimetre={"entites": [1]})
-    lignes = [SimpleNamespace(matricule=f"DEMO-{i:03d}", user_id=i, application="DEMO-APP", entite_id=1,
-                              anomalie="DEMO anomalie" if i % 4 == 0 else None, decision="a_retirer" if i % 3 == 0 else "maintenu",
-                              decide_par="demo.informatique", decide_le=date(2026, 12, 2), commentaire="DEMO commentaire")
-              for i in range(40)]
-    return revue_acces._rapport_pdf(_SessionSansReglage(), revue, lignes, {1: "DEMO-ENTITE"})
+    lignes = [{"matricule": f"DEMO-{i:03d}", "user_id": i, "application": "DEMO-APP", "entite_id": 1,
+               "anomalie": "DEMO anomalie" if i % 4 == 0 else None, "decision": "a_retirer" if i % 3 == 0 else "maintenu",
+               "decide_par": "demo.informatique", "decide_le": datetime(2026, 12, 2), "commentaire": "DEMO commentaire"} for i in range(40)]
+    contenu = {"modele": load_template(_SessionSansReglage()), "numero": 1, "titre": "Revue DEMO", "perimetre": [1],
+               "cree_le": datetime(2026, 12, 1), "cree_par": "demo.informatique@exemple.test", "entites": {1: "DEMO-ENTITE"}, "lignes": lignes}
+    return revue_acces._rapport_pdf(contenu, datetime(2026, 12, 3))
 
 
 def main(dossier: Path) -> None:

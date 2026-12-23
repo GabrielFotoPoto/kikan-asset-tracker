@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.js";
+import { api, errorText, estModificationConcurrente } from "../api.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { GroupeReglages } from "../components/Reglages.jsx";
 import { Loading } from "../components/State.jsx";
@@ -27,7 +27,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { Donnee } from "../donnee.js";
-import { formaterDate, formaterDateHeure } from "../format.js";
+import { formaterDate, formaterDateHeure, formaterJour } from "../format.js";
 import { t } from "../i18n.js";
 import { tonDeClasse } from "../personnes.js";
 import { avertissementChangement, badgeEtat, libellePeriode, texteEcheance } from "../revuePeriode.js";
@@ -52,7 +52,7 @@ export default function ParametresRevue({ setErr, setMsg }) {
   const actuelle = s.periode_mois;
   const apercu = data.apercu[String(choix)];
   const derniere = s.derniere_complete
-    ? t("parametrage.revue.derniere_cloturee", { date: formaterDate(String(s.derniere_complete.cloture_le).slice(0, 10)) })
+    ? t("parametrage.revue.derniere_cloturee", { date: formaterJour(s.derniere_complete.cloture_le) })
     : t("parametrage.revue.aucune_cloturee");
 
   const colonnesHistorique = [
@@ -81,7 +81,7 @@ export default function ParametresRevue({ setErr, setMsg }) {
       message: (
         <ul className="k-liste-puces">
           <li>{t("parametrage.revue.puce_recalcul", {
-            date: s.derniere_complete ? ` (${formaterDate(String(s.derniere_complete.cloture_le).slice(0, 10))})` : "",
+            date: s.derniere_complete ? ` (${formaterJour(s.derniere_complete.cloture_le)})` : "",
           })}</li>
           <li>{t("parametrage.revue.puce_en_cours")}</li>
           <li>{t("parametrage.revue.puce_rappels")}</li>
@@ -115,7 +115,7 @@ export default function ParametresRevue({ setErr, setMsg }) {
     } catch (e) {
       // 409 : un autre compte a change la valeur entre-temps ; on recharge la valeur a jour.
       setErr(errorText(e));
-      charger();
+      if (!estModificationConcurrente(e)) charger();
     }
   };
 

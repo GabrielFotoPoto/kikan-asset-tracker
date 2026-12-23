@@ -23,7 +23,7 @@ import { afterEach, test } from "node:test";
 import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import {
   CHAMPS_FORMULAIRE, actionPrincipaleFiche, chargeurDeFiche, ficheComplete, formulaireSalarie, libelleOngletFiche,
-  lignesResumeFiche, ongletsFiche, routeParcoursFiche,
+  lignesResumeFiche, lireContactFiche, ongletsFiche, premiereConnexionFiche, routeParcoursFiche,
 } from "./ficheSalarie.js";
 
 afterEach(() => definirLangue(LANGUE_DEFAUT));
@@ -188,4 +188,43 @@ test("en anglais, onglets, action principale et resume de la fiche 360 passent e
   const lignes = lignesResumeFiche({ id: 9, matricule: "M-9", service: "Payroll", statut: "actif", date_arrivee: "2026-01-05", date_sortie: null, derniere_activite: null }, { role: "rh", entite: "North", poste: "Analyst" });
   assert.deepEqual(lignes.map(([l]) => l), ["Employee ID", "Subsidiary / entity", "Department", "Role", "Start date", "Leave date", "Last Kikan activity"]);
   assert.equal(lignes[6][1], "Not yet");
+});
+
+// La liste GET /users ne porte plus l'e-mail ni l'acronyme : l'informatique les lit dans la fiche a l'ouverture du panneau.
+const resume = (u) => lignesResumeFiche(u, { role: "informatique", entite: "ZZ Nord", poste: "" });
+
+test("panneau, informatique : e-mail et acronyme affiches une fois la fiche lue", async () => {
+  const contact = await lireContactFiche(async (id) => ({ ...complete, id }), 4);
+  assert.equal(contact.etat, "ok");
+  const valeurs = Object.fromEntries(resume({ ...reduite, ...contact.champs }));
+  assert.equal(valeurs["E-mail"], "alex.fictif@exemple.test");
+  assert.equal(valeurs["Acronyme"], "ZZF");
+});
+
+test("panneau : seuls l'e-mail et l'acronyme sont repris de la fiche, la ligne de liste garde le reste", async () => {
+  const contact = await lireContactFiche(async () => ({ ...complete, nom: "Autre" }), 4);
+  assert.deepEqual(contact.champs, { acronyme: "ZZF", email: "alex.fictif@exemple.test" });
+});
+
+test("panneau : lecture en echec (reseau ou 404) : champs de la liste gardes, aucun e-mail ni acronyme vide", async () => {
+  const erreur = new Error("Utilisateur introuvable");
+  const contact = await lireContactFiche(async () => { throw erreur; }, 4);
+  assert.deepEqual(contact, { etat: "erreur", erreur, champs: {} });
+  const libelles = resume({ ...reduite, ...contact.champs }).map(([l]) => l);
+  assert.ok(!libelles.includes("E-mail") && !libelles.includes("Acronyme"));
+  assert.ok(libelles.includes("Matricule") && libelles.includes("Service"));
+});
+
+test("panneau : fiche recue sans e-mail ni acronyme (vue reduite) : incomplete, rien d'affiche", async () => {
+  const contact = await lireContactFiche(async () => reduite, 4);
+  assert.deepEqual(contact, { etat: "incomplete", champs: {} });
+});
+
+test("première connexion : permise, à valider, ou aucune ligne", () => {
+  const ligne = (premiere_liaison) => premiereConnexionFiche({ ...reduite, premiere_liaison });
+  assert.deepEqual(ligne({ liee: false, jusqu_au: "2027-03-23", a_valider: false }), { texte: "Permise jusqu'au 23/03/2027", aValider: false });
+  assert.deepEqual(ligne({ liee: false, jusqu_au: null, a_valider: true }), { texte: "À valider par l'informatique", aValider: true });
+  assert.equal(ligne({ liee: true, jusqu_au: null, a_valider: false }), null);
+  assert.equal(ligne({ liee: false, jusqu_au: null, a_valider: false }), null);
+  assert.equal(premiereConnexionFiche(reduite), null);
 });

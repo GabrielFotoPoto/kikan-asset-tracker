@@ -22,8 +22,8 @@ import { t } from "./i18n.js";
 
 import { voitServiceEtDates } from "./lectureMinimisee.js";
 
-// Formulaire de modification d'un salarie. La liste GET /users ne porte que les champs affiches (le serveur retire
-// l'e-mail, l'acronyme... pour les roles autres qu'informatique) : le formulaire se remplit toujours depuis la fiche
+// Formulaire de modification d'un salarie. La liste GET /users ne porte que les champs affiches (le serveur n'y met ni
+// l'e-mail ni l'acronyme) : le formulaire se remplit toujours depuis la fiche
 // complete GET /users/{id}, sinon l'enregistrement (PUT, qui remplace la fiche) effacerait les champs absents de la liste.
 export function formulaireSalarie(fiche) {
   return {
@@ -62,6 +62,19 @@ export function chargeurDeFiche(lire) {
       derniere += 1;
     },
   };
+}
+
+// Panneau de detail : l'informatique lit l'e-mail et l'acronyme, absents de la liste, dans la fiche GET /users/{id}. En cas
+// d'echec, aucun champ n'est rendu : un tiret laisserait croire que le salarie n'en a pas.
+// Resultat : { etat: "ok" | "incomplete" | "erreur", champs, erreur? }.
+export async function lireContactFiche(lire, id) {
+  try {
+    const fiche = await lire(id);
+    if (!("acronyme" in fiche && "email" in fiche)) return { etat: "incomplete", champs: {} };
+    return { etat: "ok", champs: { acronyme: fiche.acronyme, email: fiche.email } };
+  } catch (erreur) {
+    return { etat: "erreur", erreur, champs: {} };
+  }
 }
 
 // ---- Fiche 360° d'un salarie (lot D3, maquette v4 Nuit) ----
@@ -107,9 +120,18 @@ export function actionPrincipaleFiche(u, role) {
 }
 
 // Lignes du Résumé de la fiche : [libelle, valeur, identifiant ?]. Uniquement les champs que l'API renvoie deja a ce
-// role dans GET /users (backend/app/vue_salarie.py) : courriel et acronyme pour l'informatique seulement (la RH les
+// role (backend/app/vue_salarie.py) : courriel et acronyme pour l'informatique seulement, lus dans sa fiche (la RH les
 // retrouve dans « Modifier ») ; service, poste et dates d'arrivée et de sortie pour rh et informatique ; le role
 // lecture n'a que de quoi reconnaitre le salarie et son statut. Un champ absent de la ligne n'est pas affiché.
+
+// Ligne « Première connexion » du Résumé : absente si l'API ne donne pas l'etat (autre role, aucun annuaire actif), si la
+// fiche est deja liee, ou si la regle ne la concerne pas.
+export function premiereConnexionFiche(u) {
+  const etat = u.premiere_liaison;
+  if (etat?.a_valider) return { texte: t("comptes.fiche.premiere_a_valider"), aValider: true };
+  if (etat?.jusqu_au) return { texte: t("comptes.fiche.premiere_permise", { date: formaterDate(etat.jusqu_au) }), aValider: false };
+  return null;
+}
 
 export function lignesResumeFiche(u, { role, entite = "", poste = "" } = {}) {
   const informatique = role === "informatique";

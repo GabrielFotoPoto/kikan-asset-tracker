@@ -24,4 +24,5 @@ USER kikan
 EXPOSE 8000
 # --no-proxy-headers : uvicorn ne reecrit jamais l'adresse du client depuis X-Forwarded-For (par defaut il le fait pour un pair
 # 127.0.0.1). L'adresse vient seulement de auth.client_ip : X-Real-IP pose par le nginx de Kikan, accepte d'un proxy de confiance.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-proxy-headers"]
+# --ws none : Kikan n'utilise aucun WebSocket ; uvicorn journaliserait leur adresse complete, chaine de requete comprise.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-proxy-headers", "--ws", "none"]

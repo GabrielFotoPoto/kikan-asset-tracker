@@ -70,7 +70,7 @@ def refuser_si_atteint(session, auth, canal):
 
 def creer(session, n, *, systeme="mail_bridge", canal="email", age=timedelta(minutes=1), depart=0):
     for i in range(depart, depart + n):
-        t = Ticket(reference=f"ZZ-{systeme}-{canal}-{i}", nature_code="autre", canal=canal, cree_le=utcnow() - age)
+        t = Ticket(reference=f"ZZ-{systeme}-{canal}-{i}", nature_code="autre", canal=canal, user_id=1, cree_le=utcnow() - age)
         session.add(t)
         session.flush()
         session.add(ExternalLink(systeme=systeme, objet="ticket", kikan_id=t.id, externe_id=f"{systeme}-{canal}-{i}"))
@@ -251,7 +251,7 @@ def test_un_autre_jeton_a_sa_propre_trace(session, monkeypatch, sans_etat):
 
 def test_la_trace_et_le_refus_ne_contiennent_ni_adresse_ni_contenu(session, monkeypatch, sans_etat):
     monkeypatch.setenv(EMAIL, "1")
-    t = Ticket(reference="ZZ-PII", nature_code="autre", canal="email", titre="Objet camille.martin0@exemple.test", description="Corps du mail")
+    t = Ticket(reference="ZZ-PII", nature_code="autre", canal="email", user_id=1, titre="Objet camille.martin0@exemple.test", description="Corps du mail")
     session.add(t)
     session.flush()
     session.add(ExternalLink(systeme="mail_bridge", objet="ticket", kikan_id=t.id, externe_id="mail-0123"))

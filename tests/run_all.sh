@@ -78,7 +78,9 @@ fi
 echo "KIKAN_UPDATE_CHECK=false" >> "$TESTENV"
 echo "KIKAN_ENV=development" >> "$TESTENV"  # la pile de test tourne en developpement (cle de session generee, /docs expose)
 trap 'rm -f "$TESTENV"; rm -rf "$SECRETS_TEST"' EXIT
-dc() { docker compose --env-file "$TESTENV" "$@"; }
+# Fichiers compose de la pile de test ; une configuration particuliere ajoute sa surcharge derriere (-f tests/...).
+COMPOSE_TEST=(-f docker-compose.yml -f tests/certfr-hors-ligne.override.yml)
+dc() { docker compose --env-file "$TESTENV" "${COMPOSE_TEST[@]}" "$@"; }
 
 # valeur_env <NOM> : valeur dans .env, comme la lit Docker Compose (derniere occurrence, guillemets et fin de ligne Windows retires)
 valeur_env() { grep "^$1=" .env | tail -1 | cut -d= -f2- | tr -d '\r' | sed -E "s/^\"(.*)\"$/\\1/; s/^'(.*)'$/\\1/"; }
@@ -107,20 +109,20 @@ fi
 unset EXISTING_DB_PW DB_PW
 
 NORMAL_SUITES=(security_check functional_smoke signature_check cle_scellement_check policy_check import_check crud_check parametres_check accounts_check
-               acces_pdf_check catalogue_check xlsx_check besoins_check scope_check search_check integrite_check arrivee_check parcours_depart_check depart_exception_check api_check storage_check verrous_check audit_chaine_check index_check purge_check purge_audit_concurrence_check purge_audit_planifiee_check import_annulation_check
-               revue_check stats_check apropos_check previsions_check branding_check echange_check perimetre_salarie_check perimetre_parc_check notes_materiel_check renouvellements_check audit_pagination_check assets_suppression_lot_check duplication_materiel_check users_suppression_lot_check users_minimisation_check lecture_minimisation_check tickets_check tickets_recherche_check tickets_sql_check attachments_check portail_demandeur_check tickets_securite_check stats_tickets_check api_tickets_check campagne_check tickets_plafond_v1_check tickets_suspicion_check correctifs_nature_delais_check ldap_check
+               acces_pdf_check catalogue_check xlsx_check besoins_check scope_check search_check integrite_check arrivee_check parcours_depart_check depart_exception_check api_check storage_check verrous_check audit_chaine_check audit_chaine_origine_check audit_reprise_check siem_reprise_check index_check purge_check purge_audit_concurrence_check purge_audit_planifiee_check import_annulation_check
+               revue_check stats_check apropos_check previsions_check branding_check echange_check perimetre_salarie_check perimetre_parc_check notes_materiel_check renouvellements_check audit_pagination_check assets_suppression_lot_check duplication_materiel_check users_suppression_lot_check users_minimisation_check lecture_minimisation_check tickets_check tickets_recherche_check tickets_sql_check attachments_check portail_demandeur_check tickets_securite_check stats_tickets_check api_tickets_check campagne_check tickets_plafond_v1_check mail_expediteur_inconnu_check tickets_suspicion_check correctifs_nature_delais_check correctifs_fiche_check correctifs_appareils_check propositions_ia_check certfr_veille_check ldap_check
                api_couverture_check openapi_v1_check referentiels_check mode_strict_check jetons_duree_check postes_check confirmation_check
-               lecture_routes_check
+               lecture_routes_check journaux_sql_check
                confirmation_durcissement_check pool_check arrivees_v1_check verrou_identifiants_check
                besoins_concurrence_check besoins_v1_check depart_v1_check detenus_check remises_v1_check lier_salarie_v1_check
-               acces_echeance_v1_check parametrage_v1_check postes_v1_check chartes_apparence_v1_check
+               acces_echeance_v1_check acces_traces_check verrous_croises_check parametrage_v1_check postes_v1_check chartes_apparence_v1_check
                lectures_v1_check tickets_securite_v1_check audit_revues_v1_check rgpd_v1_check
                exploitation_v1_check connecteurs_v1_check
-               exploitation_actions_v1_check depot_verrou_check
-               revues_rgpd_actions_v1_check perf_v1_listes_check revue_lancement_unique_check revue_cloture_concurrence_check anti_flood_check recherche_plafond_check
-               comptes_entites_v1_check comptes_jetons_pagination_check
+               exploitation_actions_v1_check depot_verrou_check reprise_documents_check reprise_pieces_jointes_check
+               revues_rgpd_actions_v1_check perf_v1_listes_check revue_lancement_unique_check revue_cloture_concurrence_check exports_trace_check anti_flood_check echecs_connexion_check recherche_plafond_check
+               comptes_entites_v1_check comptes_jetons_pagination_check v1_nul_check
                suppressions_v1_check comptes_reductions_v1_check
-               jetons_hebergement_check verrous_departs_check perf_accueil_compteurs_check perf_accueil_check)
+               vm_check vm_import_check jetons_hebergement_check verrous_departs_check verrous_tickets_salaries_check interblocage_409_check perf_accueil_compteurs_check perf_accueil_check)
 SUMMARY=()
 FAIL_DETAILS=()
 FAILED=0
@@ -175,7 +177,7 @@ wait_api() {
   return 1
 }
 
-# up_api <fichiers compose -f ...> ; env GLPI_TEST_TOKEN facultatif
+# up_api <surcharges -f ...> ; env GLPI_TEST_TOKEN facultatif
 up_api() {
   dc "$@" up -d --force-recreate api >/dev/null 2>&1 || true
   wait_api
@@ -212,7 +214,7 @@ PYTEST_CMD='mkdir /tmp/ut && cd /tmp/ut && tar -xf - && cd backend && pip instal
 pytest_backend() {
   local img out rc bilan pass fail
   img=$(docker inspect -f '{{.Image}}' "$PFX-api" 2>/dev/null)
-  out=$(tar -cf - backend/pytest.ini backend/requirements-dev.txt backend/tests frontend/src/jetons.js backup/kikan_backup.py tests/audit_deps.py tests/hygiene_check.py scripts/assembler_changelog.py scripts/revue_mecanique.py | docker run "${PYTEST_DOCKER_OPTS[@]}" "$img" sh -c "$PYTEST_CMD" 2>&1)
+  out=$(tar -cf - backend/pytest.ini backend/requirements-dev.txt backend/tests frontend/src/jetons.js frontend/public/modele-machines-virtuelles.csv scripts/export_hyperv.ps1 backup/kikan_backup.py tests/audit_deps.py tests/hygiene_check.py scripts/assembler_changelog.py scripts/revue_mecanique.py | docker run "${PYTEST_DOCKER_OPTS[@]}" "$img" sh -c "$PYTEST_CMD" 2>&1)
   rc=$?
   # Derniere ligne de pytest, par exemple "1 failed, 135 passed in 0.70s"
   bilan=$(printf '%s\n' "$out" | grep -E '(passed|failed|error).* in [0-9.]+s' | tail -1)
@@ -243,9 +245,9 @@ copier_contrats_v1() {
 # sur une API sans planificateur (tests/planificateur-off.override.yml), remise ensuite en configuration normale.
 SANS_PLANIFICATEUR=(mail_check rapport_alerte_check session_cookie_check)
 suite_sans_planificateur() {
-  up_api -f docker-compose.yml -f tests/planificateur-off.override.yml
+  up_api -f tests/planificateur-off.override.yml
   suite "$1"
-  up_api -f docker-compose.yml
+  up_api
   copier_contrats_v1
 }
 
@@ -259,11 +261,11 @@ wait_api2() {
 }
 
 suite_multi_instances() {
-  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
+  dc -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
   wait_api && wait_api2
   suite multi_instances_check
-  dc -f docker-compose.yml -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
-  up_api -f docker-compose.yml
+  dc -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
+  up_api
   copier_contrats_v1
 }
 
@@ -368,37 +370,37 @@ else
     for s in "${SANS_PLANIFICATEUR[@]}"; do suite_sans_planificateur "$s"; done
 
     echo "== Connecteur GLPI (faux GLPI integre) =="
-    up_api -f docker-compose.yml -f tests/glpi-test.override.yml
+    up_api -f tests/glpi-test.override.yml
     suite glpi_check
     suite connecteurs_actions_v1_check
     suite glpi_verrou_check
 
     echo "== Stockage SharePoint et DocuWare (faux services integres) =="
-    up_api -f docker-compose.yml -f tests/storage-sharepoint.override.yml
+    up_api -f tests/storage-sharepoint.override.yml
     suite documents_check "documents_check (sharepoint)"
-    up_api -f docker-compose.yml -f tests/storage-docuware.override.yml
+    up_api -f tests/storage-docuware.override.yml
     suite documents_check "documents_check (docuware)"
 
     echo "== Connexion Microsoft 365 (faux fournisseur d'identite) =="
-    up_api -f docker-compose.yml -f tests/sso-test.override.yml
+    up_api -f tests/sso-test.override.yml
     suite sso_check
 
     echo "== Mot de passe oublie (adresse publique d'essai) =="
-    up_api -f docker-compose.yml -f tests/reset-test.override.yml
+    up_api -f tests/reset-test.override.yml
     suite reset_check
 
     echo "== Mode production (documentation de l'API masquee) =="
-    up_api -f docker-compose.yml -f tests/production.override.yml
+    up_api -f tests/production.override.yml
     suite openapi_v1_check "openapi_v1_check (production)"
 
     echo "== Deux instances de l'API sur la meme base =="
-    dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
+    dc -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
     wait_api && wait_api2
     suite multi_instances_check
-    dc -f docker-compose.yml -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
+    dc -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
 
     echo "== Retour a la configuration normale =="
-    up_api -f docker-compose.yml
+    up_api
     cleanup_data
   fi
 

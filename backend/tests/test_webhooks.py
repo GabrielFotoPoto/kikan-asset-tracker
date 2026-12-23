@@ -224,6 +224,9 @@ def _env_propre(monkeypatch):
     ):
         monkeypatch.delenv(cle, raising=False)
     monkeypatch.setenv("KIKAN_ENV", "development")
+    # sans base : une vraie ecriture d'audit attendrait la resolution de l'hote "db" (jusqu'a 5 s)
+    # et cette attente entrerait dans les durees mesurees et les delais de vider()
+    _enregistrer_audit(monkeypatch)
     webhooks.recharger(webhooks.ConfigWebhook())
 
 

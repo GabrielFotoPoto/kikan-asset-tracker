@@ -32,8 +32,9 @@ os.environ.setdefault("KIKAN_ENV", "development")
 import pytest
 from sqlmodel import Session
 
-from app import siem
+from app import audit_chaine, siem
 from app.models import AuditLog
+from tests.lignes_signees import ligne_signee
 from tests.test_siem_mtls import _curseur, _generer_pki, _moteur_siem, _poser_curseur, _poser_env
 
 _ACTEUR = "demo.agent@exemple.test"
@@ -194,11 +195,12 @@ def moteur(tmp_path, monkeypatch):
 
 def _ajouter_lot(moteur, nombre):
     with Session(moteur) as s:
+        precedent = audit_chaine.GENESIS_HASH
         for seq in range(1, nombre + 1):
-            s.add(AuditLog(
-                ts=datetime(2026, 12, 22, 10, 0, 0), actor=_ACTEUR, action=f"demo_{seq}", target=_CIBLE,
-                status=200, ip=_IP, chaine_seq=seq, chaine_empreinte="ab" * 32,
-            ))
+            ligne = ligne_signee(seq, precedent, ts=datetime(2026, 12, 22, 10, 0, 0), actor=_ACTEUR, action=f"demo_{seq}",
+                                 target=_CIBLE, ip=_IP)
+            precedent = ligne.chaine_empreinte
+            s.add(ligne)
         s.commit()
 
 
@@ -232,6 +234,7 @@ def test_lot_une_seule_connexion_tls_et_ordre_garde(pki, moteur, lancer):
     assert _attendre(lambda: len(srv.trames()) == 25)
     assert srv.acceptees == 1
     assert _rangs(srv.trames()) == list(range(1, 26))
+    assert _attendre(lambda: exp.etat()["envoyes"] == 25)  # compteur note apres le curseur
     assert exp.etat()["envoyes"] == 25 and exp.etat()["echecs"] == 0
 
 
@@ -264,6 +267,7 @@ def test_collecteur_qui_coupe_toujours_avant_la_fin_ne_bloque_pas_l_export(pki, 
     _ajouter_lot(moteur, 30)
     exp, srv = lancer(pki, "serveur", quota=8)
     assert _attendre(lambda: _curseur(moteur) == "30", 10.0)
+    assert _attendre(lambda: exp.etat()["envoyes"] == 30)  # compteur note apres le curseur
     assert exp.etat()["envoyes"] == 30
     assert _attendre(lambda: set(_rangs(srv.trames())) == set(range(1, 31)))
 
@@ -275,6 +279,7 @@ def test_lot_non_lu_par_le_collecteur_jamais_marque_envoye(pki, moteur, lancer, 
     exp, _srv = lancer(pki, "serveur", fenetre=50, arret_lecture=arret_lecture)
     assert _attendre(lambda: exp.etat()["echecs"] >= 1)
     assert _curseur(moteur) == "0"
+    assert _attendre(lambda: exp.etat()["envoyes"] == 0)  # compteur note apres le curseur
     assert exp.etat()["envoyes"] == 0
     attendue = "fermeture_non_confirmee" if arret_lecture == "muet" else "fermeture_prematuree"
     assert _attendre(lambda: exp.etat()["categorie_erreur"] == attendue)
@@ -401,6 +406,7 @@ def test_arret_en_cours_de_lot_ne_marque_rien(pki, moteur, lancer):
     assert _attendre(lambda: len(srv.trames()) >= 3)
     exp.arreter()
     assert _curseur(moteur) == "0"
+    assert _attendre(lambda: exp.etat()["envoyes"] == 0)  # compteur note apres le curseur
     assert exp.etat()["envoyes"] == 0
 
 
@@ -415,6 +421,7 @@ def test_signal_de_vie_a_l_intervalle_sans_donnee_personnelle(pki, moteur, lance
     _ajouter_lot(moteur, 3)
     exp, srv = lancer(pki, "serveur", fenetre=20, surcharges={"signal_vie_sec": 1})
     assert _attendre(lambda: _curseur(moteur) == "3")
+    assert _attendre(lambda: exp.etat()["dernier_envoi_reussi"] is not None)  # note apres l'ecriture du curseur
     dernier_envoi = exp.etat()["dernier_envoi_reussi"]
     t0 = time.monotonic()
     assert _attendre(lambda: len(srv.trames()) >= 5)
@@ -480,6 +487,7 @@ def test_certificat_serveur_invalide_refuse_sans_rien_envoyer(
         exp, srv = lancer(pki, serveur, surcharges={"signal_vie_sec": 1})
         assert _attendre(lambda: exp.etat()["echecs"] >= 1)
     assert exp.etat()["categorie_erreur"] == categorie
+    assert _attendre(lambda: exp.etat()["envoyes"] == 0)  # compteur note apres le curseur
     assert exp.etat()["envoyes"] == 0
     assert _curseur(moteur) == "0"
     assert srv.trames() == []
@@ -518,6 +526,7 @@ def test_eof_tls_brutal_pendant_fermeture_echoue_et_renvoie_le_lot(pki, moteur, 
         assert _attendre(lambda: exp.etat()["echecs"] >= 1)
         assert exp.etat()["categorie_erreur"] == "fermeture_prematuree"
         assert _curseur(moteur) == "0"
+        assert _attendre(lambda: exp.etat()["envoyes"] == 0)  # compteur note apres le curseur
         assert exp.etat()["envoyes"] == 0
         assert _attendre(lambda: _curseur(moteur) == "10")
         reprise = _rangs([trame for flux in list(srv.flux)[1:] for trame in _trames(flux)])
@@ -538,6 +547,7 @@ def test_defaut_tls_historique_avec_collecteur_qui_ne_ferme_jamais(pki, moteur, 
     try:
         exp.demarrer()
         assert _attendre(lambda: _curseur(moteur) == "5")
+        assert _attendre(lambda: exp.etat()["envoyes"] == 5)  # compteur note apres le curseur
         assert exp.etat()["envoyes"] == 5 and exp.etat()["echecs"] == 0
         assert _rangs(srv.trames()) == [1, 2, 3, 4, 5]
     finally:
@@ -668,6 +678,7 @@ def test_fermeture_spontanee_collecteur_pendant_unwrap_et_fenetre(pki, moteur, m
     try:
         exp2.demarrer()
         assert _attendre(lambda: _curseur(moteur) == "4")
+        assert _attendre(lambda: exp2.etat()["envoyes"] == 4)  # compteur note apres le curseur
         assert exp2.etat()["envoyes"] == 4 and exp2.etat()["echecs"] == 0
     finally:
         exp2.arreter()
@@ -698,6 +709,7 @@ def test_mtls_nominal_avec_tls_par_lot_active(pki, moteur, monkeypatch):
     try:
         exp.demarrer()
         assert _attendre(lambda: _curseur(moteur) == "8")
+        assert _attendre(lambda: exp.etat()["envoyes"] == 8)  # compteur note apres le curseur
         assert exp.etat()["envoyes"] == 8 and exp.etat()["echecs"] == 0
         assert srv.acceptees == 1 and _rangs(srv.trames()) == list(range(1, 9))
     finally:

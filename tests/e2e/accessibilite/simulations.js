@@ -92,6 +92,27 @@ export async function simulerSsoActif(page) {
   await page.route(/\/api\/auth\/sso\/config$/, (route) => json(route, { actif: true, mode_local: "autorise" }));
 }
 
+// Regle de premiere connexion (LDAP ou Microsoft 365 actif) : les deux premiers salaries actifs sont a valider, les autres ont
+// une permission en cours. L'autorisation simulee ne sort pas du navigateur.
+export async function simulerPremiereConnexion(page) {
+  const autorises = new Set();
+  await page.route(/\/api\/users$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const reponse = await route.fetch();
+    const liste = await reponse.json();
+    const aValider = new Set(liste.filter((u) => u.statut === "actif").slice(0, 2).map((u) => u.id));
+    return route.fulfill({ response: reponse, json: liste.map((u) => {
+      const a_valider = aValider.has(u.id) && !autorises.has(u.id);
+      return { ...u, premiere_liaison: { liee: false, jusqu_au: a_valider ? null : "2027-03-23", a_valider } };
+    }) });
+  });
+  await page.route(/\/api\/users\/premiere-liaison$/, (route) => {
+    const { ids } = route.request().postDataJSON();
+    ids.forEach((id) => autorises.add(id));
+    return json(route, { nb_autorises: ids.length, nb_ignores: 0, jusqu_au: "2027-03-23", autorises: ids, ignores: [], ignores_par_motif: {} });
+  });
+}
+
 // Changement de mot de passe impose au premier acces (sans modifier le compte admin de la pile).
 export async function simulerMotDePasseProvisoire(page) {
   await page.route(/\/api\/auth\/me$/, (route) => json(route, {
@@ -332,3 +353,96 @@ export const simulerDelegationAucunAssistant = (page) => simulerDelegation(page,
 export const simulerDelegationActive = (page) => simulerDelegation(page, { secondes: 1450 });
 export const simulerDelegationProche = (page) => simulerDelegation(page, { secondes: 270 });
 export const simulerDelegationRefus = (page) => simulerDelegation(page, { refus: true });
+
+// Import CERT-FR : la pile de test n'appelle jamais le CERT-FR, l'avis montre est fictif.
+export const REFERENCE_FICTIVE = "CERTFR-2026-AVI-0001";
+const URL_AVIS_FICTIF = `https://cert.cyber.gouv.fr/avis/${REFERENCE_FICTIVE}/`;
+const AVIS_FICTIF = {
+  titre: "Multiples vulnérabilités dans Logiciel Fictif", date_publication: "2026-12-17", date_revision: "2026-12-18", date_cloture: null,
+  resume: "De multiples vulnérabilités ont été découvertes dans Logiciel Fictif. Elles permettent une exécution de code à distance.",
+  cves: ["CVE-2026-99001", "CVE-2026-99002"], produits: ["Logiciel Fictif versions 8.3.x antérieures à 8.3.38"],
+  risques: ["Exécution de code arbitraire à distance", "Déni de service à distance"],
+  liens: [], revisions: [{ date: "2026-12-18", description: "Ajout d'une CVE" }], champs_manquants: [],
+  avis_editeurs: [{ titre: "Bulletin de sécurité de l'éditeur fictif", url: "https://editeur.exemple.test/securite/2026-01", date_publication: "2026-12-17", cliquable: true }],
+  url_source: URL_AVIS_FICTIF,
+};
+
+export async function simulerApercuCertFr(page) {
+  await page.route(/\/api\/correctifs\/apercu$/, (route) => json(route, {
+    reference: REFERENCE_FICTIVE, type: "avis", lien: URL_AVIS_FICTIF, import_actif: true, erreur: null, avis: AVIS_FICTIF,
+  }));
+}
+
+// Fiche d'un ticket de correctif reel, completee d'un avis importe et d'une relecture qui le change.
+export async function simulerAvisImporte(page) {
+  await page.route(/\/api\/tickets\/\d+\/correctif$/, async (route) => {
+    const fiche = await (await route.fetch()).json();
+    await json(route, {
+      ...fiche, reference_certfr: REFERENCE_FICTIVE, lien: URL_AVIS_FICTIF, avis: AVIS_FICTIF, avis_copie_le: "2026-12-18T09:30:00Z",
+      import_certfr_actif: true, exploitation: "active", importance_proposee: { valeur: "critique", raison: "exploitation_active" },
+    });
+  });
+  await page.route(/\/correctif\/actualisation$/, (route) => json(route, {
+    reference_certfr: REFERENCE_FICTIVE, empreinte: "fictive", applique: false, erreur: null,
+    differences: [{ champ: "cves", avant: ["CVE-2026-99001"], apres: ["CVE-2026-99001", "CVE-2026-99002"] }],
+  }));
+}
+
+// Veille du CERT-FR : avis fictifs tenus en memoire pour la page, les actions ne touchent pas la base.
+const avisFictif = (reference, type, titre) => ({
+  reference, type, titre, resume: "Résumé fictif.", publie_le: "2026-12-22", lu_le: "2026-12-22T07:10:00Z", statut: "a_valider",
+  traite_le: null, lien: `https://cert.cyber.gouv.fr/${type}/${reference}/`,
+});
+export const AVIS_PROPOSES = [
+  avisFictif("CERTFR-2026-ALE-999", "alerte", "Vulnérabilité fictive exploitée <script>alert(1)</script>"),
+  avisFictif("CERTFR-2026-AVI-9001", "avis", "Vulnérabilités dans Produit DEMO A"),
+  avisFictif("CERTFR-2026-AVI-9005", "avis", "Vulnérabilité dans Produit DEMO B"),
+];
+
+export async function simulerVeille(page, { echec = false, ticketExistant } = {}) {
+  let aValider = [...AVIS_PROPOSES];
+  let ecartes = [];
+  const veille = () => ({
+    active: true, ignores: 0, erreur: echec ? "injoignable" : null, derniere_lecture: new Date(Date.now() - (echec ? 3 * 86400000 : 3600000)).toISOString(),
+    non_lus: echec ? { nombre: 3, au_moins: false, references: ["CERTFR-2026-AVI-9002", "CERTFR-2026-AVI-9003", "CERTFR-2026-AVI-9004"],
+      url_liste: "https://cert.cyber.gouv.fr/avis/" } : { nombre: 0, au_moins: false, references: [], url_liste: null },
+  });
+  await page.route(/\/api\/correctifs\/avis\?/, (route) => {
+    const lignes = route.request().url().includes("statut=ecarte") ? ecartes : aValider;
+    return json(route, { veille: veille(), total: lignes.length, lignes });
+  });
+  await page.route(/\/api\/correctifs\/avis\/(ecarter|retablir)$/, (route) => {
+    const { references } = route.request().postDataJSON();
+    const ecarte = route.request().url().endsWith("ecarter");
+    const deplaces = (ecarte ? aValider : ecartes).filter((a) => references.includes(a.reference))
+      .map((a) => ({ ...a, traite_le: ecarte ? new Date().toISOString() : null }));
+    aValider = ecarte ? aValider.filter((a) => !references.includes(a.reference)) : [...aValider, ...deplaces];
+    ecartes = ecarte ? [...ecartes, ...deplaces] : ecartes.filter((a) => !references.includes(a.reference));
+    return json(route, ecarte ? { ecartes: references.length } : { retablis: references.length });
+  });
+  await page.route(/\/api\/correctifs\/avis\/CERTFR-[0-9A-Z-]+\/ticket$/, (route) => {
+    aValider = aValider.filter((a) => !route.request().url().includes(a.reference));
+    return route.fulfill({ status: ticketExistant ? 200 : 201, json: { ticket_id: 1, reference: "TKT-2026-0001", echeance: "2027-01-05", avis_importe: false,
+      statut: "nouveau", suivi_actif: true, ...ticketExistant } });
+  });
+  await page.route(/\/api\/accueil\/compteurs$/, async (route) => {
+    const compteurs = await (await route.fetch()).json();
+    await json(route, { ...compteurs, avis_a_valider: aValider.length, ...(echec ? { veille_jours_sans_lecture: 3 } : {}) });
+  });
+}
+export const simulerVeilleEnEchec = (page) => simulerVeille(page, { echec: true });
+
+// Fiche d'un ticket venu d'un mail avec une proposition de l'IA a verifier : nature de securite et deux champs applicables.
+export async function simulerPropositionIa(page) {
+  await page.route(/\/api\/tickets\/\d+$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const reponse = await route.fetch();
+    const ticket = await reponse.json();
+    await route.fulfill({ response: reponse, json: { ...ticket, statut: "nouveau", proposition_ia: {
+      version: 1, statut: "a_verifier", nature_code: null, nature_libelle: null, nature_securite_code: "message_suspect",
+      nature_securite_libelle: "Message suspect", criticite: ticket.criticite === "critique" ? "haute" : "critique",
+      titre: "DEMO : écran figé à l'ouverture de l'application", champs_appliques: [], titre_precedent: null,
+      traitee_par: null, traitee_le: null,
+    } } });
+  });
+}

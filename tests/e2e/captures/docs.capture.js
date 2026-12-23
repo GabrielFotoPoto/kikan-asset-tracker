@@ -43,6 +43,7 @@ for (const c of CAPTURES) {
       // zone une fois defilee ; elle est remise dans le flux le temps de la capture (feuille de style de Playwright).
       const style = [c.cadre && ".k-outils { position: static !important; }", c.style].filter(Boolean).join("\n") || undefined;
       await cible(page, c.cadre).screenshot({ path: `${sortie}/captures/${c.nom}.png`, animations: "disabled", caret: "hide", style });
+      await page.unrouteAll({ behavior: "wait" });  // une simulation peut encore lire le serveur
     } finally {
       await contexte.close();
     }
