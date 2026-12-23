@@ -17,6 +17,7 @@ l'informatique** (page *RGPD*), jamais automatiquement ; un **rappel par e-mail*
 | Conservation des violations de données | 60 mois | 12 à 120 mois | durée propre aux dossiers d'incident avec violation potentielle (art. 33.5, à définir par votre organisation et son DPO) |
 | Conservation des statistiques de tickets | 60 mois | 12 à 120 mois | suppression définitive des tickets anonymisés (ne peut pas être inférieure à la conservation des tickets clos) |
 | Conservation du journal d'audit | 0 (illimitée) | 0 ou 6 à 120 mois | durée au-delà de laquelle les entrées du journal d'audit peuvent être purgées manuellement (0 = illimitée ; modifier la durée ne supprime rien) |
+| Conservation des machines virtuelles disparues | 12 mois | 1 à 120 mois | une machine disparue d'un import est effacée, note comprise, par la purge **automatique** passé ce délai |
 
 Rien n'est codé en dur : ces six valeurs se modifient à tout moment, et chaque changement est journalisé. Le délai de grâce s'applique aux
 documents purgés **à partir de la modification**. Les échéances de conservation des fiches, documents en quarantaine et tickets sont évaluées sur le jour local de l'organisation (`KIKAN_TIMEZONE`, `Europe/Paris` par défaut), tandis que les horodatages techniques - notamment l'expiration des jetons d'API et la date limite de purge du journal d'audit - restent évalués en UTC. Le rappel par e-mail se règle dans *Paramétrage, E-mails* (actif par défaut, relance toutes les
@@ -128,9 +129,9 @@ Le champ `notes` d'un matériel est un texte libre (2 000 caractères à l'écra
 
 **Champs affichés** (`informatique` et `rh`) : identifiant, matricule, nom, prénom, entité, service, poste, statut, dates d'arrivée et de sortie (ce que montrent les écrans Utilisateurs, Tableau de bord, Sorties, Remises, Accès et Besoins). **Champs minimaux** (`lecture`, et par défaut tout rôle autre que `informatique` et `rh`) : identifiant, matricule, nom, prénom, entité, statut ; ni service, ni poste, ni dates d'arrivée et de sortie. Sur `GET /accueil`, les listes de départs (bornées à 50 lignes côté serveur) ne renvoient que les champs utiles à l'écran (`id`, `nom`, `prenom`, `matricule`, `statut`, plus `date_sortie` pour `rh` et `informatique` uniquement, toujours sous-ensembles des vues `/users`), et les clés de compteurs ou de sorties non autorisées au rôle sont absentes de la réponse. Les écrans du rôle `lecture` n'ont ni colonne, ni tri, ni ligne de fiche pour ces champs (Utilisateurs, Tableau de bord « Départs à suivre » trié par nom, Sorties). Les autres routes qui renvoient encore ces champs au rôle `lecture` (parcours de départ et d'arrivée, besoins, rapports, revue des accès, récapitulatifs de remise, statistiques par service) sont fermées par une seconde PR. **Retirés** de la liste pour tous les rôles : e-mail, acronyme, compteur de documents, dates de création et de modification de la fiche (ils ne sont pas lus en base). L'informatique voit l'e-mail et l'acronyme dans le panneau de détail d'un salarié, lus un salarié à la fois (`GET /users/{id}`) ; si cette lecture échoue, le panneau le dit au lieu d'afficher un champ vide. La liste du matériel `GET /assets` ne porte pas non plus les dates de création et de modification. Un champ retiré est **absent** de la réponse (ni vide ni `null`). Le périmètre ne change pas : hors périmètre, `404` comme un salarié inexistant ; une écriture refusée au rôle reste `403`. Le formulaire de modification relit toujours la fiche complète (`GET /users/{id}`) avant de s'ouvrir, pour qu'un enregistrement n'efface jamais un champ absent de la liste. Aucune donnée nouvelle n'est collectée ; la fiche est conservée et effacée comme avant (purge RGPD des salariés sortis, suppression par l'informatique). Les listes de saisie qui ne servent qu'à ces champs (services `GET /users/catalogue/services`, postes `GET /postes`) sont réservées à `rh` et `informatique`.
 
-## Machines virtuelles (lot A1)
+## Machines virtuelles (lots A1 et A2)
 
-Caractéristiques des machines (nom, identifiants, état, système, vCPU, mémoire, hôte, grappe) et une note libre ; un nom ou une note peut désigner une personne. Finalité : inventaire et correctifs. Accès : rôle informatique, et jetons à portée globale avec un droit VM. Journal : identifiants et nombres, jamais de nom ni de note. Effacement : suppression d'une machine disparue ou d'une source avec toutes ses machines. La purge automatique des disparues viendra avec l'import.
+Caractéristiques des machines (nom, identifiants, état, système, vCPU, mémoire, hôte, grappe) et une note libre ; un nom ou une note peut désigner une personne. Finalité : inventaire et correctifs. Accès : rôle informatique, et jetons à portée globale avec un droit VM. Journal : identifiants et nombres, jamais de nom ni de note. Effacement : suppression d'une machine disparue ou d'une source avec toutes ses machines. Import d'un export VMware : seules les colonnes d'inventaire sont lues (ni adresses, ni annotations, ni disques), le fichier n'est pas conservé, l'historique ne garde que l'auteur et des nombres. Conservation : les machines disparues sont purgées automatiquement, note comprise, après 12 mois (réglable de 1 à 120 sur la page ; par l'API, allongement seulement).
 
 ## Demandes d'ajout de poste (lot 0b-2)
 
@@ -216,7 +217,7 @@ Processus de bout en bout (diagramme BPMN 2.0 : [processus/webhooks-01-emission.
 
 ## Veille CERT-FR (avis proposés)
 
-**Inactive dans cette version** : la veille ne peut pas être activée, ni à l'écran, ni par l'API, ni en écrivant le réglage en base, tant que l'import d'un avis n'est pas livré. Une fois activable, Kikan lira les deux flux RSS publics du CERT-FR (avis et alertes) toutes les 6 heures, sans compte ni identifiant : seuls sortent l'adresse IP du serveur et l'agent générique « Kikan ». Source : CERT-FR, Licence ouverte 2.0.
+**Inactive dans cette version** : la veille ne peut pas être activée, ni à l'écran, ni par l'API, ni en écrivant le réglage en base, tant que sa partie 2 (création d'un ticket depuis un avis proposé) n'est pas livrée. Une fois activable, Kikan lira les deux flux RSS publics du CERT-FR (avis et alertes) toutes les 6 heures, sans compte ni identifiant : seuls sortent l'adresse IP du serveur et l'agent générique « Kikan ». Source : CERT-FR, Licence ouverte 2.0.
 
 Les cinq questions :
 1. **Quelle donnée** : des avis publics (référence, type, titre, résumé, date de publication) et, pour un avis traité, le compte qui a décidé et la date de la décision.
@@ -226,6 +227,19 @@ Les cinq questions :
 5. **Comment l'effacer** : purge automatique ; à la suppression d'un compte, la référence à ce compte est mise à vide. Le journal d'audit garde l'auteur et la référence de l'avis, jamais le titre.
 
 Processus : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio). États d'un avis : [TICKETS.md](TICKETS.md), section 17.
+
+## Import d'un avis CERT-FR sur un ticket de correctif
+
+**Désactivé par défaut** (réglage `correctif_import_certfr`). À la demande d'un technicien seulement, Kikan lit l'avis demandé sur l'adresse réglée (`cert.cyber.gouv.fr` par défaut) : seuls sortent la référence de l'avis, l'adresse IP du serveur et l'agent générique « Kikan ». Source : CERT-FR, Licence ouverte 2.0.
+
+Les cinq questions :
+1. **Quelle donnée** : sur le ticket de correctif, la référence, le lien, une copie de l'avis public (texte), sa date et le niveau d'exploitation saisi. Aucune donnée personnelle nouvelle ; la copie ne porte pas le nom de qui l'a importée.
+2. **Pourquoi** : traiter le correctif avec le contenu de l'avis, même si la page change ou disparaît.
+3. **Qui la voit** : le rôle `informatique` ; par `/v1`, les jetons portant `correctifs_lecture` (masqué sur un ticket de sécurité).
+4. **Combien de temps** : comme le ticket.
+5. **Comment l'effacer** : l'anonymisation du ticket vide la référence, le lien, la copie, sa date et l'exploitation. Le journal d'audit garde l'auteur et la référence de l'avis.
+
+Processus : [processus/correctifs-03-import-avis.drawio](processus/correctifs-03-import-avis.drawio).
 
 ## Tests
 

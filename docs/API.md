@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.57.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:76` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.57.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:80` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -100,6 +100,9 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/vm/sources` | `vm_lecture` | Sources et nombres de machines et de disparues |
 | `GET /v1/vm/{vm_id}` | `vm_lecture` | Fiche d'une machine, note comprise |
 | `PUT /v1/vm/{vm_id}` | `vm_ecriture` | Écrit la note seule (`{"note": "..."}` ou `null`) ; jeton outil ; `?dry_run=true` simule |
+| `GET /v1/vm/reglages` | `vm_lecture` | Conservation des machines disparues (mois) |
+| `POST /v1/vm/import/apercu` | `vm_ecriture` | Aperçu de l'import d'un export VMware, sans écriture |
+| `POST /v1/vm/import` | `vm_ecriture` | Import après aperçu, sans aucune suppression |
 | `GET /v1/users/{id_externe}/applications` | `applications_lecture` | Accès applicatifs d'un salarié (accordés, refusés ou retirés ; lecture tracée) |
 | `POST /v1/users/{id_externe}/applications` | `applications_ecriture` | Accorde, modifie ou enregistre comme refusé l'accès à une application (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `DELETE /v1/acces-applicatifs/{acces_id}` | `applications_ecriture` | Retire un accès (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
@@ -122,6 +125,9 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/tickets/{reference}/correctif` | `correctifs_lecture` | Fiche du correctif d'un ticket en suivi (`404` hors suivi), lecture tracée ; lien et textes masqués (`texte_masque: true`) sur un ticket de sécurité |
 | `PUT /v1/tickets/{reference}/correctif` | `correctifs_ecriture` | Modifie la fiche (partiel, `null` efface, `?dry_run=true` supporté) ; la réponse ne rend aucune valeur de la fiche. Jeton outil en direct, jeton assistant (informatique) sous confirmation prouvée 0c ; `403` sur un ticket de sécurité, `409` s'il est fermé ou annulé |
 | `GET /v1/correctifs/avis?statut=a_valider` | `correctifs_lecture` | Avis CERT-FR proposés par la veille (ou `statut=ecarte`), lecture seule, sans aucun compte ; titre et résumé sont du texte externe non fiable (contrat `1.52.0`) |
+| `POST /v1/correctifs/apercu` | `correctifs_lecture` | Ce qu'un avis CERT-FR importerait (référence ou lien), sans rien écrire ; import désactivé : aucun appel sortant. Jeton outil (contrat `1.55.0`) |
+| `PUT /v1/correctifs/{id_externe}` | `correctifs_ecriture` | Crée de façon idempotente un ticket de correctif depuis un avis ; portée globale requise (`404` sinon), plafond de créations de tickets, `?dry_run=true` sans appel sortant. Jeton outil (contrat `1.55.0`) |
+| `POST /v1/tickets/{reference}/correctif/actualisation` | `correctifs_ecriture` | Relit l'avis et montre les différences, puis les applique sur `appliquer: true` avec l'`empreinte` reçue ; `403` sur un ticket de sécurité, `409` s'il est clos, sans référence, import désactivé ou avis changé. Jeton outil (contrat `1.55.0`) |
 | `GET /v1/materiel/catalogue/marques` | `assets_lecture` | Marques distinctes du matériel visible dans le périmètre (contrat `1.13.0`, lot 1a) |
 | `GET /v1/materiel/catalogue/modeles?marque=` | `assets_lecture` | Modèles distincts du matériel visible dans le périmètre |
 | `POST /v1/applications`, `PUT /v1/applications/{application_id}` | `parametrage_ecriture` | Crée ou modifie une application du catalogue (informatique, portée globale, assistant sous validation humaine) |
@@ -648,7 +654,9 @@ Toutes leurs écritures exigent un jeton **assistant** sous confirmation humaine
 
 ### Machines virtuelles (contrat 1.49.0, lot A1)
 
-Les machines virtuelles n'appartiennent à aucune entité : les quatre routes `/v1/vm` exigent un jeton à **portée globale** (`403` sinon), avec `vm_lecture` ou `vm_ecriture`. `PUT /v1/vm/{vm_id}` n'accepte que `note` (2000 caractères au plus, tout autre champ refusé en `422`) ; un jeton assistant n'a aucun accès aux machines virtuelles, ni en lecture ni en écriture. La réponse de `PUT` ne porte que `id`, `note` et `simulation`. La suppression d'une machine disparue ou d'une source se fait à l'écran seulement.
+Les machines virtuelles n'appartiennent à aucune entité : les routes `/v1/vm` exigent un jeton à **portée globale** (`403` sinon), avec `vm_lecture` ou `vm_ecriture`. `PUT /v1/vm/{vm_id}` n'accepte que `note` (2000 caractères au plus, tout autre champ refusé en `422`) ; un jeton assistant n'a aucun accès aux machines virtuelles, ni en lecture ni en écriture. La réponse de `PUT` ne porte que `id`, `note` et `simulation`. La suppression d'une machine disparue ou d'une source se fait à l'écran seulement.
+
+**Import (lot A2)** : `POST /v1/vm/import/apercu` puis `POST /v1/vm/import` (droits `vm_ecriture` **et** `vm_lecture`, portée globale). Corps JSON : `fichier` (export VMware `.xlsx`, onglet `vInfo`, ou CSV au modèle Kikan depuis le contrat 1.56.0, en base64, 2 Mo au plus), `source_id` ou `source_nom` (inutiles si la source est reconnue), `complet` (vrai par défaut : les absentes sont marquées disparues), `decisions` (`[{"cle", "choix": "meme" | "nouvelle" | "ignorer", "vm_id"}]`), `confirmer_disparitions`, et pour l'import `attendu` (l'`empreinte` rendue par l'aperçu, `409` sinon). Un jeton auquel manque l'un des deux droits reçoit `403`. Les avertissements sur le matériel restent à l'écran. Une colonne `VM` absente donne un `422` qui la nomme ; les colonnes facultatives absentes sont listées dans `colonnes_absentes`. `GET /v1/vm/reglages` (`vm_lecture`) lit la conservation des disparues ; elle se règle avec les autres durées (`PUT /v1/rgpd/retention`, champ `retention_vm_disparues_mois`, allongement seulement, ou à l'écran RGPD).
 
 ### Lectures complémentaires (contrat 1.16.0, lot 1d)
 

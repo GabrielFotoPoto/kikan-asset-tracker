@@ -864,10 +864,34 @@ routes:
   "PUT /vm/{vm_id}/note":
     v1: "PUT /v1/vm/{vm_id}"
     note: "Note seule, droit vm_ecriture, jeton outil a portee globale."
+  "GET /vm/reglages":
+    v1: "GET /v1/vm/reglages"
+    note: "Allongement seulement par /v1 ; une baisse se fait a l'ecran."
+  "POST /vm/import/apercu":
+    v1: "POST /v1/vm/import/apercu"
+    note: "Droit vm_ecriture, jeton a portee globale ; noms de l'inventaire seulement avec vm_lecture."
+  "POST /vm/import":
+    v1: "POST /v1/vm/import"
+    note: "Apres apercu (empreinte) ; aucune suppression."
   "DELETE /vm/{vm_id}":
     exclusion: {categorie: suppression-ecran, motif: "Suppression definitive d'une VM disparue et de sa note : ecran seulement (cadrage)."}
   "DELETE /vm/sources/{source_id}":
     exclusion: {categorie: suppression-ecran, motif: "Suppression d'une source avec toutes ses VM : ecran seulement (cadrage)."}
+
+  # ---- Import d'un avis CERT-FR (correctifs.py) ----
+  "POST /correctifs/apercu":
+    v1: "POST /v1/correctifs/apercu"
+    note: "Droit correctifs_lecture, jeton outil (un assistant est refuse) ; aucun appel sortant si l'import est desactive."
+  "POST /correctifs":
+    v1: "PUT /v1/correctifs/{id_externe}"
+    note: "Droit correctifs_ecriture, portee globale, idempotent par id_externe, plafond de creations du canal api ; jeton outil seulement."
+  "POST /correctifs/certfr/tester":
+    exclusion:
+      categorie: technique
+      motif: "Essai d'une adresse avant son enregistrement a l'ecran : un appel sortant vers un hote choisi par l'appelant n'est pas offert a une machine."
+  "POST /tickets/{ticket_id}/correctif/actualisation":
+    v1: "POST /v1/tickets/{reference}/correctif/actualisation"
+    note: "Droit correctifs_ecriture, jeton outil (un assistant est refuse) ; ticket de securite refuse (403)."
 
   # ---- Veille CERT-FR (certfr_veille.py) ----
   "GET /correctifs/avis":

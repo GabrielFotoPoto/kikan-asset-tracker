@@ -316,7 +316,7 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
 | Nom d'hote hors du SAN du certificat serveur | Connexion refusee, curseur inchange, alerte `nom_serveur_invalide` (distincte de `ac_inconnue`) | Journal sans secret + curseur inchange |
 | Drapeau mTLS vrai avec `udp` ou `tcp` | Refus au demarrage, aucune connexion ni trame | Journal + `etat()` inactif |
 | Certificat serveur expire | Connexion refusee, curseur inchange, alerte `certificat_serveur_expire` | Journal sans secret + curseur inchange |
-| Certificat client refuse en TLS 1.3 | Alerte post-handshake lue apres `sendall`, curseur inchange, file conservee, alerte `certificat_refuse` | Test serveur TLS 1.3 `CERT_REQUIRED` |
+| Certificat client refuse en TLS 1.3 | Alerte post-handshake lue apres `sendall` (ou apres un envoi que la coupure a fait echouer), curseur inchange, file conservee, alerte `certificat_refuse` | Test serveur TLS 1.3 `CERT_REQUIRED` |
 | Fermeture TCP (FIN ou RST) ou `close_notify` sans alerte avant la fin de la fenetre | Echec, curseur inchange, file conservee, nouvel essai | Test C9b |
 | Client revoque cote Ganken | Refus d'authentification, curseur inchange, file conservee, alerte `certificat_refuse` | Journal + reprise apres nouveau certificat |
 | Ganken injoignable ou lent | Ecriture d'audit non bloquee, reprise par curseur, doublons bornes au dernier lot non acquitte (lot entier en TLS si `KIKAN_SIEM_TLS_PAR_LOT=true`, 10 trames ou 1 seconde sinon), dedoublonnage par `seq` | Test de coupure et de reprise |

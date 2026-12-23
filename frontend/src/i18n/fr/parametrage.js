@@ -519,6 +519,14 @@ export default {
   "parametrage.tickets.correctif_delai_long": "Délai pour importance moyenne ou faible (jours, du délai court à 180)",
   "parametrage.tickets.correctif_alerte": "Alerte avant l'échéance (jours, inférieur au délai court)",
   "parametrage.tickets.msg_correctifs_enregistres": "Réglages des correctifs enregistrés.",
+  "parametrage.tickets.certfr_import": "Importer les avis CERT-FR (appel sortant, désactivé par défaut)",
+  "parametrage.tickets.certfr_hote": "Adresse du CERT-FR",
+  "parametrage.tickets.certfr_hote_aide": "Nom d'hôte seul. Une nouvelle adresse se teste avant d'être enregistrée.",
+  "parametrage.tickets.certfr_tester": "Tester",
+  "parametrage.tickets.certfr_retablir": "Rétablir l'adresse par défaut",
+  "parametrage.tickets.certfr_essai_en_cours": "Lecture d'un avis en cours…",
+  "parametrage.tickets.certfr_essai_reussi": "Avis {reference} lu à cette adresse : « {titre} ». Vous pouvez enregistrer.",
+  "parametrage.tickets.certfr_test_requis": "Testez la nouvelle adresse du CERT-FR avant de l'enregistrer.",
   "parametrage.tickets.ajouter_nature": "Ajouter la nature",
 
   // ParametresRevue et revuePeriode.js
