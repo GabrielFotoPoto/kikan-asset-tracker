@@ -1017,6 +1017,7 @@ def changer_statut(
     commit=False : ni validation, ni ecriture, ni trace ; l'appelant s'en charge."""
     if nouveau_statut not in STATUTS:
         raise HTTPException(422, "Statut invalide")
+    retenir_comptes(session, actor_account.id if actor_account is not None else None)
     stmt = select(Ticket).where(Ticket.id == ticket_id)
     if demandeur_user_id is not None:
         stmt = stmt.where(Ticket.user_id == demandeur_user_id)
@@ -1074,6 +1075,7 @@ def ajouter_commentaire(
 ) -> tuple[Ticket, TicketComment]:
     if demandeur_user_id is not None and interne:
         raise HTTPException(403, "Notes internes réservées à l'informatique")
+    retenir_comptes(session, actor_account.id if actor_account is not None else None)
     stmt = select(Ticket).where(Ticket.id == ticket_id)
     if demandeur_user_id is not None:
         stmt = stmt.where(Ticket.user_id == demandeur_user_id)

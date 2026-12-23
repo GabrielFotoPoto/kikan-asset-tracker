@@ -1,0 +1,228 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Plafond des echecs de connexion au journal d'audit (app/echecs_connexion.py), sur de vraies API et un vrai journal PostgreSQL :
+200 essais d'une adresse, attaque repartie (retour SSO), premier echec de chaque compte existant, total ecrit sans nouvelle
+requete et a l'arret propre, reponses identiques, aucune attente du verrou du journal au-dela du plafond, reussite toujours tracee.
+
+Usage :
+  docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... <prefixe>-api python - < tests/echecs_connexion_check.py
+
+Demarre deux API jetables dans le conteneur (127.0.0.1). Donnees fictives zz-test-* (nettoyage : tests/cleanup_test_data.sql).
+Dure un peu plus d'une minute : la fenetre du plafond est attendue en vrai. Code de sortie 1 si un test echoue.
+"""
+import json
+import os
+import re
+import secrets
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+sys.path.insert(0, "/app")
+from sqlalchemy import func, text  # noqa: E402
+from sqlmodel import Session, delete, select  # noqa: E402
+
+from app.audit_chaine import VERROU_CHAINE  # noqa: E402
+from app.auth import hash_password  # noqa: E402
+from app.db import engine  # noqa: E402
+from app.models import Account, AuditLog, LoginAttempt, Role  # noqa: E402
+
+ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
+ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
+TOTAL = "connexion_echecs_total"
+fails = 0
+
+
+def show(name, ok, detail=""):
+    global fails
+    if not ok:
+        fails += 1
+    print(("PASS " if ok else "FAIL ") + name + (" | " + str(detail)[:300] if detail != "" else ""), flush=True)
+
+
+class SansRedirection(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        return None
+
+
+ouvrir = urllib.request.build_opener(SansRedirection).open
+
+
+class Api:
+    """API jetable qui fait confiance a X-Real-IP depuis 127.0.0.1 : une adresse fictive par essai."""
+
+    def __init__(self, **reglages):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        self.base = f"http://127.0.0.1:{port}"
+        env = {**os.environ, "KIKAN_SCHEDULER": "0", "KIKAN_TRUSTED_PROXIES": "127.0.0.1", **reglages}
+        self.proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port),
+                                      "--no-server-header", "--no-proxy-headers"], cwd="/app", env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(240):
+            try:
+                if self.appel("GET", "/health")[0] == 200:
+                    return
+            except OSError:
+                time.sleep(0.25)
+        sys.exit("API jetable non demarree")
+
+    def appel(self, methode, chemin, corps=None, ip="192.0.2.1", jeton=None):
+        entetes = {"Content-Type": "application/json", "X-Real-IP": ip} | ({"Authorization": "Bearer " + jeton} if jeton else {})
+        req = urllib.request.Request(self.base + chemin, method=methode, headers=entetes,
+                                     data=json.dumps(corps).encode() if corps is not None else None)
+        try:
+            r = ouvrir(req, timeout=60)
+        except urllib.error.HTTPError as e:
+            r = e
+        with r:
+            return r.status, r.read(), {k.lower(): v for k, v in r.headers.items() if k.lower() != "date"}
+
+    def connexion(self, nom, mdp="mauvais-zz", ip="192.0.2.1"):
+        return self.appel("POST", "/auth/login", {"username": nom, "password": mdp}, ip)
+
+    def retour_sso(self, ip):
+        return self.appel("GET", "/auth/sso/callback?state=zz-inconnu&code=zz", ip=ip)
+
+    def arreter(self):
+        self.proc.terminate()
+        return self.proc.wait(timeout=60)
+
+
+def dernier_id():
+    with Session(engine) as session:
+        return session.exec(select(func.max(AuditLog.id))).one() or 0
+
+
+def journal(depuis):
+    with Session(engine) as session:
+        return [(e.actor, e.action, e.target, e.status, e.ip, e.detail)
+                for e in session.exec(select(AuditLog).where(AuditLog.id > depuis).order_by(AuditLog.id))]
+
+
+def nombre(entrees):
+    return sum(int(re.fullmatch(r"nombre=(\d+) fenetre_s=\d+", e[2])[1]) for e in entrees if e[1] == TOTAL)
+
+
+def attendre(condition, secondes):
+    fin = time.monotonic() + secondes
+    while time.monotonic() < fin:
+        if condition():
+            return True
+        time.sleep(0.5)
+    return False
+
+
+MDP = "Zz-" + secrets.token_urlsafe(16) + "-Aa1"
+SUFFIXE = secrets.token_hex(3)
+ACTIF, DESACTIVE, VERROU_A, VERROU_D, LECTEUR = (f"zz-test-{n}-{SUFFIXE}" for n in ("actif", "desactive", "va", "vd", "lecteur"))
+with Session(engine) as session:
+    session.exec(delete(LoginAttempt))
+    for nom, actif in ((ACTIF, True), (DESACTIVE, False), (VERROU_A, True), (VERROU_D, False), (LECTEUR, True)):
+        session.add(Account(username=nom, actif=actif, hashed_password=hash_password(MDP), role=Role.lecture))
+    session.commit()
+
+print("== 1. 200 essais d'une seule adresse, reglages par defaut, arret propre ==")
+api = Api()
+depart = dernier_id()
+with ThreadPoolExecutor(8) as fils:
+    statuts = {r[0] for r in fils.map(lambda i: api.connexion(f"zz-inconnu-{i}", ip="192.0.2.10"), range(200))}
+show("reponses inchangees (401 puis 429)", statuts == {401, 429}, statuts)
+detaillees = [e for e in journal(depart) if e[1] in ("login_echec", "login_bloque")]
+show("200 essais : au plus 60 entrees detaillees", len(detaillees) <= 60, f"{len(detaillees)} entree(s)")
+show("arret propre de l'API", api.arreter() in (0, -15))
+entrees = journal(depart)
+show("total ecrit a l'arret : detaillees + total = 200", len(detaillees) + nombre(entrees) == 200,
+     [e for e in entrees if e[1] == TOTAL] or "aucun total")
+
+print("== 2. Attaque repartie sur 200 adresses (retour SSO), puis comptes existants ==")
+api = Api(KIKAN_LOGIN_MAX_FAILS="100", KIKAN_LOGIN_MAX_FAILS_IP="1000", KIKAN_LOGIN_MAX_FAILS_COMPTE="1000")
+depart = dernier_id()
+debut = time.monotonic()
+with ThreadPoolExecutor(8) as fils:
+    retours = {(r[0], r[2].get("location", "").split("?")[-1]) for r in fils.map(lambda i: api.retour_sso(f"198.51.100.{i}"), range(200))}
+show("retour SSO : redirection inchangee", retours == {(303, "sso_erreur=session")}, retours)
+sso = [e for e in journal(depart) if e[1] == "sso_refuse"]
+show("200 adresses : au plus 120 entrees detaillees", len(sso) <= 120, f"{len(sso)} entree(s)")
+
+essais = [f"zz-inconnu-x-{SUFFIXE}", ACTIF, DESACTIVE] * 3
+reponses = [api.connexion(nom, ip="203.0.113.9") for nom in essais]
+show("meme statut, meme corps, memes en-tetes : inconnu, existant, desactive, deja detaille",
+     len({(s, b, tuple(sorted(h.items()))) for s, b, h in reponses}) == 1 and reponses[0][0] == 401, {r[0] for r in reponses})
+
+
+def details_connexion():
+    return [e for e in journal(depart) if e[1] == "login_echec"]
+
+
+attendre(lambda: len(details_connexion()) >= 2, 5)
+show("plafond atteint : un seul echec detaille par compte existant, avec l'adresse, aucun pour l'inconnu",
+     sorted(details_connexion()) == sorted((n, "login_echec", None, 401, "203.0.113.9", None) for n in (ACTIF, DESACTIVE)),
+     details_connexion())
+
+print("== 3. Verrou du journal tenu : aucune attente, compte existant ou non ==")
+with Session(engine) as bloqueur:
+    bloqueur.execute(text("SELECT pg_advisory_xact_lock(:c)"), {"c": VERROU_CHAINE})
+    with ThreadPoolExecutor(4) as fils:
+        def chronometrer(nom):
+            t = time.monotonic()
+            statut = api.connexion(nom, ip="203.0.113.10")[0]
+            return nom.rsplit("-", 1)[0], statut, round(time.monotonic() - t, 2)
+        appels = [fils.submit(chronometrer, n) for n in (VERROU_A, VERROU_D, f"zz-inconnu-y-{SUFFIXE}", ACTIF)]
+        attendre(lambda: all(a.done() for a in appels), 15)
+        termines = [a.done() for a in appels]
+        bloqueur.rollback()
+        mesures = [a.result() for a in appels]
+show("les quatre reponses arrivent pendant que le verrou est tenu", all(termines) and {m[1] for m in mesures} == {401}, mesures)
+show("les deux comptes vises pendant le blocage sont detailles ensuite",
+     attendre(lambda: {VERROU_A, VERROU_D} <= {e[0] for e in details_connexion()}, 5))
+
+print("== 4. Reussite toujours tracee, plafond atteint ==")
+statut, _, _ = api.connexion(ACTIF, MDP, ip="203.0.113.11")
+show("connexion reussie tracee", statut == 200 and (ACTIF, "login_ok", None, 200, "203.0.113.11", None) in journal(depart), statut)
+show("(controle) tout s'est joue dans une seule fenetre", time.monotonic() - debut < 60, round(time.monotonic() - debut, 1))
+
+print("== 5. Total ecrit sans nouvelle requete ==")
+envoyes = 200 + len(essais) + 4
+show("total ecrit apres la fenetre, l'attaque etant arretee", attendre(lambda: nombre(journal(depart)) > 0, 75 - (time.monotonic() - debut)))
+entrees = journal(depart)
+totaux = [e for e in entrees if e[1] == TOTAL]
+detaillees = [e for e in entrees if e[1] in ("sso_refuse", "login_echec")]
+show("detaillees + total = echecs envoyes", len(detaillees) + nombre(entrees) == envoyes,
+     f"{len(detaillees)} + {nombre(entrees)} pour {envoyes}")
+show("total sans adresse ni identifiant, en alerte (429), reparti par action",
+     len(totaux) == 1 and totaux[0][0] == "systeme" and totaux[0][3:5] == (429, None)
+     and re.fullmatch(r"login_echec=\d+ sso_refuse=\d+", totaux[0][5]) is not None, totaux)
+
+print("== 6. Lecture du total ==")
+_, corps, _ = api.connexion(ADMIN, ADMIN_PW, ip="203.0.113.12")
+statut, corps, _ = api.appel("GET", "/audit?limit=200", jeton=json.loads(corps).get("access_token"))
+show("l'administrateur voit le total dans l'ecran du journal",
+     statut == 200 and any(e["action"] == TOTAL and e["target"] == totaux[0][2] for e in json.loads(corps)) if totaux else False, statut)
+_, corps, _ = api.connexion(LECTEUR, MDP, ip="203.0.113.13")
+statut, _, _ = api.appel("GET", "/audit?limit=200", jeton=json.loads(corps).get("access_token"))
+show("un compte lecture ne lit pas le journal (refus inchange)", statut == 403, statut)
+api.arreter()
+
+print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
+sys.exit(1 if fails else 0)
