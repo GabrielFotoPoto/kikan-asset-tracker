@@ -39,6 +39,11 @@ lots plus petits jusqu'au rattrapage. En UDP et TCP, le curseur avance toutes le
 PERSISTANCE_TRAMES trames. Une panne ou une lenteur du SIEM ne bloque ni ne fait echouer
 l'ecriture du journal ni les requetes HTTP. UDP ne garantit pas la livraison.
 
+Chaque ligne n'est envoyee que si sa signature est juste et si elle suit la derniere ligne exportee, dont l'empreinte est
+gardee dans un point signe (`siem_point_exporte`). Sinon l'export s'arrete jusqu'a une reprise signee du journal
+(audit_reprise.py). Tout rang non envoye (reprise, purge, trou persistant, curseur perdu) est annonce au SIEM par une trame
+"trou-export" avant que le curseur ne le depasse.
+
 Sans evenement a envoyer, une trame "signal-vie" sans donnee personnelle part tous les
 KIKAN_SIEM_SIGNAL_VIE_SEC (0 = desactive) pour que le SIEM detecte un silence anormal.
 """
@@ -74,6 +79,7 @@ ACTIONS_ALERTE = frozenset({
 _INTERVALLE_LOG_SEC = 60.0
 # Export rejouable : la table audit_log est la file persistante (le rang chaine_seq sert de cle).
 CLE_CURSEUR = "siem_derniere_seq"
+CLE_POINT = "siem_point_exporte"  # position signee (audit_chaine.PointExport), qui fait foi sur le curseur
 CLE_INITIALISE = "siem_curseur_initialise"
 CLE_VERROU = "siem_exportateur"
 LOT_MAX = 100
@@ -84,6 +90,7 @@ PERSISTANCE_SEC = 1.0
 ATTENTE_SEC = 0.5
 BACKOFF_MIN_SEC = 30.0
 BACKOFF_MAX_SEC = 60.0
+CONTROLE_ESPACEMENT_SEC = 900.0  # controle complet d'un journal rompu, sauf nouvelle reprise
 TROU_DELAI_SEC = 60.0
 DELAI_ALERTE_EN_ATTENTE_SEC = 0.1
 VERROU_DUREE_SEC = 90.0  # > BACKOFF_MAX_SEC (60 s) : le bail ne peut expirer pendant l'attente de reprise
@@ -105,6 +112,16 @@ class EntreeSiem:
     confirme_par: str | None = None
     chaine_seq: int | None = None
     chaine_empreinte: str | None = None
+
+
+@dataclass(frozen=True)
+class Trou:
+    """Rangs que le SIEM ne recevra pas (None : inconnu)."""
+    cause: str  # reprise, purge, trou ou curseur_absent
+    du: int | None
+    au: int | None
+    lignes: int | None  # lignes encore en base mais non envoyees
+    rang_suivant: int
 
 
 @dataclass(frozen=True)
@@ -200,6 +217,8 @@ def _certificat_client_valide(cfg: ConfigSiem) -> bool | None:
 
 def classer_erreur(exc: BaseException, cfg: ConfigSiem | None = None) -> str:
     """Categorie non sensible d'une erreur SIEM (jamais de contenu de cle ni de chemin)."""
+    if isinstance(exc, _ChaineRompue):
+        return "chaine_rompue"
     if isinstance(exc, _FinNonConfirmee):
         return "fermeture_non_confirmee"
     if isinstance(exc, _FermeturePrematuree):
@@ -390,11 +409,51 @@ def _lire_verrou(valeur: str | None) -> tuple[str, float] | None:
         return None
 
 
-def _initialiser_curseur() -> None:
-    """Premiere activation : curseur = tete courante sans alerte ; curseur supprime ensuite : alerte explicite."""
+def rang_exporte(session, plafond: int) -> int:
+    """Plus grand rang deja envoye. Le curseur n'est pas signe : une valeur demesuree est ignoree."""
+    from . import audit_chaine
+    from .models import Setting
+    point = audit_chaine.lire_point_export(session)
+    row = session.get(Setting, CLE_CURSEUR)
+    try:
+        curseur = int((row.value if row is not None else None) or 0)
+    except ValueError:
+        curseur = 0
+    return max(point.seq if point is not None else 0, curseur if curseur < plafond else 0)
+
+
+def reprise_annoncee(session, segment) -> bool:
+    """Vrai si l'export a depasse la derniere reprise du journal, ou vient d'annoncer les lignes qu'elle laisse derriere elle."""
+    from . import audit_chaine
+    point = audit_chaine.lire_point_export(session)
+    return point is not None and (point.seq >= segment.reprise.chaine_seq or point == _point_avant_reprise(segment))
+
+
+def _point_avant_reprise(segment):
+    from . import audit_chaine
+    return audit_chaine.PointExport(segment.reprise.chaine_seq - 1, segment.id_max, audit_chaine.REPRISE)
+
+
+def _point_apres(entree: EntreeSiem):
+    from . import audit_chaine
+    return audit_chaine.PointExport(int(entree.chaine_seq), int(entree.id), entree.chaine_empreinte)
+
+
+def _tete_journal() -> int:
+    from sqlalchemy import func
+    from sqlmodel import Session, select
+    from .models import AuditLog
+    with Session(_moteur_db()) as session:
+        return int(session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0)
+
+
+def _initialiser_curseur(apres_annonce: int | None = None) -> bool:
+    """Premiere activation : curseur = tete courante. Curseur supprime ensuite : repris du point signe ; sans ce point, rend False
+    tant que la perte n'est pas annoncee au SIEM (`apres_annonce` = rang alors annonce)."""
     from sqlalchemy import func
     from sqlalchemy.exc import IntegrityError
     from sqlmodel import Session, select
+    from . import audit_chaine
     from .models import AuditLog, Setting
 
     with Session(_moteur_db()) as session:
@@ -407,12 +466,19 @@ def _initialiser_curseur() -> None:
                     session.commit()
                 except IntegrityError:
                     session.rollback()
-            return
+            return True
         tete = session.exec(select(func.max(AuditLog.chaine_seq))).one()
         tete = int(tete or 0)
+        point = audit_chaine.lire_point_export(session)
+        if point is not None:
+            tete = point.seq
+        elif marqueur is not None:
+            if apres_annonce is None:
+                return False
+            tete = apres_annonce
         if marqueur is not None:
-            log.warning("Export SIEM : curseur %s absent alors que l'export avait deja ete initialise : "
-                        "reprise a la tete de la chaine (%d), des evenements ont pu etre perdus", CLE_CURSEUR, tete)
+            log.warning("Export SIEM : curseur %s absent alors que l'export avait deja ete initialise : reprise au rang %d (%s)",
+                        CLE_CURSEUR, tete, "point signe, sans perte" if point else "des evenements ont pu etre perdus")
         session.add(Setting(key=CLE_CURSEUR, value=str(int(tete or 0))))
         if marqueur is None:
             session.add(Setting(key=CLE_INITIALISE, value="1"))
@@ -420,6 +486,7 @@ def _initialiser_curseur() -> None:
             session.commit()
         except IntegrityError:
             session.rollback()
+        return True
 
 
 def formater_rfc5424(entree: EntreeSiem, cfg: ConfigSiem) -> bytes:
@@ -474,6 +541,14 @@ def formater_signal_vie(cfg: ConfigSiem, curseur: int) -> bytes:
     """
     sd = f'[{SD_ID} intervalle="{cfg.signal_vie_sec}" curseur="{curseur}"]'
     return _trame_rfc5424(cfg, SEVERITE_INFO, datetime.now(timezone.utc), "signal-vie", sd, "signal de vie")
+
+
+def formater_trou(cfg: ConfigSiem, trou: Trou) -> bytes:
+    """Annonce des rangs non envoyes : compteurs seulement, aucun contenu ni donnee personnelle."""
+    valeurs = {"cause": trou.cause, "du": trou.du, "au": trou.au, "lignes_non_envoyees": trou.lignes, "rang_suivant": trou.rang_suivant}
+    sd = " ".join(f'{cle}="{"inconnu" if valeur is None else valeur}"' for cle, valeur in valeurs.items())
+    return _trame_rfc5424(cfg, SEVERITE_AVERTISSEMENT, datetime.now(timezone.utc), "trou-export", f"[{SD_ID} {sd}]",
+                          "rangs du journal d'audit non envoyes")
 
 
 def _comptage_octets(trame: bytes) -> bytes:
@@ -613,6 +688,10 @@ class _ErreurCurseur(Exception):
     """Curseur SIEM illisible, incoherent ou modifie concurremment : alerte, pas de remise a zero."""
 
 
+class _ChaineRompue(_ErreurCurseur):
+    """La suite du journal ne prolonge pas de facon prouvee ce qui a ete exporte : arret jusqu'a une reprise signee."""
+
+
 class _Interrompu(Exception):
     """Arret demande pendant un envoi : le curseur n'avance pas au-dela des trames validees."""
 
@@ -659,6 +738,7 @@ class ExpediteurSiem:
         self._dernier_renouvellement = 0.0
         self._curseur_pret = False
         self._trou: tuple[int, int, float] | None = None
+        self._controle_refuse: tuple[int, float] | None = None  # reprises connues, heure du prochain controle complet
         self._debit_fenetre_debut = 0.0
         self._debit_envoyes = 0
 
@@ -751,8 +831,7 @@ class ExpediteurSiem:
             if obtenu:
                 self._possede_verrou = True
                 self._dernier_renouvellement = time.time()
-                _initialiser_curseur()
-                self._curseur_pret = True
+                self._curseur_pret = _initialiser_curseur()
             else:
                 log.info("Export SIEM : verrou d'exportateur deja pris (%s), ce processus reste en attente", etat)
         except Exception as exc:  # noqa: BLE001 (le fil retentera ; ne bloque pas le demarrage)
@@ -799,44 +878,43 @@ class ExpediteurSiem:
 
     def _lire_lot(self, limite: int):
         """Lit curseur et lot en transaction courte ; aucune connexion ni verrou n'est garde pendant l'envoi."""
-        from sqlalchemy import func
         from sqlmodel import Session, col, select
-        from .models import AuditAncre, AuditLog, Setting
+        from . import audit_chaine
+        from .models import AuditLog, Setting
 
         with Session(_moteur_db()) as session:
             row_curseur = session.get(Setting, CLE_CURSEUR)
             if row_curseur is None:
                 return "absent", 0, []
-            tete = int(session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0)
-            brut = (row_curseur.value or "").strip()
+            brut = row_curseur.value or ""
+            point = audit_chaine.lire_point_export(session)
+            if point is not None and brut != str(point.seq):
+                return "position", brut, point
             try:
                 curseur = int(brut)
             except ValueError as exc:
                 raise _ErreurCurseur("curseur non entier") from exc
-            if curseur < 0 or curseur > tete:
+            if not 0 <= curseur < audit_chaine.RANG_MAX_REPRISE:
                 raise _ErreurCurseur("curseur incoherent")
+            if point is None:
+                return "position", brut, self._point_de_depart(session, curseur)
             lignes = session.exec(
                 select(AuditLog).where(col(AuditLog.chaine_seq) > curseur)
                 .order_by(col(AuditLog.chaine_seq).asc()).limit(limite)
             ).all()
             if not lignes:
+                if not audit_chaine.export_en_place(session, point):
+                    raise _ChaineRompue("derniere ligne exportee absente")
                 return "vide", curseur, []
-            premier = int(lignes[0].chaine_seq)
-            if premier != curseur + 1:
-                purge_connue = False
-                try:
-                    max_purge = session.exec(select(func.max(AuditAncre.dernier_seq_purge))).one()
-                    purge_connue = max_purge is not None and premier - 1 <= int(max_purge)
-                except Exception:  # noqa: BLE001 (table absente en test ou base ancienne)
-                    purge_connue = False
-                return "trou", curseur, [premier, purge_connue]
-            attendu = curseur + 1
             continues = []
-            for ligne in lignes:
-                if int(ligne.chaine_seq) != attendu:
+            lien = point.empreinte
+            for attendu, ligne in enumerate(lignes, curseur + 1):
+                if int(ligne.chaine_seq) != attendu or not audit_chaine.ligne_suit(ligne, lien):
                     break
                 continues.append(ligne)
-                attendu += 1
+                lien = ligne.chaine_empreinte
+            if not continues:
+                return self._examiner_discontinuite(session, point, lignes[0])
             entrees = [
                 EntreeSiem(
                     id=ligne.id, ts=ligne.ts, actor=ligne.actor, action=ligne.action, target=ligne.target,
@@ -847,10 +925,68 @@ class ExpediteurSiem:
             ]
             return "lot", curseur, entrees
 
-    def _avancer_curseur(self, ancien: int, nouveau: int, nb_envoyes: int) -> None:
-        """Transaction courte : CAS du curseur et renouvellement du verrou, apres envoi hors transaction."""
+    def _point_de_depart(self, session, curseur: int):
+        """Premier point signe (activation ou mise a jour) : seul un journal controle en entier sert de depart."""
+        from sqlmodel import select
+        from . import audit_chaine
+        from .models import AuditLog
+
+        ancres = audit_chaine.lire_ancres(session)
+        segment = audit_chaine.segment_repris(session, ancres)
+        reprises = segment.reprises if segment is not None else 0
+        if self._controle_refuse is not None:
+            reprises_refusees, echeance = self._controle_refuse
+            if reprises == reprises_refusees and time.monotonic() < echeance:
+                raise _ChaineRompue("journal rompu, prochain controle complet differe")
+        if audit_chaine.verifier_chaine(session)["motif_rupture"] not in (None, audit_chaine.RUPTURE_RECONNUE):
+            self._controle_refuse = (reprises, time.monotonic() + CONTROLE_ESPACEMENT_SEC)
+            raise _ChaineRompue("journal rompu avant le premier point d'export")
+        ligne = session.exec(select(AuditLog).where(AuditLog.chaine_seq == curseur)).first()
+        if segment is not None and segment.reprise is not None and segment.reprise.chaine_seq > curseur:
+            return audit_chaine.PointExport(curseur, 0, "")
+        if ligne is not None:
+            return audit_chaine.PointExport(curseur, ligne.id, ligne.chaine_empreinte)
+        if curseur == 0:
+            return audit_chaine.PointExport(0, 0, audit_chaine.GENESIS_HASH)
+        return audit_chaine.PointExport(curseur, 0, next(reversed(audit_chaine.empreintes_purgees(ancres, curseur)), ""))
+
+    def _examiner_discontinuite(self, session, point, premiere):
+        """La premiere ligne a envoyer ne suit pas la derniere exportee : reprise signee, trou a annoncer, ou arret."""
+        from sqlmodel import col, func, select
+        from . import audit_chaine
+        from .models import AuditLog
+
+        def trou(cause: str, suivant) -> Trou:
+            lignes = None
+            if point.id:
+                lignes = session.exec(select(func.count()).select_from(AuditLog)
+                                      .where(col(AuditLog.id) > point.id, col(AuditLog.id) <= suivant.id)).one()
+            # Rangs inconnus : position de depart non prouvee, ou lignes perdues dont les rangs avaient deja servi.
+            connus = suivant.seq > point.seq and (point.id or cause != "reprise")
+            du, au = (point.seq + 1, suivant.seq) if connus else (None, None)
+            return Trou(cause, du, au, lignes, suivant.seq + 1)
+
+        ancres = audit_chaine.lire_ancres(session)
+        segment = audit_chaine.segment_repris(session, ancres)
+        if segment is not None and segment.reprise is not None and segment.reprise.chaine_seq > point.seq:
+            suivant = _point_avant_reprise(segment)
+            if point != suivant:
+                return "reprise", point.seq, (trou("reprise", suivant), suivant)
+        rang = int(premiere.chaine_seq)
+        if rang == point.seq + 1 or not audit_chaine.ligne_suit(premiere, premiere.chaine_precedent) or \
+                premiere.chaine_precedent in audit_chaine.DEBUTS_DE_CHAINE:
+            raise _ChaineRompue("la suite du journal ne prolonge pas la derniere ligne exportee")
+        purge_connue = premiere.chaine_precedent in audit_chaine.empreintes_purgees(ancres, rang - 1)
+        if not purge_connue and not audit_chaine.export_en_place(session, point):
+            raise _ChaineRompue("derniere ligne exportee absente")
+        suivant = audit_chaine.PointExport(rang - 1, premiere.id - 1, premiere.chaine_precedent)
+        return "trou", point.seq, (trou("purge" if purge_connue else "trou", suivant), suivant)
+
+    def _avancer_curseur(self, ancien: int | str, nouveau: int, nb_envoyes: int, point=None) -> None:
+        """Transaction courte : CAS du curseur, point signe et renouvellement du verrou, apres envoi hors transaction."""
         from sqlalchemy import update
         from sqlmodel import Session
+        from . import audit_chaine
         from .models import Setting
 
         with Session(_moteur_db()) as session:
@@ -866,6 +1002,8 @@ class ExpediteurSiem:
             if res.rowcount != 1:
                 session.rollback()
                 raise _ErreurCurseur(f"curseur modifie concurremment (attendu {ancien})")
+            if point is not None:
+                session.merge(Setting(key=CLE_POINT, value=audit_chaine.encoder_point_export(point)))
             maintenant = time.time()
             res_bail = session.execute(
                 update(Setting).where(Setting.key == CLE_VERROU, Setting.value == loyer.value)
@@ -892,6 +1030,8 @@ class ExpediteurSiem:
     def _noter_envoi(self) -> None:
         with self._lock:
             self._dernier_envoi_reussi = time.time()
+            if self._categorie_erreur == "chaine_rompue":
+                self._categorie_erreur = None
             self._derniere_emission = time.monotonic()
 
     def _trames_du_lot(self, entrees: list[EntreeSiem]):
@@ -935,7 +1075,7 @@ class ExpediteurSiem:
             self._envoyer_lot_en_une_connexion(entrees)
             if self._arret.is_set():
                 raise _Interrompu()
-            self._avancer_curseur(curseur, int(entrees[-1].chaine_seq), len(entrees))
+            self._avancer_curseur(curseur, int(entrees[-1].chaine_seq), len(entrees), _point_apres(entrees[-1]))
             self._noter_envoi()
             return
         dernier_envoi = curseur
@@ -946,19 +1086,27 @@ class ExpediteurSiem:
             envoyer_trame(formater_rfc5424(entree, self._cfg), self._cfg)
             self._noter_envoi()
             dernier_envoi = int(entree.chaine_seq)
+            point = _point_apres(entree)
             nb_depuis += 1
             if nb_depuis >= PERSISTANCE_TRAMES or (time.monotonic() - dernier_persist) >= PERSISTANCE_SEC:
-                self._avancer_curseur(curseur, dernier_envoi, nb_depuis)
+                self._avancer_curseur(curseur, dernier_envoi, nb_depuis, point)
                 curseur = dernier_envoi
                 nb_depuis = 0
                 dernier_persist = time.monotonic()
         if nb_depuis > 0:
-            self._avancer_curseur(curseur, dernier_envoi, nb_depuis)
+            self._avancer_curseur(curseur, dernier_envoi, nb_depuis, point)
 
     def _reprendre_pleine_taille(self) -> None:
         self._taille_lot = LOT_MAX
         self._succes_requis = SUCCES_AVANT_AGRANDIR
         self._essai_agrandi = False
+
+    def _annoncer_trou(self, trou: Trou) -> None:
+        self._preparer_envoi()
+        envoyer_trame(formater_trou(self._cfg, trou), self._cfg)
+        self._noter_envoi()
+        log.warning("Export SIEM : rangs non envoyes annonces au SIEM (cause=%s, du=%s, au=%s, lignes=%s)",
+                    trou.cause, trou.du, trou.au, trou.lignes)
 
     def _signaler_vie(self, curseur: int) -> None:
         """Signal de vie cote SIEM : ne compte ni comme evenement envoye ni comme dernier envoi reussi."""
@@ -977,17 +1125,29 @@ class ExpediteurSiem:
                 raise _VerrouPerdu()
         etat, curseur, donnees = self._lire_lot(self._taille_lot)
         if etat == "absent":
-            _initialiser_curseur()
+            if not _initialiser_curseur():
+                tete = _tete_journal()
+                self._annoncer_trou(Trou("curseur_absent", None, tete, None, tete + 1))
+                _initialiser_curseur(tete)
             self._curseur_pret = True
             return "vide"
         if etat in ("vide", "lot"):
             self._trou = None
+        if etat == "position":
+            self._avancer_curseur(curseur, donnees.seq, 0, donnees)
+            return "position"
+        if etat == "reprise":
+            trou, suivant = donnees
+            self._annoncer_trou(trou)
+            self._avancer_curseur(curseur, suivant.seq, 0, suivant)
+            return "trou_franchi"
         if etat == "vide":
             self._reprendre_pleine_taille()
             self._signaler_vie(curseur)
             return "vide"
         if etat == "trou":
-            premier, purge_connue = donnees
+            trou, suivant = donnees
+            premier, purge_connue = trou.rang_suivant, trou.cause == "purge"
             maintenant = time.monotonic()
             if self._trou is None or self._trou[0] != curseur or self._trou[1] != premier:
                 self._trou = (curseur, premier, maintenant)
@@ -1005,8 +1165,9 @@ class ExpediteurSiem:
                 raison = "connu par purge/ancrage" if purge_connue else f"persistant depuis {ecoule:.0f} s"
                 log.warning("Export SIEM : trou de sequence %d..%d (%s) : franchi avec alerte, curseur avance a %d",
                             curseur + 1, premier - 1, raison, premier - 1)
+                self._annoncer_trou(trou)
                 self._trou = None
-                self._avancer_curseur(curseur, premier - 1, 0)
+                self._avancer_curseur(curseur, premier - 1, 0, suivant)
                 return "trou_franchi"
             return "trou_attente"
         self._envoyer_lot(curseur, donnees)
@@ -1041,7 +1202,7 @@ class ExpediteurSiem:
                     self._possede_verrou = True
                     self._dernier_renouvellement = time.time()
                 if not self._curseur_pret:
-                    _initialiser_curseur()
+                    _initialiser_curseur()  # False : le cycle annonce la perte du curseur
                     self._curseur_pret = True
                 etat_cycle = self._cycle()
                 self._backoff = 0.0

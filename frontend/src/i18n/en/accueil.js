@@ -381,4 +381,6 @@ export default {
   "accueil.attention.veille.court": "CERT-FR watch failing",
   "accueil.attention.veille.aide": "Kikan retries every hour",
   "accueil.attention.veille.action": "See the watch",
+  "accueil.pilotage.trace_appliquee": "Applied retention: {mois} months.",
+  "accueil.pilotage.trace_appliquee_illimitee": "Applied retention: unlimited.",
 };

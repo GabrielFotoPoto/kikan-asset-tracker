@@ -250,6 +250,13 @@ export function corpsRetention(reg) {
   };
 }
 
+// Duree calculee par le serveur pour la trace d'une reprise ; 0 : illimitee, comme le journal d'audit.
+export function dureeTraceAppliquee(reg) {
+  const mois = reg.retention_reprise_audit_appliquee_mois;
+  if (mois == null) return "";
+  return mois === 0 ? t("accueil.pilotage.trace_appliquee_illimitee") : t("accueil.pilotage.trace_appliquee", { mois });
+}
+
 export const typeDocumentRgpd = (d) => (d.type_doc === "piece_jointe" ? t("accueil.pilotage.type_piece_jointe") : t("accueil.pilotage.type_pdf_scelle"));
 
 // ---- Journal d'audit ----

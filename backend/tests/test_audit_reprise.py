@@ -597,6 +597,29 @@ def test_duree_invalide_refusee(valeur):
         ConservationIn(retention_reprise_audit_mois=valeur)
 
 
+@pytest.mark.parametrize("journal, trace, appliquee", [
+    (None, None, 0), (0, 60, 0), (84, 60, 84), (84, None, 84), (12, 60, 60), (12, None, 60), (60, 60, 60)])
+def test_duree_appliquee_de_la_trace(session, journal, trace, appliquee):
+    """La plus longue des deux durees ; 0 : journal illimite, la trace n'est pas purgee."""
+    from app.audit_revues_api import ConservationOut
+    from app.routers.rgpd import RetentionSetting, appliquer_retention, reglages
+    appsettings.put(session, purge.AUDIT_RETENTION_KEY, "")   # aucun reglage : valeur par defaut
+    _, apres = appliquer_retention(session, RetentionSetting(
+        mois=12, retention_audit_mois=journal, retention_reprise_audit_mois=trace))
+    assert purge.retention_reprise_appliquee_mois(session) == appliquee
+    assert apres == reglages(session)
+    assert apres["retention_reprise_audit_appliquee_mois"] == appliquee
+    assert apres["retention_reprise_audit_mois"] == (trace or 60)
+    assert ConservationOut(**apres).retention_reprise_audit_appliquee_mois == appliquee
+
+
+def test_purge_et_reglages_partagent_la_duree_appliquee(monkeypatch, reprise):
+    """La trace part a l'echeance rendue par la fonction que lisent aussi l'ecran et /v1."""
+    monkeypatch.setattr(purge, "retention_reprise_appliquee_mois", lambda _session: 12)
+    _purger(reprise, 2 * AN)
+    assert not _trace_presente(reprise)
+
+
 def test_changement_de_duree_trace(session):
     from app.routers.rgpd import RetentionSetting, appliquer_retention, detail_retention
     avant, apres = appliquer_retention(session, RetentionSetting(mois=12, retention_reprise_audit_mois=24))

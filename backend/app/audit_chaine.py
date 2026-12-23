@@ -60,13 +60,14 @@ from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
 
 from . import siem
-from .models import AuditAncre, AuditLog, utcnow
+from .models import AuditAncre, AuditLog, Setting, utcnow
 
 VERROU_CHAINE = 4_100_841  # Rang 8 (feuille stricte) dans ordre_verrous.py et SECURITY.md
 GENESIS_HASH = "0" * 64
 ORIGINE_ABSENTE = "f" * 64  # Precedent d'une chaine reprise sans origine : jamais accepte par le controle
 AVANT_TOUTE_LIGNE = -(2**63)  # le controle lit toutes les lignes, quel que soit leur id
 REPRISE = "e" * 64  # Precedent d'une entree de reprise : jamais accepte pour une ecriture ordinaire
+DEBUTS_DE_CHAINE = (GENESIS_HASH, ORIGINE_ABSENTE, REPRISE)  # Precedents qui ne suivent aucune ligne
 LIGNE_ILLISIBLE = "ligne_illisible"
 RANG_MAX_REPRISE = 2**62  # au-dela, le rang falsifie d'une ligne bloquerait les ecritures suivantes
 ACTION_REPRISE = "audit_chaine_reprise"
@@ -77,6 +78,7 @@ VERSION_CHAINE = 1
 _DOMAINE_ENTREE = b"kikan-audit-chaine-v1"
 _DOMAINE_ANCRE = b"kikan-audit-ancre-v1"
 _DOMAINE_PASSE = b"kikan-audit-passe-v1"
+_DOMAINE_EXPORT = b"kikan-siem-point-v1"
 _TAILLE_LOT_VERIF = 2000
 # Liste figee : un champ ajoute au modele ne doit pas changer les sceaux deja signes.
 _CHAMPS_SCELLES = ("id", "actor", "action", "target", "status", "ip", "detail", "confirme_par", "chaine_seq", "chaine_precedent",
@@ -278,6 +280,16 @@ def _empreinte_conforme(row: AuditLog) -> bool:
     ))
 
 
+def ligne_suit(row: AuditLog, lien: str | None) -> bool:
+    """Vrai si la ligne est authentique et suit l'empreinte `lien`."""
+    return bool(lien) and _identiques(row.chaine_precedent, lien) and _empreinte_conforme(row)
+
+
+def empreintes_purgees(ancres: list[AuditAncre], seq: int) -> list[str]:
+    """Empreintes du rang `seq` selon les ancres signees qui arretent la purge a ce rang, de la plus ancienne a la derniere."""
+    return [ancre.dernier_empreinte_purgee for ancre in ancres if ancre.dernier_seq_purge == seq and _ancre_conforme(ancre)]
+
+
 def origine_valide(session: Session) -> AuditLog | None:
     """Ligne d'origine de la chaine si elle est presente et authentique, sinon None (absente, alteree ou deja purgee)."""
     origine = session.exec(
@@ -343,6 +355,51 @@ def segment_repris(session: Session, ancres: list[AuditAncre]) -> Segment | None
         else:
             segment.prochain_seq, segment.precedent = ancre.prochain_seq, ancre.dernier_empreinte_purgee
     return segment
+
+
+@dataclass(frozen=True)
+class PointExport:
+    """Position de l'export SIEM. Signee : la base seule ne permet pas de faire accepter une autre suite."""
+    seq: int  # dernier rang envoye ou annonce
+    id: int  # derniere ligne envoyee ou annoncee ; 0 : inconnue
+    empreinte: str  # precedent attendu de la ligne suivante ; "" : aucun, il faut une reprise ou une purge ancree
+
+
+def _signature_point(point: PointExport) -> str:
+    charge = f"{point.seq}|{point.id}|{point.empreinte}".encode()
+    return hmac.new(_cle_hmac(_DOMAINE_EXPORT), charge, hashlib.sha256).hexdigest()
+
+
+def encoder_point_export(point: PointExport) -> str:
+    return f"{point.seq}|{point.id}|{point.empreinte}|{_signature_point(point)}"
+
+
+def lire_point_export(session: Session) -> PointExport | None:
+    """Point signe de l'export, ou None (jamais pose, ou signature fausse)."""
+    valeur = session.exec(select(Setting.value).where(Setting.key == siem.CLE_POINT)).first()
+    try:
+        seq, ligne_id, empreinte, signature = (valeur or "").split("|")
+        point = PointExport(int(seq), int(ligne_id), empreinte)
+    except ValueError:
+        return None
+    return point if _identiques(signature, _signature_point(point)) else None
+
+
+def export_en_place(session: Session, point: PointExport) -> bool:
+    """Vrai si la derniere ligne exportee est toujours dans le journal, ou purgee selon une ancre signee."""
+    if point.seq == 0:
+        return True
+    lignes = select(AuditLog).where(AuditLog.chaine_seq == point.seq, AuditLog.chaine_empreinte == point.empreinte)
+    if any(_empreinte_conforme(ligne) for ligne in session.exec(lignes)):
+        return True
+    return any(ancre.dernier_seq_purge >= point.seq for ancre in lire_ancres(session) if _ancre_conforme(ancre))
+
+
+def _export_discordant(session: Session, segment: Segment | None) -> bool:
+    point = lire_point_export(session)
+    if point is None or (segment is not None and segment.reprise is not None and segment.reprise.chaine_seq > point.seq):
+        return False
+    return not export_en_place(session, point)
 
 
 def cle_semble_changee(session: Session) -> bool:
@@ -475,9 +532,10 @@ def ecrire_entree(
 
 
 def rang_max(session: Session) -> int:
-    """Plus grand rang en place ou purge selon une ancre signee : une reprise ne reutilise pas un rang."""
+    """Plus grand rang en place, purge selon une ancre signee ou deja exporte : une reprise ne reutilise pas un rang."""
     en_place = session.exec(select(func.max(AuditLog.chaine_seq))).one() or 0
-    return max([0, int(en_place)] + [ancre.dernier_seq_purge for ancre in lire_ancres(session) if _ancre_conforme(ancre)])
+    purges = [ancre.dernier_seq_purge for ancre in lire_ancres(session) if _ancre_conforme(ancre)]
+    return max([int(en_place), siem.rang_exporte(session, RANG_MAX_REPRISE), *purges])
 
 
 def activer_chaine(session: Session) -> AuditLog:
@@ -564,6 +622,7 @@ def _controler(session: Session) -> dict:
     l'etat global, les compteurs, et le cas echeant l'identifiant technique de la premiere rupture.
     Apres une reprise, les lignes anterieures sont comparees a leur sceau et les suivantes controlees normalement : si tout
     concorde, le statut reste `rupture` avec le motif `rupture_reconnue`, jamais `ok`.
+    Une chaine sans defaut mais dont la derniere ligne exportee vers le SIEM a disparu est une rupture (`export_discordant`).
     """
     ancres = lire_ancres(session)
     segment = segment_repris(session, ancres)
@@ -660,6 +719,8 @@ def _controler(session: Session) -> dict:
         statut = "rupture"
     elif segment is not None and (passe_nb, sceau_hex(passe_sceau)) != (segment.passe_nb, segment.passe_sceau):
         statut, motif_rupture = "rupture", "passe_altere"
+    elif chainees > 0 and _export_discordant(session, segment):
+        statut, motif_rupture = "rupture", "export_discordant"
     elif segment is not None and chainees > 0:
         statut, motif_rupture = "rupture", RUPTURE_RECONNUE
     elif chainees == 0:

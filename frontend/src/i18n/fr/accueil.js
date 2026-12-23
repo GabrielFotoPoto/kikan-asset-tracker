@@ -381,4 +381,6 @@ export default {
   "accueil.attention.veille.court": "veille CERT-FR en panne",
   "accueil.attention.veille.aide": "Kikan réessaie toutes les heures",
   "accueil.attention.veille.action": "Voir la veille",
+  "accueil.pilotage.trace_appliquee": "Durée appliquée : {mois} mois.",
+  "accueil.pilotage.trace_appliquee_illimitee": "Durée appliquée : illimitée.",
 };
