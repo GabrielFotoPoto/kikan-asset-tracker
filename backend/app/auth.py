@@ -674,6 +674,15 @@ def require_roles(*roles: str):
     return dep
 
 
+def revalidation(garde):
+    """Dependance : rend une fonction qui rejoue `garde` (require_roles...) et toute l'authentification de la requete, avec les memes
+    refus. Pour une route qui ecrit longtemps apres son entree : l'appeler une fois le compte verrouille et relu (rang 4)."""
+    def dep(request: Request, cred: HTTPAuthorizationCredentials | None = Depends(_bearer), session: Session = Depends(get_session)):
+        return lambda: garde(get_current_account(request, cred, session))
+
+    return dep
+
+
 def require_roles_or_404(*roles: str):
     """Comme require_roles, mais un compte hors droits recoit 404 : la route ne revele pas son existence."""
     allowed = set(roles)

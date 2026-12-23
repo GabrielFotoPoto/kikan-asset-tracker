@@ -75,3 +75,32 @@ test("role lecture : tableau de bord et Sorties sans date de sortie, departs tri
     await contexte.close();
   }
 });
+
+test("informatique : le bandeau des Sorties signale le compte d'une personne qui part, jusqu'a sa desactivation", async ({ page }) => {
+  const adresse = `zz.bandeau.${PASSAGE.toLowerCase()}@exemple.test`;
+  const compte = await apiPost(page.request, "/auth/accounts", { username: `rh.bandeau.${PASSAGE.toLowerCase()}`, role: "rh", email: adresse });
+  const nom = `Bandeau${PASSAGE}`;
+  const u = await apiPost(page.request, "/users", { nom, prenom: "Camille", matricule: `E2E-LS-${nom}`, email: adresse, statut: "actif" });
+  await apiPost(page.request, `/lifecycle/depart/${u.id}`, { date_sortie: "2099-01-15" });
+
+  const bandeau = page.getByRole("status").filter({ hasText: compte.username });
+  await page.goto("/sorties");
+  await expect(bandeau).toContainText(`Départ de Camille ${nom} le 15/01/2099 : son compte Kikan « ${compte.username} » (RH) est actif. Pensez à le désactiver à son départ.`);
+  await expect(bandeau).not.toHaveClass(/attention/);
+
+  // La date change : le bandeau suit, en avertissement.
+  await apiPost(page.request, `/lifecycle/depart/${u.id}`, { date_sortie: "2020-01-15" });
+  await page.reload();
+  await expect(bandeau).toContainText("est encore actif. Désactivez-le dans Comptes.");
+  await expect(bandeau).toHaveClass(/attention/);
+  await bandeau.getByRole("link", { name: "Ouvrir Comptes" }).click();
+  await expect(page).toHaveURL(/\/comptes$/);
+
+  const ligne = page.getByRole("row").filter({ hasText: compte.username });
+  await expect(ligne).toBeVisible();   // le compte n'a pas ete desactive par le depart
+  const reponse = await page.request.put(`/api/auth/accounts/${compte.id}`, { data: { actif: false }, headers: { "X-Kikan-Request": "1" } });
+  expect(reponse.status()).toBe(200);
+  await page.goto("/sorties");
+  await expect(page.getByRole("row").filter({ hasText: nom })).toHaveCount(1);
+  await expect(bandeau).toHaveCount(0);
+});

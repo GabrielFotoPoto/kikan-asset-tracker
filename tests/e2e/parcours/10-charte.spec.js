@@ -450,8 +450,13 @@ test("densité des listes : Confortable (60 px) par défaut, Compact (40 px) au 
     expect(Math.round((await vue.getByRole("table", { name: /Matériel, page affichée/ }).locator("tbody tr").first().boundingBox()).height)).toBe(40);
 
     await vue.goto("/utilisateurs");
-    const ligneSalarie = vue.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr").first();
-    await expect(ligneSalarie).toBeVisible();
+    // La fiche du test seule : sinon les largeurs de colonnes dependent des autres lignes, et un nom coupe en deux lignes
+    // depasse la hauteur minimale de la densite.
+    await vue.getByRole("searchbox").fill(`Salarie${PASSAGE}`);
+    const lignesSalaries = vue.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr");
+    await expect(lignesSalaries).toHaveCount(1);
+    const ligneSalarie = lignesSalaries.first();
+    await expect(ligneSalarie).toContainText(`Salarie${PASSAGE} Densite`);
     await expect(vue.getByRole("group", { name: "Densité des lignes" }).getByRole("button", { name: "Compact" }))
       .toHaveAttribute("aria-pressed", "true");
     expect(Math.round((await ligneSalarie.boundingBox()).height)).toBe(40);

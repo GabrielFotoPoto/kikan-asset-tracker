@@ -28,7 +28,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, text, update
 from sqlmodel import Session, select
 
-from . import appsettings, attachments as att_svc, tickets as tickets_svc
+from . import appsettings, attachments as att_svc, certfr, certfr_veille_service, ordre_verrous, tickets as tickets_svc
 from .arrivees import Refus, lever
 from .catalogs import homonyme
 from .models import (Application, Asset, AssetType, Besoin, BesoinCategorie, CoutRemplacement, Entite, Service, Setting,
@@ -117,6 +117,8 @@ def modifier_liste(session: Session, kind: str, item_id: int, nom_brut: str, act
     if other:
         raise Refus(409, f"Déjà présent : {other.nom}")
     old, actif_avant = obj.nom, obj.actif
+    if kind == "services" and nom != old and (n := ordre_verrous.verrouiller_service(session, old)):
+        raise Refus(409, f"Le nombre de salariés concernés a changé ({n}) : confirmez de nouveau")
     obj.nom, obj.actif = nom, actif
     session.add(obj)
     renamed, couts_renamed = 0, 0
@@ -407,10 +409,24 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
                                 correctif_delai_court_jours: int | None = None,
                                 correctif_delai_long_jours: int | None = None,
                                 correctif_alerte_avant_jours: int | None = None,
+                                correctif_import_certfr: bool | None = None,
+                                correctif_certfr_hote: str | None = None,
+                                correctif_veille_certfr: bool | None = None,
+                                correctif_veille_mots: list[str] | None = None,
                                 profil: str, portee_globale: bool = True) -> dict:
     lever(refus_admin(profil, portee_globale=portee_globale))
     if cloture_auto_jours is not None and not (0 <= cloture_auto_jours <= tickets_svc.CLOTURE_AUTO_MAX):
         raise Refus(422, f"Délai de clôture auto hors bornes (0 à {tickets_svc.CLOTURE_AUTO_MAX} jours)")
+    hote = None
+    if correctif_certfr_hote is not None:
+        try:
+            hote = certfr.valider_hote_certfr(correctif_certfr_hote)
+        except certfr.HoteCertFrInvalideError as exc:
+            raise Refus(422, tickets_svc.HOTE_CERTFR_REFUSE) from exc
+    try:
+        mots = tickets_svc.mots_veille_a_ecrire(correctif_veille_mots)
+    except ValueError as exc:
+        raise Refus(422, tickets_svc.MOTS_VEILLE_REFUSES) from exc
     valides: dict[str, int] = {}
     if delais_cibles_heures is not None:
         for crit in tickets_svc.CRITICITES:
@@ -432,6 +448,11 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         tickets_svc.CORRECTIF_DELAI_COURT_KEY,
         tickets_svc.CORRECTIF_DELAI_LONG_KEY,
         tickets_svc.CORRECTIF_ALERTE_AVANT_KEY,
+        tickets_svc.CORRECTIF_IMPORT_KEY,
+        tickets_svc.CORRECTIF_HOTE_KEY,
+        tickets_svc.CORRECTIF_VEILLE_KEY,
+        tickets_svc.CORRECTIF_VEILLE_MOTS_KEY,
+        certfr_veille_service.CLE_ETAT,
     ])
     session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": _VERROU_PARAMETRES_TICKETS})
     session.exec(select(Setting).where(Setting.key.in_(cles)).order_by(Setting.key)
@@ -478,6 +499,10 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
                 f"Marge d'alerte hors bornes (0 à {eff_court - 1} jours, strictement inférieure au délai court)",
             )
     avant = tickets_svc.charger_parametres(session)
+    import_apres = avant["correctif_import_certfr"] if correctif_import_certfr is None else correctif_import_certfr
+    if correctif_veille_certfr and not import_apres:
+        raise Refus(422, tickets_svc.IMPORT_DESACTIVE)
+    certfr_veille_service.regler_veille(session, correctif_veille_certfr, import_apres=import_apres)
     if cloture_auto_jours is not None:
         appsettings.put(session, tickets_svc.CLOTURE_AUTO_KEY, str(cloture_auto_jours))
     for crit, h in valides.items():
@@ -493,6 +518,12 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
             appsettings.put(session, tickets_svc.CORRECTIF_DELAI_LONG_KEY, str(eff_long))
         if correctif_alerte_avant_jours is not None:
             appsettings.put(session, tickets_svc.CORRECTIF_ALERTE_AVANT_KEY, str(eff_alerte))
+    if correctif_import_certfr is not None:
+        appsettings.put(session, tickets_svc.CORRECTIF_IMPORT_KEY, "1" if correctif_import_certfr else "0")
+    if hote is not None:
+        appsettings.put(session, tickets_svc.CORRECTIF_HOTE_KEY, hote)
+    if mots is not None:
+        appsettings.put(session, tickets_svc.CORRECTIF_VEILLE_MOTS_KEY, mots)
     session.flush()
     apres = tickets_svc.charger_parametres(session)
     diffs = [
@@ -500,7 +531,8 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         for cle in (
             "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio",
             "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+            "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_certfr",
         )
         if avant.get(cle) != apres.get(cle)
-    ]
+    ] + tickets_svc.trace_mots_veille(avant, apres)
     return {**apres, "diffs": " ".join(diffs), "situation": avant}

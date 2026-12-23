@@ -301,6 +301,74 @@ try:
     show("compte LDAP : lier-sso refuse (409)",
          j("POST", f"/auth/accounts/{a_alice['id']}/lier-sso", {"upn": "zzg5.alice@exemple.test"}, tok_it)[0] == 409)
 
+    # Plafond du journal atteint : le premier echec d'un compte vise par son identifiant d'annuaire (different du nom du compte Kikan)
+    # reste detaille, sans appel LDAP de plus que pour un inconnu.
+    from app.echecs_connexion import plafond as _plafond
+    from app.models import AuditLog as _AuditLog
+    from sqlmodel import Session as _SessionJ, func as _func, select as _select
+    from app.db import engine as _engineJ
+
+    def _echecs_detailles(attribut, essais, attendus=1):
+        """Entrees d'echec ecrites, plafond atteint, pour ces couples (identifiant, mot de passe) ; statuts et appels LDAP."""
+        j("PUT", "/admin/ldap", {"actif": True, "attribut": attribut, "groupe_dn": GRP_ALLOWED}, tok_it)
+        with _SessionJ(_engineJ) as _db:
+            _depart = _db.exec(_select(_func.max(_AuditLog.id))).one() or 0
+        with _plafond._verrou:
+            _plafond._ouvrir_fenetre(time.monotonic())
+        for _i in range(120):
+            _plafond.a_detailler("zz-remplissage", "login_echec", ip=f"zz-{_i}", status=401)
+        _avant = ldap_calls["count"]
+        _statuts = [login(*_essai)[0] for _essai in essais]
+        _appels = ldap_calls["count"] - _avant
+        for _ in range(12):
+            time.sleep(0.25)
+            with _SessionJ(_engineJ) as _db:
+                _lus = [(e.actor, e.action, e.status) for e in _db.exec(_select(_AuditLog).where(_AuditLog.id > _depart)) if e.action in ("login_echec", "ldap_refuse")]
+            if attendus and len(_lus) >= attendus:
+                break
+        return _statuts, _lus, _appels
+
+    _noms = {a["id"]: a["username"] for a in accounts}
+    _maj, _ = j("PUT", f"/users/{u_alice['id']}", {"nom": "ZZG5_ALICE", "prenom": "ZZ_Alice", "email": "zzg5.alice.renomme@exemple.test"}, tok_it)
+    assert _maj == 200, _maj
+    for _saisi, _attribut, _compte, _attendus in (("ZZG5-03", "sAMAccountName", loc_accs[0]["id"], 5),   # 2 x (service + personne) + 1
+                                                  ("zzg5.ALICE.renomme@exemple.test", "userPrincipalName", a_alice["id"], 3)):
+        _statuts, _lus, _appels = _echecs_detailles(_attribut, [(_nom, "MauvaisMotDePasse!") for _nom in (_saisi, _saisi, f"zzg5-absent-{_attribut}")])
+        show(f"plafond atteint, {_attribut} different du nom du compte : premier echec detaille une fois, sous dem-<id>",
+             _noms[_compte] != _saisi.lower() and _statuts == [401] * 3 and _lus == [(f"dem-{_compte}", "login_echec", 401)]
+             and _appels == _attendus,
+             (_noms[_compte], _statuts, _lus, _appels))
+
+    def _fiche_directe(user_id, **champs):
+        with _SessionJ(_engineJ) as _db:
+            _fiche = _db.get(_User, user_id)
+            for _champ, _valeur in champs.items():
+                setattr(_fiche, _champ, _valeur)
+            _db.add(_fiche)
+            _db.commit()
+
+    from app.models import EmployeeStatus as _Statut, User as _User
+    _mail_g5 = "zzg5.alice.renomme@exemple.test"
+    _fiche_directe(u_alice["id"], statut=_Statut.sorti)
+    _, _autre_fiche = j("POST", "/users", {"matricule": "ZZG5-N1", "nom": "ZZG5_N1", "prenom": "ZZ_N1", "entite_id": ent["id"]}, tok_it)
+    doublon_ancien(_autre_fiche["id"], _mail_g5)
+    _statuts, _lus, _ = _echecs_detailles("mail", [(_mail_g5, "MauvaisMotDePasse!")], attendus=0)
+    show("identifiant porte par une fiche sortie et une fiche sans compte : echec attribue a aucun compte", _statuts == [401] and _lus == [], (_statuts, _lus))
+    _fiche_directe(_autre_fiche["id"], email=None)
+    _fiche_directe(u_alice["id"], statut=_Statut.actif, email="")
+    _statuts, _lus, _ = _echecs_detailles("mail", [("", "MauvaisMotDePasse!"), ("   ", "MauvaisMotDePasse!")], attendus=0)
+    show("fiche a l'e-mail vide : connexion sans identifiant jamais attribuee", _statuts == [401] * 2 and _lus == [], (_statuts, _lus))
+    _fiche_directe(u_alice["id"], email=_mail_g5)
+
+    # Mot de passe exact d'un compte desactive : refuse apres l'annuaire, qui a prouve l'identite. Le compte doit rester nomme.
+    j("PUT", f"/auth/accounts/{a_alice['id']}", {"actif": False}, tok_it)
+    _statuts, _lus, _ = _echecs_detailles("mail", [("zzg5.alice@exemple.test", "AdPasswordAlice2026!"),
+                                                   ("zzg5.alice@exemple.test", "MauvaisMotDePasse!")], attendus=2)
+    show("plafond atteint, compte desactive refuse apres l'annuaire : nomme une fois", _statuts == [401] * 2
+         and _lus == [(f"dem-{a_alice['id']}", "ldap_refuse", 401)], (_statuts, _lus))
+    j("PUT", f"/auth/accounts/{a_alice['id']}", {"actif": True}, tok_it)
+    j("PUT", "/admin/ldap", {"actif": True, "attribut": "mail", "groupe_dn": GRP_ALLOWED}, tok_it)
+
     # Compte LDAP desactive -> connexion refusee (401 uniforme)
     j("PUT", f"/auth/accounts/{a_alice['id']}", {"actif": False}, tok_it)
     s_inact, _ = login("zzg5.alice@exemple.test", "AdPasswordAlice2026!")

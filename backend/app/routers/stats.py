@@ -29,7 +29,7 @@ from datetime import date, datetime, timedelta
 from xml.sax.saxutils import escape
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -40,7 +40,7 @@ from sqlmodel import Session, select
 
 from .. import tickets as tickets_svc, xlsx_io
 from ..auth import get_current_account, require_roles
-from ..csv_io import ecrire_csv
+from ..csv_io import cellule_sure, ecrire_csv
 from ..docname import heure_locale, jour_local
 from ..libelles_export import LIBELLES
 from ..scope import Scope, restreindre_entite, scope_dep
@@ -81,17 +81,20 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
     if du and au and du > au:
         raise HTTPException(422, "La date de début est postérieure à la date de fin")
     scope, entite = restreindre_entite(session, scope, entite_id)
-    assets = session.exec(scope.where(select(Asset), Asset.entite_id)).all()
+    # Colonnes utiles seulement (parc, affectations, salaries) : les objets complets coutent bien plus que les requetes.
+    assets = session.exec(scope.where(select(
+        Asset.id, Asset.identifiant_interne, Asset.type, Asset.marque, Asset.modele, Asset.statut, Asset.entite_id,
+        Asset.date_achat, Asset.echeance_renouvellement), Asset.entite_id)).all()
     entites = {e.id: e.nom for e in session.exec(select(Entite)).all()}
 
     # Actif -> salarie detenteur (affectation en cours).
-    encours = {a.id: a for a in session.exec(
-        select(Assignment).where(Assignment.statut == "en_cours")).all()}
+    encours = dict(session.exec(
+        select(Assignment.id, Assignment.user_id).where(Assignment.statut == "en_cours")).all())
     asset_user = {}
-    for link in session.exec(select(AssignmentAsset)).all():
+    for link in session.exec(select(AssignmentAsset.assignment_id, AssignmentAsset.asset_id)).all():
         if link.assignment_id in encours:
-            asset_user[link.asset_id] = encours[link.assignment_id].user_id
-    users = {u.id: u for u in session.exec(scope.users(select(User))).all()}
+            asset_user[link.asset_id] = encours[link.assignment_id]
+    users = {u.id: u for u in session.exec(scope.users(select(User.id, User.service, User.statut))).all()}
 
     affecte = [a for a in assets if a.statut == AssetStatus.affecte]
 
@@ -177,13 +180,13 @@ def _par_service(services: Counter, detenteurs: dict[str, set], seuil_service: b
     return regrouper_petits_services(services, detenteurs)
 
 
-def _mouvements(session: Session, scope: Scope, assets: list[Asset], du: date | None, au: date | None) -> dict:
+def _mouvements(session: Session, scope: Scope, assets: list, du: date | None, au: date | None) -> dict:
     """Materiels remis, restitues et achetes pendant la periode (dates locales de l'organisation), au total et par mois."""
     def dans(jour: date | None) -> bool:
         return jour is not None and (du is None or jour >= du) and (au is None or jour <= au)
 
-    liens: dict[int, list[AssignmentAsset]] = {}
-    for l in session.exec(select(AssignmentAsset)).all():
+    liens: dict[int, list] = {}
+    for l in session.exec(select(AssignmentAsset.assignment_id, AssignmentAsset.date_retour)).all():
         liens.setdefault(l.assignment_id, []).append(l)
     par_mois: dict[str, Counter] = {}
     totaux = Counter()
@@ -192,7 +195,7 @@ def _mouvements(session: Session, scope: Scope, assets: list[Asset], du: date | 
         totaux[cle] += n
         par_mois.setdefault(jour.strftime("%Y-%m"), Counter())[cle] += n
 
-    for a in session.exec(scope.assignments(select(Assignment))).all():
+    for a in session.exec(scope.assignments(select(Assignment.id, Assignment.date_remise))).all():
         remise = heure_locale(a.date_remise).date() if a.date_remise else None
         if dans(remise):
             compter("remis", remise, len(liens.get(a.id, [])))
@@ -246,14 +249,6 @@ def _sections(s: dict) -> list[tuple[str, list[str], list[list]]]:
     return sections
 
 
-def _safe_cell(value) -> str:
-    """Neutralise l'injection de formules : un tableur interprete =, +, -, @ en debut de cellule."""
-    text = "" if value is None else str(value)
-    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + text
-    return text
-
-
 def _libelle_filtres(f: dict) -> str:
     periode = "toute la période" if not (f["du"] or f["au"]) else f"du {f['du'] or '...'} au {f['au'] or '...'}"
     return f"Entité : {f['entite'] or 'toutes'} - Période : {periode}"
@@ -262,7 +257,7 @@ def _libelle_filtres(f: dict) -> str:
 def _csv(s: dict) -> bytes:
     """Format long : une ligne par valeur (Rubrique ; Libelle ; Valeur), simple a filtrer dans un tableur."""
     return ecrire_csv([[LIBELLES["rubrique"], LIBELLES["libelle"], LIBELLES["valeur"]],
-                       *([_safe_cell(titre), _safe_cell(" / ".join(str(c) for c in ligne[:-1])), _safe_cell(ligne[-1])]
+                       *([cellule_sure(titre), cellule_sure(" / ".join(str(c) for c in ligne[:-1])), cellule_sure(ligne[-1])]
                          for titre, _entetes, lignes in _sections(s) for ligne in lignes)])
 
 
@@ -323,7 +318,7 @@ def stats(
         resultat["besoins_a_traiter"] = None
     jour = jour_local().isoformat()
     if format == "json":
-        return resultat
+        return JSONResponse(resultat)
     if format == "csv":
         contenu, mime = _csv(resultat), "text/csv; charset=utf-8"
     elif format == "xlsx":
@@ -614,7 +609,7 @@ def _sections_tickets(s: dict) -> list[tuple[str, list[list]]]:
 
 def _csv_tickets(s: dict) -> bytes:
     return ecrire_csv([[LIBELLES["rubrique"], LIBELLES["indicateur"], LIBELLES["valeur"]],
-                       *([_safe_cell(titre), _safe_cell(libelle), _safe_cell(valeur)]
+                       *([cellule_sure(titre), cellule_sure(libelle), cellule_sure(valeur)]
                          for titre, lignes in _sections_tickets(s) for libelle, valeur in lignes)])
 
 

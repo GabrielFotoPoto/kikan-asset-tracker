@@ -35,7 +35,7 @@ function jsx(dossier) {
 
 test("tout lien target=_blank passe par LienExterne, qui annonce « nouvelle fenêtre » (RGAA 6.1, S32)", () => {
   const composant = readFileSync(join(RACINE, "components", "LienExterne.jsx"), "utf8");
-  assert.match(composant, /\(nouvelle fenêtre\)/);
+  assert.match(composant, /t\("cadre\.lien_externe\.nouvelle_fenetre"\)/);
   assert.match(composant, /rel="noopener noreferrer"/);
   const fautifs = jsx(RACINE).filter((f) => !f.endsWith("LienExterne.jsx") && /target="_blank"/.test(readFileSync(f, "utf8")));
   assert.deepEqual(fautifs, []);

@@ -24,7 +24,7 @@ from pathlib import Path
 import anyio
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect, text
+from sqlalchemy import Engine, event, inspect, text
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 from starlette.concurrency import run_in_threadpool
 from sqlmodel import Session, create_engine
@@ -56,7 +56,29 @@ POOL_MAX_OVERFLOW = entier_env("KIKAN_DB_MAX_OVERFLOW", 10, 0, 100)
 POOL_TIMEOUT_SEC = entier_env("KIKAN_DB_POOL_TIMEOUT", 30, 1, 300)
 ANNEXE_POOL_SIZE = entier_env("KIKAN_DB_ANNEXE_POOL_SIZE", 3, 1, 20)
 
-engine = create_engine(settings.database_url, echo=False, pool_pre_ping=True, pool_size=POOL_SIZE,
+
+@event.listens_for(Engine, "handle_error")
+def _message_sans_valeur(contexte) -> None:
+    """Le message de PostgreSQL peut citer des valeurs, meme valides (conversion refusee, DETAIL, LINE n:) : il est remplace
+    en entier par le SQLSTATE et la contrainte, ou la colonne d'un NOT NULL. Vaut pour tous les moteurs du
+    processus ; pgcode et diag restent lisibles."""
+    origine, enveloppe = contexte.original_exception, contexte.sqlalchemy_exception
+    code = getattr(origine, "pgcode", None)
+    if code is None:   # panne de connexion ou refus du pilote : le message ne vient pas d'une requete refusee
+        return
+    message = f"SQLSTATE {code}"
+    if origine.diag.constraint_name:
+        message += f", contrainte {origine.diag.constraint_name}"
+    elif origine.diag.column_name:
+        message += f", colonne {origine.diag.column_name}"
+    origine.args = (message,)
+    if enveloppe is not None:
+        enveloppe.args = (f"({type(origine).__module__}.{type(origine).__name__}) {message}",)
+
+
+# hide_parameters : SQLAlchemy n'ajoute pas les valeurs des parametres (adresse e-mail, nom recherche) a la trace d'une erreur SQL.
+# Le message de PostgreSQL, qui peut aussi en citer, est remplace par _message_sans_valeur.
+engine = create_engine(settings.database_url, echo=False, hide_parameters=True, pool_pre_ping=True, pool_size=POOL_SIZE,
                        max_overflow=POOL_MAX_OVERFLOW, pool_timeout=POOL_TIMEOUT_SEC)
 
 # Connexions courtes ouvertes PENDANT qu'une requete tient deja une connexion du pool principal : journal d'audit (ecrit dans
@@ -64,7 +86,7 @@ engine = create_engine(settings.database_url, echo=False, pool_pre_ping=True, po
 # principal, ce second emprunt interbloquait le service : N requetes simultanees (N = taille du pool) tenaient chacune une
 # connexion et attendaient toutes la seconde. Ce petit pool separe, borne (sans debordement), ne sert qu'a des operations
 # qui n'attendent rien d'autre : il se libere toujours, sans cycle d'attente possible.
-engine_annexe = create_engine(settings.database_url, echo=False, pool_pre_ping=True, pool_size=ANNEXE_POOL_SIZE,
+engine_annexe = create_engine(settings.database_url, echo=False, hide_parameters=True, pool_pre_ping=True, pool_size=ANNEXE_POOL_SIZE,
                               max_overflow=0, pool_timeout=POOL_TIMEOUT_SEC)
 
 # Racine du backend (contient alembic.ini et migrations/).

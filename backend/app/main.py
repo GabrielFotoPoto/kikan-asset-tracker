@@ -18,6 +18,7 @@
 import logging
 import os
 import threading
+import time
 from contextlib import asynccontextmanager
 
 import anyio.to_thread
@@ -27,7 +28,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.utils import is_body_allowed_for_status_code
-from sqlalchemy.exc import IntegrityError, TimeoutError as PoolTimeoutError
+from sqlalchemy.exc import DBAPIError, IntegrityError, TimeoutError as PoolTimeoutError
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -36,7 +37,7 @@ from .audit import audit
 from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
-from . import auth as auth_mod, horloge, journal_securise, proxies_confiance, reminders, siem, signing, webhooks
+from . import auth as auth_mod, conflit_concurrence, echecs_connexion, horloge, journal_securise, nul_v1, proxies_confiance, reminders, siem, signing, trace_export, webhooks
 from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .limite_corps import LimiteCorpsMiddleware
@@ -59,6 +60,9 @@ from .routers import (
     backup_admin,
     besoins,
     branding,
+    certfr_veille,
+    correctifs as correctifs_router,
+    correctifs_appareils,
     confirmations,
     entites,
     import_data,
@@ -72,6 +76,7 @@ from .routers import (
     parcours,
     policies,
     postes,
+    vm,
     portail,
     previsions,
     renouvellements,
@@ -126,6 +131,7 @@ async def lifespan(app: FastAPI):
     ensure_bootstrap_account()
     signing.etat_chaine()  # une chaine de scellement invalide est signalee des le demarrage (jamais bloquant)
     proxies_confiance.signaler_au_demarrage(auth_mod._TRUSTED_PROXIES)  # confiance X-Real-IP trop large : avertie
+    echecs_connexion.plafond.demarrer()
     siem.demarrer()
     horloge.demarrer()
     webhooks.demarrer()
@@ -133,6 +139,7 @@ async def lifespan(app: FastAPI):
     if os.environ.get("KIKAN_SCHEDULER", "1") != "0":
         reminders.start_scheduler()
     yield
+    echecs_connexion.plafond.arreter()  # avant le SIEM : le dernier total est au journal quand il s'arrete
     siem.arreter()
     horloge.arreter()
     webhooks.arreter()
@@ -251,6 +258,25 @@ async def integrity_error_handler(request: Request, exc: IntegrityError):
     raise exc
 
 
+@app.exception_handler(DBAPIError)
+async def conflit_concurrence_handler(request: Request, exc: DBAPIError):
+    """Interblocage ou echec de serialisation : 409 avec un code stable, sur /v1 aussi (seule exception a « pas de code sur
+    /v1 »). Toute autre erreur de base reste une erreur."""
+    if not conflit_concurrence.est_conflit(exc):
+        raise exc
+    log.warning("Ecritures simultanees (SQLSTATE %s) : 409 renvoye (%s %s)", exc.orig.pgcode, request.method,
+                getattr(request.scope.get("route"), "path", "route inconnue"))
+    return JSONResponse(status_code=409, content={"detail": conflit_concurrence.MESSAGE, "code": conflit_concurrence.CODE})
+
+
+@app.exception_handler(ValueError)
+async def caractere_nul_handler(request: Request, exc: ValueError):
+    """/v1 : un NUL qui atteint la base est une saisie refusee (422), pas une erreur du serveur. Le reste est inchange."""
+    if _est_v1(request.url.path) and nul_v1.est_refus_nul(exc):
+        return _reponse_erreur(request, 422, nul_v1.REFUS)
+    raise exc
+
+
 # Les refus (401/403) sont journalises, mais plafonnes pour que des requetes en boucle ne remplissent pas la table
 # d'audit. Le plafond est par couple (adresse IP, appelant) et non par adresse seule : sinon des requetes anonymes
 # (401) en rafale, ou derriere le meme proxy, epuiseraient le budget et masqueraient les refus (403) d'un compte
@@ -292,22 +318,24 @@ def chemin_journalise(request: Request) -> str:
     return getattr(request.scope.get("route"), "path", None) or gabarit_v1(path, request.method)
 
 
-class _JournalAccesSansIdentifiantV1(logging.Filter):
-    """Meme regle pour le journal d'acces d'uvicorn (sortie du conteneur) : chemin /v1 remplace par son gabarit, sans la
-    chaine de requete. Arguments d'uvicorn : (client, methode, chemin, version HTTP, statut)."""
+class _JournalAccesSansRequete(logging.Filter):
+    """Journal d'acces d'uvicorn (sortie du conteneur) : jamais la chaine de requete (retour SSO, recherche), et chemin /v1
+    remplace par son gabarit. Arguments d'uvicorn : (client, methode, chemin, version HTTP, statut)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
-        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str) and _est_v1(args[2].split("?", 1)[0]):
-            record.args = (args[0], args[1], gabarit_v1(args[2].split("?", 1)[0], args[1]), args[3], args[4])
+        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+            chemin = args[2].split("?", 1)[0]
+            record.args = (*args[:2], gabarit_v1(chemin, args[1]) if _est_v1(chemin) else chemin, *args[3:])
         return True
 
 
-logging.getLogger("uvicorn.access").addFilter(_JournalAccesSansIdentifiantV1())
+logging.getLogger("uvicorn.access").addFilter(_JournalAccesSansRequete())
 
 
 @app.middleware("http")
 async def audit_and_headers(request: Request, call_next):
+    trace_export.debut_requete.set(time.monotonic())
     response = await call_next(request)
     path = chemin_journalise(request)
     # Journal : toute ecriture, et tout refus d'acces (401/403, et le 404 du portail salarie : SCOPE_REFUS_PORTAIL). Jamais de
@@ -349,6 +377,7 @@ app.include_router(users.router)
 app.include_router(assets.router)
 app.include_router(assets_duplication.router)
 app.include_router(applications.router)
+app.include_router(vm.router)
 app.include_router(assignments.router)
 app.include_router(import_data.router)
 app.include_router(lifecycle.router)
@@ -379,5 +408,8 @@ app.include_router(api_v1.router)
 app.include_router(confirmations.router)
 app.include_router(tickets_router.router)
 app.include_router(portail.router)
+app.include_router(certfr_veille.router)
+app.include_router(correctifs_router.router)
+app.include_router(correctifs_appareils.router)
 app.include_router(ldap_admin.router)
 app.include_router(webhooks_api.router)

@@ -1,0 +1,504 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+"""Ecritures en masse, tickets et remises croises deux a deux (salaries, postes, acces, materiels) : aucun interblocage PostgreSQL.
+
+Usage :
+  docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kikan-api python - < tests/verrous_croises_check.py
+
+Chaque couple d'operations, elle-meme comprise et dans les deux ordres de depart, travaille sur le meme jeu de donnees. Un frein tient
+la fiche, le materiel et l'acces du milieu : la premiere operation prend ce qui precede et s'arrete, la seconde fait de meme, puis le
+frein est leve. Deux ordres de verrous contraires se croisent alors a chaque passage, sans compter sur le hasard.
+Un croisement avec une operation de ticket ajoute trois tickets de ces salaries, aussi tenus par le frein.
+Les lignes sont rangees sur le disque par identifiant decroissant : une ecriture en masse sans ordre explicite les prend a l'envers.
+Donnees fictives ZZVC (nettoyage : tests/cleanup_test_data.sql). Code de sortie 1 si un test echoue. Ce fichier reste en ASCII.
+"""
+import contextlib
+import itertools
+import json
+import os
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+
+sys.path.insert(0, "/app")
+
+from sqlalchemy import text  # noqa: E402
+from sqlalchemy.exc import DBAPIError  # noqa: E402
+from sqlmodel import Session  # noqa: E402
+
+from app import glpi  # noqa: E402
+from app.db import engine  # noqa: E402
+from app.models import (Application, Asset, AssetType, ImportLot, Poste, RevueAcces, RevueLigne, Service, User,  # noqa: E402
+                        UserApplication)
+
+B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
+ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
+ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
+fails = 0
+
+
+def show(name, ok, detail=""):
+    global fails
+    if not ok:
+        fails += 1
+    print(("PASS " if ok else "FAIL ") + name + (" | " + str(detail)[:400] if detail else ""), flush=True)
+
+
+def call(method, path, payload=None, bearer=None, cookie=None, delegation=None, raw=None, ctype="application/json"):
+    h = {"Content-Type": ctype}
+    if bearer:
+        h["Authorization"] = "Bearer " + bearer
+    if cookie:
+        h["Cookie"] = "kikan_session=" + cookie
+        h["X-Kikan-Request"] = "1"
+    if delegation:
+        h["X-Kikan-Delegation"] = delegation
+    data = raw if raw is not None else json.dumps(payload).encode() if payload is not None else None
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(B + path, data=data, method=method, headers=h), timeout=60)
+        status, body = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        status, body = e.code, e.read()
+    try:
+        return status, json.loads(body) if body else None
+    except ValueError:
+        return status, body
+
+
+def adm(method, path, payload=None):
+    return call(method, path, payload, bearer=ADM)
+
+
+def interblocages():
+    time.sleep(1.5)   # pg_stat_database est mis a jour avec un leger retard
+    with Session(engine) as ses:
+        return ses.exec(text("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()")).one()[0]
+
+
+def identifiants(ses, table, nombre=3):
+    """Identifiants reserves : inseres du plus grand au plus petit, ils sont ranges a l'envers sur le disque."""
+    return [ses.execute(text(f"SELECT nextval(pg_get_serial_sequence('{table}', 'id'))")).scalar_one() for _ in range(nombre)]
+
+
+class Terrain:
+    """Trois salaries d'un meme service et d'un meme poste, leurs acces, trois materiels de meme type et de meme marque."""
+
+    def __init__(self, numero, avec_acces):
+        self.nom = f"ZZVC-{PASSAGE}-{numero}"
+        self.appels = itertools.count(1)   # deux passages d'une meme operation n'ecrivent pas le meme nouveau nom
+        with Session(engine, expire_on_commit=False) as ses:
+            self.service, self.type = Service(nom=self.nom + "-srv"), AssetType(nom=self.nom + "-type")
+            self.poste = Poste(code=self.nom + "-P", libelle=self.nom + " poste")
+            self.app, self.app2 = Application(nom=self.nom + "-app"), Application(nom=self.nom + "-app2")
+            ses.add_all([self.service, self.type, self.poste, self.app, self.app2])
+            ses.flush()
+            self.gens, self.materiels = identifiants(ses, "users"), identifiants(ses, "assets")
+            self.acces = identifiants(ses, "user_applications") if avec_acces else []
+            for i in reversed(range(3)):
+                ses.add(User(id=self.gens[i], matricule=self.matricule(i), nom="FICTIF", prenom=self.nom, service=self.service.nom,
+                             code_poste=self.poste.code, statut="sorti", date_sortie=date(2000, 1, 1)))
+                ses.add(Asset(id=self.materiels[i], type=self.type.nom, marque=self.nom + "-marque", numero_serie=f"{self.nom}-s{i}",
+                              identifiant_interne=f"{self.nom}-i{i}"))
+                ses.flush()
+                if avec_acces:
+                    ses.add(UserApplication(id=self.acces[i], user_id=self.gens[i], application_id=self.app.id, acces=True))
+                    ses.flush()
+            ses.commit()
+        self.tickets = []
+
+    def matricule(self, i):
+        return f"{self.nom}-{i}"
+
+    def lot(self, kind, cle, ids):
+        with Session(engine) as ses:
+            lot = ImportLot(kind=kind, cree_par=ADMIN, nb_creees=len(ids), elements={"ids": {cle: list(reversed(ids))}})
+            ses.add(lot)
+            ses.commit()
+            return lot.id
+
+    def fiches(self):
+        """Lot en sens inverse : une personne completee deux fois, une autre, puis une creation sur le meme poste ; le service
+        demande est celui que le renommage est en train d'ecrire."""
+        def fiche(i, **champs):
+            return {"id_externe": self.matricule(i), "matricule": self.matricule(i), "service": self.nom + "-srv-1", **champs}
+        return [fiche(2, email=f"{self.nom.lower()}-2@exemple.test"), fiche(2, date_arrivee="1999-01-01"),
+                fiche(1, email=f"{self.nom.lower()}-1@exemple.test"), fiche(0, email=f"{self.nom.lower()}-0@exemple.test"),
+                fiche(9, nom="FICTIF", prenom=self.nom + " neuf", code_poste=self.poste.code)]
+
+
+def confirmer(methode, chemin, corps=None):
+    s, r = call(methode, chemin + "?dry_run=true", corps, bearer=ASSISTANT, delegation=DELEGATION)
+    conf = r.get("confirmation") if s == 200 else None
+    if conf is None:
+        raise RuntimeError(f"confirmation non proposee : {chemin} {s} {r}")
+    return lambda: call("POST", f"/confirmations/{conf['id']}/valider", {"empreinte": conf["empreinte"]}, cookie=ADM)
+
+
+def importer_fichier(kind, contenu):
+    bd = "----kikanZZVC"
+    corps = (f'--{bd}\r\nContent-Disposition: form-data; name="file"; filename="f.csv"\r\nContent-Type: text/csv\r\n\r\n'
+             f"{contenu}\r\n--{bd}--\r\n").encode()
+    return lambda: call("POST", f"/import/{kind}", raw=corps, bearer=ADM, ctype="multipart/form-data; boundary=" + bd)
+
+
+def import_acces(t):
+    return importer_fichier("acces_applicatifs", "matricule_utilisateur,application,acces,note\n"
+                            + "".join(f"{t.matricule(i)},{t.app2.nom},oui,\n" for i in (2, 1, 0)))
+
+
+def import_affectations(t):
+    return importer_fichier("affectations", "matricule_utilisateur,identifiant_interne_actif,date_remise\n"
+                            + "".join(f"{t.matricule(i)},{t.nom}-i{i},2020-01-01\n" for i in (2, 1, 0)))
+
+
+def lot_salaries(t):
+    fiches = t.fiches()
+    return lambda: call("POST", "/v1/users/_batch", {"items": fiches}, bearer=OUTIL)
+
+
+def lot_materiels(t):
+    items = [{"id_externe": f"{t.nom}-m{i}", "type": t.type.nom, "marque": t.nom + "-marque", "numero_serie": f"{t.nom}-s{i}",
+              "notes": note} for note in ("zz", "zz bis") for i in (2, 0, 1)]
+    return lambda: call("POST", "/v1/assets/_batch", {"items": items}, bearer=OUTIL)
+
+
+def import_glpi(t):
+    fiches = {f"{f['id_externe']}-{n}": {**f, "externe_id": f["id_externe"], "entite_id": None,
+                                         "date_arrivee": None} for n, f in enumerate(t.fiches())}
+    config = glpi.GlpiConfig(True, "", True, [], [], {}, None, 0, {}, "")
+
+    def appliquer():
+        try:
+            with Session(engine) as ses:
+                return 200, glpi.import_apply(ses, config, glpi.Snapshot(users=fiches), [], [{"externe_id": x} for x in fiches])
+        except Exception as exc:  # noqa: BLE001
+            return 500, repr(exc)
+    return appliquer
+
+
+def cloture(t):
+    with Session(engine) as ses:
+        revue = RevueAcces(titre=t.nom, cree_par=ADMIN, perimetre={"entites": [], "applications": [t.app.id]})
+        ses.add(revue)
+        ses.flush()
+        for i in reversed(range(len(t.acces))):
+            ses.add(RevueLigne(revue_id=revue.id, user_id=t.gens[i], user_application_id=t.acces[i], matricule=t.matricule(i),
+                               application=t.app.nom, decision="a_retirer"))
+        ses.commit()
+        rid = revue.id
+    return lambda: adm("POST", f"/revues/{rid}/cloturer")
+
+
+def differe(methode, chemin, corps=None):
+    return lambda: adm(methode, chemin, corps)
+
+
+def renommer(t, liste, objet, ecrire):
+    return ecrire("PUT", f"/parametres/{liste}/{objet.id}", {"nom": f"{objet.nom}-{next(t.appels)}", "actif": True})
+
+
+def coder(t, ecrire):
+    return ecrire("PUT", f"/parametres/postes/{t.poste.id}/code", {"code": f"{t.poste.code}{next(t.appels)}", "salaries": 3})
+
+
+def v1(methode, chemin, corps=None):
+    return confirmer(methode, "/v1" + chemin, corps)
+
+
+def annuler(t, *lot):
+    return differe("POST", f"/import/lots/{t.lot(*lot)}/annuler")
+
+
+# Nom -> preparation (rend l'appel a lancer). Les salaries qu'une operation supprime ne portent pas d'acces (elle refuserait).
+OPERATIONS = {
+    "service (ecran)": lambda t: renommer(t, "services", t.service, differe),
+    "service (/v1)": lambda t: renommer(t, "services", t.service, v1),
+    "code de poste (ecran)": lambda t: coder(t, differe),
+    "code de poste (/v1)": lambda t: coder(t, v1),
+    "lot de salaries (/v1)": lot_salaries,
+    "import GLPI": import_glpi,
+    "fiche (ecran)": lambda t: differe("PUT", f"/users/{t.gens[1]}", {"matricule": t.matricule(1), "nom": "FICTIF", "prenom": t.nom,
+                                       "statut": "sorti", "service": t.nom + "-srv-1", "code_poste": t.poste.code}),
+    "suppression de salaries": lambda t: differe("POST", "/users/suppression-lot", {"ids": t.gens[::-1], "simulation": False}),
+    "annulation d'import de salaries": lambda t: annuler(t, "utilisateurs", "salarie", t.gens),
+    "purge RGPD": lambda t: differe("POST", "/rgpd/purge", {"ids": t.gens}),
+    "import d'acces": import_acces,
+    "annulation d'import d'acces": lambda t: annuler(t, "acces_applicatifs", "acces", t.acces),
+    "cloture de revue": cloture,
+    "retrait d'anomalies": lambda t: differe("POST", "/revues/anomalies/retirer", {"ids": t.acces[::-1]}),
+    "type de materiel (ecran)": lambda t: renommer(t, "types", t.type, differe),
+    "fusion de marques (ecran)": lambda t: differe("POST", "/parametres/marques/fusion",
+                                                   {"sources": [t.nom + "-marque"], "cible": f"{t.nom}-marque-{next(t.appels)}"}),
+    "reforme de materiels": lambda t: differe("POST", "/assets/reforme-lot", {"ids": t.materiels[::-1], "simulation": False}),
+    "suppression de materiels": lambda t: differe("POST", "/assets/suppression-lot", {"ids": t.materiels[::-1], "simulation": False}),
+    "annulation d'import de materiels": lambda t: annuler(t, "materiel", "actif", t.materiels),
+    "import d'affectations": import_affectations,
+    "lot de materiels (/v1)": lot_materiels,
+}
+
+
+def cree(preparation):
+    """Une creation repond 201 : compte comme une ecriture aboutie."""
+    def preparer(t):
+        appel = preparation(t)
+
+        def lancer():
+            statut, corps = appel()
+            return (200 if statut == 201 else statut), corps
+        return lancer
+    return preparer
+
+
+def ticket_v1(t):
+    ext = f"{t.nom}-t{next(t.appels)}"
+    return lambda: call("PUT", "/v1/tickets/" + ext, {"nature_code": "autre", "titre": t.nom, "demandeur_matricule": t.matricule(0),
+                                                      "asset_identifiant": f"{t.nom}-i1"}, bearer=OUTIL)
+
+
+TICKETS = {
+    "ticket cree": cree(lambda t: differe("POST", "/tickets", {"nature_code": "autre", "titre": t.nom, "description": "z",
+                                          "user_id": t.gens[0], "asset_id": t.materiels[1], "assigne_a_account_id": MOI})),
+    "ticket cree (/v1)": cree(ticket_v1),
+    "ticket modifie": lambda t: differe("PUT", f"/tickets/{t.tickets[1]}", {"asset_id": t.materiels[2], "criticite": "critique",
+                                        "assigne_a_account_id": MOI}),
+    "fiche correctif": lambda t: differe("PUT", f"/tickets/{t.tickets[1]}/correctif",
+                                         {"importance_choisie": "critique", "analyse": "zz"}),
+    "statut de ticket": lambda t: differe("POST", f"/tickets/{t.tickets[1]}/statut", {"statut": "en_cours"}),
+    "commentaire de ticket": cree(lambda t: differe("POST", f"/tickets/{t.tickets[1]}/commentaires", {"contenu": "zz"})),
+}
+OPERATIONS.update(TICKETS)
+OPERATIONS["remise"] = cree(lambda t: differe("POST", "/assignments", {"user_id": t.gens[0],
+                            "asset_ids": [t.materiels[2], t.materiels[1]], "sans_charte": True}))
+
+
+def garnir(t, *noms):
+    """Tickets du terrain pour un croisement qui en a besoin ; une remise et la creation /v1 demandent des salaries actifs."""
+    if set(noms) & {"remise", "ticket cree (/v1)"}:
+        with Session(engine) as ses:
+            ses.execute(text("UPDATE users SET statut='actif', date_sortie=NULL WHERE id = ANY(:i)"), {"i": t.gens})
+            ses.commit()
+    if set(noms) & set(TICKETS):
+        for i in range(3):
+            s, r = adm("POST", "/tickets", {"nature_code": "correctif_securite", "titre": t.nom, "description": "z",
+                                            "user_id": t.gens[i], "asset_id": t.materiels[i]})
+            if s != 201:
+                raise RuntimeError(f"ticket {s} {r}")
+            t.tickets.append(r["id"])
+    return t
+
+
+SANS_ACCES = {"suppression de salaries", "annulation d'import de salaries"}
+AVEC_ACCES = {"annulation d'import d'acces", "cloture de revue", "retrait d'anomalies"}
+
+# Defauts connus, anterieurs a cet essai (rang 7, materiels) : ces ecritures prennent les materiels, ou les salaries d'une remise, dans
+# l'ordre du disque ou du fichier. Leurs croisements ne sont joues que sur demande (CROISES_CONNUS=1) ; retirer d'ici ce qui est corrige.
+MATERIELS_SANS_ORDRE = {"type de materiel (ecran)", "fusion de marques (ecran)", "import d'affectations", "lot de materiels (/v1)"}
+MATERIELS = MATERIELS_SANS_ORDRE | {"reforme de materiels", "suppression de materiels", "annulation d'import de materiels"}
+SALARIES_EN_FOR_UPDATE = SANS_ACCES | {"purge RGPD", "cloture de revue", "retrait d'anomalies"}
+
+
+# Remise contre ecriture en masse, dans cet ordre de depart : lot separe (PR B), a retirer d'ici avec lui.
+REMISE_EN_MASSE = {("annulation d'import de salaries", "remise"), ("suppression de salaries", "remise"),
+                   ("import d'affectations", "remise"), ("remise", "annulation d'import de salaries"),
+                   ("remise", "annulation d'import de materiels"), ("remise", "import d'affectations"),
+                   ("remise", "fusion de marques (ecran)"), ("remise", "type de materiel (ecran)"),
+                   ("remise", "lot de materiels (/v1)")}
+
+
+def defaut_connu(noms):
+    un, deux = noms
+    if noms in REMISE_EN_MASSE:
+        return True
+    if set(noms) == {"import d'acces", "annulation d'import de salaries"}:   # pas un interblocage : lot analyse avant les verrous
+        return True
+    if set(noms) <= MATERIELS and set(noms) & MATERIELS_SANS_ORDRE:
+        return True
+    return "import d'affectations" in noms and bool({un, deux} & SALARIES_EN_FOR_UPDATE)
+
+ATTENTES = text("""WITH RECURSIVE retenues(pid) AS (
+    SELECT CAST(:frein AS int) UNION
+    SELECT a.pid FROM pg_stat_activity a JOIN retenues r ON r.pid = ANY(pg_blocking_pids(a.pid)))
+  SELECT count(*) - 1 FROM retenues""")
+FREINS = (("users", "gens"), ("assets", "materiels"), ("user_applications", "acces"), ("tickets", "tickets"))
+UN_CLIC_A_LA_FOIS = threading.Lock()   # les clics /v1 prennent tous la ligne du meme compte : jamais deux couples ensemble
+numeros = itertools.count(1)
+PASSAGE = int(time.time()) % 100000   # relancee sans nettoyage, la suite n'ecrit pas les memes noms
+
+
+def arretees(pid, fils, delai=5):
+    """Chaque operation lancee est arretee (par le frein ou par l'autre) ou terminee."""
+    fin = time.monotonic() + delai
+    with Session(engine) as ses:
+        while time.monotonic() < fin:
+            retenues = ses.execute(ATTENTES, {"frein": pid}).scalar_one()
+            if retenues + sum(not f.is_alive() for f in fils) >= len(fils):
+                return True
+            ses.rollback()   # pg_stat_activity ne change pas pendant une transaction
+            time.sleep(0.02)
+    return False
+
+
+def croiser(premiere, seconde):
+    """Rend (motif d'echec ou None, statuts)."""
+    t = Terrain(next(numeros), bool({premiere, seconde} & AVEC_ACCES) or not {premiere, seconde} & SANS_ACCES)
+    garnir(t, premiere, seconde)
+    resultats, fils, places = {}, [], True
+    appels = [OPERATIONS[premiere](t), OPERATIONS[seconde](t)]
+
+    def lancer(i):
+        try:
+            resultats[i] = appels[i]()
+        except Exception as exc:  # noqa: BLE001
+            resultats[i] = (0, repr(exc))
+
+    with Session(engine) as frein:
+        for table, attribut in FREINS:
+            for ligne in getattr(t, attribut)[1:2]:
+                frein.execute(text(f"SELECT id FROM {table} WHERE id = :i FOR UPDATE"), {"i": ligne})
+        pid = frein.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        for i in range(2):
+            fils.append(threading.Thread(target=lancer, args=(i,)))
+            fils[-1].start()
+            places = arretees(pid, fils) and places
+        frein.commit()
+    for f in fils:
+        f.join(90)
+    statuts = [resultats.get(i, (0, "sans reponse")) for i in range(2)]
+    for nom, (s, r) in zip((premiere, seconde), statuts):
+        # 404, 409 (422 pour un ticket ou une remise) : l'autre operation a deja change ou supprime ces lignes
+        if s not in (200, 404, 409) and not (s == 422 and (nom in TICKETS or nom == "remise")):
+            return f"statut {s}", statuts
+        rendu = json.dumps(r, ensure_ascii=False, default=str)
+        if "modification_concurrente" in rendu:   # interblocage rendu en 409, ou en element de lot refuse derriere un 200
+            return "interblocage", statuts
+        if "non traitables" in rendu:
+            return "element refuse sans motif", statuts
+    return (None if places else "operation non arretee a temps"), statuts
+
+
+def couple(noms):
+    par_clic = any("/v1)" in n and "lot" not in n for n in noms)
+    with UN_CLIC_A_LA_FOIS if par_clic else contextlib.nullcontext():
+        try:
+            return noms, *croiser(*noms)
+        except Exception as exc:  # noqa: BLE001
+            return noms, "preparation impossible", [(0, repr(exc))]
+
+
+def seule(nom):
+    """Sans concurrence, l'operation ecrit vraiment : un refus (droit, liste fermee) viderait ses croisements de leur sens."""
+    try:
+        s, r = OPERATIONS[nom](garnir(Terrain(next(numeros), nom not in SANS_ACCES), nom))()
+    except Exception as exc:  # noqa: BLE001
+        return False, repr(exc)
+    refus = (r.get("refuses"), r.get("errors"), [x for x in (r.get("resume") or {}) if "refuse" in x]) if isinstance(r, dict) else ()
+    return s == 200 and not any(refus), (s, r)
+
+
+def jeton(corps):
+    s, r = adm("POST", "/integrations/tokens", {"source": "zzvc", "portee_globale": True, "jours": 1, **corps})
+    if s != 201:
+        sys.exit(f"Jeton refuse : {s}")
+    return r["jeton"], r["id"]
+
+
+s, b = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
+if s != 200:
+    sys.exit("Connexion admin impossible")
+ADM = b["access_token"]
+with Session(engine) as _ses:
+    MOI = _ses.execute(text("SELECT id FROM accounts WHERE username = :u"), {"u": ADMIN}).scalar_one()
+OUTIL, _ = jeton({"nom": "ZZVC Outil", "droits": ["users_ecriture", "assets_ecriture", "tickets_ecriture", "tickets_creation"],
+                  "usage": "outil",
+                   "mode_strict": False})
+ASSISTANT, TID = jeton({"nom": "ZZVC Assistant", "droits": ["parametrage_ecriture", "postes_code_ecriture"], "usage": "assistant",
+                        "roles_delegants": ["informatique"]})
+s, r = call("POST", "/delegations", {"token_id": TID}, cookie=ADM)
+DELEGATION = r["delegation"] if s == 201 else None
+
+print("== Chaque couple, dans les deux ordres de depart ==")
+debut, avant = time.monotonic(), interblocages()
+for operation in OPERATIONS:
+    ecrit, detail = seule(operation)
+    if not ecrit:
+        show(f"seule : {operation}", False, detail)
+show("chaque operation, seule, ecrit", fails == 0)
+CHOIX = [c for c in os.environ.get("CROISES", "").split(";") if c]
+COUPLES = [c for c in itertools.product(OPERATIONS, repeat=2) if not CHOIX or set(c) <= set(CHOIX)]
+CONNUS = [] if os.environ.get("CROISES_CONNUS") else [c for c in COUPLES if defaut_connu(c)]
+COUPLES = [c for c in COUPLES if c not in CONNUS]
+print(f"     non joues, defauts connus : {len(CONNUS)} croisements")
+COUPLES.sort(key=lambda c: not any("/v1)" in n for n in c))   # les clics, l'un apres l'autre, commencent les premiers
+with ThreadPoolExecutor(2) as groupe:
+    RESULTATS = list(groupe.map(couple, COUPLES))
+for noms, motif, statuts in RESULTATS:
+    if motif:
+        show(" puis ".join(noms), False, (motif, statuts))
+if os.environ.get("CROISES_DETAIL"):
+    for noms, motif, statuts in RESULTATS:
+        print("     ", " | ".join(noms), [s for s, _ in statuts], [str(r)[:110] for s, r in statuts if s >= 400])
+show(f"{len(COUPLES)} croisements de {len({n for c in COUPLES for n in c})} operations : chacun aboutit",
+     not any(motif for _, motif, _ in RESULTATS), f"{time.monotonic() - debut:.0f} s")
+
+print("== Fiche qui rejoint le service ou le poste pendant l'attente ==")
+
+
+def ajoutee_pendant_l_attente(nom, operation, champ):
+    """La liste des salaries est lue avant l'attente : le nouveau venu n'est ni oublie, ni pris hors de l'ordre (409, on recommence)."""
+    t = Terrain(next(numeros), True)
+    ancien = getattr(t, champ)
+    with Session(engine) as frein:
+        frein.execute(text("SELECT id FROM users WHERE id = :i FOR UPDATE"), {"i": t.gens[0]})
+        pid = frein.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        reponse = []
+        fil = threading.Thread(target=lambda: reponse.append(operation(t, 3)))
+        fil.start()
+        attend = arretees(pid, [fil]) and fil.is_alive()
+        ajoutee = True
+        with Session(engine) as ses:
+            ses.execute(text("SET LOCAL lock_timeout = '3s'"))
+            ses.add(User(matricule=t.matricule(4), nom="FICTIF", prenom=t.nom, service=t.service.nom, code_poste=t.poste.code))
+            try:
+                ses.commit()
+            except DBAPIError:
+                ajoutee = False
+        frein.commit()
+    fil.join(60)
+
+    def valeurs():
+        with Session(engine) as ses:
+            colonne = {"service": "service", "poste": "code_poste"}[champ]
+            return {v for v, in ses.execute(text(f"SELECT {colonne} FROM users WHERE prenom = :p"), {"p": t.nom})}
+    refusee = attend and ajoutee and reponse[0][0] == 409 and valeurs() == {ancien.nom if champ == "service" else ancien.code}
+    s, _ = operation(t, 4)
+    show(f"{nom} : 409 sans rien ecrire, puis les quatre fiches suivent", refusee and s == 200 and len(valeurs()) == 1
+         and valeurs() != {ancien.nom if champ == "service" else ancien.code}, (attend, reponse, s, valeurs()))
+
+
+ajoutee_pendant_l_attente("renommage d'un service", lambda t, n: renommer(t, "services", t.service, differe)(), "service")
+ajoutee_pendant_l_attente("changement du code d'un poste", lambda t, n: adm(
+    "PUT", f"/parametres/postes/{t.poste.id}/code", {"code": f"{t.poste.code}{next(t.appels)}", "salaries": n}), "poste")
+total = interblocages() - avant
+show("aucun interblocage compte par PostgreSQL", total == 0, total)
+
+print()
+print("RESULTAT : " + ("OK" if fails == 0 else f"{fails} ECHEC(S)"))
+sys.exit(1 if fails else 0)

@@ -29,10 +29,10 @@ import json
 import re
 from datetime import date, datetime
 
-from sqlalchemy import func, text
+from sqlalchemy import func, or_, text, tuple_
 from sqlmodel import Session, select
 
-from . import postes
+from . import ordre_verrous, postes
 from .asset_catalog import AssetCatalog
 from .catalogs import canonical_service, canonical_type, valeur_active
 from .docname import jour_local
@@ -101,6 +101,20 @@ def verrouiller_identifiants(session: Session, salaries) -> None:
         {"rangs": list(rangs), "classes": list(classes), "valeurs": list(valeurs)}).all()
     for _, classe, cle in ordre:
         session.execute(text("SELECT pg_advisory_xact_lock(:classe, :cle)"), {"classe": classe, "cle": cle})
+
+
+def verrouiller_fiches(session: Session, systeme: str, items: list[dict]) -> None:
+    """Fiches existantes qu'un lot peut completer (memes criteres que upsert_user), par identifiant, apres verrouiller_identifiants :
+    completees une a une, elles seraient prises dans l'ordre du lot."""
+    liens = select(ExternalLink.kikan_id).where(
+        ExternalLink.systeme == systeme, ExternalLink.objet == "user",
+        ExternalLink.externe_id.in_({v for i in items if (v := clean(i.get("id_externe"), 100))}))
+    noms = {(nom.lower(), prenom.lower()) for i in items if (nom := clean(i.get("nom"))) and (prenom := clean(i.get("prenom")))}
+    ordre_verrous.verrouiller_salaries(session, or_(
+        User.id.in_(liens),
+        User.matricule.in_({v for i in items if (v := clean(i.get("matricule"), 50))}),
+        func.lower(User.email).in_({v.lower() for i in items if (v := clean(i.get("email")))}),
+        tuple_(func.lower(User.nom), func.lower(User.prenom)).in_(noms)))
 
 
 def identifiant_pris(session: Session, champ: str, valeur: str | None, sauf: int | None = None) -> bool:

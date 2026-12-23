@@ -19,7 +19,6 @@ import io
 import os
 import secrets
 from datetime import datetime
-from types import SimpleNamespace
 
 os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 
@@ -48,7 +47,7 @@ def _previsions(nombre):
 
 
 @pytest.mark.parametrize("rapport", ["detentions", "previsions", "statistiques", "revue"])
-def test_structure_rapport(rapport, monkeypatch):
+def test_structure_rapport(rapport):
     if rapport == "detentions":
         pdf = _detentions(1)
     elif rapport == "previsions":
@@ -62,13 +61,11 @@ def test_structure_rapport(rapport, monkeypatch):
             "renouvellements": {"du": JOUR, "au": JOUR, "count": 0, "items": []},
         }, JOUR)
     else:
-        monkeypatch.setattr(revue_acces, "load_template", lambda session: {})
-        revue = SimpleNamespace(id=1, titre="DEMO-revue", perimetre={}, cree_par="DEMO-admin",
-                                cree_le=datetime.fromisoformat(JOUR))
-        ligne = SimpleNamespace(matricule="DEMO-1", application="DEMO-app", entite_id=1,
-                                anomalie=None, decision="maintenu", decide_par=None,
-                                decide_le=None, commentaire=None)
-        pdf = revue_acces._rapport_pdf(None, revue, [ligne], {})
+        ligne = {"matricule": "DEMO-1", "application": "DEMO-app", "entite_id": 1, "anomalie": None, "decision": "maintenu",
+                 "decide_par": None, "decide_le": None, "commentaire": None}
+        pdf = revue_acces._rapport_pdf({
+            "modele": {}, "numero": 1, "titre": "DEMO-revue", "perimetre": [], "cree_par": "DEMO-admin",
+            "cree_le": datetime.fromisoformat(JOUR), "entites": {}, "lignes": [ligne]}, datetime.fromisoformat(JOUR))
     lecteur = PdfReader(io.BytesIO(pdf))
     catalogue = lecteur.trailer["/Root"]
     assert "/StructTreeRoot" in catalogue

@@ -26,7 +26,7 @@ confirmation et comparee au clic (409 situation_modifiee). Un acces est designe 
 from sqlmodel import Session
 
 from . import acces_service, integration
-from .acces_regles import refus_acces
+from .acces_regles import detail_journal, refus_acces
 from .arrivees import Refus, lever, salarie_lie
 from .confirmation_regles import empreinte_etat
 from .resultats import SUPPRIME
@@ -55,7 +55,9 @@ def attribuer(session: Session, systeme: str, scope: Scope, ext: str, item: dict
     precedent = ecrit.precedent
     return {"resultat": ecrit.resultat, "id": ecrit.ligne.id if ecrit.ligne is not None else None, "entite_id": user.entite_id,
             "acces_precedent": precedent[0] if precedent else None, "note_precedente": precedent[1] if precedent else None,
-            "etat": empreinte_etat(ecrit.situation)}
+            "etat": empreinte_etat(ecrit.situation),
+            "journal": detail_journal(ecrit.resultat, user_id=user.id, application_id=item["application_id"], avant=precedent,
+                                      apres=(item["acces"], item.get("note")))}
 
 
 def retirer(session: Session, systeme: str, scope: Scope, acces_id: int, *, profil: str) -> dict:
@@ -65,4 +67,6 @@ def retirer(session: Session, systeme: str, scope: Scope, acces_id: int, *, prof
     lien = integration.link_of(session, systeme, "user", user.id)
     return {"resultat": SUPPRIME, "id": retire["id"], "entite_id": user.entite_id,
             "salarie_id_externe": lien.externe_id if lien else None, "application_id": retire["application_id"],
-            "acces": retire["acces"], "note": retire["note"], "etat": empreinte_etat(retire["situation"])}
+            "acces": retire["acces"], "note": retire["note"], "etat": empreinte_etat(retire["situation"]),
+            "journal": detail_journal(SUPPRIME, user_id=user.id, application_id=retire["application_id"],
+                                      avant=(retire["acces"], retire["note"]), apres=None)}

@@ -141,6 +141,10 @@ def modifier_parametres_tickets(session: Session, scope: Scope, item: dict, *, p
         correctif_delai_court_jours=item.get("correctif_delai_court_jours"),
         correctif_delai_long_jours=item.get("correctif_delai_long_jours"),
         correctif_alerte_avant_jours=item.get("correctif_alerte_avant_jours"),
+        correctif_import_certfr=item.get("correctif_import_certfr"),
+        correctif_certfr_hote=item.get("correctif_certfr_hote"),
+        correctif_veille_certfr=item.get("correctif_veille_certfr"),
+        correctif_veille_mots=item.get("correctif_veille_mots"),
         profil=profil, portee_globale=_globale(scope),
     )
     return {"resultat": MODIFIE, "id": 0, "cloture_auto_jours": res["cloture_auto_jours"],
@@ -149,5 +153,9 @@ def modifier_parametres_tickets(session: Session, scope: Scope, item: dict, *, p
             "correctif_delai_court_jours": res["correctif_delai_court_jours"],
             "correctif_delai_long_jours": res["correctif_delai_long_jours"],
             "correctif_alerte_avant_jours": res["correctif_alerte_avant_jours"],
+            "correctif_import_certfr": res["correctif_import_certfr"],
+            "correctif_certfr_hote": res["correctif_certfr_hote"],
+            "correctif_veille_certfr": res["correctif_veille_certfr"],
+            "correctif_veille_mots": res["correctif_veille_mots"],
             "diffs": res.get("diffs", ""),
             "etat": empreinte_etat(res["situation"])}
