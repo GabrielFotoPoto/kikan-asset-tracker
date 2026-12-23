@@ -405,3 +405,79 @@ def test_ecriture_abandonnee_sans_annulation_ni_trace(session, autorisee):
     session.add(AuditLog(actor="zz", action="zz"))
     session.commit()
     assert permission(session, autorisee) == (jour_local() + 7 * JOUR, True) and annulations(session) == []
+
+
+def compte_portail(session, user, role=Role.demandeur):
+    session.add(Account(username=f"zz-{user.id}", role=role, hashed_password="x", user_id=user.id))
+
+
+@pytest.mark.parametrize("statut", STATUTS_EN_DELAI)
+@pytest.mark.parametrize("champ", ["email", "matricule"])
+def test_champ_vide_rempli_sur_une_fiche_avec_compte_arrete_le_delai(session, statut, champ):
+    user = en_delai(session, statut, **{champ: None})
+    compte_portail(session, user)
+    session.commit()
+    assert changer(session, user, **{champ: CLES[champ]}) is None
+    assert annulations(session) == [("systeme", f"users/{user.id}", "e-mail ou matricule modifie")]
+
+
+def test_espaces_dans_un_champ_vide_d_une_fiche_avec_compte_gardent_le_delai(session):
+    user = en_delai(session, email=None)
+    compte_portail(session, user)
+    session.commit()
+    limite = user.premiere_liaison_jusqu_au
+    assert changer(session, user, email="  ") == limite and annulations(session) == []
+
+
+def test_compte_a_role_rattache_a_la_fiche_ne_compte_pas(session):
+    user = en_delai(session, email=None)
+    compte_portail(session, user, Role.rh)
+    session.commit()
+    assert changer(session, user, email=ADRESSE) is not None
+
+
+def test_adresse_et_compte_crees_dans_la_meme_operation_gardent_le_delai(session):
+    user = en_delai(session, email=None)
+    limite = user.premiere_liaison_jusqu_au
+    compte_portail(session, user)
+    assert changer(session, user, email=ADRESSE) == limite and annulations(session) == []
+
+
+def test_creer_puis_activer_le_compte_d_un_arrivant_garde_le_delai(session):
+    user = en_delai(session, EmployeeStatus.prevu)
+    limite = user.premiere_liaison_jusqu_au
+    compte_portail(session, user)
+    session.commit()
+    compte = session.exec(select(Account).where(Account.user_id == user.id)).one()
+    compte.hashed_password, compte.must_change_password = "y", False
+    session.add(compte)
+    session.commit()
+    session.refresh(user)
+    assert user.premiere_liaison_jusqu_au == limite and annulations(session) == []
+
+
+@pytest.mark.parametrize("champ", ["email", "matricule"])
+def test_compte_d_une_autre_personne_dans_la_meme_ecriture_ne_masque_pas_le_compte_existant(session, champ):
+    autre = fiche(session)
+    user = en_delai(session, **{champ: None})
+    compte_portail(session, user)
+    session.commit()
+    session.refresh(autre)
+    compte_portail(session, autre)
+    assert changer(session, user, **{champ: CLES[champ]}) is None
+    assert annulations(session) == [("systeme", f"users/{user.id}", "e-mail ou matricule modifie")]
+
+
+def test_fiche_ecrite_seule_avec_un_compte_nouveau_en_attente(session):
+    autre = fiche(session)
+    user = en_delai(session, email=None)
+    compte_portail(session, user)
+    session.commit()
+    session.refresh(autre)
+    session.refresh(user)
+    compte_portail(session, autre)
+    user.email = ADRESSE
+    session.flush([user])
+    session.commit()
+    assert permission(session, user) == (None, False)
+    assert annulations(session) == [("systeme", f"users/{user.id}", "e-mail ou matricule modifie")]
