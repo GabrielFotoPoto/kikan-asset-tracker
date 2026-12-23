@@ -35,5 +35,6 @@ CODES: dict[str, str] = {
     # Lot L16h5 (#539) : netguard.probleme_hote (GLPI, e-mails, LDAP, SSO, webhooks, stockage), resultat d'une
     # fonction donc non resolu par l'AST, mais message fixe (jamais l'adresse saisie) aux administrateurs.
     "Adresse de serveur non autorisée": "serveur_adresse_non_autorisee",
+    "Écriture du nom de serveur non autorisée": "serveur_nom_ecriture_refusee",
     "Adresse de serveur non autorisée (le nom pointe vers une adresse réservée)": "serveur_adresse_non_autorisee_dns",
 }
