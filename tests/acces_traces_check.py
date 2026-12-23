@@ -42,7 +42,7 @@ from sqlalchemy import text  # noqa: E402
 from sqlalchemy.exc import DBAPIError  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
-from app import acces_service, import_undo, revue_acces  # noqa: E402
+from app import acces_service, glpi, import_undo, revue_acces  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (Account, Application, AuditLog, ImportLot, RevueAcces, RevueLigne, User,  # noqa: E402
                         UserApplication)
@@ -278,7 +278,7 @@ show("acces deja retire : rien ecrit, aucune trace", s == 200 and r["retires"] =
 
 print("== Par /v1 (clic de la confirmation) ==")
 s, r = call("POST", "/integrations/tokens", {"nom": "ZZTA Assistant", "source": "zzta", "portee_globale": True, "jours": 1,
-                                             "droits": ["import_action", "revues_action"], "usage": "assistant",
+                                             "droits": ["import_action", "revues_action", "parametrage_ecriture"], "usage": "assistant",
                                              "roles_delegants": ["informatique"]}, bearer=ADM)
 JETON, TID = (r["jeton"], r["id"]) if s == 201 else (None, None)
 s, r = call("POST", "/delegations", {"token_id": TID}, cookie=ADM)
@@ -353,7 +353,7 @@ def journal_en_panne(nom, operation, etat):
         raise RuntimeError("panne simulee du journal")
 
     avant, debut = etat(), max_audit()
-    reelle, acces_service.ecrire_dans_session = acces_service.ecrire_dans_session, panne
+    reelle, acces_service.ecrire_lot = acces_service.ecrire_lot, panne
     leve = False
     try:
         with Session(engine) as ses:
@@ -362,7 +362,7 @@ def journal_en_panne(nom, operation, etat):
     except RuntimeError:
         leve = True
     finally:
-        acces_service.ecrire_dans_session = reelle
+        acces_service.ecrire_lot = reelle
     show(f"{nom} : panne du journal -> rien ne change", leve and etat() == avant and vues(debut) == [], (leve, avant, etat()))
 
 
@@ -473,6 +473,83 @@ show("import contre suppression en lot : l'import attend sans tenir de salarie",
      and res.get("r", (0,))[0] == 200, (attend, erreur, res.get("r", (0,))[0]))
 
 
+def ordre_physique_inverse(gens):
+    """Le premier salarie est range apres le second : une mise a jour en masse sans ordre prendrait le second d'abord."""
+    with Session(engine) as ses:
+        for _ in range(50):
+            ses.execute(text("UPDATE users SET nom = nom WHERE id = :i"), {"i": gens[0][0]})
+            ses.commit()
+            if ses.execute(text("SELECT a.ctid > b.ctid FROM users a, users b WHERE a.id = :a AND b.id = :b"),
+                           {"a": gens[0][0], "b": gens[1][0]}).scalar_one():
+                return
+    show("preparation : ordre physique inverse", False)
+
+
+def pendant_un_import(nom, gens, operation, reussie=lambda r: r[0] == 200):
+    """L'import prend ses salaries par identifiant : une operation qui en change plusieurs doit suivre le meme ordre."""
+    avant, erreur = interblocages(), None
+    with Session(engine) as imp:
+        verrou = text("SELECT id FROM users WHERE id = :i FOR NO KEY UPDATE")
+        imp.execute(verrou, {"i": gens[0][0]})
+        fil, res = en_fond(operation)
+        attend = bloque()
+        try:
+            imp.execute(verrou, {"i": gens[1][0]})
+            imp.commit()
+        except DBAPIError as exc:
+            erreur = getattr(exc.orig, "pgcode", None) or "erreur"
+            imp.rollback()
+    fil.join(60)
+    show(f"import contre {nom} : l'un attend l'autre, aucun interblocage", attend and erreur is None
+         and reussie(res.get("r", (0, None))) and interblocages() == avant, (attend, erreur, res))
+
+
+s, r = adm("POST", "/parametres/services", {"nom": "ZZTA-srv", "actif": True})
+SID = r["id"]
+G = salaries("srv", 2, service="ZZTA-srv")
+ordre_physique_inverse(G)
+pendant_un_import("renommage d'un service a l'ecran", G,
+                  lambda: adm("PUT", f"/parametres/services/{SID}", {"nom": "ZZTA-srv-bis", "actif": True}))
+s, conf = call("PUT", f"/v1/parametres/services/{SID}?dry_run=true", {"nom": "ZZTA-srv-ter", "actif": True}, bearer=JETON,
+               delegation=DELEGATION)
+ordre_physique_inverse(G)
+pendant_un_import("renommage d'un service par /v1", G, lambda: cliquer(conf["confirmation"]) if s == 200 else (s, conf))
+with Session(engine) as ses:
+    noms = {ses.get(User, i).service for i, _ in G}
+show("renommages : les deux salaries suivent", noms == {"ZZTA-srv-ter"}, noms)
+
+s, poste = adm("POST", "/parametres/postes", {"code": "ZZTA-P1", "libelle": "ZZTA poste"})
+G = salaries("pos", 2, code_poste="ZZTA-P1")
+with Session(engine) as ses:   # la cascade lit l'index du poste : l'entree du premier salarie doit aussi venir apres
+    for code in (None, "ZZTA-P1"):
+        ses.execute(text("UPDATE users SET code_poste = :c WHERE id = :i"), {"c": code, "i": G[0][0]})
+        ses.commit()
+ordre_physique_inverse(G)
+pendant_un_import("changement du code d'un poste a l'ecran", G,
+                  lambda: adm("PUT", f"/parametres/postes/{poste['id']}/code", {"code": "ZZTA-P2", "salaries": 2}))
+
+s, r = call("POST", "/integrations/tokens", {"nom": "ZZTA Outil", "source": "zztaoutil", "portee_globale": True, "jours": 1,
+                                             "droits": ["users_ecriture"], "usage": "outil"}, bearer=ADM)
+OUTIL = r["jeton"] if s == 201 else None
+G = salaries("lot-v1", 2)
+FICHES = [{"id_externe": mat, "matricule": mat, "email": f"{mat.lower()}@exemple.test"} for _, mat in reversed(G)]
+pendant_un_import("lot de salaries /v1", G, lambda: call("POST", "/v1/users/_batch", {"items": FICHES}, bearer=OUTIL),
+                  lambda r: r[0] == 200 and [x["resultat"] for x in r[1]["resultats"]] == ["lie", "lie"])
+G = salaries("glpi", 2)
+
+
+def importer_glpi():
+    fiches = {mat: {"externe_id": mat, "matricule": mat, "email": f"{mat.lower()}@exemple.test", "entite_id": None}
+              for _, mat in reversed(G)}
+    config = glpi.GlpiConfig(True, "", True, [], [], {}, None, 0, {}, "")
+    with Session(engine) as ses:
+        return glpi.import_apply(ses, config, glpi.Snapshot(users=fiches), [], [{"externe_id": mat} for mat in fiches])
+
+
+pendant_un_import("import GLPI", G, importer_glpi,
+                  lambda r: isinstance(r, dict) and [x["resultat"] for x in r["resultats"]] == ["lie", "lie"])
+
+
 def pendant_une_suppression(nom, user_id, operation):
     """Le salarie (et ses acces) disparait pendant que l'ecran attend son verrou."""
     debut = max_audit()
@@ -494,7 +571,7 @@ pendant_une_suppression("attribution", F[0][0],
                         lambda: adm("POST", f"/users/{F[0][0]}/applications", {"application_id": A8, "acces": True}))
 pendant_une_suppression("retrait", F[1][0], lambda: adm("DELETE", f"/user-applications/{RETRAIT}"))
 s, r = importer([("ZZTA-inconnu", N8, "oui")] * 200 + [("ZZTA-\x00nul", N8, "oui")])
-show("import : caractere nul loin dans le fichier -> ligne en erreur, pas d'erreur 500", s == 200 and r["imported"] == 0, (s, r))
+show("import : caractere nul loin dans le fichier -> fichier refuse, pas d'erreur 500", s == 400, (s, r))
 A9, N9 = application("App-9")
 E = salaries("mel", 30)
 STATUTS, ARRET = {}, threading.Event()

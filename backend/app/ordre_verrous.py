@@ -43,7 +43,7 @@ le bas, jamais en sens inverse :
      transaction courte, jamais pendant l'envoi reseau, et avance `siem_derniere_seq` par UPDATE CAS sans verrou tenu ;
   8. verrou consultatif du journal d'audit chaine (`pg_advisory_xact_lock(4_100_841)`, `audit_chaine.VERROU_CHAINE`) : feuille
      stricte en fin de transaction (apres `session.flush()` des ecritures metier), utilise par le point d'ecriture unique
-     `audit_chaine.ecrire_entree` et par `purge.purger_audit` (apres la suppression des lignes, pour ne pas bloquer le journal) et `audit_reprise`. Aucun verrou de rang 1 a 7 n'est jamais pris apres lui, et aucun
+     `audit_chaine.ecrire_entree` (ou `ecrire_lot`, meme regle pour un changement en masse) et par `purge.purger_audit` (apres la suppression des lignes, pour ne pas bloquer le journal) et `audit_reprise`. Aucun verrou de rang 1 a 7 n'est jamais pris apres lui, et aucun
      appel `audit()` sur `engine_annexe` n'a lieu avant le `commit` d'une transaction qui le tient.
 
 Les verrous de rang 1 a 4 sont pris AVANT la ligne Confirmation (confirmations.valider) pour tout genre dont l'action peut
@@ -72,6 +72,8 @@ Les etapes de lecture sans verrou (appartenance, perimetre, 404 neutres) precede
 L'annulation d'un import prend ses acces par identifiant, juste avant l'ecriture (acces_service.verrouiller_lignes), apres les
 salaries et leurs tickets. L'import d'acces verrouille d'abord les salaries du fichier par identifiant (rang 3, FOR NO KEY
 UPDATE : une suppression ou une modification d'acces attend, une creation de ticket non) ; au clic /v1, la ligne Confirmation etant deja tenue, il n'attend jamais (NOWAIT, refus 409).
+Une ecriture sur plusieurs salaries (renommage d'un service, code d'un poste, lot /v1, import GLPI) les prend d'abord par identifiant
+(verrouiller_salaries) : sinon elle croise un import d'acces.
 La purge de plusieurs salaries (suppression en lot, purge RGPD, annulation d'un import) prend tous leurs tickets en une fois, par
 identifiant (verrouiller_tickets_salaries), comme les traitements de tickets ; salarie par salarie, les deux ordres se croisent.
 
@@ -95,6 +97,13 @@ from collections.abc import Iterable
 from sqlmodel import Session, select
 
 from .models import Account, Ticket, User
+
+
+def verrouiller_salaries(session: Session, filtre) -> None:
+    """Rang 3, avant d'ecrire sur plusieurs salaries dans une transaction : toutes leurs lignes en une requete, par identifiant.
+    Une mise a jour en masse les prend dans l'ordre physique, un lot dans celui du fichier : les deux croisent un import d'acces.
+    FOR NO KEY UPDATE, le verrou que prend leur mise a jour : une creation de ticket n'attend pas."""
+    session.exec(select(User.id).where(filtre).order_by(User.id).with_for_update(key_share=True)).all()
 
 
 def verrouiller_tickets_salaries(session: Session, salaries_ids: Iterable[int]) -> None:

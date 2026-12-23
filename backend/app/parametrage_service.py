@@ -28,7 +28,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, text, update
 from sqlmodel import Session, select
 
-from . import appsettings, attachments as att_svc, certfr, certfr_veille_service, tickets as tickets_svc
+from . import appsettings, attachments as att_svc, certfr, certfr_veille_service, ordre_verrous, tickets as tickets_svc
 from .arrivees import Refus, lever
 from .catalogs import homonyme
 from .models import (Application, Asset, AssetType, Besoin, BesoinCategorie, CoutRemplacement, Entite, Service, Setting,
@@ -128,6 +128,7 @@ def modifier_liste(session: Session, kind: str, item_id: int, nom_brut: str, act
         elif kind == "categories-besoin":
             res = session.exec(update(Besoin).where(func.lower(Besoin.type) == old.lower()).values(type=nom))
         else:
+            ordre_verrous.verrouiller_salaries(session, func.lower(User.service) == old.lower())
             res = session.exec(update(User).where(func.lower(User.service) == old.lower()).values(service=nom))
         renamed = res.rowcount or 0
     situation = {"kind": kind, "id": obj.id, "nom": old, "actif": actif_avant,

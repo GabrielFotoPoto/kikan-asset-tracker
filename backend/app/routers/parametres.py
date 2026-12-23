@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, update
 from sqlmodel import Session, select
 
-from .. import acces_remise, charte, horloge, horodatage, pdf_template, signature_image, signing
+from .. import acces_remise, charte, horloge, horodatage, ordre_verrous, pdf_template, signature_image, signing
 from ..audit import audit, ecrire_dans_session
 from ..auth import get_current_account, require_roles
 from ..catalogs import MAX_NAME, homonyme
@@ -115,6 +115,7 @@ def _register(kind: str, model, usage_label: str) -> None:
             elif kind == "categories-besoin":
                 res = session.exec(update(Besoin).where(func.lower(Besoin.type) == old.lower()).values(type=nom))
             else:
+                ordre_verrous.verrouiller_salaries(session, func.lower(User.service) == old.lower())
                 res = session.exec(update(User).where(func.lower(User.service) == old.lower()).values(service=nom))
             renamed = res.rowcount or 0
         session.commit()
