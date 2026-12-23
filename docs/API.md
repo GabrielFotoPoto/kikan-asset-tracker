@@ -1150,7 +1150,8 @@ aucune n'a d'équivalent `/v1`.
 ne fabrique jamais de nouvel accès machine, même locale, même avec confirmation. Un jeton se crée uniquement par un humain dans
 l'interface. Il en va de même du changement de mode (`PUT /integrations/tokens/{token_id}/mode`, exclusion `acces-machine`) : passer
 un jeton en souple élargit un accès machine, ce qu'une IA ne fait jamais. La liste des jetons (`GET /integrations/tokens`, métadonnées seulement) et leur révocation
-(`POST /integrations/tokens/{token_id}/revoquer`, action défensive) restent `a_couvrir`, avec la note « Risque élevé ».
+(`POST /integrations/tokens/{token_id}/revoquer`, action défensive) sont couvertes par `GET /v1/jetons` (droit `jetons_lecture`)
+et `POST /v1/jetons/{token_id}/revoquer` (droit `jetons_action`, confirmation humaine prouvée).
 
 **Décisions de revue d'accès : humaines.** `POST /revues/{revue_id}/decisions` est une exclusion `signature-humaine` : une décision
 de revue est une attestation du réviseur (ISO 27001, A.5.18). Les lectures des revues (liste, accès, anomalies, rapport,
