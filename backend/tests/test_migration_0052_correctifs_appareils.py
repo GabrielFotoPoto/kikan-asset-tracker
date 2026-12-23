@@ -53,7 +53,7 @@ def test_montee_descente_remontee_sur_base_peuplee():
         initiales = _colonnes(c, "ticket_correctifs")
         ajoutees = {nom for nom, _ in migration.COLONNES}
         migration.upgrade()
-        assert _colonnes(c, TABLE) == {col.name for col in TicketCorrectifAppareil.__table__.columns}
+        assert _colonnes(c, TABLE) <= {col.name for col in TicketCorrectifAppareil.__table__.columns}
         assert _colonnes(c, "ticket_correctifs") == initiales | ajoutees
         assert ajoutees <= {col.name for col in TicketCorrectif.__table__.columns}
         migration.downgrade()

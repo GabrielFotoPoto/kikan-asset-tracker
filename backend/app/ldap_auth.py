@@ -42,7 +42,7 @@ from fastapi import HTTPException
 from ldap3 import BASE, Connection, NONE, SIMPLE, SUBTREE, Server, Tls
 from ldap3.core.exceptions import LDAPException
 from ldap3.utils.conv import escape_filter_chars
-from sqlalchemy import func
+from sqlalchemy import and_, func
 from sqlmodel import Session, select
 
 from . import appsettings, netguard
@@ -467,6 +467,24 @@ def authenticate(
                     except Exception:  # noqa: BLE001
                         pass
     return None
+
+
+def compte_vise(session: Session, saisi: str) -> int | None:
+    """Id du compte demandeur que l'identifiant d'annuaire saisi designe, d'apres la fiche du salarie (meme champ que la premiere
+    liaison) : son nom de compte Kikan peut etre different. Pour le journal seulement, jamais pour authentifier ; aucun appel a
+    l'annuaire. None si le salarie est sorti ou si plusieurs fiches presentes, avec ou sans
+    compte, le portent. Une saisie egale au nom d'un compte Kikan ne depend pas de cette recherche (limite : SECURITY.md).
+
+    L'agregat lit toujours toutes les fiches et rend toujours une ligne : une recherche filtree serait plus courte pour un inconnu."""
+    if not saisi:   # une fiche peut porter un e-mail ou un matricule vide
+        return None
+    champ = User.matricule if read_settings(session)["attribut"] == "sAMAccountName" else User.email
+    trouve = func.lower(champ) == saisi
+    compte_id, fiches = session.exec(
+        select(func.max(Account.id).filter(trouve), func.count(User.id).filter(trouve)).select_from(User)
+        .join(Account, and_(Account.user_id == User.id, Account.role == Role.demandeur), isouter=True)
+        .where(User.statut != EmployeeStatus.sorti)).one()
+    return compte_id if fiches == 1 else None
 
 
 def _purger_jetons_reset(session: Session, account_id: int) -> None:

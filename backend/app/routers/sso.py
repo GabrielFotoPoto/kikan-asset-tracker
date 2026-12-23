@@ -33,6 +33,7 @@ from .. import appsettings, sso, sso_policy
 from ..audit import audit
 from ..auth import LoginLimiter, audit_actor, client_ip, create_access_token, est_nom_compte_reserve, hash_password, login_limiter, require_roles, set_session_cookie, valider_nom_compte
 from ..db import get_session
+from ..echecs_connexion import plafond as plafond_echecs
 from ..models import Account, AccountScope, EmployeeStatus, PasswordResetToken, Role, User
 from .auth import TokenResponse
 
@@ -52,6 +53,12 @@ def _protocol_failure(ip: str) -> None:
     """Echec de protocole (etat, jeton, echange) : compte uniquement dans la limite globale par adresse, jamais par
     compte, pour qu'une personne refusee ne bloque pas les autres utilisateurs du meme reseau."""
     login_limiter.fail(ip, "sso-" + secrets.token_hex(4))
+
+
+def _tracer_echec_protocole(ip: str, detail: str) -> None:
+    """Echec possible sans aucun compte : au journal sous plafond, puis compte dans le total (echecs_connexion.py)."""
+    if plafond_echecs.a_detailler("anonyme", "sso_refuse", ip=ip, status=None, detail=detail):
+        audit("anonyme", "sso_refuse", ip=ip, detail=detail)
 
 
 def _front(path: str) -> RedirectResponse:
@@ -81,7 +88,7 @@ def login_start(request: Request, session: Session = Depends(get_session)):
     try:
         url, state = sso.new_flow("login")
     except sso.SsoError as exc:
-        audit("anonyme", "sso_refuse", detail=f"{exc.code} {exc.detail}"[:200])
+        _tracer_echec_protocole(ip, f"{exc.code} {exc.detail}"[:200])
         return RedirectResponse(sso.public_url() + f"/login?sso_erreur={exc.code}", status_code=303)
     resp = RedirectResponse(url, status_code=303)
     resp.set_cookie(sso.COOKIE, state, max_age=sso.FLOW_TTL, **_cookie_args())
@@ -274,20 +281,23 @@ def callback(request: Request, code: str | None = None, state: str | None = None
              session: Session = Depends(get_session)):
     ip = client_ip(request)
     if login_limiter.retry_after(ip, "sso", compter_global=False):
-        audit("anonyme", "sso_refuse", ip=ip, detail="trop de tentatives")
+        _tracer_echec_protocole(ip, "trop de tentatives")
         return _front("/login?sso_erreur=trop_de_tentatives")
     cookie = request.cookies.get(sso.COOKIE, "")
     flow = sso.pop_flow(state) if state and cookie and secrets.compare_digest(state, cookie) else None
     if flow is None:
         _protocol_failure(ip)
-        audit("anonyme", "sso_refuse", ip=ip, detail="etat invalide ou expire")
+        _tracer_echec_protocole(ip, "etat invalide ou expire")
         return _front("/login?sso_erreur=session")
     test = flow["mode"] == "test"
 
     def refuse(code_: str, detail: str, who: str = "anonyme") -> RedirectResponse:
         if code_ in PROTOCOL_ERRORS:
             _protocol_failure(ip)  # un refus d'acces (role, MFA, compte) n'est pas une attaque : jamais compte
-        audit(who, "sso_refuse_test" if test else "sso_refuse", ip=ip, detail=f"{code_} {detail}"[:200])
+        if code_ in PROTOCOL_ERRORS and not test:
+            _tracer_echec_protocole(ip, f"{code_} {detail}"[:200])
+        else:
+            audit(who, "sso_refuse_test" if test else "sso_refuse", ip=ip, detail=f"{code_} {detail}"[:200])
         return _front(f"/parametres?sso_test=refuse&motif={code_}" if test else f"/login?sso_erreur={code_}")
 
     if error or not code:

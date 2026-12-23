@@ -25,7 +25,7 @@ os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 os.environ.setdefault("KIKAN_ENV", "development")
 
 import pytest  # noqa: E402
-from fastapi import HTTPException  # noqa: E402
+from fastapi import BackgroundTasks, HTTPException  # noqa: E402
 from sqlmodel import select  # noqa: E402
 
 from app import confirmation_regles, correctifs, tickets as svc  # noqa: E402
@@ -232,7 +232,7 @@ def test_ecran_ticket_et_compte_supprimes_juste_apres_le_commit(fiche, monkeypat
     ticket_id = ticket.id
     _tout_supprimer_apres_commit(monkeypatch, s, TicketComment, TicketCorrectif, Ticket, Account)
     corps = routeur_tickets.CorrectifFicheUpdate(titre="ZZ Avis", importance_choisie="faible")
-    lue = routeur_tickets.put_ticket_correctif(ticket_id, corps, session=s, admin=acc)
+    lue = routeur_tickets.put_ticket_correctif(ticket_id, corps, BackgroundTasks(), session=s, admin=acc, scope=GLOBAL)
     assert (lue["titre"], lue["importance_choisie"], lue["echeance_le"]) == ("ZZ Avis", "faible", "2027-01-17")
     assert [(a["actor"], a["action"]) for a in audits] == [
         ("tech.test", "ticket_correctif_importance"), ("tech.test", "ticket_correctif_fiche")]
@@ -251,7 +251,7 @@ def test_v1_ticket_et_jeton_supprimes_juste_apres_le_commit(fiche, monkeypatch):
     _tout_supprimer_apres_commit(monkeypatch, s, TicketComment, TicketCorrectif, Ticket, ApiToken)
     auth = ApiAuth(token=jeton, scope=GLOBAL, droits=frozenset({"correctifs_ecriture"}))
     corps = routeur_tickets.CorrectifFicheUpdate(titre="ZZ Avis")
-    rendu = api_v1.put_ticket_correctif_v1(None, corps, reference=reference, dry_run=False, auth=auth, session=s)
+    rendu = api_v1.put_ticket_correctif_v1(None, corps, BackgroundTasks(), reference=reference, dry_run=False, auth=auth, session=s)
     assert rendu == {"simulation": False, "resultat": "modifie", "id": ticket_id, "reference": reference}
     assert [(a["actor"], a["action"]) for a in audits] == [
         ("api:ZZ Outil", "ticket_correctif_fiche"), ("api:ZZ Outil", "api_ticket_correctif_maj")]

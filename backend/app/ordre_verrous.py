@@ -62,15 +62,16 @@ L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les ac
 ligne du ticket. La creation d'un ticket avec un materiel et le choix d'un materiel sur un ticket (tickets.retenir_materiel,
 ecran et /v1) le prennent de meme en FOR KEY SHARE avant la ligne du ticket : supprime entre-temps, refus (404, 422 sur /v1).
 La creation prend d'abord le salarie (rang 3). Creation, modification, fiche correctif et decision sur une proposition de l'IA
-locale prennent les comptes qu'elles vont citer (auteur, assigne : tickets.retenir_comptes, rang 4, par identifiant, FOR KEY SHARE)
-avant le materiel et le ticket : un clic de confirmation tient le compte de la personne puis demande ces lignes. La modification
+locale, comme le changement de statut et l'ajout d'un commentaire (ecran, portail), prennent les comptes qu'elles vont citer (auteur,
+assigne : tickets.retenir_comptes, rang 4, par identifiant, FOR KEY SHARE) avant le materiel et le ticket : un clic de confirmation tient le compte de la personne puis demande ces lignes. La modification
 n'ecrit le ticket qu'une fois (no_autoflush) : au second UPDATE d'une transaction, PostgreSQL reverrouille toutes les cles
 etrangeres apres le ticket.
 La suppression de materiels (unitaire, en lot, annulation d'un import) prend, dans le meme sens et chacun par
 identifiant : les materiels, puis tous les tickets qui les citent (par leurs lignes d'appareils ou par tickets.asset_id), puis
 leurs lignes (correctifs_appareils.verrouiller_avant_suppression) : deploiement, anonymisation et purge tiennent le ticket avant
 ses lignes. L'annulation d'un import prend les tickets de ses salaries dans la meme requete (verrouiller_tickets). Essai :
-tests/correctifs_appareils_check.py.
+tests/correctifs_appareils_check.py. La resolution d'un ticket compte les appareils restants sous le verrou du ticket, que toute
+ecriture d'une ligne prend aussi : aucun verrou de ligne d'appareil.
 
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
 sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs

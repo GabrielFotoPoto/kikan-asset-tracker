@@ -2285,16 +2285,10 @@ def change_ticket_statut_v1(
     auth.need("tickets_ecriture")
     ticket = _ticket_by_ref(session, auth, reference)
     _refuser_si_securite(ticket)
-    updated = tickets_svc.changer_statut(session, None, ticket.id, data.statut, actor_name=auth.actor)
-    if updated.statut == "resolu" and updated.user_id:
-        user = session.get(User, updated.user_id)
-        if user and user.email:
-            cloture_j = tickets_svc.cloture_auto_jours(session)
-            background.add_task(
-                tickets_svc.envoyer_notification_ticket,
-                updated.id, updated.reference, updated.criticite, "Ticket résolu", user.email,
-                cloture_jours=cloture_j if updated.niveau_securite not in ("signale", "incident") else None,
-            )
+    updated = tickets_svc.changer_statut(session, None, ticket.id, data.statut, actor_name=auth.actor,
+                                         scope_appareils=auth.scope if auth.has("correctifs_lecture") else None)
+    if avis := tickets_svc.avis_resolution(session, updated):
+        background.add_task(avis)
     ents = {e.id: e.code for e in session.exec(select(Entite)).all()}
     link = integration.link_of(session, auth.systeme, "ticket", updated.id)
     cor = session.get(TicketCorrectif, updated.id)
@@ -4164,22 +4158,27 @@ def get_ticket_correctif_v1(reference: str = ReferenceSansNul, auth: ApiAuth = D
 @router.put("/tickets/{reference}/correctif", response_model=TicketCorrectifEcritOut, response_model_exclude_unset=True,
             summary="Modifier la fiche du correctif d'un ticket en suivi de correctif",
             description=("Modification partielle : un champ absent garde sa valeur, null l'efface. La reponse ne rend aucune valeur "
-                         "de la fiche. Jeton assistant : ?dry_run=true seulement, puis confirmation."),
-            responses=_erreurs({403: ECRITURE_REFUSEE + " ; ou ticket de securite", 404: INTROUVABLE,
-                                409: "Ticket ferme ou annule", 422: "Lien non https, motif absent ou texte trop long",
+                         "de la fiche. Jeton assistant : ?dry_run=true seulement, puis confirmation. "
+                         "Passer a non_concerne resout le ticket : droit tickets_ecriture en plus, refuse a un jeton assistant."),
+            responses=_erreurs({403: ECRITURE_REFUSEE + " ; ou ticket de securite ; ou droit de changer le statut manquant", 404: INTROUVABLE,
+                                409: "Ticket ferme ou annule, ou appareils restant a traiter", 422: "Lien non https, motif absent ou texte trop long",
                                 429: TROP_EN_ATTENTE}),
             openapi_extra=_droit("correctifs_ecriture"))
-def put_ticket_correctif_v1(request: Request, data: tickets_ui.CorrectifFicheUpdate, reference: str = ReferenceSansNul,
-                            dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+def put_ticket_correctif_v1(request: Request, data: tickets_ui.CorrectifFicheUpdate, background: BackgroundTasks,
+                            reference: str = ReferenceSansNul, dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("correctifs_ecriture")
     _refuser_assistant_hors_simulation(auth, dry_run)
     champs = _normaliser_assistant(session, auth, "ticket_correctif", data.model_dump(exclude_unset=True))
     # Lus avant le commit : le jeton ou le compte peuvent disparaitre aussitot apres.
     acteur, pour, assistant = auth.actor, _pour(auth), auth.assistant
     resultat = _appliquer(session, lambda: correctifs.modifier_par_reference(
-        session, auth.scope, reference, champs, account=auth.account, acteur=acteur), dry_run)
+        session, auth.scope, reference, champs, account=auth.account, acteur=acteur,
+        peut_resoudre=auth.has("tickets_ecriture") and not assistant,
+        scope_appareils=auth.scope if auth.has("correctifs_lecture") else None), dry_run)
     if not dry_run:
         correctifs.tracer(acteur, resultat["traces"])
+        if resultat["avis_resolution"]:
+            background.add_task(resultat["avis_resolution"])
     audit(acteur, "api_ticket_correctif_maj_simulation" if dry_run else "api_ticket_correctif_maj",
           target=resultat["reference"], ip=client_ip(request), detail=f"champs={','.join(sorted(champs))}" + pour)
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],

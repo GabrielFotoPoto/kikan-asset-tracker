@@ -107,3 +107,59 @@ test("Appareils d'un correctif : un seul envoi par double clic, bouton rendu apr
     await page.getByRole("dialog").getByRole("button", { name: "Valider le déploiement" }).dblclick();
   });
 });
+
+test("Appareils d'un correctif : relance unique, cas par cas et résolution bloquée tant qu'il en reste", async ({ page }) => {
+  const ticket = await apiPost(page.request, "/tickets", {
+    nature_code: "correctif_securite", titre: `Correctif cas ${PASSAGE}`, description: "Donnée fictive de test.",
+  });
+  await apiPost(page.request, `/tickets/${ticket.id}/correctif/appareils`, { libelle: "Serveur DEMO-1" });
+  await apiPost(page.request, `/tickets/${ticket.id}/correctif/appareils`, { libelle: "Serveur DEMO-2" });
+  await page.goto(`/tickets/${ticket.id}`);
+  const carte = page.getByRole("region", { name: "Appareils concernés" });
+  await page.getByRole("button", { name: "Prendre en charge" }).click();
+
+  await carte.getByRole("button", { name: "En échec : Serveur DEMO-1" }).click();
+  await carte.getByRole("button", { name: "Noter le résultat : Serveur DEMO-1" }).click();
+  await carte.getByLabel("Cause constatée").selectOption("poste_eteint");
+  await carte.getByLabel("Résultat", { exact: true }).selectOption("relance");
+  await carte.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(carte.getByText("Relancé, à vérifier")).toBeVisible();
+  await expect(carte.getByText(/À traiter : 1\./)).toBeVisible();
+
+  await page.getByRole("button", { name: "Marquer résolu" }).click();
+  await expect(page.getByText(/Appareils restant à traiter : 2\./)).toBeVisible();
+
+  await carte.getByRole("button", { name: "Je m'en occupe : Serveur DEMO-1" }).click();
+  await carte.getByRole("button", { name: "Noter le résultat : Serveur DEMO-1" }).click();
+  await carte.getByLabel("Action faite").fill("Paquet DEMO installé à la main");
+  await carte.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(carte.getByText("Paquet DEMO installé à la main")).toBeVisible();
+
+  await carte.getByRole("button", { name: "Noter le résultat : Serveur DEMO-2" }).click();
+  await carte.getByLabel("Résultat", { exact: true }).selectOption("exception");
+  await carte.getByLabel("Motif").fill("Pas de correctif pour DEMO");
+  await carte.getByLabel("À revoir le").fill("2099-01-15");
+  await carte.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(carte.getByText(/À traiter : 0\. Exceptions : 1\./)).toBeVisible();
+  await page.screenshot({ path: `${process.env.KIKAN_E2E_SORTIE || "sortie"}/etape5.png`, fullPage: true });
+
+  await page.getByRole("button", { name: "Marquer résolu" }).click();
+  await expect(page.getByRole("button", { name: "Marquer résolu" })).toBeHidden();
+});
+
+test("Fiche d'un correctif : « Non concerné » annonce puis résout le ticket", async ({ page }) => {
+  const ticket = await apiPost(page.request, "/tickets", {
+    nature_code: "correctif_securite", titre: `Correctif non concerne ${PASSAGE}`, description: "Donnée fictive de test.",
+  });
+  await page.goto(`/tickets/${ticket.id}`);
+  const fiche = page.getByRole("region", { name: "Fiche du correctif" });
+  const annonce = fiche.getByText(/le ticket passera directement à résolu/);
+  await expect(annonce).toBeHidden();
+  await fiche.getByRole("group", { name: "Applicabilité" }).getByText("Non concerné").click();
+  await expect(annonce).toBeVisible();
+  await fiche.getByLabel("Analyse d'applicabilité").fill("Composant DEMO absent");
+  await fiche.getByRole("button", { name: "Enregistrer la fiche" }).click();
+  await expect(page.getByRole("button", { name: "Marquer résolu" })).toBeHidden();
+  await expect(annonce).toBeHidden();
+  await expect(page.getByRole("button", { name: "Prendre en charge" })).toBeHidden();
+});

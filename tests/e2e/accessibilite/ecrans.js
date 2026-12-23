@@ -26,7 +26,7 @@ import {
   ID_CONFIRMATION_SIMULEE, simulerAProposMaj, simulerAValider, simulerAccueilRole, simulerCarteConfirmation,
   simulerDemandePoste, simulerGlpi, simulerMaterielVide, simulerMotDePasseProvisoire, simulerNotification,
   simulerOubliMotDePasse, simulerRetraits, simulerRevueEnCours, simulerSsoActif, simulerTicketsVide,
-  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, simulerVeille, simulerVeilleEnEchec,
+  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, simulerVeille, simulerVeilleEnEchec, simulerPropositionIa,
 } from "./simulations.js";
 
 // Sections du parametrage : libelle (nom du rapport) et cle de l'adresse (/parametres?onglet=cle, liens de la liste des sections).
@@ -336,6 +336,7 @@ export const ECRANS = [
   { nom: "accueil-veille", chemin: "/", simuler: simulerVeilleEnEchec },
   { nom: "ticket-detail", chemin: ticketIncident },
   { nom: "ticket-detail-campagne", chemin: ticketCampagne },
+  { nom: "ticket-proposition-ia", chemin: ticketIncident, simuler: simulerPropositionIa },
   { nom: "ticket-correctif-apercu", chemin: "/tickets", simuler: simulerApercuCertFr, preparer: feuilleImportAvis },
   { nom: "ticket-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte },
   { nom: "ticket-correctif-differences", chemin: ticketCorrectif, simuler: simulerAvisImporte, preparer: relireAvis },
@@ -435,6 +436,7 @@ export const ECRANS = [
   { nom: "support-ticket-detail-320px", chemin: ticketIncident, largeur: 320 },
   { nom: "support-ticket-campagne-320px", chemin: ticketCampagne, largeur: 320 },
   { nom: "support-ticket-appareils-320px", chemin: ticketAppareils, largeur: 320 },
+  { nom: "support-ticket-proposition-ia-320px", chemin: ticketIncident, simuler: simulerPropositionIa, largeur: 320 },
   { nom: "support-portail-feuille", chemin: "/mes-tickets", session: "demandeur", preparer: feuilleTicketPortail },
   { nom: "support-portail-ticket", chemin: ticketDuPortail, session: "demandeur" },
   { nom: "support-portail-ticket-320px", chemin: ticketDuPortail, session: "demandeur", largeur: 320 },
