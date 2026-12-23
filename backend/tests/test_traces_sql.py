@@ -17,7 +17,7 @@
 
 """SQLAlchemy n'ajoute pas les valeurs des parametres (adresses e-mail, noms recherches) a la trace d'une erreur SQL.
 
-Essai sur SQLite : il ne couvre pas le message de PostgreSQL, qui peut encore citer des valeurs (limite dans SECURITY.md)."""
+Essai sur SQLite : le message de PostgreSQL, qui peut aussi citer des valeurs, est couvert par tests/journaux_sql_check.py."""
 import ast
 import os
 import subprocess
