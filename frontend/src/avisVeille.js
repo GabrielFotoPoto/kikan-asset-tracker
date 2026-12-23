@@ -1,0 +1,78 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Vue « Avis a valider » de la veille CERT-FR (lot 9c) : textes et regles sans JSX, verifies par node --test.
+import { formaterDateHeure } from "./format.js";
+import { t, tn } from "./i18n.js";
+
+export const LECTURE_TOUTES_LES_MS = 6 * 60 * 60 * 1000;
+const JOUR_MS = 24 * 60 * 60 * 1000;
+
+const MOTIFS = {
+  redirection: "adresse_changee", introuvable: "adresse_changee",
+  format_inattendu: "format", type_non_json: "format", trop_volumineux: "format", json_invalide: "format",
+  adresse_refusee: "adresse_refusee", hote_invalide: "adresse_refusee",
+};
+
+export const motifEchecVeille = (code) => (Object.hasOwn(MOTIFS, code) ? MOTIFS[code] : "injoignable");
+
+// La vue n'existe que si la veille tourne ou s'il reste des avis a traiter ou a retablir.
+export const avisDisponible = ({ active, aValider, ecartes }) => Boolean(active || aValider > 0 || ecartes > 0);
+
+// `disponible` vaut null tant que le serveur n'a pas repondu : l'adresse demandee est alors suivie.
+export const vueTickets = (demandee, disponible) => (demandee === "avis" && disponible !== false ? "avis" : "tickets");
+
+const dateEtHeure = (iso) => {
+  const [date, heure] = formaterDateHeure(iso).split(" ");
+  return { date, heure };
+};
+
+export function enteteLecture(veille, maintenant = new Date()) {
+  if (!veille.active || veille.erreur) return null;
+  if (!veille.derniere_lecture) return t("tickets.avis.premiere_lecture");
+  const { date, heure } = dateEtHeure(veille.derniere_lecture);
+  const suivante = new Date(new Date(veille.derniere_lecture).getTime() + LECTURE_TOUTES_LES_MS);
+  const prochaine = dateEtHeure(suivante.toISOString()).heure;
+  const aujourdhui = date === dateEtHeure(maintenant.toISOString()).date;
+  return aujourdhui ? t("tickets.avis.derniere_aujourdhui", { heure, prochaine })
+    : t("tickets.avis.derniere_le", { date, heure, prochaine });
+}
+
+export function alerteLecture(veille, maintenant = new Date()) {
+  if (!veille.active || !veille.erreur) return null;
+  const motif = t(`tickets.avis.echec.${motifEchecVeille(veille.erreur)}`);
+  if (!veille.derniere_lecture) {
+    return { titre: t("tickets.avis.echec_recent", { motif }), derniere: t("tickets.avis.jamais_reussie") };
+  }
+  const jours = Math.floor((maintenant - new Date(veille.derniere_lecture)) / JOUR_MS);
+  return {
+    titre: jours > 0 ? tn("tickets.avis.echec_depuis", jours, { motif }) : t("tickets.avis.echec_recent", { motif }),
+    derniere: t("tickets.avis.derniere_reussie", dateEtHeure(veille.derniere_lecture)),
+  };
+}
+
+export function texteNonLus(nonLus) {
+  if (!nonLus?.nombre) return null;
+  const { nombre, references, au_moins: auMoins } = nonLus;
+  const liste = references.join(", ") + (nombre > references.length ? "…" : "");
+  const texte = tn("tickets.avis.non_lus", nombre, { references: liste }).replace(/…\.$/, "…");
+  return auMoins ? t("tickets.avis.non_lus_au_moins", { texte }) : texte;
+}
+
+export const rangApresRetrait = (rang, restants) => (restants > 0 ? Math.min(Math.max(rang, 0), restants - 1) : null);
