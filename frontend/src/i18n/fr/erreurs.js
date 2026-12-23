@@ -353,6 +353,7 @@ export default {
   "erreurs.code.acces_salarie_sorti": "Ce salarié est sorti : aucun accès ne peut lui être accordé",
 
   // Departs et restitutions (lifecycle.py)
+  "erreurs.code.fiche_service_modifie": "Le service de ce salarié vient de changer : rechargez la fiche",
   "erreurs.code.utilisateur_introuvable": "Utilisateur introuvable",
   "erreurs.code.restitution_aucun_materiel": "Aucun matériel à restituer pour ce salarié",
   "erreurs.code.depart_salarie_deja_sorti": "Ce salarié est déjà sorti : son départ ne peut pas être redéclaré",
@@ -557,6 +558,7 @@ export default {
   "erreurs.code.postes_import_caracteres_invisibles": "Caractères invisibles ou de contrôle refusés dans le CSV",
 
   // Codes d'erreur serveur - paramétrage, apparence et exploitation (lot L16f)
+  "erreurs.code.service_salaries_modifies": "Le nombre de salariés du service a changé : confirmez de nouveau",
   "erreurs.code.element_deja_present": "Cet élément existe déjà",
   "erreurs.code.langue_inconnue": "Langue inconnue : fr ou en",
   "erreurs.code.modele_pdf_champ_trop_long": "Champ du modèle PDF trop long",

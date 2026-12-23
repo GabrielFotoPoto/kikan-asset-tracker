@@ -837,6 +837,8 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
     if kind == "user":
         integration.verrouiller_identifiants(session, items)   # tout le lot d'abord, dans l'ordre : ni doublon ni interblocage
         integration.verrouiller_fiches(session, auth.systeme, items)
+    else:
+        integration.verrouiller_materiels_du_lot(session, auth.systeme, auth.scope, items)
     results = []
     for item in items:
         try:
