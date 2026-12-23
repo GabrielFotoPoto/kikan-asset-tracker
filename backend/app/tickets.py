@@ -28,7 +28,7 @@ import os
 import re
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
-from functools import wraps
+from functools import partial, wraps
 
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -47,6 +47,7 @@ from .langue import LANGUE_DEFAUT, langue_instance
 from .models import (
     Account, Asset, Assignment, Role, Setting, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketPropositionIA, TicketSecurityDetail, User, utcnow,
 )
+from .scope import Scope
 
 log = logging.getLogger("kikan.tickets")
 
@@ -820,6 +821,7 @@ def modifier_ticket(
     actor_name: str | None = None,
     commit: bool = True,
     audit_out: dict[str, str] | None = None,
+    flush: bool = True,
 ) -> Ticket:
     retenir_comptes(session, actor_account.id if actor_account is not None else None,
                     assigne_a_account_id if assigne_fourni else None)
@@ -899,6 +901,9 @@ def modifier_ticket(
                     session.add(cor)
                 elif not cor.actif:
                     cor.actif = True
+                    if ticket.statut == "resolu":
+                        from . import correctifs_appareils
+                        correctifs_appareils.refuser_restants(session, ticket.id, None)
                     if criticite is None and not importance_choisie_effacer:
                         if cor.importance_choisie is not None and cor.importance_choisie != ticket.criticite:
                             audit_importance = _maj_importance_correctif(ticket.criticite)
@@ -965,10 +970,35 @@ def modifier_ticket(
         if hors_affectation_utilise and ticket.asset_id is not None and ticket.user_id is not None:
             auditer_materiel_hors_affectation(actor, ticket.reference, ticket.asset_id, ticket.user_id)
     else:
-        session.flush()
+        if flush:
+            session.flush()
         if audit_out is not None and audit_importance:
             audit_out["ticket_correctif_importance"] = audit_importance
     return ticket
+
+
+def _effets_transition(ticket: Ticket, actor_account: Account | None, ancien: str, nouveau: str, now) -> None:
+    if ancien == "nouveau" and nouveau == "en_cours":
+        if ticket.premiere_reponse_le is None:
+            ticket.premiere_reponse_le = now
+        if ticket.assigne_a_account_id is None and actor_account is not None and actor_account.role == Role.informatique:
+            ticket.assigne_a_account_id = actor_account.id
+    elif ancien == "nouveau" and nouveau == "annule":
+        ticket.ferme_le = now
+    elif ancien == "en_cours" and nouveau == "en_attente":
+        ticket.en_attente_depuis = now
+    elif ancien == "en_attente" and nouveau == "en_cours":
+        if ticket.en_attente_depuis is not None:
+            delta = max(0, int((now - ticket.en_attente_depuis).total_seconds()))
+            ticket.duree_attente_sec += delta
+            ticket.en_attente_depuis = None
+    elif ancien == "en_cours" and nouveau == "resolu":
+        ticket.resolu_le = now
+    elif ancien == "resolu" and nouveau == "en_cours":
+        ticket.nb_reouvertures += 1
+        ticket.resolu_le = None
+    elif ancien == "resolu" and nouveau == "ferme":
+        ticket.ferme_le = now
 
 
 def changer_statut(
@@ -979,7 +1009,13 @@ def changer_statut(
     *,
     demandeur_user_id: int | None = None,
     actor_name: str | None = None,
+    scope_appareils: Scope | None = None,
+    directement: bool = False,
+    commit: bool = True,
 ) -> Ticket:
+    """scope_appareils : portee de qui peut lire la liste des appareils, pour dire combien restent a traiter.
+    directement : enchaine la prise en charge quand le nouveau statut l'exige, en une seule ecriture.
+    commit=False : ni validation, ni ecriture, ni trace ; l'appelant s'en charge."""
     if nouveau_statut not in STATUTS:
         raise HTTPException(422, "Statut invalide")
     retenir_comptes(session, actor_account.id if actor_account is not None else None)
@@ -992,7 +1028,10 @@ def changer_statut(
 
     ancien = ticket.statut
     table = TRANSITIONS_DEMANDEUR if demandeur_user_id is not None else TRANSITIONS_IT
-    if nouveau_statut not in table.get(ancien, set()):
+    chemin = [ancien, nouveau_statut]
+    if directement and nouveau_statut not in table.get(ancien, set()) and "en_cours" in table.get(ancien, set()):
+        chemin.insert(1, "en_cours")
+    if chemin[-1] not in table.get(chemin[-2], set()):
         raise HTTPException(409, f"Transition interdite : {ancien} -> {nouveau_statut}")
 
     if nouveau_statut in ("ferme", "annule") and ticket.niveau_securite == "signale":
@@ -1001,29 +1040,13 @@ def changer_statut(
         sec = session.get(TicketSecurityDetail, ticket.id)
         if sec and sec.violation_donnees_potentielle and sec.notification_cnil_requise in (None, "a_evaluer"):
             raise HTTPException(409, "Clôture refusée : évaluez d'abord l'obligation de notification CNIL (oui ou non)")
+    if nouveau_statut == "resolu":
+        from . import correctifs_appareils   # importe ce module : import differe
+        correctifs_appareils.refuser_resolution(session, ticket.id, scope_appareils)
 
     now = utcnow()
-    if ancien == "nouveau" and nouveau_statut == "en_cours":
-        if ticket.premiere_reponse_le is None:
-            ticket.premiere_reponse_le = now
-        if ticket.assigne_a_account_id is None and actor_account is not None and actor_account.role == Role.informatique:
-            ticket.assigne_a_account_id = actor_account.id
-    elif ancien == "nouveau" and nouveau_statut == "annule":
-        ticket.ferme_le = now
-    elif ancien == "en_cours" and nouveau_statut == "en_attente":
-        ticket.en_attente_depuis = now
-    elif ancien == "en_attente" and nouveau_statut == "en_cours":
-        if ticket.en_attente_depuis is not None:
-            delta = max(0, int((now - ticket.en_attente_depuis).total_seconds()))
-            ticket.duree_attente_sec += delta
-            ticket.en_attente_depuis = None
-    elif ancien == "en_cours" and nouveau_statut == "resolu":
-        ticket.resolu_le = now
-    elif ancien == "resolu" and nouveau_statut == "en_cours":
-        ticket.nb_reouvertures += 1
-        ticket.resolu_le = None
-    elif ancien == "resolu" and nouveau_statut == "ferme":
-        ticket.ferme_le = now
+    for avant, apres in zip(chemin, chemin[1:]):
+        _effets_transition(ticket, actor_account, avant, apres, now)
 
     ticket.statut = nouveau_statut
     if nouveau_statut in ("resolu", "ferme", "annule"):
@@ -1031,6 +1054,8 @@ def changer_statut(
     ticket.maj_le = now
     ticket.maj_publique_le = now
     session.add(ticket)
+    if not commit:
+        return ticket
     session.commit()
     session.refresh(ticket)
     audit(_actor_label(actor_account, actor_name), "ticket_statut", target=ticket.reference, detail=f"{ancien}->{nouveau_statut}")
@@ -1448,6 +1473,20 @@ _CLES_EVENEMENT = {
     "Signalement sécurité": "mails_exploitation.ticket.evt.signalement_securite",
     "Signalement sécurité (API)": "mails_exploitation.ticket.evt.signalement_securite_api",
 }
+
+
+def avis_resolution(session: Session, ticket: Ticket):
+    """Envoi a programmer quand le ticket vient d'etre resolu, ou None. Lu avant tout commit si l'appelant en fait un."""
+    if ticket.statut != "resolu" or not ticket.user_id:
+        return None
+    user = session.get(User, ticket.user_id)
+    if not user or not user.email:
+        return None
+    sensible = ticket.niveau_securite in ("signale", "incident")
+    return partial(
+        envoyer_notification_ticket, ticket.id, ticket.reference, ticket.criticite, "Ticket résolu", user.email,
+        cloture_jours=None if sensible else cloture_auto_jours(session),
+    )
 
 
 def envoyer_notification_ticket(

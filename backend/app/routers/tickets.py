@@ -803,25 +803,20 @@ def update_ticket_status(
     background: BackgroundTasks,
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
+    scope: Scope = Depends(scope_dep),
 ):
     account, dem_user = ctx
     ticket = svc.changer_statut(
         session, account, ticket_id, data.statut,
         demandeur_user_id=dem_user.id if dem_user else None,
+        scope_appareils=scope if account.role == Role.informatique else None,
     )
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
         a_cor = ticket.id is not None and session.get(TicketCorrectif, ticket.id) is not None
         return _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor)
-    if ticket.statut == "resolu" and ticket.user_id:
-        user = session.get(User, ticket.user_id)
-        if user and user.email:
-            cloture_j = svc.cloture_auto_jours(session)
-            background.add_task(
-                svc.envoyer_notification_ticket,
-                ticket.id, ticket.reference, ticket.criticite, "Ticket résolu", user.email,
-                cloture_jours=cloture_j if ticket.niveau_securite not in ("signale", "incident") else None,
-            )
+    if avis := svc.avis_resolution(session, ticket):
+        background.add_task(avis)
     users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
     return _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
@@ -1088,11 +1083,14 @@ def get_ticket_correctif(ticket_id: int, session: Session = Depends(get_session)
 def put_ticket_correctif(
     ticket_id: int,
     data: CorrectifFicheUpdate,
+    background: BackgroundTasks,
     session: Session = Depends(get_session),
     admin: Account = Depends(require_roles_or_404("informatique")),
+    scope: Scope = Depends(scope_dep),
 ):
     _exiger_ticket(ticket_id, session)
-    return correctifs.modifier_fiche(session, admin, ticket_id, data.model_dump(exclude_unset=True))
+    return correctifs.modifier_fiche(session, admin, ticket_id, data.model_dump(exclude_unset=True),
+                                     scope_appareils=scope, taches=background)
 
 
 @router.post("/tickets/{ticket_id}/correctif/actualisation")

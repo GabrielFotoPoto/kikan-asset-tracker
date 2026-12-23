@@ -18,7 +18,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { lignesColees, materielsFiltres, nomAppareil, nombreCorriges } from "../appareils.js";
+import {
+  FILE, SOLDES, actionsRapides, laissesDeCote, retirable, lignesColees, materielsFiltres, nomAppareil, nombreCorriges, resultatsPossibles,
+} from "../appareils.js";
 import { api, errorText } from "../api.js";
 import { formaterDate } from "../format.js";
 import { t, tn } from "../i18n.js";
@@ -28,8 +30,13 @@ import BadgeStatut from "./charte/BadgeStatut.jsx";
 import Bouton from "./charte/Bouton.jsx";
 import Champ from "./charte/Champ.jsx";
 import Tableau from "./charte/Tableau.jsx";
+import ResultatAppareil from "./ResultatAppareil.jsx";
 
-const TONS = { a_faire: "neutre", en_echec: "danger", regression: "danger", corrige: "ok", a_la_main: "ok" };
+const TONS = {
+  a_faire: "neutre", en_echec: "danger", regression: "danger", relance: "info", a_la_main: "attention", corrige: "ok",
+  exception: "attention",
+};
+const ETAT_RAPIDE = { corrige: "corrige", echec: "en_echec", prendre: "a_la_main" };
 const CRITERES = ["type", "marque", "modele"];
 const SANS_FILTRE = { type: "", marque: "", modele: "" };
 
@@ -145,6 +152,8 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
   const [message, setMessage] = useState(null);
   const [deploiement, setDeploiement] = useState(false);
   const [coches, setCoches] = useState(() => new Set());
+  const [traite, setTraite] = useState(null); // numero de la ligne dont on saisit le resultat
+  const [fileSeule, setFileSeule] = useState(false);
 
   const [envoi, setEnvoi] = useState(false);
   const enCours = useRef(false); // bloque un second clic arrive avant que les boutons soient rendus inactifs
@@ -185,16 +194,29 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
     });
     if (accord) await agir(() => api.del(`${base}/appareils/${a.id}`), () => t("tickets.appareils.msg_retire"));
   };
+  const messageDeploiement = (r) => {
+    const fait = t("tickets.appareils.msg_deploiement", { echecs: r.en_echec, corriges: r.corriges });
+    const { total, raisons } = laissesDeCote(r.laisses);
+    if (!total) return fait;
+    const detail = raisons.map(([raison, nombre]) => t(`tickets.appareils.laisse.${raison}`, { nombre })).join(", ");
+    return `${fait} ${t("tickets.appareils.msg_laisses", { total, detail })}`;
+  };
   const deployer = async (demande) => {
     const fait = await agir(() => api.post(`${base}/deploiement`, demande),
-      (r) => t("tickets.appareils.msg_deploiement", { echecs: r.en_echec, corriges: r.corriges }));
+      messageDeploiement);
     if (fait) fermerDeploiement();
+  };
+
+  const resultat = async (a, demande) => {
+    if (await noter(a, demande)) setTraite(null);
   };
 
   const nom = (a) => nomAppareil(a) || t("tickets.appareils.supprime");
   const appareils = liste?.appareils || [];
+  const affiches = fileSeule ? appareils.filter((a) => FILE.includes(a.etat)) : appareils;
+  const enCoursDeSaisie = appareils.find((a) => a.id === traite);
   const action = (a, cle, onClick, variante = "secondaire") => (
-    <Bouton petit variante={variante} disabled={envoi} onClick={onClick} aria-label={t(`tickets.appareils.${cle}_nom`, { nom: nom(a) })}>
+    <Bouton key={cle} petit variante={variante} disabled={envoi} onClick={onClick} aria-label={t(`tickets.appareils.${cle}_nom`, { nom: nom(a) })}>
       {t(`tickets.appareils.${cle}`)}
     </Bouton>
   );
@@ -207,18 +229,31 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
       </>
     ) },
     { cle: "etat", titre: t("tickets.appareils.etat"), rendu: (a) => (
-      <BadgeStatut ton={TONS[a.etat]}>{t(`tickets.appareils.etat.${a.etat}`)}</BadgeStatut>
+      <>
+        <BadgeStatut ton={TONS[a.etat]}>{t(`tickets.appareils.etat.${a.etat}`)}</BadgeStatut>
+        {a.cause && <div className="k-aide">{t(`tickets.appareils.cause.${a.cause}`)}</div>}
+        {a.antecedent && !a.cause && <div className="k-aide">{t(`tickets.appareils.antecedent.${a.antecedent}`)}</div>}
+        {a.relance_le && <div className="k-aide">{t("tickets.appareils.relance_le", { date: formaterDate(a.relance_le) })}</div>}
+      </>
     ) },
     { cle: "resultat", titre: t("tickets.appareils.resultat"), rendu: (a) => (
-      a.resultat_le ? <>{formaterDate(a.resultat_le)}{a.technicien && <div className="k-aide">{a.technicien}</div>}</> : "-"
+      a.resultat_le ? (
+        <>
+          {formaterDate(a.resultat_le)}
+          {a.technicien && <div className="k-aide">{a.technicien}</div>}
+          {a.action && <div className="k-aide">{a.action}</div>}
+          {a.motif && <div className="k-aide">{a.motif}</div>}
+          {a.date_revue && <div className="k-aide">{t("tickets.appareils.revoir_le", { date: formaterDate(a.date_revue) })}</div>}
+        </>
+      ) : "-"
     ) },
     ...(clos || deploiement ? [] : [{ cle: "actions", titre: t("tickets.appareils.actions"), rendu: (a) => (
       <div className="k-rangee">
-        {a.etat === "a_faire" && action(a, "corrige", () => noter(a, { etat: "corrige" }))}
-        {a.etat === "a_faire" && action(a, "echec", () => noter(a, { etat: "en_echec" }))}
-        {(a.etat === "corrige" || a.etat === "en_echec") && action(a, "remettre", () => noter(a, { etat: "a_faire" }))}
+        {actionsRapides(a).map((r) => action(a, r, () => noter(a, { etat: ETAT_RAPIDE[r] })))}
+        {resultatsPossibles(a, "").length > 0 && action(a, "noter", () => { setMessage(null); setTraite(a.id); })}
+        {(SOLDES.includes(a.etat) || FILE.includes(a.etat)) && action(a, "remettre", () => noter(a, { etat: "a_faire" }))}
         {action(a, a.pilote ? "sortir_pilote" : "mettre_pilote", () => noter(a, { pilote: !a.pilote }), "discret")}
-        {action(a, "retirer", () => retirer(a), "danger-discret")}
+        {retirable(a) && action(a, "retirer", () => retirer(a), "danger-discret")}
       </div>
     ) }]),
   ];
@@ -236,8 +271,16 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
       {liste && (
         <>
           <p>{t("tickets.appareils.avancement", { total: liste.total, corriges: liste.corriges, echecs: liste.en_echec, restants: liste.a_faire, pilotes: liste.pilotes })}</p>
-          <Tableau legende={t("tickets.appareils.titre")} legendeMasquee empilable colonnes={colonnes} lignes={appareils}
+          <p>{t("tickets.appareils.file", { traiter: liste.a_traiter, exceptions: liste.exceptions, exclus: liste.non_concernes,
+                                            temps: liste.corriges_a_temps, total: liste.total })}</p>
+          {liste.a_traiter > 0 && <Case libelle={t("tickets.appareils.file_seule")} coche={fileSeule} onChange={setFileSeule} />}
+          <Tableau legende={t("tickets.appareils.titre")} legendeMasquee empilable colonnes={colonnes} lignes={affiches}
                    selection={selection} vide={t("tickets.appareils.vide")} />
+          {!clos && !deploiement && enCoursDeSaisie && (
+            <ResultatAppareil key={enCoursDeSaisie.id} appareil={enCoursDeSaisie} nom={nom(enCoursDeSaisie)} envoi={envoi}
+                              dateMin={liste.deploiement_min} dateMax={liste.deploiement_max}
+                              onValider={(demande) => resultat(enCoursDeSaisie, demande)} onAbandonner={() => setTraite(null)} />
+          )}
           {!clos && !deploiement && appareils.length > 0 && (
             <div className="k-rangee fin">
               <Bouton onClick={() => { setMessage(null); setDeploiement(true); }}>{t("tickets.appareils.deploiement_titre")}</Bouton>
