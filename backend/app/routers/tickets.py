@@ -796,6 +796,14 @@ def update_ticket(
     )
 
 
+def _auteur_apres_attente(session: Session, ctx, verifier_auteur):
+    """Le compte qui signe est verrouille puis l'authentification et les droits sont rejoues : une desactivation, un changement
+    de role ou un depart passe pendant l'attente est refuse comme a l'entree, avant toute ecriture."""
+    svc.retenir_comptes(session, ctx[0].id)
+    session.expire_all()
+    return demandeur_dep(verifier_auteur(), session)
+
+
 @router.post("/tickets/{ticket_id}/statut", dependencies=[Depends(require_roles("informatique", "demandeur"))])
 def update_ticket_status(
     ticket_id: int,
@@ -804,8 +812,9 @@ def update_ticket_status(
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
     scope: Scope = Depends(scope_dep),
+    verifier_auteur=Depends(revalidation(require_roles("informatique", "demandeur"))),
 ):
-    account, dem_user = ctx
+    account, dem_user = _auteur_apres_attente(session, ctx, verifier_auteur)
     ticket = svc.changer_statut(
         session, account, ticket_id, data.statut,
         demandeur_user_id=dem_user.id if dem_user else None,
@@ -832,8 +841,9 @@ def add_ticket_comment(
     background: BackgroundTasks,
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
+    verifier_auteur=Depends(revalidation(require_roles("informatique", "demandeur"))),
 ):
-    account, dem_user = ctx
+    account, dem_user = _auteur_apres_attente(session, ctx, verifier_auteur)
     ticket, comment = svc.ajouter_commentaire(
         session, account, ticket_id, contenu=data.contenu, interne=data.interne,
         demandeur_user_id=dem_user.id if dem_user else None,
@@ -879,9 +889,7 @@ def upload_ticket_attachment(
     session: Session = Depends(get_session),
     verifier_auteur=Depends(revalidation(require_roles("informatique", "demandeur"))),
 ):
-    svc.retenir_comptes(session, ctx[0].id)
-    session.expire_all()   # compte ou fiche changes pendant l'attente : memes refus qu'a l'entree, avant tout depot
-    account, dem_user = demandeur_dep(verifier_auteur(), session)
+    account, dem_user = _auteur_apres_attente(session, ctx, verifier_auteur)   # avant tout depot
     stmt = select(Ticket).where(Ticket.id == ticket_id)
     if dem_user is not None:
         stmt = stmt.where(Ticket.user_id == dem_user.id)
