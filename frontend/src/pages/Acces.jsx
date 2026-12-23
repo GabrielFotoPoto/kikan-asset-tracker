@@ -29,7 +29,7 @@ import Champ from "../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../components/charte/DialogueSuppression.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { formaterDate } from "../format.js";
+import { formaterDate, formaterJour } from "../format.js";
 import { t } from "../i18n.js";
 import { nomSalarie, tonDeClasse } from "../personnes.js";
 import { avertissementApplication, badgeEtatApplication, cleChoix, libellePeriode, libellePeriodeApplication } from "../revuePeriode.js";
@@ -151,7 +151,7 @@ export default function Acces() {
     const apres = vue.apercu[cleChoix(choix)];
     const alerte = avertissementApplication(vue, choix);
     const derniere = vue.derniere_revue
-      ? t("chartes.acces.derniere_revue", { titre: vue.derniere_revue.titre, date: formaterDate(String(vue.derniere_revue.cloture_le).slice(0, 10)) })
+      ? t("chartes.acces.derniere_revue", { titre: vue.derniere_revue.titre, date: formaterJour(vue.derniere_revue.cloture_le) })
       : t("chartes.commun.aucune");
     const saisie = { reference: "" };
     declencheur.focus();  // la boite rend le focus a l'element actif a son ouverture
