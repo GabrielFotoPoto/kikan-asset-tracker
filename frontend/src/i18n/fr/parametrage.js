@@ -599,4 +599,9 @@ export default {
   "parametrage.tickets.veille_sans_import": "Activez et enregistrez d'abord l'import des avis CERT-FR.",
   "parametrage.tickets.veille_activee": "Veille du CERT-FR activée.",
   "parametrage.tickets.veille_desactivee": "Veille du CERT-FR désactivée.",
+  "parametrage.tickets.veille_mots_titre": "Produits suivis",
+  "parametrage.tickets.veille_mots": "Mots à suivre, séparés par des virgules",
+  "parametrage.tickets.veille_mots_aide": "Des points-virgules séparent aussi les mots. Vide : tous les avis sont proposés. Les alertes le sont toujours.",
+  "parametrage.tickets.veille_ignores.one": "{n} avis ignoré à la dernière lecture.",
+  "parametrage.tickets.veille_ignores.other": "{n} avis ignorés à la dernière lecture.",
 };

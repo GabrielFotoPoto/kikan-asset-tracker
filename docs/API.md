@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.62.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:80` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.63.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -141,7 +141,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `DELETE /v1/applications/{application_id}` | `parametrage_suppression` | Supprime une application inutilisée (informatique, portée globale, assistant sous validation humaine) |
 | `POST /v1/tickets/natures`, `PUT /v1/tickets/natures/{nature_id}` | `parametrage_ecriture` | Crée ou modifie une nature de ticket (informatique, portée globale, assistant sous validation humaine) |
 | `GET /v1/parametres/tickets` | `parametrage_lecture` | Lit les paramètres globaux des tickets (portée globale) |
-| `PUT /v1/parametres/tickets` | `parametrage_ecriture` | Modifie les paramètres globaux des tickets (informatique, portée globale, assistant sous validation humaine) ; `correctif_veille_certfr` active la veille CERT-FR (`422` sans l'import, coupée avec lui ; contrat `1.58.0`) |
+| `PUT /v1/parametres/tickets` | `parametrage_ecriture` | Modifie les paramètres globaux des tickets (informatique, portée globale, assistant sous validation humaine) ; `correctif_veille_certfr` active la veille CERT-FR (`422` sans l'import, coupée avec lui ; contrat `1.58.0`) ; `correctif_veille_mots` filtre les avis par produits suivis (contrat `1.63.0`), rendu en lecture aux seuls jetons portant `parametrage_ecriture` (`null` sinon) |
 | `POST/PUT /v1/parametres/{types,services,categories-besoin}` | `parametrage_ecriture` | Ajoute ou modifie un élément de référentiel avec renommage en cascade (informatique, portée globale, assistant sous 0c) |
 | `DELETE /v1/parametres/{types,services,categories-besoin}/{item_id}` | `parametrage_suppression` | Supprime un élément de référentiel inutilisé (informatique, portée globale, assistant sous 0c) |
 | `PUT /v1/parametres/categories-besoin/{item_id}/gammes` | `parametrage_ecriture` | Définit les gammes d'une catégorie de besoin (informatique, portée globale, assistant sous 0c) |

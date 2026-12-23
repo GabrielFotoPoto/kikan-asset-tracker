@@ -20,7 +20,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  alerteLecture, avisDisponible, enteteLecture, messageTicket, motifEchecVeille, rangApresRetrait, texteNonLus, vueTickets,
+  alerteLecture, avisDisponible, enteteLecture, messageTicket, motifEchecVeille, motsSaisis, rangApresRetrait, texteNonLus, textePriseEnCompte,
+  vueTickets,
 } from "./avisVeille.js";
 
 const MAINTENANT = new Date(2026, 11, 22, 12, 0);
@@ -100,4 +101,25 @@ test("ticket deja existant : ferme ou sorti du suivi, le message le dit et passe
   const sorti = messageTicket({ ...reponse, statut: "en_cours", suivi_actif: false }, avis);
   assert.equal(sorti.attention, true);
   assert.match(sorti.texte, /TKT-2026-0007 \(En cours\), sorti du suivi des correctifs : aucun nouveau ticket/);
+});
+
+test("produits suivis : mots séparés par des virgules, blancs et vides retirés", () => {
+  assert.deepEqual(motsSaisis(" produit demo a,produit demo b , ,"), ["produit demo a", "produit demo b"]);
+  assert.deepEqual(motsSaisis("  "), []);
+});
+
+test("produits suivis : points-virgules et retours à la ligne séparent aussi les mots", () => {
+  assert.deepEqual(motsSaisis("exchange; fortinet\nproxmox"), ["exchange", "fortinet", "proxmox"]);
+});
+
+test("produits suivis : un changement est annoncé pour la prochaine lecture", () => {
+  const veille = { active: true, erreur: null, derniere_lecture: "2026-12-22T07:00:00Z" };
+  const avant = new Date("2026-12-22T09:00:00Z");
+  assert.match(textePriseEnCompte(veille, avant), /^Pris en compte à la prochaine lecture, vers \d\d:00\.$/);
+  const sansHeure = "Pris en compte à la prochaine lecture.";
+  assert.equal(textePriseEnCompte({ ...veille, derniere_lecture: null }, avant), sansHeure);
+  assert.equal(textePriseEnCompte({ ...veille, erreur: "injoignable" }, avant), sansHeure);
+  assert.equal(textePriseEnCompte(veille, new Date("2026-12-22T14:00:00Z")), sansHeure);
+  assert.equal(textePriseEnCompte({ ...veille, active: false }, avant), null);
+  assert.equal(textePriseEnCompte(null, avant), null);
 });
