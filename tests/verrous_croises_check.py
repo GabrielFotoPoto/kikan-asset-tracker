@@ -627,13 +627,13 @@ def actifs():
 for libelle, preparer, statuts, attendu_detention in (
         ("remise du meme materiel", lambda t: differe("POST", "/assignments", {"user_id": t.gens[0], "asset_ids": [t.materiels[0]],
                                                       "sans_charte": True}), (409, 422), ("affecte", 1)),
-        ("restitution d'un autre materiel", retour, (201,), ("affecte", 1))):
+        ("retour d'un autre materiel", retour, (201,), ("affecte", 1))):
     t = actifs()
     clic = import_affectations_clic(t, (0,))
     autre = preparer(t)
     arretes, c, a = pendant_le_clic(t, clic, autre)
     etat = (detention(t, 0), detention(t, 1))
-    show(f"{libelle} lancee pendant le clic d'import : clic 200, reponse et detention finale attendues",
+    show(f"pendant le clic d'import, {libelle} : clic 200, reponse et detention finale attendues",
          arretes and c[0] == 200 and a[0] in statuts and etat[0] == attendu_detention and etat[1][1] == 0, (arretes, c, a[0], etat))
 
 # L'inverse : la remise ou le retour tient ses lignes, le clic ne les attend pas (409, rien d'ecrit).
