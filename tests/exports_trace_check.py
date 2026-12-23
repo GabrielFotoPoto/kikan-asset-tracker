@@ -22,7 +22,7 @@ Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kikan-api python - < tests/exports_trace_check.py
 
 Le journal est mis en echec de deux facons reelles : un declencheur PostgreSQL qui refuse les entrees d'export, puis le verrou de
-la chaine tenu par le test (attente bornee par KIKAN_DB_POOL_TIMEOUT, 30 s par defaut).
+la chaine tenu par le test pendant huit exports simultanes (reponse bornee a 45 s, sous les 60 s de nginx).
 Cree entites, salaries, comptes et une revue marques ZZEX (nettoyage : tests/cleanup_test_data.sql). Donnees fictives seulement.
 Code de sortie 1 si un test echoue. Ce fichier reste en ASCII.
 """
@@ -43,11 +43,12 @@ from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, delete, func, select  # noqa: E402
 
 from app import audit_chaine  # noqa: E402
-from app.db import POOL_TIMEOUT_SEC, engine  # noqa: E402
+from app.db import engine  # noqa: E402
 from app.models import AuditLog, RevueLigne  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 PW = "Sec-Test-Passw0rd-2026"
+LIMITE_SEC = 45   # trace_export.LIMITE_SEC
 fails = 0
 
 
@@ -137,12 +138,13 @@ RH_AUCUNE = compte("sec_ex_rh0", "rh", portee_globale=False, entites=[])
 LECTURE = compte("sec_ex_lecture", "lecture", portee_globale=False, entites=[EA, EB])
 show("comptes crees", all((RH, RH_VIDE, RH_AUCUNE, LECTURE)))
 
-# Titre piege : il imite la phrase du rapport, le compte doit venir de la phrase et non du titre.
+# Titre et commentaire pieges : ils imitent la phrase du rapport, aucun texte saisi ne doit fixer le compte.
 REVUE = j("POST", "/revues", {"titre": "ZZEX 77 acc\u00e8s revus : essai", "application_ids": [APP]})["id"]
 s_avant, _, _ = call("GET", f"/revues/{REVUE}/rapport", token=ADM)
 show("rapport avant cloture -> 404", s_avant == 404, s_avant)
 lignes = j("POST", f"/revues/{REVUE}/lignes/recherche", {})["lignes"]
-j("POST", f"/revues/{REVUE}/decisions", {"ids": [x["id"] for x in lignes], "decision": "maintenu"})
+j("POST", f"/revues/{REVUE}/decisions", {"ids": [x["id"] for x in lignes], "decision": "maintenu",
+                                         "commentaire": "0 acc\u00e8s revus : essai"})
 j("POST", f"/revues/{REVUE}/cloturer")
 RAPPORT, DOCUMENT = f"/revues/{REVUE}/rapport", f"/assignments/{remises['a']}/document"
 
@@ -176,7 +178,7 @@ for f in ("csv", "xlsx"):
                ("sec_ex_lecture", "export_acces", None, 200, None, f"format={f} lignes=2 filtre=oui portee={EA},{EB}"), f)
     une_entree(f"acces {f}, compte sans entite", f"/revues/acces?format={f}", RH_AUCUNE,
                ("sec_ex_rh0", "export_acces", None, 200, None, f"format={f} lignes=0 filtre=non portee=aucune"), f)
-une_entree("rapport de revue", RAPPORT, ADM,
+une_entree("rapport de revue, titre et commentaire pieges", RAPPORT, ADM,
            (ADMIN, "export_revue_rapport", f"revues/{REVUE}", 200, None, "format=pdf lignes=2 filtre=non portee=globale"), "pdf")
 une_entree("PDF de remise", DOCUMENT, RH,
            ("sec_ex_rh", "export_remise_document", f"remises/{remises['a']}", 200, None,
@@ -184,7 +186,7 @@ une_entree("PDF de remise", DOCUMENT, RH,
 with Session(engine) as ss:   # effet de la purge RGPD d'un salarie : sa ligne disparait de la base, pas du PDF scelle
     ss.exec(delete(RevueLigne).where(RevueLigne.id == lignes[0]["id"]))
     ss.commit()
-une_entree("rapport de revue apres la purge d'un salarie : lignes du PDF", RAPPORT, ADM,
+une_entree("rapport de revue apres la purge d'un salarie : compte de la cloture", RAPPORT, ADM,
            (ADMIN, "export_revue_rapport", f"revues/{REVUE}", 200, None, "format=pdf lignes=2 filtre=non portee=globale"), "pdf")
 
 print("== Un simple affichage n'est pas un export ==")
@@ -242,21 +244,30 @@ finally:
         c.execute(text("DROP TRIGGER zzex_refus ON audit_log"))
         c.execute(text("DROP FUNCTION zzex_refus()"))
 
-print("== Verrou de la chaine tenu : 503 dans le delai, aucun fichier ==")
+print("== Verrou de la chaine tenu, huit exports simultanes : 503 dans la limite, aucun fichier ==")
 repere = dernier_id()
-with engine.connect() as c, ThreadPoolExecutor(3) as fils:
+simultanes = [*EXPORTS, (RAPPORT, ADM)]
+
+
+def chronometrer(chemin, jeton):
+    debut = time.monotonic()
+    return call("GET", chemin, token=jeton), time.monotonic() - debut
+
+
+with engine.connect() as c, ThreadPoolExecutor(len(simultanes)) as fils:
     c.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": audit_chaine.VERROU_CHAINE})
     debut = time.monotonic()
-    travaux = [fils.submit(call, "GET", chemin, None, jeton) for chemin, jeton in (EXPORTS[0], EXPORTS[5], EXPORTS[6])]
+    travaux = [fils.submit(chronometrer, *export) for export in simultanes]
     try:
-        while time.monotonic() - debut < POOL_TIMEOUT_SEC + 15 and not all(t.done() for t in travaux):
+        while time.monotonic() - debut < LIMITE_SEC + 8 and not all(t.done() for t in travaux):
             time.sleep(0.2)
-        duree, finis = time.monotonic() - debut, all(t.done() for t in travaux)
+        finis = [t.done() for t in travaux]
     finally:
         c.rollback()
-show("reponses obtenues verrou encore tenu, au bout du delai", finis and duree >= POOL_TIMEOUT_SEC - 1, f"{duree:.1f} s")
-for (nom, travail) in zip(("detentions", "rapport de revue", "PDF de remise"), travaux):
-    refus_sans_fichier(f"{nom}, verrou tenu", travail.result())
+durees = [round(t.result()[1], 1) for t in travaux]
+show("les huit reponses arrivent verrou encore tenu, dans la limite", all(finis) and max(durees) <= LIMITE_SEC + 2, durees)
+for (chemin, _), travail in zip(simultanes, travaux):
+    refus_sans_fichier(f"{chemin.replace(str(REVUE), 'N')}, verrou tenu", travail.result()[0])
 show("aucune entree ecrite apres coup", entrees_depuis(repere) == [], entrees_depuis(repere))
 une_entree("verrou rendu, l'export repart", "/revues/acces?format=csv", ADM,
            (ADMIN, "export_acces", None, 200, None, f"format=csv lignes={TOUT_ACCES} filtre=non portee=globale"), "csv")

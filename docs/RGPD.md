@@ -74,11 +74,16 @@ personnelles**.
 
 - **Contenu** : le compte, le format, le nombre de lignes (0 pour un export vide, 1 pour un PDF de remise), la portée du compte (`globale`, `aucune`
   ou les identifiants d'entités) et `filtre=oui` ou `non`. Jamais un nom, un matricule, ni la valeur d'un filtre. L'adresse IP n'y est pas.
+- **Nombre de lignes d'un rapport de revue** : celui noté au journal à la clôture (`revue_cloturee`), jamais lu dans le PDF, dont le titre et les
+  commentaires sont saisis. Si cette entrée manque (journal purgé), l'export porte `lignes=inconnu`.
 - **Sens** : l'entrée est écrite une fois le fichier généré, juste avant l'envoi. Elle prouve que le fichier a été produit pour ce compte, pas que
   le téléchargement est allé au bout. Une génération qui échoue ne laisse pas d'entrée.
-- **Pas de trace, pas de fichier** : si l'entrée ne peut pas être écrite, la réponse est `503` et aucun octet du fichier ne part.
+- **Pas de trace, pas de fichier** : si l'entrée ne peut pas être écrite, la réponse est `503` et aucun octet du fichier ne part. La limite est
+  de 45 s depuis l'arrivée de la requête, génération comprise, sous les 60 s où nginx coupe : pas d'entrée pour un fichier jamais reçu.
 - **Limites** : l'affichage d'une page n'est pas un export et n'est pas tracé, même si ses données peuvent être copiées. Les pièces jointes des
-  tickets ne le sont pas non plus à l'écran : la même adresse sert à les afficher.
+  tickets ne le sont pas non plus à l'écran : la même adresse sert à les afficher. Le CSV des erreurs d'import est fabriqué dans le navigateur avec le
+  résultat déjà affiché : le serveur ne voit pas ce téléchargement ; il ne contient que les numéros de ligne et les messages d'erreur du
+  fichier envoyé par la même personne.
 - **Conservation, accès et effacement** : ceux du journal d'audit, comme toute autre entrée.
 
 Le journal ne conserve pas non plus ce qu'une personne a tapé en se connectant avec un compte inconnu (parfois l'adresse d'un tiers ou un mot

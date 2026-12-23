@@ -19,6 +19,7 @@
 Les routes, les droits et le verrou reel sont couverts par tests/exports_trace_check.py."""
 import os
 import secrets
+import time
 
 os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 
@@ -35,10 +36,20 @@ COMPTE = Account(username="zz-test-export", role=Role.rh)
 
 
 @pytest.fixture
-def moteur(monkeypatch):
-    moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    monkeypatch.setattr(journal, "engine_annexe", moteur)
-    return moteur
+def base():
+    """Session d'une base vide : sans table du journal, l'ecriture echoue vraiment."""
+    with Session(create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)) as session:
+        yield session
+
+
+@pytest.fixture
+def journal_ouvert(base):
+    SQLModel.metadata.create_all(base.get_bind(), tables=[AuditLog.__table__, AuditAncre.__table__])
+    return base
+
+
+def exporter(session, scope=GLOBAL, lignes=1, filtre=False):
+    trace_export.tracer_export(session, COMPTE, scope, "export_acces", format="csv", lignes=lignes, filtre=filtre)
 
 
 @pytest.mark.parametrize("scope, lignes, filtre, attendu", [
@@ -47,26 +58,55 @@ def moteur(monkeypatch):
     (Scope(False), 0, False, "format=csv lignes=0 filtre=non portee=aucune"),
     (GLOBAL, None, False, "format=csv lignes=inconnu filtre=non portee=globale"),
 ])
-def test_contenu_de_l_entree(moteur, scope, lignes, filtre, attendu):
-    SQLModel.metadata.create_all(moteur, tables=[AuditLog.__table__, AuditAncre.__table__])
-    trace_export.tracer_export(COMPTE, scope, "export_acces", format="csv", lignes=lignes, filtre=filtre)
-    with Session(moteur) as session:
-        [entree] = session.exec(select(AuditLog)).all()
+def test_contenu_de_l_entree(journal_ouvert, scope, lignes, filtre, attendu):
+    exporter(journal_ouvert, scope, lignes, filtre)
+    [entree] = journal_ouvert.exec(select(AuditLog)).all()
     assert (entree.actor, entree.action, entree.target, entree.status, entree.ip) == ("zz-test-export", "export_acces", None, 200, None)
     assert entree.detail == attendu
 
 
-def test_sans_trace_l_export_est_refuse_en_503(moteur):   # base sans table : l'ecriture echoue vraiment
+def test_sans_trace_l_export_est_refuse_en_503(base):
     with pytest.raises(HTTPException) as refus:
-        trace_export.tracer_export(COMPTE, GLOBAL, "export_acces", format="csv", lignes=1)
+        exporter(base)
     assert refus.value.status_code == 503 and refus.value.detail == trace_export.EXPORT_NON_TRACE
     assert refus.value.headers == {"Retry-After": "5"}
 
 
-def test_les_autres_entrees_ne_font_toujours_pas_echouer_l_action(moteur):
+def test_generation_trop_longue_ni_fichier_ni_entree(journal_ouvert):
+    jeton = trace_export.debut_requete.set(time.monotonic() - trace_export.LIMITE_SEC)
+    try:
+        with pytest.raises(HTTPException) as refus:
+            exporter(journal_ouvert)
+    finally:
+        trace_export.debut_requete.reset(jeton)
+    assert refus.value.status_code == 503 and journal_ouvert.exec(select(AuditLog)).all() == []
+
+
+def test_l_attente_du_verrou_deduit_le_temps_deja_passe(base, monkeypatch):
+    recu = {}
+    monkeypatch.setattr(trace_export, "audit_obligatoire", lambda *a, **k: recu.update(k))
+    jeton = trace_export.debut_requete.set(time.monotonic() - 30)
+    try:
+        exporter(base)
+    finally:
+        trace_export.debut_requete.reset(jeton)
+    assert 14 < recu["attente_sec"] <= 15
+
+
+def test_les_autres_entrees_ne_font_toujours_pas_echouer_l_action(base, monkeypatch):
+    monkeypatch.setattr(journal, "engine_annexe", base.get_bind())
     journal.audit("zz-test-export", "essai")
 
 
-@pytest.mark.parametrize("contenu", [b"", b"%PDF-1.7 illisible"])
-def test_rapport_illisible_compte_inconnu(contenu):
-    assert revue_acces.lignes_du_rapport(contenu) is None
+@pytest.mark.parametrize("details, attendu", [
+    (["2 acces revus, 0 passe(s) a non, empreinte 0123456789ab"], 2),
+    ([], None),                                                              # entree purgee avec le journal, ou jamais ecrite
+    (["2 acces revus, 0 passe(s) a non", "3 acces revus, 0 passe(s) a non"], None),
+    (["0 acc\u00e8s revus : essai"], None),
+    ([None], None),
+])
+def test_lignes_du_rapport_viennent_de_la_cloture_ou_sont_inconnues(journal_ouvert, details, attendu):
+    for detail in details:
+        journal.ecrire_dans_session(journal_ouvert, "zz-test-export", "revue_cloturee", target="revue/4", detail=detail)
+    journal.ecrire_dans_session(journal_ouvert, "zz-test-export", "revue_cloturee", target="revue/44", detail="9 acces revus, 0 passe(s)")
+    assert revue_acces.lignes_du_rapport(journal_ouvert, 4) == attendu

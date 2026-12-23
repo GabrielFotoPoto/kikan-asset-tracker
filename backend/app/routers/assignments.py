@@ -566,9 +566,9 @@ def get_document(assignment_id: int, type: str = Query("remise", pattern="^(remi
         if exc.code == 404:
             raise HTTPException(404, remise_service.DOCUMENT_INTROUVABLE) from exc
         raise HTTPException(500, remise_service.DOCUMENT_ALTERE) from exc
-    trace_export.tracer_export(account, scope, "export_remise_document", format="pdf", lignes=1, cible=f"remises/{assignment_id}")
     # Nom propose au telechargement : celui du fichier range (AAAA_MM_JJ_NOM_PRENOM_ACR_NNN.pdf), sinon l'ancien nom.
     stored = sig.ged_reference.rsplit("/", 1)[-1]
     filename = stored if re.fullmatch(r"[A-Za-z0-9_.\-]+\.pdf", stored) else f"{type}_{assignment_id}.pdf"
+    trace_export.tracer_export(session, account, scope, "export_remise_document", format="pdf", lignes=1, cible=f"remises/{assignment_id}")
     return Response(content=data, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{filename}"'})

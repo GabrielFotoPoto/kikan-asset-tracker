@@ -36,7 +36,6 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
-from pypdf import PdfReader
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
@@ -52,7 +51,7 @@ from .filestore import (
     ecarter_copie_inutile, identifiant_journal, is_pending, make_reference, meta_for, sha256_hex, store_document, target_for,
 )
 from .models import (
-    Account, Application, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
+    Account, Application, AuditLog, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
 )
 from .pdf_balise import DocBalise, TableBalisee, ajouter_structure
 from .pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
@@ -421,14 +420,12 @@ def _rapport_pdf(contenu: dict, cloture_le: datetime) -> bytes:
     return ajouter_structure(buf.getvalue(), doc.etat.racine, doc.title)
 
 
-def lignes_du_rapport(pdf: bytes) -> int | None:
-    """Nombre d'acces annonce par le rapport scelle : la base n'en donne plus le compte exact apres la purge d'un salarie.
-    Derniere occurrence de la page, le titre saisi etant au-dessus ; None si la page ne se lit pas."""
-    try:
-        trouves = re.findall(r"(\d+)\s+accès\s+revus\s*:", PdfReader(io.BytesIO(pdf)).pages[0].extract_text())
-    except Exception:  # noqa: BLE001  (un compte illisible ne doit pas empecher de tracer ni de rendre un rapport verifie)
-        return None
-    return int(trouves[-1]) if trouves else None
+def lignes_du_rapport(session: Session, revue_id: int) -> int | None:
+    """Nombre d'acces du rapport scelle, tel que `cloturer` l'a note au journal. Ni le texte du PDF (titre et commentaires saisis), ni
+    les lignes restant en base (la purge d'un salarie retire les siennes) ne le garantissent. None si cette entree manque."""
+    details = session.exec(select(AuditLog.detail).where(AuditLog.action == "revue_cloturee", AuditLog.target == f"revue/{revue_id}")).all()
+    trouve = re.match(r"(\d+) acces revus, ", details[0] or "") if len(details) == 1 else None
+    return int(trouve[1]) if trouve else None
 
 
 def _lire_cloture(session: Session, revue: RevueAcces, *, verrouiller: bool = False) -> tuple[list[RevueLigne], list[UserApplication]]:

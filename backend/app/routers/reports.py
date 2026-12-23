@@ -154,7 +154,7 @@ def holdings_report(
             date_columns={[k for k, _ in columns].index("date_remise")}), xlsx_io.XLSX_MIME
     else:
         contenu, mime = _pdf(rows, jour, load_template(session), columns), "application/pdf"
-    tracer_export(account, scope, "export_detentions", format=format, lignes=len(rows),
+    tracer_export(session, account, scope, "export_detentions", format=format, lignes=len(rows),
                   filtre=entite_id is not None or bool(service))
     return Response(content=contenu, media_type=mime, headers={
         "Content-Disposition": f'attachment; filename="kikan-detentions-{jour}.{format}"'})

@@ -150,7 +150,7 @@ def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_i
         colonne_date = [k for k, _ in colonnes].index("date_maj")
         contenu = xlsx_io.build_table("Acces", [label for _, label in colonnes], [[r[k] for k, _ in colonnes] for r in rows],
                                       {colonne_date})
-    tracer_export(account, scope, "export_acces", format=format, lignes=len(rows),
+    tracer_export(session, account, scope, "export_acces", format=format, lignes=len(rows),
                   filtre=entite_id is not None or application_id is not None)
     return Response(contenu, media_type=mime,
                     headers={"Content-Disposition": f'attachment; filename="kikan-acces-{jour}.{format}"'})
@@ -304,6 +304,6 @@ def rapport_verifie(r: RevueAcces, session: Session, acteur: str, detail: str | 
 def get_rapport(revue_id: int, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
     r = _revue(session, revue_id)
     data = rapport_verifie(r, session, account.username)
-    tracer_export(account, GLOBAL, "export_revue_rapport", format="pdf", lignes=revue_acces.lignes_du_rapport(data),
-                  cible=f"revues/{r.id}")
-    return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="revue-acces-{r.id}.pdf"'})
+    tracer_export(session, account, GLOBAL, "export_revue_rapport", format="pdf",
+                  lignes=revue_acces.lignes_du_rapport(session, revue_id), cible=f"revues/{revue_id}")
+    return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="revue-acces-{revue_id}.pdf"'})

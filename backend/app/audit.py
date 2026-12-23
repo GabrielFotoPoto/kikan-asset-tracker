@@ -18,7 +18,7 @@
 """Journal d'audit : point d'ecriture unique chaine (HMAC-SHA-256) et exporte au SIEM apres commit.
 
 - `audit(...)` ecrit dans une session dediee (pool annexe, db.py) pour survivre a l'annulation de la requete.
-- `audit_obligatoire(...)` fait la meme ecriture mais remonte l'echec : l'appelant ne rend rien sans trace.
+- `audit_obligatoire(session, ...)` remonte l'echec, dans une attente bornee : l'appelant ne rend rien sans trace.
 - `ecrire_dans_session(session, ...)` ecrit dans une transaction metier existante (atomicite avec l'action),
   en respectant le rang 8 de `ordre_verrous.py`.
 """
@@ -29,7 +29,7 @@ from sqlalchemy import text
 from sqlmodel import Session
 
 from . import audit_chaine, journal_securise
-from .db import POOL_TIMEOUT_SEC, engine_annexe
+from .db import engine_annexe
 from .models import AuditLog
 
 log = logging.getLogger("kikan.audit")
@@ -81,12 +81,12 @@ def audit(actor: str, action: str, *, target: str | None = None, status: int | N
         journal_securise.erreur(log, "Echec d'ecriture du journal d'audit (action=%s, erreur=%s)", action, type(exc).__name__, exc=exc)
 
 
-def audit_obligatoire(actor: str, action: str, *, target: str | None = None, status: int | None = None,
-                      detail: str | None = None) -> None:
-    """Ecrit l'entree et la valide, ou leve une exception. L'attente du verrou de la chaine est bornee au delai deja applique
-    a l'attente d'une connexion (KIKAN_DB_POOL_TIMEOUT) : sans cela, un verrou tenu bloquerait l'appelant sans fin."""
-    with Session(engine_annexe) as session:
-        if session.get_bind().dialect.name == "postgresql":
-            session.execute(text("SELECT set_config('lock_timeout', :delai, true)"), {"delai": f"{POOL_TIMEOUT_SEC}s"})
-        audit_chaine.ecrire_entree(session, actor, action, target=target, status=status, detail=detail)
-        session.commit()
+def audit_obligatoire(session: Session, actor: str, action: str, *, attente_sec: float, target: str | None = None,
+                      status: int | None = None, detail: str | None = None) -> None:
+    """Ecrit l'entree dans une transaction a elle et la valide, ou leve une exception au bout de `attente_sec` si le verrou de la
+    chaine est tenu. La connexion est celle que la requete (en lecture seule) tient deja : aucune seconde connexion a attendre."""
+    session.rollback()
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SELECT set_config('lock_timeout', :delai, true)"), {"delai": f"{max(1, int(attente_sec * 1000))}ms"})
+    audit_chaine.ecrire_entree(session, actor, action, target=target, status=status, detail=detail)
+    session.commit()
