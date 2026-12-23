@@ -229,8 +229,8 @@ def verrouiller_pour_changer_code(session: Session, poste: Poste) -> list[int]:
     Le poste tenu, personne ne peut plus le rejoindre. Rend les salaries, par identifiant."""
     tenus = ordre_verrous.verrouiller_salaries(session, User.code_poste == poste.code)
     session.refresh(poste, with_for_update=True)
-    if n := ordre_verrous.salaries_si_ajout(session, User.code_poste == poste.code, tenus):
-        raise PosteConflit(f"Le nombre de salariés concernés a changé ({n}) : confirmez de nouveau")
+    if actuels := ordre_verrous.salaries_si_ajout(session, User.code_poste == poste.code, tenus):
+        raise PosteConflit(f"Le nombre de salariés concernés a changé ({actuels}) : confirmez de nouveau")
     return sorted(tenus)
 
 
