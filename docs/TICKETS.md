@@ -97,7 +97,7 @@ Pour couvrir aussi bien les organisations sous Microsoft 365, les PME équipées
 
 ### 3.4 Règles de combinaison des trois modes
 - **Un seul compte par salarié** (`accounts.user_id` unique), donc une seule source d'authentification à la fois. Changer de source (local vers SSO, par exemple) convertit le compte existant, sans en créer un second ; ses tickets restent attachés à la fiche salarié, pas au compte.
-- **Aiguillage de `/auth/login`** (identifiant + mot de passe) : si un compte existe, sa `source_auth` décide (local : bcrypt ; `ldap` : annuaire ; `sso` : refus, connexion Microsoft). Si aucun compte n'existe et que LDAP est actif, l'annuaire est interrogé. Un mot de passe n'est jamais envoyé à l'annuaire pour un compte local, ni l'inverse. Durée de réponse et message identiques dans tous les cas d'échec.
+- **Aiguillage de `/auth/login`** (identifiant + mot de passe) : si un compte existe, sa `source_auth` décide (local : bcrypt ; `ldap` : annuaire ; `sso` : refus, connexion Microsoft). Si aucun compte n'existe et que LDAP est actif, l'annuaire est interrogé ; un compte `demandeur` local désactivé, ou dont le salarié n'est plus actif, et un compte `demandeur` lié à Microsoft 365 seul comptent alors comme absents. Un mot de passe n'est jamais envoyé à l'annuaire pour un compte local, ni l'inverse. Durée de réponse et message identiques dans tous les cas d'échec.
 - **SSO actif et comptes locaux** : le réglage existant `sso_mode_local = secours` bloque tout compte local qui n'est pas de secours, ce qui bloquerait les demandeurs locaux. Règle retenue : quand le SSO est actif en mode `secours`, les comptes `demandeur` locaux ne peuvent pas être créés (les salariés passent par Microsoft) ; en mode `autorise`, ils coexistent.
 - Les comptes de secours restent réservés au rôle `informatique` (règle existante inchangée) : si le SSO est indisponible, les administrateurs gardent leur accès local pour diagnostiquer et dépanner.
 - **Conséquence assumée** : en mode `secours`, une panne du SSO prive les salariés du portail tant qu'elle dure. Pendant ce temps, l'informatique saisit les tickets pour eux (canal `it`), ou ils passent par le canal e-mail s'il est branché (§8bis).
@@ -119,10 +119,10 @@ flowchart TD
     F -->|"Hors groupe autorise"| X1
     E -->|"Echec"| X1
 
-    F -->|"Valide"| H["1re connexion : recherche fiche User active (ensuite identifiant stable)"]
+    F -->|"Valide"| H["1re connexion : recherche fiche User active, premiere connexion permise (ensuite identifiant stable)"]
     G -->|"Valide"| H
     H -->|"User trouve et actif"| I["Creation ou synchro Account (role demandeur, lien user_id)"]
-    H -->|"Aucun User actif ou plusieurs fiches"| X2["Refus 403 : acces non provisionne"]
+    H -->|"Aucun User actif, plusieurs fiches ou 1re connexion a valider"| X2["Refus uniforme, comme un inconnu"]
 
     E -->|"Valide (compte actif)"| J["Verification changement MDP impose"]
     I --> K["Emission cookie HttpOnly SameSite=Strict"]

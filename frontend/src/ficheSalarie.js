@@ -124,6 +124,15 @@ export function actionPrincipaleFiche(u, role) {
 // retrouve dans « Modifier ») ; service, poste et dates d'arrivée et de sortie pour rh et informatique ; le role
 // lecture n'a que de quoi reconnaitre le salarie et son statut. Un champ absent de la ligne n'est pas affiché.
 
+// Ligne « Première connexion » du Résumé : absente si l'API ne donne pas l'etat (autre role, aucun annuaire actif), si la
+// fiche est deja liee, ou si la regle ne la concerne pas.
+export function premiereConnexionFiche(u) {
+  const etat = u.premiere_liaison;
+  if (etat?.a_valider) return { texte: t("comptes.fiche.premiere_a_valider"), aValider: true };
+  if (etat?.jusqu_au) return { texte: t("comptes.fiche.premiere_permise", { date: formaterDate(etat.jusqu_au) }), aValider: false };
+  return null;
+}
+
 export function lignesResumeFiche(u, { role, entite = "", poste = "" } = {}) {
   const informatique = role === "informatique";
   const detaille = voitServiceEtDates(role);

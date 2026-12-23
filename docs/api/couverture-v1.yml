@@ -48,6 +48,7 @@ routes:
   # ---- Salaries (users.py, arrivee.py, user_apps.py, portail.py) ----
   "GET /users":
     v1: "GET /v1/users"
+    note: "Le filtre premiere_liaison_a_valider (rôle informatique) reste à l'écran, comme l'autorisation POST /users/premiere-liaison."
   "POST /users":
     v1: "PUT /v1/users/{id_externe}"
     note: "Création idempotente par id_externe."
@@ -62,6 +63,10 @@ routes:
   "POST /users/suppression-lot":
     v1: "POST /v1/salaries/suppression-lot"
     note: "Risque élevé (suppression en lot) : droit dédié salaries_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) ; lot entier refusé en 404 uniforme si un seul id est absent ou hors périmètre (1b)."
+  "POST /users/premiere-liaison":
+    exclusion:
+      categorie: authentification
+      motif: "Autorise une personne vérifiée à se connecter la première fois par l'annuaire : décision de sécurité de l'informatique, à l'écran seulement ; une machine n'ouvre pas l'accès d'une personne."
   "DELETE /users/{user_id}":
     v1: "DELETE /v1/salaries/{user_id}"
     note: "Risque élevé (suppression) : droit dédié salaries_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) ; carte minimisée sans nom (1b)."

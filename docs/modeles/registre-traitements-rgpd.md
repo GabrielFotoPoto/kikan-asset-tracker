@@ -65,6 +65,7 @@
 | **Coordonnées professionnelles** | `email` professionnel | Facultatif |
 | **Rattachement organisationnel** | `entite_id` (filiale / entité), `service` (département) | Facultatif (recommandé pour le cloisonnement par entité) |
 | **Cycle de vie contractuel** | `statut` (`prevu`, `actif`, `en_depart`, `sorti`), `date_arrivee`, `date_sortie` | Statut obligatoire ; dates selon l'événement. `date_sortie` est facultative et n'est pas renseignée par la clôture de départ : sans elle, la durée de conservation après sortie ne court pas (voir section 4) |
+| **Première connexion au portail** | `premiere_liaison_jusqu_au` (date limite de rattachement à l'annuaire), `premiere_liaison_autorisee` (autorisation donnée par l'informatique, oui ou non) | Automatique ; effacée à la première connexion ou au départ déclaré |
 | **Besoins d'équipement** | `type` (catégorie de matériel), `gamme`, `quantite`, `commentaire`, `date_souhaitee`, `statut` du besoin | Lié au souhait d'entrée |
 | **Identifiants techniques tiers** | `externe_id` (identifiant utilisateur dans GLPI si le connecteur GLPI est utilisé) | Automatique si synchro GLPI |
 

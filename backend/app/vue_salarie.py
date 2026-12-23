@@ -20,6 +20,7 @@
 - Liste `GET /users` : informatique et rh recoivent les champs que leurs ecrans affichent
   (CHAMPS_LISTE : nom, matricule, entite, service, poste, statut, dates d'arrivee et de sortie) ; tout autre role
   (lecture) ne recoit que CHAMPS_LECTURE : ni service, ni poste, ni dates d'arrivee et de sortie.
+  L'etat de premiere connexion (premiere_liaison) est reserve a l'informatique, si LDAP ou Microsoft 365 est actif.
   La derniere activite (date ou null) est reservee a l'informatique et aux RH, dans cette liste uniquement.
   L'e-mail, l'acronyme, le compteur de documents et les dates techniques ne partent en masse vers aucun navigateur :
   la liste ne les lit meme pas en base (colonnes_liste_salarie).
@@ -33,6 +34,7 @@ from datetime import date, datetime
 from typing import Optional
 
 from .models import Account, EmployeeStatus, Role, User, UserBase
+from .premiere_liaison import PremiereLiaisonLue
 
 CHAMPS_LISTE = ("id", "matricule", "nom", "prenom", "entite_id", "service", "code_poste", "statut", "date_arrivee",
                 "date_sortie")
@@ -59,6 +61,7 @@ class UserLu(UserBase):
 
 class UserListeLu(UserLu):
     derniere_activite: date | None = None
+    premiere_liaison: PremiereLiaisonLue | None = None
 
 
 def _lu(champs: dict) -> UserLu:
@@ -85,7 +88,8 @@ def colonnes_liste_salarie(role) -> tuple[str, ...]:
     return CHAMPS_LISTE if role in ROLES_LISTE_DETAILLEE else CHAMPS_LECTURE
 
 
-def salaries_listes(lignes, account: Account, dates: dict[int, date] | None = None) -> list[UserListeLu]:
+def salaries_listes(lignes, account: Account, dates: dict[int, date] | None = None,
+                    liaisons: dict[int, PremiereLiaisonLue] | None = None) -> list[UserListeLu]:
     """Lignes de la liste : memes colonnes que celles lues en base, filtrees ici aussi selon le role."""
     role = account.role
     colonnes = colonnes_liste_salarie(role)
@@ -94,6 +98,8 @@ def salaries_listes(lignes, account: Account, dates: dict[int, date] | None = No
         champs = {k: getattr(ligne, k) for k in colonnes}
         if role in ROLES_DERNIERE_ACTIVITE:
             champs["derniere_activite"] = dates.get(ligne.id) if dates else None
+        if role == Role.informatique and liaisons is not None and ligne.id in liaisons:
+            champs["premiere_liaison"] = liaisons[ligne.id]
         resultat.append(UserListeLu.model_construct(_fields_set=set(champs), **champs))
     return resultat
 

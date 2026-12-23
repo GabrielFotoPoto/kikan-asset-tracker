@@ -76,6 +76,9 @@ ses lignes. L'annulation d'un import prend les tickets de ses salaries dans la m
 tests/correctifs_appareils_check.py. La resolution d'un ticket compte les appareils restants sous le verrou du ticket, que toute
 ecriture d'une ligne prend aussi : aucun verrou de ligne d'appareil.
 
+La premiere connexion par l'annuaire (premiere_liaison.fiche_a_lier, LDAP et Microsoft 365) prend la fiche puis son compte, apres
+toute reponse de l'annuaire, et relit la date limite sous ces verrous ; un refus annule la transaction avant d'ecrire au journal.
+
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
 sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs
 comptes et celui de l'auteur (rang 4), la ligne RevueAcces et les lignes UserApplication par identifiant croissant ; elle recontrole

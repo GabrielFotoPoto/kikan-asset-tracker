@@ -59,9 +59,9 @@ from ..auth import (
 )
 from ..db import engine_annexe, get_session
 from ..echecs_connexion import plafond as plafond_echecs
-from ..models import Account, AccountScope, Entite, PasswordResetToken, RevokedToken, Role
+from ..models import Account, AccountScope, EmployeeStatus, Entite, PasswordResetToken, RevokedToken, Role, User
 from ..scope import compute_scope
-from .. import jeton_session, ldap_auth, mailer, sso_policy
+from .. import jeton_session, ldap_auth, mailer, premiere_liaison, sso_policy
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 log = logging.getLogger("kikan.security")
@@ -204,6 +204,11 @@ def _tracer_echec(compte_id: int | None, acteur: str, action: str, *, ip: str, s
         audit(acteur, action, ip=ip, status=status, detail=detail)
 
 
+def _salarie_actif(session: Session, account: Account) -> bool:
+    user = session.get(User, account.user_id) if account.user_id is not None else None
+    return bool(user and user.statut == EmployeeStatus.actif)
+
+
 @router.post("/login", response_model=TokenResponse)
 def login(data: LoginRequest, request: Request, response: Response, session: Session = Depends(get_session)):
     ip = client_ip(request)
@@ -214,6 +219,13 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
     ).first()
     t0 = time.monotonic()   # le plancher de duree des 401 couvre aussi cette recherche
     ldap_actif = ldap_auth.is_active(session)
+    # Un compte local du portail ferme (desactive, ou salarie parti) compte comme absent : l'annuaire verifie la saisie.
+    # Un compte informatique, rh ou lecture n'est jamais ecarte.
+    # De meme pour un compte du portail lie a Microsoft 365 seul : il n'a pas de mot de passe ici, l'annuaire decide.
+    if ldap_actif and account is not None and account.role == Role.demandeur and (
+            (account.source_auth == "local" and not (account.actif and _salarie_actif(session, account)))
+            or (account.source_auth == "sso" and account.external_uid is None)):
+        account = None
     vise_id, vise = _compte_au_journal(session, account, username, ldap_actif)
     wait = login_limiter.retry_after(ip, username)
     if wait:
@@ -250,13 +262,21 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
             login_limiter.fail(ip, username)
             _tracer_echec(vise_id, vise, "login_echec", ip=ip, status=401)
             _uniform_401()
-        resolved = ldap_auth.resolve_ldap_account(session, ident)
+        a_valider = None
+        try:
+            resolved = ldap_auth.resolve_ldap_account(session, ident)
+        except premiere_liaison.LiaisonAValider as exc:
+            resolved, a_valider = None, exc
         if resolved is None:
+            session.rollback()   # rend la fiche et le compte avant l'attente du refus uniforme
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            # L'annuaire a prouve l'identite : seul le compte qui lui est lie est nomme, pas celui que la saisie designait.
-            lie = session.exec(select(Account).where(Account.external_uid == ident.external_uid)).first()
-            _tracer_echec(lie.id if lie else None, audit_actor(lie) if lie else "anonyme", "ldap_refuse", ip=ip, status=401, detail="demandeur non provisionne")
+            if a_valider:
+                a_valider.tracer(ip=ip, status=401)
+            else:
+                # L'annuaire a prouve l'identite : seul le compte qui lui est lie est nomme, pas celui que la saisie designait.
+                lie = session.exec(select(Account).where(Account.external_uid == ident.external_uid)).first()
+                _tracer_echec(lie.id if lie else None, audit_actor(lie) if lie else "anonyme", "ldap_refuse", ip=ip, status=401, detail="demandeur non provisionne")
             _uniform_401()
         if not sso_policy.local_login_allowed(session, resolved):
             login_limiter.success(ip, username)
@@ -271,11 +291,7 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
 
     hashed = account.hashed_password if account else _DUMMY_HASH
     valid = verify_password(data.password, hashed)
-    demandeur_ok = True
-    if account and account.role == Role.demandeur:
-        from ..models import EmployeeStatus, User
-        u = session.get(User, account.user_id) if account.user_id is not None else None
-        demandeur_ok = bool(u and u.statut == EmployeeStatus.actif)
+    demandeur_ok = not account or account.role != Role.demandeur or _salarie_actif(session, account)
     if not account or not account.actif or not valid or not demandeur_ok:
         login_limiter.fail(ip, username)
         _tracer_echec(vise_id, vise, "login_echec", ip=ip, status=401)

@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from .. import appsettings, sso, sso_policy
+from .. import appsettings, premiere_liaison, sso, sso_policy
 from ..audit import audit
 from ..auth import LoginLimiter, audit_actor, client_ip, create_access_token, est_nom_compte_reserve, hash_password, login_limiter, require_roles, set_session_cookie, valider_nom_compte
 from ..db import get_session
@@ -183,52 +183,25 @@ def _resolve_demandeur_account(session: Session, claims: dict) -> Account:
         session.refresh(account)
         return account
 
-    # 2. Liaison pre-preparee par un administrateur sur un compte demandeur local
-    if upn:
-        pre = session.exec(
-            select(Account).where(
-                func.lower(Account.sso_upn) == upn,
-                Account.sso_oid.is_(None),
-                Account.role == Role.demandeur,
-            )
-        ).first()
-        if pre is not None:
-            user = session.get(User, pre.user_id) if pre.user_id else None
-            if not pre.actif or not user or user.statut != EmployeeStatus.actif:
-                raise sso.SsoError("compte", "demandeur non provisionne")
-            pre.sso_oid = oid
-            pre.source_auth = "sso"
-            pre.hashed_password = hash_password(secrets.token_urlsafe(48))
-            pre.secours = False
-            pre.portee_globale = False
-            pre.must_change_password = False
-            pre.token_epoch += 1
-            pre.derniere_connexion = now
-            _purger_jetons_reset(session, pre.id)
-            session.add(pre)
-            session.commit()
-            session.refresh(pre)
-            audit(audit_actor(pre), "sso_compte_lie", target=audit_actor(pre), detail="role : demandeur")
-            return pre
-
-    # 3. Premiere connexion : correspondance par e-mail sur une fiche salarie active unique
-    if not email_claim:
+    # 2. Premiere connexion : compte demandeur dont l'administrateur a prepare la liaison, sinon correspondance par e-mail,
+    #    sur une fiche salarie active unique
+    prepare = session.exec(select(Account).where(func.lower(Account.sso_upn) == upn, Account.sso_oid.is_(None),
+                                                 Account.role == Role.demandeur)).first() if upn else None
+    if prepare is None and not email_claim:
         raise sso.SsoError("compte", "demandeur non provisionne")
-    matches = session.exec(
-        select(User).where(
-            func.lower(User.email) == email_claim,
-            User.statut == EmployeeStatus.actif,
-        )
-    ).all()
-    if len(matches) != 1:
+    user = premiere_liaison.fiche_a_lier(
+        session, User.id == prepare.user_id if prepare else func.lower(User.email) == email_claim)
+    if user is None:
         raise sso.SsoError("compte", "demandeur non provisionne")
-    user = matches[0]
+    if session.exec(select(Account.id).where(Account.sso_oid == oid)).first():
+        return _resolve_demandeur_account(session, claims)   # liee par une connexion simultanee de la meme personne
 
     # Conversion sans doublon si un compte local demandeur existe deja pour ce salarie
     existing = session.exec(select(Account).where(Account.user_id == user.id)).first()
     if existing is not None:
         if not existing.actif or existing.role != Role.demandeur or (existing.sso_oid and existing.sso_oid != oid):
             raise sso.SsoError("compte", "demandeur non provisionne")
+        premiere_liaison.consommer(session, user)
         existing.sso_oid = oid
         existing.sso_upn = upn or email_claim
         existing.source_auth = "sso"
@@ -248,6 +221,7 @@ def _resolve_demandeur_account(session: Session, claims: dict) -> Account:
     # Creation d'un nouveau compte demandeur SSO
     if est_nom_compte_reserve(email_claim):
         raise sso.SsoError("compte", "identifiant reserve")
+    premiere_liaison.consommer(session, user)
     try:
         candidate = valider_nom_compte(email_claim)
     except ValueError:
@@ -328,7 +302,12 @@ def callback(request: Request, code: str | None = None, state: str | None = None
             account = _resolve_demandeur_account(session, claims)
         else:
             account = _resolve_account(session, claims, role, cfg)
+    except premiere_liaison.LiaisonAValider as exc:
+        session.rollback()   # rend la fiche et le compte avant d'ecrire au journal
+        exc.tracer(ip=ip)
+        return _front("/login?sso_erreur=compte")
     except sso.SsoError as exc:
+        session.rollback()
         return refuse(exc.code, exc.detail, (flow["test_by"] or "anonyme") if test else "anonyme")
     login_limiter.success(ip, "sso", compter_global=False)
     if account.role == Role.demandeur:

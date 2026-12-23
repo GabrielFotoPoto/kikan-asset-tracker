@@ -225,6 +225,10 @@ for name, tok in (("lecture", lect), ("rh", rh)):
         show(f"{name}: {method} {path} -> 404", s == 404, f"HTTP {s}")
     s, _, _ = call("GET", "/rgpd/purge-audit/etat", None, tok)
     show(f"{name}: GET /rgpd/purge-audit/etat -> 404", s == 404, f"HTTP {s}")
+for _nom, _tok, _attendu in (("sans jeton", None, 401), ("rh", rh, 403), ("lecture", lect, 403)):
+    _codes = [call("POST", "/users/premiere-liaison", {"ids": [1]}, _tok)[0],
+              call("GET", "/users?premiere_liaison_a_valider=true", token=_tok)[0]]
+    show(f"{_nom}: autorisation et liste des premieres connexions -> {_attendu}", _codes == [_attendu] * 2, f"HTTP {_codes}")
 s, _, _ = call("POST", "/users", {"nom": "T", "prenom": "T"}, lect)
 show("lecture: POST /users -> 403", s == 403, f"HTTP {s}")
 s, _, _ = call("POST", "/lifecycle/restituer", {"user_id": 1, "consent": True}, lect)
@@ -311,6 +315,8 @@ try:
         show("appareils de correctif : demandeur -> 404 identique a une route inconnue, anonyme -> 401",
              all(_r[0] == 404 and _r[1] == _b_dinc for _r in _app_dem) and _app_an == [401] * 5,
              f"HTTP {[_r[0] for _r in _app_dem]}/{_app_an}")
+        show("demandeur: POST /users/premiere-liaison -> 404 (regle generale du portail)",
+             call("POST", "/users/premiere-liaison", {"ids": [1]}, _tok_dem)[0] == 404)
         _s_du_list, _b_du_list, _ = call("GET", "/users", token=_tok_dem) if _tok_dem else (0, b"", {})
         _s_dm, _b_dm, _ = call("GET", "/mon-espace/materiel", token=_tok_dem) if _tok_dem else (0, b"", {})
         show("demandeur : /users refuse et activite absente du portail",

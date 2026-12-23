@@ -23,7 +23,7 @@ import { afterEach, test } from "node:test";
 import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import {
   CHAMPS_FORMULAIRE, actionPrincipaleFiche, chargeurDeFiche, ficheComplete, formulaireSalarie, libelleOngletFiche,
-  lignesResumeFiche, lireContactFiche, ongletsFiche, routeParcoursFiche,
+  lignesResumeFiche, lireContactFiche, ongletsFiche, premiereConnexionFiche, routeParcoursFiche,
 } from "./ficheSalarie.js";
 
 afterEach(() => definirLangue(LANGUE_DEFAUT));
@@ -218,4 +218,13 @@ test("panneau : lecture en echec (reseau ou 404) : champs de la liste gardes, au
 test("panneau : fiche recue sans e-mail ni acronyme (vue reduite) : incomplete, rien d'affiche", async () => {
   const contact = await lireContactFiche(async () => reduite, 4);
   assert.deepEqual(contact, { etat: "incomplete", champs: {} });
+});
+
+test("première connexion : permise, à valider, ou aucune ligne", () => {
+  const ligne = (premiere_liaison) => premiereConnexionFiche({ ...reduite, premiere_liaison });
+  assert.deepEqual(ligne({ liee: false, jusqu_au: "2027-03-23", a_valider: false }), { texte: "Permise jusqu'au 23/03/2027", aValider: false });
+  assert.deepEqual(ligne({ liee: false, jusqu_au: null, a_valider: true }), { texte: "À valider par l'informatique", aValider: true });
+  assert.equal(ligne({ liee: true, jusqu_au: null, a_valider: false }), null);
+  assert.equal(ligne({ liee: false, jusqu_au: null, a_valider: false }), null);
+  assert.equal(premiereConnexionFiche(reduite), null);
 });
