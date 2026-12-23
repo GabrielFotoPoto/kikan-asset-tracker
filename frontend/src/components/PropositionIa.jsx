@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { formaterDateHeure } from "../format.js";
 import { t } from "../i18n.js";
-import { champsProposes, etatProposition, securiteProposee, titreRetablissable, valeursVues } from "../propositionIa.js";
+import { champsProposes, etatProposition, raisonSansPoint, securiteProposee, titreRetablissable, valeursVues } from "../propositionIa.js";
 import Bouton from "./charte/Bouton.jsx";
 
 // Proposition de l'IA locale sur un ticket : rien ne change sans un geste ici. Apres chaque decision, le focus va au titre
@@ -44,7 +44,7 @@ export default function PropositionIa({ ticket, onDecide, onVersSecurite }) {
       setAnnonce(message);
       setACibler(true);
     } catch (e) {
-      setRefus(t("tickets.proposition.refus", { raison: errorText(e) }));
+      setRefus(t("tickets.proposition.refus", { raison: raisonSansPoint(errorText(e)) }));
       await onDecide();
     } finally {
       setEnvoi(false);

@@ -118,3 +118,17 @@ test("Proposition de l'IA : nature de sécurité et IA sans réponse, à 360 px 
   await expect(page.getByText("L'IA locale n'a pas répondu pour ce mail. Qualifiez le ticket comme d'habitude.")).toBeVisible();
   await sansViolation(page);
 });
+
+test("Proposition de l'IA : réponse perdue après l'enregistrement, le message n'affirme pas que rien n'a été fait", async ({ page }) => {
+  const ticket = await ticketDuMail(page.request, "perdue", PROPOSITION);
+  await page.goto(`/tickets/${ticket.id}`);
+  // Le serveur applique, puis la passerelle perd la réponse.
+  await page.route(/\/api\/tickets\/\d+\/proposition\/appliquer$/, async (route) => {
+    expect((await route.fetch()).ok()).toBeTruthy();
+    await route.fulfill({ status: 502, json: { detail: "Passerelle en erreur." } });
+  });
+  await page.getByRole("region", { name: "Proposition de l'IA locale, à vérifier" }).getByRole("button", { name: "Appliquer" }).click();
+  await expect(page.getByRole("region", { name: "Proposition de l'IA locale : appliquée" })).toBeVisible();
+  const refus = page.getByRole("alert").filter({ hasText: "Passerelle en erreur" });
+  await expect(refus).toHaveText("Passerelle en erreur. Vérifiez le ticket avant de recommencer.");
+});

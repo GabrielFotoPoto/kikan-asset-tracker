@@ -13,7 +13,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { champsProposes, etatProposition, securiteProposee, titreRetablissable, valeursVues } from "./propositionIa.js";
+import { champsProposes, etatProposition, securiteProposee, titreRetablissable, valeursVues, raisonSansPoint } from "./propositionIa.js";
+import en from "./i18n/en/tickets.js";
+import fr from "./i18n/fr/tickets.js";
 
 const TICKET = { statut: "nouveau", nature_code: "autre", nature_libelle: "Autre", criticite: "moyenne", titre: "DEMO mail", niveau_securite: "aucun" };
 const PROPOSITION = {
@@ -81,5 +83,19 @@ describe("proposition de l'IA : ce que la carte montre", () => {
     assert.equal(titreRetablissable(avec(applique, { titre: "DEMO autre" })), false);
     assert.equal(titreRetablissable(avec(applique, { titre, statut: "ferme" })), false);
     assert.equal(titreRetablissable(avec({ ...applique, champs_appliques: ["criticite"] }, { titre })), false);
+  });
+});
+
+describe("proposition de l'IA : message après un refus ou une réponse perdue", () => {
+  it("n'affirme jamais que rien n'a été fait ni que le ticket affiché est à jour", () => {
+    assert.equal(fr["tickets.proposition.refus"], "{raison}. Vérifiez le ticket avant de recommencer.");
+    assert.equal(en["tickets.proposition.refus"], "{raison}. Check the ticket before trying again.");
+  });
+
+  it("pas de point doublé quand la raison finit déjà par un point", () => {
+    assert.equal(raisonSansPoint("Passerelle en erreur."), "Passerelle en erreur");
+    assert.equal(raisonSansPoint("Passerelle en erreur. "), "Passerelle en erreur");
+    assert.equal(raisonSansPoint("Le ticket a changé entre-temps"), "Le ticket a changé entre-temps");
+    assert.equal(raisonSansPoint("Erreur 502"), "Erreur 502");
   });
 });

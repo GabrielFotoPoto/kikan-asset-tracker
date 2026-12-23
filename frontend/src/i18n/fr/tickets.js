@@ -286,7 +286,7 @@ export default {
   "tickets.proposition.ecartee_par": "Proposition de l'IA locale écartée par {nom}, le {date}. Le ticket n'a pas changé.",
   "tickets.proposition.compte_supprime": "un compte supprimé",
   "tickets.proposition.indisponible": "L'IA locale n'a pas répondu pour ce mail. Qualifiez le ticket comme d'habitude.",
-  "tickets.proposition.refus": "{raison}. Rien n'a été fait ; le ticket affiché est à jour.",
+  "tickets.proposition.refus": "{raison}. Vérifiez le ticket avant de recommencer.",
   "tickets.detail.campagne_aide": "Le regroupement ne change ni la nature, ni la criticité, ni le niveau de sécurité de ce ticket.",
   "tickets.detail.description_titre": "Description",
   "tickets.detail.description_vide": "Aucune description.",

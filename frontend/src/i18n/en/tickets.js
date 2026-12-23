@@ -286,7 +286,7 @@ export default {
   "tickets.proposition.ecartee_par": "Local AI suggestion dismissed by {nom}, on {date}. The ticket has not changed.",
   "tickets.proposition.compte_supprime": "a deleted account",
   "tickets.proposition.indisponible": "The local AI did not answer for this e-mail. Qualify the ticket as usual.",
-  "tickets.proposition.refus": "{raison}. Nothing was done; the ticket shown is up to date.",
+  "tickets.proposition.refus": "{raison}. Check the ticket before trying again.",
   "tickets.detail.campagne_aide": "Grouping does not change the category, criticality or security level of this ticket.",
   "tickets.detail.description_titre": "Description",
   "tickets.detail.description_vide": "No description.",

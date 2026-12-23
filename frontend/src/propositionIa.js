@@ -36,6 +36,9 @@ export function champsProposes(ticket) {
     });
 }
 
+// Le message qui suit la raison ajoute son point : celui d'une raison venue du serveur serait double.
+export const raisonSansPoint = (raison) => raison.replace(/[.\s]+$/, "");
+
 export function securiteProposee(ticket) {
   const p = ticket.proposition_ia;
   return p.nature_securite_code && p.nature_securite_code !== ticket.nature_code ? p.nature_securite_libelle : null;
