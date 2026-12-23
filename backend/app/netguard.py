@@ -23,6 +23,7 @@ multicast, non specifiee, et quelques adresses de metadonnees connues hors link-
 Par defaut (KIKAN_CONNECTEURS_RESEAU_PRIVE=autoriser), les reseaux prives et le bouclage restent permis pour
 ne rien casser sur les installations internes (GLPI, relais SMTP local). Avec KIKAN_CONNECTEURS_RESEAU_PRIVE=refuser,
 les adresses de bouclage, privees (RFC 1918 / ULA), CGNAT (100.64.0.0/10) et reservees sont egalement rejetees.
+Une IPv4 contenue dans une IPv6 (NAT64, 6to4, Teredo...) suit les memes regles que l'IPv4 seule.
 
 Un NOM de serveur est resolu une seule fois et l'adresse validee est epinglee pour la connexion reelle
 (resoudre_cible + connecter_epingle), ce qui supprime le risque de DNS rebinding entre le controle et la connexion.
@@ -37,7 +38,11 @@ log = logging.getLogger("kikan.netguard")
 
 # Metadonnees hors link-local : Alibaba Cloud, Azure (service d'hote), AWS en IPv6.
 _EXPLICITES = {ipaddress.ip_address(a) for a in ("100.100.100.200", "168.63.129.16", "fd00:ec2::254")}
-_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+_COMPATIBLE, _TRADUITE, _NAT64, _NAT64_LOCAL, _TEREDO, _6TO4 = _FORMES = tuple(ipaddress.ip_network(n) for n in (
+    "::/96", "::ffff:0:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16"))
+# Refusees avec le reseau prive, en plus de is_private et is_reserved dont la liste change selon la version de Python : CGNAT,
+# protocoles IETF, ancien site-local, et toute IPv6 qui contient une IPv4 sauf la forme mappee et le NAT64 public (juges sur la seule IPv4).
+_PRIVEES = (*(ipaddress.ip_network(n) for n in ("100.64.0.0/10", "192.0.0.0/24", "fec0::/10")), *(f for f in _FORMES if f != _NAT64))
 
 
 class AdresseInterditeError(ValueError):
@@ -55,20 +60,46 @@ def reseau_prive_autorise() -> bool:
     return False
 
 
+def _ipv4_contenues(ip: ipaddress.IPv6Address) -> list[ipaddress.IPv4Address]:
+    """IPv4 que cette IPv6 peut designer : celle du tunnel, ou toutes les places possibles quand le prefixe reel est inconnu."""
+    n = int(ip)
+    if ip in _COMPATIBLE or ip in _TRADUITE:
+        valeurs = [n]
+    elif ip in _6TO4:
+        valeurs = [n >> 80]
+    elif ip in _TEREDO:
+        valeurs = [n >> 64, ~n]   # serveur, puis client (bits inverses)
+    elif ip in _NAT64_LOCAL:
+        # RFC 6052 : place de l'IPv4 pour un prefixe /96, /64, /56 ou /48. Une place vide (0) n'est pas la bonne, sauf si toutes le sont.
+        # Une seule place interdite suffit : quelques adresses internes sont donc refusees par prudence, jamais l'inverse.
+        places = [n, n >> 24, (n >> 64 & 0xFF) << 24 | n >> 32 & 0xFFFFFF, (n >> 64 & 0xFFFF) << 16 | n >> 40 & 0xFFFF]
+        valeurs = [v for v in places if v & 0xFFFFFFFF] or [0]
+    else:
+        valeurs = []
+    return [ipaddress.IPv4Address(v & 0xFFFFFFFF) for v in valeurs]
+
+
+def _toujours_interdite(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip in _EXPLICITES
+
+
 def adresse_interdite(
     ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
     *,
     reseau_prive: bool | None = None,
 ) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-    if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip in _EXPLICITES:
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        elif ip in _NAT64:
+            ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        elif any(_toujours_interdite(v4) for v4 in _ipv4_contenues(ip)):
+            return True
+    if _toujours_interdite(ip):
         return True
     autoriser = reseau_prive_autorise() if reseau_prive is None else reseau_prive
     if not autoriser:
-        if ip.is_loopback or ip.is_private or ip.is_reserved:
-            return True
-        if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT:
+        if ip.is_loopback or ip.is_private or ip.is_reserved or any(ip in reseau for reseau in _PRIVEES):
             return True
     return False
 

@@ -26,7 +26,7 @@ import socket
 import pytest
 
 from app import netguard
-from app.netguard import adresse_interdite, probleme_hote
+from app.netguard import AdresseInterditeError, adresse_interdite, probleme_hote, resoudre_cible
 
 
 @pytest.fixture(autouse=True)
@@ -82,6 +82,96 @@ def test_adresses_interdites(adresse):
 ])
 def test_adresses_permises(adresse):
     assert adresse_interdite(ipaddress.ip_address(adresse)) is False
+
+
+# --- IPv4 contenue dans une IPv6, dans les deux modes, par adresse_interdite et par resoudre_cible (adresse ecrite et nom resolu) ---
+
+def _bloc(prefixe, v4, decalage=0):
+    return str(ipaddress.IPv6Address(int(ipaddress.IPv6Address(prefixe)) | int(ipaddress.IPv4Address(v4)) << decalage))
+
+
+def _nat64_local(longueur, v4):
+    """RFC 6052 : place de l'IPv4 selon la longueur du prefixe choisi dans 64:ff9b:1::/48 (les bits 64 a 71 restent nuls)."""
+    n = int(ipaddress.IPv4Address(v4))
+    place = {96: n, 64: n << 24, 56: (n >> 24) << 64 | (n & 0xFFFFFF) << 32, 48: (n >> 16) << 64 | (n & 0xFFFF) << 40}[longueur]
+    return str(ipaddress.IPv6Address(int(ipaddress.IPv6Address("64:ff9b:1::")) | place))
+
+
+FORMES = {
+    "mappee": lambda v4: _bloc("::ffff:0:0", v4),
+    "nat64": lambda v4: _bloc("64:ff9b::", v4),
+    "compatible": lambda v4: _bloc("::", v4),
+    "traduite": lambda v4: _bloc("::ffff:0:0:0", v4),
+    "6to4": lambda v4: _bloc("2002::1", v4, 80),
+    "teredo_client": lambda v4: _bloc("2001:0:c000:20a::", str(ipaddress.IPv4Address(int(ipaddress.IPv4Address(v4)) ^ 0xFFFFFFFF))),
+    "teredo_serveur": lambda v4: _bloc("2001::3fff:fdf5", v4, 64),   # client : 192.0.2.10
+    "nat64_local_96": lambda v4: _nat64_local(96, v4),
+    "nat64_local_64": lambda v4: _nat64_local(64, v4),
+    "nat64_local_56": lambda v4: _nat64_local(56, v4),
+    "nat64_local_48": lambda v4: _nat64_local(48, v4),
+}
+JUGEES_SUR_L_IPV4 = ("mappee", "nat64")   # les autres formes sont des adresses reservees : jamais en reseau prive refuse
+
+
+def verifier(monkeypatch, adresse, reseau_prive, refusee):
+    assert adresse_interdite(ipaddress.ip_address(adresse), reseau_prive=reseau_prive) is refusee
+    faux_dns(monkeypatch, adresse)
+    for hote in (adresse, f"[{adresse}]", "serveur.exemple.test"):
+        if refusee:
+            with pytest.raises(AdresseInterditeError):
+                resoudre_cible(hote, 443, reseau_prive=reseau_prive)
+        else:
+            assert [c[3][:2] for c in resoudre_cible(hote, 443, reseau_prive=reseau_prive)] == [(adresse, 443)]
+
+
+@pytest.mark.parametrize("reseau_prive", [True, False])
+@pytest.mark.parametrize("v4", ["169.254.169.254", "100.100.100.200", "168.63.129.16", "224.0.0.1"])
+@pytest.mark.parametrize("forme", FORMES)
+def test_ipv4_contenue_toujours_interdite(monkeypatch, forme, v4, reseau_prive):
+    verifier(monkeypatch, FORMES[forme](v4), reseau_prive, True)
+
+
+@pytest.mark.parametrize("v4", ["127.0.0.1", "10.0.0.5", "192.168.1.10", "100.64.0.1", "192.0.0.8"])
+@pytest.mark.parametrize("forme", FORMES)
+def test_ipv4_contenue_interne_selon_le_mode(monkeypatch, forme, v4):
+    verifier(monkeypatch, FORMES[forme](v4), True, False)
+    verifier(monkeypatch, FORMES[forme](v4), False, True)
+
+
+@pytest.mark.parametrize("forme", FORMES)
+def test_ipv4_contenue_publique(monkeypatch, forme):
+    adresse = FORMES[forme]("93.184.216.34")
+    verifier(monkeypatch, adresse, True, False)
+    verifier(monkeypatch, adresse, False, forme not in JUGEES_SUR_L_IPV4)
+
+
+@pytest.mark.parametrize("adresse", ["64:ff9b::", "64:ff9b:1::", "2002::1", "2001::1"])
+def test_ipv4_contenue_nulle_refusee(monkeypatch, adresse):
+    verifier(monkeypatch, adresse, True, True)
+    verifier(monkeypatch, adresse, False, True)
+
+
+@pytest.mark.parametrize("adresse", ["fec0::1", "feff::1", "192.0.0.1", "192.0.0.8", "192.0.0.9", "192.0.0.171", "::1", "fd00::5", "10.0.0.5"])
+def test_adresses_privees_selon_le_mode(monkeypatch, adresse):
+    verifier(monkeypatch, adresse, True, False)
+    verifier(monkeypatch, adresse, False, True)
+
+
+@pytest.mark.parametrize("adresse", ["93.184.216.34", "192.0.1.1", "2606:4700::1111", "2003::1"])
+def test_adresses_publiques_dans_les_deux_modes(monkeypatch, adresse):
+    verifier(monkeypatch, adresse, True, False)
+    verifier(monkeypatch, adresse, False, False)
+
+
+def test_nat64_local_ambigu_refuse_par_prudence(monkeypatch):
+    """Prefixe /64 et 10.0.0.230 : la meme adresse se lit 230.0.0.0 (multicast) avec un prefixe /96. Avec /96, aucune ambiguite."""
+    verifier(monkeypatch, _nat64_local(64, "10.0.0.230"), True, True)
+    verifier(monkeypatch, _nat64_local(96, "10.0.0.230"), True, False)
+
+
+def test_adresse_nulle_refusee_dans_les_deux_modes(monkeypatch):
+    verifier(monkeypatch, "::", True, True)
+    verifier(monkeypatch, "::", False, True)
 
 
 # --- probleme_hote : adresses IP ecrites telles quelles (jamais de DNS) ---
