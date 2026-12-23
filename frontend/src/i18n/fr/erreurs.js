@@ -644,6 +644,7 @@ export default {
   "erreurs.code.glpi_synchro_en_cours": "Une synchronisation GLPI est déjà en cours : réessayez dans quelques instants",
   "erreurs.code.stockage_depot_en_cours": "Un dépôt vers le stockage est déjà en cours : réessayez dans quelques instants",
   "erreurs.code.serveur_adresse_non_autorisee": "Adresse de serveur non autorisée",
+  "erreurs.code.serveur_nom_ecriture_refusee": "Écriture du nom de serveur non autorisée",
   "erreurs.code.serveur_adresse_non_autorisee_dns": "Adresse de serveur non autorisée (le nom pointe vers une adresse réservée)",
   // L25a : messages LDAP/SSO dynamiques (administrateurs). Le texte fixe est le code ; la valeur (hote, erreur) suit via erreurs.detail.
   "erreurs.code.ldap_hote_refuse": "Hote LDAP refusé",
