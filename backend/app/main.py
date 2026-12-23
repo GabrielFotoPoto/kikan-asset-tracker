@@ -36,7 +36,7 @@ from .audit import audit
 from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
-from . import auth as auth_mod, horloge, journal_securise, nul_v1, proxies_confiance, reminders, siem, signing, webhooks
+from . import auth as auth_mod, echecs_connexion, horloge, journal_securise, nul_v1, proxies_confiance, reminders, siem, signing, webhooks
 from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .limite_corps import LimiteCorpsMiddleware
@@ -130,6 +130,7 @@ async def lifespan(app: FastAPI):
     ensure_bootstrap_account()
     signing.etat_chaine()  # une chaine de scellement invalide est signalee des le demarrage (jamais bloquant)
     proxies_confiance.signaler_au_demarrage(auth_mod._TRUSTED_PROXIES)  # confiance X-Real-IP trop large : avertie
+    echecs_connexion.plafond.demarrer()
     siem.demarrer()
     horloge.demarrer()
     webhooks.demarrer()
@@ -137,6 +138,7 @@ async def lifespan(app: FastAPI):
     if os.environ.get("KIKAN_SCHEDULER", "1") != "0":
         reminders.start_scheduler()
     yield
+    echecs_connexion.plafond.arreter()  # avant le SIEM : le dernier total est au journal quand il s'arrete
     siem.arreter()
     horloge.arreter()
     webhooks.arreter()

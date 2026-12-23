@@ -58,6 +58,7 @@ from ..auth import (
     verify_password,
 )
 from ..db import engine_annexe, get_session
+from ..echecs_connexion import plafond as plafond_echecs
 from ..models import Account, AccountScope, Entite, PasswordResetToken, RevokedToken, Role
 from ..scope import compute_scope
 from .. import jeton_session, ldap_auth, mailer, sso_policy
@@ -187,6 +188,12 @@ class ResetResult(BaseModel):
     mot_de_passe_provisoire: str
 
 
+def _tracer_echec(account: Account | None, acteur: str, action: str, *, ip: str, status: int, detail: str | None = None) -> None:
+    """Echec de connexion au journal, sous plafond : au-dela, il est compte dans le total (echecs_connexion.py)."""
+    if plafond_echecs.a_detailler(acteur, action, ip=ip, status=status, detail=detail, compte_id=account.id if account else None):
+        audit(acteur, action, ip=ip, status=status, detail=detail)
+
+
 @router.post("/login", response_model=TokenResponse)
 def login(data: LoginRequest, request: Request, response: Response, session: Session = Depends(get_session)):
     ip = client_ip(request)
@@ -197,7 +204,7 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
     ).first()
     wait = login_limiter.retry_after(ip, username)
     if wait:
-        audit(acteur_saisi(account, username), "login_bloque", ip=ip, status=429)
+        _tracer_echec(account, acteur_saisi(account, username), "login_bloque", ip=ip, status=429)
         raise HTTPException(429, "Trop de tentatives, réessayez plus tard",
                             headers={"Retry-After": str(wait)})
 
@@ -217,12 +224,12 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
         if not ldap_actif:
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            audit(acteur_saisi(account, username), "login_echec", ip=ip, status=401)
+            _tracer_echec(account, acteur_saisi(account, username), "login_echec", ip=ip, status=401)
             _uniform_401()
         if sso_policy.is_active(session) and sso_policy.read(session)["mode_local"] != "autorise" and not (account is not None and account.secours):
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            audit(acteur_saisi(account, username), "login_local_refuse", ip=ip, status=401, detail="reserve a Microsoft 365 ou aux comptes de secours")
+            _tracer_echec(account, acteur_saisi(account, username), "login_local_refuse", ip=ip, status=401, detail="reserve a Microsoft 365 ou aux comptes de secours")
             _uniform_401()
         cfg_ldap = ldap_auth.read_settings(session)
         ident = ldap_auth.authenticate(
@@ -232,13 +239,13 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
         if ident is None:
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            audit(acteur_saisi(account, username), "login_echec", ip=ip, status=401)
+            _tracer_echec(account, acteur_saisi(account, username), "login_echec", ip=ip, status=401)
             _uniform_401()
         resolved = ldap_auth.resolve_ldap_account(session, ident)
         if resolved is None:
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            audit("anonyme", "ldap_refuse", ip=ip, status=401, detail="demandeur non provisionne")
+            _tracer_echec(account, "anonyme", "ldap_refuse", ip=ip, status=401, detail="demandeur non provisionne")
             _uniform_401()
         if not sso_policy.local_login_allowed(session, resolved):
             login_limiter.success(ip, username)
@@ -260,7 +267,7 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
         demandeur_ok = bool(u and u.statut == EmployeeStatus.actif)
     if not account or not account.actif or not valid or not demandeur_ok:
         login_limiter.fail(ip, username)
-        audit(acteur_saisi(account, username), "login_echec", ip=ip, status=401)
+        _tracer_echec(account, acteur_saisi(account, username), "login_echec", ip=ip, status=401)
         _uniform_401()
 
     if not sso_policy.local_login_allowed(session, account):
