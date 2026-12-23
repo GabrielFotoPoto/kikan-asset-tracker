@@ -7426,7 +7426,7 @@
             "type": "array"
           },
           "fichier": {
-            "description": "Export VMware (.xlsx, onglet vInfo) en base64, 2 Mo au plus",
+            "description": "Export VMware (.xlsx, onglet vInfo) ou CSV au modele Kikan, en base64, 2 Mo au plus",
             "maxLength": 2900000,
             "minLength": 1,
             "title": "Fichier",
@@ -41619,7 +41619,7 @@
             }
           }
         },
-        "summary": "Importer un export VMware apres apercu",
+        "summary": "Importer un fichier de machines virtuelles apres apercu",
         "tags": [
           "api-v1"
         ],
@@ -41778,7 +41778,7 @@
             }
           }
         },
-        "summary": "Apercu de l'import d'un export VMware (rien n'est ecrit)",
+        "summary": "Apercu de l'import d'un fichier de machines virtuelles (rien n'est ecrit)",
         "tags": [
           "api-v1"
         ],

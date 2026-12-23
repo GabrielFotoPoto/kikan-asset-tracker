@@ -24,6 +24,7 @@ validation au fichier et a l'etat de la source : si l'un change, l'import est re
 Un import ne supprime jamais de VM : une absente d'un fichier complet est marquee disparue (la purge est a part).
 Aucun nom de machine ni de source ne va dans le journal ni dans l'historique : des nombres seulement.
 """
+import csv
 import hashlib
 import json
 import re
@@ -37,6 +38,7 @@ from sqlalchemy import func, text
 from sqlmodel import Session, select
 
 from . import vm_service, xlsx_io
+from .importer import read_csv, replier
 from .models import Asset, HorodatageUTC, IntegrationRun, MachineVirtuelle, VmSource, utcnow
 from .scope import Scope
 
@@ -49,7 +51,8 @@ MIN_DISPARUES = 5
 MAX_DETAILS = 1000  # lignes detaillees renvoyees (les compteurs restent exacts)
 MAX_OCTETS_API = 2 * 1024 * 1024
 
-FICHIER_NON_XLSX = "L'import de machines virtuelles attend un classeur Excel (.xlsx)."
+FICHIER_ILLISIBLE = "L'import de machines virtuelles attend un classeur Excel (.xlsx) ou un fichier CSV au modèle Kikan."
+SANS_COLONNE_CSV = "Colonne « nom » introuvable dans le fichier CSV : utilisez le modèle CSV de Kikan."
 SANS_COLONNE_NOM = "Colonne « VM » introuvable : déposez un export VMware (onglet vInfo)."
 SANS_ONGLET_VINFO = "Onglet « vInfo » introuvable, et pas de colonne « VM » dans le premier onglet : déposez un export VMware."
 AUCUNE_VM = "Aucune machine virtuelle dans le fichier."
@@ -77,6 +80,11 @@ COLONNES_ATTENDUES = ("Powerstate", "Template", "CPUs", "Memory", "Host", "Clust
 ETATS = {"poweredon": "marche", "poweredoff": "arret", "suspended": "suspendue"}
 _MILLIERS = re.compile(r"^\d{1,3}([ \u00a0\u202f,.]\d{3})+$")
 _ENTIER = re.compile(r"^\d+(\.0+)?$")
+_DECIMAL = re.compile(r"^\d{1,7}(\.\d+)?$")
+# Modele CSV de Kikan (frontend/public/modele-machines-virtuelles.csv, scripts/export_hyperv.ps1) : champ lu -> colonne.
+COLONNES_CSV = {"nom": "nom", "vm_uuid": "identifiant", "genre": "type", "etat": "etat", "systeme": "systeme",
+                "vcpu": "vcpu", "ram_mo": "ram_go", "hote": "hote", "grappe": "grappe", "modele": "gabarit"}
+ETATS_CSV = {"marche": "marche", "arret": "arret", "suspendue": "suspendue"}
 
 
 # --- Lecture ---
@@ -93,6 +101,7 @@ class VmLue:
     ram_mo: Optional[int]
     hote: Optional[str]
     grappe: Optional[str]
+    genre: str = "vm"
 
 
 @dataclass
@@ -134,45 +143,110 @@ def _cle(vm_uuid: Optional[str], smbios: Optional[str], nom: Optional[str]) -> O
 def _refus_classeur(motif: str) -> HTTPException:
     """Raison du refus, en message litteral : chacun a son code d'erreur."""
     if "macros" in motif:
-        return HTTPException(400, "Les classeurs avec macros sont refusés : enregistrez-les en .xlsx sans macro.")
+        return HTTPException(400, "Les classeurs avec macros sont refusés : enregistrez-les en .xlsx sans macro, ou en CSV.")
     if "liens vers" in motif:
         return HTTPException(
             400, "Le classeur contient des liens vers d'autres fichiers : collez les valeurs puis enregistrez-le.")
     if "mot de passe" in motif:
         return HTTPException(400, "Format Excel ancien (.xls) ou classeur protégé par mot de passe : "
-                                  "enregistrez-le en .xlsx sans mot de passe.")
+                                  "enregistrez-le en .xlsx sans mot de passe, ou en CSV.")
     if "volumineuse" in motif:
         return HTTPException(400, "Classeur refusé (archive anormalement volumineuse).")
     return HTTPException(400, "Classeur Excel illisible ou corrompu.")
 
 
 def _feuille_vinfo(raw: bytes) -> tuple[list[dict], list[str], dict]:
-    if not xlsx_io.is_xlsx(raw) and not xlsx_io.is_legacy_office(raw):
-        raise HTTPException(400, FICHIER_NON_XLSX)
     try:
         return xlsx_io.read_xlsx(raw, MAX_LIGNES, max_colonnes=MAX_COLONNES, feuille=FEUILLE)
     except xlsx_io.XlsxError as exc:
         raise _refus_classeur(str(exc)) from exc
 
 
-def lire(raw: bytes) -> Lecture:
+@dataclass
+class _Tableau:
+    """Lignes d'un fichier, ramenees aux memes champs quel que soit le format."""
+    lignes: list[dict]  # champ -> texte brut
+    numeros: list[int]
+    colonnes: set[str]
+    absentes: list[str]
+
+
+def _tableau(lignes: list[dict], numeros: list[int], entetes: list[str], attendues: dict[str, str],
+             signalees: tuple[str, ...]) -> _Tableau:
+    par_nom = {replier(entete): entete for entete in entetes}
+    colonnes = {champ: par_nom[replier(nom)] for champ, nom in attendues.items() if replier(nom) in par_nom}
+    return _Tableau(lignes=[{champ: ligne.get(entete) or "" for champ, entete in colonnes.items()} for ligne in lignes],
+                    numeros=numeros, colonnes=set(colonnes),
+                    absentes=[nom for nom in signalees if replier(nom) not in par_nom])
+
+
+def _export_vmware(raw: bytes) -> _Tableau:
     lignes, entetes, infos = _feuille_vinfo(raw)
+    tableau = _tableau(lignes, infos["numeros_lignes"], entetes, COLONNES, COLONNES_ATTENDUES)
+    if "nom" not in tableau.colonnes:
+        raise HTTPException(422, SANS_COLONNE_NOM if infos["feuille"] == FEUILLE else SANS_ONGLET_VINFO)
+    for ligne in tableau.lignes:
+        ligne["etat"] = ETATS.get(ligne.get("etat", "").strip().casefold(), "inconnu")
+        ligne["systeme"] = ligne.get("os_outils", "").strip() or ligne.get("os_config", "")
+        ligne["genre"] = "vm"
+    if tableau.colonnes & {"os_config", "os_outils"}:
+        tableau.colonnes.add("systeme")
+    tableau.colonnes -= {"os_config", "os_outils"}
+    return tableau
+
+
+def _memoire_mo(gigaoctets: str) -> str:
+    """Go du modele CSV vers les Mo gardes en base ; vide si la valeur n'est pas un nombre positif."""
+    valeur = gigaoctets.strip().replace(",", ".")
+    return str(round(float(valeur) * 1024)) if _DECIMAL.match(valeur) else ""
+
+
+# Meme regle que ConvertTo-TexteSur (scripts/export_hyperv.ps1).
+_PROTEGE = re.compile(r"'(?='*(\s*[=+\-@]|[\t\r\n]))")
+
+
+def _sans_protection(valeur: str) -> str:
+    """Retire l'apostrophe que le script d'export ajoute devant un texte qu'un tableur prendrait pour une formule."""
+    return valeur[1:] if _PROTEGE.match(valeur) else valeur
+
+
+def _modele_csv(raw: bytes) -> _Tableau:
+    try:
+        lignes, entetes, _ = read_csv(raw)
+    except (ValueError, csv.Error) as exc:
+        raise HTTPException(400, FICHIER_ILLISIBLE) from exc
     if len(lignes) > MAX_LIGNES:
         raise HTTPException(413, TROP_DE_LIGNES)
-    par_nom = {entete.strip().casefold(): entete for entete in entetes}
-    colonnes = {champ: par_nom[nom] for champ, nom in COLONNES.items() if nom in par_nom}
-    if "nom" not in colonnes:
-        raise HTTPException(422, SANS_COLONNE_NOM if infos["feuille"] == FEUILLE else SANS_ONGLET_VINFO)
+    remplies = [(numero, ligne) for numero, ligne in enumerate(lignes, start=2) if any(ligne.values())]
+    tableau = _tableau([ligne for _, ligne in remplies], [numero for numero, _ in remplies], entetes[:MAX_COLONNES],
+                       COLONNES_CSV, tuple(COLONNES_CSV.values())[1:])
+    if "nom" not in tableau.colonnes:
+        raise HTTPException(422, SANS_COLONNE_CSV)
+    for ligne in tableau.lignes:
+        ligne.update({champ: _sans_protection(valeur) for champ, valeur in ligne.items()})
+        ligne["etat"] = ETATS_CSV.get(replier(ligne.get("etat", "")), "inconnu")
+        ligne["genre"] = "conteneur" if replier(ligne.get("genre", "")) == "conteneur" else "vm"
+        ligne["ram_mo"] = _memoire_mo(ligne.get("ram_mo", ""))
+    return tableau
+
+
+def lire(raw: bytes) -> Lecture:
+    """Export VMware (.xlsx) ou fichier CSV au modele Kikan."""
+    classeur = xlsx_io.is_xlsx(raw) or xlsx_io.is_legacy_office(raw)
+    tableau = _export_vmware(raw) if classeur else _modele_csv(raw)
+    lignes = tableau.lignes
+    if len(lignes) > MAX_LIGNES:
+        raise HTTPException(413, TROP_DE_LIGNES)
 
     def cellule(ligne: dict, champ: str, maximum: int = 200) -> Optional[str]:
-        return _borne(ligne.get(colonnes.get(champ), ""), maximum)
+        return _borne(ligne.get(champ, ""), maximum)
 
     for champ in ("vi_uuid", "vi_serveur"):
         if len({cellule(ligne, champ) for ligne in lignes} - {None}) > 1:
             raise HTTPException(400, PLUSIEURS_VCENTER)
 
     vms, sans_nom, cles_refusees, modeles = [], [], set(), 0
-    for numero, ligne in zip(infos["numeros_lignes"], lignes):
+    for numero, ligne in zip(tableau.numeros, lignes):
         if (cellule(ligne, "modele") or "").casefold() in ("oui", "true", "1"):
             modeles += 1
             continue
@@ -185,8 +259,7 @@ def lire(raw: bytes) -> Lecture:
             continue
         vms.append(VmLue(
             ligne=numero, cle=cle, uuid_materiel=uuid_materiel, nom=nom,
-            etat=ETATS.get((cellule(ligne, "etat") or "").casefold(), "inconnu"),
-            systeme=cellule(ligne, "os_outils") or cellule(ligne, "os_config"),
+            etat=ligne["etat"], genre=ligne["genre"], systeme=cellule(ligne, "systeme"),
             vcpu=_entier(cellule(ligne, "vcpu") or "", 100_000),
             ram_mo=_entier(cellule(ligne, "ram_mo") or "", 2_147_483_647),
             hote=cellule(ligne, "hote"), grappe=cellule(ligne, "grappe")))
@@ -200,15 +273,12 @@ def lire(raw: bytes) -> Lecture:
     if not vms and not doubles and not sans_nom:
         raise HTTPException(400, AUCUNE_VM)
 
-    champs = set(colonnes) - {"os_config", "os_outils"}
-    if colonnes.keys() & {"os_config", "os_outils"}:
-        champs.add("systeme")
     premiere = lignes[0] if lignes else {}
-    return Lecture(vms=vms, champs=champs, refusees=sorted(doubles + sans_nom, key=lambda r: r["ligne"]),
+    return Lecture(vms=vms, champs=tableau.colonnes, refusees=sorted(doubles + sans_nom, key=lambda r: r["ligne"]),
                    cles_refusees=cles_refusees, modeles=modeles,
                    vi_uuid=next((v for v in (cellule(x, "vi_uuid", 100) for x in lignes) if v), None),
                    vi_serveur=cellule(premiere, "vi_serveur", 120),
-                   absentes=[nom for nom in COLONNES_ATTENDUES if nom.casefold() not in par_nom])
+                   absentes=tableau.absentes)
 
 
 # --- Tri ---
@@ -525,7 +595,7 @@ def apercu(session: Session, raw: bytes, demande: Demande, scope: Scope) -> dict
 
 def _ecrire(session: Session, source: VmSource, lecture: Lecture, plan: Plan, maintenant: datetime) -> None:
     for vm, lue in [(vm, lue) for vm, lue, _ in plan.modifiees] + plan.inchangees:
-        for champ in ("nom", "etat", "systeme", "vcpu", "ram_mo", "hote", "grappe"):
+        for champ in ("nom", "genre", "etat", "systeme", "vcpu", "ram_mo", "hote", "grappe"):
             if champ in lecture.champs:
                 setattr(vm, champ, getattr(lue, champ))
         vm.id_externe = lue.cle
@@ -534,7 +604,7 @@ def _ecrire(session: Session, source: VmSource, lecture: Lecture, plan: Plan, ma
         session.add(vm)
     for lue in plan.nouvelles:
         session.add(MachineVirtuelle(
-            source_id=source.id, id_externe=lue.cle, uuid_materiel=lue.uuid_materiel, nom=lue.nom, genre="vm",
+            source_id=source.id, id_externe=lue.cle, uuid_materiel=lue.uuid_materiel, nom=lue.nom, genre=lue.genre,
             etat=lue.etat, systeme=lue.systeme, vcpu=lue.vcpu, ram_mo=lue.ram_mo, hote=lue.hote, grappe=lue.grappe,
             cree_le=maintenant, vue_le=maintenant))
     for vm in plan.disparues:

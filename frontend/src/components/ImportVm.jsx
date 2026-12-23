@@ -32,7 +32,7 @@ import {
 
 const DEPART = { source: "", nom: "", complet: true, confirmer: false, choix: {} };
 
-// Import d'un export VMware : déposer, relire l'aperçu, valider. Rien n'est écrit avant la validation, et chaque changement
+// Import d'un export VMware ou d'un CSV au modèle Kikan : déposer, relire l'aperçu, valider. Rien n'est écrit avant la validation, et chaque changement
 // de réglage redemande l'aperçu (la validation porte sur ce qui est affiché).
 export default function ImportVm({ onImporte }) {
   const [fichier, setFichier] = useState(null);
@@ -96,11 +96,12 @@ export default function ImportVm({ onImporte }) {
         <div className="k-rangee">
           <label className={`k-btn k-btn-principal k-depot${occupe ? " k-depot-occupe" : ""}`}>
             <input type="file" className="visually-hidden" disabled={occupe}
-                   accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                   accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
                    aria-label={t("materiel.vm.import.fichier_aria")}
                    onChange={(e) => { choisirFichier(e.target.files[0] || null); e.target.value = ""; }} />
             {t("materiel.vm.import.choisir")}
           </label>
+          <a href="/modele-machines-virtuelles.csv" download>{t("materiel.vm.import.modele_csv")}</a>
           {fichier && <span className="k-coupe">{fichier.name}</span>}
         </div>
         {occupe && <p className="muted" role="status">{t("materiel.vm.import.en_cours")}</p>}

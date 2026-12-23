@@ -307,7 +307,8 @@ export default {
   "erreurs.code.vm_introuvable": "Virtual machine not found",
   "erreurs.code.vm_source_introuvable": "Virtual machine source not found",
   "erreurs.code.vm_presente_non_supprimable": "Only a missing virtual machine can be deleted",
-  "erreurs.code.vm_import_xlsx_attendu": "The virtual machine import expects an Excel workbook (.xlsx).",
+  "erreurs.code.vm_import_xlsx_attendu": "The virtual machine import expects an Excel workbook (.xlsx) or a CSV file using the Kikan template.",
+  "erreurs.code.vm_import_colonne_nom_csv": "Column \"nom\" not found in the CSV file: use the Kikan CSV template.",
   "erreurs.code.vm_import_colonne_nom": "Column \"VM\" not found: upload a VMware export (vInfo sheet).",
   "erreurs.code.vm_import_onglet_vinfo": "Sheet \"vInfo\" not found, and no \"VM\" column in the first sheet: upload a VMware export.",
   "erreurs.code.vm_import_aucune_machine": "No virtual machine in the file.",
@@ -321,8 +322,6 @@ export default {
   "erreurs.code.vm_import_nom_pris": "This source name is already taken.",
   "erreurs.code.vm_import_decision_invalide": "Invalid duplicate decision.",
   "erreurs.code.vm_import_base64": "File: invalid base64 encoding.",
-  "erreurs.code.vm_import_macros": "Workbooks with macros are refused: save them as .xlsx without macros.",
-  "erreurs.code.vm_import_mot_de_passe": "Old Excel format (.xls) or password-protected workbook: save it as .xlsx without a password.",
   "erreurs.code.vm_import_fichier_trop_volumineux": "Virtual machine file is too large (5 MB maximum)",
 
   // Entities (entites.py)
