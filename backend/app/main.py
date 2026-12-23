@@ -303,18 +303,19 @@ def chemin_journalise(request: Request) -> str:
     return getattr(request.scope.get("route"), "path", None) or gabarit_v1(path, request.method)
 
 
-class _JournalAccesSansIdentifiantV1(logging.Filter):
-    """Meme regle pour le journal d'acces d'uvicorn (sortie du conteneur) : chemin /v1 remplace par son gabarit, sans la
-    chaine de requete. Arguments d'uvicorn : (client, methode, chemin, version HTTP, statut)."""
+class _JournalAccesSansRequete(logging.Filter):
+    """Journal d'acces d'uvicorn (sortie du conteneur) : jamais la chaine de requete (retour SSO, recherche), et chemin /v1
+    remplace par son gabarit. Arguments d'uvicorn : (client, methode, chemin, version HTTP, statut)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
-        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str) and _est_v1(args[2].split("?", 1)[0]):
-            record.args = (args[0], args[1], gabarit_v1(args[2].split("?", 1)[0], args[1]), args[3], args[4])
+        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+            chemin = args[2].split("?", 1)[0]
+            record.args = (*args[:2], gabarit_v1(chemin, args[1]) if _est_v1(chemin) else chemin, *args[3:])
         return True
 
 
-logging.getLogger("uvicorn.access").addFilter(_JournalAccesSansIdentifiantV1())
+logging.getLogger("uvicorn.access").addFilter(_JournalAccesSansRequete())
 
 
 @app.middleware("http")
