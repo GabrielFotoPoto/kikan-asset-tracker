@@ -237,5 +237,5 @@ def provision_batch_demandeurs(
             if not conflit_concurrence.est_conflit(exc):
                 raise
             session.rollback()
-            ignores.append({"user_id": uid, "raison": conflit_concurrence.MESSAGE})
+            ignores.append({"user_id": uid, "raison": conflit_concurrence.MESSAGE, "code": conflit_concurrence.CODE})
     return {"crees": crees, "ignores": ignores}

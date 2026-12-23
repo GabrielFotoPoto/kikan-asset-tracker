@@ -223,7 +223,7 @@ try:
          sorted(c["user_id"] for c in crees) == sorted(i for i in ids if i != pris)
          and all(c.get("mot_de_passe_provisoire") for c in crees), (s, "%d crees" % len(crees)))
     show("comptes : le touche est ignore avec le motif a reessayer",
-         s == 201 and r["ignores"] == [{"user_id": pris, "raison": ATTENDU["detail"]}], (s, s == 201 and r["ignores"]))
+         s == 201 and r["ignores"] == [{"user_id": pris, **{"raison": ATTENDU["detail"], "code": ATTENDU["code"]}}], (s, s == 201 and r["ignores"]))
     show("comptes : aucun compte pour le touche", comptes() == sorted(i for i in ids if i != pris), comptes())
     s, r = envoyer_lot()
     show("comptes : le second envoi cree le seul manquant", s == 201 and [c["user_id"] for c in r["crees"]] == [pris],

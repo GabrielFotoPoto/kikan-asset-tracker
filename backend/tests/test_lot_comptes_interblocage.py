@@ -29,7 +29,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, select
 
 from app.auth import get_current_account
-from app.conflit_concurrence import MESSAGE
+from app.conflit_concurrence import CODE, MESSAGE
 from app.db import get_session
 from app.models import Account, PasswordResetToken, Role, User
 from app.routers import portail
@@ -102,7 +102,7 @@ def test_un_conflit_ne_fait_perdre_aucun_mot_de_passe_et_le_second_envoi_complet
     cible = lot.ids[TOUCHE - 1]
     assert [c["user_id"] for c in reponse["crees"]] == [i for i in lot.ids if i != cible]
     assert all(c["mot_de_passe_provisoire"] for c in reponse["crees"])
-    assert reponse["ignores"] == [{"user_id": cible, "raison": MESSAGE}]
+    assert reponse["ignores"] == [{"user_id": cible, "raison": MESSAGE, "code": CODE}]
     assert cible not in _comptes(lot)
 
     second, _ = _envoyer(lot)
