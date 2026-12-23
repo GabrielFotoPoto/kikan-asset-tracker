@@ -18,6 +18,7 @@
 import logging
 import os
 import threading
+import time
 from contextlib import asynccontextmanager
 
 import anyio.to_thread
@@ -36,7 +37,7 @@ from .audit import audit
 from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
-from . import auth as auth_mod, conflit_concurrence, horloge, journal_securise, nul_v1, proxies_confiance, reminders, siem, signing, webhooks
+from . import auth as auth_mod, conflit_concurrence, horloge, journal_securise, nul_v1, proxies_confiance, reminders, siem, signing, trace_export, webhooks
 from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .limite_corps import LimiteCorpsMiddleware
@@ -332,6 +333,7 @@ logging.getLogger("uvicorn.access").addFilter(_JournalAccesSansRequete())
 
 @app.middleware("http")
 async def audit_and_headers(request: Request, call_next):
+    trace_export.debut_requete.set(time.monotonic())
     response = await call_next(request)
     path = chemin_journalise(request)
     # Journal : toute ecriture, et tout refus d'acces (401/403, et le 404 du portail salarie : SCOPE_REFUS_PORTAIL). Jamais de
