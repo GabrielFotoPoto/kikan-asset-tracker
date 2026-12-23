@@ -1269,15 +1269,15 @@ def _salaries_vises(session: Session, genre: str, conf: Confirmation) -> list[in
 def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirmation, account: Account) -> None:
     """Pour les operations qui touchent aux comptes ou aux jetons, prend les verrous du domaine, du salarie et des comptes (par
     identifiant croissant) AVANT la ligne Confirmation, dans l'ordre unique de app/ordre_verrous.py : l'ecran et le crochet
-    _fin_automatique_des_delegations prennent le compte, puis les confirmations. La fiche correctif et le niveau de securite d'un
-    ticket prennent le compte de la personne (FOR KEY SHARE) ; les autres genres ne le prennent pas avant (ce qui reste a aligner :
-    app/ordre_verrous.py)."""
+    _fin_automatique_des_delegations prennent le compte, puis les confirmations. La fiche correctif, le niveau de securite d'un
+    ticket et la decision sur une demande de poste prennent le compte de la personne (FOR KEY SHARE) ; les autres genres ne le
+    prennent pas avant (ce qui reste a aligner : app/ordre_verrous.py)."""
     if genre in regles.GENRES_COMPTES_ENTITES:
         from . import comptes_entites_actions
         comptes_entites_actions.verrouiller_avant_clic(session, genre, conf.contenu, account)
         return
-    # Commentaire d'importance ou qualification signes : le compte se prend avant la confirmation et le ticket.
-    if genre in ("ticket_correctif", "ticket_securite_niveau"):
+    # Commentaire, qualification ou decision signes : le compte se prend avant la confirmation et la ligne ecrite.
+    if genre in ("ticket_correctif", "ticket_securite_niveau", "poste_demande_acceptation", "poste_demande_refus"):
         tickets_svc.retenir_comptes(session, account.id)
         return
     salaries = _salaries_vises(session, genre, conf)

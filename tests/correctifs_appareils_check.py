@@ -40,7 +40,7 @@ from app.docname import jour_local  # noqa: E402
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, Assignment, AssignmentAsset, Attachment,  # noqa: E402
                         AuditLog,
                         Confirmation, Entite, ExternalLink, ImportLot, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketNature,  # noqa: E402
-                        TicketPropositionIA, TicketSecurityDetail, User)
+                        TicketPropositionIA, TicketSecurityDetail, User, Poste, PosteDemande)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -158,6 +158,10 @@ def cleanup():
             t = s.get(Ticket, tid)
             if t:
                 s.delete(t)
+        for modele, colonne in ((PosteDemande, PosteDemande.libelle_propose), (Poste, Poste.libelle)):
+            for x in s.exec(select(modele).where(colonne.like("ZZCA%"))).all():
+                s.delete(x)
+            s.flush()
         for x in s.exec(select(ImportLot).where(ImportLot.cree_par == "zzca")).all():
             s.delete(x)
         s.flush()
@@ -827,6 +831,134 @@ def ticket_face_aux_clics(adm, entite_id):
             compte_id = session.exec(select(Account.id).where(Account.user_id == uid)).one()
         refus_apres_attente(f"piece jointe du portail, {qui}", compte_id, changement, tid,
                             (lambda t, c: lambda: joindre(t, c))(tid, cookie), attendu)
+
+    def compte_informatique(nom):
+        with Session(engine) as session:
+            compte = Account(username=nom, hashed_password=hash_password(PW), role="informatique", actif=True, portee_globale=True)
+            session.add(compte)
+            session.commit()
+            return compte.id, login(nom, PW)
+
+    # Statut et commentaire : droits relus apres l'attente du compte, rien d'ecrit et aucune trace (donc aucun e-mail).
+    def commenter(tid, cookie):
+        return call("POST", f"/tickets/{tid}/commentaires", {"contenu": "ZZCA"}, cookie=cookie)[0]
+
+    def resoudre(tid, cookie):
+        return call("POST", f"/tickets/{tid}/statut", {"statut": "resolu"}, cookie=cookie)[0]
+
+    def reouvrir(tid, cookie):
+        return call("POST", f"/tickets/{tid}/statut", {"statut": "en_cours"}, cookie=cookie)[0]
+
+    def preparer_statut(tid, *statuts):
+        for statut in statuts:
+            assert call("POST", f"/tickets/{tid}/statut", {"statut": statut}, cookie=adm)[0] == 200
+
+    def rien_apres_attente(libelle, compte_id, changement, tid, appel, attendu):
+        def etat_ticket():
+            with Session(engine) as session:
+                t = session.get(Ticket, tid)
+                commentaires = session.exec(select(func.count()).select_from(TicketComment).where(
+                    TicketComment.ticket_id == tid)).one()
+                traces = session.exec(select(func.count()).select_from(AuditLog).where(
+                    AuditLog.target == t.reference, AuditLog.action.like("ticket_%"))).one()
+                return t.statut, commentaires, traces
+        avant = etat_ticket()
+        bloques, sorties = lancer_en_retenant(changement, {"i": compte_id}, appel)
+        obtenu = (bloques, sorties, etat_ticket() == avant)
+        show(f"{libelle} pendant l'attente : refus, rien d'ecrit", obtenu == ([True], [attendu], True), obtenu)
+
+    n = 70
+    for qui, changement, attendu in (("desactive", desactiver, 401), ("retrograde", retrograder, 403)):
+        for libelle, ecrire, statuts in (("changement de statut", resoudre, ("en_cours",)), ("commentaire", commenter, ())):
+            n += 1
+            compte_id, cookie = compte_informatique(f"zzca_sc{n}")
+            tid = ticket(f"droits {n}")
+            preparer_statut(tid, *statuts)
+            rien_apres_attente(f"{libelle}, compte {qui}", compte_id, changement, tid,
+                               (lambda t, c, f: lambda: f(t, c))(tid, cookie, ecrire), attendu)
+    for libelle, ecrire, statuts in (("changement de statut", reouvrir, ("en_cours", "resolu")), ("commentaire", commenter, ())):
+        for qui, changement, attendu in (("compte desactive", desactiver, 401), ("salarie en depart", partir, 403)):
+            n += 1
+            uid = salarie(n)
+            tid = ticket(f"droits {n}", user_id=uid)
+            preparer_statut(tid, *statuts)
+            cookie = portail(n, uid)
+            with Session(engine) as session:
+                compte_id = session.exec(select(Account.id).where(Account.user_id == uid)).one()
+            rien_apres_attente(f"{libelle} du portail, {qui}", compte_id, changement, tid,
+                               (lambda t, c, f: lambda: f(t, c))(tid, cookie, ecrire), attendu)
+
+    # Resultat d'un appareil et deploiement : le compte signe la ligne.
+    def ligne_de(tid):
+        s, r = call("POST", f"/tickets/{tid}/correctif/appareils", {"libelle": "ZZCA appareil"}, cookie=adm)
+        assert s == 200, (s, r)
+        return r["lignes"][0]
+
+    n = 80
+    for libelle, ecriture in (
+            ("resultat d'appareil", lambda tid, ligne, cookie: call(
+                "PUT", f"/tickets/{tid}/correctif/appareils/{ligne}", {"etat": "corrige"}, cookie=cookie)[0]),
+            ("deploiement", lambda tid, ligne, cookie: call(
+                "POST", f"/tickets/{tid}/correctif/deploiement",
+                {"date_deploiement": jour_local().isoformat(), "outil": "ZZCA", "corriges_attendus": 1}, cookie=cookie)[0])):
+        for contre in ("clic de suppression du salarie", "desactivation du compte"):
+            n += 1
+            compte_id, cookie = compte_informatique(f"zzca_ap{n}")
+            uid = salarie(n)
+            tid = ticket(f"appareil {n}", user_id=uid)
+            ligne = ligne_de(tid)
+            autre = (clic("DELETE", f"/v1/salaries/{uid}") if contre.startswith("clic")
+                     else (lambda c: lambda: call("PUT", f"/auth/accounts/{c}", {"actif": False}, cookie=adm)[0])(compte_id))
+            croiser_ticket(f"{libelle} puis {contre}", tid,
+                           (lambda t, x, c, f: lambda: f(t, x, c))(tid, ligne, cookie, ecriture), autre, [200, 200])
+
+    # Demande de poste decidee au clic : la decision cite le compte qui valide, qu'une desactivation tient.
+    n = 90
+    for verbe in ("accepter", "refuser"):
+        n += 1
+        compte_id, cookie = compte_informatique(f"zzca_po{n}")
+        jeton_po, bearer_po = jeton(adm, f"ZZCA_TKO{n}", ["postes_validation"], assistant=True)
+        s, d = call("POST", "/delegations", {"token_id": jeton_po}, cookie=cookie)
+        assert s == 201, (s, d)
+        s, demande = call("POST", "/postes/demandes", {"libelle": f"ZZCA poste {verbe}", "motif": "ZZCA"}, cookie=adm)
+        assert s == 202, (s, demande)
+        corps = {"libelle": f"ZZCA poste {verbe}"} if verbe == "accepter" else {}
+        valider = clic("POST", f"/v1/parametres/postes/demandes/{demande['id']}/{verbe}", corps,
+                       cookie=cookie, jeton_de={"bearer": bearer_po, "delegation": d["delegation"]})
+        bloques, sorties = lancer_en_retenant(
+            "SELECT id FROM poste_demandes WHERE id = :i FOR UPDATE", {"i": demande["id"]}, valider,
+            (lambda c: lambda: call("PUT", f"/auth/accounts/{c}", {"actif": False}, cookie=adm)[0])(compte_id))
+        show(f"clic pour {verbe} une demande de poste puis desactivation du compte qui clique : les deux aboutissent",
+             bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
+
+    # Jeton limite a une entite : sur un ticket hors portee tenu par une autre ecriture, ni attente ni reponse differente.
+    with Session(engine) as session:
+        dans = session.exec(select(Entite.id).order_by(Entite.id)).first()
+    jeton_lim, bearer_lim = jeton(adm, "ZZCA_TKL", ["tickets_securite_ecriture", "correctifs_ecriture"], assistant=True,
+                                  entites=[dans])
+    s, d = call("POST", "/delegations", {"token_id": jeton_lim}, cookie=adm)
+    assert s == 201, (s, d)
+    limite = {"bearer": bearer_lim, "delegation": d["delegation"]}
+    hors = ticket("hors portee", signaler_securite=True)
+    routes = (("POST", "/securite/niveau", {"niveau_securite": "incident"}),
+              ("PUT", "/securite", {"cause_racine": "ZZCA"}),
+              ("PUT", "/correctif", {"analyse": "ZZCA"}))
+    for methode, suite, corps in routes:
+        appel = lambda ref: call(methode, f"/v1/tickets/{ref}{suite}?dry_run=true", corps, **limite)
+        inconnu, ref_hors, obtenu = appel("ZZCA-INCONNU"), reference(hors), []
+        bloques, _ = lancer_en_retenant("SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": hors},
+                                        lambda: obtenu.append(appel(ref_hors)))
+        show(f"simulation {methode} {suite} hors portee, ticket tenu : ni attente ni difference avec un ticket inconnu",
+             bloques == [False] and obtenu == [inconnu] and inconnu[0] == 404, (bloques, obtenu, inconnu))
+    # La portee reste relue sous verrou : un ticket sorti du perimetre pendant l'attente est refuse.
+    with engine.begin() as c:
+        c.execute(text("UPDATE tickets SET entite_id = :e WHERE id = :i"), {"e": dans, "i": hors})
+    obtenu, ref_hors = [], reference(hors)
+    bloques, _ = lancer_en_retenant(
+        "UPDATE tickets SET entite_id = NULL WHERE id = :i", {"i": hors},
+        lambda: obtenu.append(call("POST", f"/v1/tickets/{ref_hors}/securite/niveau?dry_run=true",
+                                   {"niveau_securite": "incident"}, **limite)[0]))
+    show("ticket sorti de la portee pendant l'attente : 404", bloques == [True] and obtenu == [404], (bloques, obtenu))
 
     # Decision sur une proposition de l'IA locale : elle signe la proposition du compte qui decide.
     jeton_ia = jeton(adm, "ZZCA_TKP", ["tickets_creation", "tickets_proposition"])[1]

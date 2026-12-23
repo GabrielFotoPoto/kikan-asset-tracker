@@ -66,11 +66,13 @@ def _iso(dt: datetime | None) -> str | None:
 def _trouver_ticket(session: Session, scope: Scope, reference: str, *, verrou: bool = False) -> Ticket:
     ref = (reference or "").strip().upper()
     stmt = select(Ticket).where(func.upper(Ticket.reference) == ref, Ticket.anonymise_le.is_(None))
-    if verrou:
-        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     ticket = session.exec(stmt).first()
-    if ticket is None or not scope.allows(ticket.entite_id):
+    if ticket is None or not scope.allows(ticket.entite_id):   # avant tout verrou : hors portee, ni attente ni indice
         raise arrivees.Refus(404, TICKET_INTROUVABLE)
+    if verrou:   # puis relu sous verrou : il a pu sortir de la portee pendant l'attente
+        ticket = session.exec(stmt.with_for_update().execution_options(populate_existing=True)).first()
+        if ticket is None or not scope.allows(ticket.entite_id):
+            raise arrivees.Refus(404, TICKET_INTROUVABLE)
     return ticket
 
 

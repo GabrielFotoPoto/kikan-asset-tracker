@@ -53,13 +53,13 @@ departs, clotures, remises, constats de non-restitution, suppressions de salarie
 compte mais verrouille de la meme maniere les lignes User des acces vises (rang 3), car son ecriture (revue_acces.retirer_anomalies)
 relit ces memes lignes sous verrou : les prendre apres la ligne Confirmation inverserait l'ordre pour une transaction concurrente
 qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ecran suit la meme sequence
-(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). La fiche correctif (ticket_correctif)
-et le niveau de securite d'un ticket (ticket_securite_niveau) prennent le compte de la personne en FOR KEY SHARE avant la
-confirmation et le ticket : elle en signe le commentaire ou la qualification. A l'ecran, le niveau de securite et la piece jointe
-d'un ticket le prennent de meme avant le ticket, puis rejouent authentification et droits. Les autres genres ne prennent pas le
-compte avant la confirmation. Reste a aligner, car le compte y est cite apres une autre ligne : la decision sur une demande de
-poste au clic (contre la desactivation du compte), le resultat et le deploiement d'appareils d'un correctif (apres le ticket) ;
-l'attribution et le retrait d'un acces par /v1 prennent le salarie (rang 3) apres la confirmation.
+(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). La fiche correctif (ticket_correctif),
+le niveau de securite d'un ticket (ticket_securite_niveau) et la decision sur une demande de poste (poste_demande_acceptation,
+poste_demande_refus) prennent le compte de la personne en FOR KEY SHARE avant la confirmation et la ligne ecrite : elle la signe.
+A l'ecran, le niveau de securite, la piece jointe, le changement de statut et le commentaire d'un ticket prennent le compte avant
+le ticket, puis rejouent authentification et droits ; le resultat et le deploiement d'appareils d'un correctif le prennent de meme
+avant le ticket. Les autres genres ne prennent pas le compte avant la confirmation. Reste a aligner, car le compte y est cite apres
+une autre ligne : l'attribution et le retrait d'un acces par /v1 prennent le salarie (rang 3) apres la confirmation.
 
 L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les actifs en FOR KEY SHARE, par identifiant, avant la
 ligne du ticket. La creation d'un ticket avec un materiel et le choix d'un materiel sur un ticket (tickets.retenir_materiel,
