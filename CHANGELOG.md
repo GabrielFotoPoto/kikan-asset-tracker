@@ -5,7 +5,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
-## [0.21.0] - 2026-12-23
+## [0.21.0] - 2026-12-24
 
 Grosse version mineure : inventaire des machines virtuelles, suivi des correctifs de sécurité avec la veille CERT-FR, nouvelles règles de connexion par l'annuaire et de « Mot de passe oublié », journal d'audit et export SIEM renforcés. **La mise à jour demande des actions avant et après.** Contrat OpenAPI `/v1` : de 1.46.1 à 1.63.0. Migrations de la base : `0047` à `0055`.
 
