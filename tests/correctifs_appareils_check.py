@@ -795,8 +795,23 @@ def cas_par_cas(adm, ouvrir):
     m = lignes(tid2)[0]["id"]
     call("PUT", f"{url2}/{m}", {"etat": "en_echec"}, cookie=adm)
     call("PUT", f"{url2}/{m}", {"etat": "a_faire"}, cookie=adm)
+    call("PUT", f"{url2}/{m}", {"etat": "en_echec"}, cookie=adm)
+    call("PUT", f"{url2}/{m}", {"etat": "a_la_main"}, cookie=adm)
+    with Session(engine) as se:
+        technicien = se.get(TicketCorrectifAppareil, m).technicien_account_id
+        depuis2 = se.exec(select(func.max(AuditLog.id))).one()
+    ref2 = call("GET", f"/tickets/{tid2}", cookie=adm)[1]["reference"]
+    s, r = call("PUT", f"/v1/tickets/{ref2}/correctif/appareils/{m}",
+                {"etat": "en_echec", "cause": "autre", "action": "ZZCA", "technicien_id": technicien}, bearer=les2)
+    with Session(engine) as se:
+        auteurs = set(se.exec(select(AuditLog.actor).where(AuditLog.target == ref2, AuditLog.id > depuis2)).all())
+    show("technicien declare par un jeton : accepte, le journal nomme le jeton", s == 200 and auteurs == {"api:ZZCA_CAS"},
+         (s, r, auteurs))
+    call("PUT", f"{url2}/{m}", {"etat": "a_faire"}, cookie=adm)
     s, r = call("PUT", f"{url2}/{m}", {"etat": "corrige"}, cookie=adm)
     show("echec remis a faire : corrige sans cause -> 422", s == 422, (s, r))
+    s, r = call("DELETE", f"/v1/tickets/{ref}/correctif/appareils/{a}", bearer=les2)
+    show("appareil deja en echec : pas de retrait", s == 409 and "terminez-le" in r["detail"], (s, r))
     s, r = changer_statut(tid, "resolu", adm)
     show("tout solde : ticket resolu", s == 200 and r["statut"] == "resolu", (s, r))
     s, r = call("POST", url, {"libelle": "ZZCA tardif"}, cookie=adm)
@@ -968,7 +983,7 @@ def main():
     show("aucun refus n'a modifie", etats(tid) == ["en_echec"] + ["a_faire"] * 23, etats(tid))
     s, r = call("POST", base + "/deploiement", depl, cookie=adm)
     show("24 appareils dont 1 pilote deja en echec, 4 echecs : 19 corriges, 5 en echec",
-         s == 200 and r == {"corriges": 19, "en_echec": 5}, r)
+         s == 200 and (r["corriges"], r["en_echec"], set(r["laisses"].values())) == (19, 5, {0}), r)
     faits = lignes(tid)
     show("corriges avec date et auteur, outil garde", all(x["resultat_le"] == date.today() and x["technicien_account_id"]
          for x in faits if x["etat"] == "corrige") and call("GET", url, cookie=adm)[1]["outil"] == "ZZCA outil")

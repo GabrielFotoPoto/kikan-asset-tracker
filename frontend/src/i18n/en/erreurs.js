@@ -530,6 +530,7 @@ export default {
   "erreurs.code.ticket_appareil_cause_requise": "Choose the cause found",
   "erreurs.code.ticket_appareil_date_resultat": "The result date must be between the ticket opening and today",
   "erreurs.code.ticket_appareil_deja_pris": "Someone is already handling this device",
+  "erreurs.code.ticket_appareil_retrait_apres_echec": "This device has failed before: close it instead of removing it",
   "erreurs.code.ticket_appareil_deja_relance": "This device has already been retried",
   "erreurs.code.ticket_appareil_exception_incomplete": "Exception: reason and review date are required",
   "erreurs.code.ticket_appareil_motif_requis": "Not affected: a reason is required",

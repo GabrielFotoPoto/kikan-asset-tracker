@@ -151,6 +151,8 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `PUT /v1/parametres/couts` | `parametrage_ecriture` | Crée ou met à jour un coût de remplacement (informatique, portée globale, assistant sous 0c) |
 | `DELETE /v1/parametres/couts/{cout_id}` | `parametrage_suppression` | Supprime un coût de remplacement (informatique, portée globale, assistant sous 0c) |
 
+**Technicien déclaré** : un jeton qui porte `correctifs_ecriture` peut donner `technicien_id`, y compris celui du technicien qui a pris l'appareil, et noter alors son résultat : c'est voulu, pour qu'un outil écrive au nom de la personne. Le droit est donc à réserver à un outil de confiance. Le journal d'audit nomme toujours le jeton (`api:<nom du jeton>`) comme auteur, quel que soit le technicien déclaré. Sans `technicien_id`, un jeton sans compte reçoit `409` sur un appareil pris.
+
 Ajoutez `?dry_run=1` à une écriture pour une **simulation** : le résultat annonce ce qui serait fait, rien n'est écrit.
 
 ### Référentiels (`/v1/referentiels/{type}`)

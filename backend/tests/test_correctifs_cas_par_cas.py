@@ -357,3 +357,49 @@ def test_relance_et_prise_en_charge_gardent_l_action_precedente(parc):
         modifier(parc, a, etat=etat)
         assert ligne(parc, a).action == "ZZ redemarrage"
     assert _refus(modifier, parc, a, etat="corrige")[0] == 422   # un nouveau resultat exige sa propre action
+
+
+def retirer(parc, ligne_id, compte=None):
+    s, acc, _, ticket, _ = parc
+    appareils.retirer_ligne(s, compte or acc, ticket.id, ligne_id, scope=GLOBAL)
+    s.commit()
+
+
+def test_retrait_refuse_pour_un_appareil_pris_par_un_autre(parc):
+    (a,) = preparer(parc, ["a_faire"])
+    s = parc[0]
+    lu = ligne(parc, a)
+    lu.etat, lu.technicien_account_id = "a_la_main", parc[1].id   # reprise de l'etape 4 : prise en charge sans echec note
+    s.add(lu)
+    s.commit()
+    with pytest.raises(HTTPException) as exc:
+        retirer(parc, a, autre_technicien(parc))
+    s.rollback()
+    assert exc.value.status_code == 409 and [x.id for x in lignes(parc)] == [a]
+    retirer(parc, a)
+    assert lignes(parc) == []
+
+
+@pytest.mark.parametrize("etat", ["en_echec", "regression"])
+def test_retrait_refuse_pour_un_appareil_qui_a_echoue_meme_remis_a_faire(parc, etat):
+    (a,) = preparer(parc, [etat])
+    for remise in (False, True):
+        if remise:
+            modifier(parc, a, etat="a_faire")
+        assert _refus(retirer, parc, a)[0] == 409
+    assert [x.id for x in lignes(parc)] == [a]
+
+
+def test_le_deploiement_dit_combien_il_laisse_de_cote(parc):
+    pris, relance, casse, ancien, neuf = preparer(parc, ["en_echec", "en_echec", "regression", "en_echec", "a_faire"])
+    modifier(parc, pris, etat="a_la_main")
+    modifier(parc, relance, etat="relance", cause="poste_eteint")
+    modifier(parc, ancien, etat="a_faire")
+    rendu = deployer(parc, echecs=[pris, relance, casse], attendus=1)
+    assert rendu["laisses"] == {"pris_en_charge": 1, "relance": 1, "regression": 1, "deja_echoue": 1}
+    assert [x.etat for x in lignes(parc)] == ["a_la_main", "relance", "regression", "a_faire", "corrige"]
+
+
+def test_le_deploiement_sans_rien_laisser_rend_des_zeros(parc):
+    preparer(parc, ["a_faire"])
+    assert set(deployer(parc, attendus=1)["laisses"].values()) == {0}

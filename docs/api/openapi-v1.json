@@ -1427,6 +1427,17 @@
             ],
             "title": "En Echec"
           },
+          "laisses": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LaissesDeCoteOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deploiement : appareils laisses de cote"
+          },
           "lignes": {
             "anyOf": [
               {
@@ -8366,6 +8377,38 @@
           "texte"
         ],
         "title": "JournalParcoursOut",
+        "type": "object"
+      },
+      "LaissesDeCoteOut": {
+        "properties": {
+          "deja_echoue": {
+            "description": "A faire, non coches, mais deja en echec une fois : pas notes corriges",
+            "title": "Deja Echoue",
+            "type": "integer"
+          },
+          "pris_en_charge": {
+            "description": "Coches en echec, mais pris en charge",
+            "title": "Pris En Charge",
+            "type": "integer"
+          },
+          "regression": {
+            "description": "Coches en echec, mais en regression",
+            "title": "Regression",
+            "type": "integer"
+          },
+          "relance": {
+            "description": "Coches en echec, mais relances",
+            "title": "Relance",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pris_en_charge",
+          "relance",
+          "regression",
+          "deja_echoue"
+        ],
+        "title": "LaissesDeCoteOut",
         "type": "object"
       },
       "LangueParametreIn": {

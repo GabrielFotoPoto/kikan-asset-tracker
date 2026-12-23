@@ -140,7 +140,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ApercuPurgeOut : retention_mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, audit_count:int, audit_date_limite:date?, count:int, tickets_clos_count:int, tickets_stats_count:int
 - AppareilMaterielOut : identifiant_interne:str?, type:str?, marque:str?, modele:str?, numero_serie:str?
 - AppareilOut : id:int, asset_id:int?, libelle:str?, materiel:AppareilMaterielOut?, pilote:bool, etat:str, resultat_le:date?, cause:str?, action:str?, motif:str?, date_revue:date?, relance_le:date?, antecedent:str?
-- AppareilsEcritsOut : simulation:bool, resultat:modifie, reference:str, ajoutes:int?, deja_presents:int?, lignes:[int]?, corriges:int?, en_echec:int?
+- AppareilsEcritsOut : simulation:bool, resultat:modifie, reference:str, ajoutes:int?, deja_presents:int?, lignes:[int]?, corriges:int?, en_echec:int?, laisses:LaissesDeCoteOut?
 - AppareilsOut : reference:str, texte_masque:bool, appareils:[AppareilOut], total:int, a_faire:int, en_echec:int, corriges:int, corriges_a_temps:int, a_traiter:int, restants:int, exceptions:int, non_concernes:int, pilotes:int, outil:str?
 - ApplicationEcriteOut : simulation:bool, resultat:str, id:int?, nom:str, description:str?, entite_code:str?, actif:bool, confirmation:ConfirmationProposeeOut?
 - ApplicationOut : id:int, nom:str, description:str?, entite_code:str?, actif:bool
@@ -238,6 +238,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - JetonOut : id:int, nom:str, usage:outil|assistant, mode_strict:bool, droits:[str], expire_le:date, revoque:bool, cree_le:date-time, cree_par_account_id:int?, hebergement:local|externe, restreint_par_ip:bool
 - JournalOut : total:int, entrees:[EntreeJournalOut], dernier_seq:int?, a_suite:bool?
 - JournalParcoursOut : quand:str, texte:str
+- LaissesDeCoteOut : pris_en_charge:int, relance:int, regression:int, deja_echoue:int
 - LangueParametreOut : simulation:bool, resultat:str, langue:fr|en, confirmation:ConfirmationProposeeOut?
 - LicenceOut : nom:str, spdx:str, texte:str
 - LienAvisOut : titre:str, url:str, cliquable:bool

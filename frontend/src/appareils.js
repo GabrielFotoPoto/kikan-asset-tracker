@@ -102,3 +102,11 @@ export function demandeResultat(a, etat, saisie) {
 export function resoutLeTicket(fiche, saisie, statut) {
   return saisie.applicabilite === "non_concerne" && fiche.applicabilite !== "non_concerne" && statut !== "resolu";
 }
+
+// Meme refus que le serveur : ni l'appareil pris par un autre, ni celui qui a deja echoue.
+export const retirable = (a) => !a.pris_par_un_autre && !a.antecedent;
+
+export function laissesDeCote(laisses) {
+  const raisons = Object.entries(laisses).filter(([, nombre]) => nombre > 0);
+  return { total: raisons.reduce((somme, [, nombre]) => somme + nombre, 0), raisons };
+}

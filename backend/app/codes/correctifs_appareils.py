@@ -28,6 +28,7 @@ CODES: dict[str, str] = {
     "La date du déploiement ne peut pas précéder l'ouverture du ticket": "ticket_deploiement_date_avant_ouverture",
     "Aucun appareil à traiter": "ticket_deploiement_sans_appareil",
     "Cet appareil est déjà pris en charge": "ticket_appareil_deja_pris",
+    "Cet appareil a connu un échec : terminez-le au lieu de le retirer": "ticket_appareil_retrait_apres_echec",
     "Cet appareil a déjà été relancé": "ticket_appareil_deja_relance",
     "Seul un appareil éteint ou hors ligne se relance": "ticket_appareil_relance_refusee",
     "Indiquez le résultat que ces champs accompagnent": "ticket_appareil_resultat_requis",

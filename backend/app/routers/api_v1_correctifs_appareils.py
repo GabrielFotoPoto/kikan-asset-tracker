@@ -81,6 +81,13 @@ class AppareilsOut(BaseModel):
     outil: str | None
 
 
+class LaissesDeCoteOut(BaseModel):
+    pris_en_charge: int = Field(description="Coches en echec, mais pris en charge")
+    relance: int = Field(description="Coches en echec, mais relances")
+    regression: int = Field(description="Coches en echec, mais en regression")
+    deja_echoue: int = Field(description="A faire, non coches, mais deja en echec une fois : pas notes corriges")
+
+
 class AppareilsEcritsOut(BaseModel):
     simulation: bool
     resultat: Literal["modifie"]
@@ -90,6 +97,7 @@ class AppareilsEcritsOut(BaseModel):
     lignes: list[int] | None = Field(default=None, description="Numeros des lignes ajoutees, avec correctifs_lecture (hors simulation)")
     corriges: int | None = Field(default=None, description="Deploiement : appareils notes corriges")
     en_echec: int | None = None
+    laisses: LaissesDeCoteOut | None = Field(default=None, description="Deploiement : appareils laisses de cote")
 
 
 def _ecrire_v1(request: Request, session: Session, auth: ApiAuth, reference: str, dry_run: bool, trace: str, ecriture,
@@ -178,4 +186,4 @@ def post_deploiement_v1(request: Request, data: Deploiement, reference: str = Re
     auth.need("correctifs_lecture")   # le nombre annonce vient de la liste
     resultat, reponse = _ecrire_v1(request, session, auth, reference, dry_run, "api_ticket_correctif_deploiement",
                                    appareils.deployer, **data.model_dump())
-    return {**reponse, "corriges": resultat["corriges"], "en_echec": resultat["en_echec"]}
+    return {**reponse, "corriges": resultat["corriges"], "en_echec": resultat["en_echec"], "laisses": resultat["laisses"]}

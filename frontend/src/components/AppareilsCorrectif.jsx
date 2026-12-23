@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  FILE, SOLDES, actionsRapides, lignesColees, materielsFiltres, nomAppareil, nombreCorriges, resultatsPossibles,
+  FILE, SOLDES, actionsRapides, laissesDeCote, retirable, lignesColees, materielsFiltres, nomAppareil, nombreCorriges, resultatsPossibles,
 } from "../appareils.js";
 import { api, errorText } from "../api.js";
 import { formaterDate } from "../format.js";
@@ -194,9 +194,16 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
     });
     if (accord) await agir(() => api.del(`${base}/appareils/${a.id}`), () => t("tickets.appareils.msg_retire"));
   };
+  const messageDeploiement = (r) => {
+    const fait = t("tickets.appareils.msg_deploiement", { echecs: r.en_echec, corriges: r.corriges });
+    const { total, raisons } = laissesDeCote(r.laisses);
+    if (!total) return fait;
+    const detail = raisons.map(([raison, nombre]) => t(`tickets.appareils.laisse.${raison}`, { nombre })).join(", ");
+    return `${fait} ${t("tickets.appareils.msg_laisses", { total, detail })}`;
+  };
   const deployer = async (demande) => {
     const fait = await agir(() => api.post(`${base}/deploiement`, demande),
-      (r) => t("tickets.appareils.msg_deploiement", { echecs: r.en_echec, corriges: r.corriges }));
+      messageDeploiement);
     if (fait) fermerDeploiement();
   };
 
@@ -246,7 +253,7 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
         {resultatsPossibles(a, "").length > 0 && action(a, "noter", () => { setMessage(null); setTraite(a.id); })}
         {(SOLDES.includes(a.etat) || FILE.includes(a.etat)) && action(a, "remettre", () => noter(a, { etat: "a_faire" }))}
         {action(a, a.pilote ? "sortir_pilote" : "mettre_pilote", () => noter(a, { pilote: !a.pilote }), "discret")}
-        {action(a, "retirer", () => retirer(a), "danger-discret")}
+        {retirable(a) && action(a, "retirer", () => retirer(a), "danger-discret")}
       </div>
     ) }]),
   ];

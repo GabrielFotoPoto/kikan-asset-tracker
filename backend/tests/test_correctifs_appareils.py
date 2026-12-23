@@ -217,9 +217,12 @@ def test_resultat_ligne_a_ligne_et_retrait(parc):
     assert lignes(parc)[0].pilote is True
     assert _refus(modifier, parc, ligne, etat="a_la_main")[0] == 409   # rien a prendre en charge sur un appareil a faire
     assert _refus(modifier, parc, 999999, pilote=False)[0] == 404
-    _, traces = appareils.retirer_ligne(s, acc, ticket.id, ligne, scope=GLOBAL)
+    ajouter(parc, libelle="ZZ saisie par erreur")   # la premiere a echoue : elle ne se retire plus
+    erreur = lignes(parc)[1].id
+    _, traces = appareils.retirer_ligne(s, acc, ticket.id, erreur, scope=GLOBAL)
     s.commit()
-    assert lignes(parc) == [] and traces == [("ticket_correctif_appareil_retrait", ticket.reference, f"ligne={ligne}")]
+    assert [x.id for x in lignes(parc)] == [ligne]
+    assert traces == [("ticket_correctif_appareil_retrait", ticket.reference, f"ligne={erreur}")]
 
 
 def test_ticket_ferme_ou_sorti_du_suivi(parc):
@@ -302,7 +305,8 @@ def test_deploiement_echecs_colles(parc):
 
     code, detail = _refus(deployer_colle, parc, "DEMO-PC-01, ZZ-INCONNU")
     assert code == 422 and "ZZ-INCONNU" in detail and [l.etat for l in lignes(parc)] == ["a_faire"] * 5
-    assert coller("demo-pc-01\nZZSN002; zz serveur", 2) == {"corriges": 2, "en_echec": 3}
+    rendu = coller("demo-pc-01\nZZSN002; zz serveur", 2)
+    assert (rendu["corriges"], rendu["en_echec"]) == (2, 3)
     assert [l.etat for l in lignes(parc)] == ["en_echec", "en_echec", "corrige", "corrige", "en_echec"]
 
 

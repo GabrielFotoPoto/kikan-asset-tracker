@@ -530,6 +530,7 @@ export default {
   "erreurs.code.ticket_appareil_cause_requise": "Choisissez la cause constatée",
   "erreurs.code.ticket_appareil_date_resultat": "La date du résultat doit aller de l'ouverture du ticket à aujourd'hui",
   "erreurs.code.ticket_appareil_deja_pris": "Cet appareil est déjà pris en charge",
+  "erreurs.code.ticket_appareil_retrait_apres_echec": "Cet appareil a connu un échec : terminez-le au lieu de le retirer",
   "erreurs.code.ticket_appareil_deja_relance": "Cet appareil a déjà été relancé",
   "erreurs.code.ticket_appareil_exception_incomplete": "Exception : motif et date de revue obligatoires",
   "erreurs.code.ticket_appareil_motif_requis": "Non concerné : le motif est obligatoire",

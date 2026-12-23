@@ -20,7 +20,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  actionsRapides, champsAttendus, demandeResultat, lignesColees, materielsFiltres, nomAppareil, nombreCorriges, resoutLeTicket, resultatsPossibles,
+  actionsRapides, champsAttendus, demandeResultat, laissesDeCote, lignesColees, materielsFiltres,
+  nomAppareil, nombreCorriges, resoutLeTicket, resultatsPossibles, retirable,
 } from "./appareils.js";
 
 const materiel = (identifiant_interne, numero_serie = null) => ({ identifiant_interne, numero_serie });
@@ -93,4 +94,13 @@ test("appareil qui a connu un echec ou une regression : aucun choix que le serve
   assert.deepEqual(actionsRapides({ etat: "a_faire", antecedent: "regression" }), []);
   assert.deepEqual(actionsRapides({ etat: "en_echec" }), ["prendre"]);
   assert.deepEqual(resultatsPossibles({ etat: "a_la_main", pris_par_un_autre: true }, ""), []);
+});
+
+test("retrait propose seulement quand le serveur l'accepte, et appareils laisses de cote annonces avec la raison", () => {
+  assert.equal(retirable({ etat: "a_faire" }), true);
+  assert.equal(retirable({ etat: "a_faire", antecedent: "en_echec" }), false);
+  assert.equal(retirable({ etat: "a_la_main", pris_par_un_autre: true }), false);
+  assert.deepEqual(laissesDeCote({ pris_en_charge: 2, relance: 0, regression: 1, deja_echoue: 0 }),
+    { total: 3, raisons: [["pris_en_charge", 2], ["regression", 1]] });
+  assert.deepEqual(laissesDeCote({ pris_en_charge: 0, relance: 0, regression: 0, deja_echoue: 0 }), { total: 0, raisons: [] });
 });

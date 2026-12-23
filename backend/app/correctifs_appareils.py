@@ -178,6 +178,17 @@ def _actifs_par_identifiants(session: Session, texte: str, scope: Scope) -> list
     return [trouves[cle] for cle in saisis]
 
 
+RETRAIT_APRES_ECHEC = "Cet appareil a connu un échec : terminez-le au lieu de le retirer"
+
+
+def _laisses_de_cote(lignes: list[TicketCorrectifAppareil], rates: set[int]) -> dict:
+    """Appareils que le deploiement general ne change pas, alors qu'on les attendrait traites : coches en echec mais deja dans la
+    file, ou a faire mais deja en echec une fois."""
+    etats = [ligne.etat for ligne in lignes if ligne.id in rates]
+    return {"pris_en_charge": etats.count("a_la_main"), "relance": etats.count("relance"), "regression": etats.count("regression"),
+            "deja_echoue": sum(l.etat == "a_faire" and l.antecedent is not None and l.id not in rates for l in lignes)}
+
+
 def _libelle_propre(libelle: str | None) -> str | None:
     if libelle is None:
         return None
@@ -267,6 +278,11 @@ def retirer_ligne(session: Session, account: Account | None, ticket_id: int, lig
                   scope: Scope) -> tuple[dict, list[tuple]]:
     ticket, _ = _suivi_ouvert(session, ticket_id)
     ligne = _ligne(session, ticket.id, ligne_id, scope)
+    # Retirer puis rajouter effacerait la prise en charge d'un autre et la memoire d'un echec.
+    if traitement.pris_par_un_autre(ligne, account):
+        raise HTTPException(409, traitement.DEJA_PRIS)
+    if ligne.antecedent is not None:
+        raise HTTPException(409, RETRAIT_APRES_ECHEC)
     session.delete(ligne)
     _toucher(session, ticket)
     return {"id": ligne_id}, [("ticket_correctif_appareil_retrait", ticket.reference, f"ligne={ligne_id}")]
@@ -355,6 +371,7 @@ def deployer(session: Session, account: Account | None, ticket_id: int, *, scope
     if len(corriges) != corriges_attendus:
         raise HTTPException(409, f"{len(corriges)} appareils seraient notés corrigés, pas {corriges_attendus} : "
                                  "rechargez la liste puis confirmez")
+    laisses = _laisses_de_cote(lignes, rates)   # avant les changements : les etats de depart
     echoues = [par_id[i] for i in sorted(rates) if par_id[i].etat in ("a_faire", "corrige", "en_echec")]
     for ligne in corriges + echoues:
         if ligne.etat == "corrige":
@@ -370,7 +387,7 @@ def deployer(session: Session, account: Account | None, ticket_id: int, *, scope
     session.add(cor)
     _toucher(session, ticket)
     detail = f"date={date_deploiement.isoformat()} corriges={len(corriges)} echecs={_numeros(rates)}"
-    return ({"corriges": len(corriges), "en_echec": sum(ligne.etat == "en_echec" for ligne in lignes)},
+    return ({"corriges": len(corriges), "en_echec": sum(ligne.etat == "en_echec" for ligne in lignes), "laisses": laisses},
             [("ticket_correctif_deploiement", ticket.reference, detail)])
 
 
