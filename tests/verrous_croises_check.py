@@ -386,7 +386,10 @@ def croiser(premiere, seconde):
         # 404, 409 (422 pour un ticket ou une remise) : l'autre operation a deja change ou supprime ces lignes
         if s not in (200, 404, 409) and not (s == 422 and (nom in TICKETS or nom == "remise")):
             return f"statut {s}", statuts
-        if "non traitables" in json.dumps(r, ensure_ascii=False, default=str):   # un lot cache l'interblocage derriere un 200
+        rendu = json.dumps(r, ensure_ascii=False, default=str)
+        if "modification_concurrente" in rendu:   # interblocage rendu en 409, ou en element de lot refuse derriere un 200
+            return "interblocage", statuts
+        if "non traitables" in rendu:
             return "element refuse sans motif", statuts
     return (None if places else "operation non arretee a temps"), statuts
 
