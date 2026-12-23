@@ -217,8 +217,8 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
   de ses paramètres (`hide_parameters` sur tous les moteurs, Alembic compris ; `backend/tests/test_traces_sql.py`). Le message de
   PostgreSQL, qui peut citer une valeur refusée, y est remplacé par le SQLSTATE et le nom de la contrainte (ou de la colonne pour un
   `NOT NULL`). Testé avec de vraies erreurs (`tests/journaux_sql_check.py`). Limites : une erreur de conversion levée par Python avant
-  l'envoi à la base garde son message ; le journal du conteneur `db` garde les requêtes en erreur avec leurs valeurs : réserver
-  l'accès aux journaux Docker aux administrateurs et borner leur conservation (voir ci-dessus).
+  l'envoi à la base garde son message ; le journal du conteneur `db`, écrit par PostgreSQL, peut encore citer des valeurs
+  (requête en erreur, message et détail) : réserver l'accès aux journaux Docker aux administrateurs et borner leur conservation (voir ci-dessus).
 - **Recherche hors de l'adresse** : un terme de recherche nominatif (nom, prénom, matricule) ne passe jamais dans l'adresse d'une
   route interne, où il finirait dans les journaux d'accès (Nginx, uvicorn) et l'historique du navigateur. Recherche dans une revue
   d'accès : `POST /revues/{id}/lignes/recherche`, terme dans le corps (une lecture : mêmes droits qu'un `GET`, pas de ligne
