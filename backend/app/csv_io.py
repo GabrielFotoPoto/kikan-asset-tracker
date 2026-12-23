@@ -24,6 +24,7 @@ Ecriture : UTF-8 avec BOM et separateur point-virgule, ce qu'Excel en francais o
 import codecs
 import csv
 import io
+import re
 from collections.abc import Iterable
 
 UTF8 = "UTF-8"
@@ -62,10 +63,21 @@ def mention_encodage(encodage: str) -> str | None:
     return MENTION_WINDOWS_1252 if encodage == WINDOWS_1252 else None
 
 
+# Texte qu'un tableur peut prendre pour une formule : = + - @, meme derriere des espaces, des sauts de ligne ou la marque
+# invisible U+FEFF ; ou commencant par une tabulation ou un retour a la ligne. Meme regle que scripts/export_hyperv.ps1.
+_FORMULE = re.compile(r"[\s\ufeff]*[=+\-@]|[\t\r\n]")
+
+
+def cellule_sure(valeur) -> str:
+    """Cellule de texte d'un export CSV : une apostrophe devant ce qu'un tableur pourrait executer."""
+    texte = "" if valeur is None else str(valeur)
+    return "'" + texte if _FORMULE.match(texte) else texte
+
+
 def ecrire_csv(lignes: Iterable[Iterable]) -> bytes:
     """Export CSV pour Excel : UTF-8 avec BOM, separateur point-virgule, fins de ligne CRLF.
 
-    Les cellules sont ecrites telles quelles : la neutralisation des formules (=, +, -, @) reste a l'appelant, qui sait
+    Les cellules sont ecrites telles quelles : la neutralisation des formules (cellule_sure) reste a l'appelant, qui sait
     quelles colonnes sont des nombres."""
     buf = io.StringIO()
     csv.writer(buf, delimiter=";").writerows(lignes)
