@@ -51,12 +51,13 @@ ROLES_DELEGANTS = ("rh", "informatique", "lecture")
 ROLE_DROITS = {
     "informatique": frozenset({
         "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
-        "tickets_lecture", "tickets_ecriture", "tickets_creation", "tickets_interne", "referentiels_lecture", "postes_demande",
+        "tickets_lecture", "tickets_ecriture", "tickets_creation", "tickets_proposition", "tickets_interne", "referentiels_lecture",
+        "postes_demande",
         "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
         "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
         "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
         "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
-        "tickets_securite_lecture", "tickets_securite_ecriture",
+        "tickets_securite_lecture", "tickets_securite_ecriture", "correctifs_lecture", "correctifs_ecriture",
     }) | lectures_regles.DROITS_LECTURES | audit_revues_regles.DROITS | exploitation_regles.DROITS | connecteurs_regles.DROITS
     | exploitation.DROITS | connecteurs.DROITS | revues_rgpd.DROITS | comptes_entites.DROITS | suppressions.DROITS,
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
@@ -124,6 +125,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/chartes/{policy_id}/archiver"): "charte_archivage",
                 ("PUT", "/v1/tickets/{reference}/securite"): "ticket_securite_dossier",
                 ("POST", "/v1/tickets/{reference}/securite/niveau"): "ticket_securite_niveau",
+                ("PUT", "/v1/tickets/{reference}/correctif"): "ticket_correctif",
                 ("POST", "/v1/stockage/test"): exploitation.STOCKAGE_TEST,
                 ("POST", "/v1/parametres/horodatage/essai"): exploitation.HORODATAGE_TEST,
                 ("POST", "/v1/stockage/pieces-jointes/test"): exploitation.STOCKAGE_PJ_TEST,
@@ -182,6 +184,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "charte_depot": "chartes_ecriture", "charte_archivage": "chartes_ecriture",
                   "ticket_securite_dossier": "tickets_securite_ecriture",
                   "ticket_securite_niveau": "tickets_securite_ecriture",
+                  "ticket_correctif": "correctifs_ecriture",
                   **exploitation.DROIT_DU_GENRE, **connecteurs.DROIT_DU_GENRE, **revues_rgpd.DROIT_DU_GENRE,
                   **comptes_entites.DROIT_DU_GENRE, **suppressions.DROIT_DU_GENRE}
 GENRES_BESOIN = ("besoins", "statuts")
@@ -215,7 +218,7 @@ GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
 CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
                "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",),
-               **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + GENRES_ACTIONS + GENRES_REVUES_RGPD
+               **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + ("ticket_correctif",) + GENRES_ACTIONS + GENRES_REVUES_RGPD
                              + GENRES_COMPTES_ENTITES
                              + GENRES_SUPPRESSIONS}}
 GENRES_CONTEXTE = tuple(CONTEXTE_DE)
@@ -269,6 +272,7 @@ OPERATIONS = {
     "charte_archivage.archiver": "Archivage d'une charte informatique",
     "ticket_securite_niveau.qualifier": "Qualification du niveau de sécurité d'un ticket",
     "ticket_securite_dossier.modifier": "Mise à jour du dossier de sécurité d'un ticket",
+    "ticket_correctif.modifier": "Mise à jour de la fiche du correctif d'un ticket",
     **exploitation.OPERATIONS,
     **connecteurs.OPERATIONS,
     **revues_rgpd.OPERATIONS,
@@ -318,14 +322,21 @@ CHAMPS = {
                                  ("actif", "Active")),
     "application_suppression": (("application_id", "Numéro de l'application"), ("nom", "Nom"), ("entite_code", "Entité")),
     "nature_creation": (("code", "Code"), ("libelle", "Libellé"), ("signale_securite", "Signale sécurité"),
-                        ("actif", "Active"), ("ordre", "Ordre")),
+                        ("suivi_correctif", "Suivi de correctif"), ("actif", "Active"), ("ordre", "Ordre")),
     "nature_modification": (("nature_id", "Numéro de la nature"), ("code", "Code"), ("libelle_precedent", "Libellé actuel"),
                             ("libelle", "Libellé"), ("signale_securite", "Signale sécurité"),
-                            ("actif", "Active"), ("ordre", "Ordre")),
+                            ("suivi_correctif", "Suivi de correctif"), ("actif", "Active"), ("ordre", "Ordre")),
     "parametres_tickets": (("cloture_auto_jours", "Clôture automatique (jours)"),
                            ("delais_cibles_heures", "Délais cibles (heures)"),
                            ("pj_taille_max_mio", "Taille max pièce jointe (Mio)"),
-                           ("pj_plafond_global_mio", "Plafond global pièces jointes (Mio)")),
+                           ("pj_plafond_global_mio", "Plafond global pièces jointes (Mio)"),
+                           ("correctif_delai_court_jours", "Correctifs - délai court (jours)"),
+                           ("correctif_delai_long_jours", "Correctifs - délai long (jours)"),
+                           ("correctif_alerte_avant_jours", "Correctifs - alerte avant échéance (jours)"),
+                           ("correctif_import_certfr", "Correctifs - import des avis CERT-FR (appel sortant)"),
+                           ("correctif_certfr_hote", "Correctifs - adresse du CERT-FR"),
+                           ("correctif_veille_certfr", "Correctifs - veille du CERT-FR (lecture planifiée)"),
+                           ("correctif_veille_mots", "Correctifs - produits suivis par la veille")),
     "liste_creation": (("liste", "Référentiel"), ("nom", "Nom"), ("actif", "Actif")),
     "liste_modification": (("liste", "Référentiel"), ("item_id", "Numéro"), ("nom_precedent", "Nom actuel"),
                            ("nom", "Nouveau nom"), ("actif_precedent", "Actif actuellement"), ("actif", "Actif"),
@@ -375,6 +386,12 @@ CHAMPS = {
                                 ("notification_cnil_requise", "Notification CNIL requise"),
                                 ("confine_le", "Confinement (UTC)"), ("cause_racine", "Cause racine"),
                                 ("actions_correctives", "Actions correctives")),
+    # champs_modifies : la carte distingue un champ efface (null) d'un champ que l'assistant n'a pas envoye.
+    "ticket_correctif": (("reference", "Référence du ticket"), ("champs_modifies", "Champs modifiés (vide = effacé)"),
+                         ("lien", "Lien de l'avis"), ("titre", "Titre"), ("applicabilite", "Applicabilité"),
+                         ("importance_choisie", "Importance (recalcule l'échéance)"), ("analyse", "Analyse d'applicabilité"),
+                         ("contournement", "Contournement"), ("correctif_disponible", "Correctif publié par l'éditeur"),
+                         ("exploitation", "Exploitation de la faille")),
     **exploitation.CHAMPS,
     **connecteurs.CHAMPS,
     **revues_rgpd.CHAMPS,
@@ -420,7 +437,7 @@ DROITS_RESERVES_ASSISTANT = frozenset({
 # jointes. Nuance : sur le canal e-mail, regrouper un mail dans le ticket parent d'une campagne deja ouverte
 # (_regrouper_mail_v1, api_v1.py) reste le flux de creation (met a jour nb_mails et la criticite du parent), pas une
 # modification d'un ticket deja cree par ce jeton.
-DROITS_RESERVES_OUTIL = frozenset({"tickets_creation"})
+DROITS_RESERVES_OUTIL = frozenset({"tickets_creation", "tickets_proposition"})
 
 
 def droits_outil_effectifs(droits_jeton: str | set | frozenset) -> frozenset:
@@ -501,6 +518,7 @@ _OPERATIONS_FIXES = {
     "charte_archivage": "charte_archivage.archiver",
     "ticket_securite_niveau": "ticket_securite_niveau.qualifier",
     "ticket_securite_dossier": "ticket_securite_dossier.modifier",
+    "ticket_correctif": "ticket_correctif.modifier",
     **exploitation.OPERATION_DU_GENRE,
     **connecteurs.OPERATION_DU_GENRE,
     **revues_rgpd.OPERATION_DU_GENRE,
@@ -550,7 +568,7 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "pdf_logo_suppression": "parametres_pdf_logo",
                 "charte_depot": "charte_depot", "charte_archivage": "charte",
                 "ticket_securite_niveau": "ticket_securite_niveau",
-                "ticket_securite_dossier": "ticket_securite_dossier",
+                "ticket_securite_dossier": "ticket_securite_dossier", "ticket_correctif": "ticket_correctif",
                 **{g: g for g in exploitation.GENRES + connecteurs.GENRES + revues_rgpd.GENRES + comptes_entites.GENRES
                           + suppressions.GENRES}}
 
@@ -575,7 +593,7 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
                "pdf_logo_suppression": "api_pdf_logo_suppression",
                "charte_depot": "api_charte_depot", "charte_archivage": "api_charte_archivage",
                "ticket_securite_niveau": "api_ticket_securite_niveau",
-               "ticket_securite_dossier": "api_ticket_securite_maj",
+               "ticket_securite_dossier": "api_ticket_securite_maj", "ticket_correctif": "api_ticket_correctif_maj",
                **exploitation.ACTION_CLIC, **connecteurs.ACTION_CLIC, **revues_rgpd.ACTION_CLIC,
                **comptes_entites.ACTION_CLIC, **suppressions.ACTION_CLIC}
 
@@ -645,6 +663,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"tickets/{str(contenu['reference']).upper()}/securite/niveau"
     if genre == "ticket_securite_dossier":
         return f"tickets/{str(contenu['reference']).upper()}/securite"
+    if genre == "ticket_correctif":
+        return f"tickets/{str(contenu['reference']).upper()}/correctif"
     if genre == revues_rgpd.REVUE_PERIODE_APPLICATION:
         return f"revues/periode/applications/{contenu['application_id']}"
     if genre == revues_rgpd.RETRAIT_ANOMALIES:

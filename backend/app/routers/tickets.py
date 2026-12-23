@@ -17,27 +17,29 @@
 
 """Routes API du module de tickets natif (lot G1 : reserve au role informatique).
 
-Les roles rh et lecture recoivent 403 sur l'ensemble des routes /tickets*.
+Les roles rh et lecture recoivent 403 sur l'ensemble des routes /tickets*, sauf /tickets/{id}/correctif (404 neutre).
 Toute la logique metier est deleguee a app/tickets.py.
 """
 from datetime import datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, func, or_
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from sqlalchemy import and_, exists, false, func, or_
 from sqlmodel import Session, select
 
-from .. import attachments as att_svc, campagnes, filestore, tickets as svc
+from .. import attachments as att_svc, campagnes, correctifs, filestore, propositions_ia, tickets as svc
 from ..asset_catalog import fold
 from ..audit import audit
-from ..auth import audit_actor, demandeur_dep, require_roles
+from ..auth import audit_actor, demandeur_dep, require_roles, require_roles_or_404, revalidation
 from ..db import get_session
 from ..detentions import actifs_detenus_salarie
 from ..lectures_regles import TICKET_SENSIBLE
-from ..models import Account, Asset, Attachment, Entite, Role, Ticket, TicketComment, TicketNature, TicketSecurityDetail, User, utcnow
+from ..models import Account, Asset, Attachment, Entite, Role, Ticket, TicketComment, TicketCorrectif, TicketNature, TicketSecurityDetail, User, utcnow
 from ..noms_fichiers import content_disposition
 from ..plafond_recherche import plafond_recherche
 from ..scope import GLOBAL, Scope, scope_dep, visible_user
+from .correctifs import ActualisationIn, cle_compte
 
 router = APIRouter(tags=["tickets"])
 
@@ -58,11 +60,29 @@ class TicketCreate(BaseModel):
 class TicketUpdate(BaseModel):
     nature_code: str | None = None
     criticite: str | None = None
+    importance_choisie_effacer: bool = False
     assigne_a_account_id: int | None = None
     asset_id: int | None = None
     assignment_id: int | None = None
     demandeur_verifie: bool | None = None
     materiel_hors_affectation: bool = False
+
+
+class DecisionPropositionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=1, le=2_147_483_647)
+
+
+class ChampsVusIn(BaseModel):
+    """Champs a appliquer, chacun avec la valeur actuelle vue a l'ecran."""
+    model_config = ConfigDict(extra="forbid")
+    nature_code: str | None = Field(default=None, max_length=40)
+    criticite: str | None = Field(default=None, max_length=16)
+    titre: str | None = Field(default=None, max_length=200)
+
+
+class AppliquerPropositionIn(DecisionPropositionIn):
+    champs: ChampsVusIn
 
 
 class StatutUpdate(BaseModel):
@@ -78,6 +98,7 @@ class NatureCreate(BaseModel):
     code: str = Field(min_length=2, max_length=40)
     libelle: str = Field(min_length=1, max_length=100)
     signale_securite: bool = False
+    suivi_correctif: bool = False
     actif: bool = True
     ordre: int = 100
 
@@ -85,17 +106,48 @@ class NatureCreate(BaseModel):
 class NatureUpdate(BaseModel):
     libelle: str | None = Field(default=None, min_length=1, max_length=100)
     signale_securite: bool | None = None
+    suivi_correctif: bool | None = None
     actif: bool | None = None
     ordre: int | None = None
 
 
 class TicketsParametresUpdate(BaseModel):
-    cloture_auto_jours: int = Field(ge=0, le=svc.CLOTURE_AUTO_MAX)
-    delais_cibles_heures: dict[str, int] = Field(default_factory=dict)
+    cloture_auto_jours: int | None = Field(default=None, ge=0, le=svc.CLOTURE_AUTO_MAX)
+    delais_cibles_heures: dict[str, int] | None = None
     pj_taille_max_mio: int | None = Field(default=None, ge=att_svc.TAILLE_MAX_MIN_MIO, le=att_svc.TAILLE_MAX_MAX_MIO)
     pj_plafond_global_mio: int | None = Field(default=None, ge=att_svc.PLAFOND_GLOBAL_MIN_MIO, le=att_svc.PLAFOND_GLOBAL_MAX_MIO)
     campagne_fenetre_heures: int | None = Field(default=None, ge=0, le=campagnes.FENETRE_MAX)
     campagne_seuil: int | None = Field(default=None, ge=campagnes.SEUIL_MIN, le=campagnes.SEUIL_MAX)
+    correctif_delai_court_jours: int | None = Field(default=None, ge=svc.CORRECTIF_DELAI_COURT_MIN, le=svc.CORRECTIF_DELAI_COURT_MAX)
+    correctif_delai_long_jours: int | None = Field(default=None, ge=svc.CORRECTIF_DELAI_COURT_MIN, le=svc.CORRECTIF_DELAI_LONG_MAX)
+    correctif_alerte_avant_jours: int | None = Field(default=None, ge=0, le=svc.CORRECTIF_DELAI_COURT_MAX - 1)
+    correctif_import_certfr: StrictBool | None = None
+    correctif_certfr_hote: str | None = Field(default=None, max_length=253)
+    correctif_veille_certfr: StrictBool | None = None
+    correctif_veille_mots: list[str] | None = None
+
+    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
+    @classmethod
+    def _refuser_booleen(cls, v):
+        if isinstance(v, bool):
+            raise ValueError("entier attendu, pas un booléen")
+        return v
+
+
+class CorrectifFicheUpdate(BaseModel):
+    """Modification partielle : un champ absent garde sa valeur, null l'efface. Partage avec PUT /v1/tickets/{reference}/correctif."""
+    model_config = ConfigDict(extra="forbid")
+    lien: str | None = Field(default=None, max_length=correctifs.LIEN_MAX, description="Adresse https de l'avis, sans identifiants")
+    titre: str | None = Field(default=None, max_length=correctifs.TEXTES_MAX["titre"])
+    applicabilite: Literal["concerne", "non_concerne", "a_analyser"] = Field(
+        default="a_analyser", description="non_concerne exige un motif dans analyse (422 sinon)")
+    importance_choisie: Literal["faible", "moyenne", "haute", "critique"] | None = Field(
+        default=None, description="Recalcule l'echeance depuis l'ouverture du ticket ; null = non renseignee (delai court)")
+    analyse: str | None = Field(default=None, max_length=correctifs.TEXTES_MAX["analyse"], description="Analyse d'applicabilite ou motif")
+    contournement: str | None = Field(default=None, max_length=correctifs.TEXTES_MAX["contournement"])
+    correctif_disponible: bool | None = Field(default=None, description="Correctif publie par l'editeur ; null = non renseigne")
+    exploitation: Literal["aucune", "preuve_concept", "active"] | None = Field(
+        default=None, description="Exploitation de la faille ; active propose l'importance critique, sans la choisir")
 
 
 class SecuriteNiveauUpdate(BaseModel):
@@ -114,8 +166,8 @@ class SecuriteDetailUpdate(BaseModel):
     actions_correctives: str | None = Field(default=None, max_length=3000)
 
 
-def _hors_delai(ticket: Ticket, delais: dict[str, int], now) -> bool:
-    return svc.est_hors_delai(ticket, delais, now)
+def _hors_delai(ticket: Ticket, delais: dict[str, int], now, *, est_correctif_actif: bool = False) -> bool:
+    return svc.est_hors_delai(ticket, delais, now, est_correctif_actif=est_correctif_actif)
 
 
 def _serialize_ticket(
@@ -126,6 +178,7 @@ def _serialize_ticket(
     assets_map: dict[int, Asset],
     entites_map: dict[int, Entite],
     natures_map: dict[str, TicketNature],
+    correctifs_map: dict[int, TicketCorrectif] | None = None,
     delais: dict[str, int],
     now,
 ) -> dict:
@@ -135,6 +188,8 @@ def _serialize_ticket(
     ast = assets_map.get(ticket.asset_id) if ticket.asset_id else None
     ent = entites_map.get(ticket.entite_id) if ticket.entite_id else None
     nat = natures_map.get(ticket.nature_code)
+    cor = (correctifs_map or {}).get(ticket.id) if ticket.id is not None else None
+    est_cor = bool(cor and cor.actif)
     return {
         "id": ticket.id,
         "reference": ticket.reference,
@@ -173,7 +228,8 @@ def _serialize_ticket(
         "nb_reouvertures": ticket.nb_reouvertures,
         "mtta_sec": svc.calculer_mtta_sec(ticket),
         "mttr_sec": svc.calculer_mttr_sec(ticket),
-        "hors_delai": _hors_delai(ticket, delais, now),
+        "hors_delai": _hors_delai(ticket, delais, now, est_correctif_actif=est_cor),
+        "correctif": svc.serialiser_correctif(cor, now, ticket=ticket),
         "maj_le": ticket.maj_le.isoformat() if ticket.maj_le else None,
         "maj_publique_le": ticket.maj_publique_le.isoformat() if ticket.maj_publique_le else None,
     }
@@ -184,21 +240,34 @@ def _charger_maps(session: Session, rows: list[Ticket]):
     acc_ids = {i for t in rows for i in (t.cree_par_account_id, t.assigne_a_account_id) if i}
     asset_ids = {t.asset_id for t in rows if t.asset_id}
     entite_ids = {t.entite_id for t in rows if t.entite_id}
+    ticket_ids = {t.id for t in rows if t.id is not None}
     users_map = {u.id: u for u in session.exec(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
     accounts_map = {a.id: a for a in session.exec(select(Account).where(Account.id.in_(acc_ids))).all()} if acc_ids else {}
     assets_map = {a.id: a for a in session.exec(select(Asset).where(Asset.id.in_(asset_ids))).all()} if asset_ids else {}
     entites_map = {e.id: e for e in session.exec(select(Entite).where(Entite.id.in_(entite_ids))).all()} if entite_ids else {}
     natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
-    return users_map, accounts_map, assets_map, entites_map, natures_map
+    correctifs_map = {
+        c.ticket_id: c for c in session.exec(select(TicketCorrectif).where(TicketCorrectif.ticket_id.in_(ticket_ids))).all()
+    } if ticket_ids else {}
+    return users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map
 
 
 def _serialize_ticket_portail(
     ticket: Ticket,
     *,
     natures_map: dict[str, TicketNature],
+    a_correctif: bool = False,
 ) -> dict:
-    """Vue salarie : jamais de maj_le interne, jamais de niveau_securite detaille (seul booleen signalement_securite)."""
+    """Vue salarie : jamais de maj_le interne, jamais de niveau_securite detaille (seul booleen signalement_securite),
+    et toute nature en suivi_correctif ou tout ticket ayant une ligne ticket_correctifs est masque comme 'autre'."""
     nat = natures_map.get(ticket.nature_code)
+    if svc.est_nature_masquee_portail(nat, ticket.nature_code, a_correctif=a_correctif):
+        autre = natures_map.get("autre")
+        nature_code_out = "autre"
+        nature_libelle_out = autre.libelle if autre else "Autre"
+    else:
+        nature_code_out = ticket.nature_code
+        nature_libelle_out = nat.libelle if nat else ticket.nature_code
     return {
         "id": ticket.id,
         "reference": ticket.reference,
@@ -206,8 +275,8 @@ def _serialize_ticket_portail(
         "materiel_type": ticket.materiel_type,
         "materiel_marque": ticket.materiel_marque,
         "materiel_modele": ticket.materiel_modele,
-        "nature_code": ticket.nature_code,
-        "nature_libelle": nat.libelle if nat else ticket.nature_code,
+        "nature_code": nature_code_out,
+        "nature_libelle": nature_libelle_out,
         "criticite": ticket.criticite,
         "statut": ticket.statut,
         "titre": ticket.titre,
@@ -230,10 +299,21 @@ def list_natures(
     stmt = select(TicketNature)
     if not inclure_inactives or account.role == Role.demandeur:
         stmt = stmt.where(TicketNature.actif == True)  # noqa: E712
+    if account.role == Role.demandeur:
+        stmt = stmt.where(
+            TicketNature.suivi_correctif == False,  # noqa: E712
+            TicketNature.code != svc.CODE_NATURE_CORRECTIF_SECURITE,
+        )
     rows = session.exec(stmt.order_by(TicketNature.ordre, TicketNature.id)).all()
+    if account.role == Role.demandeur:
+        return [
+            {"id": n.id, "code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite,
+             "actif": n.actif, "ordre": n.ordre}
+            for n in rows
+        ]
     return [
         {"id": n.id, "code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite,
-         "actif": n.actif, "ordre": n.ordre}
+         "suivi_correctif": n.suivi_correctif, "actif": n.actif, "ordre": n.ordre}
         for n in rows
     ]
 
@@ -246,7 +326,8 @@ def create_nature(
 ):
     return svc.creer_nature(
         session, admin.username, code=data.code, libelle=data.libelle,
-        signale_securite=data.signale_securite, actif=data.actif, ordre=data.ordre,
+        signale_securite=data.signale_securite, suivi_correctif=data.suivi_correctif,
+        actif=data.actif, ordre=data.ordre,
     )
 
 
@@ -260,7 +341,7 @@ def update_nature(
     return svc.modifier_nature(
         session, admin.username, nature_id,
         libelle=data.libelle, signale_securite=data.signale_securite,
-        actif=data.actif, ordre=data.ordre,
+        suivi_correctif=data.suivi_correctif, actif=data.actif, ordre=data.ordre,
     )
 
 
@@ -270,14 +351,21 @@ def ticket_compteurs(session: Session = Depends(get_session)):
 
 
 def _conditions_hors_delai(delais: dict[str, int], now: datetime):
-    """Equivalent SQL de svc.est_hors_delai : cree_le + attente cumulee < now - delai cible, par criticite (delai par defaut svc.DELAI_PAR_DEFAUT_H)."""
+    """Equivalent SQL de svc.est_hors_delai : cree_le + attente cumulee < now - delai cible, par criticite (delai par defaut svc.DELAI_PAR_DEFAUT_H).
+    Exclut les tickets de correctif actifs (suivis par echeance en jours, pas par delai en heures)."""
     attente = func.make_interval(0, 0, 0, 0, 0, 0, Ticket.duree_attente_sec)
     par_criticite = [
         and_(Ticket.criticite == crit, Ticket.cree_le + attente < now - timedelta(hours=heures))
         for crit, heures in delais.items()
     ]
     autres = and_(Ticket.criticite.notin_(list(delais)), Ticket.cree_le + attente < now - timedelta(hours=svc.DELAI_PAR_DEFAUT_H))
-    return and_(Ticket.statut.in_(("nouveau", "en_cours")), or_(*par_criticite, autres))
+    correctif_actif = exists(
+        select(1).where(
+            TicketCorrectif.ticket_id == Ticket.id,
+            TicketCorrectif.actif == True,  # noqa: E712
+        )
+    )
+    return and_(Ticket.statut.in_(("nouveau", "en_cours")), ~correctif_actif, or_(*par_criticite, autres))
 
 
 def _securite_a_qualifier():
@@ -414,7 +502,21 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
     if f.statut:
         filtres.append(Ticket.statut == f.statut)
     if f.nature:
-        filtres.append(Ticket.nature_code == f.nature)
+        if account.role == Role.demandeur:
+            nat_filtre = session.exec(select(TicketNature).where(TicketNature.code == f.nature)).first()
+            a_ligne_correctif = exists(select(1).where(TicketCorrectif.ticket_id == Ticket.id))
+            if svc.est_nature_masquee_portail(nat_filtre, f.nature):
+                filtres.append(false())  # meme comportement qu'un code inconnu : 0 resultat
+            elif f.nature == "autre":
+                codes_masques = set(session.exec(
+                    select(TicketNature.code).where(TicketNature.suivi_correctif == True)  # noqa: E712
+                ).all())
+                codes_masques.add(svc.CODE_NATURE_CORRECTIF_SECURITE)
+                filtres.append(or_(Ticket.nature_code.in_(["autre", *codes_masques]), a_ligne_correctif))
+            else:
+                filtres.append(and_(Ticket.nature_code == f.nature, ~a_ligne_correctif))
+        else:
+            filtres.append(Ticket.nature_code == f.nature)
     if f.criticite:
         filtres.append(Ticket.criticite == f.criticite)
     ordre = (Ticket.cree_le.desc(), Ticket.id.desc())
@@ -453,16 +555,27 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
 
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
-        return {"items": [_serialize_ticket_portail(t, natures_map=natures_map) for t in page], "total": total}
+        ticket_ids = {t.id for t in page if t.id is not None}
+        correctif_ids = set(session.exec(
+            select(TicketCorrectif.ticket_id).where(TicketCorrectif.ticket_id.in_(ticket_ids))
+        ).all()) if ticket_ids else set()
+        return {
+            "items": [
+                _serialize_ticket_portail(t, natures_map=natures_map, a_correctif=(t.id in correctif_ids))
+                for t in page
+            ],
+            "total": total,
+        }
 
-    users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, page)
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, page)
     now = utcnow()
     delais = svc.delais_cibles(session)
     return {
         "items": [
             _serialize_ticket(
                 t, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
-                entites_map=entites_map, natures_map=natures_map, delais=delais, now=now,
+                entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+                delais=delais, now=now,
             )
             for t in page
         ],
@@ -507,7 +620,8 @@ def create_ticket(
                     "Événement de sécurité signalé", dests,
                 )
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
-        return _serialize_ticket_portail(ticket, natures_map=natures_map)
+        a_cor = ticket.id is not None and session.get(TicketCorrectif, ticket.id) is not None
+        return _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor)
 
     ticket = svc.creer_ticket(
         session,
@@ -539,10 +653,11 @@ def create_ticket(
                 svc.alerter_securite_en_fond, ticket.id, ticket.reference, ticket.criticite,
                 "Événement de sécurité signalé", dests,
             )
-    users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, [ticket])
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
     return _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
-        entites_map=entites_map, natures_map=natures_map, delais=svc.delais_cibles(session), now=utcnow(),
+        entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+        delais=svc.delais_cibles(session), now=utcnow(),
     )
 
 
@@ -598,7 +713,8 @@ def get_ticket(
 
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
-        out = _serialize_ticket_portail(ticket, natures_map=natures_map)
+        a_cor = ticket.id is not None and session.get(TicketCorrectif, ticket.id) is not None
+        out = _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor)
         out["commentaires"] = [
             {
                 "id": c.id,
@@ -611,7 +727,7 @@ def get_ticket(
         out["pieces_jointes"] = pjs
         return out
 
-    users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, [ticket])
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
     c_acc_ids = {c.auteur_account_id for c in comments if c.auteur_account_id and c.auteur_account_id not in accounts_map}
     if c_acc_ids:
         for a in session.exec(select(Account).where(Account.id.in_(c_acc_ids))).all():
@@ -619,8 +735,10 @@ def get_ticket(
 
     out = _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
-        entites_map=entites_map, natures_map=natures_map, delais=svc.delais_cibles(session), now=utcnow(),
+        entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+        delais=svc.delais_cibles(session), now=utcnow(),
     )
+    out["proposition_ia"] = propositions_ia.lire(session, ticket.id)
     out["commentaires"] = [
         {
             "id": c.id,
@@ -654,6 +772,7 @@ def update_ticket(
         ticket_id,
         nature_code=data.nature_code if "nature_code" in fields else None,
         criticite=data.criticite if "criticite" in fields else None,
+        importance_choisie_effacer=bool(data.importance_choisie_effacer),
         assigne_a_account_id=data.assigne_a_account_id,
         assigne_fourni="assigne_a_account_id" in fields,
         asset_id=data.asset_id,
@@ -670,11 +789,20 @@ def update_ticket(
                 svc.alerter_securite_en_fond,
                 ticket.id, ticket.reference, ticket.criticite, "Signalement sécurité", dests,
             )
-    users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, [ticket])
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
     return _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
-        entites_map=entites_map, natures_map=natures_map, delais=svc.delais_cibles(session), now=utcnow(),
+        entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+        delais=svc.delais_cibles(session), now=utcnow(),
     )
+
+
+def _auteur_apres_attente(session: Session, ctx, verifier_auteur):
+    """Le compte qui signe est verrouille puis l'authentification et les droits sont rejoues : une desactivation, un changement
+    de role ou un depart passe pendant l'attente est refuse comme a l'entree, avant toute ecriture."""
+    svc.retenir_comptes(session, ctx[0].id)
+    session.expire_all()
+    return demandeur_dep(verifier_auteur(), session)
 
 
 @router.post("/tickets/{ticket_id}/statut", dependencies=[Depends(require_roles("informatique", "demandeur"))])
@@ -684,28 +812,26 @@ def update_ticket_status(
     background: BackgroundTasks,
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
+    scope: Scope = Depends(scope_dep),
+    verifier_auteur=Depends(revalidation(require_roles("informatique", "demandeur"))),
 ):
-    account, dem_user = ctx
+    account, dem_user = _auteur_apres_attente(session, ctx, verifier_auteur)
     ticket = svc.changer_statut(
         session, account, ticket_id, data.statut,
         demandeur_user_id=dem_user.id if dem_user else None,
+        scope_appareils=scope if account.role == Role.informatique else None,
     )
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
-        return _serialize_ticket_portail(ticket, natures_map=natures_map)
-    if ticket.statut == "resolu" and ticket.user_id:
-        user = session.get(User, ticket.user_id)
-        if user and user.email:
-            cloture_j = svc.cloture_auto_jours(session)
-            background.add_task(
-                svc.envoyer_notification_ticket,
-                ticket.id, ticket.reference, ticket.criticite, "Ticket résolu", user.email,
-                cloture_jours=cloture_j if ticket.niveau_securite not in ("signale", "incident") else None,
-            )
-    users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, [ticket])
+        a_cor = ticket.id is not None and session.get(TicketCorrectif, ticket.id) is not None
+        return _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor)
+    if avis := svc.avis_resolution(session, ticket):
+        background.add_task(avis)
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
     return _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
-        entites_map=entites_map, natures_map=natures_map, delais=svc.delais_cibles(session), now=utcnow(),
+        entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+        delais=svc.delais_cibles(session), now=utcnow(),
     )
 
 
@@ -716,8 +842,9 @@ def add_ticket_comment(
     background: BackgroundTasks,
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
+    verifier_auteur=Depends(revalidation(require_roles("informatique", "demandeur"))),
 ):
-    account, dem_user = ctx
+    account, dem_user = _auteur_apres_attente(session, ctx, verifier_auteur)
     ticket, comment = svc.ajouter_commentaire(
         session, account, ticket_id, contenu=data.contenu, interne=data.interne,
         demandeur_user_id=dem_user.id if dem_user else None,
@@ -761,8 +888,9 @@ def upload_ticket_attachment(
     file: UploadFile = File(...),
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
+    verifier_auteur=Depends(revalidation(require_roles("informatique", "demandeur"))),
 ):
-    account, dem_user = ctx
+    account, dem_user = _auteur_apres_attente(session, ctx, verifier_auteur)   # avant tout depot
     stmt = select(Ticket).where(Ticket.id == ticket_id)
     if dem_user is not None:
         stmt = stmt.where(Ticket.user_id == dem_user.id)
@@ -773,6 +901,8 @@ def upload_ticket_attachment(
         raise HTTPException(409, "Impossible d'ajouter une pièce jointe sur un ticket fermé ou annulé")
     max_read = (att_svc.taille_max_mio(session) * 1024 * 1024) + 1
     data = file.file.read(max_read)
+    ticket.maj_le = ticket.maj_publique_le = utcnow()   # valide avec la piece : le ticket est encore tenu
+    session.add(ticket)
     att = att_svc.ajouter_piece_jointe(
         session,
         account,
@@ -782,11 +912,6 @@ def upload_ticket_attachment(
         data=data,
         target_audit=ticket.reference,
     )
-    now = utcnow()
-    ticket.maj_le = now
-    ticket.maj_publique_le = now
-    session.add(ticket)
-    session.commit()
     return {
         "id": att.id,
         "display_name": att.display_name,
@@ -844,7 +969,7 @@ def delete_ticket_attachment(
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in svc.STATUTS_FINAUX:
         raise HTTPException(409, "Impossible de supprimer une pièce jointe sur un ticket fermé ou annulé")
-    att = session.get(Attachment, pj_id)
+    att = session.get(Attachment, pj_id, with_for_update=True)   # une reprise du stockage ne change plus sa reference
     if not att or att.entity_type != "ticket" or att.entity_id != ticket.id:
         raise HTTPException(404, "Pièce jointe introuvable")
     att_svc.supprimer_piece_jointe(session, admin, att, ticket.reference)
@@ -920,11 +1045,12 @@ def post_ticket_securite_niveau(
     background: BackgroundTasks,
     session: Session = Depends(get_session),
     admin: Account = Depends(require_roles("informatique")),
+    verifier_auteur=Depends(revalidation(require_roles("informatique"))),
 ):
     avant = session.get(Ticket, ticket_id)
     niveau_avant = avant.niveau_securite if avant else None
     ticket, sec = svc.changer_niveau_securite(
-        session, admin, ticket_id, data.niveau_securite, sous_categorie=data.sous_categorie,
+        session, admin, ticket_id, data.niveau_securite, sous_categorie=data.sous_categorie, verifier_auteur=verifier_auteur,
     )
     evt = svc.evenement_montee_securite(niveau_avant, ticket.niveau_securite)
     if evt:
@@ -949,6 +1075,87 @@ def delete_ticket_suspicion(
     return {"ticket_id": ticket.id, "suspicion_securite": ticket.suspicion_securite, "suspicion_precedente": ancienne}
 
 
+def _exiger_ticket(ticket_id: int, session: Session) -> Ticket:
+    """404 au corps identique a celui d'un compte sans droit (require_roles_or_404)."""
+    ticket = session.get(Ticket, ticket_id)
+    if ticket is None or ticket.anonymise_le is not None:
+        raise HTTPException(404, "Not Found")
+    return ticket
+
+
+@router.get("/tickets/{ticket_id}/correctif", dependencies=[Depends(require_roles_or_404("informatique"))])
+def get_ticket_correctif(ticket_id: int, session: Session = Depends(get_session)):
+    return correctifs.lire_fiche(session, _exiger_ticket(ticket_id, session))
+
+
+@router.put("/tickets/{ticket_id}/correctif")
+def put_ticket_correctif(
+    ticket_id: int,
+    data: CorrectifFicheUpdate,
+    background: BackgroundTasks,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+    scope: Scope = Depends(scope_dep),
+):
+    _exiger_ticket(ticket_id, session)
+    return correctifs.modifier_fiche(session, admin, ticket_id, data.model_dump(exclude_unset=True),
+                                     scope_appareils=scope, taches=background)
+
+
+@router.post("/tickets/{ticket_id}/correctif/actualisation")
+def actualiser_ticket_correctif(
+    ticket_id: int,
+    data: ActualisationIn,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+):
+    _exiger_ticket(ticket_id, session)
+    return correctifs.actualiser(session, ticket_id, appliquer=data.appliquer, empreinte=data.empreinte,
+                                 acteur=audit_actor(admin), cle=cle_compte(admin))
+
+
+def _ticket_et_proposition(session: Session, ticket: Ticket) -> dict:
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
+    out = _serialize_ticket(
+        ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
+        entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+        delais=svc.delais_cibles(session), now=utcnow(),
+    )
+    out["proposition_ia"] = propositions_ia.lire(session, ticket.id)
+    return out
+
+
+@router.post("/tickets/{ticket_id}/proposition/appliquer")
+def appliquer_proposition(
+    ticket_id: int,
+    data: AppliquerPropositionIn,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+):
+    champs = data.champs.model_dump(exclude_unset=True)
+    return _ticket_et_proposition(session, propositions_ia.appliquer(session, admin, ticket_id, data.version, champs))
+
+
+@router.post("/tickets/{ticket_id}/proposition/ecarter")
+def ecarter_proposition(
+    ticket_id: int,
+    data: DecisionPropositionIn,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+):
+    return _ticket_et_proposition(session, propositions_ia.ecarter(session, admin, ticket_id, data.version))
+
+
+@router.post("/tickets/{ticket_id}/proposition/retablir-titre")
+def retablir_titre_proposition(
+    ticket_id: int,
+    data: DecisionPropositionIn,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+):
+    return _ticket_et_proposition(session, propositions_ia.retablir_titre(session, admin, ticket_id, data.version))
+
+
 @router.get("/parametres/tickets", dependencies=[Depends(require_roles("informatique"))])
 def get_tickets_parametres(session: Session = Depends(get_session)):
     return svc.charger_parametres(session)
@@ -969,4 +1176,11 @@ def put_tickets_parametres(
         pj_plafond_global_mio=data.pj_plafond_global_mio,
         campagne_fenetre_heures=data.campagne_fenetre_heures,
         campagne_seuil=data.campagne_seuil,
+        correctif_delai_court_jours=data.correctif_delai_court_jours,
+        correctif_delai_long_jours=data.correctif_delai_long_jours,
+        correctif_alerte_avant_jours=data.correctif_alerte_avant_jours,
+        correctif_import_certfr=data.correctif_import_certfr,
+        correctif_certfr_hote=data.correctif_certfr_hote,
+        correctif_veille_certfr=data.correctif_veille_certfr,
+        correctif_veille_mots=data.correctif_veille_mots,
     )

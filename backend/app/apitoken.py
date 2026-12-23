@@ -28,13 +28,14 @@ import secrets
 import threading
 import time
 from collections import defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from fastapi import Depends, Header, HTTPException, Request
 from sqlmodel import Session, select
 
 from . import confirmation_regles as regles
+from . import nul_v1
 from .lectures_regles import DROITS_LECTURES
 from . import audit_revues_regles, connecteurs_actions_regles, connecteurs_regles, exploitation_actions_regles
 from . import exploitation_regles
@@ -45,20 +46,21 @@ from . import jetons_reseau
 from .audit import audit
 from .auth import MUTATING, client_ip
 from .db import get_session
-from .models import Account, ApiDelegation, ApiToken, ApiTokenScope
+from .models import Account, ApiDelegation, ApiToken, ApiTokenScope, utcnow
 from .docname import jour_local
 from .scope import GLOBAL, Scope, compute_scope, expand_scope
 
 PREFIX = "kik_"
 DROITS = (
     "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
-    "tickets_lecture", "tickets_ecriture", "tickets_creation", "tickets_interne",
+    "tickets_lecture", "tickets_ecriture", "tickets_creation", "tickets_proposition", "tickets_interne",
     "referentiels_lecture", "postes_demande", "arrivees_ecriture", "users_correction",
     "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
     "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
     "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
-    "tickets_securite_lecture", "tickets_securite_ecriture",
+    "tickets_securite_lecture", "tickets_securite_ecriture", "vm_lecture", "vm_ecriture",
+    "correctifs_lecture", "correctifs_ecriture",
 ) + tuple(sorted(DROITS_LECTURES)) + tuple(sorted(audit_revues_regles.DROITS)) + tuple(sorted(exploitation_regles.DROITS)) \
   + tuple(sorted(connecteurs_regles.DROITS)) + tuple(sorted(exploitation_actions_regles.DROITS)) \
   + tuple(sorted(connecteurs_actions_regles.DROITS)) \
@@ -93,6 +95,7 @@ class ApiAuth:
     droits: frozenset
     delegation: ApiDelegation | None = None
     account: Account | None = None
+    recue_le: datetime = field(default_factory=utcnow)
 
     @property
     def assistant(self) -> bool:
@@ -243,11 +246,13 @@ def api_auth(request: Request, session: Session = Depends(get_session),
     session.add(token)
     session.commit()
     if not token.confirmation_requise:
+        nul_v1.refuser_nul(request)
         return ApiAuth(token, token_scope(session, token), regles.droits_outil_effectifs(token.droits))
     trouvee = delegation_valide(session, token, x_kikan_delegation)
     if trouvee is None:
         raise HTTPException(401, DELEGATION_INVALIDE)
     _refuser_ecriture_directe(request)
+    nul_v1.refuser_nul(request)
     delegation, account = trouvee
     droits = regles.droits_effectifs(token.droits, getattr(account.role, "value", account.role), token.roles_delegants)
     portee = regles.intersection_portee(token_scope(session, token), compute_scope(session, account))

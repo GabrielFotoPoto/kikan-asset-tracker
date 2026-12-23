@@ -418,6 +418,7 @@ def changer_code(poste_id: int, data: CodeIn, session: Session = Depends(get_ses
             return {"apercu": True, "ancien": ch.ancien, "nouveau": ch.nouveau, "salaries": ch.salaries}
         if data.salaries is None:
             raise postes.PosteInvalide("Confirmation requise : indiquez le nombre de salariés annonce par l'aperçu")
+        postes.verrouiller_pour_changer_code(session, poste)
         ch = postes.changer_code(session, poste, data.code, data.salaries)
     except ValueError as exc:
         raise _erreur(exc) from exc

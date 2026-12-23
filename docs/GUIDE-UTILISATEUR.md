@@ -33,8 +33,8 @@ entités et de leurs sous-entités. Ce qui est hors de leur périmètre n'appara
   - **Microsoft 365 (SSO Entra ID)** : un bouton de connexion dédié apparaît (utilisable pour l'informatique, les RH et le portail salarié).
   - **Active Directory local (LDAP / LDAPS)** : pour le portail salarié (`demandeur`), saisissez directement votre identifiant et mot de passe d'entreprise dans le formulaire de connexion.
   - **Compte local** : pour un salarié sans annuaire, l'informatique crée son compte portail (depuis *Utilisateurs*) avec un **mot de passe provisoire** affiché une seule fois, à changer dès la première connexion (l'API `POST /users/{id}/compte-demandeur` propose aussi un mode `lien` par e-mail valable 72 heures par défaut).
-- **Mot de passe oublié ?** (si le lien est proposé, comptes locaux) : saisissez votre identifiant ; un lien valable 30 minutes, à usage unique, est envoyé à l'adresse e-mail de votre compte.
-  Sinon, demandez à l'informatique de réinitialiser votre mot de passe (page *Comptes*).
+- **Mot de passe oublié ?** (si le lien est proposé) : réservé aux comptes du **portail salarié** à mot de passe local. Saisissez l'adresse e-mail de votre fiche salarié ou votre identifiant ; un lien valable 30 minutes, à usage unique, est envoyé à l'adresse de votre fiche. **Une adresse changée sur la fiche ne sert qu'une fois confirmée par l'informatique** : dans *Comptes*, le compte porte la pastille *Adresse à confirmer* ; ouvrez-le, vérifiez l'adresse auprès du salarié, puis **Confirmer cette adresse**. D'ici là, aucun lien n'est envoyé ; la connexion par mot de passe ne change pas.
+  Pour un compte informatique, RH ou lecture, demandez à l'informatique de réinitialiser votre mot de passe (page *Comptes*). Gardez au moins **deux comptes informatique locaux** : l'un peut toujours réinitialiser l'autre.
 - **Changer son mot de passe** : menu **Mon compte** (comptes locaux uniquement). Vos autres sessions ouvertes sont alors fermées.
 - Un identifiant inconnu, un mot de passe faux ou un compte désactivé donnent le même message, « Identifiant ou mot de passe incorrect. » : l'écran ne révèle jamais si un compte existe.
 - La durée d'une session est réglable (4 heures par défaut) ; passé ce délai, il suffit de se reconnecter. Après 5 échecs de connexion, elle est suspendue 15 minutes.
@@ -131,6 +131,10 @@ L'**acronyme** à trois lettres (proposé à partir du prénom et du nom, modifi
 - **Trois tuiles de chiffres** en haut de la page (*Actifs*, *Arrivées prévues*, *Départs à suivre*) indiquent l'effectif rapporté au nombre de salariés présents (`N / total`) avec un anneau de proportion (masqué sur téléphone pour tenir sur trois colonnes). Un clic sur une tuile filtre la liste sur ce statut ; un second clic retire le filtre.
 - **Barre de recherche et filtres** : par défaut, les salariés **sortis** sont masqués (ils restent consultables sur la page *Sorties*). Sur grand écran, des puces permettent de filtrer directement par **entité** et le bouton **Filtres** ouvre le panneau complémentaire (**Service** et case **Afficher les salariés sortis**) ; sur téléphone, **Filtres** ouvre une **feuille** dédiée avec un aperçu en direct du nombre de résultats (*Afficher N résultats*). Une pastille sur le bouton indique le nombre de filtres actifs, et des **puces supprimables** rappellent chaque filtre choisi.
 - **Colonne « Dernière activité Kikan »** (rôles **informatique** et **RH** uniquement ; totalement absente pour le rôle **lecture**) : indique la date du dernier événement Kikan lié au salarié (remise, retour, constat, signature, ticket, besoin, accès applicatif ou connexion portail), ou *Pas encore* en l'absence d'événement, sans jamais en exposer le contenu (infobulle *« Date du dernier événement Kikan, sans contenu »*).
+
+**Première connexion par l'annuaire** (rôle **informatique**, si LDAP ou Microsoft 365 est actif) : la fiche d'un salarié pas encore rattaché indique *Permise jusqu'au ...* ou *À valider par l'informatique*. Un salarié refusé voit le même message qu'un inconnu. Pour l'autoriser : **Filtres**, case **Première connexion à valider**, ouvrez la fiche, vérifiez la personne, puis **Autoriser la première connexion…** (7 jours, une seule connexion). En lot : cochez les fiches, même bouton ; le résultat donne le nombre de salariés autorisés et ignorés. Changer ou vider l'e-mail ou le matricule déjà saisi d'un salarié pas encore rattaché le fait passer *À valider* ; de même si vous remplissez l'un d'eux alors qu'il a déjà un compte du portail.
+
+![Première connexion à valider sur la fiche d'un salarié](captures/personnes-premiere-connexion.png)
 
 **Fiche 360° d'un salarié** : un clic ou **Entrée** sur une ligne (la liste se parcourt aux flèches) ouvre sa fiche à droite de la liste, en onglets : **Résumé** et **Matériel** pour tous les rôles, plus **Accès** et **Parcours** pour les rôles RH et informatique et **Tickets** pour l'informatique seulement (les onglets se parcourent aux flèches gauche/droite). Échap referme la fiche. Le pied porte l'**action principale** selon l'état : *Continuer l'arrivée* (prévu), *Suivre le départ* (en départ), *Remettre du matériel* (actif, informatique) ou *Modifier la fiche* (actif, RH), plus **Modifier…** quand l'action principale est autre. Le statut s'affiche en toutes lettres (*Prévu*, *Actif*, *En départ*, *Sorti*) et le matricule en chasse fixe. L'onglet Résumé ne montre que ce que le serveur renvoie déjà au rôle : courriel et acronyme pour l'informatique seulement, service, poste et dates d'arrivée et de sortie pour l'informatique et les RH. Pour l'informatique, l'onglet Résumé porte aussi, en texte rouge discret, **Supprimer le salarié…** (confirmation par saisie du matricule). Les comptes en **lecture** voient les mêmes informations que dans la liste, sans e-mail ni action : leur liste n'a que les colonnes Matricule, Nom, Filiale et Statut (ni service, ni poste, ni date d'arrivée, ni dernière activité Kikan, et pas de tri sur ces champs), et leur fiche se limite au matricule, à l'entité et au statut.
 
@@ -244,6 +248,7 @@ En haut, une phrase dit l'avancement (« 2 étapes sur 6 sont faites. »), souli
 
 - **Matériel non restitué (informatique)** : en cas de perte, de vol, de refus de restituer ou de salarié injoignable, l'informatique peut enregistrer un **constat de non-restitution** depuis le parcours de départ (`/depart/:id`), bouton **Constater une non-restitution…** : une **feuille** s'ouvre, vous cochez les matériels concernés, choisissez le motif dans la liste fermée (*perte*, *vol*, *refus de restituer*, *salarié injoignable*, *autre*), cochez la confirmation (action irréversible) et validez. Échap ferme la feuille sans rien enregistrer. Le matériel passe au statut **non restitué** et sort des détentions du salarié. Ce statut bloque toute réaffectation ou réforme directe. Le motif reste confidentiel : seule l'informatique y a accès. Si tous les matériels restants sont constatés non restitués, le salarié passe automatiquement au statut **sorti**.
 - **Clôture du départ sans matériel (RH ou informatique)** : lorsqu'un salarié part sans détenir aucun matériel (par exemple un collaborateur disposant uniquement d'accès applicatifs), le bouton **Clôturer le départ…** dans le parcours de départ ouvre une feuille de confirmation ; **Clôturer le départ** y passe directement le salarié au statut **sorti** à sa date de sortie (RH et informatique).
+- **Comptes à désactiver (informatique)** : un départ ne désactive et ne modifie aucun compte `informatique`, `rh` ou `lecture`. En haut de **Sorties**, l'informatique seule voit ceux qui sont encore actifs et dont l'e-mail ou le nom d'utilisateur Microsoft 365 est l'adresse d'une fiche en départ (information, avec la date) ou, la date atteinte ou le salarié sorti, en avertissement. Désactivez-les dans **Comptes** (**Ouvrir Comptes**) : la ligne disparaît. Une personne sans fiche, ou à l'adresse différente, n'est pas signalée.
 
 ![Feuille du constat de non-restitution](captures/cycle-parcours-depart-constat.png)
 
@@ -297,9 +302,19 @@ Page **Tickets** (section *Support*, réservée au rôle `informatique` ; aucun 
 ![Fiche ticket IT avec dossier d'investigation sécurité et pièce jointe](captures/tickets-detail-securite.png)
 
 - **Fiche en deux colonnes** : à gauche la description et les échanges, à droite les informations et la qualification (nature, criticité qualifiée), le dossier de sécurité et les pièces jointes. Sur un écran étroit, les colonnes passent l'une sous l'autre.
+- **Proposition de l'IA locale** (ticket venu d'un mail, si le flux sur site l'envoie) : une carte sous l'en-tête montre la valeur actuelle et la valeur proposée de la nature, de la criticité et du titre, cochées d'avance. **Appliquer** écrit les champs cochés, **Écarter** ferme la proposition, **Rétablir l'ancien titre** annule un titre appliqué. Rien ne change sans ce geste ; une nature de sécurité se qualifie dans le bloc Sécurité.
 - **Cycle de vie** : une seule action principale selon l'état (*Prendre en charge*, *Marquer résolu*, *Reprendre en cours*, *Fermer définitivement*), à côté des actions secondaires *Mettre en attente* (le temps d'attente est déduit du MTTR net), *Réouvrir* ou **Annuler le ticket…**, qui demande confirmation (un ticket annulé ne se modifie plus). *Marquer résolu* déclenche la clôture automatique après 7 jours par défaut (réglable, sauf tickets de sécurité).
 - **Échanges et pièces jointes** : choisissez **Réponse publique** (visible par le salarié) ou **Note interne IT** (strictement invisible du salarié) au-dessus du champ, puis **Ctrl Entrée** ou le bouton. Une note interne se reconnaît à son fond **et** à la mention « Note interne IT - invisible du salarié ». Jusqu'à 5 pièces jointes par ticket (PNG, JPEG, WEBP réencodés sans métadonnées EXIF, PDF, TXT, LOG) ; **Supprimer…** passe par la fenêtre de confirmation commune.
 - **Événement et incident de sécurité** : un ticket signalé peut être qualifié en **Incident** ou classé **Sans suite**. Le dossier d'investigation (IT uniquement) suit la sous-catégorie, le confinement, la cause racine, les actions correctives et, en cas de **violation potentielle de données personnelles**, le délai indicatif de **72 h DPO / CNIL (RGPD art. 33)**. Le détail complet est dans [TICKETS.md](TICKETS.md).
+- **Correctif de sécurité** : **Importer un avis CERT-FR** demande une référence ou un lien, montre l'aperçu de l'avis, puis **Créer le ticket**. L'avis reste sur le ticket ; **Actualiser** montre ce qui a changé et ne l'applique qu'après accord. Dans la **Fiche du correctif**, *Exploitation* active fait proposer l'importance « Critique », sans changer votre choix. L'import est désactivé par défaut (*Paramétrage > Support*) : sans lui, le ticket garde la référence et le lien.
+
+- **Veille du CERT-FR** (désactivée par défaut) : dans *Paramétrage > Support*, carte des correctifs, **Proposer les nouveaux avis** s'active une fois l'import des avis enregistré. Kikan lit alors les avis publics toutes les 6 heures et les propose dans **Tickets > Avis à valider** : **Créer le ticket**, **Écarter** (un ou plusieurs), **Rétablir** depuis « Avis écartés ». Aucun ticket n'est créé sans vous. L'accueil signale les avis à valider et une veille sans lecture depuis 48 heures.
+
+  ![Vue des avis à valider](captures/tickets-avis-a-valider.png)
+
+  ![Aperçu d'un avis avant la création du ticket](captures/tickets-correctif-apercu.png)
+
+  ![Ticket de correctif avec l'avis importé et la fiche](captures/tickets-correctif-avis.png)
 
 ### 5.9 Portail salarié : Mes tickets et Mon matériel (demandeur)
 
@@ -384,6 +399,31 @@ entrée en cause). Aucun secret et aucun contenu de jeton n'y figure : seulement
 
 ![Panneau Reçus des demandes d'assistant](captures/recus-assistant.png)
 
+### 5.11 Machines virtuelles (informatique)
+
+La page **Machines virtuelles** (menu Parc) liste les machines par source, avec leur état, leur système et leur mémoire. Ouvrez une ligne pour lire la fiche et écrire une note. Une machine marquée **disparue** peut être supprimée depuis sa fiche ; supprimer une source efface toutes ses machines et leurs notes, après confirmation.
+
+![Page Machines virtuelles](captures/machines-virtuelles.png)
+
+**Importer** (onglet *Importer*) : déposez l'export VMware `.xlsx` (onglet `vInfo`) ou un CSV au modèle Kikan, relisez l'aperçu puis **Valider l'import**. Rien n'est écrit avant.
+
+- La **source** (un vCenter) est reconnue d'un import à l'autre ; au premier, donnez-lui un nom.
+- Laissez coché **« Ce fichier contient toute la source »** seulement si c'est vrai : les machines absentes sont alors marquées disparues (jamais supprimées).
+- Un nom déjà connu avec un autre identifiant est un **doublon** : choisissez *Même VM* (note gardée), *Nouvelle VM* ou *Ignorer*. Sans choix, la ligne n'est pas importée.
+- Si beaucoup de machines disparaissent, cochez la confirmation après avoir vérifié que l'export est complet (un compte en lecture limitée sur le vCenter ne voit qu'une partie des machines).
+
+- Seule la colonne `VM` est indispensable : sans elle, le refus la nomme. Les autres colonnes manquantes sont listées dans l'aperçu et les champs correspondants ne changent pas ; les colonnes en plus ou dans un autre ordre ne gênent pas.
+
+**Fichier CSV** : le lien *Télécharger le modèle CSV* donne les colonnes `nom` (seule obligatoire), `identifiant`, `type` (`vm` ou `conteneur`), `etat` (`marche`, `arret`, `suspendue`), `systeme`, `vcpu`, `ram_go`, `hote`, `grappe`, `gabarit` (`oui` pour un modèle, ignoré). Séparateur `;` ou `,`. Gardez la même source d'un import à l'autre : un CSV ne la reconnaît pas tout seul.
+
+**Hyper-V** : sur un serveur Hyper-V, avec un compte autorisé à lire les machines, lancez `scripts/export_hyperv.ps1 -Sortie machines.csv`, puis importez `machines.csv`. Le script ne fait que lire (aucune machine n'est démarrée, arrêtée ni modifiée), ne demande aucun mot de passe et n'écrit que ce fichier. En grappe, il interroge tous les nœuds ; si l'un ne répond pas, il n'écrit rien.
+
+Pour essayer sans donnée réelle : `python backend/tests/export_vmware_fictif.py essai.xlsx 200` fabrique un export entièrement fictif.
+
+Les machines disparues sont effacées après 12 mois, durée réglable à l'écran **RGPD** avec les autres durées ; la page l'affiche sous le tableau des sources.
+
+![Aperçu d'un import](captures/machines-virtuelles-import.png)
+
 ## 6. Contrôler et rendre compte
 
 | Page | Pour quoi faire |
@@ -442,6 +482,15 @@ dépassées** avant la période (matériel non renouvelé) sont signalées à pa
 
 La destination **Rapports et statistiques** (espace Parc) réunit deux vues : **Rapports** (détentions à l'instant T) et **Statistiques** (chiffres du parc), basculées par le contrôle segmenté en haut de page ; l'adresse garde la vue ouverte (`?vue=rapports`), et l'ancienne adresse `/rapports` redirige vers la vue Rapports.
 
+Sur la vue **Rapports**, l'export **PDF** des détentions s'arrête au bout de **45 s**, soit au-delà d'environ **14 000 lignes** selon la machine et sa charge. Kikan affiche alors « PDF trop long à produire : aucun fichier n'a été remis. Choisissez Excel ou CSV, ou filtrez par entité ». Mesures de décembre 2026, données fictives :
+
+| Lignes | PDF, premier essai | PDF, second essai | CSV et Excel, second essai |
+|---|---|---|---|
+| 14 000 | 35,7 s | 27,0 s | - |
+| 16 000 | refusé | 34,5 s | - |
+| 20 000 | refusé | - | - |
+| 25 000 | - | refusé à 45,0 s | 3,1 s et 5,1 s |
+
 Sur la vue **Statistiques**, choisissez une **entité** (ses sous-entités sont comprises) et, si vous le souhaitez, une **période**. Les répartitions (modèles, entités, services,
 âge moyen) décrivent toujours le parc **à ce jour** ; la période sert aux **mouvements** (matériels remis, restitués et achetés, mois par mois) et à la fenêtre des
 renouvellements. Les boutons **Exporter CSV, Excel ou PDF** reprennent ce qui est affiché. Un compte limité à certaines entités ne voit et n'exporte que son périmètre.
@@ -489,7 +538,7 @@ développement » : le numéro n'est renseigné que sur les images publiées. Ut
 | **Paramétrage** | présenté en **réglages** : la liste des sections à gauche (au-dessus sur téléphone), le contenu de la section choisie à droite, par groupes ; l'adresse garde la section ouverte (`?onglet=`). Renommer un élément, modifier un poste ou traiter une demande de poste se font dans une **feuille** ; les fusions, envois immédiats, imports GLPI, révocations de jeton et la désactivation du SSO demandent confirmation. Sections : types et services, **postes** (liste fermée, section 7.5), catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **revue des accès** (période de la revue périodique), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
 | **Comptes** | **Nouveau compte…** ouvre une feuille : identifiant, nom, e-mail, rôle et **périmètre** (RH, lecture). Le mot de passe provisoire s'affiche ensuite **une seule fois**, dans une feuille que seul **J'ai noté le mot de passe** ferme (Échap ne la ferme pas). Un clic ou **Entrée** sur une ligne ouvre l'**inspecteur** du compte : détail, interrupteur **Compte de secours**, **Modifier…**, **Réinitialiser le mot de passe…**, **Lier à Microsoft 365…**, **Délier de Microsoft 365…**, **Désactiver…** (chacune de ces actions demande confirmation) ou **Réactiver**. Les comptes portail `demandeur` locaux se créent depuis la page **Utilisateurs** (unitaire ou en lot) |
 | **Stockage et sauvegarde** | une page, deux vues (bascule en haut de page, l'adresse garde la vue ouverte) : *Stockage* - où sont rangés les PDF scellés (et profil dédié aux pièces jointes des tickets), test de connexion (résultat écrit **OK** ou **Échec**), copie vers un nouveau moteur (**Copier maintenant…**, après confirmation) ; *Sauvegarde* - état de la dernière sauvegarde chiffrée (badge **À jour** ou **À vérifier**) et l'alerte du tableau de bord |
-| **RGPD** | durées de conservation (salariés sortis, tickets clos, violations de données, statistiques tickets) et **purge** (section 7.1) |
+| **RGPD** | durées de conservation (salariés sortis, tickets clos, violations de données, statistiques tickets, machines virtuelles disparues) et **purge** (section 7.1) |
 
 ![Import : imports réalisés et annulation](captures/import-annulation.png)
 

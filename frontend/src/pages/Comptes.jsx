@@ -142,6 +142,16 @@ export default function Comptes() {
     try { await api.post(`/auth/accounts/${a.id}/delier-sso`, {}); setMsg(t("comptes.acces.delier_ok", { username: a.username })); load(); } catch (ex) { setErr(errorText(ex)); }
   };
 
+  const confirmerAdresse = async (a) => {
+    const ok = await confirmer({
+      title: t("comptes.acces.adresse_titre", { adresse: a.email, nom: a.nom_affiche || a.username }),
+      message: t("comptes.acces.adresse_msg"),
+    });
+    if (!ok) return;
+    await update(a, { adresse_confirmee: a.email }, t("comptes.acces.adresse_ok"));
+    document.querySelector(".k-panneau-tete h2")?.focus();   // le bouton disparait avec l'encadre
+  };
+
   const desactiver = async (a) => {
     const ok = await confirmer({
       title: t("comptes.acces.desactiver_titre", { username: a.username }),
@@ -201,6 +211,7 @@ export default function Comptes() {
                             onReinitialiser={() => reset(detail)}
                             onLier={() => { clear(); setLiaison({ compte: detail, upn: detail.sso_upn || "" }); }}
                             onDelier={() => unlink(detail)}
+                            onConfirmerAdresse={() => confirmerAdresse(detail)}
                             onDesactiver={() => desactiver(detail)}
                             onReactiver={() => update(detail, { actif: true }, t("comptes.acces.reactiver_ok", { username: detail.username }))}
                             onSecours={(v) => update(detail, { secours: v }, t(v ? "comptes.acces.secours_active" : "comptes.acces.secours_retire", { username: detail.username }))} />
@@ -258,16 +269,23 @@ function EtatCompte({ compte }) {
     <span className="k-badges">
       <BadgeStatut ton={compte.actif ? "ok" : "danger"}>{compte.actif ? t("comptes.acces.etat_actif") : t("comptes.acces.etat_desactive")}</BadgeStatut>
       {compte.must_change_password && <BadgeStatut ton="attention">{t("comptes.acces.etat_mdp_changer")}</BadgeStatut>}
+      {compte.adresse_a_confirmer && <BadgeStatut ton="attention">{t("comptes.acces.adresse_a_confirmer")}</BadgeStatut>}
     </span>
   );
 }
 
 // Inspecteur d'un compte : son detail et ses actions (memes conditions qu'avant la charte, verifiees par le serveur).
-function InspecteurCompte({ compte, entites, moi, onFermer, onModifier, onReinitialiser, onLier, onDelier, onDesactiver, onReactiver, onSecours }) {
+function InspecteurCompte({ compte, entites, moi, onFermer, onModifier, onReinitialiser, onLier, onDelier, onDesactiver, onReactiver, onSecours, onConfirmerAdresse }) {
   const actions = actionsCompte(compte, moi);
   return (
     <PanneauDetail titre={compte.nom_affiche || compte.username} onFermer={onFermer}>
       <EtatCompte compte={compte} />
+      {compte.adresse_a_confirmer && (
+        <div className="k-encadre attention">
+          <p>{t("comptes.acces.adresse_alerte")}</p>
+          <Bouton variante="principal" onClick={onConfirmerAdresse}>{t("comptes.acces.adresse_bouton")}</Bouton>
+        </div>
+      )}
       <dl className="k-liste-def">
         <dt>{t("comptes.acces.col_identifiant")}</dt><dd className="k-id">{compte.username}</dd>
         <dt>{t("comptes.fiche.champ_email")}</dt><dd>{compte.email || "-"}</dd>
@@ -304,7 +322,9 @@ function FormulaireCompte({ valeur, onChange, entites, creation = false, roleVer
                  aide={t("comptes.acces.identifiant_aide")} className="k-pleine" />
         )}
         <Champ libelle={t("comptes.acces.nom_personne")} value={valeur.nom_affiche} maxLength={120} onChange={set("nom_affiche")} />
-        <Champ libelle={t("comptes.fiche.champ_email")} type="email" value={valeur.email} onChange={set("email")} />
+        <Champ libelle={t("comptes.fiche.champ_email")} type="email" value={valeur.email} onChange={set("email")}
+               readOnly={valeur.role === "demandeur"}
+               aide={valeur.role === "demandeur" ? t("comptes.acces.email_fiche_aide") : undefined} />
         <Champ libelle={t("comptes.acces.col_role")} element="select" value={valeur.role} onChange={set("role")} disabled={roleVerrouille}
                aide={roleVerrouille ? t("comptes.acces.role_verrouille_aide") : undefined}>
           {ROLES_COMPTE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}

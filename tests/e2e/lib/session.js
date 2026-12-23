@@ -65,3 +65,9 @@ export async function apiPost(request, chemin, data) {
   expect(r.ok(), `POST ${chemin} -> ${r.status()}`).toBeTruthy();
   return r.status() === 204 ? null : r.json();
 }
+
+export async function apiPut(request, chemin, data) {
+  const r = await request.put(`/api${chemin}`, { headers: ENTETES, data });
+  expect(r.ok(), `PUT ${chemin} -> ${r.status()}`).toBeTruthy();
+  return r.json();
+}

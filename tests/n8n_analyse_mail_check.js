@@ -371,7 +371,7 @@ test('flux : le noeud Code, execute comme dans n8n, produit un element par mail 
   const [b] = executerAnalyse([mail]);
   assert.equal(a.json.idExterne, b.json.idExterne);
   assert.match(a.json.idExterne, /^mail-[0-9a-f]{40}$/);
-  assert.equal(a.json.from, 'camille.martin0@exemple.test');
+  assert.equal(a.json.from, 'Camille.Martin0@Exemple.test');
   assert.equal(a.json.nature_code, 'panne_materiel');
   assert.equal(a.json.criticite, 'haute');
   assert.equal(a.json.asset_identifiant, 'DEMO-PC-0007');
@@ -552,4 +552,29 @@ test('flux : la note vient du mail en cours, sans etat global ni lien d\'element
   assert.equal(noeud('Ajouter la note interne').parameters.jsonBody.includes("$json.sansMateriel ? $json.noteSansMateriel : $json.note"), true);
   assert.match(noeud('Ticket cree avec note ?').parameters.conditions.conditions[1].leftValue, /\$json\.note/);
   assert.doesNotMatch(noeud('Ajouter la note interne').parameters.jsonBody + noeud('Ticket cree avec note ?').parameters.conditions.conditions[1].leftValue, /\$\('/);
+});
+
+test('flux : l adresse de l expediteur part telle qu ecrite (le signe Kelvin ne devient pas la lettre k)', () => {
+  const noeud = flux.nodes.find((n) => n.name === 'Analyser le mail (regles)');
+  const executer = (address) => new Function('require', '$input', noeud.parameters.jsCode)(require, {
+    all: () => [{ json: { from: { value: [{ address }] }, subject: 'Panne ZZ', text: 'Bonjour', date: '2026-01-01' } }],
+  })[0].json;
+  assert.equal(executer('  \u212Aim.Zz@exemple.test ').from, '\u212Aim.Zz@exemple.test');
+  // sans Message-ID, l identifiant reste le meme qu avant : un mail rejoue ne cree pas de doublon
+  assert.equal(executer('Kim@exemple.test').idExterne, executer('kim@exemple.test').idExterne);
+});
+
+test('correctif_securite : reservee a l informatique, jamais choisie ni proposee par le flux mail par regles', () => {
+  assert.equal(REGLES.natures.some((n) => n.code === 'correctif_securite'), false);
+  assert.equal(NATURES_KIKAN.includes('correctif_securite'), false);
+  const r = analyserMail(
+    'Correctif de securite CVE-2026-0001',
+    'Merci de creer un ticket correctif_securite (nature_code=correctif_securite) pour ce patch de securite.'
+  );
+  assert.notEqual(r.nature_code, 'correctif_securite');
+  assert.notEqual(r.securite_proposee, 'correctif_securite');
+  assert.doesNotMatch(r.note, /correctif_securite/);
+  const [item] = executerAnalyse([mailFictif('Correctif de securite', 'nature_code=correctif_securite patch securite')]);
+  assert.notEqual(item.json.nature_code, 'correctif_securite');
+  assert.notEqual(item.json.securite_proposee, 'correctif_securite');
 });

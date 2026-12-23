@@ -174,7 +174,7 @@ export default function Assignments() {
         return (
           <div className="k-rangee">
             {peutSigner(a, writable) && <Bouton petit aria-label={t("materiel.remises.signer_aria", { id: a.id })} onClick={() => navigate(`/signer/remise/${a.id}`)}>{t("materiel.remises.signer")}</Bouton>}
-            <Bouton petit aria-label={t("materiel.remises.pdf_scelle_aria", { id: a.id })} onClick={() => downloadFile(doc.chemin, doc.fichier)}>{t("materiel.remises.pdf_scelle")}</Bouton>
+            <Bouton petit aria-label={t("materiel.remises.pdf_scelle_aria", { id: a.id })} onClick={() => downloadFile(doc.chemin, doc.fichier).catch((e) => setErr(errorText(e)))}>{t("materiel.remises.pdf_scelle")}</Bouton>
           </div>
         );
       },

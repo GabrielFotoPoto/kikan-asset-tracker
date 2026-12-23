@@ -17,6 +17,8 @@
 
 """Reporting : detentions a l'instant T, export CSV et PDF."""
 import io
+from collections.abc import Callable
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from reportlab.lib import colors
@@ -32,7 +34,7 @@ from ..pdf_template import footer_callback, header_flowables, load_template, men
 from sqlmodel import Session, select
 
 from ..auth import get_current_account
-from ..csv_io import ecrire_csv
+from ..csv_io import cellule_sure, ecrire_csv
 from ..db import get_session
 from ..detentions import conditions_detention
 from ..docname import jour_local
@@ -40,6 +42,7 @@ from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..libelles_export import LIBELLES
 from ..models import Account, Asset, Assignment, AssignmentAsset, Entite, User
 from ..polices_pdf import feuille_de_styles, style_tableau, tableau_ajuste
+from ..trace_export import production_pdf_bornee, tracer_export
 
 router = APIRouter(
     prefix="/reports", tags=["reports"],
@@ -89,19 +92,13 @@ def lignes_detention(session: Session, entite_id: int | None, service: str | Non
     return rows
 
 
-def _safe_cell(value) -> str:
-    """Neutralise l'injection de formules : un tableur interprete =, +, -, @ en debut de cellule."""
-    text = "" if value is None else str(value)
-    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + text
-    return text
-
-
 def _csv(rows: list[dict], columns: list[tuple[str, str]] = COLUMNS) -> bytes:
-    return ecrire_csv([[label for _, label in columns], *([_safe_cell(r[key]) for key, _ in columns] for r in rows)])
+    return ecrire_csv([[label for _, label in columns], *([cellule_sure(r[key]) for key, _ in columns] for r in rows)])
 
 
-def _pdf(rows: list[dict], jour: str, template: dict | None = None, columns: list[tuple[str, str]] = COLUMNS) -> bytes:
+def _pdf(rows: list[dict], jour: str, template: dict | None = None, columns: list[tuple[str, str]] = COLUMNS,
+         controler: Callable[[], None] = lambda: None) -> bytes:
+    """`controler` est appele a chaque page : une exception arrete la production."""
     buf = io.BytesIO()
     doc = DocBalise(buf, pagesize=landscape(A4), title="Détentions de matériel")
     styles = feuille_de_styles()
@@ -125,10 +122,13 @@ def _pdf(rows: list[dict], jour: str, template: dict | None = None, columns: lis
     story.append(table)
     story.extend(mentions_flowables(template, styles))
     footer = footer_callback(template, landscape(A4))
-    if footer:
-        doc.build(story, onFirstPage=footer, onLaterPages=footer)
-    else:
-        doc.build(story)
+
+    def a_chaque_page(canvas, document) -> None:
+        controler()
+        if footer:
+            footer(canvas, document)
+
+    doc.build(story, onFirstPage=a_chaque_page, onLaterPages=a_chaque_page)
     return ajouter_structure(buf.getvalue(), doc.etat.racine, doc.title)
 
 
@@ -151,25 +151,18 @@ def holdings_report(
     if columns is COLUMNS_LECTURE:
         rows = [sans_champs(r, "service") for r in rows]
     jour = jour_local().isoformat()
+    if format == "json":
+        return {"date": jour, "count": len(rows), "rows": rows}
     if format == "csv":
-        return Response(
-            content=_csv(rows, columns),
-            media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="kikan-detentions-{jour}.csv"'},
-        )
-    if format == "xlsx":
-        content = xlsx_io.build_table(
+        contenu, mime = _csv(rows, columns), "text/csv; charset=utf-8"
+    elif format == "xlsx":
+        contenu, mime = xlsx_io.build_table(
             "Detentions", [label for _, label in columns], [[r[key] for key, _ in columns] for r in rows],
-            date_columns={[k for k, _ in columns].index("date_remise")})
-        return Response(
-            content=content,
-            media_type=xlsx_io.XLSX_MIME,
-            headers={"Content-Disposition": f'attachment; filename="kikan-detentions-{jour}.xlsx"'},
-        )
-    if format == "pdf":
-        return Response(
-            content=_pdf(rows, jour, load_template(session), columns),
-            media_type="application/pdf",
-            headers={"Content-Disposition": f'attachment; filename="kikan-detentions-{jour}.pdf"'},
-        )
-    return {"date": jour, "count": len(rows), "rows": rows}
+            date_columns={[k for k, _ in columns].index("date_remise")}), xlsx_io.XLSX_MIME
+    else:
+        with production_pdf_bornee() as controler:
+            contenu, mime = _pdf(rows, jour, load_template(session), columns, controler), "application/pdf"
+    tracer_export(session, account, scope, "export_detentions", format=format, lignes=len(rows),
+                  filtre=entite_id is not None or bool(service))
+    return Response(content=contenu, media_type=mime, headers={
+        "Content-Disposition": f'attachment; filename="kikan-detentions-{jour}.{format}"'})

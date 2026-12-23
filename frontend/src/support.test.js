@@ -27,9 +27,9 @@ import { fileURLToPath } from "node:url";
 import { LANGUE_DEFAUT, definirLangue, t, tn } from "./i18n.js";
 import { statut } from "./statuts.js";
 import {
-  actionsSecurite, descriptionSuspicion, estFinal, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
-  corpsRechercheTickets, estCampagne, filtresSansResultatPossible, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
-  SUSPICIONS_FILTRE, transitionsTicket, versSaisieLocale,
+  actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estFinal, formatDuree, identifiantMateriel, lienHttps, materielPreselectionne, mentionMessage, messageNiveauSecurite,
+  corpsRechercheTickets, estCampagne, expediteurInconnu, filtresSansResultatPossible, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
+  texteEcheanceCorrectif, tonEcheanceCorrectif, SUSPICIONS_FILTRE, transitionsTicket, versSaisieLocale,
 } from "./support.js";
 
 test("transitions de l'informatique : une seule action principale par état, rien sur un ticket clos", () => {
@@ -263,4 +263,55 @@ test("campagne : un ticket qui regroupe plusieurs mails, la precision de Securit
   assert.equal(texteCampagnesSecurite({}), null);
   assert.equal(texteCampagnesSecurite({ securite_campagnes: 1, securite_campagnes_mails: 37 }), "dont 1 campagne de 37 mails");
   assert.equal(texteCampagnesSecurite({ securite_campagnes: 2, securite_campagnes_mails: 52 }), "dont 2 campagnes (52 mails)");
+});
+
+test("expediteur inconnu : canal e-mail sans demandeur seulement", () => {
+  assert.equal(expediteurInconnu({ canal: "email", user_id: null }), true);
+  assert.equal(expediteurInconnu({ canal: "email", user_id: 3 }), false);
+  assert.equal(expediteurInconnu({ canal: "it", user_id: null }), false);
+});
+
+// Memes exemples que backend/tests/test_correctifs_fiche.py : l'ecran applique la regle du serveur a la valeur brute, car new URL la normalise.
+test("correctif : seul un lien accepte par le serveur est cliquable", () => {
+  for (const lien of [
+    "https://editeur.exemple.test/avis?a=1#b", "HTTPS://editeur.exemple.test", "https://editeur.exemple.test:8443/a@b",
+    "https://editeur.exemple.test/\u00e9", "https://editeur.exemple.test/" + "a".repeat(471),
+  ]) {
+    assert.equal(lienHttps(lien), lien);
+  }
+  for (const lien of [
+    "http://editeur.exemple.test/avis", "javascript:alert(1)", "//editeur.exemple.test/avis", "editeur.exemple.test",
+    "https://", "https:///avis", "https:editeur.exemple.test/", "https:/editeur.exemple.test/", "https://:443/",
+    "https://zz:zz@editeur.exemple.test/", "https://zz@editeur.exemple.test/", "https://@editeur.exemple.test/",
+    "https://editeur.exemple.test\\@autre.exemple.test/", "https://editeur.exemple.test/a\\b", "https:\\\\editeur.exemple.test/",
+    "https://editeur.exemple.test/a b", "https://editeur.exemple.test/a\u00a0b", "https://editeur.exemple.test/a\u2028b",
+    "https://editeur.exemple.test/a\nb", "https://editeur.exemple.test/a\tb", "https://editeur.exemple.test/a\u0000b",
+    "https://editeur.exemple.test/\u202eb", "https://editeur.exemple.test/\u200bb", "https://editeur.exemple.test/\ufeffb",
+    "https://editeur.exemple.test:abc/", "https://editeur.exemple.test:99999/", "https://[::1/",
+    "\thttps://editeur.exemple.test/", "https://editeur.exemple.test/\n", "\u00a0https://editeur.exemple.test/",
+    "https://editeur.exemple.test/\u200b", "https://editeur.exemple.test/\u3000",
+    "https://editeur.exemple.test/" + "a".repeat(472), "https://editeur.exemple.test/" + "a".repeat(471) + " ", "", null,
+  ]) {
+    assert.equal(lienHttps(lien), null, JSON.stringify(lien));
+  }
+  for (const lien of ["  https://editeur.exemple.test/ ", "https://editeur.exemple.test/" + " ".repeat(471)]) {
+    assert.equal(lienHttps(lien), "https://editeur.exemple.test/");
+  }
+});
+
+test("correctif : echeance en jours restants, aujourd'hui, depassee et delai applique", () => {
+  assert.equal(texteEcheanceCorrectif(null), null);
+  assert.equal(texteEcheanceCorrectif({ actif: false, jours_restants: 5 }), null);
+  assert.equal(texteEcheanceCorrectif({ actif: true, jours_restants: 10, alerte_avant_jours: 4 }), "10 jours restants");
+  assert.equal(texteEcheanceCorrectif({ actif: true, jours_restants: 1, alerte_avant_jours: 4 }), "1 jour restant");
+  assert.equal(texteEcheanceCorrectif({ actif: true, jours_restants: 0, alerte_avant_jours: 4 }), "Échéance aujourd'hui");
+  assert.equal(texteEcheanceCorrectif({ actif: true, jours_restants: -1, alerte_avant_jours: 4 }), "Dépassé de 1 jour");
+  assert.equal(texteEcheanceCorrectif({ actif: true, jours_restants: -5, alerte_avant_jours: 4 }), "Dépassé de 5 jours");
+  assert.equal(tonEcheanceCorrectif({ actif: true, jours_restants: 10, alerte_avant_jours: 4 }), "info");
+  assert.equal(tonEcheanceCorrectif({ actif: true, jours_restants: 4, alerte_avant_jours: 4 }), "attention");
+  assert.equal(tonEcheanceCorrectif({ actif: true, jours_restants: -1, alerte_avant_jours: 4 }), "danger");
+  assert.equal(delaiAppliqueCorrectif({ importance_choisie: null, delai_court_jours: 14, delai_long_jours: 30 }), 14);
+  assert.equal(delaiAppliqueCorrectif({ importance_choisie: "haute", delai_court_jours: 14, delai_long_jours: 30 }), 14);
+  assert.equal(delaiAppliqueCorrectif({ importance_choisie: "moyenne", delai_court_jours: 14, delai_long_jours: 30 }), 30);
+  assert.equal(delaiAppliqueCorrectif({ importance_choisie: "faible", delai_court_jours: 14, delai_long_jours: 30 }), 30);
 });

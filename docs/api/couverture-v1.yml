@@ -11,8 +11,10 @@
 #   v1: "METHODE /v1/..."            equivalent /v1 existant (le test verifie que la cible existe) ;
 #   exclusion: {categorie, motif}     route qui ne sera jamais exposee en /v1, categorie fermee :
 #                                     authentification   connexion, session web, SSO, son propre mot de passe (une brique a un jeton) ;
-#                                     signature-humaine  signature du salarie, ecrans de la tablette, decision de revue d'acces
-#                                                        (attestation humaine, valeur de preuve) ;
+#                                     signature-humaine  signature du salarie, ecrans de la tablette, decision de revue d'acces, validation
+#                                                        ou rejet d'un avis CERT-FR propose
+#                                                        (attestation humaine, valeur de preuve), decision humaine sur un
+#                                                        avis CERT-FR propose (ecarter, retablir) ;
 #                                     portail-salarie    libre-service du salarie connecte ;
 #                                     technique          sonde de sante, langue de l'instance (reglage d'affichage, aucun besoin machine identifie) ;
 #                                     acces-machine      creation d'un jeton d'API, changement de son mode ou de son usage, delegation
@@ -25,6 +27,9 @@
 # une route disparue, si une cible v1 n'existe pas, si un lot n'est pas declare, ou si le nombre d'entrees a_couvrir depasse
 # seuil_a_couvrir.
 # Regle : seuil_a_couvrir ne doit jamais augmenter ; quand un lot couvre des routes, on baisse le seuil dans la meme PR.
+#
+# Sans route du tout, donc hors de cette liste : la reprise de la purge du journal d'audit apres une rupture, commande du
+# serveur seulement (python -m app.audit_reprise). Seule la duree de conservation de sa trace se regle, a l'ecran et par /v1.
 #
 # Ne figurent pas ici : les routes /v1 elles-memes, et les routes de documentation generees par FastAPI (/docs, /redoc,
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
@@ -43,6 +48,7 @@ routes:
   # ---- Salaries (users.py, arrivee.py, user_apps.py, portail.py) ----
   "GET /users":
     v1: "GET /v1/users"
+    note: "Le filtre premiere_liaison_a_valider (rôle informatique) reste à l'écran, comme l'autorisation POST /users/premiere-liaison."
   "POST /users":
     v1: "PUT /v1/users/{id_externe}"
     note: "Création idempotente par id_externe."
@@ -57,6 +63,10 @@ routes:
   "POST /users/suppression-lot":
     v1: "POST /v1/salaries/suppression-lot"
     note: "Risque élevé (suppression en lot) : droit dédié salaries_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) ; lot entier refusé en 404 uniforme si un seul id est absent ou hors périmètre (1b)."
+  "POST /users/premiere-liaison":
+    exclusion:
+      categorie: authentification
+      motif: "Autorise une personne vérifiée à se connecter la première fois par l'annuaire : décision de sécurité de l'informatique, à l'écran seulement ; une machine n'ouvre pas l'accès d'une personne."
   "DELETE /users/{user_id}":
     v1: "DELETE /v1/salaries/{user_id}"
     note: "Risque élevé (suppression) : droit dédié salaries_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) ; carte minimisée sans nom (1b)."
@@ -171,6 +181,9 @@ routes:
   "POST /lifecycle/depart/{user_id}/cloturer":
     v1: "POST /v1/users/{id_externe}/depart/cloture"
     note: "Risque élevé (sortie sans retour, accès coupé) : jeton assistant seulement, sous confirmation prouvée ; un jeton outil reçoit 403."
+  "GET /lifecycle/comptes-a-desactiver":
+    v1: "GET /v1/comptes"
+    note: "Équivalent partiel : /v1/comptes donne le rôle et l'état des comptes, pas le rapprochement avec les fiches en départ ou sorties, qui porte des identifiants de connexion. Réservé au rôle informatique à l'écran ; lecture seule."
   "GET /lifecycle/holdings/{user_id}":
     v1: "GET /v1/users/{id_externe}/materiel-detenu"
     note: "Droit assets_lecture."
@@ -247,10 +260,10 @@ routes:
     v1: "GET /v1/tickets/natures"
   "POST /tickets/natures":
     v1: "POST /v1/tickets/natures"
-    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a) ; champ suivi_correctif (non cumulable avec signale_securite)."
   "PUT /tickets/natures/{nature_id}":
     v1: "PUT /v1/tickets/natures/{nature_id}"
-    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a) ; champ suivi_correctif (non cumulable avec signale_securite)."
   "GET /tickets/compteurs":
     v1: "GET /v1/tickets/compteurs"
   "GET /tickets/materiel-salarie/{user_id}":
@@ -265,15 +278,48 @@ routes:
   "POST /tickets/{ticket_id}/securite/niveau":
     v1: "POST /v1/tickets/{reference}/securite/niveau"
     note: "Droit dedie tickets_securite_ecriture : informatique, jeton assistant sous confirmation prouvee (0c, 1c-tickets-securite)."
+  "GET /tickets/{ticket_id}/correctif":
+    v1: "GET /v1/tickets/{reference}/correctif"
+    note: "Droit dedie correctifs_lecture, lecture tracee ; textes et lien masques sur un ticket de securite."
+  "POST /tickets/{ticket_id}/proposition/appliquer":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Une machine propose (PUT /v1/tickets/{reference}/proposition), une personne applique."
+  "POST /tickets/{ticket_id}/proposition/ecarter":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Decision d'une personne sur la proposition de l'IA."
+  "POST /tickets/{ticket_id}/proposition/retablir-titre":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Retour sur une decision humaine."
+  "PUT /tickets/{ticket_id}/correctif":
+    v1: "PUT /v1/tickets/{reference}/correctif"
+    note: "Droit dedie correctifs_ecriture : jeton outil en direct, jeton assistant sous confirmation prouvee (0c) ; reponse sans valeur de la fiche, ticket de securite refuse (403)."
+  "GET /tickets/{ticket_id}/correctif/appareils":
+    v1: "GET /v1/tickets/{reference}/correctif/appareils"
+    note: "Droit correctifs_lecture, lecture tracee ; lignes et outil masques sur un ticket de securite."
+  "POST /tickets/{ticket_id}/correctif/appareils":
+    v1: "POST /v1/tickets/{reference}/correctif/appareils"
+    note: "Droit correctifs_ecriture : jeton outil ou personne, jeton assistant refuse ; ticket de securite refuse (403)."
+  "PUT /tickets/{ticket_id}/correctif/appareils/{ligne_id}":
+    v1: "PUT /v1/tickets/{reference}/correctif/appareils/{ligne_id}"
+    note: "Droit correctifs_ecriture, memes regles que l'ajout."
+  "DELETE /tickets/{ticket_id}/correctif/appareils/{ligne_id}":
+    v1: "DELETE /v1/tickets/{reference}/correctif/appareils/{ligne_id}"
+    note: "Droit correctifs_ecriture, memes regles que l'ajout."
+  "POST /tickets/{ticket_id}/correctif/deploiement":
+    v1: "POST /v1/tickets/{reference}/correctif/deploiement"
+    note: "Droits correctifs_ecriture et correctifs_lecture, memes regles que l'ajout."
   "DELETE /tickets/{ticket_id}/securite/suspicion":
     v1: "POST /v1/tickets/{reference}/securite/niveau"
     note: "Equivalent PARTIEL : qualifier le ticket (signale, puis sans_suite si fausse alerte) remplace la suspicion, jeton assistant sous confirmation prouvee. L'effacement seul de la suspicion n'a pas de route /v1 (limite connue : un jeton outil ne l'efface jamais) ; a couvrir avec un genre de confirmation dedie si le besoin se confirme."
   "GET /parametres/tickets":
     v1: "GET /v1/parametres/tickets"
-    note: "Droit parametrage_lecture, portee globale (1a)."
+    note: "Droit parametrage_lecture, portee globale (1a) ; inclut les trois reglages de correctifs."
   "PUT /parametres/tickets":
     v1: "PUT /v1/parametres/tickets"
-    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a) ; reglages de correctifs modifiables separement."
 
   # ---- Lecture transverse (accueil.py, stats.py, previsions.py, reports.py, palette.py) : lecture seule ----
   "GET /accueil":
@@ -844,3 +890,58 @@ routes:
     exclusion:
       categorie: technique
       motif: "Sonde de disponibilité, publique et sans donnée."
+  "GET /vm":
+    v1: "GET /v1/vm"
+    note: "Droit vm_lecture, jeton a portee globale."
+  "GET /vm/sources":
+    v1: "GET /v1/vm/sources"
+  "GET /vm/{vm_id}":
+    v1: "GET /v1/vm/{vm_id}"
+  "PUT /vm/{vm_id}/note":
+    v1: "PUT /v1/vm/{vm_id}"
+    note: "Note seule, droit vm_ecriture, jeton outil a portee globale."
+  "GET /vm/reglages":
+    v1: "GET /v1/vm/reglages"
+    note: "Allongement seulement par /v1 ; une baisse se fait a l'ecran."
+  "POST /vm/import/apercu":
+    v1: "POST /v1/vm/import/apercu"
+    note: "Droit vm_ecriture, jeton a portee globale ; noms de l'inventaire seulement avec vm_lecture."
+  "POST /vm/import":
+    v1: "POST /v1/vm/import"
+    note: "Apres apercu (empreinte) ; aucune suppression."
+  "DELETE /vm/{vm_id}":
+    exclusion: {categorie: suppression-ecran, motif: "Suppression definitive d'une VM disparue et de sa note : ecran seulement (cadrage)."}
+  "DELETE /vm/sources/{source_id}":
+    exclusion: {categorie: suppression-ecran, motif: "Suppression d'une source avec toutes ses VM : ecran seulement (cadrage)."}
+
+  # ---- Import d'un avis CERT-FR (correctifs.py) ----
+  "POST /correctifs/apercu":
+    v1: "POST /v1/correctifs/apercu"
+    note: "Droit correctifs_lecture, jeton outil (un assistant est refuse) ; aucun appel sortant si l'import est desactive."
+  "POST /correctifs":
+    v1: "PUT /v1/correctifs/{id_externe}"
+    note: "Droit correctifs_ecriture, portee globale, idempotent par id_externe, plafond de creations du canal api ; jeton outil seulement."
+  "POST /correctifs/certfr/tester":
+    exclusion:
+      categorie: technique
+      motif: "Essai d'une adresse avant son enregistrement a l'ecran : un appel sortant vers un hote choisi par l'appelant n'est pas offert a une machine."
+  "POST /tickets/{ticket_id}/correctif/actualisation":
+    v1: "POST /v1/tickets/{reference}/correctif/actualisation"
+    note: "Droit correctifs_ecriture, jeton outil (un assistant est refuse) ; ticket de securite refuse (403)."
+
+  # ---- Veille CERT-FR (certfr_veille.py) ----
+  "GET /correctifs/avis":
+    v1: "GET /v1/correctifs/avis"
+    note: "Droit correctifs_lecture."
+  "POST /correctifs/avis/ecarter":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Écarter un avis est la décision d'une personne de l'informatique."
+  "POST /correctifs/avis/retablir":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Rétablir un avis écarté est la décision d'une personne de l'informatique."
+  "POST /correctifs/avis/{reference}/ticket":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Valider un avis proposé est la décision d'une personne ; une machine autorisée crée un correctif par sa référence avec PUT /v1/correctifs/{id_externe}."

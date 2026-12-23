@@ -27,6 +27,11 @@ CODES: dict[str, str] = {
     "Pièce jointe introuvable": "piece_jointe_introuvable",
     "Suspicion de sécurité invalide": "ticket_suspicion_invalide",
     "Ticket introuvable": "ticket_introuvable",
+    "Le ticket a changé entre-temps": "ticket_change_entre_temps",
+    "Aucun champ valable dans la proposition": "ticket_proposition_aucune_valeur",
+    "Une réponse indisponible ne porte aucun champ": "ticket_proposition_indisponible_seul",
+    "Aucune valeur proposée à appliquer pour ce champ": "ticket_proposition_champ_non_propose",
+    "Cette nature ne peut pas être appliquée depuis une proposition": "ticket_proposition_nature_interdite",
     "Aucun dossier de sécurité sur ce ticket": "ticket_dossier_securite_absent",
     "Canal invalide": "ticket_canal_invalide",
     "Ce code nature existe déjà": "ticket_nature_code_existant",
@@ -41,6 +46,7 @@ CODES: dict[str, str] = {
     "Le compte assigné doit être un compte informatique actif": "ticket_assigne_informatique_requis",
     "Nature de ticket inconnue ou inactive": "ticket_nature_inconnue_ou_inactive",
     "Nature introuvable": "ticket_nature_introuvable",
+    "Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif": "ticket_nature_cumul_interdit",
     "Niveau de sécurité invalide": "ticket_securite_niveau_invalide",
     "Notes internes réservées à l'informatique": "ticket_notes_internes_informatique",
     "Remise introuvable": "remise_introuvable",
@@ -56,6 +62,24 @@ CODES: dict[str, str] = {
     "La qualification et l'instruction sécurité d'un ticket exigent une validation humaine par un compte "
     "informatique (jeton assistant sous délégation)": "droits_insuffisants",
     "Aucun champ à modifier": "aucun_champ_a_modifier",
+    "Aucun suivi de correctif sur ce ticket": "ticket_correctif_absent",
+    "Aucune référence CERT-FR sur ce ticket": "ticket_correctif_reference_absente",
+    "L'import des avis CERT-FR est désactivé": "certfr_import_desactive",
+    "Produits suivis : 50 mots au plus, de 2 à 60 caractères chacun, sans virgule": "veille_mots_refuses",
+    "L'avis a changé depuis l'aperçu : relancez « Actualiser »": "certfr_avis_modifie",
+    "Référence CERT-FR invalide : CERTFR-AAAA-AVI-NNNN, CERTFR-AAAA-ALE-NNN ou lien de l'avis. Si un lien est refusé, collez la référence seule.": "certfr_reference_invalide",
+    "Trop d'appels au CERT-FR : réessayez dans une heure": "certfr_trop_d_appels",
+    "Aucune nature de ticket active avec suivi de correctif": "ticket_correctif_nature_absente",
+    "Adresse du CERT-FR invalide : nom de domaine public seul, sans http, port, chemin ni identifiant": "certfr_adresse_invalide",
+    "Aucun avis lu à cette adresse : vérifiez que c'est bien celle du CERT-FR": "certfr_essai_introuvable",
+    "Adresse injoignable depuis le serveur Kikan : vérifiez le nom et l'accès à Internet": "certfr_essai_injoignable",
+    "L'adresse du CERT-FR a peut-être changé : ce serveur renvoie vers un autre hôte": "certfr_essai_redirection",
+    "La réponse de cette adresse n'a pas le format du CERT-FR": "certfr_essai_format",
+    "Adresse refusée : ce nom pointe vers une adresse interne ou réservée": "certfr_essai_adresse_refusee",
+    "Lien invalide : adresse https sans identifiants ni espace, 500 caractères au plus": "ticket_correctif_lien_invalide",
+    "Non concerné : indiquez le motif dans l'analyse d'applicabilité": "ticket_correctif_motif_requis",
+    "Caractère nul refusé": "caractere_nul_refuse",
+    "Ticket sécurité réservé à l'interface informatique": "ticket_securite_reserve",
     "date_decouverte_violation est obligatoire quand une violation potentielle est cochée": "ticket_violation_date_obligatoire",
 }
 
@@ -64,6 +88,19 @@ CODES: dict[str, str] = {
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^[a-z_]+ obligatoire$"), "champ_obligatoire"),
     (re.compile(r"^[a-z_]+ trop long \(max \d+ caractères\)$"), "champ_trop_long"),
+    (re.compile(r"^[a-z_]+ doit être un entier$"), "champ_entier_requis"),
+    (
+        re.compile(r"^Délai court de correctif hors bornes \(\d+ à \d+ jours\)$"),
+        "ticket_correctif_delai_court_hors_bornes",
+    ),
+    (
+        re.compile(r"^Délai long de correctif hors bornes \(du délai court \d+ à \d+ jours\)$"),
+        "ticket_correctif_delai_long_hors_bornes",
+    ),
+    (
+        re.compile(r"^Marge d'alerte hors bornes \(0 à \d+ jours, strictement inférieure au délai court\)$"),
+        "ticket_correctif_alerte_hors_bornes",
+    ),
     (
         re.compile(
             r"^Fenêtre de regroupement de campagne hors bornes \(0 pour désactiver, ou \d+ à \d+ h\)$"

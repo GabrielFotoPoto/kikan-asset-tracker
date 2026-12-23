@@ -20,19 +20,22 @@
 Authentification par jeton d'API uniquement (pas de session). Idempotent (cle : id_externe), jamais de suppression, lots de
 100 elements au plus, simulation avec ?dry_run=1. Voir docs/API.md.
 """
+import base64
+import binascii
+from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
-               campagnes, echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
+               campagnes, correctifs, echeance_api, echeance_regles, expediteur_inconnu, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
                plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
 from ..accents import echapper_like, replier, sql_replier
@@ -51,11 +54,15 @@ from .. import exploitation_actions, exploitation_actions_regles as actions_regl
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
-from .. import duplication_materiel, suppressions_api, suppressions_regles
+from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_import, vm_service
+from .. import certfr_veille_service, conflit_concurrence
+from .certfr_veille import AvisProposesOut
+from .. import correctifs_import
+from .correctifs import ActualisationIn, ApercuCorrectifIn, CorrectifImportIn
 from ..lecture_minimisee import voit_service_et_dates
-from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
+from ..models import (MOTIFS_NON_RESTITUTION, ApiTokenScope, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, HorodatageUTC, PosteDemande, Ticket, TicketComment,
-                      TicketNature, User, utcnow)
+                      TicketCorrectif, TicketNature, User, utcnow)
 from ..scope import restreindre_entite
 from .arrivee import parcours_arrivee
 from . import assets as assets_ui, previsions, renouvellements, reports, stats, tickets as tickets_ui
@@ -71,7 +78,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.47.0"
+API_V1_VERSION = "1.63.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -270,6 +277,8 @@ class ResultatElement(BaseModel):
     id: int | None = Field(description="Identifiant Kikan, null en simulation ou si refuse")
     message: str | None = Field(default=None, description="Present seulement si utile (motif de refus ou de conflit)")
     champs_ignores: list[str] | None = Field(default=None, description="Present seulement si des champs ont ete ignores")
+    code: Literal["modification_concurrente"] | None = Field(default=None, description=(
+        "Present seulement si l'element a ete refuse parce qu'une autre ecriture etait en cours (a renvoyer tel quel)"))
     confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
         "Jeton assistant seulement, simulation d'un resultat cree, modifie ou lie : confirmation a faire valider par la personne"))
 
@@ -284,6 +293,7 @@ class NatureOut(BaseModel):
     code: str
     libelle: str
     signale_securite: bool
+    suivi_correctif: bool = False
 
 
 class ElementReferentiel(BaseModel):
@@ -327,6 +337,18 @@ class CommentaireOut(BaseModel):
     cree_le: HorodatageUTC
 
 
+class TicketCorrectifOut(BaseModel):
+    actif: bool
+    importance_choisie: str | None = Field(default=None, description="Null tant que l'informatique n'a pas choisi l'importance")
+    delai_court_jours: int
+    delai_long_jours: int
+    alerte_avant_jours: int
+    echeance_le: date
+    alerte_le: date | None = None
+    jours_restants: int
+    depasse: bool
+
+
 class TicketOut(BaseModel):
     id: int
     reference: str
@@ -343,6 +365,7 @@ class TicketOut(BaseModel):
     texte_masque: bool = Field(description="Vrai pour un ticket de securite : titre, description et commentaires masques")
     titre: str | None
     description: str | None
+    correctif: TicketCorrectifOut | None = Field(default=None, description="Suivi d'echeance d'un ticket de correctif de securite actif ; null pour les autres tickets")
     cree_le: HorodatageUTC
     resolu_le: HorodatageUTC | None
     ferme_le: HorodatageUTC | None
@@ -808,18 +831,24 @@ def _refuser_assistant_hors_simulation(auth: ApiAuth, dry_run: bool) -> None:
         raise HTTPException(403, CONFIRMATION_REQUISE)
 
 
-def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run: bool) -> dict:
+def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run: bool, *, unitaire: bool = False) -> dict:
     _refuser_assistant_hors_simulation(auth, dry_run)
     fn = integration.upsert_asset if kind == "asset" else integration.upsert_user
     if kind == "user":
         integration.verrouiller_identifiants(session, items)   # tout le lot d'abord, dans l'ordre : ni doublon ni interblocage
+        integration.verrouiller_fiches(session, auth.systeme, items)
+    else:
+        integration.verrouiller_materiels_du_lot(session, auth.systeme, auth.scope, items)
     results = []
     for item in items:
         try:
             with session.begin_nested():
                 results.append(fn(session, auth.systeme, auth.scope, item, strict=auth.token.mode_strict or auth.assistant))
-        except Exception:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
-            results.append({"id_externe": item.get("id_externe"), "resultat": resultats.REFUSE, "message": "Données non traitables"})
+        except Exception as exc:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
+            if unitaire and conflit_concurrence.est_conflit(exc):
+                raise   # une seule ecriture : toute la requete repond 409
+            results.append({"id_externe": item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
+                            **conflit_concurrence.refus_element(exc)})
     ids_simules = [r.get("id") for r in results]
     if dry_run:
         session.rollback()
@@ -850,7 +879,7 @@ def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dr
         if refus:
             return {"id_externe": None if "id_externe" in refus else item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
                     "message": refus}
-    lot = _run(session, auth, genre[:-1], [item], dry_run)
+    lot = _run(session, auth, genre[:-1], [item], dry_run, unitaire=True)
     resultat = lot["resultats"][0]
     if not auth.assistant or resultat["resultat"] not in regles.RESULTATS_ECRITS:
         return resultat
@@ -865,7 +894,8 @@ def _proposer(session: Session, auth: ApiAuth, genre: str, contenu: dict, result
     etat_attendu : situation de la simulation (resultat["etat"] d'arrivees.py), revue au clic. entite_id : besoins."""
     conf = confirmations.proposer(session, token=auth.token, delegation=auth.delegation, account=auth.account, genre=genre,
                                   contenu=contenu, resultat_simule=resultat_simule, objet_id=objet_id,
-                                  version_contrat=API_V1_VERSION, etat_attendu=etat_attendu, entite_id=entite_id)
+                                  version_contrat=API_V1_VERSION, etat_attendu=etat_attendu, entite_id=entite_id,
+                                  recue_le=auth.recue_le)
     return {"id": conf.id, "statut": conf.statut, "operation": conf.operation, "empreinte": conf.empreinte,
             "expire_le": conf.expire_le, "recapitulatif": regles.recapitulatif(conf.operation, contenu)}
 
@@ -1769,6 +1799,7 @@ def _ticket_v1_dict(
     ents: dict[int, str],
     id_externe: str | None = None,
     comments: list[TicketComment] | None = None,
+    correctif: TicketCorrectif | None = None,
 ) -> dict:
     sensible = ticket.niveau_securite in lectures_regles.TICKET_SENSIBLE
     out = {
@@ -1786,6 +1817,7 @@ def _ticket_v1_dict(
         "texte_masque": sensible,
         "titre": None if sensible else ticket.titre,
         "description": None if sensible else ticket.description,
+        "correctif": tickets_svc.serialiser_correctif(correctif, ticket=ticket),
         "cree_le": ticket.cree_le,
         "resolu_le": ticket.resolu_le,
         "ferme_le": ticket.ferme_le,
@@ -1811,12 +1843,16 @@ def _resolve_v1_demandeur(session: Session, auth: ApiAuth, data: TicketPut) -> U
     if provided > 1:
         raise HTTPException(422, "Indiquez un seul identifiant de demandeur (email, matricule ou id_externe)")
     if data.demandeur_email:
-        email = data.demandeur_email.strip().lower()
+        email = expediteur_inconnu.normaliser_adresse(data.demandeur_email)
+        if not expediteur_inconnu.est_cherchable(email):
+            raise HTTPException(422, "Adresse e-mail invalide")
         matches = session.exec(
             auth.scope.users(
                 select(User).where(func.lower(User.email) == email, User.statut == EmployeeStatus.actif)
             )
         ).all()
+        if not matches and data.canal == "email" and expediteur_inconnu.est_une_adresse(email):
+            return None  # absent, inactif ou hors perimetre : meme reponse, rien ne revele lequel
         if len(matches) != 1:
             raise HTTPException(422, "Salarié actif introuvable ou ambigu pour cette adresse e-mail")
         return matches[0]
@@ -1837,6 +1873,20 @@ def _resolve_v1_demandeur(session: Session, auth: ApiAuth, data: TicketPut) -> U
     return user
 
 
+MATERIEL_HORS_PERIMETRE = "Matériel introuvable dans le périmètre"
+
+
+@contextmanager
+def _materiel_retenu_v1(auth: ApiAuth, asset: Asset | None):
+    """Le service relit le materiel en le verrouillant : supprime ou sorti du perimetre depuis _resolve_v1_asset, meme refus."""
+    try:
+        yield
+    except tickets_svc.MaterielDisparu as exc:
+        raise HTTPException(422, MATERIEL_HORS_PERIMETRE) from exc
+    if asset is not None and not auth.scope.allows(asset.entite_id):
+        raise HTTPException(422, MATERIEL_HORS_PERIMETRE)
+
+
 def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset | None:
     if data.asset_id_externe and data.asset_identifiant:
         raise HTTPException(422, "Indiquez un seul identifiant de matériel")
@@ -1844,7 +1894,7 @@ def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset
         link = integration.get_link(session, auth.systeme, "asset", data.asset_id_externe.strip())
         asset = session.get(Asset, link.kikan_id) if link else None
         if not asset or not auth.scope.allows(asset.entite_id):
-            raise HTTPException(422, "Matériel introuvable dans le périmètre")
+            raise HTTPException(422, MATERIEL_HORS_PERIMETRE)
         return asset
     if data.asset_identifiant:
         ident = data.asset_identifiant.strip().lower()
@@ -1852,9 +1902,16 @@ def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset
             auth.scope.where(select(Asset), Asset.entite_id).where(func.lower(Asset.identifiant_interne) == ident)
         ).first()
         if not asset:
-            raise HTTPException(422, "Matériel introuvable dans le périmètre")
+            raise HTTPException(422, MATERIEL_HORS_PERIMETRE)
         return asset
     return None
+
+
+def _entite_unique_du_jeton(session: Session, auth: ApiAuth) -> int | None:
+    """Entite d'un ticket d'expediteur inconnu quand rien ne la designe : celle du jeton s'il n'en declare qu'une (aucun droit
+    de plus, il pouvait la nommer par entite_code) ; sinon aucune, et la creation est refusee hors perimetre (404)."""
+    declarees = session.exec(select(ApiTokenScope.entite_id).where(ApiTokenScope.token_id == auth.token.id)).all()
+    return declarees[0] if len(declarees) == 1 else None
 
 
 @router.get("/tickets/natures", response_model=list[NatureOut], summary="Natures de ticket actives",
@@ -1864,7 +1921,10 @@ def list_ticket_natures(auth: ApiAuth = Depends(api_auth), session: Session = De
     rows = session.exec(
         select(TicketNature).where(TicketNature.actif == True).order_by(TicketNature.ordre, TicketNature.id)  # noqa: E712
     ).all()
-    return [{"code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite} for n in rows]
+    return [
+        {"code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite, "suivi_correctif": n.suivi_correctif}
+        for n in rows
+    ]
 
 
 @router.get("/tickets", response_model=list[TicketOut], summary="Lister les tickets du perimetre (pagine, filtres)",
@@ -1901,7 +1961,12 @@ def list_tickets(
             select(ExternalLink).where(ExternalLink.systeme == auth.systeme, ExternalLink.objet == "ticket")
         ).all()
     }
-    return [_ticket_v1_dict(t, ents=ents, id_externe=links.get(t.id)) for t in rows]
+    t_ids = [t.id for t in rows if t.id is not None]
+    cors = {
+        c.ticket_id: c
+        for c in session.exec(select(TicketCorrectif).where(TicketCorrectif.ticket_id.in_(t_ids))).all()
+    } if t_ids else {}
+    return [_ticket_v1_dict(t, ents=ents, id_externe=links.get(t.id), correctif=cors.get(t.id)) for t in rows]
 
 
 @router.get("/tickets/compteurs", response_model=lectures.CompteursTicketsOut,
@@ -1924,7 +1989,8 @@ def get_ticket_v1(reference: str, auth: ApiAuth = Depends(api_auth), session: Se
     if not include_internal:
         c_stmt = c_stmt.where(TicketComment.interne == False)  # noqa: E712
     comments = session.exec(c_stmt.order_by(TicketComment.cree_le, TicketComment.id)).all()
-    return _ticket_v1_dict(ticket, ents=ents, id_externe=link.externe_id if link else None, comments=comments)
+    cor = session.get(TicketCorrectif, ticket.id)
+    return _ticket_v1_dict(ticket, ents=ents, id_externe=link.externe_id if link else None, comments=comments, correctif=cor)
 
 
 def _reponse_parent_v1(parent: Ticket, ext_id: str, resultat: str, dry_run: bool, *, regroupe: bool = False) -> dict:
@@ -1989,6 +2055,8 @@ def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: U
                         "KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) et par source de jeton (60 par defaut, "
                         "KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE ; canal api : aucun plafond par defaut, "
                         "KIKAN_TICKETS_PLAFOND_API_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. "
+                        "Canal e-mail, demandeur_email sans salarie correspondant : ticket sans demandeur (aucun compte ni accuse), "
+                        "plafonne a part (KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE, 20 par heure, toutes sources). "
                         "Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte. "
                         "suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » "
                         "sans niveau de securite, ni alerte, ni masquage.",
@@ -2021,22 +2089,24 @@ def put_ticket_v1(
         # tickets_creation seul : cree, jamais ne modifie un ticket deja cree (meme id_externe rejoue avec d'autres
         # valeurs) ; refus par defaut avant toute lecture de l'etat du ticket, memes garanties que l'etat ferme ci-dessous.
         auth.need("tickets_ecriture")
-        if ticket.statut in tickets_svc.STATUTS_FINAUX or ticket.niveau_securite in ("signale", "incident"):
+
+        def inchange() -> dict:
             return {
                 "simulation": dry_run, "resultat": resultats.INCHANGE, "id": None if dry_run else ticket.id,
                 "reference": ticket.reference, "id_externe": ext_id,
                 "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
             }
+
+        if ticket.statut in tickets_svc.STATUTS_FINAUX or ticket.niveau_securite in ("signale", "incident"):
+            return inchange()
         asset_upd = _resolve_v1_asset(session, auth, data)
         asset_fourni = bool(data.asset_id_externe or data.asset_identifiant)
         asset_changed = asset_fourni and ((asset_upd.id if asset_upd else None) != ticket.asset_id)
-        changed = (data.nature_code != ticket.nature_code) or (data.criticite != ticket.criticite) or asset_changed
+        crit_fournie = "criticite" in data.model_fields_set
+        crit_changed = crit_fournie and (data.criticite != ticket.criticite)
+        changed = (data.nature_code != ticket.nature_code) or crit_changed or asset_changed
         if not changed:
-            return {
-                "simulation": dry_run, "resultat": resultats.INCHANGE, "id": None if dry_run else ticket.id,
-                "reference": ticket.reference, "id_externe": ext_id,
-                "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
-            }
+            return inchange()
         niveau_avant = ticket.niveau_securite
         suspicion_avant = ticket.suspicion_securite
         hors_aff_upd = False
@@ -2044,14 +2114,25 @@ def put_ticket_v1(
             from ..detentions import detenteur_actuel_actif
             det = detenteur_actuel_actif(session, asset_upd.id)
             hors_aff_upd = bool(det is not None and det != ticket.user_id and data.materiel_hors_affectation)
-        with session.begin_nested():
+        audit_out: dict[str, str] = {}
+        with session.begin_nested(), _materiel_retenu_v1(auth, asset_upd if asset_changed else None):
+            # Materiel puis ticket (ordre des verrous) : clos ou signale pendant l'attente, plus rien ne se modifie.
+            if asset_changed and asset_upd is not None:
+                tickets_svc.retenir_materiel(session, asset_upd.id)
+            statut, niveau, anonymise_le = session.exec(select(Ticket.statut, Ticket.niveau_securite, Ticket.anonymise_le)
+                                                        .where(Ticket.id == ticket.id).with_for_update()).one()
+            # Anonymise : laisse au service, qui repond 404 comme avant l'attente.
+            if anonymise_le is None and (statut in tickets_svc.STATUTS_FINAUX or niveau in ("signale", "incident")):
+                return inchange()
             tickets_svc.modifier_ticket(
                 session, None, ticket.id,
-                nature_code=data.nature_code, criticite=data.criticite,
+                nature_code=data.nature_code,
+                criticite=data.criticite if crit_changed else None,
                 asset_id=asset_upd.id if asset_upd else None,
                 asset_fourni=asset_changed,
                 materiel_hors_affectation=data.materiel_hors_affectation,
                 actor_name=auth.actor, commit=False,
+                audit_out=audit_out,
             )
         if dry_run:
             session.rollback()
@@ -2059,6 +2140,14 @@ def put_ticket_v1(
             session.commit()
             session.refresh(ticket)
             audit(auth.actor, "ticket_maj", target=ticket.reference, detail=f"id_externe={ext_id}")
+            audit_imp = audit_out.get("ticket_correctif_importance")
+            if audit_imp:
+                audit(
+                    auth.actor,
+                    "ticket_correctif_importance",
+                    target=ticket.reference,
+                    detail=audit_imp,
+                )
             if suspicion_avant != ticket.suspicion_securite:
                 tickets_svc.auditer_suspicion_effacee(auth.actor, ticket.reference, suspicion_avant, ticket.suspicion_securite)
             if hors_aff_upd and ticket.asset_id is not None and ticket.user_id is not None:
@@ -2085,6 +2174,10 @@ def put_ticket_v1(
             raise HTTPException(404, "Entité introuvable")
         ent_override = ent.id
 
+    inconnu = expediteur_inconnu.normaliser_adresse(data.demandeur_email) if data.demandeur_email and user is None else None
+    if inconnu and ent_override is None and asset is None and not auth.scope.globale:
+        ent_override = _entite_unique_du_jeton(session, auth)
+
     effective_ent = (
         (user.entite_id if user and user.entite_id is not None else None)
         or (asset.entite_id if asset and asset.entite_id is not None else None)
@@ -2101,7 +2194,7 @@ def put_ticket_v1(
         empreinte = campagnes.empreinte_du_mail(
             session, canal=data.canal, signaler_securite=data.signaler_securite, nature_code=data.nature_code,
             criticite=data.criticite, titre=tickets_svc.nettoyer_texte(data.titre, 200, champ="titre"),
-            adresse_demandeur=user.email if user else None, entite_id=effective_ent)
+            adresse_demandeur=user.email if user else inconnu, entite_id=effective_ent, expediteur_inconnu=inconnu is not None)
         if empreinte is not None:
             regroupe = _regrouper_mail_v1(session, auth, data, user, asset, ext_id, empreinte, dry_run)
             if regroupe is not None:
@@ -2112,30 +2205,37 @@ def put_ticket_v1(
             det = detenteur_actuel_actif(session, asset.id)
             hors_aff_crea = bool(det is not None and det != user.id)
         # Apres les controles de perimetre (un 404 ou un 422 reste un 404 ou un 422), apres le regroupement et avant toute ecriture.
-        plafond_tickets.controler(session, auth, data.canal)
+        if inconnu:  # avant le plafond global, comme pour un salarie ; la place est rendue si la creation est refusee ensuite
+            anti_flood.reserver_place_expediteur_inconnu(session, inconnu, auth.actor)
+        plafond_tickets.controler(session, auth, data.canal, inconnu=user is None)
         with session.begin_nested():
-            ticket = tickets_svc.creer_ticket(
-                session, None,
-                nature_code=data.nature_code,
-                titre=data.titre,
-                description=data.description,
-                criticite=data.criticite,
-                user_id=user.id if user else None,
-                asset_id=asset.id if asset else None,
-                canal=data.canal,
-                demandeur_verifie=demandeur_verifie,
-                signaler_securite=data.signaler_securite,
-                materiel_hors_affectation=data.materiel_hors_affectation,
-                entite_id_override=ent_override,
-                empreinte_campagne=empreinte,
-                suspicion_securite=data.suspicion_securite,
-                actor_name=auth.actor,
-                commit=False,
-            )
+            with _materiel_retenu_v1(auth, asset):
+                ticket = tickets_svc.creer_ticket(
+                    session, None,
+                    nature_code=data.nature_code,
+                    titre=data.titre,
+                    description=data.description,
+                    criticite=data.criticite,
+                    user_id=user.id if user else None,
+                    asset_id=asset.id if asset else None,
+                    canal=data.canal,
+                    demandeur_verifie=demandeur_verifie,
+                    signaler_securite=data.signaler_securite,
+                    materiel_hors_affectation=data.materiel_hors_affectation,
+                    entite_id_override=ent_override,
+                    empreinte_campagne=empreinte,
+                    suspicion_securite=data.suspicion_securite,
+                    actor_name=auth.actor,
+                    commit=False,
+                )
+            if not auth.scope.allows(ticket.entite_id):  # salarie relu sous verrou : il a pu changer d'entite
+                raise HTTPException(404, "Entité hors périmètre du jeton")
             session.add(ExternalLink(systeme=auth.systeme, objet="ticket", externe_id=ext_id, kikan_id=ticket.id))
+            if inconnu:
+                expediteur_inconnu.noter(session, ticket.id, inconnu)
             session.flush()
             # Relecture apres la numerotation (verrou du compteur annuel) : deux creations simultanees ne depassent pas le plafond.
-            plafond_tickets.controler(session, auth, data.canal, creation_en_cours=True)
+            plafond_tickets.controler(session, auth, data.canal, inconnu=user is None, creation_en_cours=True)
     except plafond_tickets.PlafondCreationsAtteint as refus:
         session.rollback()   # libere les verrous (compteur de tickets, campagne) avant d'ecrire la trace d'audit
         plafond_tickets.tracer(identite, refus)
@@ -2188,19 +2288,14 @@ def change_ticket_statut_v1(
     auth.need("tickets_ecriture")
     ticket = _ticket_by_ref(session, auth, reference)
     _refuser_si_securite(ticket)
-    updated = tickets_svc.changer_statut(session, None, ticket.id, data.statut, actor_name=auth.actor)
-    if updated.statut == "resolu" and updated.user_id:
-        user = session.get(User, updated.user_id)
-        if user and user.email:
-            cloture_j = tickets_svc.cloture_auto_jours(session)
-            background.add_task(
-                tickets_svc.envoyer_notification_ticket,
-                updated.id, updated.reference, updated.criticite, "Ticket résolu", user.email,
-                cloture_jours=cloture_j if updated.niveau_securite not in ("signale", "incident") else None,
-            )
+    updated = tickets_svc.changer_statut(session, None, ticket.id, data.statut, actor_name=auth.actor,
+                                         scope_appareils=auth.scope if auth.has("correctifs_lecture") else None)
+    if avis := tickets_svc.avis_resolution(session, updated):
+        background.add_task(avis)
     ents = {e.id: e.code for e in session.exec(select(Entite)).all()}
     link = integration.link_of(session, auth.systeme, "ticket", updated.id)
-    return _ticket_v1_dict(updated, ents=ents, id_externe=link.externe_id if link else None)
+    cor = session.get(TicketCorrectif, updated.id)
+    return _ticket_v1_dict(updated, ents=ents, id_externe=link.externe_id if link else None, correctif=cor)
 
 
 @router.post("/tickets/{reference}/commentaires", status_code=201, response_model=CommentaireCreeOut,
@@ -2298,14 +2393,12 @@ def upload_ticket_attachment_v1(
         raise HTTPException(409, "Impossible d'ajouter une pièce jointe à un ticket fermé ou annulé")
     max_bytes = att_svc.taille_max_mio(session) * 1024 * 1024
     raw = file.file.read(max_bytes + 1)
+    locked.maj_le = locked.maj_publique_le = utcnow()   # valide avec la piece : le ticket est encore tenu
+    session.add(locked)
     att = att_svc.ajouter_piece_jointe(
         session, None, entity_type="ticket", entity_id=locked.id,
         filename=file.filename, data=raw, target_audit=locked.reference, actor_name=auth.actor,
     )
-    locked.maj_le = att.cree_le
-    locked.maj_publique_le = att.cree_le
-    session.add(locked)
-    session.commit()
     return {"id": att.id, "nom": att.display_name, "mime_type": att.mime_type, "taille": att.size_bytes, "cree_le": att.cree_le}
 
 
@@ -2363,6 +2456,7 @@ class NatureCreationIn(BaseModel):
     code: str = Field(min_length=2, max_length=50)
     libelle: str = Field(min_length=1, max_length=100)
     signale_securite: bool = False
+    suivi_correctif: bool = False
     actif: bool = True
     ordre: int = Field(default=100, ge=0, le=9999)
 
@@ -2371,6 +2465,7 @@ class NatureModificationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     libelle: str | None = Field(default=None, min_length=1, max_length=100)
     signale_securite: bool | None = None
+    suivi_correctif: bool | None = None
     actif: bool | None = None
     ordre: int | None = Field(default=None, ge=0, le=9999)
 
@@ -2382,6 +2477,7 @@ class NatureEcriteOut(BaseModel):
     code: str
     libelle: str
     signale_securite: bool
+    suivi_correctif: bool = False
     actif: bool
     ordre: int
     confirmation: ConfirmationProposeeOut | None = None
@@ -2389,11 +2485,35 @@ class NatureEcriteOut(BaseModel):
 
 class ParametresTicketsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    cloture_auto_jours: int = Field(ge=0, le=tickets_svc.CLOTURE_AUTO_MAX)
-    delais_cibles_heures: dict[str, int]
+    cloture_auto_jours: int | None = Field(default=None, ge=0, le=tickets_svc.CLOTURE_AUTO_MAX)
+    delais_cibles_heures: dict[str, int] | None = None
     pj_taille_max_mio: int | None = Field(default=None, ge=att_svc.TAILLE_MAX_MIN_MIO, le=att_svc.TAILLE_MAX_MAX_MIO)
     pj_plafond_global_mio: int | None = Field(default=None, ge=att_svc.PLAFOND_GLOBAL_MIN_MIO,
                                               le=att_svc.PLAFOND_GLOBAL_MAX_MIO)
+    correctif_delai_court_jours: int | None = Field(
+        default=None, ge=tickets_svc.CORRECTIF_DELAI_COURT_MIN, le=tickets_svc.CORRECTIF_DELAI_COURT_MAX,
+    )
+    correctif_delai_long_jours: int | None = Field(
+        default=None, ge=tickets_svc.CORRECTIF_DELAI_COURT_MIN, le=tickets_svc.CORRECTIF_DELAI_LONG_MAX,
+    )
+    correctif_alerte_avant_jours: int | None = Field(
+        default=None, ge=0, le=tickets_svc.CORRECTIF_DELAI_COURT_MAX - 1,
+    )
+    correctif_import_certfr: StrictBool | None = Field(default=None, description="Appel sortant vers le CERT-FR ; desactive par defaut")
+    correctif_certfr_hote: str | None = Field(default=None, max_length=253,
+                                              description="Nom d'hote public seul ; cert.cyber.gouv.fr par defaut")
+    correctif_veille_certfr: StrictBool | None = Field(
+        default=None, description="Lecture planifiee des flux CERT-FR ; 422 si l'import est desactive")
+    correctif_veille_mots: list[str] | None = Field(
+        default=None, description="Produits suivis par la veille : 0 a 50 mots de 2 a 60 caracteres, sans virgule ; "
+                                  "liste vide = tous les avis")
+
+    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
+    @classmethod
+    def _refuser_booleen(cls, v):
+        if isinstance(v, bool):
+            raise ValueError("entier attendu, pas un booléen")
+        return v
 
 
 class ParametresTicketsOut(BaseModel):
@@ -2401,9 +2521,18 @@ class ParametresTicketsOut(BaseModel):
     delais_cibles_heures: dict[str, int]
     pj_taille_max_mio: int
     pj_plafond_global_mio: int
+    correctif_delai_court_jours: int
+    correctif_delai_long_jours: int
+    correctif_alerte_avant_jours: int
+    correctif_import_certfr: bool
+    correctif_certfr_hote: str
+    correctif_veille_certfr: bool
+    correctif_veille_mots: list[str]
 
 
 class ParametresTicketsLuOut(ParametresTicketsOut):
+    correctif_veille_mots: list[str] | None = Field(description="null sans le droit parametrage_ecriture : les mots nomment "
+                                                                "des produits du parc")
     campagne_fenetre_heures: int = Field(description="Fenetre de regroupement des mails d'une campagne : 48 par defaut, 0 = desactive, "
                                                      "sinon 24 a 72 heures depuis le premier mail ; reglage par l'ecran, sans ecriture par /v1")
     campagne_seuil: int = Field(description="Nombre de tickets d'une campagne (meme objet, meme domaine, meme entite, dans la fenetre) "
@@ -2647,13 +2776,13 @@ def creer_nature_ticket_v1(request: Request, data: NatureCreationIn, dry_run: bo
     resultat = _appliquer(session, lambda: parametrage_api.creer_nature_ticket(session, auth.scope, item, profil=profil), dry_run)
     audit(auth.actor, "api_nature_ticket_creation_simulation" if dry_run else "api_nature_ticket_creation",
           target=None if dry_run else f"natures_ticket/{resultat['id']}", ip=client_ip(request),
-          detail=f"{resultat['code']}" + _pour(auth))
+          detail=f"{resultat['code']} suivi_correctif={resultat['suivi_correctif']}" + _pour(auth))
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],
                "code": resultat["code"], "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
-               "actif": resultat["actif"], "ordre": resultat["ordre"]}
+               "suivi_correctif": resultat["suivi_correctif"], "actif": resultat["actif"], "ordre": resultat["ordre"]}
     if auth.assistant:
         contenu = {"code": resultat["code"], "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
-                   "actif": resultat["actif"], "ordre": resultat["ordre"]}
+                   "suivi_correctif": resultat["suivi_correctif"], "actif": resultat["actif"], "ordre": resultat["ordre"]}
         reponse["confirmation"] = _proposer(session, auth, "nature_creation", contenu, resultats.CREE, None, resultat["etat"])
     return reponse
 
@@ -2673,27 +2802,35 @@ def modifier_nature_ticket_v1(request: Request, data: NatureModificationIn,
     profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
     resultat = _appliquer(session, lambda: parametrage_api.modifier_nature_ticket(
         session, auth.scope, nature_id, item, profil=profil), dry_run)
+    suivi_avant = resultat.get("suivi_correctif_precedent")
+    suivi_apres = resultat["suivi_correctif"]
+    detail_suivi = f" suivi_correctif={suivi_avant}->{suivi_apres}" if suivi_avant is not None and suivi_avant != suivi_apres else ""
     audit(auth.actor, "api_nature_ticket_modification_simulation" if dry_run else "api_nature_ticket_modification",
-          target=f"natures_ticket/{nature_id}", ip=client_ip(request), detail=f"{resultat['code']}" + _pour(auth))
+          target=f"natures_ticket/{nature_id}", ip=client_ip(request),
+          detail=f"{resultat['code']}{detail_suivi}" + _pour(auth))
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": nature_id, "code": resultat["code"],
                "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
-               "actif": resultat["actif"], "ordre": resultat["ordre"]}
+               "suivi_correctif": resultat["suivi_correctif"], "actif": resultat["actif"], "ordre": resultat["ordre"]}
     if auth.assistant:
         contenu = {"nature_id": nature_id, "code": resultat["code"], "libelle_precedent": resultat["libelle_precedent"],
                    "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
-                   "actif": resultat["actif"], "ordre": resultat["ordre"]}
+                   "suivi_correctif_precedent": suivi_avant,
+                   "suivi_correctif": resultat["suivi_correctif"], "actif": resultat["actif"], "ordre": resultat["ordre"]}
         reponse["confirmation"] = _proposer(session, auth, "nature_modification", contenu, resultats.MODIFIE, nature_id,
                                             resultat["etat"])
     return reponse
 
 
 @router.get("/parametres/tickets", response_model=ParametresTicketsLuOut,
-            summary="Lire les parametres globaux des tickets (cloture auto, delais cibles, quotas PJ)",
+            summary="Lire les parametres globaux des tickets (cloture auto, delais cibles, quotas PJ, correctifs)",
             responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
 def lire_parametres_tickets_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("parametrage_lecture")
     _exiger_portee_globale(auth)
-    return tickets_svc.charger_parametres(session)
+    parametres = tickets_svc.charger_parametres(session)
+    if not auth.has("parametrage_ecriture"):
+        parametres["correctif_veille_mots"] = None
+    return parametres
 
 
 @router.put("/parametres/tickets", response_model=ParametresTicketsEcritsOut, response_model_exclude_unset=True,
@@ -2705,23 +2842,38 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                                    auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("parametrage_ecriture")
     _refuser_assistant_hors_simulation(auth, dry_run)
-    item = data.model_dump()
+    item = data.model_dump(exclude_unset=True)
     profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
     resultat = _appliquer(session, lambda: parametrage_api.modifier_parametres_tickets(
         session, auth.scope, item, profil=profil), dry_run)
+    detail_audit = resultat.get("diffs") or f"cloture_auto={resultat['cloture_auto_jours']}j"
     audit(auth.actor, "api_parametres_tickets_simulation" if dry_run else "api_parametres_tickets",
           target="parametres/tickets", ip=client_ip(request),
-          detail=f"cloture_auto={resultat['cloture_auto_jours']}j" + _pour(auth))
+          detail=detail_audit + _pour(auth))
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"],
                "cloture_auto_jours": resultat["cloture_auto_jours"],
                "delais_cibles_heures": resultat["delais_cibles_heures"],
                "pj_taille_max_mio": resultat["pj_taille_max_mio"],
-               "pj_plafond_global_mio": resultat["pj_plafond_global_mio"]}
+               "pj_plafond_global_mio": resultat["pj_plafond_global_mio"],
+               "correctif_delai_court_jours": resultat["correctif_delai_court_jours"],
+               "correctif_delai_long_jours": resultat["correctif_delai_long_jours"],
+               "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"],
+               "correctif_import_certfr": resultat["correctif_import_certfr"],
+               "correctif_certfr_hote": resultat["correctif_certfr_hote"],
+               "correctif_veille_certfr": resultat["correctif_veille_certfr"],
+               "correctif_veille_mots": resultat["correctif_veille_mots"]}
     if auth.assistant:
         contenu = {"cloture_auto_jours": resultat["cloture_auto_jours"],
                    "delais_cibles_heures": resultat["delais_cibles_heures"],
                    "pj_taille_max_mio": resultat["pj_taille_max_mio"],
-                   "pj_plafond_global_mio": resultat["pj_plafond_global_mio"]}
+                   "pj_plafond_global_mio": resultat["pj_plafond_global_mio"],
+                   "correctif_delai_court_jours": resultat["correctif_delai_court_jours"],
+                   "correctif_delai_long_jours": resultat["correctif_delai_long_jours"],
+                   "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"],
+                   "correctif_import_certfr": resultat["correctif_import_certfr"],
+                   "correctif_certfr_hote": resultat["correctif_certfr_hote"],
+                   "correctif_veille_certfr": resultat["correctif_veille_certfr"],
+                   "correctif_veille_mots": resultat["correctif_veille_mots"]}
         reponse["confirmation"] = _proposer(session, auth, "parametres_tickets", contenu, resultats.MODIFIE, 0,
                                             resultat["etat"])
     return reponse
@@ -3921,6 +4073,251 @@ def put_ticket_securite_v1(request: Request, data: TicketSecuriteDossierIn,
     return reponse
 
 
+# --- Fiche du correctif d'un ticket (etape 2 du suivi de correctif) ---
+
+# PostgreSQL refuse un NUL dans un texte : 422 ici plutot qu'une erreur 500.
+ReferenceSansNul = Path(max_length=40, pattern=r"^[^\x00]*$")
+
+
+class LienAvisOut(BaseModel):
+    titre: str
+    url: str
+    cliquable: bool = Field(description="Faux pour un lien non https ou trop long : a afficher en texte")
+
+
+class AvisEditeurOut(LienAvisOut):
+    date_publication: str
+
+
+class RevisionAvisOut(BaseModel):
+    date: str
+    description: str
+
+
+class CopieAvisOut(BaseModel):
+    """Avis du CERT-FR (Licence ouverte 2.0) : texte externe non fiable, sans le champ content."""
+    titre: str
+    resume: str = Field(description="Peut contenir du HTML ou du Markdown : a afficher en texte brut")
+    date_publication: str
+    date_revision: str
+    date_cloture: str | None
+    cves: list[str]
+    produits: list[str]
+    risques: list[str]
+    liens: list[LienAvisOut]
+    avis_editeurs: list[AvisEditeurOut]
+    revisions: list[RevisionAvisOut]
+    champs_manquants: list[str]
+    url_source: str = Field(description="Page officielle, sur l'adresse reglee")
+
+
+class ImportanceProposeeOut(BaseModel):
+    valeur: Literal["critique"]
+    raison: Literal["exploitation_active"]
+
+
+class TicketCorrectifFicheOut(TicketCorrectifOut):
+    reference: str
+    texte_masque: bool = Field(description="Vrai pour un ticket de securite : lien, titre, analyse et contournement masques")
+    lien: str | None = Field(description="Adresse https de l'avis, jamais appelee par Kikan")
+    titre: str | None
+    applicabilite: str = Field(description="Valeurs : " + ", ".join(correctifs.APPLICABILITES))
+    analyse: str | None = Field(description="Analyse d'applicabilite ; motif quand le ticket est non_concerne")
+    contournement: str | None
+    correctif_disponible: bool | None = Field(description="Correctif publie par l'editeur ; null = non renseigne")
+    en_attente_correctif: bool = Field(description="Aucun correctif disponible et contournement en place ; l'echeance ne change pas")
+    exploitation: str | None = Field(description="Valeurs : " + ", ".join(correctifs.EXPLOITATIONS) + " ; null = non renseignee")
+    importance_proposee: ImportanceProposeeOut | None = Field(description="Proposition seulement : l'importance choisie reste")
+    reference_certfr: str | None
+    avis: CopieAvisOut | None = Field(description="Copie de l'avis ; null tant qu'il n'a pas ete importe")
+    avis_copie_le: HorodatageUTC | None
+    import_certfr_actif: bool
+
+
+class TicketCorrectifEcritOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie"] = Field(description="Toujours modifie, meme si les valeurs envoyees etaient deja en place")
+    id: int | None
+    reference: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+@router.get("/tickets/{reference}/correctif", response_model=TicketCorrectifFicheOut,
+            summary="Lire la fiche du correctif d'un ticket en suivi de correctif (lecture tracee)",
+            description="404 aussi quand le ticket n'est pas (ou plus) en suivi de correctif.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("correctifs_lecture"))
+def get_ticket_correctif_v1(reference: str = ReferenceSansNul, auth: ApiAuth = Depends(api_auth),
+                            session: Session = Depends(get_session)):
+    auth.need("correctifs_lecture")
+    ticket = _ticket_by_ref(session, auth, reference)
+    masque = ticket.niveau_securite in lectures_regles.TICKET_SENSIBLE
+    fiche = correctifs.lire_fiche(session, ticket, masquer=masque)
+    _auditer_lecture(auth, "api_ticket_correctif_lecture", ticket.reference)
+    return {**fiche, "texte_masque": masque}
+
+
+@router.put("/tickets/{reference}/correctif", response_model=TicketCorrectifEcritOut, response_model_exclude_unset=True,
+            summary="Modifier la fiche du correctif d'un ticket en suivi de correctif",
+            description=("Modification partielle : un champ absent garde sa valeur, null l'efface. La reponse ne rend aucune valeur "
+                         "de la fiche. Jeton assistant : ?dry_run=true seulement, puis confirmation. "
+                         "Passer a non_concerne resout le ticket : droit tickets_ecriture en plus, refuse a un jeton assistant."),
+            responses=_erreurs({403: ECRITURE_REFUSEE + " ; ou ticket de securite ; ou droit de changer le statut manquant", 404: INTROUVABLE,
+                                409: "Ticket ferme ou annule, ou appareils restant a traiter", 422: "Lien non https, motif absent ou texte trop long",
+                                429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("correctifs_ecriture"))
+def put_ticket_correctif_v1(request: Request, data: tickets_ui.CorrectifFicheUpdate, background: BackgroundTasks,
+                            reference: str = ReferenceSansNul, dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("correctifs_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    champs = _normaliser_assistant(session, auth, "ticket_correctif", data.model_dump(exclude_unset=True))
+    # Lus avant le commit : le jeton ou le compte peuvent disparaitre aussitot apres.
+    acteur, pour, assistant = auth.actor, _pour(auth), auth.assistant
+    resultat = _appliquer(session, lambda: correctifs.modifier_par_reference(
+        session, auth.scope, reference, champs, account=auth.account, acteur=acteur,
+        peut_resoudre=auth.has("tickets_ecriture") and not assistant,
+        scope_appareils=auth.scope if auth.has("correctifs_lecture") else None), dry_run)
+    if not dry_run:
+        correctifs.tracer(acteur, resultat["traces"])
+        if resultat["avis_resolution"]:
+            background.add_task(resultat["avis_resolution"])
+    audit(acteur, "api_ticket_correctif_maj_simulation" if dry_run else "api_ticket_correctif_maj",
+          target=resultat["reference"], ip=client_ip(request), detail=f"champs={','.join(sorted(champs))}" + pour)
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],
+               "reference": resultat["reference"]}
+    if assistant:
+        contenu = {**champs, "reference": resultat["reference"], "champs_modifies": sorted(champs)}
+        reponse["confirmation"] = _proposer(session, auth, "ticket_correctif", contenu, resultats.MODIFIE, resultat["id"],
+                                            resultat["etat"])
+    return reponse
+
+
+# --- Import d'un avis CERT-FR (etape 3 du suivi de correctif) ---
+
+class ApercuAvisOut(BaseModel):
+    reference: str
+    type: Literal["avis", "alerte"]
+    lien: str
+    import_actif: bool
+    avis: CopieAvisOut | None
+    erreur: str | None = Field(description="introuvable, injoignable, redirection_hote, format ou adresse_refusee")
+
+
+class CorrectifImporteOut(BaseModel):
+    simulation: bool
+    resultat: Literal["cree", "inchange"]
+    id: int | None
+    reference: str | None
+    id_externe: str
+    avis_importe: bool
+    erreur: str | None
+
+
+class DifferenceAvisOut(BaseModel):
+    champ: str
+    avant: str | list | None
+    apres: str | list | None
+
+
+class ActualisationAvisOut(BaseModel):
+    reference_certfr: str
+    differences: list[DifferenceAvisOut]
+    empreinte: str | None = Field(description="A renvoyer avec appliquer pour ecrire exactement ce qui est montre")
+    applique: bool
+    erreur: str | None
+
+
+def _cle_jeton(auth: ApiAuth) -> str:
+    return f"jeton:{auth.token.id}"
+
+
+@router.post("/correctifs/apercu", response_model=ApercuAvisOut,
+             summary="Voir ce qu'un avis CERT-FR importerait, sans rien ecrire",
+             description="Import desactive : aucun appel sortant, avis null. Jeton outil seulement.",
+             responses=_erreurs({403: DROIT_INSUFFISANT, 422: "Reference hors format ou autre hote (aucun appel)",
+                                 429: "Trop d'appels au CERT-FR"}),
+             openapi_extra=_droit("correctifs_lecture"))
+def apercu_correctif_v1(data: ApercuCorrectifIn, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("correctifs_lecture")
+    return correctifs_import.apercu(session, data.reference, cle=_cle_jeton(auth))
+
+
+@router.put("/correctifs/{id_externe}", response_model=CorrectifImporteOut,
+            summary="Creer un ticket de correctif depuis un avis CERT-FR (idempotent par id_externe)",
+            description="Ticket de la premiere nature active avec suivi, sans entite : portee globale requise. Avis non lu : "
+                        "ticket cree avec le lien, avis_importe faux. dry_run : controles seuls, aucun appel sortant. "
+                        "Jeton outil seulement.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 409: "Aucune nature active avec suivi",
+                                422: "Reference hors format ou autre hote (aucun appel)", 429: PLAFOND_CREATIONS_TICKETS}),
+            openapi_extra=_droit("correctifs_ecriture"))
+def put_correctif_certfr_v1(request: Request, id_externe: str, data: CorrectifImportIn, dry_run: bool = False,
+                            auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("correctifs_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    ext_id = _id_externe_propre(id_externe)
+    if not auth.scope.allows(None):   # un ticket de correctif n'a pas d'entite
+        raise HTTPException(404, "Entité hors périmètre du jeton")
+
+    lien_existant = integration.get_link(session, auth.systeme, "ticket", ext_id)
+    if lien_existant is not None:
+        return _correctif_deja_cree_v1(session, auth, data, lien_existant.kikan_id, ext_id, dry_run)
+
+    identite = plafond_tickets.identite(auth)
+    try:
+        plafond_tickets.controler(session, auth, "api")
+        if dry_run:
+            correctifs_import.verifier_creation(session, data.reference)
+            return {"simulation": True, "resultat": resultats.CREE, "id": None, "reference": None, "id_externe": ext_id,
+                    "avis_importe": False, "erreur": None}
+        # Lus avant l'appel reseau : la transaction se termine, le jeton peut disparaitre pendant l'attente.
+        acteur, cle = auth.actor, _cle_jeton(auth)
+        preparation = correctifs_import.preparer(session, data.reference, cle=cle)
+        ticket = correctifs_import.creer_ticket_certfr(session, None, preparation, titre=data.titre, canal="api", actor_name=acteur)
+        session.add(ExternalLink(systeme=identite.systeme, objet="ticket", externe_id=ext_id, kikan_id=ticket.id))
+        session.flush()
+        # Relecture apres la numerotation : des creations passees pendant l'appel reseau comptent dans le plafond.
+        plafond_tickets.controler(session, identite, "api", creation_en_cours=True)
+        session.commit()
+    except plafond_tickets.PlafondCreationsAtteint as refus:
+        session.rollback()
+        plafond_tickets.tracer(identite, refus)
+        raise
+    except IntegrityError as exc:   # meme id_externe cree au meme instant
+        session.rollback()
+        raise HTTPException(409, "Valeur déjà utilisée") from exc
+    session.refresh(ticket)
+    correctifs_import.tracer_creation(acteur, ticket, preparation)
+    return {"simulation": False, "resultat": resultats.CREE, "id": ticket.id, "reference": ticket.reference,
+            "id_externe": ext_id, "avis_importe": preparation.copie is not None, "erreur": preparation.erreur}
+
+
+def _correctif_deja_cree_v1(session: Session, auth: ApiAuth, data: CorrectifImportIn, ticket_id: int, ext_id: str,
+                            dry_run: bool) -> dict:
+    """Rejeu d'un id_externe. Cet espace est partage avec PUT /v1/tickets : un autre ticket n'est pas « inchange »."""
+    ticket = session.get(Ticket, ticket_id)
+    if not ticket or ticket.anonymise_le is not None or not auth.scope.allows(ticket.entite_id):
+        raise HTTPException(404, "Ticket introuvable")
+    correctif = session.get(TicketCorrectif, ticket.id)
+    if correctif is None or correctif.reference_certfr != correctifs_import.analyser(session, data.reference).reference:
+        raise HTTPException(409, "Valeur déjà utilisée")
+    return {"simulation": dry_run, "resultat": resultats.INCHANGE, "id": None if dry_run else ticket.id,
+            "reference": ticket.reference, "id_externe": ext_id, "avis_importe": correctif.avis_copie is not None, "erreur": None}
+
+
+@router.post("/tickets/{reference}/correctif/actualisation", response_model=ActualisationAvisOut,
+             summary="Relire l'avis d'un ticket de correctif, puis l'appliquer sur accord",
+             description="appliquer faux : differences et empreinte, rien d'ecrit. appliquer vrai : ecrit la copie si l'avis est "
+                         "toujours celui de l'empreinte (409 sinon). Les saisies ne sont jamais touchees. Jeton outil seulement.",
+             responses=_erreurs({403: DROIT_INSUFFISANT + " ; ou ticket de securite", 404: INTROUVABLE,
+                                 409: "Ticket clos, sans reference CERT-FR, import desactive ou avis change",
+                                 429: "Trop d'appels au CERT-FR"}),
+             openapi_extra=_droit("correctifs_ecriture"))
+def actualiser_correctif_v1(request: Request, data: ActualisationIn, reference: str = ReferenceSansNul,
+                            auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("correctifs_ecriture")
+    _refuser_assistant_hors_simulation(auth, False)
+    ticket = _ticket_by_ref(session, auth, reference)
+    return correctifs.actualiser(session, ticket.id, appliquer=data.appliquer, empreinte=data.empreinte,
+                                 acteur=auth.actor, cle=_cle_jeton(auth), securite_refusee=True)
 
 
 def _auditer_lecture(auth: ApiAuth, action: str, cible: str | None = None) -> None:
@@ -4907,12 +5304,17 @@ class ConservationIn(BaseModel):
     retention_tickets_clos_mois: int | None = Field(default=None, ge=0)
     retention_violations_mois: int | None = Field(default=None, ge=0)
     retention_stats_tickets_mois: int | None = Field(default=None, ge=0)
+    retention_vm_disparues_mois: int | None = Field(default=None, ge=0)
     retention_audit_mois: int | None = Field(
         default=None, ge=0,
         description=(
             f"Duree bornee en mois ({revues_rgpd_regles.AUDIT_RETENTION_MIN} a "
             f"{revues_rgpd_regles.AUDIT_RETENTION_MAX}) ; 0 (illimitee) est toujours refuse par l'API (422)"
         ),
+    )
+    retention_reprise_audit_mois: int | None = Field(
+        default=None, ge=revues_rgpd_regles.REPRISE_RETENTION_BORNES[0], le=revues_rgpd_regles.REPRISE_RETENTION_BORNES[1],
+        description="Trace d'une reprise du journal d'audit, en mois ; la purge applique au moins la duree du journal",
     )
 
 
@@ -5472,3 +5874,135 @@ def modifier_entite_v1(request: Request, data: EntiteModificationIn, entite_id: 
     auth.need("entites_action")
     return _preparer_compte_entite(request, session, auth, comptes_entites_regles.ENTITE_MODIFICATION,
                                    {"entite_id": entite_id, **data.model_dump(exclude_none=True)}, dry_run)
+# --- Machines virtuelles : reservees aux jetons a portee globale (aucune entite), sans aucune suppression par /v1 ---
+
+@router.get("/vm", response_model=list[vm_service.VmOut], summary="Lister les machines virtuelles (pagine)",
+            description="Jeton a portee globale. Ordre : nom. La note n'est rendue que par la fiche.",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
+def list_vm_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=2_147_483_647),
+               source_id: int | None = Query(None, ge=1, le=2_147_483_647),
+               disparue: bool | None = Query(None, description="true : disparues seulement ; false : presentes"),
+               auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("vm_lecture")
+    _exiger_portee_globale(auth)
+    return vm_service.lister(session, source_id, disparue, limit, offset)
+
+
+@router.get("/vm/sources", response_model=list[vm_service.VmSourceOut], summary="Sources des machines virtuelles",
+            description="Jeton a portee globale. Nombres de machines et de disparues par source.",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
+def list_vm_sources_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("vm_lecture")
+    _exiger_portee_globale(auth)
+    return vm_service.lister_sources(session)
+
+
+@router.get("/vm/reglages", response_model=vm_service.RetentionVmOut,
+            summary="Duree de conservation des machines virtuelles disparues",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
+def get_reglages_vm_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("vm_lecture")
+    _exiger_portee_globale(auth)
+    return {"mois": vm_service.retention_mois(session)}
+
+
+class ImportVmIn(vm_import.Demande):
+    model_config = ConfigDict(extra="forbid")
+    fichier: str = Field(min_length=1, max_length=2_900_000,
+                         description="Export VMware (.xlsx, onglet vInfo) ou CSV au modele Kikan, en base64, 2 Mo au plus")
+
+
+def _fichier_vm(data: ImportVmIn) -> bytes:
+    try:
+        brut = base64.b64decode(data.fichier, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(422, vm_import.BASE64_INVALIDE) from exc
+    if len(brut) > vm_import.MAX_OCTETS_API:
+        raise HTTPException(413, "Fichier de machines virtuelles trop volumineux (maximum 2 Mo)")
+    return brut
+
+
+_REPONSES_IMPORT_VM = {400: "Fichier refuse (illisible, a macros, sans colonne VM...)", 403: ECRITURE_REFUSEE,
+                       404: INTROUVABLE, 409: "Source, apercu ou confirmation a revoir", 413: "Fichier trop volumineux",
+                       422: "Donnees invalides"}
+_DESCRIPTION_IMPORT_VM = ("Jeton outil a portee globale, avec vm_ecriture ET vm_lecture : l'apercu nomme les machines de "
+                          "l'inventaire. Les avertissements sur le materiel restent a l'ecran.")
+
+
+def _sans_materiel(resultat: dict) -> dict:
+    """/v1 : jamais d'avertissement sur le materiel (autre droit)."""
+    return {**resultat, "avertissements_materiel": []}
+
+
+@router.post("/vm/import/apercu", response_model=vm_import.ImportVmOut,
+             summary="Apercu de l'import d'un fichier de machines virtuelles (rien n'est ecrit)", description=_DESCRIPTION_IMPORT_VM,
+             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droit("vm_ecriture"))
+def apercu_import_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
+                        session: Session = Depends(get_session)):
+    auth.need("vm_ecriture")
+    auth.need("vm_lecture")  # l'apercu laisse lire les machines presentes : ecrire ne suffit pas
+    _exiger_portee_globale(auth)
+    resultat = vm_import.apercu(session, _fichier_vm(data), data, auth.scope)
+    audit(auth.actor, "api_vm_import_simulation", target="vm", ip=client_ip(request))
+    return _sans_materiel(resultat)
+
+
+@router.post("/vm/import", response_model=vm_import.ImportVmOut, summary="Importer un fichier de machines virtuelles apres apercu",
+             description=_DESCRIPTION_IMPORT_VM + " `attendu` = empreinte rendue par l'apercu ; aucune suppression.",
+             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droit("vm_ecriture"))
+def importer_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
+                   session: Session = Depends(get_session)):
+    auth.need("vm_ecriture")
+    auth.need("vm_lecture")  # l'apercu laisse lire les machines presentes : ecrire ne suffit pas
+    _exiger_portee_globale(auth)
+    resultat = vm_import.importer(session, _fichier_vm(data), data, auth.scope, auth.actor)
+    audit(auth.actor, "api_vm_import", target=f"vm_sources/{resultat['source']['id']}", ip=client_ip(request),
+          detail=vm_import.detail_trace(resultat["compte"]))
+    return _sans_materiel(resultat)
+
+
+@router.get("/vm/{vm_id}", response_model=vm_service.VmDetailOut, summary="Lire une machine virtuelle",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("vm_lecture"))
+def get_vm_v1(vm_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
+              session: Session = Depends(get_session)):
+    auth.need("vm_lecture")
+    _exiger_portee_globale(auth)
+    return vm_service.fiche(session, vm_service.trouver(session, vm_id))
+
+
+@router.put("/vm/{vm_id}", response_model=vm_service.VmNoteOut, summary="Ecrire la note d'une machine virtuelle",
+            description=("Note seule : tout autre champ est refuse (422). Jeton outil a portee globale ; jeton assistant : "
+                         "refuse. ?dry_run=true simule sans ecrire. La reponse ne porte que id, note et simulation."),
+            responses=_erreurs({403: ECRITURE_REFUSEE, 404: INTROUVABLE, 422: "Donnees invalides"}),
+            openapi_extra=_droit("vm_ecriture"))
+def noter_vm_v1(request: Request, data: vm_service.NoteVmIn, vm_id: int = Path(ge=1, le=2_147_483_647),
+                dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("vm_ecriture")
+    _exiger_portee_globale(auth)
+    vm = vm_service.trouver(session, vm_id, verrou=not dry_run)
+    if not dry_run:
+        vm.note = data.note
+        session.add(vm)
+        session.commit()
+    audit(auth.actor, "api_vm_note_simulation" if dry_run else "api_vm_note", target=f"vm/{vm_id}", ip=client_ip(request))
+    return {"id": vm_id, "note": data.note, "simulation": dry_run}
+
+
+# --- Veille CERT-FR : lecture seule ; valider ou ecarter un avis reste un geste humain a l'ecran ---
+
+@router.get("/correctifs/avis", response_model=AvisProposesOut,
+            summary="Lister les avis CERT-FR proposes par la veille (a valider ou ecartes)",
+            description=("Droit correctifs_lecture. Avis publics du CERT-FR (Licence ouverte 2.0) : aucune portee d'entite et "
+                         "aucun compte dans la reponse. Titre et resume sont du texte non fiable venu de l'exterieur."),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 422: "Parametre invalide"}),
+            openapi_extra=_droit("correctifs_lecture"))
+def list_avis_certfr_v1(statut: Literal["a_valider", "ecarte"] = "a_valider", limit: int = Query(50, ge=1, le=200),
+                        offset: int = Query(0, ge=0, le=1_000_000), auth: ApiAuth = Depends(api_auth),
+                        session: Session = Depends(get_session)):
+    auth.need("correctifs_lecture")
+    return certfr_veille_service.lister(session, statut, limit=limit, offset=offset)
+
+
+# Appareils d'un ticket de correctif : module a part, memes routeur et gardes (en fin de fichier, il reutilise les aides ci-dessus).
+from . import api_v1_correctifs_appareils  # noqa: E402,F401
+from . import api_v1_propositions  # noqa: E402,F401

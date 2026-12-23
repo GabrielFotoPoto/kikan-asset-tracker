@@ -627,6 +627,196 @@ refused("option demandeur_membres_tenant activee : invite B2B toujours refuse",
         {"oid": "00000000-0000-0000-0000-00000000d051", "upn": "zzg4b.membre@exemple.test", "roles": [], "over": {"acct": 1}}, "role")
 j("PUT", "/auth/sso/admin/reglages", {"mode_local": "secours", "demandeur_membres_tenant": False}, ADM)
 
+# 7 bis. Regle de premiere connexion
+from datetime import timedelta  # noqa: E402
+
+from sqlalchemy import text as _sql  # noqa: E402
+
+from app.db import engine as _engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
+
+
+def sql(requete, **valeurs):
+    with _engine.begin() as cx:
+        res = cx.execute(_sql(requete), valeurs)
+        return res.all() if res.returns_rows else None
+
+
+def dater(uid, jour):
+    sql("UPDATE users SET premiere_liaison_jusqu_au = :j WHERE id = :u", j=jour, u=uid)
+
+
+def jour_de(uid):
+    return sql("SELECT premiere_liaison_jusqu_au FROM users WHERE id = :u", u=uid)[0][0]
+
+
+def comptes():
+    return sql("SELECT id, username, role, actif, hashed_password, token_epoch, source_auth, sso_oid, sso_upn, user_id, email"
+               " FROM accounts ORDER BY id")
+
+
+def compte_de(uid):
+    lignes = sql("SELECT id, role, source_auth, sso_oid FROM accounts WHERE user_id = :u", u=uid)
+    return lignes[0] if lignes else None
+
+
+def fiche(num, email=None):
+    st, r = j("POST", "/users", {"matricule": f"ZZG4B-P{num}", "nom": f"ZZG4B_P{num}", "prenom": "ZZ_Pl", "email": email,
+                                 "entite_id": ent_g4b["id"]}, ADM)
+    assert st == 201, r
+    return r["id"]
+
+
+def adresse(num):
+    return f"zzg4b.pl{num}@exemple.test"
+
+
+def personne(num, email=None, **champs):
+    return {"oid": f"{num:08d}-0000-0000-0000-0000000e0000", "upn": email or adresse(num), "roles": ["Kikan.Demandeur"], **champs}
+
+
+def autoriser(*ids, token=None):
+    return j("POST", "/users/premiere-liaison", {"ids": list(ids)}, token or ADM)
+
+
+HIER = jour_local() - timedelta(days=1)
+u1 = fiche(1, adresse(1))
+show("critere 1 : fiche recente, liee sans clic ; la permission est usee",
+     jour_de(u1) == jour_local() + timedelta(days=90) and sso_login(personne(1))[0] == "ticket" and compte_de(u1) is not None
+     and jour_de(u1) is None, compte_de(u1))
+
+u2 = fiche(2, adresse(2))
+for jour in (HIER, None):
+    dater(u2, jour)
+    avant, borne = comptes(), sql("SELECT max(id) FROM audit_log")[0][0]
+    refus = sso_login(personne(2))
+    traces = [tuple(t) for t in sql("SELECT actor, action, target, detail FROM audit_log WHERE id > :b ORDER BY id", b=borne)]
+    show(f"critere 2 : date {'depassee' if jour else 'absente'}, refus d'un inconnu, aucun compte cree ni modifie, une trace sans e-mail",
+         refus == sso_login(personne(3)) == ("erreur", "compte") and comptes() == avant and jour_de(u2) == jour
+         and traces == [("anonyme", "premiere_liaison_a_valider", f"users/{u2}", None)], (refus, traces))
+
+
+def duree(num):
+    t0 = time.perf_counter()
+    sso_login(personne(num))
+    return (time.perf_counter() - t0) * 1000
+
+
+mesures = sorted((duree(3), duree(2)) for _ in range(8))
+mediane = [sorted(m[k] for m in mesures)[4] for k in (0, 1)]
+print(f"  duree mediane : inconnu {mediane[0]:.1f} ms, a valider {mediane[1]:.1f} ms")
+show("critere 2 : meme ordre de duree qu'un inconnu", abs(mediane[1] - mediane[0]) < 15, mediane)
+
+u_loc2 = fiche(4, adresse(4))
+j("PUT", "/auth/sso/admin/reglages", {"mode_local": "autorise"}, ADM)
+_, acc4 = j("POST", f"/users/{u_loc2}/compte-demandeur", {"mode": "mot_de_passe"}, ADM)
+j("PUT", "/auth/sso/admin/reglages", {"mode_local": "secours"}, ADM)
+dater(u_loc2, HIER)
+avant = comptes()
+show("critere 2 : compte local existant inchange", sso_login(personne(4)) == ("erreur", "compte") and comptes() == avant)
+s_l, _ = j("POST", f"/auth/accounts/{acc4['account_id']}/lier-sso", {"upn": "zzg4b.pl4.prepare@exemple.test"}, ADM)
+avant = comptes()
+PREPARE = personne(5, "zzg4b.pl4.prepare@exemple.test")
+show("critere 2 : liaison preparee d'un compte du portail, meme regle",
+     s_l == 200 and sso_login(PREPARE) == ("erreur", "compte") and comptes() == avant)
+autoriser(u_loc2)
+show("critere 3 : liaison preparee puis autorisee, compte lie sans doublon",
+     sso_login(PREPARE)[0] == "ticket" and compte_de(u_loc2).id == acc4["account_id"] and compte_de(u_loc2).source_auth == "sso"
+     and jour_de(u_loc2) is None)
+
+s, a_val = j("GET", "/users?premiere_liaison_a_valider=true", token=ADM)
+show("liste a valider : la fiche refusee, pas les fiches liees", s == 200 and u2 in {x["id"] for x in a_val}
+     and not {u1, u_loc2} & {x["id"] for x in a_val})
+etats = {x["id"]: x.get("premiere_liaison") for x in j("GET", "/users", token=ADM)[1]}
+show("etat de premiere connexion : donne avec Microsoft 365 seul",
+     etats[u2] == {"liee": False, "jusqu_au": None, "a_valider": True} and etats[u1]["liee"] is True, (etats[u1], etats[u2]))
+s, r = autoriser(u2)
+show("critere 3 : autorisation de 7 jours", s == 200 and r["autorises"] == [u2]
+     and jour_de(u2) == jour_local() + timedelta(days=7), r)
+show("critere 3 : la connexion suivante lie, une seule fois",
+     sso_login(personne(2))[0] == "ticket" and jour_de(u2) is None
+     and sso_login(personne(6, adresse(2))) == ("erreur", "compte") and compte_de(u2).sso_oid == personne(2)["oid"])
+
+# Passage de LDAP a Microsoft 365 : la liaison LDAP ne vaut pas pour l'autre annuaire
+u7 = fiche(7, adresse(7))
+sql("INSERT INTO accounts (username, role, actif, hashed_password, must_change_password, token_epoch, source_auth, external_uid,"
+    " secours, portee_globale, user_id) VALUES (:n, 'demandeur', true, 'x', false, 0, 'ldap', 'zz-guid-pl7', false, false, :u)",
+    n=adresse(7), u=u7)
+dater(u7, None)
+refus = sso_login(personne(7))
+liste = {x["id"] for x in j("GET", "/users?premiere_liaison_a_valider=true", token=ADM)[1]}
+autoriser(u7)
+show("fiche liee par LDAP, premiere connexion Microsoft 365 : a valider, puis liee",
+     refus == ("erreur", "compte") and u7 in liste and sso_login(personne(7))[0] == "ticket", (refus, u7 in liste))
+
+u8 = fiche(8, adresse(8))
+j("POST", f"/lifecycle/depart/{u8}", {"date_sortie": jour_local().isoformat()}, ADM)
+refus = sso_login(personne(8))
+j("PUT", f"/users/{u8}", {"email": None, "nom": "ZZG4B_P8", "prenom": "ZZ_Pl"}, ADM)
+u9 = fiche(9, adresse(8))
+show("critere 4 : depart declare, date effacee et refus ; une nouvelle fiche active se lie, l'autre ne change pas",
+     refus == ("erreur", "compte") and jour_de(u8) is None and sso_login(personne(8))[0] == "ticket"
+     and compte_de(u9) is not None and compte_de(u8) is None, refus)
+
+# Fiche avec un compte du portail : remplir son adresse arrete le delai ; sans compte, rien ne change
+u60, u61 = fiche(60), fiche(61)
+j("PUT", "/auth/sso/admin/reglages", {"mode_local": "autorise"}, ADM)
+s_c, _ = j("POST", f"/users/{u60}/compte-demandeur", {"mode": "mot_de_passe"}, ADM)
+j("PUT", "/auth/sso/admin/reglages", {"mode_local": "secours"}, ADM)
+for uid, num in ((u60, 60), (u61, 61)):
+    j("PUT", f"/users/{uid}", {"email": adresse(num), "matricule": f"ZZG4B-P{num}", "nom": f"ZZG4B_P{num}", "prenom": "ZZ_Pl",
+                               "entite_id": ent_g4b["id"]}, ADM)
+avant = comptes()
+refus = sso_login(personne(60))
+show("fiche avec compte, adresse remplie : meme refus qu'un inconnu, compte inchange",
+     s_c == 201 and jour_de(u60) is None and refus == sso_login(personne(62)) == ("erreur", "compte") and comptes() == avant, refus)
+show("fiche sans compte, adresse remplie : liee comme avant", sso_login(personne(61))[0] == "ticket" and compte_de(u61) is not None)
+
+for role in ("informatique", "rh"):
+    num = {"informatique": 10, "rh": 11}[role]
+    uid, cid = fiche(num, adresse(num)), mk_local(adresse(num), role)
+    avant = [c for c in comptes() if c.id == cid]
+    kind = sso_login(personne(num))[0]
+    show(f"critere 6 : compte {role} de meme identifiant, inchange ; la personne a son propre compte du portail",
+         kind == "ticket" and [c for c in comptes() if c.id == cid] == avant and compte_de(uid).id != cid, kind)
+    num += 2
+    uid = fiche(num, adresse(num))
+    sql("UPDATE accounts SET user_id = :u WHERE id = :c", u=uid, c=cid)
+    avant = comptes()
+    show(f"critere 6 : compte {role} rattache a la fiche, inchange", sso_login(personne(num)) == ("erreur", "compte")
+         and comptes() == avant)
+    dater(uid, HIER)
+    j("PUT", "/auth/sso/admin/reglages", {"mode_local": "autorise"}, ADM)
+    show(f"invariant I2 : compte {role}, fiche a date depassee, connexion locale inchangee", login(adresse(num - 2), PW)[0] is not None)
+    j("PUT", "/auth/sso/admin/reglages", {"mode_local": "secours"}, ADM)
+
+avant = compte_de(u1)
+show("critere 7 : compte deja lie, sans date, connexion inchangee",
+     sso_login(personne(1))[0] == "ticket" and compte_de(u1) == avant and jour_de(u1) is None)
+
+u15 = fiche(15, adresse(15))
+issues = []
+with _engine.connect() as cx:   # la fiche est tenue le temps que les deux retours de Microsoft l'attendent
+    cx.execute(_sql("SELECT id FROM users WHERE id = :u FOR UPDATE"), {"u": u15})
+    fils = [threading.Thread(target=lambda p=p: issues.append(sso_login(p)[0])) for p in (personne(15), personne(16, adresse(15)))]
+    [f.start() for f in fils]
+    time.sleep(1.5)
+    cx.rollback()
+    [f.join() for f in fils]
+show("deux identites simultanees sur la meme fiche : une seule liee", sorted(issues) == ["erreur", "ticket"], issues)
+u17 = fiche(17, adresse(17))
+issues = []
+with _engine.connect() as cx:
+    cx.execute(_sql("SELECT id FROM users WHERE id = :u FOR UPDATE"), {"u": u17})
+    fils = [threading.Thread(target=lambda: issues.append(sso_login(personne(17))[0])) for _ in range(2)]
+    [f.start() for f in fils]
+    time.sleep(1.5)
+    cx.rollback()
+    [f.join() for f in fils]
+show("deux connexions simultanees de la meme personne : un compte, les deux entrent", issues == ["ticket", "ticket"], issues)
+show("journal : aucun e-mail de salarie pour la regle de premiere connexion",
+     not sql("SELECT 1 FROM audit_log WHERE concat(actor, target, detail) LIKE '%zzg4b.pl%' AND action LIKE 'premiere%'"))
+
 # 8. Journal d'audit : pseudonyme dem-<id> et zero e-mail salarie demandeur
 s_aud, aud_g4b = j("GET", "/audit?limit=500", token=ADM)
 aud_blob = json.dumps(aud_g4b)
@@ -641,6 +831,7 @@ show("AuditLog G4b : pseudonyme dem-<id> present et zero e-mail salarie",
 print("== Desactivation ==")
 s, r = j("POST", "/auth/sso/admin/desactiver", None, ADM)
 show("desactivation du SSO", s == 200 and r["actif"] is False)
+show("etat de premiere connexion absent sans annuaire actif", not any("premiere_liaison" in x for x in j("GET", "/users", token=ADM)[1]))
 show("connexion SSO impossible une fois desactive (404)", raw("GET", "/auth/sso/login")[0] == 404)
 show("page de connexion : SSO inactif, connexion locale ouverte a tous", j("GET", "/auth/sso/config")[1] == {"actif": False, "mode_local": "autorise"})
 show("connexion locale ordinaire de nouveau possible", login("sec_ssorh", PW)[0] is not None)
@@ -724,6 +915,33 @@ j("POST", "/auth/sso/admin/activer", None, ADM)
 codes_login = [raw("GET", "/auth/sso/login")[0] for _ in range(130)]
 show("GET /auth/sso/login renvoie 429 au-dela de la limite", 429 in codes_login, f"303={codes_login.count(303)} 429={codes_login.count(429)}")
 
+print("== Invariant I1 : Microsoft 365 actif mais injoignable ==")
 srv.shutdown()
+srv.server_close()
+APPELS = []
+
+
+class Temoin(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        APPELS.append(self.path)
+        self.send_error(503)
+
+    do_POST = do_GET
+
+
+temoin = Server(("127.0.0.1", PORT), Temoin)   # tout appel au fournisseur echoue et se voit
+threading.Thread(target=temoin.serve_forever, daemon=True).start()
+j("PUT", "/auth/sso/admin/reglages", {"mode_local": "secours"}, ADM)
+en_panne = j("POST", "/auth/sso/admin/tester-config", None, ADM)[0]
+vus = len(APPELS)
+s, r = j("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
+show("invariant I1 : le compte de secours entre avec son role, sans aucun appel a Microsoft",
+     j("GET", "/auth/sso/config")[1]["actif"] is True and en_panne == 502 and vus > 0 and s == 200
+     and r["role"] == "informatique" and len(APPELS) == vus, (en_panne, vus, s, len(APPELS)))
+temoin.shutdown()
+
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)

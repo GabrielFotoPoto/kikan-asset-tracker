@@ -16,11 +16,12 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Agregats SQL legers pour l'accueil et les badges du menu (audit UX E9)."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from . import certfr_veille_service
 from .accents import sql_replier
 from .docname import jour_local
 from .echeance_regles import A_RENOUVELER
@@ -89,6 +90,15 @@ def compter_mouvements(session: Session, scope: Scope) -> tuple[int, int]:
     )
 
 
+def _compteurs_veille(session: Session, maintenant: datetime | None) -> dict[str, int]:
+    """Cartes de la veille CERT-FR : avis publics, donc sans portee d'entite."""
+    valeurs = {
+        "avis_a_valider": certfr_veille_service.compter_a_valider(session),
+        "veille_jours_sans_lecture": certfr_veille_service.jours_sans_lecture(session, maintenant),
+    }
+    return {cle: valeur for cle, valeur in valeurs.items() if valeur}
+
+
 def compteurs_accueil(
     session: Session,
     scope: Scope,
@@ -96,6 +106,7 @@ def compteurs_accueil(
     *,
     aujourd_hui: date | None = None,
     mouvements: tuple[int, int] | None = None,
+    maintenant: datetime | None = None,
 ) -> dict[str, int]:
     """Compteurs des badges du menu, calcules par count/group by SQL dans la portee effective du compte.
 
@@ -104,12 +115,15 @@ def compteurs_accueil(
       comme `GET /renouvellements`, pour eviter un COUNT inutile et minimiser les donnees).
     - `arrivees` (`prevu`) et `departs` (`en_depart`) : renvoyes aux roles `informatique` et `rh`
       (absents pour `lecture`, qui n'a ni action ni acces aux dates d'arrivee et de sortie).
+    - `avis_a_valider` et `veille_jours_sans_lecture` (veille CERT-FR) : role `informatique` seul, presents seulement
+      s'il y a quelque chose a signaler.
     """
     resultat: dict[str, int] = {}
     if role != Role.rh.value:
         resultat["besoins"] = compter_besoins(session, scope)
     if role == Role.informatique.value:
         resultat["retard"] = compter_retard(session, scope, aujourd_hui)
+        resultat.update(_compteurs_veille(session, maintenant))
     if voit_service_et_dates(role):
         arrivees, departs = mouvements if mouvements is not None else compter_mouvements(session, scope)
         resultat["arrivees"] = arrivees

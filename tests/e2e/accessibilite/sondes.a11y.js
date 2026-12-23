@@ -22,12 +22,15 @@ import { expect, test } from "@playwright/test";
 import { ouvrirEcran } from "../lib/page.js";
 import { SESSION_DEMANDEUR } from "../lib/session.js";
 import { ECRANS } from "./ecrans.js";
+import { ecransDeLaPartie } from "./partie.js";
 
 const REGLES_SONDEES = ["p-as-heading", "aria-prohibited-attr"];
 const TITRE_INTROUVABLE = "Page introuvable - Kikan";
 const ECRANS_INTROUVABLES = ["404", "confirmations-introuvable"];
 
-for (const ecran of ECRANS.filter((e) => !e.sansSession)) {
+const ECRANS_AUDITES = ecransDeLaPartie(ECRANS);
+
+for (const ecran of ECRANS_AUDITES.filter((e) => !e.sansSession)) {
   test(`sondes : ${ecran.nom}`, async ({ browser }) => {
     const { baseURL, storageState } = test.info().project.use;
     const contexte = await browser.newContext({
@@ -59,13 +62,14 @@ for (const ecran of ECRANS.filter((e) => !e.sansSession)) {
             .toContain("columnheader");
         }
       }
+      await page.unrouteAll({ behavior: "wait" });  // une simulation peut encore lire le serveur
     } finally {
       await contexte.close();
     }
   });
 }
 
-for (const ecran of ECRANS.filter((e) => e.session === "demandeur" && !e.largeur && !e.preparer && !e.simuler)) {
+for (const ecran of ECRANS_AUDITES.filter((e) => e.session === "demandeur" && !e.largeur && !e.preparer && !e.simuler)) {
   test(`sonde banner : ${ecran.nom}`, async ({ browser }) => {
     const { baseURL } = test.info().project.use;
     const contexte = await browser.newContext({

@@ -58,9 +58,11 @@ from ..auth import (
     verify_password,
 )
 from ..db import engine_annexe, get_session
-from ..models import Account, AccountScope, Entite, PasswordResetToken, RevokedToken, Role
+from ..echecs_connexion import plafond as plafond_echecs
+from ..adresse_portail import adresse_fiche, meme_adresse
+from ..models import Account, AccountScope, EmployeeStatus, Entite, PasswordResetToken, RevokedToken, Role, User
 from ..scope import compute_scope
-from .. import jeton_session, ldap_auth, mailer, sso_policy
+from .. import jeton_session, ldap_auth, mailer, premiere_liaison, sso_policy
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 log = logging.getLogger("kikan.security")
@@ -133,6 +135,7 @@ class AccountUpdate(BaseModel):
     password: str | None = None
     nom_affiche: str | None = None
     email: str | None = None
+    adresse_confirmee: str | None = Field(default=None, max_length=320)   # compte du portail : l'adresse vue a l'ecran
     secours: bool | None = None
     portee_globale: bool | None = None
     entites: list[int] | None = Field(default=None, max_length=200)
@@ -166,6 +169,7 @@ class AccountOut(BaseModel):
     source_auth: str = "local"
     sso_upn: str | None = None
     sso_lie: bool = False
+    adresse_a_confirmer: bool = False   # compte local du portail : la fiche a une autre adresse
     secours: bool = False
     portee_globale: bool = True
     user_id: int | None = None
@@ -187,6 +191,27 @@ class ResetResult(BaseModel):
     mot_de_passe_provisoire: str
 
 
+def _compte_au_journal(session: Session, account: Account | None, saisi: str, ldap_actif: bool) -> tuple[int | None, str]:
+    """Id et libelle d'audit du compte vise, pour le journal seulement. La recherche par identifiant d'annuaire est faite meme si
+    `account` est trouve : la duree ne doit pas dire si la saisie est un nom de compte."""
+    id_ldap = ldap_auth.compte_vise(session, saisi) if ldap_actif else None
+    acteur = acteur_saisi(account, saisi)
+    if account is None and id_ldap is not None:
+        return id_ldap, f"dem-{id_ldap}"   # meme libelle qu'audit_actor
+    return (account.id if account else None), acteur
+
+
+def _tracer_echec(compte_id: int | None, acteur: str, action: str, *, ip: str, status: int, detail: str | None = None) -> None:
+    """Echec de connexion au journal, sous plafond : au-dela, il est compte dans le total (echecs_connexion.py)."""
+    if plafond_echecs.a_detailler(acteur, action, ip=ip, status=status, detail=detail, compte_id=compte_id):
+        audit(acteur, action, ip=ip, status=status, detail=detail)
+
+
+def _salarie_actif(session: Session, account: Account) -> bool:
+    user = session.get(User, account.user_id) if account.user_id is not None else None
+    return bool(user and user.statut == EmployeeStatus.actif)
+
+
 @router.post("/login", response_model=TokenResponse)
 def login(data: LoginRequest, request: Request, response: Response, session: Session = Depends(get_session)):
     ip = client_ip(request)
@@ -195,34 +220,40 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
     account = session.exec(
         select(Account).where(func.lower(Account.username) == username)
     ).first()
+    t0 = time.monotonic()   # le plancher de duree des 401 couvre aussi cette recherche
+    ldap_actif = ldap_auth.is_active(session)
+    # Un compte local du portail ferme (desactive, ou salarie parti) compte comme absent : l'annuaire verifie la saisie.
+    # Un compte informatique, rh ou lecture n'est jamais ecarte.
+    # De meme pour un compte du portail lie a Microsoft 365 seul : il n'a pas de mot de passe ici, l'annuaire decide.
+    if ldap_actif and account is not None and account.role == Role.demandeur and (
+            (account.source_auth == "local" and not (account.actif and _salarie_actif(session, account)))
+            or (account.source_auth == "sso" and account.external_uid is None)):
+        account = None
+    vise_id, vise = _compte_au_journal(session, account, username, ldap_actif)
     wait = login_limiter.retry_after(ip, username)
     if wait:
-        audit(acteur_saisi(account, username), "login_bloque", ip=ip, status=429)
+        _tracer_echec(vise_id, vise, "login_bloque", ip=ip, status=429)
         raise HTTPException(429, "Trop de tentatives, réessayez plus tard",
                             headers={"Retry-After": str(wait)})
 
     # Aiguillage strict selon source_auth : un mot de passe local n'est JAMAIS envoye a l'annuaire AD/LDAP.
-    import time as _time
-    t0 = _time.monotonic()
-    ldap_actif = ldap_auth.is_active(session)
-
     def _uniform_401() -> None:
         if ldap_actif:
-            rem = ldap_auth.login_fail_floor_sec() - (_time.monotonic() - t0)
+            rem = ldap_auth.login_fail_floor_sec() - (time.monotonic() - t0)
             if rem > 0:
-                _time.sleep(rem)
+                time.sleep(rem)
         raise HTTPException(401, "Identifiants invalides")
 
     if (account is not None and account.source_auth == "ldap") or (account is None and ldap_actif):
         if not ldap_actif:
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            audit(acteur_saisi(account, username), "login_echec", ip=ip, status=401)
+            _tracer_echec(vise_id, vise, "login_echec", ip=ip, status=401)
             _uniform_401()
         if sso_policy.is_active(session) and sso_policy.read(session)["mode_local"] != "autorise" and not (account is not None and account.secours):
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            audit(acteur_saisi(account, username), "login_local_refuse", ip=ip, status=401, detail="reserve a Microsoft 365 ou aux comptes de secours")
+            _tracer_echec(vise_id, vise, "login_local_refuse", ip=ip, status=401, detail="reserve a Microsoft 365 ou aux comptes de secours")
             _uniform_401()
         cfg_ldap = ldap_auth.read_settings(session)
         ident = ldap_auth.authenticate(
@@ -232,13 +263,23 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
         if ident is None:
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            audit(acteur_saisi(account, username), "login_echec", ip=ip, status=401)
+            _tracer_echec(vise_id, vise, "login_echec", ip=ip, status=401)
             _uniform_401()
-        resolved = ldap_auth.resolve_ldap_account(session, ident)
+        a_valider = None
+        try:
+            resolved = ldap_auth.resolve_ldap_account(session, ident)
+        except premiere_liaison.LiaisonAValider as exc:
+            resolved, a_valider = None, exc
         if resolved is None:
+            session.rollback()   # rend la fiche et le compte avant l'attente du refus uniforme
             verify_password(data.password, _DUMMY_HASH)
             login_limiter.fail(ip, username)
-            audit("anonyme", "ldap_refuse", ip=ip, status=401, detail="demandeur non provisionne")
+            if a_valider:
+                a_valider.tracer(ip=ip, status=401)
+            else:
+                # L'annuaire a prouve l'identite : seul le compte qui lui est lie est nomme, pas celui que la saisie designait.
+                lie = session.exec(select(Account).where(Account.external_uid == ident.external_uid)).first()
+                _tracer_echec(lie.id if lie else None, audit_actor(lie) if lie else "anonyme", "ldap_refuse", ip=ip, status=401, detail="demandeur non provisionne")
             _uniform_401()
         if not sso_policy.local_login_allowed(session, resolved):
             login_limiter.success(ip, username)
@@ -253,14 +294,10 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
 
     hashed = account.hashed_password if account else _DUMMY_HASH
     valid = verify_password(data.password, hashed)
-    demandeur_ok = True
-    if account and account.role == Role.demandeur:
-        from ..models import EmployeeStatus, User
-        u = session.get(User, account.user_id) if account.user_id is not None else None
-        demandeur_ok = bool(u and u.statut == EmployeeStatus.actif)
+    demandeur_ok = not account or account.role != Role.demandeur or _salarie_actif(session, account)
     if not account or not account.actif or not valid or not demandeur_ok:
         login_limiter.fail(ip, username)
-        audit(acteur_saisi(account, username), "login_echec", ip=ip, status=401)
+        _tracer_echec(vise_id, vise, "login_echec", ip=ip, status=401)
         _uniform_401()
 
     if not sso_policy.local_login_allowed(session, account):
@@ -396,6 +433,8 @@ RESET_TTL_MIN = 30
 reset_limiter = LoginLimiter(max_per_account=3, max_per_ip=15, window=900, partage=True, portee="reset")
 _RESET_REPONSE = {"detail": "Si un compte correspond et que l'envoi d'e-mails est configuré, un lien de réinitialisation "
                             "vient d'être envoyé à son adresse (valable 30 minutes)."}
+# Toute demande acceptee repond apres cette duree au moins : sa rapidite ne dit pas si un compte existe.
+FORGOT_DUREE_MIN_SEC = 0.25
 
 
 def _empreinte(token: str) -> str:
@@ -435,6 +474,23 @@ def _send_reset_mail(to: str, link: str) -> None:
         audit("systeme", "reset_mail_echec", detail=type(exc).__name__)
 
 
+ESPACES = " \t\r\n\f\v"   # autour d'une adresse de fiche : les memes que str.strip()
+
+
+def _compte_saisi(session: Session, saisi: str) -> Account | None:
+    """Compte vise par une demande de lien : d'abord l'adresse actuelle d'une fiche, puis le nom du compte."""
+    fiches = session.exec(select(Account).join(User, Account.user_id == User.id).where(
+        Account.role == Role.demandeur, func.lower(func.trim(User.email, ESPACES)) == saisi)).all()
+    if len(fiches) == 1:
+        return fiches[0]
+    account = session.exec(select(Account).where(func.lower(Account.username) == saisi)).first()
+    if account:
+        return account
+    autres = session.exec(select(Account).where(Account.role != Role.demandeur,   # trace seulement : jamais de lien
+                                                func.lower(Account.email) == saisi)).all()
+    return autres[0] if len(autres) == 1 else None
+
+
 @router.post("/forgot", status_code=202)
 def forgot_password(data: ForgotRequest, request: Request, background: BackgroundTasks,
                     session: Session = Depends(get_session)):
@@ -444,26 +500,31 @@ def forgot_password(data: ForgotRequest, request: Request, background: Backgroun
     if wait:
         raise HTTPException(429, "Trop de demandes, réessayez plus tard", headers={"Retry-After": str(wait)})
     reset_limiter.fail(ip, ident)  # chaque demande compte, qu'elle aboutisse ou non
+    debut = time.monotonic()
     now = datetime.utcnow()
-    account = session.exec(select(Account).where(func.lower(Account.username) == ident)).first()
-    if not account:  # a defaut, l'adresse e-mail, a condition qu'elle soit unique
-        found = session.exec(select(Account).where(func.lower(Account.email) == ident)).all()
-        account = found[0] if len(found) == 1 else None
+    account = _compte_saisi(session, ident)
 
-    def eligible(compte: Account | None) -> bool:
-        return bool(compte and compte.actif and compte.source_auth == "local" and mailer.valid_address((compte.email or "").strip())
-                    and sso_policy.local_login_allowed(session, compte) and _reset_disponible(session))
+    def adresse_du_lien(compte: Account | None) -> str:
+        """Adresse de la fiche, confirmee par l'informatique, si ce compte peut recevoir un lien ; sinon vide."""
+        # Portail salarie seulement, verifie en premier : un autre compte ne coute aucune lecture de reglage de plus.
+        if not (compte and compte.role == Role.demandeur and compte.actif and compte.source_auth == "local"):
+            return ""
+        adresse = adresse_fiche(session, compte)
+        if (mailer.valid_address(adresse) and meme_adresse(compte.email, adresse) and sso_policy.local_login_allowed(session, compte)
+                and _reset_disponible(session)):
+            return adresse
+        return ""
 
-    if account and eligible(account):
+    if account and adresse_du_lien(account):
         # Ordre de verrous unique (app/ordre_verrous.py) : le compte AVANT ses liens, comme sa desactivation, sa suppression et
         # la reinitialisation par lien. Sans lui, cette demande (suppression puis recreation des liens) et une desactivation
         # simultanee du compte pouvaient s'attendre l'une l'autre. L'etat est relu sous le verrou.
         account = session.exec(select(Account).where(Account.id == account.id).with_for_update()
                                .execution_options(populate_existing=True)).first()
-    address = (account.email or "").strip() if account else ""
+    address = adresse_du_lien(account)
     for old in session.exec(select(PasswordResetToken).where(PasswordResetToken.expire_le < now)).all():
         session.delete(old)  # menage des liens expires (apres le verrou du compte : jamais un lien avant son compte)
-    if eligible(account):
+    if address:
         for old in session.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == account.id)
                                 .order_by(PasswordResetToken.id)).all():
             session.delete(old)  # un seul lien valide a la fois
@@ -476,6 +537,8 @@ def forgot_password(data: ForgotRequest, request: Request, background: Backgroun
     else:
         session.commit()
         audit(acteur_saisi(account, ident), "reset_demande_ignoree", ip=ip, status=202)
+    session.close()   # aucune connexion a la base tenue pendant l'attente
+    time.sleep(max(0.0, FORGOT_DUREE_MIN_SEC - (time.monotonic() - debut)))
     return _RESET_REPONSE
 
 
@@ -498,12 +561,13 @@ def reset_password_with_token(data: ResetRequest, request: Request, session: Ses
     row = session.exec(
         select(PasswordResetToken).where(PasswordResetToken.token_hash == empreinte).with_for_update()
     ).first() if account else None
-    dem_actif = True
+    portail_actif = False   # seul un compte du portail salarie se reinitialise par lien
     if account and account.role == Role.demandeur:
-        from ..models import EmployeeStatus, User
         u = session.get(User, account.user_id) if account.user_id is not None else None
-        dem_actif = bool(u and u.statut == EmployeeStatus.actif)
-    if (not row or row.utilise_le or row.expire_le < now or not account or not account.actif or not dem_actif
+        # Le lien ne vaut que si l'adresse de la fiche est toujours celle que l'informatique a confirmee (accounts.email).
+        portail_actif = bool(u and u.statut == EmployeeStatus.actif and (u.email or "").strip()
+                             and meme_adresse(account.email, u.email))
+    if (not row or row.utilise_le or row.expire_le < now or not account or not account.actif or not portail_actif
             or not sso_policy.local_login_allowed(session, account)):
         reset_limiter.fail(ip, "lien")
         audit("anonyme", "reset_lien_refuse", ip=ip, status=400)
@@ -520,8 +584,16 @@ def reset_password_with_token(data: ResetRequest, request: Request, session: Ses
     return {"detail": "Mot de passe modifié : vous pouvez vous connecter."}
 
 
+def _adresse_du_portail(out: AccountOut, compte: Account, fiche: str | None) -> None:
+    """Affiche l'adresse de la fiche, et dit si elle attend la confirmation de l'informatique."""
+    out.email = (fiche or "").strip() or None
+    out.adresse_a_confirmer = bool(out.email) and compte.source_auth == "local" and not meme_adresse(compte.email, out.email)
+
+
 def account_out(session: Session, account: Account) -> AccountOut:
     out = AccountOut.from_account(account)
+    if account.role == Role.demandeur:
+        _adresse_du_portail(out, account, adresse_fiche(session, account))
     out.entites = sorted(r.entite_id for r in session.exec(select(AccountScope).where(AccountScope.account_id == account.id)).all())
     return out
 
@@ -671,9 +743,13 @@ def _comptes_avec_entites(session: Session, rows, *, tous: bool = False) -> list
     scopes: dict[int, list[int]] = {}
     for r in session.exec(stmt).all():
         scopes.setdefault(r.account_id, []).append(r.entite_id)
+    fiches = [a.user_id for a in rows if a.role == Role.demandeur and a.user_id is not None]
+    adresses = dict(session.exec(select(User.id, User.email).where(User.id.in_(fiches))).all()) if fiches else {}
     out = []
     for a in rows:
         item = AccountOut.from_account(a)
+        if a.role == Role.demandeur:
+            _adresse_du_portail(item, a, adresses.get(a.user_id))
         item.entites = sorted(scopes.get(a.id, []))
         out.append(item)
     return out
@@ -731,6 +807,18 @@ def update_account(
         refus = refus_desactivation(session, target, admin.id)
         if refus:
             raise HTTPException(*refus)
+    confirmee = None
+    if data.adresse_confirmee is not None:
+        if target.role != Role.demandeur:
+            raise HTTPException(422, "Seule l'adresse d'un compte du portail se confirme")
+        confirmee = adresse_fiche(session, target)
+        if not confirmee or not meme_adresse(data.adresse_confirmee, confirmee):
+            raise HTTPException(422, "L'adresse de la fiche a changé : rechargez la page avant de confirmer")
+    adresse_saisie = "email" in data.model_fields_set
+    if target.role == Role.demandeur and adresse_saisie:
+        if not meme_adresse(data.email, adresse_fiche(session, target)):
+            raise HTTPException(422, "L'adresse d'un compte du portail est reprise de la fiche du salarié")
+        adresse_saisie = False
     removes_admin = (target.role == Role.informatique and target.actif
                      and data.role is not None and data.role != Role.informatique)
     if removes_admin and not _other_admin_exists(session, target.id):
@@ -761,9 +849,14 @@ def update_account(
     if "nom_affiche" in data.model_fields_set and data.nom_affiche != target.nom_affiche:
         target.nom_affiche = data.nom_affiche
         changed.append("nom")
-    if "email" in data.model_fields_set and data.email != target.email:
+    if adresse_saisie and data.email != target.email:
         target.email = data.email
         changed.append("email")
+    if confirmee:   # seule confirmation : les liens deja emis disparaissent (compte verrouille plus haut)
+        target.email = confirmee
+        for jeton in session.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == target.id)).all():
+            session.delete(jeton)
+        changed.append("adresse_confirmee")
     if data.secours is not None and data.secours != target.secours:
         target.secours = data.secours
         changed.append("secours")
@@ -849,7 +942,7 @@ def link_sso(account_id: int, data: LierSso, session: Session = Depends(get_sess
     session.refresh(target)
     detail = "liaison demandeur" if target.role == Role.demandeur else f"upn : {data.upn}"
     audit(admin.username, "compte_lie_sso", target=audit_actor(target), detail=detail)
-    return AccountOut.from_account(target)
+    return account_out(session, target)
 
 
 @router.post("/accounts/{account_id}/delier-sso", response_model=AccountOut)
@@ -868,4 +961,4 @@ def unlink_sso(account_id: int, session: Session = Depends(get_session),
     session.commit()
     session.refresh(target)
     audit(admin.username, "compte_delie_sso", target=audit_actor(target))
-    return AccountOut.from_account(target)
+    return account_out(session, target)

@@ -41,7 +41,7 @@ const OPERATIONS_BOUTONS = new Set([
   "icone_modification.modifier", "icone_suppression.supprimer",
   "pdf_modele.modifier", "pdf_logo_modification.modifier", "pdf_logo_suppression.supprimer",
   "charte_depot.deposer", "charte_archivage.archiver",
-  "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier",
+  "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",
   "stockage_test.tester", "stockage_pj_test.tester", "horodatage_test.lancer",
   "stockage_sync.lancer", "stockage_pj_sync.lancer",
   "emails_reglages.modifier", "emails_test.envoyer", "emails_cycle.lancer",
@@ -219,7 +219,7 @@ export function lienReference(operation, reference) {
     return { to: "/materiel", texte: t("exploitation.confirmations.lien.liste_materiel") };
   }
   if (genre === "piece_jointe_suppression") return { to: "/tickets", texte: t("exploitation.confirmations.lien.tickets") };
-  if (genre === "ticket_securite_niveau" || genre === "ticket_securite_dossier") return { to: `/tickets/${reference}`, texte: t("exploitation.confirmations.lien.ticket") };
+  if (genre === "ticket_securite_niveau" || genre === "ticket_securite_dossier" || genre === "ticket_correctif") return { to: `/tickets/${reference}`, texte: t("exploitation.confirmations.lien.ticket") };
   if (GENRES_EXPLOITATION.has(genre) || GENRES_CONNECTEURS.has(genre)) return { to: "/parametres", texte: t("exploitation.confirmations.lien.parametres") };
   if (genre === "import_fichier" || genre === "import_annulation") return { to: "/import", texte: t("exploitation.confirmations.lien.import") };
   if (genre === "revue_creation") return { to: "/revues", texte: t("exploitation.confirmations.lien.revues") };
@@ -240,7 +240,7 @@ const OBJETS_CONNUS = new Set([
   "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
   "fusion_catalogue", "cout_remplacement", "cout_suppression",
   "poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification", "poste_code", "postes_import",
-  "ticket_securite_niveau", "ticket_securite_dossier",
+  "ticket_securite_niveau", "ticket_securite_dossier", "ticket_correctif",
   "stockage_test", "stockage_pj_test", "horodatage_test", "stockage_sync", "stockage_pj_sync",
   "emails_reglages", "emails_test", "emails_cycle", "import_fichier", "import_annulation",
   "glpi_reglages", "glpi_test", "glpi_import", "glpi_export", "ldap_test", "sso_test", "webhooks_test",
@@ -259,7 +259,7 @@ const RECUS_CONNUS = new Set([
   "non_restitutions.constater", "retraits_acces.retirer", "echeances.reporter", "parametres_tickets.modifier",
   "categorie_gammes.modifier", "fusion_catalogue.fusionner",
   "poste_demande_acceptation.accepter", "poste_demande_refus.refuser", "poste_code.changer", "postes_import.importer",
-  "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier",
+  "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",
   "stockage_test.tester", "stockage_pj_test.tester", "horodatage_test.lancer", "stockage_sync.lancer", "stockage_pj_sync.lancer",
   "emails_reglages.modifier", "emails_test.envoyer", "emails_cycle.lancer",
   "import_fichier.importer", "import_annulation.annuler",

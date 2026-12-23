@@ -45,7 +45,7 @@ sys.path.insert(0, "/app")
 
 from sqlmodel import Session, select  # noqa: E402
 
-from app import purge as purge_mod  # noqa: E402
+from app import confirmations, purge as purge_mod  # noqa: E402
 from app.acces_regles import ACCES_HUMAIN, SALARIE_SORTI  # noqa: E402
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
@@ -396,6 +396,46 @@ show("ecran : note de 201 caracteres -> 422 ; espaces et sauts de ligne reduits 
 s, r = call("POST", f"/renouvellements/{M['6']}/reporter", {"nouvelle": (TODAY + timedelta(days=2000)).isoformat()}, bearer=ADM)
 show("ecran : echeance au-dela de 5 ans refusee (400, meme regle que /v1)", s == 400 and r["detail"] == TROP_LOIN, (s, r))
 
+print("== Interface : attribution, modification et retrait traces comme par /v1, avec l'etat avant et apres ==")
+
+
+def traces_acces(depuis):
+    return [(a.actor, a.action, a.target, a.detail) for a in audit_depuis(depuis) if a.action.startswith("acces_applicatif")]
+
+
+NOTE_TEST = "zz note confidentielle"
+U_TR, A_TR = ID["zzae-a4"], APP["g"]
+debut = max_audit()
+s1, r1 = ecran_acces(U_TR, A_TR, True, jwt=JWT["sec_ae_rh"])
+s2, _ = ecran_acces(U_TR, A_TR, False, jwt=JWT["sec_ae_rh"])
+s3, _ = ecran_acces(U_TR, A_TR, False, NOTE_TEST, jwt=JWT["sec_ae_rh"])
+s4, _ = ecran_acces(U_TR, A_TR, False, NOTE_TEST, jwt=JWT["sec_ae_rh"])
+s5, _ = call("DELETE", f"/user-applications/{r1.get('id')}", bearer=JWT["sec_ae_rh"])
+CIBLE, FIN = f"acces_applicatifs/{r1.get('id')}", f", salarie {U_TR}, acces precedent "
+attendues = [
+    ("sec_ae_rh", "acces_applicatif", CIBLE, f"cree, application {A_TR}, acces oui{FIN}aucun"),
+    ("sec_ae_rh", "acces_applicatif", CIBLE, f"modifie, application {A_TR}, acces non{FIN}oui"),
+    ("sec_ae_rh", "acces_applicatif", CIBLE, f"modifie, application {A_TR}, acces non{FIN}non, note modifiee"),
+    ("sec_ae_rh", "acces_applicatif", CIBLE, f"inchange, application {A_TR}, acces non{FIN}non"),
+    ("sec_ae_rh", "acces_applicatif_retrait", CIBLE, f"supprime, application {A_TR}, acces aucun{FIN}non"),
+]
+lignes = traces_acces(debut)
+show("ecran : le RH attribue, modifie et retire directement (droits inchanges)", (s1, s2, s3, s4, s5) == (201, 201, 201, 201, 204),
+     (s1, s2, s3, s4, s5))
+show("ecran : chaque ecriture porte salarie, application, etat avant et apres", lignes == attendues, lignes)
+show("ecran : IP tracee, ni note, ni nom dans le journal", all(a.ip for a in audit_depuis(debut) if a.action.startswith("acces_applicatif"))
+     and not any(m in (a.detail or "") for a in audit_depuis(debut) for m in (NOTE_TEST, "ZZAE", "zzae", "@")), lignes)
+ACC_REFUS = ecran_acces(ID["zzae-b1"], A_TR, True)[1]["id"]
+debut = max_audit()
+codes = [ecran_acces(ID["zzae-sorti"], A_TR, True)[0], ecran_acces(ID["zzae-b1"], A_TR, False, jwt=JWT["sec_ae_rh"])[0],
+         ecran_acces(U_TR, APP["b"], True, jwt=JWT["sec_ae_rh"])[0], ecran_acces(U_TR, A_TR, True, jwt=JWT["sec_ae_lect"])[0],
+         ecran_acces(U_TR, A_TR, True, "n" * 201)[0],
+         call("DELETE", f"/user-applications/{ACC_REFUS}", bearer=JWT["sec_ae_rh"])[0],
+         call("DELETE", f"/user-applications/{ACC_REFUS}", bearer=JWT["sec_ae_lect"])[0]]
+show("ecran : operation refusee -> aucun etat avant ou apres trace, rien ecrit", codes == [409, 404, 404, 403, 422, 404, 403]
+     and traces_acces(debut) == [] and acces_de(ID["zzae-b1"]) == [(A_TR, True, None)], (codes, traces_acces(debut)))
+call("DELETE", f"/user-applications/{ACC_REFUS}", bearer=ADM)
+
 print("== Ecritures simultanees a l'ecran : une seule ligne par salarie et par application ==")
 codes = []
 
@@ -498,6 +538,9 @@ show("audit a deux identites (jeton et compte qui a clique), sans nom", [(a.acti
 show("audit du clic : delegation et adresse IP", len(lignes) == 1
      and f"delegation {ID_DEL['sec_ae_rh']}" in (lignes[0].detail or "") and bool(lignes[0].ip),
      [(a.ip, a.detail) for a in lignes])
+show("audit du clic : salarie, application, acces avant et apres, comme a l'ecran", len(lignes) == 1 and (lignes[0].detail or "").startswith(
+     f"cree, application {APP['a']}, acces oui, salarie {ID['zzae-a2']}, acces precedent aucun ; cree=1 via ")
+     and "niveau" not in lignes[0].detail, [a.detail for a in lignes])
 relecture(CONF, DEL_R, "cree")
 with Session(engine) as ses:
     par = ses.get(UserApplication, ACC2).attribue_par if ACC2 else None
@@ -572,22 +615,44 @@ show("carte du retrait : salarie et application nommes, niveau actuel", s == 200
      and lc["application"] == "ZZAE App A" and lc["note"] == "niveau concurrent" and lc["acces"] == "oui", (s, C))
 show("simulation du retrait : rien n'est supprime avant le clic", R2["resultat"] == "supprime"
      and R2["salarie_id_externe"] == "zzae-a2" and len(acces_de(ID["zzae-a2"])) == 1, R2)
+with Session(engine) as ses:   # panne du journal au clic : ni retrait, ni confirmation validee
+    compte = ses.exec(select(Account).where(Account.username == "sec_ae_rh")).one()
+    clic = confirmations.Clic(account=compte, jti=ses.get(Confirmation, C2["id"]).jti, empreinte=C2["empreinte"], ip=None)
+    reelle, leve = confirmations.ecrire_dans_session, False
+
+    def panne(*_args, **_kw):
+        raise RuntimeError("panne simulee du journal")
+
+    confirmations.ecrire_dans_session = panne
+    try:
+        confirmations.valider(ses, C2["id"], clic)
+    except RuntimeError:
+        leve = True
+    finally:
+        confirmations.ecrire_dans_session = reelle
+show("panne du journal au clic -> acces garde, confirmation toujours en attente", leve and len(acces_de(ID["zzae-a2"])) == 1
+     and statut_conf(C2)[0] == "en_attente", (leve, statut_conf(C2)))
 debut = max_audit()
 s, RECU = cliquer(C2, "sec_ae_rh")
 lignes = [a for a in audit_depuis(debut) if a.action.startswith("api_")]
 show("clic -> acces retire, audit a deux identites", s == 200 and RECU["resultat"] == "supprime"
      and acces_de(ID["zzae-a2"]) == [] and [(a.action, a.target, a.confirme_par) for a in lignes]
      == [("api_acces_applicatif_retrait", f"acces_applicatifs/{ACC2}", "sec_ae_rh")], (s, RECU, [(a.action, a.target) for a in lignes]))
+show("audit du retrait : salarie, application, acces avant et apres", len(lignes) == 1 and (lignes[0].detail or "").startswith(
+     f"supprime, application {APP['a']}, acces aucun, salarie {ID['zzae-a2']}, acces precedent oui ; supprime=1 via "),
+     [a.detail for a in lignes])
 relecture(C2, DEL_R, "supprime")
 s, RECU = cliquer(C3, "sec_ae_rh")
 ACC3 = int(RECU["reference"]) if s == 200 else None
 s1, R = retirer(ACC3, token=ASSIST, dry=True, delegation=DEL_R)
 CONF = R.get("confirmation") if s1 == 200 else None
 s2, _ = call("DELETE", f"/user-applications/{ACC3}", bearer=ADM)
+debut = max_audit()
 s3, _ = cliquer(CONF, "sec_ae_rh")
 _, C = carte(CONF, "sec_ae_rh")
-show("acces deja retire a l'ecran avant le clic -> refus, rien ecrit", CONF is not None and s2 == 204 and s3 in (404, 409)
-     and C["statut"] == "annulee", (s1, s2, s3, C and C["motif"]))
+show("acces deja retire a l'ecran avant le clic -> refus, rien ecrit ni trace", CONF is not None and s2 == 204 and s3 in (404, 409)
+     and C["statut"] == "annulee" and not [a for a in audit_depuis(debut) if a.action.startswith("api_acces")],
+     (s1, s2, s3, C and C["motif"]))
 s, R = retirer(ligne_acces(ID["zzae-sorti"], APP["g"]).id, token=ASSIST, dry=True, delegation=DEL_R)
 show("retrait de l'acces d'un salarie sorti -> permis (simulation)", s == 200 and "confirmation" in R, (s, R))
 s, r = attribuer("zzae-sorti", APP["g"], True, token=ASSIST, dry=True, delegation=DEL_R)

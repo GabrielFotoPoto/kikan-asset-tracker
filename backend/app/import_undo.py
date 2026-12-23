@@ -28,12 +28,13 @@ from datetime import datetime
 from sqlalchemy import event
 from sqlmodel import Session, select
 
-from . import integration, ordre_verrous
+from . import acces_service, correctifs_appareils, integration, ordre_verrous
 from .importer import Portee, contient_hors_perimetre
 from .models import (
     AccountScope, ApiTokenScope, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, Entite, ExternalLink,
     ImportLot, Policy, Signature, User, UserApplication,
 )
+from .resultats import SUPPRIME
 from .rules import count
 
 # type suivi -> modele ; l'ordre est celui de la suppression (dependants d'abord)
@@ -67,11 +68,6 @@ class Tracker:
 
     def total(self) -> int:
         return sum(len(v) for k, v in self.ids.items() if k != "affectation_actif")
-
-
-def snapshot_statuts(session: Session) -> dict[str, str]:
-    """Statuts des actifs avant un import d'affectations (pour les remettre en cas d'annulation)."""
-    return {str(a.id): a.statut.value for a in session.exec(select(Asset)).all()}
 
 
 def record(session: Session, kind: str, account: str, digest: str, tracker: Tracker, statuts: dict | None) -> ImportLot | None:
@@ -197,23 +193,46 @@ def analyser(session: Session, lot: ImportLot, portee: Portee) -> dict:
             "a_supprimer": {k: v for k, v in a_supprimer.items() if v}, "deja_absents": absents, "bloquants": bloquants}
 
 
-def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = True) -> dict:
+def salaries_du_lot(session: Session, lot: ImportLot) -> list[int]:
+    """Salaries crees par l'import et salaries de ses affectations."""
+    affectations = [int(i) for i in _ids(lot, "affectation")]
+    porteurs = session.exec(select(Assignment.user_id).where(Assignment.id.in_(affectations))).all() if affectations else []
+    return sorted({int(i) for i in _ids(lot, "salarie")} | set(porteurs))
+
+
+def verrouiller(session: Session, lot: ImportLot) -> None:
+    """Ordre unique des verrous (app/ordre_verrous.py) : salaries (ceux crees par l'import et ceux de ses affectations) puis comptes
+    des crees, avant les actifs (crees ou remis par l'import). Ce qui a ete lu avant est oublie : la suite relit la base."""
+    ordre_verrous.verrouiller_salaries(session, User.id.in_(salaries_du_lot(session, lot)))
+    ordre_verrous.verrouiller_salaries_et_comptes(session, [int(i) for i in _ids(lot, "salarie")])
+    actifs = [int(i) for i in _ids(lot, "actif")] + [int(actif) for _, actif in _ids(lot, "affectation_actif")]
+    correctifs_appareils.verrouiller_materiels(session, actifs)
+    session.expire_all()
+
+
+def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = True, acteur: str | None = None,
+            confirme_par: str | None = None) -> dict:
     """Supprime ce que le lot a cree (l'appelant a verifie `analyser`). Valide en une seule transaction. commit=False (clic
     d'une confirmation /v1) : rien n'est valide ici et le rangement des PDF en quarantaine revient a l'appelant, apres son
-    commit (tickets_purges)."""
+    commit (tickets_purges). acteur : jeton /v1, confirme_par : la personne qui a clique."""
     statuts = (lot.elements or {}).get("statuts_actifs", {})
-    # Ordre unique des verrous (app/ordre_verrous.py) : les salaries crees par l'import et leurs comptes, ordonnes, avant les actifs.
-    ordre_verrous.verrouiller_salaries_et_comptes(session, [int(i) for i in _ids(lot, "salarie")])
+    verrouiller(session, lot)
+    salaries_ids = [int(i) for i in _ids(lot, "salarie")]
+    actifs_ids = [int(i) for i in _ids(lot, "actif")]
+    correctifs_appareils.verrouiller_tickets(session, actifs_ids, salaries_ids)
     for aid, prev in statuts.items():  # les actifs remis par un import d'affectations reprennent leur statut d'avant
         asset = session.get(Asset, int(aid))
         if asset is not None and asset.statut == AssetStatus.affecte:
             asset.statut = AssetStatus(prev)
             session.add(asset)
+    correctifs_appareils.verrouiller_avant_suppression(session, actifs_ids)
+    acces = acces_service.verrouiller_lignes(session, _ids(lot, "acces"))   # etat trace : celui juste avant la suppression
+    acces_supprimes = [(a.user_id, a.application_id, (a.acces, a.note), None) for a in acces.values()]
     supprimes = 0
     nb_tkt = 0
     for key, model in TRACKED.items():  # ordre : dependants d'abord
         for ref in _ids(lot, key):
-            obj = session.get(model, tuple(ref) if key == "affectation_actif" else ref)
+            obj = acces.get(ref) if key == "acces" else session.get(model, tuple(ref) if key == "affectation_actif" else ref)
             if obj is not None:
                 if key == "salarie":
                     from . import tickets as tickets_svc
@@ -229,6 +248,8 @@ def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = Tr
     lot.annule_le = datetime.utcnow()
     lot.annule_par = account
     session.add(lot)
+    acces_service.tracer_en_masse(session, acteur or account, "acces_applicatif_retrait", SUPPRIME, acces_supprimes,
+                                  target=f"imports/lot/{lot.id}", confirme_par=confirme_par)
     if not commit:
         session.flush()
         return {"supprimes": supprimes, "tickets_purges": nb_tkt}

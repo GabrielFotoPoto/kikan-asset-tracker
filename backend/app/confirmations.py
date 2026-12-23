@@ -37,12 +37,12 @@ from sqlalchemy import and_, event, func, inspect, or_
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
-from . import (ordre_verrous, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
-               confirmation_regles as regles, echeance_api, resultats,
+from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
+               confirmation_regles as regles, correctifs, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api)
 from .asset_catalog import AssetCatalog
-from .audit import audit
+from .audit import audit, ecrire_dans_session
 from .catalogs import nom_actif
 from .docname import acronyme_defaut, jour_local
 from .filestore import delete_document, identifiant_journal
@@ -81,7 +81,7 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "pdf_modele": "parametre",
          "pdf_logo_modification": "parametre", "pdf_logo_suppression": "parametre",
          "charte_depot": "charte", "charte_archivage": "charte",
-         "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket",
+         "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket", "ticket_correctif": "ticket",
          "salarie_suppression": "user", "salaries_suppression_lot": "user",
          "materiel_suppression": "asset", "materiel_suppression_lot": "asset",
          "materiel_reforme_lot": "asset", "piece_jointe_suppression": "piece_jointe",
@@ -100,7 +100,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "icone_modification": None, "icone_suppression": None, "langue_modification": None, "pdf_modele": None,
           "pdf_logo_modification": None, "pdf_logo_suppression": None,
           "charte_depot": Policy, "charte_archivage": Policy,
-          "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket,
+          "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket, "ticket_correctif": Ticket,
           **{g: None for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD}, **{g: None for g in regles.GENRES_COMPTES_ENTITES},
           "salarie_suppression": User, "salaries_suppression_lot": None,
           "materiel_suppression": Asset, "materiel_suppression_lot": None,
@@ -426,6 +426,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "ticket_securite_niveau": {"reference": 40, "niveau_securite": 30, "sous_categorie": 50},
           "ticket_securite_dossier": {"reference": 40, "sous_categorie": 50, "notification_cnil_requise": 30,
                                       "cause_racine": 3000, "actions_correctives": 3000},
+          "ticket_correctif": {"reference": 40, "lien": correctifs.LIEN_MAX, **correctifs.TEXTES_MAX},
           **{g: {} for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD + regles.GENRES_SUPPRESSIONS},
           **regles.comptes_entites.TEXTES_DU_GENRE}
 
@@ -491,6 +492,8 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
     sous la graphie du referentiel. Calcule AVANT la simulation, l'empreinte, le stockage et le recapitulatif : la
     personne voit exactement ce que Kikan ecrira. Retourne (contenu, motif de refus ou None)."""
     contenu = dict(item)
+    if genre == "ticket_correctif" and "lien" in contenu:   # avant la reduction des blancs, qui accepterait un saut de ligne
+        contenu["lien"] = correctifs.valider_lien(contenu["lien"])
     refus = _textes_propres(contenu, TEXTES[genre])
     if refus:
         return contenu, refus
@@ -575,12 +578,14 @@ def _en_attente_actives(session: Session, account: Account, maintenant: datetime
 
 def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, account: Account, genre: str, contenu: dict,
              resultat_simule: str, objet_id: int | None, version_contrat: str, etat_attendu: str | None = None,
-             entite_id: int | None = None) -> Confirmation:
+             entite_id: int | None = None, recue_le: datetime | None = None) -> Confirmation:
     """Enregistre la confirmation d'une ecriture simulee. Une nouvelle proposition sur le meme element (meme objet metier,
     meme cible, meme delegation, meme espace de cibles regles.ESPACE_CIBLE) remplace la precedente, quelle que soit la route :
     un PUT et un PATCH de la meme fiche ne s'empilent pas. objet_id : element existant que la simulation a designe (completer, lier, modifier) ; le clic doit viser
     le meme. etat_attendu : situation vue a la simulation, revue au clic sous verrou (sinon 409 situation_modifiee).
     entite_id : besoins et remises seulement, entite du salarie (ni un besoin ni une remise n'a d'entite propre).
+    recue_le : arrivee de la requete ; une proposition identique encore en attente, enregistree apres cette arrivee (requete
+    recue avant l'enregistrement de la premiere), est rendue telle quelle. L'objet rendu est detache : il reste tel qu'enregistre, meme remplace avant la reponse.
     401 si la delegation, le jeton ou le compte ont ete revoques depuis l'authentification de la requete."""
     maintenant = utcnow()
     if etat_attendu is not None:
@@ -601,6 +606,16 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
         Confirmation.delegation_id == delegation.id, Confirmation.cible == cible,
         Confirmation.statut == "en_attente").order_by(Confirmation.id).with_for_update()).all()
         if regles.meme_espace(regles.genre_de(c.operation), genre)]
+    empreinte = regles.empreinte(operation, cible, contenu, version_contrat)
+    if recue_le is not None:
+        jumelle = next((c for c in remplacees if c.operation == operation and c.empreinte == empreinte and c.cree_le >= recue_le),
+                       None)
+        if jumelle is not None:
+            session.expunge(jumelle)
+            session.commit()
+            if cible.startswith("tickets/"):
+                _annuler_si_ticket_anonymise(session, jumelle)
+            return jumelle
     # Seule une remplacee encore valable libere une place ; une echue (pas encore purgee) n'est deja plus comptee.
     liberees = sum(1 for c in remplacees if c.expire_le > maintenant)
     if _en_attente_actives(session, account, maintenant) - liberees >= regles.MAX_EN_ATTENTE:
@@ -613,19 +628,35 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
             raise HTTPException(429, TROP_EN_ATTENTE)
     for ancienne in remplacees:
         _terminer(session, ancienne, "annulee", "remplacee")
+    cree_le = utcnow()   # apres l'attente du verrou : une jumelle en attente derriere nous est arrivee avant cet instant
     conf = Confirmation(
         id=secrets.token_hex(16), token_id=token.id, delegation_id=delegation.id, account_id=account.id, jti=delegation.jti,
         operation=operation, cible=cible,
         entite_id=entite_id if genre in regles.GENRES_ENTITE_DU_SALARIE else entite_de(session, genre, contenu, objet_id),
         contenu=contenu,
-        empreinte=regles.empreinte(operation, cible, contenu, version_contrat), version_contrat=version_contrat,
-        resultat=resultat_simule, objet_id=objet_id, cree_le=maintenant, expire_le=maintenant + regles.DUREE_CONFIRMATION)
+        empreinte=empreinte, version_contrat=version_contrat,
+        resultat=resultat_simule, objet_id=objet_id, cree_le=cree_le, expire_le=cree_le + regles.DUREE_CONFIRMATION)
     session.add(conf)
+    session.flush()
+    session.expunge(conf)   # ni relue ni reecrite : une simulation suivante peut la remplacer des le commit
     session.commit()
-    session.refresh(conf)
     audit(f"api:{token.nom}", "confirmation_creee", target=f"confirmations/{conf.id}",
           detail=f"operation {operation}, pour {account.username}, empreinte {conf.empreinte[:8]}, expire {conf.expire_le:%H:%M:%S}")
+    if cible.startswith("tickets/"):
+        _annuler_si_ticket_anonymise(session, conf)
     return conf
+
+
+def _annuler_si_ticket_anonymise(session: Session, conf: Confirmation) -> None:
+    """Une anonymisation commencee avant l'enregistrement de la confirmation ne l'a pas vue. Appele apres le commit : attendre
+    le ticket sans tenir aucun verrou ne peut pas creer d'interblocage."""
+    reference = conf.cible.split("/")[1]
+    present = session.exec(select(Ticket.id).where(Ticket.reference == reference).with_for_update(read=True)).first()
+    session.commit()
+    if present is None:
+        annuler_pour_ticket(session, reference)
+        session.commit()
+        raise HTTPException(404, "Ticket introuvable")
 
 
 # --- Etats ---
@@ -644,6 +675,16 @@ def _terminer(session: Session, conf: Confirmation, statut: str, motif: str | No
         _differer(session, "systeme", "confirmation_expiree", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, contenu efface")
     elif statut == "annulee":
         _differer(session, "systeme", "confirmation_annulee", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, motif {motif}")
+
+
+def annuler_pour_ticket(session: Session, reference: str) -> None:
+    """Annule et vide les confirmations en attente qui visent ce ticket, dans la transaction de l'appelant, qui tient deja le
+    ticket. SKIP LOCKED : un clic prend sa confirmation puis le ticket, l'attendre ici serait un interblocage ; la confirmation
+    sautee est videe par ce clic, qui ne trouve plus le ticket."""
+    for conf in session.exec(select(Confirmation).where(
+            Confirmation.statut == "en_attente", Confirmation.cible.startswith(f"tickets/{reference.upper()}/"))
+            .order_by(Confirmation.id).with_for_update(skip_locked=True).execution_options(populate_existing=True)).all():
+        _terminer(session, conf, "annulee", "situation_modifiee")
 
 
 def _a_jour(session: Session, conf: Confirmation) -> None:
@@ -878,14 +919,16 @@ def _ecrire_parametrage(session: Session, genre: str, contenu: dict, portee, pro
     if genre == "application_suppression":
         return parametrage_api.supprimer_application(session, portee, int(contenu["application_id"]), profil=profil)
     if genre == "nature_creation":
-        item = NatureCreationIn.model_validate({c: contenu.get(c) for c in NatureCreationIn.model_fields}).model_dump()
+        champs = {c: contenu[c] for c in NatureCreationIn.model_fields if c in contenu}
+        item = NatureCreationIn.model_validate(champs).model_dump()
         return parametrage_api.creer_nature_ticket(session, portee, item, profil=profil)
     if genre == "nature_modification":
         champs = {c: contenu[c] for c in NatureModificationIn.model_fields if c in contenu}
         item = NatureModificationIn.model_validate(champs).model_dump()
         return parametrage_api.modifier_nature_ticket(session, portee, int(contenu["nature_id"]), item, profil=profil)
     if genre == "parametres_tickets":
-        item = ParametresTicketsIn.model_validate({c: contenu.get(c) for c in ParametresTicketsIn.model_fields}).model_dump()
+        champs = {c: contenu[c] for c in ParametresTicketsIn.model_fields if c in contenu}
+        item = ParametresTicketsIn.model_validate(champs).model_dump(exclude_unset=True)
         return parametrage_api.modifier_parametres_tickets(session, portee, item, profil=profil)
     if genre == "liste_creation":
         item = ListeElementIn.model_validate({c: contenu.get(c) for c in ListeElementIn.model_fields}).model_dump()
@@ -1005,6 +1048,14 @@ def _ecrire_tickets_securite(session: Session, genre: str, contenu: dict, portee
     )
 
 
+def _ecrire_ticket_correctif(session: Session, contenu: dict, portee, account: Account, acteur: str) -> dict:
+    from .routers.tickets import CorrectifFicheUpdate
+
+    champs = CorrectifFicheUpdate.model_validate({c: contenu.get(c) for c in contenu["champs_modifies"]})
+    return correctifs.modifier_par_reference(session, portee, str(contenu.get("reference") or ""), champs.model_dump(exclude_unset=True),
+                                             account=account, acteur=acteur)
+
+
 def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Account, portee) -> dict:
     """Ecriture de l'operation stockee, par la fonction que la route /v1 appelle elle-meme (jamais de mode souple). Un
     changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif,
@@ -1018,6 +1069,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     acteur = f"api:{token.nom}"
     if genre in regles.GENRES_TICKETS_SECURITE:
         return _ecrire_tickets_securite(session, genre, contenu, portee, account, _role(account), acteur)
+    if genre == "ticket_correctif":
+        return _ecrire_ticket_correctif(session, contenu, portee, account, acteur)
     if genre in regles.GENRES_COMPTES_ENTITES:
         from . import comptes_entites_actions   # import tardif : la brique s'appuie sur le routeur de l'ecran
         return comptes_entites_actions.executer(session, genre, contenu, portee, profil=_role(account), account=account,
@@ -1109,9 +1162,11 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
         _nettoyer_refs_stockees(session)
         motif = "hors perimetre" if exc.code in (403, 404) else exc.message
         _refuser(session, conf, regles.verdict_execution(conf.resultat or "", "refuse", motif))
-    except Exception:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
+    except Exception as exc:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
         point.rollback()
         _nettoyer_refs_stockees(session)
+        if conflit_concurrence.est_conflit(exc):
+            raise   # la demande n'est pas en cause : 409 reessayable, la confirmation reste en attente
         return {"resultat": resultats.REFUSE, "id": None}
     verdict = regles.verdict_execution(conf.resultat or "", resultat["resultat"], resultat.get("message"),
                                        id_attendu=conf.objet_id, id_reel=resultat.get("id"),
@@ -1137,6 +1192,8 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
         cible = str(contenu_avant.get("reference") or f"tickets/{conf.reference}")
         return ("api_ticket_securite_maj", cible,
                 f"violation={bool(contenu_avant.get('violation_donnees_potentielle'))} ; {base}")
+    if genre == "ticket_correctif":
+        return regles.action_clic(genre), str(contenu_avant.get("reference")), f"champs={','.join(contenu_avant['champs_modifies'])} ; {base}"
     if genre in regles.GENRES_ACTIONS or genre in regles.GENRES_SUPPRESSIONS:
         return regles.action_clic(genre), regles.cible_de(genre, contenu_avant), base
     if genre == "fusion_catalogue":
@@ -1161,11 +1218,20 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
         return (f"api_parametrage_{slug}_{suffix}", f"{kind}/{conf.reference}",
                 f"{', '.join(i for i in infos if i)} ; {base}")
     if genre == "parametres_tickets":
-        return ("api_parametres_tickets", "parametres/tickets",
-                f"cloture_auto={resultat.get('cloture_auto_jours')}j ; {base}")
-    if genre in ("nature_creation", "nature_modification"):
+        diffs = resultat.get("diffs") or f"cloture_auto={resultat.get('cloture_auto_jours')}j"
+        return ("api_parametres_tickets", "parametres/tickets", f"{diffs} ; {base}")
+    if genre == "nature_creation":
         return (regles.action_clic(genre), f"natures_ticket/{conf.reference}",
-                f"{contenu_avant.get('code', '')} ; {base}")
+                f"{contenu_avant.get('code', '')} suivi_correctif={bool(resultat.get('suivi_correctif'))} ; {base}")
+    if genre == "nature_modification":
+        avant_cor = resultat.get("suivi_correctif_precedent", contenu_avant.get("suivi_correctif_precedent"))
+        apres_cor = resultat.get("suivi_correctif")
+        detail_cor = (
+            f" suivi_correctif={avant_cor}->{apres_cor}"
+            if avant_cor is not None and apres_cor is not None and avant_cor != apres_cor else ""
+        )
+        return (regles.action_clic(genre), f"natures_ticket/{conf.reference}",
+                f"{contenu_avant.get('code', '')}{detail_cor} ; {base}")
     if genre == "categorie_gammes":
         return (regles.action_clic(genre), f"categories-besoin/{conf.reference}",
                 f"{len(resultat.get('gammes') or [])} gamme(s) ; {base}")
@@ -1206,20 +1272,26 @@ def _salaries_vises(session: Session, genre: str, conf: Confirmation) -> list[in
         return [int(contenu.get("user_id") or 0)]
     if genre == regles.suppressions.SALARIES_SUPPRESSION_LOT:
         return [int(i) for i in contenu.get("ids") or ()]
-    if genre == regles.connecteurs.IMPORT_ANNULATION:   # les salaries crees par l'import : leurs comptes sont supprimes avec eux
+    if genre == regles.connecteurs.IMPORT_ANNULATION:   # salaries crees ou porteurs d'une affectation : avant la confirmation
         from . import import_undo
         lot = session.get(ImportLot, int(contenu.get("lot_id") or 0))
-        return [int(i) for i in import_undo._ids(lot, "salarie")] if lot is not None else []
+        return import_undo.salaries_du_lot(session, lot) if lot is not None else []
     return []
 
 
 def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirmation, account: Account) -> None:
     """Pour les operations qui touchent aux comptes ou aux jetons, prend les verrous du domaine, du salarie et des comptes (par
     identifiant croissant) AVANT la ligne Confirmation, dans l'ordre unique de app/ordre_verrous.py : l'ecran et le crochet
-    _fin_automatique_des_delegations prennent le compte, puis les confirmations. Les autres genres ne touchent a aucun compte."""
+    _fin_automatique_des_delegations prennent le compte, puis les confirmations. La fiche correctif, le niveau de securite d'un
+    ticket et la decision sur une demande de poste prennent le compte de la personne (FOR KEY SHARE) ; les autres genres ne le
+    prennent pas avant (ce qui reste a aligner : app/ordre_verrous.py)."""
     if genre in regles.GENRES_COMPTES_ENTITES:
         from . import comptes_entites_actions
         comptes_entites_actions.verrouiller_avant_clic(session, genre, conf.contenu, account)
+        return
+    # Commentaire, qualification ou decision signes : le compte se prend avant la confirmation et la ligne ecrite.
+    if genre in ("ticket_correctif", "ticket_securite_niveau", "poste_demande_acceptation", "poste_demande_refus"):
+        tickets_svc.retenir_comptes(session, account.id)
         return
     salaries = _salaries_vises(session, genre, conf)
     if salaries:   # le delegant et le compte du salarie ensemble, car une desactivation annule les confirmations du delegant
@@ -1229,7 +1301,8 @@ def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirma
 RAPPORT_PAR_LIGNE = ("retires", "refuses")   # retrait_anomalies : jamais de donnee personnelle (ids techniques, raisons neutres)
 
 
-def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, account: Account) -> dict:
+def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, account: Account, contenu_avant: dict,
+                         ip: str | None) -> dict:
     """Execute l'operation sous verrou deja acquis le cas echeant, marque la confirmation validee et valide en base."""
     resultat = _executer(session, conf, token, account)
     if resultat.get("id") is None:
@@ -1242,6 +1315,10 @@ def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, 
     _effacer(conf)
     session.add(conf)
     try:
+        if regles.genre_de(conf.operation) in regles.GENRES_ACCES:   # jamais d'acces change sans sa trace
+            action, cible, detail = _audit_clic(regles.genre_de(conf.operation), conf, contenu_avant, resultat, conf.empreinte[:8])
+            ecrire_dans_session(session, f"api:{token.nom}", action, target=cible, ip=ip, confirme_par=account.username,
+                                detail=f"{resultat['journal']} ; {detail}")
         session.commit()
     except Exception:
         session.rollback()
@@ -1276,7 +1353,7 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     with _verrou_du_clic(genre) as seul:
         if not seul:   # meme ecriture deja en cours ailleurs (ecran ou /v1) : refus immediat, rien d'ecrit ni de trace
             _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
-        resultat = _executer_et_valider(session, conf, token, account)
+        resultat = _executer_et_valider(session, conf, token, account, contenu_avant, clic.ip)
     session.info.pop("refs_stockees_confirmation", None)
     if resultat.get("piece_jointe_a_supprimer"):
         from . import attachments as att_svc
@@ -1305,8 +1382,9 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
                         acteur, account.username)
     for action_metier, cible_metier, detail_metier in resultat.get("traces") or ():   # apres le commit : action validee
         audit(acteur, action_metier, target=cible_metier, confirme_par=account.username, detail=detail_metier)
-    action_audit, cible_audit, detail_audit = _audit_clic(genre, conf, contenu_avant, resultat, court)
-    audit(acteur, action_audit, target=cible_audit, ip=clic.ip, confirme_par=account.username, detail=detail_audit)
+    if genre not in regles.GENRES_ACCES:   # un acces : deja trace dans la transaction du clic
+        action_audit, cible_audit, detail_audit = _audit_clic(genre, conf, contenu_avant, resultat, court)
+        audit(acteur, action_audit, target=cible_audit, ip=clic.ip, confirme_par=account.username, detail=detail_audit)
     audit(acteur, "confirmation_validee", target=f"confirmations/{conf.id}", status=200, ip=clic.ip, confirme_par=account.username,
           detail=f"reference {conf.reference}, operation {conf.operation}, empreinte {court}")
     return {"id": conf.id, "numero": regles.numero(conf.id), "statut": conf.statut, "operation": conf.operation,

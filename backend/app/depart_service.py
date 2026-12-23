@@ -74,6 +74,7 @@ def declarer(session: Session, user: User, date_sortie: date, profil: str | None
         return INCHANGE
     user.statut = EmployeeStatus.en_depart
     user.date_sortie = date_sortie
+    user.premiere_liaison_jusqu_au, user.premiere_liaison_autorisee = None, False
     user.maj_le = datetime.utcnow()
     session.add(user)
     # Evenement sortant seulement si le depart est reellement modifie (jamais "inchange", jamais en simulation :

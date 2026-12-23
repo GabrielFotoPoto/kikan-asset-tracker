@@ -85,8 +85,31 @@ const ROUTES_SANS_SESSION = ["/auth/login"];
 // pose le nouveau (le cookie est partage). On relit la session avant de deconnecter ; si elle est ouverte, la requete est
 // rejouee une fois avec le cookie courant (un 401 ne s'execute jamais cote serveur), sauf la prolongation elle-meme.
 const SANS_REJEU = ["/auth/session/prolonger"];
+// Ce controle peut lui-meme partir avec l'ancien cookie si la reponse de la prolongation n'est pas encore arrivee : sur un
+// 401, il est refait une seule fois, apres un court delai.
+const DELAI_SECOND_CONTROLE_MS = 300;
+const lireSession = () => fetch(BASE + "/auth/session", { headers: CSRF });
 async function sessionToujoursOuverte() {
-  try { return (await fetch(BASE + "/auth/session", { headers: CSRF })).ok; } catch { return false; }
+  try {
+    let res = await lireSession();
+    if (res.status === 401) {
+      await new Promise((resolve) => setTimeout(resolve, DELAI_SECOND_CONTROLE_MS));
+      res = await lireSession();
+    }
+    return res.ok;
+  } catch { return false; }
+}
+
+// Sur un 401 : rend la main pour un unique rejeu, ou leve (session fermee, second 401, prolongation).
+async function verifier401(path, rejoue) {
+  if (path !== "/auth/session" && !rejoue && await sessionToujoursOuverte()) {
+    if (SANS_REJEU.includes(path)) throw Object.assign(erreurApi(401, t("erreurs.api.session_prolongee")), { sessionOuverte: true });
+    return;
+  }
+  setSession(false);
+  marquerSessionExpiree();  // l'ecran de connexion dit « Session expirée »
+  window.dispatchEvent(new Event("kikan-unauth"));
+  throw erreurApi(401, t("erreurs.api.session_expiree"));
 }
 
 async function req(path, opts = {}) {
@@ -96,14 +119,8 @@ async function req(path, opts = {}) {
   const res = await fetch(BASE + path, { ...init, headers });
 
   if (res.status === 401 && !ROUTES_SANS_SESSION.includes(path)) {
-    if (path !== "/auth/session" && !rejoue && await sessionToujoursOuverte()) {
-      if (SANS_REJEU.includes(path)) throw Object.assign(erreurApi(401, t("erreurs.api.session_prolongee")), { sessionOuverte: true });
-      return req(path, { ...opts, rejoue: true });
-    }
-    setSession(false);
-    marquerSessionExpiree();  // l'ecran de connexion dit « Session expirée »
-    window.dispatchEvent(new Event("kikan-unauth"));
-    throw erreurApi(401, t("erreurs.api.session_expiree"));
+    await verifier401(path, rejoue);
+    return req(path, { ...opts, rejoue: true });
   }
   if (!res.ok) throw erreurApi(res.status, await res.text(), lireRetryAfter(res.headers.get("Retry-After")));
   if (res.status === 204) return null;
@@ -114,13 +131,12 @@ async function req(path, opts = {}) {
   return { data, total: Number.isFinite(total) && res.headers.has("X-Total-Count") ? total : data.length };
 }
 
-export async function downloadFile(path, filename) {
+export async function downloadFile(path, filename, rejoue = false) {
   const headers = { ...CSRF };
   const res = await fetch(BASE + path, { headers });
   if (res.status === 401) {
-    setSession(false);
-    window.dispatchEvent(new Event("kikan-unauth"));
-    throw new Error(t("erreurs.api.session_expiree"));
+    await verifier401(path, rejoue);
+    return downloadFile(path, filename, true);
   }
   if (!res.ok) throw new Error((await res.text()) || t("erreurs.api.erreur_http", { status: res.status }));
   const blob = await res.blob();
@@ -137,13 +153,13 @@ export async function downloadFile(path, filename) {
 }
 
 // Depot de fichier (multipart) : le navigateur fixe lui-meme le type de contenu et la separation.
-export async function postForm(path, form) {
+// Un 401 est refuse avant toute ecriture : le rejeu unique ne depose pas le fichier deux fois.
+export async function postForm(path, form, rejoue = false) {
   const headers = { ...CSRF };
   const res = await fetch(BASE + path, { method: "POST", headers, body: form });
   if (res.status === 401) {
-    setSession(false);
-    window.dispatchEvent(new Event("kikan-unauth"));
-    throw new Error(t("erreurs.api.session_expiree"));
+    await verifier401(path, rejoue);
+    return postForm(path, form, true);
   }
   if (!res.ok) throw new Error((await res.text()) || t("erreurs.api.erreur_http", { status: res.status }));
   return res.json();
@@ -232,6 +248,11 @@ function texteParCode(code) {
     return dico[cle];
   }
   return null;
+}
+
+// Le serveur n'a rien ecrit parce qu'une autre ecriture etait en cours : la saisie reste valable, l'appelant la garde.
+export function estModificationConcurrente(ex) {
+  try { return JSON.parse(ex.message).code === "modification_concurrente"; } catch { return false; }
 }
 
 export function errorText(ex) {

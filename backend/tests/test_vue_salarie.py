@@ -15,8 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Tests unitaires de la fiche salarie renvoyee par /users selon le role (app/vue_salarie.py) : liste complete pour
-l'informatique seule, champs de la liste pour rh, champs minimaux pour lecture (ni service, ni poste, ni dates) ; fiche
+"""Tests unitaires de la fiche salarie renvoyee par /users selon le role (app/vue_salarie.py) : champs de la liste pour
+informatique et rh, champs minimaux pour lecture (ni service, ni poste, ni dates) ; fiche
 complete pour informatique et rh, minimale sinon ; un champ retire est absent (ni vide ni null). Les routes sont couvertes
 par tests/users_minimisation_check.py et tests/lecture_minimisation_check.py."""
 from datetime import date, datetime
@@ -47,15 +47,8 @@ def json_de(vue):
     return vue.model_dump(mode="json", exclude_unset=True)
 
 
-@pytest.mark.parametrize("role", [Role.informatique, "informatique"])
-def test_liste_complete_pour_l_informatique(role):
-    (lu,) = [json_de(v) for v in salaries_listes([salarie()], compte(role))]
-    assert lu["email"] == "alex.fictif@exemple.test" and lu["acronyme"] == "ZZF" and lu["compteur_documents"] == 2
-    assert RETIRES <= lu.keys()
-
-
-@pytest.mark.parametrize("role", ["rh", Role.rh])
-def test_liste_detaillee_pour_les_rh(role):
+@pytest.mark.parametrize("role", ["rh", Role.rh, "informatique", Role.informatique])
+def test_liste_detaillee_pour_les_rh_et_l_informatique(role):
     (lu,) = [json_de(v) for v in salaries_listes([salarie(code_poste="ZZ-COMPTA")], compte(role))]
     assert set(lu) == {*CHAMPS_LISTE, "derniere_activite"}
     assert lu["derniere_activite"] is None
@@ -132,8 +125,8 @@ def test_valeurs_historiques_hors_bornes_restent_lisibles(role):
     ecrits avant la borne ou hors API, ne levent pas d'erreur (sinon GET /users repondrait 500)."""
     u = salarie()
     u.nom, u.email, u.acronyme = "N" * 250, "e" * 210 + "@exemple.test", "ZZ"  # bornes : 200, 200, 3 lettres
-    vue = salaries_listes([u], compte(role))[0] if role == "informatique" else salarie_lu(u, compte(role))
-    lu = json_de(vue)
+    assert json_de(salaries_listes([u], compte(role))[0])["nom"] == "N" * 250
+    lu = json_de(salarie_lu(u, compte(role)))
     assert lu["nom"] == "N" * 250
     if role != "lecture":
         assert lu["acronyme"] == "ZZ" and lu["email"].startswith("eee")

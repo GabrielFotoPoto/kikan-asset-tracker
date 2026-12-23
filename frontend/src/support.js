@@ -132,6 +132,8 @@ export function texteDelai72h(iso, maintenant = Date.now()) {
 
 // Campagne de mails identiques : un ticket qui en regroupe plusieurs (nb_mails vient du serveur, jamais calcule ici).
 export const estCampagne = (ticket) => Number(ticket?.nb_mails) > 1;
+// Mail sans salarie correspondant : a ne pas confondre avec un ticket interne de l'informatique.
+export const expediteurInconnu = (ticket) => ticket?.canal === "email" && !ticket.user_id;
 export const libelleMails = (n) => tn("tickets.campagne.mails", Number(n) || 0);
 
 // Precision sous « Securite a qualifier » : combien de ces tickets sont des campagnes, et leur nombre de mails.
@@ -218,4 +220,76 @@ export const filtresSansResultatPossible = ({ suspicion, securite } = {}) =>
 export function materielPreselectionne(param, materiel = []) {
   if (typeof param !== "string" || !/^[1-9][0-9]{0,15}$/.test(param)) return "";
   return (Array.isArray(materiel) ? materiel : []).some((a) => String(a.id) === param) ? param : "";
+}
+
+// Lien d'un avis, pret a cliquer, ou null s'il ne respecte pas la regle du serveur (correctifs.valider_lien). Controle sans new URL,
+// qui normalise (barres obliques inverses, sauts de ligne) avant de lire ; seuls les espaces ordinaires des bords sont retires.
+export function lienHttps(lien) {
+  const brut = lien || "";
+  const propre = brut.replace(/^ +| +$/g, "");
+  const valide = [...brut].length <= 500 && !/[\s\\\p{C}]/u.test(propre) && /^https:\/\/[^/?#@]+([/?#]|$)/i.test(propre)
+    && URL.canParse(propre);
+  return valide ? propre : null;
+}
+
+// Suivi de correctif : libelle court (« 10 jours restants », « Echeance aujourd'hui », « Depasse de 3 jours ») et ton du badge.
+export function texteEcheanceCorrectif(correctif) {
+  if (!correctif || !correctif.actif) return null;
+  const j = Number(correctif.jours_restants);
+  if (Number.isNaN(j)) return null;
+  if (j < 0) return tn("tickets.correctif.depasse", Math.abs(j));
+  if (j === 0) return t("tickets.correctif.aujourdhui");
+  return tn("tickets.correctif.jours_restants", j);
+}
+
+export function tonEcheanceCorrectif(correctif) {
+  if (!correctif || !correctif.actif) return "neutre";
+  const j = Number(correctif.jours_restants);
+  if (j < 0) return "danger";
+  if (j <= Number(correctif.alerte_avant_jours ?? 0)) return "attention";
+  return "info";
+}
+
+export function delaiAppliqueCorrectif(correctif) {
+  if (!correctif) return null;
+  return (correctif.importance_choisie === "moyenne" || correctif.importance_choisie === "faible")
+    ? correctif.delai_long_jours
+    : correctif.delai_court_jours;
+}
+
+// Import CERT-FR. Les identifiants viennent d'un contenu distant : seul un identifiant bien forme devient un lien.
+export function lienCve(cve) {
+  return /^CVE-\d{4}-\d{4,}$/.test(cve) ? `https://www.cve.org/CVERecord?id=${cve}` : null;
+}
+
+export const HOTE_CERTFR_DEFAUT = "cert.cyber.gouv.fr";
+
+const texteElementAvis = (e) => (typeof e === "string" ? e
+  : [e.date_publication ?? e.date, e.titre ?? e.description, e.url].filter(Boolean).join(" - "));
+
+// Ce qui change entre la copie gardee et l'avis relu : elements ajoutes et retires d'une liste, avant et apres d'un texte.
+export function differencesAvis(differences) {
+  return differences.map(({ champ, avant, apres }) => {
+    if (!Array.isArray(avant) && !Array.isArray(apres)) return { champ, liste: false, avant: avant ?? "", apres: apres ?? "" };
+    const anciens = (avant ?? []).map(texteElementAvis);
+    const nouveaux = (apres ?? []).map(texteElementAvis);
+    return {
+      champ, liste: true,
+      ajoutes: nouveaux.filter((e) => !anciens.includes(e)),
+      retires: anciens.filter((e) => !nouveaux.includes(e)),
+    };
+  });
+}
+
+export function testRequisHoteCertFr({ saisi, enregistre, teste }) {
+  const hote = saisi.trim().toLowerCase();
+  return hote !== enregistre && hote !== HOTE_CERTFR_DEFAUT && hote !== teste;
+}
+
+export function codeErreur(ex) {
+  try {
+    return JSON.parse(ex.message)?.code ?? null;
+  } catch {
+    return null;
+  }
 }

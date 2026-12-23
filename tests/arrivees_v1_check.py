@@ -570,6 +570,150 @@ s, R = call("PATCH", "/v1/users/zzav-c1?dry_run=true", {"statut": "actif"}, bear
 show("correction sans effet : inchange, pas de confirmation", s == 200 and R["resultat"] == "inchange"
      and "confirmation" not in R, (s, R))
 
+print("== Autorisation de premiere connexion : e-mail ou matricule change, par chaque chemin ==")
+from app import glpi  # noqa: E402
+
+
+def autorisee(n, **champs):
+    """Fiche active autorisee pour 7 jours, liee a l'outil et a l'assistant du compte rh ; rend son identifiant."""
+    corps = {"matricule": f"ZZAVLP{n}", "nom": "FICTIF", "prenom": f"ZZAV LP{n}", "entite_code": "ZZAVA", "email": f"zzav.lp{n}@exemple.test",
+             "date_arrivee": AUJOURDHUI, **champs}
+    st, rep = call("POST", "/v1/arrivees", {"id_externe": f"zzav-lp{n}", **{c: v for c, v in corps.items() if v}}, bearer=OUTIL)
+    assert st in (200, 201), (st, rep)
+    uid = liens(f"zzav-lp{n}")[0].kikan_id
+    with Session(engine) as ses:
+        rh = ses.exec(select(Account).where(Account.username == "sec_av_rh")).one()
+        ses.add(ExternalLink(systeme=f"{SRC}#{rh.id}", objet="user", externe_id=f"zzav-lp{n}", kikan_id=uid))
+        sal = ses.get(User, uid)
+        # Sans e-mail, l'autorisation n'est donnee qu'avec un rapprochement par matricule : posee ici en base
+        sans_email = not corps["email"]
+        sal.premiere_liaison_jusqu_au = jour_local() + timedelta(days=7) if sans_email else None
+        sal.premiere_liaison_autorisee = sans_email
+        ses.add(sal)
+        ses.commit()
+    if not sans_email:
+        st, rep = adm("POST", "/users/premiere-liaison", {"ids": [uid]})
+        assert rep["autorises"] == [uid], (st, rep)
+    return uid
+
+
+def ecran(uid, n, **champs):
+    lue = adm("GET", f"/users/{uid}")[1]
+    return adm("PUT", f"/users/{uid}", {**{c: lue[c] for c in ("matricule", "nom", "prenom", "email", "entite_id", "date_arrivee")}, **champs})
+
+
+def assistant(methode, n, champs):
+    st, rep = call(methode, f"/v1/users/zzav-lp{n}?dry_run=true", champs, bearer=ASSIST, delegation=DEL)
+    conf = rep.get("confirmation") if st == 200 else None
+    if not conf:
+        return st, rep
+    return call("POST", f"/confirmations/{conf['id']}/valider", {"empreinte": conf["empreinte"]}, cookie=JWT["sec_av_rh"])
+
+
+def connecteur_glpi(n, **champs):
+    config = glpi.GlpiConfig(True, "", True, [], [], {}, None, 0, {}, "")
+    f = {"externe_id": f"zzav-lp{n}", "matricule": f"ZZAVLP{n}", "nom": "FICTIF", "prenom": f"ZZAV LP{n}", "entite_id": None,
+         "date_arrivee": None, "email": None, "service": None, **champs}
+    with Session(engine) as ses:
+        return 200, glpi.import_apply(ses, config, glpi.Snapshot(users={f["externe_id"]: f}), [], [{"externe_id": f["externe_id"]}])
+
+
+NEUF = "zzav.neuf{}@exemple.test"
+CHEMINS = [
+    ("ecran, e-mail", {}, lambda uid, n: ecran(uid, n, email=NEUF.format(n))),
+    ("ecran, matricule", {}, lambda uid, n: ecran(uid, n, matricule=f"ZZAVLP{n}B")),
+    ("PATCH /v1, e-mail", {}, lambda uid, n: call("PATCH", f"/v1/users/zzav-lp{n}", {"email": NEUF.format(n)}, bearer=OUTIL)),
+    ("PATCH /v1, matricule efface", {}, lambda uid, n: call("PATCH", f"/v1/users/zzav-lp{n}", {"matricule": None}, bearer=OUTIL)),
+    ("PUT /v1, e-mail complete", {"email": None}, lambda uid, n: call("PUT", f"/v1/users/zzav-lp{n}", {"email": NEUF.format(n)}, bearer=OUTIL)),
+    ("lot /v1, matricule complete", {"matricule": None}, lambda uid, n: call(
+        "POST", "/v1/users/_batch", {"items": [{"id_externe": f"zzav-lp{n}", "matricule": f"ZZAVLP{n}"}]}, bearer=OUTIL)),
+    ("connecteur GLPI, e-mail complete", {"email": None}, lambda uid, n: connecteur_glpi(n, email=NEUF.format(n))),
+    ("assistant, correction confirmee", {}, lambda uid, n: assistant("PATCH", n, {"email": NEUF.format(n)})),
+    ("assistant, fiche completee", {"email": None}, lambda uid, n: assistant("PUT", n, {"email": NEUF.format(n), "entite_code": "ZZAVA"})),
+]
+for n, (chemin, champs, ecrire) in enumerate(CHEMINS):
+    uid = autorisee(n, **champs)
+    avant, debut = fiche(uid), max_audit()
+    s, r = ecrire(uid, n)
+    u, lignes = fiche(uid), [a for a in audit_depuis(debut) if a.action == "premiere_liaison_annulee"]
+    show(f"{chemin} : autorisation annulee, une trace sans valeur", s == 200 and avant.premiere_liaison_autorisee
+         and (u.email, u.matricule) != (avant.email, avant.matricule) and (u.premiere_liaison_jusqu_au, u.premiere_liaison_autorisee) == (None, False)
+         and [(a.target, a.detail) for a in lignes] == [(f"users/{uid}", "e-mail ou matricule modifie")],
+         (s, u.premiere_liaison_jusqu_au, len(lignes), r))
+uid = autorisee(20)
+debut = max_audit()
+statuts = [ecran(uid, 20, email="ZZAV.LP20@Exemple.test ", matricule="zzavlp20")[0], ecran(uid, 20, nom="FICTIF BIS")[0],
+           call("PATCH", "/v1/users/zzav-lp20", {"email": "zzav.lp20@exemple.test"}, bearer=OUTIL)[0],
+           call("PATCH", "/v1/users/zzav-lp20?dry_run=true", {"email": NEUF.format(20)}, bearer=OUTIL)[0]]
+u = fiche(uid)
+show("casse, espaces, autre champ ou simulation : l'autorisation reste, aucune trace", statuts == [200] * 4 and u.premiere_liaison_autorisee
+     and u.premiere_liaison_jusqu_au == jour_local() + timedelta(days=7)
+     and not [a for a in audit_depuis(debut) if a.action == "premiere_liaison_annulee"], (statuts, u.premiere_liaison_jusqu_au))
+s, r = call("POST", "/v1/arrivees", {"id_externe": "zzav-lp21", "nom": "FICTIF", "prenom": "ZZAV LP21", "entite_code": "ZZAVA",
+                                     "date_arrivee": AUJOURDHUI}, bearer=OUTIL)
+uid = liens("zzav-lp21")[0].kikan_id
+rh_put = {"nom": "FICTIF", "prenom": "ZZAV LP21", "entite_id": fiche(uid).entite_id, "date_arrivee": AUJOURDHUI}
+def rh_ecrit(email):
+    s, _ = call("PUT", f"/users/{uid}", {**rh_put, "email": email, "matricule": "ZZAVLP21"}, bearer=JWT["sec_av_rh"])
+    u = fiche(uid)
+    return s, u.email, (u.premiere_liaison_jusqu_au, u.premiere_liaison_autorisee)
+
+
+complete = rh_ecrit("zzav.lp21@exemple.test")
+show("delai normal : la RH complete un champ vide, le delai reste", complete[:2] == (200, "zzav.lp21@exemple.test")
+     and complete[2] == (jour_local() + timedelta(days=90), False), complete)
+corrige = rh_ecrit(NEUF.format(21))
+show("delai normal : la RH corrige un e-mail deja rempli, la fiche passe a valider",
+     corrige == (200, NEUF.format(21), (None, False)), corrige)
+
+print("== Fiche avec un compte du portail : champ vide rempli, par chaque chemin ==")
+
+
+def avec_compte(n, **champs):
+    """Fiche jamais liee, dans son delai automatique, qui a un compte du portail ; rend son identifiant."""
+    corps = {"matricule": f"ZZAVLP{n}", "nom": "FICTIF", "prenom": f"ZZAV LP{n}", "entite_code": "ZZAVA",
+             "email": f"zzav.lp{n}@exemple.test", "date_arrivee": AUJOURDHUI, **champs}
+    st, rep = call("POST", "/v1/arrivees", {"id_externe": f"zzav-lp{n}", **{c: v for c, v in corps.items() if v}}, bearer=OUTIL)
+    assert st in (200, 201), (st, rep)
+    uid = liens(f"zzav-lp{n}")[0].kikan_id
+    with Session(engine) as ses:
+        rh = ses.exec(select(Account).where(Account.username == "sec_av_rh")).one()
+        ses.add(ExternalLink(systeme=f"{SRC}#{rh.id}", objet="user", externe_id=f"zzav-lp{n}", kikan_id=uid))
+        ses.commit()
+    st, rep = adm("POST", f"/users/{uid}/compte-demandeur", {"mode": "mot_de_passe"})
+    assert st == 201, (st, rep)
+    return uid
+
+
+def rh_complete(uid, n):
+    lue = call("GET", f"/users/{uid}", cookie=JWT["sec_av_rh"])[1]
+    corps = {c: lue[c] for c in ("matricule", "nom", "prenom", "entite_id", "date_arrivee")}
+    return call("PUT", f"/users/{uid}", {**corps, "email": NEUF.format(n)}, bearer=JWT["sec_av_rh"])
+
+
+REMPLIR = [("ecran RH, e-mail", {"email": None}, rh_complete),
+           ("ecran informatique, matricule", {"matricule": None}, lambda uid, n: ecran(uid, n, matricule=f"ZZAVLP{n}"))]
+REMPLIR += [(c, champs, ecrire) for c, champs, ecrire in CHEMINS
+            if c in ("PUT /v1, e-mail complete", "lot /v1, matricule complete", "connecteur GLPI, e-mail complete",
+                     "assistant, fiche completee")]
+for n, (chemin, champs, ecrire) in enumerate(REMPLIR, 40):
+    uid = avec_compte(n, **champs)
+    avant, debut = fiche(uid), max_audit()
+    s, r = ecrire(uid, n)
+    u, lignes = fiche(uid), [a for a in audit_depuis(debut) if a.action == "premiere_liaison_annulee"]
+    show(f"{chemin}, fiche avec compte : a valider, une trace sans valeur", s == 200
+         and avant.premiere_liaison_jusqu_au is not None and (u.email, u.matricule) != (avant.email, avant.matricule)
+         and u.premiere_liaison_jusqu_au is None
+         and [(a.target, a.detail) for a in lignes] == [(f"users/{uid}", "e-mail ou matricule modifie")],
+         (s, u.premiere_liaison_jusqu_au, len(lignes), r))
+
+uid = avec_compte(49, email=None)
+avant = fiche(uid)
+s, r = call("PATCH", "/v1/users/zzav-lp49", {"email": NEUF.format(49)}, bearer=OUTIL)
+u = fiche(uid)
+show("PATCH /v1, fiche avec compte : ecriture refusee (409), fiche et delai inchanges",
+     s == 409 and (u.email, u.premiere_liaison_jusqu_au) == (None, avant.premiere_liaison_jusqu_au), (s, r))
+
 print("== Bilan ==")
 print("ECHECS : %d" % fails)
 sys.exit(1 if fails else 0)

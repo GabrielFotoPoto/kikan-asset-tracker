@@ -174,6 +174,25 @@ def account(name, role="rh", **extra):
     return r["id"]
 
 
+sys.path.insert(0, "/app")
+from sqlmodel import Session, select  # noqa: E402
+from app.auth import hash_password  # noqa: E402
+from app.db import engine  # noqa: E402
+from app.models import Account, LoginAttempt, PasswordResetToken  # noqa: E402
+
+
+def portail(matricule, email=None):
+    """Compte du portail salarie (seul a pouvoir se reinitialiser par lien), avec le mot de passe d'essai PW."""
+    s, u = j("POST", "/users", {"nom": "Reset", "prenom": "ZZ", "matricule": matricule, "email": email, "statut": "actif"}, ADM)
+    s2, c = j("POST", "/users/%d/compte-demandeur" % u["id"], {"mode": "mot_de_passe"}, ADM)
+    with Session(engine) as ses:
+        compte = ses.get(Account, c["account_id"])
+        compte.hashed_password, compte.must_change_password = hash_password(PW), False
+        ses.add(compte)
+        ses.commit()
+    return c["account_id"]
+
+
 print("== Disponibilite ==")
 j("PUT", "/mail/config", {**BASE, "actif": False}, ADM)
 s, r = j("GET", "/auth/reset/config")
@@ -183,12 +202,13 @@ s, r = j("GET", "/auth/reset/config")
 show("lien propose quand e-mails et adresse publique sont configures", s == 200 and r == {"disponible": True}, r)
 
 print("== Demande de lien ==")
-a1 = account("sec_rs1", email="zzrs1@exemple.test")
-a_noemail = account("sec_rs_sansmail")
-a_off = account("sec_rs_off", email="zzrs_off@exemple.test")
+RS1 = "zzrs1@exemple.test"
+a1 = portail("ZZRS1", RS1)
+portail("ZZRS2")   # sans e-mail : identifiant sal-zzrs2
+a_off = portail("ZZRS3", "zzrs_off@exemple.test")
 j("PUT", "/auth/accounts/%d" % a_off, {"actif": False}, ADM)
 s, inconnu = j("POST", "/auth/forgot", {"identifiant": "sec_rs_inexistant"})
-s2, connu = j("POST", "/auth/forgot", {"identifiant": "SEC_RS1"})
+s2, connu = j("POST", "/auth/forgot", {"identifiant": RS1.upper()})
 show("reponse identique (202) pour un compte inconnu et un compte connu", s == 202 and s2 == 202 and inconnu == connu, (s, s2))
 mails = attendre("zzrs1@exemple.test")
 show("le lien arrive a l'adresse du compte", len(mails) == 1, len(mails))
@@ -197,8 +217,8 @@ m = re.search(r"https://kikan\.test/reinitialisation\?token=([A-Za-z0-9_-]{20,})
 show("le message contient un lien a l'adresse publique, valable 30 minutes", bool(m) and "30 minutes" in txt, txt[:200])
 TOKEN = m.group(1) if m else "x" * 43
 show("aucun mot de passe dans le message", PW not in txt and "mot de passe provisoire" not in txt.lower())
-j("POST", "/auth/forgot", {"identifiant": "sec_rs_sansmail"})
-j("POST", "/auth/forgot", {"identifiant": "sec_rs_off"})
+j("POST", "/auth/forgot", {"identifiant": "sal-zzrs2"})
+j("POST", "/auth/forgot", {"identifiant": "zzrs_off@exemple.test"})
 time.sleep(1.5)
 show("pas de message pour un compte inconnu, sans e-mail ou desactive",
      not [x for x in INBOX if x["X-Test-Rcpt"] not in ("zzrs1@exemple.test",)])
@@ -211,25 +231,85 @@ s, r = j("POST", "/auth/reset", {"token": TOKEN, "new_password": NEW_PW})
 show("l'ancien lien est invalide", s == 400, (s, r))
 
 print("== Choix du nouveau mot de passe ==")
-old = login("sec_rs1", PW)
+old = login(RS1, PW)
 show("connexion avec l'ancien mot de passe avant la reinitialisation", bool(old))
 s, r = j("POST", "/auth/reset", {"token": TOKEN2, "new_password": "court"})
 show("mot de passe trop court refuse, le lien reste utilisable", s == 400, (s, r))
 s, r = j("POST", "/auth/reset", {"token": TOKEN2, "new_password": NEW_PW})
 show("reinitialisation par le lien", s == 200, (s, r))
-new = login("sec_rs1", NEW_PW)
+new = login(RS1, NEW_PW)
 show("connexion avec le nouveau mot de passe", bool(new) and new["must_change_password"] is False, new)
-show("l'ancien mot de passe ne fonctionne plus", login("sec_rs1", PW) is None)
+show("l'ancien mot de passe ne fonctionne plus", login(RS1, PW) is None)
 s, r = call("GET", "/auth/me", token=old["access_token"]) if old else (0, b"")
 show("les sessions ouvertes sont revoquees", s == 401, s)
 s, r = j("POST", "/auth/reset", {"token": TOKEN2, "new_password": NEW_PW + "x"})
 show("un lien utilise ne sert qu'une fois", s == 400, (s, r))
 
+print("== Comptes informatique, RH et lecture : jamais de lien ==")
+role = account("sec_rs_role", email="zzrs_role@exemple.test")
+s, r = j("POST", "/auth/forgot", {"identifiant": "sec_rs_role"})
+time.sleep(1.5)
+show("meme reponse qu'un inconnu et aucun message", s == 202 and r == inconnu and not mails_for("zzrs_role@exemple.test"), (s, r))
+ancien = "ancien-" + "r" * 40   # lien emis avant la mise a jour
+with Session(engine) as ses:
+    ses.add(PasswordResetToken(account_id=role, token_hash=hashlib.sha256(ancien.encode()).hexdigest(),
+                               expire_le=datetime.utcnow() + timedelta(minutes=30)))
+    for essai in ses.exec(select(LoginAttempt)).all():   # compteur de liens refuses remis a zero pour la suite
+        ses.delete(essai)
+    ses.commit()
+s, r = j("POST", "/auth/reset", {"token": ancien, "new_password": NEW_PW})
+show("un lien deja emis pour un compte a role est refuse", s == 400 and bool(login("sec_rs_role", PW)), (s, r))
+with Session(engine) as ses:
+    for essai in ses.exec(select(LoginAttempt)).all():
+        ses.delete(essai)
+    ses.commit()
+# trois liens invalides deja comptes par la suite avant le 429 attendu plus bas
+for jeton in (TOKEN, TOKEN2):
+    j("POST", "/auth/reset", {"token": jeton, "new_password": NEW_PW + "z"})
+
+print("== Adresse changee : elle attend la confirmation de l'informatique ==")
+
+
+def remise_a_zero():
+    with Session(engine) as ses:
+        for essai in ses.exec(select(LoginAttempt)).all():
+            ses.delete(essai)
+        ses.commit()
+
+
+AVANT, APRES = "zzrs4@exemple.test", "zzrs4.apres@exemple.test"
+a4 = portail("ZZRS4", AVANT)
+with Session(engine) as ses:
+    uid = ses.get(Account, a4).user_id
+account("sec_rs_rh")
+rh = login("sec_rs_rh", PW)["access_token"]
+s, r = j("PUT", "/users/%d" % uid, {"nom": "Reset", "prenom": "ZZ", "matricule": "ZZRS4", "email": APRES,
+                                    "statut": "actif"}, rh)
+show("un compte RH change l'adresse de la fiche", s == 200, (s, r))
+remise_a_zero()
+for saisie in (APRES, AVANT):
+    s, r = j("POST", "/auth/forgot", {"identifiant": saisie})
+    show("aucun message tant que l'informatique n'a pas confirme, reponse d'un inconnu", s == 202 and r == inconnu, (s, r))
+time.sleep(1.5)
+show("aucun message a la nouvelle adresse", not mails_for(APRES), len(mails_for(APRES)))
+s, r = j("PUT", "/auth/accounts/%d" % a4, {"adresse_confirmee": APRES}, rh)
+show("RH ne peut pas confirmer (403)", s == 403, (s, r))
+s, liste = j("GET", "/auth/accounts", token=ADM)
+vu = next(c for c in liste if c["id"] == a4)
+show("la liste donne l'adresse de la fiche, a confirmer", vu["email"] == APRES and vu["adresse_a_confirmer"] is True, vu)
+s, r = j("PUT", "/auth/accounts/%d" % a4, {"email": APRES}, ADM)
+show("renvoyer la meme adresse ne confirme rien", s == 200 and r["adresse_a_confirmer"] is True, (s, r))
+s, r = j("PUT", "/auth/accounts/%d" % a4, {"adresse_confirmee": AVANT}, ADM)
+show("confirmation d'une adresse qui n'est plus celle de la fiche : 422", s == 422, (s, r))
+s, r = j("PUT", "/auth/accounts/%d" % a4, {"adresse_confirmee": APRES}, ADM)
+show("l'informatique confirme l'adresse", s == 200 and r["adresse_a_confirmer"] is False, (s, r))
+s, r = j("POST", "/auth/forgot", {"identifiant": APRES})
+show("le lien part a l'adresse confirmee", s == 202 and len(attendre(APRES)) == 1, len(mails_for(APRES)))
+remise_a_zero()
+for jeton in (TOKEN, TOKEN2):   # meme nombre de liens refuses qu'avant cette section
+    j("POST", "/auth/reset", {"token": jeton, "new_password": NEW_PW + "z"})
+
 print("== Expiration et limites ==")
-sys.path.insert(0, "/app")
-from sqlmodel import Session, select  # noqa: E402
-from app.db import engine  # noqa: E402
-from app.models import PasswordResetToken  # noqa: E402
 
 with Session(engine) as ses:
     stocke = ses.exec(select(PasswordResetToken)).all()

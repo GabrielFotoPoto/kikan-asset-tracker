@@ -26,10 +26,10 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, update
+from sqlalchemy import and_, func, update
 from sqlmodel import Session, select
 
-from .. import acces_remise, charte, horloge, horodatage, pdf_template, signature_image, signing
+from .. import acces_remise, charte, horloge, horodatage, ordre_verrous, pdf_template, signature_image, signing
 from ..audit import audit, ecrire_dans_session
 from ..auth import get_current_account, require_roles
 from ..catalogs import MAX_NAME, homonyme
@@ -95,7 +95,7 @@ def _register(kind: str, model, usage_label: str) -> None:
     @router.put(f"/{kind}/{{item_id}}", name=f"modifier_{kind}")
     def update_item(item_id: int, data: ItemIn, session: Session = Depends(get_session),
                     account: Account = Depends(get_current_account)):
-        obj = session.get(model, item_id)
+        obj = session.get(model, item_id, with_for_update=True)
         if not obj:
             raise HTTPException(404, "Élément introuvable")
         nom = _clean_name(data.nom)
@@ -103,6 +103,8 @@ def _register(kind: str, model, usage_label: str) -> None:
         if other:
             raise HTTPException(409, f"Déjà présent : {other.nom}")
         old = obj.nom
+        if kind == "services" and nom != old and (n := ordre_verrous.verrouiller_service(session, old)):
+            raise HTTPException(409, f"Le nombre de salariés du service a changé ({n}) : confirmez de nouveau")
         fields = changed_fields(obj, {"nom": nom, "actif": data.actif})
         obj.nom, obj.actif = nom, data.actif
         session.add(obj)
@@ -110,6 +112,7 @@ def _register(kind: str, model, usage_label: str) -> None:
         if nom != old:
             # Le renommage suit : toutes les fiches qui portaient l'ancien nom prennent le nouveau.
             if kind == "types":
+                ordre_verrous.verrouiller_materiels_vises(session, func.lower(Asset.type) == old.lower())
                 res = session.exec(update(Asset).where(func.lower(Asset.type) == old.lower()).values(type=nom))
                 session.exec(update(CoutRemplacement).where(func.lower(CoutRemplacement.type) == old.lower()).values(type=nom))
             elif kind == "categories-besoin":
@@ -269,8 +272,10 @@ def _merge(session: Session, account: Account, data: MergeIn, column, extra, lab
     n = count(session, Asset, *where)
     if data.apercu:
         return {"apercu": True, "materiels": n, "cible": cible}
-    session.exec(update(Asset).where(*where).values({column.key: cible, "maj_le": datetime.utcnow()}))
+    ids = ordre_verrous.verrouiller_materiels_vises(session, and_(*where))
+    session.exec(update(Asset).where(Asset.id.in_(ids)).values({column.key: cible, "maj_le": datetime.utcnow()}))
     session.commit()
+    n = len(ids)   # ce qui a ete ecrit, pas le compte d'avant le verrou
     audit(account.username, "fusion_" + label, target=cible,
           detail=f"{len(sources)} valeur(s) vers {cible} ; {n} materiel(s)")
     return {"apercu": False, "materiels": n, "cible": cible}

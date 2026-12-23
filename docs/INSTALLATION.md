@@ -14,7 +14,7 @@ sauvegardée et à jour. Pour l'utilisation au quotidien, voir le [guide d'utili
 | **Docker** et **Docker Compose** (v2) | `docker --version` et `docker compose version` doivent répondre. |
 | Un accès à GitHub Container Registry | seulement pour la méthode A (images publiées). |
 | Un nom ou une adresse pour Kikan | par exemple `kikan.exemple.local` : sert au certificat HTTPS et aux liens des e-mails. |
-| *Facultatif* : un serveur SMTP interne | rappels, rapport mensuel et « Mot de passe oublié ? ». |
+| *Facultatif* : un serveur SMTP interne | rappels, rapport mensuel et « Mot de passe oublié ? » (comptes du portail salarié). |
 | *Facultatif* : un partage réseau (SMB) | sauvegarde nocturne chiffrée, et stockage des PDF scellés. |
 
 Deux méthodes d'installation :
@@ -96,7 +96,7 @@ La réponse attendue est `{"status":"ok","app":"Kikan","version":"0.8.0"}`. La b
    ```
 
    Ce mot de passe est **provisoire** : Kikan impose de le changer dès la première connexion.
-3. Créez ensuite des **comptes nominatifs** (page *Comptes*) et gardez `admin` comme compte de secours.
+3. Créez ensuite des **comptes nominatifs** (page *Comptes*) et gardez `admin` comme compte de secours. Gardez au moins **deux comptes informatique locaux** : « Mot de passe oublié ? » ne sert qu'au portail salarié, l'un réinitialise donc l'autre.
 
 ![Écran de connexion](captures/guide-connexion.png)
 
@@ -393,6 +393,12 @@ Sur un serveur Linux (Debian, Ubuntu, RHEL), vous pouvez utiliser le **script de
 Ou procéder manuellement :
 
 1. **Sauvegardez** (étape 9), et lisez le [CHANGELOG](../CHANGELOG.md) : les changements qui demandent une action y sont signalés. Le passage de PostgreSQL 16 à 19 (de la 0.13.x à la **0.14.0** ou plus) ne se fait **pas** par une mise à jour ordinaire : `scripts/update.sh` s'arrête avant toute sauvegarde ou téléchargement, et la méthode A ne remplace pas les fichiers compose ; voir [MIGRATION-POSTGRESQL-19.md](MIGRATION-POSTGRESQL-19.md), qui donne aussi le retour arrière.
+   **Journal d'audit, avant de basculer** (instance en 0.10.0 ou plus, quelle que soit la méthode, script guidé compris) :
+   - connectez-vous une fois à Kikan sous l'ancienne version (cette connexion est inscrite au journal) ;
+   - lancez `docker compose exec api python -m app.audit_chaine` et lisez le champ `statut` : il doit valoir `"ok"`. Ne vous fiez pas au seul code de sortie : les versions antérieures renvoient aussi `0` pour `"non_chaine"` (aucune entrée chaînée : la connexion n'a pas été inscrite, ne basculez pas). Pour `"rupture"`, ne basculez pas non plus : analysez-la d'abord ;
+   - arrêtez toutes les anciennes instances de l'API (`docker compose stop api`, sur chaque serveur s'il y en a plusieurs), puis basculez sans attendre : une ancienne version ne doit plus écrire dans la base une fois la nouvelle démarrée.
+
+   Sans cela, une base qui n'a reçu aucune écriture d'audit depuis la migration `0040` est signalée `origine_absente` par la nouvelle version, sans réparation possible (voir [SECURITY.md](../SECURITY.md)).
 2. **Méthode A** :
 
    ```bash
@@ -411,6 +417,9 @@ Ou procéder manuellement :
 3. Les **migrations de la base s'appliquent seules** au démarrage de l'API. Vérifiez : `curl -sk https://localhost:3443/api/health` (version) et `docker compose exec api alembic current`.
 4. Les utilisateurs peuvent devoir **se reconnecter une fois** (la session est un cookie sécurisé, renouvelé à chaque version qui change son format).
 5. En cas de problème : restaurez la sauvegarde faite à l'étape 1 (`scripts/restore.sh` ou `scripts/restore.ps1`, voir [SAUVEGARDE.md](SAUVEGARDE.md)).
+   **Export SIEM et mise à jour** : au premier démarrage, l'export contrôle tout le journal avant de repartir. Lancez `docker compose exec api python -m app.audit_chaine` avant la mise à jour : si le résultat est `rupture`, l'export restera arrêté jusqu'à une reprise du journal. Après un retour arrière puis une nouvelle mise à jour, l'export repart de sa dernière position signée : le SIEM peut recevoir des doublons, à écarter par `seq` et `hash`, et une annonce `purge` pour des entrées que l'ancienne version avait déjà envoyées puis purgées. Si l'export est activé pour la première fois sur un journal rompu, il attend aussi la reprise et l'annonce avec des rangs `inconnu`.
+
+   **Retour arrière après une reprise du journal d'audit** (voir « Reprise de la purge du journal d'audit ») : une version antérieure ne connaît pas la reprise. Si elle purge le journal, puis que vous revenez à une version récente, le contrôle signale une rupture `passe_altere` et suspend la purge, alors que personne n'a modifié le journal. Avant un retour arrière, désactivez la purge planifiée (page *RGPD*) et ne purgez pas le journal sous l'ancienne version. Si c'est déjà fait, déclarez une nouvelle reprise en indiquant ce retour arrière comme motif.
 
 ## 11. Dépannage
 
@@ -423,12 +432,13 @@ Ou procéder manuellement :
 | **503** « Service momentanement surcharge », ou intégrations qui reçoivent `503` avec `Retry-After` | toutes les connexions à la base sont occupées depuis `KIKAN_DB_POOL_TIMEOUT` secondes (rafale d'appels d'API, imports ou PDF longs simultanés) ; le journal du conteneur API indique « Pool de connexions a la base epuise » | attendre et réessayer ; si cela se répète, augmenter `KIKAN_DB_POOL_SIZE` (par exemple 10) dans `.env` en gardant `POOL_SIZE + MAX_OVERFLOW + ANNEXE_POOL_SIZE` sous `max_connections` de PostgreSQL (100), puis `docker compose up -d api` (variables commentées dans `.env.example`) |
 | `POSTGRES_PASSWORD est requis` | `.env` absent ou incomplet | créer `.env` (étape 3) |
 | « Mot de passe oublié ? » n'apparaît pas | e-mails non configurés, ou `KIKAN_PUBLIC_URL` vide | Paramétrage > E-mails, et `.env` |
+| « Mot de passe oublié ? » n'envoie rien à un compte informatique, RH ou lecture | ce parcours est réservé au portail salarié | un autre compte informatique réinitialise le mot de passe (page Comptes) |
 | Plus aucun administrateur ne peut se connecter | mot de passe perdu | `docker compose exec api python -m app.reset_admin <identifiant> [--activer]` (mot de passe provisoire affiché une fois) |
 | Avertissement du navigateur | certificat auto-signé | normal en local ; installer le certificat de l'organisation (étape 6) |
 | Signature d'« identité inconnue » dans le lecteur PDF | certificat de scellement auto-signé, ou chaîne absente ou ignorée | remplacer le certificat de scellement et déposer sa chaîne (étape 8) ; état dans Paramétrage et dans les journaux de l'API |
 | `429` avec `Retry-After` sur la création de tickets par e-mail, ou alertes e-mail manquantes pendant une rafale | anti-inondation : plafond de tickets par expéditeur (canal e-mail), plafond de créations par source de jeton (60 par heure sur le canal e-mail), accusés et quotas d'alertes par catégorie | attendre le délai, ou régler `KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE`, `KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE` (`0` = sans plafond) et les quotas (`.env.example`, [TICKETS.md](TICKETS.md) section *Anti-inondation*) ; journal : `ticket_plafond_email`, `ticket_creation_plafond_refusee`, `notifications_plafond` |
 | Un utilisateur est déconnecté trop vite | durée de session | Paramétrage (authentification) ou `KIKAN_TOKEN_TTL_MIN` (minutes) |
-| Trop de tentatives de connexion | limite anti-force-brute (5 échecs par compte, 15 minutes) | attendre, ou voir les journaux (`login_bloque`) |
+| Trop de tentatives de connexion | limite anti-force-brute (5 échecs par compte, 15 minutes) | attendre, ou voir les journaux (`login_bloque` ; en cas d'attaque, `connexion_echecs_total` donne le nombre d'échecs non détaillés) |
 | Le PDF n'apparaît pas sur le partage | partage indisponible : le dépôt est repris plus tard | vue **Stockage** : test de connexion puis « Reprendre » |
 
 Commandes de diagnostic :
@@ -438,10 +448,34 @@ docker compose ps                    # état des conteneurs
 docker compose logs --tail 100 api   # journaux de l'API
 docker compose logs --tail 50 web    # journaux du serveur web
 docker compose exec api alembic current         # version du schéma de la base
-docker compose exec api python -m app.audit_chaine   # vérification de l'intégrité du journal chaîné (code 0 = intègre ou non chaîné, 2 = rupture)
+docker compose exec api python -m app.audit_chaine   # vérification de l'intégrité du journal chaîné (code 0 = intègre, 2 = rupture, 3 = rupture passée reconnue par une reprise)
 ```
 
-Le **journal d'audit** de l'application (page *Journal d'audit*) enregistre les connexions, les écritures et les refus d'accès, sans mot de passe ni donnée personnelle superflue. Chaque nouvelle entrée est chaînée par HMAC-SHA-256 (clé dérivée de `KIKAN_SECRET_KEY`, ou clé dédiée `KIKAN_AUDIT_HMAC_KEY` dans `.env` ; attention à ne pas la modifier sans archiver le journal antérieur). L'état d'intégrité est visible en haut de la page *Journal d'audit* (`GET /audit/integrite`) et par la commande CLI ci-dessus. Pour transmettre en temps réel les métadonnées minimisées (sans `detail` ni secret) vers un SIEM syslog RFC 5424, renseigner `KIKAN_SIEM_ACTIF=true`, `KIKAN_SIEM_HOTE`, `KIKAN_SIEM_PROTOCOLE` (`tls` recommandé, `tcp` ou `udp`), `KIKAN_SIEM_PORT` et `KIKAN_SIEM_CA_BUNDLE` (si autorité interne) dans `.env` (voir `.env.example`). Le TLS simple reste disponible ; pour le TLS mutuel (Ganken), déposer le certificat client et sa clé privée sans phrase de passe dans `./secrets/kikan-siem-client.pem` et `./secrets/kikan-siem-client.key` (jamais dans Git), les monter en secrets Docker en lecture seule sous `/run/secrets/kikan-siem-client.pem` et `/run/secrets/kikan-siem-client.key` (par exemple via une surcharge Compose dédiée ; `docker-compose.yml` ne les monte pas par défaut afin de ne pas exiger ces fichiers quand l'export est désactivé) et renseigner `KIKAN_SIEM_CERT_CLIENT`, `KIKAN_SIEM_CLE_CLIENT` et `KIKAN_SIEM_MTLS_OBLIGATOIRE=true` ; un chemin seul, un fichier absent ou une clé non appariée désactive l'export, et le drapeau mTLS avec `udp` ou `tcp` est refusé au démarrage. La vérification du certificat serveur et de son nom n'est jamais désactivable ; `KIKAN_SIEM_NOM_SERVEUR` permet de vérifier un nom du SAN différent de `KIKAN_SIEM_HOTE` (adresse de connexion). Réglages facultatifs de l'envoi (`backend/app/siem.py`, `charger_config`) : `KIKAN_SIEM_FENETRE_ALERTE_MS` (fenêtre de lecture bornée de l'alerte TLS après envoi, 50 ms par défaut, 10 à 1000), `KIKAN_SIEM_TIMEOUT_SEC` (délai réseau maximal, 3 s par défaut, 1 à 15), `KIKAN_SIEM_QUEUE_MAX` (nom historique : plafond de débit en trames par seconde, 1000 par défaut, 10 à 10000, fenêtre de 0,1 s ; reprise après échec avec attente de 30 s puis 60 s plafonnée), `KIKAN_SIEM_ALERTE_RETARD_SEC` (seuil d'alerte de retard de l'export SIEM en secondes, 900 par défaut, 0 à 86400 : le rapport d'intégrité expose le dernier envoi réussi, le curseur, le retard, la catégorie d'erreur non sensible et l'alerte de retard), `KIKAN_SIEM_APP_NAME` (champ APP-NAME du message syslog, `kikan` par défaut, 48 caractères ASCII imprimables au plus) et `KIKAN_SIEM_HOSTNAME` (champ HOSTNAME, nom de la machine par défaut, 255 caractères au plus) ; un caractère hors ASCII imprimable est remplacé par `_`, une valeur entière hors bornes est ramenée à la borne. Les adresses sortantes suivent la règle `KIKAN_CONNECTEURS_RESEAU_PRIVE` avec épinglage DNS.
+Le **journal d'audit** de l'application (page *Journal d'audit*) enregistre les connexions, les écritures et les refus d'accès, sans mot de passe ni donnée personnelle superflue. Chaque nouvelle entrée est chaînée par HMAC-SHA-256 (clé dérivée de `KIKAN_SECRET_KEY`, ou clé dédiée `KIKAN_AUDIT_HMAC_KEY` dans `.env` ; attention à ne pas la modifier sans archiver le journal antérieur). L'état d'intégrité est visible en haut de la page *Journal d'audit* (`GET /audit/integrite`) et par la commande CLI ci-dessus. Pour transmettre en temps réel les métadonnées minimisées (sans `detail` ni secret) vers un SIEM syslog RFC 5424, renseigner `KIKAN_SIEM_ACTIF=true`, `KIKAN_SIEM_HOTE`, `KIKAN_SIEM_PROTOCOLE` (`tls` recommandé, `tcp` ou `udp`), `KIKAN_SIEM_PORT` et `KIKAN_SIEM_CA_BUNDLE` (si autorité interne) dans `.env` (voir `.env.example`). Le TLS simple reste disponible ; pour le TLS mutuel (Ganken), déposer le certificat client et sa clé privée sans phrase de passe dans `./secrets/kikan-siem-client.pem` et `./secrets/kikan-siem-client.key` (jamais dans Git), les monter en secrets Docker en lecture seule sous `/run/secrets/kikan-siem-client.pem` et `/run/secrets/kikan-siem-client.key` (par exemple via une surcharge Compose dédiée ; `docker-compose.yml` ne les monte pas par défaut afin de ne pas exiger ces fichiers quand l'export est désactivé) et renseigner `KIKAN_SIEM_CERT_CLIENT`, `KIKAN_SIEM_CLE_CLIENT` et `KIKAN_SIEM_MTLS_OBLIGATOIRE=true` ; un chemin seul, un fichier absent ou une clé non appariée désactive l'export, et le drapeau mTLS avec `udp` ou `tcp` est refusé au démarrage. La vérification du certificat serveur et de son nom n'est jamais désactivable ; `KIKAN_SIEM_NOM_SERVEUR` permet de vérifier un nom du SAN différent de `KIKAN_SIEM_HOTE` (adresse de connexion). Réglages facultatifs de l'envoi (`backend/app/siem.py`, `charger_config`) : `KIKAN_SIEM_FENETRE_ALERTE_MS` (fenêtre de lecture bornée de l'alerte TLS, avant la première trame et après la dernière de chaque connexion, 50 ms par défaut, 10 à 1000), `KIKAN_SIEM_TIMEOUT_SEC` (délai réseau maximal, 3 s par défaut, 1 à 15), `KIKAN_SIEM_QUEUE_MAX` (nom historique : plafond de débit en trames par seconde, 1000 par défaut, 10 à 10000, fenêtre de 0,1 s ; reprise après échec avec attente de 30 s puis 60 s plafonnée), `KIKAN_SIEM_ALERTE_RETARD_SEC` (seuil d'alerte de retard de l'export SIEM en secondes, 900 par défaut, 0 à 86400 : le rapport d'intégrité expose le dernier envoi réussi, le curseur, le retard, la catégorie d'erreur non sensible et l'alerte de retard), `KIKAN_SIEM_SIGNAL_VIE_SEC` (sans événement à envoyer, intervalle en secondes du signal de vie `signal-vie` émis vers le SIEM, sans donnée personnelle, 300 par défaut, 0 le désactive, 86400 au plus), `KIKAN_SIEM_TLS_PAR_LOT` (`false` par défaut pour conserver le mode TLS historique à une connexion par trame ; `true` active l'envoi d'un lot par connexion TLS avec fermeture en ordre `close_notify` pour les collecteurs validés, garantissant les coupures détectées sans prouver la réception complète), `KIKAN_SIEM_APP_NAME` (champ APP-NAME du message syslog, `kikan` par défaut, 48 caractères ASCII imprimables au plus) et `KIKAN_SIEM_HOSTNAME` (champ HOSTNAME, nom de la machine par défaut, 255 caractères au plus) ; un caractère hors ASCII imprimable est remplacé par `_`, une valeur entière hors bornes est ramenée à la borne. Les adresses sortantes suivent la règle `KIKAN_CONNECTEURS_RESEAU_PRIVE` avec épinglage DNS.
+
+### Reprise de la purge du journal d'audit
+
+Une rupture du journal suspend sa purge : les entrées échues ne sont plus effacées. Quand la rupture a été analysée, l'informatique peut relancer la purge depuis le serveur. Il n'existe ni écran ni route d'API pour cela.
+
+1. **Analysez la rupture** (`docker compose exec api python -m app.audit_chaine`). Si la clé HMAC a changé par erreur, remettez l'ancienne et relancez le contrôle : s'il redevient `ok`, aucune reprise n'est nécessaire. Des entrées écrites entre-temps avec la mauvaise clé restent une rupture.
+2. **Faites une sauvegarde** ([SAUVEGARDE.md](SAUVEGARDE.md)) et gardez-la : elle seule conserve le détail des entrées rompues, que les prochaines purges effaceront une fois échues.
+3. Lancez la commande, avec l'identifiant de votre compte `informatique` et un motif de 10 à 200 caractères, **sans donnée personnelle** (il est conservé 5 ans par défaut) :
+
+   ```bash
+   docker compose exec api python -m app.audit_reprise --compte <identifiant> --motif "<raison de la reprise>"
+   ```
+
+   Elle affiche l'état constaté et le nombre d'entrées échues qui seront effacées, puis attend que vous tapiez `REPRENDRE`. Sans cette confirmation, rien n'est écrit. `--oui` confirme d'avance pour une exécution non interactive ; `--cle-changee` est exigé si l'ancienne clé HMAC est définitivement perdue.
+
+Le compte est **déclaré, pas vérifié** : c'est l'accès au serveur qui vaut autorisation. La commande refuse un journal sain, un compte absent, inactif ou d'un autre rôle, une reprise pendant une purge et un journal dont une ligne porte une date illisible ou un rang anormal (analyse manuelle : cherchez une date avant 1900 ou après 9999 dans les colonnes `ts` de `audit_log` et `audit_ancres`). Notez la reprise hors de Kikan (ticket, registre). Ensuite, la purge repart, mais le contrôle continue d'annoncer la rupture (`rupture_reconnue`, code 3) : adaptez votre supervision si elle attend le code 0. Toute nouvelle altération redonne le code 2 et suspend de nouveau la purge. Limites : [SECURITY.md](../SECURITY.md).
+
+**Avec un export SIEM actif**, l'export s'arrête dès que la suite du journal ne prolonge plus ce qui a été envoyé (`categorie_erreur` : `chaine_rompue`, motif `export_discordant` si seule la dernière entrée envoyée a disparu). Après la reprise, il annonce au SIEM, une seule fois en fonctionnement normal, les rangs non envoyés, puis envoie les entrées à partir de la reprise :
+
+```
+<84>1 <horodatage UTC> <hôte> kikan <pid> trou-export [kikan@32473 cause="reprise" du="121" au="180" lignes_non_envoyees="60" rang_suivant="181"] rangs du journal d'audit non envoyes
+```
+
+`cause` vaut `reprise`, `purge` (purge faite export éteint), `trou` (rang manquant depuis plus de 60 s ; l'export continue) ou `curseur_absent` ; une valeur non prouvée vaut `inconnu`. Créez une alerte sur le MSGID `trou-export` dans le SIEM. Le contrôle complet d'un journal rompu n'est refait que toutes les 15 minutes ou dès qu'une reprise est déclarée. Tant que l'annonce d'une reprise n'est pas partie (SIEM injoignable), la purge du journal est refusée (`409`). Pendant un arrêt, le signal de vie `signal-vie` ne part plus.
 
 ## 12. Aller plus loin
 

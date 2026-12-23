@@ -5,28 +5,96 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
-## [0.21.0] - 2026-12-22
+## [0.21.0] - 2026-12-23
 
-Version mineure : suivi de l'export SIEM syslog (signal de vie dans le rapport d'intégrité, avertissement sur un réglage hors bornes) et correctif du classement d'un certificat client expiré. Contrat OpenAPI `/v1` en 1.47.0 (ajouts compatibles).
+Grosse version mineure : inventaire des machines virtuelles, suivi des correctifs de sécurité avec la veille CERT-FR, nouvelles règles de connexion par l'annuaire et de « Mot de passe oublié », journal d'audit et export SIEM renforcés. **La mise à jour demande des actions avant et après.** Contrat OpenAPI `/v1` : de 1.46.1 à 1.63.0. Migrations de la base : `0047` à `0055`.
 
-### À savoir avant la mise à jour
-- **Sauvegarde recommandée** avant toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
-- **Aucune action préalable** : aucune migration de base (elles restent jusqu'à `0046`) ; une variable d'environnement facultative s'ajoute (`KIKAN_SIEM_ALERTE_RETARD_SEC`, 900 s par défaut). `docker-compose.yml` change pour la transmettre à l'API : reprenez le fichier de cette version.
-- **Procédure** : renseigner `KIKAN_VERSION=0.21.0` dans `.env`, puis `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull` et `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up -d --no-build` ([INSTALLATION.md](docs/INSTALLATION.md)). Retour arrière : remettre `KIKAN_VERSION=0.20.0` et relancer les deux mêmes commandes (aucune migration).
-- Les images `latest` pointent désormais sur la `0.21.0`.
+### Avant de mettre à jour
+1. **Sauvegardez**, et conservez la clé privée de sauvegarde à portée de main ([SAUVEGARDE.md](docs/SAUVEGARDE.md)). Lancez aussi la vérification avec l'outil actuel : `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml --profile restore run --rm restore verify` (sans les deux `-f` si vous construisez depuis les sources). Traitez les anomalies avant de continuer.
+2. **Journal d'audit** : connectez-vous une fois à Kikan sous la 0.20.0, puis lancez `docker compose exec api python -m app.audit_chaine`. Le champ `statut` doit valoir `"ok"`. Avec `"non_chaine"` ou `"rupture"`, ne basculez pas ([INSTALLATION.md](docs/INSTALLATION.md), étape 10).
+3. **Annuaire LDAP** : le port doit correspondre à `KIKAN_LDAP_TLS` (`ldaps` : 636, ou 3269 pour le catalogue global ; `starttls` : 389 ou 3268), sinon la connexion par l'annuaire est refusée. `KIKAN_LDAP_HOSTS` n'admet que `serveur` ou `serveur:port`. S'il contient `ldap://` alors que `KIKAN_LDAP_TLS=ldaps`, changez le mot de passe du compte de liaison après la mise à jour et considérez comme exposés les mots de passe saisis par ce biais.
+4. **Serveurs sortants**, avec `KIKAN_CONNECTEURS_RESEAU_PRIVE=refuser` : un annuaire interne est désormais bloqué, même écrit avec un schéma ou un port. Un nom de serveur n'admet que des lettres, des chiffres, `-`, `_` et `.`.
+5. **Comptes de secours** : gardez au moins un compte `informatique` local, de préférence deux (l'un peut réinitialiser l'autre). « Mot de passe oublié » ne fonctionne plus pour eux.
+6. **Prévenez les équipes** : la première connexion par l'annuaire devient limitée dans le temps et certains comptes du portail devront être confirmés (voir « Après »).
+
+### Pendant la mise à jour
+1. Arrêtez l'API de la 0.20.0 (`docker compose stop api`, sur chaque serveur s'il y en a plusieurs) : une ancienne version ne doit plus écrire une fois la nouvelle démarrée.
+2. Reprenez les fichiers Compose de cette version (nouvelles variables transmises à l'API).
+3. Mettez `KIKAN_VERSION=0.21.0` dans `.env`, puis `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull` et `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up -d --no-build`. Depuis les sources : `git pull`, `docker compose up -d --build`, puis `docker compose --profile restore build restore` pour reconstruire aussi l'outil de sauvegarde.
+4. Les migrations s'appliquent seules au démarrage de l'API.
+
+### Après la mise à jour
+1. **Contrôlez** : `/api/health` affiche `0.21.0`, `docker compose exec api alembic current` affiche `0055`, `python -m app.audit_chaine` (dans le conteneur `api`) répond `ok`.
+2. **Relancez la vérification de sauvegarde** (commande du point « Avant », 1) : elle est plus stricte qu'en 0.20.0 et signale les références non reconnues et les PDF sans empreinte. Une vérification qui réussissait peut maintenant échouer.
+3. **Première connexion par l'annuaire** (LDAP ou Microsoft 365) : les fiches jamais liées ont **30 jours** (90 jours après l'arrivée si elle est à venir) ; les nouvelles fiches, 90 jours. Ensuite, l'informatique autorise pour 7 jours, fiche par fiche ou en lot (page *Utilisateurs*, filtre **Première connexion à valider**). La personne refusée voit le même message qu'un inconnu.
+4. **Passage de LDAP à Microsoft 365** (ou l'inverse) : chaque salarié déjà lié demande une nouvelle autorisation, à donner en lot au moment de la bascule.
+5. **Fiche jamais liée dont le délai court** : changer ou vider un e-mail ou un matricule la met *à valider*. En ajouter un aussi, si la fiche a déjà un compte du portail. La casse et les espaces ne comptent pas ; les comptes déjà liés ne changent pas.
+6. **Comptes du portail** : ceux dont l'adresse diffère de la fiche sont à confirmer dès la mise à jour (page **Comptes**, pastille *Adresse à confirmer*). Tant que ce n'est pas fait, aucun lien « Mot de passe oublié » ne leur est envoyé.
+7. **Flux n8n** : si vous les avez importés, réimportez `docs/WEBHOOKS-N8N.json` (secret de 32 caractères au moins) et le flux e-mail (`docs/TICKETS-EMAIL-N8N.json` ou `docs/TICKETS-EMAIL-IA-N8N.json`).
+8. **Flux e-mail avec IA seulement** : créez un jeton `mail_bridge` aux droits `tickets_creation` et `tickets_proposition`, importez le nouveau flux, puis révoquez l'ancien jeton ([TICKETS-EMAIL.md](docs/TICKETS-EMAIL.md)). La variante sans IA garde ses droits.
+9. **SIEM** : ajoutez `connexion_echecs_total` à toute règle qui compte les `login_echec` (le nombre est dans `target`), et créez une alerte sur `trou-export`. Si le journal est en `rupture`, l'export reste arrêté jusqu'à une reprise.
+
+### Revenir en 0.20.0
+Remettre `KIKAN_VERSION=0.20.0` **ne suffit pas** : la 0.20.0 ne démarre pas sur la base migrée. Restaurer directement la sauvegarde par-dessus cette base échoue aussi. Dans cet ordre :
+1. Sauvegardez sous la 0.21.0 si vous voulez garder trace des données saisies depuis la mise à jour (elles seront perdues au retour).
+2. Encore en `KIKAN_VERSION=0.21.0` : `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml stop api web`, puis `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml run --rm --no-deps api alembic downgrade 0046`.
+3. Reprenez les fichiers Compose de la 0.20.0, mettez `KIKAN_VERSION=0.20.0`, puis restaurez la sauvegarde faite avant la mise à jour (`scripts/restore.sh` ou `scripts/restore.ps1`).
+
+Après une reprise du journal d'audit, lisez aussi « Retour arrière après une reprise » dans [INSTALLATION.md](docs/INSTALLATION.md).
 
 ### Ajouté
-- **Signal de vie de l'export SIEM et minimisation RGPD verifiee (Gain rapide 2, `docs/GANKEN-MTLS-SYSLOG.md` C14/C15, contrat `/v1` 1.47.0, T2, PR #658)** : `etat()` expose maintenant le dernier envoi reussi (horodatage UTC ISO 8601), le curseur `chaine_seq`, le retard (`tete - curseur`), la categorie non sensible de la derniere erreur et un drapeau `alerte_retard` lorsque l'export est actif, en retard et sans envoi reussi depuis le seuil `KIKAN_SIEM_ALERTE_RETARD_SEC` (900 s par defaut, 0 a 86400 s) ; ces valeurs sont reprises dans le rapport d'integrite existant (`GET /audit/integrite` et `GET /v1/audit/integrite`, contrat `/v1` 1.47.0) et journalisees sans hote, port, chemin de cle ni secret. Un test explicite C15 verifie qu'une entree d'audit portant `detail` et une adresse IP exporte l'adresse IP mais jamais `detail`. Aucune migration, aucune nouvelle dependance, aucune nouvelle route.
-  - **RGPD (5 questions)** : 1. *Quelle donnee* : aucune donnee personnelle nouvelle ; le dernier envoi reussi, le curseur, le retard, la categorie d'erreur technique et le seuil sont des metadonnees techniques sans hote, port, chemin ni secret. 2. *Pourquoi* : detecter un export SIEM bloque ou en retard sans attendre une perte d'entrees. 3. *Qui la voit* : le role `informatique` (rapport d'integrite existant) et les journaux applicatifs ; aucun nouvel acces. 4. *Combien de temps* : etat en memoire du processus, perdu au redemarrage ; le curseur reste dans `settings` comme aujourd'hui. 5. *Comment l'effacer* : redemarrage de l'API (etat memoire) et suppression du curseur existante.
-- **Avertissement journalise quand une variable d'environnement entière est ramenee a ses bornes (PR #659)** : `entier_borne_env` (backend/app/siem.py) journalise un avertissement mentionnant le nom de la variable et ses bornes, jamais la valeur brute fournie, lorsqu'une variable d'environnement entière (par exemple `KIKAN_SIEM_ALERTE_RETARD_SEC`) est ramenee a sa borne. Le bridage reste identique (-1 devient 0, 86401 devient 86400, une valeur non numerique laisse le defaut). Aucune donnee personnelle, aucun secret dans les journaux ; aucune nouvelle dependance, aucune nouvelle route.
+- **Machines virtuelles** (rôle `informatique`) : inventaire avec liste, fiche et note ; import d'un export VMware `.xlsx` ou d'un CSV, avec aperçu avant validation ; script d'export Hyper-V en lecture seule (#673, #693, #711).
+- **Correctifs de sécurité dans les tickets** : nature dédiée et délais, fiche du correctif, création depuis un avis CERT-FR, appareils concernés avec groupe pilote et déploiement, traitement cas par cas jusqu'à la clôture (#668, #683, #705, #713, #737).
+- **Veille CERT-FR** : avis proposés à valider, filtrés par produits suivis. **Désactivée par défaut**, comme l'import des avis (*Paramétrage > Support*) (#667, #679, #684, #718, #720, #742).
+- **Proposition de l'IA locale** sur un ticket venu d'un mail, à appliquer ou écarter ; rien ne change sans geste humain (#724, #734, #741).
+- **Export SIEM** : état de santé dans le rapport d'intégrité (`KIKAN_SIEM_ALERTE_RETARD_SEC`), trame `signal-vie` sans événement (`KIKAN_SIEM_SIGNAL_VIE_SEC`, 300 s par défaut, `0` pour la couper) et connexion TLS par lot en option (`KIKAN_SIEM_TLS_PAR_LOT`, jusqu'à 100 doublons après une coupure, à écarter par `seq`) (#658, #659, #674).
+- **Reprise du journal d'audit** après une rupture analysée : `python -m app.audit_reprise`, sur le serveur seulement (#702).
+- **Sorties** : l'informatique voit les comptes Kikan encore actifs des personnes en départ (#749).
 
-### Modifié
-- **Dépendances et images (PR #660 à #665)** : FastAPI 0.168.0, uvicorn 0.56.0, uvloop 0.24.0, pypdf 7.3.1, pyhanko-certvalidator 0.33.1, idna 3.22, uritools 7.0.3, vite 8.4.2, image nginx de l'interface et Mailpit 1.35 (profil d'essai) ; actions CodeQL et `action-gh-release` de l'intégration continue.
+### Changements de comportement
+- **Mail d'un expéditeur inconnu** : un ticket « Expéditeur inconnu » est créé au lieu d'un refus. Plafond propre de 20 par heure (`KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE`) ; un jeton limité à plusieurs entités doit envoyer `entite_code` (#676).
+- **PDF des détentions** : refusé au-delà de 45 secondes (environ 14 000 lignes selon la machine) ; utilisez Excel, CSV ou le filtre par entité. Il est par ailleurs plus rapide à produire (#694, #726).
+- **Exports à l'écran** : tracés au journal d'audit, et refusés si la trace ne peut pas être écrite (#726).
+- **Modifications simultanées** : un message `409` demande de réessayer au lieu d'une erreur (#729).
+- **Listes paginées et allégées** : Renouvellements, Prévisions et Statistiques par pages. Un script interne qui lisait l'e-mail ou les dates techniques dans les listes Salariés ou Matériel doit lire la fiche (#688, #695).
+- **Journal d'audit** : au-delà d'un plafond, les échecs de connexion sont comptés au lieu d'être détaillés (#733).
+- **Purge RGPD du journal** : suspendue si la chaîne est rompue. Changer la clé HMAC la suspend aussi (#685, #702).
+- **Scellement** : sur une installation sans certificat, le dossier des certificats doit accepter les liens durs (le volume Docker fourni convient) (#681).
+
+### Sécurité
+- Connexion à l'annuaire toujours chiffrée selon `KIKAN_LDAP_TLS` ; contrôle des serveurs sortants durci (#717, #727, #728).
+- « Mot de passe oublié » réservé au portail salarié ; adresses changées à confirmer (#749, #767).
+- Rattachement d'une fiche à l'annuaire limité dans le temps (#762, #767, #771).
+- Droits revérifiés pendant les écritures sur les tickets et les revues (#709, #750, #763).
+- Journal d'audit plus complet et plus strict : accès applicatifs tracés sur tous les chemins, origine de la chaîne contrôlée, export SIEM limité à la suite prouvée (#685, #692, #707, #710).
+- Moins de données dans les journaux techniques (#714, #722, #731).
+- Imports, exports CSV, sauvegarde et flux d'exemple durcis (#682, #696, #705, #716, #719).
+- Chaîne de livraison : publication seulement après une CI verte, dépendances de sauvegarde figées et auditées, image web analysée (#678, #680, #703). Exception datée sur `pillow` (`GHSA-rr9w-vmjp-9cg9`) jusqu'au 15 janvier 2027, avec une garde qui interdit la fonction concernée (#672).
 
 ### Corrigé
-- **Classement d'un certificat client invalide lors d'une fermeture TLS prématurée (T1, PR #666)** : lorsqu'un serveur rejette un certificat client expiré ou pas encore valide sans que l'alerte TLS parvienne au client (course de fermeture possible en TLS 1.3), `classer_erreur` consulte la validité locale du certificat et conserve la catégorie `certificat_client_expire` au lieu de `fermeture_prematuree`. Une fermeture prématurée avec un certificat client valide reste classée `fermeture_prematuree`. Aucune donnée personnelle, aucun secret, aucune dépendance. Tests : `backend/tests/test_siem_mtls.py` (C4, cas `client_futur` déterministe avec fermeture sans alerte, et C9b).
+- Erreurs `500`, refus inattendus ou données écrasées lors d'écritures simultanées (matériels, salariés, tickets, revues, comptes, signatures) (#681, #700, #723, #738, #739, #750, #764, #766).
+- Reprise des PDF et pièces jointes restés en attente quand le partage était indisponible, y compris les rapports de revue (#690, #699).
+- Export SIEM : certificat client expiré ou refusé correctement signalé (#666, #698).
+- Retour à l'écran de connexion à tort après une prolongation de session ; envois rejoués (#766, #768).
+- Dates proposées la nuit, réglages RGPD écrasés au chargement, apostrophes et caractères NUL dans les imports et l'API (#691, #704, #715, #732).
 
-**Vérifié** : voir la demande de fusion de cette version. **Non vérifié** : aucun essai contre un vrai collecteur Ganken ; mise à jour d'une instance réelle non faite.
+### Modifié (technique)
+- Dépendances Python, interface, images et actions de la CI mises à jour ; intégration continue raccourcie ; journal des changements par fragments (#660 à #665, #675, #686, #687, #689).
+
+### Données personnelles
+| Donnée nouvelle | Finalité | Qui la voit | Conservation et effacement |
+|---|---|---|---|
+| Machines virtuelles et notes (un nom ou une note peut désigner une personne) | Inventaire et correctifs | `informatique`, jetons VM à portée globale | Tant que la machine existe, puis 12 mois (réglable) ; suppression à l'écran |
+| Suivi des correctifs : appareils, motifs, compte du technicien | Prouver le déploiement | `informatique`, jetons `correctifs_lecture` | Durée du ticket ; anonymisation |
+| Avis CERT-FR : compte ayant décidé | Savoir qui a décidé | `informatique` | 90 jours après la décision |
+| Proposition de l'IA : titre proposé, ancien titre, compte | Qualifier le ticket | `informatique` | Comme le ticket |
+| Adresse d'un expéditeur inconnu | Qualifier et répondre | `informatique` | Durée du ticket ; anonymisation |
+| Date limite de première connexion | Limiter le rattachement | `informatique` | Jusqu'à la connexion ou au départ |
+| Traces : exports, accès applicatifs, reprise du journal | Savoir qui a fait quoi | `informatique` ; jetons et SIEM sans le détail | Durée du journal ; reprise : 5 ans par défaut |
+
+### Vérifié et non vérifié
+- **Essayé** : montée d'une 0.20.0 (images publiées) vers le code de cette version (images construites localement) avec des données fictives, puis retour arrière et nouvelle montée.
+- **Non vérifié** : vrais Microsoft 365, Active Directory et SMTP ; import de machines virtuelles avec un vrai export ; vrai collecteur SIEM ; mise à jour d'une instance réelle ; images de cette version ; `scripts/restore.ps1` pour le retour arrière.
 
 ## [0.20.0] - 2026-12-20
 

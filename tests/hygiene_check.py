@@ -29,6 +29,7 @@
 Code de sortie 1 si un controle echoue.
 """
 import ast
+import importlib.util
 import json
 import os
 import re
@@ -40,6 +41,59 @@ ROOT = Path(__file__).resolve().parent.parent
 fails = 0
 EM, EN = chr(0x2014), chr(0x2013)   # cadratin et demi-cadratin (ecrits par code pour que ce fichier reste conforme)
 BOM = chr(0xFEFF)                     # BOM / espace insecable de largeur nulle : invisible dans un editeur
+IMAGEMATH_PREFIXES = ("backend/app/", "backend/migrations/", "converter/", "backup/", "scripts/", "kikan-assistant/")
+IMAGEMATH_RX = re.compile(r"\bImageMath\b")
+
+
+def detecter_imagemath(sources: dict[str, str | None]) -> list[str]:
+    """Detecte toute reference a PIL.ImageMath dans le code source applicatif (hors tests et hygiene_check.py)."""
+    hits_im: list[str] = []
+    for p, t in sources.items():
+        if not t or not p.endswith(".py") or not p.startswith(IMAGEMATH_PREFIXES):
+            continue
+        if "/tests/" in f"/{p}" or p == "tests/hygiene_check.py":
+            continue
+        for n, line in enumerate(t.splitlines(), 1):
+            if IMAGEMATH_RX.search(line):
+                hits_im.append(f"{p}:{n}")
+    return hits_im
+
+
+def verifier_fragments_changelog(racine: Path) -> list[str]:
+    """Valide le dossier changelog/ via scripts/assembler_changelog.py."""
+    script = ROOT / "scripts" / "assembler_changelog.py"
+    spec = importlib.util.spec_from_file_location("kikan_assembler_changelog", script)
+    if spec is None or spec.loader is None:
+        return [f"Script introuvable : {script}"]
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    _, erreurs = mod.valider_dossier_changelog(racine)
+    return erreurs
+
+
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--check-imagemath":
+    racine = Path(sys.argv[2])
+    textes_im = {
+        p.relative_to(racine).as_posix(): p.read_text(encoding="utf-8", errors="ignore")
+        for p in sorted(racine.rglob("*.py")) if p.is_file()
+    }
+    trouves_im = detecter_imagemath(textes_im)
+    if trouves_im:
+        print("FAIL aucun usage de PIL.ImageMath dans le code source | " + ", ".join(trouves_im[:5]))
+        sys.exit(1)
+    print("PASS aucun usage de PIL.ImageMath dans le code source")
+    sys.exit(0)
+
+
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--check-changelog":
+    racine = Path(sys.argv[2])
+    errs_cl = verifier_fragments_changelog(racine)
+    if errs_cl:
+        print("FAIL fragments CHANGELOG (changelog/) valides | " + " ; ".join(errs_cl[:5]))
+        sys.exit(1)
+    print("PASS fragments CHANGELOG (changelog/) valides")
+    sys.exit(0)
 
 
 def show(name, ok, detail=""):
@@ -84,6 +138,8 @@ dashes = [f"{p}:{n}" for p, t in texts.items() if t and p not in SKIP_DASH and p
 show("aucun tiret long (utiliser '-')", not dashes, dashes[:5])
 non_ascii = [p for p in files if p.startswith(("tests/", "backend/tests/")) and p.endswith(".py") and texts.get(p) and not texts[p].isascii()]
 show("les tests (tests/*.py, backend/tests/*.py) sont en ASCII", not non_ascii, non_ascii)
+changelog_errs = verifier_fragments_changelog(ROOT)
+show("fragments CHANGELOG (changelog/) valides", not changelog_errs, " ; ".join(changelog_errs[:5]))
 
 print("== Chaine d'approvisionnement ==")
 UNPINNED = []
@@ -116,6 +172,9 @@ PATTERNS = {
 hits = [f"{p} ({label})" for p, t in texts.items() if t and p != "tests/hygiene_check.py"
         for label, rx in PATTERNS.items() if re.search(rx, t)]
 show("aucun secret reconnaissable dans le code", not hits, hits[:5])
+imagemath_hits = detecter_imagemath(texts)
+show("aucun usage de PIL.ImageMath dans le code source (exception pillow GHSA-rr9w-vmjp-9cg9)",
+     not imagemath_hits, imagemath_hits[:5])
 
 print("== TLS ==")
 conf = texts.get("frontend/nginx.conf") or ""
@@ -132,6 +191,10 @@ show("nginx : redirection HTTP sans $host non valide (F4)",
      "return 301 https://$host:" not in conf and "include /etc/nginx/kikan/http-redirect.conf;" in conf)
 
 print("== Validite ==")
+code_v1 = re.search(r'^API_V1_VERSION = "([0-9.]+)"', texts.get("backend/app/routers/api_v1.py") or "", re.M)
+doc_v1 = re.search(r"Version courante du contrat `/v1` : ([0-9]+(?:\.[0-9]+)+)", texts.get("docs/API.md") or "")
+show("docs/API.md annonce la version du contrat /v1 (API_V1_VERSION)", bool(code_v1 and doc_v1) and code_v1[1] == doc_v1[1],
+     f"code {code_v1[1] if code_v1 else '?'} / doc {doc_v1[1] if doc_v1 else '?'}")
 bad_py = []
 for p in files:
     if p.endswith(".py") and texts.get(p):
@@ -510,6 +573,236 @@ if (ROOT / "tests/run_all.sh").is_file():
         show("run_all.sh : session_cookie_check tourne sans le planificateur de l'API",
              r7.returncode == 0 and "planificateur-off.override.yml" in log7,
              f"rc={r7.returncode} log={log7[:240]}")
+
+        # Suites en deux parties (CI) : chaque suite d'un passage complet est jouee par une partie et une seule, et une valeur ou
+        # une combinaison qui ne jouerait rien est refusee avant tout appel a docker (jamais verte a vide).
+        for _nom in re.findall(r"\b([a-z0-9_]+_check|functional_smoke)\b", (ROOT / "tests/run_all.sh").read_text(encoding="utf-8")):
+            if _nom not in ("hygiene_check", "revue_mecanique_check", "hooks_claude_check"):
+                (Path(tmpd) / "tests" / f"{_nom}.py").write_text("", encoding="utf-8")
+        exec_out_p.write_text("PASS ok\n", encoding="utf-8")
+
+        def _suites(*args):
+            r, log = _run_all(*args, KIKAN_TEST_PREFIX="kt-hygiene", POSTGRES_PASSWORD="pg-fictif-session",
+                              KIKAN_ADMIN_PASSWORD="adm-fictif", FAUX_EXEC_FILE=str(exec_out_p), FAUX_EXEC_RC="0")
+            resume = r.stdout.split("Resume ====", 1)[-1].split("Details des echecs", 1)[0]
+            return r, log, re.findall(r"^(\S+(?: \([a-z]+\))?)\s+(?:PASS=|OK|ECHEC)", resume, re.M)
+
+        _, _, tout = _suites()
+        _, _, partie1 = _suites("--partie=1")
+        _, _, partie2 = _suites("--partie=2")
+        show("run_all.sh --partie : les deux parties couvrent exactement toutes les suites d'un passage complet, sans doublon",
+             len(tout) > 100 and partie1 and partie2 and sorted(partie1 + partie2) == sorted(tout)
+             and not set(partie1) & set(partie2),
+             f"tout={len(tout)} p1={len(partie1)} p2={len(partie2)} manquantes={sorted(set(tout) - set(partie1 + partie2))[:5]}")
+        show("run_all.sh --partie : deux moities de taille comparable",
+             partie1 and partie2 and abs(len(partie1) - len(partie2)) <= len(tout) // 4, f"p1={len(partie1)} p2={len(partie2)}")
+        for _args in (["--partie=0"], ["--partie=3"], ["--partie="], ["--partie=1", "security_check"],
+                      ["--partie=2", "--partie=1"], ["--partie=1", "--avec-navigateur"]):
+            r, log, _ = _suites(*_args)
+            show(f"run_all.sh {' '.join(_args)} : refus (code 2) avant tout appel a docker",
+                 r.returncode == 2 and log == "", f"rc={r.returncode} docker={log.split()[:4]}")
+
+_ci = ROOT / ".github/workflows/ci.yml"
+try:
+    import yaml as _yaml
+except ImportError:
+    _yaml = None  # la verification obligatoire 'Hygiene du depot' installe PyYAML : ces controles y tournent toujours
+    print("SKIP forme de ci.yml (PyYAML absent)")
+if _ci.is_file() and _yaml:
+    _jobs = _yaml.safe_load(_ci.read_text(encoding="utf-8"))["jobs"]
+    _commandes = lambda j: "\n".join(str(st.get("run", "")) for st in _jobs.get(j, {}).get("steps", []))
+    _par_nom = {j.get("name"): (cle, j) for cle, j in _jobs.items()}
+    _cle, _verdict = _par_nom.get("Suites de tests (pile complete)", ("", {}))
+    _besoins = _verdict.get("needs")
+    _besoins = [_besoins] if isinstance(_besoins, str) else (_besoins or [])
+    show("ci.yml : la verification obligatoire des suites juge les deux parties et ne peut etre ni ignoree ni verte a tort",
+         _besoins == ["suites"] and "always()" in str(_verdict.get("if", ""))
+         and '"$RESULTAT" = success' in _commandes(_cle)
+         and "needs.suites.result" in str(_verdict.get("steps", "")), f"needs={_besoins} if={_verdict.get('if')}")
+    _strategie = _jobs.get("suites", {}).get("strategy", {})
+    show("ci.yml : les suites tournent en deux parties independantes",
+         _strategie.get("fail-fast") is False and _strategie.get("matrix", {}).get("partie") == [1, 2]
+         and "bash tests/run_all.sh --partie=${{ matrix.partie }}" in _commandes("suites"), _strategie)
+    _a11y = _jobs.get("accessibilite_parties", {})
+    _strategie_a11y = _a11y.get("strategy", {})
+    show("ci.yml : l'audit d'accessibilite tourne en deux parties independantes, toujours bloquant sur critiques et graves",
+         _strategie_a11y.get("fail-fast") is False and _strategie_a11y.get("matrix", {}).get("partie") == [1, 2]
+         and "run_e2e.sh --accessibilite --partie=${{ matrix.partie }}" in _commandes("accessibilite_parties")
+         and "critical,serious" in str(_a11y) and "continue-on-error" not in str(_a11y)
+         and "run_e2e.sh --accessibilite" not in _commandes("navigateur")
+         and "proxy_confiance_check.sh" in _commandes("navigateur") and "run_e2e.sh" in _commandes("navigateur"), sorted(_jobs))
+    _cle, _verdict = _par_nom.get("Accessibilite (axe-core)", ("", {}))
+    _besoins = _verdict.get("needs")
+    _besoins = [_besoins] if isinstance(_besoins, str) else (_besoins or [])
+    show("ci.yml : le verdict d'accessibilite juge les deux parties, leur couverture, et ne peut etre ni ignore ni vert a tort",
+         _besoins == ["accessibilite_parties"] and "always()" in str(_verdict.get("if", ""))
+         and '"$RESULTAT" = success' in _commandes(_cle) and "node verifier_parties.mjs" in _commandes(_cle)
+         and "needs.accessibilite_parties.result" in str(_verdict.get("steps", ""))
+         and "continue-on-error" not in str(_verdict), f"needs={_besoins} if={_verdict.get('if')}")
+
+if (ROOT / "tests/e2e/run_e2e.sh").is_file():
+    # Option --partie de tests/e2e/run_e2e.sh, jouee sur une copie avec un faux docker : la partie demandee atteint le
+    # navigateur de test, et une valeur ou une combinaison invalide est refusee avant tout appel a docker.
+    import shutil
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmpe:
+        for _sous in ("tests/e2e", "scripts", "bin"):
+            (Path(tmpe) / _sous).mkdir(parents=True)
+        shutil.copy(ROOT / "tests/e2e/run_e2e.sh", Path(tmpe) / "tests/e2e/run_e2e.sh")
+        (Path(tmpe) / "tests/generer_secrets_test.sh").write_text("exit 0\n", encoding="utf-8")
+        (Path(tmpe) / "scripts/demo.sh").write_text("exit 0\n", encoding="utf-8")
+        (Path(tmpe) / "bin/docker").write_text(
+            '#!/usr/bin/env bash\n'
+            'echo "partie=${KIKAN_A11Y_PARTIE-absente} args=$*" | tr "\\n" " " >> "$FAUX_DOCKER_LOG"; echo >> "$FAUX_DOCKER_LOG"\n'
+            'if [[ "$*" == *" config --images"* ]]; then echo "faux-api"; fi\n'
+            'exit 0\n', encoding="utf-8")
+        (Path(tmpe) / "bin/docker").chmod(0o755)
+        _log_e = Path(tmpe) / "docker.log"
+
+        def _run_e2e(*args):
+            _log_e.write_text("", encoding="utf-8")
+            r = subprocess.run(["bash", str(Path(tmpe) / "tests/e2e/run_e2e.sh"), *args], cwd=tmpe, capture_output=True,
+                               text=True, timeout=120, env={**os.environ, "KIKAN_A11Y_PARTIE": "heritee",
+                               "FAUX_DOCKER_LOG": str(_log_e), "PATH": f"{Path(tmpe) / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"})
+            return r, _log_e.read_text(encoding="utf-8").splitlines()
+
+        for _args, _attendue in ((["--accessibilite", "--partie=2"], "2"), (["--accessibilite"], "")):
+            r, log = _run_e2e(*_args)
+            _nav = [c for c in log if "--shm-size" in c]
+            show(f"run_e2e.sh {' '.join(_args)} : partie transmise au navigateur (valeur heritee du terminal ignoree)",
+                 r.returncode == 0 and len(_nav) == 1 and _nav[0].startswith(f"partie={_attendue} ")
+                 and "-e KIKAN_A11Y_PARTIE " in _nav[0], f"rc={r.returncode} appels={_nav} err={r.stderr[-160:]}")
+        for _args in (["--accessibilite", "--partie=0"], ["--accessibilite", "--partie=3"], ["--accessibilite", "--partie="],
+                      ["--accessibilite", "--partie=1", "--partie=2"], ["--partie=1"], ["--captures", "--partie=1"]):
+            r, log = _run_e2e(*_args)
+            show(f"run_e2e.sh {' '.join(_args)} : refus (code 2) avant tout appel a docker",
+                 r.returncode == 2 and not log, f"rc={r.returncode} docker={log[:2]}")
+
+# Publication : rien n'est publie si la CI du commit etiquete n'est pas verte (scripts/ci_verte.py, joue avec de fausses reponses
+# de l'API GitHub).
+if (ROOT / "scripts/ci_verte.py").is_file():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import ci_verte
+
+    _sha = "a" * 40
+
+    def _passage(**champs):
+        return {"id": 7, "run_number": 7, "head_sha": _sha, "head_branch": "main", "event": "push",
+                "status": "completed", "conclusion": "success", **champs}
+
+    def _job(conclusion="success", nom="Hygiene"):
+        return {"name": nom, "status": "completed", "conclusion": conclusion}
+
+    def _refus(passages, jobs=None, total=None):
+        jobs = [_job()] if jobs is None else jobs
+
+        def lire(chemin):
+            if "/jobs" in chemin:
+                return {"total_count": len(jobs) if total is None else total, "jobs": jobs}
+            return {"workflow_runs": passages}
+
+        return ci_verte.motif_de_refus("o/d", _sha, lire)
+
+    show("ci_verte : CI verte du commit sur main, publication acceptee", _refus([_passage()]) is None, _refus([_passage()]))
+    _cas = {
+        "aucun passage": ([], None, None),
+        "en attente": ([_passage(status="queued", conclusion=None)], None, None),
+        "en cours": ([_passage(status="in_progress", conclusion=None)], None, None),
+        "rouge": ([_passage(conclusion="failure")], None, None),
+        "annulee": ([_passage(conclusion="cancelled")], None, None),
+        "ignoree": ([_passage(conclusion="skipped")], None, None),
+        "autre commit": ([_passage(head_sha="b" * 40)], None, None),
+        "autre branche": ([_passage(head_branch="essai")], None, None),
+        "passage de demande de fusion": ([_passage(event="pull_request")], None, None),
+        "plus recent rouge": ([_passage(), _passage(id=8, run_number=8, conclusion="failure")], None, None),
+        "un job ignore": ([_passage()], [_job(), _job("skipped")], None),
+        "un job rouge": ([_passage()], [_job("failure")], None),
+        "aucun job": ([_passage()], [], None),
+        "liste de jobs incomplete": ([_passage()], [_job()], 200),
+    }
+    for _nom, (_passages, _jobs_ci, _total) in _cas.items():
+        _motif = _refus(_passages, _jobs_ci, _total)
+        show(f"ci_verte : {_nom}, publication refusee", isinstance(_motif, str) and _motif != "", _motif)
+
+    def _api_en_panne(chemin):
+        raise OSError("API indisponible")
+
+    show("ci_verte : API illisible, publication refusee (code 1)",
+         ci_verte.main({"GITHUB_REPOSITORY": "o/d"}, lire=_api_en_panne, commit=lambda: _sha) == 1)
+    show("ci_verte : code 0 seulement quand la CI est verte",
+         ci_verte.main({"GITHUB_REPOSITORY": "o/d"}, commit=lambda: _sha,
+                       lire=lambda c: {"total_count": 1, "jobs": [_job()]} if "/jobs" in c else {"workflow_runs": [_passage()]}) == 0)
+else:
+    show("scripts/ci_verte.py present", False)
+
+_publication = ROOT / ".github/workflows/release.yml"
+if _publication.is_file() and _yaml:
+    _doc = _yaml.safe_load(_publication.read_text(encoding="utf-8"))
+    _pub = _doc["jobs"]
+    _garde = _pub.get("ci_verte", {})
+    show("release.yml : les images attendent la CI verte et la version attend les images, sans condition qui contourne",
+         "python3 scripts/ci_verte.py" in "\n".join(str(st.get("run", "")) for st in _garde.get("steps", []))
+         and _pub["images"].get("needs") == "ci_verte" and _pub["release"].get("needs") == "images"
+         and not any("if" in j or "continue-on-error" in str(j) for j in _pub.values()), sorted(_pub))
+    show("release.yml : aucun droit par defaut, chaque job n'a que le sien",
+         _doc.get("permissions") == {}
+         and {nom: j.get("permissions") for nom, j in _pub.items()} == {
+             "ci_verte": {"actions": "read", "contents": "read"},
+             "images": {"contents": "read", "packages": "write"},
+             "release": {"contents": "write"}},
+         {nom: j.get("permissions") for nom, j in _pub.items()})
+
+# Banc n8n (manuel) : le faux Kikan n'ecoute jamais sur toutes les interfaces (alerte CodeQL py/bind-socket-all-network-interfaces).
+_banc = ROOT / "tests/n8n_banc_reel.py"
+if _banc.is_file():
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("_banc_n8n", _banc)
+    _mod = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_mod)
+    _lire = getattr(_mod, "adresse_ecoute", None)
+    _desktop = [_lire(pf, lambda: "172.17.0.1") for pf in ("win32", "darwin")] if _lire else []
+    _linux = _lire("linux", lambda: "172.17.0.1\n") if _lire else ""
+    show("n8n_banc_reel.py : boucle locale avec Docker Desktop, passerelle du pont Docker sous Linux, jamais toutes les interfaces",
+         _desktop == ["127.0.0.1", "127.0.0.1"] and _linux == "172.17.0.1"
+         and '"0.0.0.0"' not in _banc.read_text(encoding="utf-8"), f"desktop={_desktop} linux={_linux!r}")
+    _refus = []
+    for _valeur in ("", "0.0.0.0", "::", "pas une adresse"):
+        try:
+            _lire("linux", lambda v=_valeur: v)
+        except (RuntimeError, TypeError):
+            _refus.append(_valeur)
+    show("n8n_banc_reel.py : passerelle Docker introuvable ou non bornee refusee", _lire is not None and len(_refus) == 4, _refus)
+
+# Dependances Python des images : versions figees, auditees en CI et suivies par Dependabot. Une image n'installe aucun paquet
+# hors d'un fichier requirements.txt, sinon il echapperait aux trois.
+_dependabot = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
+_libres, _non_figes, _non_audites, _non_suivis = [], [], [], []
+for _dockerfile in (p for p in files if Path(p).name == "Dockerfile"):
+    _image = Path(_dockerfile).parent.as_posix()
+    _instructions = re.sub(r"\\\n", " ", texts.get(_dockerfile, ""))
+    _installs = re.findall(r"\bpip3? +install([^&;|\n]*)", _instructions)
+    for _args in _installs:
+        if [Path(a).name for a in _args.split() if not a.startswith("-")] != ["requirements.txt"] or "-r" not in _args.split():
+            _libres.append(f"{_dockerfile}: pip install{_args.rstrip()}")
+    if not _installs:
+        continue
+    _exigences = texts.get(f"{_image}/requirements.txt", "")
+    _lignes = [li.strip() for li in _exigences.splitlines() if li.strip() and not li.strip().startswith("#")]
+    _non_figes += [f"{_image}: {li}" for li in _lignes if not re.fullmatch(r"[A-Za-z0-9._-]+==[0-9][0-9A-Za-z.]*", li)]
+    if not _lignes:
+        _non_figes.append(f"{_image}: requirements.txt absent ou vide")
+    if f"$PWD/{_image}/requirements.txt:/r.txt:ro" not in texts.get(".github/workflows/ci.yml", ""):
+        _non_audites.append(_image)
+    if not re.search(rf"package-ecosystem: pip\n(?:    .*\n)*?    director(?:y: |ies: \[[^\]]*)/{_image}\b", _dependabot):
+        _non_suivis.append(_image)
+show("images : aucun paquet Python installe hors d'un requirements.txt", not _libres, _libres)
+show("images : toutes les versions Python sont figees (nom==version)", not _non_figes, _non_figes)
+show("images : chaque requirements.txt est audite par la CI (tests/audit_deps.py)", not _non_audites, _non_audites)
+show("images : chaque requirements.txt est suivi par Dependabot", not _non_suivis, _non_suivis)
+_trivy = re.findall(r"uses: aquasecurity/trivy-action@[0-9a-f]{40}.*\n +with:\n +image-ref: (\S+)", texts.get(".github/workflows/ci.yml", ""))
+show("ci.yml : Trivy analyse les images api, web, converter et sauvegarde",
+     {"kikan-api", "kikan-web", "kikan-converter", "kikan-backup"} <= set(_trivy), _trivy)
+
 bad_json = []
 for p in files:
     if p.endswith(".json") and texts.get(p):

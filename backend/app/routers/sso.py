@@ -29,10 +29,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from .. import appsettings, sso, sso_policy
+from .. import appsettings, premiere_liaison, sso, sso_policy
 from ..audit import audit
 from ..auth import LoginLimiter, audit_actor, client_ip, create_access_token, est_nom_compte_reserve, hash_password, login_limiter, require_roles, set_session_cookie, valider_nom_compte
 from ..db import get_session
+from ..echecs_connexion import plafond as plafond_echecs
 from ..models import Account, AccountScope, EmployeeStatus, PasswordResetToken, Role, User
 from .auth import TokenResponse
 
@@ -52,6 +53,12 @@ def _protocol_failure(ip: str) -> None:
     """Echec de protocole (etat, jeton, echange) : compte uniquement dans la limite globale par adresse, jamais par
     compte, pour qu'une personne refusee ne bloque pas les autres utilisateurs du meme reseau."""
     login_limiter.fail(ip, "sso-" + secrets.token_hex(4))
+
+
+def _tracer_echec_protocole(ip: str, detail: str) -> None:
+    """Echec possible sans aucun compte : au journal sous plafond, puis compte dans le total (echecs_connexion.py)."""
+    if plafond_echecs.a_detailler("anonyme", "sso_refuse", ip=ip, status=None, detail=detail):
+        audit("anonyme", "sso_refuse", ip=ip, detail=detail)
 
 
 def _front(path: str) -> RedirectResponse:
@@ -81,7 +88,7 @@ def login_start(request: Request, session: Session = Depends(get_session)):
     try:
         url, state = sso.new_flow("login")
     except sso.SsoError as exc:
-        audit("anonyme", "sso_refuse", detail=f"{exc.code} {exc.detail}"[:200])
+        _tracer_echec_protocole(ip, f"{exc.code} {exc.detail}"[:200])
         return RedirectResponse(sso.public_url() + f"/login?sso_erreur={exc.code}", status_code=303)
     resp = RedirectResponse(url, status_code=303)
     resp.set_cookie(sso.COOKIE, state, max_age=sso.FLOW_TTL, **_cookie_args())
@@ -169,59 +176,31 @@ def _resolve_demandeur_account(session: Session, claims: dict) -> Account:
             raise sso.SsoError("compte", "demandeur non provisionne")
         account.sso_upn = upn or account.sso_upn
         account.nom_affiche = f"{user.prenom} {user.nom}".strip()[:120] or account.nom_affiche
-        account.email = user.email or account.email
         account.derniere_connexion = now
         session.add(account)
         session.commit()
         session.refresh(account)
         return account
 
-    # 2. Liaison pre-preparee par un administrateur sur un compte demandeur local
-    if upn:
-        pre = session.exec(
-            select(Account).where(
-                func.lower(Account.sso_upn) == upn,
-                Account.sso_oid.is_(None),
-                Account.role == Role.demandeur,
-            )
-        ).first()
-        if pre is not None:
-            user = session.get(User, pre.user_id) if pre.user_id else None
-            if not pre.actif or not user or user.statut != EmployeeStatus.actif:
-                raise sso.SsoError("compte", "demandeur non provisionne")
-            pre.sso_oid = oid
-            pre.source_auth = "sso"
-            pre.hashed_password = hash_password(secrets.token_urlsafe(48))
-            pre.secours = False
-            pre.portee_globale = False
-            pre.must_change_password = False
-            pre.token_epoch += 1
-            pre.derniere_connexion = now
-            _purger_jetons_reset(session, pre.id)
-            session.add(pre)
-            session.commit()
-            session.refresh(pre)
-            audit(audit_actor(pre), "sso_compte_lie", target=audit_actor(pre), detail="role : demandeur")
-            return pre
-
-    # 3. Premiere connexion : correspondance par e-mail sur une fiche salarie active unique
-    if not email_claim:
+    # 2. Premiere connexion : compte demandeur dont l'administrateur a prepare la liaison, sinon correspondance par e-mail,
+    #    sur une fiche salarie active unique
+    prepare = session.exec(select(Account).where(func.lower(Account.sso_upn) == upn, Account.sso_oid.is_(None),
+                                                 Account.role == Role.demandeur)).first() if upn else None
+    if prepare is None and not email_claim:
         raise sso.SsoError("compte", "demandeur non provisionne")
-    matches = session.exec(
-        select(User).where(
-            func.lower(User.email) == email_claim,
-            User.statut == EmployeeStatus.actif,
-        )
-    ).all()
-    if len(matches) != 1:
+    user = premiere_liaison.fiche_a_lier(
+        session, User.id == prepare.user_id if prepare else func.lower(User.email) == email_claim)
+    if user is None:
         raise sso.SsoError("compte", "demandeur non provisionne")
-    user = matches[0]
+    if session.exec(select(Account.id).where(Account.sso_oid == oid)).first():
+        return _resolve_demandeur_account(session, claims)   # liee par une connexion simultanee de la meme personne
 
     # Conversion sans doublon si un compte local demandeur existe deja pour ce salarie
     existing = session.exec(select(Account).where(Account.user_id == user.id)).first()
     if existing is not None:
         if not existing.actif or existing.role != Role.demandeur or (existing.sso_oid and existing.sso_oid != oid):
             raise sso.SsoError("compte", "demandeur non provisionne")
+        premiere_liaison.consommer(session, user)
         existing.sso_oid = oid
         existing.sso_upn = upn or email_claim
         existing.source_auth = "sso"
@@ -241,6 +220,7 @@ def _resolve_demandeur_account(session: Session, claims: dict) -> Account:
     # Creation d'un nouveau compte demandeur SSO
     if est_nom_compte_reserve(email_claim):
         raise sso.SsoError("compte", "identifiant reserve")
+    premiere_liaison.consommer(session, user)
     try:
         candidate = valider_nom_compte(email_claim)
     except ValueError:
@@ -274,20 +254,23 @@ def callback(request: Request, code: str | None = None, state: str | None = None
              session: Session = Depends(get_session)):
     ip = client_ip(request)
     if login_limiter.retry_after(ip, "sso", compter_global=False):
-        audit("anonyme", "sso_refuse", ip=ip, detail="trop de tentatives")
+        _tracer_echec_protocole(ip, "trop de tentatives")
         return _front("/login?sso_erreur=trop_de_tentatives")
     cookie = request.cookies.get(sso.COOKIE, "")
     flow = sso.pop_flow(state) if state and cookie and secrets.compare_digest(state, cookie) else None
     if flow is None:
         _protocol_failure(ip)
-        audit("anonyme", "sso_refuse", ip=ip, detail="etat invalide ou expire")
+        _tracer_echec_protocole(ip, "etat invalide ou expire")
         return _front("/login?sso_erreur=session")
     test = flow["mode"] == "test"
 
     def refuse(code_: str, detail: str, who: str = "anonyme") -> RedirectResponse:
         if code_ in PROTOCOL_ERRORS:
             _protocol_failure(ip)  # un refus d'acces (role, MFA, compte) n'est pas une attaque : jamais compte
-        audit(who, "sso_refuse_test" if test else "sso_refuse", ip=ip, detail=f"{code_} {detail}"[:200])
+        if code_ in PROTOCOL_ERRORS and not test:
+            _tracer_echec_protocole(ip, f"{code_} {detail}"[:200])
+        else:
+            audit(who, "sso_refuse_test" if test else "sso_refuse", ip=ip, detail=f"{code_} {detail}"[:200])
         return _front(f"/parametres?sso_test=refuse&motif={code_}" if test else f"/login?sso_erreur={code_}")
 
     if error or not code:
@@ -318,7 +301,12 @@ def callback(request: Request, code: str | None = None, state: str | None = None
             account = _resolve_demandeur_account(session, claims)
         else:
             account = _resolve_account(session, claims, role, cfg)
+    except premiere_liaison.LiaisonAValider as exc:
+        session.rollback()   # rend la fiche et le compte avant d'ecrire au journal
+        exc.tracer(ip=ip)
+        return _front("/login?sso_erreur=compte")
     except sso.SsoError as exc:
+        session.rollback()
         return refuse(exc.code, exc.detail, (flow["test_by"] or "anonyme") if test else "anonyme")
     login_limiter.success(ip, "sso", compter_global=False)
     if account.role == Role.demandeur:
