@@ -176,6 +176,9 @@ routes:
   "POST /lifecycle/depart/{user_id}/cloturer":
     v1: "POST /v1/users/{id_externe}/depart/cloture"
     note: "Risque élevé (sortie sans retour, accès coupé) : jeton assistant seulement, sous confirmation prouvée ; un jeton outil reçoit 403."
+  "GET /lifecycle/comptes-a-desactiver":
+    v1: "GET /v1/comptes"
+    note: "Équivalent partiel : /v1/comptes donne le rôle et l'état des comptes, pas le rapprochement avec les fiches en départ ou sorties, qui porte des identifiants de connexion. Réservé au rôle informatique à l'écran ; lecture seule."
   "GET /lifecycle/holdings/{user_id}":
     v1: "GET /v1/users/{id_externe}/materiel-detenu"
     note: "Droit assets_lecture."

@@ -38,6 +38,7 @@ export default {
   "cadre.connexion.sso_erreur.desactive": "La connexion Microsoft 365 est désactivée. Utilisez votre identifiant et mot de passe ou contactez l'administrateur.",
   "cadre.connexion.sso_erreur.trop_de_tentatives": "Trop de tentatives, réessayez dans quelques minutes.",
   "cadre.connexion.oubli_note": "Saisissez votre identifiant ou votre adresse e-mail : un lien de réinitialisation vous sera envoyé.",
+  "cadre.connexion.oubli_portail": "Réservé aux comptes du portail salarié. Pour un autre compte, demandez à l'informatique de réinitialiser votre mot de passe.",
   "cadre.connexion.identifiant_ou_email": "Identifiant ou e-mail",
   "cadre.connexion.envoi_en_cours": "Envoi...",
   "cadre.connexion.envoyer_lien": "Envoyer le lien",

@@ -105,6 +105,7 @@ export default function Login({ onLogin, icone }) {
         {oubli ? (
           <form className="login-form" onSubmit={demander}>
             <p className="muted login-note">{t("cadre.connexion.oubli_note")}</p>
+            <p className="muted login-note">{t("cadre.connexion.oubli_portail")}</p>
             {info && <p className="ok-msg" role="status">{info}</p>}
             <label>{t("cadre.connexion.identifiant_ou_email")}
               <input value={ident} autoComplete="username" onChange={(e) => setIdent(e.target.value)} autoFocus required />

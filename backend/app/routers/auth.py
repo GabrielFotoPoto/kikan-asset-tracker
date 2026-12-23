@@ -414,6 +414,8 @@ RESET_TTL_MIN = 30
 reset_limiter = LoginLimiter(max_per_account=3, max_per_ip=15, window=900, partage=True, portee="reset")
 _RESET_REPONSE = {"detail": "Si un compte correspond et que l'envoi d'e-mails est configuré, un lien de réinitialisation "
                             "vient d'être envoyé à son adresse (valable 30 minutes)."}
+# Toute demande acceptee repond apres cette duree au moins : sa rapidite ne dit pas si un compte existe.
+FORGOT_DUREE_MIN_SEC = 0.25
 
 
 def _empreinte(token: str) -> str:
@@ -462,6 +464,7 @@ def forgot_password(data: ForgotRequest, request: Request, background: Backgroun
     if wait:
         raise HTTPException(429, "Trop de demandes, réessayez plus tard", headers={"Retry-After": str(wait)})
     reset_limiter.fail(ip, ident)  # chaque demande compte, qu'elle aboutisse ou non
+    debut = time.monotonic()
     now = datetime.utcnow()
     account = session.exec(select(Account).where(func.lower(Account.username) == ident)).first()
     if not account:  # a defaut, l'adresse e-mail, a condition qu'elle soit unique
@@ -469,7 +472,9 @@ def forgot_password(data: ForgotRequest, request: Request, background: Backgroun
         account = found[0] if len(found) == 1 else None
 
     def eligible(compte: Account | None) -> bool:
-        return bool(compte and compte.actif and compte.source_auth == "local" and mailer.valid_address((compte.email or "").strip())
+        # Portail salarie seulement, verifie en premier : un autre compte ne coute aucune lecture de reglage de plus.
+        return bool(compte and compte.role == Role.demandeur and compte.actif and compte.source_auth == "local"
+                    and mailer.valid_address((compte.email or "").strip())
                     and sso_policy.local_login_allowed(session, compte) and _reset_disponible(session))
 
     if account and eligible(account):
@@ -494,6 +499,8 @@ def forgot_password(data: ForgotRequest, request: Request, background: Backgroun
     else:
         session.commit()
         audit(acteur_saisi(account, ident), "reset_demande_ignoree", ip=ip, status=202)
+    session.close()   # aucune connexion a la base tenue pendant l'attente
+    time.sleep(max(0.0, FORGOT_DUREE_MIN_SEC - (time.monotonic() - debut)))
     return _RESET_REPONSE
 
 
@@ -516,12 +523,12 @@ def reset_password_with_token(data: ResetRequest, request: Request, session: Ses
     row = session.exec(
         select(PasswordResetToken).where(PasswordResetToken.token_hash == empreinte).with_for_update()
     ).first() if account else None
-    dem_actif = True
+    portail_actif = False   # seul un compte du portail salarie se reinitialise par lien
     if account and account.role == Role.demandeur:
         from ..models import EmployeeStatus, User
         u = session.get(User, account.user_id) if account.user_id is not None else None
-        dem_actif = bool(u and u.statut == EmployeeStatus.actif)
-    if (not row or row.utilise_le or row.expire_le < now or not account or not account.actif or not dem_actif
+        portail_actif = bool(u and u.statut == EmployeeStatus.actif)
+    if (not row or row.utilise_le or row.expire_le < now or not account or not account.actif or not portail_actif
             or not sso_policy.local_login_allowed(session, account)):
         reset_limiter.fail(ip, "lien")
         audit("anonyme", "reset_lien_refuse", ip=ip, status=400)
