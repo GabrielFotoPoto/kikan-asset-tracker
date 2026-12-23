@@ -43,6 +43,8 @@ Les garde-fous sont appliqués côté serveur : même un jeton qui coche tous le
    - les **réglages de l'annuaire LDAP**, les **réglages Microsoft 365 (SSO)**, ainsi que l'**activation et la désactivation du SSO** ;
    - la suppression d'une échéance de renouvellement, l'annulation d'une demande de poste, et la modification de l'e-mail ou du matricule d'un salarié lié à un compte Kikan (refus `409`).
 
+   Sont **définitivement exclus** de l'API : les purges RGPD, la clôture d'une revue d'accès, les réglages Microsoft 365 et LDAP (activation et désactivation du SSO comprises), la migration du stockage, la **création de compte** (portail compris) et la **réinitialisation d'un mot de passe**.
+
 > **État de la couverture actuelle (contrat `/v1` `1.63.0`)** : un assistant peut, pour l'informatique de portée globale, lister les comptes (sans nom ni e-mail), lister les jetons (métadonnées seulement, jamais le secret), lire les entités, créer une entité, la renommer ou changer son état, révoquer un autre jeton que lui-même et désactiver un compte (lot `1e`), ainsi que supprimer des salariés, du matériel jamais remis ou des pièces jointes et réformer du matériel en lot (lot `1b`), toujours sous confirmation humaine. Restent à l'écran sur cette version : la création, la réactivation, le changement de rôle ou de portée et la réinitialisation du mot de passe des comptes, les comptes du portail, le code, la parente et la suppression des entités, ainsi que la création d'un jeton et la restriction de son accès réseau (« Restreindre… »).
 
 ### Machines virtuelles : aucun droit pour un assistant

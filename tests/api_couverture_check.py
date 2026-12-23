@@ -39,9 +39,28 @@ import yaml
 
 # acces-machine : creation d'un jeton d'API ou changement de son mode, exclus dans tous les cas (une IA ne fabrique jamais de
 # nouvel acces machine et n'elargit pas celui d'un jeton).
-CATEGORIES = {"authentification", "signature-humaine", "portail-salarie", "technique", "acces-machine", "suppression-ecran"}
+CATEGORIES = {"authentification", "signature-humaine", "portail-salarie", "technique", "acces-machine", "suppression-ecran",
+              "decision-ecran"}
 # suppression-ecran n'est pas une categorie fourre-tout : elle ne vaut que pour ces suppressions irreversibles de l'inventaire VM.
 ROUTES_SUPPRESSION_ECRAN = {"DELETE /vm/{vm_id}", "DELETE /vm/sources/{source_id}"}
+# decision-ecran : liste fermee des decisions laissees a une personne (2026-12-23). Aucune autre route ne prend cette
+# categorie, et aucune de celles-ci ne redevient une dette ou une route /v1 sans modifier cette liste.
+ROUTES_DECISION_ECRAN = {
+    "POST /users/comptes-demandeurs-lot",
+    "POST /users/{user_id}/compte-demandeur",
+    "POST /auth/accounts",
+    "POST /auth/accounts/{account_id}/reset-password",
+    "PUT /auth/sso/admin/reglages",
+    "POST /auth/sso/admin/activer",
+    "POST /auth/sso/admin/desactiver",
+    "PUT /admin/ldap",
+    "POST /rgpd/purge",
+    "POST /rgpd/purge-audit",
+    "POST /rgpd/purge-tickets",
+    "POST /rgpd/purge-stats-tickets",
+    "POST /revues/{revue_id}/cloturer",
+    "POST /storage/migrer",
+}
 STATUTS = ("v1", "exclusion", "a_couvrir")
 # Sous-lots du lot 0 ("0d-3") ou lots ulterieurs nommes ("1b-suppressions-et-reforme"), declares dans la cle "lots".
 CODE_LOT = re.compile(r"^(0[a-e]-[1-9]|[1-9][a-z]-[a-z0-9]+(-[a-z0-9]+)*)$")
@@ -142,6 +161,8 @@ def _verifier_entree(route, entree, routes_v1, lots):
                 erreurs.append(("format", f"{route} : categorie inconnue {valeur['categorie']!r}"))
             elif valeur["categorie"] == "suppression-ecran" and route not in ROUTES_SUPPRESSION_ECRAN:
                 erreurs.append(("format", f"{route} : suppression-ecran est reservee aux suppressions de machines virtuelles"))
+            elif valeur["categorie"] == "decision-ecran" and route not in ROUTES_DECISION_ECRAN:
+                erreurs.append(("format", f"{route} : decision-ecran est reservee aux decisions listees"))
             if not isinstance(valeur["motif"], str) or len(valeur["motif"].strip()) < MOTIF_MIN:
                 erreurs.append(("format", f"{route} : motif absent ou trop court"))
     else:
@@ -311,6 +332,17 @@ refusees = ("DELETE /assets/{asset_id}", "DELETE /vm/{vm_id}/note", "PUT /vm/{vm
 show("suppression-ecran refusee ailleurs (autre route ou autre methode)",
      all("format" in nature_suppression_ecran(r) for r in refusees))
 
+def nature_decision_ecran(route):
+    entree = {"exclusion": {"categorie": "decision-ecran", "motif": "Decision prise a l'ecran."}}
+    return natures(_verifier_entree(route, entree, set(), {})[1])
+
+
+show("decision-ecran acceptee sur les seules decisions listees",
+     all(not nature_decision_ecran(r) for r in ROUTES_DECISION_ECRAN))
+refusees = ("DELETE /entites/{entite_id}", "POST /rgpd/quarantaine/supprimer", "GET /rgpd/purge-preview", "GET /admin/ldap")
+show("decision-ecran refusee ailleurs (autre route ou autre methode)",
+     all("format" in nature_decision_ecran(r) for r in refusees))
+
 try:
     charger_couverture(COUVERTURE_FICTIVE + '  "GET /zz/types":\n    a_couvrir: {lot: "0d-1"}\n')
     doublon_refuse = False
@@ -349,6 +381,10 @@ if fichier is not None:
     for nature, libelle in controles.items():
         messages = [m for n, m in erreurs if n == nature]
         show(libelle, not messages, "; ".join(messages[:8]) + (f" ... (+{len(messages) - 8})" if len(messages) > 8 else ""))
+    declarees = couverture.get("routes", {}) if isinstance(couverture, dict) else {}
+    reclassees = sorted(r for r in ROUTES_DECISION_ECRAN
+                        if declarees.get(r, {}).get("exclusion", {}).get("categorie") != "decision-ecran")
+    show("chaque decision laissee a l'ecran est une exclusion decision-ecran", not reclassees, "; ".join(reclassees))
     seuil = couverture.get("seuil_a_couvrir") if isinstance(couverture, dict) else None
     if isinstance(seuil, int) and totaux["a_couvrir"] < seuil:
         print(f"INFO le seuil peut baisser a {totaux['a_couvrir']} (seuil_a_couvrir dans docs/api/couverture-v1.yml)")
