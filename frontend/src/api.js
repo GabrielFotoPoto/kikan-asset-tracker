@@ -89,6 +89,18 @@ async function sessionToujoursOuverte() {
   try { return (await fetch(BASE + "/auth/session", { headers: CSRF })).ok; } catch { return false; }
 }
 
+// Sur un 401 : rend la main pour un unique rejeu, ou leve (session fermee, second 401, prolongation).
+async function verifier401(path, rejoue) {
+  if (path !== "/auth/session" && !rejoue && await sessionToujoursOuverte()) {
+    if (SANS_REJEU.includes(path)) throw Object.assign(erreurApi(401, t("erreurs.api.session_prolongee")), { sessionOuverte: true });
+    return;
+  }
+  setSession(false);
+  marquerSessionExpiree();  // l'ecran de connexion dit « Session expirée »
+  window.dispatchEvent(new Event("kikan-unauth"));
+  throw erreurApi(401, t("erreurs.api.session_expiree"));
+}
+
 async function req(path, opts = {}) {
   const { avecTotal, rejoue, ...init } = opts;
   const headers = { "Content-Type": "application/json", ...CSRF, ...(init.headers || {}) };
@@ -96,14 +108,8 @@ async function req(path, opts = {}) {
   const res = await fetch(BASE + path, { ...init, headers });
 
   if (res.status === 401 && !ROUTES_SANS_SESSION.includes(path)) {
-    if (path !== "/auth/session" && !rejoue && await sessionToujoursOuverte()) {
-      if (SANS_REJEU.includes(path)) throw Object.assign(erreurApi(401, t("erreurs.api.session_prolongee")), { sessionOuverte: true });
-      return req(path, { ...opts, rejoue: true });
-    }
-    setSession(false);
-    marquerSessionExpiree();  // l'ecran de connexion dit « Session expirée »
-    window.dispatchEvent(new Event("kikan-unauth"));
-    throw erreurApi(401, t("erreurs.api.session_expiree"));
+    await verifier401(path, rejoue);
+    return req(path, { ...opts, rejoue: true });
   }
   if (!res.ok) throw erreurApi(res.status, await res.text(), lireRetryAfter(res.headers.get("Retry-After")));
   if (res.status === 204) return null;
@@ -114,13 +120,12 @@ async function req(path, opts = {}) {
   return { data, total: Number.isFinite(total) && res.headers.has("X-Total-Count") ? total : data.length };
 }
 
-export async function downloadFile(path, filename) {
+export async function downloadFile(path, filename, rejoue = false) {
   const headers = { ...CSRF };
   const res = await fetch(BASE + path, { headers });
   if (res.status === 401) {
-    setSession(false);
-    window.dispatchEvent(new Event("kikan-unauth"));
-    throw new Error(t("erreurs.api.session_expiree"));
+    await verifier401(path, rejoue);
+    return downloadFile(path, filename, true);
   }
   if (!res.ok) throw new Error((await res.text()) || t("erreurs.api.erreur_http", { status: res.status }));
   const blob = await res.blob();
@@ -137,13 +142,13 @@ export async function downloadFile(path, filename) {
 }
 
 // Depot de fichier (multipart) : le navigateur fixe lui-meme le type de contenu et la separation.
-export async function postForm(path, form) {
+// Un 401 est refuse avant toute ecriture : le rejeu unique ne depose pas le fichier deux fois.
+export async function postForm(path, form, rejoue = false) {
   const headers = { ...CSRF };
   const res = await fetch(BASE + path, { method: "POST", headers, body: form });
   if (res.status === 401) {
-    setSession(false);
-    window.dispatchEvent(new Event("kikan-unauth"));
-    throw new Error(t("erreurs.api.session_expiree"));
+    await verifier401(path, rejoue);
+    return postForm(path, form, true);
   }
   if (!res.ok) throw new Error((await res.text()) || t("erreurs.api.erreur_http", { status: res.status }));
   return res.json();
