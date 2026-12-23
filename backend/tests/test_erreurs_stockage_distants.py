@@ -97,6 +97,7 @@ def test_identifiant_journal_ignore_numero_non_numerique():
     (CLE_NOMINATIVE, "doc#"),
     ("local:chartes/7/charte.pdf", "charte#7 (doc#"),
     ("local:2026/2026_11_02_REVUE-ACCES_003.pdf", "revue#3 (doc#"),
+    (f"local:2026/2026_12_22_REVUE-ACCES_003_{'0a' * 16}.pdf", "revue#3 (doc#"),
     (f"docuware:123/{CLE_NOMINATIVE}", "docuware#123 (doc#"),
 ])
 def test_identifiant_journal_formats(ref, prefixe):

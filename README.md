@@ -60,6 +60,7 @@ La dernière version publiée figure dans les [versions GitHub](https://github.c
 - **Hameçonnage de masse** (non publié, milestone 0.14) : mails identiques d'une campagne regroupés dans un seul ticket (compteur, seuil et fenêtre réglables), plafonds de créations de tickets par expéditeur et par jeton (`429` avec `Retry-After`), anti-inondation des accusés et des alertes, suspicion de sécurité (hameçonnage ou vol) comptée dans « Sécurité à qualifier » avec badge, écartement confirmé et filtre « Suspicion » pour l'informatique : voir [docs/TICKETS.md](docs/TICKETS.md), [docs/TICKETS-EMAIL.md](docs/TICKETS-EMAIL.md) et le [guide d'utilisation](docs/GUIDE-UTILISATEUR.md).
 - **Pièces jointes transversales** : liste blanche par octets magiques (PNG/JPEG/WEBP ré-encodés sans EXIF, PDF, TXT/LOG), quotas, profil de stockage indépendant (`KIKAN_ATTACHMENTS_BACKEND`) et quarantaine `A_PURGER/`.
 - **Portail salarié (`demandeur`)** : 4e rôle strictement isolé (*Mes tickets*, *Mon matériel*), accessible par **comptes locaux** (provisionnement unitaire ou en lot), **SSO Microsoft 365 / Entra ID** (`Kikan.Demandeur`, invités B2B exclus) ou **Active Directory local (LDAP / LDAPS)** ([docs/AD-LDAP.md](docs/AD-LDAP.md)) ; coupure d'accès immédiate au départ, journalisation pseudonyme `dem-<id>`.
+- **Correctifs de sécurité** (non publié) : tickets avec échéance, fiche du correctif et création depuis un avis CERT-FR (référence ou lien, aperçu, copie de l'avis, *Actualiser* sur accord). L'appel sortant est **désactivé par défaut** ; voir [docs/TICKETS.md](docs/TICKETS.md), section 18.
 - **Statistiques et KPI tickets** : onglet `Tickets` dans *Statistiques* réservé à l'informatique (activité, backlog, MTTA/MTTR net, réouvertures, fiabilité du parc, pilotage sécurité), exports CSV et Excel sans PII, 3 chiffres globaux dans le rapport mensuel IT.
 
 **Organisation et comptes**
@@ -253,7 +254,7 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 | **lecture** | Consultation et export uniquement (hors module tickets). |
 
 > **Notes libres du matériel** : seul le rôle `informatique` les lit ; pour `rh` et `lecture`, la liste, la fiche du matériel et le matériel détenu par un salarié arrivent sans le champ `notes` (filtré par le serveur). Voir [docs/RGPD.md](docs/RGPD.md#notes-libres-du-matériel).
-> **Fiches salariés** : la liste `GET /users` n'envoie la fiche complète qu'au rôle `informatique` ; `rh` reçoit seulement les champs affichés (nom, prénom, matricule, entité, service, poste, statut, dates d'arrivée et de sortie), sans e-mail, acronyme ni champs techniques ; `lecture` reçoit encore moins : nom, prénom, matricule, entité et statut, sans service, poste ni dates. La fiche d'un salarié (`GET /users/{id}`) est complète pour `informatique` et `rh` (formulaire de modification), réduite aux champs de sa liste pour `lecture`. Voir [docs/RGPD.md](docs/RGPD.md#fiches-salariés-minimisation-par-rôle).
+> **Fiches salariés** : la liste `GET /users` n'envoie jamais la fiche complète : `informatique` et `rh` reçoivent les champs affichés (nom, prénom, matricule, entité, service, poste, statut, dates d'arrivée et de sortie), sans e-mail, acronyme ni champs techniques (l'informatique les voit à l'ouverture d'un salarié) ; `lecture` reçoit encore moins : nom, prénom, matricule, entité et statut, sans service, poste ni dates. La fiche d'un salarié (`GET /users/{id}`) est complète pour `informatique` et `rh` (formulaire de modification), réduite aux champs de sa liste pour `lecture`. Voir [docs/RGPD.md](docs/RGPD.md#fiches-salariés-minimisation-par-rôle).
 | **demandeur** | Portail salarié uniquement : ses propres tickets (ouverture, commentaires publics, pièces jointes) et son matériel affecté en lecture seule. Refus par défaut sur le reste de l'API. |
 
 > La connexion **Microsoft 365 (Entra ID)**, facultative, attribue le rôle à partir des **rôles d'application** Entra `Kikan.IT` (informatique), `Kikan.RH` (rh) et `Kikan.Demandeur` (portail salarié, ou option membres du tenant hors invités) ;
@@ -705,7 +706,7 @@ backend/              API FastAPI
     parcours.py       parcours guide d'arrivee et de depart
     integration.py    moteur d'import/export des integrations ; apitoken.py : jetons de l'API ; glpi.py : connecteur GLPI
     netguard.py       protection SSRF sur les appels sortants ; appsettings.py : reglages en base ; theme.py : personnalisation
-    reset_admin.py    commande de secours (mot de passe provisoire)
+    reset_admin.py    commande de secours (mot de passe provisoire) ; audit_reprise.py : reprise de la purge du journal
     routers/          endpoints (entites, users, assets, assignments, lifecycle, besoins, revues, import_data, reports,
                       rgpd, stats, applications, user_apps, parametres, parcours, policies, auth, sso, ldap_admin,
                       tickets, portail, audit_log, mail_admin, storage_admin, backup_admin, integrations, glpi_admin,

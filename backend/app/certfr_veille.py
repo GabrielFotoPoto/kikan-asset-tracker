@@ -62,7 +62,13 @@ MAX_TROUS_MEMORISES = 500
 
 CODE_FORMAT_INATTENDU = "format_inattendu"
 
+# Etats d'un avis propose (table certfr_avis_proposes).
+A_VALIDER = "a_valider"
+ECARTE = "ecarte"
+TICKET_CREE = "ticket_cree"
+
 _CODE_PAR_TYPE = {"avis": "AVI", "alerte": "ALE"}
+_CHIFFRES_PAR_TYPE = {"avis": 4, "alerte": 3}   # CERTFR-2026-AVI-0005, CERTFR-2026-ALE-009
 _TYPE_PAR_CODE = {"AVI": "avis", "ALE": "alerte"}
 _RE_REF_NUM = re.compile(r"CERTFR-([0-9]{4})-(AVI|ALE)-([0-9]{3,6})", re.ASCII)
 _RE_CHEMIN_LIEN_FLUX = re.compile(
@@ -169,7 +175,7 @@ def analyser_numero_reference(reference: str) -> tuple[str, int, int]:
 def formater_reference(type_doc: str, annee: int, numero: int) -> str:
     """Recompose une reference CERT-FR canonique."""
     type_valide = _valider_type_doc(type_doc)
-    return f"CERTFR-{annee:04d}-{_CODE_PAR_TYPE[type_valide]}-{numero:03d}"
+    return f"CERTFR-{annee:04d}-{_CODE_PAR_TYPE[type_valide]}-{numero:0{_CHIFFRES_PAR_TYPE[type_valide]}d}"
 
 
 def _trier_entrees(entrees: Sequence[EntreeFluxCertFr]) -> tuple[EntreeFluxCertFr, ...]:

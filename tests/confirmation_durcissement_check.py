@@ -239,10 +239,11 @@ for filtre in logging.getLogger("uvicorn.access").filters:
 show("2 journal d'acces d'uvicorn : gabarit /v1 sans identifiant ni chaine de requete", "fictif" not in acces.getMessage()
      and "PUT /v1/users/{id_externe} HTTP" in acces.getMessage(), acces.getMessage())
 autre = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
-                          ("192.0.2.1:5000", "GET", "/users/12", "1.1", 200), None)
+                          ("192.0.2.1:5000", "GET", "/users/12?q=zzgn.fictif", "1.1", 200), None)
 for filtre in logging.getLogger("uvicorn.access").filters:
     filtre.filter(autre)
-show("2 journal d'acces d'uvicorn : routes internes inchangees", "GET /users/12 HTTP" in autre.getMessage(), autre.getMessage())
+show("2 journal d'acces d'uvicorn : routes internes, chemin garde sans chaine de requete",
+     '"GET /users/12 HTTP/1.1" 200' in autre.getMessage(), autre.getMessage())
 
 s, r = simuler_user("zzgn.paul.fictif@exemple.test", {"nom": "FICTIF", "prenom": "ZZGN Paul", "entite_code": "ZZGNA"})
 c = r.get("confirmation") if s == 200 else None

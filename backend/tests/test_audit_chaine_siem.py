@@ -41,6 +41,7 @@ from sqlmodel import Session, create_engine, select
 
 from app import appsettings, audit_chaine, netguard, purge, siem
 from app.models import AuditAncre, AuditLog, Setting
+from tests.lignes_signees import ajouter_a_la_suite, poser_position_zero
 
 pytestmark = pytest.mark.usefixtures("origine_implicite")
 
@@ -72,16 +73,19 @@ def _moteur_siem(tmp_path, nom="siem"):
 def _poser_curseur_siem(moteur, valeur="0"):
     with Session(moteur) as s:
         s.add(Setting(key=siem.CLE_CURSEUR, value=valeur))
-        s.commit()
+        poser_position_zero(s)
+
+
+def _demarrer_siem_active(exp, moteur):
+    """Position d'export posee avant le demarrage : le fil ne doit jamais lire un journal sans origine ni position,
+    etat absent en production (origine ecrite par la migration 0040) qui le met en attente 30 s."""
+    _poser_curseur_siem(moteur, "0")
+    exp.demarrer()
 
 
 def _ajouter_audit_siem(moteur, seq, action, actor="admin", status=200):
     with Session(moteur) as s:
-        s.add(AuditLog(
-            ts=datetime(2026, 12, 2, 10, 0, 0), actor=actor, action=action, status=status,
-            chaine_seq=seq, chaine_empreinte="ab" * 32,
-        ))
-        s.commit()
+        ajouter_a_la_suite(s, seq, action=action, actor=actor, status=status)
 
 
 @pytest.fixture(autouse=True)
@@ -457,6 +461,44 @@ def test_siem_erreur_de_flush_dans_un_savepoint_ne_retire_que_ses_entrees(monkey
     assert recus == en_base
 
 
+def test_un_lot_ecrit_les_memes_entrees_que_des_ecritures_successives(monkeypatch):
+    fige = datetime(2026, 12, 1, 8, 30)
+    monkeypatch.setattr(audit_chaine, "utcnow", lambda: fige)
+    details = [f"detail {n}" for n in range(1500)]   # plus d'un envoi : l'ordre des identifiants doit tenir entre deux
+
+    def une_a_une(s):
+        for detail in details:
+            audit_chaine.ecrire_entree(s, "demo", "masse", target="lot/1", detail=detail, confirme_par="valideur")
+
+    def en_lot(s):
+        audit_chaine.ecrire_lot(s, "demo", "masse", details, target="lot/1", confirme_par="valideur")
+
+    def journal(ecrire):
+        recus = []
+        monkeypatch.setattr(siem, "enfiler", lambda e: (recus.append(e), True)[1])
+        with Session(_moteur_memoire()) as s:
+            audit_chaine.ecrire_entree(s, "demo", "avant")
+            ecrire(s)
+            audit_chaine.ecrire_entree(s, "demo", "apres")
+            s.commit()
+            assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
+            return [ligne.model_dump() for ligne in s.exec(select(AuditLog).order_by(AuditLog.id)).all()], recus
+
+    lignes, recus = journal(en_lot)
+    assert len(lignes) == len(recus) == len(details) + 2
+    assert (lignes, recus) == journal(une_a_une)
+
+
+def test_un_lot_vide_n_ecrit_rien_et_un_journal_sans_origine_reste_signale():
+    with Session(_moteur_memoire()) as s:
+        audit_chaine.ecrire_lot(s, "demo", "masse", [])
+        assert s.exec(select(AuditLog)).all() == []
+        audit_chaine.ecrire_lot(s, "demo", "masse", ["a", "b"])
+        premiere, seconde = s.exec(select(AuditLog).order_by(AuditLog.id)).all()
+        assert premiere.chaine_precedent == audit_chaine.ORIGINE_ABSENTE
+        assert seconde.chaine_precedent == premiere.chaine_empreinte
+
+
 def test_siem_savepoint_ferme_sans_commit(monkeypatch):
     def scenario(s):
         audit_chaine.ecrire_entree(s, "demo", "avant")
@@ -550,11 +592,12 @@ def test_siem_udp_reel(tmp_path, monkeypatch):
     cfg = siem.ConfigSiem(actif=True, hote="127.0.0.1", port=port, protocole="udp", timeout_sec=2.0)
     exp = siem.ExpediteurSiem(cfg)
     try:
-        exp.demarrer()
+        _demarrer_siem_active(exp, moteur)
         _ajouter_audit_siem(moteur, 1, "udp_test")
         exp.enfiler(siem.EntreeSiem(id=99, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="udp_test", status=200, chaine_seq=1))
         assert exp.vider(3.0)
         t.join(timeout=3.0)
+        exp.arreter()  # les compteurs suivent l'ecriture du curseur : fin du fil avant de les lire
         assert len(recus) == 1
         assert "<86>1 " in recus[0]
         assert 'action="udp_test"' in recus[0]
@@ -591,11 +634,12 @@ def test_siem_tcp_reel(tmp_path, monkeypatch):
     cfg = siem.ConfigSiem(actif=True, hote="127.0.0.1", port=port, protocole="tcp", timeout_sec=2.0)
     exp = siem.ExpediteurSiem(cfg)
     try:
-        exp.demarrer()
+        _demarrer_siem_active(exp, moteur)
         _ajouter_audit_siem(moteur, 1, "tcp_test", status=201)
         exp.enfiler(siem.EntreeSiem(id=100, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="tcp_test", status=201, chaine_seq=1))
         assert exp.vider(3.0)
         t.join(timeout=3.0)
+        exp.arreter()  # les compteurs suivent l'ecriture du curseur : fin du fil avant de les lire
         assert len(recus) == 1
         # RFC 6587 octet counting : "<longueur> <trame>"
         longueur_str, trame = recus[0].split(" ", 1)
@@ -665,11 +709,12 @@ def test_siem_tls_reel(tmp_path, monkeypatch):
     )
     exp = siem.ExpediteurSiem(cfg)
     try:
-        exp.demarrer()
+        _demarrer_siem_active(exp, moteur)
         _ajouter_audit_siem(moteur, 1, "tls_test")
         exp.enfiler(siem.EntreeSiem(id=101, ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action="tls_test", status=200, chaine_seq=1))
         assert exp.vider(3.0)
         t.join(timeout=3.0)
+        exp.arreter()  # les compteurs suivent l'ecriture du curseur : fin du fil avant de les lire
         assert len(recus) == 1
         longueur_str, trame = recus[0].split(" ", 1)
         assert int(longueur_str) == len(trame.encode("utf-8"))
@@ -693,12 +738,14 @@ def test_siem_echec_non_bloquant_et_file_bornee(tmp_path, monkeypatch):
     cfg = siem.ConfigSiem(actif=True, hote="127.0.0.1", port=port_ferme, protocole="tcp", timeout_sec=1.0)
     exp = siem.ExpediteurSiem(cfg)
     try:
-        exp.demarrer()
+        _demarrer_siem_active(exp, moteur)
         _ajouter_audit_siem(moteur, 1, "echec")
         t0 = time.monotonic()
         assert exp.enfiler(siem.EntreeSiem(id=1, ts=datetime(2026, 12, 2, 10, 0, 0), actor="a", action="echec")) is True
         assert (time.monotonic() - t0) < 0.2
-        assert exp.vider(3.0)
+        limite = time.monotonic() + 3.0
+        while exp.etat()["echecs"] < 1 and time.monotonic() < limite:
+            time.sleep(0.02)
         assert exp.etat()["echecs"] >= 1
         assert exp.etat()["envoyes"] == 0
         with Session(moteur) as s:
@@ -740,6 +787,7 @@ def test_siem_echec_non_bloquant_et_file_bornee(tmp_path, monkeypatch):
             if heureux:
                 break
             time.sleep(0.02)
+        exp2.arreter()  # les compteurs suivent l'ecriture du curseur : fin du fil avant de les lire
         assert recus == list(range(1, 31))
         assert exp2.etat()["envoyes"] == 30
         assert exp2.etat()["abandonnes"] == 0

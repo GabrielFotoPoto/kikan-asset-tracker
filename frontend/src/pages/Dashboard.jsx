@@ -158,6 +158,8 @@ export default function Dashboard() {
       retard,
       anomalies,
       enDepart: enDepartTotal,
+      avis: valeurs.avis_a_valider,
+      veilleJours: valeurs.veille_jours_sans_lecture,
     });
     const etatOk = texteToutEstAJour(user.role);
 
@@ -188,7 +190,7 @@ export default function Dashboard() {
             <h2 id="titre-attention" className="k-section-accueil">{titreSectionAttention(user.role)}</h2>
             <ul className="k-attention" aria-labelledby="titre-attention">
               {attentions.map((a) => (
-                <CarteAttention key={a.cle} valeur={a.n} libelle={a.label} aide={a.aide} action={a.action} vers={a.vers} ton={a.ton} />
+                <CarteAttention key={a.cle} valeur={a.valeur ?? a.n} libelle={a.label} aide={a.aide} action={a.action} vers={a.vers} ton={a.ton} />
               ))}
             </ul>
           </section>

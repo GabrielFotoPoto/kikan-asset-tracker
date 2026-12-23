@@ -23,7 +23,8 @@ l'ecran, trace pour /v1, tour passe au demarrage, 409 situation_modifiee au clic
   pour la copie vers le moteur actif (filestore.migrate_to_active).
 - VERROU_SYNCHRO_GLPI : une seule cle pour l'import ET l'export GLPI (ecran et /v1, objets et ExternalLink partages).
 - revue_lancement_unique (VERROU_LANCEMENT_REVUE) : un seul lancement de revue des acces a la fois (ecran et clic /v1).
-- purge du journal d'audit (VERROU_PURGE_AUDIT = 4_100_842, purge.py) : une seule purge manuelle ou planifiee a la fois.
+- purge du journal d'audit (VERROU_PURGE_AUDIT = 4_100_842, purge.py) : une seule purge (manuelle ou planifiee) ou reprise
+  (audit_reprise.py) a la fois.
 """
 import logging
 from contextlib import contextmanager
@@ -46,7 +47,7 @@ REVUE_LANCEMENT_EN_COURS = "Un lancement de revue est déjà en cours : réessay
 # pool principal ; l'emprunter a ce pool recreerait l'interblocage decrit dans db.py, et le pool annexe, petit, serait occupe
 # pendant toute l'operation. Fermer cette connexion la coupe vraiment : PostgreSQL rend alors le verrou, meme si le
 # deverrouillage explicite a echoue (connexion perdue), et aucune connexion encore verrouillee ne retourne dans un pool.
-_engine_verrou = create_engine(settings.database_url, echo=False, poolclass=NullPool)
+_engine_verrou = create_engine(settings.database_url, echo=False, hide_parameters=True, poolclass=NullPool)
 
 
 @contextmanager

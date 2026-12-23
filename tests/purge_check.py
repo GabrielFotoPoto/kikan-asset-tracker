@@ -21,6 +21,7 @@ Usage (moteur de stockage local) :
 
 Cree des donnees marquees ZZPG (nettoyage : tests/cleanup_test_data.sql). Code de sortie 1 si un test echoue.
 """
+import atexit
 import base64
 import io
 import json
@@ -119,33 +120,48 @@ def audit_rows():
 
 print("== Reglages (jamais codes en dur) ==")
 s, r = j("GET", "/rgpd/retention")
+REGLAGES_AVANT = r
+# Remis meme si la suite s'arrete sur une exception : la remise de fin de passage ne serait alors pas atteinte.
+atexit.register(j, "PUT", "/rgpd/retention", REGLAGES_AVANT)
 show("valeurs par defaut : 12 mois, 30 jours de grace, 24 mois tickets clos, 60 mois violations, 60 mois stats, 0 mois audit",
      s == 200 and r == {"mois": 12, "delai_grace_jours": 30, "retention_tickets_clos_mois": 24,
                         "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
-                        "retention_audit_mois": 0, "purge_audit_planifiee": False}, r)
+                        "retention_audit_mois": 0, "retention_reprise_audit_mois": 60,
+                        "retention_reprise_audit_appliquee_mois": 0, "purge_audit_planifiee": False,
+                        "retention_vm_disparues_mois": 12}, r)
 for body, name in (({"mois": -1}, "duree negative"), ({"mois": 241}, "duree trop longue"),
                    ({"mois": 12, "delai_grace_jours": 366}, "delai de grace trop long"), ({"mois": 12, "delai_grace_jours": -1}, "delai negatif"),
                    ({"mois": 12, "retention_tickets_clos_mois": 36, "retention_stats_tickets_mois": 24}, "stats inferieur a tickets clos"),
+                   ({"mois": 12, "retention_vm_disparues_mois": 0}, "conservation VM nulle"),
+                   ({"mois": 12, "retention_vm_disparues_mois": 121}, "conservation VM trop longue"),
                    ({"mois": 12, "retention_audit_mois": -1}, "audit negatif"),
                    ({"mois": 12, "retention_audit_mois": 1}, "audit 1 mois (< 6)"),
                    ({"mois": 12, "retention_audit_mois": 5}, "audit 5 mois (< 6)"),
-                   ({"mois": 12, "retention_audit_mois": 121}, "audit 121 mois (> 120)")):
+                   ({"mois": 12, "retention_audit_mois": 121}, "audit 121 mois (> 120)"),
+                   *(({"mois": 12, "retention_reprise_audit_mois": v}, f"trace de reprise {v}") for v in (0, -1, 11, 121, "texte"))):
     s, _ = j("PUT", "/rgpd/retention", body)
     show(f"{name} refusee (422)", s == 422, f"HTTP {s}")
 s, r = j("PUT", "/rgpd/retention", {"mois": 18, "delai_grace_jours": 7})
 show("duree et delai de grace modifiables",
      s == 200 and r == {"mois": 18, "delai_grace_jours": 7, "retention_tickets_clos_mois": 24,
                         "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
-                        "retention_audit_mois": 0, "purge_audit_planifiee": False}, r)
+                        "retention_audit_mois": 0, "retention_reprise_audit_mois": 60,
+                        "retention_reprise_audit_appliquee_mois": 0, "purge_audit_planifiee": False,
+                        "retention_vm_disparues_mois": 12}, r)
 s, r = j("PUT", "/rgpd/retention", {"mois": 36})
 show("le delai de grace est conserve si on ne l'envoie pas",
      r == {"mois": 36, "delai_grace_jours": 7, "retention_tickets_clos_mois": 24,
            "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
-           "retention_audit_mois": 0, "purge_audit_planifiee": False}, r)
+           "retention_audit_mois": 0, "retention_reprise_audit_mois": 60,
+           "retention_reprise_audit_appliquee_mois": 0, "purge_audit_planifiee": False,
+                        "retention_vm_disparues_mois": 12}, r)
 s, r = j("PUT", "/rgpd/retention", {"mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": True})
 show("purge planifiee activable par l'informatique", s == 200 and r.get("purge_audit_planifiee") is True, r)
 s, r = j("PUT", "/rgpd/retention", {"mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": False})
 show("purge planifiee desactivable et desactivee par defaut", s == 200 and r.get("purge_audit_planifiee") is False, r)
+s, r = j("PUT", "/rgpd/retention", {"mois": 36, "retention_reprise_audit_mois": 24})
+show("duree de la trace de reprise modifiable et journalisee", s == 200 and r.get("retention_reprise_audit_mois") == 24
+     and any("trace de reprise 60 -> 24 mois" in (x.get("detail") or "") for x in audit_rows()), r)
 show("les changements de reglage sont journalises", any(x.get("action") == "rgpd_retention" for x in audit_rows()))
 
 print("== Previsualisation et purge selective ==")
@@ -307,7 +323,7 @@ with Session(engine) as ss:
 
 print("== Conservation et purge manuelle du journal d'audit ==")
 from datetime import datetime  # noqa: E402
-from app import purge as purge_mod  # noqa: E402
+from app import audit_chaine, purge as purge_mod  # noqa: E402
 from app.auth import hash_password  # noqa: E402
 from app.models import Account, AuditLog, Role, utcnow  # noqa: E402
 
@@ -344,14 +360,16 @@ try:
         role_creds.append((p_dem["username"], p_dem["mot_de_passe_provisoire"], "demandeur"))
     else:
         show("demandeur : provisionnement de test", False, f"HTTP {s_dp}")
+    reglages_avant = j("GET", "/rgpd/retention")
     for uname, pw, rlabel in role_creds:
         sl, bl = call("POST", "/auth/login", {"username": uname, "password": pw})
         tok_r = json.loads(bl)["access_token"] if sl == 200 else None
         show(f"{rlabel} : connexion de test", sl == 200 and bool(tok_r), f"HTTP {sl}")
         st_pa, _ = call("POST", "/rgpd/purge-audit", {}, tok_r)
         show(f"{rlabel} : POST /rgpd/purge-audit -> 403", st_pa == 403, f"HTTP {st_pa}")
-        st_rt, _ = call("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 12}, tok_r)
-        show(f"{rlabel} : PUT /rgpd/retention -> 403", st_rt == 403, f"HTTP {st_rt}")
+        st_rt, _ = call("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 12, "retention_reprise_audit_mois": 12}, tok_r)
+        show(f"{rlabel} : PUT /rgpd/retention -> 403, rien de modifie",
+             st_rt == 403 and j("GET", "/rgpd/retention") == reglages_avant, f"HTTP {st_rt}")
         st_ep, _ = call("GET", "/rgpd/purge-audit/etat", None, tok_r)
         if rlabel == "demandeur":
             # Compte demandeur encore en mot de passe provisoire : le refus global 403 s'applique avant le 404 de role.
@@ -383,9 +401,8 @@ try:
         row_old = AuditLog(id=id_anterieur, ts=old_ts, actor="zzpg_actor", action="zzpg_old_entry", detail="ZZPG-OLD")
         row_intruse = AuditLog(ts=old_ts, actor="zzpg_actor", action="zzpg_sans_rang", detail="ZZPG-SANS-RANG")
         ss.add(row_intruse)
-        row_rec = AuditLog(ts=recent_ts, actor="zzpg_actor", action="zzpg_recent_entry", detail="ZZPG-RECENT")
         ss.add(row_old)
-        ss.add(row_rec)
+        row_rec = audit_chaine.ecrire_entree(ss, "zzpg_actor", "zzpg_recent_entry", detail="ZZPG-RECENT", ts=recent_ts)
         ss.commit()
         ss.refresh(row_old)
         ss.refresh(row_rec)
@@ -400,14 +417,19 @@ try:
          (pv6.get("audit_count"), pv6.get("audit_date_limite"), expected_limit))
 
     s, res_pa = j("POST", "/rgpd/purge-audit", {})
+    with Session(engine) as ss:
+        show("entree sans rang apres le debut de la chaine : purge suspendue, rien de supprime (trace de rupture)",
+             s == 200 and res_pa.get("supprimees") == 0 and res_pa.get("raison_suspension_chaine") == "ligne_sans_rang"
+             and ss.get(AuditLog, intruse_id) is not None and ss.get(AuditLog, old_id) is not None, res_pa)
+        ss.delete(ss.get(AuditLog, intruse_id))
+        ss.commit()
+    s, res_pa = j("POST", "/rgpd/purge-audit", {})
     show("POST /rgpd/purge-audit supprime les entrees anciennes",
          s == 200 and res_pa.get("supprimees", 0) >= 1 and res_pa.get("date_limite") == expected_limit and res_pa.get("retention_audit_mois") == 6,
          res_pa)
     with Session(engine) as ss:
         show("entree ancienne supprimee en base", ss.get(AuditLog, old_id) is None)
         show("entree recente conservee en base", ss.get(AuditLog, recent_id) is not None)
-        show("entree ancienne sans rang apres le debut de la chaine conservee (trace de rupture)",
-             ss.get(AuditLog, intruse_id) is not None and res_pa.get("raison_suspension_chaine") == "ligne_sans_rang", res_pa)
         ap_rows = ss.exec(select(AuditLog).where(AuditLog.action == "audit_purge").order_by(AuditLog.id.desc())).all()
         show("entree audit_purge presente dans la meme transaction, sans donnee personnelle",
              bool(ap_rows) and expected_limit in (ap_rows[0].detail or "") and "ZZPG" not in (ap_rows[0].detail or ""),
@@ -526,11 +548,14 @@ finally:
             ud = ss.get(UserModel, dem_user_id)
             if ud:
                 ss.delete(ud)
-        for lid in (old_id, recent_id):
+        for lid in (old_id, intruse_id):  # l'entree recente est chainee : la supprimer romprait la chaine
             if lid:
                 row = ss.get(AuditLog, lid)
                 if row:
                     ss.delete(row)
         ss.commit()
+j("PUT", "/rgpd/retention", REGLAGES_AVANT)
+s, r = j("GET", "/rgpd/retention")
+show("reglages de conservation remis comme avant le passage", s == 200 and r == REGLAGES_AVANT, r)
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)

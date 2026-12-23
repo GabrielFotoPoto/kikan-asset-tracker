@@ -19,9 +19,10 @@
 
 // Logique d'affichage du domaine Parc (Materiel, Besoins, Renouvellements, Previsions) : fonctions pures, testees par
 // parc.test.js. Les regles metier restent au serveur ; ici, seulement des libelles et des mises en forme.
-import { formaterDate } from "./format.js";
+import { formaterDate, formaterJour } from "./format.js";
 import { t } from "./i18n.js";
 import { statut } from "./statuts.js";
+import { versSaisieLocale } from "./support.js";
 
 // Les statuts affecte et rendu viennent de la remise et de la restitution, jamais d'une saisie manuelle.
 const SAISISSABLES = ["stock", "reforme"];
@@ -43,7 +44,14 @@ export const nomMateriel = (a) => [a.marque, a.modele].filter(Boolean).join(" ")
 export const identifiantMateriel = (a) => a.identifiant_interne || a.numero_serie || t("materiel.numero_id", { id: a.id });
 
 // Mention d'un retour en stock (materiel deja remis puis restitue) ; null sans retour.
-export const mentionRetour = (date) => (date ? t("materiel.retour_stock", { date: formaterDate(String(date).slice(0, 10)) }) : null);
+// Date proposee a l'ouverture d'un report : dans trois mois, au jour local (valeur d'un champ date).
+export const dansTroisMois = (maintenant = new Date()) => {
+  const d = new Date(maintenant);
+  d.setMonth(d.getMonth() + 3);
+  return versSaisieLocale(d.toISOString()).slice(0, 10);
+};
+
+export const mentionRetour = (date) => (date ? t("materiel.retour_stock", { date: formaterJour(date) }) : null);
 
 // Situation d'une echeance de renouvellement : texte et ton du badge (le texte porte l'information, la couleur la renforce).
 const TON_SITUATION = { en_retard: "danger", ce_mois: "attention", a_venir: "info" };

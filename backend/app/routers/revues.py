@@ -31,22 +31,23 @@ from sqlmodel import Session, func, select
 
 from .. import filestore, rapport_alerte, revue_acces, revue_periode, xlsx_io
 from ..accents import echapper_like, replier, sql_replier
-from ..auth import get_current_account, require_roles, writer_guard
-from ..csv_io import ecrire_csv
+from ..auth import get_current_account, require_roles, revalidation, writer_guard
+from ..csv_io import cellule_sure, ecrire_csv
 from ..plafond_recherche import appliquer_plafond
 from ..db import get_session
 from ..docname import jour_local
 from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..libelles_export import LIBELLES
 from ..models import Account, Application, Entite, RevueAcces, RevueLigne, User
-from ..scope import Scope, scope_dep
-from .reports import _safe_cell
+from ..scope import GLOBAL, Scope, scope_dep
+from ..trace_export import tracer_export
 
 router = APIRouter(prefix="/revues", tags=["revues"], dependencies=[Depends(writer_guard("rh", "informatique"))])
 # Lectures envoyees en POST pour garder le terme de recherche hors de l'adresse : memes droits qu'un GET de `router` (tout compte
 # authentifie, dans son perimetre), sans la garde d'ecriture. main.py ne les inscrit pas au journal d'audit, comme un GET.
 router_recherche = APIRouter(prefix="/revues", tags=["revues"], dependencies=[Depends(get_current_account)])
 LECTURES_PAR_POST = {"/revues/{revue_id}/lignes/recherche"}
+PEUT_CLOTURER = require_roles("informatique")
 
 COLONNES = [("matricule", LIBELLES["matricule"]), ("salarie", LIBELLES["salarie"]), ("entite", LIBELLES["entite"]),
             ("service", LIBELLES["service"]), ("statut_salarie", LIBELLES["statut_salarie_revue"]),
@@ -139,16 +140,20 @@ def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_i
                              limit=page_limit, offset=page_offset)
     colonnes = COLONNES if voit_service_et_dates(account.role) else COLONNES_LECTURE
     jour = jour_local().isoformat()
+    if format == "json":
+        return {"date": jour, "count": total, "rows": rows}
     if format == "csv":
-        contenu = ecrire_csv([[label for _, label in colonnes], *([_safe_cell(r[k]) for k, _ in colonnes] for r in rows)])
-        return Response(contenu, media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="kikan-acces-{jour}.csv"'})
-    if format == "xlsx":
+        mime = "text/csv; charset=utf-8"
+        contenu = ecrire_csv([[label for _, label in colonnes], *([cellule_sure(r[k]) for k, _ in colonnes] for r in rows)])
+    else:
+        mime = xlsx_io.XLSX_MIME
         colonne_date = [k for k, _ in colonnes].index("date_maj")
-        return Response(xlsx_io.build_table("Acces", [label for _, label in colonnes], [[r[k] for k, _ in colonnes] for r in rows],
-                                            {colonne_date}),
-                        media_type=xlsx_io.XLSX_MIME, headers={"Content-Disposition": f'attachment; filename="kikan-acces-{jour}.xlsx"'})
-    return {"date": jour, "count": total, "rows": rows}
+        contenu = xlsx_io.build_table("Acces", [label for _, label in colonnes], [[r[k] for k, _ in colonnes] for r in rows],
+                                      {colonne_date})
+    tracer_export(session, account, scope, "export_acces", format=format, lignes=len(rows),
+                  filtre=entite_id is not None or application_id is not None)
+    return Response(contenu, media_type=mime,
+                    headers={"Content-Disposition": f'attachment; filename="kikan-acces-{jour}.{format}"'})
 
 
 @router.get("/periodique")
@@ -274,9 +279,10 @@ def post_decisions(revue_id: int, data: DecisionIn, session: Session = Depends(g
     return {"mises_a_jour": revue_acces.decider(session, account, scope, r, data.ids, data.decision, data.commentaire)}
 
 
-@router.post("/{revue_id}/cloturer", dependencies=[Depends(require_roles("informatique"))])
-def post_cloturer(revue_id: int, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
-    return revue_acces.cloturer(session, account, _revue(session, revue_id))
+@router.post("/{revue_id}/cloturer", dependencies=[Depends(PEUT_CLOTURER)])
+def post_cloturer(revue_id: int, session: Session = Depends(get_session), account: Account = Depends(get_current_account),
+                  verifier_auteur=Depends(revalidation(PEUT_CLOTURER))):
+    return revue_acces.cloturer(session, account, _revue(session, revue_id), verifier_auteur)
 
 
 def rapport_verifie(r: RevueAcces, session: Session, acteur: str, detail: str | None = None) -> bytes:
@@ -298,4 +304,6 @@ def rapport_verifie(r: RevueAcces, session: Session, acteur: str, detail: str | 
 def get_rapport(revue_id: int, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
     r = _revue(session, revue_id)
     data = rapport_verifie(r, session, account.username)
-    return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="revue-acces-{r.id}.pdf"'})
+    tracer_export(session, account, GLOBAL, "export_revue_rapport", format="pdf",
+                  lignes=revue_acces.lignes_du_rapport(session, revue_id), cible=f"revues/{revue_id}")
+    return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="revue-acces-{revue_id}.pdf"'})

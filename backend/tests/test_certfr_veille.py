@@ -27,6 +27,7 @@ Aucun appel reseau reel : serveur HTTP local en boucle locale uniquement.
 """
 from datetime import date
 from email.utils import format_datetime
+import gzip
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import inspect
@@ -83,6 +84,7 @@ class _FauxServeurFlux:
         self.routes = routes or {}
         self.requetes: list[dict] = []
         self.chunks_envoyes = 0
+        self.fin_envoyee = False
         parent = self
 
         class Gestionnaire(BaseHTTPRequestHandler):
@@ -97,6 +99,7 @@ class _FauxServeurFlux:
                         "path": self.path,
                         "user_agent": self.headers.get("User-Agent"),
                         "accept": self.headers.get("Accept"),
+                        "accept_encoding": self.headers.get("Accept-Encoding"),
                     }
                 )
                 cfg = parent.routes.get(self.path, {"statut": 404, "corps": b"Not Found", "content_type": "text/plain"})
@@ -123,8 +126,11 @@ class _FauxServeurFlux:
                             self.wfile.write(entete_chunk + morceau + b"\r\n")
                             self.wfile.flush()
                             parent.chunks_envoyes += 1
+                        if retenue := cfg.get("retenir_fin"):
+                            retenue.wait(30)
                         self.wfile.write(b"0\r\n\r\n")
                         self.wfile.flush()
+                        parent.fin_envoyee = True
                     else:
                         corps = cfg.get("corps", b"")
                         self.send_header("Content-Length", str(len(corps)))
@@ -358,22 +364,26 @@ def test_critere_9_13_max_100_entrees_et_utf8_invalide():
 
 
 def test_critere_9_14_reponse_trop_volumineuse_coupee_en_lecture(monkeypatch):
+    # Le serveur envoie un octet de plus que la limite puis retient la fin : seule une coupure en cours de lecture peut aboutir.
+    fin_autorisee = threading.Event()
     serveur = _FauxServeurFlux(
         routes={
             "/avis/feed/": {
                 "statut": 200,
                 "content_type": "application/rss+xml",
-                "stream_chunks": (b"a" * 4096, 200),
+                "stream_chunks": (b"a" * 4096, 4),
+                "retenir_fin": fin_autorisee,
             }
         }
     )
     try:
         _brancher_serveur_flux(monkeypatch, serveur)
         with pytest.raises(certfr.ReponseTropVolumineuseCertFrError) as exc_info:
-            certfr_veille.lire_flux("avis", max_octets=16384)
+            certfr_veille.lire_flux("avis", max_octets=4 * 4096 - 1, timeout_sec=5)
         assert exc_info.value.code == certfr.CODE_TROP_VOLUMINEUX
-        assert serveur.chunks_envoyes < 200
+        assert not serveur.fin_envoyee
     finally:
+        fin_autorisee.set()
         serveur.fermer()
 
 
@@ -654,27 +664,27 @@ def test_trou_lecture_limite_5_affiches_et_expiration_7_jours():
 
 def test_trou_lecture_changement_annee_reprend_a_1():
     jour = date(2027, 1, 2)
-    # Sans saut : 2026-AVI-1746 -> 2027-AVI-001
+    # Sans saut : 2026-AVI-1746 -> 2027-AVI-0001
     etat_ok = certfr_veille.calculer_trou_lecture(
         "avis",
-        [_entree_fictive("CERTFR-2026-AVI-1746", date(2026, 12, 31)), _entree_fictive("CERTFR-2027-AVI-001", jour)],
+        [_entree_fictive("CERTFR-2026-AVI-1746", date(2026, 12, 31)), _entree_fictive("CERTFR-2027-AVI-0001", jour)],
         plus_haute_precedente="CERTFR-2026-AVI-1746",
         aujourd_hui=jour,
     )
-    assert etat_ok.plus_haute_reference == "CERTFR-2027-AVI-001"
+    assert etat_ok.plus_haute_reference == "CERTFR-2027-AVI-0001"
     assert etat_ok.nombre_non_lus == 0
 
-    # Avec saut fin 2026 et debut 2027 : 1745 et 2027-AVI-001 manquent
+    # Avec saut fin 2026 et debut 2027 : 1745 et 2027-AVI-0001 manquent
     etat_trou = certfr_veille.calculer_trou_lecture(
         "avis",
-        [_entree_fictive("CERTFR-2026-AVI-1746", date(2026, 12, 31)), _entree_fictive("CERTFR-2027-AVI-002", jour)],
+        [_entree_fictive("CERTFR-2026-AVI-1746", date(2026, 12, 31)), _entree_fictive("CERTFR-2027-AVI-0002", jour)],
         plus_haute_precedente="CERTFR-2026-AVI-1744",
         aujourd_hui=jour,
     )
-    assert etat_trou.plus_haute_reference == "CERTFR-2027-AVI-002"
+    assert etat_trou.plus_haute_reference == "CERTFR-2027-AVI-0002"
     assert [t.reference for t in etat_trou.trous] == [
         "CERTFR-2026-AVI-1745",
-        "CERTFR-2027-AVI-001",
+        "CERTFR-2027-AVI-0001",
     ]
 
 
@@ -697,7 +707,7 @@ def test_dates_futures_et_annee_future_exclues_puis_reprises():
         _entree_fictive("CERTFR-2026-AVI-9001", date(2026, 12, 22)),
         _entree_fictive("CERTFR-2026-AVI-9002", date(2026, 12, 23)),  # J+1 : future (aucune tolerance)
         _entree_fictive("CERTFR-2026-AVI-9005", date(2026, 12, 24)),  # J+2 : future
-        _entree_fictive("CERTFR-2027-AVI-001", date(2026, 12, 22)),   # annee future malgre date normale
+        _entree_fictive("CERTFR-2027-AVI-0001", date(2026, 12, 22)),   # annee future malgre date normale
     ]
 
     # Selection le 22/12 : 9002, 9005 et 2027-001 exclues
@@ -759,7 +769,7 @@ def test_dates_futures_et_annee_future_exclues_puis_reprises():
     assert etat_j2.plus_haute_reference == "CERTFR-2026-AVI-9005"
     assert [t.reference for t in etat_j2.trous] == ["CERTFR-2026-AVI-9003", "CERTFR-2026-AVI-9004"]
 
-    # Reprise au 01/01/2027 : 2027-AVI-001 devient eligible (annee 2027 <= 2027)
+    # Reprise au 01/01/2027 : 2027-AVI-0001 devient eligible (annee 2027 <= 2027)
     connues_j2 = connues_j1 | {e.reference for e in retenues_j2}
     retenues_2027 = certfr_veille.selectionner_nouvelles_entrees(
         entrees,
@@ -767,7 +777,7 @@ def test_dates_futures_et_annee_future_exclues_puis_reprises():
         aujourd_hui=date(2027, 1, 1),
         references_connues=connues_j2,
     )
-    assert [e.reference for e in retenues_2027] == ["CERTFR-2027-AVI-001"]
+    assert [e.reference for e in retenues_2027] == ["CERTFR-2027-AVI-0001"]
 
     etat_2027 = certfr_veille.calculer_trou_lecture(
         "avis",
@@ -776,7 +786,7 @@ def test_dates_futures_et_annee_future_exclues_puis_reprises():
         trous_precedents=etat_j2.trous,
         aujourd_hui=date(2027, 1, 1),
     )
-    assert etat_2027.plus_haute_reference == "CERTFR-2027-AVI-001"
+    assert etat_2027.plus_haute_reference == "CERTFR-2027-AVI-0001"
 
 
 def test_durees_constantes_sans_parametres_optionnels():
@@ -904,3 +914,15 @@ def test_xml_tres_imbrique_sous_512_ko_sans_exception_non_gere():
             assert [e.reference for e in entrees] == ["CERTFR-2026-AVI-9001"]
         except certfr_veille.FormatFluxCertFrError as exc:
             assert exc.code == certfr_veille.CODE_FORMAT_INATTENDU
+
+
+def test_flux_encode_refuse_et_demande_sans_encodage(monkeypatch):
+    serveur = _FauxServeurFlux({"/avis/feed/": {"corps": gzip.compress(_rss_xml(_rss_item())),
+                                                "entetes": {"Content-Encoding": "gzip"}}})
+    try:
+        _brancher_serveur_flux(monkeypatch, serveur)
+        with pytest.raises(certfr_veille.FormatFluxCertFrError):
+            certfr_veille.lire_flux("avis")
+        assert serveur.requetes[0]["accept_encoding"] == "identity"
+    finally:
+        serveur.fermer()

@@ -17,20 +17,21 @@
 
 """Routes API du module de tickets natif (lot G1 : reserve au role informatique).
 
-Les roles rh et lecture recoivent 403 sur l'ensemble des routes /tickets*.
+Les roles rh et lecture recoivent 403 sur l'ensemble des routes /tickets*, sauf /tickets/{id}/correctif (404 neutre).
 Toute la logique metier est deleguee a app/tickets.py.
 """
 from datetime import datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import and_, exists, false, func, or_
 from sqlmodel import Session, select
 
-from .. import attachments as att_svc, campagnes, filestore, tickets as svc
+from .. import attachments as att_svc, campagnes, correctifs, filestore, propositions_ia, tickets as svc
 from ..asset_catalog import fold
 from ..audit import audit
-from ..auth import audit_actor, demandeur_dep, require_roles
+from ..auth import audit_actor, demandeur_dep, require_roles, require_roles_or_404
 from ..db import get_session
 from ..detentions import actifs_detenus_salarie
 from ..lectures_regles import TICKET_SENSIBLE
@@ -38,6 +39,7 @@ from ..models import Account, Asset, Attachment, Entite, Role, Ticket, TicketCom
 from ..noms_fichiers import content_disposition
 from ..plafond_recherche import plafond_recherche
 from ..scope import GLOBAL, Scope, scope_dep, visible_user
+from .correctifs import ActualisationIn, cle_compte
 
 router = APIRouter(tags=["tickets"])
 
@@ -64,6 +66,23 @@ class TicketUpdate(BaseModel):
     assignment_id: int | None = None
     demandeur_verifie: bool | None = None
     materiel_hors_affectation: bool = False
+
+
+class DecisionPropositionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=1, le=2_147_483_647)
+
+
+class ChampsVusIn(BaseModel):
+    """Champs a appliquer, chacun avec la valeur actuelle vue a l'ecran."""
+    model_config = ConfigDict(extra="forbid")
+    nature_code: str | None = Field(default=None, max_length=40)
+    criticite: str | None = Field(default=None, max_length=16)
+    titre: str | None = Field(default=None, max_length=200)
+
+
+class AppliquerPropositionIn(DecisionPropositionIn):
+    champs: ChampsVusIn
 
 
 class StatutUpdate(BaseModel):
@@ -102,6 +121,9 @@ class TicketsParametresUpdate(BaseModel):
     correctif_delai_court_jours: int | None = Field(default=None, ge=svc.CORRECTIF_DELAI_COURT_MIN, le=svc.CORRECTIF_DELAI_COURT_MAX)
     correctif_delai_long_jours: int | None = Field(default=None, ge=svc.CORRECTIF_DELAI_COURT_MIN, le=svc.CORRECTIF_DELAI_LONG_MAX)
     correctif_alerte_avant_jours: int | None = Field(default=None, ge=0, le=svc.CORRECTIF_DELAI_COURT_MAX - 1)
+    correctif_import_certfr: StrictBool | None = None
+    correctif_certfr_hote: str | None = Field(default=None, max_length=253)
+    correctif_veille_certfr: StrictBool | None = None
 
     @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
     @classmethod
@@ -109,6 +131,22 @@ class TicketsParametresUpdate(BaseModel):
         if isinstance(v, bool):
             raise ValueError("entier attendu, pas un booléen")
         return v
+
+
+class CorrectifFicheUpdate(BaseModel):
+    """Modification partielle : un champ absent garde sa valeur, null l'efface. Partage avec PUT /v1/tickets/{reference}/correctif."""
+    model_config = ConfigDict(extra="forbid")
+    lien: str | None = Field(default=None, max_length=correctifs.LIEN_MAX, description="Adresse https de l'avis, sans identifiants")
+    titre: str | None = Field(default=None, max_length=correctifs.TEXTES_MAX["titre"])
+    applicabilite: Literal["concerne", "non_concerne", "a_analyser"] = Field(
+        default="a_analyser", description="non_concerne exige un motif dans analyse (422 sinon)")
+    importance_choisie: Literal["faible", "moyenne", "haute", "critique"] | None = Field(
+        default=None, description="Recalcule l'echeance depuis l'ouverture du ticket ; null = non renseignee (delai court)")
+    analyse: str | None = Field(default=None, max_length=correctifs.TEXTES_MAX["analyse"], description="Analyse d'applicabilite ou motif")
+    contournement: str | None = Field(default=None, max_length=correctifs.TEXTES_MAX["contournement"])
+    correctif_disponible: bool | None = Field(default=None, description="Correctif publie par l'editeur ; null = non renseigne")
+    exploitation: Literal["aucune", "preuve_concept", "active"] | None = Field(
+        default=None, description="Exploitation de la faille ; active propose l'importance critique, sans la choisir")
 
 
 class SecuriteNiveauUpdate(BaseModel):
@@ -699,6 +737,7 @@ def get_ticket(
         entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
         delais=svc.delais_cibles(session), now=utcnow(),
     )
+    out["proposition_ia"] = propositions_ia.lire(session, ticket.id)
     out["commentaires"] = [
         {
             "id": c.id,
@@ -764,25 +803,20 @@ def update_ticket_status(
     background: BackgroundTasks,
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
+    scope: Scope = Depends(scope_dep),
 ):
     account, dem_user = ctx
     ticket = svc.changer_statut(
         session, account, ticket_id, data.statut,
         demandeur_user_id=dem_user.id if dem_user else None,
+        scope_appareils=scope if account.role == Role.informatique else None,
     )
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
         a_cor = ticket.id is not None and session.get(TicketCorrectif, ticket.id) is not None
         return _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor)
-    if ticket.statut == "resolu" and ticket.user_id:
-        user = session.get(User, ticket.user_id)
-        if user and user.email:
-            cloture_j = svc.cloture_auto_jours(session)
-            background.add_task(
-                svc.envoyer_notification_ticket,
-                ticket.id, ticket.reference, ticket.criticite, "Ticket résolu", user.email,
-                cloture_jours=cloture_j if ticket.niveau_securite not in ("signale", "incident") else None,
-            )
+    if avis := svc.avis_resolution(session, ticket):
+        background.add_task(avis)
     users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
     return _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
@@ -926,7 +960,7 @@ def delete_ticket_attachment(
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in svc.STATUTS_FINAUX:
         raise HTTPException(409, "Impossible de supprimer une pièce jointe sur un ticket fermé ou annulé")
-    att = session.get(Attachment, pj_id)
+    att = session.get(Attachment, pj_id, with_for_update=True)   # une reprise du stockage ne change plus sa reference
     if not att or att.entity_type != "ticket" or att.entity_id != ticket.id:
         raise HTTPException(404, "Pièce jointe introuvable")
     att_svc.supprimer_piece_jointe(session, admin, att, ticket.reference)
@@ -1031,6 +1065,87 @@ def delete_ticket_suspicion(
     return {"ticket_id": ticket.id, "suspicion_securite": ticket.suspicion_securite, "suspicion_precedente": ancienne}
 
 
+def _exiger_ticket(ticket_id: int, session: Session) -> Ticket:
+    """404 au corps identique a celui d'un compte sans droit (require_roles_or_404)."""
+    ticket = session.get(Ticket, ticket_id)
+    if ticket is None or ticket.anonymise_le is not None:
+        raise HTTPException(404, "Not Found")
+    return ticket
+
+
+@router.get("/tickets/{ticket_id}/correctif", dependencies=[Depends(require_roles_or_404("informatique"))])
+def get_ticket_correctif(ticket_id: int, session: Session = Depends(get_session)):
+    return correctifs.lire_fiche(session, _exiger_ticket(ticket_id, session))
+
+
+@router.put("/tickets/{ticket_id}/correctif")
+def put_ticket_correctif(
+    ticket_id: int,
+    data: CorrectifFicheUpdate,
+    background: BackgroundTasks,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+    scope: Scope = Depends(scope_dep),
+):
+    _exiger_ticket(ticket_id, session)
+    return correctifs.modifier_fiche(session, admin, ticket_id, data.model_dump(exclude_unset=True),
+                                     scope_appareils=scope, taches=background)
+
+
+@router.post("/tickets/{ticket_id}/correctif/actualisation")
+def actualiser_ticket_correctif(
+    ticket_id: int,
+    data: ActualisationIn,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+):
+    _exiger_ticket(ticket_id, session)
+    return correctifs.actualiser(session, ticket_id, appliquer=data.appliquer, empreinte=data.empreinte,
+                                 acteur=audit_actor(admin), cle=cle_compte(admin))
+
+
+def _ticket_et_proposition(session: Session, ticket: Ticket) -> dict:
+    users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
+    out = _serialize_ticket(
+        ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
+        entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
+        delais=svc.delais_cibles(session), now=utcnow(),
+    )
+    out["proposition_ia"] = propositions_ia.lire(session, ticket.id)
+    return out
+
+
+@router.post("/tickets/{ticket_id}/proposition/appliquer")
+def appliquer_proposition(
+    ticket_id: int,
+    data: AppliquerPropositionIn,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+):
+    champs = data.champs.model_dump(exclude_unset=True)
+    return _ticket_et_proposition(session, propositions_ia.appliquer(session, admin, ticket_id, data.version, champs))
+
+
+@router.post("/tickets/{ticket_id}/proposition/ecarter")
+def ecarter_proposition(
+    ticket_id: int,
+    data: DecisionPropositionIn,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+):
+    return _ticket_et_proposition(session, propositions_ia.ecarter(session, admin, ticket_id, data.version))
+
+
+@router.post("/tickets/{ticket_id}/proposition/retablir-titre")
+def retablir_titre_proposition(
+    ticket_id: int,
+    data: DecisionPropositionIn,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles_or_404("informatique")),
+):
+    return _ticket_et_proposition(session, propositions_ia.retablir_titre(session, admin, ticket_id, data.version))
+
+
 @router.get("/parametres/tickets", dependencies=[Depends(require_roles("informatique"))])
 def get_tickets_parametres(session: Session = Depends(get_session)):
     return svc.charger_parametres(session)
@@ -1054,4 +1169,7 @@ def put_tickets_parametres(
         correctif_delai_court_jours=data.correctif_delai_court_jours,
         correctif_delai_long_jours=data.correctif_delai_long_jours,
         correctif_alerte_avant_jours=data.correctif_alerte_avant_jours,
+        correctif_import_certfr=data.correctif_import_certfr,
+        correctif_certfr_hote=data.correctif_certfr_hote,
+        correctif_veille_certfr=data.correctif_veille_certfr,
     )

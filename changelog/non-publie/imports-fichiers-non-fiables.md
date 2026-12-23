@@ -1,0 +1,2 @@
+### Sécurité
+- **Imports de fichiers non fiables** : un texte où la marque invisible U+FEFF précède `=`, `+`, `-` ou `@` est désormais protégé par le script `export_hyperv.ps1` (protection retirée à l'import, valeur rendue à l'identique) ; un fichier CSV contenant un octet nul, où qu'il soit, est refusé avec un message (`400`) au lieu de provoquer une erreur serveur ou d'être accepté. Aucune donnée nouvelle, aucune migration, aucune dépendance, contrat `/v1` inchangé. Remplacez la copie du script sur vos hôtes Hyper-V.

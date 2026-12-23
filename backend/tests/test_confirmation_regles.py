@@ -88,9 +88,9 @@ _DROITS_ASSISTANT_ATTENDUS = frozenset({
 })
 
 _DROITS_OUTIL_ECRITURE = frozenset({
-    "assets_ecriture", "users_ecriture", "tickets_ecriture", "tickets_creation", "tickets_interne",
+    "assets_ecriture", "users_ecriture", "tickets_ecriture", "tickets_creation", "tickets_proposition", "tickets_interne",
     "postes_demande", "arrivees_ecriture", "users_correction",
-    "besoins_ecriture", "besoins_statut", "depart_ecriture",
+    "besoins_ecriture", "besoins_statut", "depart_ecriture", "correctifs_ecriture",
 })
 
 
@@ -117,8 +117,8 @@ def test_droits_outil_effectifs_conserve_lectures_et_ecritures_outil():
 
 # --- Droit reserve a un jeton outil (issue #483) : refus par defaut pour un jeton assistant ---
 
-def test_droits_reserves_outil_est_tickets_creation_seul():
-    assert r.DROITS_RESERVES_OUTIL == frozenset({"tickets_creation"})
+def test_droits_reserves_outil_sont_la_creation_et_la_proposition():
+    assert r.DROITS_RESERVES_OUTIL == frozenset({"tickets_creation", "tickets_proposition"})
     assert r.DROITS_RESERVES_OUTIL.isdisjoint(r.DROITS_RESERVES_ASSISTANT)
 
 
@@ -235,6 +235,7 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/chartes"),
                                    ("POST", "/v1/chartes/{policy_id}/archiver"),
                                    ("PUT", "/v1/tickets/{reference}/securite"),
+                                   ("PUT", "/v1/tickets/{reference}/correctif"),
                                    ("POST", "/v1/revues"), ("POST", "/v1/revues/anomalies/retirer"),
                                    ("PUT", "/v1/parametres/revue-acces"),
                                    ("PUT", "/v1/parametres/revue-acces/applications/{application_id}"),
@@ -309,7 +310,7 @@ def test_chaque_operation_a_un_libelle():
                                  "pdf_modele.modifier", "pdf_logo_modification.modifier",
                                  "pdf_logo_suppression.supprimer", "charte_depot.deposer",
                                  "charte_archivage.archiver",
-                                 "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier",
+                                 "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",
                                  "stockage_test.tester", "horodatage_test.lancer", "stockage_pj_test.tester", "stockage_sync.lancer",
                                  "stockage_pj_sync.lancer", "emails_reglages.modifier", "emails_test.envoyer",
                                  "emails_cycle.lancer", "import_fichier.importer", "import_annulation.annuler",

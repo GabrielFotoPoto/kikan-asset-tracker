@@ -25,14 +25,14 @@ from ..auth import get_current_account, writer_guard
 from ..asset_catalog import AssetCatalog
 from ..plafond_recherche import plafond_recherche
 from ..audit import audit
-from .. import integration
+from .. import correctifs_appareils, integration
 from ..catalogs import canonical_type
 from ..db import get_session
 from ..models import Account, Asset, AssetBase, AssetStatus, AssetType, AssignmentAsset, EcheanceReport, Entite
 from ..scope import Scope, require_in_scope, scope_dep
 from ..rules import audit_change, changed_fields, count, refuse_delete, taken
 from .. import regles_materiel
-from ..notes_materiel import AssetLu, actif_lu, actifs_lus
+from ..notes_materiel import AssetLu, actif_lu, actifs_listes, colonnes_liste_actif
 
 router = APIRouter(
     prefix="/assets", tags=["assets"],
@@ -48,12 +48,12 @@ def list_assets(
     scope: Scope = Depends(scope_dep),
     account: Account = Depends(get_current_account),
 ):
-    stmt = scope.where(select(Asset), Asset.entite_id)
+    stmt = scope.where(select(*[getattr(Asset, c) for c in colonnes_liste_actif(account.role)]), Asset.entite_id)
     if entite_id is not None:
         stmt = stmt.where(Asset.entite_id == entite_id)
     if statut is not None:
         stmt = stmt.where(Asset.statut == statut)
-    return actifs_lus(session.exec(stmt).all(), account)
+    return actifs_listes(session.exec(stmt).all(), account)
 
 
 @router.get("/retours-stock")
@@ -293,6 +293,7 @@ def delete_assets_batch(
         for o in supprimables
     ]
     if not data.simulation:
+        correctifs_appareils.verrouiller_avant_suppression(session, supprimes_ids)
         for obj in supprimables:
             supprimer_actif_dans_transaction(session, obj)
         session.commit()
@@ -315,5 +316,6 @@ def delete_asset(asset_id: int, session: Session = Depends(get_session), scope: 
         ("Un matériel non restitué se conserve dans l'inventaire (son statut est figé)." if obj.statut == AssetStatus.non_restitue
          else "Un actif déjà remis se conserve : passez-le au statut réformé."),
     )
+    correctifs_appareils.verrouiller_avant_suppression(session, [obj.id])
     supprimer_actif_dans_transaction(session, obj)
     session.commit()

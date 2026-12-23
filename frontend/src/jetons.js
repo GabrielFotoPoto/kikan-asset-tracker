@@ -104,7 +104,7 @@ export const CATALOGUE_DROITS = [
     modeAssistant: "interdit",
     outilPermis: true,
     rolesAssistant: [],
-    libelle: "Écrire la note des machines virtuelles (jeton outil, portée globale)",
+    libelle: "Écrire la note des machines virtuelles et les importer, avec la lecture (jeton outil, portée globale)",
     court: "Noter les machines virtuelles",
   },
 
@@ -124,7 +124,7 @@ export const CATALOGUE_DROITS = [
     "Déposer ou archiver une charte informatique (informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Gérer les chartes"),
 
-  // 4. Tickets (10)
+  // 4. Tickets (12)
   lecture("tickets_lecture", "tickets", INFO, "Lire les tickets (droit sensible : textes libres)", "Lire les tickets"),
   lecture("tickets_interne", "tickets", INFO,
     "Lire les notes internes des tickets (et en ajouter pour un jeton outil doté aussi d'Écrire les tickets)",
@@ -136,6 +136,9 @@ export const CATALOGUE_DROITS = [
   lecture("tickets_securite_lecture", "tickets", INFO,
     "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
     "Lire la sécurité des tickets"),
+  lecture("correctifs_lecture", "tickets", INFO,
+    "Lire la fiche des tickets de correctif de sécurité (droit sensible : lien, analyse, contournement ; lecture tracée) et les avis publics du CERT-FR proposés par la veille",
+    "Lire les fiches et avis de correctif"),
   {
     cle: "tickets_ecriture",
     domaine: "tickets",
@@ -147,6 +150,16 @@ export const CATALOGUE_DROITS = [
     court: "Écrire les tickets",
   },
   {
+    cle: "tickets_proposition",
+    domaine: "tickets",
+    genre: "action",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: INFO,
+    libelle: "Proposer la nature, la criticité et le titre d'un ticket qu'il a créé, sans le modifier (IA locale)",
+    court: "Proposer une qualification",
+  },
+  {
     cle: "tickets_creation",
     domaine: "tickets",
     genre: "action",
@@ -156,6 +169,8 @@ export const CATALOGUE_DROITS = [
     libelle: "Créer un ticket (sans le modifier, ni son statut, ses commentaires ou ses pièces jointes)",
     court: "Créer un ticket",
   },
+  actionMixte("correctifs_ecriture", "tickets", INFO,
+    "Modifier la fiche des tickets de correctif de sécurité, dont l'importance qui fixe l'échéance", "Modifier les fiches de correctif"),
   actionAssistant("tickets_securite_ecriture", "tickets", INFO,
     "Qualifier et instruire les dossiers sécurité des tickets (droit sensible, informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Qualifier la sécurité des tickets"),

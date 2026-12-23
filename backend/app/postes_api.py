@@ -26,7 +26,7 @@ from sqlmodel import Session, select
 from . import arrivees, confirmation_regles as cr, csv_io, parametrage_regles as regles, postes, postes_demandes
 from .audit import audit
 from .confirmation_regles import empreinte_etat
-from .models import Account, Poste, PosteDemande, User
+from .models import Account, Poste, PosteDemande
 from .resultats import CREE, INCHANGE, MODIFIE
 from .scope import Scope
 
@@ -182,11 +182,13 @@ def changer_code_poste(session: Session, scope: Scope, poste_id: int, item: dict
                        profil: str, acteur: str, ecrire_audit: bool = False) -> dict:
     """Change le code d'un poste (cascade sur les salaries verrouilles, ancien code conserve en alias)."""
     _verifier_admin(profil, scope)
-    p = _verrou_poste(session, poste_id)
-    # Verrouille les fiches salaries concernees dans un ordre deterministe (evite un echange concurrent sans 409).
-    ids_salaries = list(session.exec(
-        select(User.id).where(User.code_poste == p.code).order_by(User.id).with_for_update()
-    ).all())
+    p = session.get(Poste, poste_id, populate_existing=True)
+    if p is None:
+        raise arrivees.Refus(404, POSTE_INTROUVABLE)
+    try:
+        ids_salaries = postes.verrouiller_pour_changer_code(session, p)
+    except postes.PosteConflit as exc:
+        _traduire_erreur(exc)
     situation = {"code": p.code, "salaries": len(ids_salaries), "salaries_ids": ids_salaries}
     salaries_annonces = item.get("salaries")
     try:

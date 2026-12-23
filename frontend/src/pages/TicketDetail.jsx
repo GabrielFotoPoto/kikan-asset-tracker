@@ -20,7 +20,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl, postForm } from "../api.js";
+import AvisImporte from "../components/AvisImporte.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
+import AppareilsCorrectif from "../components/AppareilsCorrectif.jsx";
+import FicheCorrectif from "../components/FicheCorrectif.jsx";
+import PropositionIa from "../components/PropositionIa.jsx";
 import { CartePiecesJointes, EnteteTicket, ListeMessages } from "../components/FicheTicket.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { Loading } from "../components/State.jsx";
@@ -34,7 +38,7 @@ import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, formaterDate, formaterDateHeure, libelleCanalTicket, libelleCriticiteTicket, libelleSecuriteTicket } from "../format.js";
 import { t } from "../i18n.js";
 import {
-  actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estCampagne, estFinal, etatSuspicion, formatDuree, messageNiveauSecurite,
+  actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estCampagne, expediteurInconnu, estFinal, etatSuspicion, formatDuree, messageNiveauSecurite,
   messageSuspicionEcartee, messageTransition, peutEcarterSuspicion, securiteActive, texteDelai72h, texteEcheanceCorrectif, tonEcheanceCorrectif, libelleMails, transitionsTicket, versSaisieLocale,
 } from "../support.js";
 
@@ -68,6 +72,7 @@ export default function TicketDetail() {
   const [ticket, setTicket] = useState(null);
   const [securite, setSecurite] = useState(null);
   const [dossier, setDossier] = useState(DOSSIER_VIDE);
+  const [fiche, setFiche] = useState(null);
   const [natures, setNatures] = useState([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState(null);
@@ -77,6 +82,7 @@ export default function TicketDetail() {
   const [envoi, setEnvoi] = useState(false);
   const [vignettes, setVignettes] = useState({});
   const titreSuspicion = useRef(null);
+  const titreSecurite = useRef(null);
   const [focusApresEcartement, setFocusApresEcartement] = useState(false);
 
   const load = useCallback(async () => {
@@ -88,6 +94,8 @@ export default function TicketDetail() {
         api.get(`/tickets/${id}/securite`),
       ]);
       setTicket(tk);
+      // Fiche illisible (nature changee entre-temps, panne passagere) : message, mais le ticket reste affiche.
+      setFiche(tk.correctif ? await api.get(`/tickets/${id}/correctif`).catch((e) => { setErr(errorText(e)); return null; }) : null);
       setNatures((n || []).filter((x) => x.actif || x.code === tk.nature_code));
       const avecDossier = sec && sec.dossier !== null;
       setSecurite(avecDossier ? sec : null);
@@ -231,6 +239,7 @@ export default function TicketDetail() {
           <BadgeStatut domaine="ticket" code={ticket.statut} />
           <BadgeStatut domaine="ticket_criticite" code={ticket.criticite}>{t("tickets.detail.badge_criticite", { valeur: libelleCriticiteTicket(ticket.criticite) })}</BadgeStatut>
           {txtCorrectif && <BadgeStatut ton={tonEcheanceCorrectif(ticket.correctif)}>{txtCorrectif}</BadgeStatut>}
+          {fiche?.exploitation && fiche.exploitation !== "aucune" && <BadgeStatut ton="attention">{t(`tickets.certfr.badge.${fiche.exploitation}`)}</BadgeStatut>}
           <BadgeSuspicion ticket={ticket} />
           {ticket.niveau_securite !== "aucun" && (
             <BadgeStatut domaine="ticket_securite" code={ticket.niveau_securite}>{t("tickets.detail.badge_securite", { valeur: libelleSecuriteTicket(ticket.niveau_securite) })}</BadgeStatut>
@@ -247,10 +256,16 @@ export default function TicketDetail() {
       />
       <Feedback err={err} msg={msg} />
 
+      <PropositionIa key={`proposition-${id}`} ticket={ticket}
+                     onDecide={async () => { await load(); rechargerCompteurs(); }}
+                     onVersSecurite={() => titreSecurite.current?.focus()} />
+
       {!ticket.demandeur_verifie && (
         <p className="k-encadre attention k-encadre-ticket">
-          <span><strong>{t("tickets.detail.expediteur_non_verifie_titre")}</strong> {t("tickets.detail.expediteur_non_verifie_texte", { canal: libelleCanalTicket(ticket.canal) })}</span>
-          {!clos && <Bouton petit onClick={() => qualifier({ demandeur_verifie: true })}>{t("tickets.detail.confirmer_demandeur")}</Bouton>}
+          {expediteurInconnu(ticket)
+            ? <span><strong>{t("tickets.detail.expediteur_inconnu_titre")}</strong> {t("tickets.detail.expediteur_inconnu_texte")}</span>
+            : <span><strong>{t("tickets.detail.expediteur_non_verifie_titre")}</strong> {t("tickets.detail.expediteur_non_verifie_texte", { canal: libelleCanalTicket(ticket.canal) })}</span>}
+          {!clos && !expediteurInconnu(ticket) && <Bouton petit onClick={() => qualifier({ demandeur_verifie: true })}>{t("tickets.detail.confirmer_demandeur")}</Bouton>}
         </p>
       )}
 
@@ -294,6 +309,17 @@ export default function TicketDetail() {
               </form>
             )}
           </section>
+
+          {fiche?.reference_certfr && (
+            <AvisImporte key={`avis-${id}`} ticketId={id} fiche={fiche} clos={clos}
+                         onApplique={async (texte) => { setMsg(texte); await load(); }} />
+          )}
+
+          {fiche && (
+            <FicheCorrectif key={id} fiche={fiche} statut={ticket.statut} clos={clos}
+                            onEnregistrer={(patch) => agir(() => api.put(`/tickets/${id}/correctif`, patch), t("tickets.correctif.msg_enregistree"))} />
+          )}
+          {fiche && <AppareilsCorrectif key={`appareils-${id}`} ticketId={id} clos={clos} />}
         </div>
 
         <div className="k-pile">
@@ -317,7 +343,7 @@ export default function TicketDetail() {
           <section className="card" aria-labelledby="titre-informations">
             <h2 id="titre-informations">{t("tickets.detail.informations_titre")}</h2>
             <dl className="k-liste-def">
-              <dt>{t("tickets.detail.info_salarie")}</dt><dd>{ticket.user_nom || t("tickets.liste.interne_it")}</dd>
+              <dt>{t("tickets.detail.info_salarie")}</dt><dd>{ticket.user_nom || t(expediteurInconnu(ticket) ? "tickets.liste.expediteur_inconnu" : "tickets.liste.interne_it")}</dd>
               <dt>{t("tickets.detail.info_entite")}</dt><dd>{ticket.entite_nom || "-"}</dd>
               <dt>{t("tickets.detail.info_materiel")}</dt><dd>{ticket.materiel_modele ? `${ticket.materiel_marque || ""} ${ticket.materiel_modele}`.trim() : "-"}</dd>
               <dt>{t("tickets.detail.info_assigne")}</dt><dd>{ticket.assigne_a ? <span className="k-id">{ticket.assigne_a}</span> : "-"}</dd>
@@ -329,14 +355,7 @@ export default function TicketDetail() {
                 <Champ libelle={t("tickets.liste.filtre_nature")} element="select" value={ticket.nature_code} onChange={(e) => qualifier({ nature_code: e.target.value })}>
                   {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
                 </Champ>
-                {ticket.correctif ? (
-                  <Champ libelle={t("tickets.correctif.importance")} element="select"
-                         value={ticket.correctif.importance_choisie || ""}
-                         onChange={(e) => qualifier(e.target.value ? { criticite: e.target.value } : { importance_choisie_effacer: true })}>
-                    <option value="">{t("tickets.correctif.importance_non_renseignee")}</option>
-                    {Object.entries(CRITICITE_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </Champ>
-                ) : (
+                {!ticket.correctif && (
                   <Champ libelle={t("tickets.detail.champ_criticite_qualifiee")} element="select" value={ticket.criticite} onChange={(e) => qualifier({ criticite: e.target.value })}>
                     {Object.entries(CRITICITE_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                   </Champ>
@@ -347,7 +366,7 @@ export default function TicketDetail() {
 
           <section className={securiteActive(ticket.niveau_securite) ? "card k-pile k-carte-alerte" : "card k-pile"} aria-labelledby="titre-securite">
             <div className="k-entete-liste">
-              <h2 id="titre-securite">{t("tickets.detail.securite_titre")}</h2>
+              <h2 id="titre-securite" ref={titreSecurite} tabIndex={-1}>{t("tickets.detail.securite_titre")}</h2>
               <BadgeStatut domaine="ticket_securite" code={ticket.niveau_securite}>{t("tickets.detail.badge_niveau", { valeur: libelleSecuriteTicket(ticket.niveau_securite) })}</BadgeStatut>
             </div>
             <p className="k-aide">{t("tickets.detail.reserve_it")}</p>

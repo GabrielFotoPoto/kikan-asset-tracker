@@ -1009,6 +1009,16 @@ dialog.palette::backdrop { background: var(--voile); }
 .k-entete-ticket h1 { margin: 0; }
 .k-retour { font-size: var(--fs-2); }
 .k-encadre-ticket { margin-bottom: var(--sp-4); }
+/* Proposition de l'IA : filet tirete, pour la distinguer de ce que Kikan ou une personne affirme. */
+.k-proposition { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0 0 var(--sp-4); padding: var(--sp-4);
+  border: 2px dashed var(--brand); border-radius: var(--r-2); background: var(--card); }
+.k-proposition > :is(h2, p), .k-proposition-zone > .card > :is(h2, p) { margin: 0; }
+.k-proposition-champs { margin: 0; padding: 0; list-style: none; }
+.k-proposition-champs li { border-top: 1px solid var(--line); }
+.k-proposition-champs label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--sp-3); align-items: start;
+  min-height: 44px; margin: 0; padding: var(--sp-2) 0; color: var(--ink); font-size: var(--fs-2); cursor: pointer; }
+.k-proposition-champs input { grid-row: span 2; width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; padding: 0; accent-color: var(--brand); }
+.k-proposition-valeurs { grid-column: 2; overflow-wrap: anywhere; }
 .k-fiche-ticket { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
 .k-fiche-ticket .card { margin-bottom: 0; }
 .k-carte-alerte { border-color: var(--danger); }
@@ -1273,3 +1283,15 @@ dialog.k-feuille:has(.k-assistant-jeton) { width: min(760px, calc(100vw - 24px))
   .k-deleg-faits { grid-template-columns: 1fr; }
   .k-deleg-active, .k-deleg-code { padding: var(--sp-3); }
 }
+
+/* ---- Avis CERT-FR a valider (veille, lot 9c) ---- */
+.k-liste-avis { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.k-avis { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 var(--sp-1); min-width: 0; padding: var(--sp-3); background: var(--card);
+  border: 1px solid var(--line); border-radius: var(--r-2); }
+.k-avis.sans-case { grid-template-columns: minmax(0, 1fr); }
+.k-avis-case { display: flex; flex-direction: row; justify-content: center; align-items: flex-start; min-width: 44px; min-height: 44px; cursor: pointer; }
+.k-avis-case input { width: 18px; height: 18px; min-height: 0; margin: var(--sp-1) 0 0; padding: 0; accent-color: var(--brand); }
+.k-avis-corps { min-width: 0; overflow-wrap: anywhere; }
+.k-avis-corps h3, .k-avis-corps p { margin: 0 0 var(--sp-2); }
+.k-avis-corps h3 { font-size: var(--fs-3); }
+.k-avis-alerte p { flex-basis: 100%; margin: 0; }

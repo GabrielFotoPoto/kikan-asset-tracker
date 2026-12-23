@@ -242,6 +242,14 @@ refused("colonne obligatoire absente -> message precis", "entites", b"code;libel
 refused("fichier sans ligne de donnees", "entites", b"code;nom;code_parent;actif\n")
 refused("fichier vide", "entites", b"")
 refused("fichier binaire", "entites", b"\x00\x01\x02" + os.urandom(200))
+TARDIF = b"code;nom\n" + b"".join(b"ZZIM-Z%d;N\n" % i for i in range(500)) + b"ZZIM-ZNUL;a\x00b\n"
+show("octet nul place apres les 4096 premiers octets", TARDIF.index(b"\x00") > 4096)
+refused("octet nul tardif -> refus propre (simulation)", "entites", TARDIF)
+s, _ = post_import("entites", TARDIF)
+show("octet nul tardif -> refus propre (import reel), rien d'ecrit", s == 400 and "ZZIM-Z0" not in codes("/entites", "code"), f"HTTP {s}")
+for nom_role, jeton_role in (("rh", login("sec_imrh", PW)), ("lecture", login("sec_imlect", PW))):
+    show(f"octet nul tardif, {nom_role} : 403 avant toute lecture", post_import("entites", TARDIF, "", jeton_role)[0] == 403)
+show("octet nul tardif sans session : 401", post_import("entites", TARDIF, "", "jeton-invalide")[0] == 401)
 refused("type inconnu", "inconnu", EN)
 refused("plus de 20000 lignes -> 413", "entites", b"code;nom\n" + b"".join(b"ZZIM-N%d;N\n" % i for i in range(20001)), codes=(413,))
 refused("fichier de plus de 5 Mo -> 413", "entites", b"code;nom\n" + b"x" * (6 * 1024 * 1024), codes=(413,))
@@ -256,6 +264,23 @@ s, csvb, _ = call("GET", "/reports/holdings?format=csv", token=ADM)
 show("l'export CSV neutralise les formules importees", b"=HYPERLINK" not in csvb or b"'=HYPERLINK" in csvb)
 show("l'export CSV des detentions s'ouvre dans Excel : BOM UTF-8, UTF-8 valide, separateur ;",
      s == 200 and csvb.startswith(BOM) and csvb[3:].decode("utf-8").split(chr(13))[0].count(";") >= 3, csvb[:40])
+
+print("== Apostrophe de protection des exports CSV ==")
+AP_U = (b"matricule;nom;prenom;code_entite;service\nZZIM-AP;'t Hooft;'-5;ZZIM-B;'+33 1 23\n")
+AP_M = b"identifiant_interne;type;marque;modele;code_entite\nZZIM-APPC;PC portable;ZZIM-Dell;'=1+1;ZZIM-B\n"
+AP_A = b"matricule_utilisateur;identifiant_interne_actif\nZZIM-AP;ZZIM-APPC\n"
+for kind, contenu in (("utilisateurs", AP_U), ("materiel", AP_M), ("affectations", AP_A)):
+    s, r = post_import(kind, contenu, "?strict=true")
+    show(f"{kind} : fichier protege importe", s == 200 and r["imported"] == 1, r if s != 200 else r["errors"])
+attendu = {"nom": "'t Hooft", "prenom": "-5", "service": "+33 1 23", "modele": "=1+1"}
+s, det = j("GET", "/reports/holdings")
+ligne = next((x for x in det["rows"] if x["matricule"] == "ZZIM-AP"), {})
+show("apostrophe de protection retiree, vraie apostrophe gardee", {c: ligne.get(c) for c in attendu} == attendu, ligne)
+s, csvb, _ = call("GET", "/reports/holdings?format=csv", token=ADM)
+show("nouvel export : de nouveau neutralise", all(v in csvb.decode("utf-8-sig") for v in (";'-5;", "'+33 1 23", "'=1+1", "'t Hooft")))
+relues, _, _ = read_csv(csvb)
+relue = next((x for x in relues if x["Matricule"] == "ZZIM-AP"), {})
+show("export relu : valeurs d'origine", [relue.get(c) for c in ("Nom", "Pr\u00e9nom", "Service", "Mod\u00e8le")] == list(attendu.values()), relue)
 
 print("== Journal d'audit ==")
 s, log = j("GET", "/audit?limit=200")
