@@ -76,6 +76,7 @@ class Ecouteur:
         self.mode = mode
         self.clair = b""
         self.chiffre = b""
+        self.connexions = 1
         self._contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self._contexte.load_cert_chain(*certificat)
         self._srv = socket.create_server(("127.0.0.1", 0))
@@ -98,25 +99,32 @@ class Ecouteur:
                             operation, 0x07, 0x0A, 0x01, code, 0x04, 0x00, 0x04, 0x00]))
 
     def _servir(self) -> None:
-        try:
-            conn, _ = self._srv.accept()
-            conn.settimeout(2)
-            if self.mode == "ldaps":
+        servies = 0
+        while servies < self.connexions:
+            try:
+                conn, _ = self._srv.accept()
+                servies += 1
+                self._dialoguer(conn)
+            except OSError:
+                if not servies:
+                    return
+
+    def _dialoguer(self, conn) -> None:
+        conn.settimeout(2)
+        if self.mode == "ldaps":
+            conn = self._contexte.wrap_socket(conn, server_side=True)
+        elif self.mode.startswith("starttls"):
+            demande = self._lire(conn)
+            refus = self.mode == "starttls-refuse"
+            self._repondre(conn, demande, STARTTLS_REPONSE, 2 if refus else 0)
+            if not refus:
                 conn = self._contexte.wrap_socket(conn, server_side=True)
-            elif self.mode.startswith("starttls"):
-                demande = self._lire(conn)
-                refus = self.mode == "starttls-refuse"
-                self._repondre(conn, demande, STARTTLS_REPONSE, 2 if refus else 0)
-                if not refus:
-                    conn = self._contexte.wrap_socket(conn, server_side=True)
-            while True:
-                requete = self._lire(conn)
-                if not requete:
-                    break
-                if BIND_REQUEST in requete[:8]:
-                    self._repondre(conn, requete, BIND_REPONSE)
-        except OSError:
-            pass
+        while True:
+            requete = self._lire(conn)
+            if not requete:
+                break
+            if BIND_REQUEST in requete[:8]:
+                self._repondre(conn, requete, BIND_REPONSE)
 
     def fermer(self) -> None:
         self._fil.join(timeout=6)
@@ -213,7 +221,8 @@ def test_port_contraire_au_mode_refuse_avant_toute_connexion(monkeypatch, tls, h
     monkeypatch.setenv("KIKAN_LDAP_PORT", port_reglage)
     monkeypatch.setattr(ldap_auth, "Server", lambda *a, **k: pytest.fail("aucune connexion attendue"))
     _, erreur = _tenter(hote)
-    assert f"incompatible avec KIKAN_LDAP_TLS={tls}" in str(erreur)
+    attendu = 636 if tls == "ldaps" else 389
+    assert str(erreur).endswith(f"incompatible avec KIKAN_LDAP_TLS={tls} : utilisez {attendu}")
     assert SERVICE_MDP not in str(erreur) and SERVICE_DN not in str(erreur)
 
 
@@ -269,6 +278,27 @@ def test_dernier_controle_refuse_le_bind_du_compte_de_service(annuaire, monkeypa
     _, erreur = _tenter("127.0.0.1")
     _rien_en_clair(ecouteur)
     assert str(erreur) == "Connexion LDAP non chiffr\u00e9e : identifiant non envoy\u00e9"
+
+
+@pytest.mark.parametrize(("tls", "serveur"), [("starttls", "starttls"), ("ldaps", "ldaps")])
+def test_connexion_fermee_juste_avant_le_bind_jamais_rouverte_en_clair(annuaire, monkeypatch, tls, serveur):
+    """ldap3 rouvre de lui-meme une connexion fermee au moment du bind, sans refaire StartTLS."""
+    ecouteur = annuaire(serveur, tls)
+    ecouteur.connexions = 2
+    bind = ldap_auth.Connection.bind
+
+    def fermer_puis_lier(conn, *args, **kwargs):
+        conn.strategy.close()
+        return bind(conn, *args, **kwargs)
+
+    monkeypatch.setattr(ldap_auth.Connection, "bind", fermer_puis_lier)
+    lie, erreur = _tenter("localhost")
+    _rien_en_clair(ecouteur)
+    if tls == "starttls":
+        assert str(erreur) == "Connexion LDAP non chiffr\u00e9e : identifiant non envoy\u00e9"
+    else:
+        assert erreur is None and lie
+        assert SERVICE_MDP.encode() in ecouteur.chiffre
 
 
 class _Valeur:

@@ -56,6 +56,7 @@ ATTRIBUTS_AUTORISES = ("mail", "userPrincipalName", "sAMAccountName")
 TLS_MODES = ("ldaps", "starttls")
 # Ports dont l'usage contredit le mode declare (annuaire et catalogue global).
 _PORTS_CONTRAIRES = {"ldaps": (389, 3268), "starttls": (636, 3269)}
+_PORTS_USUELS = {"ldaps": 636, "starttls": 389}
 _SCHEMA_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*)://")
 _CROCHETS_RE = re.compile(r"\[([^\]]+)\](?::(.*))?")
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -246,12 +247,21 @@ def _hote_et_port(adresse: str) -> tuple[str, int]:
 
 
 def _exiger_chiffrement(conn: Connection, tls_mode: str) -> None:
-    """Dernier controle avant l'envoi d'un identifiant ; seule exception, l'option d'essai hors production."""
+    """Controle le chiffrement a l'envoi de chaque bind ; seule exception, l'option d'essai hors production.
+
+    Pas avant bind() : ldap3 y rouvre une connexion fermee entre-temps, sans refaire StartTLS.
+    """
     if tls_mode == "none" and _allow_insecure_dev():
         return
-    if not isinstance(conn.socket, ssl.SSLSocket):
-        conn.unbind()
-        raise ReglageLdapError("Connexion LDAP non chiffrée : identifiant non envoyé")
+    envoyer = conn.send
+
+    def envoyer_chiffre(message_type, request, controls=None):
+        if message_type == "bindRequest" and not isinstance(conn.socket, ssl.SSLSocket):
+            conn.unbind()
+            raise ReglageLdapError("Connexion LDAP non chiffrée : identifiant non envoyé")
+        return envoyer(message_type, request, controls)
+
+    conn.send = envoyer_chiffre
 
 
 def _open_connection(host: str, user_dn: str, password: str) -> Connection:
@@ -260,7 +270,8 @@ def _open_connection(host: str, user_dn: str, password: str) -> Connection:
         raise RuntimeError("Mode TLS LDAP interdit (ldaps ou starttls requis)")
     host, port = _hote_et_port(host)
     if port in _PORTS_CONTRAIRES.get(tls_mode, ()):
-        raise ReglageLdapError(f"Port LDAP {port} incompatible avec KIKAN_LDAP_TLS={tls_mode}")
+        raise ReglageLdapError(
+            f"Port LDAP {port} incompatible avec KIKAN_LDAP_TLS={tls_mode} : utilisez {_PORTS_USUELS[tls_mode]}")
     timeout = _timeout()
     use_ssl = tls_mode == "ldaps"
     tls_obj = None if tls_mode == "none" else _build_tls()
