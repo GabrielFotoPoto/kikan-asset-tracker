@@ -85,3 +85,14 @@ test("Interrupteur : activable seulement avec l'import enregistré, coupé avec 
   await expect(interrupteur).toHaveAttribute("aria-checked", "false");
   await expect(interrupteur).toBeDisabled();
 });
+
+test("Ticket déjà fermé pour la référence : le message le dit, sans annoncer de suivi", async ({ page }) => {
+  await simulerVeille(page, { ticketExistant: { statut: "ferme" } });
+  await page.goto("/tickets?vue=avis");
+  const avis = page.getByRole("list", { name: "Avis à valider" }).getByRole("listitem");
+  await avis.first().getByRole("button", { name: /Créer le ticket/ }).click();
+  await expect(page.getByText("porté par le ticket TKT-2026-0001, déjà fermé : aucun nouveau ticket n'est créé.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ouvrir le ticket" })).toHaveAttribute("href", "/tickets/1");
+  // Les compteurs se rechargent apres l'action : la route simulee peut etre encore en cours.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

@@ -378,7 +378,7 @@ export const AVIS_PROPOSES = [
   avisFictif("CERTFR-2026-AVI-9005", "avis", "Vulnérabilité dans Produit DEMO B"),
 ];
 
-export async function simulerVeille(page, { echec = false } = {}) {
+export async function simulerVeille(page, { echec = false, ticketExistant } = {}) {
   let aValider = [...AVIS_PROPOSES];
   let ecartes = [];
   const veille = () => ({
@@ -401,7 +401,8 @@ export async function simulerVeille(page, { echec = false } = {}) {
   });
   await page.route(/\/api\/correctifs\/avis\/CERTFR-[0-9A-Z-]+\/ticket$/, (route) => {
     aValider = aValider.filter((a) => !route.request().url().includes(a.reference));
-    return route.fulfill({ status: 201, json: { ticket_id: 1, reference: "TKT-2026-0001", echeance: "2027-01-05", avis_importe: false } });
+    return route.fulfill({ status: ticketExistant ? 200 : 201, json: { ticket_id: 1, reference: "TKT-2026-0001", echeance: "2027-01-05", avis_importe: false,
+      statut: "nouveau", suivi_actif: true, ...ticketExistant } });
   });
   await page.route(/\/api\/accueil\/compteurs$/, async (route) => {
     const compteurs = await (await route.fetch()).json();

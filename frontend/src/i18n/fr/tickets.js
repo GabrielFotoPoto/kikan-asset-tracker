@@ -542,6 +542,8 @@ export default {
   "tickets.avis.liste_ecartes": "Avis écartés",
   "tickets.avis.ticket_suit": "{reference} est suivi par le ticket {ticket}. Échéance le {date}.",
   "tickets.avis.pluriel": "avis",
+  "tickets.avis.ticket_ferme": "{reference} est porté par le ticket {ticket}, déjà fermé : aucun nouveau ticket n'est créé.",
+  "tickets.avis.ticket_hors_suivi": "{reference} est porté par le ticket {ticket} ({statut}), sorti du suivi des correctifs : aucun nouveau ticket n'est créé.",
   "tickets.avis.ticket_sans_avis": "L'avis n'a pas été importé : le ticket garde sa référence et son lien.",
   "tickets.avis.ouvrir_ticket": "Ouvrir le ticket",
   "tickets.avis.un_ecarte": "{reference} écarté. Il se rétablit dans « Avis écartés ».",

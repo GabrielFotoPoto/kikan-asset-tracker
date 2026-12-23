@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorText } from "../api.js";
-import { alerteLecture, enteteLecture, rangApresRetrait, texteNonLus } from "../avisVeille.js";
+import { alerteLecture, enteteLecture, messageTicket, rangApresRetrait, texteNonLus } from "../avisVeille.js";
 import LienExterne from "../components/LienExterne.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
@@ -104,10 +104,7 @@ export default function TicketsAvis() {
 
   const creer = (avis) => agir("aValider", rangDe("aValider", avis.reference), async () => {
     const r = await api.post(`/correctifs/avis/${avis.reference}/ticket`);
-    return {
-      texte: t("tickets.avis.ticket_suit", { ticket: r.reference, reference: avis.reference, date: formaterDate(r.echeance) }),
-      sansAvis: !r.avis_importe, ticketId: r.ticket_id,
-    };
+    return { ...messageTicket(r, avis.reference), sansAvis: !r.avis_importe, ticketId: r.ticket_id };
   });
 
   const ecarter = (references) => agir("aValider", rangDe("aValider", references[0]), async () => {
@@ -220,7 +217,7 @@ export default function TicketsAvis() {
         )}
         <div role="status">
           {message && (
-            <p className="k-encadre ok">
+            <p className={`k-encadre ${message.attention ? "attention" : "ok"}`}>
               <span>{message.texte}{message.sansAvis && ` ${t("tickets.avis.ticket_sans_avis")}`}</span>
               {message.ticketId && <Link to={`/tickets/${message.ticketId}`}>{t("tickets.avis.ouvrir_ticket")}</Link>}
             </p>

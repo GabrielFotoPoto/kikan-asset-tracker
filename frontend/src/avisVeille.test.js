@@ -20,7 +20,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  alerteLecture, avisDisponible, enteteLecture, motifEchecVeille, rangApresRetrait, texteNonLus, vueTickets,
+  alerteLecture, avisDisponible, enteteLecture, messageTicket, motifEchecVeille, rangApresRetrait, texteNonLus, vueTickets,
 } from "./avisVeille.js";
 
 const MAINTENANT = new Date(2026, 11, 22, 12, 0);
@@ -86,4 +86,18 @@ test("apres un retrait, le focus va a la ligne suivante, sinon a la derniere, si
   assert.equal(rangApresRetrait(0, 2), 0);
   assert.equal(rangApresRetrait(2, 2), 1);
   assert.equal(rangApresRetrait(0, 0), null);
+});
+
+test("ticket deja existant : ferme ou sorti du suivi, le message le dit et passe en attention", () => {
+  const reponse = { reference: "TKT-2026-0007", echeance: "2027-01-05", statut: "nouveau", suivi_actif: true };
+  const avis = "CERTFR-2026-AVI-990001";
+  const suivi = messageTicket(reponse, avis);
+  assert.equal(suivi.attention, false);
+  assert.match(suivi.texte, /suivi par le ticket TKT-2026-0007. Échéance le 05\/01\/2027/);
+  const ferme = messageTicket({ ...reponse, statut: "ferme" }, avis);
+  assert.equal(ferme.attention, true);
+  assert.match(ferme.texte, /TKT-2026-0007, déjà fermé : aucun nouveau ticket/);
+  const sorti = messageTicket({ ...reponse, statut: "en_cours", suivi_actif: false }, avis);
+  assert.equal(sorti.attention, true);
+  assert.match(sorti.texte, /TKT-2026-0007 \(En cours\), sorti du suivi des correctifs : aucun nouveau ticket/);
 });

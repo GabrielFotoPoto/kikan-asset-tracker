@@ -542,6 +542,8 @@ export default {
   "tickets.avis.liste_ecartes": "Dismissed advisories",
   "tickets.avis.ticket_suit": "{reference} is tracked by ticket {ticket}. Due on {date}.",
   "tickets.avis.pluriel": "advisories",
+  "tickets.avis.ticket_ferme": "{reference} is on ticket {ticket}, already closed: no new ticket is created.",
+  "tickets.avis.ticket_hors_suivi": "{reference} is on ticket {ticket} ({statut}), removed from patch tracking: no new ticket is created.",
   "tickets.avis.ticket_sans_avis": "The advisory was not imported: the ticket keeps its reference and link.",
   "tickets.avis.ouvrir_ticket": "Open the ticket",
   "tickets.avis.un_ecarte": "{reference} dismissed. It can be restored from “Dismissed advisories”.",

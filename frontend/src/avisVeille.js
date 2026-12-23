@@ -18,7 +18,7 @@
  */
 
 // Vue « Avis a valider » de la veille CERT-FR (lot 9c) : textes et regles sans JSX, verifies par node --test.
-import { formaterDateHeure } from "./format.js";
+import { formaterDate, formaterDateHeure, libelleStatutTicket } from "./format.js";
 import { t, tn } from "./i18n.js";
 
 export const LECTURE_TOUTES_LES_MS = 6 * 60 * 60 * 1000;
@@ -31,6 +31,13 @@ const MOTIFS = {
 };
 
 export const motifEchecVeille = (code) => (Object.hasOwn(MOTIFS, code) ? MOTIFS[code] : "injoignable");
+
+// Message apres « Créer le ticket ». Un ticket existant ferme ou sorti du suivi ne traite peut-etre plus la faille.
+export function messageTicket({ reference: ticket, echeance, statut, suivi_actif: suivi }, reference) {
+  if (!suivi) return { attention: true, texte: t("tickets.avis.ticket_hors_suivi", { reference, ticket, statut: libelleStatutTicket(statut) }) };
+  if (statut === "ferme") return { attention: true, texte: t("tickets.avis.ticket_ferme", { reference, ticket }) };
+  return { attention: false, texte: t("tickets.avis.ticket_suit", { reference, ticket, date: formaterDate(echeance) }) };
+}
 
 // La vue n'existe que si la veille tourne ou s'il reste des avis a traiter ou a retablir.
 export const avisDisponible = ({ active, aValider, ecartes }) => Boolean(active || aValider > 0 || ecartes > 0);
