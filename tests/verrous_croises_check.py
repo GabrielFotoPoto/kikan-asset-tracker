@@ -909,6 +909,35 @@ show("salarie transfere pendant la saisie d'un besoin par /v1, jeton limite : 40
      s == 404 and r.get("detail") == "Salari\u00e9 introuvable" and restes == (0, 0), (s, r, restes))
 
 
+# Depart, cloture, correction par /v1 : une fiche hors de la portee du jeton, tenue par une autre ecriture, repond comme un
+# identifiant inconnu, sans attendre son verrou (l'attente revelerait son existence).
+LIMITE_DEPART, _ = jeton({"nom": "ZZVC Limite depart", "droits": ["users_ecriture", "users_correction", "depart_ecriture"], "usage": "outil",
+                          "mode_strict": False, "portee_globale": False, "entites": [ici.id]})
+ext_b = f"ZZVC-{PASSAGE}-portee-tenue"
+s, r = call("POST", "/v1/users/_batch", {"items": [{"id_externe": ext_b, "entite_code": ici.code, "nom": "FICTIF",
+                                                    "prenom": f"ZZVC-{PASSAGE} tenue"}]}, bearer=LIMITE_DEPART)
+tenu = r["resultats"][0]["id"]
+with Session(engine) as ses:
+    ses.execute(text("UPDATE users SET entite_id = :e WHERE id = :i"), {"e": ailleurs.id, "i": tenu})
+    ses.commit()
+for libelle, methode, suite, corps in (("declaration de depart", "POST", "/depart", {"date_sortie": "2030-01-31"}),
+                                       ("cloture de depart", "POST", "/depart/cloture", None),
+                                       ("correction", "PATCH", "", {"date_arrivee": "1999-01-01"})):
+    inconnu = call(methode, f"/v1/users/{ext_b}-inconnu{suite}", corps, bearer=LIMITE_DEPART)
+    reponse = []
+    with Session(engine) as frein:
+        frein.execute(text(TENIR.format("users")), {"i": tenu})
+        fil = threading.Thread(target=lambda: reponse.append(call(methode, f"/v1/users/{ext_b}{suite}", corps,
+                                                                  bearer=LIMITE_DEPART)))
+        fil.start()
+        fil.join(20)   # la fiche reste tenue : une reponse ne peut venir que d'un appel qui ne l'attend pas
+        sans_attendre = not fil.is_alive()
+        frein.commit()
+    fil.join(60)
+    show(f"fiche hors portee et tenue, {libelle} par /v1 : meme reponse qu'un inconnu, sans attendre",
+         sans_attendre and inconnu[0] == 404 and reponse == [inconnu], (sans_attendre, inconnu, reponse))
+
+
 def supprime_pendant(t, appel):
     """Le salarie 0 et ses remises sont supprimes pendant que l'appel attend son verrou."""
     i = {"i": t.gens[0]}
