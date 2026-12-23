@@ -56,7 +56,8 @@ POOL_MAX_OVERFLOW = entier_env("KIKAN_DB_MAX_OVERFLOW", 10, 0, 100)
 POOL_TIMEOUT_SEC = entier_env("KIKAN_DB_POOL_TIMEOUT", 30, 1, 300)
 ANNEXE_POOL_SIZE = entier_env("KIKAN_DB_ANNEXE_POOL_SIZE", 3, 1, 20)
 
-engine = create_engine(settings.database_url, echo=False, pool_pre_ping=True, pool_size=POOL_SIZE,
+# hide_parameters : une erreur SQL ne recopie pas les valeurs de la requete (adresse e-mail, nom recherche) dans les traces.
+engine = create_engine(settings.database_url, echo=False, hide_parameters=True, pool_pre_ping=True, pool_size=POOL_SIZE,
                        max_overflow=POOL_MAX_OVERFLOW, pool_timeout=POOL_TIMEOUT_SEC)
 
 # Connexions courtes ouvertes PENDANT qu'une requete tient deja une connexion du pool principal : journal d'audit (ecrit dans
@@ -64,7 +65,7 @@ engine = create_engine(settings.database_url, echo=False, pool_pre_ping=True, po
 # principal, ce second emprunt interbloquait le service : N requetes simultanees (N = taille du pool) tenaient chacune une
 # connexion et attendaient toutes la seconde. Ce petit pool separe, borne (sans debordement), ne sert qu'a des operations
 # qui n'attendent rien d'autre : il se libere toujours, sans cycle d'attente possible.
-engine_annexe = create_engine(settings.database_url, echo=False, pool_pre_ping=True, pool_size=ANNEXE_POOL_SIZE,
+engine_annexe = create_engine(settings.database_url, echo=False, hide_parameters=True, pool_pre_ping=True, pool_size=ANNEXE_POOL_SIZE,
                               max_overflow=0, pool_timeout=POOL_TIMEOUT_SEC)
 
 # Racine du backend (contient alembic.ini et migrations/).

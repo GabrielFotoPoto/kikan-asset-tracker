@@ -47,7 +47,7 @@ REVUE_LANCEMENT_EN_COURS = "Un lancement de revue est déjà en cours : réessay
 # pool principal ; l'emprunter a ce pool recreerait l'interblocage decrit dans db.py, et le pool annexe, petit, serait occupe
 # pendant toute l'operation. Fermer cette connexion la coupe vraiment : PostgreSQL rend alors le verrou, meme si le
 # deverrouillage explicite a echoue (connexion perdue), et aucune connexion encore verrouillee ne retourne dans un pool.
-_engine_verrou = create_engine(settings.database_url, echo=False, poolclass=NullPool)
+_engine_verrou = create_engine(settings.database_url, echo=False, hide_parameters=True, poolclass=NullPool)
 
 
 @contextmanager

@@ -1,0 +1,3 @@
+### Sécurité
+
+- **Journaux techniques avec moins de données personnelles** : une erreur SQL écrite par l'API garde la requête, sans les valeurs de ses paramètres (toutes les connexions, Alembic compris). L'API n'accepte plus les WebSocket, que Kikan n'utilise pas (`--ws none`). Le journal d'erreurs de Nginx est coupé pour le journal d'audit et la liste des salariés de `/v1`, comme pour le retour de connexion Microsoft 365 : la panne se lit au statut du journal d'accès, et sa cause dans les erreurs des autres routes. `SECURITY.md` cite les routes de recherche réelles et les limites restantes. Tests : `backend/tests/test_traces_sql.py`, `tests/proxy_confiance_check.sh`. RGPD : aucune donnée nouvelle, moins de données dans les journaux.
