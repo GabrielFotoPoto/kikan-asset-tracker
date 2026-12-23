@@ -1231,6 +1231,17 @@
       },
       "AppareilOut": {
         "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
           "asset_id": {
             "anyOf": [
               {
@@ -1242,8 +1253,31 @@
             ],
             "title": "Asset Id"
           },
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "date_revue": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Revue"
+          },
           "etat": {
-            "description": "a_faire, en_echec, corrige ; les autres etats viendront avec le traitement cas par cas",
+            "description": "a_faire, en_echec, regression, relance, a_la_main, corrige, non_concerne ou exception",
             "title": "Etat",
             "type": "string"
           },
@@ -1275,9 +1309,32 @@
             ],
             "description": "Null pour une ligne libre ou un materiel supprime"
           },
+          "motif": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motif"
+          },
           "pilote": {
             "title": "Pilote",
             "type": "boolean"
+          },
+          "relance_le": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relance Le"
           },
           "resultat_le": {
             "anyOf": [
@@ -1299,7 +1356,12 @@
           "materiel",
           "pilote",
           "etat",
-          "resultat_le"
+          "resultat_le",
+          "cause",
+          "action",
+          "motif",
+          "date_revue",
+          "relance_le"
         ],
         "title": "AppareilOut",
         "type": "object"
@@ -1395,6 +1457,11 @@
             "title": "A Faire",
             "type": "integer"
           },
+          "a_traiter": {
+            "description": "File : en echec, regression, relance, a la main",
+            "title": "A Traiter",
+            "type": "integer"
+          },
           "appareils": {
             "items": {
               "$ref": "#/components/schemas/AppareilOut"
@@ -1406,8 +1473,21 @@
             "title": "Corriges",
             "type": "integer"
           },
+          "corriges_a_temps": {
+            "description": "Corriges au plus tard a l'echeance",
+            "title": "Corriges A Temps",
+            "type": "integer"
+          },
           "en_echec": {
             "title": "En Echec",
+            "type": "integer"
+          },
+          "exceptions": {
+            "title": "Exceptions",
+            "type": "integer"
+          },
+          "non_concernes": {
+            "title": "Non Concernes",
             "type": "integer"
           },
           "outil": {
@@ -1429,6 +1509,11 @@
             "title": "Reference",
             "type": "string"
           },
+          "restants": {
+            "description": "Appareils non soldes : le ticket ne se resout pas tant qu'il en reste",
+            "title": "Restants",
+            "type": "integer"
+          },
           "texte_masque": {
             "description": "Vrai pour un ticket de securite : lignes et outil masques, nombres seuls",
             "title": "Texte Masque",
@@ -1447,6 +1532,11 @@
           "a_faire",
           "en_echec",
           "corriges",
+          "corriges_a_temps",
+          "a_traiter",
+          "restants",
+          "exceptions",
+          "non_concernes",
           "pilotes",
           "outil"
         ],
@@ -8406,13 +8496,28 @@
       "LigneAppareil": {
         "additionalProperties": false,
         "properties": {
-          "etat": {
+          "action": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Action faite. Aucun nom de personne.",
+            "title": "Action"
+          },
+          "cause": {
             "anyOf": [
               {
                 "enum": [
-                  "a_faire",
-                  "en_echec",
-                  "corrige"
+                  "agent_hors_ligne",
+                  "poste_eteint",
+                  "erreur_installation",
+                  "non_pris_en_charge",
+                  "autre"
                 ],
                 "type": "string"
               },
@@ -8420,7 +8525,68 @@
                 "type": "null"
               }
             ],
+            "title": "Cause"
+          },
+          "date_resultat": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jour du resultat ; aujourd'hui par defaut",
+            "title": "Date Resultat"
+          },
+          "date_revue": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exception : date a laquelle la revoir",
+            "title": "Date Revue"
+          },
+          "etat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "a_faire",
+                  "en_echec",
+                  "regression",
+                  "relance",
+                  "a_la_main",
+                  "corrige",
+                  "non_concerne",
+                  "exception"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "relance : une seule fois ; a_la_main : je m'en occupe",
             "title": "Etat"
+          },
+          "motif": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Motif d'une exception ou d'un appareil non concerne. Aucun nom de personne.",
+            "title": "Motif"
           },
           "pilote": {
             "anyOf": [
@@ -8432,6 +8598,20 @@
               }
             ],
             "title": "Pilote"
+          },
+          "technicien_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Compte informatique actif ; l'auteur par defaut",
+            "title": "Technicien Id"
           }
         },
         "title": "LigneAppareil",
@@ -39593,7 +39773,7 @@
             }
           }
         },
-        "summary": "Marquer une ligne du groupe pilote ou noter son resultat",
+        "summary": "Marquer une ligne du groupe pilote, la prendre en charge, la relancer ou noter son resultat",
         "tags": [
           "api-v1"
         ],

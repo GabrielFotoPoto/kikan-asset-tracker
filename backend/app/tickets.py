@@ -46,6 +46,7 @@ from .langue import LANGUE_DEFAUT, langue_instance
 from .models import (
     Account, Asset, Assignment, Role, Setting, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketPropositionIA, TicketSecurityDetail, User, utcnow,
 )
+from .scope import Scope
 
 log = logging.getLogger("kikan.tickets")
 
@@ -898,6 +899,10 @@ def modifier_ticket(
                     session.add(cor)
                 elif not cor.actif:
                     cor.actif = True
+                    if ticket.statut == "resolu":
+                        from . import correctifs_appareils
+                        session.flush()
+                        correctifs_appareils.refuser_resolution(session, ticket.id, None)
                     if criticite is None and not importance_choisie_effacer:
                         if cor.importance_choisie is not None and cor.importance_choisie != ticket.criticite:
                             audit_importance = _maj_importance_correctif(ticket.criticite)
@@ -978,7 +983,9 @@ def changer_statut(
     *,
     demandeur_user_id: int | None = None,
     actor_name: str | None = None,
+    scope_appareils: Scope | None = None,
 ) -> Ticket:
+    """scope_appareils : portee de qui peut lire la liste des appareils, pour dire combien restent a traiter."""
     if nouveau_statut not in STATUTS:
         raise HTTPException(422, "Statut invalide")
     stmt = select(Ticket).where(Ticket.id == ticket_id)
@@ -999,6 +1006,9 @@ def changer_statut(
         sec = session.get(TicketSecurityDetail, ticket.id)
         if sec and sec.violation_donnees_potentielle and sec.notification_cnil_requise in (None, "a_evaluer"):
             raise HTTPException(409, "Clôture refusée : évaluez d'abord l'obligation de notification CNIL (oui ou non)")
+    if nouveau_statut == "resolu":
+        from . import correctifs_appareils   # importe ce module : import differe
+        correctifs_appareils.refuser_resolution(session, ticket.id, scope_appareils)
 
     now = utcnow()
     if ancien == "nouveau" and nouveau_statut == "en_cours":

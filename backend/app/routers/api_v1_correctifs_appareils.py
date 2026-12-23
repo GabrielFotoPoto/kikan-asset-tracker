@@ -54,8 +54,13 @@ class AppareilOut(BaseModel):
     libelle: str | None = Field(description="Ligne libre")
     materiel: AppareilMaterielOut | None = Field(description="Null pour une ligne libre ou un materiel supprime")
     pilote: bool
-    etat: str = Field(description="a_faire, en_echec, corrige ; les autres etats viendront avec le traitement cas par cas")
+    etat: str = Field(description="a_faire, en_echec, regression, relance, a_la_main, corrige, non_concerne ou exception")
     resultat_le: date | None
+    cause: str | None
+    action: str | None
+    motif: str | None
+    date_revue: date | None
+    relance_le: date | None
 
 
 class AppareilsOut(BaseModel):
@@ -66,6 +71,11 @@ class AppareilsOut(BaseModel):
     a_faire: int
     en_echec: int
     corriges: int
+    corriges_a_temps: int = Field(description="Corriges au plus tard a l'echeance")
+    a_traiter: int = Field(description="File : en echec, regression, relance, a la main")
+    restants: int = Field(description="Appareils non soldes : le ticket ne se resout pas tant qu'il en reste")
+    exceptions: int
+    non_concernes: int
     pilotes: int
     outil: str | None
 
@@ -81,7 +91,7 @@ class AppareilsEcritsOut(BaseModel):
     en_echec: int | None = None
 
 
-def _ecrire_v1(request: Request, session: Session, auth: ApiAuth, reference: str, dry_run: bool, action: str, ecriture,
+def _ecrire_v1(request: Request, session: Session, auth: ApiAuth, reference: str, dry_run: bool, trace: str, ecriture,
                **demande) -> tuple[dict, dict]:
     """L'appelant a deja exige correctifs_ecriture."""
     _refuser_assistant_hors_simulation(auth, dry_run)
@@ -102,7 +112,7 @@ def _ecrire_v1(request: Request, session: Session, auth: ApiAuth, reference: str
     resultat = _appliquer(session, appliquer, dry_run)
     if not dry_run:
         correctifs.tracer(acteur, traces)
-    audit(acteur, action + ("_simulation" if dry_run else ""), target=resultat["reference"], ip=client_ip(request),
+    audit(acteur, trace + ("_simulation" if dry_run else ""), target=resultat["reference"], ip=client_ip(request),
           detail=pour.removeprefix(", ") or None)
     return resultat, {"simulation": dry_run, "resultat": resultats.MODIFIE, "reference": resultat["reference"]}
 
@@ -138,7 +148,7 @@ def post_appareils_v1(request: Request, data: AjoutAppareils, reference: str = R
 
 
 @router.put(_BASE + "/appareils/{ligne_id}", response_model=AppareilsEcritsOut, response_model_exclude_unset=True,
-            summary="Marquer une ligne du groupe pilote ou noter son resultat", responses=_REFUS,
+            summary="Marquer une ligne du groupe pilote, la prendre en charge, la relancer ou noter son resultat", responses=_REFUS,
             openapi_extra=_droit("correctifs_ecriture"))
 def put_appareil_v1(request: Request, data: LigneAppareil, ligne_id: IdLigne, reference: str = ReferenceSansNul,
                     dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):

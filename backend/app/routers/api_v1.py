@@ -78,7 +78,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.61.0"
+API_V1_VERSION = "1.62.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -2285,7 +2285,8 @@ def change_ticket_statut_v1(
     auth.need("tickets_ecriture")
     ticket = _ticket_by_ref(session, auth, reference)
     _refuser_si_securite(ticket)
-    updated = tickets_svc.changer_statut(session, None, ticket.id, data.statut, actor_name=auth.actor)
+    updated = tickets_svc.changer_statut(session, None, ticket.id, data.statut, actor_name=auth.actor,
+                                         scope_appareils=auth.scope if auth.has("correctifs_lecture") else None)
     if updated.statut == "resolu" and updated.user_id:
         user = session.get(User, updated.user_id)
         if user and user.email:

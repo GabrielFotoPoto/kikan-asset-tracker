@@ -19,7 +19,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lignesColees, materielsFiltres, nomAppareil, nombreCorriges } from "./appareils.js";
+import {
+  champsAttendus, demandeResultat, lignesColees, materielsFiltres, nomAppareil, nombreCorriges, resultatsPossibles,
+} from "./appareils.js";
 
 const materiel = (identifiant_interne, numero_serie = null) => ({ identifiant_interne, numero_serie });
 const APPAREILS = [
@@ -48,4 +50,25 @@ test("filtre du parc : aucun critere ne prend rien, les appareils deja suivis so
 test("nom d'un appareil, materiel supprime compris", () => {
   assert.deepEqual(APPAREILS.map(nomAppareil), ["DEMO-PC-01", "DEMO-PC-02", "ZZ Serveur"]);
   assert.equal(nomAppareil({ libelle: null, materiel: null }), "");
+});
+
+test("resultats proposes selon l'etat, la regression et la relance deja faite", () => {
+  const echec = { etat: "en_echec", cause: null, relance_le: null };
+  assert.deepEqual(resultatsPossibles(echec, "poste_eteint"), ["relance", "corrige", "en_echec", "regression", "exception", "non_concerne"]);
+  assert.ok(!resultatsPossibles(echec, "erreur_installation").includes("relance"));
+  assert.ok(!resultatsPossibles({ ...echec, relance_le: "2026-12-20" }, "poste_eteint").includes("relance"));
+  assert.deepEqual(resultatsPossibles({ etat: "a_la_main", cause: "regression" }, ""), ["corrige", "regression", "exception"]);
+  assert.deepEqual(resultatsPossibles({ etat: "a_faire" }, ""), ["corrige", "en_echec", "regression", "exception", "non_concerne"]);
+  assert.deepEqual(resultatsPossibles({ etat: "corrige" }, ""), ["en_echec", "regression"]);
+  assert.deepEqual(resultatsPossibles({ etat: "exception" }, ""), []);
+});
+
+test("champs attendus et demande envoyee : rien d'inutile", () => {
+  assert.deepEqual(champsAttendus({ etat: "en_echec" }, "corrige"), { cause: true, action: true, motif: false, revue: false });
+  assert.deepEqual(champsAttendus({ etat: "a_faire" }, "exception"), { cause: false, action: false, motif: true, revue: true });
+  assert.deepEqual(champsAttendus({ etat: "regression" }, "exception"), { cause: false, action: false, motif: true, revue: true });
+  assert.deepEqual(champsAttendus({ etat: "en_echec" }, "relance"), { cause: true, action: false, motif: false, revue: false });
+  const saisie = { cause: "autre", action: " ZZ ", motif: "cache", date_revue: "2027-01-01", date_resultat: "2026-12-20" };
+  assert.deepEqual(demandeResultat({ etat: "en_echec" }, "corrige", saisie),
+    { etat: "corrige", date_resultat: "2026-12-20", cause: "autre", action: " ZZ " });
 });

@@ -763,22 +763,57 @@ L'API `/v1` équivalente est décrite dans [API.md](API.md).
 
 - **Liste des appareils** (carte *Appareils concernés*, table `ticket_correctif_appareils`) : une ligne par appareil, soit un matériel du parc, soit une ligne libre (200 caractères). Aucun nom de salarié n'est recopié.
 - **Ajout** : matériels choisis par type, marque ou modèle, identifiants collés (identifiant interne d'abord, puis numéro de série) ou ligne libre. Un identifiant inconnu fait tout refuser (`422`). Les doublons sont ignorés. 500 appareils au plus par ajout, 2000 par ticket.
-- **Pilote et résultats** : chaque ligne peut entrer au groupe pilote et être notée « corrigé » ou « en échec », avec la date et le technicien.
+- **Pilote et résultats** : chaque ligne peut entrer au groupe pilote et recevoir un résultat (section 20), avec la date et le technicien.
 - **Déploiement général** : on saisit la date, l'outil et les échecs (cases ou identifiants collés). Les autres lignes « à faire » passent « corrigé ». Le nombre annoncé est vérifié : s'il a changé, rien n'est écrit (`409`). La date du déploiement va du jour d'ouverture du ticket à aujourd'hui (`422` sinon).
-- **Limites de cette étape** : un échec peut être remis « à faire » mais pas passer directement « corrigé ». Causes, relance, régression, exceptions et clôture bloquée viennent avec l'étape 5.
 - **Droits** : rôle `informatique` seul ; `rh`, `lecture` et salarié reçoivent `404`. Avec un périmètre limité, seuls les matériels de ses entités sont visibles et modifiables. Ticket fermé ou annulé : lecture seule (`409`).
 - **API `/v1`** : voir [API.md](API.md).
 
-États d'un appareil à cette étape (diagramme BPMN 2.0 : [processus/correctifs-04-appareils-etats.drawio](processus/correctifs-04-appareils-etats.drawio)) :
+Les états et la clôture sont décrits section 20.
+
+## 20. Tickets de correctif de sécurité - Étape 5 (cas par cas et clôture)
+
+- **File à traiter** : en échec, régression, relancé et à la main. La carte peut n'afficher qu'elle.
+- **Je m'en occupe** : l'appareil passe « à la main » au nom de la personne ; une autre reçoit `409`.
+- **Relance ciblée** : une seule par appareil, pour un poste éteint ou un agent hors ligne (`422` pour une autre cause, `409` à la seconde, même après une remise « à faire »). L'appareil reste dans la file, « relancé, à vérifier ».
+- **Depuis la file** : la cause constatée est exigée ; « corrigé » et « toujours en échec » exigent aussi l'action faite (`422`).
+- **Exception** : motif et date de revue (aujourd'hui ou plus tard). **Non concerné** : motif.
+- **Régression** : le déploiement général ne la touche pas ; elle se solde par « corrigé » (avec l'action) ou par une exception, jamais par une relance ni par « non concerné ». Une prise en charge ne l'efface pas.
+- **Remettre à faire** corrige une erreur de saisie : cause, action, motif et date de revue sont effacés, la relance reste comptée.
+- **Clôture** : le ticket ne se résout pas tant qu'un appareil n'est pas corrigé, non concerné ou en exception (`409` avec le nombre pour qui peut lire la liste, sans nombre sinon). Un ticket résolu doit être rouvert avant tout nouvel appareil à traiter. Preuves : la fiche de chaque appareil, le journal d'audit et le rapport de l'outil joint au ticket.
+- **Journal d'audit** : numéro de ligne, état et cause ; jamais l'action, le motif ni un nom d'appareil.
+- **Droits** : ceux de la section 19. Le technicien noté est le compte connecté ; l'API accepte `technicien_id` (compte informatique actif), nécessaire à un jeton sans compte pour une prise en charge.
+
+États d'un appareil (diagramme BPMN 2.0 : [processus/correctifs-04-appareils-etats.drawio](processus/correctifs-04-appareils-etats.drawio)) :
 
 ```mermaid
 stateDiagram-v2
     [*] --> a_faire : appareil ajouté
     a_faire --> corrige : résultat ou déploiement
     a_faire --> en_echec : résultat ou déploiement
+    a_faire --> regression : résultat
+    a_faire --> exception : motif et date de revue
+    a_faire --> non_concerne : motif
+    corrige --> en_echec : échec saisi
+    corrige --> regression : régression constatée
+    state file_a_traiter {
+        en_echec --> relance : poste éteint ou hors ligne, une fois
+        en_echec --> a_la_main : je m'en occupe
+        en_echec --> regression : régression constatée
+        relance --> en_echec : toujours en échec
+        relance --> a_la_main : je m'en occupe
+        relance --> regression : régression constatée
+        a_la_main --> relance : une fois
+        a_la_main --> en_echec : toujours en échec
+        a_la_main --> regression : régression constatée
+        regression --> a_la_main : je m'en occupe
+    }
+    file_a_traiter --> corrige : cause et action
+    file_a_traiter --> exception : motif et date de revue
+    file_a_traiter --> non_concerne : motif (hors régression)
     corrige --> a_faire : remettre à faire
-    en_echec --> a_faire : remettre à faire
-    corrige --> en_echec : échec saisi au déploiement
+    file_a_traiter --> a_faire : remettre à faire
+    exception --> a_faire : remettre à faire
+    non_concerne --> a_faire : remettre à faire
 ```
 
 ## 20. Proposition de l'IA locale sur un ticket venu d'un mail (lot 16a)

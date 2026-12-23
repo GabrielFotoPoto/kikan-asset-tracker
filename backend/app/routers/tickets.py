@@ -803,11 +803,13 @@ def update_ticket_status(
     background: BackgroundTasks,
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
+    scope: Scope = Depends(scope_dep),
 ):
     account, dem_user = ctx
     ticket = svc.changer_statut(
         session, account, ticket_id, data.statut,
         demandeur_user_id=dem_user.id if dem_user else None,
+        scope_appareils=scope if account.role == Role.informatique else None,
     )
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}

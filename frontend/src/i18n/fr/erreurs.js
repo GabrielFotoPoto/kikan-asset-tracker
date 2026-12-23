@@ -525,6 +525,21 @@ export default {
   "erreurs.code.ticket_pj_plafond_global_hors_bornes": "Le plafond global des pièces jointes est hors bornes",
   "erreurs.code.ticket_transition_interdite": "Transition de statut interdite pour ce ticket",
   "erreurs.code.ticket_securite_transition_interdite": "Transition de niveau de sécurité interdite pour ce ticket",
+  "erreurs.code.ticket_appareil_action_requise": "Indiquez l'action faite",
+  "erreurs.code.ticket_appareil_cause_inconnue": "Cause inconnue",
+  "erreurs.code.ticket_appareil_cause_requise": "Choisissez la cause constatée",
+  "erreurs.code.ticket_appareil_date_resultat": "La date du résultat doit aller de l'ouverture du ticket à aujourd'hui",
+  "erreurs.code.ticket_appareil_deja_pris": "Cet appareil est déjà pris en charge",
+  "erreurs.code.ticket_appareil_deja_relance": "Cet appareil a déjà été relancé",
+  "erreurs.code.ticket_appareil_exception_incomplete": "Exception : motif et date de revue obligatoires",
+  "erreurs.code.ticket_appareil_motif_requis": "Non concerné : le motif est obligatoire",
+  "erreurs.code.ticket_appareil_relance_refusee": "Seul un appareil éteint ou hors ligne se relance",
+  "erreurs.code.ticket_appareil_resultat_requis": "Indiquez le résultat que ces champs accompagnent",
+  "erreurs.code.ticket_appareil_revue_passee": "La date de revue ne peut pas être passée",
+  "erreurs.code.ticket_appareil_technicien_requis": "Indiquez le technicien",
+  "erreurs.code.ticket_appareil_ticket_resolu": "Ticket résolu : rouvrez-le avant de laisser un appareil à traiter",
+  "erreurs.code.ticket_resolution_appareils_restants": "Des appareils restent à traiter : le ticket ne peut pas être résolu",
+  "erreurs.code.ticket_resolution_appareils_restants_nombre": "Des appareils restent à traiter : le ticket ne peut pas être résolu",
   "erreurs.code.aucun_champ_a_modifier": "Aucun champ à modifier",
 
   // Codes d'erreur serveur - arrivées et RH (lot L16c)
@@ -667,4 +682,5 @@ export default {
   "erreurs.detail.sso_test_impossible": " ({code})",
   "erreurs.detail.sso_configuration_incomplete_champs": " : {champs}",
   "erreurs.detail.sso_activation_impossible": " : {raisons}",
+  "erreurs.detail.ticket_resolution_appareils_restants_nombre": " (restants : {nombre})",
 };

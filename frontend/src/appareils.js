@@ -52,3 +52,41 @@ export function materielsFiltres(materiels, filtre, appareils) {
   const deja = new Set(appareils.map((a) => a.asset_id));
   return materiels.filter((m) => !deja.has(m.id) && criteres.every(([champ, valeur]) => m[champ] === valeur));
 }
+
+// Meme file et memes passages que le serveur (correctifs_traitement), qui refait tous les controles.
+export const FILE = ["en_echec", "regression", "relance", "a_la_main"];
+export const SOLDES = ["corrige", "non_concerne", "exception"];
+export const CAUSES = ["agent_hors_ligne", "poste_eteint", "erreur_installation", "non_pris_en_charge", "autre"];
+const CAUSES_RELANCABLES = ["agent_hors_ligne", "poste_eteint"];
+
+export const enRegression = (a) => a.etat === "regression" || a.cause === "regression";
+
+export function resultatsPossibles(a, cause) {
+  if (a.etat === "corrige") return ["en_echec", "regression"];
+  if (SOLDES.includes(a.etat)) return [];
+  if (enRegression(a)) return ["corrige", "regression", "exception"];
+  const relancable = ["en_echec", "a_la_main"].includes(a.etat) && !a.relance_le && CAUSES_RELANCABLES.includes(cause);
+  return [...(relancable ? ["relance"] : []), "corrige", "en_echec", "regression", "exception", "non_concerne"];
+}
+
+export function champsAttendus(a, etat) {
+  const dansLaFile = FILE.includes(a.etat);
+  return {
+    cause: dansLaFile && !enRegression(a) && etat !== "regression",
+    action: etat === "corrige" || (etat === "en_echec" && dansLaFile),
+    motif: etat === "exception" || etat === "non_concerne",
+    revue: etat === "exception",
+  };
+}
+
+export function demandeResultat(a, etat, saisie) {
+  const champs = champsAttendus(a, etat);
+  return {
+    etat,
+    date_resultat: saisie.date_resultat,
+    ...(champs.cause && { cause: saisie.cause }),
+    ...(champs.action && { action: saisie.action }),
+    ...(champs.motif && { motif: saisie.motif }),
+    ...(champs.revue && { date_revue: saisie.date_revue }),
+  };
+}
