@@ -28,7 +28,7 @@ from datetime import datetime
 from sqlalchemy import event
 from sqlmodel import Session, select
 
-from . import integration, ordre_verrous
+from . import correctifs_appareils, integration, ordre_verrous
 from .importer import Portee, contient_hors_perimetre
 from .models import (
     AccountScope, ApiTokenScope, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, Entite, ExternalLink,
@@ -205,12 +205,15 @@ def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = Tr
     # Ordre unique des verrous (app/ordre_verrous.py) : les salaries crees par l'import et leurs comptes, ordonnes, avant les actifs.
     salaries_ids = [int(i) for i in _ids(lot, "salarie")]
     ordre_verrous.verrouiller_salaries_et_comptes(session, salaries_ids)
-    ordre_verrous.verrouiller_tickets_salaries(session, salaries_ids)
+    actifs_ids = [int(i) for i in _ids(lot, "actif")]
+    correctifs_appareils.verrouiller_materiels(session, actifs_ids)
+    correctifs_appareils.verrouiller_tickets(session, actifs_ids, salaries_ids)
     for aid, prev in statuts.items():  # les actifs remis par un import d'affectations reprennent leur statut d'avant
         asset = session.get(Asset, int(aid))
         if asset is not None and asset.statut == AssetStatus.affecte:
             asset.statut = AssetStatus(prev)
             session.add(asset)
+    correctifs_appareils.verrouiller_avant_suppression(session, actifs_ids)
     supprimes = 0
     nb_tkt = 0
     for key, model in TRACKED.items():  # ordre : dependants d'abord

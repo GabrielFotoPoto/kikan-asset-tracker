@@ -39,7 +39,8 @@ def _colonnes(c) -> set[str]:
     return {col["name"] for col in sa.inspect(c).get_columns("ticket_correctifs")}
 
 
-APRES_0049 = {"reference_certfr", "avis_copie", "avis_copie_le", "exploitation"}
+APRES_0049 = {"reference_certfr", "avis_copie", "avis_copie_le", "exploitation",
+              "outil", "nb_appareils", "nb_corriges", "nb_corriges_a_temps"}
 
 
 def test_montee_descente_remontee_sur_base_peuplee():

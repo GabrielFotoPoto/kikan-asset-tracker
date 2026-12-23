@@ -18,7 +18,7 @@
 // simulations.js). Signature et parcours de depart : premiers elements du jeu de demonstration (cycleDeVie) ;
 // voir tests/e2e/README.md.
 import {
-  departEnCours, ficheSuspecte, filtrerSuspicion, listeSuspecte, ouvrirConfirmationSuspicion, remiseNonSignee, ticketCampagne, ticketIncident,
+  departEnCours, ficheSuspecte, filtrerSuspicion, listeSuspecte, ouvrirConfirmationSuspicion, remiseNonSignee, ticketAppareils, ticketCampagne, ticketIncident,
   feuilleImportAvis, relireAvis, ticketCorrectif,
 } from "../captures/catalogue.js";
 import { apiGet } from "../lib/session.js";
@@ -223,6 +223,11 @@ async function feuilleTicketPortail(page) {
   await page.getByRole("dialog", { name: "Ouvrir un ticket" }).waitFor();
 }
 
+async function deploiementOuvert(page) {
+  await page.getByRole("button", { name: "Déploiement général terminé" }).click();
+  await page.getByLabel("Outil utilisé").waitFor();
+}
+
 async function ticketDuPortail(page) {
   const { items } = await apiGet(page.request, "/tickets");
   if (!items?.length) throw new Error("aucun ticket pour le salarie du portail dans le jeu de demonstration");
@@ -334,6 +339,7 @@ export const ECRANS = [
   { nom: "ticket-correctif-apercu", chemin: "/tickets", simuler: simulerApercuCertFr, preparer: feuilleImportAvis },
   { nom: "ticket-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte },
   { nom: "ticket-correctif-differences", chemin: ticketCorrectif, simuler: simulerAvisImporte, preparer: relireAvis },
+  { nom: "ticket-correctif-appareils", chemin: ticketAppareils, preparer: deploiementOuvert },
   { nom: "remises", chemin: "/remises" },
   { nom: "chartes", chemin: "/chartes" },
   { nom: "sorties", chemin: "/sorties" },
@@ -428,6 +434,7 @@ export const ECRANS = [
   { nom: "support-tickets-320px", chemin: "/tickets", largeur: 320 },
   { nom: "support-ticket-detail-320px", chemin: ticketIncident, largeur: 320 },
   { nom: "support-ticket-campagne-320px", chemin: ticketCampagne, largeur: 320 },
+  { nom: "support-ticket-appareils-320px", chemin: ticketAppareils, largeur: 320 },
   { nom: "support-portail-feuille", chemin: "/mes-tickets", session: "demandeur", preparer: feuilleTicketPortail },
   { nom: "support-portail-ticket", chemin: ticketDuPortail, session: "demandeur" },
   { nom: "support-portail-ticket-320px", chemin: ticketDuPortail, session: "demandeur", largeur: 320 },

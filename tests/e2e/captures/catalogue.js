@@ -41,6 +41,26 @@ export async function ticketIncident(page) {
   return `/tickets/${items[0].id}`;
 }
 
+// Ticket de correctif avec ses appareils (un pilote en echec, une ligne libre), cree une seule fois par jeu de demonstration.
+export async function ticketAppareils(page) {
+  const titre = "Correctif fictif avec appareils";
+  const { items } = await apiGet(page.request, "/tickets");
+  let ticket = items?.find((t) => t.titre === titre);
+  if (!ticket) {
+    for (const n of [1, 2, 3, 4]) {
+      await apiPost(page.request, "/assets", { type: "Ordinateur portable", marque: "DEMO", modele: "Modèle A", identifiant_interne: `DEMO-COR-0${n}` });
+    }
+    ticket = await apiPost(page.request, "/tickets", { nature_code: "correctif_securite", titre, description: "Donnée fictive." });
+    const url = `/tickets/${ticket.id}/correctif/appareils`;
+    await apiPost(page.request, url, { identifiants: "DEMO-COR-01", pilote: true });
+    await apiPost(page.request, url, { identifiants: "DEMO-COR-02 ; DEMO-COR-03 ; DEMO-COR-04", libelle: "Application DEMO (serveur)" });
+    const { appareils } = await apiGet(page.request, url);
+    const r = await page.request.put(`/api${url}/${appareils[0].id}`, { headers: { "X-Kikan-Request": "1" }, data: { etat: "en_echec" } });
+    if (!r.ok()) throw new Error(`resultat du pilote refuse : ${r.status()}`);
+  }
+  return `/tickets/${ticket.id}`;
+}
+
 // Lot 2 anti-phishing : le courriel suspect du jeu de demonstration est une campagne de 37 mails regroupes dans un seul ticket.
 export async function ticketCampagne(page) {
   const { items } = await apiGet(page.request, "/tickets");
@@ -400,6 +420,7 @@ export const CAPTURES = [
   { nom: "besoins-file-informatique", chemin: "/besoins", cadre: "contenu" },
   { nom: "tickets-liste", chemin: "/tickets", hauteur: 1296 },
   { nom: "tickets-detail-securite", chemin: ticketIncident, hauteur: 1650 },
+  { nom: "tickets-correctif-appareils", chemin: ticketAppareils, hauteur: 1900 },
   { nom: "tickets-detail-campagne", chemin: ticketCampagne, hauteur: 1650 },
   { nom: "tickets-detail-campagne-sombre", chemin: ticketCampagne, theme: "dark", hauteur: 1650 },
   // Domaine Support et portail (lot 5) : creation dans une feuille, fiche en sombre, portail sur telephone
