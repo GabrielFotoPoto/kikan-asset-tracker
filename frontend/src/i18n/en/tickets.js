@@ -273,6 +273,7 @@ export default {
   "tickets.proposition.champ_titre": "Title",
   "tickets.proposition.devient": " becomes ",
   "tickets.proposition.sans_titre": "(no title)",
+  "tickets.proposition.fixe_echeance": "(records the fix importance, which sets its due date)",
   "tickets.proposition.appliquer": "Apply",
   "tickets.proposition.ecarter": "Dismiss",
   "tickets.proposition.msg_appliquee": "Suggestion applied.",

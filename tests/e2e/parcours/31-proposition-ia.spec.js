@@ -15,7 +15,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { apiPost, PASSAGE } from "../lib/session.js";
 
-const NOUVEAU = `DEMO ${PASSAGE} : <b>écran figé</b>`;
+const NOUVEAU = `DEMO ${PASSAGE} : <b>écran figé</b> <img src=x onerror="alert(1)">`;
 let jeton;
 
 test.beforeAll(async ({ browser }) => {
@@ -57,6 +57,7 @@ test("Proposition de l'IA : un champ décoché, appliquer, rétablir l'ancien ti
   await expect(carte).toBeVisible();
   await expect(carte.getByRole("checkbox")).toHaveCount(3);
   await expect(carte.getByText(NOUVEAU)).toBeVisible();  // du texte, jamais du balisage
+  await expect(carte.locator("b, img")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("ca marche plus");
   await sansViolation(page);
 
@@ -68,6 +69,7 @@ test("Proposition de l'IA : un champ décoché, appliquer, rétablir l'ancien ti
   await expect(page.getByRole("status").filter({ hasText: "Proposition appliquée." })).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(NOUVEAU);
   await expect(faite).toContainText(`Ancien titre : « ${ticket.titre} »`);
+  await expect(page.locator("main.main").locator("h1 b, h1 img")).toHaveCount(0);
   await sansViolation(page);
 
   await faite.getByRole("button", { name: "Rétablir l'ancien titre" }).click();

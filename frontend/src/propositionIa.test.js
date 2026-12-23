@@ -11,6 +11,7 @@
  */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { champsProposes, etatProposition, securiteProposee, titreRetablissable, valeursVues } from "./propositionIa.js";
 
@@ -33,6 +34,22 @@ describe("proposition de l'IA : ce que la carte montre", () => {
     assert.equal(etatProposition(avec({ nature_code: "autre", criticite: "moyenne", titre: "DEMO mail" })), null);
     assert.equal(etatProposition({ ...TICKET, proposition_ia: null }), null);
     assert.equal(etatProposition(TICKET), null);
+  });
+
+  it("correctif suivi : la criticité égale reste proposée tant qu'aucune importance n'est choisie", () => {
+    const seule = { nature_code: null, titre: null, criticite: "moyenne" };
+    const suivi = (importance) => avec(seule, { correctif: { importance_choisie: importance } });
+    assert.deepEqual(champsProposes(suivi(null)).map((c) => c.champ), ["criticite"]);
+    assert.equal(etatProposition(suivi(null)), "a_verifier");
+    assert.deepEqual(champsProposes(suivi("moyenne")), []);
+    assert.deepEqual(champsProposes(avec(seule)), []);
+  });
+
+  it("un titre contenant du HTML reste le texte reçu, rendu sans balisage par la carte", () => {
+    const titre = '<img src=x onerror="alert(1)"> DEMO';
+    assert.equal(champsProposes(avec({ titre })).find((c) => c.champ === "titre").propose, titre);
+    const carte = readFileSync(new URL("./components/PropositionIa.jsx", import.meta.url), "utf8");
+    assert.doesNotMatch(carte, /dangerouslySetInnerHTML|innerHTML/);
   });
 
   it("une nature de sécurité est signalée, jamais applicable, et suffit à montrer la carte", () => {

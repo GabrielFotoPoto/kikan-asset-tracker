@@ -83,6 +83,7 @@ export default function PropositionIa({ ticket, onDecide, onVersSecurite }) {
                       {actuel || t("tickets.proposition.sans_titre")}
                       <span aria-hidden="true"> → </span><span className="visually-hidden">{t("tickets.proposition.devient")}</span>
                       <strong>{propose}</strong>
+                      {actuel === propose && <span className="k-aide"> {t("tickets.proposition.fixe_echeance")}</span>}
                     </span>
                   </label>
                 </li>

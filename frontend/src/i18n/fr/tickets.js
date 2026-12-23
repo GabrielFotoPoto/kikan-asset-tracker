@@ -273,6 +273,7 @@ export default {
   "tickets.proposition.champ_titre": "Titre",
   "tickets.proposition.devient": " devient ",
   "tickets.proposition.sans_titre": "(sans titre)",
+  "tickets.proposition.fixe_echeance": "(enregistre l'importance du correctif, qui fixe son échéance)",
   "tickets.proposition.appliquer": "Appliquer",
   "tickets.proposition.ecarter": "Écarter",
   "tickets.proposition.msg_appliquee": "Proposition appliquée.",

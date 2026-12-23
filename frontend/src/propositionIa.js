@@ -21,10 +21,15 @@ const AFFICHE = {
   titre: (ticket, p) => [ticket.titre, p.titre],
 };
 
+// Sur un correctif suivi, choisir la criticite enregistre l'importance qui fixe l'echeance : egale a l'actuelle, elle n'est
+// pas encore « en place » tant que cette importance n'est pas celle proposee.
+const dejaEnPlace = (ticket, champ, propose) =>
+  ticket[champ] === propose && !(champ === "criticite" && ticket.correctif && ticket.correctif.importance_choisie !== propose);
+
 export function champsProposes(ticket) {
   const p = ticket.proposition_ia;
   return Object.entries(AFFICHE)
-    .filter(([champ]) => p[champ] && p[champ] !== ticket[champ])
+    .filter(([champ]) => p[champ] && !dejaEnPlace(ticket, champ, p[champ]))
     .map(([champ, lire]) => {
       const [actuel, propose] = lire(ticket, p);
       return { champ, actuel, propose };
