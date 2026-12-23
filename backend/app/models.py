@@ -868,6 +868,25 @@ class TicketCorrectifAppareil(SQLModel, table=True):
     resultat_le: Optional[date] = None
 
 
+class TicketPropositionIA(SQLModel, table=True):
+    """Proposition de l'IA locale (une par ticket) : texte non fiable, sans effet tant qu'une personne ne l'applique pas."""
+    __tablename__ = "ticket_propositions_ia"
+    ticket_id: int = Field(sa_column=Column(Integer, ForeignKey("tickets.id", ondelete="CASCADE"), primary_key=True))
+    version: int = 1
+    statut: str = Field(max_length=16)   # a_verifier | appliquee | ecartee | indisponible
+    nature_code: Optional[str] = Field(default=None, max_length=40)
+    nature_securite_code: Optional[str] = Field(default=None, max_length=40)
+    criticite: Optional[str] = Field(default=None, max_length=16)
+    titre: Optional[str] = Field(default=None, max_length=200)
+    modele: Optional[str] = Field(default=None, max_length=80)
+    recue_le: NaiveDatetime = Field(default_factory=utcnow)
+    traitee_par_account_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), index=True, nullable=True))
+    traitee_le: Optional[NaiveDatetime] = None
+    champs_appliques: str = Field(default="", max_length=64)
+    titre_precedent: Optional[str] = Field(default=None, max_length=200)
+
+
 class CertfrAvisPropose(SQLModel, table=True):
     """Avis du CERT-FR lu par la veille et propose a l'informatique : donnees publiques, plus le compte qui a decide."""
     __tablename__ = "certfr_avis_proposes"

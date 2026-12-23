@@ -37,7 +37,7 @@ le bas, jamais en sens inverse :
      le compte, comme tout le reste. Seule exception, l'anonymisation d'un ticket (rang 7 deja tenu) vide les confirmations qui le
      visent par `FOR UPDATE SKIP LOCKED` (confirmations.annuler_pour_ticket) : elle n'attend jamais, donc aucun interblocage ;
   7. lignes metier (Asset, Signature, Besoin, Ticket, Attachment, Revue, Application, Setting...), chacune par identifiant croissant quand
-     il y en a plusieurs. Les chemins qui prennent des actifs avant le compte d'un salarie (restitution, constat de non-restitution) tiennent
+     il y en a plusieurs. La proposition de l'IA d'un ticket (propositions_ia) n'est lue et ecrite que sous le verrou de ce ticket. Les chemins qui prennent des actifs avant le compte d'un salarie (restitution, constat de non-restitution) tiennent
      d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie ;
      l'export SIEM (`siem.py`) pose `FOR UPDATE SKIP LOCKED` sur la ligne Setting `siem_exportateur` (rang 7) dans une
      transaction courte, jamais pendant l'envoi reseau, et avance `siem_derniere_seq` par UPDATE CAS sans verrou tenu ;
@@ -53,12 +53,20 @@ departs, clotures, remises, constats de non-restitution, suppressions de salarie
 compte mais verrouille de la meme maniere les lignes User des acces vises (rang 3), car son ecriture (revue_acces.retirer_anomalies)
 relit ces memes lignes sous verrou : les prendre apres la ligne Confirmation inverserait l'ordre pour une transaction concurrente
 qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ecran suit la meme sequence
-(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). Les autres genres ne touchent a aucun compte : leur
-ligne Confirmation est la premiere verrouillee. Reste a aligner : l'attribution et le retrait d'un acces par /v1 prennent le
-salarie (rang 3) apres elle.
+(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). La fiche correctif (ticket_correctif)
+prend le compte de la personne en FOR KEY SHARE avant la confirmation et le ticket : elle en signe le commentaire. Les autres
+genres ne touchent a aucun compte : leur ligne Confirmation est la premiere verrouillee. Reste a aligner : l'attribution et le
+retrait d'un acces par /v1 prennent le salarie (rang 3) apres elle.
 
 L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les actifs en FOR KEY SHARE, par identifiant, avant la
-ligne du ticket. La suppression de materiels (unitaire, en lot, annulation d'un import) prend, dans le meme sens et chacun par
+ligne du ticket. La creation d'un ticket avec un materiel et le choix d'un materiel sur un ticket (tickets.retenir_materiel,
+ecran et /v1) le prennent de meme en FOR KEY SHARE avant la ligne du ticket : supprime entre-temps, refus (404, 422 sur /v1).
+La creation prend d'abord le salarie (rang 3). Creation, modification, fiche correctif et decision sur une proposition de l'IA
+locale prennent les comptes qu'elles vont citer (auteur, assigne : tickets.retenir_comptes, rang 4, par identifiant, FOR KEY SHARE)
+avant le materiel et le ticket : un clic de confirmation tient le compte de la personne puis demande ces lignes. La modification
+n'ecrit le ticket qu'une fois (no_autoflush) : au second UPDATE d'une transaction, PostgreSQL reverrouille toutes les cles
+etrangeres apres le ticket.
+La suppression de materiels (unitaire, en lot, annulation d'un import) prend, dans le meme sens et chacun par
 identifiant : les materiels, puis tous les tickets qui les citent (par leurs lignes d'appareils ou par tickets.asset_id), puis
 leurs lignes (correctifs_appareils.verrouiller_avant_suppression) : deploiement, anonymisation et purge tiennent le ticket avant
 ses lignes. L'annulation d'un import prend les tickets de ses salaries dans la meme requete (verrouiller_tickets). Essai :
