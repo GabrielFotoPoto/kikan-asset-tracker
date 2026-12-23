@@ -120,7 +120,8 @@ def test_ajout_par_ids_identifiants_colles_et_ligne_libre(parc):
 
 def test_aucune_colonne_de_salarie_sur_les_lignes():
     assert {c.name for c in TicketCorrectifAppareil.__table__.columns} == {
-        "id", "ticket_id", "asset_id", "libelle", "pilote", "etat", "technicien_account_id", "resultat_le"}
+        "id", "ticket_id", "asset_id", "libelle", "pilote", "etat", "technicien_account_id", "resultat_le",
+        "relance_le", "cause", "action", "motif", "date_revue", "antecedent"}
 
 
 @pytest.mark.parametrize("demande, attendu", [
@@ -179,8 +180,8 @@ def test_regression_et_exception_restent_apres_deploiement(parc):
     s.commit()
     assert deployer(parc)["corriges"] == 1
     assert [l.etat for l in lignes(parc)] == ["regression", "exception", "corrige"]
-    for ligne in lignes(parc)[:2]:
-        assert _refus(modifier, parc, ligne.id, etat="corrige")[0] == 409
+    assert _refus(modifier, parc, lignes(parc)[0].id, etat="corrige")[0] == 422   # cause et action exigees
+    assert _refus(modifier, parc, lignes(parc)[1].id, etat="corrige")[0] == 409   # soldee : d'abord a faire
 
 
 def test_liste_bornes_de_la_date_dans_le_fuseau_de_l_organisation(parc, monkeypatch):
@@ -209,17 +210,19 @@ def test_resultat_ligne_a_ligne_et_retrait(parc):
     ajouter(parc, asset_ids=ids[:1])
     ligne = lignes(parc)[0].id
     modifier(parc, ligne, etat="en_echec")
-    # un echec se traite par la file (etape 5) : seul le retour a "a faire" corrige une erreur de saisie
-    assert _refus(modifier, parc, ligne, etat="corrige")[0] == 409
+    assert _refus(modifier, parc, ligne, etat="corrige")[0] == 422   # sorti de la file : cause et action
     modifier(parc, ligne, etat="a_faire")
     assert (lignes(parc)[0].resultat_le, lignes(parc)[0].technicien_account_id) == (None, None)
     modifier(parc, ligne, pilote=True)
     assert lignes(parc)[0].pilote is True
-    assert _refus(modifier, parc, ligne, etat="a_la_main")[0] == 422
+    assert _refus(modifier, parc, ligne, etat="a_la_main")[0] == 409   # rien a prendre en charge sur un appareil a faire
     assert _refus(modifier, parc, 999999, pilote=False)[0] == 404
-    _, traces = appareils.retirer_ligne(s, acc, ticket.id, ligne, scope=GLOBAL)
+    ajouter(parc, libelle="ZZ saisie par erreur")   # la premiere a echoue : elle ne se retire plus
+    erreur = lignes(parc)[1].id
+    _, traces = appareils.retirer_ligne(s, acc, ticket.id, erreur, scope=GLOBAL)
     s.commit()
-    assert lignes(parc) == [] and traces == [("ticket_correctif_appareil_retrait", ticket.reference, f"ligne={ligne}")]
+    assert [x.id for x in lignes(parc)] == [ligne]
+    assert traces == [("ticket_correctif_appareil_retrait", ticket.reference, f"ligne={erreur}")]
 
 
 def test_ticket_ferme_ou_sorti_du_suivi(parc):
@@ -302,7 +305,8 @@ def test_deploiement_echecs_colles(parc):
 
     code, detail = _refus(deployer_colle, parc, "DEMO-PC-01, ZZ-INCONNU")
     assert code == 422 and "ZZ-INCONNU" in detail and [l.etat for l in lignes(parc)] == ["a_faire"] * 5
-    assert coller("demo-pc-01\nZZSN002; zz serveur", 2) == {"corriges": 2, "en_echec": 3}
+    rendu = coller("demo-pc-01\nZZSN002; zz serveur", 2)
+    assert (rendu["corriges"], rendu["en_echec"]) == (2, 3)
     assert [l.etat for l in lignes(parc)] == ["en_echec", "en_echec", "corrige", "corrige", "en_echec"]
 
 

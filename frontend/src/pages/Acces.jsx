@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { api, champErreur, errorText } from "../api.js";
+import { api, champErreur, errorText, estModificationConcurrente } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
@@ -196,7 +196,10 @@ export default function Acces() {
         periode: libellePeriodeApplication(d.periode_mois, d.periode_globale),
         echeance: echeanceTexte(d.apercu[cleChoix(d.periode_mois)].echeance),
       }));
-    } catch (e) { setErr(errorText(e)); } // 409 : valeur changee entre-temps, la liste rechargee montre la valeur a jour
+    } catch (e) {
+      setErr(errorText(e));
+      if (estModificationConcurrente(e)) return;
+    } // 409 : valeur changee entre-temps, la liste rechargee montre la valeur a jour
     await reloadApps();
     oublierChoix(a.id);
   };

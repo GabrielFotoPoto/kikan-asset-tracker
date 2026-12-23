@@ -77,11 +77,14 @@ export default {
   "erreurs.validation.valeur_non_autorisee": "is not an allowed value.",
 
   // Server error codes (L14 common foundation)
+  "erreurs.code.modification_concurrente": "Another change was in progress, please try again",
   "erreurs.code.introuvable": "Not found",
   "erreurs.code.authentification_requise": "Authentication required",
   "erreurs.code.droits_insuffisants": "Insufficient permissions",
   "erreurs.code.service_surcharge": "Service temporarily overloaded: try again in a few seconds",
   "erreurs.code.service_sature": "Service temporarily busy, try again in a moment.",
+  "erreurs.code.export_non_trace": "This export could not be logged: no file was delivered, try again in a few moments",
+  "erreurs.code.export_pdf_trop_long": "This PDF takes too long to produce: no file was delivered. Choose Excel or CSV, or filter by entity",
   "erreurs.code.valeur_deja_utilisee": "This value is already in use (another record has just taken it)",
 
   // Server error codes (L17: tickets, attachments, GLPI, email, access reviews, import, integrations, settings, policies, stats, webhooks)
@@ -524,6 +527,22 @@ export default {
   "erreurs.code.ticket_pj_plafond_global_hors_bornes": "The overall attachment storage limit is out of range",
   "erreurs.code.ticket_transition_interdite": "This status change is not allowed for this ticket",
   "erreurs.code.ticket_securite_transition_interdite": "This security level change is not allowed for this ticket",
+  "erreurs.code.ticket_appareil_action_requise": "Enter the action taken",
+  "erreurs.code.ticket_appareil_cause_inconnue": "Unknown cause",
+  "erreurs.code.ticket_appareil_cause_requise": "Choose the cause found",
+  "erreurs.code.ticket_appareil_date_resultat": "The result date must be between the ticket opening and today",
+  "erreurs.code.ticket_appareil_deja_pris": "Someone is already handling this device",
+  "erreurs.code.ticket_appareil_retrait_apres_echec": "This device has failed before: close it instead of removing it",
+  "erreurs.code.ticket_appareil_deja_relance": "This device has already been retried",
+  "erreurs.code.ticket_appareil_exception_incomplete": "Exception: reason and review date are required",
+  "erreurs.code.ticket_appareil_motif_requis": "Not affected: a reason is required",
+  "erreurs.code.ticket_appareil_relance_refusee": "Only a device that was powered off or offline can be retried",
+  "erreurs.code.ticket_appareil_resultat_requis": "Choose the result these fields go with",
+  "erreurs.code.ticket_appareil_revue_passee": "The review date cannot be in the past",
+  "erreurs.code.ticket_appareil_technicien_requis": "Choose the technician",
+  "erreurs.code.ticket_appareil_ticket_resolu": "Resolved ticket: reopen it before leaving a device to handle",
+  "erreurs.code.ticket_resolution_appareils_restants": "Some devices still need handling: the ticket cannot be resolved",
+  "erreurs.code.ticket_resolution_appareils_restants_nombre": "Some devices still need handling: the ticket cannot be resolved",
   "erreurs.code.aucun_champ_a_modifier": "No fields to change",
 
   // Server error codes - arrivals and HR (L16c)
@@ -666,4 +685,5 @@ export default {
   "erreurs.detail.sso_test_impossible": " ({code})",
   "erreurs.detail.sso_configuration_incomplete_champs": ": {champs}",
   "erreurs.detail.sso_activation_impossible": ": {raisons}",
+  "erreurs.detail.ticket_resolution_appareils_restants_nombre": " (remaining: {nombre})",
 };

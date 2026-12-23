@@ -410,3 +410,18 @@ export async function simulerVeille(page, { echec = false, ticketExistant } = {}
   });
 }
 export const simulerVeilleEnEchec = (page) => simulerVeille(page, { echec: true });
+
+// Fiche d'un ticket venu d'un mail avec une proposition de l'IA a verifier : nature de securite et deux champs applicables.
+export async function simulerPropositionIa(page) {
+  await page.route(/\/api\/tickets\/\d+$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const reponse = await route.fetch();
+    const ticket = await reponse.json();
+    await route.fulfill({ response: reponse, json: { ...ticket, statut: "nouveau", proposition_ia: {
+      version: 1, statut: "a_verifier", nature_code: null, nature_libelle: null, nature_securite_code: "message_suspect",
+      nature_securite_libelle: "Message suspect", criticite: ticket.criticite === "critique" ? "haute" : "critique",
+      titre: "DEMO : écran figé à l'ouverture de l'application", champs_appliques: [], titre_precedent: null,
+      traitee_par: null, traitee_le: null,
+    } } });
+  });
+}

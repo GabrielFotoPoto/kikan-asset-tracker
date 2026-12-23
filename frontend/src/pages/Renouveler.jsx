@@ -23,7 +23,7 @@ import { api, champErreur, downloadFile, errorText } from "../api.js";
 import PolicyViewer from "../components/PolicyViewer.jsx";
 import SelectionMateriel from "../components/SelectionMateriel.jsx";
 import SignaturePad from "../components/SignaturePad.jsx";
-import { Feedback } from "../components/Notifications.jsx";
+import { Feedback, useNotify } from "../components/Notifications.jsx";
 import { useFocusErreur } from "../components/State.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
@@ -69,6 +69,7 @@ export default function Renouveler() {
   const [vide, setVide] = useState(true);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
+  const notify = useNotify();
   const [err, setErr] = useState(null);
   const [errEnvoi, setErrEnvoi] = useState(null);   // erreur de soumission seule : seule elle declenche le focus
   const [champErr, setChampErr] = useState(null);
@@ -148,7 +149,7 @@ export default function Renouveler() {
             })}
           </p>
           <div className="k-rangee">
-            <Bouton variante="principal" onClick={() => downloadFile(`/assignments/${done.assignmentId}/document?type=echange`, `echange_${done.assignmentId}.pdf`)}>{t("materiel.renouveler.telecharger_pdf")}</Bouton>
+            <Bouton variante="principal" onClick={() => downloadFile(`/assignments/${done.assignmentId}/document?type=echange`, `echange_${done.assignmentId}.pdf`).catch((e) => notify.err(errorText(e)))}>{t("materiel.renouveler.telecharger_pdf")}</Bouton>
             <Link to="/materiel" className="k-btn k-btn-secondaire">{t("materiel.renouveler.retour_materiel")}</Link>
           </div>
         </section>

@@ -437,7 +437,7 @@ Ou procéder manuellement :
 | Signature d'« identité inconnue » dans le lecteur PDF | certificat de scellement auto-signé, ou chaîne absente ou ignorée | remplacer le certificat de scellement et déposer sa chaîne (étape 8) ; état dans Paramétrage et dans les journaux de l'API |
 | `429` avec `Retry-After` sur la création de tickets par e-mail, ou alertes e-mail manquantes pendant une rafale | anti-inondation : plafond de tickets par expéditeur (canal e-mail), plafond de créations par source de jeton (60 par heure sur le canal e-mail), accusés et quotas d'alertes par catégorie | attendre le délai, ou régler `KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE`, `KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE` (`0` = sans plafond) et les quotas (`.env.example`, [TICKETS.md](TICKETS.md) section *Anti-inondation*) ; journal : `ticket_plafond_email`, `ticket_creation_plafond_refusee`, `notifications_plafond` |
 | Un utilisateur est déconnecté trop vite | durée de session | Paramétrage (authentification) ou `KIKAN_TOKEN_TTL_MIN` (minutes) |
-| Trop de tentatives de connexion | limite anti-force-brute (5 échecs par compte, 15 minutes) | attendre, ou voir les journaux (`login_bloque`) |
+| Trop de tentatives de connexion | limite anti-force-brute (5 échecs par compte, 15 minutes) | attendre, ou voir les journaux (`login_bloque` ; en cas d'attaque, `connexion_echecs_total` donne le nombre d'échecs non détaillés) |
 | Le PDF n'apparaît pas sur le partage | partage indisponible : le dépôt est repris plus tard | vue **Stockage** : test de connexion puis « Reprendre » |
 
 Commandes de diagnostic :
