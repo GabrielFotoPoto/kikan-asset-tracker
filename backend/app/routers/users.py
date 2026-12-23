@@ -159,6 +159,7 @@ def update_user(
     if not ordre_verrous.verrouiller_salaries(session, User.id == obj.id):   # avant d'ajouter un service absent de la liste
         raise HTTPException(404, "Utilisateur introuvable")
     session.refresh(obj)
+    visible_user(session, scope, user_id)   # la portee est relue apres l'attente
     _garder_les_champs_absents(data, obj, saisis)   # recopies avant l'attente, ils effaceraient l'ecriture d'un autre
     require_in_scope(scope, data.entite_id)
     if obj.service != service_lu:   # renomme pendant l'attente : ecrire la saisie recreerait l'ancien service

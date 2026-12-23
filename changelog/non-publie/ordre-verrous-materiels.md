@@ -5,3 +5,4 @@
 - **Clic de confirmation d'un import d'affectations** pendant qu'un matériel du fichier est tenu ailleurs : refus (`409`) immédiat, rien d'écrit.
 - **Lot de matériels `/v1`, jeton limité** : il n'attend plus un matériel hors de son périmètre.
 - **Fiche enregistrée pendant le renommage de son service** : refus (`409`) au lieu de recréer l'ancien service. Le refus d'un renommage de service porte son propre code (`service_salaries_modifies`).
+- **Fiche salarié enregistrée pendant qu'elle change d'entité** : la portée est relue après l'attente ; hors portée, « Utilisateur introuvable » (`404`) et rien n'est écrit.
