@@ -91,6 +91,8 @@ export default {
   "jetons.droit.tickets_securite_lecture.libelle": "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
   "jetons.droit.tickets_securite_lecture.court": "Lire la sécurité des tickets",
   "jetons.droit.tickets_ecriture.libelle": "Écrire les tickets",
+  "jetons.droit.tickets_proposition.libelle": "Proposer la nature, la criticité et le titre d'un ticket qu'il a créé, sans le modifier (IA locale)",
+  "jetons.droit.tickets_proposition.court": "Proposer une qualification",
   "jetons.droit.tickets_creation.libelle": "Créer un ticket (sans le modifier, ni son statut, ses commentaires ou ses pièces jointes)",
   "jetons.droit.tickets_creation.court": "Créer un ticket",
   "jetons.droit.correctifs_lecture.libelle": "Lire la fiche des tickets de correctif de sécurité (droit sensible : lien, analyse, contournement ; lecture tracée) et les avis publics du CERT-FR proposés par la veille",

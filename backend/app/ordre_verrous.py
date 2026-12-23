@@ -37,13 +37,13 @@ le bas, jamais en sens inverse :
      le compte, comme tout le reste. Seule exception, l'anonymisation d'un ticket (rang 7 deja tenu) vide les confirmations qui le
      visent par `FOR UPDATE SKIP LOCKED` (confirmations.annuler_pour_ticket) : elle n'attend jamais, donc aucun interblocage ;
   7. lignes metier (Asset, Signature, Besoin, Ticket, Attachment, Revue, Application, Setting...), chacune par identifiant croissant quand
-     il y en a plusieurs. Les chemins qui prennent des actifs avant le compte d'un salarie (restitution, constat de non-restitution) tiennent
+     il y en a plusieurs. La proposition de l'IA d'un ticket (propositions_ia) n'est lue et ecrite que sous le verrou de ce ticket. Les chemins qui prennent des actifs avant le compte d'un salarie (restitution, constat de non-restitution) tiennent
      d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie ;
      l'export SIEM (`siem.py`) pose `FOR UPDATE SKIP LOCKED` sur la ligne Setting `siem_exportateur` (rang 7) dans une
      transaction courte, jamais pendant l'envoi reseau, et avance `siem_derniere_seq` par UPDATE CAS sans verrou tenu ;
   8. verrou consultatif du journal d'audit chaine (`pg_advisory_xact_lock(4_100_841)`, `audit_chaine.VERROU_CHAINE`) : feuille
      stricte en fin de transaction (apres `session.flush()` des ecritures metier), utilise par le point d'ecriture unique
-     `audit_chaine.ecrire_entree` et par `purge.purger_audit` (apres la suppression des lignes, pour ne pas bloquer le journal) et `audit_reprise`. Aucun verrou de rang 1 a 7 n'est jamais pris apres lui, et aucun
+     `audit_chaine.ecrire_entree` (ou `ecrire_lot`, meme regle pour un changement en masse) et par `purge.purger_audit` (apres la suppression des lignes, pour ne pas bloquer le journal) et `audit_reprise`. Aucun verrou de rang 1 a 7 n'est jamais pris apres lui, et aucun
      appel `audit()` sur `engine_annexe` n'a lieu avant le `commit` d'une transaction qui le tient.
 
 Les verrous de rang 1 a 4 sont pris AVANT la ligne Confirmation (confirmations.valider) pour tout genre dont l'action peut
@@ -53,8 +53,9 @@ departs, clotures, remises, constats de non-restitution, suppressions de salarie
 compte mais verrouille de la meme maniere les lignes User des acces vises (rang 3), car son ecriture (revue_acces.retirer_anomalies)
 relit ces memes lignes sous verrou : les prendre apres la ligne Confirmation inverserait l'ordre pour une transaction concurrente
 qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ecran suit la meme sequence
-(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). Les autres genres ne touchent a aucun compte ni a aucun User : leur
-ligne Confirmation est la premiere et la seule verrouillee.
+(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). Les autres genres ne touchent a aucun compte : leur
+ligne Confirmation est la premiere verrouillee. Reste a aligner : l'attribution et le retrait d'un acces par /v1 prennent le
+salarie (rang 3) apres elle.
 
 L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les actifs en FOR KEY SHARE, par identifiant, avant la
 ligne du ticket. La suppression de materiels (unitaire, en lot, annulation d'un import) prend, dans le meme sens et chacun par
@@ -68,12 +69,23 @@ sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces main
 comptes et celui de l'auteur (rang 4), la ligne RevueAcces et les lignes UserApplication par identifiant croissant ; elle recontrole
 l'auteur, relit tout et refuse (409) si le contenu a change depuis la lecture.
 Les etapes de lecture sans verrou (appartenance, perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
+L'annulation d'un import prend ses acces par identifiant, juste avant l'ecriture (acces_service.verrouiller_lignes), apres les
+salaries et leurs tickets. L'import d'acces verrouille d'abord les salaries du fichier par identifiant (rang 3, FOR NO KEY
+UPDATE : une suppression ou une modification d'acces attend, une creation de ticket non) ; au clic /v1, la ligne Confirmation etant deja tenue, il n'attend jamais (NOWAIT, refus 409).
+Une ecriture sur plusieurs salaries (renommage d'un service, code d'un poste, lot /v1, import GLPI) les prend d'abord par identifiant
+(verrouiller_salaries) : sinon elle croise un import d'acces. Autour d'elles :
+- le poste se prend APRES les fiches (rang 7), comme toute ligne citee par une cle etrangere (application, entite) : une fiche creee ou
+  dont le poste change retient son poste (FOR KEY SHARE) apres elle-meme, et de nouveau a son second UPDATE dans la transaction. Le
+  changement de code prend donc les fiches, puis le poste (FOR UPDATE), puis verifie que personne ne l'a rejoint (postes.py) ;
+- le nom d'un service est unique : l'ecrire attend celui qui l'ecrit deja. Il s'ecrit APRES les fiches (lot, import GLPI, correction,
+  modification d'une fiche, renommage). Le renommage prend d'abord la ligne Service, que personne d'autre ne prend avec des fiches ;
+- une fiche arrivee pendant l'attente n'est ni oubliee ni prise hors de l'ordre : renommage et changement de code repondent 409.
 La purge de plusieurs salaries (suppression en lot, purge RGPD, annulation d'un import) prend tous leurs tickets en une fois, par
 identifiant (verrouiller_tickets_salaries), comme les traitements de tickets ; salarie par salarie, les deux ordres se croisent.
 
 Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
 tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py,
-tests/revue_cloture_concurrence_check.py et tests/audit_chaine_check.py (concurrence reelle).
+tests/revue_cloture_concurrence_check.py, tests/acces_traces_check.py, tests/verrous_croises_check.py (ecritures en masse deux a deux) et tests/audit_chaine_check.py (concurrence reelle).
 Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session
 `pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge ou reprise a la fois) ; le verrou
 de chaine `4_100_841` reste pris par lot court, dans l'ordre de l'ecrivain. La veille CERT-FR prend de meme
@@ -88,9 +100,31 @@ Documentation : SECURITY.md, section « Ordre des verrous ».
 """
 from collections.abc import Iterable
 
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from .models import Account, Ticket, User
+
+
+def verrouiller_salaries(session: Session, filtre) -> set[int]:
+    """Rang 3, avant d'ecrire sur plusieurs salaries dans une transaction : toutes leurs lignes en une requete, par identifiant.
+    Une mise a jour en masse les prend dans l'ordre physique, un lot dans celui du fichier : les deux croisent un import d'acces.
+    FOR NO KEY UPDATE, le verrou que prend leur mise a jour : une creation de ticket n'attend pas. Rend les salaries tenus."""
+    return set(session.exec(select(User.id).where(filtre).order_by(User.id).with_for_update(key_share=True)).all())
+
+
+def salaries_si_ajout(session: Session, filtre, tenus: set[int]) -> int:
+    """Nombre de salaries vises si l'un d'eux a rejoint le filtre pendant l'attente de verrouiller_salaries, sinon 0 : le prendre
+    maintenant romprait l'ordre, l'oublier laisserait l'ancienne valeur sur sa fiche. L'appelant refuse (409), on recommence."""
+    actuels = set(session.exec(select(User.id).where(filtre)).all())
+    return 0 if actuels <= tenus else len(actuels)
+
+
+def verrouiller_service(session: Session, nom: str) -> int:
+    """Les salaries d'un service avant son renommage, et avant d'ecrire le nouveau nom (un lot qui cree ce nom tient deja ses
+    salaries). Meme resultat que salaries_si_ajout."""
+    filtre = func.lower(User.service) == nom.lower()
+    return salaries_si_ajout(session, filtre, verrouiller_salaries(session, filtre))
 
 
 def verrouiller_tickets_salaries(session: Session, salaries_ids: Iterable[int]) -> None:

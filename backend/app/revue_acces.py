@@ -44,7 +44,7 @@ from reportlab.platypus import Paragraph, Spacer
 from sqlalchemy import and_, or_, update
 from sqlmodel import Session, func, select
 
-from . import appsettings, depot_verrou, journal_securise, ordre_verrous, revue_periode
+from . import acces_service, appsettings, depot_verrou, journal_securise, ordre_verrous, revue_periode
 from .audit import audit, ecrire_dans_session
 from .docname import heure_locale, jour_local
 from .filestore import (
@@ -55,6 +55,7 @@ from .models import (
 )
 from .pdf_balise import DocBalise, TableBalisee, ajouter_structure
 from .pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
+from .resultats import MODIFIE
 from .scope import GLOBAL, Scope, expand_scope
 
 log = logging.getLogger("kikan.revue_acces")
@@ -164,8 +165,9 @@ def lire_acces_vises(session: Session, acces_ids: list[int], *, verrouiller: boo
     return session.exec(stmt).all()
 
 
-def _retirer_dans_session(session: Session, account: Account, acces_ids: list[int], scope: Scope = GLOBAL) -> dict:
-    """Ecrit le retrait sans valider la transaction (flush) ; rend le rapport ("retires", "refuses"). Un identifiant
+def _retirer_dans_session(session: Session, account: Account, acces_ids: list[int], scope: Scope = GLOBAL, *,
+                          acteur: str | None = None, confirme_par: str | None = None) -> dict:
+    """Ecrit et trace le retrait sans valider la transaction (flush) ; rend le rapport ("retires", "refuses"). Un identifiant
     inconnu OU hors de la portee (`scope`) refuse tout le lot avec le meme 404 uniforme, comme suppression-lot : jamais
     de difference observable entre "n'existe pas" et "hors perimetre". Verrouille les lignes visees (lire_acces_vises,
     meme ordre que le clic /v1) pour qu'un double retrait simultane du meme acces ne cree jamais deux taches "a_faire" : le second lit l'etat
@@ -205,12 +207,14 @@ def _retirer_dans_session(session: Session, account: Account, acces_ids: list[in
                                    matricule=u.matricule, application=a.nom, anomalie=_anomalie(u, a, today),
                                    decision="a_retirer", decide_par=account.username, decide_le=now, retrait="a_faire"))
             retires.append(ua.id)
-        session.flush()
+        acces_service.tracer_en_masse(session, acteur or account.username, "acces_applicatif", MODIFIE,
+                                      [(u.id, a.id, (True, None), (False, None)) for _, u, a in a_retirer],
+                                      target="revues/anomalies", confirme_par=confirme_par)
     return {"retires": retires, "refuses": refuses}
 
 
 def retirer_anomalies(session: Session, account: Account, acces_ids: list[int], scope: Scope = GLOBAL,
-                      *, commit: bool = True) -> dict:
+                      *, commit: bool = True, acteur: str | None = None, confirme_par: str | None = None) -> dict:
     """Retire directement un ou plusieurs acces en anomalie (onglet Anomalies). Un identifiant inconnu ou hors de
     `scope` refuse tout le lot (404, comme suppression-lot). Un acces deja retire, ou actif mais sans anomalie, est
     liste dans "refuses" avec sa raison, sans bloquer le reste du lot (rapport par ligne). Reutilise le mecanisme de
@@ -218,10 +222,11 @@ def retirer_anomalies(session: Session, account: Account, acces_ids: list[int], 
     sans rapport PDF (ce n'est pas une campagne) : GET/POST /revues/retraits* et la purge RGPD s'appliquent sans
     modification.
 
-    commit=False (clic d'une confirmation /v1) : rien n'est valide ni trace ici ; revues_rgpd_actions trace dans le meme
-    point de sauvegarde que l'ecran, apres avoir elle-meme compare la situation attendue."""
+    commit=False (clic d'une confirmation /v1) : rien n'est valide ici ; revues_rgpd_actions ecrit le bilan dans le meme
+    point de sauvegarde que l'ecran, apres avoir elle-meme compare la situation attendue. acteur : jeton /v1, confirme_par : la
+    personne qui a clique."""
     if not commit:
-        return _retirer_dans_session(session, account, acces_ids, scope)
+        return _retirer_dans_session(session, account, acces_ids, scope, acteur=acteur, confirme_par=confirme_par)
     rapport = _retirer_dans_session(session, account, acces_ids, scope)
     if rapport["retires"]:
         # Trace dans la MEME transaction que l'ecriture (jamais de retrait sans sa trace, ni l'inverse).
@@ -477,11 +482,13 @@ def cloturer(session: Session, account: Account, revue: RevueAcces, verifier_aut
         # Ecritures groupees : une requete par ligne allongerait la duree des verrous avec la taille de la revue.
         session.exec(update(RevueLigne).where(RevueLigne.revue_id == revue.id, RevueLigne.decision == "a_retirer").values(retrait="a_faire"))
         actifs = [ua.id for ua in acces_vises if ua.acces]
+        retires = [(ua.user_id, ua.application_id, (True, None), (False, None)) for ua in acces_vises if ua.acces]
         session.exec(update(UserApplication).where(UserApplication.id.in_(actifs)).values(acces=False, date_maj=now))
         revue.statut = "cloturee"
         revue.cloture_le, revue.cloture_par = now, account.username
         revue.rapport_ref, revue.rapport_empreinte = ref, empreinte
         session.add(revue)
+        acces_service.tracer_en_masse(session, account.username, "acces_applicatif", MODIFIE, retires, target=f"revue/{revue.id}")
         session.commit()
     except Exception:
         _ecarter_rapport(session, key, ref, empreinte)
