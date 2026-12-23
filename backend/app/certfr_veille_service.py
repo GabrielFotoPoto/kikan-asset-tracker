@@ -26,7 +26,7 @@ import json
 import logging
 
 from fastapi import HTTPException
-from sqlalchemy import case, delete, func
+from sqlalchemy import case, delete, func, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
@@ -67,7 +67,11 @@ def _ecrire_etat(session: Session, etat: dict) -> None:
 
 def _verrouiller_reglages(session: Session) -> None:
     """Veille, import et etat verrouilles jusqu'a la validation, par cle croissante comme l'ecrivain des reglages (rang 7) :
-    un arret ne passe pas entre le controle de la veille et l'ecriture de la lecture."""
+    un arret ne passe pas entre le controle de la veille et l'ecriture de la lecture. Le verrou consultatif des ecrivains
+    passe d'abord : a la premiere activation les lignes n'existent pas encore, les verrouiller ne retiendrait rien et la
+    lecture pourrait s'interbloquer avec l'enregistrement des reglages."""
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": svc.VERROU_PARAMETRES_TICKETS})
     session.exec(select(Setting).where(Setting.key.in_((CLE_ETAT, CLE_VEILLE, svc.CORRECTIF_IMPORT_KEY)))
                  .order_by(Setting.key).with_for_update().execution_options(populate_existing=True)).all()
 

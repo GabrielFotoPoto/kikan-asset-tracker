@@ -331,6 +331,36 @@ try:
          lu is True and [bloque for _, bloque in en_attente] == [True] and arrets == [200] and veille == "0",
          f"lu={lu} {[b for _, b in en_attente]} {arrets} {veille}")
 
+    # Premiere activation, aucune ligne de reglage : il n'y a rien a verrouiller ligne par ligne, l'enregistrement attend
+    # quand meme la lecture (sinon interblocage possible entre les deux).
+    with Session(engine) as s:
+        for cle in (service.CLE_ETAT, service.CLE_VEILLE, "correctif_import_certfr"):
+            ligne = s.get(Setting, cle)
+            if ligne:
+                s.delete(ligne)
+        s.commit()
+    activations, en_attente = [], []
+    origine = service.veille_active
+
+    def activer_pendant_le_controle(session):
+        fil = threading.Thread(target=lambda: activations.append(
+            call("PUT", "/parametres/tickets",
+                 {"correctif_import_certfr": True, "correctif_veille_certfr": True}, cookie=it)[0]))
+        fil.start()
+        fil.join(3)
+        en_attente.append((fil, fil.is_alive()))
+        return origine(session)
+
+    service.veille_active = activer_pendant_le_controle
+    try:
+        lu = service.lire_si_due()
+    finally:
+        service.veille_active = origine
+    [fil.join() for fil, _ in en_attente]
+    show("lignes de reglage absentes : l'activation attend la lecture puis s'applique",
+         lu is False and [bloque for _, bloque in en_attente] == [True] and activations == [200],
+         f"lu={lu} {[b for _, b in en_attente]} {activations}")
+
     with Session(engine) as s:
         service.purger(s, utcnow() + timedelta(days=91))
     restants = statuts()
