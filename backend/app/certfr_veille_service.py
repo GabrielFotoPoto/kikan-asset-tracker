@@ -35,7 +35,7 @@ from .certfr_veille import A_VALIDER, ECARTE
 from .db import engine
 from .depot_verrou import verrou_unique
 from .docname import jour_local
-from .models import Account, CertfrAvisPropose, Ticket, TicketCorrectif, utcnow
+from .models import Account, CertfrAvisPropose, Setting, Ticket, TicketCorrectif, utcnow
 
 log = logging.getLogger("kikan.certfr_veille")
 
@@ -63,6 +63,13 @@ def _lire_etat(session: Session) -> dict:
 
 def _ecrire_etat(session: Session, etat: dict) -> None:
     appsettings.put(session, CLE_ETAT, json.dumps(etat, separators=(",", ":")))
+
+
+def _verrouiller_reglages(session: Session) -> None:
+    """Veille, import et etat verrouilles jusqu'a la validation, par cle croissante comme l'ecrivain des reglages (rang 7) :
+    un arret ne passe pas entre le controle de la veille et l'ecriture de la lecture."""
+    session.exec(select(Setting).where(Setting.key.in_((CLE_ETAT, CLE_VEILLE, svc.CORRECTIF_IMPORT_KEY)))
+                 .order_by(Setting.key).with_for_update().execution_options(populate_existing=True)).all()
 
 
 def _instant(etat: dict, cle: str) -> datetime | None:
@@ -118,10 +125,11 @@ def _lecture_due(etat: dict, maintenant: datetime) -> bool:
     return maintenant - tentative >= (INTERVALLE_APRES_SUCCES if reussie else INTERVALLE_APRES_ECHEC)
 
 
-def _reserver_la_lecture(maintenant: datetime) -> str | None:
+def _reserver_la_lecture(maintenant: datetime) -> tuple[str, str] | None:
     """Note la tentative avant l'appel : une lecture interrompue ne se rejoue pas toutes les 5 minutes. Rend l'adresse
-    reglee a lire, ou None si aucune lecture n'est a faire."""
+    reglee a lire et la date de l'activation en cours, ou None si aucune lecture n'est a faire."""
     with Session(engine) as session:
+        _verrouiller_reglages(session)
         if not veille_active(session):
             return None
         etat = _lire_etat(session)
@@ -132,7 +140,7 @@ def _reserver_la_lecture(maintenant: datetime) -> str | None:
         _ecrire_etat(session, etat)
         hote = svc.correctif_certfr_hote(session)
         session.commit()
-        return hote
+        return hote, etat["activee_le"]
 
 
 def _references_connues(session: Session, references: list[str]) -> set[str]:
@@ -168,15 +176,17 @@ def _enregistrer(session: Session, lecture: certfr_veille.ResultatLectureFlux, m
 
 def lire_si_due(maintenant: datetime | None = None) -> bool:
     """Lit les deux flux si la veille est active et la lecture due ; une seule instance a la fois. Aucune session ouverte
-    pendant l'appel reseau, et rien n'est ecrit si la veille a ete desactivee entre-temps."""
+    pendant l'appel reseau, et rien n'est ecrit si la veille a ete desactivee, ou reactivee, entre-temps."""
     maintenant = maintenant or utcnow()
     with verrou_unique(VERROU_VEILLE) as seule:
-        hote = _reserver_la_lecture(maintenant) if seule else None
-        if hote is None:
+        reservation = _reserver_la_lecture(maintenant) if seule else None
+        if reservation is None:
             return False
+        hote, activee_le = reservation
         lecture = certfr_veille.lire_deux_flux(hote=hote)
         with Session(engine) as session:
-            if not veille_active(session):
+            _verrouiller_reglages(session)
+            if not veille_active(session) or _lire_etat(session).get("activee_le") != activee_le:
                 return False
             _enregistrer(session, lecture, maintenant)
             session.commit()
@@ -278,23 +288,27 @@ def _avis_a_valider(session: Session, reference: str, *, verrou: bool = False) -
 
 
 def _ticket_portant(session: Session, reference: str) -> Ticket | None:
+    """Dernier ticket non annule de la reference. Ferme ou sorti du suivi, il compte ; annule, la faille reste sans ticket."""
     return session.exec(select(Ticket).join(TicketCorrectif, TicketCorrectif.ticket_id == Ticket.id)
-                        .where(TicketCorrectif.reference_certfr == reference).order_by(Ticket.id.desc())).first()
+                        .where(TicketCorrectif.reference_certfr == reference, Ticket.statut != "annule")
+                        .order_by(Ticket.id.desc())).first()
 
 
 def creer_ticket(session: Session, account: Account, reference: str, *,
                  cle: str) -> tuple[Ticket, correctifs_import.Preparation | None]:
-    """Ticket d'un avis propose, par le meme service que la creation a la main. Sans commit ni trace. Un ticket porte deja la
-    reference (avis ecarte, saisi a la main puis retabli) : aucun second ticket, la proposition le rejoint et la preparation
-    est None. L'avis est lu avant le verrou ; son etat est controle de nouveau sous verrou."""
+    """Ticket d'un avis propose, par le meme service que la creation a la main. Sans commit ni trace. Un ticket non annule porte
+    deja la reference (avis ecarte, saisi a la main puis retabli) : aucun second ticket, la proposition le rejoint et la
+    preparation est None. L'avis est lu avant le verrou ; son etat et le ticket sont controles de nouveau sous verrou."""
     _avis_a_valider(session, reference)
-    existant = _ticket_portant(session, reference)
-    preparation = None if existant else correctifs_import.preparer(session, reference, cle=cle)
+    preparation = None if _ticket_portant(session, reference) else correctifs_import.preparer(session, reference, cle=cle)
     avis = _avis_a_valider(session, reference, verrou=True)
-    existant = existant or _ticket_portant(session, reference)
+    existant = _ticket_portant(session, reference)
     if existant:
         correctifs_import.rattacher_au_ticket(session, avis, existant, account.id)
         return existant, None
+    if preparation is None:  # le ticket vu avant le verrou vient d'etre annule : reprise, sans appel reseau sous verrou
+        session.rollback()
+        return creer_ticket(session, account, reference, cle=cle)
     return correctifs_import.creer_ticket_certfr(session, account, preparation), preparation
 
 
