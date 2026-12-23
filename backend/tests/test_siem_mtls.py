@@ -369,6 +369,7 @@ def _lancer_envoi(moteur, exp, seq, action):
 def _verifier_echec(moteur, exp, caplog, categorie):
     assert _attendre(lambda: exp.etat()["echecs"] >= 1, 4.0)
     assert categorie in caplog.text
+    assert _attendre(lambda: exp.etat()["envoyes"] == 0)  # compteur note apres le curseur
     assert exp.etat()["envoyes"] == 0
     assert _curseur(moteur) == "0"
     with Session(moteur) as s:
@@ -388,6 +389,7 @@ def test_c1_mtls_nominal_serveur_exigeant_le_client(tmp_path, monkeypatch):
         try:
             _lancer_envoi(moteur, exp, 1, "mtls_nominal")
             assert _attendre(lambda: _curseur(moteur) == "1", 4.0)
+            assert _attendre(lambda: exp.etat()["envoyes"] == 1)  # compteur note apres le curseur
             assert exp.etat()["envoyes"] == 1 and exp.etat()["echecs"] == 0
             assert _attendre(lambda: len(srv.recus) == 1, 3.0)
             longueur, trame = srv.recus[0].split(" ", 1)
@@ -414,6 +416,7 @@ def test_c2_tls_simple_conserve_sans_certificat_client(tmp_path, monkeypatch):
         try:
             _lancer_envoi(moteur, exp, 1, "tls_simple")
             assert _attendre(lambda: _curseur(moteur) == "1", 4.0)
+            assert _attendre(lambda: exp.etat()["envoyes"] == 1)  # compteur note apres le curseur
             assert exp.etat()["envoyes"] == 1 and exp.etat()["echecs"] == 0
             assert _attendre(lambda: len(srv.recus) == 1, 3.0)
             assert 'action="tls_simple"' in srv.recus[0]
@@ -610,6 +613,7 @@ def test_c7b_nom_serveur_verifie_distinct_de_l_adresse(tmp_path, monkeypatch, ca
         try:
             _lancer_envoi(moteur_ok, exp, 1, "nom_ok")
             assert _attendre(lambda: _curseur(moteur_ok) == "1", 4.0)
+            assert _attendre(lambda: exp.etat()["envoyes"] == 1)  # compteur note apres le curseur
             assert exp.etat()["envoyes"] == 1 and exp.etat()["echecs"] == 0
         finally:
             exp.arreter()
@@ -793,8 +797,11 @@ def test_c10_serveur_injoignable_coupure_et_reprise_sans_trou(tmp_path, monkeypa
         _ajouter_audit(moteur, seq, f"evt_{seq}")
     recus = []
     echec_fait = [False]
+    reprise = threading.Event()  # retient le nouvel essai tant que le curseur d'apres l'echec n'est pas verifie
 
     def faux_envoyer(trame, _cfg):
+        if echec_fait[0]:
+            assert reprise.wait(5.0)
         seq = int(re.search(r'seq="(\d+)"', trame.decode("utf-8")).group(1))
         if not echec_fait[0] and seq == 3:
             echec_fait[0] = True
@@ -813,12 +820,14 @@ def test_c10_serveur_injoignable_coupure_et_reprise_sans_trou(tmp_path, monkeypa
         t1 = time.monotonic()
         assert exp.enfiler(_entree(1, "wake")) is True
         assert (time.monotonic() - t1) < 0.2
+        reprise.set()
         assert _attendre(lambda: _curseur(moteur) == "5", 4.0)
         assert sorted(set(recus)) == [1, 2, 3, 4, 5]
         assert len(recus) - len(set(recus)) <= 10
         with Session(moteur) as s:
             assert len(s.exec(select(AuditLog)).all()) == 5
     finally:
+        reprise.set()
         exp.arreter()
 
 
@@ -896,6 +905,7 @@ def test_c16_debit_mesurable_avec_fenetre_dediee(tmp_path, monkeypatch):
             assert _attendre(lambda: _curseur(moteur) == "20", 4.0)
             ecoule = time.monotonic() - t0
             assert ecoule < 4.0, ecoule
+            assert _attendre(lambda: exp.etat()["envoyes"] == 20)  # compteur note apres le curseur
             assert exp.etat()["envoyes"] == 20 and exp.etat()["echecs"] == 0
             assert 20.0 / ecoule >= 5.0
         finally:
