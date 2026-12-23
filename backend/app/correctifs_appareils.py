@@ -13,7 +13,7 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-"""Appareils d'un ticket de correctif (etape 4, lot T2) : materiel du parc ou ligne libre, groupe pilote, deploiement general.
+"""Appareils d'un ticket de correctif (lot T2) : materiel du parc ou ligne libre, groupe pilote, deploiement general, resultats.
 
 Une liste d'appareils vulnerables est une carte d'attaque : role informatique seul, jamais de nom ni d'identifiant d'appareil dans
 le journal d'audit (numeros de ligne seulement). Les ecritures ne valident pas la transaction : l'appelant commit puis ecrit les
@@ -26,14 +26,11 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, and_, func, or_, select
 
-from . import correctifs, tickets as svc
+from . import correctifs, correctifs_traitement as traitement, tickets as svc
 from .docname import jour_local
 from .models import Account, Asset, Ticket, TicketCorrectif, TicketCorrectifAppareil, utcnow
 from .scope import Scope
 
-# Etats que cette etape saisit ; les autres (regression, relance, a_la_main, non_concerne, exception) viennent avec la file.
-ETATS_SAISIS = ("a_faire", "en_echec", "corrige")
-CORRIGES = ("corrige", "a_la_main")
 AJOUT_MAX = 500
 TICKET_MAX = 2000
 LIBELLE_MAX = 200
@@ -83,25 +80,55 @@ def _ligne(session: Session, ticket_id: int, ligne_id: int, scope: Scope) -> Tic
     raise HTTPException(404, "Ligne d'appareil introuvable")
 
 
+def _restantes(session: Session, ticket_id: int) -> list[tuple[TicketCorrectifAppareil, Asset | None]]:
+    return [(ligne, actif) for ligne, actif in session.exec(
+        select(TicketCorrectifAppareil, Asset).join(Asset, Asset.id == TicketCorrectifAppareil.asset_id, isouter=True)
+        .where(TicketCorrectifAppareil.ticket_id == ticket_id,
+               TicketCorrectifAppareil.etat.notin_(traitement.SOLDES))).all()]
+
+
+def refuser_resolution(session: Session, ticket_id: int, scope: Scope | None) -> None:
+    """Le nombre n'est donne qu'a qui peut lire la liste (scope), et seulement pour les appareils qu'il voit."""
+    cor = session.exec(select(TicketCorrectif.actif).where(TicketCorrectif.ticket_id == ticket_id)).first()
+    if cor:
+        refuser_restants(session, ticket_id, scope)
+
+
+def refuser_restants(session: Session, ticket_id: int, scope: Scope | None) -> None:
+    """Meme refus, pour un appelant qui sait le suivi actif sans que ce soit encore ecrit."""
+    restantes = _restantes(session, ticket_id)
+    if not restantes:
+        return
+    visibles = sum(scope is not None and (actif is None or scope.allows(actif.entite_id)) for _, actif in restantes)
+    if visibles:
+        raise HTTPException(409, f"Appareils restant à traiter : {visibles}. Le ticket ne peut pas être résolu")
+    raise HTTPException(409, "Des appareils restent à traiter : le ticket ne peut pas être résolu")
+
+
 def _toucher(session: Session, ticket: Ticket) -> None:
     ticket.maj_le = utcnow()
     session.add(ticket)
     session.flush()
+    if ticket.statut == "resolu" and _restantes(session, ticket.id):
+        raise HTTPException(409, "Ticket résolu : rouvrez-le avant de laisser un appareil à traiter")
 
 
 # --- Lecture ---
 
-def lister(session: Session, ticket_id: int, scope: Scope) -> dict:
+def lister(session: Session, ticket_id: int, scope: Scope, account: Account | None = None) -> dict:
     correctifs._suivi_actif(session, ticket_id)
     lignes = _lignes_visibles(session, ticket_id, scope)
+    cor = session.get(TicketCorrectif, ticket_id)
     techniciens = {i for ligne, _ in lignes if (i := ligne.technicien_account_id)}
     noms = dict(session.exec(select(Account.id, Account.nom_affiche).where(Account.id.in_(techniciens))).all())
     appareils = [{
         "id": ligne.id, "asset_id": ligne.asset_id, "libelle": ligne.libelle,
         "materiel": None if actif is None else {c: getattr(actif, c) for c in
                                                 ("identifiant_interne", "type", "marque", "modele", "numero_serie")},
-        "pilote": ligne.pilote, "etat": ligne.etat, "resultat_le": ligne.resultat_le,
+        "pilote": ligne.pilote, "etat": ligne.etat, "resultat_le": ligne.resultat_le, "antecedent": ligne.antecedent,
+        "pris_par_un_autre": traitement.pris_par_un_autre(ligne, account),
         "technicien": noms.get(ligne.technicien_account_id),
+        **{champ: getattr(ligne, champ) for champ in ("cause", "action", "motif", "date_revue", "relance_le")},
     } for ligne, actif in lignes]
     etats = [ligne.etat for ligne, _ in lignes]
     return {
@@ -109,9 +136,15 @@ def lister(session: Session, ticket_id: int, scope: Scope) -> dict:
         "total": sum(e != "non_concerne" for e in etats),
         "a_faire": etats.count("a_faire"),
         "en_echec": etats.count("en_echec"),
-        "corriges": sum(e in CORRIGES for e in etats),
+        "corriges": etats.count("corrige"),
+        "corriges_a_temps": sum(l.etat == "corrige" and l.resultat_le is not None and l.resultat_le <= cor.echeance_le
+                                for l, _ in lignes),
+        "a_traiter": sum(e in traitement.FILE for e in etats),
+        "restants": sum(e not in traitement.SOLDES for e in etats),
+        "exceptions": etats.count("exception"),
+        "non_concernes": etats.count("non_concerne"),
         "pilotes": sum(ligne.pilote for ligne, _ in lignes),
-        "outil": session.get(TicketCorrectif, ticket_id).outil,
+        "outil": cor.outil,
     }
 
 
@@ -143,6 +176,17 @@ def _actifs_par_identifiants(session: Session, texte: str, scope: Scope) -> list
     if inconnus:
         raise HTTPException(422, f"Identifiants inconnus : {_cites(inconnus)}. Rien n'a été ajouté")
     return [trouves[cle] for cle in saisis]
+
+
+RETRAIT_APRES_ECHEC = "Cet appareil a connu un échec : terminez-le au lieu de le retirer"
+
+
+def _laisses_de_cote(lignes: list[TicketCorrectifAppareil], rates: set[int]) -> dict:
+    """Appareils que le deploiement general ne change pas, alors qu'on les attendrait traites : coches en echec mais deja dans la
+    file, ou a faire mais deja en echec une fois."""
+    etats = [ligne.etat for ligne in lignes if ligne.id in rates]
+    return {"pris_en_charge": etats.count("a_la_main"), "relance": etats.count("relance"), "regression": etats.count("regression"),
+            "deja_echoue": sum(l.etat == "a_faire" and l.antecedent is not None and l.id not in rates for l in lignes)}
 
 
 def _libelle_propre(libelle: str | None) -> str | None:
@@ -197,23 +241,30 @@ def ajouter(session: Session, account: Account | None, ticket_id: int, *, scope:
 # --- Ligne ---
 
 def modifier_ligne(session: Session, account: Account | None, ticket_id: int, ligne_id: int, *, scope: Scope,
-                   pilote: bool | None = None, etat: str | None = None) -> tuple[dict, list[tuple]]:
-    """Marque pilote et resultat d'une ligne. Un echec ne se solde pas ici : la file (etape 5) exigera cause et action."""
+                   pilote: bool | None = None, etat: str | None = None, **demande) -> tuple[dict, list[tuple]]:
+    """Marque pilote et resultat d'une ligne. demande : cause, action, motif, date_revue, date_resultat, technicien_id."""
+    saisie = any(valeur is not None for valeur in demande.values())
+    if etat is None and saisie:
+        raise HTTPException(422, "Indiquez le résultat que ces champs accompagnent")
     if pilote is None and etat is None:
         raise HTTPException(422, "Aucun champ à modifier")
-    if etat is not None and etat not in ETATS_SAISIS:
+    if etat is not None and etat not in traitement.ETATS:
         raise HTTPException(422, "État d'appareil invalide")
+    # Les comptes que la ligne va citer, avant le ticket (rang 4).
+    svc.retenir_comptes(session, account.id if account is not None else None, demande.get("technicien_id"))
     ticket, _ = _suivi_ouvert(session, ticket_id)
     ligne = _ligne(session, ticket.id, ligne_id, scope)
     changes = []
-    if etat is not None and etat != ligne.etat:
-        if ligne.etat not in ETATS_SAISIS or (ligne.etat, etat) == ("en_echec", "corrige"):
-            raise HTTPException(409, "Ce résultat ne se change pas ici : remettez d'abord l'appareil « à faire »")
-        ligne.etat = etat
-        saisi = etat != "a_faire"
-        ligne.resultat_le = jour_local() if saisi else None
-        ligne.technicien_account_id = account.id if saisi and account else None
-        changes.append(f"etat={etat}")
+    avant = ligne.model_dump()
+    libere = etat == "a_faire" and traitement.pris_par_un_autre(ligne, account)
+    if etat is not None and traitement.appliquer(session, account, ligne, etat, demande,
+                                                 jour_min=jour_local(ticket.cree_le), aujourd_hui=jour_local()):
+        changes.append(f"etat={etat}" + (f" cause={ligne.cause}" if ligne.cause else ""))
+        if libere:
+            changes.append("libere=oui")
+        if avant["etat"] == etat and etat in traitement.SOLDES:   # noms des champs corriges, jamais leur contenu
+            corriges = sorted(c for c, v in ligne.model_dump().items() if v != avant[c])
+            changes.append("correction=" + ",".join(corriges))
     if pilote is not None and pilote != ligne.pilote:
         ligne.pilote = pilote
         changes.append(f"pilote={'oui' if pilote else 'non'}")
@@ -229,6 +280,11 @@ def retirer_ligne(session: Session, account: Account | None, ticket_id: int, lig
                   scope: Scope) -> tuple[dict, list[tuple]]:
     ticket, _ = _suivi_ouvert(session, ticket_id)
     ligne = _ligne(session, ticket.id, ligne_id, scope)
+    # Retirer puis rajouter effacerait la prise en charge d'un autre et la memoire d'un echec.
+    if traitement.pris_par_un_autre(ligne, account):
+        raise HTTPException(409, traitement.DEJA_PRIS)
+    if ligne.antecedent is not None:
+        raise HTTPException(409, RETRAIT_APRES_ECHEC)
     session.delete(ligne)
     _toucher(session, ticket)
     return {"id": ligne_id}, [("ticket_correctif_appareil_retrait", ticket.reference, f"ligne={ligne_id}")]
@@ -289,13 +345,15 @@ def bornes_deploiement(ticket: Ticket) -> dict:
 def deployer(session: Session, account: Account | None, ticket_id: int, *, scope: Scope, echecs: list[int],
              date_deploiement: date, outil: str, corriges_attendus: int,
              echecs_identifiants: str | None = None) -> tuple[dict, list[tuple]]:
-    """Les echecs saisis passent en echec, les autres appareils encore « a faire » sont notes corriges. Le nombre annonce a la
-    personne avant validation est verifie : une liste changee entre-temps n'est pas soldee a son insu."""
+    """Les echecs saisis passent en echec, les autres appareils encore « a faire » sont notes corriges. Un appareil deja dans la
+    file (regression, relance, prise en charge) y reste tel quel. Le nombre annonce a la personne avant validation est verifie :
+    une liste changee entre-temps n'est pas soldee a son insu."""
     propre = svc.nettoyer_texte(outil, OUTIL_MAX, champ="outil")
     if not propre:
         raise HTTPException(422, "Indiquez l'outil de déploiement")
     if "\x00" in propre:
         raise HTTPException(422, "Caractère nul refusé")
+    svc.retenir_comptes(session, account.id if account is not None else None)   # technicien des lignes soldees (rang 4)
     ticket, cor = _suivi_ouvert(session, ticket_id)
     bornes = bornes_deploiement(ticket)
     if date_deploiement > bornes["deploiement_max"]:
@@ -311,12 +369,20 @@ def deployer(session: Session, account: Account | None, ticket_id: int, *, scope
     refuses = [i for i in sorted(rates) if i not in par_id or par_id[i].etat in ("exception", "non_concerne")]
     if refuses:
         raise HTTPException(422, f"Lignes en échec inconnues ou hors traitement : {_cites(refuses)}. Rien n'a été modifié")
-    corriges = [ligne for ligne in lignes if ligne.etat == "a_faire" and ligne.id not in rates]
+    # Un appareil qui a connu un echec ne se solde pas en masse : il attend sa cause et son action.
+    corriges = [ligne for ligne in lignes if ligne.etat == "a_faire" and ligne.antecedent is None and ligne.id not in rates]
     if len(corriges) != corriges_attendus:
         raise HTTPException(409, f"{len(corriges)} appareils seraient notés corrigés, pas {corriges_attendus} : "
                                  "rechargez la liste puis confirmez")
-    for ligne in corriges + [par_id[i] for i in rates]:
-        ligne.etat = "en_echec" if ligne.id in rates else "corrige"
+    laisses = _laisses_de_cote(lignes, rates)   # avant les changements : les etats de depart
+    echoues = [par_id[i] for i in sorted(rates) if par_id[i].etat in ("a_faire", "corrige", "en_echec")]
+    for ligne in corriges + echoues:
+        if ligne.etat == "corrige":
+            ligne.cause = ligne.action = None
+        ligne.etat = "corrige" if ligne.id not in rates else "regression" if ligne.antecedent == "regression" else "en_echec"
+        if ligne.etat == "regression":
+            ligne.cause = ligne.etat
+        traitement.noter_echec(ligne)
         ligne.resultat_le = date_deploiement
         ligne.technicien_account_id = account.id if account else None
         session.add(ligne)
@@ -324,7 +390,7 @@ def deployer(session: Session, account: Account | None, ticket_id: int, *, scope
     session.add(cor)
     _toucher(session, ticket)
     detail = f"date={date_deploiement.isoformat()} corriges={len(corriges)} echecs={_numeros(rates)}"
-    return ({"corriges": len(corriges), "en_echec": sum(ligne.etat == "en_echec" for ligne in lignes)},
+    return ({"corriges": len(corriges), "en_echec": sum(ligne.etat == "en_echec" for ligne in lignes), "laisses": laisses},
             [("ticket_correctif_deploiement", ticket.reference, detail)])
 
 
@@ -336,7 +402,7 @@ def anonymiser(session: Session, cor: TicketCorrectif) -> None:
     cor.outil = None
     if not lignes:
         return
-    corriges = [ligne for ligne in lignes if ligne.etat in CORRIGES]
+    corriges = [ligne for ligne in lignes if ligne.etat == "corrige"]
     cor.nb_appareils = sum(ligne.etat != "non_concerne" for ligne in lignes)
     cor.nb_corriges = len(corriges)
     cor.nb_corriges_a_temps = sum(ligne.resultat_le is not None and ligne.resultat_le <= cor.echeance_le for ligne in corriges)

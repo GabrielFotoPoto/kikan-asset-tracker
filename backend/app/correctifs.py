@@ -18,9 +18,10 @@
 ou non, exploitation et contournement, saisis par l'informatique ; copie de l'avis CERT-FR, actualisee sur accord. La saisie
 n'appelle jamais le lien ; seule l'actualisation relit l'avis (correctifs_import)."""
 import json
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from sqlmodel import Session, select
 
 from . import arrivees, certfr, correctifs_import, tickets as svc, tickets_securite_api
@@ -110,8 +111,11 @@ def lire_fiche(session: Session, ticket: Ticket, *, masquer: bool = False) -> di
     }
 
 
-def _ecrire(session: Session, account: Account | None, ticket_id: int, champs: dict, actor_name: str | None) -> tuple[Ticket, list[tuple]]:
-    """Ecrit sans valider la transaction. Rend le ticket et les traces d'audit a ecrire : noms des champs, jamais leur contenu."""
+def _ecrire(session: Session, account: Account | None, ticket_id: int, champs: dict, actor_name: str | None, *,
+            peut_resoudre: bool, scope_appareils: Scope | None) -> tuple[Ticket, list[tuple], Callable | None]:
+    """Ecrit sans valider la transaction. Rend le ticket, les traces d'audit a ecrire (noms des champs, jamais leur contenu) et,
+    si « Non concerne » a resolu le ticket, l'avis au demandeur a envoyer apres le commit.
+    peut_resoudre : l'appelant a le droit de changer le statut ; scope_appareils : voir tickets.changer_statut."""
     svc.retenir_comptes(session, account.id if account is not None else None)  # auteur du commentaire : avant le ticket
     # Relu sous verrou : un ticket anonymise ou change pendant l'attente ne doit pas etre ecrit d'apres son etat precedent.
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()
@@ -126,24 +130,35 @@ def _ecrire(session: Session, account: Account | None, ticket_id: int, champs: d
     if apres["applicabilite"] == "non_concerne" and not apres["analyse"]:
         raise HTTPException(422, "Non concerné : indiquez le motif dans l'analyse d'applicabilité")
 
-    traces = []
-    importance_changee = "importance_choisie" in champs and champs["importance_choisie"] != cor.importance_choisie
-    if importance_changee:
-        importance, audits = champs["importance_choisie"], {}
-        svc.modifier_ticket(session, account, ticket.id, criticite=importance, importance_choisie_effacer=importance is None,
-                            actor_name=actor_name, commit=False, audit_out=audits)
-        traces += [(action, ticket.reference, detail) for action, detail in audits.items()]
-    modifies = sorted(c for c, v in propres.items() if v != getattr(cor, c))
-    if modifies:
-        for champ in modifies:
-            setattr(cor, champ, propres[champ])
-        if not importance_changee:   # sinon deja date par modifier_ticket : un second UPDATE reverrouillerait le materiel
+    # Seul le passage a « Non concerne » resout : le reenregistrer sur un ticket rouvert ne le referme pas.
+    resout = apres["applicabilite"] == "non_concerne" != cor.applicabilite and ticket.statut != "resolu"
+    if resout and not peut_resoudre:
+        raise HTTPException(403, "Droit insuffisant pour ce jeton")
+
+    traces, avis = [], None
+    # Le ticket n'est ecrit qu'une fois : un second UPDATE reverrouille ses cles etrangeres, dont le materiel, apres lui.
+    with session.no_autoflush:
+        if "importance_choisie" in champs and champs["importance_choisie"] != cor.importance_choisie:
+            importance, audits = champs["importance_choisie"], {}
+            svc.modifier_ticket(session, account, ticket.id, criticite=importance, importance_choisie_effacer=importance is None,
+                                actor_name=actor_name, commit=False, flush=False, audit_out=audits)
+            traces += [(action, ticket.reference, detail) for action, detail in audits.items()]
+        modifies = sorted(c for c, v in propres.items() if v != getattr(cor, c))
+        if modifies:
+            for champ in modifies:
+                setattr(cor, champ, propres[champ])
             ticket.maj_le = utcnow()
-        session.add(cor)
-        session.add(ticket)
-        traces.append(("ticket_correctif_fiche", ticket.reference, "champs=" + ",".join(modifies)))
+            session.add(cor)
+            session.add(ticket)
+            traces.append(("ticket_correctif_fiche", ticket.reference, "champs=" + ",".join(modifies)))
+        if resout:
+            ancien = ticket.statut
+            svc.changer_statut(session, account, ticket.id, "resolu", actor_name=actor_name,
+                               scope_appareils=scope_appareils, directement=True, commit=False)
+            traces.append(("ticket_statut", ticket.reference, f"{ancien}->resolu"))
+            avis = svc.avis_resolution(session, ticket)
     session.flush()
-    return ticket, traces
+    return ticket, traces, avis
 
 
 def tracer(acteur: str, traces: list[tuple]) -> None:
@@ -151,18 +166,22 @@ def tracer(acteur: str, traces: list[tuple]) -> None:
         audit(acteur, action, target=reference, detail=detail)
 
 
-def modifier_fiche(session: Session, account: Account, ticket_id: int, champs: dict) -> dict:
+def modifier_fiche(session: Session, account: Account, ticket_id: int, champs: dict, *, scope_appareils: Scope | None = None,
+                   taches: BackgroundTasks | None = None) -> dict:
     # Tout est lu avant le commit : il libere le verrou, et le ticket ou le compte peuvent disparaitre aussitot apres.
     acteur = svc.audit_actor(account)
-    ticket, traces = _ecrire(session, account, ticket_id, champs, None)
+    ticket, traces, avis = _ecrire(session, account, ticket_id, champs, None, peut_resoudre=True,
+                                   scope_appareils=scope_appareils)
     fiche = lire_fiche(session, ticket)
     session.commit()
     tracer(acteur, traces)
+    if avis and taches is not None:
+        taches.add_task(avis)
     return fiche
 
 
 def modifier_par_reference(session: Session, scope: Scope, reference: str, champs: dict, *, account: Account | None,
-                           acteur: str) -> dict:
+                           acteur: str, peut_resoudre: bool = False, scope_appareils: Scope | None = None) -> dict:
     """Ecriture /v1, sans commit ni trace : l'appelant ecrit `traces` apres le commit. La reponse ne porte aucune valeur de la fiche, ni meme « inchange » : un jeton limite a
     l'ecriture n'apprend rien de son contenu."""
     if not champs:
@@ -174,10 +193,12 @@ def modifier_par_reference(session: Session, scope: Scope, reference: str, champ
     try:
         cor = _suivi_actif(session, ticket.id)
         etat = empreinte_etat({"statut": ticket.statut, "niveau_securite": ticket.niveau_securite, **cor.model_dump(mode="json")})
-        ticket, traces = _ecrire(session, account, ticket.id, champs, acteur)
+        ticket, traces, avis = _ecrire(session, account, ticket.id, champs, acteur, peut_resoudre=peut_resoudre,
+                                       scope_appareils=scope_appareils)
     except HTTPException as exc:
         raise arrivees.Refus(exc.status_code, str(exc.detail)) from exc
-    return {"resultat": MODIFIE, "id": ticket.id, "reference": ticket.reference, "traces": traces, "etat": etat}
+    return {"resultat": MODIFIE, "id": ticket.id, "reference": ticket.reference, "traces": traces, "etat": etat,
+            "avis_resolution": avis}
 
 
 def _actualisable(session: Session, ticket_id: int, *, verrou: bool, securite_refusee: bool) -> tuple[Ticket, TicketCorrectif]:
