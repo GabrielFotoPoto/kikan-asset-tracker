@@ -85,8 +85,19 @@ const ROUTES_SANS_SESSION = ["/auth/login"];
 // pose le nouveau (le cookie est partage). On relit la session avant de deconnecter ; si elle est ouverte, la requete est
 // rejouee une fois avec le cookie courant (un 401 ne s'execute jamais cote serveur), sauf la prolongation elle-meme.
 const SANS_REJEU = ["/auth/session/prolonger"];
+// Ce controle peut lui-meme partir avec l'ancien cookie si la reponse de la prolongation n'est pas encore arrivee : sur un
+// 401, il est refait une seule fois, apres un court delai.
+const DELAI_SECOND_CONTROLE_MS = 300;
+const lireSession = () => fetch(BASE + "/auth/session", { headers: CSRF });
 async function sessionToujoursOuverte() {
-  try { return (await fetch(BASE + "/auth/session", { headers: CSRF })).ok; } catch { return false; }
+  try {
+    let res = await lireSession();
+    if (res.status === 401) {
+      await new Promise((resolve) => setTimeout(resolve, DELAI_SECOND_CONTROLE_MS));
+      res = await lireSession();
+    }
+    return res.ok;
+  } catch { return false; }
 }
 
 // Sur un 401 : rend la main pour un unique rejeu, ou leve (session fermee, second 401, prolongation).
