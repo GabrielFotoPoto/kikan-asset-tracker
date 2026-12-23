@@ -77,6 +77,7 @@ class Ecouteur:
         self.clair = b""
         self.chiffre = b""
         self.connexions = 1
+        self.fermee_par_le_client = threading.Event()
         self._contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self._contexte.load_cert_chain(*certificat)
         self._srv = socket.create_server(("127.0.0.1", 0))
@@ -122,6 +123,7 @@ class Ecouteur:
         while True:
             requete = self._lire(conn)
             if not requete:
+                self.fermee_par_le_client.set()
                 break
             if BIND_REQUEST in requete[:8]:
                 self._repondre(conn, requete, BIND_REPONSE)
@@ -199,6 +201,14 @@ def test_starttls_refuse_par_le_serveur_rien_envoye(annuaire):
     assert lie is None and erreur is not None
 
 
+def test_starttls_refuse_ferme_la_connexion_sans_attendre_le_ramasse_miettes(annuaire):
+    ecouteur = annuaire("starttls-refuse", "starttls")
+    _, erreur = _tenter("localhost")
+    # `erreur` garde la pile d'appels, donc la connexion : seule une fermeture explicite ferme la socket.
+    assert erreur is not None
+    assert ecouteur.fermee_par_le_client.wait(1)
+
+
 @pytest.mark.parametrize(("serveur", "tls"), [("ldaps", "ldaps"), ("starttls", "starttls")])
 def test_certificat_dun_autre_nom_refuse_sans_rien_envoyer(annuaire, serveur, tls):
     ecouteur = annuaire(serveur, tls)
@@ -208,21 +218,20 @@ def test_certificat_dun_autre_nom_refuse_sans_rien_envoyer(annuaire, serveur, tl
     assert SERVICE_MDP.encode() not in ecouteur.chiffre
 
 
-@pytest.mark.parametrize(("tls", "hote", "port_reglage"), [
-    ("ldaps", "ldap://annuaire.exemple.test:389", ""),
-    ("ldaps", "annuaire.exemple.test", "389"),
-    ("ldaps", "annuaire.exemple.test:3268", ""),
-    ("starttls", "ldaps://annuaire.exemple.test:636", ""),
-    ("starttls", "annuaire.exemple.test", "636"),
-    ("starttls", "[2001:db8::1]:3269", ""),
+@pytest.mark.parametrize(("tls", "hote", "port_reglage", "conseille"), [
+    ("ldaps", "ldap://annuaire.exemple.test:389", "", 636),
+    ("ldaps", "annuaire.exemple.test", "389", 636),
+    ("ldaps", "annuaire.exemple.test:3268", "", 3269),
+    ("starttls", "ldaps://annuaire.exemple.test:636", "", 389),
+    ("starttls", "annuaire.exemple.test", "636", 389),
+    ("starttls", "[2001:db8::1]:3269", "", 3268),
 ])
-def test_port_contraire_au_mode_refuse_avant_toute_connexion(monkeypatch, tls, hote, port_reglage):
+def test_port_contraire_au_mode_refuse_avant_toute_connexion(monkeypatch, tls, hote, port_reglage, conseille):
     monkeypatch.setenv("KIKAN_LDAP_TLS", tls)
     monkeypatch.setenv("KIKAN_LDAP_PORT", port_reglage)
     monkeypatch.setattr(ldap_auth, "Server", lambda *a, **k: pytest.fail("aucune connexion attendue"))
     _, erreur = _tenter(hote)
-    attendu = 636 if tls == "ldaps" else 389
-    assert str(erreur).endswith(f"incompatible avec KIKAN_LDAP_TLS={tls} : utilisez {attendu}")
+    assert str(erreur).endswith(f"incompatible avec KIKAN_LDAP_TLS={tls} : utilisez {conseille}")
     assert SERVICE_MDP not in str(erreur) and SERVICE_DN not in str(erreur)
 
 
