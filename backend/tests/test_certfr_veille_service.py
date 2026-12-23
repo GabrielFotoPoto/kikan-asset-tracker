@@ -20,6 +20,7 @@ SQLite memoire, flux fictifs, aucun appel reseau. ASCII strict.
 """
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
+import json
 import os
 import secrets
 
@@ -479,3 +480,51 @@ def test_purge_90_jours_meme_veille_desactivee_sans_nouvelle_proposition(engine,
         s.commit()
     service.passage_planifie(LE_22 + timedelta(days=92))
     assert _nombre_en_base(engine) == 1
+
+
+# --- Produits suivis (lot 9d) ---
+
+def _suivre(engine, *mots):
+    with Session(engine) as s:
+        appsettings.put(s, "correctif_veille_mots", json.dumps(list(mots)))
+        s.commit()
+
+
+def test_9d_1_avis_non_retenu_jamais_enregistre_seul_leur_nombre(engine, sources, active):
+    _suivre(engine, "demo")
+    sources.avis = _rss(_item("CERTFR-2026-AVI-9001", titre="Produit D\u00c9MO", resume=""),
+                        _item("CERTFR-2026-AVI-9002", titre="Autre produit", resume=""))
+    sources.alerte = _rss(_item("CERTFR-2026-ALE-002", titre="Autre produit", resume=""))
+    _lire()
+    assert sorted(_references(engine)) == ["CERTFR-2026-ALE-002", "CERTFR-2026-AVI-9001"]
+    assert _nombre_en_base(engine) == 2
+    assert _lister(engine)["veille"]["ignores"] == 1
+    # Le meme flux relu : l'avis est ecarte de nouveau, compte une fois par lecture, et n'est pas un numero manque.
+    _lire(LE_22 + timedelta(hours=7))
+    veille = _lister(engine)["veille"]
+    assert (veille["ignores"], veille["non_lus"]["nombre"]) == (1, 0)
+
+
+def test_9d_2_liste_vide_tout_est_propose(engine, sources, active):
+    _suivre(engine)
+    sources.avis = _rss(_item("CERTFR-2026-AVI-9001", titre="Autre produit", resume=""))
+    _lire()
+    assert "CERTFR-2026-AVI-9001" in _references(engine)
+    assert _lister(engine)["veille"]["ignores"] == 0
+
+
+def test_9d_compte_garde_si_le_flux_des_avis_echoue(engine, sources, active):
+    _suivre(engine, "demo")
+    sources.avis = _rss(_item("CERTFR-2026-AVI-9002", titre="Autre produit", resume=""))
+    _lire()
+    sources.avis = certfr.CertFrInjoignableError()
+    _lire(LE_22 + timedelta(hours=7))
+    assert _lister(engine)["veille"]["ignores"] == 1
+
+
+def test_9d_aucun_mot_dans_les_journaux(engine, sources, active, caplog):
+    _suivre(engine, "zzproduitsecret")
+    sources.avis = certfr.CertFrInjoignableError()
+    with caplog.at_level("DEBUG"):
+        service.passage_planifie(LE_22)
+    assert "zzproduitsecret" not in caplog.text

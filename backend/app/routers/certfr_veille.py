@@ -56,6 +56,7 @@ class VeilleOut(BaseModel):
     active: bool
     derniere_lecture: HorodatageUTC | None
     erreur: str | None
+    ignores: int = Field(description="Avis non retenus par les produits suivis a la derniere lecture ; jamais enregistres")
     non_lus: NonLusOut
 
 

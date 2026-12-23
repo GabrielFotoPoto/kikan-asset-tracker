@@ -23,6 +23,7 @@ anonymisation RGPD). Les routeurs de session et la future API /v1 ne sont que de
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -119,6 +120,8 @@ CODE_NATURE_CORRECTIF_SECURITE = "correctif_securite"
 CORRECTIF_IMPORT_KEY = "correctif_import_certfr"
 CORRECTIF_HOTE_KEY = "correctif_certfr_hote"
 CORRECTIF_VEILLE_KEY = "correctif_veille_certfr"
+CORRECTIF_VEILLE_MOTS_KEY = "correctif_veille_mots"
+MOTS_VEILLE_REFUSES = "Produits suivis : 50 mots au plus, de 2 à 60 caractères chacun, sans virgule"
 HOTE_CERTFR_REFUSE = "Adresse du CERT-FR invalide : nom de domaine public seul, sans http, port, chemin ni identifiant"
 IMPORT_DESACTIVE = "L'import des avis CERT-FR est désactivé"
 CANAUX_CRITICITE_NON_IT = frozenset({"portail", "email"})
@@ -354,6 +357,26 @@ def serialiser_correctif(
     }
 
 
+def correctif_veille_mots(session: Session) -> list[str]:
+    return json.loads(appsettings.get(session, CORRECTIF_VEILLE_MOTS_KEY) or "[]")
+
+
+def mots_veille_a_ecrire(mots: list[str] | None) -> str | None:
+    """Valeur du reglage, ou None s'il n'est pas demande ; ValueError hors bornes."""
+    from . import certfr_veille
+    if mots is None:
+        return None
+    return json.dumps(certfr_veille.valider_mots(mots), ensure_ascii=False)
+
+
+def trace_mots_veille(avant: dict, apres: dict) -> list[str]:
+    """Ligne d'audit : le nombre de mots seul, les mots nomment des produits du parc."""
+    anciens, nouveaux = avant["correctif_veille_mots"], apres["correctif_veille_mots"]
+    if anciens == nouveaux:
+        return []
+    return [f"correctif_veille_mots={len(anciens)}->{len(nouveaux)} mots"]
+
+
 def charger_parametres(session: Session) -> dict:
     from . import attachments as att_svc, campagnes
     return {
@@ -369,6 +392,7 @@ def charger_parametres(session: Session) -> dict:
         "correctif_import_certfr": correctif_import_certfr(session),
         "correctif_certfr_hote": correctif_certfr_hote(session),
         "correctif_veille_certfr": correctif_veille_certfr(session),
+        "correctif_veille_mots": correctif_veille_mots(session),
     }
 
 
@@ -388,9 +412,14 @@ def sauver_parametres(
     correctif_import_certfr: bool | None = None,
     correctif_certfr_hote: str | None = None,
     correctif_veille_certfr: bool | None = None,
+    correctif_veille_mots: list[str] | None = None,
 ) -> dict:
     from . import attachments as att_svc, campagnes, certfr_veille_service
     hote = None if correctif_certfr_hote is None else valider_hote_certfr(correctif_certfr_hote)
+    try:
+        mots = mots_veille_a_ecrire(correctif_veille_mots)
+    except ValueError as exc:
+        raise HTTPException(422, MOTS_VEILLE_REFUSES) from exc
     if campagne_fenetre_heures is not None and campagne_fenetre_heures != campagnes.FENETRE_DESACTIVE and not (
             campagnes.FENETRE_MIN <= campagne_fenetre_heures <= campagnes.FENETRE_MAX):
         raise HTTPException(422, f"Fenêtre de regroupement de campagne hors bornes (0 pour désactiver, ou {campagnes.FENETRE_MIN} à {campagnes.FENETRE_MAX} h)")
@@ -425,6 +454,7 @@ def sauver_parametres(
             CORRECTIF_IMPORT_KEY,
             CORRECTIF_HOTE_KEY,
             CORRECTIF_VEILLE_KEY,
+            CORRECTIF_VEILLE_MOTS_KEY,
             certfr_veille_service.CLE_ETAT,
         ])
         session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_PARAMETRES_TICKETS})
@@ -470,6 +500,8 @@ def sauver_parametres(
         appsettings.put(session, CORRECTIF_IMPORT_KEY, "1" if correctif_import_certfr else "0")
     if hote is not None:
         appsettings.put(session, CORRECTIF_HOTE_KEY, hote)
+    if mots is not None:
+        appsettings.put(session, CORRECTIF_VEILLE_MOTS_KEY, mots)
     session.commit()
     apres = charger_parametres(session)
     diffs: list[str] = []
@@ -484,6 +516,7 @@ def sauver_parametres(
     for crit in CRITICITES:
         if avant["delais_cibles_heures"].get(crit) != apres["delais_cibles_heures"].get(crit):
             diffs.append(f"delai_{crit}_h={avant['delais_cibles_heures'].get(crit)}->{apres['delais_cibles_heures'].get(crit)}")
+    diffs += trace_mots_veille(avant, apres)
     audit(actor, "tickets_parametres_maj", detail=" ".join(diffs) or None)
     return apres
 

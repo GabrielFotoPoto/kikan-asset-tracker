@@ -599,4 +599,9 @@ export default {
   "parametrage.tickets.veille_sans_import": "First enable and save the CERT-FR advisory import.",
   "parametrage.tickets.veille_activee": "CERT-FR watch enabled.",
   "parametrage.tickets.veille_desactivee": "CERT-FR watch disabled.",
+  "parametrage.tickets.veille_mots_titre": "Followed products",
+  "parametrage.tickets.veille_mots": "Words to follow, separated by commas",
+  "parametrage.tickets.veille_mots_aide": "Semicolons also separate words. Empty: every advisory is suggested. Alerts always are.",
+  "parametrage.tickets.veille_ignores.one": "{n} advisory skipped at the last reading.",
+  "parametrage.tickets.veille_ignores.other": "{n} advisories skipped at the last reading.",
 };

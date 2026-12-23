@@ -124,6 +124,7 @@ class TicketsParametresUpdate(BaseModel):
     correctif_import_certfr: StrictBool | None = None
     correctif_certfr_hote: str | None = Field(default=None, max_length=253)
     correctif_veille_certfr: StrictBool | None = None
+    correctif_veille_mots: list[str] | None = None
 
     @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
     @classmethod
@@ -1172,4 +1173,5 @@ def put_tickets_parametres(
         correctif_import_certfr=data.correctif_import_certfr,
         correctif_certfr_hote=data.correctif_certfr_hote,
         correctif_veille_certfr=data.correctif_veille_certfr,
+        correctif_veille_mots=data.correctif_veille_mots,
     )

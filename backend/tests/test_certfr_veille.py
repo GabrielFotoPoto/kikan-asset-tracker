@@ -926,3 +926,81 @@ def test_flux_encode_refuse_et_demande_sans_encodage(monkeypatch):
         assert serveur.requetes[0]["accept_encoding"] == "identity"
     finally:
         serveur.fermer()
+
+
+# --- Produits suivis (lot 9d) ---
+
+def _entree(titre="Autre produit", resume="", type_doc="avis"):
+    return certfr_veille.EntreeFluxCertFr(
+        reference="CERTFR-2026-AVI-9001", type_doc=type_doc, annee=2026, numero=9001, titre=titre, resume=resume,
+        publie_le=date(2026, 12, 22), url_source="")
+
+
+def test_9d_1_mot_compare_au_titre_et_au_resume_sans_casse_ni_accents():
+    assert certfr_veille.retient_entree(_entree("Produit D\u00c9MO"), ["demo"])
+    assert certfr_veille.retient_entree(_entree(resume="faille dans un produit demo"), ["D\u00c9MO"])
+    assert certfr_veille.retient_entree(_entree("Vuln\u00e9rabilit\u00e9 dans   Demo\u00a0Serveur"), ["demo serveur"])
+    assert not certfr_veille.retient_entree(_entree(), ["demo"])
+
+
+def test_9d_1_une_alerte_est_toujours_retenue():
+    assert certfr_veille.retient_entree(_entree(type_doc="alerte"), ["demo"])
+
+
+def test_9d_2_liste_vide_tout_est_retenu():
+    assert certfr_veille.retient_entree(_entree(), [])
+
+
+def test_9d_3_liste_de_mots_nettoyee():
+    mots = certfr_veille.valider_mots(["  Demo   A ", "demo a", "D\u00c9MO a", "x" * 60, "ab"])
+    assert mots == ["Demo A", "x" * 60, "ab"]
+    assert len(certfr_veille.valider_mots([f"mot {n}" for n in range(50)])) == 50
+
+
+@pytest.mark.parametrize("mots", [
+    [f"mot {n}" for n in range(51)], ["a"], ["  a  "], [""], ["x" * 61], ["demo, serveur"], ["demo\u202eserveur"],
+    ["de\x00mo"],
+])
+def test_9d_3_liste_de_mots_refusee(mots):
+    with pytest.raises(ValueError):
+        certfr_veille.valider_mots(mots)
+
+
+@pytest.mark.parametrize("mot,titre", [
+    ("spring boot", "Produit Spring-Boot"),
+    ("spring-boot", "Produit Spring Boot"),
+    ("spring boot", "Produit Spring\u2011Boot"),
+    ("spring boot", "Produit Spring\u2013Boot"),
+    ("d'exemple", "Outil d\u2019exemple"),
+    ("d\u2019exemple", "Outil d'exemple"),
+    ("demo serveur", "Demo\u00adnstration, demo\u2014serveur"),
+])
+def test_9d_tirets_et_apostrophes_valent_une_espace_des_deux_cotes(mot, titre):
+    assert certfr_veille.retient_entree(_entree(titre), [mot])
+
+
+def test_9d_mot_cherche_dans_le_texte_complet_avant_la_coupe():
+    flux = _rss_xml(_rss_item(resume="x " * 400 + "zzproduit lointain"))
+    (entree,) = certfr_veille.analyser_flux_rss(flux, type_doc="avis")
+    assert len(entree.resume) == certfr_veille.MAX_RESUME and "zzproduit" not in entree.resume
+    assert certfr_veille.retient_entree(entree, ["zzproduit"])
+
+
+@pytest.mark.parametrize("saisie", [["exchange; fortinet"], ["exchange\nfortinet"], ["exchange;\r\nfortinet;"]])
+def test_9d_point_virgule_et_retour_a_la_ligne_separent_les_mots(saisie):
+    assert certfr_veille.valider_mots(saisie) == ["exchange", "fortinet"]
+
+
+def test_9d_3_le_nombre_de_mots_se_compte_apres_decoupage():
+    with pytest.raises(ValueError):
+        certfr_veille.valider_mots([";".join(f"mot {n}" for n in range(51))])
+
+
+@pytest.mark.parametrize("mots", [["e\u0301"], ["a-"], ["--"], ["''"], [";"]])
+def test_9d_3_mot_trop_court_une_fois_normalise_refuse(mots):
+    with pytest.raises(ValueError):
+        certfr_veille.valider_mots(mots)
+
+
+def test_9d_mot_decompose_enregistre_compose():
+    assert certfr_veille.valider_mots(["de\u0301mo"]) == ["d\u00e9mo"]

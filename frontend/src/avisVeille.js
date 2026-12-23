@@ -32,6 +32,9 @@ const MOTIFS = {
 
 export const motifEchecVeille = (code) => (Object.hasOwn(MOTIFS, code) ? MOTIFS[code] : "injoignable");
 
+// Produits suivis saisis en un champ ; le serveur controle leur nombre et leur longueur.
+export const motsSaisis = (texte) => texte.split(/[,;\r\n]/).map((mot) => mot.trim()).filter(Boolean);
+
 // Message apres « Créer le ticket ». Un ticket existant ferme ou sorti du suivi ne traite peut-etre plus la faille.
 export function messageTicket({ reference: ticket, echeance, statut, suivi_actif: suivi }, reference) {
   if (!suivi) return { attention: true, texte: t("tickets.avis.ticket_hors_suivi", { reference, ticket, statut: libelleStatutTicket(statut) }) };
@@ -59,6 +62,15 @@ export function enteteLecture(veille, maintenant = new Date()) {
   const aujourdhui = date === dateEtHeure(maintenant.toISOString()).date;
   return aujourdhui ? t("tickets.avis.derniere_aujourdhui", { heure, prochaine })
     : t("tickets.avis.derniere_le", { date, heure, prochaine });
+}
+
+// Un reglage change ne filtre qu'a la lecture suivante ; son heure n'est annoncee que si elle est a venir.
+export function textePriseEnCompte(veille, maintenant = new Date()) {
+  if (!veille?.active) return null;
+  const suivante = !veille.erreur && veille.derniere_lecture
+    && new Date(new Date(veille.derniere_lecture).getTime() + LECTURE_TOUTES_LES_MS);
+  if (!suivante || suivante <= maintenant) return t("tickets.avis.prise_en_compte");
+  return t("tickets.avis.prise_en_compte_vers", { heure: dateEtHeure(suivante.toISOString()).heure });
 }
 
 export function alerteLecture(veille, maintenant = new Date()) {
