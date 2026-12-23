@@ -460,6 +460,38 @@ def _fin_transaction_siem(session, transaction) -> None:
         session.info.pop("_siem_en_attente", None)
 
 
+def _precedent_ordinaire(prochain_seq: int, precedent: str) -> str:
+    # La tete lue en base n'est pas verifiee : une valeur falsifiee ne doit pas faire signer une nouvelle origine.
+    return ORIGINE_ABSENTE if prochain_seq <= 1 or precedent in (GENESIS_HASH, REPRISE) else precedent
+
+
+def _ligne_signee(chaine_seq: int, chaine_precedent: str, *, ts: datetime | None = None, **contenu) -> AuditLog:
+    champs = {"chaine_seq": chaine_seq, "chaine_precedent": chaine_precedent, "ts": (ts or utcnow()).replace(tzinfo=None), **contenu}
+    return AuditLog(**champs, chaine_empreinte=calculer_empreinte(**champs))
+
+
+def ecrire_lot(session: Session, actor: str, action: str, details: list[str], *, target: str | None = None,
+               confirme_par: str | None = None) -> None:
+    """Memes entrees que `ecrire_entree` appelee pour chaque detail, dans l'ordre : le verrou et la tete de chaine ne sont lus
+    qu'une fois et les lignes partent ensemble, pour tenir le verrou du journal moins longtemps."""
+    if not details:
+        return
+    session.flush()
+    verrouiller_chaine(session)
+    prochain_seq, precedent = _tete_chaine(session)
+    precedent = _precedent_ordinaire(prochain_seq, precedent)
+    lignes = []
+    for seq, detail in enumerate(details, start=prochain_seq):
+        ligne = _ligne_signee(seq, precedent, actor=actor, action=action, target=target, status=None, ip=None, detail=detail,
+                              confirme_par=confirme_par)
+        lignes.append(ligne)
+        precedent = ligne.chaine_empreinte
+    session.add_all(lignes)
+    session.flush()   # insertion dans l'ordre du lot : les identifiants suivent les rangs
+    for ligne in lignes:
+        _enregistrer_pour_siem(session, ligne)
+
+
 def ecrire_entree(
     session: Session,
     actor: str,
@@ -495,35 +527,10 @@ def ecrire_entree(
         precedent = GENESIS_HASH
     elif reprise:
         prochain_seq, precedent = rang_max(session) + 1, REPRISE
-    elif prochain_seq <= 1 or precedent in (GENESIS_HASH, REPRISE):
-        # La tete lue en base n'est pas verifiee : une valeur falsifiee ne doit pas faire signer une nouvelle origine.
-        precedent = ORIGINE_ABSENTE
-    horodatage = (ts or utcnow()).replace(tzinfo=None)
-    empreinte = calculer_empreinte(
-        chaine_seq=prochain_seq,
-        chaine_precedent=precedent,
-        ts=horodatage,
-        actor=actor,
-        action=action,
-        target=target,
-        status=status,
-        ip=ip,
-        detail=detail,
-        confirme_par=confirme_par,
-    )
-    row = AuditLog(
-        ts=horodatage,
-        actor=actor,
-        action=action,
-        target=target,
-        status=status,
-        ip=ip,
-        detail=detail,
-        confirme_par=confirme_par,
-        chaine_seq=prochain_seq,
-        chaine_precedent=precedent,
-        chaine_empreinte=empreinte,
-    )
+    else:
+        precedent = _precedent_ordinaire(prochain_seq, precedent)
+    row = _ligne_signee(prochain_seq, precedent, ts=ts, actor=actor, action=action, target=target, status=status, ip=ip,
+                        detail=detail, confirme_par=confirme_par)
     session.add(row)
     if hasattr(session, "flush"):
         session.flush()
