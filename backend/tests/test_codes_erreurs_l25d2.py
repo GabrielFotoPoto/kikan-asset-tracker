@@ -56,7 +56,7 @@ ENTREES_F1_F2_PROUVEES = frozenset({
     # F2 (entites:93 et scope:149 deja retirees par L25d1 ; les 3 autres retirees par L25d2)
     ("routers/entites.py", 93),
     ("scope.py", 149),
-    ("confirmations.py", 891),
+    ("confirmations.py", 901),
     ("routers/assets.py", 122),
     ("routers/entites.py", 58),
 })
@@ -240,7 +240,7 @@ def test_entrees_f1_f2_prouvables_absentes_des_listes_et_prouvees_par_ast():
     assert CATEGORIES_EN_ATTENTE.get(("lecture_minimisee.py", 46)) == "parametre_fonction"
 
     par_site = {(o.chemin, o.ligne): o for o in extraire_appels_a_message_hors_v1(DOSSIER_APP)}
-    for site in (("confirmations.py", 891), ("routers/assets.py", 122), ("routers/entites.py", 58)):
+    for site in (("confirmations.py", 901), ("routers/assets.py", 122), ("routers/entites.py", 58)):
         occ = par_site[site]
         assert occ.raison_non_resolu is None, f"{site} non resolu : {occ.raison_non_resolu}"
         assert occ.relais_couvert is True, f"{site} non prouve par M2 : {occ}"
