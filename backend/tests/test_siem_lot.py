@@ -32,8 +32,9 @@ os.environ.setdefault("KIKAN_ENV", "development")
 import pytest
 from sqlmodel import Session
 
-from app import siem
+from app import audit_chaine, siem
 from app.models import AuditLog
+from tests.lignes_signees import ligne_signee
 from tests.test_siem_mtls import _curseur, _generer_pki, _moteur_siem, _poser_curseur, _poser_env
 
 _ACTEUR = "demo.agent@exemple.test"
@@ -194,11 +195,12 @@ def moteur(tmp_path, monkeypatch):
 
 def _ajouter_lot(moteur, nombre):
     with Session(moteur) as s:
+        precedent = audit_chaine.GENESIS_HASH
         for seq in range(1, nombre + 1):
-            s.add(AuditLog(
-                ts=datetime(2026, 12, 22, 10, 0, 0), actor=_ACTEUR, action=f"demo_{seq}", target=_CIBLE,
-                status=200, ip=_IP, chaine_seq=seq, chaine_empreinte="ab" * 32,
-            ))
+            ligne = ligne_signee(seq, precedent, ts=datetime(2026, 12, 22, 10, 0, 0), actor=_ACTEUR, action=f"demo_{seq}",
+                                 target=_CIBLE, ip=_IP)
+            precedent = ligne.chaine_empreinte
+            s.add(ligne)
         s.commit()
 
 

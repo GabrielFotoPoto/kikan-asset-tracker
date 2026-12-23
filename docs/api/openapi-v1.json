@@ -3910,6 +3910,11 @@
             "title": "Retention Audit Mois",
             "type": "integer"
           },
+          "retention_reprise_audit_appliquee_mois": {
+            "description": "Duree appliquee a la trace d'une reprise : la plus longue de sa duree reglee et de celle du journal ; 0 : illimitee, comme le journal",
+            "title": "Retention Reprise Audit Appliquee Mois",
+            "type": "integer"
+          },
           "retention_reprise_audit_mois": {
             "title": "Retention Reprise Audit Mois",
             "type": "integer"
@@ -3939,6 +3944,7 @@
           "retention_stats_tickets_mois",
           "retention_audit_mois",
           "retention_reprise_audit_mois",
+          "retention_reprise_audit_appliquee_mois",
           "retention_vm_disparues_mois"
         ],
         "title": "ConservationOut",
@@ -6172,6 +6178,11 @@
             "title": "Retention Audit Mois",
             "type": "integer"
           },
+          "retention_reprise_audit_appliquee_mois": {
+            "description": "Duree appliquee a la trace d'une reprise : la plus longue de sa duree reglee et de celle du journal ; 0 : illimitee, comme le journal",
+            "title": "Retention Reprise Audit Appliquee Mois",
+            "type": "integer"
+          },
           "retention_reprise_audit_mois": {
             "title": "Retention Reprise Audit Mois",
             "type": "integer"
@@ -6209,6 +6220,7 @@
           "retention_stats_tickets_mois",
           "retention_audit_mois",
           "retention_reprise_audit_mois",
+          "retention_reprise_audit_appliquee_mois",
           "retention_vm_disparues_mois",
           "candidats",
           "a_deplacer",
@@ -7426,7 +7438,7 @@
             "type": "array"
           },
           "fichier": {
-            "description": "Export VMware (.xlsx, onglet vInfo) en base64, 2 Mo au plus",
+            "description": "Export VMware (.xlsx, onglet vInfo) ou CSV au modele Kikan, en base64, 2 Mo au plus",
             "maxLength": 2900000,
             "minLength": 1,
             "title": "Fichier",
@@ -16950,7 +16962,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.55.0"
+    "version": "1.57.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -41597,7 +41609,7 @@
             }
           }
         },
-        "summary": "Importer un export VMware apres apercu",
+        "summary": "Importer un fichier de machines virtuelles apres apercu",
         "tags": [
           "api-v1"
         ],
@@ -41756,7 +41768,7 @@
             }
           }
         },
-        "summary": "Apercu de l'import d'un export VMware (rien n'est ecrit)",
+        "summary": "Apercu de l'import d'un fichier de machines virtuelles (rien n'est ecrit)",
         "tags": [
           "api-v1"
         ],

@@ -326,8 +326,9 @@ def preparer(session: Session, genre: str, item: dict, scope, *, profil: str) ->
         resultat = MODIFIE if situation["a_retirer"] else INCHANGE
     elif genre == regles.RGPD_CONSERVATION:
         actuelles, nouvelles, champs = _situation_conservation(session, item)
+        appliquees = actuelles
         if champs:
-            _appliquer_conservation(session, {"mois": nouvelles["mois"], **{c: nouvelles[c] for c in champs}})
+            _, appliquees = _appliquer_conservation(session, {"mois": nouvelles["mois"], **{c: nouvelles[c] for c in champs}})
         contenu = {"champs_modifies": ", ".join(champs) or None, **nouvelles}
         etat, resultat = empreinte_etat(actuelles), (MODIFIE if champs else INCHANGE)
     else:
@@ -335,6 +336,9 @@ def preparer(session: Session, genre: str, item: dict, scope, *, profil: str) ->
         etat = empreinte_etat(contenu)
         resultat = MODIFIE if contenu["periode_mois"] != contenu["periode_actuelle"] else INCHANGE
     apercu = {c: v for c, v in contenu.items() if c not in ("entite_ids", "application_ids", "acces_ids")}
+    if genre == regles.RGPD_CONSERVATION:
+        champ = "retention_reprise_audit_appliquee_mois"   # calculee, donc absente du contenu a confirmer
+        apercu[champ] = appliquees[champ]
     return {"resultat": resultat, "id": None if resultat == CREE else 0, "etat": etat, "apercu": apercu,
             "contenu": contenu}
 

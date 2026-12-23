@@ -57,18 +57,20 @@ qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ec
 ligne Confirmation est la premiere verrouillee. Reste a aligner : l'attribution et le retrait d'un acces par /v1 prennent le
 salarie (rang 3) apres elle.
 
-La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Les etapes de lecture sans verrou (appartenance,
-perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
-Les acces changes en masse sont pris par identifiant, juste avant l'ecriture (acces_service.verrouiller_lignes) : cloture d'une revue
-(apres la revue et le depot du PDF) et annulation d'un import (apres les salaries et leurs tickets). L'import d'acces verrouille d'abord
-les salaries du fichier par identifiant (rang 3, FOR NO KEY UPDATE : une suppression ou une modification d'acces attend, une creation
-de ticket non) ; au clic /v1, la ligne Confirmation etant deja tenue, il n'attend jamais (NOWAIT, refus 409).
+La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
+sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs
+comptes et celui de l'auteur (rang 4), la ligne RevueAcces et les lignes UserApplication par identifiant croissant ; elle recontrole
+l'auteur, relit tout et refuse (409) si le contenu a change depuis la lecture.
+Les etapes de lecture sans verrou (appartenance, perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
+L'annulation d'un import prend ses acces par identifiant, juste avant l'ecriture (acces_service.verrouiller_lignes), apres les
+salaries et leurs tickets. L'import d'acces verrouille d'abord les salaries du fichier par identifiant (rang 3, FOR NO KEY
+UPDATE : une suppression ou une modification d'acces attend, une creation de ticket non) ; au clic /v1, la ligne Confirmation etant deja tenue, il n'attend jamais (NOWAIT, refus 409).
 La purge de plusieurs salaries (suppression en lot, purge RGPD, annulation d'un import) prend tous leurs tickets en une fois, par
 identifiant (verrouiller_tickets_salaries), comme les traitements de tickets ; salarie par salarie, les deux ordres se croisent.
 
 Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
-tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py, tests/acces_traces_check.py et
-tests/audit_chaine_check.py (concurrence reelle).
+tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py,
+tests/revue_cloture_concurrence_check.py, tests/acces_traces_check.py et tests/audit_chaine_check.py (concurrence reelle).
 Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session
 `pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge ou reprise a la fois) ; le verrou
 de chaine `4_100_841` reste pris par lot court, dans l'ordre de l'ecrivain. La veille CERT-FR prend de meme

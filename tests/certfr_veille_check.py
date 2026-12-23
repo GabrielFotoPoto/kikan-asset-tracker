@@ -111,7 +111,8 @@ def nettoyer_veille():
 async def faux_telechargement(url, **_options):
     type_doc = "alerte" if "/alerte/" in url else "avis"
     ref = REFS[5] if type_doc == "avis" else "CERTFR-2026-ALE-990001"
-    date_rss = utcnow().strftime("%a, %d %b %Y 00:00:00 +0000")
+    # Jour de Paris a midi UTC pour correspondre a activee_le entre 22h et 24h UTC.
+    date_rss = jour_local().strftime("%a, %d %b %Y 12:00:00 +0000")
     return (f'<rss version="2.0"><channel><item><title>DEMO ZZVEI1</title>'
             f"<link>https://autre.exemple.test/{type_doc}/{ref}/</link><pubDate>{date_rss}</pubDate>"
             "</item></channel></rss>").encode()

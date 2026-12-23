@@ -378,7 +378,7 @@ with Session(engine) as ses:
 journal_en_panne("annulation d'import", lambda ses, c: import_undo.annuler(ses, ses.get(ImportLot, LOT), c.username), lambda: lus(L6))
 journal_en_panne("retrait depuis Anomalies", lambda ses, c: revue_acces.retirer_anomalies(ses, c, L6), lambda: lus(L6))
 RID = nouvelle_revue(A6)
-journal_en_panne("cloture de revue", lambda ses, c: revue_acces.cloturer(ses, c, ses.get(RevueAcces, RID)), lambda: lus(L6))
+journal_en_panne("cloture de revue", lambda ses, c: revue_acces.cloturer(ses, c, ses.get(RevueAcces, RID), lambda: None), lambda: lus(L6))
 
 print("== Concurrence : l'etat trace est celui de la base au moment du changement ==")
 A7, N7 = application("App-7")
@@ -386,8 +386,8 @@ C = salaries("con", 2)
 FIN = "UPDATE user_applications SET acces = false WHERE id = :i"
 
 
-def pendant_une_modification(nom, acces_id, operation, attendu):
-    """Une modification a l'ecran, pas encore validee, tient l'acces : l'operation l'attend et trace l'etat qu'elle laisse."""
+def pendant_une_modification(nom, acces_id, operation, attendu, statut=200):
+    """Une modification a l'ecran, pas encore validee, tient l'acces : l'operation l'attend, puis trace l'etat reel ou refuse."""
     debut = max_audit()
     with Session(engine) as ecran:
         ecran.execute(text(FIN), {"i": acces_id})
@@ -396,7 +396,7 @@ def pendant_une_modification(nom, acces_id, operation, attendu):
         ecran.commit()
     fil.join(60)
     s, r = res.get("r", (0, None))
-    show(f"{nom} : attend la modification en cours, puis trace l'etat reel", attend and s == 200
+    show(f"{nom} : attend la modification en cours, puis {'trace l etat reel' if attendu else 'refuse sans trace'}", attend and s == statut
          and [d for _, _, d in vues(debut)] == attendu, (attend, s, r, vues(debut)))
 
 
@@ -406,8 +406,12 @@ with Session(engine) as ses:
     L7 = [ses.exec(select(UserApplication.id).where(UserApplication.user_id == i, UserApplication.application_id == A7)).one()
           for i, _ in C]
 RID = nouvelle_revue(A7)
-pendant_une_modification("cloture", L7[0], lambda: adm("POST", f"/revues/{RID}/cloturer"),
-                         [f"modifie, application {A7}, acces non, salarie {C[1][0]}, acces precedent oui"])
+pendant_une_modification("cloture", L7[0], lambda: adm("POST", f"/revues/{RID}/cloturer"), [], statut=409)
+show("cloture refusee (409) : l'autre acces n'est pas retire", lus(L7) == [False, True], lus(L7))
+debut = max_audit()
+s, r = adm("POST", f"/revues/{RID}/cloturer")
+show("cloture relancee : seul l'acces encore actif est retire et trace", s == 200 and [d for _, _, d in vues(debut)] == [
+    f"modifie, application {A7}, acces non, salarie {C[1][0]}, acces precedent oui"], (s, r, vues(debut)))
 with Session(engine) as ses:
     ses.execute(text("UPDATE user_applications SET acces = true WHERE application_id = :a"), {"a": A7})
     ses.commit()
