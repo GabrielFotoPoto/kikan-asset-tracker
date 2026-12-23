@@ -42,7 +42,7 @@ from . import (ordre_verrous, acces_api, apparence_chartes_api, arrivees, besoin
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api)
 from .asset_catalog import AssetCatalog
-from .audit import audit
+from .audit import audit, ecrire_dans_session
 from .catalogs import nom_actif
 from .docname import acronyme_defaut, jour_local
 from .filestore import delete_document, identifiant_journal
@@ -1280,7 +1280,8 @@ def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirma
 RAPPORT_PAR_LIGNE = ("retires", "refuses")   # retrait_anomalies : jamais de donnee personnelle (ids techniques, raisons neutres)
 
 
-def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, account: Account) -> dict:
+def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, account: Account, contenu_avant: dict,
+                         ip: str | None) -> dict:
     """Execute l'operation sous verrou deja acquis le cas echeant, marque la confirmation validee et valide en base."""
     resultat = _executer(session, conf, token, account)
     if resultat.get("id") is None:
@@ -1293,6 +1294,10 @@ def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, 
     _effacer(conf)
     session.add(conf)
     try:
+        if regles.genre_de(conf.operation) in regles.GENRES_ACCES:   # jamais d'acces change sans sa trace
+            action, cible, detail = _audit_clic(regles.genre_de(conf.operation), conf, contenu_avant, resultat, conf.empreinte[:8])
+            ecrire_dans_session(session, f"api:{token.nom}", action, target=cible, ip=ip, confirme_par=account.username,
+                                detail=f"{resultat['journal']} ; {detail}")
         session.commit()
     except Exception:
         session.rollback()
@@ -1327,7 +1332,7 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     with _verrou_du_clic(genre) as seul:
         if not seul:   # meme ecriture deja en cours ailleurs (ecran ou /v1) : refus immediat, rien d'ecrit ni de trace
             _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
-        resultat = _executer_et_valider(session, conf, token, account)
+        resultat = _executer_et_valider(session, conf, token, account, contenu_avant, clic.ip)
     session.info.pop("refs_stockees_confirmation", None)
     if resultat.get("piece_jointe_a_supprimer"):
         from . import attachments as att_svc
@@ -1356,8 +1361,9 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
                         acteur, account.username)
     for action_metier, cible_metier, detail_metier in resultat.get("traces") or ():   # apres le commit : action validee
         audit(acteur, action_metier, target=cible_metier, confirme_par=account.username, detail=detail_metier)
-    action_audit, cible_audit, detail_audit = _audit_clic(genre, conf, contenu_avant, resultat, court)
-    audit(acteur, action_audit, target=cible_audit, ip=clic.ip, confirme_par=account.username, detail=detail_audit)
+    if genre not in regles.GENRES_ACCES:   # un acces : deja trace dans la transaction du clic
+        action_audit, cible_audit, detail_audit = _audit_clic(genre, conf, contenu_avant, resultat, court)
+        audit(acteur, action_audit, target=cible_audit, ip=clic.ip, confirme_par=account.username, detail=detail_audit)
     audit(acteur, "confirmation_validee", target=f"confirmations/{conf.id}", status=200, ip=clic.ip, confirme_par=account.username,
           detail=f"reference {conf.reference}, operation {conf.operation}, empreinte {court}")
     return {"id": conf.id, "numero": regles.numero(conf.id), "statut": conf.statut, "operation": conf.operation,

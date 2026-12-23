@@ -461,6 +461,44 @@ def test_siem_erreur_de_flush_dans_un_savepoint_ne_retire_que_ses_entrees(monkey
     assert recus == en_base
 
 
+def test_un_lot_ecrit_les_memes_entrees_que_des_ecritures_successives(monkeypatch):
+    fige = datetime(2026, 12, 1, 8, 30)
+    monkeypatch.setattr(audit_chaine, "utcnow", lambda: fige)
+    details = [f"detail {n}" for n in range(1500)]   # plus d'un envoi : l'ordre des identifiants doit tenir entre deux
+
+    def une_a_une(s):
+        for detail in details:
+            audit_chaine.ecrire_entree(s, "demo", "masse", target="lot/1", detail=detail, confirme_par="valideur")
+
+    def en_lot(s):
+        audit_chaine.ecrire_lot(s, "demo", "masse", details, target="lot/1", confirme_par="valideur")
+
+    def journal(ecrire):
+        recus = []
+        monkeypatch.setattr(siem, "enfiler", lambda e: (recus.append(e), True)[1])
+        with Session(_moteur_memoire()) as s:
+            audit_chaine.ecrire_entree(s, "demo", "avant")
+            ecrire(s)
+            audit_chaine.ecrire_entree(s, "demo", "apres")
+            s.commit()
+            assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
+            return [ligne.model_dump() for ligne in s.exec(select(AuditLog).order_by(AuditLog.id)).all()], recus
+
+    lignes, recus = journal(en_lot)
+    assert len(lignes) == len(recus) == len(details) + 2
+    assert (lignes, recus) == journal(une_a_une)
+
+
+def test_un_lot_vide_n_ecrit_rien_et_un_journal_sans_origine_reste_signale():
+    with Session(_moteur_memoire()) as s:
+        audit_chaine.ecrire_lot(s, "demo", "masse", [])
+        assert s.exec(select(AuditLog)).all() == []
+        audit_chaine.ecrire_lot(s, "demo", "masse", ["a", "b"])
+        premiere, seconde = s.exec(select(AuditLog).order_by(AuditLog.id)).all()
+        assert premiere.chaine_precedent == audit_chaine.ORIGINE_ABSENTE
+        assert seconde.chaine_precedent == premiere.chaine_empreinte
+
+
 def test_siem_savepoint_ferme_sans_commit(monkeypatch):
     def scenario(s):
         audit_chaine.ecrire_entree(s, "demo", "avant")
