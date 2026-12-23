@@ -53,8 +53,9 @@ departs, clotures, remises, constats de non-restitution, suppressions de salarie
 compte mais verrouille de la meme maniere les lignes User des acces vises (rang 3), car son ecriture (revue_acces.retirer_anomalies)
 relit ces memes lignes sous verrou : les prendre apres la ligne Confirmation inverserait l'ordre pour une transaction concurrente
 qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ecran suit la meme sequence
-(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). Les autres genres ne touchent a aucun compte ni a aucun User : leur
-ligne Confirmation est la premiere et la seule verrouillee.
+(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). La fiche correctif (ticket_correctif)
+prend le compte de la personne en FOR KEY SHARE avant la confirmation et le ticket : elle en signe le commentaire. Les autres
+genres ne touchent a aucun compte ni a aucun User : leur ligne Confirmation est la premiere et la seule verrouillee.
 
 L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les actifs en FOR KEY SHARE, par identifiant, avant la
 ligne du ticket. La creation d'un ticket avec un materiel et le choix d'un materiel sur un ticket (tickets.retenir_materiel,

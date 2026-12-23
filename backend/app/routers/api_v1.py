@@ -2108,11 +2108,13 @@ def put_ticket_v1(
             hors_aff_upd = bool(det is not None and det != ticket.user_id and data.materiel_hors_affectation)
         audit_out: dict[str, str] = {}
         with session.begin_nested(), _materiel_retenu_v1(auth, asset_upd if asset_changed else None):
-            # Materiel puis ticket (ordre des verrous) : un signalement pose pendant l'attente interdit la modification.
+            # Materiel puis ticket (ordre des verrous) : clos ou signale pendant l'attente, plus rien ne se modifie.
             if asset_changed and asset_upd is not None:
                 tickets_svc.retenir_materiel(session, asset_upd.id)
-            niveau = session.exec(select(Ticket.niveau_securite).where(Ticket.id == ticket.id).with_for_update()).first()
-            if niveau in ("signale", "incident"):
+            statut, niveau, anonymise_le = session.exec(select(Ticket.statut, Ticket.niveau_securite, Ticket.anonymise_le)
+                                                        .where(Ticket.id == ticket.id).with_for_update()).one()
+            # Anonymise : laisse au service, qui repond 404 comme avant l'attente.
+            if anonymise_le is None and (statut in tickets_svc.STATUTS_FINAUX or niveau in ("signale", "incident")):
                 return inchange()
             tickets_svc.modifier_ticket(
                 session, None, ticket.id,

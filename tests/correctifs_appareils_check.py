@@ -460,10 +460,13 @@ def ticket_face_aux_autres_ecritures(adm, entite_id, autre_entite_id):
         for libelle, ecriture, attendu in (("clos", "statut = 'ferme'", 409), ("anonymise", "anonymise_le = now()", 404)):
             tid, modifier = ticket(voie)
             avant = etat(tid)
+            if (voie, libelle) == ("/v1", "clos"):
+                attendu = 200  # le contrat /v1 annonce inchange pour un ticket clos
             bloques, sorties = lancer_en_retenant(f"UPDATE tickets SET {ecriture} WHERE id = :i", {"i": tid},
                                                   modifier({"criticite": "critique"}))
             show(f"ticket {libelle} pendant l'attente d'une modification {voie} : {attendu}, rien d'ecrit",
-                 bloques == [True] and sorties == [attendu] and etat(tid) == avant, (bloques, sorties, avant, etat(tid)))
+                 bloques == [True] and sorties == [attendu] and etat(tid) == avant,
+                 (bloques, sorties, avant, etat(tid)))
 
         (uid, matricule), titre = salarie(), f"ZZCA salarie supprime {voie}"
         corps = {"nature_code": "autre", "titre": titre}
@@ -516,7 +519,8 @@ def ticket_face_aux_autres_ecritures(adm, entite_id, autre_entite_id):
 
 def ticket_face_aux_clics(adm, entite_id):
     """Ticket contre le clic de confirmation d'une remise ou d'une suppression de salarie, qui tient le compte de la personne."""
-    jeton_id, bearer = jeton(adm, "ZZCA_TKC", ["remises_ecriture", "salaries_suppression"], assistant=True)
+    jeton_id, bearer = jeton(adm, "ZZCA_TKC", ["remises_ecriture", "salaries_suppression",
+                                                  "correctifs_ecriture"], assistant=True)
     s, d = call("POST", "/delegations", {"token_id": jeton_id}, cookie=adm)
     assert s == 201, (s, d)
     assistant = {"bearer": bearer, "delegation": d["delegation"]}
@@ -532,12 +536,12 @@ def ticket_face_aux_clics(adm, entite_id):
             session.commit()
         return u["id"]
 
-    def clic(methode, url, corps=None):
-        s, b = call(methode, url + "?dry_run=true", corps, **assistant)
+    def clic(methode, url, corps=None, cookie=adm, jeton_de=assistant):
+        s, b = call(methode, url + "?dry_run=true", corps, **jeton_de)
         assert s == 200 and b.get("confirmation"), (s, b)
         url_conf = "/confirmations/" + b["confirmation"]["id"]
-        empreinte = call("GET", url_conf, cookie=adm)[1]["empreinte"]
-        return lambda: call("POST", url_conf + "/valider", {"empreinte": empreinte}, cookie=adm)[0]
+        empreinte = call("GET", url_conf, cookie=cookie)[1]["empreinte"]
+        return lambda: call("POST", url_conf + "/valider", {"empreinte": empreinte}, cookie=cookie)[0]
 
     def ticket(titre, **champs):
         s, t = call("POST", "/tickets", {"nature_code": "correctif_securite", "titre": "ZZCA " + titre, "description": "ZZCA",
@@ -576,8 +580,44 @@ def ticket_face_aux_clics(adm, entite_id):
     show("fiche correctif puis clic de suppression du salarie : les deux aboutissent",
          bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
 
-    # Compte assigne supprime pendant l'attente : meme reponse qu'un compte inconnu.
+    # Clic de confirmation d'une fiche correctif : il tient la confirmation et le ticket, puis signe le commentaire du compte.
+    def reference(tid):
+        with Session(engine) as session:
+            return session.get(Ticket, tid).reference
+
+    fiches = (("analyse seule", {"analyse": "ZZCA"}), ("analyse et importance", {"analyse": "ZZCA", "importance_choisie": "critique"}))
+    for n, (libelle, fiche) in enumerate(fiches, 5):
+        uid = salarie(n)
+        tid = ticket(f"clic {n}", user_id=uid)
+        valider_fiche = clic("PUT", f"/v1/tickets/{reference(tid)}/correctif", fiche)
+        supprimer = clic("DELETE", f"/v1/salaries/{uid}")
+        bloques, sorties = lancer_en_retenant("SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid},
+                                              valider_fiche, supprimer)
+        show(f"clic de fiche correctif ({libelle}) puis clic de suppression du salarie : les deux aboutissent",
+             bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
+
     from app.auth import hash_password
+    for n, (libelle, fiche) in enumerate(fiches):
+        nom = f"zzca_clic{n}"
+        with Session(engine) as session:
+            compte = Account(username=nom, hashed_password=hash_password(PW), role="informatique", actif=True, portee_globale=True)
+            session.add(compte)
+            session.commit()
+            compte_id = compte.id
+        cookie = login(nom, PW)
+        jeton_clic, bearer_clic = jeton(adm, f"ZZCA_TKE{n}", ["correctifs_ecriture"], assistant=True)
+        s, d = call("POST", "/delegations", {"token_id": jeton_clic}, cookie=cookie)
+        assert s == 201, (s, d)
+        tid = ticket(f"compte {n}")
+        valider_fiche = clic("PUT", f"/v1/tickets/{reference(tid)}/correctif", fiche, cookie=cookie,
+                             jeton_de={"bearer": bearer_clic, "delegation": d["delegation"]})
+        bloques, sorties = lancer_en_retenant(
+            "SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid}, valider_fiche,
+            lambda: call("PUT", f"/auth/accounts/{compte_id}", {"actif": False}, cookie=adm)[0])
+        show(f"clic de fiche correctif ({libelle}) puis desactivation du compte qui clique : les deux aboutissent",
+             bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
+
+    # Compte assigne supprime pendant l'attente : meme reponse qu'un compte inconnu.
     for voie in ("creation", "modification"):
         with Session(engine) as session:
             compte = Account(username="zzca_part_" + voie, hashed_password=hash_password(PW), role="informatique",

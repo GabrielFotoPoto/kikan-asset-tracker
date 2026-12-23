@@ -167,6 +167,7 @@ def modifier_par_reference(session: Session, scope: Scope, reference: str, champ
     l'ecriture n'apprend rien de son contenu."""
     if not champs:
         raise arrivees.Refus(422, "Aucun champ à modifier")
+    svc.retenir_comptes(session, account.id if account is not None else None)  # avant le ticket (rang 4)
     ticket = tickets_securite_api._trouver_ticket(session, scope, reference, verrou=True)
     if ticket.niveau_securite in TICKET_SENSIBLE:
         raise arrivees.Refus(403, TICKET_SECURITE_RESERVE)
