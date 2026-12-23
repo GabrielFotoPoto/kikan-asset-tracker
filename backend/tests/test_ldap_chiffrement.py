@@ -17,7 +17,6 @@
 
 """LDAP jamais en clair : le reglage KIKAN_LDAP_TLS fait foi, verifie contre un ecouteur local."""
 import datetime as dt
-import ipaddress
 import socket
 import ssl
 import threading
@@ -59,7 +58,7 @@ def certificat(tmp_path_factory):
         .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False, key_encipherment=False,
                                      data_encipherment=False, key_agreement=False, key_cert_sign=True,
                                      crl_sign=False, encipher_only=False, decipher_only=False), critical=True)
-        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
         .sign(cle, hashes.SHA256())
     )
     dossier = tmp_path_factory.mktemp("ldap-tls")
@@ -163,7 +162,7 @@ def _rien_en_clair(ecouteur: Ecouteur) -> None:
 @pytest.mark.parametrize("schema", ["ldap://", "LDAP://", "ldaps://", ""])
 def test_ldaps_etablit_tls_avant_tout_identifiant_quel_que_soit_le_schema(annuaire, schema):
     ecouteur = annuaire("ldaps", "ldaps")
-    lie, erreur = _tenter(f"{schema}127.0.0.1")
+    lie, erreur = _tenter(f"{schema}localhost")
     _rien_en_clair(ecouteur)
     assert erreur is None and lie
     assert SERVICE_MDP.encode() in ecouteur.chiffre
@@ -171,7 +170,7 @@ def test_ldaps_etablit_tls_avant_tout_identifiant_quel_que_soit_le_schema(annuai
 
 def test_ldaps_sur_un_serveur_sans_tls_echoue_sans_rien_envoyer(annuaire):
     ecouteur = annuaire("clair", "ldaps")
-    lie, erreur = _tenter("ldap://127.0.0.1")
+    lie, erreur = _tenter("ldap://localhost")
     _rien_en_clair(ecouteur)
     assert lie is None and erreur is not None
 
@@ -179,7 +178,7 @@ def test_ldaps_sur_un_serveur_sans_tls_echoue_sans_rien_envoyer(annuaire):
 @pytest.mark.parametrize("schema", ["ldaps://", "ldap://", ""])
 def test_starttls_reste_starttls_quel_que_soit_le_schema(annuaire, schema):
     ecouteur = annuaire("starttls", "starttls")
-    lie, erreur = _tenter(f"{schema}127.0.0.1:{ecouteur.port}")
+    lie, erreur = _tenter(f"{schema}localhost:{ecouteur.port}")
     _rien_en_clair(ecouteur)
     assert erreur is None and lie
     assert SERVICE_MDP.encode() in ecouteur.chiffre
@@ -187,7 +186,7 @@ def test_starttls_reste_starttls_quel_que_soit_le_schema(annuaire, schema):
 
 def test_starttls_refuse_par_le_serveur_rien_envoye(annuaire):
     ecouteur = annuaire("starttls-refuse", "starttls")
-    lie, erreur = _tenter("ldaps://127.0.0.1")
+    lie, erreur = _tenter("ldaps://localhost")
     _rien_en_clair(ecouteur)
     assert lie is None and erreur is not None
 
@@ -315,7 +314,8 @@ def test_option_dessai_hors_production_seule_exception(annuaire, monkeypatch, pr
 def test_le_message_clair_atteint_ladministrateur(monkeypatch):
     monkeypatch.setenv("KIKAN_LDAP_TLS", "starttls")
     monkeypatch.setenv("KIKAN_LDAP_PORT", "636")
-    monkeypatch.setenv("KIKAN_LDAP_HOSTS", "127.0.0.1,127.0.0.1:1")
+    monkeypatch.setenv("KIKAN_LDAP_HOSTS", "localhost,localhost:1")
+    monkeypatch.setattr(ldap_auth.netguard, "probleme_hote", lambda _hote: None)
     monkeypatch.setenv("KIKAN_LDAP_TIMEOUT_SEC", "1")
     monkeypatch.setenv("KIKAN_LDAP_BASE_DN", "DC=zz,DC=exemple,DC=test")
     monkeypatch.setenv("KIKAN_LDAP_BIND_DN", SERVICE_DN)
