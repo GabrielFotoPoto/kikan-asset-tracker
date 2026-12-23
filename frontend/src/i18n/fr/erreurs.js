@@ -307,7 +307,8 @@ export default {
   "erreurs.code.vm_introuvable": "Machine virtuelle introuvable",
   "erreurs.code.vm_source_introuvable": "Source de machines virtuelles introuvable",
   "erreurs.code.vm_presente_non_supprimable": "Seule une machine virtuelle disparue peut être supprimée",
-  "erreurs.code.vm_import_xlsx_attendu": "L'import de machines virtuelles attend un classeur Excel (.xlsx).",
+  "erreurs.code.vm_import_xlsx_attendu": "L'import de machines virtuelles attend un classeur Excel (.xlsx) ou un fichier CSV au modèle Kikan.",
+  "erreurs.code.vm_import_colonne_nom_csv": "Colonne « nom » introuvable dans le fichier CSV : utilisez le modèle CSV de Kikan.",
   "erreurs.code.vm_import_colonne_nom": "Colonne « VM » introuvable : déposez un export VMware (onglet vInfo).",
   "erreurs.code.vm_import_onglet_vinfo": "Onglet « vInfo » introuvable, et pas de colonne « VM » dans le premier onglet : déposez un export VMware.",
   "erreurs.code.vm_import_aucune_machine": "Aucune machine virtuelle dans le fichier.",
@@ -321,8 +322,6 @@ export default {
   "erreurs.code.vm_import_nom_pris": "Ce nom de source est déjà pris.",
   "erreurs.code.vm_import_decision_invalide": "Décision de doublon invalide.",
   "erreurs.code.vm_import_base64": "Fichier : encodage base64 invalide.",
-  "erreurs.code.vm_import_macros": "Les classeurs avec macros sont refusés : enregistrez-les en .xlsx sans macro.",
-  "erreurs.code.vm_import_mot_de_passe": "Format Excel ancien (.xls) ou classeur protégé par mot de passe : enregistrez-le en .xlsx sans mot de passe.",
   "erreurs.code.vm_import_fichier_trop_volumineux": "Fichier de machines virtuelles trop volumineux (maximum 5 Mo)",
 
   // Entites (entites.py)

@@ -23,7 +23,8 @@ CODES: dict[str, str] = {
     "Machine virtuelle introuvable": "vm_introuvable",
     "Source de machines virtuelles introuvable": "vm_source_introuvable",
     "Seule une machine virtuelle disparue peut être supprimée": "vm_presente_non_supprimable",
-    "L'import de machines virtuelles attend un classeur Excel (.xlsx).": "vm_import_xlsx_attendu",
+    "L'import de machines virtuelles attend un classeur Excel (.xlsx) ou un fichier CSV au modèle Kikan.": "vm_import_xlsx_attendu",
+    "Colonne « nom » introuvable dans le fichier CSV : utilisez le modèle CSV de Kikan.": "vm_import_colonne_nom_csv",
     "Colonne « VM » introuvable : déposez un export VMware (onglet vInfo).": "vm_import_colonne_nom",
     "Onglet « vInfo » introuvable, et pas de colonne « VM » dans le premier onglet : déposez un export VMware.": "vm_import_onglet_vinfo",
     "Aucune machine virtuelle dans le fichier.": "vm_import_aucune_machine",
@@ -37,10 +38,6 @@ CODES: dict[str, str] = {
     "Ce nom de source est déjà pris.": "vm_import_nom_pris",
     "Décision de doublon invalide.": "vm_import_decision_invalide",
     "Fichier : encodage base64 invalide.": "vm_import_base64",
-    "Les classeurs avec macros sont refusés : enregistrez-les en .xlsx sans macro.": "vm_import_macros",
-    "Format Excel ancien (.xls) ou classeur protégé par mot de passe : enregistrez-le en .xlsx sans mot de passe.": (
-        "vm_import_mot_de_passe"
-    ),
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
