@@ -22,6 +22,7 @@ Authentification par jeton d'API uniquement (pas de session). Idempotent (cle : 
 """
 import base64
 import binascii
+from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -1867,8 +1868,13 @@ def _resolve_v1_demandeur(session: Session, auth: ApiAuth, data: TicketPut) -> U
 MATERIEL_HORS_PERIMETRE = "Matériel introuvable dans le périmètre"
 
 
-def _verifier_materiel_retenu(auth: ApiAuth, asset: Asset | None) -> None:
-    """Le service relit le materiel en le verrouillant : il a pu changer d'entite depuis _resolve_v1_asset."""
+@contextmanager
+def _materiel_retenu_v1(auth: ApiAuth, asset: Asset | None):
+    """Le service relit le materiel en le verrouillant : supprime ou sorti du perimetre depuis _resolve_v1_asset, meme refus."""
+    try:
+        yield
+    except tickets_svc.MaterielDisparu as exc:
+        raise HTTPException(422, MATERIEL_HORS_PERIMETRE) from exc
     if asset is not None and not auth.scope.allows(asset.entite_id):
         raise HTTPException(422, MATERIEL_HORS_PERIMETRE)
 
@@ -2075,12 +2081,16 @@ def put_ticket_v1(
         # tickets_creation seul : cree, jamais ne modifie un ticket deja cree (meme id_externe rejoue avec d'autres
         # valeurs) ; refus par defaut avant toute lecture de l'etat du ticket, memes garanties que l'etat ferme ci-dessous.
         auth.need("tickets_ecriture")
-        if ticket.statut in tickets_svc.STATUTS_FINAUX or ticket.niveau_securite in ("signale", "incident"):
+
+        def inchange() -> dict:
             return {
                 "simulation": dry_run, "resultat": resultats.INCHANGE, "id": None if dry_run else ticket.id,
                 "reference": ticket.reference, "id_externe": ext_id,
                 "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
             }
+
+        if ticket.statut in tickets_svc.STATUTS_FINAUX or ticket.niveau_securite in ("signale", "incident"):
+            return inchange()
         asset_upd = _resolve_v1_asset(session, auth, data)
         asset_fourni = bool(data.asset_id_externe or data.asset_identifiant)
         asset_changed = asset_fourni and ((asset_upd.id if asset_upd else None) != ticket.asset_id)
@@ -2088,11 +2098,7 @@ def put_ticket_v1(
         crit_changed = crit_fournie and (data.criticite != ticket.criticite)
         changed = (data.nature_code != ticket.nature_code) or crit_changed or asset_changed
         if not changed:
-            return {
-                "simulation": dry_run, "resultat": resultats.INCHANGE, "id": None if dry_run else ticket.id,
-                "reference": ticket.reference, "id_externe": ext_id,
-                "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
-            }
+            return inchange()
         niveau_avant = ticket.niveau_securite
         suspicion_avant = ticket.suspicion_securite
         hors_aff_upd = False
@@ -2101,7 +2107,13 @@ def put_ticket_v1(
             det = detenteur_actuel_actif(session, asset_upd.id)
             hors_aff_upd = bool(det is not None and det != ticket.user_id and data.materiel_hors_affectation)
         audit_out: dict[str, str] = {}
-        with session.begin_nested():
+        with session.begin_nested(), _materiel_retenu_v1(auth, asset_upd if asset_changed else None):
+            # Materiel puis ticket (ordre des verrous) : un signalement pose pendant l'attente interdit la modification.
+            if asset_changed and asset_upd is not None:
+                tickets_svc.retenir_materiel(session, asset_upd.id)
+            niveau = session.exec(select(Ticket.niveau_securite).where(Ticket.id == ticket.id).with_for_update()).first()
+            if niveau in ("signale", "incident"):
+                return inchange()
             tickets_svc.modifier_ticket(
                 session, None, ticket.id,
                 nature_code=data.nature_code,
@@ -2112,8 +2124,6 @@ def put_ticket_v1(
                 actor_name=auth.actor, commit=False,
                 audit_out=audit_out,
             )
-            if asset_changed:
-                _verifier_materiel_retenu(auth, asset_upd)
         if dry_run:
             session.rollback()
         else:
@@ -2189,25 +2199,25 @@ def put_ticket_v1(
             anti_flood.reserver_place_expediteur_inconnu(session, inconnu, auth.actor)
         plafond_tickets.controler(session, auth, data.canal, inconnu=user is None)
         with session.begin_nested():
-            ticket = tickets_svc.creer_ticket(
-                session, None,
-                nature_code=data.nature_code,
-                titre=data.titre,
-                description=data.description,
-                criticite=data.criticite,
-                user_id=user.id if user else None,
-                asset_id=asset.id if asset else None,
-                canal=data.canal,
-                demandeur_verifie=demandeur_verifie,
-                signaler_securite=data.signaler_securite,
-                materiel_hors_affectation=data.materiel_hors_affectation,
-                entite_id_override=ent_override,
-                empreinte_campagne=empreinte,
-                suspicion_securite=data.suspicion_securite,
-                actor_name=auth.actor,
-                commit=False,
-            )
-            _verifier_materiel_retenu(auth, asset)
+            with _materiel_retenu_v1(auth, asset):
+                ticket = tickets_svc.creer_ticket(
+                    session, None,
+                    nature_code=data.nature_code,
+                    titre=data.titre,
+                    description=data.description,
+                    criticite=data.criticite,
+                    user_id=user.id if user else None,
+                    asset_id=asset.id if asset else None,
+                    canal=data.canal,
+                    demandeur_verifie=demandeur_verifie,
+                    signaler_securite=data.signaler_securite,
+                    materiel_hors_affectation=data.materiel_hors_affectation,
+                    entite_id_override=ent_override,
+                    empreinte_campagne=empreinte,
+                    suspicion_securite=data.suspicion_securite,
+                    actor_name=auth.actor,
+                    commit=False,
+                )
             if not auth.scope.allows(ticket.entite_id):  # salarie relu sous verrou : il a pu changer d'entite
                 raise HTTPException(404, "Entité hors périmètre du jeton")
             session.add(ExternalLink(systeme=auth.systeme, objet="ticket", externe_id=ext_id, kikan_id=ticket.id))

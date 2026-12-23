@@ -634,6 +634,22 @@ def auditer_materiel_hors_affectation(actor: str, reference: str, asset_id: int,
     audit(actor, "ticket_materiel_hors_affectation", target=reference, detail=f"asset_id={asset_id} user_id={user_id}")
 
 
+class MaterielDisparu(HTTPException):
+    """Materiel supprime avant d'avoir pu etre retenu ; /v1 le refuse comme un materiel inconnu."""
+
+    def __init__(self):
+        super().__init__(404, "Matériel introuvable")
+
+
+def retenir_comptes(session: Session, *comptes_ids: int | None) -> None:
+    """Comptes que le ticket va citer (auteur, assigne), en FOR KEY SHARE avant le materiel et le ticket (rang 4) : un clic de
+    confirmation tient le compte de la personne puis demande ces lignes."""
+    ids = sorted({i for i in comptes_ids if i is not None})
+    if ids:
+        session.exec(select(Account.id).where(Account.id.in_(ids)).order_by(Account.id)
+                     .with_for_update(read=True, key_share=True)).all()
+
+
 def retenir_materiel(session: Session, asset_id: int) -> Asset | None:
     """Materiel choisi pour un ticket, en FOR KEY SHARE AVANT la ligne du ticket (app/ordre_verrous.py) : une suppression le prend
     en premier. None s'il a ete supprime pendant l'attente."""
@@ -683,14 +699,11 @@ def creer_ticket(
                         .execution_options(populate_existing=True)).first() if user_id is not None else None
     if user_id is not None and not user:
         raise HTTPException(404, "Salarié introuvable")
-    comptes = {i for i in (actor_account.id if actor_account is not None else None, assigne_a_account_id) if i is not None}
-    if asset_id is not None and comptes:
-        session.exec(select(Account.id).where(Account.id.in_(comptes)).order_by(Account.id)
-                     .with_for_update(read=True, key_share=True)).all()
+    retenir_comptes(session, actor_account.id if actor_account is not None else None, assigne_a_account_id)
 
     asset = retenir_materiel(session, asset_id) if asset_id is not None else None
     if asset_id is not None and not asset:
-        raise HTTPException(404, "Matériel introuvable")
+        raise MaterielDisparu()
 
     hors_affectation_utilise = verifier_materiel_salarie(
         session,
@@ -805,6 +818,8 @@ def modifier_ticket(
     commit: bool = True,
     audit_out: dict[str, str] | None = None,
 ) -> Ticket:
+    retenir_comptes(session, actor_account.id if actor_account is not None else None,
+                    assigne_a_account_id if assigne_fourni else None)
     materiel = retenir_materiel(session, asset_id) if asset_fourni and asset_id is not None else None
     # Relu sous verrou : l'appelant l'a deja lu, il a pu etre clos ou anonymise pendant l'attente.
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()
@@ -911,7 +926,7 @@ def modifier_ticket(
             _copier_materiel(ticket, None)
         else:
             if materiel is None:
-                raise HTTPException(404, "Matériel introuvable")
+                raise MaterielDisparu()
             hors_affectation_utilise = verifier_materiel_salarie(
                 session,
                 ticket.user_id,

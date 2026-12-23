@@ -58,9 +58,10 @@ ligne Confirmation est la premiere et la seule verrouillee.
 
 L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les actifs en FOR KEY SHARE, par identifiant, avant la
 ligne du ticket. La creation d'un ticket avec un materiel et le choix d'un materiel sur un ticket (tickets.retenir_materiel,
-ecran et /v1) le prennent de meme en FOR KEY SHARE avant la ligne du ticket : supprime entre-temps, 404. La creation prend
-d'abord le salarie puis, avec un materiel, les comptes (rangs 3 et 4, par identifiant, FOR KEY SHARE) : ses cles etrangeres les
-prendraient sinon apres le materiel, a l'inverse d'une remise. La modification n'ecrit le ticket qu'une fois (no_autoflush) : au
+ecran et /v1) le prennent de meme en FOR KEY SHARE avant la ligne du ticket : supprime entre-temps, refus (404, 422 sur /v1).
+La creation prend d'abord le salarie (rang 3). Creation, modification et fiche correctif prennent les comptes qu'elles vont citer
+(auteur, assigne : tickets.retenir_comptes, rang 4, par identifiant, FOR KEY SHARE) avant le materiel et le ticket : un clic de
+confirmation tient le compte de la personne puis demande ces lignes. La modification n'ecrit le ticket qu'une fois (no_autoflush) : au
 second UPDATE d'une transaction, PostgreSQL reverrouille toutes les cles etrangeres apres le ticket.
 La suppression de materiels (unitaire, en lot, annulation d'un import) prend, dans le meme sens et chacun par
 identifiant : les materiels, puis tous les tickets qui les citent (par leurs lignes d'appareils ou par tickets.asset_id), puis

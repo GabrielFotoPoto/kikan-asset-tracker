@@ -112,6 +112,7 @@ def lire_fiche(session: Session, ticket: Ticket, *, masquer: bool = False) -> di
 
 def _ecrire(session: Session, account: Account | None, ticket_id: int, champs: dict, actor_name: str | None) -> tuple[Ticket, list[tuple]]:
     """Ecrit sans valider la transaction. Rend le ticket et les traces d'audit a ecrire : noms des champs, jamais leur contenu."""
+    svc.retenir_comptes(session, account.id if account is not None else None)  # auteur du commentaire : avant le ticket
     # Relu sous verrou : un ticket anonymise ou change pendant l'attente ne doit pas etre ecrit d'apres son etat precedent.
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()
                           .execution_options(populate_existing=True)).first()

@@ -38,7 +38,7 @@ from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, Assignment, AssignmentAsset,  # noqa: E402
                         AuditLog,
-                        Confirmation, Entite, ImportLot, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketSecurityDetail, User)
+                        Confirmation, Entite, ExternalLink, ImportLot, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketSecurityDetail, User)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -124,6 +124,8 @@ def cleanup():
         s.flush()
         for t in s.exec(select(ApiToken).where(ApiToken.id.in_(toks))).all():
             s.delete(t)
+        for x in s.exec(select(ExternalLink).where(ExternalLink.systeme.like("zzca%"))).all():
+            s.delete(x)
         ids_tickets = set(s.exec(select(Ticket.id).where(Ticket.titre.like("ZZCA%"))).all()) | set(tickets_crees)
         for tid in ids_tickets:
             for modele in (TicketComment, TicketCorrectifAppareil, TicketCorrectif, TicketSecurityDetail):
@@ -354,8 +356,9 @@ def materiel_supprime_pendant_un_ticket(adm, entite_id, ouvrir, jeton_suppressio
             supprimer = preparer(paire, adm, jeton_suppression)
             bloques, sorties = lancer_en_retenant(verrou_ticket, {"i": temoin}, supprimer, ecrire)
             apres = etat(sujet) if cle.startswith("modification") else crees(sujet)
-            show(f"suppression ({nom}) puis {cle} : 404 et rien d'ecrit",
-                 bloques == [True, True] and sorties[0] in (200, 204) and sorties[1] == 404 and apres == avant,
+            show(f"suppression ({nom}) puis {cle} : refus et rien d'ecrit",
+                 bloques == [True, True] and sorties[0] in (200, 204) and sorties[1] == (422 if "/v1" in cle else 404)
+                 and apres == avant,
                  (bloques, sorties, avant, apres))
 
 
@@ -509,6 +512,109 @@ def ticket_face_aux_autres_ecritures(adm, entite_id, autre_entite_id):
                                           lambda: v1(cle, envoi, jeton_borne)[0])
     show("materiel change d'entite pendant une modification /v1 : 422, rien d'ecrit",
          bloques == [True] and sorties == [422] and etat(t["id"])[0] is None, (bloques, sorties, etat(t["id"])))
+
+
+def ticket_face_aux_clics(adm, entite_id):
+    """Ticket contre le clic de confirmation d'une remise ou d'une suppression de salarie, qui tient le compte de la personne."""
+    jeton_id, bearer = jeton(adm, "ZZCA_TKC", ["remises_ecriture", "salaries_suppression"], assistant=True)
+    s, d = call("POST", "/delegations", {"token_id": jeton_id}, cookie=adm)
+    assert s == 201, (s, d)
+    assistant = {"bearer": bearer, "delegation": d["delegation"]}
+    with Session(engine) as s_:
+        moi = s_.exec(select(Account.id).where(Account.username == ADMIN)).one()
+
+    def salarie(n):
+        s, u = call("POST", "/users", {"matricule": f"ZZ-TEST-CAC{n}", "nom": f"ZZCAC{n}", "prenom": "Test",
+                                       "email": f"zzca.c{n}@exemple.test", "entite_id": entite_id}, cookie=adm)
+        assert s == 201, (s, u)
+        with Session(engine) as session:
+            session.add(ExternalLink(systeme=f"zzca-tkc#{moi}", objet="user", externe_id=f"zzca-c{n}", kikan_id=u["id"]))
+            session.commit()
+        return u["id"]
+
+    def clic(methode, url, corps=None):
+        s, b = call(methode, url + "?dry_run=true", corps, **assistant)
+        assert s == 200 and b.get("confirmation"), (s, b)
+        url_conf = "/confirmations/" + b["confirmation"]["id"]
+        empreinte = call("GET", url_conf, cookie=adm)[1]["empreinte"]
+        return lambda: call("POST", url_conf + "/valider", {"empreinte": empreinte}, cookie=adm)[0]
+
+    def ticket(titre, **champs):
+        s, t = call("POST", "/tickets", {"nature_code": "correctif_securite", "titre": "ZZCA " + titre, "description": "ZZCA",
+                                         **champs}, cookie=adm)
+        assert s == 201, (s, t)
+        tickets_crees.append(t["id"])
+        return t["id"]
+
+    n = 0
+    for libelle, champs in (("materiel et assigne", {"assigne_a_account_id": moi}), ("materiel et criticite", {"criticite": "critique"})):
+        n += 1
+        uid, asset_id, tid = salarie(n), creer_paire(f"C{n}", entite_id)[0], ticket(f"clic {n}")
+        valider = clic("POST", "/v1/remises", {"id_externe": f"zzca-r{n}", "salarie_id_externe": f"zzca-c{n}",
+                                               "materiel_ids": [asset_id]})
+        bloques, sorties = lancer_en_retenant(
+            "SELECT id FROM assets WHERE id = :i FOR UPDATE", {"i": asset_id},
+            lambda: call("PUT", f"/tickets/{tid}", {"asset_id": asset_id, **champs}, cookie=adm)[0], valider)
+        show(f"modification ({libelle}) puis clic de remise du meme materiel : les deux aboutissent",
+             bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
+
+    uid, tid = salarie(3), None
+    tid = ticket("clic 3", user_id=uid)
+    valider = clic("DELETE", f"/v1/salaries/{uid}")
+    bloques, sorties = lancer_en_retenant(
+        "SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid},
+        lambda: call("PUT", f"/tickets/{tid}", {"assigne_a_account_id": moi}, cookie=adm)[0], valider)
+    show("modification (assigne) puis clic de suppression du salarie : les deux aboutissent",
+         bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
+
+    uid = salarie(4)
+    tid = ticket("clic 4", user_id=uid)
+    valider = clic("DELETE", f"/v1/salaries/{uid}")
+    bloques, sorties = lancer_en_retenant(
+        "SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid},
+        lambda: call("PUT", f"/tickets/{tid}/correctif", {"importance_choisie": "critique"}, cookie=adm)[0], valider)
+    show("fiche correctif puis clic de suppression du salarie : les deux aboutissent",
+         bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
+
+    # Compte assigne supprime pendant l'attente : meme reponse qu'un compte inconnu.
+    from app.auth import hash_password
+    for voie in ("creation", "modification"):
+        with Session(engine) as session:
+            compte = Account(username="zzca_part_" + voie, hashed_password=hash_password(PW), role="informatique",
+                             actif=True, portee_globale=True)
+            session.add(compte)
+            session.commit()
+            compte_id = compte.id
+        titre = f"compte supprime {voie}"
+        if voie == "creation":
+            corps = {"nature_code": "autre", "titre": "ZZCA " + titre, "description": "ZZCA", "assigne_a_account_id": compte_id}
+            ecrire = lambda: call("POST", "/tickets", corps, cookie=adm)[0]  # noqa: E731
+        else:
+            tid = ticket(titre)
+            ecrire = lambda: call("PUT", f"/tickets/{tid}", {"assigne_a_account_id": compte_id}, cookie=adm)[0]  # noqa: E731
+        bloques, sorties = lancer_en_retenant("DELETE FROM accounts WHERE id = :i", {"i": compte_id}, ecrire)
+        show(f"compte assigne supprime pendant une {voie} : 422", bloques == [True] and sorties == [422], (bloques, sorties))
+
+    # /v1 : un ticket passe en signalement de securite pendant l'attente ne se modifie plus.
+    jeton_tickets = jeton(adm, "ZZCA_TKD", ["tickets_ecriture", "tickets_creation"])[1]
+    corps = {"nature_code": "autre", "titre": "ZZCA signalement"}
+    s, t = call("PUT", "/v1/tickets/zzca-sig", corps, bearer=jeton_tickets)
+    assert s == 200, (s, t)
+    tickets_crees.append(t["id"])
+    recu = {}
+
+    def modifier():
+        s, b = call("PUT", "/v1/tickets/zzca-sig", {**corps, "criticite": "critique"}, bearer=jeton_tickets)
+        recu.update(b or {})
+        return s
+
+    bloques, sorties = lancer_en_retenant("UPDATE tickets SET niveau_securite = 'signale' WHERE id = :i", {"i": t["id"]},
+                                          modifier)
+    with Session(engine) as session:
+        criticite = session.get(Ticket, t["id"]).criticite
+    show("signalement pendant l'attente d'une modification /v1 : inchange, rien d'ecrit",
+         bloques == [True] and sorties == [200] and recu.get("resultat") == "inchange" and criticite == "moyenne",
+         (bloques, sorties, recu, criticite))
 
 
 def main():
@@ -795,6 +901,7 @@ def main():
 
     print("== 8. Ticket face aux autres ecritures ==")
     ticket_face_aux_autres_ecritures(adm, ents["A"], ents["B"])
+    ticket_face_aux_clics(adm, ents["A"])
 
 
 if __name__ == "__main__":
