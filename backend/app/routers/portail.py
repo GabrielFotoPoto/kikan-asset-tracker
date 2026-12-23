@@ -23,9 +23,10 @@ import secrets
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func
+from sqlalchemy.exc import DBAPIError
 from sqlmodel import Session, select
 
-from .. import appsettings, mailer, sso_policy
+from .. import appsettings, conflit_concurrence, mailer, sso_policy
 from ..audit import audit
 from ..i18n import tr
 from ..langue import langue_instance
@@ -153,10 +154,11 @@ def _creer_compte_demandeur(
             expire_le=datetime.utcnow() + timedelta(hours=heures),
         ))
         lien = f"{mailer.public_url()}/reinitialisation?token={token}"
-        background.add_task(_envoyer_mail_activation, user.email, lien, heures)
         lien_envoye = True
 
     session.commit()
+    if lien_envoye:  # apres la validation : jamais de lien vers un compte annule
+        background.add_task(_envoyer_mail_activation, user.email, lien, heures)
     session.refresh(acc)
     # Audit sans identifiant ni e-mail du salarie : cible pseudonyme dem-<id>
     audit(audit_actor(admin), "portail_compte_cree", target=audit_actor(acc), detail=f"mode={mode}")
@@ -231,4 +233,9 @@ def provision_batch_demandeurs(
         except HTTPException as exc:
             session.rollback()
             ignores.append({"user_id": uid, "raison": exc.detail})
+        except DBAPIError as exc:  # les comptes deja crees et leurs mots de passe provisoires restent rendus
+            if not conflit_concurrence.est_conflit(exc):
+                raise
+            session.rollback()
+            ignores.append({"user_id": uid, "raison": conflit_concurrence.MESSAGE})
     return {"crees": crees, "ignores": ignores}
