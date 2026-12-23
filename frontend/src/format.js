@@ -119,6 +119,13 @@ export function formaterDateHeure(val, vide = "-") {
 }
 
 /**
+ * Jour (JJ/MM/AAAA) d'un horodatage du serveur, dans le fuseau du poste : le tronquer donnerait le jour UTC.
+ */
+export function formaterJour(val, vide = "-") {
+  return formaterDateHeure(val, vide).slice(0, 10);
+}
+
+/**
  * Accorde un libelle en francais : singulier pour 0 et 1 (ou -1), pluriel a partir de 2.
  */
 export function pluriel(n, singulier, plurielMot = `${singulier}s`) {
