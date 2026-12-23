@@ -56,7 +56,8 @@ POOL_MAX_OVERFLOW = entier_env("KIKAN_DB_MAX_OVERFLOW", 10, 0, 100)
 POOL_TIMEOUT_SEC = entier_env("KIKAN_DB_POOL_TIMEOUT", 30, 1, 300)
 ANNEXE_POOL_SIZE = entier_env("KIKAN_DB_ANNEXE_POOL_SIZE", 3, 1, 20)
 
-# hide_parameters : une erreur SQL ne recopie pas les valeurs de la requete (adresse e-mail, nom recherche) dans les traces.
+# hide_parameters : SQLAlchemy n'ajoute pas les valeurs des parametres (adresse e-mail, nom recherche) a la trace d'une erreur SQL.
+# Le message de PostgreSQL peut encore en citer (conversion refusee, DETAIL, LINE n:) : limite decrite dans SECURITY.md.
 engine = create_engine(settings.database_url, echo=False, hide_parameters=True, pool_pre_ping=True, pool_size=POOL_SIZE,
                        max_overflow=POOL_MAX_OVERFLOW, pool_timeout=POOL_TIMEOUT_SEC)
 

@@ -215,10 +215,12 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
   routes, il reste actif et peut contenir la chaîne de requête quand l'API ne répond pas. L'API refuse les WebSocket (`--ws none`),
   que Kikan n'utilise pas : aucune adresse complète n'est journalisée par ce chemin.
   Testé sur la pile réelle, API arrêtée comprise (`tests/proxy_confiance_check.sh`).
-- **Erreurs SQL sans les valeurs** : une erreur de base de données écrite dans les journaux de l'API garde la requête, jamais les valeurs
-  de ses paramètres (`hide_parameters` sur tous les moteurs, Alembic compris ; `backend/tests/test_traces_sql.py`). Limite : le
-  message de PostgreSQL lui-même peut citer une valeur refusée, et le journal du conteneur `db` garde les requêtes en erreur avec
-  leurs valeurs : réserver l'accès aux journaux Docker aux administrateurs et borner leur conservation (voir ci-dessus).
+- **Erreurs SQL sans la liste des paramètres** : une erreur de base de données écrite dans les journaux de l'API garde la requête, et
+  SQLAlchemy n'y ajoute plus les valeurs de ses paramètres (`hide_parameters` sur tous les moteurs, Alembic compris ;
+  `backend/tests/test_traces_sql.py`, sur SQLite). Limite : le message de PostgreSQL, recopié dans la même trace, peut encore citer
+  des valeurs, même valides : message principal d'une conversion refusée, ligne `DETAIL`, extrait de requête `LINE n:` (par exemple
+  un e-mail recherché quand une colonne manque). Le journal du conteneur `db` garde aussi les requêtes en erreur avec leurs valeurs.
+  Réserver l'accès aux journaux Docker aux administrateurs et borner leur conservation (voir ci-dessus).
 - **Recherche hors de l'adresse** : un terme de recherche nominatif (nom, prénom, matricule) ne passe jamais dans l'adresse d'une
   route interne, où il finirait dans les journaux d'accès (Nginx, uvicorn) et l'historique du navigateur. Recherche dans une revue
   d'accès : `POST /revues/{id}/lignes/recherche`, terme dans le corps (une lecture : mêmes droits qu'un `GET`, pas de ligne
@@ -229,6 +231,8 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
   La palette (Ctrl K) suit la même règle : `POST /palette`. Reste connu, avec une chaîne de requête absente des journaux d'accès :
   `GET /v1/users?recherche=` (contrat `/v1`) et `GET /audit?actor=` (filtre du journal d'audit), absents aussi du journal d'erreurs de
   Nginx ; `GET /v1/besoins?salarie_id_externe=` et `GET /v1/remises?salarie_id_externe=`, qui peuvent y figurer si l'API ne répond pas.
+  Même limite pour un ancien client qui appelle encore `GET /users?q=` ou `GET /tickets?q=` : l'API refuse (`400`), mais si elle ne
+  répond pas, Nginx écrit l'adresse complète, terme compris, dans son journal d'erreurs.
 - **Assistant : refus d'unicité** : un assistant (comme tout jeton) apprend qu'un matricule, un e-mail ou un numéro de série existe
   ailleurs quand Kikan refuse un doublon (texte neutre ci-dessus), simulation comprise ; c'est la contrepartie de l'unicité sur
   toute la base. Exception : l'e-mail ou le matricule d'une fiche rattachée à un compte Kikan est refusé avant tout contrôle
