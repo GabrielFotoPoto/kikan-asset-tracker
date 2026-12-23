@@ -33,6 +33,7 @@ const FORMATS_DETAIL = {
   sso_test_impossible: { motif: /^Test impossible \((.*)\)$/s, params: ["code"] },
   sso_configuration_incomplete_champs: { motif: /^Configuration incomplète : (.*)$/s, params: ["champs"] },
   sso_activation_impossible: { motif: /^Activation impossible : (.*)$/s, params: ["raisons"] },
+  ticket_resolution_appareils_restants_nombre: { motif: /^Appareils restant à traiter : (\d+)\./, params: ["nombre"] },
 };
 
 // Suite du message traduit : detail technique tiré du detail serveur, ou "" si le format ne correspond pas.
