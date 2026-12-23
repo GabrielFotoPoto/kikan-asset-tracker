@@ -332,3 +332,37 @@ export const simulerDelegationAucunAssistant = (page) => simulerDelegation(page,
 export const simulerDelegationActive = (page) => simulerDelegation(page, { secondes: 1450 });
 export const simulerDelegationProche = (page) => simulerDelegation(page, { secondes: 270 });
 export const simulerDelegationRefus = (page) => simulerDelegation(page, { refus: true });
+
+// Import CERT-FR : la pile de test n'appelle jamais le CERT-FR, l'avis montre est fictif.
+export const REFERENCE_FICTIVE = "CERTFR-2026-AVI-0001";
+const URL_AVIS_FICTIF = `https://cert.cyber.gouv.fr/avis/${REFERENCE_FICTIVE}/`;
+const AVIS_FICTIF = {
+  titre: "Multiples vulnérabilités dans Logiciel Fictif", date_publication: "2026-12-17", date_revision: "2026-12-18", date_cloture: null,
+  resume: "De multiples vulnérabilités ont été découvertes dans Logiciel Fictif. Elles permettent une exécution de code à distance.",
+  cves: ["CVE-2026-99001", "CVE-2026-99002"], produits: ["Logiciel Fictif versions 8.3.x antérieures à 8.3.38"],
+  risques: ["Exécution de code arbitraire à distance", "Déni de service à distance"],
+  liens: [], revisions: [{ date: "2026-12-18", description: "Ajout d'une CVE" }], champs_manquants: [],
+  avis_editeurs: [{ titre: "Bulletin de sécurité de l'éditeur fictif", url: "https://editeur.exemple.test/securite/2026-01", date_publication: "2026-12-17", cliquable: true }],
+  url_source: URL_AVIS_FICTIF,
+};
+
+export async function simulerApercuCertFr(page) {
+  await page.route(/\/api\/correctifs\/apercu$/, (route) => json(route, {
+    reference: REFERENCE_FICTIVE, type: "avis", lien: URL_AVIS_FICTIF, import_actif: true, erreur: null, avis: AVIS_FICTIF,
+  }));
+}
+
+// Fiche d'un ticket de correctif reel, completee d'un avis importe et d'une relecture qui le change.
+export async function simulerAvisImporte(page) {
+  await page.route(/\/api\/tickets\/\d+\/correctif$/, async (route) => {
+    const fiche = await (await route.fetch()).json();
+    await json(route, {
+      ...fiche, reference_certfr: REFERENCE_FICTIVE, lien: URL_AVIS_FICTIF, avis: AVIS_FICTIF, avis_copie_le: "2026-12-18T09:30:00Z",
+      import_certfr_actif: true, exploitation: "active", importance_proposee: { valeur: "critique", raison: "exploitation_active" },
+    });
+  });
+  await page.route(/\/correctif\/actualisation$/, (route) => json(route, {
+    reference_certfr: REFERENCE_FICTIVE, empreinte: "fictive", applique: false, erreur: null,
+    differences: [{ champ: "cves", avant: ["CVE-2026-99001"], apres: ["CVE-2026-99001", "CVE-2026-99002"] }],
+  }));
+}

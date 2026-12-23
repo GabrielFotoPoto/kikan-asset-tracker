@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.52.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:76` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.57.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:80` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -100,6 +100,9 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/vm/sources` | `vm_lecture` | Sources et nombres de machines et de disparues |
 | `GET /v1/vm/{vm_id}` | `vm_lecture` | Fiche d'une machine, note comprise |
 | `PUT /v1/vm/{vm_id}` | `vm_ecriture` | Écrit la note seule (`{"note": "..."}` ou `null`) ; jeton outil ; `?dry_run=true` simule |
+| `GET /v1/vm/reglages` | `vm_lecture` | Conservation des machines disparues (mois) |
+| `POST /v1/vm/import/apercu` | `vm_ecriture` | Aperçu de l'import d'un export VMware, sans écriture |
+| `POST /v1/vm/import` | `vm_ecriture` | Import après aperçu, sans aucune suppression |
 | `GET /v1/users/{id_externe}/applications` | `applications_lecture` | Accès applicatifs d'un salarié (accordés, refusés ou retirés ; lecture tracée) |
 | `POST /v1/users/{id_externe}/applications` | `applications_ecriture` | Accorde, modifie ou enregistre comme refusé l'accès à une application (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `DELETE /v1/acces-applicatifs/{acces_id}` | `applications_ecriture` | Retire un accès (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
@@ -122,6 +125,9 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/tickets/{reference}/correctif` | `correctifs_lecture` | Fiche du correctif d'un ticket en suivi (`404` hors suivi), lecture tracée ; lien et textes masqués (`texte_masque: true`) sur un ticket de sécurité |
 | `PUT /v1/tickets/{reference}/correctif` | `correctifs_ecriture` | Modifie la fiche (partiel, `null` efface, `?dry_run=true` supporté) ; la réponse ne rend aucune valeur de la fiche. Jeton outil en direct, jeton assistant (informatique) sous confirmation prouvée 0c ; `403` sur un ticket de sécurité, `409` s'il est fermé ou annulé |
 | `GET /v1/correctifs/avis?statut=a_valider` | `correctifs_lecture` | Avis CERT-FR proposés par la veille (ou `statut=ecarte`), lecture seule, sans aucun compte ; titre et résumé sont du texte externe non fiable (contrat `1.52.0`) |
+| `POST /v1/correctifs/apercu` | `correctifs_lecture` | Ce qu'un avis CERT-FR importerait (référence ou lien), sans rien écrire ; import désactivé : aucun appel sortant. Jeton outil (contrat `1.55.0`) |
+| `PUT /v1/correctifs/{id_externe}` | `correctifs_ecriture` | Crée de façon idempotente un ticket de correctif depuis un avis ; portée globale requise (`404` sinon), plafond de créations de tickets, `?dry_run=true` sans appel sortant. Jeton outil (contrat `1.55.0`) |
+| `POST /v1/tickets/{reference}/correctif/actualisation` | `correctifs_ecriture` | Relit l'avis et montre les différences, puis les applique sur `appliquer: true` avec l'`empreinte` reçue ; `403` sur un ticket de sécurité, `409` s'il est clos, sans référence, import désactivé ou avis changé. Jeton outil (contrat `1.55.0`) |
 | `GET /v1/materiel/catalogue/marques` | `assets_lecture` | Marques distinctes du matériel visible dans le périmètre (contrat `1.13.0`, lot 1a) |
 | `GET /v1/materiel/catalogue/modeles?marque=` | `assets_lecture` | Modèles distincts du matériel visible dans le périmètre |
 | `POST /v1/applications`, `PUT /v1/applications/{application_id}` | `parametrage_ecriture` | Crée ou modifie une application du catalogue (informatique, portée globale, assistant sous validation humaine) |
@@ -648,7 +654,9 @@ Toutes leurs écritures exigent un jeton **assistant** sous confirmation humaine
 
 ### Machines virtuelles (contrat 1.49.0, lot A1)
 
-Les machines virtuelles n'appartiennent à aucune entité : les quatre routes `/v1/vm` exigent un jeton à **portée globale** (`403` sinon), avec `vm_lecture` ou `vm_ecriture`. `PUT /v1/vm/{vm_id}` n'accepte que `note` (2000 caractères au plus, tout autre champ refusé en `422`) ; un jeton assistant n'a aucun accès aux machines virtuelles, ni en lecture ni en écriture. La réponse de `PUT` ne porte que `id`, `note` et `simulation`. La suppression d'une machine disparue ou d'une source se fait à l'écran seulement.
+Les machines virtuelles n'appartiennent à aucune entité : les routes `/v1/vm` exigent un jeton à **portée globale** (`403` sinon), avec `vm_lecture` ou `vm_ecriture`. `PUT /v1/vm/{vm_id}` n'accepte que `note` (2000 caractères au plus, tout autre champ refusé en `422`) ; un jeton assistant n'a aucun accès aux machines virtuelles, ni en lecture ni en écriture. La réponse de `PUT` ne porte que `id`, `note` et `simulation`. La suppression d'une machine disparue ou d'une source se fait à l'écran seulement.
+
+**Import (lot A2)** : `POST /v1/vm/import/apercu` puis `POST /v1/vm/import` (droits `vm_ecriture` **et** `vm_lecture`, portée globale). Corps JSON : `fichier` (export VMware `.xlsx`, onglet `vInfo`, ou CSV au modèle Kikan depuis le contrat 1.56.0, en base64, 2 Mo au plus), `source_id` ou `source_nom` (inutiles si la source est reconnue), `complet` (vrai par défaut : les absentes sont marquées disparues), `decisions` (`[{"cle", "choix": "meme" | "nouvelle" | "ignorer", "vm_id"}]`), `confirmer_disparitions`, et pour l'import `attendu` (l'`empreinte` rendue par l'aperçu, `409` sinon). Un jeton auquel manque l'un des deux droits reçoit `403`. Les avertissements sur le matériel restent à l'écran. Une colonne `VM` absente donne un `422` qui la nomme ; les colonnes facultatives absentes sont listées dans `colonnes_absentes`. `GET /v1/vm/reglages` (`vm_lecture`) lit la conservation des disparues ; elle se règle avec les autres durées (`PUT /v1/rgpd/retention`, champ `retention_vm_disparues_mois`, allongement seulement, ou à l'écran RGPD).
 
 ### Lectures complémentaires (contrat 1.16.0, lot 1d)
 
@@ -692,7 +700,7 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
 | Route | Droit du jeton | Rôles délégants | Données |
 |---|---|---|---|
 | `GET /v1/audit` | `audit_lecture` | informatique | Journal paginé (`action` = début de l'action, `confirmees`, `limit` de 1 à 1000, `offset`, `tri`, `sens`), portée globale, **lecture incrémentale pour un SIEM** (`apres_seq`, contrat `1.46.1`) : les entrées de rang de chaîne supérieur par rang croissant, chacune avec `chaine_seq` et `chaine_empreinte` (HMAC, non réversible), `dernier_seq` à redonner dans `apres_seq` pour continuer et `a_suite` ; dédoublonner sur `chaine_seq` ; sans filtre `action`, la première entrée rendue doit avoir le rang `apres_seq + 1`, sinon il y a un trou (purge RGPD du journal ou perte), que le collecteur doit signaler ; `tri`, `sens` et `offset` sont refusés avec `apres_seq` (422), `apres_seq` va de 0 à 9223372036854775807 ; la lecture de la page est elle-même tracée (une entrée par appel, lue à l'appel suivant) ; pseudonymes `dem-<id>` des demandeurs masqués en `demandeur` (`actor`, `target` et tri `tri=actor`, contrat `1.33.0`), **lecture toujours tracée** |
-| `GET /v1/audit/integrite` | `audit_lecture` | informatique | Vérification de l'intégrité de la chaîne HMAC-SHA-256 (`ok` / `rupture` ; `non_chaine` reste au contrat mais n'est plus renvoyé : une chaîne sans origine est une `rupture`), compteurs, identifiant technique de première rupture éventuelle et état synthétique de l'export SIEM (sans hôte, port, secret ni donnée personnelle), portée globale, **lecture toujours tracée** (contrat `1.31.0`, signal de vie SIEM etendu contrat `1.47.0` : dernier envoi reussi, curseur, retard, categorie d'erreur et alerte de retard, sans hote, port, chemin ni secret) |
+| `GET /v1/audit/integrite` | `audit_lecture` | informatique | Vérification de l'intégrité de la chaîne HMAC-SHA-256 (`ok` / `rupture` ; `non_chaine` reste au contrat mais n'est plus renvoyé : une chaîne sans origine est une `rupture`), compteurs, identifiant technique de première rupture éventuelle, nombre de reprises déclarées après une rupture et identifiant de la dernière (`reprises`, `derniere_reprise_id`, contrat `1.53.0` ; après une reprise, le statut reste `rupture` avec le motif `rupture_reconnue` ; lancer une reprise n'a pas de route, c'est une commande du serveur) et état synthétique de l'export SIEM (sans hôte, port, secret ni donnée personnelle), portée globale, **lecture toujours tracée** (contrat `1.31.0`, signal de vie SIEM etendu contrat `1.47.0` : dernier envoi reussi, curseur, retard, categorie d'erreur et alerte de retard, sans hote, port, chemin ni secret) |
 | `GET /v1/revues` | `revues_lecture` | informatique, RH, lecture | Revues visibles et compteurs du périmètre |
 | `GET /v1/revues/{revue_id}` | `revues_lecture` | informatique, RH, lecture | Une revue et ses compteurs du périmètre |
 | `POST /v1/revues/{revue_id}/lignes/recherche` | `revues_lecture` | informatique, RH, lecture | Lignes filtrées (`q`, `decision`, `anomalies`, `limit`, `offset` dans le corps), lecture tracée |
@@ -727,7 +735,7 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
 | Route | Droit du jeton | Rôles délégants | Données |
 |---|---|---|---|
 | `GET /v1/revues/{revue_id}/rapport` | `revues_rapport_lecture` | informatique | Revue clôturée : PDF scellé relu et comparé à son empreinte, puis lignes du périmètre en JSON (`limit` de 1 à 1000, `offset`), lecture tracée. PDF altéré : `409` neutre, détection tracée (`revue_rapport_altere`) et alerte e-mail aux comptes informatique, une fois par revue et par 24 h ([REVUE-ACCES.md](REVUE-ACCES.md)) |
-| `GET /v1/rgpd/retention` | `rgpd_lecture` | informatique | Durées de conservation, portée globale, lecture tracée |
+| `GET /v1/rgpd/retention` | `rgpd_lecture` | informatique | Durées de conservation, portée globale, lecture tracée ; `retention_reprise_audit_appliquee_mois` (contrat 1.57.0) : durée réellement appliquée à la trace d'une reprise, la plus longue de sa durée réglée et de celle du journal, `0` si le journal est illimité |
 | `GET /v1/rgpd/etat` | `rgpd_lecture` | informatique | Réglages et compteurs de la purge, portée globale, lecture tracée |
 | `GET /v1/rgpd/purge-audit/etat` | `rgpd_lecture` | informatique | Dernière exécution et prochaine échéance de la purge du journal d'audit, portée globale, lecture tracée, aucune donnée personnelle ; droit ou portée insuffisants : 404 |
 | `GET /v1/rgpd/purge-preview` | `rgpd_lecture` | informatique | Aperçu de la purge : réglages et comptes par catégorie, portée globale, lecture tracée |
@@ -902,7 +910,7 @@ Droits `revues_action` et `rgpd_action`, jamais cochés par défaut.
 | `POST /v1/revues` | `revues_action` | Lance une revue des accès (`echeance`, `entite_ids`, `application_ids`) ; titre fixé par Kikan, au nom de la personne qui clique |
 | `PUT /v1/parametres/revue-acces` | `revues_action` | Change la période de la revue (1, 3, 6 ou 12 mois) ; un allongement est signalé sur la carte et aux comptes informatique, comme à l'écran |
 | `PUT /v1/parametres/revue-acces/applications/{application_id}` | `revues_action` | Change la période propre d'une application (`null` : période globale) |
-| `PUT /v1/rgpd/retention` | `rgpd_action` | **Allonge** des durées de conservation (champs envoyés seulement ; `retention_audit_mois` borné de 6 à 120 mois, `0`/illimitée refusé en `422` par `/v1`, contrat 1.32.0) |
+| `PUT /v1/rgpd/retention` | `rgpd_action` | **Allonge** des durées de conservation (champs envoyés seulement ; `retention_audit_mois` borné de 6 à 120 mois, `0`/illimitée refusé en `422` par `/v1`, contrat 1.32.0 ; `retention_reprise_audit_mois`, durée de la trace d'une reprise du journal, borné de 12 à 120 mois, contrat 1.53.0). L'aperçu donne aussi la durée appliquée à cette trace (1.57.0) |
 
 - **Aucun texte libre de l'assistant** : le titre d'une revue est fixé par Kikan (« Revue des accès du JJ/MM/AAAA ») ; la
   référence SMSI d'un changement de période n'est pas acceptée par l'API (`422`), elle se saisit à l'écran.

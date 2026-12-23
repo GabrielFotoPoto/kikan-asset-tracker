@@ -41,6 +41,7 @@ from sqlmodel import Session, create_engine, select
 
 from app import siem
 from app.models import AuditAncre, AuditLog, Setting
+from tests.lignes_signees import ajouter_a_la_suite, poser_position_zero
 
 
 @pytest.fixture
@@ -58,6 +59,8 @@ def _moteur_siem(tmp_path, nom="siem"):
     AuditLog.__table__.create(moteur)
     AuditAncre.__table__.create(moteur)
     Setting.__table__.create(moteur)
+    with Session(moteur) as s:
+        poser_position_zero(s)
     return moteur
 
 
@@ -75,11 +78,7 @@ def _curseur(moteur):
 
 def _ajouter_audit(moteur, seq, action="evt_test", status=200):
     with Session(moteur) as s:
-        s.add(AuditLog(
-            ts=datetime(2026, 12, 2, 10, 0, 0), actor="admin", action=action, status=status,
-            chaine_seq=seq, chaine_empreinte="ab" * 32,
-        ))
-        s.commit()
+        ajouter_a_la_suite(s, seq, action=action, status=status)
 
 
 def _entree(seq, action="evt_test"):
@@ -668,6 +667,71 @@ def test_c9_refus_client_tls13_detecte_et_curseur_inchange(tmp_path, monkeypatch
             with caplog.at_level(logging.WARNING, logger="kikan.siem"):
                 _lancer_envoi(moteur, exp, 1, "refus_tls13")
                 _verifier_echec(moteur, exp, caplog, "certificat_refuse")
+        finally:
+            exp.arreter()
+    finally:
+        srv.arreter()
+
+
+# C9 bis : le collecteur a refuse le certificat et coupe AVANT que Kikan ait envoye (ou ferme) : l'envoi echoue sur la
+# coupure alors que l'alerte de refus attend d'etre lue. Le moment est force, sinon le cas ne se produit qu'une fois sur cent.
+def _en_retard(monkeypatch, methode):
+    original = getattr(ssl.SSLSocket, methode)
+
+    def lent(self, *args, **kwargs):
+        time.sleep(0.3)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(ssl.SSLSocket, methode, lent)
+
+
+@pytest.mark.parametrize("par_lot,methode", [(False, "sendall"), (True, "sendall"), (True, "unwrap")])
+def test_c9_refus_lu_apres_un_envoi_coupe(tmp_path, monkeypatch, caplog, par_lot, methode):
+    pki = _generer_pki(tmp_path)
+    moteur = _moteur_siem(tmp_path)
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+    _en_retard(monkeypatch, methode)
+    if par_lot:          # alerte arrivee apres les fenetres de lecture : elles ne voient rien
+        monkeypatch.setattr(siem, "_lire_alerte_bornee", lambda *_: None)
+        monkeypatch.setenv("KIKAN_SIEM_TLS_PAR_LOT", "true")
+    srv = _ServeurTls(pki["serveur"][0], pki["serveur"][1], client_ca=pki["autre_ca"], tls13=True)
+    try:
+        _poser_env(monkeypatch, srv.port, ca=pki["ca"], cert=pki["client"][0], cle=pki["client"][1], mtls=True)
+        exp = siem.ExpediteurSiem(siem.charger_config())
+        assert exp.config.tls_par_lot is par_lot
+        exp.demarrer()
+        try:
+            with caplog.at_level(logging.WARNING, logger="kikan.siem"):
+                _lancer_envoi(moteur, exp, 1, "refus_coupe")
+                _verifier_echec(moteur, exp, caplog, "certificat_refuse")
+        finally:
+            exp.arreter()
+    finally:
+        srv.arreter()
+
+
+# Sans alerte du collecteur, une coupure a l'envoi reste une erreur reseau : aucun refus n'est suppose.
+@pytest.mark.parametrize("par_lot", [False, True])
+def test_c9_envoi_coupe_sans_alerte_reste_reseau(tmp_path, monkeypatch, caplog, par_lot):
+    pki = _generer_pki(tmp_path)
+    moteur = _moteur_siem(tmp_path)
+    monkeypatch.setattr(siem, "_moteur_db", lambda: moteur)
+
+    def coupe(self, *_args, **_kwargs):
+        raise ConnectionResetError(104, "coupure")
+
+    monkeypatch.setattr(ssl.SSLSocket, "sendall", coupe)
+    if par_lot:
+        monkeypatch.setenv("KIKAN_SIEM_TLS_PAR_LOT", "true")
+    srv = _ServeurTls(pki["serveur"][0], pki["serveur"][1], client_ca=pki["ca"], tls13=True)
+    try:
+        _poser_env(monkeypatch, srv.port, ca=pki["ca"], cert=pki["client"][0], cle=pki["client"][1], mtls=True)
+        exp = siem.ExpediteurSiem(siem.charger_config())
+        exp.demarrer()
+        try:
+            with caplog.at_level(logging.WARNING, logger="kikan.siem"):
+                _lancer_envoi(moteur, exp, 1, "coupure_seche")
+                _verifier_echec(moteur, exp, caplog, "categorie=reseau")
         finally:
             exp.arreter()
     finally:

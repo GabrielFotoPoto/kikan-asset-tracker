@@ -709,7 +709,7 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 
 ## 17. Veille CERT-FR : avis proposés (lot 9b, partie 1)
 
-**Inactive dans cette version** : l'activation et la création d'un ticket depuis un avis viendront avec l'import d'un avis (étape 3 des correctifs). Rien n'est jamais créé sans la décision d'une personne.
+**Inactive dans cette version** : l'activation de la veille et la création d'un ticket depuis un avis proposé viendront dans sa partie 2 (l'import d'un avis à la demande est décrit en section 18). Rien n'est jamais créé sans la décision d'une personne.
 
 États d'un avis proposé (diagramme BPMN 2.0 : [processus/correctifs-02-veille-certfr-etats.drawio](processus/correctifs-02-veille-certfr-etats.drawio) ; processus de lecture : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio)) :
 
@@ -730,3 +730,27 @@ stateDiagram-v2
 | `GET /v1/correctifs/avis` | Même liste, droit `correctifs_lecture`, lecture seule, sans aucun compte |
 
 `GET /accueil/compteurs` et `GET /accueil` ajoutent, pour l'informatique seule et seulement quand il y a quelque chose à signaler, `avis_a_valider` et `veille_jours_sans_lecture` (48 heures sans lecture réussie, veille active).
+
+## 18. Tickets de correctif de sécurité - Étape 3 (création depuis un avis CERT-FR)
+
+Processus (BPMN 2.0) : [processus/correctifs-03-import-avis.drawio](processus/correctifs-03-import-avis.drawio). Réservé au rôle `informatique` (`404` sinon).
+
+- **Saisie** (écran *Tickets*, bouton *Importer un avis CERT-FR*) : référence `CERTFR-AAAA-AVI-NNNN` ou `CERTFR-AAAA-ALE-NNN`, ou lien de l'avis sur `cert.cyber.gouv.fr`, `www.cert.ssi.gouv.fr` ou l'adresse réglée. L'URL appelée est toujours reconstruite sur l'adresse réglée. Référence hors format ou autre hôte : `422` sans aucun appel sortant.
+- **Aperçu avant création** : titre, résumé, CVE, produits touchés, risques, bulletins de l'éditeur et source ; un champ absent de l'avis est signalé. Rien n'est écrit. L'avis est affiché comme du texte ; seul un lien `https` est cliquable.
+- **Création** : ticket de la première nature active avec suivi de correctif, importance non renseignée (donc délai court). Titre repris de l'avis, ou `Avis <référence>`. Kikan garde la référence, le lien et, si l'avis a été lu, sa copie datée (sans le champ `content`).
+- **Avis non lu** (introuvable, injoignable, redirection, réponse trop grosse ou au mauvais format, adresse refusée) ou **import désactivé** : le ticket est créé avec la référence et le lien. Une redirection vers un autre hôte est refusée et le message dit où régler l'adresse.
+- **Actualiser** (carte *Avis importé*, ticket ouvert et import activé) : relit l'avis, montre les différences, ne les applique qu'après accord (`409` si l'avis a encore changé entre-temps). Les saisies du technicien ne sont jamais touchées. Sert aussi à importer plus tard un avis non lu à la création.
+- **Exploitation** (fiche du correctif) : *aucune connue*, *preuve de concept* ou *active*. Active : l'importance « Critique » est **proposée** avec sa raison et un contournement immédiat est demandé ; le choix du technicien n'est pas modifié.
+- **Réglages** (*Paramétrage > Support*, carte *Correctifs de sécurité*) : `correctif_import_certfr`, désactivé par défaut ; `correctif_certfr_hote`, `cert.cyber.gouv.fr` par défaut. Nom d'hôte public seul (ni adresse IP, ni nom interne, ni port, chemin ou identifiant) ; l'adresse publique est revérifiée à chaque appel. *Tester* lit un avis connu sur l'adresse saisie sans rien enregistrer, l'écran demande ce test avant d'enregistrer une nouvelle adresse (l'API ne l'exige pas), *Rétablir l'adresse par défaut* revient à `cert.cyber.gouv.fr`. Chaque changement est tracé.
+- **Appel sortant** : TLS vérifié, adresse DNS épinglée et publique, sans proxy ni redirection, 10 secondes, 512 Ko, 60 appels par heure et par compte ou jeton (`429`).
+- **Journal d'audit** : `ticket_correctif_avis_import` et `ticket_correctif_avis_actualisation` (référence seule).
+
+| Route | Effet |
+|---|---|
+| `POST /correctifs/apercu` | `{"reference": "..."}` : ce que la création importerait, sans rien écrire |
+| `POST /correctifs` | Crée le ticket |
+| `POST /tickets/{id}/correctif/actualisation` | `{"appliquer": false}` puis `{"appliquer": true, "empreinte": "..."}` |
+| `POST /correctifs/certfr/tester` | `{"hote": "..."}` : lit un avis sur cette adresse, écran seulement |
+
+L'API `/v1` équivalente est décrite dans [API.md](API.md).
+
