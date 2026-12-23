@@ -222,7 +222,7 @@ def _lignes_ouvertes(session: Session, user_id: int, asset_ids: list[int]) -> di
     return lignes
 
 
-def constater_non_restitution(session: Session, user: User, asset_ids: list[int], motif: str, *, profil: str | None,
+def constater_non_restitution(session: Session, scope: Scope, user: User, asset_ids: list[int], motif: str, *, profil: str | None,
                               remise_id: int | None = None) -> dict:
     """Constat d'impossibilite de restitution (perte, vol...) de materiel detenu par un salarie en depart ; remise_id : seul le
     materiel de cette remise est vise. Le depart se cloture tout seul si le salarie ne detient plus rien (sorti).
@@ -233,6 +233,8 @@ def constater_non_restitution(session: Session, user: User, asset_ids: list[int]
     salarie n'est jamais touche (409)."""
     lever(refus_non_restitution(None, profil))
     user = verrouiller(session, user)   # deux constats ou restitutions simultanes se suivent
+    if user is None or not scope.allows(user.entite_id):   # supprime ou sorti de la portee pendant l'attente
+        raise Refus(404, INTROUVABLE)
     precedent = statut_de(user)
     lever(refus_non_restitution(precedent, profil))
     if motif not in MOTIFS_NON_RESTITUTION:

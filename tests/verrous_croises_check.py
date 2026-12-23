@@ -50,6 +50,7 @@ from sqlmodel import Session  # noqa: E402
 
 from app import apitoken, glpi  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.filestore import LOCAL_ROOT  # noqa: E402
 from app.models import (Application, Asset, AssetType, Entite, ExternalLink, ImportLot, Poste, RevueAcces, RevueLigne, Service, User,  # noqa: E402
                         UserApplication)
 
@@ -816,6 +817,90 @@ for quoi, table, base, ajout, champ in (
     valeur = lire(f"SELECT {champ} FROM {table} WHERE id = :i", i=ligne)
     show(f"lot /v1 ({quoi}), fiche transferee pendant l'attente : element refuse, rien d'ecrit",
          s == 200 and r.get("resume") == {"refuse": 1} and not valeur, (s, r, valeur))
+
+# Depart, restitution, cloture, acces, besoin : ecritures ouvertes a rh, portee relue apres l'attente.
+def documents():
+    return sum(len(fichiers) for _, _, fichiers in os.walk(LOCAL_ROOT))
+
+
+def ecrit(t):
+    """Tout ce que ces ecritures pourraient changer pour le salarie 0 et le materiel 0, et les documents deposes."""
+    i = t.gens[0]
+    return (lire("SELECT concat_ws(' ', statut, date_sortie) FROM users WHERE id = :i", i=i),
+            lire("SELECT statut FROM assets WHERE id = :i", i=t.materiels[0]),
+            lire("SELECT count(*) FROM signatures s JOIN assignments a ON a.id = s.assignment_id WHERE a.user_id = :i", i=i),
+            lire("SELECT count(*) FROM user_applications WHERE user_id = :i", i=i),
+            lire("SELECT count(*) FROM besoins WHERE user_id = :i", i=i), documents())
+
+
+def preparer(detient=False, en_depart=False):
+    t = terrain_ici()
+    if detient:
+        s, r = adm("POST", "/assignments", {"user_id": t.gens[0], "asset_ids": [t.materiels[0]], "sans_charte": True})
+        if s != 201:
+            sys.exit(f"Remise refusee : {s} {r}")
+    if en_depart:
+        with Session(engine) as ses:
+            ses.execute(text("UPDATE users SET statut = 'en_depart', date_sortie = '2030-01-31' WHERE id = :i"), {"i": t.gens[0]})
+            ses.commit()
+    return t
+
+
+BESOIN = "ZZVC-categorie-" + str(PASSAGE)
+adm("POST", "/parametres/categories-besoin", {"nom": BESOIN, "actif": True})
+ECRITURES_RH = (
+    ("declaration de depart", {}, lambda t: ("POST", f"/lifecycle/depart/{t.gens[0]}", {"date_sortie": "2030-01-31"})),
+    ("restitution", {"detient": True}, lambda t: ("POST", "/lifecycle/restituer", {"user_id": t.gens[0], **SIGNE})),
+    ("cloture de depart", {"en_depart": True}, lambda t: ("POST", f"/lifecycle/depart/{t.gens[0]}/cloturer", None)),
+    ("attribution d'un acces", {}, lambda t: ("POST", f"/users/{t.gens[0]}/applications",
+                                              {"application_id": t.app2.id, "acces": True})),
+    ("saisie d'un besoin", {}, lambda t: ("POST", "/besoins", {"user_id": t.gens[0], "type": BESOIN, "quantite": 1})),
+)
+for libelle, etat, ecriture in ECRITURES_RH:
+    t = preparer(**etat)
+    avant_ecriture = ecrit(t)
+    s, r, _ = transferee(t, lambda: call(*ecriture(t), bearer=RH))
+    apres = ecrit(t)
+    show(f"salarie transfere pendant l'attente, {libelle} par un rh : 404, rien d'ecrit",
+         s == 404 and r.get("code") == "utilisateur_introuvable" and apres == avant_ecriture, (s, r, avant_ecriture, apres))
+
+# Constat de non-restitution : profil informatique seulement (global a l'ecran) ; seule la simulation d'un jeton assistant limite
+# porte une portee.
+LIMITE_CONSTAT, CONSTAT_TID = jeton({"nom": "ZZVC Limite constat", "droits": ["remises_ecriture"], "usage": "assistant",
+                                     "roles_delegants": ["informatique"], "portee_globale": False, "entites": [ici.id]})
+s, r = call("POST", "/delegations", {"token_id": CONSTAT_TID}, cookie=ADM)
+if s != 201:
+    sys.exit(f"Delegation refusee : {s}")
+DELEGATION_CONSTAT = r["delegation"]
+t = preparer(detient=True, en_depart=True)
+remise = lire("SELECT id FROM assignments WHERE user_id = :i", i=t.gens[0])
+s, r, _ = transferee(t, lambda: call("POST", f"/v1/remises/{remise}/non-restitution?dry_run=true",
+                                     {"materiel_ids": [t.materiels[0]], "motif": "perte"}, bearer=LIMITE_CONSTAT,
+                                     delegation=DELEGATION_CONSTAT))
+show("salarie transfere pendant la simulation d'un constat, jeton limite : 404, aucune confirmation",
+     s == 404 and "confirmation" not in r, (s, r))
+
+
+def supprime_pendant(t, appel):
+    """Le salarie 0 et ses remises sont supprimes pendant que l'appel attend son verrou."""
+    i = {"i": t.gens[0]}
+    return pendant([(TENIR.format("users"), i),
+                    ("DELETE FROM assignment_assets WHERE assignment_id IN (SELECT id FROM assignments WHERE user_id = :i)", i),
+                    ("DELETE FROM assignments WHERE user_id = :i", i),
+                    ("DELETE FROM user_applications WHERE user_id = :i", i),
+                    ("DELETE FROM users WHERE id = :i", i)], appel)
+
+
+SORTIES = ECRITURES_RH[:3] + (
+    ("constat de non-restitution", {"detient": True, "en_depart": True},
+     lambda t: ("POST", "/lifecycle/non-restitue", {"user_id": t.gens[0], "asset_ids": [t.materiels[0]], "motif": "perte"})),
+    ECRITURES_RH[4])
+for libelle, etat, ecriture in SORTIES:
+    t = preparer(**etat)
+    deposes = documents()
+    s, r = supprime_pendant(t, lambda: adm(*ecriture(t)))
+    show(f"salarie supprime pendant l'attente, {libelle} : 404, aucun document",
+         s == 404 and isinstance(r, dict) and r.get("code") == "utilisateur_introuvable" and documents() == deposes, (s, r))
 
 total = interblocages() - avant
 show("aucun interblocage compte par PostgreSQL", total == 0, total)
