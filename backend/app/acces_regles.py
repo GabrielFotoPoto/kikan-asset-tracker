@@ -24,6 +24,8 @@ refuse ou retire (acces false) et le retrait restent permis, un depart se termin
 d'un historique (routers/import_data.py) ne passe pas par ces regles : un salarie deja sorti peut y arriver avec ses acces,
 et la revue des acces signale alors l'anomalie.
 """
+from collections.abc import Iterable
+
 from .resultats import CREE, INCHANGE, MODIFIE
 
 PROFIL_OUTIL = "outil"
@@ -32,6 +34,10 @@ PROFIL_OUTIL = "outil"
 # d'information : jamais sans validation humaine).
 PROFILS_ACCES = ("rh", "informatique")
 NOTE_MAX = 200
+SALARIES_PAR_ENTREE = 200   # au journal : une entree reste lisible, un import en masse n'en ecrit pas une par acces
+
+Acces = tuple[bool, str | None]   # (accorde, note)
+Changement = tuple[int, int, Acces | None, Acces | None]   # salarie, application, avant, apres
 
 STATUT_SORTI = "sorti"
 SALARIE_SORTI = "Ce salarié est sorti : aucun accès ne peut lui être accordé"
@@ -58,12 +64,34 @@ def resultat_attribution(actuel: tuple[bool, str | None] | None, accorde: bool, 
     return INCHANGE if actuel == (accorde, note) else MODIFIE
 
 
-def detail_journal(resultat: str, *, user_id: int, application_id: int, avant: tuple[bool, str | None] | None,
-                   apres: tuple[bool, str | None] | None) -> str:
-    """Detail d'audit d'une ecriture a l'ecran : debut identique a /v1, puis salarie (identifiant) et etat precedent. La note est
-    un texte libre : seul le fait qu'elle change est trace, jamais son contenu."""
-    def etat(acces: tuple[bool, str | None] | None) -> str:
-        return "aucun" if acces is None else "oui" if acces[0] else "non"
+def _etat(acces: Acces | None) -> str:
+    return "aucun" if acces is None else "oui" if acces[0] else "non"
 
-    note = ", note modifiee" if avant and apres and avant[1] != apres[1] else ""
-    return f"{resultat}, application {application_id}, acces {etat(apres)}, salarie {user_id}, acces precedent {etat(avant)}{note}"
+
+def _note_modifiee(avant: Acces | None, apres: Acces | None) -> bool:
+    return bool(avant and apres and avant[1] != apres[1])
+
+
+def detail_journal(resultat: str, *, user_id: int | list[int], application_id: int, avant: Acces | None, apres: Acces | None) -> str:
+    """Detail d'audit d'un acces change, a l'ecran comme par /v1 : salarie(s) (identifiants), application, etat avant et apres.
+    La note est un texte libre : seul le fait qu'elle change est trace, jamais son contenu."""
+    ids = user_id if isinstance(user_id, list) else [user_id]
+    salaries = f"{'salarie' if len(ids) == 1 else 'salaries'} {' '.join(map(str, ids))}"
+    note = ", note modifiee" if _note_modifiee(avant, apres) else ""
+    return f"{resultat}, application {application_id}, acces {_etat(apres)}, {salaries}, acces precedent {_etat(avant)}{note}"
+
+
+def details_groupes(resultat: str, changements: Iterable[Changement]) -> list[str]:
+    """Details d'un changement en masse : une entree par application et par etat precedent (jamais melanges), de
+    SALARIES_PAR_ENTREE salaries au plus."""
+    groupes: dict[tuple, list[Changement]] = {}
+    for changement in changements:
+        _, application_id, avant, apres = changement
+        groupes.setdefault((application_id, _etat(avant), _etat(apres), _note_modifiee(avant, apres)), []).append(changement)
+    details = []
+    for (application_id, *_), groupe in sorted(groupes.items()):
+        _, _, avant, apres = groupe[0]
+        ids = sorted({user_id for user_id, *_ in groupe})
+        details += [detail_journal(resultat, user_id=ids[i:i + SALARIES_PAR_ENTREE], application_id=application_id, avant=avant, apres=apres)
+                    for i in range(0, len(ids), SALARIES_PAR_ENTREE)]
+    return details
