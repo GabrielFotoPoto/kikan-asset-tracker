@@ -549,4 +549,7 @@ export default {
   "tickets.avis.retabli": "{reference} is to be reviewed again.",
   "tickets.avis.source": "Source: CERT-FR, Open Licence 2.0, read on {date}.",
   "tickets.avis.source_sans_date": "Source: CERT-FR, Open Licence 2.0.",
+  "tickets.vues.libelle": "Ticket views",
+  "tickets.vues.tickets": "Tickets",
+  "tickets.vues.avis": "Advisories to review",
 };

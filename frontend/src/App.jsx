@@ -66,7 +66,7 @@ import StockageSauvegarde from "./pages/StockageSauvegarde.jsx";
 import Sign from "./pages/Sign.jsx";
 import Arrivant from "./pages/Arrivant.jsx";
 import DepartParcours from "./pages/DepartParcours.jsx";
-import Tickets from "./pages/Tickets.jsx";
+import TicketsVues from "./pages/TicketsVues.jsx";
 import TicketDetail from "./pages/TicketDetail.jsx";
 import MesTickets from "./pages/MesTickets.jsx";
 import MonTicketDetail from "./pages/MonTicketDetail.jsx";
@@ -96,7 +96,7 @@ const ROUTES_GESTION = [
   { path: "/acces", element: <AccesRevues /> },
   { path: "/besoins", element: <Besoins /> },
   { path: "/machines-virtuelles", element: <MachinesVirtuelles /> },
-  { path: "/tickets", element: <Tickets /> },
+  { path: "/tickets", element: <TicketsVues /> },
   { path: "/tickets/:id", element: <TicketDetail /> },
   { path: "/remises", element: <Assignments /> },
   { path: "/chartes", element: <Policies /> },

@@ -549,4 +549,7 @@ export default {
   "tickets.avis.retabli": "{reference} est de nouveau à valider.",
   "tickets.avis.source": "Source : CERT-FR, Licence ouverte 2.0, lu le {date}.",
   "tickets.avis.source_sans_date": "Source : CERT-FR, Licence ouverte 2.0.",
+  "tickets.vues.libelle": "Vues des tickets",
+  "tickets.vues.tickets": "Tickets",
+  "tickets.vues.avis": "Avis à valider",
 };
