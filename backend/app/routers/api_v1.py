@@ -5968,3 +5968,4 @@ def list_avis_certfr_v1(statut: Literal["a_valider", "ecarte"] = "a_valider", li
 
 # Appareils d'un ticket de correctif : module a part, memes routeur et gardes (en fin de fichier, il reutilise les aides ci-dessus).
 from . import api_v1_correctifs_appareils  # noqa: E402,F401
+from . import api_v1_propositions  # noqa: E402,F401

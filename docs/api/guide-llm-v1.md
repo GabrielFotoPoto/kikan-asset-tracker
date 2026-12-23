@@ -98,6 +98,7 @@ Entrees (* = requis, =valeur par defaut) :
 - PosteImportIn : fichier:str?, contenu:str?
 - PosteModificationIn : libelle*:str, alias:[str], actif:bool=true
 - PosteRefusIn : commentaire:str?
+- PropositionIn : nature_code:str?, criticite:str?, titre:str?, modele:str?, indisponible:bool
 - RechercheLignesIn : q:str="", decision:a_traiter|maintenu|a_retirer?, anomalies:bool, limit:int=200, offset:int
 - RechercheV1In : q*:str, limit:int=5
 - ReglagesGlpiIn : actif:bool?, types_computer:[str]?, types_phone:[str]?, entites:{str:int}?, champs:{str:str}?, entite_kikan:int?, entite_glpi:int?, profil:str?
@@ -287,6 +288,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - PostesDemandesListeOut : en_attente:[PosteDemandeValidateurOut], traitees:[PosteDemandeValidateurOut]
 - PrevisionsOut : filtres:app__lectures_api__EntiteOut, periode:PeriodeOut, devise:EUR, total:BudgetOut, en_retard:BudgetOut, par_mois:[BudgetMoisOut], par_annee:[BudgetAnneeOut], par_type:[BudgetTypeOut], par_entite:[BudgetEntiteOut]
 - ProchaineActionOut : etape:str, qui:rh|informatique|rh_ou_informatique, texte:str
+- PropositionOut : reference:str, resultat:enregistree|inchange, version:int?, champs_retenus:[str], champs_ignores:[str]
 - RapportAccesOut : date:date, count:int, rows:[AccesRevueOut]
 - RapportRevueOut : id:int, titre:str, cloture_le:date-time?, empreinte:str, integrite:verifiee, total:int, lignes:[LigneRapportOut]
 - ReactiviteTicketsOut : mtta_heures:DelaisTicketsOut, mttr_heures:DelaisTicketsOut, reouvertures:ReouverturesTicketsOut
@@ -530,6 +532,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/tickets/{reference}/pieces-jointes | tickets_ecriture | multipart file*:fichier | 201 PieceJointeOut | 401 403 404 409 413 422 429 503 : Joindre un fichier a un ticket
 - DELETE /v1/tickets/{reference}/pieces-jointes/{pj_id} | pieces_jointes_tickets_suppression | ?dry_run:bool=false | 200 SuppressionPieceJointeOut | 401 403 404 409 422 429 503 : Supprimer definitivement une piece jointe de ticket, apres validation. Jeton assistant (informatique), ?dry_run=true puis validation humaine. Les pieces jointes des tickets sensibles (signale, incident) sont introuvables (404). Refuse (409) sur un ticket ferme ou annule. Carte minimisee (sans nom de fichier). Le fichier n'est supprime qu'apres le clic.
 - GET /v1/tickets/{reference}/pieces-jointes/{pj_id} | pieces_jointes_tickets_lecture | - | 200 application/octet-stream | 401 403 404 422 429 503 : Telecharger une piece jointe de ticket et tracer la lecture. Nom de fichier neutre. Les pieces jointes des tickets sensibles sont introuvables par cette route.
+- PUT /v1/tickets/{reference}/proposition | tickets_proposition | PropositionIn | 200 PropositionOut | 401 403 404 422 429 503 : Proposer une nature, une criticite et un titre a un ticket. La proposition ne modifie jamais le ticket : une personne l'applique ou l'ecarte a l'ecran. Une nouvelle reception avant traitement remplace la precedente. Reserve aux jetons outil, sur les tickets crees par le meme systeme.
 - GET /v1/tickets/{reference}/securite | tickets_securite_lecture | - | 200 TicketSecuriteOut | 401 403 404 422 429 503 : Lire le dossier d'investigation securite d'un ticket (lecture tracee, sans identite d'operateur). Exige le droit dedie tickets_securite_lecture (distinct de tickets_lecture, jamais accorde au role rh). Minimisation RGPD : aucun identifiant de compte operateur ni texte libre du ticket n'est expose.
 - PUT /v1/tickets/{reference}/securite | tickets_securite_ecriture | ?dry_run:bool=false TicketSecuriteDossierIn | 200 TicketSecuriteEcritOut | 401 403 404 409 422 429 503 : Mettre a jour le dossier d'investigation securite d'un ticket. Reserve au role informatique, avec un jeton assistant sous confirmation prouvee (0c, droit tickets_securite_ecriture). Un jeton outil recoit 403, meme en simulation.
 - POST /v1/tickets/{reference}/securite/niveau | tickets_securite_ecriture | ?dry_run:bool=false TicketSecuriteNiveauIn | 200 TicketSecuriteEcritOut | 401 403 404 409 422 429 503 : Qualifier ou changer le niveau de securite d'un ticket. Reserve au role informatique, avec un jeton assistant sous confirmation prouvee (0c, droit tickets_securite_ecriture). Un jeton outil recoit 403, meme en simulation.
