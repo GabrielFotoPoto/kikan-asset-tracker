@@ -83,10 +83,10 @@ routes:
     note: "Risque élevé (retrait d'un accès applicatif) : droit applications_ecriture, RH ou informatique, jeton assistant sous confirmation humaine prouvée (0c) ; jeton outil 403 (0d-5)."
   "POST /users/comptes-demandeurs-lot":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (création de comptes en lot, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e : l'attribut brique locale n'existe pas encore."
+    note: "Risque élevé (création de comptes en lot, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e : l'attribut brique locale existe depuis (hebergement local du jeton, adresses autorisees, migration 0038) ; la route n'a pas d'equivalent /v1 a ce jour."
   "POST /users/{user_id}/compte-demandeur":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (création de compte, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e : compte du portail, et l'attribut brique locale n'existe pas encore."
+    note: "Risque élevé (création de compte, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e : compte du portail, et l'attribut brique locale existe depuis (hebergement local du jeton, adresses autorisees, migration 0038) ; la route n'a pas d'equivalent /v1 a ce jour."
   "GET /mon-espace/materiel":
     exclusion:
       categorie: portail-salarie
@@ -235,7 +235,7 @@ routes:
     v1: "GET /v1/tickets"
   "POST /tickets/recherche":
     v1: "GET /v1/tickets"
-    note: "Équivalent partiel : mêmes filtres (statut, nature, criticité), sans recherche par terme en /v1. Remplace GET /tickets?q= (terme dans le corps, plus dans l'URL ni les journaux d'accès). Une lecture : mêmes droits qu'un GET."
+    note: "Équivalent partiel : mêmes filtres (statut, nature, criticité), sans recherche par terme sur cette route (la recherche par terme passe par POST /v1/recherche, droit recherche_lecture, tickets non sensibles avec tickets_lecture). Remplace GET /tickets?q= (terme dans le corps, plus dans l'URL ni les journaux d'accès). Une lecture : mêmes droits qu'un GET."
   "POST /tickets":
     v1: "PUT /v1/tickets/{id_externe}"
     note: "Création idempotente par id_externe."
@@ -494,7 +494,7 @@ routes:
   "GET /policies/applicable":
     exclusion:
       categorie: signature-humaine
-      motif: "Charte applicable affichée au salarié pendant la signature ; la gestion des chartes est à couvrir (1a)."
+      motif: "Charte applicable affichée au salarié pendant la signature ; la gestion des chartes est couverte en /v1 (1a)."
   "GET /policies/{policy_id}/page/{page}":
     exclusion:
       categorie: signature-humaine
@@ -562,13 +562,13 @@ routes:
     note: "Droit comptes_lecture, informatique, portee globale, lecture tracee ; identifiant technique, role, actif et portee seulement : ni identifiant de connexion, nom, e-mail, MFA, hash, derniere connexion ni lien SSO (1e)."
   "POST /auth/accounts":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (création de compte et attribution d'un rôle, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e (actions qui retirent un acces) : elle accorde un role."
+    note: "Risque élevé (création de compte et attribution d'un rôle, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e (actions qui retirent un acces) : elle accorde un role. L'attribut brique locale existe (hebergement du jeton, migration 0038) ; la route n'a pas d'equivalent /v1 a ce jour."
   "PUT /auth/accounts/{account_id}":
     v1: "POST /v1/comptes/{account_id}/desactiver"
     note: "Equivalent partiel (1e, partie 2) : desactivation seulement, droit comptes_action, confirmation prouvee (0c) ; jamais son propre compte, le dernier compte informatique actif ni un compte du portail. Exclus definitivement de l'API car ils accordent ou elargissent un droit : reactivation, changement de role, de portee ou d'entites, secours, mot de passe ; nom et e-mail restent a l'ecran."
   "POST /auth/accounts/{account_id}/reset-password":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (réinitialisation du mot de passe d'un compte, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e : produit un secret, attribut brique locale absent."
+    note: "Risque élevé (réinitialisation du mot de passe d'un compte, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e : produit un secret. L'attribut brique locale existe depuis (hebergement local du jeton, adresses autorisees, migration 0038) ; la route n'a pas d'equivalent /v1 a ce jour."
   "POST /auth/accounts/{account_id}/lier-sso":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
     note: "Risque élevé (identité de connexion d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Ecartee de la partie 2 du lot 1e : comptes du portail et SSO restent a l'ecran."
@@ -593,7 +593,7 @@ routes:
   "POST /auth/sso/admin/test-start":
     exclusion:
       categorie: authentification
-      motif: "Test de connexion Microsoft 365 : renvoie une adresse à ouvrir dans le navigateur de l'administrateur et pose un cookie de parcours ; sans objet pour une brique (le test de configuration, lui, est à couvrir)."
+      motif: "Test de connexion Microsoft 365 : renvoie une adresse à ouvrir dans le navigateur de l'administrateur et pose un cookie de parcours ; sans objet pour une brique (le test de configuration, lui, est couvert par POST /v1/sso/tester-config)."
 
   # ---- Administration (entites, integrations, rgpd, revues, audit, import, connecteurs, stockage, e-mails, sauvegarde) ----
   "GET /entites":
@@ -708,7 +708,7 @@ routes:
     note: "Droit revues_acces_lecture, JSON seulement (exports a l'ecran), lecture tracee ; sans precision ni compte attributeur (1f)."
   "GET /revues/anomalies":
     v1: "GET /v1/revues/anomalies"
-    note: "Les revues d'accès restent couvertes (anomalies, accès, liste, lancement et clôture avec confirmation 0c, rapport, retraits) pour qu'une IA puisse analyser et signaler les anomalies ; seule la décision de revue (POST /revues/{revue_id}/decisions) est exclue : elle reste une attestation humaine."
+    note: "Les revues d'accès restent couvertes (anomalies, accès, liste, lancement avec confirmation 0c, rapport, suivi des retraits) pour qu'une IA puisse analyser et signaler les anomalies ; la clôture et la confirmation d'un retrait restent à l'écran ; la décision de revue (POST /revues/{revue_id}/decisions) est exclue : elle reste une attestation humaine."
   "POST /revues/anomalies/retirer":
     v1: "POST /v1/revues/anomalies/retirer"
     note: "Retrait direct depuis Anomalies (issue #558), réservé au rôle informatique (comme le lancement d'une revue). Droit revues_action. Jeton assistant sous confirmation prouvée (0c), agit dans la portée du jeton (portée globale non exigée) ; jeton outil 403 ; identifiant inconnu ou hors portée refuse tout le lot (404), un accès déjà retiré ou actif sans anomalie est listé sur la carte avec son motif sans bloquer le reste."
