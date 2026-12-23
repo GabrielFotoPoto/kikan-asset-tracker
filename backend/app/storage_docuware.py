@@ -142,7 +142,7 @@ class DocuWareBackend:
         allowed_schemes = ("https", "http") if base_scheme == "http" else ("https",)
         if parsed.scheme not in allowed_schemes or not parsed.hostname or parsed.username or parsed.password:
             raise StorageError("DocuWare : adresse du service d'identité invalide")
-        if netguard.probleme_hote(parsed.hostname):
+        if netguard.probleme_url(ident):
             raise StorageError("DocuWare : adresse du service d'identité non autorisée")
         self._identity = ident
         return self._identity
