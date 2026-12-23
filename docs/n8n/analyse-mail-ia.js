@@ -17,9 +17,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Analyse du mail par IA locale (Ollama) pour rediger une note interne « Proposition IA, a verifier. ».
-// L'IA propose, l'informatique applique : ce module ne modifie jamais le ticket et n'applique jamais
-// une nature de securite. Teste hors n8n par tests/n8n_ia_mail_check.js.
+// Analyse du mail par IA locale (Ollama) : prepare la proposition envoyee a Kikan (PUT /v1/tickets/{reference}/proposition).
+// L'IA propose, l'informatique applique : ce module ne modifie jamais le ticket. Sa reponse est une donnee non fiable,
+// filtree ici puis revalidee par Kikan. Teste hors n8n par tests/n8n_ia_mail_check.js.
 
 const CONFIG_IA = {
   urlDefaut: 'http://127.0.0.1:11434',
@@ -30,7 +30,7 @@ const CONFIG_IA = {
     sujet: 200,
     corps: 4000,
     titre: 200,
-    note: 4000,
+    modele: 80,
   },
   criticites: ['faible', 'moyenne', 'haute', 'critique'],
   natures: [
@@ -46,6 +46,7 @@ const CONFIG_IA = {
   naturesSecurite: ['perte_vol_materiel', 'message_suspect'],
 };
 
+const IA_MODELE_ACCEPTE_PAR_KIKAN = /^[A-Za-z0-9._:\/-]+$/;
 const IA_BIDI_INVISIBLES = /[\u200B-\u200F\u202A-\u202E\u061C\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 const IA_CONTROLES = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
 
@@ -198,45 +199,27 @@ function extraireContenuJson(reponseHttp) {
   return null;
 }
 
-function construireNoteIA(proposition) {
-  const lignes = [];
-  if (proposition.securite_proposee) {
-    lignes.push(`Suggestion de sécurité (NON appliquée) : ${proposition.securite_proposee}. L'informatique vérifie et applique le niveau si confirmé.`);
-  }
-  if (proposition.nature) lignes.push(`Nature proposée : ${proposition.nature}.`);
-  if (proposition.criticite) lignes.push(`Criticité proposée : ${proposition.criticite}.`);
-  if (proposition.titre) lignes.push(`Titre proposé : ${proposition.titre}`);
-  if (!lignes.length) return '';
-  return couperPoints(`Proposition IA, à vérifier.\n${lignes.join('\n')}`, CONFIG_IA.limites.note);
-}
-
-function validerPropositionIA(reponseHttp, { naturesAutorisees = CONFIG_IA.natures } = {}) {
+// `envoyer` faux : reponse lisible mais sans rien de valable, il n'y a rien a dire a Kikan.
+// Pas de reponse exploitable (arret, delai depasse, erreur, texte illisible) : Kikan est informe que l'IA n'a pas repondu.
+function validerPropositionIA(reponseHttp, { naturesAutorisees = CONFIG_IA.natures, modele = '' } = {}) {
   const brut = extraireContenuJson(reponseHttp);
-  if (!brut) return { valide: false, proposition: null, note: '' };
+  if (!brut) return { envoyer: true, corps: { indisponible: true } };
 
   const listeNatures = Array.isArray(naturesAutorisees) && naturesAutorisees.length ? naturesAutorisees : CONFIG_IA.natures;
-  const tableNatures = new Map();
-  for (const n of listeNatures) {
-    if (n && n.code) tableNatures.set(String(n.code), Boolean(n.signale_securite));
-    else if (typeof n === 'string' && n) tableNatures.set(n, CONFIG_IA.naturesSecurite.includes(n));
-  }
+  const codes = new Set(listeNatures.map((n) => String(n && n.code ? n.code : n || '')));
+  const nature = typeof brut.nature === 'string' ? brut.nature.trim() : '';
+  const criticite = typeof brut.criticite === 'string' ? brut.criticite.trim() : '';
+  const titre = typeof brut.titre === 'string' ? nettoyerTexte(brut.titre, CONFIG_IA.limites.titre, true) : '';
 
-  const natureBrute = typeof brut.nature === 'string' ? brut.nature.trim() : '';
-  const estConnue = tableNatures.has(natureBrute);
-  const estSecurite = estConnue && (tableNatures.get(natureBrute) || CONFIG_IA.naturesSecurite.includes(natureBrute));
+  const corps = {};
+  if (nature && codes.has(nature)) corps.nature_code = nature;
+  if (CONFIG_IA.criticites.includes(criticite)) corps.criticite = criticite;
+  if (titre) corps.titre = titre;
+  if (!Object.keys(corps).length) return { envoyer: false, corps: null };
 
-  const criticiteBrute = typeof brut.criticite === 'string' ? brut.criticite.trim() : '';
-  const titrePropre = brut.titre ? nettoyerTexte(brut.titre, CONFIG_IA.limites.titre, true) : '';
-
-  const proposition = {
-    nature: estConnue && !estSecurite ? natureBrute : null,
-    securite_proposee: estSecurite ? natureBrute : null,
-    criticite: CONFIG_IA.criticites.includes(criticiteBrute) ? criticiteBrute : null,
-    titre: titrePropre || null,
-  };
-
-  const note = construireNoteIA(proposition);
-  return { valide: Boolean(note), proposition, note };
+  const nomModele = String(modele || '');
+  if (nomModele.length <= CONFIG_IA.limites.modele && IA_MODELE_ACCEPTE_PAR_KIKAN.test(nomModele)) corps.modele = nomModele;
+  return { envoyer: true, corps };
 }
 
 if (typeof module !== 'undefined' && module.exports) {

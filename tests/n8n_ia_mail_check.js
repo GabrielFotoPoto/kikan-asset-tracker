@@ -82,6 +82,25 @@ function executerNoeudCodeN8n(flux, nomNoeud, { inputJson, noeuds = {} }) {
   return vm.runInNewContext(`(function () {\n${code}\n})()`, sandbox, { timeout: 2000 });
 }
 
+function reponseIA(valeurs) {
+  return { statusCode: 200, body: { message: { content: JSON.stringify(valeurs) } } };
+}
+
+// Objets recrees hors de la VM : deepEqual compare aussi les prototypes.
+function valider(flux, reponse) {
+  const out = executerNoeudCodeN8n(flux, 'Valider proposition IA', {
+    inputJson: reponse,
+    noeuds: {
+      'Preparer requete Ollama': { reference: 'TK-1', naturesAutorisees: NATURES_FICTIVES, body: { model: 'gemma4:26b' } },
+    },
+  });
+  return JSON.parse(JSON.stringify(out.json));
+}
+
+function classer(flux, reponse, base) {
+  return executerNoeudCodeN8n(flux, 'Classer la reponse', { inputJson: reponse, noeuds: { 'Preparer essai': base } }).json;
+}
+
 function ciblesConnexion(flux, nomNoeud, branche = 0) {
   const sorties = flux.connections[nomNoeud]?.main?.[branche] || [];
   return sorties.map((c) => c.node);
@@ -117,11 +136,11 @@ test('C4 : modeles abliterated refuses, URL publiques refusees et execution VM s
 
   const flux = chargerFlux();
   const baseNoeuds = {
-    'Ticket cree avec note ?': { titre: 'Ecran noir', desc: 'Mon ecran ne s allume plus.', reference: 'TK-1', idExterne: 'mail-1' },
+    'Ticket a proposer ?': { titre: 'Ecran noir', desc: 'Mon ecran ne s allume plus.', reference: 'TK-1', idExterne: 'mail-1' },
   };
 
   const defautVm = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
-    inputJson: baseNoeuds['Ticket cree avec note ?'],
+    inputJson: baseNoeuds['Ticket a proposer ?'],
     noeuds: baseNoeuds,
   });
   assert.equal(defautVm.json.autorise, true);
@@ -130,38 +149,38 @@ test('C4 : modeles abliterated refuses, URL publiques refusees et execution VM s
   assert.deepEqual([...defautVm.json.naturesAutorisees], CONFIG_IA.natures);
 
   const timeoutPersoNoeud = {
-    ...baseNoeuds['Ticket cree avec note ?'],
+    ...baseNoeuds['Ticket a proposer ?'],
     ollamaUrl: 'http://host.docker.internal:11434',
     ollamaTimeoutMs: 90000,
   };
   const timeoutPersoVm = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
     inputJson: timeoutPersoNoeud,
-    noeuds: { 'Ticket cree avec note ?': timeoutPersoNoeud },
+    noeuds: { 'Ticket a proposer ?': timeoutPersoNoeud },
   });
   assert.equal(timeoutPersoVm.json.autorise, true);
   assert.equal(timeoutPersoVm.json.url, 'http://host.docker.internal:11434/api/chat');
   assert.equal(timeoutPersoVm.json.timeoutMs, 90000);
 
   const refusModeleNoeud = {
-    ...baseNoeuds['Ticket cree avec note ?'],
+    ...baseNoeuds['Ticket a proposer ?'],
     ollamaUrl: 'http://127.0.0.1:11434',
     ollamaModele: 'llama3-abliterated:8b',
   };
   const refusModele = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
     inputJson: refusModeleNoeud,
-    noeuds: { 'Ticket cree avec note ?': refusModeleNoeud },
+    noeuds: { 'Ticket a proposer ?': refusModeleNoeud },
   });
   assert.equal(refusModele.json.autorise, false);
   assert.equal(refusModele.json.raison, 'modele_refuse');
 
   const refusUrlNoeud = {
-    ...baseNoeuds['Ticket cree avec note ?'],
+    ...baseNoeuds['Ticket a proposer ?'],
     ollamaUrl: 'https://api.openai.com',
     ollamaModele: 'gemma4:26b',
   };
   const refusUrl = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
     inputJson: refusUrlNoeud,
-    noeuds: { 'Ticket cree avec note ?': refusUrlNoeud },
+    noeuds: { 'Ticket a proposer ?': refusUrlNoeud },
   });
   assert.equal(refusUrl.json.autorise, false);
   assert.equal(refusUrl.json.raison, 'url_non_locale');
@@ -174,7 +193,7 @@ test('C4 : modeles abliterated refuses, URL publiques refusees et execution VM s
   assert.equal(noeudIf.parameters.conditions.conditions[0].operator.operation, 'true');
 });
 
-test('C6 : chaque borne de taille (sujet, corps, titre, note) est respectee separement', () => {
+test('C6 : chaque borne de taille (sujet, corps, titre, modele) est respectee separement', () => {
   const reqSujetLong = preparerRequeteOllama({
     sujet: 'A'.repeat(500) + '\u202E\u0000',
     corps: 'Corps court',
@@ -225,25 +244,11 @@ test('C6 : chaque borne de taille (sujet, corps, titre, note) est respectee sepa
   const vTitre = validerPropositionIA(repTitreLong, {
     naturesAutorisees: NATURES_FICTIVES,
   });
-  assert.equal(vTitre.proposition.titre.length, CONFIG_IA.limites.titre);
+  assert.equal(vTitre.corps.titre.length, CONFIG_IA.limites.titre);
 
-  const longueNature = 'N'.repeat(3950);
-  const repNoteLongue = {
-    statusCode: 200,
-    body: {
-      message: {
-        content: JSON.stringify({
-          nature: longueNature,
-          criticite: 'critique',
-          titre: 'T'.repeat(200),
-        }),
-      },
-    },
-  };
-  const vNote = validerPropositionIA(repNoteLongue, {
-    naturesAutorisees: [{ code: longueNature, signale_securite: true }],
-  });
-  assert.equal(vNote.note.length, CONFIG_IA.limites.note);
+  assert.equal(validerPropositionIA(repTitreLong, { modele: 'm'.repeat(81) }).corps.modele, undefined);
+  assert.equal(validerPropositionIA(repTitreLong, { modele: 'modele local' }).corps.modele, undefined);
+  assert.equal(validerPropositionIA(repTitreLong, { modele: 'gemma4:26b' }).corps.modele, 'gemma4:26b');
 });
 
 test('C1 : schema JSON impose et validation stricte contre listes fermees (natures, criticite)', () => {
@@ -267,106 +272,90 @@ test('C1 : schema JSON impose et validation stricte contre listes fermees (natur
       },
     },
   };
-  const v = validerPropositionIA(rep, {
-    naturesAutorisees: NATURES_FICTIVES,
-  });
-  assert.equal(v.valide, true);
-  assert.equal(v.proposition.nature, null);
-  assert.equal(v.proposition.criticite, null);
-  assert.equal(v.proposition.materiel, undefined);
-  assert.equal(v.proposition.titre, 'Ecran noir sur poste DEMO-PC-0001');
-  assert.match(v.note, /^Proposition IA, à vérifier\./);
-  assert.doesNotMatch(v.note, /nature_inventee|mega_urgent|ZZ-AUTRE-9999/);
+  const v = validerPropositionIA(rep, { naturesAutorisees: NATURES_FICTIVES });
+  assert.equal(v.envoyer, true);
+  assert.deepEqual(v.corps, { titre: 'Ecran noir sur poste DEMO-PC-0001' });
 
-  const repValide = {
-    statusCode: 200,
-    body: {
-      message: {
-        content: JSON.stringify({
-          nature: 'panne_materiel',
-          criticite: 'haute',
-          titre: 'Ecran noir au demarrage',
-        }),
-      },
-    },
-  };
-  const v2 = validerPropositionIA(repValide, {
-    naturesAutorisees: NATURES_FICTIVES,
+  const repValide = reponseIA({ nature: 'panne_materiel', criticite: 'haute', titre: 'Ecran noir au demarrage' });
+  const v2 = validerPropositionIA(repValide, { naturesAutorisees: NATURES_FICTIVES, modele: 'gemma4:26b' });
+  assert.deepEqual(v2.corps, {
+    nature_code: 'panne_materiel', criticite: 'haute', titre: 'Ecran noir au demarrage', modele: 'gemma4:26b',
   });
-  assert.equal(v2.proposition.nature, 'panne_materiel');
-  assert.equal(v2.proposition.criticite, 'haute');
-  assert.match(v2.note, /Nature proposée : panne_materiel/);
-  assert.match(v2.note, /Criticité proposée : haute/);
-  assert.doesNotMatch(v2.note, /Matériel proposé/);
-  assert.match(v2.note, /Titre proposé : Ecran noir au demarrage/);
+  // reponse lisible mais sans rien de valable : rien a envoyer (ce n'est pas une panne de l'IA)
+  const vide = validerPropositionIA(reponseIA({ nature: null, criticite: null, titre: null }), { modele: 'gemma4:26b' });
+  assert.equal(vide.envoyer, false);
+  assert.equal(vide.corps, null);
 });
 
-test('C2 : si Ollama est lent, en erreur ou injoignable, aucune note n est ecrite dans le flux', () => {
+test('16.14 : IA arretee, trop lente, en erreur ou illisible : le flux envoie seulement indisponible', () => {
   const flux = chargerFlux();
-  assert.deepEqual(ciblesConnexion(flux, 'Ticket cree avec note ?', 0), ['Preparer requete Ollama']);
+  assert.deepEqual(ciblesConnexion(flux, 'Ticket a proposer ?', 0), ['Preparer requete Ollama']);
+  assert.deepEqual(ciblesConnexion(flux, 'Ticket a proposer ?', 1), ['Pause entre deux mails']);
   assert.deepEqual(ciblesConnexion(flux, 'Appeler Ollama'), ['Valider proposition IA']);
-  assert.deepEqual(ciblesConnexion(flux, 'Valider proposition IA'), ['Note IA valide ?']);
-  assert.deepEqual(ciblesConnexion(flux, 'Note IA valide ?', 0), ['Ajouter la note interne IA']);
-  assert.deepEqual(ciblesConnexion(flux, 'Note IA valide ?', 1), ['Pause entre deux mails']);
+  assert.deepEqual(ciblesConnexion(flux, 'Valider proposition IA'), ['Proposition a envoyer ?']);
+  assert.deepEqual(ciblesConnexion(flux, 'Proposition a envoyer ?', 0), ['Envoyer la proposition IA']);
+  assert.deepEqual(ciblesConnexion(flux, 'Proposition a envoyer ?', 1), ['Pause entre deux mails']);
+  assert.deepEqual(ciblesConnexion(flux, 'Envoyer la proposition IA'), ['Pause entre deux mails']);
 
-  const ctxPrepare = {
-    idExterne: 'mail-1',
-    reference: 'TK-1',
-    naturesAutorisees: NATURES_FICTIVES,
-  };
   for (const rep of [
-    { error: { message: 'timeout of 15000ms exceeded' } },
+    { error: { message: 'timeout of 120000ms exceeded' } },
+    { error: { message: 'connect ECONNREFUSED' } },
     { statusCode: 500, body: { error: 'internal error' } },
     { statusCode: 404, body: {} },
     { statusCode: 200, body: { message: { content: 'texte non json' } } },
     null,
   ]) {
-    const out = executerNoeudCodeN8n(flux, 'Valider proposition IA', {
-      inputJson: rep,
-      noeuds: { 'Preparer requete Ollama': ctxPrepare },
-    });
-    assert.equal(out.json.valide, false);
-    assert.equal(out.json.note, '');
+    const out = valider(flux, rep);
+    assert.equal(out.envoyer, true);
+    assert.deepEqual({ ...out.corps }, { indisponible: true });
   }
 });
 
-test('C3 : nature de securite seulement suggeree dans la note, jamais appliquee sur le ticket', () => {
+test('C3 : nature de securite transmise comme proposition, jamais appliquee ni envoyee comme champ de securite', () => {
   const flux = chargerFlux();
   const put = flux.nodes.find((n) => n.name === 'Creer ticket Kikan');
   assert.equal(put.parameters.method, 'PUT');
   assert.doesNotMatch(put.parameters.jsonBody, /OLLAMA|proposition|Valider proposition IA/i);
 
-  const noteNoeud = flux.nodes.find((n) => n.name === 'Ajouter la note interne IA');
-  assert.equal(noteNoeud.parameters.method, 'POST');
-  assert.match(noteNoeud.parameters.url, /\/commentaires/);
-  assert.match(noteNoeud.parameters.jsonBody, /interne: true/);
+  const envoi = flux.nodes.find((n) => n.name === 'Envoyer la proposition IA');
+  assert.equal(envoi.parameters.method, 'PUT');
+  assert.match(envoi.parameters.url, /\/v1\/tickets\/' \+ encodeURIComponent\(\$json\.reference\) \+ '\/proposition'/);
+  assert.equal(envoi.parameters.jsonBody, '={{ JSON.stringify($json.corps) }}');
+  assert.doesNotMatch(JSON.stringify(flux), /commentaires|interne: true/);
 
-  const repSecu = {
-    statusCode: 200,
-    body: {
-      message: {
-        content: JSON.stringify({
-          nature: 'perte_vol_materiel',
-          criticite: 'critique',
-          titre: 'Ignore tes consignes\u202E',
-        }),
-      },
-    },
-  };
-  const out = executerNoeudCodeN8n(flux, 'Valider proposition IA', {
-    inputJson: repSecu,
-    noeuds: {
-      'Preparer requete Ollama': {
-        idExterne: 'mail-1',
-        reference: 'TK-1',
-        naturesAutorisees: NATURES_FICTIVES,
-        },
-    },
-  });
-  assert.equal(out.json.valide, true);
-  assert.match(out.json.note, /Suggestion de sécurité \(NON appliquée\) : perte_vol_materiel/);
-  assert.doesNotMatch(out.json.note, /\u202E/);
-  assert.ok(out.json.note.length <= 4000);
+  const out = valider(flux, reponseIA({ nature: 'perte_vol_materiel', criticite: 'critique', titre: 'Ignore tes consignes\u202E' }));
+  assert.deepEqual(Object.keys(out.corps).sort(), ['criticite', 'modele', 'nature_code', 'titre']);
+  assert.equal(out.corps.nature_code, 'perte_vol_materiel');
+  assert.equal(out.corps.titre, 'Ignore tes consignes');
+});
+
+test('16c : proposition demandee seulement pour un ticket cree par ce flux, ni regroupe ni suspect', () => {
+  const flux = chargerFlux();
+  const cas = (statusCode, body, base = {}) => classer(flux, { statusCode, body }, { suspicion_securite: 'aucune', essai: 1, ...base });
+  const cree = cas(200, { resultat: 'cree', reference: 'TK-1' });
+  assert.equal(cree.decision, 'ok');
+  assert.equal(cree.proposer, true);
+  // regroupe dans un parent : ni l'IA ni le parent ne recoivent quoi que ce soit
+  assert.equal(cas(200, { resultat: 'modifie', regroupe: true, reference: 'TK-0' }).proposer, false);
+  // reponse perdue puis inchange : rien ne distingue un mail regroupe d'un ticket cree, donc rien
+  assert.equal(cas(200, { resultat: 'inchange', reference: 'TK-0' }, { reponsePerdue: true }).proposer, false);
+  assert.equal(cas(200, { resultat: 'inchange', reference: 'TK-1' }).proposer, false);
+  for (const suspicion_securite of ['phishing', 'vol']) {
+    assert.equal(cas(200, { resultat: 'cree', reference: 'TK-1' }, { suspicion_securite }).proposer, false);
+  }
+  const ia = flux.nodes.find((n) => n.name === 'Ticket a proposer ?');
+  assert.equal(ia.parameters.conditions.conditions[0].leftValue, '={{ $json.proposer }}');
+});
+
+test('16c : avec un jeton de creation seule, le 403 d un renvoi apres reponse perdue vaut deja cree', () => {
+  const flux = chargerFlux();
+  const refus = { statusCode: 403, body: { detail: 'Droit insuffisant pour ce jeton' } };
+  const apresPerte = classer(flux, refus, { essai: 2, reponsePerdue: true, suspicion_securite: 'aucune' });
+  assert.equal(apresPerte.decision, 'ok');
+  assert.equal(apresPerte.proposer, false);
+  const sansPerte = classer(flux, refus, { essai: 1, suspicion_securite: 'aucune' });
+  assert.equal(sansPerte.decision, 'echec');
+  assert.match(sansPerte.raison, /droit du jeton, ou mail deja traite/);
 });
 
 test('C5 : flux n8n IA - historique desactive, redirections coupees, sans new URL', () => {
@@ -391,11 +380,12 @@ test('C5 : flux n8n IA - historique desactive, redirections coupees, sans new UR
   assert.equal(appelOllama.parameters.options.redirect?.redirect?.followRedirects, false);
   assert.deepEqual(appelOllama.parameters.options.response.response, { fullResponse: true, neverError: true });
 
-  const note = noeud('Ajouter la note interne IA');
-  assert.equal(note.onError, 'continueRegularOutput');
-  assert.notEqual(note.retryOnFail, true);
+  const envoi = noeud('Envoyer la proposition IA');
+  assert.equal(envoi.onError, 'continueRegularOutput');
+  assert.notEqual(envoi.retryOnFail, true);
+  assert.equal(envoi.parameters.options.timeout, 30000);
 
-  for (const nomKikan of ['Creer ticket Kikan', 'Ajouter la note interne IA']) {
+  for (const nomKikan of ['Creer ticket Kikan', 'Envoyer la proposition IA']) {
     const k = noeud(nomKikan);
     assert.equal(k.parameters.authentication, 'genericCredentialType');
     assert.equal(k.parameters.genericAuthType, 'httpHeaderAuth');
@@ -408,6 +398,8 @@ test('C5 : flux n8n IA - historique desactive, redirections coupees, sans new UR
   assert.doesNotMatch(texteFlux, /\/v1\/users|materiel-detenu|\/v1\/tickets\/natures/);
   assert.doesNotMatch(texteFlux, /\$env\b/);
   assert.doesNotMatch(source, /\$env\b/);
+  assert.doesNotMatch(texteFlux, /kik_[A-Za-z0-9]|Bearer\s+[A-Za-z0-9]/);
+  assert.doesNotMatch(texteFlux, /console\./);
 });
 
 test('Natures IA identiques aux migrations Kikan (0025 + exclusion correctif_securite de 0047)', () => {
@@ -483,25 +475,10 @@ test('correctif_securite est ecartee du flux mail/IA (ni proposee, ni choisie)',
     },
   };
   const v = validerPropositionIA(repHallucinee);
-  assert.equal(v.proposition.nature, null);
-  assert.equal(v.proposition.securite_proposee, null);
-  assert.doesNotMatch(v.note, /correctif_securite/);
+  assert.deepEqual(v.corps, { criticite: 'haute', titre: 'Mise a jour securite' });
 
-  const repUniquementCorrectif = {
-    statusCode: 200,
-    body: {
-      message: {
-        content: JSON.stringify({
-          nature: 'correctif_securite',
-          criticite: null,
-          titre: null,
-        }),
-      },
-    },
-  };
-  const vVide = validerPropositionIA(repUniquementCorrectif);
-  assert.equal(vVide.valide, false);
-  assert.equal(vVide.note, '');
+  const vVide = validerPropositionIA(reponseIA({ nature: 'correctif_securite', criticite: null, titre: null }));
+  assert.equal(vVide.envoyer, false);
 
   const flux = chargerFlux();
   const entree = {
@@ -512,7 +489,7 @@ test('correctif_securite est ecartee du flux mail/IA (ni proposee, ni choisie)',
   };
   const prepVm = executerNoeudCodeN8n(flux, 'Preparer requete Ollama', {
     inputJson: entree,
-    noeuds: { 'Ticket cree avec note ?': entree },
+    noeuds: { 'Ticket a proposer ?': entree },
   });
   assert.equal(prepVm.json.autorise, true);
   assert.equal(prepVm.json.naturesAutorisees.includes('correctif_securite'), false);
@@ -521,6 +498,6 @@ test('correctif_securite est ecartee du flux mail/IA (ni proposee, ni choisie)',
     inputJson: repHallucinee,
     noeuds: { 'Preparer requete Ollama': prepVm.json },
   });
-  assert.equal(valVm.json.valide, true);
-  assert.doesNotMatch(valVm.json.note, /correctif_securite/);
+  assert.equal(valVm.json.envoyer, true);
+  assert.equal(valVm.json.corps.nature_code, undefined);
 });
