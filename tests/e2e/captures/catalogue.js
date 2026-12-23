@@ -25,7 +25,7 @@
 import { request as requeteExterne } from "@playwright/test";
 import {
   simulerDelegationActive, simulerDelegationAucunAssistant, simulerDelegationAucune, simulerDelegationProche, simulerRevueEnCours,
-  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, REFERENCE_FICTIVE,
+  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, REFERENCE_FICTIVE, simulerVeille,
 } from "../accessibilite/simulations.js";
 import { delegationChoix, delegationCode, delegationCoupee, delegationTerminee } from "../lib/delegation-ecran.js";
 import { apiGet, apiPost } from "../lib/session.js";
@@ -1011,4 +1011,5 @@ export const CAPTURES = [
   // Correctifs de securite : avis fictif, aucun appel au CERT-FR.
   { nom: "tickets-correctif-apercu", chemin: "/tickets", simuler: simulerApercuCertFr, preparer: feuilleImportAvis, hauteur: 1100 },
   { nom: "tickets-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte, cadre: "contenu", hauteur: 1400 },
+  { nom: "tickets-avis-a-valider", chemin: "/tickets?vue=avis", simuler: simulerVeille, hauteur: 1000 },
 ];
