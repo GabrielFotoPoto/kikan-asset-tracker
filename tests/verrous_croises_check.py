@@ -14,7 +14,7 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""Ecritures en masse croisees deux a deux (salaries, postes, acces, materiels) : aucun interblocage PostgreSQL.
+"""Ecritures en masse, tickets et remises croises deux a deux (salaries, postes, acces, materiels) : aucun interblocage PostgreSQL.
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kikan-api python - < tests/verrous_croises_check.py
@@ -22,6 +22,7 @@ Usage :
 Chaque couple d'operations, elle-meme comprise et dans les deux ordres de depart, travaille sur le meme jeu de donnees. Un frein tient
 la fiche, le materiel et l'acces du milieu : la premiere operation prend ce qui precede et s'arrete, la seconde fait de meme, puis le
 frein est leve. Deux ordres de verrous contraires se croisent alors a chaque passage, sans compter sur le hasard.
+Un croisement avec une operation de ticket ajoute trois tickets de ces salaries, aussi tenus par le frein.
 Les lignes sont rangees sur le disque par identifiant decroissant : une ecriture en masse sans ordre explicite les prend a l'envers.
 Donnees fictives ZZVC (nettoyage : tests/cleanup_test_data.sql). Code de sortie 1 si un test echoue. Ce fichier reste en ASCII.
 """
@@ -121,6 +122,7 @@ class Terrain:
                     ses.add(UserApplication(id=self.acces[i], user_id=self.gens[i], application_id=self.app.id, acces=True))
                     ses.flush()
             ses.commit()
+        self.tickets = []
 
     def matricule(self, i):
         return f"{self.nom}-{i}"
@@ -251,6 +253,58 @@ OPERATIONS = {
     "import d'affectations": import_affectations,
     "lot de materiels (/v1)": lot_materiels,
 }
+
+
+def cree(preparation):
+    """Une creation repond 201 : compte comme une ecriture aboutie."""
+    def preparer(t):
+        appel = preparation(t)
+
+        def lancer():
+            statut, corps = appel()
+            return (200 if statut == 201 else statut), corps
+        return lancer
+    return preparer
+
+
+def ticket_v1(t):
+    ext = f"{t.nom}-t{next(t.appels)}"
+    return lambda: call("PUT", "/v1/tickets/" + ext, {"nature_code": "autre", "titre": t.nom, "demandeur_matricule": t.matricule(0),
+                                                      "asset_identifiant": f"{t.nom}-i1"}, bearer=OUTIL)
+
+
+TICKETS = {
+    "ticket cree": cree(lambda t: differe("POST", "/tickets", {"nature_code": "autre", "titre": t.nom, "description": "z",
+                                          "user_id": t.gens[0], "asset_id": t.materiels[1], "assigne_a_account_id": MOI})),
+    "ticket cree (/v1)": cree(ticket_v1),
+    "ticket modifie": lambda t: differe("PUT", f"/tickets/{t.tickets[1]}", {"asset_id": t.materiels[2], "criticite": "critique",
+                                        "assigne_a_account_id": MOI}),
+    "fiche correctif": lambda t: differe("PUT", f"/tickets/{t.tickets[1]}/correctif",
+                                         {"importance_choisie": "critique", "analyse": "zz"}),
+    "statut de ticket": lambda t: differe("POST", f"/tickets/{t.tickets[1]}/statut", {"statut": "en_cours"}),
+    "commentaire de ticket": cree(lambda t: differe("POST", f"/tickets/{t.tickets[1]}/commentaires", {"contenu": "zz"})),
+}
+OPERATIONS.update(TICKETS)
+OPERATIONS["remise"] = cree(lambda t: differe("POST", "/assignments", {"user_id": t.gens[0],
+                            "asset_ids": [t.materiels[2], t.materiels[1]], "sans_charte": True}))
+
+
+def garnir(t, *noms):
+    """Tickets du terrain pour un croisement qui en a besoin ; une remise et la creation /v1 demandent des salaries actifs."""
+    if set(noms) & {"remise", "ticket cree (/v1)"}:
+        with Session(engine) as ses:
+            ses.execute(text("UPDATE users SET statut='actif', date_sortie=NULL WHERE id = ANY(:i)"), {"i": t.gens})
+            ses.commit()
+    if set(noms) & set(TICKETS):
+        for i in range(3):
+            s, r = adm("POST", "/tickets", {"nature_code": "correctif_securite", "titre": t.nom, "description": "z",
+                                            "user_id": t.gens[i], "asset_id": t.materiels[i]})
+            if s != 201:
+                raise RuntimeError(f"ticket {s} {r}")
+            t.tickets.append(r["id"])
+    return t
+
+
 SANS_ACCES = {"suppression de salaries", "annulation d'import de salaries"}
 AVEC_ACCES = {"annulation d'import d'acces", "cloture de revue", "retrait d'anomalies"}
 
@@ -261,8 +315,18 @@ MATERIELS = MATERIELS_SANS_ORDRE | {"reforme de materiels", "suppression de mate
 SALARIES_EN_FOR_UPDATE = SANS_ACCES | {"purge RGPD", "cloture de revue", "retrait d'anomalies"}
 
 
+# Remise contre ecriture en masse, dans cet ordre de depart : lot separe (PR B), a retirer d'ici avec lui.
+REMISE_EN_MASSE = {("annulation d'import de salaries", "remise"), ("suppression de salaries", "remise"),
+                   ("import d'affectations", "remise"), ("remise", "annulation d'import de salaries"),
+                   ("remise", "annulation d'import de materiels"), ("remise", "import d'affectations"),
+                   ("remise", "fusion de marques (ecran)"), ("remise", "type de materiel (ecran)"),
+                   ("remise", "lot de materiels (/v1)")}
+
+
 def defaut_connu(noms):
     un, deux = noms
+    if noms in REMISE_EN_MASSE:
+        return True
     if set(noms) == {"import d'acces", "annulation d'import de salaries"}:   # pas un interblocage : lot analyse avant les verrous
         return True
     if set(noms) <= MATERIELS and set(noms) & MATERIELS_SANS_ORDRE:
@@ -273,7 +337,7 @@ ATTENTES = text("""WITH RECURSIVE retenues(pid) AS (
     SELECT CAST(:frein AS int) UNION
     SELECT a.pid FROM pg_stat_activity a JOIN retenues r ON r.pid = ANY(pg_blocking_pids(a.pid)))
   SELECT count(*) - 1 FROM retenues""")
-FREINS = (("users", "gens"), ("assets", "materiels"), ("user_applications", "acces"))
+FREINS = (("users", "gens"), ("assets", "materiels"), ("user_applications", "acces"), ("tickets", "tickets"))
 UN_CLIC_A_LA_FOIS = threading.Lock()   # les clics /v1 prennent tous la ligne du meme compte : jamais deux couples ensemble
 numeros = itertools.count(1)
 PASSAGE = int(time.time()) % 100000   # relancee sans nettoyage, la suite n'ecrit pas les memes noms
@@ -295,6 +359,7 @@ def arretees(pid, fils, delai=5):
 def croiser(premiere, seconde):
     """Rend (motif d'echec ou None, statuts)."""
     t = Terrain(next(numeros), bool({premiere, seconde} & AVEC_ACCES) or not {premiere, seconde} & SANS_ACCES)
+    garnir(t, premiere, seconde)
     resultats, fils, places = {}, [], True
     appels = [OPERATIONS[premiere](t), OPERATIONS[seconde](t)]
 
@@ -317,8 +382,9 @@ def croiser(premiere, seconde):
     for f in fils:
         f.join(90)
     statuts = [resultats.get(i, (0, "sans reponse")) for i in range(2)]
-    for s, r in statuts:
-        if s not in (200, 404, 409):   # 404, 409 : l'autre operation a deja change ou supprime ces lignes
+    for nom, (s, r) in zip((premiere, seconde), statuts):
+        # 404, 409 (422 pour un ticket ou une remise) : l'autre operation a deja change ou supprime ces lignes
+        if s not in (200, 404, 409) and not (s == 422 and (nom in TICKETS or nom == "remise")):
             return f"statut {s}", statuts
         if "non traitables" in json.dumps(r, ensure_ascii=False, default=str):   # un lot cache l'interblocage derriere un 200
             return "element refuse sans motif", statuts
@@ -337,7 +403,7 @@ def couple(noms):
 def seule(nom):
     """Sans concurrence, l'operation ecrit vraiment : un refus (droit, liste fermee) viderait ses croisements de leur sens."""
     try:
-        s, r = OPERATIONS[nom](Terrain(next(numeros), nom not in SANS_ACCES))()
+        s, r = OPERATIONS[nom](garnir(Terrain(next(numeros), nom not in SANS_ACCES), nom))()
     except Exception as exc:  # noqa: BLE001
         return False, repr(exc)
     refus = (r.get("refuses"), r.get("errors"), [x for x in (r.get("resume") or {}) if "refuse" in x]) if isinstance(r, dict) else ()
@@ -355,7 +421,10 @@ s, b = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
 if s != 200:
     sys.exit("Connexion admin impossible")
 ADM = b["access_token"]
-OUTIL, _ = jeton({"nom": "ZZVC Outil", "droits": ["users_ecriture", "assets_ecriture"], "usage": "outil",
+with Session(engine) as _ses:
+    MOI = _ses.execute(text("SELECT id FROM accounts WHERE username = :u"), {"u": ADMIN}).scalar_one()
+OUTIL, _ = jeton({"nom": "ZZVC Outil", "droits": ["users_ecriture", "assets_ecriture", "tickets_ecriture", "tickets_creation"],
+                  "usage": "outil",
                    "mode_strict": False})
 ASSISTANT, TID = jeton({"nom": "ZZVC Assistant", "droits": ["parametrage_ecriture", "postes_code_ecriture"], "usage": "assistant",
                         "roles_delegants": ["informatique"]})

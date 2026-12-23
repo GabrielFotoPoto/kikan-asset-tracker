@@ -581,6 +581,44 @@ def ticket_face_aux_clics(adm, entite_id):
     show("fiche correctif puis clic de suppression du salarie : les deux aboutissent",
          bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
 
+    # Statut et commentaire signent le ticket ou le commentaire du compte qui agit : le clic tient ce compte avant le ticket.
+    ecritures = (("statut", "statut", {"statut": "en_cours"}, 200), ("commentaire", "commentaires", {"contenu": "ZZCA"}, 201))
+    for n, (libelle, chemin, corps, attendu) in enumerate(ecritures, 30):
+        uid = salarie(n)
+        tid = ticket(f"clic {n}", user_id=uid)
+        valider = clic("DELETE", f"/v1/salaries/{uid}")
+        bloques, sorties = lancer_en_retenant(
+            "SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid},
+            lambda: call("POST", f"/tickets/{tid}/{chemin}", corps, cookie=adm)[0], valider)
+        show(f"{libelle} puis clic de suppression du salarie : les deux aboutissent",
+             bloques == [True, True] and sorties == [attendu, 200], (bloques, sorties))
+
+    # Meme croisement depuis le portail (compte du salarie) et /v1 (aucun compte cite).
+    from app.auth import hash_password
+    bearer_v1 = jeton(adm, "ZZCA_TKS", ["tickets_ecriture"])[1]
+    n = 31
+    for libelle, chemin, corps, attendu in (("statut", "statut", {"statut": "annule"}, 200),
+                                            ("commentaire", "commentaires", {"contenu": "ZZCA"}, 201)):
+        for voie in ("portail", "/v1"):
+            n += 1
+            uid = salarie(n)
+            tid = ticket(f"clic {n}", user_id=uid)
+            if voie == "portail":
+                nom = f"zzca_portail{n}"
+                with Session(engine) as session:
+                    session.add(Account(username=nom, hashed_password=hash_password(PW), role="demandeur", actif=True, user_id=uid))
+                    session.commit()
+                cookie = login(nom, PW)
+                appel = (lambda t, c, k: lambda: call("POST", f"/tickets/{t}/{chemin}", c, cookie=k)[0])(tid, corps, cookie)
+            else:
+                with Session(engine) as session:
+                    ref = session.get(Ticket, tid).reference
+                appel = (lambda r, c: lambda: call("POST", f"/v1/tickets/{r}/{chemin}", c, bearer=bearer_v1)[0])(ref, corps)
+            valider = clic("DELETE", f"/v1/salaries/{uid}")
+            bloques, sorties = lancer_en_retenant("SELECT id FROM tickets WHERE id = :i FOR UPDATE", {"i": tid}, appel, valider)
+            show(f"{libelle} ({voie}) puis clic de suppression du salarie : les deux aboutissent",
+                 bloques == [True, True] and sorties == [attendu, 200], (bloques, sorties))
+
     # Clic de confirmation d'une fiche correctif : il tient la confirmation et le ticket, puis signe le commentaire du compte.
     def reference(tid):
         with Session(engine) as session:
@@ -597,7 +635,6 @@ def ticket_face_aux_clics(adm, entite_id):
         show(f"clic de fiche correctif ({libelle}) puis clic de suppression du salarie : les deux aboutissent",
              bloques == [True, True] and sorties == [200, 200], (bloques, sorties))
 
-    from app.auth import hash_password
     for n, (libelle, fiche) in enumerate(fiches):
         nom = f"zzca_clic{n}"
         with Session(engine) as session:
