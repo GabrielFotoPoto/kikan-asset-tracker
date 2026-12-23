@@ -18,6 +18,7 @@
  */
 
 import { useId } from "react";
+import { t } from "../../i18n.js";
 
 // Interrupteur : reglage actif ou non, applique tout de suite (pas de bouton Enregistrer). role="switch" : le lecteur
 // d'ecran annonce « active » ou « desactive » ; l'etat est aussi ecrit en toutes lettres a cote de la piste.
@@ -29,7 +30,7 @@ export default function Interrupteur({ libelle, aide, coche, onChange, disabled 
               aria-describedby={aide ? `${id}-aide` : undefined} onClick={() => onChange(!coche)}>
         <span className="k-piste" aria-hidden="true" />
         <span>{libelle}</span>
-        <span className="k-etat-int" aria-hidden="true">{coche ? "Activé" : "Désactivé"}</span>
+        <span className="k-etat-int" aria-hidden="true">{t(coche ? "cadre.interrupteur.active" : "cadre.interrupteur.desactive")}</span>
       </button>
       {aide && <span id={`${id}-aide`} className="k-aide">{aide}</span>}
     </div>

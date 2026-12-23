@@ -28,7 +28,8 @@ from sqlmodel import Session, select
 
 from . import anti_flood, certfr, tickets as svc
 from .audit import audit
-from .models import Account, Ticket, TicketCorrectif, TicketNature, utcnow
+from .certfr_veille import A_VALIDER, TICKET_CREE
+from .models import Account, CertfrAvisPropose, Ticket, TicketCorrectif, TicketNature, utcnow
 
 APPELS_PAR_HEURE = 60   # apercus, creations, actualisations et essais d'un meme auteur
 REFERENCE_TEST = "CERTFR-2021-ALE-022"   # alerte ancienne et publique, lue pour essayer une adresse
@@ -137,10 +138,25 @@ def preparer(session: Session, saisie: str, *, cle: str) -> Preparation:
     return Preparation(ref.reference, lien, copie, erreur)
 
 
+def proposition_verrouillee(session: Session, reference: str) -> CertfrAvisPropose | None:
+    """Avis propose par la veille pour cette reference. Verrouille avant le compteur des tickets : meme ordre pour toute
+    creation, a la main comme depuis la veille."""
+    return session.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference == reference)
+                        .with_for_update().execution_options(populate_existing=True)).first()
+
+
+def rattacher_au_ticket(session: Session, proposition: CertfrAvisPropose, ticket: Ticket, account_id: int | None) -> None:
+    proposition.statut, proposition.ticket_id = TICKET_CREE, ticket.id
+    proposition.traite_par_account_id, proposition.traite_le = account_id, utcnow()
+    session.add(proposition)
+
+
 def creer_ticket_certfr(session: Session, account: Account | None, preparation: Preparation, *, titre: str | None = None,
                         canal: str = "it", actor_name: str | None = None) -> Ticket:
     """Ticket de la premiere nature active avec suivi, importance non renseignee. Sans commit ni trace : voir tracer_creation.
-    Avis non lu : le lien et la reference sont gardes, l'import reste proposable par « Actualiser »."""
+    Avis non lu : le lien et la reference sont gardes, l'import reste proposable par « Actualiser ». Un avis encore a
+    valider dans la veille passe a ticket_cree dans la meme transaction."""
+    proposition = proposition_verrouillee(session, preparation.reference)
     copie = preparation.copie
     titre_avis = svc.nettoyer_texte(copie["titre"][:TITRE_TICKET_MAX], TITRE_TICKET_MAX) if copie else None
     ticket = svc.creer_ticket(
@@ -153,6 +169,8 @@ def creer_ticket_certfr(session: Session, account: Account | None, preparation: 
     if copie:
         correctif.avis_copie, correctif.avis_copie_le = json.dumps(copie, ensure_ascii=False), utcnow()
     session.add(correctif)
+    if proposition is not None and proposition.statut == A_VALIDER:
+        rattacher_au_ticket(session, proposition, ticket, account.id if account else None)
     session.flush()
     return ticket
 
@@ -160,7 +178,7 @@ def creer_ticket_certfr(session: Session, account: Account | None, preparation: 
 def tracer_creation(actor: str, ticket: Ticket, preparation: Preparation) -> None:
     """Apres le commit."""
     audit(actor, "ticket_creation", target=ticket.reference,
-          detail=f"nature={ticket.nature_code} criticite={ticket.criticite}")
+          detail=f"nature={ticket.nature_code} criticite={ticket.criticite} avis={preparation.reference}")
     if preparation.copie:
         audit(actor, "ticket_correctif_avis_import", target=ticket.reference, detail=preparation.reference)
 

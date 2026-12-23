@@ -59,6 +59,8 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
   const retard = entier(compteurs.retard);
   const anomalies = entier(compteurs.anomalies);
   const enDepart = entier(compteurs.enDepart);
+  const avis = entier(compteurs.avis);
+  const veilleJours = entier(compteurs.veilleJours);
 
   if (role === "informatique") {
     const cartes = [];
@@ -84,6 +86,31 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
         action: t("accueil.attention.tickets.action"),
         vers: "/tickets",
         ton: "danger",
+      });
+    }
+    if (avis > 0) {
+      cartes.push({
+        cle: "avis",
+        n: avis,
+        label: t("accueil.attention.avis.label"),
+        court: tn("accueil.attention.avis.court", avis),
+        aide: t("accueil.attention.avis.aide"),
+        action: t("accueil.attention.avis.action"),
+        vers: "/tickets?vue=avis",
+        ton: "info",
+      });
+    }
+    if (veilleJours > 0) {
+      cartes.push({
+        cle: "veille",
+        n: veilleJours,
+        valeur: tn("accueil.attention.veille.jours", veilleJours),
+        label: t("accueil.attention.veille.label"),
+        court: t("accueil.attention.veille.court"),
+        aide: t("accueil.attention.veille.aide"),
+        action: t("accueil.attention.veille.action"),
+        vers: "/tickets?vue=avis",
+        ton: "attention",
       });
     }
     if (besoins > 0) {
