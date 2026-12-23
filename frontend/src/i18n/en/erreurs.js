@@ -77,6 +77,7 @@ export default {
   "erreurs.validation.valeur_non_autorisee": "is not an allowed value.",
 
   // Server error codes (L14 common foundation)
+  "erreurs.code.modification_concurrente": "Another change was in progress, please try again",
   "erreurs.code.introuvable": "Not found",
   "erreurs.code.authentification_requise": "Authentication required",
   "erreurs.code.droits_insuffisants": "Insufficient permissions",

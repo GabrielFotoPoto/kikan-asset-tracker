@@ -22,6 +22,7 @@ Les refus neutres (404 route inconnue / portail / require_roles_or_404) et les 4
 generiques partagent un code neutre qui ne revele jamais l'existence d'une ressource.
 """
 from ..charte import MESSAGE_SATURATION
+from ..conflit_concurrence import CODE, MESSAGE
 
 CODES: dict[str, str] = {
     "Not Found": "introuvable",
@@ -30,6 +31,7 @@ CODES: dict[str, str] = {
     "Droits insuffisants pour cette action": "droits_insuffisants",
     "Service momentanément surchargé : réessayez dans quelques secondes": "service_surcharge",
     MESSAGE_SATURATION: "service_sature",
+    MESSAGE: CODE,
     "Cette valeur est déjà utilisée (un autre enregistrement vient de la prendre)": "valeur_deja_utilisee",
     # Lot L16h5 (#539) : netguard.probleme_hote (GLPI, e-mails, LDAP, SSO, webhooks, stockage), resultat d'une
     # fonction donc non resolu par l'AST, mais message fixe (jamais l'adresse saisie) aux administrateurs.
