@@ -91,6 +91,8 @@ export default {
   "jetons.droit.tickets_securite_lecture.libelle": "Read ticket security investigation files (sensitive permission: IT only, audited read)",
   "jetons.droit.tickets_securite_lecture.court": "Read ticket security",
   "jetons.droit.tickets_ecriture.libelle": "Write tickets",
+  "jetons.droit.tickets_proposition.libelle": "Suggest the type, severity and title of a ticket it created, without modifying it (local AI)",
+  "jetons.droit.tickets_proposition.court": "Suggest a qualification",
   "jetons.droit.tickets_creation.libelle": "Create a ticket (without modifying it, its status, comments or attachments)",
   "jetons.droit.tickets_creation.court": "Create a ticket",
   "jetons.droit.correctifs_lecture.libelle": "Read the details of security patch tickets (sensitive permission: link, analysis, workaround; audited read) and the public CERT-FR advisories proposed by the watch",

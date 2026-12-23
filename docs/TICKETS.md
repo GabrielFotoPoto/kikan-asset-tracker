@@ -782,3 +782,24 @@ stateDiagram-v2
     en_echec --> a_faire : remettre à faire
     corrige --> en_echec : échec saisi au déploiement
 ```
+
+## 20. Proposition de l'IA locale sur un ticket venu d'un mail (lot 16a)
+
+Kikan n'appelle jamais l'IA. Le flux qui a créé le ticket dépose sa proposition (`PUT /v1/tickets/{reference}/proposition`, voir [API.md](API.md)) ; **elle ne change rien** tant qu'une personne de l'informatique ne l'applique pas.
+
+- **Écran** : `GET /tickets/{id}` rend `proposition_ia` à l'informatique seule. `POST /tickets/{id}/proposition/appliquer` (champs choisis, chacun avec la valeur vue), `/ecarter`, `/retablir-titre`. Autres rôles : `404`. La carte à l'écran est le lot 16b ; l'envoi par le flux n8n est le lot 16c.
+- **États** : `a_verifier` puis `appliquee` ou `ecartee` (définitifs : un renvoi répond `inchange`) ; `indisponible` quand l'IA n'a pas répondu, remplacé par une vraie proposition ; il ne remplace jamais une proposition en attente (`inchange`).
+- **Refus** : `409` si la version, l'état ou la valeur actuelle ont changé, ou si le ticket est clos ; `422` pour un champ sans valeur proposée ou une nature devenue interdite. Une nature de sécurité n'est jamais applicable.
+- **Traces** : `ticket_proposition_ia_recue`, `_appliquee`, `_ecartee`, `_titre_retabli` ; codes et noms de champs, jamais le titre.
+
+États (diagramme BPMN 2.0 : [processus/tickets-proposition-ia-etats.drawio](processus/tickets-proposition-ia-etats.drawio)) :
+
+```mermaid
+stateDiagram-v2
+    [*] --> a_verifier : proposition reçue
+    [*] --> indisponible : IA sans réponse
+    indisponible --> a_verifier : proposition reçue ensuite
+    a_verifier --> a_verifier : nouvelle réception
+    a_verifier --> appliquee : Appliquer
+    a_verifier --> ecartee : Écarter
+```

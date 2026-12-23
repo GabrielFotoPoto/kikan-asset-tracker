@@ -112,6 +112,7 @@ def lire_fiche(session: Session, ticket: Ticket, *, masquer: bool = False) -> di
 
 def _ecrire(session: Session, account: Account | None, ticket_id: int, champs: dict, actor_name: str | None) -> tuple[Ticket, list[tuple]]:
     """Ecrit sans valider la transaction. Rend le ticket et les traces d'audit a ecrire : noms des champs, jamais leur contenu."""
+    svc.retenir_comptes(session, account.id if account is not None else None)  # auteur du commentaire : avant le ticket
     # Relu sous verrou : un ticket anonymise ou change pendant l'attente ne doit pas etre ecrit d'apres son etat precedent.
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()
                           .execution_options(populate_existing=True)).first()
@@ -126,7 +127,8 @@ def _ecrire(session: Session, account: Account | None, ticket_id: int, champs: d
         raise HTTPException(422, "Non concerné : indiquez le motif dans l'analyse d'applicabilité")
 
     traces = []
-    if "importance_choisie" in champs and champs["importance_choisie"] != cor.importance_choisie:
+    importance_changee = "importance_choisie" in champs and champs["importance_choisie"] != cor.importance_choisie
+    if importance_changee:
         importance, audits = champs["importance_choisie"], {}
         svc.modifier_ticket(session, account, ticket.id, criticite=importance, importance_choisie_effacer=importance is None,
                             actor_name=actor_name, commit=False, audit_out=audits)
@@ -135,7 +137,8 @@ def _ecrire(session: Session, account: Account | None, ticket_id: int, champs: d
     if modifies:
         for champ in modifies:
             setattr(cor, champ, propres[champ])
-        ticket.maj_le = utcnow()
+        if not importance_changee:   # sinon deja date par modifier_ticket : un second UPDATE reverrouillerait le materiel
+            ticket.maj_le = utcnow()
         session.add(cor)
         session.add(ticket)
         traces.append(("ticket_correctif_fiche", ticket.reference, "champs=" + ",".join(modifies)))
@@ -164,6 +167,7 @@ def modifier_par_reference(session: Session, scope: Scope, reference: str, champ
     l'ecriture n'apprend rien de son contenu."""
     if not champs:
         raise arrivees.Refus(422, "Aucun champ à modifier")
+    svc.retenir_comptes(session, account.id if account is not None else None)  # avant le ticket (rang 4)
     ticket = tickets_securite_api._trouver_ticket(session, scope, reference, verrou=True)
     if ticket.niveau_securite in TICKET_SENSIBLE:
         raise arrivees.Refus(403, TICKET_SECURITE_RESERVE)

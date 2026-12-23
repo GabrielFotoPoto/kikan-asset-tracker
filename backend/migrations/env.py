@@ -20,7 +20,8 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 from sqlmodel import Session, SQLModel
 
-from app import audit_chaine, models  # noqa: F401  (models enregistre les tables dans SQLModel.metadata)
+# models enregistre les tables dans SQLModel.metadata ; db retire les valeurs des messages d'erreur de PostgreSQL.
+from app import audit_chaine, db, models  # noqa: F401
 from app.config import settings
 
 config = context.config
@@ -52,6 +53,7 @@ def run_migrations_online() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        hide_parameters=True,
     )
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata, compare_type=True,

@@ -28,6 +28,7 @@ import logging
 import os
 import re
 from datetime import date, datetime, timedelta, timezone
+from functools import wraps
 
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -44,7 +45,7 @@ from .docname import heure_locale, jour_local
 from .i18n import tr, trn
 from .langue import LANGUE_DEFAUT, langue_instance
 from .models import (
-    Account, Asset, Assignment, Role, Setting, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketSecurityDetail, User, utcnow,
+    Account, Asset, Assignment, Role, Setting, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketPropositionIA, TicketSecurityDetail, User, utcnow,
 )
 
 log = logging.getLogger("kikan.tickets")
@@ -666,6 +667,29 @@ def auditer_materiel_hors_affectation(actor: str, reference: str, asset_id: int,
     audit(actor, "ticket_materiel_hors_affectation", target=reference, detail=f"asset_id={asset_id} user_id={user_id}")
 
 
+class MaterielDisparu(HTTPException):
+    """Materiel supprime avant d'avoir pu etre retenu ; /v1 le refuse comme un materiel inconnu."""
+
+    def __init__(self):
+        super().__init__(404, "Matériel introuvable")
+
+
+def retenir_comptes(session: Session, *comptes_ids: int | None) -> None:
+    """Comptes que le ticket va citer (auteur, assigne), en FOR KEY SHARE avant le materiel et le ticket (rang 4) : un clic de
+    confirmation tient le compte de la personne puis demande ces lignes."""
+    ids = sorted({i for i in comptes_ids if i is not None})
+    if ids:
+        session.exec(select(Account.id).where(Account.id.in_(ids)).order_by(Account.id)
+                     .with_for_update(read=True, key_share=True)).all()
+
+
+def retenir_materiel(session: Session, asset_id: int) -> Asset | None:
+    """Materiel choisi pour un ticket, en FOR KEY SHARE AVANT la ligne du ticket (app/ordre_verrous.py) : une suppression le prend
+    en premier. None s'il a ete supprime pendant l'attente."""
+    return session.exec(select(Asset).where(Asset.id == asset_id).with_for_update(read=True, key_share=True)
+                        .execution_options(populate_existing=True)).first()
+
+
 def creer_ticket(
     session: Session,
     actor_account: Account | None,
@@ -703,13 +727,16 @@ def creer_ticket(
     clean_titre = nettoyer_texte(titre, 200, requis=True, champ="titre")
     clean_desc = nettoyer_texte(description, 5000, requis=False, champ="description")
 
-    user = session.get(User, user_id) if user_id is not None else None
+    # Salarie, comptes puis materiel (rangs 3, 4, 7) : l'INSERT prend ces lignes par ses cles etrangeres, trop tard apres le materiel.
+    user = session.exec(select(User).where(User.id == user_id).with_for_update(read=True, key_share=True)
+                        .execution_options(populate_existing=True)).first() if user_id is not None else None
     if user_id is not None and not user:
         raise HTTPException(404, "Salarié introuvable")
+    retenir_comptes(session, actor_account.id if actor_account is not None else None, assigne_a_account_id)
 
-    asset = session.get(Asset, asset_id) if asset_id is not None else None
+    asset = retenir_materiel(session, asset_id) if asset_id is not None else None
     if asset_id is not None and not asset:
-        raise HTTPException(404, "Matériel introuvable")
+        raise MaterielDisparu()
 
     hors_affectation_utilise = verifier_materiel_salarie(
         session,
@@ -793,6 +820,17 @@ def creer_ticket(
     return ticket
 
 
+def _sans_flush_anticipe(ecriture):
+    """Une seule ecriture du ticket, a la fin : au second UPDATE d'une transaction, PostgreSQL reverrouille toutes ses cles
+    etrangeres (salarie, materiel) apres le ticket, a l'inverse de l'ordre des verrous."""
+    @wraps(ecriture)
+    def enveloppe(session: Session, *args, **kwargs):
+        with session.no_autoflush:
+            return ecriture(session, *args, **kwargs)
+    return enveloppe
+
+
+@_sans_flush_anticipe
 def modifier_ticket(
     session: Session,
     actor_account: Account | None,
@@ -809,11 +847,18 @@ def modifier_ticket(
     assignment_fourni: bool = False,
     demandeur_verifie: bool | None = None,
     materiel_hors_affectation: bool = False,
+    titre: str | None = None,
+    titre_fourni: bool = False,
     actor_name: str | None = None,
     commit: bool = True,
     audit_out: dict[str, str] | None = None,
 ) -> Ticket:
-    ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
+    retenir_comptes(session, actor_account.id if actor_account is not None else None,
+                    assigne_a_account_id if assigne_fourni else None)
+    materiel = retenir_materiel(session, asset_id) if asset_fourni and asset_id is not None else None
+    # Relu sous verrou : l'appelant l'a deja lu, il a pu etre clos ou anonymise pendant l'attente.
+    ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()
+                          .execution_options(populate_existing=True)).first()
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in STATUTS_FINAUX:
@@ -915,17 +960,16 @@ def modifier_ticket(
             ticket.asset_id = None
             _copier_materiel(ticket, None)
         else:
-            asset = session.get(Asset, asset_id)
-            if not asset:
-                raise HTTPException(404, "Matériel introuvable")
+            if materiel is None:
+                raise MaterielDisparu()
             hors_affectation_utilise = verifier_materiel_salarie(
                 session,
                 ticket.user_id,
-                asset.id,
+                materiel.id,
                 materiel_hors_affectation=materiel_hors_affectation,
             )
-            ticket.asset_id = asset.id
-            _copier_materiel(ticket, asset)
+            ticket.asset_id = materiel.id
+            _copier_materiel(ticket, materiel)
 
     if assignment_fourni:
         if assignment_id is not None and not session.get(Assignment, assignment_id):
@@ -934,6 +978,9 @@ def modifier_ticket(
 
     if demandeur_verifie is not None:
         ticket.demandeur_verifie = demandeur_verifie
+
+    if titre_fourni:   # hors de TicketUpdate : seule l'application d'une proposition (et son retour) change un titre
+        ticket.titre = titre
 
     ticket.maj_le = now
     ticket.maj_publique_le = now
@@ -1512,6 +1559,9 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
         session.delete(comment)
     for mail in session.exec(select(TicketMailRegroupe).where(TicketMailRegroupe.ticket_id == ticket.id)).all():
         session.delete(mail)
+    proposition = session.get(TicketPropositionIA, ticket.id)   # titre propose et ancien titre viennent d'un mail
+    if proposition:
+        session.delete(proposition)
     ticket.empreinte_campagne = None
     ticket.suspicion_securite = "aucune"
 

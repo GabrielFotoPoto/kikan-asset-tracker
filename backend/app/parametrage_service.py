@@ -28,7 +28,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, text, update
 from sqlmodel import Session, select
 
-from . import appsettings, attachments as att_svc, certfr, certfr_veille_service, tickets as tickets_svc
+from . import appsettings, attachments as att_svc, certfr, certfr_veille_service, ordre_verrous, tickets as tickets_svc
 from .arrivees import Refus, lever
 from .catalogs import homonyme
 from .models import (Application, Asset, AssetType, Besoin, BesoinCategorie, CoutRemplacement, Entite, Service, Setting,
@@ -117,6 +117,8 @@ def modifier_liste(session: Session, kind: str, item_id: int, nom_brut: str, act
     if other:
         raise Refus(409, f"Déjà présent : {other.nom}")
     old, actif_avant = obj.nom, obj.actif
+    if kind == "services" and nom != old and (n := ordre_verrous.verrouiller_service(session, old)):
+        raise Refus(409, f"Le nombre de salariés concernés a changé ({n}) : confirmez de nouveau")
     obj.nom, obj.actif = nom, actif
     session.add(obj)
     renamed, couts_renamed = 0, 0
