@@ -147,6 +147,7 @@ def _preparer_annulation(session, item, scope) -> dict:
 
 def _executer_annulation(session, contenu, scope, account, acteur) -> dict:
     lot = _lot(session, contenu["lot_id"], verrou=True)
+    import_undo.verrouiller(session, lot)   # analyser sous verrou, comme l'ecran
     plan = import_undo.analyser(session, lot, scope)
     if not plan["annulable"]:
         raise arrivees.Refus(409, "situation modifiee")

@@ -1259,10 +1259,10 @@ def _salaries_vises(session: Session, genre: str, conf: Confirmation) -> list[in
         return [int(contenu.get("user_id") or 0)]
     if genre == regles.suppressions.SALARIES_SUPPRESSION_LOT:
         return [int(i) for i in contenu.get("ids") or ()]
-    if genre == regles.connecteurs.IMPORT_ANNULATION:   # les salaries crees par l'import : leurs comptes sont supprimes avec eux
+    if genre == regles.connecteurs.IMPORT_ANNULATION:   # salaries crees ou porteurs d'une affectation : avant la confirmation
         from . import import_undo
         lot = session.get(ImportLot, int(contenu.get("lot_id") or 0))
-        return [int(i) for i in import_undo._ids(lot, "salarie")] if lot is not None else []
+        return import_undo.salaries_du_lot(session, lot) if lot is not None else []
     return []
 
 

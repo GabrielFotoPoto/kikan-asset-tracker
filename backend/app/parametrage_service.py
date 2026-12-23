@@ -118,12 +118,13 @@ def modifier_liste(session: Session, kind: str, item_id: int, nom_brut: str, act
         raise Refus(409, f"Déjà présent : {other.nom}")
     old, actif_avant = obj.nom, obj.actif
     if kind == "services" and nom != old and (n := ordre_verrous.verrouiller_service(session, old)):
-        raise Refus(409, f"Le nombre de salariés concernés a changé ({n}) : confirmez de nouveau")
+        raise Refus(409, f"Le nombre de salariés du service a changé ({n}) : confirmez de nouveau")
     obj.nom, obj.actif = nom, actif
     session.add(obj)
     renamed, couts_renamed = 0, 0
     if nom != old:
         if kind == "types":
+            ordre_verrous.verrouiller_materiels_vises(session, func.lower(Asset.type) == old.lower())
             res = session.exec(update(Asset).where(func.lower(Asset.type) == old.lower()).values(type=nom))
             res_c = session.exec(update(CoutRemplacement).where(func.lower(CoutRemplacement.type) == old.lower()).values(type=nom))
             couts_renamed = res_c.rowcount or 0
