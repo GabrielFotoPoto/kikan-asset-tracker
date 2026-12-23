@@ -27,6 +27,7 @@ import logging
 import os
 import re
 from datetime import date, datetime, timedelta, timezone
+from functools import partial, wraps
 
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -45,6 +46,7 @@ from .langue import LANGUE_DEFAUT, langue_instance
 from .models import (
     Account, Asset, Assignment, Role, Setting, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketPropositionIA, TicketSecurityDetail, User, utcnow,
 )
+from .scope import Scope
 
 log = logging.getLogger("kikan.tickets")
 
@@ -633,6 +635,29 @@ def auditer_materiel_hors_affectation(actor: str, reference: str, asset_id: int,
     audit(actor, "ticket_materiel_hors_affectation", target=reference, detail=f"asset_id={asset_id} user_id={user_id}")
 
 
+class MaterielDisparu(HTTPException):
+    """Materiel supprime avant d'avoir pu etre retenu ; /v1 le refuse comme un materiel inconnu."""
+
+    def __init__(self):
+        super().__init__(404, "Matériel introuvable")
+
+
+def retenir_comptes(session: Session, *comptes_ids: int | None) -> None:
+    """Comptes que le ticket va citer (auteur, assigne), en FOR KEY SHARE avant le materiel et le ticket (rang 4) : un clic de
+    confirmation tient le compte de la personne puis demande ces lignes."""
+    ids = sorted({i for i in comptes_ids if i is not None})
+    if ids:
+        session.exec(select(Account.id).where(Account.id.in_(ids)).order_by(Account.id)
+                     .with_for_update(read=True, key_share=True)).all()
+
+
+def retenir_materiel(session: Session, asset_id: int) -> Asset | None:
+    """Materiel choisi pour un ticket, en FOR KEY SHARE AVANT la ligne du ticket (app/ordre_verrous.py) : une suppression le prend
+    en premier. None s'il a ete supprime pendant l'attente."""
+    return session.exec(select(Asset).where(Asset.id == asset_id).with_for_update(read=True, key_share=True)
+                        .execution_options(populate_existing=True)).first()
+
+
 def creer_ticket(
     session: Session,
     actor_account: Account | None,
@@ -670,13 +695,16 @@ def creer_ticket(
     clean_titre = nettoyer_texte(titre, 200, requis=True, champ="titre")
     clean_desc = nettoyer_texte(description, 5000, requis=False, champ="description")
 
-    user = session.get(User, user_id) if user_id is not None else None
+    # Salarie, comptes puis materiel (rangs 3, 4, 7) : l'INSERT prend ces lignes par ses cles etrangeres, trop tard apres le materiel.
+    user = session.exec(select(User).where(User.id == user_id).with_for_update(read=True, key_share=True)
+                        .execution_options(populate_existing=True)).first() if user_id is not None else None
     if user_id is not None and not user:
         raise HTTPException(404, "Salarié introuvable")
+    retenir_comptes(session, actor_account.id if actor_account is not None else None, assigne_a_account_id)
 
-    asset = session.get(Asset, asset_id) if asset_id is not None else None
+    asset = retenir_materiel(session, asset_id) if asset_id is not None else None
     if asset_id is not None and not asset:
-        raise HTTPException(404, "Matériel introuvable")
+        raise MaterielDisparu()
 
     hors_affectation_utilise = verifier_materiel_salarie(
         session,
@@ -760,6 +788,17 @@ def creer_ticket(
     return ticket
 
 
+def _sans_flush_anticipe(ecriture):
+    """Une seule ecriture du ticket, a la fin : au second UPDATE d'une transaction, PostgreSQL reverrouille toutes ses cles
+    etrangeres (salarie, materiel) apres le ticket, a l'inverse de l'ordre des verrous."""
+    @wraps(ecriture)
+    def enveloppe(session: Session, *args, **kwargs):
+        with session.no_autoflush:
+            return ecriture(session, *args, **kwargs)
+    return enveloppe
+
+
+@_sans_flush_anticipe
 def modifier_ticket(
     session: Session,
     actor_account: Account | None,
@@ -781,8 +820,14 @@ def modifier_ticket(
     actor_name: str | None = None,
     commit: bool = True,
     audit_out: dict[str, str] | None = None,
+    flush: bool = True,
 ) -> Ticket:
-    ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
+    retenir_comptes(session, actor_account.id if actor_account is not None else None,
+                    assigne_a_account_id if assigne_fourni else None)
+    materiel = retenir_materiel(session, asset_id) if asset_fourni and asset_id is not None else None
+    # Relu sous verrou : l'appelant l'a deja lu, il a pu etre clos ou anonymise pendant l'attente.
+    ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()
+                          .execution_options(populate_existing=True)).first()
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in STATUTS_FINAUX:
@@ -855,6 +900,9 @@ def modifier_ticket(
                     session.add(cor)
                 elif not cor.actif:
                     cor.actif = True
+                    if ticket.statut == "resolu":
+                        from . import correctifs_appareils
+                        correctifs_appareils.refuser_restants(session, ticket.id, None)
                     if criticite is None and not importance_choisie_effacer:
                         if cor.importance_choisie is not None and cor.importance_choisie != ticket.criticite:
                             audit_importance = _maj_importance_correctif(ticket.criticite)
@@ -884,17 +932,16 @@ def modifier_ticket(
             ticket.asset_id = None
             _copier_materiel(ticket, None)
         else:
-            asset = session.get(Asset, asset_id)
-            if not asset:
-                raise HTTPException(404, "Matériel introuvable")
+            if materiel is None:
+                raise MaterielDisparu()
             hors_affectation_utilise = verifier_materiel_salarie(
                 session,
                 ticket.user_id,
-                asset.id,
+                materiel.id,
                 materiel_hors_affectation=materiel_hors_affectation,
             )
-            ticket.asset_id = asset.id
-            _copier_materiel(ticket, asset)
+            ticket.asset_id = materiel.id
+            _copier_materiel(ticket, materiel)
 
     if assignment_fourni:
         if assignment_id is not None and not session.get(Assignment, assignment_id):
@@ -922,10 +969,35 @@ def modifier_ticket(
         if hors_affectation_utilise and ticket.asset_id is not None and ticket.user_id is not None:
             auditer_materiel_hors_affectation(actor, ticket.reference, ticket.asset_id, ticket.user_id)
     else:
-        session.flush()
+        if flush:
+            session.flush()
         if audit_out is not None and audit_importance:
             audit_out["ticket_correctif_importance"] = audit_importance
     return ticket
+
+
+def _effets_transition(ticket: Ticket, actor_account: Account | None, ancien: str, nouveau: str, now) -> None:
+    if ancien == "nouveau" and nouveau == "en_cours":
+        if ticket.premiere_reponse_le is None:
+            ticket.premiere_reponse_le = now
+        if ticket.assigne_a_account_id is None and actor_account is not None and actor_account.role == Role.informatique:
+            ticket.assigne_a_account_id = actor_account.id
+    elif ancien == "nouveau" and nouveau == "annule":
+        ticket.ferme_le = now
+    elif ancien == "en_cours" and nouveau == "en_attente":
+        ticket.en_attente_depuis = now
+    elif ancien == "en_attente" and nouveau == "en_cours":
+        if ticket.en_attente_depuis is not None:
+            delta = max(0, int((now - ticket.en_attente_depuis).total_seconds()))
+            ticket.duree_attente_sec += delta
+            ticket.en_attente_depuis = None
+    elif ancien == "en_cours" and nouveau == "resolu":
+        ticket.resolu_le = now
+    elif ancien == "resolu" and nouveau == "en_cours":
+        ticket.nb_reouvertures += 1
+        ticket.resolu_le = None
+    elif ancien == "resolu" and nouveau == "ferme":
+        ticket.ferme_le = now
 
 
 def changer_statut(
@@ -936,9 +1008,16 @@ def changer_statut(
     *,
     demandeur_user_id: int | None = None,
     actor_name: str | None = None,
+    scope_appareils: Scope | None = None,
+    directement: bool = False,
+    commit: bool = True,
 ) -> Ticket:
+    """scope_appareils : portee de qui peut lire la liste des appareils, pour dire combien restent a traiter.
+    directement : enchaine la prise en charge quand le nouveau statut l'exige, en une seule ecriture.
+    commit=False : ni validation, ni ecriture, ni trace ; l'appelant s'en charge."""
     if nouveau_statut not in STATUTS:
         raise HTTPException(422, "Statut invalide")
+    retenir_comptes(session, actor_account.id if actor_account is not None else None)
     stmt = select(Ticket).where(Ticket.id == ticket_id)
     if demandeur_user_id is not None:
         stmt = stmt.where(Ticket.user_id == demandeur_user_id)
@@ -948,7 +1027,10 @@ def changer_statut(
 
     ancien = ticket.statut
     table = TRANSITIONS_DEMANDEUR if demandeur_user_id is not None else TRANSITIONS_IT
-    if nouveau_statut not in table.get(ancien, set()):
+    chemin = [ancien, nouveau_statut]
+    if directement and nouveau_statut not in table.get(ancien, set()) and "en_cours" in table.get(ancien, set()):
+        chemin.insert(1, "en_cours")
+    if chemin[-1] not in table.get(chemin[-2], set()):
         raise HTTPException(409, f"Transition interdite : {ancien} -> {nouveau_statut}")
 
     if nouveau_statut in ("ferme", "annule") and ticket.niveau_securite == "signale":
@@ -957,29 +1039,13 @@ def changer_statut(
         sec = session.get(TicketSecurityDetail, ticket.id)
         if sec and sec.violation_donnees_potentielle and sec.notification_cnil_requise in (None, "a_evaluer"):
             raise HTTPException(409, "Clôture refusée : évaluez d'abord l'obligation de notification CNIL (oui ou non)")
+    if nouveau_statut == "resolu":
+        from . import correctifs_appareils   # importe ce module : import differe
+        correctifs_appareils.refuser_resolution(session, ticket.id, scope_appareils)
 
     now = utcnow()
-    if ancien == "nouveau" and nouveau_statut == "en_cours":
-        if ticket.premiere_reponse_le is None:
-            ticket.premiere_reponse_le = now
-        if ticket.assigne_a_account_id is None and actor_account is not None and actor_account.role == Role.informatique:
-            ticket.assigne_a_account_id = actor_account.id
-    elif ancien == "nouveau" and nouveau_statut == "annule":
-        ticket.ferme_le = now
-    elif ancien == "en_cours" and nouveau_statut == "en_attente":
-        ticket.en_attente_depuis = now
-    elif ancien == "en_attente" and nouveau_statut == "en_cours":
-        if ticket.en_attente_depuis is not None:
-            delta = max(0, int((now - ticket.en_attente_depuis).total_seconds()))
-            ticket.duree_attente_sec += delta
-            ticket.en_attente_depuis = None
-    elif ancien == "en_cours" and nouveau_statut == "resolu":
-        ticket.resolu_le = now
-    elif ancien == "resolu" and nouveau_statut == "en_cours":
-        ticket.nb_reouvertures += 1
-        ticket.resolu_le = None
-    elif ancien == "resolu" and nouveau_statut == "ferme":
-        ticket.ferme_le = now
+    for avant, apres in zip(chemin, chemin[1:]):
+        _effets_transition(ticket, actor_account, avant, apres, now)
 
     ticket.statut = nouveau_statut
     if nouveau_statut in ("resolu", "ferme", "annule"):
@@ -987,6 +1053,8 @@ def changer_statut(
     ticket.maj_le = now
     ticket.maj_publique_le = now
     session.add(ticket)
+    if not commit:
+        return ticket
     session.commit()
     session.refresh(ticket)
     audit(_actor_label(actor_account, actor_name), "ticket_statut", target=ticket.reference, detail=f"{ancien}->{nouveau_statut}")
@@ -1007,6 +1075,7 @@ def ajouter_commentaire(
 ) -> tuple[Ticket, TicketComment]:
     if demandeur_user_id is not None and interne:
         raise HTTPException(403, "Notes internes réservées à l'informatique")
+    retenir_comptes(session, actor_account.id if actor_account is not None else None)
     stmt = select(Ticket).where(Ticket.id == ticket_id)
     if demandeur_user_id is not None:
         stmt = stmt.where(Ticket.user_id == demandeur_user_id)
@@ -1398,6 +1467,20 @@ _CLES_EVENEMENT = {
     "Signalement sécurité": "mails_exploitation.ticket.evt.signalement_securite",
     "Signalement sécurité (API)": "mails_exploitation.ticket.evt.signalement_securite_api",
 }
+
+
+def avis_resolution(session: Session, ticket: Ticket):
+    """Envoi a programmer quand le ticket vient d'etre resolu, ou None. Lu avant tout commit si l'appelant en fait un."""
+    if ticket.statut != "resolu" or not ticket.user_id:
+        return None
+    user = session.get(User, ticket.user_id)
+    if not user or not user.email:
+        return None
+    sensible = ticket.niveau_securite in ("signale", "incident")
+    return partial(
+        envoyer_notification_ticket, ticket.id, ticket.reference, ticket.criticite, "Ticket résolu", user.email,
+        cloture_jours=None if sensible else cloture_auto_jours(session),
+    )
 
 
 def envoyer_notification_ticket(

@@ -192,6 +192,8 @@ export default {
   "comptes.users.portail_lien_envoye": "(lien envoyé)",
   "comptes.users.portail_ignores.one": "{n} salarié ignoré : compte déjà existant ou salarié non actif.",
   "comptes.users.portail_ignores.other": "{n} salariés ignorés : compte déjà existant ou salarié non actif.",
+  "comptes.users.portail_a_renvoyer.one": "{n} salarié non traité : {raison}. Il reste coché : relancez la création des comptes.",
+  "comptes.users.portail_a_renvoyer.other": "{n} salariés non traités : {raison}. Ils restent cochés : relancez la création des comptes.",
   "comptes.users.portail_note_btn": "J'ai noté les mots de passe",
 
   // Formulaire salarie

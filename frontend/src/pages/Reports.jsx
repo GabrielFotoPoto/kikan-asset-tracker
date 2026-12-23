@@ -19,7 +19,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, downloadFile } from "../api.js";
+import { api, downloadFile, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
@@ -68,7 +68,7 @@ export default function Reports() {
     setErr(null);
     try {
       await downloadFile(urlDetentions(fmt, entiteId), `kikan-detentions.${fmt}`);
-    } catch (e) { setErr(e.message); }
+    } catch (e) { setErr(errorText(e)); }
   };
 
   return (
