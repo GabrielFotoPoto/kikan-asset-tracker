@@ -10082,6 +10082,10 @@
             "title": "Correctif Import Certfr",
             "type": "boolean"
           },
+          "correctif_veille_certfr": {
+            "title": "Correctif Veille Certfr",
+            "type": "boolean"
+          },
           "delais_cibles_heures": {
             "additionalProperties": {
               "type": "integer"
@@ -10116,6 +10120,7 @@
           "correctif_alerte_avant_jours",
           "correctif_import_certfr",
           "correctif_certfr_hote",
+          "correctif_veille_certfr",
           "simulation",
           "resultat"
         ],
@@ -10202,6 +10207,18 @@
             "description": "Appel sortant vers le CERT-FR ; desactive par defaut",
             "title": "Correctif Import Certfr"
           },
+          "correctif_veille_certfr": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lecture planifiee des flux CERT-FR ; 422 si l'import est desactive",
+            "title": "Correctif Veille Certfr"
+          },
           "delais_cibles_heures": {
             "anyOf": [
               {
@@ -10282,6 +10299,10 @@
             "title": "Correctif Import Certfr",
             "type": "boolean"
           },
+          "correctif_veille_certfr": {
+            "title": "Correctif Veille Certfr",
+            "type": "boolean"
+          },
           "delais_cibles_heures": {
             "additionalProperties": {
               "type": "integer"
@@ -10308,6 +10329,7 @@
           "correctif_alerte_avant_jours",
           "correctif_import_certfr",
           "correctif_certfr_hote",
+          "correctif_veille_certfr",
           "campagne_fenetre_heures",
           "campagne_seuil"
         ],

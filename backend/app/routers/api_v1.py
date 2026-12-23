@@ -2476,6 +2476,8 @@ class ParametresTicketsIn(BaseModel):
     correctif_import_certfr: StrictBool | None = Field(default=None, description="Appel sortant vers le CERT-FR ; desactive par defaut")
     correctif_certfr_hote: str | None = Field(default=None, max_length=253,
                                               description="Nom d'hote public seul ; cert.cyber.gouv.fr par defaut")
+    correctif_veille_certfr: StrictBool | None = Field(
+        default=None, description="Lecture planifiee des flux CERT-FR ; 422 si l'import est desactive")
 
     @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
     @classmethod
@@ -2495,6 +2497,7 @@ class ParametresTicketsOut(BaseModel):
     correctif_alerte_avant_jours: int
     correctif_import_certfr: bool
     correctif_certfr_hote: str
+    correctif_veille_certfr: bool
 
 
 class ParametresTicketsLuOut(ParametresTicketsOut):
@@ -2821,7 +2824,8 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                "correctif_delai_long_jours": resultat["correctif_delai_long_jours"],
                "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"],
                "correctif_import_certfr": resultat["correctif_import_certfr"],
-               "correctif_certfr_hote": resultat["correctif_certfr_hote"]}
+               "correctif_certfr_hote": resultat["correctif_certfr_hote"],
+               "correctif_veille_certfr": resultat["correctif_veille_certfr"]}
     if auth.assistant:
         contenu = {"cloture_auto_jours": resultat["cloture_auto_jours"],
                    "delais_cibles_heures": resultat["delais_cibles_heures"],
@@ -2831,7 +2835,8 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                    "correctif_delai_long_jours": resultat["correctif_delai_long_jours"],
                    "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"],
                    "correctif_import_certfr": resultat["correctif_import_certfr"],
-                   "correctif_certfr_hote": resultat["correctif_certfr_hote"]}
+                   "correctif_certfr_hote": resultat["correctif_certfr_hote"],
+                   "correctif_veille_certfr": resultat["correctif_veille_certfr"]}
         reponse["confirmation"] = _proposer(session, auth, "parametres_tickets", contenu, resultats.MODIFIE, 0,
                                             resultat["etat"])
     return reponse

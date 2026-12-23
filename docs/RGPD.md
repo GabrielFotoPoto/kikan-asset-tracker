@@ -218,14 +218,14 @@ Processus de bout en bout (diagramme BPMN 2.0 : [processus/webhooks-01-emission.
 
 ## Veille CERT-FR (avis proposés)
 
-**Inactive dans cette version** : la veille ne peut pas être activée, ni à l'écran, ni par l'API, ni en écrivant le réglage en base, tant que sa partie 2 (création d'un ticket depuis un avis proposé) n'est pas livrée. Une fois activable, Kikan lira les deux flux RSS publics du CERT-FR (avis et alertes) toutes les 6 heures, sans compte ni identifiant : seuls sortent l'adresse IP du serveur et l'agent générique « Kikan ». Source : CERT-FR, Licence ouverte 2.0.
+**Désactivée par défaut** (réglage `correctif_veille_certfr`, informatique seule), activable seulement avec l'import des avis (`correctif_import_certfr`) ; couper l'import la coupe. Active, Kikan lit les deux flux RSS publics du CERT-FR (avis et alertes) toutes les 6 heures sur l'adresse réglée, sans compte ni identifiant : seuls sortent l'adresse IP du serveur et l'agent générique « Kikan » (et la référence de l'avis quand une personne crée le ticket). Source : CERT-FR, Licence ouverte 2.0.
 
 Les cinq questions :
 1. **Quelle donnée** : des avis publics (référence, type, titre, résumé, date de publication) et, pour un avis traité, le compte qui a décidé et la date de la décision.
 2. **Pourquoi** : proposer à l'informatique les nouveaux avis à traiter et savoir qui a décidé.
 3. **Qui la voit** : le rôle `informatique` à l'écran ; par `/v1`, les jetons portant `correctifs_lecture`, sans le compte.
 4. **Combien de temps** : un avis écarté (ou devenu un ticket) est supprimé 90 jours après la décision, même veille désactivée ; un avis non traité reste.
-5. **Comment l'effacer** : purge automatique ; à la suppression d'un compte, la référence à ce compte est mise à vide. Le journal d'audit garde l'auteur et la référence de l'avis, jamais le titre.
+5. **Comment l'effacer** : purge automatique ; à la suppression d'un compte, la référence à ce compte est mise à vide. Le journal d'audit garde l'auteur et la référence de l'avis (écarter, rétablir, ticket créé ou rejoint), jamais le titre.
 
 Processus : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio). États d'un avis : [TICKETS.md](TICKETS.md), section 17.
 
