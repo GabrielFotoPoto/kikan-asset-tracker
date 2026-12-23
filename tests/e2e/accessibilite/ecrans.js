@@ -26,7 +26,7 @@ import {
   ID_CONFIRMATION_SIMULEE, simulerAProposMaj, simulerAValider, simulerAccueilRole, simulerCarteConfirmation,
   simulerDemandePoste, simulerGlpi, simulerMaterielVide, simulerMotDePasseProvisoire, simulerNotification,
   simulerOubliMotDePasse, simulerRetraits, simulerRevueEnCours, simulerSsoActif, simulerTicketsVide,
-  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte,
+  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, simulerVeille, simulerVeilleEnEchec,
 } from "./simulations.js";
 
 // Sections du parametrage : libelle (nom du rapport) et cle de l'adresse (/parametres?onglet=cle, liens de la liste des sections).
@@ -326,6 +326,9 @@ export const ECRANS = [
   { nom: "acces", chemin: "/acces" },
   { nom: "besoins", chemin: "/besoins" },
   { nom: "tickets", chemin: "/tickets" },
+  { nom: "tickets-avis", chemin: "/tickets?vue=avis", simuler: simulerVeille },
+  { nom: "tickets-avis-echec", chemin: "/tickets?vue=avis", simuler: simulerVeilleEnEchec },
+  { nom: "accueil-veille", chemin: "/", simuler: simulerVeilleEnEchec },
   { nom: "ticket-detail", chemin: ticketIncident },
   { nom: "ticket-detail-campagne", chemin: ticketCampagne },
   { nom: "ticket-correctif-apercu", chemin: "/tickets", simuler: simulerApercuCertFr, preparer: feuilleImportAvis },

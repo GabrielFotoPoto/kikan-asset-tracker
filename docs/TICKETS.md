@@ -709,7 +709,7 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 
 ## 17. Veille CERT-FR : avis proposés (lot 9b)
 
-**Désactivée par défaut.** Réglage `correctif_veille_certfr` (`PUT /parametres/tickets` ou `PUT /v1/parametres/tickets` ; l'interrupteur à l'écran viendra avec la vue des avis) : `422` si l'import CERT-FR est désactivé, et couper l'import coupe la veille dans la même écriture. Chaque activation repart de zéro : seuls les avis publiés depuis ce jour (30 jours au plus) sont proposés, jamais une référence déjà portée par un ticket. La veille lit l'adresse réglée (`correctif_certfr_hote`). Rien n'est jamais créé sans la décision d'une personne.
+**Désactivée par défaut.** Réglage `correctif_veille_certfr` (`PUT /parametres/tickets` ou `PUT /v1/parametres/tickets` ; à l'écran, l'interrupteur **Proposer les nouveaux avis** de *Paramétrage > Support* ; les avis se traitent dans **Tickets > Avis à valider**, `/tickets?vue=avis`) : `422` si l'import CERT-FR est désactivé, et couper l'import coupe la veille dans la même écriture. Chaque activation repart de zéro : seuls les avis publiés depuis ce jour (30 jours au plus) sont proposés, jamais une référence déjà portée par un ticket. La veille lit l'adresse réglée (`correctif_certfr_hote`). Rien n'est jamais créé sans la décision d'une personne.
 
 États d'un avis proposé (diagramme BPMN 2.0 : [processus/correctifs-02-veille-certfr-etats.drawio](processus/correctifs-02-veille-certfr-etats.drawio) ; processus de lecture : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio)) :
 

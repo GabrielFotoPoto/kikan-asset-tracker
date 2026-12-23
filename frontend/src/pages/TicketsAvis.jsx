@@ -201,19 +201,19 @@ export default function TicketsAvis() {
       {lecture && <p className="muted">{lecture}</p>}
       <div className="k-pile">
         {alerte && (
-          <div className="k-encadre attention" role="status">
+          <div className="k-encadre attention k-avis-alerte" role="status">
             <p><strong>{alerte.titre}</strong> {alerte.derniere}</p>
             <p>{t("tickets.avis.echec_suite")}</p>
           </div>
         )}
         {nonLus && (
-          <div className="k-encadre attention" role="status">
+          <div className="k-encadre attention k-avis-alerte" role="status">
             <p><strong>{nonLus}</strong></p>
             {listeOfficielle && <p><LienExterne href={listeOfficielle}>{t("tickets.avis.liste_officielle")}</LienExterne></p>}
           </div>
         )}
         {!veille.active && (
-          <div className="k-encadre neutre">
+          <div className="k-encadre neutre k-avis-alerte">
             <p><strong>{t("tickets.avis.inactive_titre")}</strong> {t("tickets.avis.inactive_texte")}</p>
             <p><Link to="/parametres?onglet=tickets">{t("tickets.avis.ouvrir_reglage")}</Link></p>
           </div>

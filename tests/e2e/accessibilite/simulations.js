@@ -366,3 +366,46 @@ export async function simulerAvisImporte(page) {
     differences: [{ champ: "cves", avant: ["CVE-2026-99001"], apres: ["CVE-2026-99001", "CVE-2026-99002"] }],
   }));
 }
+
+// Veille du CERT-FR : avis fictifs tenus en memoire pour la page, les actions ne touchent pas la base.
+const avisFictif = (reference, type, titre) => ({
+  reference, type, titre, resume: "Résumé fictif.", publie_le: "2026-12-22", lu_le: "2026-12-22T07:10:00Z", statut: "a_valider",
+  traite_le: null, lien: `https://cert.cyber.gouv.fr/${type}/${reference}/`,
+});
+export const AVIS_PROPOSES = [
+  avisFictif("CERTFR-2026-ALE-999", "alerte", "Vulnérabilité fictive exploitée <script>alert(1)</script>"),
+  avisFictif("CERTFR-2026-AVI-9001", "avis", "Vulnérabilités dans Produit DEMO A"),
+  avisFictif("CERTFR-2026-AVI-9005", "avis", "Vulnérabilité dans Produit DEMO B"),
+];
+
+export async function simulerVeille(page, { echec = false } = {}) {
+  let aValider = [...AVIS_PROPOSES];
+  let ecartes = [];
+  const veille = () => ({
+    active: true, erreur: echec ? "injoignable" : null, derniere_lecture: new Date(Date.now() - (echec ? 3 * 86400000 : 3600000)).toISOString(),
+    non_lus: echec ? { nombre: 3, au_moins: false, references: ["CERTFR-2026-AVI-9002", "CERTFR-2026-AVI-9003", "CERTFR-2026-AVI-9004"],
+      url_liste: "https://cert.cyber.gouv.fr/avis/" } : { nombre: 0, au_moins: false, references: [], url_liste: null },
+  });
+  await page.route(/\/api\/correctifs\/avis\?/, (route) => {
+    const lignes = route.request().url().includes("statut=ecarte") ? ecartes : aValider;
+    return json(route, { veille: veille(), total: lignes.length, lignes });
+  });
+  await page.route(/\/api\/correctifs\/avis\/(ecarter|retablir)$/, (route) => {
+    const { references } = route.request().postDataJSON();
+    const ecarte = route.request().url().endsWith("ecarter");
+    const deplaces = (ecarte ? aValider : ecartes).filter((a) => references.includes(a.reference))
+      .map((a) => ({ ...a, traite_le: ecarte ? new Date().toISOString() : null }));
+    aValider = ecarte ? aValider.filter((a) => !references.includes(a.reference)) : [...aValider, ...deplaces];
+    ecartes = ecarte ? [...ecartes, ...deplaces] : ecartes.filter((a) => !references.includes(a.reference));
+    return json(route, ecarte ? { ecartes: references.length } : { retablis: references.length });
+  });
+  await page.route(/\/api\/correctifs\/avis\/CERTFR-[0-9A-Z-]+\/ticket$/, (route) => {
+    aValider = aValider.filter((a) => !route.request().url().includes(a.reference));
+    return route.fulfill({ status: 201, json: { ticket_id: 1, reference: "TKT-2026-0001", echeance: "2027-01-05", avis_importe: false } });
+  });
+  await page.route(/\/api\/accueil\/compteurs$/, async (route) => {
+    const compteurs = await (await route.fetch()).json();
+    await json(route, { ...compteurs, avis_a_valider: aValider.length, ...(echec ? { veille_jours_sans_lecture: 3 } : {}) });
+  });
+}
+export const simulerVeilleEnEchec = (page) => simulerVeille(page, { echec: true });
