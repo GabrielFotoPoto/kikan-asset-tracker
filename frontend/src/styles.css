@@ -876,6 +876,7 @@ dialog.k-feuille::backdrop, dialog.confirm::backdrop { background: var(--voile);
 .k-liste-def dt { color: var(--muted); }
 .k-liste-def dd { margin: 0; overflow-wrap: anywhere; }
 .k-liste-def > div { display: contents; }
+.k-liste-def .k-def-action { grid-column: 1 / -1; }  /* bouton plus large que la colonne des valeurs */
 .k-panneau-pied { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding-top: var(--sp-3); border-top: 1px solid var(--line); }
 
 /* Fiche 360° d'un salarié (lot D3) : onglets du panneau latéral, liste du matériel, zone de suppression discrète. */

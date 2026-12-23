@@ -16,6 +16,7 @@
 // Donnees fictives, suffixe propre au passage.
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { simulerPremiereConnexion } from "../accessibilite/simulations.js";
 import { PASSAGE, apiGet, apiPost, ouvrirEtLire, seConnecter } from "../lib/session.js";
 
 const NOM = `Personne${PASSAGE}`;
@@ -452,6 +453,67 @@ test("Acces et revues : deux vues d'une meme destination, /revues redirige vers 
   await expect(vues.getByRole("button", { name: "Accès applicatifs" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("heading", { name: "Accès applicatifs", level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Revue des accès", level: 1 })).toHaveCount(0);
+});
+
+const CASE_PREMIERE = "Première connexion à valider";
+const BOUTON_PREMIERE = "Autoriser la première connexion…";
+
+test("Premiere connexion : rien a l'ecran sans annuaire actif", async ({ page }) => {
+  await assurerSalarie(page.request);
+  await page.goto("/utilisateurs");
+  await page.getByRole("button", { name: /^Filtres/ }).click();
+  await expect(page.getByLabel("Afficher les salariés sortis")).toBeVisible();
+  await expect(page.getByLabel(CASE_PREMIERE)).toHaveCount(0);
+  await (await chercher(page, MATRICULE)).click();
+  await expect(page.getByRole("button", { name: "Fermer le panneau" })).toBeVisible();
+  await expect(page.getByText("Première connexion")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Tout cocher/ }).click();
+  await expect(page.getByRole("button", { name: BOUTON_PREMIERE })).toHaveCount(0);
+});
+
+test("Premiere connexion : filtrer, autoriser depuis la fiche, puis en lot", async ({ page }) => {
+  await apiPost(page.request, "/users", { matricule: `${MATRICULE}-2`, nom: `${NOM}bis`, prenom: PRENOM, statut: "actif" });
+  await assurerSalarie(page.request);
+  await simulerPremiereConnexion(page);
+  await page.goto("/utilisateurs");
+  await page.getByRole("button", { name: /^Filtres/ }).click();
+  await page.getByLabel(CASE_PREMIERE).check();
+  const lignes = page.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr");
+  await expect(lignes).toHaveCount(2);
+  await expect(page.getByRole("button", { name: `Retirer le filtre : ${CASE_PREMIERE}` })).toBeVisible();
+
+  await lignes.first().click();
+  await expect(page.getByText("À valider par l'informatique")).toBeVisible();
+  expect(await page.locator(".k-panneau").evaluate((e) => e.scrollWidth <= e.clientWidth), "bouton dans le panneau").toBe(true);
+  await page.getByRole("button", { name: BOUTON_PREMIERE }).click();
+  const fenetre = page.getByRole("dialog", { name: "Autoriser la première connexion ?" });
+  await expect(fenetre.getByRole("button", { name: "Annuler" })).toBeFocused();
+  await expect(fenetre.getByRole("button")).toHaveText(["Annuler", "Autoriser"]);
+  await fenetre.getByRole("button", { name: "Autoriser" }).click();
+  await expect(page.getByText("Première connexion autorisée jusqu'au 23/03/2027.")).toBeVisible();
+  await expect(page.getByText("Permise jusqu'au 23/03/2027")).toBeFocused();
+  await expect(lignes).toHaveCount(1);
+
+  await page.getByRole("button", { name: /^Tout cocher/ }).click();
+  await page.getByRole("button", { name: BOUTON_PREMIERE }).click();
+  await page.getByRole("dialog", { name: "Autoriser la première connexion de 1 salarié ?" }).getByRole("button", { name: "Autoriser" }).click();
+  await expect(page.getByText("1 salarié autorisé.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aucune première connexion à valider." })).toBeVisible();
+  await page.locator(".k-vide").getByRole("button", { name: "Effacer les filtres" }).click();
+  await expect(lignes.first()).toBeVisible();
+});
+
+test("Premiere connexion : filtre dans la feuille du telephone", async ({ page }) => {
+  await assurerSalarie(page.request);
+  await simulerPremiereConnexion(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/utilisateurs");
+  await page.getByRole("button", { name: /^Filtres/ }).click();
+  const feuille = page.getByRole("dialog", { name: "Filtres" });
+  await feuille.getByLabel(CASE_PREMIERE).check();
+  await feuille.getByRole("button", { name: /^Afficher \d résultats?$/ }).click();
+  await expect(page.getByRole("button", { name: `Retirer le filtre : ${CASE_PREMIERE}` })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 test("Personnes : aucun style en ligne dans les ecrans du domaine", async ({ page }) => {
