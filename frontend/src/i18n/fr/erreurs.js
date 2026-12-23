@@ -492,6 +492,7 @@ export default {
   "erreurs.code.ticket_correctif_absent": "Ce ticket n'est pas en suivi de correctif",
   "erreurs.code.ticket_correctif_reference_absente": "Aucune référence CERT-FR sur ce ticket",
   "erreurs.code.certfr_import_desactive": "L'import des avis CERT-FR est désactivé",
+  "erreurs.code.veille_mots_refuses": "Produits suivis : 50 mots au plus, de 2 à 60 caractères chacun, sans virgule",
   "erreurs.code.certfr_avis_modifie": "L'avis a changé depuis l'aperçu : relancez « Actualiser »",
   "erreurs.code.certfr_reference_invalide": "Référence CERT-FR invalide : CERTFR-AAAA-AVI-NNNN, CERTFR-AAAA-ALE-NNN ou lien de l'avis. Si un lien est refusé, collez la référence seule.",
   "erreurs.code.certfr_trop_d_appels": "Trop d'appels au CERT-FR : réessayez dans une heure",

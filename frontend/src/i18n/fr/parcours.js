@@ -92,6 +92,14 @@ export default {
   "parcours.arrivee.lien_besoins": "Ajouter ou corriger les besoins",
 
   // pages/Departures.jsx
+  "parcours.sorties.compte.depart_date": "Départ de {nom} le {date}",
+  "parcours.sorties.compte.depart": "Départ de {nom}",
+  "parcours.sorties.compte.information": "{depart} : son compte Kikan « {compte} » ({role}) est actif. Pensez à le désactiver à son départ.",
+  "parcours.sorties.compte.avertissement": "{depart} : son compte Kikan « {compte} » ({role}) est encore actif. Désactivez-le dans Comptes.",
+  "parcours.sorties.compte.role.informatique": "informatique",
+  "parcours.sorties.compte.role.rh": "RH",
+  "parcours.sorties.compte.role.lecture": "lecture",
+  "parcours.sorties.compte.ouvrir_comptes": "Ouvrir Comptes",
   "parcours.sorties.titre": "Sorties et restitutions",
   "parcours.sorties.declarer_bouton": "Déclarer un départ…",
   "parcours.sorties.section_titre": "Départs en cours - matériel à récupérer",

@@ -462,3 +462,61 @@ def test_reactivation_pendant_l_appel_la_lecture_perimee_est_abandonnee(base, so
     assert _etat(engine) == {"activee_le": activations[-1]}
     with Session(engine) as s:
         assert s.exec(select(CertfrAvisPropose)).all() == []
+
+
+# --- Produits suivis (lot 9d) ---
+
+def test_9d_3_51_mots_ou_un_seul_caractere_422_et_rien_ne_change(base):
+    engine, _, _ = base
+    _regler(engine, correctif_veille_mots=["demo"])
+    for mots in ([f"mot {n}" for n in range(51)], ["a"]):
+        code, detail = _refus(_regler, engine, correctif_veille_mots=mots, cloture_jours=3)
+        assert (code, detail) == (422, svc.MOTS_VEILLE_REFUSES)
+    apres = _regler(engine)
+    assert apres["correctif_veille_mots"] == ["demo"] and apres["cloture_auto_jours"] != 3
+
+
+def test_9d_audit_le_nombre_de_mots_jamais_les_mots(base):
+    engine, _, traces = base
+    _regler(engine, correctif_veille_mots=["zzproduit a", "zzproduit b"])
+    assert "correctif_veille_mots=0->2 mots" in traces[-1][3]
+    _regler(engine, correctif_veille_mots=["zzproduit a", "zzproduit c"])
+    assert "correctif_veille_mots=2->2 mots" in traces[-1][3]
+    _regler(engine, correctif_veille_mots=[])
+    assert "correctif_veille_mots=2->0 mots" in traces[-1][3]
+    _regler(engine, cloture_jours=4)
+    assert "correctif_veille_mots" not in traces[-1][3]
+    assert "zzproduit" not in repr(traces)
+
+
+def test_9d_3_meme_regle_par_v1_sans_mot_dans_les_differences(base):
+    engine, _, _ = base
+    profil = parametrage_regles.PROFILS_ADMIN[0]
+
+    def regler(item):
+        with Session(engine) as s:
+            resultat = parametrage_api.modifier_parametres_tickets(s, Scope(GLOBAL), item, profil=profil)
+            s.commit()
+            return resultat
+
+    with pytest.raises(arrivees.Refus) as refus:
+        regler({"correctif_veille_mots": ["a"]})
+    assert refus.value.code == 422
+    pose = regler({"correctif_veille_mots": ["zzproduit a"]})
+    assert pose["correctif_veille_mots"] == ["zzproduit a"]
+    assert "correctif_veille_mots=0->1 mots" in pose["diffs"] and "zzproduit" not in pose["diffs"]
+
+
+@pytest.mark.parametrize("droits,visibles", [(("parametrage_lecture",), False),
+                                             (("parametrage_lecture", "parametrage_ecriture"), True)])
+def test_9d_v1_les_mots_ne_sont_rendus_qu_a_qui_regle_la_veille(base, droits, visibles):
+    from types import SimpleNamespace
+
+    from app.routers import api_v1
+
+    engine, _, _ = base
+    _regler(engine, correctif_veille_mots=["zzproduit a"])
+    auth = SimpleNamespace(need=lambda _d: None, has=lambda d: d in droits, scope=Scope(GLOBAL))
+    with Session(engine) as s:
+        lu = api_v1.lire_parametres_tickets_v1(auth=auth, session=s)
+    assert lu["correctif_veille_mots"] == (["zzproduit a"] if visibles else None)

@@ -31,6 +31,7 @@ from sqlmodel import Session, select
 from ..arrivees import Refus
 from ..audit import audit
 from .. import webhooks
+from ..depart_comptes import comptes_a_desactiver
 from ..depart_service import cloturer, cloturer_si_vide, declarer, detenus, verrouiller
 from ..detentions import ligne_soldee
 from ..remise_service import constater_non_restitution
@@ -123,6 +124,12 @@ def declarer_depart(user_id: int, data: DepartRequest, session: Session = Depend
             for a in held
         ],
     }
+
+
+@router.get("/comptes-a-desactiver", dependencies=[Depends(require_roles("informatique"))])
+def lister_comptes_a_desactiver(session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    """Comptes a role encore actifs d'un salarie en depart ou sorti (informatique seule)."""
+    return comptes_a_desactiver(session, scope)
 
 
 @router.get("/recap/{user_id}")

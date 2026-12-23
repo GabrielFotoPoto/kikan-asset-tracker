@@ -492,6 +492,7 @@ export default {
   "erreurs.code.ticket_correctif_absent": "This ticket is not under patch tracking",
   "erreurs.code.ticket_correctif_reference_absente": "No CERT-FR reference on this ticket",
   "erreurs.code.certfr_import_desactive": "Importing CERT-FR advisories is turned off",
+  "erreurs.code.veille_mots_refuses": "Followed products: 50 words at most, 2 to 60 characters each, no comma",
   "erreurs.code.certfr_avis_modifie": "The advisory changed since the preview: run “Refresh” again",
   "erreurs.code.certfr_reference_invalide": "Invalid CERT-FR reference: CERTFR-YYYY-AVI-NNNN, CERTFR-YYYY-ALE-NNN or the advisory link. If a link is refused, paste the reference on its own.",
   "erreurs.code.certfr_trop_d_appels": "Too many calls to CERT-FR: try again in an hour",

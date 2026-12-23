@@ -24,11 +24,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
+import { LANGUE_DEFAUT, definirLangue, t } from "./i18n.js";
 import {
   INFO_DERNIERE_ACTIVITE, choixStatutSalarie, colonnesTriSalaries,
-  filtrerListeSalaries, filtrerSalaries, formaterDerniereActivite, infoDerniereActivite, libelleEntite, nomSalarie,
-  nombreFiltresActifs, pucesFiltresSalaries, salarieVerrouille, statsStatutsSalaries, tonDeClasse,
+  filtrerListeSalaries, filtrerSalaries, formaterDerniereActivite, infoDerniereActivite, libelleEntite, messageAutorisation, nomSalarie,
+  nombreFiltresActifs, pucesFiltresSalaries, regleActive, salarieVerrouille, statsStatutsSalaries, tonDeClasse,
 } from "./personnes.js";
 import { codesStatut, statut } from "./statuts.js";
 
@@ -208,4 +208,37 @@ test("en anglais, libelles, colonnes, tuiles et puces de personnes.js passent en
   ]);
 });
 
+test("première connexion à valider : filtre et puce seulement si le serveur donne l'état", () => {
+  const etat = (a_valider) => ({ liee: false, jusqu_au: null, a_valider });
+  const liste = [{ ...SALARIES[0], premiere_liaison: etat(true) }, { ...SALARIES[1], premiere_liaison: etat(false) }];
+  assert.equal(regleActive(liste), true);
+  assert.equal(regleActive(SALARIES), false);
+  assert.equal(regleActive(null), false);
+  assert.deepEqual(filtrerListeSalaries(liste, { premiereConnexion: true }).map((u) => u.id), [1]);
+  assert.deepEqual(filtrerListeSalaries(liste, {}).map((u) => u.id), [1, 2]);
+  assert.deepEqual(pucesFiltresSalaries({ premiereConnexion: true }), [{ cle: "premiere_connexion", libelle: "Première connexion à valider" }]);
+});
 
+test("autorisation en lot : nombres, motifs courants, puis les autres motifs", () => {
+  const message = (nb_autorises, ignores_par_motif) => messageAutorisation({
+    nb_autorises, ignores_par_motif, nb_ignores: Object.values(ignores_par_motif).reduce((a, b) => a + b, 0) });
+  assert.equal(message(10, { deja_lie: 1, sans_email: 1 }),
+    "10 salariés autorisés, 2 ignorés (déjà liés, partis, sans adresse e-mail ou délai encore en cours).");
+  assert.equal(message(1, {}), "1 salarié autorisé.");
+  assert.equal(message(0, { parti: 1, introuvable: 2 }),
+    "0 salarié autorisé, 1 ignoré (déjà liés, partis, sans adresse e-mail ou délai encore en cours). Autres salariés ignorés : introuvable (2).");
+  assert.equal(message(3, { sans_matricule: 1 }), "3 salariés autorisés. Autres salariés ignorés : sans matricule (1).");
+  definirLangue("en");
+  assert.equal(message(2, { delai_en_cours: 1 }),
+    "2 employees allowed, 1 skipped (already linked, left, no email address or time limit still running).");
+});
+
+test("confirmation de premiere connexion : e-mail et matricule a verifier, seul et en lot, FR et EN", () => {
+  const textes = () => [t("comptes.users.premiere_msg", { nom: "Alex Fictif" }), t("comptes.users.premiere_lot_msg")];
+  assert.deepEqual(textes(), [
+    "Vérifiez d'abord que Alex Fictif travaille toujours ici et que l'adresse e-mail et le matricule de sa fiche sont bien les siens. L'autorisation vaut 7 jours et une seule connexion. Elle est inscrite au journal.",
+    "Vérifiez d'abord que chacun travaille toujours ici et que l'adresse e-mail et le matricule de sa fiche sont bien les siens. L'autorisation vaut 7 jours et une seule connexion par salarié. Elle est inscrite au journal.",
+  ]);
+  definirLangue("en");
+  for (const texte of textes()) assert.match(texte, /that the email address and employee ID on their profile are really theirs\./);
+});

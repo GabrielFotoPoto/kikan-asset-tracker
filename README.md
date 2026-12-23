@@ -130,11 +130,11 @@ vous-même `KIKAN_ADMIN_USER` et `KIKAN_ADMIN_PASSWORD` dans `.env` avant le pre
 
 ### Mot de passe perdu ou oublié
 
-- **Libre-service** : l'écran de connexion propose « Mot de passe oublié ? » dès que le serveur e-mail est actif
+- **Libre-service (portail salarié seulement)** : l'écran de connexion propose « Mot de passe oublié ? » dès que le serveur e-mail est actif
   (Paramétrage > E-mails) et que `KIKAN_PUBLIC_URL` est renseignée. L'utilisateur reçoit, à l'adresse de son compte, un lien
   valable 30 minutes et à usage unique ; le nouveau mot de passe révoque ses sessions ouvertes. Le message affiché est le même
-  que le compte existe ou non, et les demandes sont limitées. Les comptes Microsoft 365 n'ont pas de mot de passe local.
-- **Par un administrateur** : page Comptes > « Réinitialiser le mot de passe » (mot de passe provisoire affiché une fois).
+  que le compte existe ou non, et les demandes sont limitées. Les comptes informatique, RH et lecture ne reçoivent pas de lien.
+- **Par un administrateur** : page Comptes > « Réinitialiser le mot de passe » (mot de passe provisoire affiché une fois). Gardez au moins deux comptes informatique locaux.
 - **Plus aucun administrateur ne peut se connecter** : depuis le serveur,
   `docker compose exec api python -m app.reset_admin <identifiant> [--activer]` génère un mot de passe provisoire
   (changement imposé à la première connexion ; `--activer` réactive un compte désactivé).

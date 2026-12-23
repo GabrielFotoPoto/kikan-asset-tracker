@@ -12,7 +12,7 @@
 
 // Parametrage > Postes, puis fiche salarie qui utilise ce poste (donnees fictives, suffixe propre au passage).
 import { expect, test } from "@playwright/test";
-import { PASSAGE, apiGet } from "../lib/session.js";
+import { PASSAGE, apiGet, apiPost } from "../lib/session.js";
 
 const POSTE = `Technicien essai ${PASSAGE}`;
 const NOM = `Essai${PASSAGE}`;
@@ -98,4 +98,33 @@ test("Ecritures simultanees : le 409 affiche son message et garde la saisie", as
   await expect(fiche.getByText(message)).toBeVisible();
   await expect(fiche.getByLabel("Nom", { exact: true })).toHaveValue("ZZConflit");
   await expect(fiche.getByLabel("Prénom")).toHaveValue("Camille");
+});
+
+test("Comptes du portail en lot : le conflit est explique et reste coche, les autres ignores gardent leur texte", async ({ page }) => {
+  // Le serveur est simule : l'interblocage reel est couvert par tests/interblocage_409_check.py.
+  const raison = "Une autre modification était en cours, réessayez";
+  await page.route("**/api/users/comptes-demandeurs-lot", (route) => {
+    const [conflit, existant] = route.request().postDataJSON().ids;
+    return route.fulfill({ status: 201, json: { crees: [], ignores: [
+      { user_id: conflit, raison, code: "modification_concurrente" },
+      { user_id: existant, raison: "Ce salarié possède déjà un compte" },
+    ] } });
+  });
+  const nom = `Lot${PASSAGE}`;
+  for (const prenom of ["Alix", "Sacha"]) {
+    await apiPost(page.request, "/users", { matricule: `E2E-${prenom}-${PASSAGE}`, nom, prenom, statut: "actif" });
+  }
+  await page.goto("/utilisateurs");
+  await page.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(nom);
+  const cases = page.getByRole("row").filter({ hasText: nom }).getByRole("checkbox");
+  await cases.nth(0).check();
+  await cases.nth(1).check();
+  await page.getByRole("button", { name: "Créer les comptes portail" }).click();
+
+  const fenetre = page.getByRole("dialog", { name: /Comptes portail créés/ });
+  await expect(fenetre.getByText(`1 salarié non traité : ${raison}. Il reste coché : relancez la création des comptes.`)).toBeVisible();
+  await expect(fenetre.getByText("1 salarié ignoré : compte déjà existant ou salarié non actif.")).toBeVisible();
+  await fenetre.getByRole("button", { name: "J'ai noté les mots de passe" }).click();
+  await expect(cases.nth(0)).toBeChecked();
+  await expect(cases.nth(1)).not.toBeChecked();
 });

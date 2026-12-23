@@ -53,10 +53,13 @@ departs, clotures, remises, constats de non-restitution, suppressions de salarie
 compte mais verrouille de la meme maniere les lignes User des acces vises (rang 3), car son ecriture (revue_acces.retirer_anomalies)
 relit ces memes lignes sous verrou : les prendre apres la ligne Confirmation inverserait l'ordre pour une transaction concurrente
 qui, elle, verrouille d'abord ce User (par exemple un depart). Le retrait a l'ecran suit la meme sequence
-(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). La fiche correctif (ticket_correctif)
-prend le compte de la personne en FOR KEY SHARE avant la confirmation et le ticket : elle en signe le commentaire. Les autres
-genres ne touchent a aucun compte : leur ligne Confirmation est la premiere verrouillee. Reste a aligner : l'attribution et le
-retrait d'un acces par /v1 prennent le salarie (rang 3) apres elle.
+(revue_acces.lire_acces_vises : User, comptes, puis les seules lignes UserApplication par identifiant croissant). La fiche correctif (ticket_correctif),
+le niveau de securite d'un ticket (ticket_securite_niveau) et la decision sur une demande de poste (poste_demande_acceptation,
+poste_demande_refus) prennent le compte de la personne en FOR KEY SHARE avant la confirmation et la ligne ecrite : elle la signe.
+A l'ecran, le niveau de securite, la piece jointe, le changement de statut et le commentaire d'un ticket prennent le compte avant
+le ticket, puis rejouent authentification et droits ; le resultat et le deploiement d'appareils d'un correctif le prennent de meme
+avant le ticket. Les autres genres ne prennent pas le compte avant la confirmation. Reste a aligner, car le compte y est cite apres
+une autre ligne : l'attribution et le retrait d'un acces par /v1 prennent le salarie (rang 3) apres la confirmation.
 
 L'ajout d'appareils a un ticket de correctif (correctifs_appareils) prend les actifs en FOR KEY SHARE, par identifiant, avant la
 ligne du ticket. La creation d'un ticket avec un materiel et le choix d'un materiel sur un ticket (tickets.retenir_materiel,
@@ -77,6 +80,8 @@ Une ecriture en masse sur des materiels (renommage d'un type, fusion de marques 
 identifiant (verrouiller_materiels_vises), comme une reforme, une suppression ou une remise. L'import d'affectations prend les
 salaries puis les materiels du fichier, par identifiant et avant de les lire (au clic, sans attendre : 409). L'annulation d'un import
 verrouille ses salaries (crees ou porteurs de ses affectations) et ses materiels (crees ou remis) avant d'analyser ce qui la bloque. Une fiche a l'ecran dont le service a change pendant l'attente repond 409.
+La premiere connexion par l'annuaire (premiere_liaison.fiche_a_lier, LDAP et Microsoft 365) prend la fiche puis son compte, apres
+toute reponse de l'annuaire, et relit la date limite sous ces verrous ; un refus annule la transaction avant d'ecrire au journal.
 
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
 sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs

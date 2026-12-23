@@ -197,9 +197,79 @@ try:
     show("clic : la confirmation reste en attente", s == 200 and r["statut"] == "en_attente", (s, r))
     s, r = cliquer(conf)
     show("clic suivant : la confirmation s'execute", s == 200 and fiche(CONF_ID)[1] == "ZZ-TEST-IB2", (s, r))
+
+    print("== Lot de comptes demandeurs ==")
+    lot = [{"id_externe": "zzib-cpt%d" % i, **corps("ZZIBCompte%d" % i, matricule="ZZ-TEST-IBC%d" % i)} for i in range(1, 7)]
+    s, r = call("POST", "/v1/users/_batch", {"items": lot}, bearer=OUTIL)
+    ids = [sql("SELECT id FROM users WHERE matricule = :m", m=x["matricule"])[0][0] for x in lot]
+    pris = ids[2]
+    sql("""CREATE OR REPLACE FUNCTION zzib_frein_compte() RETURNS trigger LANGUAGE plpgsql AS $$
+           BEGIN PERFORM 1 FROM users WHERE id = NEW.user_id FOR UPDATE; PERFORM pg_advisory_xact_lock(%d);
+           RETURN NEW; END $$""" % CLE)
+    sql("CREATE TRIGGER zzib_frein_compte BEFORE INSERT ON accounts FOR EACH ROW WHEN (NEW.user_id = %d) "
+        "EXECUTE FUNCTION zzib_frein_compte()" % pris)
+
+    def envoyer_lot():
+        return call("POST", "/users/comptes-demandeurs-lot", {"ids": ids, "mode": "mot_de_passe"}, bearer=ADM)
+
+    def comptes():
+        return sorted(x[0] for x in sql("SELECT user_id FROM accounts WHERE user_id = ANY(:i)", i=ids))
+
+    with interblocage(pris) as croise:
+        s, r = envoyer_lot()
+    crees = r.get("crees", []) if s == 201 else []
+    show("comptes : interblocage provoque", croise == [True], croise)
+    show("comptes : les 5 autres sont crees et leurs mots de passe rendus",
+         sorted(c["user_id"] for c in crees) == sorted(i for i in ids if i != pris)
+         and all(c.get("mot_de_passe_provisoire") for c in crees), (s, "%d crees" % len(crees)))
+    show("comptes : le touche est ignore avec le motif a reessayer",
+         s == 201 and r["ignores"] == [{"user_id": pris, **{"raison": ATTENDU["detail"], "code": ATTENDU["code"]}}], (s, s == 201 and r["ignores"]))
+    show("comptes : aucun compte pour le touche", comptes() == sorted(i for i in ids if i != pris), comptes())
+    s, r = envoyer_lot()
+    show("comptes : le second envoi cree le seul manquant", s == 201 and [c["user_id"] for c in r["crees"]] == [pris],
+         (s, s == 201 and r["ignores"]))
+    show("comptes : aucun doublon", comptes() == sorted(ids), comptes())
+
+    print("== Deux lots simultanes en ordre inverse ==")
+    sql("DROP TRIGGER zzib_frein_compte ON accounts")
+    sql("DELETE FROM accounts WHERE user_id = ANY(:i)", i=ids)
+    sql("""CREATE OR REPLACE FUNCTION zzib_porte() RETURNS trigger LANGUAGE plpgsql AS $$
+           BEGIN PERFORM pg_advisory_xact_lock(%d); RETURN NEW; END $$""" % CLE)
+    sql("CREATE TRIGGER zzib_porte BEFORE INSERT ON accounts FOR EACH ROW WHEN (NEW.user_id = %d) "
+        "EXECUTE FUNCTION zzib_porte()" % pris)
+    porte = engine.connect()
+    porte.execute(text("SELECT pg_advisory_xact_lock(:c)"), {"c": CLE})
+    reponses = [None, None]
+
+    def lancer(rang, ordre):
+        reponses[rang] = call("POST", "/users/comptes-demandeurs-lot", {"ids": ordre, "mode": "mot_de_passe"}, bearer=ADM)
+
+    fils = [threading.Thread(target=lancer, args=(n, o)) for n, o in enumerate((ids, ids[::-1]))]
+    for fil in fils:
+        fil.start()
+    attente = []
+    for _ in range(400):  # les deux envois ont passe leur controle et attendent d'inserer le meme compte
+        attente = sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = :c AND NOT granted", c=CLE)
+        if len(attente) == 2:
+            break
+        time.sleep(0.05)
+    porte.rollback()
+    porte.close()
+    for fil in fils:
+        fil.join(60)
+    rendus = [c["user_id"] for s, r in reponses if s == 201 for c in r["crees"] if c.get("mot_de_passe_provisoire")]
+    show("lots croises : collision provoquee", len(attente) == 2, len(attente))
+    show("lots croises : les deux reponses aboutissent", [s for s, _ in reponses] == [201, 201], [s for s, _ in reponses])
+    show("lots croises : chaque mot de passe est rendu une fois", sorted(rendus) == sorted(ids), sorted(rendus))
+    show("lots croises : un compte par salarie", comptes() == sorted(ids), comptes())
 finally:
     sql("DROP TRIGGER IF EXISTS zzib_frein ON users")
     sql("DROP FUNCTION IF EXISTS zzib_frein()")
+    sql("DROP TRIGGER IF EXISTS zzib_porte ON accounts")
+    sql("DROP FUNCTION IF EXISTS zzib_porte()")
+    sql("DROP TRIGGER IF EXISTS zzib_frein_compte ON accounts")
+    sql("DROP FUNCTION IF EXISTS zzib_frein_compte()")
+    sql("DELETE FROM accounts WHERE user_id IN (SELECT id FROM users WHERE matricule LIKE 'ZZ-TEST-IBC%')")
 
 print("== %d echec(s) ==" % fails)
 sys.exit(1 if fails else 0)

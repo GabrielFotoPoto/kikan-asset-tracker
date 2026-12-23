@@ -14,7 +14,7 @@ sauvegardée et à jour. Pour l'utilisation au quotidien, voir le [guide d'utili
 | **Docker** et **Docker Compose** (v2) | `docker --version` et `docker compose version` doivent répondre. |
 | Un accès à GitHub Container Registry | seulement pour la méthode A (images publiées). |
 | Un nom ou une adresse pour Kikan | par exemple `kikan.exemple.local` : sert au certificat HTTPS et aux liens des e-mails. |
-| *Facultatif* : un serveur SMTP interne | rappels, rapport mensuel et « Mot de passe oublié ? ». |
+| *Facultatif* : un serveur SMTP interne | rappels, rapport mensuel et « Mot de passe oublié ? » (comptes du portail salarié). |
 | *Facultatif* : un partage réseau (SMB) | sauvegarde nocturne chiffrée, et stockage des PDF scellés. |
 
 Deux méthodes d'installation :
@@ -96,7 +96,7 @@ La réponse attendue est `{"status":"ok","app":"Kikan","version":"0.8.0"}`. La b
    ```
 
    Ce mot de passe est **provisoire** : Kikan impose de le changer dès la première connexion.
-3. Créez ensuite des **comptes nominatifs** (page *Comptes*) et gardez `admin` comme compte de secours.
+3. Créez ensuite des **comptes nominatifs** (page *Comptes*) et gardez `admin` comme compte de secours. Gardez au moins **deux comptes informatique locaux** : « Mot de passe oublié ? » ne sert qu'au portail salarié, l'un réinitialise donc l'autre.
 
 ![Écran de connexion](captures/guide-connexion.png)
 
@@ -432,6 +432,7 @@ Ou procéder manuellement :
 | **503** « Service momentanement surcharge », ou intégrations qui reçoivent `503` avec `Retry-After` | toutes les connexions à la base sont occupées depuis `KIKAN_DB_POOL_TIMEOUT` secondes (rafale d'appels d'API, imports ou PDF longs simultanés) ; le journal du conteneur API indique « Pool de connexions a la base epuise » | attendre et réessayer ; si cela se répète, augmenter `KIKAN_DB_POOL_SIZE` (par exemple 10) dans `.env` en gardant `POOL_SIZE + MAX_OVERFLOW + ANNEXE_POOL_SIZE` sous `max_connections` de PostgreSQL (100), puis `docker compose up -d api` (variables commentées dans `.env.example`) |
 | `POSTGRES_PASSWORD est requis` | `.env` absent ou incomplet | créer `.env` (étape 3) |
 | « Mot de passe oublié ? » n'apparaît pas | e-mails non configurés, ou `KIKAN_PUBLIC_URL` vide | Paramétrage > E-mails, et `.env` |
+| « Mot de passe oublié ? » n'envoie rien à un compte informatique, RH ou lecture | ce parcours est réservé au portail salarié | un autre compte informatique réinitialise le mot de passe (page Comptes) |
 | Plus aucun administrateur ne peut se connecter | mot de passe perdu | `docker compose exec api python -m app.reset_admin <identifiant> [--activer]` (mot de passe provisoire affiché une fois) |
 | Avertissement du navigateur | certificat auto-signé | normal en local ; installer le certificat de l'organisation (étape 6) |
 | Signature d'« identité inconnue » dans le lecteur PDF | certificat de scellement auto-signé, ou chaîne absente ou ignorée | remplacer le certificat de scellement et déposer sa chaîne (étape 8) ; état dans Paramétrage et dans les journaux de l'API |

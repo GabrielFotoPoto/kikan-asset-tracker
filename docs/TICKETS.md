@@ -97,7 +97,7 @@ Pour couvrir aussi bien les organisations sous Microsoft 365, les PME équipées
 
 ### 3.4 Règles de combinaison des trois modes
 - **Un seul compte par salarié** (`accounts.user_id` unique), donc une seule source d'authentification à la fois. Changer de source (local vers SSO, par exemple) convertit le compte existant, sans en créer un second ; ses tickets restent attachés à la fiche salarié, pas au compte.
-- **Aiguillage de `/auth/login`** (identifiant + mot de passe) : si un compte existe, sa `source_auth` décide (local : bcrypt ; `ldap` : annuaire ; `sso` : refus, connexion Microsoft). Si aucun compte n'existe et que LDAP est actif, l'annuaire est interrogé. Un mot de passe n'est jamais envoyé à l'annuaire pour un compte local, ni l'inverse. Durée de réponse et message identiques dans tous les cas d'échec.
+- **Aiguillage de `/auth/login`** (identifiant + mot de passe) : si un compte existe, sa `source_auth` décide (local : bcrypt ; `ldap` : annuaire ; `sso` : refus, connexion Microsoft). Si aucun compte n'existe et que LDAP est actif, l'annuaire est interrogé ; un compte `demandeur` local désactivé, ou dont le salarié n'est plus actif, et un compte `demandeur` lié à Microsoft 365 seul comptent alors comme absents. Un mot de passe n'est jamais envoyé à l'annuaire pour un compte local, ni l'inverse. Durée de réponse et message identiques dans tous les cas d'échec.
 - **SSO actif et comptes locaux** : le réglage existant `sso_mode_local = secours` bloque tout compte local qui n'est pas de secours, ce qui bloquerait les demandeurs locaux. Règle retenue : quand le SSO est actif en mode `secours`, les comptes `demandeur` locaux ne peuvent pas être créés (les salariés passent par Microsoft) ; en mode `autorise`, ils coexistent.
 - Les comptes de secours restent réservés au rôle `informatique` (règle existante inchangée) : si le SSO est indisponible, les administrateurs gardent leur accès local pour diagnostiquer et dépanner.
 - **Conséquence assumée** : en mode `secours`, une panne du SSO prive les salariés du portail tant qu'elle dure. Pendant ce temps, l'informatique saisit les tickets pour eux (canal `it`), ou ils passent par le canal e-mail s'il est branché (§8bis).
@@ -119,10 +119,10 @@ flowchart TD
     F -->|"Hors groupe autorise"| X1
     E -->|"Echec"| X1
 
-    F -->|"Valide"| H["1re connexion : recherche fiche User active (ensuite identifiant stable)"]
+    F -->|"Valide"| H["1re connexion : recherche fiche User active, premiere connexion permise (ensuite identifiant stable)"]
     G -->|"Valide"| H
     H -->|"User trouve et actif"| I["Creation ou synchro Account (role demandeur, lien user_id)"]
-    H -->|"Aucun User actif ou plusieurs fiches"| X2["Refus 403 : acces non provisionne"]
+    H -->|"Aucun User actif, plusieurs fiches ou 1re connexion a valider"| X2["Refus uniforme, comme un inconnu"]
 
     E -->|"Valide (compte actif)"| J["Verification changement MDP impose"]
     I --> K["Emission cookie HttpOnly SameSite=Strict"]
@@ -711,6 +711,8 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 
 **Désactivée par défaut.** Réglage `correctif_veille_certfr` (`PUT /parametres/tickets` ou `PUT /v1/parametres/tickets` ; à l'écran, l'interrupteur **Proposer les nouveaux avis** de *Paramétrage > Support* ; les avis se traitent dans **Tickets > Avis à valider**, `/tickets?vue=avis`) : `422` si l'import CERT-FR est désactivé, et couper l'import coupe la veille dans la même écriture. Chaque activation repart de zéro : seuls les avis publiés depuis ce jour (30 jours au plus) sont proposés, jamais une référence déjà portée par un ticket. La veille lit l'adresse réglée (`correctif_certfr_hote`). Rien n'est jamais créé sans la décision d'une personne.
 
+**Produits suivis** (réglage `correctif_veille_mots`, même écriture, sous l'interrupteur) : 0 à 50 mots de 2 à 60 caractères, sans virgule (un point-virgule ou un retour à la ligne sépare deux mots), cherchés dans le titre et le résumé entiers, avant leur coupe, sans tenir compte de la casse ni des accents ; tirets et apostrophes valent une espace. Un changement de liste s'applique à la lecture suivante. Liste vide : tout est proposé. Les alertes le sont toujours. Un avis non retenu n'est jamais enregistré ; seul leur nombre à la dernière lecture est rendu (`veille.ignores`). Il reste proposable tant qu'il figure dans le flux, si la liste change. Les mots nomment des produits du parc : lus par le rôle `informatique` et, par `/v1`, par les seuls jetons portant `parametrage_ecriture` (`null` sinon) ; l'audit n'en garde que le nombre.
+
 États d'un avis proposé (diagramme BPMN 2.0 : [processus/correctifs-02-veille-certfr-etats.drawio](processus/correctifs-02-veille-certfr-etats.drawio) ; processus de lecture : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio)) :
 
 ```mermaid
@@ -824,7 +826,8 @@ stateDiagram-v2
 
 Kikan n'appelle jamais l'IA. Le flux qui a créé le ticket dépose sa proposition (`PUT /v1/tickets/{reference}/proposition`, voir [API.md](API.md)) ; **elle ne change rien** tant qu'une personne de l'informatique ne l'applique pas.
 
-- **Écran** : `GET /tickets/{id}` rend `proposition_ia` à l'informatique seule. `POST /tickets/{id}/proposition/appliquer` (champs choisis, chacun avec la valeur vue), `/ecarter`, `/retablir-titre`. Autres rôles : `404`. La carte à l'écran est le lot 16b ; l'envoi par le flux n8n est le lot 16c.
+- **Écran** : `GET /tickets/{id}` rend `proposition_ia` à l'informatique seule. `POST /tickets/{id}/proposition/appliquer` (champs choisis, chacun avec la valeur vue), `/ecarter`, `/retablir-titre`. Autres rôles : `404`. L'envoi par le flux n8n est décrit dans [TICKETS-EMAIL.md](TICKETS-EMAIL.md) (lot 16c).
+- **Carte** (lot 16b) : sous l'en-tête du ticket, les seuls champs différents, cochés d'avance ; « Appliquer » ou « Écarter », puis « Rétablir l'ancien titre » tant que le titre appliqué est en place. Un refus s'affiche, le ticket est relu et le message demande de le vérifier avant de recommencer : après une réponse perdue, la décision a pu être enregistrée.
 - **États** : `a_verifier` puis `appliquee` ou `ecartee` (définitifs : un renvoi répond `inchange`) ; `indisponible` quand l'IA n'a pas répondu, remplacé par une vraie proposition ; il ne remplace jamais une proposition en attente (`inchange`).
 - **Refus** : `409` si la version, l'état ou la valeur actuelle ont changé, ou si le ticket est clos ; `422` pour un champ sans valeur proposée ou une nature devenue interdite. Une nature de sécurité n'est jamais applicable.
 - **Traces** : `ticket_proposition_ia_recue`, `_appliquee`, `_ecartee`, `_titre_retabli` ; codes et noms de champs, jamais le titre.

@@ -92,6 +92,27 @@ export async function simulerSsoActif(page) {
   await page.route(/\/api\/auth\/sso\/config$/, (route) => json(route, { actif: true, mode_local: "autorise" }));
 }
 
+// Regle de premiere connexion (LDAP ou Microsoft 365 actif) : les deux premiers salaries actifs sont a valider, les autres ont
+// une permission en cours. L'autorisation simulee ne sort pas du navigateur.
+export async function simulerPremiereConnexion(page) {
+  const autorises = new Set();
+  await page.route(/\/api\/users$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const reponse = await route.fetch();
+    const liste = await reponse.json();
+    const aValider = new Set(liste.filter((u) => u.statut === "actif").slice(0, 2).map((u) => u.id));
+    return route.fulfill({ response: reponse, json: liste.map((u) => {
+      const a_valider = aValider.has(u.id) && !autorises.has(u.id);
+      return { ...u, premiere_liaison: { liee: false, jusqu_au: a_valider ? null : "2027-03-23", a_valider } };
+    }) });
+  });
+  await page.route(/\/api\/users\/premiere-liaison$/, (route) => {
+    const { ids } = route.request().postDataJSON();
+    ids.forEach((id) => autorises.add(id));
+    return json(route, { nb_autorises: ids.length, nb_ignores: 0, jusqu_au: "2027-03-23", autorises: ids, ignores: [], ignores_par_motif: {} });
+  });
+}
+
 // Changement de mot de passe impose au premier acces (sans modifier le compte admin de la pile).
 export async function simulerMotDePasseProvisoire(page) {
   await page.route(/\/api\/auth\/me$/, (route) => json(route, {
@@ -382,7 +403,7 @@ export async function simulerVeille(page, { echec = false, ticketExistant } = {}
   let aValider = [...AVIS_PROPOSES];
   let ecartes = [];
   const veille = () => ({
-    active: true, erreur: echec ? "injoignable" : null, derniere_lecture: new Date(Date.now() - (echec ? 3 * 86400000 : 3600000)).toISOString(),
+    active: true, ignores: 0, erreur: echec ? "injoignable" : null, derniere_lecture: new Date(Date.now() - (echec ? 3 * 86400000 : 3600000)).toISOString(),
     non_lus: echec ? { nombre: 3, au_moins: false, references: ["CERTFR-2026-AVI-9002", "CERTFR-2026-AVI-9003", "CERTFR-2026-AVI-9004"],
       url_liste: "https://cert.cyber.gouv.fr/avis/" } : { nombre: 0, au_moins: false, references: [], url_liste: null },
   });
@@ -410,3 +431,18 @@ export async function simulerVeille(page, { echec = false, ticketExistant } = {}
   });
 }
 export const simulerVeilleEnEchec = (page) => simulerVeille(page, { echec: true });
+
+// Fiche d'un ticket venu d'un mail avec une proposition de l'IA a verifier : nature de securite et deux champs applicables.
+export async function simulerPropositionIa(page) {
+  await page.route(/\/api\/tickets\/\d+$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const reponse = await route.fetch();
+    const ticket = await reponse.json();
+    await route.fulfill({ response: reponse, json: { ...ticket, statut: "nouveau", proposition_ia: {
+      version: 1, statut: "a_verifier", nature_code: null, nature_libelle: null, nature_securite_code: "message_suspect",
+      nature_securite_libelle: "Message suspect", criticite: ticket.criticite === "critique" ? "haute" : "critique",
+      titre: "DEMO : écran figé à l'ouverture de l'application", champs_appliques: [], titre_precedent: null,
+      traitee_par: null, traitee_le: null,
+    } } });
+  });
+}
