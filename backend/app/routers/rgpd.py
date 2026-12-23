@@ -82,6 +82,7 @@ def reglages(session: Session) -> dict:
         "retention_stats_tickets_mois": tickets_svc.retention_stats_tickets_mois(session),
         "retention_audit_mois": purge.retention_audit_mois(session),
         "retention_reprise_audit_mois": purge.retention_reprise_audit_mois(session),
+        "retention_reprise_audit_appliquee_mois": purge.retention_reprise_appliquee_mois(session),
         "purge_audit_planifiee": purge.planification_active(session),
         "retention_vm_disparues_mois": vm_service.retention_mois(session),
     }

@@ -25,6 +25,8 @@ CODES: dict[str, str] = {
     "Cette revue est déjà clôturée.": "revue_deja_cloturee",
     "Décision inconnue": "revue_decision_inconnue",
     "Entité introuvable": "entite_introuvable",
+    "La revue ou un accès à retirer a changé pendant la clôture : vérifiez les décisions, puis relancez la clôture.":
+        "revue_modifiee_pendant_cloture",
     "La période a été modifiée entre-temps : rechargez la page.": "revue_periode_conflit_modification",
     "Le rapport n'existe qu'une fois la revue clôturée": "revue_rapport_avant_cloture",
     "Le rapport stocké ne correspond plus à son empreinte : document altéré": "revue_rapport_integrite_compromise",
