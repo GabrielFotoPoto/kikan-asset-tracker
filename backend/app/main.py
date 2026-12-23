@@ -61,6 +61,7 @@ from .routers import (
     branding,
     certfr_veille,
     correctifs as correctifs_router,
+    correctifs_appareils,
     confirmations,
     entites,
     import_data,
@@ -394,5 +395,6 @@ app.include_router(tickets_router.router)
 app.include_router(portail.router)
 app.include_router(certfr_veille.router)
 app.include_router(correctifs_router.router)
+app.include_router(correctifs_appareils.router)
 app.include_router(ldap_admin.router)
 app.include_router(webhooks_api.router)
