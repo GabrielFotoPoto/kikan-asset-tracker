@@ -32,7 +32,7 @@ from sqlmodel import Session, func, select
 from .. import filestore, rapport_alerte, revue_acces, revue_periode, xlsx_io
 from ..accents import echapper_like, replier, sql_replier
 from ..auth import get_current_account, require_roles, revalidation, writer_guard
-from ..csv_io import ecrire_csv
+from ..csv_io import cellule_sure, ecrire_csv
 from ..plafond_recherche import appliquer_plafond
 from ..db import get_session
 from ..docname import jour_local
@@ -40,7 +40,6 @@ from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..libelles_export import LIBELLES
 from ..models import Account, Application, Entite, RevueAcces, RevueLigne, User
 from ..scope import Scope, scope_dep
-from .reports import _safe_cell
 
 router = APIRouter(prefix="/revues", tags=["revues"], dependencies=[Depends(writer_guard("rh", "informatique"))])
 # Lectures envoyees en POST pour garder le terme de recherche hors de l'adresse : memes droits qu'un GET de `router` (tout compte
@@ -141,7 +140,7 @@ def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_i
     colonnes = COLONNES if voit_service_et_dates(account.role) else COLONNES_LECTURE
     jour = jour_local().isoformat()
     if format == "csv":
-        contenu = ecrire_csv([[label for _, label in colonnes], *([_safe_cell(r[k]) for k, _ in colonnes] for r in rows)])
+        contenu = ecrire_csv([[label for _, label in colonnes], *([cellule_sure(r[k]) for k, _ in colonnes] for r in rows)])
         return Response(contenu, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="kikan-acces-{jour}.csv"'})
     if format == "xlsx":
