@@ -32,6 +32,7 @@ from sqlmodel import Session, select
 from . import acces_remise, arrivees, charte, parametrage_regles as regles, pdf_template
 from .audit import audit, ecrire_dans_session
 from .confirmation_regles import empreinte_etat
+from .docname import jour_local
 from .filestore import StorageError, delete_document, is_pending, read_document, sha256_hex, store_document
 from .langue import CLE_LANGUE, LANGUES, ecrire_langue, langue_instance
 from .models import Account, Entite, Policy, Setting
@@ -400,7 +401,7 @@ def deposer_charte(session: Session, scope: Scope, item: dict, *,
             "resultat": CREE, "id": None, "titre": titre, "version": version, "statut": "active",
             "entite_id": entite_id, "entite_code": entite.code if entite else None, "portee": portee_txt,
             "format_source": fmt, "source_nom": nom_fichier, "nb_pages": pages, "sha256": pdf_sha,
-            "source_sha256": src_sha, "depose_le": None, "date_version": datetime.utcnow().date(),
+            "source_sha256": src_sha, "depose_le": None, "date_version": jour_local(),
             "en_attente_depot": False, "etat": etat_reel,
         }
     if etat_attendu is not None and etat_reel != etat_attendu:
@@ -415,7 +416,7 @@ def deposer_charte(session: Session, scope: Scope, item: dict, *,
         version=version, titre=titre, entite_id=entite_id, format_source=fmt, statut="active",
         sha256=pdf_sha, source_sha256=src_sha, source_nom=nom_fichier, nb_pages=pages,
         depose_par=account.username if account is not None else acteur,
-        depose_le=now, date_version=now.date(),
+        depose_le=now, date_version=jour_local(now),
     )
     session.add(p)
     session.flush()

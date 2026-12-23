@@ -25,6 +25,7 @@ from sqlmodel import Session, select
 from .. import charte
 from ..auth import get_current_account, writer_guard
 from ..db import get_session
+from ..docname import jour_local
 from ..filestore import StorageError, delete_document, is_pending, read_document, sha256_hex, store_document
 from ..models import Account, Entite, Policy
 from ..scope import Scope, scope_dep
@@ -185,7 +186,7 @@ def upload_policy(
         version=charte.next_version(session, entite_id), titre=titre, entite_id=entite_id,
         format_source=fmt, statut="active", sha256=sha256_hex(pdf), source_sha256=sha256_hex(raw),
         source_nom=charte.nom_fichier_propre(file.filename) or None, nb_pages=pages,
-        depose_par=account.username, depose_le=now, date_version=now.date(),
+        depose_par=account.username, depose_le=now, date_version=jour_local(now),
     )
     session.add(p)
     session.flush()
