@@ -54,9 +54,8 @@ log = logging.getLogger("kikan.ldap")
 
 ATTRIBUTS_AUTORISES = ("mail", "userPrincipalName", "sAMAccountName")
 TLS_MODES = ("ldaps", "starttls")
-# Ports dont l'usage contredit le mode declare (annuaire et catalogue global).
-_PORTS_CONTRAIRES = {"ldaps": (389, 3268), "starttls": (636, 3269)}
-_PORTS_USUELS = {"ldaps": 636, "starttls": 389}
+# Port contraire au mode declare -> port a utiliser ; le catalogue global (3268, 3269) reste le catalogue global.
+_PORTS_CONTRAIRES = {"ldaps": {389: 636, 3268: 3269}, "starttls": {636: 389, 3269: 3268}}
 _SCHEMA_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*)://")
 _CROCHETS_RE = re.compile(r"\[([^\]]+)\](?::(.*))?")
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -269,9 +268,10 @@ def _open_connection(host: str, user_dn: str, password: str) -> Connection:
     if tls_mode not in TLS_MODES and not (tls_mode == "none" and _allow_insecure_dev()):
         raise RuntimeError("Mode TLS LDAP interdit (ldaps ou starttls requis)")
     host, port = _hote_et_port(host)
-    if port in _PORTS_CONTRAIRES.get(tls_mode, ()):
+    conseille = _PORTS_CONTRAIRES.get(tls_mode, {}).get(port)
+    if conseille:
         raise ReglageLdapError(
-            f"Port LDAP {port} incompatible avec KIKAN_LDAP_TLS={tls_mode} : utilisez {_PORTS_USUELS[tls_mode]}")
+            f"Port LDAP {port} incompatible avec KIKAN_LDAP_TLS={tls_mode} : utilisez {conseille}")
     timeout = _timeout()
     use_ssl = tls_mode == "ldaps"
     tls_obj = None if tls_mode == "none" else _build_tls()
@@ -292,9 +292,12 @@ def _open_connection(host: str, user_dn: str, password: str) -> Connection:
         authentication=SIMPLE, auto_referrals=False, receive_timeout=timeout, raise_exceptions=False,
     )
     conn.open()
-    if tls_mode == "starttls" and not conn.start_tls():
-        conn.unbind()
-        raise RuntimeError("Echec negociation StartTLS")
+    try:
+        if tls_mode == "starttls" and not conn.start_tls():
+            raise RuntimeError("Echec negociation StartTLS")
+    except (LDAPException, RuntimeError):
+        conn.strategy.close()  # ldap3 leve sur un refus et laisserait la socket ouverte
+        raise
     _exiger_chiffrement(conn, tls_mode)
     conn.bind()
     return conn
