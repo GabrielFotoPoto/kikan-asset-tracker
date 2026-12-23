@@ -11,7 +11,8 @@
 #   v1: "METHODE /v1/..."            equivalent /v1 existant (le test verifie que la cible existe) ;
 #   exclusion: {categorie, motif}     route qui ne sera jamais exposee en /v1, categorie fermee :
 #                                     authentification   connexion, session web, SSO, son propre mot de passe (une brique a un jeton) ;
-#                                     signature-humaine  signature du salarie, ecrans de la tablette, decision de revue d'acces
+#                                     signature-humaine  signature du salarie, ecrans de la tablette, decision de revue d'acces, validation
+#                                                        ou rejet d'un avis CERT-FR propose
 #                                                        (attestation humaine, valeur de preuve), decision humaine sur un
 #                                                        avis CERT-FR propose (ecarter, retablir) ;
 #                                     portail-salarie    libre-service du salarie connecte ;
@@ -905,3 +906,7 @@ routes:
     exclusion:
       categorie: signature-humaine
       motif: "Rétablir un avis écarté est la décision d'une personne de l'informatique."
+  "POST /correctifs/avis/{reference}/ticket":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Valider un avis proposé est la décision d'une personne ; une machine autorisée crée un correctif par sa référence avec PUT /v1/correctifs/{id_externe}."
