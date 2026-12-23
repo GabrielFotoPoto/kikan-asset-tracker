@@ -57,9 +57,10 @@ def test_montee_descente_remontee_sur_base_peuplee():
         c.execute(sa.text("CREATE TABLE ticket_correctifs (ticket_id INTEGER PRIMARY KEY)"))
         appareils.upgrade()
         initiales = _colonnes(c)
-        c.execute(sa.text(f"INSERT INTO {TABLE} (ticket_id, libelle) VALUES (1, 'ZZ Serveur')"))
+        c.execute(sa.text(f"INSERT INTO {TABLE} (ticket_id, libelle, etat) VALUES (1, 'ZZ Serveur', 'en_echec')"))
         traitement.upgrade()
         assert _colonnes(c) == {col.name for col in TicketCorrectifAppareil.__table__.columns}
+        assert c.execute(sa.text(f"SELECT antecedent FROM {TABLE}")).scalar_one() == "en_echec"
         traitement.downgrade()
         assert _colonnes(c) == initiales
         assert c.execute(sa.text(f"SELECT COUNT(*) FROM {TABLE}")).scalar_one() == 1

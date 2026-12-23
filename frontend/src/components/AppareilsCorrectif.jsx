@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  FILE, SOLDES, lignesColees, materielsFiltres, nomAppareil, nombreCorriges, resultatsPossibles,
+  FILE, SOLDES, actionsRapides, lignesColees, materielsFiltres, nomAppareil, nombreCorriges, resultatsPossibles,
 } from "../appareils.js";
 import { api, errorText } from "../api.js";
 import { formaterDate } from "../format.js";
@@ -36,6 +36,7 @@ const TONS = {
   a_faire: "neutre", en_echec: "danger", regression: "danger", relance: "info", a_la_main: "attention", corrige: "ok",
   exception: "attention",
 };
+const ETAT_RAPIDE = { corrige: "corrige", echec: "en_echec", prendre: "a_la_main" };
 const CRITERES = ["type", "marque", "modele"];
 const SANS_FILTRE = { type: "", marque: "", modele: "" };
 
@@ -208,7 +209,7 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
   const affiches = fileSeule ? appareils.filter((a) => FILE.includes(a.etat)) : appareils;
   const enCoursDeSaisie = appareils.find((a) => a.id === traite);
   const action = (a, cle, onClick, variante = "secondaire") => (
-    <Bouton petit variante={variante} disabled={envoi} onClick={onClick} aria-label={t(`tickets.appareils.${cle}_nom`, { nom: nom(a) })}>
+    <Bouton key={cle} petit variante={variante} disabled={envoi} onClick={onClick} aria-label={t(`tickets.appareils.${cle}_nom`, { nom: nom(a) })}>
       {t(`tickets.appareils.${cle}`)}
     </Bouton>
   );
@@ -224,6 +225,7 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
       <>
         <BadgeStatut ton={TONS[a.etat]}>{t(`tickets.appareils.etat.${a.etat}`)}</BadgeStatut>
         {a.cause && <div className="k-aide">{t(`tickets.appareils.cause.${a.cause}`)}</div>}
+        {a.antecedent && !a.cause && <div className="k-aide">{t(`tickets.appareils.antecedent.${a.antecedent}`)}</div>}
         {a.relance_le && <div className="k-aide">{t("tickets.appareils.relance_le", { date: formaterDate(a.relance_le) })}</div>}
       </>
     ) },
@@ -240,9 +242,7 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
     ) },
     ...(clos || deploiement ? [] : [{ cle: "actions", titre: t("tickets.appareils.actions"), rendu: (a) => (
       <div className="k-rangee">
-        {a.etat === "a_faire" && action(a, "corrige", () => noter(a, { etat: "corrige" }))}
-        {a.etat === "a_faire" && action(a, "echec", () => noter(a, { etat: "en_echec" }))}
-        {["en_echec", "regression", "relance"].includes(a.etat) && action(a, "prendre", () => noter(a, { etat: "a_la_main" }))}
+        {actionsRapides(a).map((r) => action(a, r, () => noter(a, { etat: ETAT_RAPIDE[r] })))}
         {resultatsPossibles(a, "").length > 0 && action(a, "noter", () => { setMessage(null); setTraite(a.id); })}
         {(SOLDES.includes(a.etat) || FILE.includes(a.etat)) && action(a, "remettre", () => noter(a, { etat: "a_faire" }))}
         {action(a, a.pilote ? "sortir_pilote" : "mettre_pilote", () => noter(a, { pilote: !a.pilote }), "discret")}

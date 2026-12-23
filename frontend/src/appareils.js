@@ -43,7 +43,7 @@ export function lignesColees(appareils, texte) {
   return { ids, inconnus };
 }
 
-export const nombreCorriges = (appareils, echecs) => appareils.filter((a) => a.etat === "a_faire" && !echecs.has(a.id)).length;
+export const nombreCorriges = (appareils, echecs) => appareils.filter((a) => a.etat === "a_faire" && !a.antecedent && !echecs.has(a.id)).length;
 
 // Materiels du parc correspondant au filtre et pas encore sur le ticket. Sans aucun critere : rien (pas tout le parc par megarde).
 export function materielsFiltres(materiels, filtre, appareils) {
@@ -59,10 +59,17 @@ export const SOLDES = ["corrige", "non_concerne", "exception"];
 export const CAUSES = ["agent_hors_ligne", "poste_eteint", "erreur_installation", "non_pris_en_charge", "autre"];
 const CAUSES_RELANCABLES = ["agent_hors_ligne", "poste_eteint"];
 
-export const enRegression = (a) => a.etat === "regression" || a.cause === "regression";
+export const enRegression = (a) => [a.etat, a.cause, a.antecedent].includes("regression");
+
+// Boutons d'un clic : ce qui exige une cause et une action passe par le formulaire.
+export function actionsRapides(a) {
+  if (a.etat === "a_faire") return [...(a.antecedent ? [] : ["corrige"]), ...(enRegression(a) ? [] : ["echec"])];
+  return ["en_echec", "regression", "relance"].includes(a.etat) ? ["prendre"] : [];
+}
 
 export function resultatsPossibles(a, cause) {
-  if (a.etat === "corrige") return ["en_echec", "regression"];
+  if (a.pris_par_un_autre) return [];
+  if (a.etat === "corrige") return enRegression(a) ? ["regression"] : ["en_echec", "regression"];
   if (SOLDES.includes(a.etat)) return [];
   if (enRegression(a)) return ["corrige", "regression", "exception"];
   const relancable = ["en_echec", "a_la_main"].includes(a.etat) && !a.relance_le && CAUSES_RELANCABLES.includes(cause);
@@ -72,7 +79,7 @@ export function resultatsPossibles(a, cause) {
 export function champsAttendus(a, etat) {
   const dansLaFile = FILE.includes(a.etat);
   return {
-    cause: dansLaFile && !enRegression(a) && etat !== "regression",
+    cause: (dansLaFile || (etat === "corrige" && Boolean(a.antecedent))) && !enRegression(a) && etat !== "regression",
     action: etat === "corrige" || (etat === "en_echec" && dansLaFile),
     motif: etat === "exception" || etat === "non_concerne",
     revue: etat === "exception",

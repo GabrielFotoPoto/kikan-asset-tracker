@@ -226,6 +226,8 @@ export default {
   "tickets.appareils.choix.exception": "Exception",
   "tickets.appareils.choix.non_concerne": "Not affected",
   "tickets.appareils.date_resultat": "Result date",
+  "tickets.appareils.antecedent.en_echec": "Failed before: cause and action required",
+  "tickets.appareils.antecedent.regression": "Regressed before: cause and action required",
   "tickets.appareils.action": "Action taken",
   "tickets.appareils.motif": "Reason",
   "tickets.appareils.date_revue": "Review on",

@@ -121,7 +121,7 @@ def test_ajout_par_ids_identifiants_colles_et_ligne_libre(parc):
 def test_aucune_colonne_de_salarie_sur_les_lignes():
     assert {c.name for c in TicketCorrectifAppareil.__table__.columns} == {
         "id", "ticket_id", "asset_id", "libelle", "pilote", "etat", "technicien_account_id", "resultat_le",
-        "relance_le", "cause", "action", "motif", "date_revue"}
+        "relance_le", "cause", "action", "motif", "date_revue", "antecedent"}
 
 
 @pytest.mark.parametrize("demande, attendu", [

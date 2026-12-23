@@ -783,6 +783,20 @@ def cas_par_cas(adm, ouvrir):
     traces = str(audits(ref, depuis))
     show("audit : ni action, ni motif, ni libelle", "secret" not in traces and "ZZCA" not in traces
          and "etat=exception cause=regression" in traces, traces)
+    s, r = call("PUT", f"/v1/tickets/{ref}/correctif/appareils/{a}", {"etat": "corrige", "cause": "poste_eteint"}, bearer=les2)
+    s2, vue = call("GET", url, cookie=adm)
+    ligne_a = vue["appareils"][0]
+    show("/v1 : cause corrigee, action et technicien gardes, tracee", s == 200 and ligne_a["action"] == "ZZCA secret action"
+         and ligne_a["cause"] == "poste_eteint" and ligne_a["antecedent"] == "en_echec"
+         and "correction=cause" in str(audits(ref, depuis)), (s, r, ligne_a))
+    tid2, _ = ouvrir("memoire")
+    url2 = f"/tickets/{tid2}/correctif/appareils"
+    call("POST", url2, {"libelle": "ZZCA M"}, cookie=adm)
+    m = lignes(tid2)[0]["id"]
+    call("PUT", f"{url2}/{m}", {"etat": "en_echec"}, cookie=adm)
+    call("PUT", f"{url2}/{m}", {"etat": "a_faire"}, cookie=adm)
+    s, r = call("PUT", f"{url2}/{m}", {"etat": "corrige"}, cookie=adm)
+    show("echec remis a faire : corrige sans cause -> 422", s == 422, (s, r))
     s, r = changer_statut(tid, "resolu", adm)
     show("tout solde : ticket resolu", s == 200 and r["statut"] == "resolu", (s, r))
     s, r = call("POST", url, {"libelle": "ZZCA tardif"}, cookie=adm)

@@ -250,3 +250,110 @@ def test_compteurs_et_anonymisation_avec_exception(parc):
     s.commit()
     cor = s.get(TicketCorrectif, ticket.id)
     assert lignes(parc) == [] and (cor.nb_appareils, cor.nb_corriges, cor.nb_corriges_a_temps) == (2, 1, 1)
+
+
+# --- Retours du second avis ---
+
+def ticket_corrige(parc):
+    (a,) = preparer(parc, ["en_echec"])
+    b = autre_technicien(parc)
+    modifier(parc, a, etat="corrige", technicien_id=b.id, date_resultat=JOUR - timedelta(days=1), **TRAITE)
+    return a, b
+
+
+@pytest.mark.parametrize("champ, valeur", [("cause", "autre"), ("action", "ZZ autre action"), ("date_resultat", JOUR)])
+def test_corriger_un_champ_d_un_appareil_corrige_garde_le_reste(parc, champ, valeur):
+    a, b = ticket_corrige(parc)
+    attendu = ligne(parc, a).model_dump()
+    attendu[{"date_resultat": "resultat_le"}.get(champ, champ)] = valeur
+    parc[2].clear()
+    modifier(parc, a, etat="corrige", **{champ: valeur})
+    assert ligne(parc, a).model_dump() == attendu and attendu["technicien_account_id"] == b.id
+    nom = {"date_resultat": "resultat_le"}.get(champ, champ)
+    assert [x["detail"].split()[-1] for x in parc[2]] == [f"correction={nom}"]
+
+
+def test_renvoyer_la_meme_valeur_ne_change_ni_ne_trace_rien(parc):
+    a, _ = ticket_corrige(parc)
+    avant = ligne(parc, a).model_dump()
+    parc[2].clear()
+    modifier(parc, a, etat="corrige", cause=TRAITE["cause"])
+    assert ligne(parc, a).model_dump() == avant and parc[2] == []
+
+
+def test_exception_corrigee_garde_sa_date_de_revue_meme_passee(parc):
+    s = parc[0]
+    (a,) = preparer(parc, ["a_faire"])
+    modifier(parc, a, etat="exception", motif="ZZ", date_revue=REVUE)
+    lu = ligne(parc, a)
+    lu.date_revue = JOUR - timedelta(days=1)
+    s.add(lu)
+    s.commit()
+    modifier(parc, a, etat="exception", motif="ZZ motif precise")
+    assert (ligne(parc, a).motif, ligne(parc, a).date_revue) == ("ZZ motif precise", JOUR - timedelta(days=1))
+
+
+@pytest.mark.parametrize("origine", ["en_echec", "regression"])
+def test_la_memoire_de_l_echec_survit_a_la_remise_a_faire(parc, origine):
+    (a,) = preparer(parc, [origine])
+    modifier(parc, a, etat="a_faire")
+    assert (ligne(parc, a).etat, ligne(parc, a).antecedent) == ("a_faire", origine)
+    for champs in ({}, {"cause": "autre"}, {"action": "ZZ"}):
+        if origine == "regression" and "action" in champs:
+            continue
+        assert _refus(modifier, parc, a, etat="corrige", **champs)[0] == 422
+    modifier(parc, a, etat="corrige", **TRAITE)
+    assert ligne(parc, a).cause == ("regression" if origine == "regression" else TRAITE["cause"])
+
+
+def test_regression_remise_a_faire_reste_une_regression(parc):
+    (a,) = preparer(parc, ["regression"])
+    modifier(parc, a, etat="a_faire")
+    for etat in ("en_echec", "non_concerne"):
+        assert _refus(modifier, parc, a, etat=etat, motif="ZZ")[0] == 409
+
+
+def test_le_deploiement_ne_solde_pas_un_appareil_qui_a_connu_un_echec(parc):
+    a, b, c = preparer(parc, ["en_echec", "regression", "a_faire"])
+    modifier(parc, a, etat="a_faire")
+    modifier(parc, b, etat="a_faire")
+    deployer(parc, attendus=1)
+    assert [x.etat for x in lignes(parc)] == ["a_faire", "a_faire", "corrige"]
+    deployer(parc, echecs=[a, b], attendus=0)
+    assert [x.etat for x in lignes(parc)] == ["en_echec", "regression", "corrige"]
+
+
+def test_un_appareil_pris_reste_au_technicien_jusqu_a_sa_liberation(parc):
+    s, acc, audits, ticket, _ = parc
+    (a,) = preparer(parc, ["en_echec"])
+    b = autre_technicien(parc)
+    modifier(parc, a, etat="a_la_main")
+
+    def par_b(etat, **champs):
+        resultat, traces = appareils.modifier_ligne(s, b, ticket.id, a, scope=GLOBAL, etat=etat, **champs)
+        s.commit()
+        return traces
+
+    for etat, champs in (("en_echec", TRAITE), ("regression", TRAITE), ("corrige", TRAITE),
+                         ("exception", {"cause": "autre", "motif": "ZZ", "date_revue": REVUE})):
+        with pytest.raises(HTTPException) as exc:
+            par_b(etat, **champs)
+        s.rollback()
+        assert exc.value.status_code == 409
+    assert (ligne(parc, a).etat, ligne(parc, a).technicien_account_id) == ("a_la_main", acc.id)
+    assert appareils.lister(s, ticket.id, GLOBAL, b)["appareils"][0]["pris_par_un_autre"] is True
+    assert appareils.lister(s, ticket.id, GLOBAL, acc)["appareils"][0]["pris_par_un_autre"] is False
+    (trace,) = par_b("a_faire")
+    assert trace[2] == f"ligne={a} etat=a_faire libere=oui"
+    par_b("en_echec")
+    par_b("a_la_main")
+    assert ligne(parc, a).technicien_account_id == b.id
+
+
+def test_relance_et_prise_en_charge_gardent_l_action_precedente(parc):
+    (a,) = preparer(parc, ["en_echec"])
+    modifier(parc, a, etat="en_echec", cause="poste_eteint", action="ZZ redemarrage")
+    for etat in ("relance", "a_la_main"):
+        modifier(parc, a, etat=etat)
+        assert ligne(parc, a).action == "ZZ redemarrage"
+    assert _refus(modifier, parc, a, etat="corrige")[0] == 422   # un nouveau resultat exige sa propre action

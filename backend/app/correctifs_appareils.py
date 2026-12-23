@@ -115,7 +115,7 @@ def _toucher(session: Session, ticket: Ticket) -> None:
 
 # --- Lecture ---
 
-def lister(session: Session, ticket_id: int, scope: Scope) -> dict:
+def lister(session: Session, ticket_id: int, scope: Scope, account: Account | None = None) -> dict:
     correctifs._suivi_actif(session, ticket_id)
     lignes = _lignes_visibles(session, ticket_id, scope)
     cor = session.get(TicketCorrectif, ticket_id)
@@ -125,7 +125,8 @@ def lister(session: Session, ticket_id: int, scope: Scope) -> dict:
         "id": ligne.id, "asset_id": ligne.asset_id, "libelle": ligne.libelle,
         "materiel": None if actif is None else {c: getattr(actif, c) for c in
                                                 ("identifiant_interne", "type", "marque", "modele", "numero_serie")},
-        "pilote": ligne.pilote, "etat": ligne.etat, "resultat_le": ligne.resultat_le,
+        "pilote": ligne.pilote, "etat": ligne.etat, "resultat_le": ligne.resultat_le, "antecedent": ligne.antecedent,
+        "pris_par_un_autre": traitement.pris_par_un_autre(ligne, account),
         "technicien": noms.get(ligne.technicien_account_id),
         **{champ: getattr(ligne, champ) for champ in ("cause", "action", "motif", "date_revue", "relance_le")},
     } for ligne, actif in lignes]
@@ -241,9 +242,16 @@ def modifier_ligne(session: Session, account: Account | None, ticket_id: int, li
     ticket, _ = _suivi_ouvert(session, ticket_id)
     ligne = _ligne(session, ticket.id, ligne_id, scope)
     changes = []
+    avant = ligne.model_dump()
+    libere = etat == "a_faire" and traitement.pris_par_un_autre(ligne, account)
     if etat is not None and traitement.appliquer(session, account, ligne, etat, demande,
                                                  jour_min=jour_local(ticket.cree_le), aujourd_hui=jour_local()):
         changes.append(f"etat={etat}" + (f" cause={ligne.cause}" if ligne.cause else ""))
+        if libere:
+            changes.append("libere=oui")
+        if avant["etat"] == etat and etat in traitement.SOLDES:   # noms des champs corriges, jamais leur contenu
+            corriges = sorted(c for c, v in ligne.model_dump().items() if v != avant[c])
+            changes.append("correction=" + ",".join(corriges))
     if pilote is not None and pilote != ligne.pilote:
         ligne.pilote = pilote
         changes.append(f"pilote={'oui' if pilote else 'non'}")
@@ -342,7 +350,8 @@ def deployer(session: Session, account: Account | None, ticket_id: int, *, scope
     refuses = [i for i in sorted(rates) if i not in par_id or par_id[i].etat in ("exception", "non_concerne")]
     if refuses:
         raise HTTPException(422, f"Lignes en échec inconnues ou hors traitement : {_cites(refuses)}. Rien n'a été modifié")
-    corriges = [ligne for ligne in lignes if ligne.etat == "a_faire" and ligne.id not in rates]
+    # Un appareil qui a connu un echec ne se solde pas en masse : il attend sa cause et son action.
+    corriges = [ligne for ligne in lignes if ligne.etat == "a_faire" and ligne.antecedent is None and ligne.id not in rates]
     if len(corriges) != corriges_attendus:
         raise HTTPException(409, f"{len(corriges)} appareils seraient notés corrigés, pas {corriges_attendus} : "
                                  "rechargez la liste puis confirmez")
@@ -350,7 +359,10 @@ def deployer(session: Session, account: Account | None, ticket_id: int, *, scope
     for ligne in corriges + echoues:
         if ligne.etat == "corrige":
             ligne.cause = ligne.action = None
-        ligne.etat = "en_echec" if ligne.id in rates else "corrige"
+        ligne.etat = "corrige" if ligne.id not in rates else "regression" if ligne.antecedent == "regression" else "en_echec"
+        if ligne.etat == "regression":
+            ligne.cause = ligne.etat
+        traitement.noter_echec(ligne)
         ligne.resultat_le = date_deploiement
         ligne.technicien_account_id = account.id if account else None
         session.add(ligne)

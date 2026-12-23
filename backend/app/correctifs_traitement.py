@@ -59,8 +59,20 @@ def _texte(valeur: str | None, champ: str) -> str | None:
     return svc.nettoyer_texte(valeur, TEXTE_MAX, champ=champ) or None
 
 
+def _detenteur_autre(ligne: TicketCorrectifAppareil, acteur: int | None) -> bool:
+    return ligne.etat == "a_la_main" and ligne.technicien_account_id not in (None, acteur)
+
+
+def pris_par_un_autre(ligne: TicketCorrectifAppareil, account: Account | None) -> bool:
+    return _detenteur_autre(ligne, account.id if account else None)
+
+
+def _en_regression(ligne: TicketCorrectifAppareil) -> bool:
+    return REGRESSION in (ligne.etat, ligne.cause, ligne.antecedent)
+
+
 def _controler_passage(ligne: TicketCorrectifAppareil, etat: str, demande: dict) -> None:
-    en_regression = REGRESSION in (ligne.etat, ligne.cause)
+    en_regression = _en_regression(ligne)
     if etat == "relance":
         if ligne.relance_le is not None:
             raise HTTPException(409, DEJA_RELANCE)
@@ -70,11 +82,13 @@ def _controler_passage(ligne: TicketCorrectifAppareil, etat: str, demande: dict)
         raise HTTPException(409, RESULTAT_BLOQUE)
 
 
-def _exiger_pieces(etat: str, depuis_la_file: bool, cause: str | None, action: str | None, motif: str | None,
+def _exiger_pieces(etat: str, depuis_la_file: bool, a_echoue: bool, cause: str | None, action: str | None, motif: str | None,
                    date_revue: date | None, aujourd_hui: date) -> None:
-    if depuis_la_file and etat in ("corrige", "en_echec", "exception", "non_concerne") and not cause:
+    # Un appareil qui a connu un echec ou une regression ne se note pas corrige sans dire pourquoi ni comment, meme remis a faire.
+    a_justifier = etat == "corrige" and a_echoue
+    if (a_justifier or depuis_la_file and etat in ("corrige", "en_echec", "exception", "non_concerne")) and not cause:
         raise HTTPException(422, "Choisissez la cause constatée")
-    if depuis_la_file and etat in ("corrige", "en_echec") and not action:
+    if (a_justifier or depuis_la_file and etat in ("corrige", "en_echec")) and not action:
         raise HTTPException(422, "Indiquez l'action faite")
     if etat == "non_concerne" and not motif:
         raise HTTPException(422, "Non concerné : le motif est obligatoire")
@@ -92,7 +106,10 @@ def appliquer(session: Session, account: Account | None, ligne: TicketCorrectifA
     if demande["cause"] is not None and demande["cause"] not in CAUSES:
         raise HTTPException(422, "Cause inconnue")
     technicien = demande["technicien_id"] or (account.id if account else None)
-    if etat == "a_la_main" and ligne.etat == etat and ligne.technicien_account_id not in (None, technicien):
+    # Pris par quelqu'un : lui seul note un resultat. « A faire » libere l'appareil (technicien absent).
+    if etat != "a_faire" and _detenteur_autre(ligne, account.id if account else demande["technicien_id"]):
+        raise HTTPException(409, DEJA_PRIS)
+    if etat == "a_la_main" and _detenteur_autre(ligne, technicien):
         raise HTTPException(409, DEJA_PRIS)
     if etat == ligne.etat and etat != "relance" and not any(v is not None for v in demande.values()):
         return False
@@ -102,21 +119,50 @@ def appliquer(session: Session, account: Account | None, ligne: TicketCorrectifA
         ligne.cause = ligne.action = ligne.motif = ligne.date_revue = None
         ligne.resultat_le = ligne.technicien_account_id = None
         return True
-    jour = demande["date_resultat"] or aujourd_hui
-    if not jour_min <= jour <= aujourd_hui:
+    # Meme etat solde renvoye : on corrige la saisie, ce qui n'est pas renvoye reste (date et technicien compris).
+    correction = etat == ligne.etat and etat in SOLDES
+    garde = ligne if correction else None
+    jour = demande["date_resultat"] or (garde.resultat_le if garde else aujourd_hui)
+    if demande["date_resultat"] and not jour_min <= jour <= aujourd_hui:
         raise HTTPException(422, "La date du résultat doit aller de l'ouverture du ticket à aujourd'hui")
     if demande["technicien_id"]:
         svc._valider_assigne(session, demande["technicien_id"])
+    elif garde:
+        technicien = garde.technicien_account_id
     if etat == "a_la_main" and technicien is None:
         raise HTTPException(422, "Indiquez le technicien")
-    en_regression = REGRESSION in (etat, ligne.etat, ligne.cause)
+    en_regression = etat == REGRESSION or _en_regression(ligne)
     cause = REGRESSION if en_regression else demande["cause"] or ligne.cause
-    action, motif = _texte(demande["action"], "action"), _texte(demande["motif"], "motif")
-    _exiger_pieces(etat, ligne.etat in FILE, cause, action, motif, demande["date_revue"], aujourd_hui)
-    ligne.etat, ligne.cause, ligne.action = etat, cause, action
-    ligne.motif = motif if etat in ("non_concerne", "exception") else None
-    ligne.date_revue = demande["date_revue"] if etat == "exception" else None
-    ligne.resultat_le, ligne.technicien_account_id = jour, technicien
+    saisie_action, motif = _texte(demande["action"], "action"), _texte(demande["motif"], "motif")
+    action, date_revue = saisie_action, demande["date_revue"]
+    if garde:
+        action, motif = action or garde.action, motif or garde.motif
+    _exiger_pieces(etat, ligne.etat in FILE and not correction, ligne.antecedent is not None and not correction, cause, action,
+                   motif, date_revue or (garde.date_revue if garde else None),
+                   aujourd_hui if date_revue or not garde else date.min)
+    if garde:
+        date_revue = date_revue or garde.date_revue
+    elif etat in ("relance", "a_la_main"):   # pas encore de resultat : l'action precedente reste
+        action = action or ligne.action
+    nouveau = {
+        "etat": etat, "cause": cause, "action": action,
+        "motif": motif if etat in ("non_concerne", "exception") else None,
+        "date_revue": date_revue if etat == "exception" else None,
+        "resultat_le": jour, "technicien_account_id": technicien,
+    }
+    if correction and all(getattr(ligne, champ) == valeur for champ, valeur in nouveau.items()):
+        return False
+    for champ, valeur in nouveau.items():
+        setattr(ligne, champ, valeur)
+    noter_echec(ligne)
     if etat == "relance":
         ligne.relance_le = jour
     return True
+
+
+def noter_echec(ligne: TicketCorrectifAppareil) -> None:
+    """Memoire d'un echec ou d'une regression : la remise « a faire » ne l'efface pas."""
+    if ligne.etat == REGRESSION or ligne.cause == REGRESSION:
+        ligne.antecedent = REGRESSION
+    elif ligne.etat == "en_echec":
+        ligne.antecedent = ligne.antecedent or "en_echec"

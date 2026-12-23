@@ -20,7 +20,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  champsAttendus, demandeResultat, lignesColees, materielsFiltres, nomAppareil, nombreCorriges, resoutLeTicket, resultatsPossibles,
+  actionsRapides, champsAttendus, demandeResultat, lignesColees, materielsFiltres, nomAppareil, nombreCorriges, resoutLeTicket, resultatsPossibles,
 } from "./appareils.js";
 
 const materiel = (identifiant_interne, numero_serie = null) => ({ identifiant_interne, numero_serie });
@@ -79,4 +79,18 @@ test("annonce : seul le passage a « Non concerné » d'un ticket non resolu le 
   assert.equal(resoutLeTicket(fiche, { applicabilite: "non_concerne" }, "resolu"), false);
   assert.equal(resoutLeTicket(fiche, { applicabilite: "concerne" }, "en_cours"), false);
   assert.equal(resoutLeTicket({ applicabilite: "non_concerne" }, { applicabilite: "non_concerne" }, "en_cours"), false);
+});
+
+test("appareil qui a connu un echec ou une regression : aucun choix que le serveur refuse", () => {
+  assert.deepEqual(resultatsPossibles({ etat: "corrige", cause: "regression" }, ""), ["regression"]);
+  assert.deepEqual(resultatsPossibles({ etat: "corrige", antecedent: "regression" }, ""), ["regression"]);
+  assert.deepEqual(resultatsPossibles({ etat: "a_faire", antecedent: "regression" }, ""), ["corrige", "regression", "exception"]);
+  assert.deepEqual(champsAttendus({ etat: "a_faire", antecedent: "en_echec" }, "corrige"),
+    { cause: true, action: true, motif: false, revue: false });
+  assert.equal(nombreCorriges([{ id: 1, etat: "a_faire" }, { id: 2, etat: "a_faire", antecedent: "en_echec" }], new Set()), 1);
+  assert.deepEqual(actionsRapides({ etat: "a_faire" }), ["corrige", "echec"]);
+  assert.deepEqual(actionsRapides({ etat: "a_faire", antecedent: "en_echec" }), ["echec"]);
+  assert.deepEqual(actionsRapides({ etat: "a_faire", antecedent: "regression" }), []);
+  assert.deepEqual(actionsRapides({ etat: "en_echec" }), ["prendre"]);
+  assert.deepEqual(resultatsPossibles({ etat: "a_la_main", pris_par_un_autre: true }, ""), []);
 });

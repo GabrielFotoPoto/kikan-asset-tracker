@@ -61,6 +61,7 @@ class AppareilOut(BaseModel):
     motif: str | None
     date_revue: date | None
     relance_le: date | None
+    antecedent: str | None = Field(description="en_echec ou regression : garde apres une remise a faire")
 
 
 class AppareilsOut(BaseModel):

@@ -1242,6 +1242,18 @@
             ],
             "title": "Action"
           },
+          "antecedent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "en_echec ou regression : garde apres une remise a faire",
+            "title": "Antecedent"
+          },
           "asset_id": {
             "anyOf": [
               {
@@ -1361,7 +1373,8 @@
           "action",
           "motif",
           "date_revue",
-          "relance_le"
+          "relance_le",
+          "antecedent"
         ],
         "title": "AppareilOut",
         "type": "object"

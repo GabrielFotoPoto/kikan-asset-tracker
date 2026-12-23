@@ -871,6 +871,7 @@ class TicketCorrectifAppareil(SQLModel, table=True):
     action: Optional[str] = Field(default=None, max_length=1000)
     motif: Optional[str] = Field(default=None, max_length=1000)
     date_revue: Optional[date] = None
+    antecedent: Optional[str] = Field(default=None, max_length=16)   # "en_echec" ou "regression" : survit a « a faire »
 
 
 class TicketPropositionIA(SQLModel, table=True):

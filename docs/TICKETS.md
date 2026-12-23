@@ -778,7 +778,9 @@ Les états et la clôture sont décrits section 20.
 - **Depuis la file** : la cause constatée est exigée ; « corrigé » et « toujours en échec » exigent aussi l'action faite (`422`).
 - **Exception** : motif et date de revue (aujourd'hui ou plus tard). **Non concerné** : motif.
 - **Régression** : le déploiement général ne la touche pas ; elle se solde par « corrigé » (avec l'action) ou par une exception, jamais par une relance ni par « non concerné ». Une prise en charge ne l'efface pas.
-- **Remettre à faire** corrige une erreur de saisie : cause, action, motif et date de revue sont effacés, la relance reste comptée.
+- **Remettre à faire** corrige une erreur de saisie ou libère un appareil : cause, action, motif et date de revue sont effacés, la relance et la mémoire d'un échec ou d'une régression restent. Un tel appareil ne se note « corrigé » qu'avec la cause et l'action (`422`), et le déploiement général ne le solde pas.
+- **Appareil pris en charge** : seul son technicien note un résultat (`409` pour les autres). Absent, n'importe quel compte informatique le libère avec « Remettre à faire », tracé `libere=oui`.
+- **Corriger une saisie soldée** (API) : renvoyer le même état avec les seuls champs à changer ; les autres champs, la date et le technicien restent. Les noms des champs corrigés vont au journal. « Relance » et « Je m'en occupe » gardent l'action précédente jusqu'au résultat suivant.
 - **Clôture** : le ticket ne se résout pas tant qu'un appareil n'est pas corrigé, non concerné ou en exception (`409` avec le nombre pour qui peut lire la liste, sans nombre sinon). Un ticket résolu doit être rouvert avant tout nouvel appareil à traiter. Preuves : la fiche de chaque appareil, le journal d'audit et le rapport de l'outil joint au ticket.
 - **Journal d'audit** : numéro de ligne, état et cause ; jamais l'action, le motif ni un nom d'appareil.
 - **Droits** : ceux de la section 19. Le technicien noté est le compte connecté ; l'API accepte `technicien_id` (compte informatique actif), nécessaire à un jeton sans compte pour une prise en charge.

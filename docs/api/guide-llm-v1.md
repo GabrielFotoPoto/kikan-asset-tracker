@@ -139,7 +139,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ApercuPeriodeOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, echeance:date?
 - ApercuPurgeOut : retention_mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, audit_count:int, audit_date_limite:date?, count:int, tickets_clos_count:int, tickets_stats_count:int
 - AppareilMaterielOut : identifiant_interne:str?, type:str?, marque:str?, modele:str?, numero_serie:str?
-- AppareilOut : id:int, asset_id:int?, libelle:str?, materiel:AppareilMaterielOut?, pilote:bool, etat:str, resultat_le:date?, cause:str?, action:str?, motif:str?, date_revue:date?, relance_le:date?
+- AppareilOut : id:int, asset_id:int?, libelle:str?, materiel:AppareilMaterielOut?, pilote:bool, etat:str, resultat_le:date?, cause:str?, action:str?, motif:str?, date_revue:date?, relance_le:date?, antecedent:str?
 - AppareilsEcritsOut : simulation:bool, resultat:modifie, reference:str, ajoutes:int?, deja_presents:int?, lignes:[int]?, corriges:int?, en_echec:int?
 - AppareilsOut : reference:str, texte_masque:bool, appareils:[AppareilOut], total:int, a_faire:int, en_echec:int, corriges:int, corriges_a_temps:int, a_traiter:int, restants:int, exceptions:int, non_concernes:int, pilotes:int, outil:str?
 - ApplicationEcriteOut : simulation:bool, resultat:str, id:int?, nom:str, description:str?, entite_code:str?, actif:bool, confirmation:ConfirmationProposeeOut?
