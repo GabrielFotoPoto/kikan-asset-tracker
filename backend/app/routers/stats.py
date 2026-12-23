@@ -40,7 +40,7 @@ from sqlmodel import Session, select
 
 from .. import tickets as tickets_svc, xlsx_io
 from ..auth import get_current_account, require_roles
-from ..csv_io import ecrire_csv
+from ..csv_io import cellule_sure, ecrire_csv
 from ..docname import heure_locale, jour_local
 from ..libelles_export import LIBELLES
 from ..scope import Scope, restreindre_entite, scope_dep
@@ -249,14 +249,6 @@ def _sections(s: dict) -> list[tuple[str, list[str], list[list]]]:
     return sections
 
 
-def _safe_cell(value) -> str:
-    """Neutralise l'injection de formules : un tableur interprete =, +, -, @ en debut de cellule."""
-    text = "" if value is None else str(value)
-    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + text
-    return text
-
-
 def _libelle_filtres(f: dict) -> str:
     periode = "toute la période" if not (f["du"] or f["au"]) else f"du {f['du'] or '...'} au {f['au'] or '...'}"
     return f"Entité : {f['entite'] or 'toutes'} - Période : {periode}"
@@ -265,7 +257,7 @@ def _libelle_filtres(f: dict) -> str:
 def _csv(s: dict) -> bytes:
     """Format long : une ligne par valeur (Rubrique ; Libelle ; Valeur), simple a filtrer dans un tableur."""
     return ecrire_csv([[LIBELLES["rubrique"], LIBELLES["libelle"], LIBELLES["valeur"]],
-                       *([_safe_cell(titre), _safe_cell(" / ".join(str(c) for c in ligne[:-1])), _safe_cell(ligne[-1])]
+                       *([cellule_sure(titre), cellule_sure(" / ".join(str(c) for c in ligne[:-1])), cellule_sure(ligne[-1])]
                          for titre, _entetes, lignes in _sections(s) for ligne in lignes)])
 
 
@@ -617,7 +609,7 @@ def _sections_tickets(s: dict) -> list[tuple[str, list[list]]]:
 
 def _csv_tickets(s: dict) -> bytes:
     return ecrire_csv([[LIBELLES["rubrique"], LIBELLES["indicateur"], LIBELLES["valeur"]],
-                       *([_safe_cell(titre), _safe_cell(libelle), _safe_cell(valeur)]
+                       *([cellule_sure(titre), cellule_sure(libelle), cellule_sure(valeur)]
                          for titre, lignes in _sections_tickets(s) for libelle, valeur in lignes)])
 
 
