@@ -303,6 +303,11 @@ try:
                 ("POST", "/tickets/1/correctif/deploiement", {"date_deploiement": "2026-01-01", "outil": "ZZ", "corriges_attendus": 0})]
         _app_dem = [call(_m, _p, _c, _tok_dem) for _m, _p, _c in _app]
         _app_an = [call(_m, _p, _c)[0] for _m, _p, _c in _app]
+        _prop = [("POST", "/tickets/1/proposition/appliquer", {"version": 1, "champs": {"criticite": "haute"}}),
+                 ("POST", "/tickets/1/proposition/ecarter", {"version": 1}),
+                 ("POST", "/tickets/1/proposition/retablir-titre", {"version": 1})]
+        show("proposition de l'IA : demandeur -> 404, anonyme -> 401",
+             all(call(m, p, c, _tok_dem)[0] == 404 for m, p, c in _prop) and all(call(m, p, c)[0] == 401 for m, p, c in _prop))
         show("appareils de correctif : demandeur -> 404 identique a une route inconnue, anonyme -> 401",
              all(_r[0] == 404 and _r[1] == _b_dinc for _r in _app_dem) and _app_an == [401] * 5,
              f"HTTP {[_r[0] for _r in _app_dem]}/{_app_an}")
