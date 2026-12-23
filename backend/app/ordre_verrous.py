@@ -75,8 +75,8 @@ ecriture d'une ligne prend aussi : aucun verrou de ligne d'appareil.
 
 Une ecriture en masse sur des materiels (renommage d'un type, fusion de marques ou de modeles, lot /v1) les prend d'abord par
 identifiant (verrouiller_materiels_vises), comme une reforme, une suppression ou une remise. L'import d'affectations prend les
-salaries puis les materiels du fichier, par identifiant et avant de les lire. L'annulation d'un import verrouille ses salaries et
-ses materiels avant d'analyser ce qui la bloque. Une fiche a l'ecran dont le service a change pendant l'attente repond 409.
+salaries puis les materiels du fichier, par identifiant et avant de les lire (au clic, sans attendre : 409). L'annulation d'un import
+verrouille ses salaries (crees ou porteurs de ses affectations) et ses materiels (crees ou remis) avant d'analyser ce qui la bloque. Une fiche a l'ecran dont le service a change pendant l'attente repond 409.
 
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
 sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs

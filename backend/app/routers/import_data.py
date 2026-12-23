@@ -165,6 +165,7 @@ class Report:
         self.extra: dict = {}
         self.acces_crees: list = []   # changements a tracer (acces_regles.Changement), jamais dans la reponse
         self.sans_attente = False   # clic /v1 : la ligne Confirmation est deja verrouillee
+        self.statuts_avant: dict[str, str] | None = None   # import d'affectations : statuts des actifs avant remise
 
     def _line(self, ligne: int, action: str, message: str):
         if len(self.lignes) < MAX_DETAILS:
@@ -403,6 +404,7 @@ def _import_affectations(rows, session, rep, scope):
                                                 (materiels, Asset.identifiant_interne, idents, Asset.id)))
     users = {u.matricule: u for u in session.exec(fiches).all() if u.matricule}
     assets = {a.identifiant_interne: a for a in session.exec(materiels).all() if a.identifiant_interne}
+    rep.statuts_avant = {str(a.id): a.statut.value for a in assets.values()}   # lus sous verrou : l'annulation les remet
     # Regroupe par salarie : une affectation par salarie avec tous ses actifs.
     groupes: dict[str, dict] = {}
     seen: set[str] = set()
@@ -632,7 +634,6 @@ def _importer(kind: str, raw: bytes, dry_run: bool, strict: bool, attendu: str |
     rep.sans_attente = not commit
     rep.extra = {"sha256": digest, "colonnes_ignorees": [h for h in headers if h and h not in known], **info}
     tracker = None if dry_run else import_undo.Tracker(session)  # lignes creees par cet import (pour pouvoir l'annuler)
-    statuts = import_undo.snapshot_statuts(session) if (tracker and kind == "affectations") else None
     try:
         HANDLERS[kind](rows, session, rep, scope)
         if tracker:
@@ -653,7 +654,7 @@ def _importer(kind: str, raw: bytes, dry_run: bool, strict: bool, attendu: str |
         raise HTTPException(409, f"Import refusé : {rep.errors_total} ligne(s) en erreur. "
                                  "Corrigez le fichier puis relancez la simulation.")
     else:
-        lot = import_undo.record(session, kind, account.username, digest, tracker, statuts)
+        lot = import_undo.record(session, kind, account.username, digest, tracker, rep.statuts_avant)
         session.flush()
         if lot is not None:
             rep.extra["lot_id"] = lot.id
@@ -707,6 +708,8 @@ def undo_import(lot_id: int, session: Session = Depends(get_session), account: A
         raise HTTPException(409, import_undo.MOTIF_HORS_PERIMETRE)
     import_undo.verrouiller(session, lot)   # analyser sous verrou : un import ou une remise en cours est vu, pas heurte
     plan = import_undo.analyser(session, lot, scope)
+    if plan["statut"] != "actif":   # annule pendant l'attente
+        raise HTTPException(409, "Cet import est déjà annulé")
     if plan["bloquants"]:
         audit(account.username, "import_annulation_refusee", target=f"lot/{lot.id}", status=409, detail=lot.kind)
         bloquants = " ; ".join(plan["bloquants"])

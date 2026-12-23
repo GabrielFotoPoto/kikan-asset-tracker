@@ -275,6 +275,7 @@ def _merge(session: Session, account: Account, data: MergeIn, column, extra, lab
     ids = ordre_verrous.verrouiller_materiels_vises(session, and_(*where))
     session.exec(update(Asset).where(Asset.id.in_(ids)).values({column.key: cible, "maj_le": datetime.utcnow()}))
     session.commit()
+    n = len(ids)   # ce qui a ete ecrit, pas le compte d'avant le verrou
     audit(account.username, "fusion_" + label, target=cible,
           detail=f"{len(sources)} valeur(s) vers {cible} ; {n} materiel(s)")
     return {"apercu": False, "materiels": n, "cible": cible}

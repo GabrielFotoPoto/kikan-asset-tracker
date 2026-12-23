@@ -46,7 +46,7 @@ from sqlmodel import Session  # noqa: E402
 
 from app import glpi  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import (Application, Asset, AssetType, ImportLot, Poste, RevueAcces, RevueLigne, Service, User,  # noqa: E402
+from app.models import (Application, Asset, AssetType, Entite, ImportLot, Poste, RevueAcces, RevueLigne, Service, User,  # noqa: E402
                         UserApplication)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -255,6 +255,22 @@ OPERATIONS = {
 }
 
 
+def annulation_d_affectations(t, appel=differe):
+    """Lot d'import d'affectations reel (trois remises), puis son annulation (ecran, ou clic d'une demande /v1)."""
+    if not getattr(t, "lot_affectations", None):   # le couple avec elle-meme annule deux fois le meme lot
+        s, r = import_affectations(t)()
+        if s != 200 or not r.get("lot_id"):
+            raise RuntimeError(f"import {s} {r}")
+        t.lot_affectations = r["lot_id"]
+    prefixe = "/v1" if appel is confirmer else ""
+    return appel("POST", f"{prefixe}/import/lots/{t.lot_affectations}/annuler")
+
+
+OPERATIONS["annulation d'import d'affectations"] = annulation_d_affectations
+OPERATIONS["annulation d'import d'affectations (/v1)"] = lambda t: annulation_d_affectations(t, confirmer)
+OPERATIONS["type de materiel (/v1)"] = lambda t: renommer(t, "types", t.type, v1)
+
+
 def cree(preparation):
     """Une creation repond 201 : compte comme une ecriture aboutie."""
     def preparer(t):
@@ -404,7 +420,7 @@ with Session(engine) as _ses:
 OUTIL, _ = jeton({"nom": "ZZVC Outil", "droits": ["users_ecriture", "assets_ecriture", "tickets_ecriture", "tickets_creation"],
                   "usage": "outil",
                    "mode_strict": False})
-ASSISTANT, TID = jeton({"nom": "ZZVC Assistant", "droits": ["parametrage_ecriture", "postes_code_ecriture"], "usage": "assistant",
+ASSISTANT, TID = jeton({"nom": "ZZVC Assistant", "droits": ["parametrage_ecriture", "postes_code_ecriture", "import_action"], "usage": "assistant",
                         "roles_delegants": ["informatique"]})
 s, r = call("POST", "/delegations", {"token_id": TID}, cookie=ADM)
 DELEGATION = r["delegation"] if s == 201 else None
@@ -495,6 +511,104 @@ def fiche_pendant_un_renommage():
 
 
 fiche_pendant_un_renommage()
+
+print("== Ecriture d'un autre validee pendant l'attente ==")
+
+
+def pendant(avant_l_appel, appel):
+    """Une transaction tient et modifie des lignes ; l'appel s'arrete sur elles, puis elle est validee. Rend sa reponse."""
+    reponse = []
+    with Session(engine) as frein:
+        for requete, parametres in avant_l_appel:
+            frein.execute(text(requete), parametres)
+        pid = frein.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        fil = threading.Thread(target=lambda: reponse.append(appel()))
+        fil.start()
+        arretees(pid, [fil])
+        frein.commit()
+    fil.join(60)
+    return reponse[0] if reponse else (0, "sans reponse")
+
+
+def lire(requete, **parametres):
+    with Session(engine) as ses:
+        return ses.execute(text(requete), parametres).scalar_one()
+
+
+TENIR = "SELECT id FROM {} WHERE id = :i FOR UPDATE"
+
+t = Terrain(next(numeros), True)
+courriel = f"{t.nom.lower()}-neuf@exemple.test"
+s, r = pendant([(TENIR.format("users"), {"i": t.gens[0]}), ("UPDATE users SET email = :e WHERE id = :i", {"e": courriel, "i": t.gens[0]})],
+               differe("PUT", f"/users/{t.gens[0]}", {"matricule": t.matricule(0), "nom": "FICTIF", "prenom": t.nom, "statut": "sorti",
+                                                      "service": t.service.nom}))
+garde = lire("SELECT email FROM users WHERE id = :i", i=t.gens[0])
+show("e-mail ajoute pendant l'attente, fiche enregistree sans ce champ : conserve", s == 200 and garde == courriel, (s, garde))
+
+t = Terrain(next(numeros), True)
+annuler_le_lot = annulation_d_affectations(t, confirmer)
+s, r = pendant([(TENIR.format("users"), {"i": t.gens[0]}),
+                ("UPDATE assets SET statut = 'rendu' WHERE id = :i", {"i": t.materiels[0]}),
+                ("UPDATE assignments SET statut = 'restitue', date_restitution = now() WHERE user_id = :i", {"i": t.gens[0]})],
+               annuler_le_lot)
+restees = lire("SELECT count(*) FROM assignments WHERE user_id = ANY(:i)", i=t.gens)
+show("affectation rendue pendant l'attente, clic /v1 : annulation refusee, rien supprime", s == 409 and restees == 3, (s, r, restees))
+
+t = Terrain(next(numeros), True)
+annuler_le_lot = annulation_d_affectations(t)
+s, r = pendant([(TENIR.format("assets"), {"i": t.materiels[0]}), ("UPDATE import_lots SET statut = 'annule' WHERE id = :i",
+                {"i": t.lot_affectations})], annuler_le_lot)
+show("lot annule pendant l'attente : pas d'annulation deux fois", s == 409 and r.get("code") == "import_deja_annule", (s, r))
+
+t = Terrain(next(numeros), True)
+with Session(engine) as ses:
+    ses.execute(text("UPDATE assets SET statut = 'affecte' WHERE id = :i"), {"i": t.materiels[0]})
+    ses.commit()
+s, r = pendant([(TENIR.format("assets"), {"i": t.materiels[0]}), ("UPDATE assets SET statut = 'stock' WHERE id = :i", {"i": t.materiels[0]})],
+               import_affectations(t))
+s2 = adm("POST", f"/import/lots/{r.get('lot_id')}/annuler")[0] if s == 200 else None
+statut = lire("SELECT statut FROM assets WHERE id = :i", i=t.materiels[0])
+show("materiel rendu pendant l'attente, import puis annulation : il reste en stock",
+     s == 200 and s2 == 200 and statut == "stock", (s, s2, statut))
+
+t = Terrain(next(numeros), True)
+annuler_le_lot = annulation_d_affectations(t)
+s, r = pendant([(TENIR.format("users"), {"i": t.gens[0]}),
+                ("UPDATE assets SET statut = 'rendu' WHERE id = :i", {"i": t.materiels[0]}),
+                ("UPDATE assignments SET statut = 'restitue', date_restitution = now() WHERE user_id = :i", {"i": t.gens[0]})],
+               annuler_le_lot)
+restees = lire("SELECT count(*) FROM assignments WHERE user_id = ANY(:i)", i=t.gens)
+show("affectation rendue pendant l'attente : annulation refusee, rien supprime", s == 409 and restees == 3, (s, r, restees))
+
+t = Terrain(next(numeros), True)
+s, r = pendant([(TENIR.format("assets"), {"i": t.materiels[0]}),
+                ("UPDATE assets SET marque = 'ZZVC-autre' WHERE id = :i", {"i": t.materiels[0]})],
+               differe("POST", "/parametres/marques/fusion", {"sources": [t.nom + "-marque"], "cible": t.nom + "-cible"}))
+show("fusion de marques : le nombre annonce est celui des materiels ecrits", s == 200 and r.get("materiels") == 2, (s, r))
+
+# Securite : un jeton limite a une entite n'attend pas un materiel d'une autre, meme tenu (le delai en revelerait l'existence).
+with Session(engine, expire_on_commit=False) as ses:
+    ici, ailleurs = Entite(code=f"ZZVC{PASSAGE}A", nom=f"ZZVC{PASSAGE}A"), Entite(code=f"ZZVC{PASSAGE}B", nom=f"ZZVC{PASSAGE}B")
+    ses.add_all([ici, ailleurs])
+    ses.flush()
+    cache = Asset(type="ZZVC", numero_serie=f"ZZVC-{PASSAGE}-cache", entite_id=ailleurs.id)
+    ses.add(cache)
+    ses.commit()
+limite, _ = jeton({"nom": "ZZVC Limite", "droits": ["assets_ecriture"], "usage": "outil", "mode_strict": False,
+                   "portee_globale": False, "entites": [ici.id]})
+reponse = []
+with Session(engine) as frein:
+    frein.execute(text(TENIR.format("assets")), {"i": cache.id})
+    fil = threading.Thread(target=lambda: reponse.append(call("POST", "/v1/assets/_batch", {"items": [
+        {"id_externe": f"ZZVC-{PASSAGE}-x", "type": "ZZVC", "numero_serie": cache.numero_serie, "entite_code": ici.code}]},
+        bearer=limite)))
+    fil.start()
+    fil.join(8)
+    repondu = not fil.is_alive()
+    frein.commit()
+fil.join(60)
+show("lot de materiels, jeton limite : aucun materiel hors perimetre n'est attendu", repondu and reponse[0][0] == 200,
+     (repondu, reponse))
 total = interblocages() - avant
 show("aucun interblocage compte par PostgreSQL", total == 0, total)
 
