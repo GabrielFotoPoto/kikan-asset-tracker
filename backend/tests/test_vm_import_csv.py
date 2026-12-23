@@ -19,6 +19,7 @@
 import csv as _csv
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -100,6 +101,14 @@ def test_fichiers_refuses(brut, statut):
     assert refus.value.status_code == statut
 
 
+def test_octet_nul_au_dela_du_debut_refuse():
+    brut = b"nom\r\n" + b"DEMO-A\r\n" * 1000 + b"DEMO-\x00B\r\n"
+    assert brut.index(b"\x00") > 4096
+    with pytest.raises(HTTPException) as refus:
+        vm_import.lire(brut)
+    assert refus.value.status_code == 400
+
+
 def test_trop_de_lignes(monkeypatch):
     monkeypatch.setattr(vm_import, "MAX_LIGNES", 2)
     with pytest.raises(HTTPException) as refus:
@@ -134,9 +143,10 @@ def test_script_hyper_v_en_lecture_seule():
 
 # --- Neutralisation des formules et aller-retour ---
 
-DANGEREUX = ["=1+1", "+x", "-x", "@x", "\t=x", "\r\n=x", "\n@x", "  =x", " \t -x", "'=x", "''+x", "\tDEMO"]
+DANGEREUX = ["=1+1", "+x", "-x", "@x", "\t=x", "\r\n=x", "\n@x", "  =x", " \t -x", "'=x", "''+x", "\tDEMO",
+             "\ufeff=x", "\ufeff+x", "\ufeff-x", "\ufeff@x", " \ufeff =x", "'\ufeff=x"]
 INTACTS = ["'DEMO", "DEMO-'=x", "O'Brien", "' DEMO"]
-_FORMULE = re.compile(r"^(\s*[=+\-@]|[\t\r\n])")
+_FORMULE = re.compile(r"^([\s\ufeff]*[=+\-@]|[\t\r\n])")
 
 
 @pytest.mark.parametrize("valeur", DANGEREUX)
@@ -224,6 +234,11 @@ def _exporter(tmp_path, vms, hote="DEMO-hote", grappe="DEMO-grappe", panne=""):
     fait = _executer(tmp_path, "simulation.ps1", "-Script", str(script), "-Donnees", str(donnees),
                      "-Sortie", str(sortie), *(["-Panne", panne] if panne else []))
     return fait, sortie
+
+
+def test_powershell_present_en_integration_continue():
+    """En CI, un PowerShell absent ferait sauter en silence les tests du script : il doit faire echouer le passage."""
+    assert POWERSHELL or not os.environ.get("CI"), "pwsh absent en integration continue : script Hyper-V non teste"
 
 
 @avec_powershell

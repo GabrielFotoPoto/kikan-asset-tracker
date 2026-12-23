@@ -35,7 +35,7 @@ class Portee(Protocol):
 
 def read_csv(raw: bytes) -> tuple[list[dict], list[str], dict]:
     """Lignes (dict), en-tetes nettoyes et informations de lecture (encodage, separateur)."""
-    if b"\x00" in raw[:4096]:
+    if b"\x00" in raw:  # tout le fichier : PostgreSQL refuse cet octet (500 a l'ecriture)
         raise ValueError("fichier binaire, un CSV (texte) est attendu")
     text, encoding = decoder_csv(raw)
     first = next((ligne for ligne in text.splitlines() if ligne.strip()), "")
