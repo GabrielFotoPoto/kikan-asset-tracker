@@ -131,12 +131,13 @@ def get_user(user_id: int, session: Session = Depends(get_session), scope: Scope
     return salarie_lu(visible_user(session, scope, user_id), account)
 
 
-def _garder_les_champs_absents(data: UserSaisie, actuel: User, saisis: set[str]) -> None:
+def _garder_les_champs_absents(data: UserSaisie, actuel: User, saisis: set[str] | None = None) -> None:
     """Un champ absent de la requete garde sa valeur en base ; un null explicite (`"email": null`) l'efface.
 
     GET /users ne renvoie ni l'e-mail ni l'acronyme : un client qui renverrait une ligne
     de cette liste telle quelle ne doit pas effacer ces champs en silence. La protection est cote serveur, pas seulement
     dans le formulaire de l'interface."""
+    saisis = set(data.model_fields_set) if saisis is None else saisis   # setattr l'agrandit
     for champ in UserSaisie.model_fields:
         if champ not in saisis:
             setattr(data, champ, getattr(actuel, champ))

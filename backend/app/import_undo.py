@@ -196,7 +196,7 @@ def analyser(session: Session, lot: ImportLot, portee: Portee) -> dict:
 def salaries_du_lot(session: Session, lot: ImportLot) -> list[int]:
     """Salaries crees par l'import et salaries de ses affectations."""
     affectations = [int(i) for i in _ids(lot, "affectation")]
-    porteurs = session.exec(select(Assignment.user_id).where(Assignment.id.in_(affectations))).all()
+    porteurs = session.exec(select(Assignment.user_id).where(Assignment.id.in_(affectations))).all() if affectations else []
     return sorted({int(i) for i in _ids(lot, "salarie")} | set(porteurs))
 
 
