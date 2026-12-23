@@ -18,7 +18,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { jourParis, lignesColees, materielsFiltres, nomAppareil, nombreCorriges } from "../appareils.js";
+import { lignesColees, materielsFiltres, nomAppareil, nombreCorriges } from "../appareils.js";
 import { api, errorText } from "../api.js";
 import { formaterDate } from "../format.js";
 import { t, tn } from "../i18n.js";
@@ -95,10 +95,10 @@ function Ajout({ appareils, envoi, onAjouter }) {
   );
 }
 
-function Deploiement({ appareils, coches, outilPrecedent, ouvertLe, envoi, onValider, onAbandonner }) {
+function Deploiement({ appareils, coches, outilPrecedent, dateMin, dateMax, envoi, onValider, onAbandonner }) {
   const confirmer = useConfirm();
   const [outil, setOutil] = useState(outilPrecedent || "");
-  const [date, setDate] = useState(() => jourParis());
+  const [date, setDate] = useState(dateMax);
   const [colles, setColles] = useState("");
   const { ids, inconnus } = lignesColees(appareils, colles);
   const echecs = new Set([...coches, ...ids]);
@@ -121,7 +121,7 @@ function Deploiement({ appareils, coches, outilPrecedent, ouvertLe, envoi, onVal
       <p>{t("tickets.appareils.deploiement_aide")}</p>
       <div className="k-rangee">
         <Champ libelle={t("tickets.appareils.outil")} required maxLength={100} value={outil} onChange={(e) => setOutil(e.target.value)} />
-        <Champ libelle={t("tickets.appareils.date")} type="date" required min={jourParis(ouvertLe)} max={jourParis()} value={date}
+        <Champ libelle={t("tickets.appareils.date")} type="date" required min={dateMin} max={dateMax} value={date}
                onChange={(e) => setDate(e.target.value)} />
       </div>
       <Champ element="textarea" rows={3} libelle={t("tickets.appareils.echecs_colles")} spellCheck={false} value={colles}
@@ -137,7 +137,7 @@ function Deploiement({ appareils, coches, outilPrecedent, ouvertLe, envoi, onVal
 }
 
 // Liste des appareils d'un ticket de correctif (informatique) : pilote, resultats, deploiement general.
-export default function AppareilsCorrectif({ ticketId, ouvertLe, clos }) {
+export default function AppareilsCorrectif({ ticketId, clos }) {
   const base = `/tickets/${ticketId}/correctif`;
   const confirmer = useConfirm();
   const [liste, setListe] = useState(null);
@@ -244,7 +244,7 @@ export default function AppareilsCorrectif({ ticketId, ouvertLe, clos }) {
             </div>
           )}
           {!clos && deploiement && (
-            <Deploiement appareils={appareils} coches={coches} outilPrecedent={liste.outil} ouvertLe={ouvertLe} envoi={envoi}
+            <Deploiement appareils={appareils} coches={coches} outilPrecedent={liste.outil} dateMin={liste.deploiement_min} dateMax={liste.deploiement_max} envoi={envoi}
                          onValider={deployer}
                          onAbandonner={fermerDeploiement} />
           )}

@@ -77,8 +77,9 @@ def _ecrire(session: Session, account: Account, ticket_id: int, ecriture, **dema
 
 @router.get("/tickets/{ticket_id}/correctif/appareils", dependencies=[Depends(_informatique)])
 def get_appareils(ticket_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    _exiger_ticket(ticket_id, session)
-    return appareils.lister(session, ticket_id, scope)
+    ticket = _exiger_ticket(ticket_id, session)
+    # Bornes du champ date de l'ecran, hors de la reponse /v1.
+    return {**appareils.lister(session, ticket_id, scope), **appareils.bornes_deploiement(ticket)}
 
 
 @router.post("/tickets/{ticket_id}/correctif/appareils")

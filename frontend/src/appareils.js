@@ -22,10 +22,6 @@
 // Memes separateurs que le serveur (correctifs_appareils._SEPARATEURS).
 const SEPARATEURS = /[\n\r\t,;]+/;
 
-// Jour de Paris (AAAA-MM-JJ) d'un instant ; le serveur rend ses horodatages en UTC sans fuseau.
-export const jourParis = (instant = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" })
-  .format(typeof instant === "string" ? new Date(`${instant}Z`) : instant);
-
 export const nomAppareil = (a) => a.libelle || a.materiel?.identifiant_interne || a.materiel?.numero_serie || "";
 
 // Identifiants colles rapportes aux lignes du ticket : sert a annoncer les nombres avant validation.

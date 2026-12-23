@@ -313,7 +313,7 @@ export default function TicketDetail() {
             <FicheCorrectif key={id} fiche={fiche} clos={clos}
                             onEnregistrer={(patch) => agir(() => api.put(`/tickets/${id}/correctif`, patch), t("tickets.correctif.msg_enregistree"))} />
           )}
-          {fiche && <AppareilsCorrectif key={`appareils-${id}`} ticketId={id} ouvertLe={ticket.cree_le} clos={clos} />}
+          {fiche && <AppareilsCorrectif key={`appareils-${id}`} ticketId={id} clos={clos} />}
         </div>
 
         <div className="k-pile">

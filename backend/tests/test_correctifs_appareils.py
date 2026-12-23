@@ -31,6 +31,7 @@ from sqlmodel import select  # noqa: E402
 from app import correctifs, correctifs_appareils as appareils, tickets as svc  # noqa: E402
 from app.docname import jour_local  # noqa: E402
 from app.models import Asset, Entite, TicketCorrectif, TicketCorrectifAppareil  # noqa: E402
+from app.routers.correctifs_appareils import get_appareils  # noqa: E402
 from app.scope import GLOBAL, Scope  # noqa: E402
 from tests.test_correctifs_nature_delais import session_db as base_correctifs  # noqa: E402,F401
 
@@ -180,6 +181,17 @@ def test_regression_et_exception_restent_apres_deploiement(parc):
     assert [l.etat for l in lignes(parc)] == ["regression", "exception", "corrige"]
     for ligne in lignes(parc)[:2]:
         assert _refus(modifier, parc, ligne.id, etat="corrige")[0] == 409
+
+
+def test_liste_bornes_de_la_date_dans_le_fuseau_de_l_organisation(parc, monkeypatch):
+    s, ticket = parc[0], parc[3]
+    monkeypatch.setenv("KIKAN_TIMEZONE", "Pacific/Noumea")
+    monkeypatch.setattr(appareils, "jour_local", jour_local)   # jour reel du fuseau, pas le jour fige
+    ticket.cree_le = OUVERTURE.replace(hour=14)   # le 18 a Paris, deja le 19 a Noumea
+    s.add(ticket)
+    s.commit()
+    vue = get_appareils(ticket.id, session=s, scope=GLOBAL)
+    assert (vue["deploiement_min"], vue["deploiement_max"]) == (date(2026, 12, 19), jour_local())
 
 
 def test_deploiement_refuse_sans_rien_modifier(parc):

@@ -19,7 +19,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { jourParis, lignesColees, materielsFiltres, nomAppareil, nombreCorriges } from "./appareils.js";
+import { lignesColees, materielsFiltres, nomAppareil, nombreCorriges } from "./appareils.js";
 
 const materiel = (identifiant_interne, numero_serie = null) => ({ identifiant_interne, numero_serie });
 const APPAREILS = [
@@ -48,11 +48,4 @@ test("filtre du parc : aucun critere ne prend rien, les appareils deja suivis so
 test("nom d'un appareil, materiel supprime compris", () => {
   assert.deepEqual(APPAREILS.map(nomAppareil), ["DEMO-PC-01", "DEMO-PC-02", "ZZ Serveur"]);
   assert.equal(nomAppareil({ libelle: null, materiel: null }), "");
-});
-
-test("jour de Paris d'un horodatage du serveur (UTC sans fuseau)", () => {
-  assert.equal(jourParis("2026-12-20T10:00:00"), "2026-12-20");
-  assert.equal(jourParis("2026-12-20T23:30:00"), "2026-12-21"); // hiver, UTC+1
-  assert.equal(jourParis("2026-06-30T22:30:00"), "2026-07-01"); // ete, UTC+2
-  assert.equal(jourParis(new Date("2026-12-31T23:00:00Z")), "2027-01-01");
 });

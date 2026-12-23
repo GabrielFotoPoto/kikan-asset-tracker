@@ -35,6 +35,7 @@ from sqlmodel import Session, func, select  # noqa: E402
 
 from app import import_undo, tickets as svc  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AuditLog,  # noqa: E402
                         Confirmation, Entite, ImportLot, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketSecurityDetail, User)
 
@@ -341,6 +342,8 @@ def main():
     s, vue = call("GET", url, cookie=adm)
     show("liste : materiel rendu, aucun nom de salarie", s == 200 and vue["total"] == 24 and vue["pilotes"] == 2
          and vue["appareils"][0]["materiel"]["identifiant_interne"] == "ZZCA-PC-01" and "ZZCANOM" not in str(vue), vue)
+    show("liste ecran : bornes de la date du deploiement", (vue.get("deploiement_min"), vue.get("deploiement_max"))
+         == (str(jour_local()), str(jour_local())), vue)
     pilote = vue["appareils"][0]["id"]
     s, _ = call("PUT", f"{url}/{pilote}", {"etat": "en_echec"}, cookie=adm)
     show("pilote en echec note", s == 200 and etats(tid)[0] == "en_echec")

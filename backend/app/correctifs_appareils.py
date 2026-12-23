@@ -281,6 +281,11 @@ def _echecs_colles(lignes: list[tuple[TicketCorrectifAppareil, Asset | None]], t
     return {connus[cle] for cle in saisis}
 
 
+def bornes_deploiement(ticket: Ticket) -> dict:
+    """Jours acceptes pour un deploiement, dans le fuseau de l'organisation : de l'ouverture du ticket a aujourd'hui."""
+    return {"deploiement_min": jour_local(ticket.cree_le), "deploiement_max": jour_local()}
+
+
 def deployer(session: Session, account: Account | None, ticket_id: int, *, scope: Scope, echecs: list[int],
              date_deploiement: date, outil: str, corriges_attendus: int,
              echecs_identifiants: str | None = None) -> tuple[dict, list[tuple]]:
@@ -291,10 +296,11 @@ def deployer(session: Session, account: Account | None, ticket_id: int, *, scope
         raise HTTPException(422, "Indiquez l'outil de déploiement")
     if "\x00" in propre:
         raise HTTPException(422, "Caractère nul refusé")
-    if date_deploiement > jour_local():
-        raise HTTPException(422, "La date du déploiement ne peut pas être dans le futur")
     ticket, cor = _suivi_ouvert(session, ticket_id)
-    if date_deploiement < jour_local(ticket.cree_le):
+    bornes = bornes_deploiement(ticket)
+    if date_deploiement > bornes["deploiement_max"]:
+        raise HTTPException(422, "La date du déploiement ne peut pas être dans le futur")
+    if date_deploiement < bornes["deploiement_min"]:
         raise HTTPException(422, "La date du déploiement ne peut pas précéder l'ouverture du ticket")
     visibles = _lignes_visibles(session, ticket.id, scope)
     lignes = [ligne for ligne, _ in visibles]
