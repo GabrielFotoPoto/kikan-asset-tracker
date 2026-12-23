@@ -273,6 +273,18 @@ routes:
   "GET /tickets/{ticket_id}/correctif":
     v1: "GET /v1/tickets/{reference}/correctif"
     note: "Droit dedie correctifs_lecture, lecture tracee ; textes et lien masques sur un ticket de securite."
+  "POST /tickets/{ticket_id}/proposition/appliquer":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Une machine propose (PUT /v1/tickets/{reference}/proposition), une personne applique."
+  "POST /tickets/{ticket_id}/proposition/ecarter":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Decision d'une personne sur la proposition de l'IA."
+  "POST /tickets/{ticket_id}/proposition/retablir-titre":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Retour sur une decision humaine."
   "PUT /tickets/{ticket_id}/correctif":
     v1: "PUT /v1/tickets/{reference}/correctif"
     note: "Droit dedie correctifs_ecriture : jeton outil en direct, jeton assistant sous confirmation prouvee (0c) ; reponse sans valeur de la fiche, ticket de securite refuse (403)."

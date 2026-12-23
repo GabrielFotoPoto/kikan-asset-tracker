@@ -37,7 +37,7 @@ from sqlalchemy import and_, event, func, inspect, or_
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
-from . import (ordre_verrous, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
+from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
                confirmation_regles as regles, correctifs, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api)
@@ -1149,9 +1149,11 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
         _nettoyer_refs_stockees(session)
         motif = "hors perimetre" if exc.code in (403, 404) else exc.message
         _refuser(session, conf, regles.verdict_execution(conf.resultat or "", "refuse", motif))
-    except Exception:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
+    except Exception as exc:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
         point.rollback()
         _nettoyer_refs_stockees(session)
+        if conflit_concurrence.est_conflit(exc):
+            raise   # la demande n'est pas en cause : 409 reessayable, la confirmation reste en attente
         return {"resultat": resultats.REFUSE, "id": None}
     verdict = regles.verdict_execution(conf.resultat or "", resultat["resultat"], resultat.get("message"),
                                        id_attendu=conf.objet_id, id_reel=resultat.get("id"),
@@ -1267,10 +1269,14 @@ def _salaries_vises(session: Session, genre: str, conf: Confirmation) -> list[in
 def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirmation, account: Account) -> None:
     """Pour les operations qui touchent aux comptes ou aux jetons, prend les verrous du domaine, du salarie et des comptes (par
     identifiant croissant) AVANT la ligne Confirmation, dans l'ordre unique de app/ordre_verrous.py : l'ecran et le crochet
-    _fin_automatique_des_delegations prennent le compte, puis les confirmations. Les autres genres ne touchent a aucun compte."""
+    _fin_automatique_des_delegations prennent le compte, puis les confirmations. La fiche correctif prend le compte de la personne
+    (FOR KEY SHARE) ; les autres genres ne touchent a aucun compte."""
     if genre in regles.GENRES_COMPTES_ENTITES:
         from . import comptes_entites_actions
         comptes_entites_actions.verrouiller_avant_clic(session, genre, conf.contenu, account)
+        return
+    if genre == "ticket_correctif":   # auteur du commentaire d'importance : son compte se prend avant la confirmation et le ticket
+        tickets_svc.retenir_comptes(session, account.id)
         return
     salaries = _salaries_vises(session, genre, conf)
     if salaries:   # le delegant et le compte du salarie ensemble, car une desactivation annule les confirmations du delegant

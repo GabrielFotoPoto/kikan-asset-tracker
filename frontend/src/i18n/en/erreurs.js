@@ -77,11 +77,14 @@ export default {
   "erreurs.validation.valeur_non_autorisee": "is not an allowed value.",
 
   // Server error codes (L14 common foundation)
+  "erreurs.code.modification_concurrente": "Another change was in progress, please try again",
   "erreurs.code.introuvable": "Not found",
   "erreurs.code.authentification_requise": "Authentication required",
   "erreurs.code.droits_insuffisants": "Insufficient permissions",
   "erreurs.code.service_surcharge": "Service temporarily overloaded: try again in a few seconds",
   "erreurs.code.service_sature": "Service temporarily busy, try again in a moment.",
+  "erreurs.code.export_non_trace": "This export could not be logged: no file was delivered, try again in a few moments",
+  "erreurs.code.export_pdf_trop_long": "This PDF takes too long to produce: no file was delivered. Choose Excel or CSV, or filter by entity",
   "erreurs.code.valeur_deja_utilisee": "This value is already in use (another record has just taken it)",
 
   // Server error codes (L17: tickets, attachments, GLPI, email, access reviews, import, integrations, settings, policies, stats, webhooks)
@@ -101,6 +104,11 @@ export default {
   "erreurs.code.ticket_cloture_cnil_non_evaluee": "Closure refused: assess the CNIL notification requirement first (yes or no)",
   "erreurs.code.ticket_nature_code_invalide": "Invalid ticket type code (snake_case, 2 to 40 characters)",
   "erreurs.code.criticite_invalide": "Invalid criticality",
+  "erreurs.code.ticket_change_entre_temps": "The ticket has changed in the meantime",
+  "erreurs.code.ticket_proposition_aucune_valeur": "No valid field in the suggestion",
+  "erreurs.code.ticket_proposition_indisponible_seul": "An unavailable answer carries no field",
+  "erreurs.code.ticket_proposition_champ_non_propose": "No suggested value to apply for this field",
+  "erreurs.code.ticket_proposition_nature_interdite": "This type cannot be applied from a suggestion",
   "erreurs.code.ticket_clos_commentaire": "Cannot comment on a closed or cancelled ticket",
   "erreurs.code.ticket_clos_securite": "Cannot change the security status of a closed or cancelled ticket",
   "erreurs.code.ticket_clos_dossier_securite": "Cannot edit the security case of a closed or cancelled ticket",

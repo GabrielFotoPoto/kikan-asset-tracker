@@ -18,6 +18,7 @@
 import logging
 import os
 import threading
+import time
 from contextlib import asynccontextmanager
 
 import anyio.to_thread
@@ -27,7 +28,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.utils import is_body_allowed_for_status_code
-from sqlalchemy.exc import IntegrityError, TimeoutError as PoolTimeoutError
+from sqlalchemy.exc import DBAPIError, IntegrityError, TimeoutError as PoolTimeoutError
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -36,7 +37,7 @@ from .audit import audit
 from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
-from . import auth as auth_mod, echecs_connexion, horloge, journal_securise, nul_v1, proxies_confiance, reminders, siem, signing, webhooks
+from . import auth as auth_mod, conflit_concurrence, echecs_connexion, horloge, journal_securise, nul_v1, proxies_confiance, reminders, siem, signing, trace_export, webhooks
 from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .limite_corps import LimiteCorpsMiddleware
@@ -257,6 +258,17 @@ async def integrity_error_handler(request: Request, exc: IntegrityError):
     raise exc
 
 
+@app.exception_handler(DBAPIError)
+async def conflit_concurrence_handler(request: Request, exc: DBAPIError):
+    """Interblocage ou echec de serialisation : 409 avec un code stable, sur /v1 aussi (seule exception a « pas de code sur
+    /v1 »). Toute autre erreur de base reste une erreur."""
+    if not conflit_concurrence.est_conflit(exc):
+        raise exc
+    log.warning("Ecritures simultanees (SQLSTATE %s) : 409 renvoye (%s %s)", exc.orig.pgcode, request.method,
+                getattr(request.scope.get("route"), "path", "route inconnue"))
+    return JSONResponse(status_code=409, content={"detail": conflit_concurrence.MESSAGE, "code": conflit_concurrence.CODE})
+
+
 @app.exception_handler(ValueError)
 async def caractere_nul_handler(request: Request, exc: ValueError):
     """/v1 : un NUL qui atteint la base est une saisie refusee (422), pas une erreur du serveur. Le reste est inchange."""
@@ -323,6 +335,7 @@ logging.getLogger("uvicorn.access").addFilter(_JournalAccesSansRequete())
 
 @app.middleware("http")
 async def audit_and_headers(request: Request, call_next):
+    trace_export.debut_requete.set(time.monotonic())
     response = await call_next(request)
     path = chemin_journalise(request)
     # Journal : toute ecriture, et tout refus d'acces (401/403, et le 404 du portail salarie : SCOPE_REFUS_PORTAIL). Jamais de

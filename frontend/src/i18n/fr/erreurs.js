@@ -77,11 +77,14 @@ export default {
   "erreurs.validation.valeur_non_autorisee": "n'est pas une valeur autorisée.",
 
   // Codes d'erreur serveur (socle commun L14)
+  "erreurs.code.modification_concurrente": "Une autre modification était en cours, réessayez",
   "erreurs.code.introuvable": "Ressource introuvable",
   "erreurs.code.authentification_requise": "Authentification requise",
   "erreurs.code.droits_insuffisants": "Droits insuffisants",
   "erreurs.code.service_surcharge": "Service momentanément surchargé : réessayez dans quelques secondes",
   "erreurs.code.service_sature": "Service momentanément saturé, réessayez dans un instant.",
+  "erreurs.code.export_non_trace": "Export impossible à tracer : aucun fichier n'a été remis, réessayez dans quelques instants",
+  "erreurs.code.export_pdf_trop_long": "PDF trop long à produire : aucun fichier n'a été remis. Choisissez Excel ou CSV, ou filtrez par entité",
   "erreurs.code.valeur_deja_utilisee": "Cette valeur est déjà utilisée (un autre enregistrement vient de la prendre)",
 
   // Codes d'erreur serveur (lot L17 : tickets, pieces jointes, GLPI, mail, revues, import, integrations, parametrage, chartes, stats, webhooks)
@@ -101,6 +104,11 @@ export default {
   "erreurs.code.ticket_cloture_cnil_non_evaluee": "Clôture refusée : évaluez d'abord l'obligation de notification CNIL (oui ou non)",
   "erreurs.code.ticket_nature_code_invalide": "Code nature invalide (snake_case, 2 à 40 caractères)",
   "erreurs.code.criticite_invalide": "Criticité invalide",
+  "erreurs.code.ticket_change_entre_temps": "Le ticket a changé entre-temps",
+  "erreurs.code.ticket_proposition_aucune_valeur": "Aucun champ valable dans la proposition",
+  "erreurs.code.ticket_proposition_indisponible_seul": "Une réponse indisponible ne porte aucun champ",
+  "erreurs.code.ticket_proposition_champ_non_propose": "Aucune valeur proposée à appliquer pour ce champ",
+  "erreurs.code.ticket_proposition_nature_interdite": "Cette nature ne peut pas être appliquée depuis une proposition",
   "erreurs.code.ticket_clos_commentaire": "Impossible de commenter un ticket fermé ou annulé",
   "erreurs.code.ticket_clos_securite": "Impossible de modifier la sécurité d'un ticket fermé ou annulé",
   "erreurs.code.ticket_clos_dossier_securite": "Impossible de modifier le dossier sécurité d'un ticket fermé ou annulé",

@@ -22,6 +22,7 @@ Authentification par jeton d'API uniquement (pas de session). Idempotent (cle : 
 """
 import base64
 import binascii
+from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -54,7 +55,7 @@ from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_re
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
 from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_import, vm_service
-from .. import certfr_veille_service
+from .. import certfr_veille_service, conflit_concurrence
 from .certfr_veille import AvisProposesOut
 from .. import correctifs_import
 from .correctifs import ActualisationIn, ApercuCorrectifIn, CorrectifImportIn
@@ -77,7 +78,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.59.0"
+API_V1_VERSION = "1.61.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -276,6 +277,8 @@ class ResultatElement(BaseModel):
     id: int | None = Field(description="Identifiant Kikan, null en simulation ou si refuse")
     message: str | None = Field(default=None, description="Present seulement si utile (motif de refus ou de conflit)")
     champs_ignores: list[str] | None = Field(default=None, description="Present seulement si des champs ont ete ignores")
+    code: Literal["modification_concurrente"] | None = Field(default=None, description=(
+        "Present seulement si l'element a ete refuse parce qu'une autre ecriture etait en cours (a renvoyer tel quel)"))
     confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
         "Jeton assistant seulement, simulation d'un resultat cree, modifie ou lie : confirmation a faire valider par la personne"))
 
@@ -828,7 +831,7 @@ def _refuser_assistant_hors_simulation(auth: ApiAuth, dry_run: bool) -> None:
         raise HTTPException(403, CONFIRMATION_REQUISE)
 
 
-def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run: bool) -> dict:
+def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run: bool, *, unitaire: bool = False) -> dict:
     _refuser_assistant_hors_simulation(auth, dry_run)
     fn = integration.upsert_asset if kind == "asset" else integration.upsert_user
     if kind == "user":
@@ -839,9 +842,11 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
         try:
             with session.begin_nested():
                 results.append(fn(session, auth.systeme, auth.scope, item, strict=auth.token.mode_strict or auth.assistant))
-        except Exception:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
+        except Exception as exc:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
+            if unitaire and conflit_concurrence.est_conflit(exc):
+                raise   # une seule ecriture : toute la requete repond 409
             results.append({"id_externe": item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
-                            "message": "Données non traitables"})
+                            **conflit_concurrence.refus_element(exc)})
     ids_simules = [r.get("id") for r in results]
     if dry_run:
         session.rollback()
@@ -872,7 +877,7 @@ def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dr
         if refus:
             return {"id_externe": None if "id_externe" in refus else item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
                     "message": refus}
-    lot = _run(session, auth, genre[:-1], [item], dry_run)
+    lot = _run(session, auth, genre[:-1], [item], dry_run, unitaire=True)
     resultat = lot["resultats"][0]
     if not auth.assistant or resultat["resultat"] not in regles.RESULTATS_ECRITS:
         return resultat
@@ -1865,6 +1870,20 @@ def _resolve_v1_demandeur(session: Session, auth: ApiAuth, data: TicketPut) -> U
     return user
 
 
+MATERIEL_HORS_PERIMETRE = "Matériel introuvable dans le périmètre"
+
+
+@contextmanager
+def _materiel_retenu_v1(auth: ApiAuth, asset: Asset | None):
+    """Le service relit le materiel en le verrouillant : supprime ou sorti du perimetre depuis _resolve_v1_asset, meme refus."""
+    try:
+        yield
+    except tickets_svc.MaterielDisparu as exc:
+        raise HTTPException(422, MATERIEL_HORS_PERIMETRE) from exc
+    if asset is not None and not auth.scope.allows(asset.entite_id):
+        raise HTTPException(422, MATERIEL_HORS_PERIMETRE)
+
+
 def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset | None:
     if data.asset_id_externe and data.asset_identifiant:
         raise HTTPException(422, "Indiquez un seul identifiant de matériel")
@@ -1872,7 +1891,7 @@ def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset
         link = integration.get_link(session, auth.systeme, "asset", data.asset_id_externe.strip())
         asset = session.get(Asset, link.kikan_id) if link else None
         if not asset or not auth.scope.allows(asset.entite_id):
-            raise HTTPException(422, "Matériel introuvable dans le périmètre")
+            raise HTTPException(422, MATERIEL_HORS_PERIMETRE)
         return asset
     if data.asset_identifiant:
         ident = data.asset_identifiant.strip().lower()
@@ -1880,7 +1899,7 @@ def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset
             auth.scope.where(select(Asset), Asset.entite_id).where(func.lower(Asset.identifiant_interne) == ident)
         ).first()
         if not asset:
-            raise HTTPException(422, "Matériel introuvable dans le périmètre")
+            raise HTTPException(422, MATERIEL_HORS_PERIMETRE)
         return asset
     return None
 
@@ -2067,12 +2086,16 @@ def put_ticket_v1(
         # tickets_creation seul : cree, jamais ne modifie un ticket deja cree (meme id_externe rejoue avec d'autres
         # valeurs) ; refus par defaut avant toute lecture de l'etat du ticket, memes garanties que l'etat ferme ci-dessous.
         auth.need("tickets_ecriture")
-        if ticket.statut in tickets_svc.STATUTS_FINAUX or ticket.niveau_securite in ("signale", "incident"):
+
+        def inchange() -> dict:
             return {
                 "simulation": dry_run, "resultat": resultats.INCHANGE, "id": None if dry_run else ticket.id,
                 "reference": ticket.reference, "id_externe": ext_id,
                 "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
             }
+
+        if ticket.statut in tickets_svc.STATUTS_FINAUX or ticket.niveau_securite in ("signale", "incident"):
+            return inchange()
         asset_upd = _resolve_v1_asset(session, auth, data)
         asset_fourni = bool(data.asset_id_externe or data.asset_identifiant)
         asset_changed = asset_fourni and ((asset_upd.id if asset_upd else None) != ticket.asset_id)
@@ -2080,11 +2103,7 @@ def put_ticket_v1(
         crit_changed = crit_fournie and (data.criticite != ticket.criticite)
         changed = (data.nature_code != ticket.nature_code) or crit_changed or asset_changed
         if not changed:
-            return {
-                "simulation": dry_run, "resultat": resultats.INCHANGE, "id": None if dry_run else ticket.id,
-                "reference": ticket.reference, "id_externe": ext_id,
-                "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
-            }
+            return inchange()
         niveau_avant = ticket.niveau_securite
         suspicion_avant = ticket.suspicion_securite
         hors_aff_upd = False
@@ -2093,7 +2112,15 @@ def put_ticket_v1(
             det = detenteur_actuel_actif(session, asset_upd.id)
             hors_aff_upd = bool(det is not None and det != ticket.user_id and data.materiel_hors_affectation)
         audit_out: dict[str, str] = {}
-        with session.begin_nested():
+        with session.begin_nested(), _materiel_retenu_v1(auth, asset_upd if asset_changed else None):
+            # Materiel puis ticket (ordre des verrous) : clos ou signale pendant l'attente, plus rien ne se modifie.
+            if asset_changed and asset_upd is not None:
+                tickets_svc.retenir_materiel(session, asset_upd.id)
+            statut, niveau, anonymise_le = session.exec(select(Ticket.statut, Ticket.niveau_securite, Ticket.anonymise_le)
+                                                        .where(Ticket.id == ticket.id).with_for_update()).one()
+            # Anonymise : laisse au service, qui repond 404 comme avant l'attente.
+            if anonymise_le is None and (statut in tickets_svc.STATUTS_FINAUX or niveau in ("signale", "incident")):
+                return inchange()
             tickets_svc.modifier_ticket(
                 session, None, ticket.id,
                 nature_code=data.nature_code,
@@ -2179,24 +2206,27 @@ def put_ticket_v1(
             anti_flood.reserver_place_expediteur_inconnu(session, inconnu, auth.actor)
         plafond_tickets.controler(session, auth, data.canal, inconnu=user is None)
         with session.begin_nested():
-            ticket = tickets_svc.creer_ticket(
-                session, None,
-                nature_code=data.nature_code,
-                titre=data.titre,
-                description=data.description,
-                criticite=data.criticite,
-                user_id=user.id if user else None,
-                asset_id=asset.id if asset else None,
-                canal=data.canal,
-                demandeur_verifie=demandeur_verifie,
-                signaler_securite=data.signaler_securite,
-                materiel_hors_affectation=data.materiel_hors_affectation,
-                entite_id_override=ent_override,
-                empreinte_campagne=empreinte,
-                suspicion_securite=data.suspicion_securite,
-                actor_name=auth.actor,
-                commit=False,
-            )
+            with _materiel_retenu_v1(auth, asset):
+                ticket = tickets_svc.creer_ticket(
+                    session, None,
+                    nature_code=data.nature_code,
+                    titre=data.titre,
+                    description=data.description,
+                    criticite=data.criticite,
+                    user_id=user.id if user else None,
+                    asset_id=asset.id if asset else None,
+                    canal=data.canal,
+                    demandeur_verifie=demandeur_verifie,
+                    signaler_securite=data.signaler_securite,
+                    materiel_hors_affectation=data.materiel_hors_affectation,
+                    entite_id_override=ent_override,
+                    empreinte_campagne=empreinte,
+                    suspicion_securite=data.suspicion_securite,
+                    actor_name=auth.actor,
+                    commit=False,
+                )
+            if not auth.scope.allows(ticket.entite_id):  # salarie relu sous verrou : il a pu changer d'entite
+                raise HTTPException(404, "Entité hors périmètre du jeton")
             session.add(ExternalLink(systeme=auth.systeme, objet="ticket", externe_id=ext_id, kikan_id=ticket.id))
             if inconnu:
                 expediteur_inconnu.noter(session, ticket.id, inconnu)
@@ -5964,3 +5994,4 @@ def list_avis_certfr_v1(statut: Literal["a_valider", "ecarte"] = "a_valider", li
 
 # Appareils d'un ticket de correctif : module a part, memes routeur et gardes (en fin de fichier, il reutilise les aides ci-dessus).
 from . import api_v1_correctifs_appareils  # noqa: E402,F401
+from . import api_v1_propositions  # noqa: E402,F401

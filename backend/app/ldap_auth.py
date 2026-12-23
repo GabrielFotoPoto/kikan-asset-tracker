@@ -20,6 +20,7 @@
 Securite :
 - Parametres de connexion et secret de bind exclusivement en variables d'environnement.
 - LDAPS (636) ou StartTLS (389) obligatoire par defaut ; chiffrement desactive refuse en production.
+- KIKAN_LDAP_TLS fait foi, jamais le schema ecrit dans l'hote ; chiffrement controle juste avant chaque bind.
 - Validation des hotes via netguard.py, echappement RFC 4515, refus des mots de passe vides.
 - Flux en deux temps : bind compte de service lecture seule -> recherche DN -> bind utilisateur -> fermeture.
 - Role demandeur uniquement, liaison stable par external_uid (objectGUID), audit pseudonyme dem-<id>.
@@ -53,6 +54,10 @@ log = logging.getLogger("kikan.ldap")
 
 ATTRIBUTS_AUTORISES = ("mail", "userPrincipalName", "sAMAccountName")
 TLS_MODES = ("ldaps", "starttls")
+# Port contraire au mode declare -> port a utiliser ; le catalogue global (3268, 3269) reste le catalogue global.
+_PORTS_CONTRAIRES = {"ldaps": {389: 636, 3268: 3269}, "starttls": {636: 389, 3269: 3268}}
+_SCHEMA_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*)://")
+_CROCHETS_RE = re.compile(r"\[([^\]]+)\](?::(.*))?")
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 KEY_ACTIF = "ldap_actif"
@@ -68,6 +73,10 @@ class LdapIdentity:
     sam: str | None
     display_name: str | None
     attribut: str = "mail"
+
+
+class ReglageLdapError(RuntimeError):
+    """Refus lie au reglage : son message, sans adresse ni secret, peut etre montre et journalise."""
 
 
 # Hook de test (uniquement pour tests/ldap_check.py avec annuaire simule)
@@ -214,11 +223,55 @@ def _build_tls() -> Tls:
     )
 
 
+def _hote_et_port(adresse: str) -> tuple[str, int]:
+    """Separe l'hote du port. Le schema ldap(s):// est retire : ldap3 le ferait primer sur KIKAN_LDAP_TLS."""
+    refus = ReglageLdapError("Adresse LDAP refusée : serveur ou serveur:port attendu (ldap:// ou ldaps:// toléré)")
+    schema = _SCHEMA_RE.match(adresse)
+    if schema and schema.group(1).lower() not in ("ldap", "ldaps"):
+        raise refus
+    reste = adresse[schema.end():].rstrip("/") if schema else adresse
+    hote, port = reste, None
+    crochets = _CROCHETS_RE.fullmatch(reste)
+    if crochets:
+        hote, port = crochets.group(1), crochets.group(2)
+    elif reste.count(":") == 1:
+        hote, port = reste.split(":")
+    if not hote or "/" in hote or "@" in hote:
+        raise refus
+    if port is None:
+        return hote, _port()
+    if not (port.isdecimal() and 1 <= int(port) <= 65535):
+        raise refus
+    return hote, int(port)
+
+
+def _exiger_chiffrement(conn: Connection, tls_mode: str) -> None:
+    """Controle le chiffrement a l'envoi de chaque bind ; seule exception, l'option d'essai hors production.
+
+    Pas avant bind() : ldap3 y rouvre une connexion fermee entre-temps, sans refaire StartTLS.
+    """
+    if tls_mode == "none" and _allow_insecure_dev():
+        return
+    envoyer = conn.send
+
+    def envoyer_chiffre(message_type, request, controls=None):
+        if message_type == "bindRequest" and not isinstance(conn.socket, ssl.SSLSocket):
+            conn.unbind()
+            raise ReglageLdapError("Connexion LDAP non chiffrée : identifiant non envoyé")
+        return envoyer(message_type, request, controls)
+
+    conn.send = envoyer_chiffre
+
+
 def _open_connection(host: str, user_dn: str, password: str) -> Connection:
     tls_mode = _tls_mode()
     if tls_mode not in TLS_MODES and not (tls_mode == "none" and _allow_insecure_dev()):
         raise RuntimeError("Mode TLS LDAP interdit (ldaps ou starttls requis)")
-    port = _port()
+    host, port = _hote_et_port(host)
+    conseille = _PORTS_CONTRAIRES.get(tls_mode, {}).get(port)
+    if conseille:
+        raise ReglageLdapError(
+            f"Port LDAP {port} incompatible avec KIKAN_LDAP_TLS={tls_mode} : utilisez {conseille}")
     timeout = _timeout()
     use_ssl = tls_mode == "ldaps"
     tls_obj = None if tls_mode == "none" else _build_tls()
@@ -238,11 +291,14 @@ def _open_connection(host: str, user_dn: str, password: str) -> Connection:
         server, user=user_dn, password=password,
         authentication=SIMPLE, auto_referrals=False, receive_timeout=timeout, raise_exceptions=False,
     )
-    if tls_mode == "starttls":
-        conn.open()
-        if not conn.start_tls():
-            conn.unbind()
+    conn.open()
+    try:
+        if tls_mode == "starttls" and not conn.start_tls():
             raise RuntimeError("Echec negociation StartTLS")
+    except (LDAPException, RuntimeError):
+        conn.strategy.close()  # ldap3 leve sur un refus et laisserait la socket ouverte
+        raise
+    _exiger_chiffrement(conn, tls_mode)
     conn.bind()
     return conn
 
@@ -289,6 +345,7 @@ def test_connection() -> dict:
     hosts = _validate_hosts(summary["hosts"], expose_detail=True)
     base_dn = _base_dn()
     last_err = "injoignable"
+    refus_reglage = None
     for host in hosts:
         conn = None
         try:
@@ -301,6 +358,8 @@ def test_connection() -> dict:
                 last_err = "base DN introuvable ou inaccessible"
                 continue
             return {"ok": True, "host": host, "tls": summary["tls"]}
+        except ReglageLdapError as exc:
+            refus_reglage = str(exc)
         except (LDAPException, OSError, RuntimeError) as exc:
             last_err = type(exc).__name__
         finally:
@@ -309,7 +368,7 @@ def test_connection() -> dict:
                     conn.unbind()
                 except Exception:  # noqa: BLE001
                     pass
-    raise HTTPException(502, f"Annuaire LDAP injoignable ou refusé ({last_err})")
+    raise HTTPException(502, f"Annuaire LDAP injoignable ou refusé ({refus_reglage or last_err})")
 
 
 def authenticate(
@@ -393,6 +452,9 @@ def authenticate(
                 display_name=disp[:120] if disp else None,
                 attribut=attribut,
             )
+        except ReglageLdapError as exc:
+            log.warning("%s", exc)
+            continue
         except (LDAPException, OSError, RuntimeError) as exc:
             log.warning("Erreur LDAP sur %s : %s", host, type(exc).__name__)
             continue

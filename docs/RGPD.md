@@ -68,6 +68,32 @@ l'application, l'accès avant et après, et le fait que la note a changé (jamai
 accès **sans ajouter ses identifiants au journal** ; ceux des entrées précédentes ne renvoient alors plus à aucune fiche et disparaissent avec
 la purge du journal.
 
+**Exports faits à l'écran** : chaque fichier de données personnelles remis à un compte laisse une entrée, pour savoir **qui a sorti des données
+personnelles**.
+
+| Action au journal | Fichier | Cible |
+|---|---|---|
+| `export_detentions` | détentions (CSV, Excel, PDF) | - |
+| `export_acces` | « Qui a accès à quoi » (CSV, Excel) | - |
+| `export_revue_rapport` | PDF scellé d'une revue des accès | `revues/<id>` |
+| `export_remise_document` | PDF signé d'une remise, d'une restitution ou d'un échange | `remises/<id>` |
+
+- **Contenu** : le compte, le format, le nombre de lignes (0 pour un export vide, 1 pour un PDF de remise), la portée du compte (`globale`, `aucune`
+  ou les identifiants d'entités) et `filtre=oui` ou `non`. Jamais un nom, un matricule, ni la valeur d'un filtre. L'adresse IP n'y est pas.
+- **Nombre de lignes d'un rapport de revue** : celui noté au journal à la clôture (`revue_cloturee`), jamais lu dans le PDF, dont le titre et les
+  commentaires sont saisis. Si cette entrée manque (journal purgé), l'export porte `lignes=inconnu`.
+- **Sens** : l'entrée est écrite une fois le fichier généré, juste avant l'envoi. Elle prouve que le fichier a été produit pour ce compte, pas que
+  le téléchargement est allé au bout. Une génération qui échoue ne laisse pas d'entrée.
+- **Pas de trace, pas de fichier** : si l'entrée ne peut pas être écrite, la réponse est `503` et aucun octet du fichier ne part. La limite est
+  de 45 s depuis l'arrivée de la requête, génération comprise, sous les 60 s où nginx coupe : pas d'entrée pour un fichier jamais reçu.
+- **PDF des détentions trop long** : la production s'arrête à cette limite, avec un message qui conseille Excel, CSV ou le filtre par entité
+  (mesures dans le [guide utilisateur](GUIDE-UTILISATEUR.md), section 6.3). Un journal bloqué garde son propre message.
+- **Limites** : l'affichage d'une page n'est pas un export et n'est pas tracé, même si ses données peuvent être copiées. Les pièces jointes des
+  tickets ne le sont pas non plus à l'écran : la même adresse sert à les afficher. Le CSV des erreurs d'import est fabriqué dans le navigateur avec le
+  résultat déjà affiché : le serveur ne voit pas ce téléchargement ; il ne contient que les numéros de ligne et les messages d'erreur du
+  fichier envoyé par la même personne.
+- **Conservation, accès et effacement** : ceux du journal d'audit, comme toute autre entrée.
+
 Le journal ne conserve pas non plus ce qu'une personne a tapé en se connectant avec un compte inconnu (parfois l'adresse d'un tiers ou un mot
 de passe saisi dans le mauvais champ) : il garde `inconnu:` suivi d'une empreinte non réversible, qui permet de reconnaître des tentatives
 répétées sans donnée personnelle. La purge d'un salarié supprime aussi sa ligne de correspondance avec un système externe (GLPI par exemple).
@@ -172,6 +198,7 @@ Les tickets, leurs pièces jointes et leurs statistiques anonymes sont intégré
    - **Fiche du correctif** (`ticket_correctifs` : lien et titre de l'avis, applicabilité, analyse, contournement, correctif publié ou non) : aucune donnée personnelle attendue (l'écran demande de ne nommer ni personne ni appareil), visible du seul rôle `informatique` et des jetons `/v1` portant `correctifs_lecture`. À l'anonymisation, le lien et les textes sont effacés, l'applicabilité revient à sa valeur par défaut et l'échéance est ramenée au premier du mois ; la ligne disparaît avec la purge des statistiques.
    - **Copie dans une confirmation d'assistant** : une modification de la fiche proposée par un assistant garde le lien et les textes proposés dans la confirmation en attente. **L'anonymisation du ticket** (purge, suppression du salarié) annule aussitôt les confirmations en attente qui le visent, toutes opérations confondues, et efface leur contenu dans la même transaction ; un clic ensuite est refusé. Si une autre opération tient la confirmation à cet instant, c'est elle qui l'efface ; si cette opération échoue, le délai ci-dessous s'applique. Sans anonymisation, la confirmation est valable 5 minutes. Son contenu est effacé à la validation, au refus, au remplacement ou à la fin de la délégation ; si personne n'agit, à la première lecture après l'échéance ou au passage suivant du planificateur, soit **environ 10 minutes au plus** après la proposition (5 minutes de validité, 5 minutes entre deux passages, plus la durée d'un passage). Si Kikan est arrêté ou son planificateur coupé, l'effacement attend le premier passage après la reprise. Il reste ensuite 24 heures environ une ligne technique (opération, statut, empreinte SHA-256, numéro interne du ticket), et dans le journal d'audit l'opération, le nom des champs et le début de l'empreinte, jamais le lien ni les textes.
    - **Appareils d'un correctif** (`ticket_correctif_appareils`) : 1. *Quelle donnée* : matériel concerné ou ligne libre, marque pilote, résultat, date, compte du technicien ; aucun nom de salarié recopié. 2. *Pourquoi* : suivre le déploiement d'un correctif et le prouver. 3. *Qui la voit* : rôle `informatique` (selon son périmètre d'entités) et jetons `/v1` portant `correctifs_lecture`, sans le technicien. 4. *Combien de temps* : durée de conservation du ticket. 5. *Comment l'effacer* : retrait d'une ligne ; à l'anonymisation du ticket, les lignes et le nom de l'outil sont supprimés et seuls trois nombres restent (appareils, corrigés, corrigés à temps).
+   - **Proposition de l'IA locale** (`ticket_propositions_ia`) : 1. *Quelle donnée* : nature, criticité et titre proposés (le titre peut reprendre un nom venu du mail), nom du modèle, ancien titre après application, compte ayant décidé. 2. *Pourquoi* : qualifier plus vite et savoir qui a appliqué. 3. *Qui la voit* : rôle `informatique` à l'écran ; jamais le portail salarié ni les lectures `/v1`. 4. *Combien de temps* : durée de conservation du ticket. 5. *Comment l'effacer* : l'anonymisation du ticket supprime la ligne, ancien titre compris. Kikan n'appelle pas l'IA ; le journal ne porte aucun texte proposé.
 3. **Purge des statistiques de tickets (`POST /rgpd/purge-stats-tickets`)** : supprime définitivement les lignes de tickets anonymisées (et leur dossier sécurité ainsi que l'éventuelle ligne technique `ticket_correctifs` par cascade `ON DELETE CASCADE`) une fois échue la *Conservation des statistiques de tickets* (60 mois par défaut, prolongée jusqu'à l'échéance violation le cas échéant). Les notes internes d'historique d'importance d'un ticket de correctif sont supprimées dès l'anonymisation du ticket comme tous les autres commentaires.
 
 Chaque opération est tracée dans le journal d'audit (`rgpd_purge`, `rgpd_purge_tickets`, `rgpd_purge_violations`, `rgpd_purge_stats_tickets`) par compteurs uniquement, sans donnée personnelle. En complément des rappels RGPD hebdomadaires, un rappel pour le suivi du délai de 72 h DPO / CNIL (article 33) est envoyé au plus une fois par jour au cycle quotidien des rappels (si l'envoi d'e-mails est configuré), aux comptes informatique destinataires des rappels, pour chaque incident non clos avec violation potentielle sans date de notification DPO ; pas de second envoi dans les 12 h.
