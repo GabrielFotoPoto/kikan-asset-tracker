@@ -323,6 +323,7 @@ def test_connection() -> dict:
     hosts = _validate_hosts(summary["hosts"], expose_detail=True)
     base_dn = _base_dn()
     last_err = "injoignable"
+    refus_reglage = None
     for host in hosts:
         conn = None
         try:
@@ -336,7 +337,7 @@ def test_connection() -> dict:
                 continue
             return {"ok": True, "host": host, "tls": summary["tls"]}
         except ReglageLdapError as exc:
-            last_err = str(exc)
+            refus_reglage = str(exc)
         except (LDAPException, OSError, RuntimeError) as exc:
             last_err = type(exc).__name__
         finally:
@@ -345,7 +346,7 @@ def test_connection() -> dict:
                     conn.unbind()
                 except Exception:  # noqa: BLE001
                     pass
-    raise HTTPException(502, f"Annuaire LDAP injoignable ou refusé ({last_err})")
+    raise HTTPException(502, f"Annuaire LDAP injoignable ou refusé ({refus_reglage or last_err})")
 
 
 def authenticate(

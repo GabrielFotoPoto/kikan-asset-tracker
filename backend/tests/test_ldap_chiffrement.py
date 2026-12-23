@@ -222,7 +222,7 @@ def test_adresse_illisible_refusee_avec_un_message_sans_secret(monkeypatch, hote
     monkeypatch.setenv("KIKAN_LDAP_TLS", "ldaps")
     monkeypatch.setattr(ldap_auth, "Server", lambda *a, **k: pytest.fail("aucune connexion attendue"))
     _, erreur = _tenter(hote)
-    assert str(erreur).startswith("Adresse LDAP refusée")
+    assert str(erreur).startswith("Adresse LDAP refus\u00e9e")
     assert "Fictif-Secret" not in str(erreur) and SERVICE_MDP not in str(erreur)
 
 
@@ -260,7 +260,7 @@ def test_dernier_controle_refuse_le_bind_du_compte_de_service(annuaire, monkeypa
     monkeypatch.setattr(ldap_auth, "Server", _serveur_sans_chiffrement)
     _, erreur = _tenter("127.0.0.1")
     _rien_en_clair(ecouteur)
-    assert str(erreur) == "Connexion LDAP non chiffrée : identifiant non envoyé"
+    assert str(erreur) == "Connexion LDAP non chiffr\u00e9e : identifiant non envoy\u00e9"
 
 
 class _Valeur:
@@ -315,7 +315,8 @@ def test_option_dessai_hors_production_seule_exception(annuaire, monkeypatch, pr
 def test_le_message_clair_atteint_ladministrateur(monkeypatch):
     monkeypatch.setenv("KIKAN_LDAP_TLS", "starttls")
     monkeypatch.setenv("KIKAN_LDAP_PORT", "636")
-    monkeypatch.setenv("KIKAN_LDAP_HOSTS", "127.0.0.1")
+    monkeypatch.setenv("KIKAN_LDAP_HOSTS", "127.0.0.1,127.0.0.1:1")
+    monkeypatch.setenv("KIKAN_LDAP_TIMEOUT_SEC", "1")
     monkeypatch.setenv("KIKAN_LDAP_BASE_DN", "DC=zz,DC=exemple,DC=test")
     monkeypatch.setenv("KIKAN_LDAP_BIND_DN", SERVICE_DN)
     monkeypatch.setenv("KIKAN_LDAP_BIND_PASSWORD", SERVICE_MDP)
