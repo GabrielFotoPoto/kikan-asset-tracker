@@ -167,11 +167,16 @@ def _enregistrer(session: Session, lecture: certfr_veille.ResultatLectureFlux, m
     for flux in flux_lus:
         if not flux.code_erreur:
             _garder_trou(etat, flux.type_doc, _trou_du_type(etat, flux.type_doc, flux.entrees, jour))
+    nouvelles = certfr_veille.selectionner_nouvelles_entrees(
+        lecture.entrees, activee_le=jour_local(_instant(etat, "activee_le")), aujourd_hui=jour,
+        references_connues=_references_connues(session, [e.reference for e in lecture.entrees]))
+    mots = svc.correctif_veille_mots(session)
+    retenues = [e for e in nouvelles if certfr_veille.retient_entree(e, mots)]
+    if not lecture.avis.code_erreur:
+        etat["ignores"] = len(nouvelles) - len(retenues)
     _ecrire_etat(session, etat)
 
-    for entree in certfr_veille.selectionner_nouvelles_entrees(
-            lecture.entrees, activee_le=jour_local(_instant(etat, "activee_le")), aujourd_hui=jour,
-            references_connues=_references_connues(session, [e.reference for e in lecture.entrees])):
+    for entree in retenues:
         session.exec(pg_insert(CertfrAvisPropose).values(
             reference=entree.reference, type=entree.type_doc, titre=entree.titre, resume=entree.resume,
             publie_le=entree.publie_le, lu_le=maintenant, statut=A_VALIDER,
@@ -256,6 +261,7 @@ def lister(session: Session, statut: str, *, limit: int, offset: int, maintenant
             "active": veille_active(session),
             "derniere_lecture": _instant(etat, "dernier_succes"),
             "erreur": etat.get("erreur"),
+            "ignores": etat.get("ignores", 0),
             "non_lus": _resume_non_lus(etat, jour_local(maintenant or utcnow()), hote),
         },
         "total": total,

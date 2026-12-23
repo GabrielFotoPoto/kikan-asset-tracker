@@ -19,6 +19,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
+import { motsSaisis, textePriseEnCompte } from "../../avisVeille.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
 import { ListeProprietes } from "../../components/Reglages.jsx";
@@ -415,6 +416,7 @@ function TicketsSettings({ setErr, setMsg }) {
   const [ref, setRef] = useState(null);   // reglages du dernier enregistrement
   const [refCor, setRefCor] = useState(null);
   const [veille, setVeille] = useState(false);
+  const [lecture, setLecture] = useState(null);   // etat de la derniere lecture de la veille
   const [nouvelle, setNouvelle] = useState({ code: "", libelle: "", signale_securite: false, suivi_correctif: false, ordre: 90 });
 
   const corps = () => ({
@@ -434,6 +436,7 @@ function TicketsSettings({ setErr, setMsg }) {
     correctif_alerte_avant_jours: Number(cfgCor.correctif_alerte_avant_jours),
     correctif_import_certfr: Boolean(cfgCor.correctif_import_certfr),
     correctif_certfr_hote: (cfgCor.correctif_certfr_hote ?? HOTE_CERTFR_DEFAUT).trim().toLowerCase(),
+    correctif_veille_mots: cfgCor.correctif_veille_mots ?? "",
   });
 
   const extraireClassique = (p) => ({
@@ -451,7 +454,12 @@ function TicketsSettings({ setErr, setMsg }) {
     correctif_alerte_avant_jours: p.correctif_alerte_avant_jours ?? 4,
     correctif_import_certfr: p.correctif_import_certfr ?? false,
     correctif_certfr_hote: p.correctif_certfr_hote ?? HOTE_CERTFR_DEFAUT,
+    correctif_veille_mots: (p.correctif_veille_mots ?? []).join(", "),
   });
+
+  const lireLecture = () => api.get("/correctifs/avis?limit=1")
+    .then((r) => setLecture(r.veille))
+    .catch(() => setLecture(null));   // une indication : son absence ne bloque pas le reglage
 
   const load = async () => {
     const [p, n] = await Promise.all([api.get("/parametres/tickets"), api.get("/tickets/natures?inclure_inactives=true")]);
@@ -463,6 +471,7 @@ function TicketsSettings({ setErr, setMsg }) {
     setRefCor(empreinte(co));
     setVeille(Boolean(p.correctif_veille_certfr));
     setNatures(n || []);
+    await lireLecture();
   };
   useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
 
@@ -484,7 +493,8 @@ function TicketsSettings({ setErr, setMsg }) {
     const hote = { saisi: corpsCor().correctif_certfr_hote, enregistre: JSON.parse(refCor).correctif_certfr_hote, teste: hoteTeste };
     if (testRequisHoteCertFr(hote)) { setErr(t("parametrage.tickets.certfr_test_requis")); return; }
     try {
-      const r = await api.put("/parametres/tickets", corpsCor());
+      const saisie = corpsCor();
+      const r = await api.put("/parametres/tickets", { ...saisie, correctif_veille_mots: motsSaisis(saisie.correctif_veille_mots) });
       const co = extraireCorrectifs(r);
       setCfgCor(co);
       setRefCor(empreinte(co));
@@ -499,10 +509,14 @@ function TicketsSettings({ setErr, setMsg }) {
     try {
       const r = await api.put("/parametres/tickets", { correctif_veille_certfr: active });
       setVeille(Boolean(r.correctif_veille_certfr));
+      await lireLecture();   // une nouvelle activation repart de zero
       setMsg(t(r.correctif_veille_certfr ? "parametrage.tickets.veille_activee" : "parametrage.tickets.veille_desactivee"));
     } catch (e2) { setErr(errorText(e2)); }
   };
 
+  const motsEnregistres = Boolean(refCor && JSON.parse(refCor).correctif_veille_mots);
+
+  const priseEnCompte = textePriseEnCompte(lecture);
   const saisirHote = (valeur) => {
     setCfgCor((c) => ({ ...c, correctif_certfr_hote: valeur }));
     setEssai(null);
@@ -618,6 +632,14 @@ function TicketsSettings({ setErr, setMsg }) {
         <Interrupteur libelle={t("parametrage.tickets.veille_interrupteur")} coche={veille} onChange={basculerVeille}
                       disabled={!importEnregistre}
                       aide={t(importEnregistre ? "parametrage.tickets.veille_aide" : "parametrage.tickets.veille_sans_import")} />
+        <details className="k-espace-haut" open={motsEnregistres}>
+          <summary>{t("parametrage.tickets.veille_mots_titre")}</summary>
+          <Champ className="k-pleine" libelle={t("parametrage.tickets.veille_mots")} aide={t("parametrage.tickets.veille_mots_aide")}
+                 value={cfgCor.correctif_veille_mots ?? ""} autoComplete="off" spellCheck={false}
+                 onChange={(e) => setCfgCor({ ...cfgCor, correctif_veille_mots: e.target.value })} />
+          {priseEnCompte && <p className="k-aide">{priseEnCompte}</p>}
+          {motsEnregistres && lecture?.ignores > 0 && <p className="k-aide">{tn("parametrage.tickets.veille_ignores", lecture.ignores)}</p>}
+        </details>
       </CarteParametre>
 
       <CarteParametre titre={t("parametrage.tickets.natures_titre")} aide={t("parametrage.tickets.natures_aide")}>

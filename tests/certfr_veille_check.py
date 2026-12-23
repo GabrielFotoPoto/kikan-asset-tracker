@@ -47,7 +47,7 @@ PW = "Sec-Test-Passw0rd-2026!"
 REFS = [f"CERTFR-2026-AVI-99{n:04d}" for n in range(1, 7)]
 INCONNUE = "CERTFR-2026-AVI-990999"
 HOTE_FICTIF = "certfr.zz-test.invalid"   # ne se resout jamais : le serveur ne peut joindre aucune source
-REGLAGES = (service.CLE_VEILLE, "correctif_import_certfr", "correctif_certfr_hote")
+REGLAGES = (service.CLE_VEILLE, "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_mots")
 fails = 0
 
 
@@ -203,6 +203,30 @@ try:
     show("accueil rh : aucune cle de veille",
          st == 200 and "avis_a_valider" not in compteurs and "veille_jours_sans_lecture" not in compteurs, str(compteurs))
 
+    # Produits suivis (lot 9d) : bornes, droits, et mots visibles seulement de qui regle la veille.
+    st, cfg, _ = call("PUT", "/parametres/tickets", {"correctif_veille_mots": ["zzvei1 produit"]}, cookie=it)
+    show("produits suivis : enregistrement", st == 200 and cfg["correctif_veille_mots"] == ["zzvei1 produit"], f"st={st}")
+    for mots in ([f"mot {n}" for n in range(51)], ["a"]):
+        st, body, _ = call("PUT", "/parametres/tickets", {"correctif_veille_mots": mots}, cookie=it)
+        _, cfg, _ = call("GET", "/parametres/tickets", cookie=it)
+        show(f"produits suivis : {len(mots)} mot(s) refuses en 422, rien ne change",
+             st == 422 and body.get("code") == "veille_mots_refuses"
+             and cfg["correctif_veille_mots"] == ["zzvei1 produit"], f"st={st} {body}")
+    for nom, cookie in autres.items():
+        st, body, _ = call("GET", "/parametres/tickets", cookie=cookie)
+        st2, _, _ = call("PUT", "/parametres/tickets", {"correctif_veille_mots": []}, cookie=cookie)
+        show(f"{nom} : produits suivis ni lus ni modifies",
+             st == st2 == (404 if nom == "zzvei1_dem" else 403) and "zzvei1 produit" not in json.dumps(body),
+             f"{st} {st2}")
+    # Le droit d'ecriture n'existe que sur un jeton assistant, avec delegation : son cas est couvert par les tests unitaires.
+    st, res, _ = call("POST", "/integrations/tokens", {
+        "nom": "ZZVEI1 parametres", "source": "zzvei1_par", "droits": ["parametrage_lecture"], "portee_globale": True,
+        "entites": [], "jours": 7}, cookie=it)
+    assert st in (200, 201), f"jeton parametres -> {st} {res}"
+    jetons.append(res["id"])
+    st, cfg, _ = call("GET", "/v1/parametres/tickets", token=res["jeton"])
+    show("/v1 parametrage_lecture : mots masques", st == 200 and cfg["correctif_veille_mots"] is None, f"st={st}")
+
     jeton_v1 = {}
     for nom, droits in (("lecture", ["correctifs_lecture"]), ("sans", ["tickets_lecture"])):
         st, res, _ = call("POST", "/integrations/tokens", {
@@ -287,6 +311,8 @@ try:
 
     # Planificateur sur PostgreSQL : transport remplace dans ce processus, apres remise a zero de l'etat de lecture.
     certfr.telecharger_octets = faux_telechargement
+    st, _, _ = call("PUT", "/parametres/tickets", {"correctif_veille_mots": ["zzvei1"]}, cookie=it)   # present au titre
+    assert st == 200, f"produits suivis -> {st}"
     with Session(engine) as s:
         service.regler_veille(s, False, import_apres=True)
         appsettings.put(s, "correctif_import_certfr", "1")
@@ -301,6 +327,29 @@ try:
                           .where(CertfrAvisPropose.reference.in_([REFS[5], "CERTFR-2026-ALE-990001"]))).one()
     show("lecture due : les deux flux proposes", lu is True and nouveaux == 2, f"lu={lu} n={nouveaux}")
     show("seconde lecture avant 6 h : rien", service.lire_si_due() is False)
+
+    # Produits suivis sur PostgreSQL : l'avis non retenu n'est pas enregistre, l'alerte l'est, seul le nombre reste.
+    with Session(engine) as s:
+        for avis in s.exec(select(CertfrAvisPropose).where(
+                CertfrAvisPropose.reference.in_([REFS[5], "CERTFR-2026-ALE-990001"]))).all():
+            s.delete(avis)
+        etat = service._lire_etat(s)
+        etat.pop("derniere_tentative")
+        service._ecrire_etat(s, etat)
+        s.commit()
+    st, _, _ = call("PUT", "/parametres/tickets", {"correctif_veille_mots": ["absent du flux"]}, cookie=it)
+    lu = service.lire_si_due()
+    with Session(engine) as s:
+        refs = set(s.exec(select(CertfrAvisPropose.reference).where(
+            CertfrAvisPropose.reference.in_([REFS[5], "CERTFR-2026-ALE-990001"]))).all())
+        maj = s.exec(select(AuditLog).where(AuditLog.action == "tickets_parametres_maj")
+                     .order_by(AuditLog.id.desc())).first()
+    _, vue, _ = call("GET", "/correctifs/avis", cookie=it)
+    show("produits suivis : alerte proposee, avis non retenu absent, 1 ignore",
+         st == 200 and lu is True and refs == {"CERTFR-2026-ALE-990001"} and vue["veille"]["ignores"] == 1,
+         f"st={st} lu={lu} {refs}")
+    show("audit : le nombre de mots, jamais les mots",
+         "correctif_veille_mots=1->1 mots" in (maj.detail or "") and "absent" not in (maj.detail or ""), str(maj.detail))
 
     # Arret demande entre le recontrole et l'ecriture : il attend la fin de la lecture (lignes de reglage verrouillees).
     with Session(engine) as s:
