@@ -40,7 +40,6 @@ CHAMPS_FICHE = ("lien", "titre", "applicabilite", "analyse", "contournement", "c
 TICKET_SECURITE_RESERVE = "Ticket sécurité réservé à l'interface informatique"
 TICKET_CLOS = "Un ticket fermé ou annulé ne peut plus être modifié"
 SANS_REFERENCE = "Aucune référence CERT-FR sur ce ticket"
-IMPORT_DESACTIVE = "L'import des avis CERT-FR est désactivé"
 AVIS_CHANGE = "L'avis a changé depuis l'aperçu : relancez « Actualiser »"
 
 
@@ -198,7 +197,7 @@ def actualiser(session: Session, ticket_id: int, *, appliquer: bool, empreinte: 
     (empreinte). Les saisies du technicien ne sont jamais touchees. Sert aussi a importer un avis non lu a la creation."""
     _, cor = _actualisable(session, ticket_id, verrou=False, securite_refusee=securite_refusee)
     if not svc.correctif_import_certfr(session):
-        raise HTTPException(409, IMPORT_DESACTIVE)
+        raise HTTPException(409, svc.IMPORT_DESACTIVE)
     reference = cor.reference_certfr
     nouvelle, erreur = correctifs_import.relire(session, reference, cle=cle)
     rendu = {"reference_certfr": reference, "differences": [], "empreinte": None, "applique": False, "erreur": erreur}

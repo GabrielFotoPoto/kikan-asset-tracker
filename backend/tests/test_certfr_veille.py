@@ -84,6 +84,7 @@ class _FauxServeurFlux:
         self.routes = routes or {}
         self.requetes: list[dict] = []
         self.chunks_envoyes = 0
+        self.fin_envoyee = False
         parent = self
 
         class Gestionnaire(BaseHTTPRequestHandler):
@@ -125,8 +126,11 @@ class _FauxServeurFlux:
                             self.wfile.write(entete_chunk + morceau + b"\r\n")
                             self.wfile.flush()
                             parent.chunks_envoyes += 1
+                        if retenue := cfg.get("retenir_fin"):
+                            retenue.wait(30)
                         self.wfile.write(b"0\r\n\r\n")
                         self.wfile.flush()
+                        parent.fin_envoyee = True
                     else:
                         corps = cfg.get("corps", b"")
                         self.send_header("Content-Length", str(len(corps)))
@@ -360,22 +364,26 @@ def test_critere_9_13_max_100_entrees_et_utf8_invalide():
 
 
 def test_critere_9_14_reponse_trop_volumineuse_coupee_en_lecture(monkeypatch):
+    # Le serveur envoie un octet de plus que la limite puis retient la fin : seule une coupure en cours de lecture peut aboutir.
+    fin_autorisee = threading.Event()
     serveur = _FauxServeurFlux(
         routes={
             "/avis/feed/": {
                 "statut": 200,
                 "content_type": "application/rss+xml",
-                "stream_chunks": (b"a" * 4096, 200),
+                "stream_chunks": (b"a" * 4096, 4),
+                "retenir_fin": fin_autorisee,
             }
         }
     )
     try:
         _brancher_serveur_flux(monkeypatch, serveur)
         with pytest.raises(certfr.ReponseTropVolumineuseCertFrError) as exc_info:
-            certfr_veille.lire_flux("avis", max_octets=16384)
+            certfr_veille.lire_flux("avis", max_octets=4 * 4096 - 1, timeout_sec=5)
         assert exc_info.value.code == certfr.CODE_TROP_VOLUMINEUX
-        assert serveur.chunks_envoyes < 200
+        assert not serveur.fin_envoyee
     finally:
+        fin_autorisee.set()
         serveur.fermer()
 
 

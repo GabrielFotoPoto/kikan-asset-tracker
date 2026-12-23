@@ -22,6 +22,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl, postForm } from "../api.js";
 import AvisImporte from "../components/AvisImporte.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
+import AppareilsCorrectif from "../components/AppareilsCorrectif.jsx";
 import FicheCorrectif from "../components/FicheCorrectif.jsx";
 import { CartePiecesJointes, EnteteTicket, ListeMessages } from "../components/FicheTicket.jsx";
 import { Feedback } from "../components/Notifications.jsx";
@@ -312,6 +313,7 @@ export default function TicketDetail() {
             <FicheCorrectif key={id} fiche={fiche} clos={clos}
                             onEnregistrer={(patch) => agir(() => api.put(`/tickets/${id}/correctif`, patch), t("tickets.correctif.msg_enregistree"))} />
           )}
+          {fiche && <AppareilsCorrectif key={`appareils-${id}`} ticketId={id} clos={clos} />}
         </div>
 
         <div className="k-pile">

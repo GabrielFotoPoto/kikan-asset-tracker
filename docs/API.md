@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.57.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:80` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.59.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:80` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -124,7 +124,11 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `PUT /v1/tickets/{reference}/securite` | `tickets_securite_ecriture` | Met à jour le dossier d'investigation sécurité d'un ticket `signale` ou `incident` (informatique, jeton assistant sous confirmation prouvée 0c ; `403` pour un jeton outil) |
 | `GET /v1/tickets/{reference}/correctif` | `correctifs_lecture` | Fiche du correctif d'un ticket en suivi (`404` hors suivi), lecture tracée ; lien et textes masqués (`texte_masque: true`) sur un ticket de sécurité |
 | `PUT /v1/tickets/{reference}/correctif` | `correctifs_ecriture` | Modifie la fiche (partiel, `null` efface, `?dry_run=true` supporté) ; la réponse ne rend aucune valeur de la fiche. Jeton outil en direct, jeton assistant (informatique) sous confirmation prouvée 0c ; `403` sur un ticket de sécurité, `409` s'il est fermé ou annulé |
-| `GET /v1/correctifs/avis?statut=a_valider` | `correctifs_lecture` | Avis CERT-FR proposés par la veille (ou `statut=ecarte`), lecture seule, sans aucun compte ; titre et résumé sont du texte externe non fiable (contrat `1.52.0`) |
+| `GET /v1/tickets/{reference}/correctif/appareils` | `correctifs_lecture` | Appareils d'un ticket de correctif, sans le technicien, lecture tracée ; masqués sur un ticket de sécurité |
+| `POST /v1/tickets/{reference}/correctif/appareils` | `correctifs_ecriture` | Ajoute des appareils (`asset_ids`, `identifiants`, `libelle`, `pilote` ; `?dry_run=true`) ; les nombres et les numéros de ligne ne sont rendus qu'avec `correctifs_lecture` |
+| `PUT` et `DELETE /v1/tickets/{reference}/correctif/appareils/{ligne_id}` | `correctifs_ecriture` | Marque pilote, résultat, ou retrait d'une ligne |
+| `POST /v1/tickets/{reference}/correctif/deploiement` | `correctifs_ecriture` et `correctifs_lecture` | Déploiement général avec échecs et nombre de corrigés attendu (`409` s'il diffère). Les jetons assistant lisent la liste mais ne peuvent rien écrire (`403`) ; contrat `1.59.0` |
+| `GET /v1/correctifs/avis?statut=a_valider` | `correctifs_lecture` | Avis CERT-FR proposés par la veille (ou `statut=ecarte`), lecture seule, sans aucun compte ; titre et résumé sont du texte externe non fiable (contrat `1.52.0`) ; valider un avis reste un geste à l'écran |
 | `POST /v1/correctifs/apercu` | `correctifs_lecture` | Ce qu'un avis CERT-FR importerait (référence ou lien), sans rien écrire ; import désactivé : aucun appel sortant. Jeton outil (contrat `1.55.0`) |
 | `PUT /v1/correctifs/{id_externe}` | `correctifs_ecriture` | Crée de façon idempotente un ticket de correctif depuis un avis ; portée globale requise (`404` sinon), plafond de créations de tickets, `?dry_run=true` sans appel sortant. Jeton outil (contrat `1.55.0`) |
 | `POST /v1/tickets/{reference}/correctif/actualisation` | `correctifs_ecriture` | Relit l'avis et montre les différences, puis les applique sur `appliquer: true` avec l'`empreinte` reçue ; `403` sur un ticket de sécurité, `409` s'il est clos, sans référence, import désactivé ou avis changé. Jeton outil (contrat `1.55.0`) |
@@ -134,7 +138,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `DELETE /v1/applications/{application_id}` | `parametrage_suppression` | Supprime une application inutilisée (informatique, portée globale, assistant sous validation humaine) |
 | `POST /v1/tickets/natures`, `PUT /v1/tickets/natures/{nature_id}` | `parametrage_ecriture` | Crée ou modifie une nature de ticket (informatique, portée globale, assistant sous validation humaine) |
 | `GET /v1/parametres/tickets` | `parametrage_lecture` | Lit les paramètres globaux des tickets (portée globale) |
-| `PUT /v1/parametres/tickets` | `parametrage_ecriture` | Modifie les paramètres globaux des tickets (informatique, portée globale, assistant sous validation humaine) |
+| `PUT /v1/parametres/tickets` | `parametrage_ecriture` | Modifie les paramètres globaux des tickets (informatique, portée globale, assistant sous validation humaine) ; `correctif_veille_certfr` active la veille CERT-FR (`422` sans l'import, coupée avec lui ; contrat `1.58.0`) |
 | `POST/PUT /v1/parametres/{types,services,categories-besoin}` | `parametrage_ecriture` | Ajoute ou modifie un élément de référentiel avec renommage en cascade (informatique, portée globale, assistant sous 0c) |
 | `DELETE /v1/parametres/{types,services,categories-besoin}/{item_id}` | `parametrage_suppression` | Supprime un élément de référentiel inutilisé (informatique, portée globale, assistant sous 0c) |
 | `PUT /v1/parametres/categories-besoin/{item_id}/gammes` | `parametrage_ecriture` | Définit les gammes d'une catégorie de besoin (informatique, portée globale, assistant sous 0c) |
