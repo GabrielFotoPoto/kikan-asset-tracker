@@ -593,4 +593,10 @@ export default {
   "parametrage.periode.echeance_aucune": "dès maintenant (aucune revue complète)",
   "parametrage.periode.globale": "Globale ({periode})",
   "parametrage.periode.badge_app_aucune": "aucune revue la couvrant",
+  "parametrage.tickets.veille_titre": "Veille du CERT-FR",
+  "parametrage.tickets.veille_interrupteur": "Proposer les nouveaux avis",
+  "parametrage.tickets.veille_aide": "Kikan lit les avis publics toutes les 6 heures. Aucune donnée n'est envoyée. Aucun ticket n'est créé sans vous. Désactivée par défaut.",
+  "parametrage.tickets.veille_sans_import": "Activez et enregistrez d'abord l'import des avis CERT-FR.",
+  "parametrage.tickets.veille_activee": "Veille du CERT-FR activée.",
+  "parametrage.tickets.veille_desactivee": "Veille du CERT-FR désactivée.",
 };
