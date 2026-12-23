@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.56.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.58.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -259,6 +259,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - NatureTotalOut : count:int, code:str, libelle:str
 - NonLusOut : nombre:int, au_moins:bool, references:[str], url_liste:str?
 - NonRestitutionOut : simulation:bool, resultat:modifie, id:int, materiel_ids:[int], statut_salarie_precedent:en_depart, statut_salarie:en_depart|sorti, cloture_du_depart:bool, confirmation:ConfirmationProposeeOut?
+- NouvelleOut : nom:str, systeme:str?, vcpu:int?, ram_mo:int?
 - ParametresTicketsEcritsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, correctif_veille_certfr:bool, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
 - ParametresTicketsLuOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, correctif_veille_certfr:bool, campagne_fenetre_heures:int, campagne_seuil:int
 - ParcoursArriveeOut : id_externe:str, statut:str, date_arrivee:date?, etapes:[EtapeParcoursOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, besoins:[BesoinParcoursOut], journal:[JournalParcoursOut]
