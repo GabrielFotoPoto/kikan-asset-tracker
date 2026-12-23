@@ -104,7 +104,7 @@ Puis `docker compose up -d` pour recharger. Dans Kikan (compte informatique), **
 | « Microsoft est injoignable » | Pare-feu, proxy ou inspection TLS : voir ci-dessous. |
 | « Accès non provisionné dans Kikan » | Compte désactivé, aucune fiche salarié active correspondante, ou plusieurs fiches actives portant le même e-mail. |
 
-Le **journal d'audit** (informatique) contient chaque refus avec son motif (jamais de jeton ni de secret).
+Le **journal d'audit** (informatique) contient chaque refus avec son motif (jamais de jeton ni de secret). Les journaux des conteneurs `api` et `web` ne gardent du retour de Microsoft que la méthode, le chemin et le statut : si l'API est arrêtée, cherchez un `502` sur `/api/auth/sso/callback` dans `docker compose logs web`.
 
 ## 10. Réseau
 
