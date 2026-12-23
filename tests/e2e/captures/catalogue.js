@@ -24,7 +24,7 @@
 // (echange-document) et l'interface Mailpit (emails-recapitulatif-recu) ; voir tests/e2e/README.md.
 import { request as requeteExterne } from "@playwright/test";
 import {
-  simulerDelegationActive, simulerDelegationAucunAssistant, simulerDelegationAucune, simulerDelegationProche, simulerRevueEnCours,
+  simulerDelegationActive, simulerDelegationAucunAssistant, simulerDelegationAucune, simulerDelegationProche, simulerPremiereConnexion, simulerRevueEnCours,
   simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, REFERENCE_FICTIVE, simulerVeille,
 } from "../accessibilite/simulations.js";
 import { delegationChoix, delegationCode, delegationCoupee, delegationTerminee } from "../lib/delegation-ecran.js";
@@ -443,6 +443,16 @@ export const CAPTURES = [
     preparer: async (page) => {
       await page.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr").first().click();
       await page.getByRole("button", { name: "Fermer le panneau" }).waitFor();
+      await page.waitForTimeout(300);  // fin de l'animation d'ouverture du panneau
+    },
+  },
+  {
+    nom: "personnes-premiere-connexion", chemin: "/utilisateurs", hauteur: 1500, simuler: simulerPremiereConnexion,
+    preparer: async (page) => {
+      await page.getByRole("button", { name: /^Filtres/ }).click();
+      await page.getByLabel("Première connexion à valider").check();
+      await page.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr").first().click();
+      await page.getByRole("button", { name: "Autoriser la première connexion…" }).waitFor();
       await page.waitForTimeout(300);  // fin de l'animation d'ouverture du panneau
     },
   },

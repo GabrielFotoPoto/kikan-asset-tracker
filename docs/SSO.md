@@ -92,7 +92,8 @@ Puis `docker compose up -d` pour recharger. Dans Kikan (compte informatique), **
   « Lier à Microsoft 365 » (page Comptes) en indiquant le nom d'utilisateur Microsoft : la première connexion SSO de cette
   personne est rattachée à ce compte.
 - Un compte **désactivé dans Kikan** reste refusé même si Microsoft accepte la personne.
-- **Portail salarié (`Kikan.Demandeur`)** : à la première connexion uniquement, Kikan cherche une fiche salarié **active unique** portant cette adresse e-mail (0 ou plusieurs fiches -> refus uniforme). Si un compte local `demandeur` existe déjà pour ce salarié, il est converti sans doublon (ancien mot de passe local et jetons de réinitialisation invalidés). Dès la première connexion, l'identifiant stable Entra (`sso_oid`) fait foi même si l'e-mail change. Dans le journal d'audit, les connexions et refus d'un `demandeur` utilisent le pseudonyme `dem-<id>` sans jamais consigner l'e-mail ni l'UPN.
+- **Portail salarié (`Kikan.Demandeur`)** : à la première connexion uniquement, Kikan cherche une fiche salarié **active unique** portant cette adresse e-mail (0 ou plusieurs fiches -> refus uniforme). Si un compte local `demandeur` existe déjà pour ce salarié, il est converti sans doublon (ancien mot de passe local et jetons de réinitialisation invalidés). Cette première connexion n'est possible que jusqu'à la date limite de la fiche, une seule fois ; ensuite, le salarié refusé voit le même message qu'un inconnu, et l'informatique l'autorise pour 7 jours : page *Utilisateurs*, filtre **Première connexion à valider**, puis **Autoriser la première connexion…** sur la fiche ou en lot (règle commune avec LDAP : [AD-LDAP.md](AD-LDAP.md), section 1). La règle vaut aussi pour un compte `demandeur` préparé par « Lier à Microsoft 365 ». Dès la première connexion, l'identifiant stable Entra (`sso_oid`) fait foi même si l'e-mail change. Dans le journal d'audit, les connexions et refus d'un `demandeur` utilisent le pseudonyme `dem-<id>` sans jamais consigner l'e-mail ni l'UPN.
+- **Passer de LDAP à Microsoft 365** : chaque salarié déjà lié par LDAP a besoin d'une nouvelle autorisation de première connexion. Elle se donne en lot (500 fiches au plus à la fois), au moment de la bascule : page *Utilisateurs*, filtre **Première connexion à valider**. Une fois lié à Microsoft 365, son compte n'entre plus par LDAP, même si vous revenez plus tard à LDAP seul : prévoyez-le avant la bascule. Si les deux annuaires restent ouverts : [AD-LDAP.md](AD-LDAP.md), section 1.
 
 ## 9. Dépannage
 
@@ -102,7 +103,7 @@ Puis `docker compose up -d` pour recharger. Dans Kikan (compte informatique), **
 | « authentification multifacteur requise » | Le jeton ne contient pas la MFA : accès conditionnel manquant, ou désactivez le réglage. |
 | « réponse de Microsoft... vérifiée » | Mauvais tenant ou identifiant client, secret expiré ou erroné, horloge du serveur décalée. |
 | « Microsoft est injoignable » | Pare-feu, proxy ou inspection TLS : voir ci-dessous. |
-| « Accès non provisionné dans Kikan » | Compte désactivé, aucune fiche salarié active correspondante, ou plusieurs fiches actives portant le même e-mail. |
+| « Accès non provisionné dans Kikan » | Compte désactivé, aucune fiche salarié active correspondante, plusieurs fiches actives portant le même e-mail, ou première connexion à valider (trace `premiere_liaison_a_valider` au journal d'audit). |
 
 Le **journal d'audit** (informatique) contient chaque refus avec son motif (jamais de jeton ni de secret). Les journaux des conteneurs `api` et `web` ne gardent du retour de Microsoft que la méthode, le chemin et le statut : si l'API est arrêtée, cherchez un `502` sur `/api/auth/sso/callback` dans `docker compose logs web`.
 

@@ -21,7 +21,7 @@
 // testees par personnes.test.js. Les droits et les regles metier restent au serveur ; ici, seulement des libelles, la
 // recherche locale et le choix de ce qu'un ecran montre a chaque role (minimisation).
 import { formaterDate } from "./format.js";
-import { t } from "./i18n.js";
+import { t, tn } from "./i18n.js";
 import { filtrerSalaries } from "./rechercheSalaries.js";
 import { statut } from "./statuts.js";
 
@@ -135,19 +135,20 @@ export function statsStatutsSalaries(items, { detaille = false } = {}) {
 }
 
 // Filtre combine de la liste Salaries : exclusion des sortis par defaut, statut, entite, service (si detaille), puis recherche locale.
-export function filtrerListeSalaries(lignes, { q = "", statut = "", entiteId = "", service = "", afficherSortis = false, detaille = false } = {}) {
+export function filtrerListeSalaries(lignes, { q = "", statut = "", entiteId = "", service = "", afficherSortis = false, premiereConnexion = false, detaille = false } = {}) {
   let res = (lignes || []).filter((u) => afficherSortis || statut === "sorti" || u.statut !== "sorti");
   if (statut) res = res.filter((u) => u.statut === statut);
   if (entiteId !== "" && entiteId !== null && entiteId !== undefined) {
     res = res.filter((u) => String(u.entite_id ?? "") === String(entiteId));
   }
   if (service && detaille) res = res.filter((u) => (u.service || "") === service);
+  if (premiereConnexion) res = res.filter((u) => u.premiere_liaison?.a_valider);
   return filtrerSalaries(res, q);
 }
 
 // Puces supprimables des filtres actifs. Sur ecran etroit, la barre rapide d'entites est masquee : l'entite choisie
 // compte alors dans la pastille du bouton Filtres et s'affiche en puce supprimable.
-export function pucesFiltresSalaries({ entiteId = "", service = "", afficherSortis = false, entites = [], detaille = false, estEtroit = false } = {}) {
+export function pucesFiltresSalaries({ entiteId = "", service = "", afficherSortis = false, premiereConnexion = false, entites = [], detaille = false, estEtroit = false } = {}) {
   const puces = [];
   if (estEtroit && entiteId !== "" && entiteId !== null && entiteId !== undefined) {
     const nom = entites.find((e) => String(e.id) === String(entiteId))?.nom || String(entiteId);
@@ -155,11 +156,28 @@ export function pucesFiltresSalaries({ entiteId = "", service = "", afficherSort
   }
   if (detaille && service) puces.push({ cle: "service", libelle: t("comptes.personnes.puce_service", { service }) });
   if (afficherSortis) puces.push({ cle: "sortis", libelle: t("comptes.personnes.puce_sortis") });
+  if (premiereConnexion) puces.push({ cle: "premiere_connexion", libelle: t("comptes.users.premiere_a_valider") });
   return puces;
 }
 
 export function nombreFiltresActifs(opts) {
   return pucesFiltresSalaries(opts).length;
+}
+
+// Regle de premiere connexion : le serveur ne donne `premiere_liaison` qu'a l'informatique, si LDAP ou Microsoft 365 est actif.
+export const regleActive = (liste) => (liste || []).some((u) => u.premiere_liaison);
+
+// Resultat d'une autorisation en lot. La phrase validee couvre les motifs courants ; un autre motif est dit a la suite.
+const AUTRES_MOTIFS = ["compte_ferme_ou_a_role", "pas_encore_actif", "sans_matricule", "introuvable"];
+export function messageAutorisation({ nb_autorises: autorises, nb_ignores: ignores, ignores_par_motif: motifs }) {
+  const autres = AUTRES_MOTIFS.filter((m) => motifs[m]).map((m) => `${t(`comptes.users.premiere_motif_${m}`)} (${motifs[m]})`);
+  const courants = ignores - AUTRES_MOTIFS.reduce((n, m) => n + (motifs[m] || 0), 0);
+  return [
+    tn("comptes.users.premiere_lot_autorises", autorises, {
+      ignores: courants ? t("comptes.users.premiere_lot_ignores", { nb: tn("comptes.nb.ignore", courants) }) : "",
+    }),
+    autres.length ? t("comptes.users.premiere_lot_autres", { liste: autres.join(", ") }) : "",
+  ].filter(Boolean).join(" ");
 }
 
 // Le depart (en depart, sorti) se declare depuis la page Sorties : ces statuts sont figes dans la fiche.

@@ -45,7 +45,7 @@ from ldap3.utils.conv import escape_filter_chars
 from sqlalchemy import and_, func
 from sqlmodel import Session, select
 
-from . import appsettings, netguard
+from . import appsettings, netguard, premiere_liaison
 from .audit import audit
 from .auth import IS_PROD, audit_actor, est_nom_compte_reserve, hash_password, valider_nom_compte
 from .models import Account, EmployeeStatus, PasswordResetToken, Role, User
@@ -495,7 +495,8 @@ def _purger_jetons_reset(session: Session, account_id: int) -> None:
 def resolve_ldap_account(session: Session, ident: LdapIdentity) -> Account | None:
     """Resout ou provisionne le compte demandeur associe a une identite LDAP validee.
 
-    Retourne None si le salarie n'est pas provisionne (refus uniforme 403).
+    Retourne None si le salarie n'est pas provisionne, leve LiaisonAValider si sa premiere connexion n'est pas permise : meme
+    refus 401 pour la personne. L'appelant annule alors la transaction (fiche et compte verrouilles).
     """
     now = datetime.utcnow()
 
@@ -517,36 +518,16 @@ def resolve_ldap_account(session: Session, ident: LdapIdentity) -> Account | Non
 
     # 2. Premiere connexion : correspondance sur une fiche salarie active unique selon l'attribut configure
     if ident.attribut == "sAMAccountName":
-        if not ident.sam:
-            return None
-        matches = session.exec(
-            select(User).where(
-                func.lower(User.matricule) == ident.sam.lower(),
-                User.statut == EmployeeStatus.actif,
-            )
-        ).all()
+        valeur, colonne = ident.sam, User.matricule
     elif ident.attribut == "userPrincipalName":
-        lookup = ident.upn if ident.upn and "@" in ident.upn else None
-        if not lookup:
-            return None
-        matches = session.exec(
-            select(User).where(
-                func.lower(User.email) == lookup.lower(),
-                User.statut == EmployeeStatus.actif,
-            )
-        ).all()
+        valeur, colonne = (ident.upn if ident.upn and "@" in ident.upn else None), User.email
     else:
-        if not ident.email:
-            return None
-        matches = session.exec(
-            select(User).where(
-                func.lower(User.email) == ident.email.lower(),
-                User.statut == EmployeeStatus.actif,
-            )
-        ).all()
-    if len(matches) != 1:
+        valeur, colonne = ident.email, User.email
+    user = premiere_liaison.fiche_a_lier(session, func.lower(colonne) == valeur.lower()) if valeur else None
+    if user is None:
         return None
-    user = matches[0]
+    if session.exec(select(Account.id).where(Account.external_uid == ident.external_uid)).first():
+        return resolve_ldap_account(session, ident)   # liee par une connexion simultanee de la meme personne
 
     # Conversion sans doublon d'un compte local demandeur existant
     existing = session.exec(select(Account).where(Account.user_id == user.id)).first()
@@ -555,6 +536,7 @@ def resolve_ldap_account(session: Session, ident: LdapIdentity) -> Account | Non
             return None
         if existing.external_uid and existing.external_uid != ident.external_uid:
             return None
+        premiere_liaison.consommer(session, user)
         existing.external_uid = ident.external_uid
         existing.source_auth = "ldap"
         existing.hashed_password = hash_password(secrets.token_urlsafe(48))
@@ -574,6 +556,7 @@ def resolve_ldap_account(session: Session, ident: LdapIdentity) -> Account | Non
     preferred = (ident.email or ident.upn or ident.sam or "").strip().lower()
     if est_nom_compte_reserve(preferred):
         return None
+    premiere_liaison.consommer(session, user)
     try:
         candidate = valider_nom_compte(preferred)
     except ValueError:

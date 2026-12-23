@@ -92,6 +92,27 @@ export async function simulerSsoActif(page) {
   await page.route(/\/api\/auth\/sso\/config$/, (route) => json(route, { actif: true, mode_local: "autorise" }));
 }
 
+// Regle de premiere connexion (LDAP ou Microsoft 365 actif) : les deux premiers salaries actifs sont a valider, les autres ont
+// une permission en cours. L'autorisation simulee ne sort pas du navigateur.
+export async function simulerPremiereConnexion(page) {
+  const autorises = new Set();
+  await page.route(/\/api\/users$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const reponse = await route.fetch();
+    const liste = await reponse.json();
+    const aValider = new Set(liste.filter((u) => u.statut === "actif").slice(0, 2).map((u) => u.id));
+    return route.fulfill({ response: reponse, json: liste.map((u) => {
+      const a_valider = aValider.has(u.id) && !autorises.has(u.id);
+      return { ...u, premiere_liaison: { liee: false, jusqu_au: a_valider ? null : "2027-03-23", a_valider } };
+    }) });
+  });
+  await page.route(/\/api\/users\/premiere-liaison$/, (route) => {
+    const { ids } = route.request().postDataJSON();
+    ids.forEach((id) => autorises.add(id));
+    return json(route, { nb_autorises: ids.length, nb_ignores: 0, jusqu_au: "2027-03-23", autorises: ids, ignores: [], ignores_par_motif: {} });
+  });
+}
+
 // Changement de mot de passe impose au premier acces (sans modifier le compte admin de la pile).
 export async function simulerMotDePasseProvisoire(page) {
   await page.route(/\/api\/auth\/me$/, (route) => json(route, {
