@@ -22,15 +22,20 @@ function compterEcritures(page) {
   return ecritures;
 }
 
-test("RGPD : une durée saisie pendant le chargement est conservée", async ({ page }) => {
+// Retient la réponse des réglages jusqu'à l'appel de la fonction rendue ; les valeurs témoins prouvent qu'elle a bien été appliquée.
+async function retenirReglages(page, temoins) {
   let liberer;
   const attente = new Promise((resolve) => { liberer = resolve; });
   await page.route(REGLAGES, async (route) => {
     const reponse = await route.fetch();
     await attente;
-    // Valeur temoin : son affichage prouve que la reponse a bien ete appliquee a l'ecran.
-    await route.fulfill({ response: reponse, json: { ...(await reponse.json()), delai_grace_jours: 17 } });
+    await route.fulfill({ response: reponse, json: { ...(await reponse.json()), ...temoins } });
   });
+  return liberer;
+}
+
+test("RGPD : une durée saisie pendant le chargement est conservée", async ({ page }) => {
+  const liberer = await retenirReglages(page, { delai_grace_jours: 17 });
   await page.goto("/rgpd");
 
   const duree = page.getByLabel("Conservation après sortie (mois)");
@@ -42,6 +47,17 @@ test("RGPD : une durée saisie pendant le chargement est conservée", async ({ p
   await expect(page.getByLabel(/Délai de grâce/)).toHaveValue("17");
   await expect(duree).toHaveValue("7");
   await expect(enregistrer).toBeEnabled();
+});
+
+test("RGPD : la trace d'une reprise saisie pendant le chargement est conservée, la durée appliquée reste affichée", async ({ page }) => {
+  const liberer = await retenirReglages(page, { retention_reprise_audit_appliquee_mois: 33 });
+  await page.goto("/rgpd");
+
+  const trace = page.getByLabel(/Trace d'une reprise/);
+  await trace.fill("24");
+  liberer();
+  await expect(page.getByText("Durée appliquée : 33 mois.")).toBeVisible();
+  await expect(trace).toHaveValue("24");
 });
 
 test("RGPD : après un chargement en échec, rien ne peut être enregistré", async ({ page }) => {

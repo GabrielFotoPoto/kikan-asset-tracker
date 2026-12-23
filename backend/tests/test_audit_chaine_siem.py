@@ -41,6 +41,7 @@ from sqlmodel import Session, create_engine, select
 
 from app import appsettings, audit_chaine, netguard, purge, siem
 from app.models import AuditAncre, AuditLog, Setting
+from tests.lignes_signees import ajouter_a_la_suite, poser_position_zero
 
 pytestmark = pytest.mark.usefixtures("origine_implicite")
 
@@ -72,16 +73,12 @@ def _moteur_siem(tmp_path, nom="siem"):
 def _poser_curseur_siem(moteur, valeur="0"):
     with Session(moteur) as s:
         s.add(Setting(key=siem.CLE_CURSEUR, value=valeur))
-        s.commit()
+        poser_position_zero(s)
 
 
 def _ajouter_audit_siem(moteur, seq, action, actor="admin", status=200):
     with Session(moteur) as s:
-        s.add(AuditLog(
-            ts=datetime(2026, 12, 2, 10, 0, 0), actor=actor, action=action, status=status,
-            chaine_seq=seq, chaine_empreinte="ab" * 32,
-        ))
-        s.commit()
+        ajouter_a_la_suite(s, seq, action=action, actor=actor, status=status)
 
 
 @pytest.fixture(autouse=True)

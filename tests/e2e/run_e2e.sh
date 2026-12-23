@@ -85,7 +85,7 @@ set -a
 . "$ENVF"
 set +a
 
-dc() { docker compose --env-file "$ENVF" "$@"; }
+dc() { docker compose --env-file "$ENVF" -f docker-compose.yml -f tests/certfr-hors-ligne.override.yml "$@"; }
 
 fin() {
   local rc=$?
@@ -122,6 +122,8 @@ bash tests/generer_secrets_test.sh "$SECRETS_TEST" "$API_IMG" || { echo "Generat
 dc up -d db converter api web >/dev/null 2>&1 || { echo "Demarrage de la pile impossible" >&2; dc logs --tail 40 2>&1; exit 1; }
 attendre "L'API" docker exec "$PFX-api" python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)" \
   || { dc logs --tail 60 api; exit 1; }
+docker exec "$PFX-api" python -c "import socket; assert {i[4][0] for i in socket.getaddrinfo('cert.cyber.gouv.fr', 443)} == {'127.0.0.1'}" \
+  || { echo "La pile de test peut joindre le CERT-FR : tests/certfr-hors-ligne.override.yml non applique" >&2; exit 1; }
 # Interface vue depuis le reseau de la pile, comme le navigateur de test (certificat auto-signe : verification desactivee ici seulement).
 attendre "L'interface web" docker exec "$PFX-api" python -c \
   "import ssl, urllib.request; urllib.request.urlopen('https://web/', timeout=3, context=ssl._create_unverified_context())" \

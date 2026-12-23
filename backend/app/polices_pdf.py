@@ -84,11 +84,29 @@ def style_tableau(commandes: list) -> TableStyle:
 CELLULE_MAX = 500
 
 
-def _cellule(valeur, style: ParagraphStyle) -> Paragraph:
+class _Cellule(Paragraph):
+    """Paragraphe qui ne redecoupe pas son texte : le decoupage ne depend que de la largeur, or ReportLab le redemande a la
+    mesure des lignes, a chaque coupure de page puis au dessin."""
+
+    _largeur_decoupee = None
+
+    def wrap(self, availWidth, availHeight):
+        # split() efface blPara quand il renonce a couper (ligne plus haute que la page) : il faut alors redecouper.
+        if availWidth == self._largeur_decoupee and hasattr(self, "blPara"):
+            return self.width, self.height
+        largeur, hauteur = super().wrap(availWidth, availHeight)
+        if largeur:          # largeur trop petite : ReportLab n'a rien decoupe
+            self._largeur_decoupee = availWidth
+        return largeur, hauteur
+
+
+def _cellule(valeur, style: ParagraphStyle) -> _Cellule:
+    return _Cellule(escape(_texte_cellule(valeur)), style)
+
+
+def _texte_cellule(valeur) -> str:
     texte = "" if valeur is None else str(valeur)
-    if len(texte) > CELLULE_MAX:
-        texte = texte[:CELLULE_MAX] + "[...]"
-    return Paragraph(escape(texte), style)
+    return texte[:CELLULE_MAX] + "[...]" if len(texte) > CELLULE_MAX else texte
 
 
 def tableau_ajuste(entetes: list[str], lignes: list[list], largeurs: list[float], taille: float = 7) -> TableBalisee:
@@ -99,5 +117,15 @@ def tableau_ajuste(entetes: list[str], lignes: list[list], largeurs: list[float]
     enregistrer()
     corps = ParagraphStyle("cellule", fontName=POLICE, fontSize=taille, leading=taille * 1.2, wordWrap="CJK")
     tete = ParagraphStyle("entete", parent=corps, textColor=colors.white)
-    data = [[_cellule(e, tete) for e in entetes]] + [[_cellule(c, corps) for c in ligne] for ligne in lignes]
+    # Une valeur repetee dans une colonne (type, modele, date) partage son paragraphe. Le partage ne dure que ce tableau.
+    deja: dict[tuple[int, str], _Cellule] = {}
+
+    def cellule(colonne: int, valeur) -> _Cellule:
+        cle = colonne, _texte_cellule(valeur)
+        if cle not in deja:
+            deja[cle] = _cellule(cle[1], corps)
+        return deja[cle]
+
+    data = [[_cellule(e, tete) for e in entetes]]
+    data += [[cellule(i, c) for i, c in enumerate(ligne)] for ligne in lignes]
     return TableBalisee(data, repeatRows=1, colWidths=largeurs, hAlign="LEFT", splitInRow=1)

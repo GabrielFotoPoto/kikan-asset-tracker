@@ -76,10 +76,14 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
   n'avance plus par 10 trames mais une fois le lot entier envoye et la fermeture `close_notify`
   verifiee ; les doublons apres une coupure peuvent donc atteindre un lot (100 trames, `LOT_MAX`).
   Par defaut (`KIKAN_SIEM_TLS_PAR_LOT=false`), UDP, TCP et TLS historique sont inchanges.
-- Un rang manquant n'est jamais franchi en silence : attente, puis franchissement avec alerte apres
-  60 secondes ou si le trou est couvert par une purge/ancrage connue (`backend/app/siem.py:578-615`).
-  Un curseur supprime apres premiere initialisation donne une alerte explicite et une reprise a la
-  tete (`backend/app/siem.py:199-228`). La premiere activation part de la tete sans alerte.
+- Un rang manquant n'est jamais franchi en silence : attente, puis franchissement apres 60 secondes ou
+  si le trou est couvert par une purge ancree et signee. Une trame de MSGID `trou-export` (cause, rangs,
+  nombre d'entrees non envoyees, sans donnee personnelle) part d'abord vers le SIEM. Une entree dont la
+  signature est fausse, ou qui ne suit pas la derniere entree exportee, arrete l'export jusqu'a une
+  reprise du journal (`docs/INSTALLATION.md`, *Reprise de la purge du journal d'audit*). La position
+  signee est gardee dans `settings` (`siem_point_exporte`) et fait foi sur le curseur.
+  Un curseur supprime est repris de cette position ; si elle manque aussi, la perte est annoncee au SIEM.
+  La premiere activation part de la tete sans alerte.
 - La purge RGPD est gardee par le curseur : seules les entrees de rang inferieur ou egal au curseur
   sont purgees ; un curseur absent, illisible ou incoherent fait refuser la purge en 409
   (`backend/app/purge.py:116-142`, `271-286`, `docs/RGPD.md:69`).
@@ -312,7 +316,7 @@ Lot T2 (securite, RGPD) : second avis independant avant fusion.
 | Nom d'hote hors du SAN du certificat serveur | Connexion refusee, curseur inchange, alerte `nom_serveur_invalide` (distincte de `ac_inconnue`) | Journal sans secret + curseur inchange |
 | Drapeau mTLS vrai avec `udp` ou `tcp` | Refus au demarrage, aucune connexion ni trame | Journal + `etat()` inactif |
 | Certificat serveur expire | Connexion refusee, curseur inchange, alerte `certificat_serveur_expire` | Journal sans secret + curseur inchange |
-| Certificat client refuse en TLS 1.3 | Alerte post-handshake lue apres `sendall`, curseur inchange, file conservee, alerte `certificat_refuse` | Test serveur TLS 1.3 `CERT_REQUIRED` |
+| Certificat client refuse en TLS 1.3 | Alerte post-handshake lue apres `sendall` (ou apres un envoi que la coupure a fait echouer), curseur inchange, file conservee, alerte `certificat_refuse` | Test serveur TLS 1.3 `CERT_REQUIRED` |
 | Fermeture TCP (FIN ou RST) ou `close_notify` sans alerte avant la fin de la fenetre | Echec, curseur inchange, file conservee, nouvel essai | Test C9b |
 | Client revoque cote Ganken | Refus d'authentification, curseur inchange, file conservee, alerte `certificat_refuse` | Journal + reprise apres nouveau certificat |
 | Ganken injoignable ou lent | Ecriture d'audit non bloquee, reprise par curseur, doublons bornes au dernier lot non acquitte (lot entier en TLS si `KIKAN_SIEM_TLS_PAR_LOT=true`, 10 trames ou 1 seconde sinon), dedoublonnage par `seq` | Test de coupure et de reprise |

@@ -370,4 +370,6 @@ export default {
   "accueil.pilotage.rgpd_a_deplacer.other": "{n} documents pas encore rangés en quarantaine (partage indisponible).",
   "accueil.pilotage.type_piece_jointe": "Pièce jointe",
   "accueil.pilotage.type_pdf_scelle": "PDF scellé",
+  "accueil.pilotage.trace_appliquee": "Durée appliquée : {mois} mois.",
+  "accueil.pilotage.trace_appliquee_illimitee": "Durée appliquée : illimitée.",
 };

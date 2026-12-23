@@ -85,6 +85,16 @@ test("resumeIntegrite : origine absente sans id de ligne", () => {
   assert.match(vue.detail, /origine absente/);
 });
 
+test("resumeIntegrite : rupture reconnue par une reprise, jamais presentee comme integre", () => {
+  for (const [motif, texte] of [["rupture_reconnue", /reconnue par une reprise/], ["passe_altere", /modifiées depuis/], ["ligne_illisible", /illisible/],
+    ["export_discordant", /envoyée au SIEM a disparu/]]) {
+    const vue = resumeIntegrite({ statut: "rupture", total: 9, chainees: 3, premiere_rupture_id: null, motif_rupture: motif, reprises: 1 });
+    assert.equal(vue.alerte, true);
+    assert.equal(vue.ton, "danger");
+    assert.match(vue.detail, texte);
+  }
+});
+
 test("resumeIntegrite : rupture sur ancre sans id de ligne", () => {
   const vue = resumeIntegrite({
     statut: "rupture",

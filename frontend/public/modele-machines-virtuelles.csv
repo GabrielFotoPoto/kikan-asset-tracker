@@ -1,0 +1,3 @@
+﻿nom;identifiant;type;etat;systeme;vcpu;ram_go;hote;grappe;gabarit
+DEMO-SRV-01;demo-id-001;vm;marche;Debian 13;4;8;demo-hote-1;DEMO-grappe;non
+DEMO-CT-01;demo-id-002;conteneur;arret;Debian 13;1;0,5;demo-hote-2;DEMO-grappe;non

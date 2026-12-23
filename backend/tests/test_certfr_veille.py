@@ -27,6 +27,7 @@ Aucun appel reseau reel : serveur HTTP local en boucle locale uniquement.
 """
 from datetime import date
 from email.utils import format_datetime
+import gzip
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import inspect
@@ -97,6 +98,7 @@ class _FauxServeurFlux:
                         "path": self.path,
                         "user_agent": self.headers.get("User-Agent"),
                         "accept": self.headers.get("Accept"),
+                        "accept_encoding": self.headers.get("Accept-Encoding"),
                     }
                 )
                 cfg = parent.routes.get(self.path, {"statut": 404, "corps": b"Not Found", "content_type": "text/plain"})
@@ -904,3 +906,15 @@ def test_xml_tres_imbrique_sous_512_ko_sans_exception_non_gere():
             assert [e.reference for e in entrees] == ["CERTFR-2026-AVI-9001"]
         except certfr_veille.FormatFluxCertFrError as exc:
             assert exc.code == certfr_veille.CODE_FORMAT_INATTENDU
+
+
+def test_flux_encode_refuse_et_demande_sans_encodage(monkeypatch):
+    serveur = _FauxServeurFlux({"/avis/feed/": {"corps": gzip.compress(_rss_xml(_rss_item())),
+                                                "entetes": {"Content-Encoding": "gzip"}}})
+    try:
+        _brancher_serveur_flux(monkeypatch, serveur)
+        with pytest.raises(certfr_veille.FormatFluxCertFrError):
+            certfr_veille.lire_flux("avis")
+        assert serveur.requetes[0]["accept_encoding"] == "identity"
+    finally:
+        serveur.fermer()

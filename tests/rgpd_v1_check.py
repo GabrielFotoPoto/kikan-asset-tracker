@@ -210,7 +210,8 @@ def verifier_contenus(ids, r):
     verifier("apercu de purge : comptes et categories, aucune liste ni donnee nominative",
              apercu["count"] >= 1 and not any(isinstance(v, (list, dict)) for v in apercu.values())
              and MARQUEUR not in json.dumps(apercu) and "candidats" not in apercu)
-    verifier("conservation : durees", set(r["global", "/v1/rgpd/retention"]) >= {"mois", "retention_audit_mois"})
+    verifier("conservation : durees", set(r["global", "/v1/rgpd/retention"]) >= {
+        "mois", "retention_audit_mois", "retention_reprise_audit_appliquee_mois"})
     etat_purge = r["global", "/v1/rgpd/purge-audit/etat"]
     verifier("etat purge audit v1 : champs attendus, aucune donnee personnelle",
              set(etat_purge) == {"planification_active", "retention_audit_mois", "derniere_execution", "prochaine_execution"}

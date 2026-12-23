@@ -28,7 +28,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { t, tn } from "../i18n.js";
-import { aTraiterRgpd, corpsRetention, typeDocumentRgpd } from "../pilotage.js";
+import { aTraiterRgpd, corpsRetention, dureeTraceAppliquee, typeDocumentRgpd } from "../pilotage.js";
 
 // Purge RGPD : duree de conservation et delai de grace (reglages), salaries a purger, quarantaine des PDF du partage, liste pour la GED.
 export default function Rgpd() {
@@ -38,9 +38,10 @@ export default function Rgpd() {
   const [reg, setReg] = useState({
     mois: 12, delai_grace_jours: 30,
     retention_tickets_clos_mois: 24, retention_violations_mois: 60, retention_stats_tickets_mois: 60,
-    retention_audit_mois: 0,
-    purge_audit_planifiee: false,
+    retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
   });
+  const vmEnregistree = useRef(12);
   const [etat, setEtat] = useState(null);
   const [preview, setPreview] = useState(null);
   const [etatPurge, setEtatPurge] = useState(null);
@@ -60,7 +61,8 @@ export default function Rgpd() {
     const [r, e, d, p] = await Promise.all([
       api.get("/rgpd/retention"), api.get("/rgpd/etat"), api.get("/rgpd/documents"), api.get("/rgpd/purge-audit/etat"),
     ]);
-    setReg({ ...r, ...saisie.current }); setCharge(true); setEtat(e); setDocs(d.documents); setEtatPurge(p);
+    setReg({ ...r, ...saisie.current }); setCharge(true); vmEnregistree.current = r.retention_vm_disparues_mois;
+    setEtat(e); setDocs(d.documents); setEtatPurge(p);
   };
   useEffect(() => { if (writable) load().catch((e) => setErr(errorText(e))); }, [writable]);
 
@@ -69,10 +71,17 @@ export default function Rgpd() {
     try { const r = await fn(); if (ok) setMsg(ok(r)); await load(); } catch (e) { setErr(errorText(e)); }
   };
 
-  const save = () => {
+  const save = async () => {
     if (!charge) return;
+    const corps = corpsRetention(reg);
+    const mois = corps.retention_vm_disparues_mois;
+    // Seule purge automatique de l'ecran : raccourcir efface des machines et leurs notes sans autre geste.
+    if (mois >= 1 && mois < vmEnregistree.current && !(await confirm({
+      title: t("exploitation.rgpd.baisse_vm_titre"), message: t("exploitation.rgpd.baisse_vm_message", { mois }),
+      confirmLabel: t("exploitation.rgpd.baisse_vm_confirmer"), danger: true,
+    }))) return;
     run(async () => {
-      await api.put("/rgpd/retention", corpsRetention(reg));
+      await api.put("/rgpd/retention", corps);
       saisie.current = {};
     }, () => t("exploitation.rgpd.reglages_enregistres"));
   };
@@ -207,6 +216,7 @@ export default function Rgpd() {
     garde_syslog: t("exploitation.rgpd.purge_motif_garde_syslog"),
     ligne_sans_rang: t("exploitation.rgpd.purge_motif_ligne_sans_rang"),
     origine_absente: t("exploitation.rgpd.purge_motif_origine_absente"),
+    chaine_rompue: t("exploitation.rgpd.purge_motif_chaine_rompue"),
     retention_illimitee: t("exploitation.rgpd.purge_motif_retention_illimitee"),
     refusee: t("exploitation.rgpd.purge_motif_refusee"),
   }[motif] || t("exploitation.rgpd.purge_motif_refusee"));
@@ -247,6 +257,13 @@ export default function Rgpd() {
             <Champ libelle={t("exploitation.rgpd.champ_stats_tickets")} type="number" min="12" max="120" {...champ("retention_stats_tickets_mois", 60)} />
             <Champ libelle={t("exploitation.rgpd.champ_audit")} type="number" min="0" max="120" aide={t("exploitation.rgpd.champ_audit_aide")}
                    {...champ("retention_audit_mois", 0)} />
+            <Champ libelle={t("exploitation.rgpd.champ_reprise_audit")} type="number" min="12" max="120"
+                   aide={<>{Number(reg.retention_reprise_audit_mois ?? 60) < Number(reg.retention_audit_mois ?? 0)
+                     ? t("exploitation.rgpd.champ_reprise_audit_plancher", { mois: Number(reg.retention_audit_mois) })
+                     : t("exploitation.rgpd.champ_reprise_audit_aide")}{" "}{dureeTraceAppliquee(reg)}</>}
+                   {...champ("retention_reprise_audit_mois", 60)} />
+            <Champ libelle={t("exploitation.rgpd.champ_vm_disparues")} type="number" min="1" max="120" aide={t("exploitation.rgpd.champ_vm_disparues_aide")}
+                   {...champ("retention_vm_disparues_mois", 12)} />
             <label className="k-case k-pleine">
               <input type="checkbox" checked={!!reg.purge_audit_planifiee}
                      onChange={(e) => saisir("purge_audit_planifiee", e.target.checked)} />

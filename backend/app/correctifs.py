@@ -14,14 +14,16 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""Fiche du correctif d'un ticket en suivi (etape 2, lot T2) : lien de l'avis, titre, applicabilite, importance, correctif publie
-ou non et contournement, saisis par l'informatique. Aucun appel sortant : le lien est seulement garde et affiche."""
+"""Fiche du correctif d'un ticket en suivi (lot T2) : lien de l'avis, titre, applicabilite, importance, correctif publie
+ou non, exploitation et contournement, saisis par l'informatique ; copie de l'avis CERT-FR, actualisee sur accord. La saisie
+n'appelle jamais le lien ; seule l'actualisation relit l'avis (correctifs_import)."""
+import json
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 from sqlmodel import Session, select
 
-from . import arrivees, tickets as svc, tickets_securite_api
+from . import arrivees, certfr, correctifs_import, tickets as svc, tickets_securite_api
 from .audit import audit
 from .confirmation_regles import empreinte_etat, invisible
 from .lectures_regles import TICKET_SENSIBLE
@@ -30,11 +32,16 @@ from .resultats import MODIFIE
 from .scope import Scope
 
 APPLICABILITES = ("concerne", "non_concerne", "a_analyser")
+EXPLOITATIONS = ("aucune", "preuve_concept", "active")
 LIEN_MAX = 500
 TEXTES_MAX = {"titre": 200, "analyse": 3000, "contournement": 3000}
-CHAMPS_FICHE = ("lien", "titre", "applicabilite", "analyse", "contournement", "correctif_disponible")
+CHAMPS_FICHE = ("lien", "titre", "applicabilite", "analyse", "contournement", "correctif_disponible", "exploitation")
 # Une ecriture /v1 est refusee sur un ticket de securite, comme les autres ecritures courantes de tickets.
 TICKET_SECURITE_RESERVE = "Ticket sécurité réservé à l'interface informatique"
+TICKET_CLOS = "Un ticket fermé ou annulé ne peut plus être modifié"
+SANS_REFERENCE = "Aucune référence CERT-FR sur ce ticket"
+IMPORT_DESACTIVE = "L'import des avis CERT-FR est désactivé"
+AVIS_CHANGE = "L'avis a changé depuis l'aperçu : relancez « Actualiser »"
 
 
 def valider_lien(lien: str | None) -> str | None:
@@ -76,17 +83,31 @@ def _suivi_actif(session: Session, ticket_id: int) -> TicketCorrectif:
     return cor
 
 
+def _importance_proposee(cor: TicketCorrectif) -> dict | None:
+    """Proposition seulement : l'importance choisie et l'echeance restent celles du technicien."""
+    return {"valeur": "critique", "raison": "exploitation_active"} if cor.exploitation == "active" else None
+
+
 def lire_fiche(session: Session, ticket: Ticket, *, masquer: bool = False) -> dict:
-    """Fiche et echeance. masquer : textes libres et lien rendus vides (ticket de securite lu par /v1)."""
+    """Fiche, echeance et avis importe. masquer : textes libres, lien et avis rendus vides (ticket de securite lu par /v1)."""
     cor = _suivi_actif(session, ticket.id)
     fiche = {c: getattr(cor, c) for c in CHAMPS_FICHE}
+    avis = {"reference_certfr": cor.reference_certfr, "avis_copie_le": cor.avis_copie_le,
+            "avis": correctifs_import.avec_source(session, cor.reference_certfr,
+                                                  json.loads(cor.avis_copie) if cor.avis_copie else None)}
     if masquer:
         fiche.update(dict.fromkeys(("lien", *TEXTES_MAX)))
+        avis = dict.fromkeys(avis)
+    elif avis["avis_copie_le"]:
+        avis["avis_copie_le"] = avis["avis_copie_le"].isoformat() + "Z"
     return {
         "reference": ticket.reference,
         **svc.serialiser_correctif(cor, ticket=ticket),
         **fiche,
+        **avis,
         "en_attente_correctif": cor.correctif_disponible is False and bool(cor.contournement),
+        "importance_proposee": _importance_proposee(cor),
+        "import_certfr_actif": svc.correctif_import_certfr(session),
     }
 
 
@@ -99,7 +120,7 @@ def _ecrire(session: Session, account: Account | None, ticket_id: int, champs: d
         raise HTTPException(404, "Ticket introuvable")
     cor = _suivi_actif(session, ticket.id)
     if ticket.statut in svc.STATUTS_FINAUX:
-        raise HTTPException(409, "Un ticket fermé ou annulé ne peut plus être modifié")
+        raise HTTPException(409, TICKET_CLOS)
     propres = _valeurs_propres(champs)
     apres = {c: propres.get(c, getattr(cor, c)) for c in ("applicabilite", "analyse")}
     if apres["applicabilite"] == "non_concerne" and not apres["analyse"]:
@@ -154,3 +175,50 @@ def modifier_par_reference(session: Session, scope: Scope, reference: str, champ
     except HTTPException as exc:
         raise arrivees.Refus(exc.status_code, str(exc.detail)) from exc
     return {"resultat": MODIFIE, "id": ticket.id, "reference": ticket.reference, "traces": traces, "etat": etat}
+
+
+def _actualisable(session: Session, ticket_id: int, *, verrou: bool, securite_refusee: bool) -> tuple[Ticket, TicketCorrectif]:
+    requete = select(Ticket).where(Ticket.id == ticket_id).execution_options(populate_existing=True)
+    ticket = session.exec(requete.with_for_update() if verrou else requete).first()
+    if ticket is None or ticket.anonymise_le is not None:
+        raise HTTPException(404, "Ticket introuvable")
+    if securite_refusee and ticket.niveau_securite in TICKET_SENSIBLE:
+        raise HTTPException(403, TICKET_SECURITE_RESERVE)
+    cor = _suivi_actif(session, ticket.id)
+    if ticket.statut in svc.STATUTS_FINAUX:
+        raise HTTPException(409, TICKET_CLOS)
+    if not cor.reference_certfr:
+        raise HTTPException(409, SANS_REFERENCE)
+    return ticket, cor
+
+
+def actualiser(session: Session, ticket_id: int, *, appliquer: bool, empreinte: str | None, acteur: str, cle: str,
+               securite_refusee: bool = False) -> dict:
+    """Relit l'avis et montre les differences avec la copie ; ne l'ecrit que sur accord, si l'avis est toujours celui montre
+    (empreinte). Les saisies du technicien ne sont jamais touchees. Sert aussi a importer un avis non lu a la creation."""
+    _, cor = _actualisable(session, ticket_id, verrou=False, securite_refusee=securite_refusee)
+    if not svc.correctif_import_certfr(session):
+        raise HTTPException(409, IMPORT_DESACTIVE)
+    reference = cor.reference_certfr
+    nouvelle, erreur = correctifs_import.relire(session, reference, cle=cle)
+    rendu = {"reference_certfr": reference, "differences": [], "empreinte": None, "applique": False, "erreur": erreur}
+    if erreur:
+        return rendu
+
+    ticket, cor = _actualisable(session, ticket_id, verrou=appliquer, securite_refusee=securite_refusee)
+    ancienne = json.loads(cor.avis_copie) if cor.avis_copie else {}
+    rendu["empreinte"] = empreinte_etat(nouvelle)
+    rendu["differences"] = [{"champ": c, "avant": ancienne.get(c), "apres": nouvelle.get(c)}
+                            for c in certfr.CHAMPS_COMPARES if ancienne.get(c) != nouvelle.get(c)]
+    if not appliquer:
+        return rendu
+    if cor.reference_certfr != reference or empreinte != rendu["empreinte"]:
+        raise HTTPException(409, AVIS_CHANGE)
+    cor.avis_copie, cor.avis_copie_le = json.dumps(nouvelle, ensure_ascii=False), utcnow()
+    ticket.maj_le = utcnow()
+    session.add(cor)
+    session.add(ticket)
+    cible = ticket.reference
+    session.commit()
+    audit(acteur, "ticket_correctif_avis_actualisation", target=cible, detail=reference)
+    return {**rendu, "applique": True}
