@@ -43,6 +43,8 @@ Les garde-fous sont appliqués côté serveur : même un jeton qui coche tous le
    - les **réglages de l'annuaire LDAP**, les **réglages Microsoft 365 (SSO)**, ainsi que l'**activation et la désactivation du SSO** ;
    - la suppression d'une échéance de renouvellement, l'annulation d'une demande de poste, et la modification de l'e-mail ou du matricule d'un salarié lié à un compte Kikan (refus `409`).
 
+   Sont **définitivement exclus** de l'API : les purges RGPD, la clôture d'une revue d'accès, les réglages Microsoft 365 et LDAP (activation et désactivation du SSO comprises), la migration du stockage, la **création de compte** (portail compris), la **réinitialisation d'un mot de passe**, la liaison et la déliaison d'un compte Microsoft 365, la suppression d'une entité, la confirmation de suppression dans la GED, la restauration et la suppression de la quarantaine et la confirmation d'un retrait de droits.
+
 > **État de la couverture actuelle (contrat `/v1` `1.63.0`)** : un assistant peut, pour l'informatique de portée globale, lister les comptes (sans nom ni e-mail), lister les jetons (métadonnées seulement, jamais le secret), lire les entités, créer une entité, la renommer ou changer son état, révoquer un autre jeton que lui-même et désactiver un compte (lot `1e`), ainsi que supprimer des salariés, du matériel jamais remis ou des pièces jointes et réformer du matériel en lot (lot `1b`), toujours sous confirmation humaine. Restent à l'écran sur cette version : la création, la réactivation, le changement de rôle ou de portée et la réinitialisation du mot de passe des comptes, les comptes du portail, le code, la parente et la suppression des entités, ainsi que la création d'un jeton et la restriction de son accès réseau (« Restreindre… »).
 
 ### Machines virtuelles : aucun droit pour un assistant
@@ -271,6 +273,32 @@ stateDiagram-v2
     Coupee --> [*]
     Remplacee --> [*]
 ```
+
+### Exemple de connecteur (à adapter)
+
+[`scripts/exemple_assistant.py`](../scripts/exemple_assistant.py) montre le cycle complet en Python (3.9 ou plus, bibliothèque standard seule). C'est un **exemple**, pas un service de Kikan : il ne garde rien et ne clique jamais à la place de la personne.
+
+```bash
+export KIKAN_API_URL=https://kikan.exemple.test:3443/api
+export KIKAN_CA_BUNDLE=/chemin/autorite.pem     # seulement avec une autorité interne ou le certificat auto-signé
+read -rs KIKAN_API_TOKEN && export KIKAN_API_TOKEN    # jeton assistant, saisi sans être affiché
+read -rs KIKAN_DELEGATION && export KIKAN_DELEGATION  # code copié depuis la page « À valider »
+
+python3 scripts/exemple_assistant.py lire
+python3 scripts/exemple_assistant.py proposer --id-externe demo-001 --nom EXEMPLE --prenom Camille --entite DEMO
+python3 scripts/exemple_assistant.py suivre IDENTIFIANT_DE_CARTE
+```
+
+Essayez-le sur une instance de test avec des données fictives : une carte validée crée réellement la fiche.
+
+| Limite | Valeur | Ce que fait l'exemple |
+|---|---|---|
+| Délégation | 30 minutes | sur `401`, demande un nouveau code |
+| Carte | 5 minutes | relit `GET /v1/confirmations/{id}` toutes les 5 secondes, puis annonce `validee`, `refusee`, `expiree` ou `annulee` |
+| Cartes en attente | 20 par personne | sur `429` sans `Retry-After`, s'arrête et l'explique |
+| Débit | 300 requêtes par minute et par jeton | sur `429` ou `503` avec `Retry-After`, attend (60 s au plus), trois essais |
+
+Codes de sortie : `0` fait, `1` erreur (dont `conflit` ou `refuse` à la simulation), `2` arguments, `3` carte refusée, expirée ou annulée. Il refuse le `http` vers une autre machine, ne suit aucune redirection, n'utilise pas les mandataires (proxy) de l'environnement et n'affiche ni le jeton ni le code.
 
 ## 5. Traçabilité et alerte sur PDF scellé altéré
 
