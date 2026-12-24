@@ -29,6 +29,7 @@ import io
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import timedelta
@@ -39,7 +40,7 @@ from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.models import Asset, AssetStatus, Assignment, AssignmentAsset, AuditLog, User  # noqa: E402
+from app.models import Asset, AssetStatus, Assignment, AssignmentAsset, AuditAttente, AuditLog, User  # noqa: E402
 from app.purge import purger  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
@@ -380,7 +381,18 @@ j("POST", f"/lifecycle/depart/{u_sans2['id']}", {"date_sortie": sortie_future})
 s_clot_it, r_clot_it = j("POST", f"/lifecycle/depart/{u_sans2['id']}/cloturer", token=IT_GL)
 show("C1bis-6f - cloture acceptee pour l'informatique sur salarie sans materiel (200)", s_clot_it == 200 and r_clot_it.get("statut") == "sorti", r_clot_it)
 
+def attendre_file_vide(delai=30):
+    """Les traces de depart passent par la file : elles arrivent au journal environ une seconde plus tard."""
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        with Session(engine) as s:
+            if not s.exec(select(AuditAttente.id).limit(1)).first():
+                return
+        time.sleep(0.5)
+
+
 print("== C1bis-7 : Journal d'audit (sans donnees personnelles ni numeros de serie) ==")
+attendre_file_vide()
 with Session(engine) as session:
     logs_constat = session.exec(select(AuditLog).where(AuditLog.action == "constat_non_restitution")).all()
     logs_cloture = session.exec(select(AuditLog).where(AuditLog.action == "depart_cloture")).all()
