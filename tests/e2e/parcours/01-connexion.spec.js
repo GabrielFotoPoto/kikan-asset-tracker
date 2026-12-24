@@ -97,3 +97,46 @@ test("deconnexion : l'ecran de connexion n'apparait qu'apres la fermeture de ses
   expect(rejeu.status()).toBe(401);
 });
 
+
+// Le temoin de session du navigateur ne tombe que sur un 401 : quitter ou recharger la page avant la reponse de /auth/me,
+// ou une erreur passagere du serveur, ne doit pas renvoyer a l'ecran de connexion au chargement suivant.
+for (const [cas, premiereReponse] of [
+  ["la page quittee avant la reponse", () => {}],
+  ["une erreur passagere du serveur", (route) => route.fulfill({ status: 503 })],
+]) {
+  test(`session conservee apres ${cas} de /auth/me`, async ({ page }) => {
+    await seConnecter(page, identifiantsAdmin());
+    await expect(page.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
+
+    let premiere = true;
+    await page.route("**/api/auth/me", (route) => {
+      if (!premiere) return route.continue();
+      premiere = false;
+      return premiereReponse(route);
+    });
+    const demande = page.waitForRequest("**/api/auth/me");
+    await page.goto("/");
+    await demande;
+    if (cas.startsWith("une erreur")) await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
+
+    await page.goto("/parametres?onglet=mail");
+    await expect(page.getByRole("heading", { level: 2, name: "E-mails" })).toBeVisible();
+  });
+}
+
+test("session refusee au chargement (401) : temoin efface, ecran de connexion, aucun nouvel appel ensuite", async ({ page, context }) => {
+  await seConnecter(page, identifiantsAdmin());
+  await expect(page.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
+  await context.clearCookies();  // le serveur repond 401, le temoin du navigateur est encore pose
+
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("kikan_session"))).toBeNull();
+
+  const appels = [];
+  page.on("request", (r) => new URL(r.url()).pathname === "/api/auth/me" && appels.push(r.url()));
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(appels, "sans temoin, la session n'est plus demandee").toEqual([]);
+});
