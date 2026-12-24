@@ -124,7 +124,9 @@ def test_un_jeton_inactif_ou_expire_disparait_de_la_liste(confirmations, session
     assert confirmations.assistants_disponibles(session, rh) == []
 
 
-def test_un_jeton_qui_expire_aujourdhui_reste_propose(confirmations, session):
+def test_un_jeton_qui_expire_aujourdhui_reste_propose(confirmations, session, monkeypatch):
+    # AUJOURDHUI date de l'import : la suite peut passer minuit (Paris) avant cet essai.
+    monkeypatch.setattr(confirmations, "jour_local", lambda *_: AUJOURDHUI)
     rh = _compte(session, "rh")
     jeton = _assistant(session, "DEMO-ASSIST-RH", expire_le=AUJOURDHUI)
     assert confirmations.assistants_disponibles(session, rh) == [{"id": jeton.id, "nom": "DEMO-ASSIST-RH"}]
