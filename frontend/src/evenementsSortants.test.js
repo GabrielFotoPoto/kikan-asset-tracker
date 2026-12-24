@@ -61,6 +61,10 @@ test("evenements envoyes : libelles dans l'ordre de la maquette, type inconnu ec
     ["Remise signée", "Restitution signée", "Départ déclaré", "Départ clôturé"],
   );
   assert.deepEqual(libellesEvenements(["remise.signee"]), ["Remise signée"]);
+  assert.deepEqual(
+    libellesEvenements(["ticket.clos", "ticket.cree", "ticket.statut_modifie"]),
+    ["Ticket créé", "Statut de ticket modifié", "Ticket clos"],
+  );
   assert.deepEqual(libellesEvenements([]), []);
   assert.deepEqual(libellesEvenements(["zz.inconnu"]), []);
   assert.deepEqual(libellesEvenements(null), []);

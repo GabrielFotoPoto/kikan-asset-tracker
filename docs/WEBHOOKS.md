@@ -1,6 +1,6 @@
 # Événements sortants (webhooks)
 
-Version 1 (lot P15). Spécification d'origine : cadrage interne `cadrage-webhooks-p14.md` (décisions D3 oui, D8 alias non résoluble, D9 file mémoire). Désactivé par défaut ; réglé **uniquement** par variables d'environnement (section *Événements sortants* de `.env.example`, déclarées dans `docker-compose.yml`). Interface de lecture seule au lot P16 (section 8) ; tickets au lot P15c/v2.
+Version 1 (lot P15). Spécification d'origine : cadrage interne `cadrage-webhooks-p14.md` (décisions D3 oui, D8 alias non résoluble, D9 file mémoire). Désactivé par défaut ; réglé **uniquement** par variables d'environnement (section *Événements sortants* de `.env.example`, déclarées dans `docker-compose.yml`). Interface de lecture seule au lot P16 (section 8) ; événements de ticket : issue #747.
 
 Mise en place : voir [INSTALLATION.md](INSTALLATION.md), section *Envoyer les événements sortants*. RGPD : voir [RGPD.md](RGPD.md), section *Événements sortants (webhooks)*.
 
@@ -9,9 +9,21 @@ Mise en place : voir [INSTALLATION.md](INSTALLATION.md), section *Envoyer les é
 | Type | Quand | `reference` |
 |---|---|---|
 | `remise.signee` | le salarié a signé le procès-verbal de remise (signature d'une remise, ou remise du nouveau matériel d'un échange) | identifiant Kikan de la remise (celui de `GET /v1/remises/{id}`), en chaîne : `"1234"` |
-| `restitution.signee` | restitution signée, totale ou partielle (restitution, ou partie « ancien matériel » d'un échange) | identifiant de **chaque** remise concernée : un événement par remise touchée, plafonné à 50 par action (au-delà : journalisé, pas envoyé) |
+| `restitution.signee` | restitution signée, totale ou partielle (restitution, ou partie « ancien matériel » d'un échange) | identifiant de **chaque** remise concernée : un événement par remise touchée, plafonné à 50 par action (au-delà : pas envoyé, nombre journalisé) |
 | `depart.declare` | départ déclaré ou date de sortie corrigée (résultat *modifié* seulement ; jamais *inchangé*, jamais en simulation) | **alias non résoluble** de l'identifiant interne du salarié (décision D8) : HMAC-SHA256 de la clé `KIKAN_SECRET_KEY` (celle de l'authentification, pas le secret des webhooks) ; stable pour un même salarié tant que cette clé ne change pas (**absente ou trop courte hors production : une clé aléatoire est générée à chaque démarrage, les alias changent à chaque redémarrage** ; en production, le démarrage est refusé) ; ni l'identifiant interne, ni le matricule |
 | `depart.cloture` | salarié passé *sorti* (clôture manuelle, constat de non-restitution compris, ou clôture automatique quand il ne détient plus rien) | idem |
+| `ticket.cree` | ticket créé, quel que soit le canal (écran, portail, `/v1`, mail) ; un mail regroupé dans un ticket ouvert ne crée rien | référence du ticket : `"TKT-2026-0042"` |
+| `ticket.statut_modifie` | passage à un statut non final, y compris la reprise automatique d'un ticket en attente sur la réponse du demandeur | référence du ticket |
+| `ticket.clos` | ticket fermé ou annulé, clôture automatique comprise (remplace `ticket.statut_modifie`) | référence du ticket |
+
+### Événements de ticket
+
+- **Activation** : les trois types ne partent que s'ils sont cités dans `KIKAN_WEBHOOK_EVENEMENTS`. Une liste vide garde les quatre types des remises et des départs.
+- **Exclus** : ticket ayant un niveau de sécurité (`signale`, `incident`, `sans_suite`), nature de signalement de sécurité, suspicion d'hameçonnage ou de vol non écartée (mails suspects), correctif de sécurité, ticket anonymisé. La décision porte sur l'état du ticket à la fin de la transaction ; si cet état ne peut pas être vérifié, rien n'est envoyé. Un ticket qui devient exclu après un envoi ne produit plus rien, sans rappel de ce qui est parti.
+- **Références** : elles se suivent ; un trou dans la numérotation peut laisser deviner au destinataire qu'un ticket exclu existe.
+- **Destination unique** : la même adresse reçoit les références de **toutes les entités**. Le détail lu par `/v1` reste limité à la portée du jeton (hors portée : `404`).
+- **Plafond** : 50 événements par action. Au-delà (clôture automatique massive, par exemple), le reste n'est pas envoyé et une ligne de journal donne le nombre non envoyé, sans référence.
+- **Non envoyés** : commentaires, changement d'assigné, de criticité ou de nature.
 
 Sont exclus (v1) : création d'une remise non signée, événements d'audit génériques, connexions et échecs d'authentification (ils vont au SIEM). L'outil destinataire retrouve le détail en appelant l'API `/v1` avec **son propre jeton**, dans le cloisonnement de ce jeton.
 
@@ -21,7 +33,7 @@ Sont exclus (v1) : création d'une remise non signée, événements d'audit gén
 
 Diagramme BPMN 2.0 (draw.io) : [processus/webhooks-01-emission.drawio](processus/webhooks-01-emission.drawio) (pools *Kikan* et *Outil destinataire*, couloirs *Action métier* et *Fil d'envoi*). La liste numérotée ci-dessous le détaille :
 
-1. **Fait métier** : le salarié signe une remise, une restitution, un échange ; un départ est déclaré ou clôturé. La transaction métier (verrous, PDF scellé, écritures) se déroule normalement ; l'action déclare l'événement dans la transaction (`webhooks.declarer`), sans aucun appel réseau, aucune attente, aucun verrou.
+1. **Fait métier** : le salarié signe une remise, une restitution, un échange ; un départ est déclaré ou clôturé ; un ticket est créé, change de statut ou est clos. La transaction métier (verrous, PDF scellé, écritures) se déroule normalement ; l'action déclare l'événement dans la transaction (`webhooks.declarer`), sans aucun appel réseau, aucune attente, aucun verrou.
 2. **Commit** : à l'enregistrement de la transaction seulement (`after_commit`), l'événement est déposé dans la file mémoire bornée (`KIKAN_WEBHOOK_QUEUE_MAX`, défaut 500). Une transaction annulée ne dépose rien ; un point de sauvegarde annulé (simulation `/v1` comprise) n'annule que les événements déclarés dans ce point, ceux déclarés avant lui partent.
 3. **File pleine** : l'événement excédentaire est **abandonné immédiatement** (jamais d'attente, jamais d'exception vers l'action métier), compté, un message au plus une fois par minute, entrée d'audit `webhook_abandon` **écrite par le fil d'envoi, jamais dans le fil de la requête** (une extinction brutale du processus peut perdre la dernière entrée en attente ; le journal applicatif, lui, garde la trace).
 4. **Envoi** : un fil dédié (`kikan-webhook`) traite un événement à la fois : résolution unique et **adresse épinglée** par `netguard`, `POST` HTTPS signé, réponse lue au plus 4 Kio puis jetée. Succès = code 2xx.
@@ -121,7 +133,7 @@ Les dix variables sont lues une seule fois au démarrage de l'API (`backend/app/
 | `KIKAN_WEBHOOK_URL` | vide | `https://hôte[:port]/chemin` ; ni identifiants, ni paramètres, ni fragment, ni port 0 ; chemin ASCII sans espace ni caractère de contrôle ; `http://` seulement avec `KIKAN_WEBHOOK_ALLOW_HTTP=1` | Destination unique des événements. Le chemin est un secret : il n'est jamais journalisé ni affiché (`webhooks.py:166-190`). |
 | `KIKAN_WEBHOOK_HOTES_AUTORISES` | vide | hôtes séparés par des virgules, comparaison exacte en minuscules ; `hôte` autorise tous les ports, `hôte:port` un seul | Liste blanche : vide, la configuration est refusée (`liste_blanche_vide`) ; hôte de l'URL absent de la liste, refusée aussi (`webhooks.py:195-200`). |
 | `KIKAN_WEBHOOK_SECRET` | vide | 32 caractères au minimum (`openssl rand -hex 32`) | Clé de la signature HMAC-SHA256 des envois ; absent ou trop court, configuration refusée (`secret_absent`, `secret_trop_court`, `webhooks.py:191-194`). Jamais journalisé. |
-| `KIKAN_WEBHOOK_EVENEMENTS` | vide = les quatre types | liste séparée par des virgules parmi `remise.signee`, `restitution.signee`, `depart.declare`, `depart.cloture` | Filtre des types envoyés. Un type inconnu est ignoré avec un avertissement ; si aucun type n'est reconnu, rien n'est envoyé (`webhooks.py:151-163`, filtre en 444). |
+| `KIKAN_WEBHOOK_EVENEMENTS` | vide = les quatre types des remises et des départs | liste séparée par des virgules parmi `remise.signee`, `restitution.signee`, `depart.declare`, `depart.cloture`, `ticket.cree`, `ticket.statut_modifie`, `ticket.clos` | Filtre des types envoyés ; les types `ticket.*` ne partent que cités. Un type inconnu est ignoré avec un avertissement ; si aucun type n'est reconnu, rien n'est envoyé (`webhooks.py:154-166`, filtre en 458). |
 | `KIKAN_WEBHOOK_CA_BUNDLE` | vide | chemin d'un fichier PEM lisible par le conteneur de l'API | Autorité de certification interne pour un destinataire en TLS privé ; vide, les autorités du système sont utilisées (`webhooks.py:211`, `ssl.create_default_context(cafile=...)` ligne 539). La vérification du certificat ne peut pas être coupée. |
 | `KIKAN_WEBHOOK_TIMEOUT_SEC` | `5` | 1 à 15 secondes | Échéance globale d'une tentative d'envoi (connexion, envoi et lecture de la réponse) (`webhooks.py:208`). |
 | `KIKAN_WEBHOOK_QUEUE_MAX` | `500` | 10 à 5000 | Taille de la file mémoire bornée ; pleine, l'événement excédentaire est abandonné et compté (section 2, étape 3) (`webhooks.py:209`). |
