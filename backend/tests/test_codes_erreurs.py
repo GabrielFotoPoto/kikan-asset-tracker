@@ -99,7 +99,7 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     # Lots L16c a L16f (#539) : messages reveles par le suivi etendu de L16b2 (module.CONSTANTE, concatenation,
     # str(...), attribut dynamique) sur des fichiers deja retires de FICHIERS_EN_ATTENTE_SUIVI_REFUS. A traiter
     # par un futur lot (enregistrement ou resolution complementaire).
-    ("apparence_chartes_api.py", 387),  # L24c : str(CharteError) (20 messages de charte.py/docx_convert.py, hors perimetre ; prouve par test_codes_erreurs_l24c.py)
+    ("apparence_chartes_api.py", 388),  # L24c : str(CharteError) (20 messages de charte.py/docx_convert.py, hors perimetre ; prouve par test_codes_erreurs_l24c.py)
     ("comptes_entites_actions.py", 57),  # L24a : relais HTTPException multi-sources de entites_ui.valeurs_creation (403/400/404/409, couverts a la source)
     # L16h5 (#539) : les entrees ci-dessous (fichiers hors des lots L16h1 a L16h4) ont ete revues une a une.
     # Celles deja couvertes par un code existant (registre atteint via une fonction ou un attribut d'exception

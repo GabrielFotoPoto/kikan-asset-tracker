@@ -62,7 +62,7 @@ def _fiche(a, today: date, entites: dict, detenteurs: dict, reports: dict) -> di
         "echeance": a.echeance_renouvellement.isoformat(), "jours": (a.echeance_renouvellement - today).days,
         "situation": _situation(a.echeance_renouvellement, today),
         "detenteur": {"id": user.id, "nom": f"{user.prenom} {user.nom}".strip()} if user else None,
-        "dernier_report": {"le": dernier.le.date().isoformat(), "par": dernier.par, "ancienne": dernier.ancienne.isoformat() if dernier.ancienne else None,
+        "dernier_report": {"le": jour_local(dernier.le).isoformat(), "par": dernier.par, "ancienne": dernier.ancienne.isoformat() if dernier.ancienne else None,
                            "nouvelle": dernier.nouvelle.isoformat() if dernier.nouvelle else None, "motif": dernier.motif} if dernier else None,
     }
 
