@@ -474,15 +474,16 @@ show("import contre suppression en lot : l'import attend sans tenir de salarie",
 
 
 def ordre_physique_inverse(gens):
-    """Le premier salarie est range apres le second : une mise a jour en masse sans ordre prendrait le second d'abord."""
+    """Le premier salarie est range apres le second : une mise a jour en masse sans ordre prendrait le second d'abord.
+    La table (et ses index) est reecrite par identifiant decroissant : la place ne depend plus de l'espace libre."""
+    with engine.begin() as c:
+        c.execute(text("CREATE INDEX zz_ordre_inverse ON users (id DESC)"))
+        c.execute(text("CLUSTER users USING zz_ordre_inverse"))
+        c.execute(text("DROP INDEX zz_ordre_inverse"))
     with Session(engine) as ses:
-        for _ in range(50):
-            ses.execute(text("UPDATE users SET nom = nom WHERE id = :i"), {"i": gens[0][0]})
-            ses.commit()
-            if ses.execute(text("SELECT a.ctid > b.ctid FROM users a, users b WHERE a.id = :a AND b.id = :b"),
+        if not ses.execute(text("SELECT a.ctid > b.ctid FROM users a, users b WHERE a.id = :a AND b.id = :b"),
                            {"a": gens[0][0], "b": gens[1][0]}).scalar_one():
-                return
-    show("preparation : ordre physique inverse", False)
+            show("preparation : ordre physique inverse", False)
 
 
 def pendant_un_import(nom, gens, operation, reussie=lambda r: r[0] == 200):
@@ -520,10 +521,6 @@ show("renommages : les deux salaries suivent", noms == {"ZZTA-srv-ter"}, noms)
 
 s, poste = adm("POST", "/parametres/postes", {"code": "ZZTA-P1", "libelle": "ZZTA poste"})
 G = salaries("pos", 2, code_poste="ZZTA-P1")
-with Session(engine) as ses:   # la cascade lit l'index du poste : l'entree du premier salarie doit aussi venir apres
-    for code in (None, "ZZTA-P1"):
-        ses.execute(text("UPDATE users SET code_poste = :c WHERE id = :i"), {"c": code, "i": G[0][0]})
-        ses.commit()
 ordre_physique_inverse(G)
 pendant_un_import("changement du code d'un poste a l'ecran", G,
                   lambda: adm("PUT", f"/parametres/postes/{poste['id']}/code", {"code": "ZZTA-P2", "salaries": 2}))
