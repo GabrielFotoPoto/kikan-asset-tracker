@@ -125,7 +125,7 @@ def constater(session: Session, scope: Scope, remise_id: int, item: dict, *, pro
     lever(refus_non_restitution(None, profil))
     remise, user = remise_visible(session, scope, remise_id)
     try:
-        constat = remise_service.constater_non_restitution(session, user, list(item["materiel_ids"]), item["motif"],
+        constat = remise_service.constater_non_restitution(session, scope, user, list(item["materiel_ids"]), item["motif"],
                                                            profil=profil, remise_id=remise.id)
     except Refus as exc:
         raise _contrat_v1(exc) from exc

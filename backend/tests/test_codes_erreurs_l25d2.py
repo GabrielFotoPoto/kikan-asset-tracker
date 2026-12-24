@@ -55,7 +55,7 @@ ENTREES_F1_F2_PROUVEES = frozenset({
     ("tickets_securite_api.py", 224),
     # F2 (entites:93 et scope:149 deja retirees par L25d1 ; les 3 autres retirees par L25d2)
     ("routers/entites.py", 93),
-    ("scope.py", 149),
+    ("scope.py", 161),
     ("confirmations.py", 904),
     ("routers/assets.py", 122),
     ("routers/entites.py", 58),

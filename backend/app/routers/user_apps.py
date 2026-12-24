@@ -28,7 +28,7 @@ from ..acces_regles import NOTE_MAX, detail_journal
 from ..arrivees import Refus
 from ..audit import ecrire_dans_session
 from ..auth import client_ip, get_current_account, writer_guard
-from ..scope import Scope, scope_dep, visible_user
+from ..scope import Scope, scope_dep, visible_user, visible_user_verrouille
 from ..db import get_session
 from ..models import Account
 from ..resultats import SUPPRIME
@@ -86,7 +86,7 @@ def set_acces(
     account: Account = Depends(get_current_account),
     scope: Scope = Depends(scope_dep),
 ):
-    user = visible_user(session, scope, user_id)
+    user = visible_user_verrouille(session, scope, user_id)
     try:
         ecrit = acces_service.attribuer(session, scope, user, data.application_id, data.acces, data.note,
                                         profil=_role(account), par=account.username)
