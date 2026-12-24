@@ -1,0 +1,1 @@
+- **Essais au jour de l'organisation (T1)** : trois essais qui échouaient autour de minuit (Paris) sur la CI sont corrigés (`test_comptes_a_desactiver.py`, `test_delegation_assistants_lecture.py`, `correctifs_appareils_check.py`). Essais seulement, aucun code applicatif.

@@ -1334,7 +1334,7 @@ def main():
     s, _ = call("PUT", f"{url}/{pilote}", {"etat": "en_echec"}, cookie=adm)
     show("pilote en echec note", s == 200 and etats(tid)[0] == "en_echec")
     echecs = [a["id"] for a in vue["appareils"][1:5]]
-    depl = {"echecs": echecs, "date_deploiement": str(date.today()), "outil": "ZZCA outil", "corriges_attendus": 19}
+    depl = {"echecs": echecs, "date_deploiement": jour_local().isoformat(), "outil": "ZZCA outil", "corriges_attendus": 19}
     for nom, corps, code in (("nombre annonce faux", {**depl, "corriges_attendus": 18}, 409),
                              ("ligne inconnue", {**depl, "echecs": [999999999]}, 422),
                              ("date future", {**depl, "date_deploiement": str(date.today() + timedelta(days=3))}, 422),
@@ -1348,7 +1348,7 @@ def main():
     show("24 appareils dont 1 pilote deja en echec, 4 echecs : 19 corriges, 5 en echec",
          s == 200 and (r["corriges"], r["en_echec"], set(r["laisses"].values())) == (19, 5, {0}), r)
     faits = lignes(tid)
-    show("corriges avec date et auteur, outil garde", all(x["resultat_le"] == date.today() and x["technicien_account_id"]
+    show("corriges avec date et auteur, outil garde", all(str(x["resultat_le"]) == depl["date_deploiement"] and x["technicien_account_id"]
          for x in faits if x["etat"] == "corrige") and call("GET", url, cookie=adm)[1]["outil"] == "ZZCA outil")
     traces = audits(ref, depuis)
     show("audit : numeros de ligne seulement", {a for a, _ in traces} >= {"ticket_correctif_appareils_ajout",
@@ -1410,7 +1410,7 @@ def main():
     url3 = f"/tickets/{id3}/correctif/appareils"
     sorties = en_parallele(*[lambda: call("POST", url3, {"asset_ids": ids[:10], "libelle": "ZZCA Srv"}, cookie=adm)] * 4)
     show("meme ajout en parallele : ni doublon ni 500", [s for s, _ in sorties] == [200] * 4 and len(lignes(id3)) == 11, sorties)
-    depl3 = {"date_deploiement": str(date.today()), "outil": "ZZCA", "corriges_attendus": 11}
+    depl3 = {"date_deploiement": jour_local().isoformat(), "outil": "ZZCA", "corriges_attendus": 11}
     sorties = en_parallele(*[lambda: call("POST", f"/tickets/{id3}/correctif/deploiement", depl3, cookie=adm)] * 2)
     show("deux validations du meme nombre : une passe, l'autre 409", sorted(s for s, _ in sorties) == [200, 409], sorties)
 
@@ -1435,7 +1435,7 @@ def main():
                         t.asset_id = paire[0]
                         s.add(t)
                         s.commit()
-                depl4 = {"date_deploiement": str(date.today()), "outil": "ZZCA", "corriges_attendus": 2}
+                depl4 = {"date_deploiement": jour_local().isoformat(), "outil": "ZZCA", "corriges_attendus": 2}
                 supprimer = preparer(paire, adm, jeton_v1)
                 second = ((lambda: call("POST", url4 + "/deploiement", depl4, cookie=adm)[0]) if autre == "deploiement"
                           else anonymiser(id4))
@@ -1473,7 +1473,7 @@ def main():
             t.asset_id = paire[0]
             s.add(t)
             s.commit()
-        depl6 = {"date_deploiement": str(date.today()), "outil": "ZZCA", "corriges_attendus": 2}
+        depl6 = {"date_deploiement": jour_local().isoformat(), "outil": "ZZCA", "corriges_attendus": 2}
         supprimer = preparer(paire, adm, jeton_v1)
         bloques, sorties = lancer_en_retenant(
             "SELECT id FROM ticket_correctif_appareils WHERE id = :i FOR UPDATE", {"i": lignes(id6)[0]["id"]},
