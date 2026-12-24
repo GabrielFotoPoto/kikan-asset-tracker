@@ -17,13 +17,14 @@
 
 """Plafond des echecs de connexion au journal d'audit (app/echecs_connexion.py), sur de vraies API et un vrai journal PostgreSQL :
 200 essais d'une adresse, attaque repartie (retour SSO), premier echec de chaque compte existant, total ecrit sans nouvelle
-requete et a l'arret propre, reponses identiques, aucune attente du verrou du journal au-dela du plafond, reussite toujours tracee.
+requete et a l'arret propre, reponses identiques, aucune attente du verrou du journal au-dela du plafond, reussite toujours tracee,
+journal bloque 40 s sous 5000 mots de passe faux (une personne se connecte en moins de 3 s, total exact au retour).
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... <prefixe>-api python - < tests/echecs_connexion_check.py
 
-Demarre deux API jetables dans le conteneur (127.0.0.1). Donnees fictives zz-test-* (nettoyage : tests/cleanup_test_data.sql).
-Dure un peu plus d'une minute : la fenetre du plafond est attendue en vrai. Code de sortie 1 si un test echoue.
+Demarre trois API jetables dans le conteneur (127.0.0.1). Donnees fictives zz-test-* (nettoyage : tests/cleanup_test_data.sql).
+Dure environ trois minutes : la fenetre du plafond est attendue en vrai. Code de sortie 1 si un test echoue.
 """
 import json
 import os
@@ -39,12 +40,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, "/app")
 from sqlalchemy import func, text  # noqa: E402
-from sqlmodel import Session, delete, select  # noqa: E402
+from sqlmodel import Session, col, delete, select  # noqa: E402
 
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.auth import hash_password  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import Account, AuditLog, LoginAttempt, Role  # noqa: E402
+from app.models import Account, AuditAttente, AuditLog, LoginAttempt, Role  # noqa: E402
 
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
@@ -223,6 +224,73 @@ _, corps, _ = api.connexion(LECTEUR, MDP, ip="203.0.113.13")
 statut, _, _ = api.appel("GET", "/audit?limit=200", jeton=json.loads(corps).get("access_token"))
 show("un compte lecture ne lit pas le journal (refus inchange)", statut == 403, statut)
 api.arreter()
+
+print("== 7. Journal bloque 40 s et 5000 mots de passe faux : une personne se connecte, rien n'est perdu ==")
+api = Api()
+depart = dernier_id()
+ENVOIS = 5000
+
+
+def inonder(i):
+    return api.connexion(f"zz-test-flot-{SUFFIXE}-{i}", ip=f"198.18.{i % 200}.1")[0]
+
+
+def duree(appel):
+    debut_appel = time.monotonic()
+    statut = appel()[0]
+    return statut, round(time.monotonic() - debut_appel, 2)
+
+
+def en_file():
+    with Session(engine) as session:
+        return session.exec(select(func.count()).select_from(AuditAttente).where(
+            col(AuditAttente.action).in_(("login_echec", "login_bloque")))).one()
+
+
+with Session(engine) as bloqueur:
+    bloqueur.execute(text("SELECT pg_advisory_xact_lock(:c)"), {"c": VERROU_CHAINE})
+    debut_blocage = time.monotonic()
+    # Sous le plafond d'abord (chaque echec attend le journal), puis au-dela : meme duree dans les deux cas.
+    # La pause laisse repasser l'attente du journal : apres un refus, l'API le contourne pendant quelques secondes.
+    sous_plafond = []
+    for nom in (DESACTIVE, f"zz-test-avant-{SUFFIXE}"):
+        sous_plafond.append(duree(lambda: api.connexion(nom, ip="203.0.113.32")))
+        time.sleep(6)
+    debut_blocage = time.monotonic()
+    with ThreadPoolExecutor(16) as fils:
+        flot = [fils.submit(inonder, i) for i in range(ENVOIS)]
+        connexions = []
+        for rang in range(1, 4):
+            time.sleep(max(0, debut_blocage + 10 * rang - time.monotonic()))
+            connexions.append(duree(lambda r=rang: api.connexion(ACTIF, MDP, ip=f"203.0.113.{20 + r}")))
+        existant = duree(lambda: api.connexion(LECTEUR, ip="203.0.113.30"))
+        inconnu = duree(lambda: api.connexion(f"zz-test-seul-{SUFFIXE}", ip="203.0.113.31"))
+        time.sleep(max(0, debut_blocage + 40 - time.monotonic()))
+        lignes_en_file = en_file()
+        termines = sum(f.done() for f in flot)
+        bloqueur.rollback()
+        statuts = {f.result() for f in flot}
+print(f"envois termines pendant le blocage : {termines}/{ENVOIS}, lignes en file : {lignes_en_file}, "
+      f"connexions : {connexions}, sous plafond : {sous_plafond}, existant : {existant}, inconnu : {inconnu}, "
+      f"duree totale : {round(time.monotonic() - debut_blocage)} s")
+show("la personne se connecte en moins de 3 s pendant le blocage",
+     all(s == 200 and d < 3 for s, d in connexions), connexions)
+show("compte existant aussi rapide qu'un inconnu", existant[0] == inconnu[0] == 401 and abs(existant[1] - inconnu[1]) < 0.5,
+     f"existant {existant}, inconnu {inconnu}")
+show("sous le plafond aussi, compte existant aussi rapide qu'un inconnu",
+     sous_plafond[0][0] == sous_plafond[1][0] == 401 and abs(sous_plafond[0][1] - sous_plafond[1][1]) < 0.5, sous_plafond)
+show("au plus 1000 lignes anonymes en file", 0 < lignes_en_file <= 1000, lignes_en_file)
+show("reponses inchangees pendant le flot", statuts == {401}, statuts)
+ecrits = ENVOIS + 4
+
+
+def comptes():
+    return len([e for e in journal(depart) if e[1] in ("login_echec", "login_bloque")]) + nombre(journal(depart))
+
+
+show("arret propre de l'API", api.arreter() in (0, -15))
+attendre(lambda: comptes() >= ecrits, 60)
+show("total exact au retour : detaillees + totaux = envois", comptes() == ecrits, f"{comptes()} pour {ecrits}")
 
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)
