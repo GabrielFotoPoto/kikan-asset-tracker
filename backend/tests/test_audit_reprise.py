@@ -31,7 +31,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
 
 from app import appsettings, audit_chaine, audit_reprise, auth, depot_verrou, purge, siem
-from app.models import Account, AuditAncre, AuditLog, Role, Setting
+from app.models import Account, AuditAncre, AuditAttente, AuditLog, Role, Setting
 
 MAINTENANT = datetime(2026, 12, 2, 12, 0, 0)
 VIEUX = MAINTENANT - timedelta(days=300)
@@ -61,7 +61,7 @@ def _verrou(pris):
 @pytest.fixture
 def session(monkeypatch):
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    for modele in (AuditLog, AuditAncre, Setting, Account):
+    for modele in (AuditLog, AuditAncre, AuditAttente, Setting, Account):
         modele.__table__.create(moteur)
     monkeypatch.setattr(audit_reprise, "engine", moteur)
     with Session(moteur) as s:

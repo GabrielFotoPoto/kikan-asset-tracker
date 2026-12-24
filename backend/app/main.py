@@ -34,6 +34,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .audit import audit
+from .audit_attente import versement as versement_audit
 from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
@@ -131,6 +132,7 @@ async def lifespan(app: FastAPI):
     ensure_bootstrap_account()
     signing.etat_chaine()  # une chaine de scellement invalide est signalee des le demarrage (jamais bloquant)
     proxies_confiance.signaler_au_demarrage(auth_mod._TRUSTED_PROXIES)  # confiance X-Real-IP trop large : avertie
+    versement_audit.demarrer()
     echecs_connexion.plafond.demarrer()
     siem.demarrer()
     horloge.demarrer()
@@ -140,6 +142,7 @@ async def lifespan(app: FastAPI):
         reminders.start_scheduler()
     yield
     echecs_connexion.plafond.arreter()  # avant le SIEM : le dernier total est au journal quand il s'arrete
+    versement_audit.arreter()
     siem.arreter()
     horloge.arreter()
     webhooks.arreter()

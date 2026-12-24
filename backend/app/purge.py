@@ -35,7 +35,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, delete, func, or_
 from sqlmodel import Session, col, select
 
-from . import appsettings, audit_chaine, depot_verrou, ordre_verrous, siem, tickets as tickets_svc
+from . import appsettings, audit_attente, audit_chaine, depot_verrou, ordre_verrous, siem, tickets as tickets_svc
 from .audit import audit, ecrire_dans_session
 from .docname import fuseau, heure_locale, jour_local
 from .filestore import (
@@ -320,6 +320,8 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None, 
     seq_attendu = segment.prochain_seq if segment else int(ancres[-1].prochain_seq) if ancres else 1
     id_max_passe = segment.id_max if segment else 0
     session.commit()  # ferme la transaction de lecture : chaque lot commence par le verrou de chaine
+    audit_attente.purger(session, cutoff, siem_actif=siem_actif)
+    session.commit()
     supprimees = 0
     ancres_ids: list[int] = []
     trace_effacee = False
