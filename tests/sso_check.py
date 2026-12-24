@@ -690,6 +690,10 @@ show("critere 1 : fiche recente, liee sans clic ; la permission est usee",
 u2 = fiche(2, adresse(2))
 for jour in (HIER, None):
     dater(u2, jour)
+    for _ in range(60):   # les traces en file des connexions precedentes sont versees avant de poser la borne
+        if not sql("SELECT 1 FROM audit_attente LIMIT 1"):
+            break
+        time.sleep(0.5)
     avant, borne = comptes(), sql("SELECT max(id) FROM audit_log")[0][0]
     refus = sso_login(personne(2))
     traces = [tuple(t) for t in sql("SELECT actor, action, target, detail FROM audit_log WHERE id > :b ORDER BY id", b=borne)]

@@ -136,7 +136,7 @@ def test_activation_admin_et_droits(monkeypatch):
                 statut, _ = _appeler_asgi(app, "/rgpd/retention", json_body=body)
                 assert statut == 403
             app.dependency_overrides[get_current_account] = lambda: SimpleNamespace(role="informatique", username="zz_admin")
-            monkeypatch.setattr(rgpd_router, "audit", lambda *a, **kw: None)
+            monkeypatch.setattr(rgpd_router, "audit_scelle", lambda *a, **kw: None)
             statut, corps = _appeler_asgi(app, "/rgpd/retention", json_body=body)
             assert statut == 200
             assert json.loads(corps)["purge_audit_planifiee"] is True
