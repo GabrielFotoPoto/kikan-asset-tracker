@@ -1,0 +1,5 @@
+### Sécurité
+
+- **Remises, besoins, demandes de postes et tickets lus par `/v1` tracés (T2, contrat `/v1` 1.66.0)** :
+  - Liste et détail des remises, besoins, demandes de postes, détail d'une machine virtuelle, liste et détail des tickets, liste des pièces jointes : une entrée de journal par appel (par page), avec l'adresse IP, écrite avant l'envoi de la réponse. Journal occupé, elle passe par la file d'attente ; ni journal ni file, réponse `503` avec `Retry-After` et aucune donnée.
+  - **RGPD (5 questions)** : 1. *Quelle donnée* : nom et identifiant du jeton, adresse IP, compte délégant, identifiants internes des salariés concernés et de l'objet lu, nombre d'éléments, présence d'un filtre ; jamais de nom, de titre, de commentaire ni de nom de fichier. 2. *Pourquoi* : savoir qui a consulté quoi et détecter un abus. 3. *Qui la voit* : le rôle informatique ; `GET /v1/audit` sans adresse ni détail ; SIEM sans détail. 4. *Combien de temps* : durée du journal d'audit. 5. *Effacement* : purge du journal.

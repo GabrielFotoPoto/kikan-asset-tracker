@@ -394,7 +394,7 @@ def test_reference_recue_hors_entite_du_jeton_404(rec, session):
     reference = _recus(rec, 1)[0][1]
     assert reference == ticket.reference
     with pytest.raises(HTTPException) as refus:
-        api_v1.get_ticket_v1(reference, auth=_jeton(Scope(globale=False, ids=frozenset({ailleurs.id}))),
+        api_v1.get_ticket_v1(None, reference, auth=_jeton(Scope(globale=False, ids=frozenset({ailleurs.id}))),
                              session=session)
     assert refus.value.status_code == 404
 
