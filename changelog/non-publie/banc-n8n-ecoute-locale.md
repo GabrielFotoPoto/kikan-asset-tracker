@@ -1,1 +1,0 @@
-- **Banc n8n (T1)** : le faux Kikan de `tests/n8n_banc_reel.py` n'écoute plus sur toutes les interfaces, seulement sur la boucle locale (Docker Desktop) ou sur la passerelle du pont Docker (Linux) ; alerte CodeQL `py/bind-socket-all-network-interfaces` (#32).

@@ -1,1 +1,0 @@
-- **Essais navigateur, densité des listes (T1, tests seulement)** : la hauteur compacte d'une ligne de salarié se mesure sur la fiche créée par l'essai, filtrée par la recherche ; les largeurs de colonnes dépendaient des autres lignes, et un nom coupé en deux lignes faisait 50 px au lieu de 40.

@@ -41,7 +41,7 @@ from ..besoins_regles import OUVERTS, STATUTS, controler_correction, pour_role, 
 from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..db import get_session
 from ..models import Account, Besoin, BesoinCategorie, User
-from ..scope import Scope, scope_dep, visible_user
+from ..scope import Scope, scope_dep, visible_user, visible_user_verrouille
 
 router = APIRouter(
     prefix="/besoins", tags=["besoins"],
@@ -224,7 +224,7 @@ def open_for_user(user_id: int, session: Session = Depends(get_session), scope: 
 @router.post("", status_code=201, dependencies=[SAISIE])
 def create_besoin(data: BesoinIn, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
                   account: Account = Depends(get_current_account)):
-    user = visible_user(session, scope, data.user_id)
+    user = visible_user_verrouille(session, scope, data.user_id, partage=True)
     try:
         b = besoins_service.creer(session, user, categorie=data.type, gamme=data.gamme, quantite=data.quantite,
                                   commentaire=data.commentaire, date_souhaitee=data.date_souhaitee, cree_par=account.username)
