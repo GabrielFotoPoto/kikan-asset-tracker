@@ -93,7 +93,8 @@ def _creer_besoin(session: Session, systeme: str, scope: Scope, item: dict, *, a
             raise Refus(409, ID_EXTERNE_PRIS)
         return {"resultat": INCHANGE, "id": existant.id, "statut": existant.statut,
                 "date_souhaitee": existant.date_souhaitee, "entite_id": proprietaire.entite_id}
-    user = salarie_lie(session, systeme, scope, item["salarie_id_externe"])
+    # Verrou de rang 3, avant le besoin et son lien.
+    user = salarie_lie(session, systeme, scope, item["salarie_id_externe"], partage=True)
     try:
         besoin = besoins_service.creer(session, user, categorie=item["categorie"], gamme=item.get("gamme"),
                                        quantite=item.get("quantite") or 1, commentaire=integration.clean(item.get("commentaire")),

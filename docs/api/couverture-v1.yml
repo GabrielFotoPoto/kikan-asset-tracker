@@ -4,8 +4,8 @@
 # Le compte a_couvrir mesure donc le chemin vers une API complete : seul ce qu'une machine ne doit jamais faire, ou qui n'a pas
 # de sens par API, est exclu. Un LLM pourra tout piloter, mais jamais signer a la place d'un salarie ni s'attribuer des droits :
 # les routes a risque eleve (note "Risque eleve") exigeront un droit dedie et une confirmation humaine prouvee cote serveur (0c).
-# Routes qui produisent un secret (mot de passe provisoire) : seulement pour un jeton "brique locale" lie aux IP du serveur d'IA,
-# regle appliquee cote serveur ; un jeton "externe" est refuse ; le secret n'est remis qu'a l'humain sur la carte (0c).
+# Creation de compte et reinitialisation de mot de passe : exclues (decision du 2026-12-23, qui remplace l'accord sous
+# conditions du 2026-11-28).
 #
 # Une entree par route interne ("METHODE /chemin", exactement comme FastAPI la declare), avec UN SEUL statut :
 #   v1: "METHODE /v1/..."            equivalent /v1 existant (le test verifie que la cible existe) ;
@@ -20,6 +20,11 @@
 #                                     acces-machine      creation d'un jeton d'API, changement de son mode ou de son usage, delegation
 #                                                        d'une conversation : une IA ne fabrique jamais de nouvel acces machine,
 #                                                        n'elargit pas celui d'un jeton et ne se delegue rien ;
+#                                     decision-ecran     decision laissee a une personne, a l'ecran : purges RGPD, cloture d'une
+#                                                        revue d'acces, reglages de connexion (Microsoft 365, annuaire),
+#                                                        migration du stockage, creation de compte, mot de passe, liaison
+#                                                        d'un compte a Microsoft 365, suppression d'une entite, confirmation
+#                                                        GED, quarantaine (restaurer, supprimer), confirmation d'un retrait ;
 #   a_couvrir: {lot}                  dette declaree, a couvrir dans le lot indique, qui doit figurer dans "lots" ci-dessous.
 # Une cle "note" facultative precise un equivalent partiel, un choix de classement ou le risque de la route.
 #
@@ -35,14 +40,10 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 21
+seuil_a_couvrir: 0
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
-lots:
-  "1e-comptes-jetons-et-entites": "Comptes, roles, comptes du portail, jetons d'API, entites et perimetres."
-  "1f-rgpd-audit-et-revues": "Journal d'audit, RGPD (conservation, purges, quarantaine), revues d'acces."
-  "1g-import-et-connecteurs": "Import CSV, GLPI, annuaire LDAP, reglages de la connexion Microsoft 365."
-  "1h-exploitation": "Stockage des documents, e-mails, sauvegardes, etat du certificat, mise a jour."
+lots: {}
 
 routes:
   # ---- Salaries (users.py, arrivee.py, user_apps.py, portail.py) ----
@@ -82,11 +83,9 @@ routes:
     v1: "DELETE /v1/acces-applicatifs/{acces_id}"
     note: "Risque élevé (retrait d'un accès applicatif) : droit applications_ecriture, RH ou informatique, jeton assistant sous confirmation humaine prouvée (0c) ; jeton outil 403 (0d-5)."
   "POST /users/comptes-demandeurs-lot":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (création de comptes en lot, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e : l'attribut brique locale existe depuis (hebergement local du jeton, adresses autorisees, migration 0038) ; la route n'a pas d'equivalent /v1 a ce jour."
+    exclusion: {categorie: decision-ecran, motif: "Création de compte avec mot de passe provisoire : un assistant ne crée pas de compte."}
   "POST /users/{user_id}/compte-demandeur":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (création de compte, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e : compte du portail, et l'attribut brique locale existe depuis (hebergement local du jeton, adresses autorisees, migration 0038) ; la route n'a pas d'equivalent /v1 a ce jour."
+    exclusion: {categorie: decision-ecran, motif: "Création de compte avec mot de passe provisoire : un assistant ne crée pas de compte."}
   "GET /mon-espace/materiel":
     exclusion:
       categorie: portail-salarie
@@ -561,32 +560,25 @@ routes:
     v1: "GET /v1/comptes"
     note: "Droit comptes_lecture, informatique, portee globale, lecture tracee ; identifiant technique, role, actif et portee seulement : ni identifiant de connexion, nom, e-mail, MFA, hash, derniere connexion ni lien SSO (1e)."
   "POST /auth/accounts":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (création de compte et attribution d'un rôle, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e (actions qui retirent un acces) : elle accorde un role. L'attribut brique locale existe (hebergement du jeton, migration 0038) ; la route n'a pas d'equivalent /v1 a ce jour."
+    exclusion: {categorie: decision-ecran, motif: "Création de compte avec mot de passe provisoire : un assistant ne crée pas de compte."}
   "PUT /auth/accounts/{account_id}":
     v1: "POST /v1/comptes/{account_id}/desactiver"
     note: "Equivalent partiel (1e, partie 2) : desactivation seulement, droit comptes_action, confirmation prouvee (0c) ; jamais son propre compte, le dernier compte informatique actif ni un compte du portail. Exclus definitivement de l'API car ils accordent ou elargissent un droit : reactivation, changement de role, de portee ou d'entites, secours, mot de passe ; nom et e-mail restent a l'ecran."
   "POST /auth/accounts/{account_id}/reset-password":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (réinitialisation du mot de passe d'un compte, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e : produit un secret. L'attribut brique locale existe depuis (hebergement local du jeton, adresses autorisees, migration 0038) ; la route n'a pas d'equivalent /v1 a ce jour."
+    exclusion: {categorie: decision-ecran, motif: "Réinitialisation d'un mot de passe : un assistant ne réinitialise pas de mot de passe."}
   "POST /auth/accounts/{account_id}/lier-sso":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (identité de connexion d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Ecartee de la partie 2 du lot 1e : comptes du portail et SSO restent a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Lier ou délier un compte Microsoft 365 touche aux accès : reste à l'écran."}
   "POST /auth/accounts/{account_id}/delier-sso":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (identité de connexion d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Ecartee de la partie 2 du lot 1e : comptes du portail et SSO restent a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Lier ou délier un compte Microsoft 365 touche aux accès : reste à l'écran."}
   "GET /auth/sso/admin/etat":
     v1: "GET /v1/sso/etat"
     note: "Droit connecteurs_lecture, portee globale, tracee ; sans tenant, client, adresses, compte ni blocages propres au compte connecte ; aucun appel a Microsoft (1g)."
   "PUT /auth/sso/admin/reglages":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
-    note: "Ecartee du lot 1g partie 2 : elle change la facon dont les personnes se connectent a Kikan (elle peut verrouiller l'acces ou en ouvrir un) ; decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Change la façon dont les personnes se connectent à Kikan : reste à l'écran."}
   "POST /auth/sso/admin/activer":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
-    note: "Ecartee du lot 1g partie 2 : elle change la facon dont les personnes se connectent a Kikan (elle peut verrouiller l'acces ou en ouvrir un) ; decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Change la façon dont les personnes se connectent à Kikan : reste à l'écran."}
   "POST /auth/sso/admin/desactiver":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
-    note: "Ecartee du lot 1g partie 2 : elle change la facon dont les personnes se connectent a Kikan (elle peut verrouiller l'acces ou en ouvrir un) ; decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Change la façon dont les personnes se connectent à Kikan : reste à l'écran."}
   "POST /auth/sso/admin/tester-config":
     v1: "POST /v1/sso/tester-config"
     note: "Droit connecteurs_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; connexion a Microsoft au clic seulement (1g)."
@@ -609,8 +601,7 @@ routes:
     v1: "PATCH /v1/entites/{entite_id}"
     note: "Equivalent partiel (1e, partie 2) : nom et etat (actif) seulement, droit entites_action, confirmation prouvee (0c) ; l'etat d'une entite n'entre pas dans le calcul des perimetres (scope.py). Exclus definitivement : changement de code ou de parente, qui change le perimetre de comptes existants."
   "DELETE /entites/{entite_id}":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Ecartee de la partie 2 du lot 1e : suppression, hors du perimetre (retirer un acces ou n'en changer aucun)."
+    exclusion: {categorie: decision-ecran, motif: "Suppression d'une entité, difficile à annuler : reste à l'écran."}
   "GET /integrations/tokens":
     v1: "GET /v1/jetons"
     note: "Droit jetons_lecture, informatique, portee globale, lecture tracee ; metadonnees seulement (nom, usage, mode, droits, echeance, revoque, creation, createur en identifiant technique), jamais le secret, le prefixe ni l'empreinte (1e)."
@@ -658,29 +649,22 @@ routes:
     v1: "GET /v1/rgpd/purge-preview"
     note: "Droit rgpd_lecture, informatique, portee globale, lecture tracee ; lecture pure, comptes par categorie sans nom, matricule ni reference (1f)."
   "POST /rgpd/purge":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 : action irreversible ; une carte ne peut pas rattraper une erreur. Decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Purge RGPD irréversible : la décision est prise par une personne, à l'écran."}
   "POST /rgpd/purge-audit":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 : action irreversible ; une carte ne peut pas rattraper une erreur. Decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Purge RGPD irréversible : la décision est prise par une personne, à l'écran."}
   "POST /rgpd/purge-tickets":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 : action irreversible ; une carte ne peut pas rattraper une erreur. Decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Purge RGPD irréversible : la décision est prise par une personne, à l'écran."}
   "POST /rgpd/purge-stats-tickets":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 : action irreversible ; une carte ne peut pas rattraper une erreur. Decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Purge RGPD irréversible : la décision est prise par une personne, à l'écran."}
   "GET /rgpd/documents":
     v1: "GET /v1/rgpd/documents"
     note: "Droit rgpd_lecture, informatique, portee globale, pagine, lecture tracee ; sans la reference de stockage, nominative (1f)."
   "POST /rgpd/ged/confirmer":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 : attestation humaine que la GED a supprime des documents (irreversible). Decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Confirmation de suppression dans la GED, difficile à annuler : reste à l'écran."}
   "POST /rgpd/quarantaine/restaurer":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 (ambigue) : restaurer remet en circulation des documents d'un salarie purge ; decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Restauration d'un document en quarantaine, qui le remet en circulation : reste à l'écran."}
   "POST /rgpd/quarantaine/supprimer":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 : action irreversible ; une carte ne peut pas rattraper une erreur. Decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Suppression d'un document en quarantaine, difficile à annuler : reste à l'écran."}
   "GET /revues":
     v1: "GET /v1/revues"
     note: "Droit revues_lecture, perimetre du jeton ; sans compte createur ni cloturant (1f)."
@@ -698,8 +682,7 @@ routes:
       categorie: signature-humaine
       motif: "Décision de revue d'accès (maintenir ou retirer un accès) : c'est une attestation humaine du réviseur (ISO 27001, A.5.18), non délégable à une IA. Tranché par l'utilisateur le 2026-11-28."
   "POST /revues/{revue_id}/cloturer":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 : la cloture scelle le PDF de la revue au nom d'une personne et passe les acces a retirer a non (irreversible). Decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Clôture d'une revue d'accès : scelle le PDF au nom d'une personne et reste à l'écran."}
   "GET /revues/{revue_id}/rapport":
     v1: "GET /v1/revues/{revue_id}/rapport"
     note: "Equivalent partiel : JSON verifie contre l'empreinte du PDF scelle, lignes du perimetre par matricule, sans commentaire ni compte ; le PDF reste a l'ecran. Droit revues_rapport_lecture, informatique, lecture tracee (1f)."
@@ -733,8 +716,7 @@ routes:
     v1: "GET /v1/revues/retraits"
     note: "Droit revues_retraits_lecture, informatique, perimetre du jeton, lecture tracee ; sans commentaire (1f)."
   "POST /revues/retraits/confirmer":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Ecartee du lot 1f partie 3 : attestation humaine que l'acces a ete retire dans l'application concernee. Decision humaine a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Confirmation d'un retrait de droits, qui touche aux accès : reste à l'écran."}
   "GET /import/specs":
     v1: "GET /v1/import/specs"
     note: "Droit import_lecture (1g)."
@@ -781,8 +763,7 @@ routes:
     v1: "GET /v1/ldap/etat"
     note: "Droit connecteurs_lecture, portee globale, tracee ; sans serveurs, base, DN, mot de passe ni chemin (1g)."
   "PUT /admin/ldap":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
-    note: "Ecartee du lot 1g partie 2 : elle change la facon dont les personnes se connectent a Kikan (elle peut verrouiller l'acces ou en ouvrir un) ; decision humaine a l'ecran. Serveurs, base et compte de service restent dans l'environnement."
+    exclusion: {categorie: decision-ecran, motif: "Change la façon dont les personnes se connectent à Kikan : reste à l'écran."}
   "POST /admin/ldap/test":
     v1: "POST /v1/ldap/test"
     note: "Droit connecteurs_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; connexion au clic seulement (1g)."
@@ -796,8 +777,7 @@ routes:
     v1: "POST /v1/stockage/sync"
     note: "Droit exploitation_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; depot lance apres le clic, bilan trace en compteurs (1h)."
   "POST /storage/migrer":
-    a_couvrir: {lot: "1h-exploitation"}
-    note: "Ecartee du lot 1h partie 2 : la migration copie potentiellement tous les documents vers un autre moteur et reecrit leurs references en base (pas de retour arriere simple), dans une requete longue ; une carte de confirmation ne peut pas montrer son effet reel. Reste a l'ecran."
+    exclusion: {categorie: decision-ecran, motif: "Migration des documents vers un autre moteur, sans retour arrière simple : reste à l'écran."}
   "POST /storage/pieces-jointes/test":
     v1: "POST /v1/stockage/pieces-jointes/test"
     note: "Droit exploitation_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 (1h)."
