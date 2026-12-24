@@ -43,7 +43,9 @@ le bas, jamais en sens inverse :
      transaction courte, jamais pendant l'envoi reseau, et avance `siem_derniere_seq` par UPDATE CAS sans verrou tenu ;
   8. verrou consultatif du journal d'audit chaine (`pg_advisory_xact_lock(4_100_841)`, `audit_chaine.VERROU_CHAINE`) : feuille
      stricte en fin de transaction (apres `session.flush()` des ecritures metier), utilise par le point d'ecriture unique
-     `audit_chaine.ecrire_entree` (ou `ecrire_lot`, meme regle pour un changement en masse) et par `purge.purger_audit` (apres la suppression des lignes, pour ne pas bloquer le journal) et `audit_reprise`. Aucun verrou de rang 1 a 7 n'est jamais pris apres lui, et aucun
+     `audit_chaine.ecrire_entree` (ou `ecrire_lot`, meme regle pour un changement en masse), par le versement de la file
+     `audit_attente` (`audit_attente.verser`, qui ne lit et n'efface ses lignes que sous ce verrou) et par `purge.purger_audit` (apres la suppression des lignes, pour ne pas bloquer le journal) et `audit_reprise`. Aucun verrou de rang 1 a 7 n'est jamais pris apres lui. L'ecriture par `audit()` ne
+     l'attend qu'une seconde puis range l'entree dans `audit_attente`, sans verrou. Aucun
      appel `audit()` sur `engine_annexe` n'a lieu avant le `commit` d'une transaction qui le tient.
 
 Les verrous de rang 1 a 4 sont pris AVANT la ligne Confirmation (confirmations.valider) pour tout genre dont l'action peut

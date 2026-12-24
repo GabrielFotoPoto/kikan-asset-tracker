@@ -79,6 +79,7 @@ _DOMAINE_ENTREE = b"kikan-audit-chaine-v1"
 _DOMAINE_ANCRE = b"kikan-audit-ancre-v1"
 _DOMAINE_PASSE = b"kikan-audit-passe-v1"
 _DOMAINE_EXPORT = b"kikan-siem-point-v1"
+_DOMAINE_ATTENTE = b"kikan-audit-attente-v1"
 _TAILLE_LOT_VERIF = 2000
 # Liste figee : un champ ajoute au modele ne doit pas changer les sceaux deja signes.
 _CHAMPS_SCELLES = ("id", "actor", "action", "target", "status", "ip", "detail", "confirme_par", "chaine_seq", "chaine_precedent",
@@ -138,6 +139,17 @@ def calculer_empreinte(
         ensure_ascii=False,
     ).encode("utf-8")
     return hmac.new(_cle_hmac(_DOMAINE_ENTREE), charge, hashlib.sha256).hexdigest()
+
+
+def signer_attente(entree: dict) -> str:
+    """Signature d'une entree en file d'attente (`audit_attente`), sans rang ni lien : ce n'est pas un maillon de la chaine."""
+    charge = json.dumps(entree | {"ts": _horodatage_canonique(entree["ts"])}, sort_keys=True, separators=(",", ":"),
+                        ensure_ascii=False).encode("utf-8")
+    return hmac.new(_cle_hmac(_DOMAINE_ATTENTE), charge, hashlib.sha256).hexdigest()
+
+
+def signature_attente_conforme(entree: dict, signature: str) -> bool:
+    return _identiques(signature, signer_attente(entree))
 
 
 def calculer_empreinte_ancre(

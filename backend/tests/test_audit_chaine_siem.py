@@ -40,7 +40,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
 
 from app import appsettings, audit_chaine, netguard, purge, siem
-from app.models import AuditAncre, AuditLog, Setting
+from app.models import AuditAncre, AuditAttente, AuditLog, Setting
 from tests.lignes_signees import ajouter_a_la_suite, poser_position_zero
 
 pytestmark = pytest.mark.usefixtures("origine_implicite")
@@ -50,6 +50,7 @@ def _moteur_memoire():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     AuditLog.__table__.create(moteur)
     AuditAncre.__table__.create(moteur)
+    AuditAttente.__table__.create(moteur)
     Setting.__table__.create(moteur)
     return moteur
 
@@ -66,6 +67,7 @@ def _moteur_siem(tmp_path, nom="siem"):
 
     AuditLog.__table__.create(moteur)
     AuditAncre.__table__.create(moteur)
+    AuditAttente.__table__.create(moteur)
     Setting.__table__.create(moteur)
     return moteur
 
