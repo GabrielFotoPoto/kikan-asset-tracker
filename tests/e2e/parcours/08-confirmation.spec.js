@@ -15,7 +15,7 @@
 // jamais ecrits dans les messages du test.
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { PASSAGE, apiGet, apiPost, seConnecter } from "../lib/session.js";
+import { PASSAGE, apiGet, apiPost, attendreFileVide, seConnecter } from "../lib/session.js";
 
 const ENTITE = `E2E-CF-${PASSAGE}`;
 let assistant = null;   // { id, jeton, delegation } : prepare une fois pour le fichier (meme session admin)
@@ -104,6 +104,7 @@ test("Carte : refus avec signalement, contenu efface", async ({ page, playwright
   await expect(carte(page)).toContainText("Rien n'a été écrit");
   await expect(carte(page)).not.toContainText(prenom);
   await expect(carte(page).getByRole("button", { name: /Valider/ })).toHaveCount(0);
+  await attendreFileVide(page.request);
   const journal = await apiGet(page.request, "/audit?action=confirmation_signalee&limit=50");
   expect((Array.isArray(journal) ? journal : journal.items).some((l) => l.target === `confirmations/${conf.id}`), "refus signale trace").toBeTruthy();
 });
@@ -375,6 +376,7 @@ test("Journal d'audit : colonne et filtre Confirme par, refus signale en alerte"
   expect((await page.request.post(`/api/confirmations/${validee.id}/valider`, { headers: entetes, data: { empreinte: validee.empreinte } })).status()).toBe(200);
   const signalee = (await preparerCreation(page, playwright)).conf;
   expect((await page.request.post(`/api/confirmations/${signalee.id}/refuser`, { headers: entetes, data: { signaler: true } })).status()).toBe(200);
+  await attendreFileVide(page.request);
   await page.goto("/journal");
   await page.getByLabel("Seulement les écritures confirmées").check();
   await page.getByRole("button", { name: "Filtrer" }).click();
