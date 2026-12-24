@@ -217,6 +217,12 @@ et refaites une sauvegarde : les suivantes seront utilisables.
 
 ## Vérifications
 
+Avec les images publiées, ajoutez les deux fichiers Compose, comme à la mise à jour :
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.ghcr.yml --profile restore run --rm restore verify
+```
+
 - `docker compose --profile restore run --rm restore verify` (ou automatiquement en fin de restauration) contrôle la base (migrations,
   comptages) et **relit chaque PDF scellé local (signatures et rapports de revue d'accès) pour comparer son empreinte** à celle enregistrée au scellement ; il signale les
   documents manquants, altérés ou illisibles, les références locales qui sortent de l'archive (chemin absolu, `..`, lien symbolique : le fichier

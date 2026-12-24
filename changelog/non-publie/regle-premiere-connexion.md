@@ -1,9 +1,0 @@
-### Sécurité
-
-- **Règle de première connexion par l'annuaire (LDAP et Microsoft 365, T2, migration `0055`)** : une fiche salarié se rattache à l'annuaire une seule fois, jusqu'à une date limite.
-  - Nouvelle fiche : 90 jours, comptés depuis l'arrivée si elle est plus tardive. Tant que la fiche est « prévu », la date suit un changement d'arrivée, sans jamais rouvrir un délai dépassé. Elle est effacée quand le départ est déclaré.
-  - **À la mise à jour** : les fiches actives ou prévues jamais liées gardent 30 jours ; une fiche « prévu » dont l'arrivée est à venir garde 90 jours à partir de l'arrivée. Ensuite, l'informatique autorise la première connexion pour 7 jours, fiche par fiche ou en lot : page *Utilisateurs*, filtre **Première connexion à valider**, bouton **Autoriser la première connexion…** (rôle `informatique` seul, si LDAP ou Microsoft 365 est actif). Changer l'e-mail ou le matricule annule cette autorisation, avec une trace ; le délai normal ne change pas.
-  - Passer de LDAP à Microsoft 365 (ou l'inverse) demande une nouvelle autorisation de première connexion pour chaque salarié déjà lié ; elle se donne en lot, au moment de la bascule. Si les deux restent ouverts, chaque annuaire a sa première connexion : une fiche liée à un seul est « à valider » pour l'autre.
-  - Les comptes déjà liés, les comptes locaux et les comptes de secours ne changent pas. Contrat `/v1` inchangé ; l'autorisation reste à l'écran.
-  - LDAP : un compte local du portail désactivé, ou dont le salarié n'est plus actif, est ignoré à la connexion ; l'annuaire vérifie alors la saisie.
-  - RGPD : (1) donnée : une date par fiche, et si elle vient d'une autorisation ; (2) finalité : limiter dans le temps le rattachement d'une fiche à l'annuaire ; (3) qui la voit : le rôle `informatique` seul ; (4) conservation : jusqu'à la première connexion ou au départ ; (5) effacement : avec la fiche.
