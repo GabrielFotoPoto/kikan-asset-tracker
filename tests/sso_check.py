@@ -497,6 +497,32 @@ show("... et la session SSO precedente est revoquee", j("GET", "/auth/me", token
 show("delier un compte cree par Microsoft 365 refuse (409)", j("POST", f"/auth/accounts/{acct('alice.it@exemple.test')['id']}/delier-sso", None, ADM)[0] == 409)
 show("delier un compte non lie refuse (409)", j("POST", f"/auth/accounts/{mk_local('sec_ssonolink', 'rh')}/delier-sso", None, ADM)[0] == 409)
 
+print("== Compte de secours lie : Microsoft ne change pas son role ==")
+
+
+def etat_secours():
+    a = acct("sec_ssosec")
+    return a["role"], a["portee_globale"], a["secours"], a["sso_lie"], a["actif"]
+
+
+sid = mk_local("sec_ssosec", "informatique", secours=True)
+j("POST", f"/auth/accounts/{sid}/lier-sso", {"upn": "secours.it@exemple.test"}, ADM)
+SECOURS = {"oid": N(31), "upn": "secours.it@exemple.test", "name": "Secours IT"}
+avant = etat_secours()
+refus = sso_login({**SECOURS, "roles": ["Kikan.RH"]})
+show("premiere connexion avec un autre role : refusee, compte inchange (pas lie)",
+     refus == ("erreur", "compte") and etat_secours() == avant, (refus, avant, etat_secours()))
+show("role informatique : il entre", sso_login({**SECOURS, "roles": ["Kikan.IT"]})[0] == "ticket")
+avant = etat_secours()
+refus = sso_login({**SECOURS, "roles": ["Kikan.RH"]})
+show("compte deja lie, autre role annonce : refuse, role, portee et secours inchanges",
+     refus == ("erreur", "compte") and etat_secours() == avant and avant[0] == "informatique" and avant[2] is True,
+     (refus, avant, etat_secours()))
+show("... la connexion par mot de passe marche toujours", login("sec_ssosec", PW)[0] is not None)
+show("... le refus est au journal", any(x["action"] == "sso_refuse" and "secours" in (x.get("detail") or "")
+                                        for x in j("GET", "/audit?limit=50", token=ADM)[1]))
+j("PUT", f"/auth/accounts/{sid}", {"secours": False, "actif": False}, ADM)   # ADMIN reste le seul compte de secours
+
 print("== Connexion locale pendant que le SSO est actif ==")
 show("mode secours : compte de secours (administrateur) connecte par mot de passe", login(ADMIN, ADMIN_PW)[0] is not None)
 s, r = j("POST", "/auth/login", {"username": "sec_ssorh", "password": PW})
