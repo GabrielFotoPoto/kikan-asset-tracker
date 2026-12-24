@@ -38,7 +38,8 @@ from .models import AuditLog, utcnow
 log = logging.getLogger("kikan.audit")
 
 
-ATTENTE_SCELLEE_SEC = 3
+ATTENTE_SCELLEE_SEC = 2
+ATTENTE_SCELLEE_APRES_REFUS_MS = 100
 JOURNAL_OCCUPE = "Journal d'audit occupé : rien n'a été enregistré, réessayez dans quelques instants"
 
 
@@ -91,19 +92,21 @@ def _entree(actor: str, action: str, *, target: str | None = None, status: int |
 
 
 def audit_en_file(session: Session, actor: str, action: str, *, target: str | None = None, status: int | None = None,
-                  ip: str | None = None) -> None:
+                  ip: str | None = None, detail: str | None = None) -> None:
     """Entree en file d'attente DANS la transaction de l'action : les deux validees ensemble, sans attendre le verrou de la chaine.
     Reservee aux gestes qui doivent aboutir journal bloque (SECURITY.md) ; le versement l'ecrit au journal a sa date."""
-    audit_attente.ajouter(session, _entree(actor, action, target=target, status=status, ip=ip))
+    audit_attente.ajouter(session, _entree(actor, action, target=target, status=status, ip=ip, detail=detail))
 
 
 def audit_scelle(session: Session, actor: str, action: str, *, target: str | None = None, status: int | None = None,
                  ip: str | None = None, detail: str | None = None) -> None:
     """Entree chainee dans la transaction de l'action, a appeler en DERNIERE ecriture, avant le commit. Verrou de la chaine tenu
-    plus de ATTENTE_SCELLEE_SEC : JournalOccupe (503), et l'appelant n'a rien valide."""
+    plus de ATTENTE_SCELLEE_SEC : JournalOccupe (503), et l'appelant n'a rien valide. Juste apres un refus, l'attente tombe a
+    ATTENTE_SCELLEE_APRES_REFUS_MS : l'appelant tient des comptes verrouilles, et les gestes suivants les attendent."""
     session.flush()   # les verrous des lignes se prennent avant de borner l'attente, et avant celui de la chaine (rang 8)
     if session.get_bind().dialect.name == "postgresql":
-        session.execute(text("SELECT set_config('lock_timeout', :delai, true)"), {"delai": f"{ATTENTE_SCELLEE_SEC}s"})
+        delai_ms = ATTENTE_SCELLEE_APRES_REFUS_MS if audit_attente.passage_direct() else ATTENTE_SCELLEE_SEC * 1000
+        session.execute(text("SELECT set_config('lock_timeout', :delai, true)"), {"delai": f"{delai_ms}ms"})
     try:
         ecrire_dans_session(session, actor, action, target=target, status=status, ip=ip, detail=detail)
     except DBAPIError as exc:

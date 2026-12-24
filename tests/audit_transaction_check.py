@@ -17,7 +17,7 @@
 
 """Traces des comptes et des jetons dans la transaction de l'action, sur une vraie API et un vrai journal PostgreSQL.
 
-Journal bloque : les actions d'administration repondent 503 sans rien ecrire ; mot de passe oublie, changement de son mot de passe
+Journal bloque : les actions d administration repondent 503 sans rien ecrire ; un retrait d acces, mot de passe oublie, changement de son mot de passe
 et reinitialisation en console reussissent, leur trace en file d'attente. Journal libre : action et trace ensemble. Une erreur a la
 validation n'en laisse aucune des deux.
 
@@ -243,14 +243,14 @@ def routes():
     return [
         ("compte_cree", "POST", "/auth/accounts", {"username": f"zz-nouveau-{X}", "role": "rh"},
          lambda: etat_compte(f"zz-nouveau-{X}")),
-        ("compte_modifie", "PUT", f"/auth/accounts/{ids['modif']}", {"actif": False}, lambda: etat_compte(noms["modif"])),
+        ("compte_modifie", "PUT", f"/auth/accounts/{ids['modif']}", {"actif": False, "nom_affiche": "ZZ Mixte"},
+         lambda: etat_compte(noms["modif"])),
         ("mot_de_passe_reinitialise", "POST", f"/auth/accounts/{ids['mdp']}/reset-password", None, lambda: etat_compte(noms["mdp"])),
         ("compte_lie_sso", "POST", f"/auth/accounts/{ids['lier']}/lier-sso", {"upn": f"zz-lie-{X}@exemple.test"},
          lambda: etat_compte(noms["lier"])),
         ("compte_delie_sso", "POST", f"/auth/accounts/{ids['delier']}/delier-sso", None, lambda: etat_compte(noms["delier"])),
         ("jeton_api_cree", "POST", "/integrations/tokens",
          {"nom": f"zz-nouveau-{X}", "droits": ["assets_lecture"], "portee_globale": True}, lambda: jeton(f"zz-nouveau-{X}")),
-        ("jeton_api_revoque", "POST", f"/integrations/tokens/{JETONS['revoque']}/revoquer", None, lambda: jeton(f"zz-revoque-{X}")),
         ("jeton_api_mode_modifie", "PUT", f"/integrations/tokens/{JETONS['mode']}/mode", {"mode_strict": False},
          lambda: jeton(f"zz-mode-{X}")),
         ("jeton_api_reseau_restreint", "PUT", f"/integrations/tokens/{JETONS['reseau']}/hebergement",
@@ -266,14 +266,17 @@ def routes():
 
 print("== 1. Journal bloque : 503 en moins de 5 s, rien d'ecrit ==")
 depart, file_depart = dernier(AuditLog), dernier(AuditAttente)
+codes = []
 with journal_bloque():
     for action, methode, chemin, corps, etat in routes():
         avant = etat()
         (statut, reponse), duree = chrono(lambda: j(methode, chemin, corps, ADM))
+        codes.append(reponse.get("code"))
         show(f"{action} : 503 en moins de 5 s, rien d'ecrit",
              statut == 503 and duree < 5 and etat() == avant and not set(reponse) & {"jeton", "mot_de_passe_provisoire", "crees"},
              (statut, duree, etat() == avant))
     refus = [chrono(lambda m=m, c=c, b=b: j(m, c, b, LECTEUR)) for a, m, c, b, _ in routes() if not c.startswith("/auth/reset")]
+    show("chaque refus porte le code journal_occupe", all(c == "journal_occupe" for c in codes), codes)
     show("sans droit : 403 comme d'habitude, sans attendre le journal",
          all(r[0][0] == 403 and r[1] < 2 for r in refus), [(r[0][0], r[1]) for r in refus])
     show("aucune trace propre : ni au journal ni en file",
@@ -321,6 +324,48 @@ versees = traces(AuditLog, depart, TROIS)
 show("au journal ensuite, une fois chacune, a leur date", len(versees) == 4 and all(debut <= t.ts <= fin for t in versees),
      [t.action for t in versees])
 
+print("== 3 bis. Journal bloque : retirer un acces aboutit toujours ; tout geste mixte ou qui redonne un acces est refuse ==")
+remise_a_zero()
+retire = creer_compte(f"zz-retire-{X}", "rh")
+jeton_retire = creer_jeton(f"zz-retire-{X}")
+attendre(lambda: not traces(AuditAttente, 0, ("compte_modifie", "jeton_api_revoque")))
+depart = dernier(AuditLog)
+with journal_bloque():
+    debut = utcnow()
+    (statut_jeton, _), duree_jeton = chrono(lambda: j("POST", f"/integrations/tokens/{jeton_retire}/revoquer", None, ADM))
+    (statut_compte, _), duree_compte = chrono(lambda: j("PUT", f"/auth/accounts/{retire}", {"actif": False}, ADM))
+    show("jeton revoque, journal bloque", statut_jeton == 200 and duree_jeton < 3 and not jeton(f"zz-retire-{X}")[0],
+         (statut_jeton, duree_jeton))
+    show("compte desactive (seule modification), journal bloque",
+         statut_compte == 200 and duree_compte < 3 and not etat_compte(f"zz-retire-{X}")[0], (statut_compte, duree_compte))
+    en_file = sorted(t.action for t in traces(AuditAttente, 0, ("compte_modifie", "jeton_api_revoque")))
+    show("leurs deux traces sont en file", en_file == ["compte_modifie", "jeton_api_revoque"], en_file)
+    fin = utcnow()
+    reactive = j("PUT", f"/auth/accounts/{retire}", {"actif": True}, ADM)[0]
+    show("reactivation refusee : 503, compte toujours desactive",
+         reactive == 503 and not etat_compte(f"zz-retire-{X}")[0], reactive)
+attendre(lambda: len(traces(AuditLog, depart, ("compte_modifie", "jeton_api_revoque"))) >= 2)
+versees = traces(AuditLog, depart, ("compte_modifie", "jeton_api_revoque"))
+show("au journal ensuite, une fois chacune, a leur date", len(versees) == 2 and all(debut <= t.ts <= fin for t in versees),
+     [(t.action, t.detail) for t in versees])
+
+print("== 3 ter. Douze gestes en meme temps, journal bloque : les comptes ne restent pas pris ==")
+remise_a_zero()
+douze = [creer_compte(f"zz-douze-{i}-{X}", "rh") for i in range(12)]
+time.sleep(6)   # passage direct referme
+with journal_bloque():
+    with ThreadPoolExecutor(13) as fils:
+        debut = time.monotonic()
+        gestes = [fils.submit(chrono, lambda c=c: j("PUT", f"/auth/accounts/{c}", {"nom_affiche": "ZZ Douze"}, ADM)) for c in douze]
+        time.sleep(0.3)
+        entree = fils.submit(chrono, lambda: connexion(ADMIN, ADMIN_PW))
+        reponses = [g.result() for g in gestes]
+        duree_gestes = round(time.monotonic() - debut, 2)
+        jeton_admin, duree_admin = entree.result()
+show("12 refus, tous finis en 5 s au plus", {r[0][0] for r in reponses} == {503} and duree_gestes <= 5,
+     (duree_gestes, sorted(r[1] for r in reponses)))
+show("connexion d'admin pendant ces gestes en 3 s au plus", bool(jeton_admin) and duree_admin <= 3, duree_admin)
+
 print("== 4. Erreur a la validation, apres l'ecriture en file : ni action ni trace ==")
 remise_a_zero()
 jeton_secours = connexion(noms["secours"], NEUF)
@@ -337,6 +382,13 @@ show("aucun mot de passe change ni affiche",
      (etat_compte(noms["secours"]), etat_compte(noms["console"])) == avant and "provisoire" not in sortie)
 show("aucune trace : ni au journal ni en file",
      not traces(AuditLog, depart, TROIS) and not traces(AuditAttente, file_depart, TROIS))
+retire = creer_compte(f"zz-garde-{X}", "rh")
+jeton_garde = creer_jeton(f"zz-garde-{X}")
+with validation_refusee("audit_attente"):
+    statuts = (j("POST", f"/integrations/tokens/{jeton_garde}/revoquer", None, ADM)[0],
+               j("PUT", f"/auth/accounts/{retire}", {"actif": False}, ADM)[0])
+show("retraits refuses a la validation : jeton et compte inchanges",
+     statuts == (500, 500) and jeton(f"zz-garde-{X}")[0] and etat_compte(f"zz-garde-{X}")[0], statuts)
 avant = etat_compte(f"zz-apres-{X}")
 with validation_refusee("audit_log"):
     statut = j("POST", "/auth/accounts", {"username": f"zz-apres-{X}", "role": "rh"}, ADM)[0]

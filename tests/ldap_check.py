@@ -461,6 +461,10 @@ try:
                    a=apres)
 
     def derniere_trace():
+        for _ in range(60):   # les traces des etapes precedentes encore en file rejoignent d abord le journal
+            if not sql("SELECT count(*) FROM audit_attente")[0][0]:
+                break
+            time.sleep(0.5)
         return sql("SELECT coalesce(max(id), 0) FROM audit_log")[0][0]
 
     def fiche(num, email=None, **champs):

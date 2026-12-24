@@ -26,7 +26,7 @@ from .. import jetons_duree, jetons_reseau
 from ..docname import jour_local
 from ..apitoken import DROITS, digest, new_token
 from ..confirmation_regles import DROITS_RESERVES_ASSISTANT, DROITS_RESERVES_OUTIL, ROLE_DROITS, ROLES_DELEGANTS, roles_de
-from ..audit import audit, audit_scelle
+from ..audit import audit, audit_en_file, audit_scelle
 from ..auth import require_roles
 from ..db import get_session
 from ..models import Account, ApiToken, ApiTokenScope, Entite, utcnow
@@ -240,7 +240,7 @@ def revoke_token(token_id: int, session: Session = Depends(get_session),
     if not token:
         raise HTTPException(404, "Jeton introuvable")
     revoquer_jeton(session, token)
-    audit_scelle(session, admin.username, "jeton_api_revoque", target=str(token.id), detail=token.nom)
+    audit_en_file(session, admin.username, "jeton_api_revoque", target=str(token.id), detail=token.nom)  # aboutit toujours
     session.commit()
     return _view(session, token)
 

@@ -962,7 +962,7 @@ threading.Thread(target=temoin.serve_forever, daemon=True).start()
 j("PUT", "/auth/sso/admin/reglages", {"mode_local": "secours"}, ADM)
 en_panne = j("POST", "/auth/sso/admin/tester-config", None, ADM)[0]
 vus = len(APPELS)
-with _engine.connect() as verrou:   # journal bloque en plus de la panne : le secours ne depend d'aucune trace
+with _engine.connect() as verrou:   # garde de non-regression (deja vrai avant ce lot) : le secours ne depend d'aucune trace
     verrou.execute(_sql("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
     debut_secours = time.monotonic()
     s, r = j("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})

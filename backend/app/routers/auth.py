@@ -887,8 +887,10 @@ def update_account(
     if scope_after != scope_before:
         changed.append("portee")
     session.add(target)
-    audit_scelle(session, admin.username, "compte_modifie", target=audit_actor(target),
-                 detail=",".join(changed) if changed else "aucun changement")
+    # Seule une desactivation, sans rien d'autre, aboutit meme journal occupe : elle retire un acces.
+    tracer = audit_en_file if changed == ["actif"] and not target.actif else audit_scelle
+    tracer(session, admin.username, "compte_modifie", target=audit_actor(target),
+           detail=",".join(changed) if changed else "aucun changement")
     session.commit()
     session.refresh(target)
     return account_out(session, target)

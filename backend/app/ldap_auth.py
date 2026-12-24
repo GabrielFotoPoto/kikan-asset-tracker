@@ -46,7 +46,7 @@ from sqlalchemy import and_, func
 from sqlmodel import Session, select
 
 from . import appsettings, netguard, premiere_liaison
-from .audit import audit
+from .audit import audit_en_file
 from .auth import IS_PROD, audit_actor, est_nom_compte_reserve, hash_password, valider_nom_compte
 from .models import Account, EmployeeStatus, PasswordResetToken, Role, User
 
@@ -546,9 +546,9 @@ def resolve_ldap_account(session: Session, ident: LdapIdentity) -> Account | Non
         existing.derniere_connexion = now
         _purger_jetons_reset(session, existing.id)
         session.add(existing)
+        audit_en_file(session, audit_actor(existing), "ldap_compte_lie", target=audit_actor(existing), detail="role : demandeur")
         session.commit()
         session.refresh(existing)
-        audit(audit_actor(existing), "ldap_compte_lie", target=audit_actor(existing), detail="role : demandeur")
         return existing
 
     # Creation d'un nouveau compte demandeur LDAP
@@ -578,7 +578,8 @@ def resolve_ldap_account(session: Session, ident: LdapIdentity) -> Account | Non
         derniere_connexion=now,
     )
     session.add(account)
+    session.flush()   # la trace designe le compte par son numero
+    audit_en_file(session, audit_actor(account), "ldap_compte_cree", target=audit_actor(account), detail="role : demandeur")
     session.commit()
     session.refresh(account)
-    audit(audit_actor(account), "ldap_compte_cree", target=audit_actor(account), detail="role : demandeur")
     return account

@@ -27,7 +27,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app import ldap_auth, sso_policy
-from app.models import Account, EmployeeStatus, PasswordResetToken, Role, User
+from app.models import Account, AuditAttente, EmployeeStatus, PasswordResetToken, Role, User
 from app.routers import auth as comptes
 from app.routers import portail as portail_routes
 from app.routers import sso as sso_routes
@@ -390,6 +390,43 @@ def identite(**champs):
     valeurs = dict(external_uid="zz-guid", email=NOUVELLE, upn=None, sam="zz-test-1", display_name=None,
                    attribut="sAMAccountName")
     return ldap_auth.LdapIdentity(**{**valeurs, **champs})
+
+
+def en_file(session):
+    return [ligne.action for ligne in session.exec(select(AuditAttente).order_by(AuditAttente.id))]
+
+
+@pytest.mark.parametrize("existant, action", [(True, "ldap_compte_lie"), (False, "ldap_compte_cree")])
+def test_compte_lie_ou_cree_par_l_annuaire_trace_dans_sa_transaction(session, existant, action):
+    fiche = salarie(session, NOUVELLE)
+    if existant:
+        compte(session, fiche)
+    ldap_auth.resolve_ldap_account(session, identite())
+    session.rollback()
+    assert en_file(session) == [action]
+
+
+@pytest.mark.parametrize("existant, action", [(True, "sso_compte_lie"), (False, "sso_compte_cree")])
+def test_compte_lie_ou_cree_par_microsoft_trace_dans_sa_transaction(session, existant, action):
+    fiche = salarie(session, NOUVELLE)
+    if existant:
+        compte(session, fiche)
+    sso_routes._resolve_demandeur_account(session, {"oid": "zz-oid", "preferred_username": NOUVELLE, "email": NOUVELLE})
+    session.rollback()
+    assert en_file(session) == [action]
+
+
+def test_oubli_aucun_mail_programme_avant_la_validation(session, monkeypatch):
+    portail(session)
+    envois = BackgroundTasks()
+
+    def refuser():
+        raise RuntimeError("validation refusee")
+
+    monkeypatch.setattr(session, "commit", refuser)
+    with pytest.raises(RuntimeError):
+        comptes.forgot_password(comptes.ForgotRequest(identifiant="zz-portail"), requete(), envois, session)
+    assert envois.tasks == []
 
 
 @pytest.mark.parametrize("champs", [{}, {"source_auth": "ldap", "external_uid": "zz-guid"}])
