@@ -1043,6 +1043,7 @@ def essai_enregistre():
 
 
 # L'essai et sa mise en file ne font qu'une ecriture : une trace ecrite apres coup laisserait le resultat sans elle.
+attendre_file_vide(lambda: j("GET", "/audit/integrite", token=ADM)[1])   # le sso_test_ok fait journal bloque peut y etre
 avant = essai_enregistre()
 borne = sql("SELECT coalesce(max(id), 0) FROM audit_log")[0][0]
 with _engine.begin() as c:
