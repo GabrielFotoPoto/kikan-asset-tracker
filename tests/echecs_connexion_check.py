@@ -23,14 +23,15 @@ journal bloque 40 s sous 5000 mots de passe faux (une personne se connecte en mo
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... <prefixe>-api python - < tests/echecs_connexion_check.py
 
-Demarre cinq API jetables dans le conteneur (127.0.0.1). Donnees fictives zz-test-* (nettoyage : tests/cleanup_test_data.sql).
-Dure environ trois minutes : la fenetre du plafond est attendue en vrai. Code de sortie 1 si un test echoue.
+Demarre six API jetables dans le conteneur (127.0.0.1). Donnees fictives zz-test-* (nettoyage : tests/cleanup_test_data.sql).
+Dure environ quatre minutes : la fenetre du plafond est attendue en vrai. Code de sortie 1 si un test echoue.
 """
 import json
 import os
 import re
 import secrets
 import socket
+import statistics
 import subprocess
 import sys
 import time
@@ -140,7 +141,9 @@ SUFFIXE = secrets.token_hex(3)
 ACTIF, DESACTIVE, VERROU_A, VERROU_D, LECTEUR = (f"zz-test-{n}-{SUFFIXE}" for n in ("actif", "desactive", "va", "vd", "lecteur"))
 with Session(engine) as session:
     session.exec(delete(LoginAttempt))
-    for nom, actif in ((ACTIF, True), (DESACTIVE, False), (VERROU_A, True), (VERROU_D, False), (LECTEUR, True)):
+    COMPARES = [f"zz-test-compare-{rang}-{SUFFIXE}" for rang in range(5)]
+    for nom, actif in ((ACTIF, True), (DESACTIVE, False), (VERROU_A, True), (VERROU_D, False), (LECTEUR, True),
+                       *((nom, True) for nom in COMPARES)):
         session.add(Account(username=nom, actif=actif, hashed_password=hash_password(MDP), role=Role.lecture))
     session.commit()
 
@@ -227,7 +230,8 @@ show("un compte lecture ne lit pas le journal (refus inchange)", statut == 403, 
 api.arreter()
 
 print("== 7. Journal bloque 40 s et 5000 mots de passe faux : une personne se connecte, rien n'est perdu ==")
-api = Api()
+# La mesure sous le plafond a son API : la fenetre de celle du flot ne s'ouvre qu'avec lui.
+api_sous_plafond, api = Api(), Api()
 depart = dernier_id()
 ENVOIS = 5000
 
@@ -242,6 +246,26 @@ def duree(appel):
     return statut, round(time.monotonic() - debut_appel, 2)
 
 
+def comparer(cible, existants, etiquette, premiere_ip, pause=0):
+    """Paires alternees (existant puis inconnu, puis l'inverse) : une mesure unique par cas varie trop sur une machine chargee."""
+    statuts, durees = [], {"existant": [], "inconnu": []}
+    for rang, existant in enumerate(existants):
+        paire = [("existant", existant), ("inconnu", f"zz-test-{etiquette}-{rang}-{SUFFIXE}")]
+        for place, (cas, nom) in enumerate(paire if rang % 2 == 0 else paire[::-1]):
+            statut, secondes = duree(lambda: cible.connexion(nom, ip=f"203.0.113.{premiere_ip + 2 * rang + place}"))
+            statuts.append(statut)
+            durees[cas].append(secondes)
+            time.sleep(pause)
+    return statuts, durees
+
+
+def aussi_rapides(nom_essai, mesures):
+    statuts, durees = mesures
+    medianes = {cas: statistics.median(valeurs) for cas, valeurs in durees.items()}
+    show(nom_essai, set(statuts) == {401} and abs(medianes["existant"] - medianes["inconnu"]) < 0.5,
+         f"medianes {medianes}, statuts {set(statuts)}, durees {durees}")
+
+
 def en_file(*conditions):
     with Session(engine) as session:
         return session.exec(select(func.count()).select_from(AuditAttente).where(*conditions)).one()
@@ -252,13 +276,11 @@ anonymes = (col(AuditAttente.action).in_(("login_echec", "login_bloque")), col(A
 
 with Session(engine) as bloqueur:
     bloqueur.execute(text("SELECT pg_advisory_xact_lock(:c)"), {"c": VERROU_CHAINE})
-    debut_blocage = time.monotonic()
     # Sous le plafond d'abord (chaque echec attend le journal), puis au-dela : meme duree dans les deux cas.
     # La pause laisse repasser l'attente du journal : apres un refus, l'API le contourne pendant quelques secondes.
-    sous_plafond = []
-    for nom in (DESACTIVE, f"zz-test-avant-{SUFFIXE}"):
-        sous_plafond.append(duree(lambda: api.connexion(nom, ip="203.0.113.32")))
-        time.sleep(6)
+    sous_plafond = comparer(api_sous_plafond, [DESACTIVE] * len(COMPARES), "avant", 100, pause=6)
+    api_sous_plafond.arreter()
+    lignes_avant_flot = en_file(*anonymes)
     debut_blocage, debut_utc = time.monotonic(), utcnow()
     with ThreadPoolExecutor(16) as fils:
         flot = [fils.submit(inonder, i) for i in range(ENVOIS)]
@@ -266,28 +288,25 @@ with Session(engine) as bloqueur:
         for rang in range(1, 4):
             time.sleep(max(0, debut_blocage + 10 * rang - time.monotonic()))
             connexions.append(duree(lambda r=rang: api.connexion(ACTIF, MDP, ip=f"203.0.113.{20 + r}")))
-        existant = duree(lambda: api.connexion(LECTEUR, ip="203.0.113.30"))
-        inconnu = duree(lambda: api.connexion(f"zz-test-seul-{SUFFIXE}", ip="203.0.113.31"))
+        au_dela = comparer(api, COMPARES, "seul", 120)   # premier echec de chaque compte : le chemin le plus different
         time.sleep(max(0, debut_blocage + 40 - time.monotonic()))
-        lignes_en_file = en_file(*anonymes)
+        lignes_en_file = en_file(*anonymes) - lignes_avant_flot
         duree_blocage, liberation_utc = time.monotonic() - debut_blocage, utcnow()
         termines = sum(f.done() for f in flot)
         bloqueur.rollback()
         statuts = {f.result() for f in flot}
 print(f"envois termines pendant le blocage : {termines}/{ENVOIS}, lignes en file : {lignes_en_file}, "
-      f"connexions : {connexions}, sous plafond : {sous_plafond}, existant : {existant}, inconnu : {inconnu}, "
+      f"connexions : {connexions}, "
       f"duree totale : {round(time.monotonic() - debut_blocage)} s")
 show("la personne se connecte en moins de 3 s pendant le blocage",
      all(s == 200 and d < 3 for s, d in connexions), connexions)
-show("compte existant aussi rapide qu'un inconnu", existant[0] == inconnu[0] == 401 and abs(existant[1] - inconnu[1]) < 0.5,
-     f"existant {existant}, inconnu {inconnu}")
-show("sous le plafond aussi, compte existant aussi rapide qu'un inconnu",
-     sous_plafond[0][0] == sous_plafond[1][0] == 401 and abs(sous_plafond[0][1] - sous_plafond[1][1]) < 0.5, sous_plafond)
+aussi_rapides("compte existant aussi rapide qu'un inconnu", au_dela)
+aussi_rapides("sous le plafond aussi, compte existant aussi rapide qu'un inconnu", sous_plafond)
 plafond_du_blocage = PLAFOND_TOTAL * (int(duree_blocage // FENETRE_SEC) + 1)
 show("lignes anonymes en file : au plus le plafond par minute sur la duree du blocage",
      0 < lignes_en_file <= plafond_du_blocage, f"{lignes_en_file} pour {plafond_du_blocage}")
 show("reponses inchangees pendant le flot", statuts == {401}, statuts)
-ecrits = ENVOIS + 4
+ecrits = ENVOIS + len(au_dela[0]) + len(sous_plafond[0])
 
 
 def comptes():
