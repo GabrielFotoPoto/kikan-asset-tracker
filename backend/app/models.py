@@ -757,6 +757,22 @@ class AuditLog(SQLModel, table=True):
     chaine_empreinte: Optional[str] = Field(default=None, max_length=64)
 
 
+class AuditAttente(SQLModel, table=True):
+    """Entree d'audit pas encore versee au journal (audit_attente.py) : memes donnees que `audit_log`, effacee au versement."""
+    __tablename__ = "audit_attente"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    ts: NaiveDatetime
+    actor: str
+    action: str
+    target: Optional[str] = None
+    status: Optional[int] = None
+    ip: Optional[str] = None
+    detail: Optional[str] = None
+    confirme_par: Optional[str] = None
+    signature: str = Field(max_length=64)
+    alteree: bool = False
+
+
 class AuditAncre(SQLModel, table=True):
     """Point d'ancrage signe d'une purge RGPD du journal d'audit (issue #164, aucune donnee personnelle)."""
     __tablename__ = "audit_ancres"

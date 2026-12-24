@@ -61,6 +61,14 @@ class EtatSiemOut(BaseModel):
     seuil_retard_sec: int = Field(900, description="Seuil d'alerte de retard en secondes")
 
 
+class AttenteAuditOut(BaseModel):
+    en_attente: int = Field(description="Entrees pas encore versees au journal (journal occupe ou en echec)")
+    plus_ancienne: str | None = Field(None, description="Horodatage UTC (ISO 8601) de la plus ancienne entree en attente")
+    perdues: int = Field(description="Entrees perdues depuis le demarrage de cette instance (base indisponible)")
+    derniere_perte: str | None = Field(None, description="Horodatage UTC (ISO 8601) de la derniere perte")
+    alterees: int = Field(description="Entrees en attente modifiees en base, non versees")
+
+
 class IntegriteAuditOut(BaseModel):
     statut: Literal["ok", "rupture", "non_chaine"]
     total: int
@@ -75,6 +83,7 @@ class IntegriteAuditOut(BaseModel):
     reprises: int = Field(0, description="Nombre de reprises declarees apres une rupture ; au-dela de 0, le statut reste rupture")
     derniere_reprise_id: int | None = None
     siem: EtatSiemOut
+    attente: AttenteAuditOut
 
 
 class CompteursRevueOut(BaseModel):

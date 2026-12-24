@@ -17,7 +17,8 @@
 
 """Journal d'audit : point d'ecriture unique chaine (HMAC-SHA-256) et exporte au SIEM apres commit.
 
-- `audit(...)` ecrit dans une session dediee (pool annexe, db.py) pour survivre a l'annulation de la requete.
+- `audit(...)` ecrit dans une session dediee (pool annexe, db.py) pour survivre a l'annulation de la requete ; journal occupe
+  plus d'une seconde ou en echec, l'entree attend dans `audit_attente`.
 - `audit_obligatoire(session, ...)` remonte l'echec, dans une attente bornee : l'appelant ne rend rien sans trace.
 - `ecrire_dans_session(session, ...)` ecrit dans une transaction metier existante (atomicite avec l'action),
   en respectant le rang 8 de `ordre_verrous.py`.
@@ -28,9 +29,9 @@ import logging
 from sqlalchemy import text
 from sqlmodel import Session
 
-from . import audit_chaine, journal_securise
+from . import audit_attente, audit_chaine
 from .db import engine_annexe
-from .models import AuditLog
+from .models import AuditLog, utcnow
 
 log = logging.getLogger("kikan.audit")
 
@@ -63,22 +64,32 @@ def ecrire_dans_session(
 
 def audit(actor: str, action: str, *, target: str | None = None, status: int | None = None,
           ip: str | None = None, detail: str | None = None, confirme_par: str | None = None) -> None:
-    """confirme_par : compte qui a valide une ecriture proposee par un jeton assistant (lot 0c), jamais fourni par l'appelant."""
+    """confirme_par : compte qui a valide une ecriture proposee par un jeton assistant (lot 0c), jamais fourni par l'appelant.
+    Ne fait jamais echouer la requete : le journal occupe ou en echec, l'entree part en file d'attente (`audit_attente`)."""
+    entree = {"ts": utcnow().replace(tzinfo=None), "actor": actor, "action": action, "target": target, "status": status, "ip": ip,
+              "detail": detail, "confirme_par": confirme_par}
     try:
-        with Session(engine_annexe) as session:
-            audit_chaine.ecrire_entree(
-                session,
-                actor,
-                action,
-                target=target,
-                status=status,
-                ip=ip,
-                detail=detail,
-                confirme_par=confirme_par,
-            )
-            session.commit()
-    except Exception as exc:  # noqa: BLE001  (ne jamais faire echouer la requete a cause du journal)
-        journal_securise.erreur(log, "Echec d'ecriture du journal d'audit (action=%s, erreur=%s)", action, type(exc).__name__, exc=exc)
+        ecrire_ou_ranger(engine_annexe, entree)
+    except Exception as exc:  # noqa: BLE001
+        audit_attente.compter_perte(exc)
+
+
+def ecrire_ou_ranger(moteur, *entrees: dict) -> None:
+    """Hors transaction metier : les entrees vont au journal en une transaction ou, s'il refuse, toutes en file d'attente.
+    Leve si la base refuse aussi ; chaque entree porte les champs `audit_attente.CHAMPS`, date comprise."""
+    with Session(moteur) as session:
+        session.connection()  # la place dans le pool s'attend avant de juger si le verrou vaut d'etre demande
+        if not audit_attente.passage_direct():
+            try:
+                audit_attente.borner(session)
+                for entree in entrees:
+                    audit_chaine.ecrire_entree(session, **entree)
+                session.commit()
+                return
+            except Exception as exc:  # noqa: BLE001
+                session.rollback()
+                audit_attente.noter_refus(exc)
+        audit_attente.ranger(session, *entrees)
 
 
 def audit_obligatoire(session: Session, actor: str, action: str, *, attente_sec: float, target: str | None = None,

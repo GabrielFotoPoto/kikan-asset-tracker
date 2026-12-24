@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.63.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.64.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -148,6 +148,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ArriveeOut : simulation:bool, resultat:cree|inchange, id:int?, id_externe:str, statut:str, besoins:[int], champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
 - AssetOut : id:int, id_externe:str?, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, statut:str, entite_code:str?
 - AssetStatus : stock|affecte|rendu|reforme|non_restitue
+- AttenteAuditOut : en_attente:int, plus_ancienne:str?, perdues:int, derniere_perte:str?, alterees:int
 - AvisEditeurOut : titre:str, url:str, cliquable:bool, date_publication:str
 - AvisProposeOut : reference:str, type:avis|alerte, titre:str, resume:str, publie_le:date, lu_le:date-time, statut:str, traite_le:date-time?, lien:str
 - AvisProposesOut : veille:VeilleOut, total:int, lignes:[AvisProposeOut]
@@ -234,7 +235,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
 - ImportVmOut : simulation:bool, empreinte:str, complet:bool, confirmation_requise:bool, colonnes_absentes:[str], source:SourceImportOut, sources:[SourceChoixOut], compte:CompteImportOut, nouvelles:[NouvelleOut], modifiees:[ModifieeOut], disparues:[DisparueOut], doublons:[DoublonOut], refusees:[RefuseeOut], avertissements_materiel:[str]
 - ImportanceProposeeOut : valeur:critique, raison:exploitation_active
-- IntegriteAuditOut : statut:ok|rupture|non_chaine, total:int, chainees:int, non_chainees_avant:int, premier_id_chaine:int?, dernier_id_chaine:int?, dernier_seq:int?, ancres_purge:int, premiere_rupture_id:int?, motif_rupture:str?, reprises:int, derniere_reprise_id:int?, siem:EtatSiemOut
+- IntegriteAuditOut : statut:ok|rupture|non_chaine, total:int, chainees:int, non_chainees_avant:int, premier_id_chaine:int?, dernier_id_chaine:int?, dernier_seq:int?, ancres_purge:int, premiere_rupture_id:int?, motif_rupture:str?, reprises:int, derniere_reprise_id:int?, siem:EtatSiemOut, attente:AttenteAuditOut
 - JetonOut : id:int, nom:str, usage:outil|assistant, mode_strict:bool, droits:[str], expire_le:date, revoque:bool, cree_le:date-time, cree_par_account_id:int?, hebergement:local|externe, restreint_par_ip:bool
 - JournalOut : total:int, entrees:[EntreeJournalOut], dernier_seq:int?, a_suite:bool?
 - JournalParcoursOut : quand:str, texte:str

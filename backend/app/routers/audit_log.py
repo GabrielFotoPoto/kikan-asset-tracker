@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import case, or_
 from sqlmodel import Session, col, select
 
-from .. import audit_chaine
+from .. import audit_attente, audit_chaine
 from ..accents import echapper_like
 from ..audit_revues_api import IntegriteAuditOut
 from ..audit_revues_regles import PREFIXE_PSEUDONYME_DEMANDEUR, PSEUDONYME_DEMANDEUR_MASQUE
@@ -143,5 +143,6 @@ def list_audit(
 
 @router.get("/integrite", response_model=IntegriteAuditOut)
 def integrite_audit(session: Session = Depends(get_session)):
-    """Controle la chaine HMAC-SHA-256 du journal d'audit et des ancres de purge (aucune donnee personnelle)."""
-    return audit_chaine.verifier_chaine(session)
+    """Controle la chaine HMAC-SHA-256 du journal d'audit et des ancres de purge, et compte les entrees en attente ou perdues
+    (aucune donnee personnelle)."""
+    return audit_chaine.verifier_chaine(session) | {"attente": audit_attente.etat(session)}

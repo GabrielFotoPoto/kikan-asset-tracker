@@ -75,6 +75,8 @@ ACTIONS_ALERTE = frozenset({
     "login_locked",
     "jeton_api_adresse_refusee",
     "audit_chaine_reprise",
+    "audit_perte",
+    "audit_attente_alteree",
 })
 _INTERVALLE_LOG_SEC = 60.0
 # Export rejouable : la table audit_log est la file persistante (le rang chaine_seq sert de cle).

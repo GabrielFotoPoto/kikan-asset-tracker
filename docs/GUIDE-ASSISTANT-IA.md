@@ -274,6 +274,32 @@ stateDiagram-v2
     Remplacee --> [*]
 ```
 
+### Exemple de connecteur (à adapter)
+
+[`scripts/exemple_assistant.py`](../scripts/exemple_assistant.py) montre le cycle complet en Python (3.9 ou plus, bibliothèque standard seule). C'est un **exemple**, pas un service de Kikan : il ne garde rien et ne clique jamais à la place de la personne.
+
+```bash
+export KIKAN_API_URL=https://kikan.exemple.test:3443/api
+export KIKAN_CA_BUNDLE=/chemin/autorite.pem     # seulement avec une autorité interne ou le certificat auto-signé
+read -rs KIKAN_API_TOKEN && export KIKAN_API_TOKEN    # jeton assistant, saisi sans être affiché
+read -rs KIKAN_DELEGATION && export KIKAN_DELEGATION  # code copié depuis la page « À valider »
+
+python3 scripts/exemple_assistant.py lire
+python3 scripts/exemple_assistant.py proposer --id-externe demo-001 --nom EXEMPLE --prenom Camille --entite DEMO
+python3 scripts/exemple_assistant.py suivre IDENTIFIANT_DE_CARTE
+```
+
+Essayez-le sur une instance de test avec des données fictives : une carte validée crée réellement la fiche.
+
+| Limite | Valeur | Ce que fait l'exemple |
+|---|---|---|
+| Délégation | 30 minutes | sur `401`, demande un nouveau code |
+| Carte | 5 minutes | relit `GET /v1/confirmations/{id}` toutes les 5 secondes, puis annonce `validee`, `refusee`, `expiree` ou `annulee` |
+| Cartes en attente | 20 par personne | sur `429` sans `Retry-After`, s'arrête et l'explique |
+| Débit | 300 requêtes par minute et par jeton | sur `429` ou `503` avec `Retry-After`, attend (60 s au plus), trois essais |
+
+Codes de sortie : `0` fait, `1` erreur (dont `conflit` ou `refuse` à la simulation), `2` arguments, `3` carte refusée, expirée ou annulée. Il refuse le `http` vers une autre machine, ne suit aucune redirection, n'utilise pas les mandataires (proxy) de l'environnement et n'affiche ni le jeton ni le code.
+
 ## 5. Traçabilité et alerte sur PDF scellé altéré
 
 ### Ce que le journal d'audit enregistre
