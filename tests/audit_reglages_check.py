@@ -282,16 +282,18 @@ for nom, action, cible, methode, chemin, corps, etat in gestes():
          (statut, [(t.action, t.actor, t.target) for t in ecrites]))
 depart = dernier(AuditLog)
 statut, _r = j("PATCH", f"/v1/users/zz-ext-{X}", {"email": f"zz-ext3-{X}@exemple.test"}, JETON)
-show("correction /v1 de l'e-mail : une entree", statut == 200
-     and [(t.action, t.actor, t.target) for t in traces(AuditLog, depart)] == [("api_user_correction", f"api:zz-outil-{X}", f"users/{EXT}")],
-     statut)
+ecrites = sorted((t.action, t.actor, t.target) for t in traces(AuditLog, depart))
+# Le changement d'e-mail retire aussi l'autorisation de premiere connexion : sa trace suit dans la meme transaction.
+show("correction /v1 de l'e-mail : une entree, et le retrait de l'autorisation", statut == 200
+     and ecrites == [("api_user_correction", f"api:zz-outil-{X}", f"users/{EXT}"),
+                     ("premiere_liaison_annulee", "systeme", f"users/{EXT}")], (statut, ecrites))
 
 print("== 5. E-mail change avec une permission en cours : annulee, tracee ==")
 depart = dernier(AuditLog)
 statut, _r = j("PUT", f"/users/{PERMIS['id']}", {**CORPS_PERMIS, "nom": "ZZ Autre", "email": f"zz-permis2-{X}@exemple.test"}, ADM)
 
 
-def paire():   # la correction /v1 de la section 4 peut encore verser sa propre annulation
+def paire():
     return sorted((t.action, t.target) for t in traces(AuditLog, depart) if t.target == f"users/{PERMIS['id']}")
 
 
