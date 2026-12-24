@@ -65,7 +65,7 @@ Après une reprise du journal d'audit, lisez aussi « Retour arrière après une
 - Connexion à l'annuaire toujours chiffrée selon `KIKAN_LDAP_TLS` ; contrôle des serveurs sortants durci (#717, #727, #728).
 - « Mot de passe oublié » réservé au portail salarié ; adresses changées à confirmer (#749, #767).
 - Rattachement d'une fiche à l'annuaire limité dans le temps (#762, #767, #771).
-- Droits revérifiés pendant les écritures sur les tickets et les revues (#709, #750, #763).
+- Droits et portée revérifiés au moment de l'écriture : tickets, revues et fiches salarié (#709, #750, #763, #773).
 - Journal d'audit plus complet et plus strict : accès applicatifs tracés sur tous les chemins, origine de la chaîne contrôlée, export SIEM limité à la suite prouvée (#685, #692, #707, #710).
 - Moins de données dans les journaux techniques (#714, #722, #731).
 - Imports, exports CSV, sauvegarde et flux d'exemple durcis (#682, #696, #705, #716, #719).
@@ -73,6 +73,7 @@ Après une reprise du journal d'audit, lisez aussi « Retour arrière après une
 
 ### Corrigé
 - Erreurs `500`, refus inattendus ou données écrasées lors d'écritures simultanées (matériels, salariés, tickets, revues, comptes, signatures) (#681, #700, #723, #738, #739, #750, #764, #766).
+- Départ, restitution, clôture de départ, non-restitution, accès, besoin ou remise sur une fiche sortie du périmètre ou supprimée entre-temps : réponse « introuvable », rien n'est écrit. Par `/v1`, une fiche hors périmètre répond ainsi sans attendre (#773).
 - Reprise des PDF et pièces jointes restés en attente quand le partage était indisponible, y compris les rapports de revue (#690, #699).
 - Export SIEM : certificat client expiré ou refusé correctement signalé (#666, #698).
 - Retour à l'écran de connexion à tort après une prolongation de session ; envois rejoués (#766, #768).
@@ -80,6 +81,7 @@ Après une reprise du journal d'audit, lisez aussi « Retour arrière après une
 
 ### Modifié (technique)
 - Dépendances Python, interface, images et actions de la CI mises à jour ; intégration continue raccourcie ; journal des changements par fragments (#660 à #665, #675, #686, #687, #689).
+- Documentation de l'API `/v1` mise à jour (guide de l'assistant IA, durée des jetons, règles de suppression) et formulaires GitHub pour signaler un problème ou proposer une idée (#769, #770).
 
 ### Données personnelles
 | Donnée nouvelle | Finalité | Qui la voit | Conservation et effacement |

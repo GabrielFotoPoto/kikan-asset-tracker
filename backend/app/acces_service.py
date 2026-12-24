@@ -110,7 +110,7 @@ def attribuer(session: Session, scope: Scope, user: User, application_id: int, a
     acces et meme note : inchange, rien n'est ecrit. Salarie sorti (statut relu sous verrou) : rien n'est accorde (409)."""
     lever(refus_acces(profil))
     user = verrouiller(session, user)
-    if user is None:   # supprime pendant l'attente du verrou
+    if user is None or not scope.allows(user.entite_id):   # supprime ou sorti de la portee pendant l'attente du verrou
         raise Refus(404, INTROUVABLE)
     lever(refus_etat(statut_de(user), accorde))
     application = application_lue(session, scope, application_id, verrou=True)
