@@ -919,6 +919,10 @@ try:
     s_l_sort, _ = login("zzg5.alice@exemple.test", "AdPasswordAlice2026!")
     show("salarie sorti -> connexion LDAP refusee (401)", s_l_sort == 401, s_l_sort)
 
+    for _ in range(60):   # traces en file : versees environ une seconde apres
+        if (j("GET", "/audit/integrite", token=tok_it)[1].get("attente") or {}).get("en_attente") == 0:
+            break
+        time.sleep(0.5)
     _, aud = j("GET", "/audit?limit=300", token=tok_it)
     aud_blob = json.dumps(aud)
     show("AuditLog G5 : pseudonyme dem-<id> present et zero e-mail salarie",

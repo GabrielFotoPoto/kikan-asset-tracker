@@ -19,7 +19,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, NavLink, Navigate, matchRoutes, useRoutes, useLocation } from "react-router-dom";
-import { api, endSession, hasSession, setSession } from "./api.js";
+import { api, endSession, hasSession } from "./api.js";
 import { AuthContext } from "./auth.jsx";
 import AvertissementSession from "./components/AvertissementSession.jsx";
 import { NotificationsProvider } from "./components/Notifications.jsx";
@@ -157,7 +157,7 @@ export default function App() {
           setPortee(a.portee);
           setUser({ username: a.username, role: a.role, mustChange: a.must_change_password });
         })
-        .catch(() => setSession(false))
+        .catch(() => {})  // seul un 401 ferme la session (api.js) : une page quittee ou une erreur passagere la garde
         .finally(() => setChecking(false));
     } else {
       setChecking(false);

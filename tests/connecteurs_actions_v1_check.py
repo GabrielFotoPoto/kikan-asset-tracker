@@ -42,7 +42,7 @@ from sqlmodel import Session, select
 from app.apitoken import digest, new_token
 from app.connecteurs_actions_regles import DROITS
 from app.db import engine
-from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AssetType, AuditLog, Entite,
+from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AssetType, AuditAttente, AuditLog, Entite,
                         ExternalLink, ImportLot, IntegrationRun, User)
 
 BASE = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -447,7 +447,18 @@ def verifier_apercu_en_cache(profil_it):
              statut_1 == 200 and len(GLPI.appels) == avant and all(r == (200, premier) for r in statuts))
 
 
+def attendre_file_vide(delai=30):
+    """Une trace passee par la file d'attente arrive au journal environ une seconde plus tard (10 s apres un versement rate)."""
+    fin = time.time() + delai
+    while time.time() < fin:
+        with Session(engine) as session:
+            if session.exec(select(AuditAttente.id)).first() is None:
+                return
+        time.sleep(0.5)
+
+
 def verifier_audit(debut):
+    attendre_file_vide()
     lignes = [l for l in traces(debut) if (l.actor or "").startswith(f"api:{MARQUEUR}")]
     actions = {l.action for l in lignes}
     verifier("simulations, clics, import et fins de synchronisation traces", {
