@@ -121,7 +121,8 @@ Cette section **documente l'existant** (décision du DPO du projet du 12/12/2026
 - **Champ `code` des erreurs** : le champ technique `code` ajouté aux erreurs hors `/v1` (langue de l'instance, issue #539, `backend/app/main.py:188-197`) est une valeur statique choisie dans un registre (`backend/app/codes_erreurs.py`), **sans donnée personnelle**, sans valeur saisie ni identifiant, et n'est pas stocké.
 
 **Lectures de données personnelles par l'API `/v1`** (salariés : liste, fiche, parcours d'arrivée et de départ, matériel détenu,
-recherche ; remises, besoins, demandes de postes, détail d'une machine virtuelle, tickets et liste de leurs pièces jointes) :
+recherche ; remises, besoins, demandes de postes, détail d'une machine virtuelle, tickets et liste de leurs pièces jointes ; et les lectures déjà tracées : documents, pièces jointes,
+chartes, accès, rapports, journal, revues, RGPD, exploitation, comptes, jetons, entités) :
 1. *Quelle donnée* : nom et identifiant du jeton, adresse IP de l'appelant, compte délégant et délégation pour un assistant,
 identifiants internes des salariés lus et de l'objet lu (pseudonymes, donc données personnelles), nombre d'éléments, présence d'un filtre.
 Jamais de nom, de matricule, d'e-mail, d'identifiant externe ni de terme cherché. 2. *Pourquoi* : savoir qui a consulté quoi, le

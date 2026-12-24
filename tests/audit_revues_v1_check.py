@@ -379,9 +379,10 @@ def verifier_audit(ids, debut):
     interdits = ("Dedans", "Sorti", "Dehors", "precision", "commentaire", "compte_fictif")
     verifier("aucun nom de salarie ni texte libre dans les traces", lectures and all(
         mot not in (ligne.detail or "") + (ligne.target or "") for ligne in lectures for mot in interdits))
-    verifier("trace d'un jeton outil sans detail", all(not ligne.detail for ligne in lectures if ligne.actor == outil))
+    verifier("trace d'un jeton outil : le seul identifiant du jeton",
+             all((ligne.detail or "").removeprefix("jeton=").isdigit() for ligne in lectures if ligne.actor == outil))
     verifier("trace d'un assistant avec le compte delegant et la delegation", any(
-        (ligne.detail or "").startswith("pour test_" + MARQUEUR.lower() + "_rh, delegation ")
+        (ligne.detail or "").partition(", ")[2].startswith("pour test_" + MARQUEUR.lower() + "_rh, delegation ")
         for ligne in lectures if ligne.action == "api_revue_lignes_lues"))
     with Session(engine) as session:
         recherches = session.exec(select(AuditLog).where(AuditLog.id > debut,

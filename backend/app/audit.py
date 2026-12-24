@@ -131,13 +131,18 @@ def _entree(actor: str, action: str, *, target: str | None = None, status: int |
             "detail": detail, "confirme_par": confirme_par}
 
 
-def audit_lecture(actor: str, action: str, *, target: str | None = None, ip: str | None = None, detail: str | None = None) -> None:
+def audit_lecture(actor: str, action: str, *, target: str | None = None, ip: str | None = None, detail: str | None = None,
+                  perte_admise: bool = False) -> None:
     """Trace d'une lecture de donnees personnelles, reponse prete et avant son envoi : au journal ou, s'il refuse, en file
     d'attente. La base refuse les deux : JournalOccupe (503), la donnee n'est pas rendue et rien n'est compte en entree perdue.
-    La trace dit « reponse produite », pas « recue »."""
+    La trace dit « reponse produite », pas « recue ».
+    perte_admise (controle d'integrite seul) : trace impossible, la reponse est rendue et l'entree comptee perdue."""
     try:
         ecrire_ou_ranger(engine_annexe, _entree(actor, action, target=target, status=200, ip=ip, detail=detail), borner_file=True)
     except (DBAPIError, PoolTimeoutError) as exc:
+        if perte_admise:
+            audit_attente.compter_perte(exc)
+            return
         journal_securise.erreur(log, "Lecture refusee, trace impossible (action=%s, erreur=%s)", action, type(exc).__name__, exc=exc)
         raise JournalOccupe(LECTURE_NON_TRACEE) from None
 

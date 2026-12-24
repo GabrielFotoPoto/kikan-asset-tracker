@@ -30,10 +30,10 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
 from sqlalchemy import func
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlmodel import Session, select
 
-from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc,
+from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc, audit_attente,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
                campagnes, correctifs, echeance_api, echeance_regles, expediteur_inconnu, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
@@ -42,7 +42,7 @@ from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
-from ..audit import audit, audit_lecture, sceller, trace
+from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_lecture, sceller, trace
 from ..auth import client_ip
 from ..rules import CHAMPS_D_ACCES
 from ..besoins_regles import OUVERTS
@@ -79,7 +79,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.66.0"
+API_V1_VERSION = "1.67.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -1458,7 +1458,7 @@ def get_remise_v1(request: Request, remise_id: int = Path(ge=1, le=2_147_483_647
             responses={200: {"content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
                              "description": "PDF scelle, tel que signe"},
                        **_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE + " ; ou aucun document de ce type",
-                                   500: "Integrite du document non verifiee (empreinte differente) : stockage altere"})},
+                                   500: "Integrite du document non verifiee (empreinte differente) : stockage altere", 503: LECTURE_503})},
             openapi_extra=_droit("documents_lecture"))
 def document_remise_v1(request: Request, remise_id: int = Path(ge=1, le=2_147_483_647),
                        type: Literal["remise", "restitution", "echange"] = "remise",
@@ -1469,15 +1469,12 @@ def document_remise_v1(request: Request, remise_id: int = Path(ge=1, le=2_147_48
         data, _ = remise_service.document_scelle(session, remise.id, type)
     except arrivees.Refus as exc:
         raise HTTPException(exc.code, exc.message) from exc
-    # Lecture d'un document signe : qui (jeton, et pour un assistant le compte qui a delegue la conversation et sa
-    # delegation, comme une demande de poste) et d'ou (adresse IP).
-    pour = f", pour {auth.account.username}, delegation {auth.delegation.id}" if auth.assistant and auth.account else ""
-    audit(auth.actor, "api_remise_document", target=f"remises/{remise.id}", ip=client_ip(request),
-          detail=f"document {type}" + pour)
     # Nom neutre : celui du fichier range porte le nom du salarie.
-    return Response(content=data, media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="{type}_{remise.id}.pdf"', "Cache-Control": "no-store",
-                             "X-Content-Type-Options": "nosniff"})
+    reponse = Response(content=data, media_type="application/pdf",
+                       headers={"Content-Disposition": f'inline; filename="{type}_{remise.id}.pdf"', "Cache-Control": "no-store",
+                                "X-Content-Type-Options": "nosniff"})
+    _auditer_lecture(auth, "api_remise_document", f"remises/{remise.id}", f"document {type}")
+    return reponse
 
 
 @router.post("/remises", response_model=RemiseCreeeOut, response_model_exclude_unset=True,
@@ -1602,15 +1599,13 @@ def get_application_v1(application_id: int = Path(ge=1, le=2_147_483_647), auth:
 @router.get("/users/{id_externe}/applications", response_model=list[AccesOut],
             summary="Acces applicatifs d'un salarie (accordes, refuses ou retires)",
             description="Ni le compte qui a attribue l'acces, ni d'autre donnee du salarie. Chaque lecture est tracee.",
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("applications_lecture"))
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("applications_lecture"))
 def list_acces_v1(request: Request, id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
                   session: Session = Depends(get_session)):
     auth.need("applications_lecture")
     user = _salarie(session, auth, id_externe)
     acces = acces_api.lister(session, user.id)
-    # Lecture des droits d'acces d'une personne : qui (jeton, compte delegant et delegation) et d'ou (IP).
-    audit(auth.actor, "api_acces_lecture", target=f"users/{user.id}", ip=client_ip(request),
-          detail=f"{len(acces)} acces" + _pour(auth))
+    _auditer_lecture(auth, "api_acces_lecture", f"users/{user.id}", f"{len(acces)} acces")
     return acces
 
 
@@ -2417,7 +2412,7 @@ def list_ticket_attachments_v1(request: Request, reference: str, auth: ApiAuth =
                 "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
                 "headers": {"Content-Disposition": {"schema": {"type": "string"}},
                             "X-Content-Type-Options": {"schema": {"type": "string", "const": "nosniff"}}},
-            }, **_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE})},
+            }, **_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503})},
             openapi_extra=_droit("pieces_jointes_tickets_lecture"))
 def lire_piece_jointe_v1(reference: str, pj_id: int = Path(ge=1, le=2_147_483_647),
                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
@@ -3896,7 +3891,7 @@ def archiver_charte_v1(request: Request, policy_id: int = Path(ge=1, le=2_147_48
                              "description": "PDF normalise de la charte"},
                        **_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
                                    500: "Integrite de la charte compromise",
-                                   503: "Stockage de documents indisponible"})},
+                                   503: "Stockage de documents indisponible, ou lecture impossible a tracer"})},
             openapi_extra=_droit("chartes_lecture"))
 def fichier_charte_v1(request: Request, policy_id: int = Path(ge=1, le=2_147_483_647),
                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
@@ -3905,10 +3900,10 @@ def fichier_charte_v1(request: Request, policy_id: int = Path(ge=1, le=2_147_483
         data, p = apparence_chartes_api.lire_fichier_charte(session, auth.scope, policy_id)
     except arrivees.Refus as exc:
         raise HTTPException(exc.code, exc.message) from exc
-    audit(auth.actor, "api_charte_lecture", target=f"chartes/{p.id}", ip=client_ip(request),
-          detail=f"fichier pdf version={p.version}" + _pour(auth))
-    return Response(content=data, media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="charte_{p.id}_{p.version}.pdf"'})
+    reponse = Response(content=data, media_type="application/pdf",
+                       headers={"Content-Disposition": f'attachment; filename="charte_{p.id}_{p.version}.pdf"'})
+    _auditer_lecture(auth, "api_charte_lecture", f"chartes/{p.id}", f"fichier pdf version={p.version}")
+    return reponse
 
 
 @router.get("/chartes/{policy_id}/source", response_class=Response,
@@ -3926,7 +3921,7 @@ def fichier_charte_v1(request: Request, policy_id: int = Path(ge=1, le=2_147_483
                        **_erreurs({403: "Reserve a un assistant informatique (utiliser /fichier pour le PDF normalise)",
                                    404: INTROUVABLE,
                                    500: "Integrite du fichier compromise",
-                                   503: "Stockage de documents indisponible"})},
+                                   503: "Stockage de documents indisponible, ou lecture impossible a tracer"})},
             openapi_extra=_droit("chartes_lecture"))
 def source_charte_v1(request: Request, policy_id: int = Path(ge=1, le=2_147_483_647),
                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
@@ -3936,10 +3931,10 @@ def source_charte_v1(request: Request, policy_id: int = Path(ge=1, le=2_147_483_
         data, media, ext, p = apparence_chartes_api.lire_source_charte(session, auth.scope, policy_id, profil=profil)
     except arrivees.Refus as exc:
         raise HTTPException(exc.code, exc.message) from exc
-    audit(auth.actor, "api_charte_lecture", target=f"chartes/{p.id}", ip=client_ip(request),
-          detail=f"source {p.format_source} version={p.version}" + _pour(auth))
-    return Response(content=data, media_type=media,
-                    headers={"Content-Disposition": f'attachment; filename="charte_{p.id}_{p.version}_origine.{ext}"'})
+    reponse = Response(content=data, media_type=media,
+                       headers={"Content-Disposition": f'attachment; filename="charte_{p.id}_{p.version}_origine.{ext}"'})
+    _auditer_lecture(auth, "api_charte_lecture", f"chartes/{p.id}", f"source {p.format_source} version={p.version}")
+    return reponse
 
 # Lectures complémentaires du parc et recherche transversale.
 IdEntiteLecture = Annotated[int | None, Query(ge=1, le=2_147_483_647)]
@@ -4003,7 +3998,7 @@ class TicketSecuriteEcritOut(TicketSecuriteOut):
             summary="Lire le dossier d'investigation securite d'un ticket (lecture tracee, sans identite d'operateur)",
             description=("Exige le droit dedie tickets_securite_lecture (distinct de tickets_lecture, jamais accorde au role rh). "
                          "Minimisation RGPD : aucun identifiant de compte operateur ni texte libre du ticket n'est expose."),
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}),
             openapi_extra=_droit("tickets_securite_lecture"))
 def get_ticket_securite_v1(request: Request, reference: str = Path(max_length=40),
                            auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
@@ -4012,8 +4007,7 @@ def get_ticket_securite_v1(request: Request, reference: str = Path(max_length=40
         vue, ticket = tickets_securite_api.lire_securite(session, auth.scope, reference)
     except arrivees.Refus as exc:
         raise HTTPException(exc.code, exc.message) from exc
-    audit(auth.actor, "api_ticket_securite_lecture", target=ticket.reference, ip=client_ip(request),
-          detail=f"niveau={ticket.niveau_securite}" + _pour(auth))
+    _auditer_lecture(auth, "api_ticket_securite_lecture", ticket.reference, f"niveau={ticket.niveau_securite}")
     return vue
 
 
@@ -4203,15 +4197,16 @@ class TicketCorrectifEcritOut(BaseModel):
 @router.get("/tickets/{reference}/correctif", response_model=TicketCorrectifFicheOut,
             summary="Lire la fiche du correctif d'un ticket en suivi de correctif (lecture tracee)",
             description="404 aussi quand le ticket n'est pas (ou plus) en suivi de correctif.",
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("correctifs_lecture"))
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("correctifs_lecture"))
 def get_ticket_correctif_v1(reference: str = ReferenceSansNul, auth: ApiAuth = Depends(api_auth),
                             session: Session = Depends(get_session)):
     auth.need("correctifs_lecture")
     ticket = _ticket_by_ref(session, auth, reference)
     masque = ticket.niveau_securite in lectures_regles.TICKET_SENSIBLE
     fiche = correctifs.lire_fiche(session, ticket, masquer=masque)
+    reponse = {**fiche, "texte_masque": masque}
     _auditer_lecture(auth, "api_ticket_correctif_lecture", ticket.reference)
-    return {**fiche, "texte_masque": masque}
+    return reponse
 
 
 @router.put("/tickets/{reference}/correctif", response_model=TicketCorrectifEcritOut, response_model_exclude_unset=True,
@@ -4378,10 +4373,13 @@ def actualiser_correctif_v1(request: Request, data: ActualisationIn, reference: 
                                  acteur=auth.actor, cle=_cle_jeton(auth), securite_refusee=True)
 
 
-def _auditer_lecture(auth: ApiAuth, action: str, cible: str | None = None) -> None:
-    """Lecture tracee comme les autres lectures /v1 : nom du jeton et, pour un assistant, compte delegant et delegation
-    (la delegation est purgee apres 24 h : sans le compte, la trace ne dirait plus qui a lu)."""
-    audit(auth.actor, action, target=cible, status=200, detail=_pour(auth).removeprefix(", ") or None)
+def _auditer_lecture(auth: ApiAuth, action: str, cible: str | None = None, detail: str | None = None, *,
+                     perte_admise: bool = False) -> None:
+    """Lecture tracee avant l'envoi, a appeler reponse prete : pas de trace, pas de donnee (503). Jeton, adresse et, pour un
+    assistant, compte delegant et delegation (la delegation est purgee apres 24 h : sans le compte, la trace ne dirait plus
+    qui a lu)."""
+    detail = f"jeton={auth.token.id}" + (f" {detail}" if detail else "") + _pour(auth)
+    audit_lecture(auth.actor, action, target=cible, ip=auth.ip, detail=detail, perte_admise=perte_admise)
 
 
 @router.get("/materiel/retours-stock", response_model=list[lectures.RetourStockOut], response_model_exclude_unset=True,
@@ -4399,7 +4397,7 @@ def retours_stock_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depen
 @router.get("/materiel/{asset_id}", response_model=lectures.FicheMaterielOut, response_model_exclude_unset=True,
             summary="Lire une fiche materiel et tracer la lecture",
             description="Identifiant Kikan du materiel. Dates pour les assistants informatique et RH.",
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}),
             openapi_extra=_droit("fiche_materiel_lecture"))
 def fiche_materiel_v1(asset_id: int = Path(ge=1, le=2_147_483_647),
                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
@@ -4408,8 +4406,9 @@ def fiche_materiel_v1(asset_id: int = Path(ge=1, le=2_147_483_647),
     champs = set(lectures.FicheMaterielOut.model_fields)
     if not voit_service_et_dates(_profil(auth, "lecture")):
         champs -= CHAMPS_DATES_MATERIEL
+    reponse = asset.model_dump(include=champs)
     _auditer_lecture(auth, "api_fiche_materiel_lue", f"assets/{asset.id}")
-    return asset.model_dump(include=champs)
+    return reponse
 
 
 @router.get("/renouvellements", response_model=lectures.RenouvellementsOut,
@@ -4464,15 +4463,16 @@ def previsions_v1(entite_id: IdEntiteLecture = None, du: DateStatistiques = None
 @router.get("/rapports/detentions", response_model=lectures.DetentionsOut,
             summary="Lire le rapport de detention du materiel et tracer la lecture",
             description="Noms des detenteurs et identification du materiel. Les deux doivent etre dans le perimetre.",
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}),
             openapi_extra=_droit("detentions_lecture"))
 def detentions_v1(entite_id: IdEntiteLecture = None, auth: ApiAuth = Depends(api_auth),
                   session: Session = Depends(get_session)):
     auth.need("detentions_lecture")
     restreindre_entite(session, auth.scope, entite_id)
     lignes = reports.lignes_detention(session, entite_id, None, auth.scope, scope_materiel=auth.scope)
+    reponse = {"count": len(lignes), "rows": lignes}
     _auditer_lecture(auth, "api_rapport_detentions_lu", f"entites/{entite_id}" if entite_id is not None else None)
-    return {"count": len(lignes), "rows": lignes}
+    return reponse
 
 
 @router.post(lectures_regles.RECHERCHE_V1.removeprefix("/v1"),
@@ -4519,7 +4519,7 @@ def _refuser_parametres_incompatibles_avec_apres_seq(parametres) -> None:
                          "Sans filtre action, la premiere entree rendue doit avoir le rang apres_seq + 1 : un rang superieur "
                          "signale un trou (purge RGPD du journal ou perte), que le collecteur doit signaler. "
                          "Chaque lecture est tracee."),
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("audit_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503}), openapi_extra=_droit("audit_lecture"))
 def journal_audit_v1(request: Request,
                      action: str | None = Query(None, max_length=80, description="Debut de l'action, par exemple api_"),
                      confirmees: bool = Query(False, description="Seulement les ecritures validees par une personne (0c)"),
@@ -4533,14 +4533,16 @@ def journal_audit_v1(request: Request,
         _refuser_parametres_incompatibles_avec_apres_seq(request.query_params)
         total, lignes, a_suite = audit_log.lire_journal_apres(session, apres_seq=apres_seq, action=action,
                                                               confirmees=confirmees, limit=limit)
-        _auditer_lecture(auth, "api_journal_audit_lu")
         entrees = [revues_regles.entree_journal(ligne) for ligne in lignes]
-        return {"total": total, "entrees": entrees, "a_suite": a_suite,
-                "dernier_seq": entrees[-1]["chaine_seq"] if entrees else None}
+        reponse = {"total": total, "entrees": entrees, "a_suite": a_suite,
+                   "dernier_seq": entrees[-1]["chaine_seq"] if entrees else None}
+        _auditer_lecture(auth, "api_journal_audit_lu")
+        return reponse
     total, lignes = audit_log.lire_journal(session, actor=None, action=action, confirme_par=None, confirmees=confirmees,
                                            limit=limit, offset=offset, tri=tri, sens=sens, masquer_demandeurs=True)
+    reponse = {"total": total, "entrees": [revues_regles.entree_journal(ligne) for ligne in lignes]}
     _auditer_lecture(auth, "api_journal_audit_lu")
-    return {"total": total, "entrees": [revues_regles.entree_journal(ligne) for ligne in lignes]}
+    return reponse
 
 
 @router.get("/audit/integrite", response_model=revues_api.IntegriteAuditOut,
@@ -4552,8 +4554,15 @@ def journal_audit_v1(request: Request,
 def journal_audit_integrite_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("audit_lecture")
     _exiger_portee_globale(auth)
-    rapport = audit_log.integrite_audit(session)
-    _auditer_lecture(auth, "api_journal_audit_integrite_lue")
+    audit_attente.borner(session)   # le rapport compte la file : verrouillee, il est refuse au lieu d'etre attendu
+    try:
+        rapport = audit_log.integrite_audit(session)
+    except DBAPIError as exc:
+        if getattr(exc.orig, "pgcode", None) != audit_attente.VERROU_REFUSE:
+            raise   # une panne reste une panne : l'outil de diagnostic ne la deguise pas en journal occupe
+        raise JournalOccupe(LECTURE_NON_TRACEE) from None
+    # exception assumee (lectures_regles.py) : le rapport sert justement quand le journal va mal
+    _auditer_lecture(auth, "api_journal_audit_integrite_lue", perte_admise=True)
     return rapport
 
 
@@ -4571,26 +4580,28 @@ def revues_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_
             description=("Qui a acces a quoi, pagine (count = total correspondant aux filtres), sans precision ni compte qui a "
                          "attribue l'acces. Service du salarie visible pour les assistants informatique et RH. "
                          "Export CSV ou Excel a l'ecran seulement."),
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("revues_acces_lecture"))
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("revues_acces_lecture"))
 def revues_acces_v1(entite_id: IdEntiteLecture = None, application_id: IdEntiteLecture = None,
                     limit: LimiteLecture = 200, offset: DecalageLecture = 0,
                     auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("revues_acces_lecture")
     total, lignes = revues_ui.lire_acces(session, auth.scope, _profil(auth, "lecture"), entite_id, application_id,
                                          limit=limit, offset=offset)
+    reponse = {"date": jour_local(), "count": total, "rows": [revues_regles.acces(ligne) for ligne in lignes]}
     _auditer_lecture(auth, "api_revue_acces_lu", f"entites/{entite_id}" if entite_id is not None else None)
-    return {"date": jour_local(), "count": total, "rows": [revues_regles.acces(ligne) for ligne in lignes]}
+    return reponse
 
 
 @router.get("/revues/anomalies", response_model=revues_api.AnomaliesOut,
             summary="Lister les acces actifs qui posent probleme dans le perimetre et tracer la lecture",
             description="Salarie sorti, date de sortie depassee ou application desactivee.",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("revues_acces_lecture"))
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("revues_acces_lecture"))
 def revues_anomalies_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("revues_acces_lecture")
     lignes = revue_acces.anomalies(session, auth.scope)
+    reponse = {"count": len(lignes), "anomalies": lignes}
     _auditer_lecture(auth, "api_revue_anomalies_lues")
-    return {"count": len(lignes), "anomalies": lignes}
+    return reponse
 
 
 @router.get("/revues/periodique", response_model=revues_api.SituationPeriodiqueOut,
@@ -4605,12 +4616,13 @@ def revue_periodique_v1(auth: ApiAuth = Depends(api_auth), session: Session = De
 @router.get("/revues/retraits", response_model=list[revues_api.RetraitOut],
             summary="Lister les retraits d'acces a faire dans les applications et tracer la lecture",
             description="Informatique. Lignes des revues cloturees du perimetre decidees a retirer, sans commentaire du reviseur.",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("revues_retraits_lecture"))
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("revues_retraits_lecture"))
 def revues_retraits_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("revues_retraits_lecture")
     lignes = revue_acces.retraits(session, auth.scope)
+    reponse = [revues_regles.retrait(ligne) for ligne in lignes]
     _auditer_lecture(auth, "api_revue_retraits_lus")
-    return [revues_regles.retrait(ligne) for ligne in lignes]
+    return reponse
 
 
 @router.get("/revues/{revue_id}", response_model=revues_api.RevueDetailOut,
@@ -4629,14 +4641,15 @@ def revue_v1(revue_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depen
              summary="Rechercher les lignes d'une revue d'acces du perimetre et tracer la lecture",
              description=("Lecture sans confirmation. Terme q dans le corps (nom, prenom, matricule ou application). "
                           "Sans precision, commentaire ni compte du reviseur."),
-             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("revues_lecture"))
+             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("revues_lecture"))
 def revue_lignes_v1(data: revues_ui.RechercheLignesIn, revue_id: int = Path(ge=1, le=2_147_483_647),
                     auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("revues_lecture")
     revues_ui.revue_visible(session, auth.scope, revue_id)
     total, lignes = revues_ui.chercher_lignes(session, auth.scope, revue_id, data)
+    reponse = {"total": total, "lignes": [revues_regles.ligne_revue(ligne, revues_ui.libelle_salarie(u)) for ligne, u in lignes]}
     _auditer_lecture(auth, "api_revue_lignes_lues", f"revues/{revue_id}")
-    return {"total": total, "lignes": [revues_regles.ligne_revue(ligne, revues_ui.libelle_salarie(u)) for ligne, u in lignes]}
+    return reponse
 
 
 @router.get("/parametres/revue-acces", response_model=revues_api.ReglageRevueOut,
@@ -4684,7 +4697,7 @@ def _verifier_rapport_scelle(r, session: Session, auth: ApiAuth) -> None:
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
                                 409: "Le rapport stocke ne correspond plus a son empreinte (document altere)",
                                 503: ("Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai "
-                                      "Retry-After ; ou stockage du rapport indisponible (sans Retry-After), reessayez plus tard")}),
+                                      "Retry-After ; ou stockage du rapport indisponible (sans Retry-After), reessayez plus tard, ou lecture impossible a tracer")}),
             openapi_extra=_droit("revues_rapport_lecture"))
 def rapport_revue_v1(revue_id: int = Path(ge=1, le=2_147_483_647), limit: LimiteLecture = 200,
                      offset: DecalageLecture = 0, auth: ApiAuth = Depends(api_auth),
@@ -4694,32 +4707,35 @@ def rapport_revue_v1(revue_id: int = Path(ge=1, le=2_147_483_647), limit: Limite
     _verifier_rapport_scelle(r, session, auth)
     total, lignes = revues_ui.chercher_lignes(session, auth.scope, revue_id,
                                               revues_ui.RechercheLignesIn(limit=limit, offset=offset))
+    reponse = {"id": r.id, "titre": r.titre, "cloture_le": r.cloture_le, "empreinte": r.rapport_empreinte,
+               "integrite": "verifiee", "total": total,
+               "lignes": [revues_regles.ligne_rapport(ligne) for ligne, _ in lignes]}
     _auditer_lecture(auth, "api_revue_rapport_lu", f"revues/{revue_id}")
-    return {"id": r.id, "titre": r.titre, "cloture_le": r.cloture_le, "empreinte": r.rapport_empreinte,
-            "integrite": "verifiee", "total": total,
-            "lignes": [revues_regles.ligne_rapport(ligne) for ligne, _ in lignes]}
+    return reponse
 
 
 @router.get("/rgpd/retention", response_model=revues_api.ConservationOut,
             summary="Lire les durees de conservation RGPD (portee globale)",
             description="Informatique. Durees en mois et delai de grace en jours ; 0 pour le journal d'audit = illimitee.",
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("rgpd_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503}), openapi_extra=_droit("rgpd_lecture"))
 def rgpd_retention_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("rgpd_lecture")
     _exiger_portee_globale(auth)
+    reponse = rgpd_ui.reglages(session)
     _auditer_lecture(auth, "api_rgpd_retention_lue")
-    return rgpd_ui.reglages(session)
+    return reponse
 
 
 @router.get("/rgpd/etat", response_model=revues_api.EtatRgpdOut,
             summary="Lire l'etat de la purge RGPD : reglages et compteurs (portee globale)",
             description="Informatique. Comptes seulement, aucune donnee nominative.",
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("rgpd_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503}), openapi_extra=_droit("rgpd_lecture"))
 def rgpd_etat_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("rgpd_lecture")
     _exiger_portee_globale(auth)
+    reponse = rgpd_ui.etat_purge(session)
     _auditer_lecture(auth, "api_rgpd_etat_lu")
-    return rgpd_ui.etat_purge(session)
+    return reponse
 
 
 @router.get("/rgpd/purge-audit/etat", response_model=revues_api.EtatPurgeAuditOut,
@@ -4727,51 +4743,48 @@ def rgpd_etat_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(g
             description=("Informatique, portee globale, lecture tracee. Derniere execution (date, manuelle ou planifiee, "
                          "lignes purgees, issue et motif d'arret) et prochaine execution prevue ; aucune donnee personnelle. "
                          "Droit insuffisant ou portee limitee : 404 neutre."),
-            responses=_erreurs({404: INTROUVABLE}), openapi_extra=_droit("rgpd_lecture"))
+            responses=_erreurs({404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("rgpd_lecture"))
 def rgpd_purge_audit_etat_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     if not auth.has("rgpd_lecture") or not auth.scope.globale:
         raise HTTPException(404, "Not Found")
+    reponse = rgpd_ui.etat_purge_audit(session)
     _auditer_lecture(auth, "api_rgpd_purge_audit_etat_lu")
-    return rgpd_ui.etat_purge_audit(session)
+    return reponse
 
 
 @router.get("/rgpd/purge-preview", response_model=revues_api.ApercuPurgeOut,
             summary="Previsualiser la purge RGPD sans rien purger : reglages et comptes par categorie (portee globale)",
             description=("Informatique. Lecture pure, sans aucun effet. Comptes de salaries, de tickets clos, de tickets "
                          "statistiques et d'entrees du journal a purger ; jamais de nom, matricule ni reference."),
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("rgpd_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503}), openapi_extra=_droit("rgpd_lecture"))
 def rgpd_apercu_purge_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("rgpd_lecture")
     _exiger_portee_globale(auth)
+    reponse = revues_regles.apercu_purge(rgpd_ui.apercu_purge(session))
     _auditer_lecture(auth, "api_rgpd_apercu_purge_lu")
-    return revues_regles.apercu_purge(rgpd_ui.apercu_purge(session))
+    return reponse
 
 
 @router.get("/rgpd/documents", response_model=revues_api.DocumentsPurgeOut,
             summary="Lister les documents de salaries purges en attente de suppression (portee globale)",
             description=("Informatique. Statut, moteur, echeance et empreinte, pagines ; sans la reference de stockage, dont le "
                          "nom de fichier contient le nom du salarie (elle reste a l'ecran RGPD)."),
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("rgpd_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503}), openapi_extra=_droit("rgpd_lecture"))
 def rgpd_documents_v1(limit: LimiteLecture = 200, offset: DecalageLecture = 0, auth: ApiAuth = Depends(api_auth),
                       session: Session = Depends(get_session)):
     auth.need("rgpd_lecture")
     _exiger_portee_globale(auth)
     vue = rgpd_ui.lister_documents(session, limit=limit, offset=offset)
+    reponse = {"aujourdhui": vue["aujourdhui"], "total": vue["total"],
+               "documents": [revues_regles.document(doc) for doc in vue["documents"]]}
     _auditer_lecture(auth, "api_rgpd_documents_lus")
-    return {"aujourdhui": vue["aujourdhui"], "total": vue["total"],
-            "documents": [revues_regles.document(doc) for doc in vue["documents"]]}
+    return reponse
 
 
 # --- Exploitation en lecture (lot 1h, partie 1) ---
 # Memes fonctions que les ecrans Parametrage, Stockage, E-mails, Sauvegardes et A propos, puis minimisation
 # (exploitation_regles) : ni secret, ni adresse, ni chemin, ni message d'erreur libre. Informatique, portee globale,
-# lectures tracees sans detail. Aucune action (test, envoi, sauvegarde, mise a jour) ni ecriture.
-
-def _lecture_exploitation(auth: ApiAuth, action: str) -> None:
-    """Apres auth.need dans la route : portee globale exigee, puis lecture tracee."""
-    _exiger_portee_globale(auth)
-    _auditer_lecture(auth, action)
-
+# lectures tracees avant l'envoi. Aucune action (test, envoi, sauvegarde, mise a jour) ni ecriture.
 
 @router.get("/parametres/etat", response_model=exploitation_api.EtatParametresOut,
             summary="Lire l'etat du certificat de scellement, de la chaine et des limites (portee globale)",
@@ -4779,62 +4792,74 @@ def _lecture_exploitation(auth: ApiAuth, action: str) -> None:
                          "(certificat null) tant qu'aucun certificat n'existe : la lecture n'en cree jamais. Autorite de temps "
                          "configuree ou non, sans son adresse. Horloge du serveur : etat du controle de derive SNTP (facultatif), ecart, "
                          "seuil et date de la derniere mesure, sans nom ni adresse de serveur."),
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503}), openapi_extra=_droit("exploitation_lecture"))
 def etat_parametres_v1(auth: ApiAuth = Depends(api_auth)):
     auth.need("exploitation_lecture")
-    _lecture_exploitation(auth, "api_etat_certificat_lu")
-    return exploitation_regles.etat_parametres(parametres_ui.etat_scellement())
+    _exiger_portee_globale(auth)
+    reponse = exploitation_regles.etat_parametres(parametres_ui.etat_scellement())
+    _auditer_lecture(auth, "api_etat_certificat_lu")
+    return reponse
 
 
 @router.get("/stockage/etat", response_model=exploitation_api.StockageOut,
             summary="Lire l'etat du stockage des documents et des pieces jointes (portee globale)",
             description="Informatique. Moteurs et comptes, sans reglages de connexion (site, partage, chemin).",
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503}), openapi_extra=_droit("exploitation_lecture"))
 def etat_stockage_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("exploitation_lecture")
-    _lecture_exploitation(auth, "api_etat_stockage_lu")
-    return exploitation_regles.stockage(storage_ui.status(session))
+    _exiger_portee_globale(auth)
+    reponse = exploitation_regles.stockage(storage_ui.status(session))
+    _auditer_lecture(auth, "api_etat_stockage_lu")
+    return reponse
 
 
 @router.get("/sauvegardes/etat", response_model=exploitation_api.SauvegardeOut,
             summary="Lire l'etat de la derniere sauvegarde (portee globale)",
             description="Informatique. Dates, taille, conservation et alerte, sans nom de fichier, destination ni message d'erreur.",
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503}), openapi_extra=_droit("exploitation_lecture"))
 def etat_sauvegarde_v1(auth: ApiAuth = Depends(api_auth)):
     auth.need("exploitation_lecture")
-    _lecture_exploitation(auth, "api_etat_sauvegarde_lu")
-    return exploitation_regles.sauvegarde(backup_ui.status())
+    _exiger_portee_globale(auth)
+    reponse = exploitation_regles.sauvegarde(backup_ui.status())
+    _auditer_lecture(auth, "api_etat_sauvegarde_lu")
+    return reponse
 
 
 @router.get("/emails/config", response_model=exploitation_api.ConfigEmailsOut,
             summary="Lire les reglages des e-mails et des rappels (portee globale)",
             description=("Informatique. Sans serveur, compte, expediteur ni adresse de liste ; mot de passe et lien publics "
                          "seulement signales comme definis ; derniere erreur seulement signalee (elle peut citer une adresse)."),
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("emails_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503}), openapi_extra=_droit("emails_lecture"))
 def config_emails_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("emails_lecture")
-    _lecture_exploitation(auth, "api_config_emails_lue")
-    return exploitation_regles.config_emails(mail_ui.vue_config(session))
+    _exiger_portee_globale(auth)
+    reponse = exploitation_regles.config_emails(mail_ui.vue_config(session))
+    _auditer_lecture(auth, "api_config_emails_lue")
+    return reponse
 
 
 @router.get("/emails/apercu", response_model=exploitation_api.ApercuEmailsOut,
             summary="Compter ce que le prochain cycle de rappels enverrait, sans rien envoyer (portee globale)",
             description="Informatique. Nombres de destinataires et d'elements par type de rappel, jamais les adresses.",
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("emails_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503}), openapi_extra=_droit("emails_lecture"))
 def apercu_emails_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("emails_lecture")
-    _lecture_exploitation(auth, "api_apercu_emails_lu")
-    return exploitation_regles.apercu_emails(mail_ui.preview(session))
+    _exiger_portee_globale(auth)
+    reponse = exploitation_regles.apercu_emails(mail_ui.preview(session))
+    _auditer_lecture(auth, "api_apercu_emails_lu")
+    return reponse
 
 
 @router.get("/apropos", response_model=exploitation_api.AProposOut,
             summary="Lire la version de Kikan, sa licence et ses liens (portee globale)",
             description="Informatique. Sans version de Python ni des composants.",
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503}), openapi_extra=_droit("exploitation_lecture"))
 def apropos_v1(auth: ApiAuth = Depends(api_auth)):
     auth.need("exploitation_lecture")
-    _lecture_exploitation(auth, "api_apropos_lu")
-    return exploitation_regles.apropos(apropos_ui.a_propos())
+    _exiger_portee_globale(auth)
+    reponse = exploitation_regles.apropos(apropos_ui.a_propos())
+    _auditer_lecture(auth, "api_apropos_lu")
+    return reponse
 
 
 @router.get("/apropos/mise-a-jour", response_model=exploitation_api.MiseAJourOut,
@@ -4842,11 +4867,13 @@ def apropos_v1(auth: ApiAuth = Depends(api_auth)):
             description=("Informatique. Lecture du cache seul : aucune requete sortante n'est declenchee par l'API. "
                          "Si le cache est vide ou perime, renvoie etat='inconnu' sans appel reseau ; si la verification "
                          "est desactivee, renvoie etat='desactive'. Aucune mise a jour n'est lancee."),
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503}), openapi_extra=_droit("exploitation_lecture"))
 def mise_a_jour_v1(auth: ApiAuth = Depends(api_auth)):
     auth.need("exploitation_lecture")
-    _lecture_exploitation(auth, "api_mise_a_jour_lue")
-    return apropos_ui.lire_mise_a_jour_cache()
+    _exiger_portee_globale(auth)
+    reponse = apropos_ui.lire_mise_a_jour_cache()
+    _auditer_lecture(auth, "api_mise_a_jour_lue")
+    return reponse
 
 
 # --- Import et connecteurs en lecture (lot 1g, partie 1) ---
@@ -4855,9 +4882,10 @@ def mise_a_jour_v1(auth: ApiAuth = Depends(api_auth)):
 # portee globale sauf pour la description des fichiers d'import (statique) ; lectures tracees sans detail.
 
 def _lecture_connecteur(auth: ApiAuth, action: str, cible: str | None = None) -> None:
-    """Apres auth.need dans la route : portee globale exigee, puis lecture tracee."""
+    """Apres auth.need dans la route : portee globale exigee, puis lecture tracee (sans donnee personnelle : pas de refus si la
+    trace echoue)."""
     _exiger_portee_globale(auth)
-    _auditer_lecture(auth, action, cible)
+    audit(auth.actor, action, target=cible, status=200, detail=_pour(auth).removeprefix(", ") or None)
 
 
 @router.get("/import/specs", response_model=list[connecteurs_api.SpecImportOut],
@@ -4883,7 +4911,7 @@ def import_lots_v1(limit: int = Query(30, ge=1, le=200), auth: ApiAuth = Depends
 @router.get("/import/lots/{lot_id}/annulation", response_model=connecteurs_api.AnnulationImportOut,
             summary="Simuler l'annulation d'un import, sans rien supprimer (portee globale)",
             description="Informatique. Comptes de ce qui serait supprime et motifs de blocage, sans aucune ecriture.",
-            responses=_erreurs({403: LECTURE_PARAMETRAGE, 404: INTROUVABLE}), openapi_extra=_droit("import_lecture"))
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("import_lecture"))
 def import_annulation_v1(lot_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
                          session: Session = Depends(get_session)):
     auth.need("import_lecture")
@@ -5173,8 +5201,7 @@ def _apercu_glpi(request: Request, session: Session, auth: ApiAuth, sens: str) -
         apercu = connecteurs_actions.apercu_glpi(session, sens, auth.scope, profil=profil)
     except arrivees.Refus as exc:
         raise HTTPException(exc.code, exc.message) from exc
-    audit(auth.actor, f"api_glpi_{sens}_apercu", target=f"connecteurs/glpi_{sens}", ip=client_ip(request),
-          detail=_pour(auth).removeprefix(", ") or None)
+    _auditer_lecture(auth, f"api_glpi_{sens}_apercu", f"connecteurs/glpi_{sens}")
     return apercu
 
 
@@ -5235,7 +5262,7 @@ def tester_glpi_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depe
              description=("Jeton assistant. Lit GLPI comme l'ecran : etats et identifiants techniques, sans nom, identifiant "
                           "de connexion, e-mail ni matricule. Choisir ensuite les externe_id a importer."),
              responses=_erreurs({403: ACTION_EXPLOITATION, 409: connecteurs_actions.GLPI_INJOIGNABLE,
-                                 502: connecteurs_actions.GLPI_INJOIGNABLE}),
+                                 502: connecteurs_actions.GLPI_INJOIGNABLE, 503: LECTURE_503}),
              openapi_extra=_droit("connecteurs_action"))
 def apercu_import_glpi_v1(request: Request, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("connecteurs_action")
@@ -5260,7 +5287,7 @@ def importer_glpi_v1(request: Request, data: glpi_ui.ImportIn, dry_run: bool = F
              summary="Lire ce qui serait exporte vers GLPI (lecture, sans confirmation)",
              description="Jeton assistant. Lit GLPI comme l'ecran : etats et identifiants Kikan, sans nom, e-mail ni matricule.",
              responses=_erreurs({403: ACTION_EXPLOITATION, 409: connecteurs_actions.GLPI_INJOIGNABLE,
-                                 502: connecteurs_actions.GLPI_INJOIGNABLE}),
+                                 502: connecteurs_actions.GLPI_INJOIGNABLE, 503: LECTURE_503}),
              openapi_extra=_droit("connecteurs_action"))
 def apercu_export_glpi_v1(request: Request, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("connecteurs_action")
@@ -5544,16 +5571,17 @@ class EcritureEntiteOut(BaseModel):
                          "identifiant de connexion, nom, e-mail, MFA, mot de passe ni derniere connexion. Pagine en SQL par "
                          "id croissant (limit 1 a 1000, defaut 200 ; offset ; total dans l'en-tete X-Total-Count). Creer ou "
                          "modifier un compte reste a l'ecran."),
-            responses={200: {"headers": TOTAL_HEADER}, **_erreurs({403: LECTURE_PARAMETRAGE})},
+            responses={200: {"headers": TOTAL_HEADER}, **_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503})},
             openapi_extra=_droit("comptes_lecture"))
 def comptes_v1(response: Response, limit: LimiteLecture = 200, offset: DecalageLecture = 0,
                auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("comptes_lecture")
     _exiger_portee_globale(auth)
     total, lignes = comptes_ui.lister_comptes_pagine(session, limit=limit, offset=offset)
+    reponse = [comptes_entites_regles.compte(c.model_dump()) for c in lignes]
     _auditer_lecture(auth, "api_comptes_lus")
     response.headers["X-Total-Count"] = str(total)
-    return [comptes_entites_regles.compte(c.model_dump()) for c in lignes]
+    return reponse
 
 
 @router.get("/jetons", response_model=list[JetonOut],
@@ -5561,22 +5589,23 @@ def comptes_v1(response: Response, limit: LimiteLecture = 200, offset: DecalageL
             description=("Informatique. Jamais le secret, le prefixe ni l'empreinte ; createur en identifiant technique. "
                          "Pagine en SQL par id decroissant (limit 1 a 1000, defaut 200 ; offset ; total dans l'en-tete "
                          "X-Total-Count). Creer, revoquer ou changer les droits d'un jeton reste a l'ecran Integrations."),
-            responses={200: {"headers": TOTAL_HEADER}, **_erreurs({403: LECTURE_PARAMETRAGE})},
+            responses={200: {"headers": TOTAL_HEADER}, **_erreurs({403: LECTURE_PARAMETRAGE, 503: LECTURE_503})},
             openapi_extra=_droit("jetons_lecture"))
 def jetons_v1(response: Response, limit: LimiteLecture = 200, offset: DecalageLecture = 0,
               auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("jetons_lecture")
     _exiger_portee_globale(auth)
     total, lignes = jetons_ui.lister_jetons_pagine(session, limit=limit, offset=offset)
+    reponse = [comptes_entites_regles.jeton(vue) for vue in lignes]
     _auditer_lecture(auth, "api_jetons_lus")
     response.headers["X-Total-Count"] = str(total)
-    return [comptes_entites_regles.jeton(vue) for vue in lignes]
+    return reponse
 
 
 @router.get("/entites", response_model=list[EntiteOut],
             summary="Lister les entites du perimetre du jeton",
             description="Informatique. Entites que le perimetre du jeton (et de la personne qui delegue) laisse voir.",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("entites_lecture"))
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("entites_lecture"))
 def entites_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("entites_lecture")
     entites = comptes_entites_regles.entites_triees(entites_ui.lister_entites(session, auth.scope))
@@ -5587,7 +5616,7 @@ def entites_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get
 @router.get("/entites/{entite_id}", response_model=EntiteOut,
             summary="Lire une entite du perimetre du jeton",
             description="Informatique. 404 identique pour une entite inexistante et une entite hors perimetre.",
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("entites_lecture"))
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("entites_lecture"))
 def entite_v1(entite_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
               session: Session = Depends(get_session)):
     auth.need("entites_lecture")
@@ -5595,8 +5624,9 @@ def entite_v1(entite_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Dep
         entite = entites_ui.entite_visible(session, auth.scope, entite_id)
     except HTTPException as exc:
         raise HTTPException(404, INTROUVABLE) from exc
+    reponse = comptes_entites_regles.entite(entite)
     _auditer_lecture(auth, "api_entite_lue", f"entites/{entite.id}")
-    return comptes_entites_regles.entite(entite)
+    return reponse
 
 
 @router.post("/entites", response_model=EcritureEntiteOut, response_model_exclude_unset=True,

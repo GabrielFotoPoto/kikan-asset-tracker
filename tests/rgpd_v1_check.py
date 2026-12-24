@@ -308,10 +308,10 @@ def verifier_audit(ids, debut):
         MARQUEUR not in (ligne.detail or "") + (ligne.target or "") and "compte_fictif" not in (ligne.detail or "")
         for ligne in lectures))
     verifier("trace d'un assistant avec le compte delegant et la delegation", any(
-        (ligne.detail or "").startswith("pour test_" + MARQUEUR.lower() + "_informatique, delegation ")
+        (ligne.detail or "").partition(", ")[2].startswith("pour test_" + MARQUEUR.lower() + "_informatique, delegation ")
         for ligne in lectures))
     verifier("aucune lecture refusee n'est tracee comme lue (rh, lecture)", not any(
-        (ligne.detail or "").startswith(f"pour test_{MARQUEUR.lower()}_{role},") for ligne in lectures for role in ("rh", "lecture")))
+        (ligne.detail or "").partition(", ")[2].startswith(f"pour test_{MARQUEUR.lower()}_{role},") for ligne in lectures for role in ("rh", "lecture")))
 
 
 def main():
