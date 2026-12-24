@@ -34,7 +34,7 @@ from sqlalchemy.engine import make_url  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app import appsettings, audit_chaine, depot_verrou, purge  # noqa: E402
-from app.models import AuditAncre, AuditLog, Setting  # noqa: E402
+from app.models import AuditAncre, AuditAttente, AuditLog, Setting  # noqa: E402
 
 fails = 0
 
@@ -63,6 +63,7 @@ try:
     engine = create_engine(base_url.set(database=nom_db), pool_pre_ping=True)
     AuditLog.__table__.create(engine)
     AuditAncre.__table__.create(engine)
+    AuditAttente.__table__.create(engine)
     Setting.__table__.create(engine)
     due = datetime(2026, 12, 2, 3, 0, 0)  # 04:00 Europe/Paris
     vieux = due - timedelta(days=300)

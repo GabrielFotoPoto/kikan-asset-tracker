@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.63.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.64.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -343,6 +343,8 @@ sinon `404`) : `statut` vaut `en_attente`, `validee` (avec `resultat` et `refere
 `refusee` (décision de la personne), `expiree` ou `annulee` (`motif` : `remplacee`, `delegation_terminee`, `session_fermee`,
 `empreinte_differente`, `droit_retire`, `perimetre_retire`, `situation_modifiee`). Il n'apprend jamais qui a cliqué ni si la
 personne a signalé l'action. Une reprise après coupure relit ce statut (même `reference`) : jamais de seconde écriture.
+
+Un exemple de ce cycle, à adapter, est dans [`scripts/exemple_assistant.py`](../scripts/exemple_assistant.py) (voir le [guide](GUIDE-ASSISTANT-IA.md#exemple-de-connecteur-à-adapter)).
 
 **Le clic** (routes internes de la personne, utilisées par l'interface de 0c-2 ; **session du navigateur seulement**, lectures
 comprises : cookie de session, tout en-tête `Authorization` est refusé `401`, y compris le jeton de session de la personne) :

@@ -35,7 +35,7 @@ from sqlmodel import Session, create_engine, select
 from app import appsettings, audit_chaine, purge, siem
 from app.auth import get_current_account
 from app.db import get_session
-from app.models import AuditAncre, AuditLog, Setting
+from app.models import AuditAncre, AuditAttente, AuditLog, Setting
 from app.routers import rgpd as rgpd_router
 
 pytestmark = pytest.mark.usefixtures("origine_implicite")
@@ -45,6 +45,7 @@ def _moteur():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     AuditLog.__table__.create(moteur)
     AuditAncre.__table__.create(moteur)
+    AuditAttente.__table__.create(moteur)
     Setting.__table__.create(moteur)
     return moteur
 

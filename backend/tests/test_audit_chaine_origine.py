@@ -27,7 +27,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
 
 from app import appsettings, audit_chaine, purge, siem
-from app.models import AuditAncre, AuditLog, Setting
+from app.models import AuditAncre, AuditAttente, AuditLog, Setting
 
 MAINTENANT = datetime(2026, 12, 2, 12, 0, 0)
 VIEUX = MAINTENANT - timedelta(days=300)
@@ -45,7 +45,7 @@ def _env_propre(monkeypatch):
 @pytest.fixture
 def session():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    for modele in (AuditLog, AuditAncre, Setting):
+    for modele in (AuditLog, AuditAncre, AuditAttente, Setting):
         modele.__table__.create(moteur)
     with Session(moteur) as s:
         appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
