@@ -344,6 +344,8 @@ sinon `404`) : `statut` vaut `en_attente`, `validee` (avec `resultat` et `refere
 `empreinte_differente`, `droit_retire`, `perimetre_retire`, `situation_modifiee`). Il n'apprend jamais qui a cliqué ni si la
 personne a signalé l'action. Une reprise après coupure relit ce statut (même `reference`) : jamais de seconde écriture.
 
+Un exemple de ce cycle, à adapter, est dans [`scripts/exemple_assistant.py`](../scripts/exemple_assistant.py) (voir le [guide](GUIDE-ASSISTANT-IA.md#exemple-de-connecteur-à-adapter)).
+
 **Le clic** (routes internes de la personne, utilisées par l'interface de 0c-2 ; **session du navigateur seulement**, lectures
 comprises : cookie de session, tout en-tête `Authorization` est refusé `401`, y compris le jeton de session de la personne) :
 
