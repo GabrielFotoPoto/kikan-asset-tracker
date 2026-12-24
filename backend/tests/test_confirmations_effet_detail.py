@@ -20,11 +20,14 @@
 import os
 import secrets
 from datetime import timedelta
+from types import SimpleNamespace
 
 os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 
 from app import confirmations
 from app.models import Confirmation
+
+JETON, COMPTE = SimpleNamespace(nom="ZZ Assistant"), SimpleNamespace(username="zz.test")
 
 
 def _conf(**kw) -> Confirmation:
@@ -54,9 +57,10 @@ def test_executer_et_valider_garde_le_rapport_par_ligne_apres_effacement(monkeyp
     conf = _conf()
     resultat = {"resultat": "modifie", "id": 0, "etat": "e1", "retires": [501], "refuses": [{"acces_id": 502, "raison": "x"}]}
     monkeypatch.setattr(confirmations, "_executer", lambda *_a, **_k: resultat)
+    monkeypatch.setattr(confirmations, "sceller", lambda *_a, **_k: None)   # les traces ont leurs essais
     session = _SessionValidation()
 
-    out = confirmations._executer_et_valider(session, conf, token=None, account=None, contenu_avant={}, ip=None)
+    out = confirmations._executer_et_valider(session, conf, token=JETON, account=COMPTE, contenu_avant={}, ip=None)
 
     assert out == resultat
     assert conf.contenu is None   # efface comme avant
@@ -69,9 +73,10 @@ def test_executer_et_valider_sans_rapport_par_ligne_laisse_effet_detail_vide(mon
     conf = _conf(operation="revue_creation.lancer", contenu={"entite_ids": [], "application_ids": []})
     resultat = {"resultat": "cree", "id": 7, "etat": "e1"}
     monkeypatch.setattr(confirmations, "_executer", lambda *_a, **_k: resultat)
+    monkeypatch.setattr(confirmations, "sceller", lambda *_a, **_k: None)   # les traces ont leurs essais
     session = _SessionValidation()
 
-    confirmations._executer_et_valider(session, conf, token=None, account=None, contenu_avant={}, ip=None)
+    confirmations._executer_et_valider(session, conf, token=JETON, account=COMPTE, contenu_avant={}, ip=None)
 
     assert conf.effet_detail is None
 

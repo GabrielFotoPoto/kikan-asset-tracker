@@ -44,7 +44,7 @@ from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
-from app.models import (Account, ApiDelegation, ApiToken, AuditLog, Confirmation, PosteDemande, utcnow)  # noqa: E402
+from app.models import (AuditAttente, Account, ApiDelegation, ApiToken, AuditLog, Confirmation, PosteDemande, utcnow)  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -93,12 +93,24 @@ def adm(method, path, payload=None):
     return call(method, path, payload, bearer=ADM)
 
 
+def attendre_file():
+    """Les traces passees par la file d'attente arrivent au journal environ une seconde plus tard."""
+    fin = time.monotonic() + 20
+    while time.monotonic() < fin:
+        with Session(engine) as s:
+            if s.exec(select(AuditAttente.id)).first() is None:
+                return
+        time.sleep(0.3)
+
+
 def max_audit():
+    attendre_file()
     with Session(engine) as s:
         return max([a.id for a in s.exec(select(AuditLog)).all()] or [0])
 
 
 def audit_depuis(debut):
+    attendre_file()
     with Session(engine) as s:
         return s.exec(select(AuditLog).where(AuditLog.id > debut).order_by(AuditLog.id)).all()
 

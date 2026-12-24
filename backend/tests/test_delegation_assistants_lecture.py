@@ -28,7 +28,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.docname import jour_local
-from app.models import Account, ApiDelegation, ApiToken, Confirmation, RevokedToken, Role, utcnow
+from app.models import Account, ApiDelegation, AuditAttente, ApiToken, Confirmation, RevokedToken, Role, utcnow
 
 AUJOURDHUI = jour_local()   # jour de Paris, comme le code (date.today() est en UTC : faux entre 23h et minuit UTC)
 
@@ -44,7 +44,7 @@ def confirmations(monkeypatch):
 def session():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SQLModel.metadata.create_all(moteur, tables=[Account.__table__, ApiToken.__table__, ApiDelegation.__table__,
-                                                 Confirmation.__table__, RevokedToken.__table__])
+                                                 Confirmation.__table__, RevokedToken.__table__, AuditAttente.__table__])
     with Session(moteur) as s:
         yield s
 

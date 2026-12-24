@@ -33,7 +33,7 @@ from sqlmodel import Session, select
 
 from .acces_regles import Changement, details_groupes, refus_acces, refus_etat, resultat_attribution
 from .arrivees import INTROUVABLE, Refus, lever
-from .audit_chaine import ecrire_lot
+from .audit import ecrire_lot_dans_session
 from .depart_service import statut_de, verrouiller
 from .models import Application, User, UserApplication
 from .remise_service import salarie_vu
@@ -46,7 +46,7 @@ ACCES_INTROUVABLE = "Accès introuvable"
 def tracer_en_masse(session: Session, acteur: str, action: str, resultat: str, changements: Iterable[Changement], *, target: str,
                     confirme_par: str | None = None) -> None:
     """Trace un changement en masse dans sa transaction, apres ses ecritures (le verrou du journal est le dernier pris)."""
-    ecrire_lot(session, acteur, action, details_groupes(resultat, changements), target=target, confirme_par=confirme_par)
+    ecrire_lot_dans_session(session, acteur, action, details_groupes(resultat, changements), target=target, confirme_par=confirme_par)
 
 
 def verrouiller_lignes(session: Session, acces_ids: list[int]) -> dict[int, UserApplication]:

@@ -42,7 +42,7 @@ from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api)
 from .asset_catalog import AssetCatalog
-from .audit import audit, ecrire_dans_session
+from .audit import audit, audit_en_file, audit_scelle, ranger_dans_la_transaction, sceller, trace, traces_reportees
 from .catalogs import nom_actif
 from .docname import acronyme_defaut, jour_local
 from .filestore import delete_document, identifiant_journal
@@ -105,46 +105,18 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "salarie_suppression": User, "salaries_suppression_lot": None,
           "materiel_suppression": Asset, "materiel_suppression_lot": None,
           "materiel_reforme_lot": None, "piece_jointe_suppression": None}
+# Essais d'un service externe au clic : l'effet (fichier, mail, connexion) a deja eu lieu quand la trace s'ecrit, un 503 le
+# nierait ; leurs traces passent donc par la file d'attente.
+ESSAIS_EXTERNES = frozenset({regles.exploitation.STOCKAGE_TEST, regles.exploitation.STOCKAGE_PJ_TEST,
+                             regles.exploitation.EMAILS_TEST, regles.connecteurs.GLPI_TEST, regles.connecteurs.LDAP_TEST,
+                             regles.connecteurs.SSO_TEST, regles.connecteurs.WEBHOOKS_TEST})
+# Ecritures longues : attendre le journal plus longtemps plutot que de les refaire.
+GENRES_LONGS = frozenset({regles.connecteurs.IMPORT_FICHIER, regles.connecteurs.IMPORT_ANNULATION})
+ATTENTE_GENRES_LONGS_SEC = 10
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
 # Cle du contenu stocke : empreinte de la situation vue a la simulation (arrivees.etat_arrivee, arrivees.etat_fiche), couverte
 # par l'empreinte de la confirmation, effacee avec le contenu, jamais montree ni transmise a l'ecriture.
 ETAT_ATTENDU = "etat_attendu"
-AUDITS_DIFFERES = "audits_confirmation"
-
-
-def _differer(session: Session, *args, **kw) -> None:
-    """Ligne d'audit ecrite seulement apres le commit de ce qu'elle decrit (jamais pour un changement annule)."""
-    if not session.in_transaction():
-        session.begin()  # sans transaction, un rollback ne declencherait aucun ecouteur et l'audit survivrait
-    # Chaque audit porte le point de sauvegarde ou il a ete differe (None : transaction racine).
-    session.info.setdefault(AUDITS_DIFFERES, []).append((session.get_nested_transaction(), args, kw))
-
-
-@event.listens_for(SessionOrm, "after_commit")
-def _ecrire_audits_differes(session) -> None:
-    point = session.get_nested_transaction()
-    if point is not None:
-        # Point de sauvegarde libere : ses audits remontent au point englobant (None : transaction racine).
-        englobant = point.parent
-        while englobant is not None and not englobant.nested:
-            englobant = englobant.parent
-        session.info[AUDITS_DIFFERES] = [
-            (englobant if p is point else p, args, kw) for p, args, kw in session.info.get(AUDITS_DIFFERES, [])
-        ]
-        return
-    # Seuls les audits remontes jusqu'a la racine sont ecrits : un point annule, ferme ou en erreur n'est jamais libere.
-    for p, args, kw in session.info.pop(AUDITS_DIFFERES, []):
-        if p is None:
-            audit(*args, **kw)
-
-
-@event.listens_for(SessionOrm, "after_transaction_end")
-def _oublier_audits_differes(session, transaction) -> None:
-    # Fin de la transaction racine (commit deja ecrit, rollback ou close) : rien ne passe a la suivante.
-    if transaction.parent is None:
-        session.info.pop(AUDITS_DIFFERES, None)
-
-
 def _empreinte_secret(secret: str) -> str:
     return hashlib.sha256(secret.encode()).hexdigest()
 
@@ -217,10 +189,11 @@ def creer_delegation(session: Session, account: Account, jti: str, fin_session: 
                       token_epoch=account.token_epoch, cree_le=maintenant,
                       expire_le=min(maintenant + regles.DUREE_DELEGATION, fin_session))
     session.add(d)
+    session.flush()   # l'identifiant, cible de la trace
+    audit_scelle(session, account.username, "delegation_creee", target=f"delegations/{d.id}",
+                 detail=f"jeton {token.nom}, expire {d.expire_le:%H:%M:%S}")
     session.commit()
     session.refresh(d)
-    audit(account.username, "delegation_creee", target=f"delegations/{d.id}",
-          detail=f"jeton {token.nom}, expire {d.expire_le:%H:%M:%S}")
     return d, secret
 
 
@@ -274,9 +247,9 @@ def _terminer_delegations_visees(session, *, jtis: Collection[str] = frozenset()
             jeton_revoque = d.token_id in jetons
             annulees = _terminer_delegation(session, d, fin="coupee",
                                             motif="delegation_terminee" if jeton_revoque else "session_fermee")
-            _differer(session, "systeme", "delegation_terminee", target=f"delegations/{d.id}",
-                      detail=f"{'jeton revoque' if jeton_revoque else 'session fermee'}, "
-                             f"{annulees} confirmation(s) en attente annulee(s)")
+            audit_en_file(session, "systeme", "delegation_terminee", target=f"delegations/{d.id}",
+                          detail=f"{'jeton revoque' if jeton_revoque else 'session fermee'}, "
+                                 f"{annulees} confirmation(s) en attente annulee(s)")
 
 
 def fermer_delegations_pour_jti(session: Session, jti: str) -> None:
@@ -304,9 +277,9 @@ def terminer_delegation(session: Session, account: Account, delegation_id: int) 
     session.refresh(d)
     if d.terminee_le is None:
         annulees = _terminer_delegation(session, d, fin="terminee")
+        audit_en_file(session, account.username, "delegation_terminee", target=f"delegations/{d.id}",
+                      detail=f"{annulees} confirmation(s) en attente annulee(s)")
         session.commit()
-        audit(account.username, "delegation_terminee", target=f"delegations/{d.id}",
-              detail=f"{annulees} confirmation(s) en attente annulee(s)")
 
 
 def _en_cours(account: Account, maintenant: datetime) -> tuple:
@@ -639,9 +612,10 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
     session.add(conf)
     session.flush()
     session.expunge(conf)   # ni relue ni reecrite : une simulation suivante peut la remplacer des le commit
+    audit_en_file(session, f"api:{token.nom}", "confirmation_creee", target=f"confirmations/{conf.id}",
+                  detail=f"operation {operation}, pour {account.username}, empreinte {conf.empreinte[:8]}, "
+                         f"expire {conf.expire_le:%H:%M:%S}")
     session.commit()
-    audit(f"api:{token.nom}", "confirmation_creee", target=f"confirmations/{conf.id}",
-          detail=f"operation {operation}, pour {account.username}, empreinte {conf.empreinte[:8]}, expire {conf.expire_le:%H:%M:%S}")
     if cible.startswith("tickets/"):
         _annuler_si_ticket_anonymise(session, conf)
     return conf
@@ -672,9 +646,9 @@ def _terminer(session: Session, conf: Confirmation, statut: str, motif: str | No
     _effacer(conf)
     session.add(conf)
     if statut == "expiree":
-        _differer(session, "systeme", "confirmation_expiree", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, contenu efface")
+        audit_en_file(session, "systeme", "confirmation_expiree", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, contenu efface")
     elif statut == "annulee":
-        _differer(session, "systeme", "confirmation_annulee", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, motif {motif}")
+        audit_en_file(session, "systeme", "confirmation_annulee", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, motif {motif}")
 
 
 def annuler_pour_ticket(session: Session, reference: str) -> None:
@@ -1301,10 +1275,28 @@ def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirma
 RAPPORT_PAR_LIGNE = ("retires", "refuses")   # retrait_anomalies : jamais de donnee personnelle (ids techniques, raisons neutres)
 
 
+def _traces_du_clic(conf: Confirmation, token: ApiToken, account: Account, contenu_avant: dict, resultat: dict,
+                    ip: str | None) -> list[dict]:
+    """Ce que le journal garde d'un clic reussi : les traces metier, la trace de l'ecriture, puis la validation."""
+    genre, acteur = regles.genre_de(conf.operation), f"api:{token.nom}"
+    court, personne = conf.empreinte[:8], account.username
+    action, cible, detail = _audit_clic(genre, conf, contenu_avant, resultat, court)
+    if genre in regles.GENRES_ACCES:
+        detail = f"{resultat['journal']} ; {detail}"
+    metier = [trace(acteur, a, target=c, confirme_par=personne, detail=d) for a, c, d in resultat.get("traces") or ()]
+    return metier + [
+        trace(acteur, action, target=cible, ip=ip, confirme_par=personne, detail=detail),
+        trace(acteur, "confirmation_validee", target=f"confirmations/{conf.id}", status=200, ip=ip, confirme_par=personne,
+              detail=f"reference {conf.reference}, operation {conf.operation}, empreinte {court}")]
+
+
 def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, account: Account, contenu_avant: dict,
                          ip: str | None) -> dict:
-    """Execute l'operation sous verrou deja acquis le cas echeant, marque la confirmation validee et valide en base."""
-    resultat = _executer(session, conf, token, account)
+    """Execute l'operation sous verrou deja acquis le cas echeant, marque la confirmation validee et valide en base, action et
+    traces ensemble. Journal occupe : JournalOccupe (503), rien n'est ecrit et la confirmation reste a valider."""
+    genre = regles.genre_de(conf.operation)
+    with traces_reportees(session) as ecrites_par_les_services:
+        resultat = _executer(session, conf, token, account)
     if resultat.get("id") is None:
         _nettoyer_refs_stockees(session)
         _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
@@ -1315,10 +1307,13 @@ def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, 
     _effacer(conf)
     session.add(conf)
     try:
-        if regles.genre_de(conf.operation) in regles.GENRES_ACCES:   # jamais d'acces change sans sa trace
-            action, cible, detail = _audit_clic(regles.genre_de(conf.operation), conf, contenu_avant, resultat, conf.empreinte[:8])
-            ecrire_dans_session(session, f"api:{token.nom}", action, target=cible, ip=ip, confirme_par=account.username,
-                                detail=f"{resultat['journal']} ; {detail}")
+        traces = ecrites_par_les_services + _traces_du_clic(conf, token, account, contenu_avant, resultat, ip)
+        if genre in ESSAIS_EXTERNES:
+            ranger_dans_la_transaction(session, traces)
+        elif genre in GENRES_LONGS:
+            sceller(session, traces, attente_sec=ATTENTE_GENRES_LONGS_SEC)
+        else:
+            sceller(session, traces)
         session.commit()
     except Exception:
         session.rollback()
@@ -1374,19 +1369,11 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
             str(alerte["evenement"]),
             list(alerte["destinataires"]),
         )
-    acteur, court = f"api:{token.nom}", conf.empreinte[:8]
     if taches is not None and resultat.get("tache_exploitation"):
         from . import connecteurs_actions, exploitation_actions
         service = connecteurs_actions if genre in regles.GENRES_CONNECTEURS else exploitation_actions
         taches.add_task(service.executer_tache, resultat["tache_exploitation"], resultat.get("options") or {},
-                        acteur, account.username)
-    for action_metier, cible_metier, detail_metier in resultat.get("traces") or ():   # apres le commit : action validee
-        audit(acteur, action_metier, target=cible_metier, confirme_par=account.username, detail=detail_metier)
-    if genre not in regles.GENRES_ACCES:   # un acces : deja trace dans la transaction du clic
-        action_audit, cible_audit, detail_audit = _audit_clic(genre, conf, contenu_avant, resultat, court)
-        audit(acteur, action_audit, target=cible_audit, ip=clic.ip, confirme_par=account.username, detail=detail_audit)
-    audit(acteur, "confirmation_validee", target=f"confirmations/{conf.id}", status=200, ip=clic.ip, confirme_par=account.username,
-          detail=f"reference {conf.reference}, operation {conf.operation}, empreinte {court}")
+                        f"api:{token.nom}", account.username)
     return {"id": conf.id, "numero": regles.numero(conf.id), "statut": conf.statut, "operation": conf.operation,
             "libelle": regles.OPERATIONS.get(conf.operation, conf.operation), "resultat": conf.resultat,
             "reference": conf.reference, "valide_par": account.username, "valide_le": conf.termine_le,
@@ -1403,12 +1390,13 @@ def refuser(session: Session, conf_id: str, account: Account, *, signaler: bool,
         _refuser(session, conf, regles.Verdict(409))
     token = session.get(ApiToken, conf.token_id)
     _terminer(session, conf, "refusee")
-    session.commit()
     action = "confirmation_signalee" if signaler else "confirmation_refusee"
     detail = f"operation {conf.operation}, empreinte {conf.empreinte[:8]}"
-    audit(f"api:{token.nom}" if token else "api", action, target=f"confirmations/{conf.id}", status=200, ip=ip,
-          confirme_par=account.username,
-          detail=detail + (", refus avec \"je n'ai pas demande cette action\", alerte envoyee a l'informatique" if signaler else ""))
+    audit_en_file(session, f"api:{token.nom}" if token else "api", action, target=f"confirmations/{conf.id}", status=200, ip=ip,
+                  confirme_par=account.username,
+                  detail=detail + (", refus avec \"je n'ai pas demande cette action\", alerte envoyee a l'informatique"
+                                   if signaler else ""))
+    session.commit()
     return vue_carte(session, conf.id, account)
 
 

@@ -35,7 +35,7 @@ from sqlalchemy.exc import SAWarning
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app.models import Account, ApiDelegation, ApiToken, Confirmation, RevokedToken, Role
+from app.models import Account, AuditAttente, ApiDelegation, ApiToken, Confirmation, RevokedToken, Role
 
 
 @pytest.fixture
@@ -59,6 +59,7 @@ def _creer_base_fichier(tmp_path):
             ApiDelegation.__table__,
             Confirmation.__table__,
             RevokedToken.__table__,
+            AuditAttente.__table__,
         ],
     )
     return moteur
@@ -78,6 +79,7 @@ def _creer_base_memoire():
             ApiDelegation.__table__,
             Confirmation.__table__,
             RevokedToken.__table__,
+            AuditAttente.__table__,
         ],
     )
     return moteur
@@ -230,16 +232,10 @@ def test_revoquer_jeton_ferme_delegation_active_et_idempotence(auth_mod):
         s.commit()
         deleg_id = deleg.id
 
-    audits = []
-    old_audit = confirmations.audit
-    confirmations.audit = lambda *a, **kw: audits.append((a, kw))
-    try:
-        with Session(moteur) as s:
-            auth.revoquer_jeton(s, tok)
-        with Session(moteur) as s:
-            auth.revoquer_jeton(s, tok)
-    finally:
-        confirmations.audit = old_audit
+    with Session(moteur) as s:
+        auth.revoquer_jeton(s, tok)
+    with Session(moteur) as s:
+        auth.revoquer_jeton(s, tok)
 
     with Session(moteur) as s:
         d = s.get(ApiDelegation, deleg_id)
@@ -248,7 +244,9 @@ def test_revoquer_jeton_ferme_delegation_active_et_idempotence(auth_mod):
     assert rt is not None
     assert d.terminee_le is not None
     assert c.statut == "annulee" and c.motif == "session_fermee" and c.contenu is None
-    assert [a[1] for a, _ in audits] == ["confirmation_annulee", "delegation_terminee"]
+    with Session(moteur) as s:
+        traces = [t.action for t in s.exec(select(AuditAttente).order_by(AuditAttente.id)).all()]
+    assert traces == ["confirmation_annulee", "delegation_terminee"]
 
 
 def test_revoquer_jeton_sql_postgresql_et_ordre_verrous(auth_mod):

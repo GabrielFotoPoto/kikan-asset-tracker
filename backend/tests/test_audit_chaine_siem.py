@@ -379,39 +379,38 @@ def test_ordre_verrou_chaine_rang_8_apres_flush():
 
 
 def test_siem_non_emis_sur_rollback_et_emis_sur_commit(monkeypatch):
-    from app import confirmations as conf_mod
+    from app.audit import audit_en_file
 
     recus = []
-    differes = []
     monkeypatch.setattr(siem, "enfiler", lambda e: (recus.append(e), True)[1])
-    monkeypatch.setattr(conf_mod, "audit", lambda *a, **kw: differes.append((a, kw)))
     moteur = _moteur_memoire()
+    with moteur.connect() as connexion:   # BEGIN explicite : l'annulation emporte aussi les points de sauvegarde liberes
+        connexion.connection.dbapi_connection.isolation_level = None
+    event.listen(moteur, "begin", lambda connexion: connexion.exec_driver_sql("BEGIN"))
     with Session(moteur) as s:
         audit_chaine.ecrire_entree(s, "admin", "annulee")
         s.rollback()
         assert recus == []
 
-        # Savepoint valide puis transaction racine annulee : aucune emission SIEM ni audit differe
+        # Savepoint valide puis transaction racine annulee : aucune emission SIEM ni entree en file
         sp = s.begin_nested()
         audit_chaine.ecrire_entree(s, "admin", "savepoint_annule")
-        conf_mod._differer(s, "systeme", "delegation_terminee", target="delegations/1")
+        audit_en_file(s, "systeme", "delegation_terminee", target="delegations/1")
         sp.commit()
         assert recus == []
-        assert differes == []
         s.rollback()
         assert recus == []
-        assert differes == []
+        assert s.exec(select(AuditAttente.target)).all() == []
 
         # Savepoint valide puis transaction racine validee : emis une seule fois apres le commit racine
         sp2 = s.begin_nested()
         audit_chaine.ecrire_entree(s, "admin", "validee")
-        conf_mod._differer(s, "systeme", "delegation_terminee", target="delegations/2")
+        audit_en_file(s, "systeme", "delegation_terminee", target="delegations/2")
         sp2.commit()
         assert recus == []
-        assert differes == []
         s.commit()
         assert [e.action for e in recus] == ["validee"]
-        assert len(differes) == 1
+        assert s.exec(select(AuditAttente.target)).all() == ["delegations/2"]
 
 
 def _journal_et_siem(monkeypatch, scenario):

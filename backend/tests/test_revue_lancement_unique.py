@@ -73,6 +73,7 @@ class _SessionEcran:
     def __init__(self, journal):
         self.journal = journal
         self.ajouts = []
+        self.info = {}
 
     def add(self, obj):
         self.ajouts.append(obj)
@@ -233,10 +234,15 @@ def test_clic_v1_tient_le_verrou_jusqu_apres_commit(monkeypatch):
         return {"resultat": "cree", "id": 77, "traces": []}
 
     monkeypatch.setattr(confirmations, "_executer", faux_executer)
-    monkeypatch.setattr(confirmations, "audit", lambda acteur, action, **_k: traces.append(action))
+
+    def sceller(_session, entrees, **_k):
+        journal.append("traces")
+        traces.extend(e["action"] for e in entrees)
+
+    monkeypatch.setattr(confirmations, "sceller", sceller)
 
     reponse = confirmations.valider(session, conf.id, clic)
 
     assert reponse["statut"] == "validee" and reponse["reference"] == "77"
-    assert journal == ["verrou_entre", "executer", "commit", "verrou_sort"]
+    assert journal == ["verrou_entre", "executer", "traces", "commit", "verrou_sort"]
     assert traces == ["api_revue_creation", "confirmation_validee"]

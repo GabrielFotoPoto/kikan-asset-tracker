@@ -27,7 +27,7 @@ import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.models import Account, ApiDelegation, ApiToken, Confirmation, RevokedToken, Role, utcnow
+from app.models import Account, ApiDelegation, AuditAttente, AuditLog, ApiToken, Confirmation, RevokedToken, Role, utcnow
 
 AUJOURDHUI = datetime.date.today()
 
@@ -44,7 +44,7 @@ def confirmations(monkeypatch):
 def session():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SQLModel.metadata.create_all(moteur, tables=[Account.__table__, ApiToken.__table__, ApiDelegation.__table__,
-                                                 Confirmation.__table__, RevokedToken.__table__])
+                                                 Confirmation.__table__, RevokedToken.__table__, AuditAttente.__table__, AuditLog.__table__])
     with Session(moteur) as s:
         yield s
 
