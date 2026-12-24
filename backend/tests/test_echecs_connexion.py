@@ -236,7 +236,8 @@ def test_total_transmis_au_siem_en_alerte_avec_nombre_et_fenetre(banc):
 def test_journal_refuse_tout_le_lot_part_en_file(banc, monkeypatch):
     plafond, moteur, horloge = banc
     echouer(plafond, 65)
-    plafond.a_detailler("zz-test", "login_echec", ip="192.0.2.1", status=401, compte_id=7)
+    for compte_id in (7, 8, 9):   # plusieurs details : un seul lot, qui doit partir en entier
+        plafond.a_detailler(f"zz-test-{compte_id}", "login_echec", ip="192.0.2.1", status=401, compte_id=compte_id)
     horloge[0] += 60
 
     def refus(*args, **kwargs):
@@ -247,8 +248,9 @@ def test_journal_refuse_tout_le_lot_part_en_file(banc, monkeypatch):
         assert plafond.ecrire_en_attente()
     assert not plafond._details and not plafond._total and lire(moteur) == []
     audit_attente.verser(moteur)
-    assert [e[1] for e in lire(moteur)] == ["login_echec", ec.ACTION_TOTAL]
-    assert lire(moteur)[1][2] == "nombre=5 fenetre_s=60"
+    assert [(e[0], e[1]) for e in lire(moteur)] == [("zz-test-7", "login_echec"), ("zz-test-8", "login_echec"),
+                                                   ("zz-test-9", "login_echec"), ("systeme", ec.ACTION_TOTAL)]
+    assert lire(moteur)[3][2] == "nombre=5 fenetre_s=60"
 
 
 def test_coupure_a_la_validation_le_total_n_est_au_journal_qu_une_fois(banc, monkeypatch):
