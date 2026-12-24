@@ -523,6 +523,36 @@ show("... le refus est au journal", any(x["action"] == "sso_refuse" and "secours
                                         for x in j("GET", "/audit?limit=50", token=ADM)[1]))
 j("PUT", f"/auth/accounts/{sid}", {"secours": False, "actif": False}, ADM)   # ADMIN reste le seul compte de secours
 
+# La regle vaut dans les deux sens : un compte RH de secours ne devient pas informatique d'apres Microsoft.
+rid = mk_local("sec_ssosecrh", "rh", secours=True)
+j("POST", f"/auth/accounts/{rid}/lier-sso", {"upn": "secours.rh@exemple.test"}, ADM)
+SECOURS_RH = {"oid": N(32), "upn": "secours.rh@exemple.test", "name": "Secours RH"}
+
+
+def etat_secours_rh():
+    a = acct("sec_ssosecrh")
+    return a["role"], a["portee_globale"], a["secours"], a["actif"]
+
+
+avant = etat_secours_rh()
+show("compte RH de secours, Microsoft annonce RH : il entre, portee inchangee",
+     sso_login({**SECOURS_RH, "roles": ["Kikan.RH"]})[0] == "ticket" and etat_secours_rh() == avant, etat_secours_rh())
+
+
+def refus_de_secours():
+    return [x.get("detail") or "" for x in j("GET", "/audit?limit=500", token=ADM)[1]
+            if x["action"] == "sso_refuse" and "de secours" in (x.get("detail") or "")]
+
+
+deja = refus_de_secours()
+refus = sso_login({**SECOURS_RH, "roles": ["Kikan.IT"]})
+show("compte RH de secours, Microsoft annonce informatique : refuse, role, portee et secours inchanges",
+     refus == ("erreur", "compte") and etat_secours_rh() == avant and avant[0] == "rh" and avant[2] is True,
+     (refus, avant, etat_secours_rh()))
+show("... ce refus est au journal, sans nom de compte", len(refus_de_secours()) == len(deja) + 1
+     and not any("sec_ssosecrh" in d for d in refus_de_secours()), (len(deja), refus_de_secours()[:2]))
+j("PUT", f"/auth/accounts/{rid}", {"secours": False, "actif": False}, ADM)
+
 print("== Connexion locale pendant que le SSO est actif ==")
 show("mode secours : compte de secours (administrateur) connecte par mot de passe", login(ADMIN, ADMIN_PW)[0] is not None)
 s, r = j("POST", "/auth/login", {"username": "sec_ssorh", "password": PW})

@@ -126,8 +126,8 @@ def _resolve_account(session: Session, claims: dict, role: Role, cfg: dict) -> A
     if account.role == Role.demandeur:
         raise sso.SsoError("compte", "compte demandeur non convertible automatiquement vers IT ou RH")
     # Le filet de secours ne doit pas dependre de Microsoft : ni son role ni sa portee ne changent d'apres le jeton.
-    if account.secours and role != Role.informatique:
-        raise sso.SsoError("compte", "compte de secours : role informatique attendu")
+    if account.secours and role != account.role:
+        raise sso.SsoError("compte", "compte de secours : role different de celui de Kikan")
     changed_role = (not created) and account.role != role
     if changed_role:
         if role == Role.informatique:
