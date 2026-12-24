@@ -44,6 +44,9 @@ const LIBELLES_EVENEMENTS = [
   ["restitution.signee", "jetons.webhooks.evt_restitution_signee"],
   ["depart.declare", "jetons.webhooks.evt_depart_declare"],
   ["depart.cloture", "jetons.webhooks.evt_depart_cloture"],
+  ["ticket.cree", "jetons.webhooks.evt_ticket_cree"],
+  ["ticket.statut_modifie", "jetons.webhooks.evt_ticket_statut_modifie"],
+  ["ticket.clos", "jetons.webhooks.evt_ticket_clos"],
 ];
 
 export function libellesEvenements(types) {

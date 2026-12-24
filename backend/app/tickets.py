@@ -36,7 +36,7 @@ from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
-from . import anti_flood, appsettings, certfr, mailer
+from . import anti_flood, appsettings, certfr, mailer, webhooks
 from .audit import audit
 from .auth import audit_actor
 from .charte import assainir_texte
@@ -810,6 +810,7 @@ def creer_ticket(
             alerte_avant_jours=alerte,
             echeance_le=calculer_echeance_correctif(ticket.cree_le, imp_init, court, long_j),
         ))
+    webhooks.declarer(session, "ticket.cree", ticket.reference)
     if commit:
         session.commit()
         session.refresh(ticket)
@@ -1087,6 +1088,7 @@ def changer_statut(
     ticket.maj_le = now
     ticket.maj_publique_le = now
     session.add(ticket)
+    webhooks.declarer(session, "ticket.clos" if nouveau_statut in STATUTS_FINAUX else "ticket.statut_modifie", ticket.reference)
     if not commit:
         return ticket
     session.commit()
@@ -1140,6 +1142,7 @@ def ajouter_commentaire(
                 ticket.duree_attente_sec += max(0, int((now - ticket.en_attente_depuis).total_seconds()))
                 ticket.en_attente_depuis = None
             ticket.statut = "en_cours"
+            webhooks.declarer(session, "ticket.statut_modifie", ticket.reference)
 
     session.add(comment)
     session.add(ticket)
@@ -1476,6 +1479,7 @@ def cloturer_tickets_resolus_echus(session: Session, now: datetime | None = None
         ticket.maj_le = now
         ticket.maj_publique_le = now
         session.add(ticket)
+        webhooks.declarer(session, "ticket.clos", ticket.reference)
         count += 1
     if count:
         session.commit()
