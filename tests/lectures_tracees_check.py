@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Lectures de salaries par /v1 (L1) : une entree par appel, adresse comprise, ecrite avant l'envoi ; journal occupe, elle
+"""Lectures de donnees personnelles par /v1 (L1 salaries, L2 remises, besoins, postes et VM, L3 tickets) : une entree par appel, adresse comprise, ecrite avant l'envoi ; journal occupe, elle
 part en file ; ni journal ni file, 503 sans donnee. Sur un PostgreSQL reel, verrou de la chaine tenu 40 s.
 
 Usage (dans le conteneur API de test) :
@@ -39,14 +39,16 @@ from sqlmodel import Session, col, select
 from app import audit_chaine, confirmation_regles, lectures_regles
 from app.db import engine
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AssetStatus, Assignment,
-                        AssignmentAsset, AuditAttente, AuditLog, Entite, ExternalLink, User)
+                        AssignmentAsset, AuditAttente, AuditLog, Besoin, Entite, ExternalLink, MachineVirtuelle,
+                        PosteDemande, Ticket, TicketNature, User, VmSource, Attachment, utcnow)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 MARQUEUR = "ZZL1" + secrets.token_hex(3).upper()
 SECRET_TEST = "Zz-" + secrets.token_urlsafe(18) + "-9a"
 TERME = "Testeur"
 ACTIONS = ("api_salaries_lus", "api_salarie_lu", "api_arrivee_lue", "api_materiel_detenu_lu", "api_parcours_depart_lu",
-           "api_recherche_lue")
+           "api_recherche_lue", "api_besoins_lus", "api_remises_lues", "api_remise_lue", "api_demande_poste_lue",
+           "api_demandes_postes_lues", "api_vm_lue", "api_tickets_lus", "api_ticket_lu", "api_ticket_pieces_lues")
 fails = 0
 
 
@@ -151,7 +153,27 @@ def donnees():
         s.add(remise)
         s.flush()
         s.add(AssignmentAsset(assignment_id=remise.id, asset_id=portable.id))
-        ids = {"entite": dedans.id, "salaries": [u.id for u in salaries], "hors": hors.id}
+        besoins = [Besoin(user_id=salaries[i].id, type="ZZ Besoin", commentaire="Fictif") for i in (0, 0, 1)]
+        nature = s.exec(select(TicketNature.code).order_by(TicketNature.code)).first()
+
+        def ticket(rang, entite, salarie, **champs):
+            return Ticket(reference=f"{MARQUEUR}-T{rang}", entite_id=entite.id, user_id=salarie, nature_code=nature,
+                          titre="Fictif", **champs)
+        tickets = [ticket(1, dedans, salaries[1].id), ticket(2, dedans, None),
+                   ticket(3, dedans, salaries[1].id, niveau_securite="incident"), ticket(4, dehors, hors.id)]
+        source = VmSource(nom=MARQUEUR)
+        s.add_all([*besoins, *tickets, source])
+        s.flush()
+        vm = MachineVirtuelle(source_id=source.id, id_externe=MARQUEUR, nom=MARQUEUR, note="Fictif")
+        s.add(vm)
+        # piece sur le ticket d'incident : sans le masquage, la liste la rendrait. Demande deja traitee : comptee dans lignes.
+        s.add(Attachment(entity_type="ticket", entity_id=tickets[2].id, storage_ref=MARQUEUR + "/incident", sha256="0" * 64,
+                         mime_type="application/pdf", size_bytes=1, display_name="zz-incident.pdf"))
+        s.add(PosteDemande(libelle_propose=MARQUEUR + " traitee", statut="refusee", traite_le=utcnow()))
+        s.flush()
+        ids = {"entite": dedans.id, "salaries": [u.id for u in salaries], "hors": hors.id, "remise": remise.id,
+               "tickets": [t.id for t in tickets], "vm": vm.id,
+               "materiel": portable.id, "nature": nature}
         s.commit()
     return ids
 
@@ -163,8 +185,8 @@ def lier(systeme, ids):
         s.commit()
 
 
-def jeton(admin, ids, nom, droits, usage="outil", roles=()):
-    corps = {"nom": f"{MARQUEUR} {nom}", "droits": droits, "entites": [ids["entite"]], "usage": usage,
+def jeton(admin, ids, nom, droits, usage="outil", roles=(), globale=False):
+    corps = {"nom": f"{MARQUEUR} {nom}", "droits": droits, "entites": [] if globale else [ids["entite"]], "portee_globale": globale, "usage": usage,
              "roles_delegants": list(roles), "jours": 1}
     statut, rendu, _ = appel("POST", "/integrations/tokens", corps, cookie=admin)
     if statut != 201:
@@ -173,14 +195,29 @@ def jeton(admin, ids, nom, droits, usage="outil", roles=()):
 
 
 def routes(ext):
-    """(route declaree, methode, chemin reel, corps, action attendue)"""
+    """(route declaree, methode, chemin reel, corps, action attendue, qui appelle)"""
     u = f"/v1/users/{ext}"
-    return [("GET /v1/users", "GET", "/v1/users", None, "api_salaries_lus"),
-            ("GET /v1/users/{id_externe}", "GET", u, None, "api_salarie_lu"),
-            ("GET /v1/users/{id_externe}/arrivee", "GET", u + "/arrivee", None, "api_arrivee_lue"),
-            ("GET /v1/users/{id_externe}/materiel-detenu", "GET", u + "/materiel-detenu", None, "api_materiel_detenu_lu"),
-            ("GET /v1/users/{id_externe}/parcours-depart", "GET", u + "/parcours-depart", None, "api_parcours_depart_lu"),
-            ("POST /v1/recherche", "POST", "/v1/recherche", {"q": TERME}, "api_recherche_lue")]
+    t = f"/v1/tickets/{MARQUEUR}-T1"
+    return [("GET /v1/users", "GET", "/v1/users", None, "api_salaries_lus", "outil"),
+            ("GET /v1/users/{id_externe}", "GET", u, None, "api_salarie_lu", "outil"),
+            ("GET /v1/users/{id_externe}/arrivee", "GET", u + "/arrivee", None, "api_arrivee_lue", "outil"),
+            ("GET /v1/users/{id_externe}/materiel-detenu", "GET", u + "/materiel-detenu", None, "api_materiel_detenu_lu",
+             "outil"),
+            ("GET /v1/users/{id_externe}/parcours-depart", "GET", u + "/parcours-depart", None, "api_parcours_depart_lu",
+             "outil"),
+            ("POST /v1/recherche", "POST", "/v1/recherche", {"q": TERME}, "api_recherche_lue", "outil"),
+            ("GET /v1/besoins", "GET", "/v1/besoins", None, "api_besoins_lus", "outil"),
+            ("GET /v1/remises", "GET", "/v1/remises", None, "api_remises_lues", "outil"),
+            ("GET /v1/remises/{remise_id}", "GET", "/v1/remises/{remise}", None, "api_remise_lue", "outil"),
+            ("GET /v1/referentiels/postes/demandes/{demande_id}", "GET", "/v1/referentiels/postes/demandes/{demande}", None,
+             "api_demande_poste_lue", "outil"),
+            ("GET /v1/parametres/postes/demandes", "GET", "/v1/parametres/postes/demandes", None, "api_demandes_postes_lues",
+             "informatique"),
+            ("GET /v1/vm/{vm_id}", "GET", "/v1/vm/{vm}", None, "api_vm_lue", "parc"),
+            ("GET /v1/tickets", "GET", "/v1/tickets", None, "api_tickets_lus", "outil"),
+            ("GET /v1/tickets/{reference}", "GET", t, None, "api_ticket_lu", "outil"),
+            ("GET /v1/tickets/{reference}/pieces-jointes", "GET", t + "/pieces-jointes", None, "api_ticket_pieces_lues",
+             "outil")]
 
 
 def sans_donnee_personnelle(lignes):
@@ -189,25 +226,71 @@ def sans_donnee_personnelle(lignes):
 
 
 def essais(admin, ids):
-    token_id, outil = jeton(admin, ids, "sync-demo", ["users_lecture", "assets_lecture", "recherche_lecture"])
+    token_id, outil = jeton(admin, ids, "sync-demo", ["users_lecture", "assets_lecture", "recherche_lecture",
+                                                      "besoins_lecture", "remises_lecture", "tickets_lecture",
+                                                      "postes_demande"])
+    it_id, it = jeton(admin, ids, "informatique", ["postes_validation"], "assistant", ["informatique"], globale=True)
+    parc_id, parc = jeton(admin, ids, "parc", ["vm_lecture"], globale=True)
+    statut, rendu, _ = appel("POST", "/delegations", {"token_id": it_id}, cookie=admin)
+    if statut != 201:
+        sys.exit(f"Delegation informatique refusee ({statut})")
+    qui = {"outil": {"jeton": outil}, "parc": {"jeton": parc}, "informatique": {"jeton": it, "delegation": rendu["delegation"]}}
+    numeros = {"outil": token_id, "parc": parc_id, "informatique": it_id}
+    statut, rendu, _ = appel("POST", "/v1/referentiels/postes/demandes", {"libelle": MARQUEUR + " poste"}, jeton=outil)
+    if statut != 202:
+        sys.exit(f"Demande de poste refusee ({statut})")
+    demande = rendu["id"]
     actor = f"api:{MARQUEUR} sync-demo"
     with Session(engine) as s:
         lier(s.get(ApiToken, token_id).source, ids)
     ext, trois = f"{MARQUEUR}-1", ",".join(map(str, sorted(ids["salaries"])))
     cible = f"users/{ids['salaries'][0]}"
+    s1, s2 = sorted(ids["salaries"])[:2]
+    t1 = f"tickets/{ids['tickets'][0]}"
+
+    def lectures():
+        return [(n, m, c.replace("{remise}", str(ids["remise"])).replace("{demande}", str(demande)).replace("{vm}", str(ids["vm"])),
+                 corps, a, q) for n, m, c, corps, a, q in routes(ext)]
+
+    def lire(route, **kwargs):
+        return appel(route[1], route[2], route[3], **qui[route[5]], **kwargs)
+    # (cible, detail apres le jeton, sans le compte delegant) ; None : detail controle a part
+    attendu = {
+        "GET /v1/besoins": (None, f"lignes=3 filtre=non ids={s1},{s2}"),
+        "GET /v1/remises": (None, f"lignes=1 filtre=non ids={s1}"),
+        "GET /v1/remises/{remise_id}": (f"remises/{ids['remise']}", f"lignes=1 filtre=non ids={s1}"),
+        "GET /v1/referentiels/postes/demandes/{demande_id}": (f"poste_demandes/{demande}", "lignes=1 filtre=non ids=aucun"),
+        "GET /v1/parametres/postes/demandes": (None, None),
+        "GET /v1/vm/{vm_id}": (f"vm/{ids['vm']}", "lignes=1 filtre=non ids=aucun"),
+        "GET /v1/tickets": (None, f"lignes=3 filtre=non ids={s2}"),
+        "GET /v1/tickets/{reference}": (t1, f"lignes=1 filtre=non ids={s2}"),
+        "GET /v1/tickets/{reference}/pieces-jointes": (t1, f"lignes=0 filtre=non ids={s2}"),
+    }
     show("declaration : les routes essayees sont exactement les lectures tracees",
          {r[0] for r in routes(ext)} == set(getattr(lectures_regles, "LECTURES_TRACEES", ())))
 
     # Criteres 1 et 3 : une entree par appel, sur chaque route
-    for nom, methode, chemin, corps, action in routes(ext):
+    for route in lectures():
+        nom, action, appelant = route[0], route[4], route[5]
         debut = dernier_rang()
-        statut, _, _ = appel(methode, chemin, corps, jeton=outil)
-        lignes = traces(debut, actor)
+        statut, _, _ = lire(route)
+        lignes = traces(debut, actor if appelant == "outil" else f"api:{MARQUEUR} " + ("sync-demo" if appelant == "outil" else appelant))
         show(f"{nom} : 200 et une seule entree {action}", statut == 200 and [e.action for e in lignes] == [action],
              (statut, [e.action for e in lignes]))
         if len(lignes) != 1:
             continue
         e = lignes[0]
+        if nom in attendu:
+            vise, detail = attendu[nom]
+            numero = numeros[appelant]
+            fin = ", pour " if appelant == "informatique" else ""
+            show(f"{nom} : statut, adresse, jeton et cible", e.status == 200 and bool(e.ip) and e.target == vise
+                 and (e.detail or "").startswith(f"jeton={numero} "), (e.status, e.ip, e.target, e.detail))
+            if detail is not None:
+                recu = (e.detail or "").split(", pour ")[0]
+                show(f"{nom} : {detail}", recu == f"jeton={numero} {detail}" and fin in e.detail, e.detail)
+            show(f"{nom} : identifiants internes seulement", sans_donnee_personnelle(lignes), e.detail)
+            continue
         unitaire = "{id_externe}" in nom
         show(f"{nom} : statut, adresse, jeton et cible", e.status == 200 and bool(e.ip)
              and (e.detail or "").startswith(f"jeton={token_id} ") and e.target == (cible if unitaire else None),
@@ -243,6 +326,55 @@ def essais(admin, ids):
         statut, _, _ = appel("GET", f"/v1/users/{MARQUEUR}-4{chemin}", jeton=outil)
         show(f"hors perimetre{chemin} : 404, aucune entree de lecture", statut == 404 and not traces(debut), statut)
 
+    # Liste paginee : une entree par page demandee ; reponse vide et filtre traces comme en L1
+    debut = dernier_rang()
+    statuts = [appel("GET", f"/v1/besoins?limit=2&offset={o}", jeton=outil)[0] for o in (0, 2)]
+    details = [e.detail for e in traces(debut, actor)]
+    show("deux pages : deux entrees, les seuls salaries de chaque page", statuts == [200, 200] and details
+         == [f"jeton={token_id} lignes=2 filtre=non ids={s1}", f"jeton={token_id} lignes=1 filtre=non ids={s2}"], details)
+    for chemin in ("/v1/tickets?modifie_depuis=2999-01-01T00:00:00", "/v1/remises?statut=restitue",
+                   "/v1/besoins?statut=annule"):
+        debut = dernier_rang()
+        statut, rendu, _ = appel("GET", chemin, jeton=outil)
+        details = [e.detail for e in traces(debut, actor)]
+        show(f"vide {chemin} : tracee, filtre=oui", statut == 200 and rendu == []
+             and details == [f"jeton={token_id} lignes=0 filtre=oui ids=aucun"], (statut, details))
+
+    # Chaque critere de filtre compte a lui seul
+    for chemin in (f"/v1/remises?salarie_id_externe={ext}", f"/v1/remises?materiel_id={ids['materiel']}",
+                   "/v1/remises?statut=en_cours", f"/v1/besoins?salarie_id_externe={ext}", "/v1/besoins?statut=demande",
+                   "/v1/tickets?statut=nouveau", f"/v1/tickets?nature={ids['nature']}", "/v1/tickets?criticite=moyenne",
+                   "/v1/tickets?modifie_depuis=2000-01-01T00:00:00"):
+        debut = dernier_rang()
+        statut, _, _ = appel("GET", chemin, jeton=outil)
+        details = [e.detail or "" for e in traces(debut, actor)]
+        show(f"un seul critere {chemin.replace(MARQUEUR, 'ZZ')} : filtre=oui",
+             statut == 200 and len(details) == 1 and " filtre=oui " in details[0], (statut, details))
+
+    # lignes compte les demandes en attente ET les demandes traitees
+    debut = dernier_rang()
+    statut, rendu, _ = appel("GET", "/v1/parametres/postes/demandes", **qui["informatique"])
+    details = [e.detail or "" for e in traces(debut)]
+    nombres = [len(rendu.get(cle, [])) for cle in ("en_attente", "traitees")] if statut == 200 else [0, 0]
+    show("demandes de postes : lignes compte les demandes en attente et traitees",
+         min(nombres) >= 1 and len(details) == 1 and f" lignes={sum(nombres)} " in details[0], (statut, nombres, details))
+
+    # Sans droit : reponse inchangee (403), aucune entree ; hors perimetre ou inconnu : 404, aucune entree
+    _, aucun = jeton(admin, ids, "aucun-droit", ["assets_lecture"])
+    for route in lectures()[6:]:
+        debut = dernier_rang()
+        statut, rendu, _ = appel(route[1], route[2], route[3], jeton=aucun)
+        show(f"sans droit, {route[0]} : 403 sans entree", statut == 403 and set(rendu) == {"detail"} and not traces(debut),
+             (statut, rendu))
+    for chemin in (f"/v1/tickets/{MARQUEUR}-T4", f"/v1/tickets/{MARQUEUR}-T4/pieces-jointes", "/v1/remises/2147483647"):
+        debut = dernier_rang()
+        statut, _, _ = appel("GET", chemin, jeton=outil)
+        show(f"hors perimetre {chemin} : 404, aucune entree", statut == 404 and not traces(debut), statut)
+    debut = dernier_rang()
+    statut, rendu, _ = appel("GET", f"/v1/tickets/{MARQUEUR}-T3/pieces-jointes", jeton=outil)
+    show("pieces d'un incident : liste vide tracee", statut == 200 and rendu == [] and [e.detail for e in traces(debut, actor)]
+         == [f"jeton={token_id} lignes=0 filtre=non ids={s2}"], statut)
+
     # Critere 3 : assistant delegue par une personne des RH
     assistant_id, assistant = jeton(admin, ids, "assistant", ["users_lecture"], "assistant", ["rh"])
     compte = "zz_" + MARQUEUR.lower() + "_rh"
@@ -269,8 +401,9 @@ def essais(admin, ids):
     verrou = tenir_le_journal()
     try:
         refuser_la_file(True)
-        for nom, methode, chemin, corps, _ in routes(ext):
-            statut, rendu, entetes = appel(methode, chemin, corps, jeton=outil)
+        for route in lectures():
+            nom = route[0]
+            statut, rendu, entetes = lire(route)
             show(f"ni journal ni file, {nom} : 503, Retry-After, aucune donnee",
                  statut == 503 and bool(entetes.get("Retry-After")) and set(rendu) == {"detail"} and "pas \u00e9t\u00e9 rendue" in rendu["detail"]
                  and sans_donnee_personnelle_brute(rendu), (statut, rendu))
@@ -289,9 +422,9 @@ def essais(admin, ids):
     try:
         def chrono(route):
             t0 = time.monotonic()
-            statut, _, _ = appel(route[1], route[2], route[3], jeton=outil)
+            statut, _, _ = lire(route)
             return statut, time.monotonic() - t0
-        huit = (routes(ext) + routes(ext))[:8]
+        huit = [r for r in lectures() if r[5] == "outil"][-8:]
         with ThreadPoolExecutor(max_workers=8) as pool:
             reponses = list(pool.map(chrono, huit))
         pire = max(d for _, d in reponses)
@@ -305,7 +438,7 @@ def essais(admin, ids):
     show("8 entrees apres versement", len(traces(debut, actor)) == 8, len(traces(debut, actor)))
     show("chaine ok", appel("GET", "/audit/integrite", cookie=admin)[1].get("statut") == "ok")
 
-    file_verrouillee(admin, ids, ext, outil, actor)
+    file_verrouillee(admin, [r for r in lectures() if r[5] == "outil"], outil, actor)
 
     # Critere 7 : 301 lectures en une minute
     _, masse = jeton(admin, ids, "masse", ["users_lecture"])
@@ -319,7 +452,7 @@ def essais(admin, ids):
          and statuts[300] == 429 and nombre == 300, (round(duree), statuts.count(200), statuts[300], nombre))
 
 
-def file_verrouillee(admin, ids, ext, outil, actor):
+def file_verrouillee(admin, lectures_outil, outil, actor):
     """Journal ET file verrouilles 40 s : les lectures refusent vite sans figer le reste ; audit() attend toujours."""
     attendre_file_vide()
     time.sleep(6)   # fin du passage direct
@@ -338,7 +471,7 @@ def file_verrouillee(admin, ids, ext, outil, actor):
     try:
         table.execute(text("LOCK TABLE audit_attente IN ACCESS EXCLUSIVE MODE"))
         depart = time.monotonic()
-        vingt = (routes(ext) * 4)[:20]
+        vingt = (lectures_outil * 2)[:20]
         lectures = [pool.submit(chrono, r[1], r[2], r[3], jeton=outil) for r in vingt]
         time.sleep(0.5)
         moi = pool.submit(chrono, "GET", "/auth/me", cookie=admin)
@@ -384,7 +517,14 @@ def nettoyage():
         comptes = select(Account.id).where(col(Account.username).startswith("zz_" + MARQUEUR.lower()))
         salaries = select(User.id).join(Entite, User.entite_id == Entite.id).where(col(Entite.code).startswith(MARQUEUR))
         remises = select(Assignment.id).where(col(Assignment.user_id).in_(salaries))
+        sources = select(VmSource.id).where(col(VmSource.nom) == MARQUEUR)
         for requete in (
+            delete(Attachment).where(col(Attachment.storage_ref) == MARQUEUR + "/incident"),
+            delete(PosteDemande).where(col(PosteDemande.libelle_propose).startswith(MARQUEUR)),
+            delete(Ticket).where(col(Ticket.reference).startswith(MARQUEUR)),
+            delete(Besoin).where(col(Besoin.user_id).in_(salaries)),
+            delete(MachineVirtuelle).where(col(MachineVirtuelle.source_id).in_(sources)),
+            delete(VmSource).where(col(VmSource.nom) == MARQUEUR),
             delete(ApiDelegation).where(col(ApiDelegation.token_id).in_(tokens)),
             delete(ApiTokenScope).where(col(ApiTokenScope.token_id).in_(tokens)),
             delete(ApiToken).where(col(ApiToken.id).in_(tokens)),
