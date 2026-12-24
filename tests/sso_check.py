@@ -962,7 +962,14 @@ threading.Thread(target=temoin.serve_forever, daemon=True).start()
 j("PUT", "/auth/sso/admin/reglages", {"mode_local": "secours"}, ADM)
 en_panne = j("POST", "/auth/sso/admin/tester-config", None, ADM)[0]
 vus = len(APPELS)
-s, r = j("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
+with _engine.connect() as verrou:   # journal bloque en plus de la panne : le secours ne depend d'aucune trace
+    verrou.execute(_sql("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+    debut_secours = time.monotonic()
+    s, r = j("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
+    duree_secours = time.monotonic() - debut_secours
+    verrou.execute(_sql("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
+show("invariant I1 avec le journal bloque : le compte de secours entre en moins de 3 s", s == 200 and duree_secours < 3,
+     round(duree_secours, 2))
 show("invariant I1 : le compte de secours entre avec son role, sans aucun appel a Microsoft",
      j("GET", "/auth/sso/config")[1]["actif"] is True and en_panne == 502 and vus > 0 and s == 200
      and r["role"] == "informatique" and len(APPELS) == vus, (en_panne, vus, s, len(APPELS)))

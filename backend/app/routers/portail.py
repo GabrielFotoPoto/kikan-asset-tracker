@@ -27,7 +27,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlmodel import Session, select
 
 from .. import appsettings, conflit_concurrence, mailer, sso_policy
-from ..audit import audit
+from ..audit import JournalOccupe, audit, audit_scelle
 from ..i18n import tr
 from ..langue import langue_instance
 from ..detentions import actifs_detenus_salarie
@@ -162,12 +162,12 @@ def _creer_compte_demandeur(
         lien = f"{mailer.public_url()}/reinitialisation?token={token}"
         lien_envoye = True
 
+    # Audit sans identifiant ni e-mail du salarie : cible pseudonyme dem-<id>
+    audit_scelle(session, audit_actor(admin), "portail_compte_cree", target=audit_actor(acc), detail=f"mode={mode}")
     session.commit()
     if lien_envoye:  # apres la validation : jamais de lien vers un compte annule
         background.add_task(_envoyer_mail_activation, destinataire, lien, heures)
     session.refresh(acc)
-    # Audit sans identifiant ni e-mail du salarie : cible pseudonyme dem-<id>
-    audit(audit_actor(admin), "portail_compte_cree", target=audit_actor(acc), detail=f"mode={mode}")
 
     res = {
         "account_id": acc.id,
@@ -239,13 +239,20 @@ def provision_batch_demandeurs(
     _verifier_creation_locale_autorisee(session)
     crees = []
     ignores = []
-    for uid in dict.fromkeys(data.ids):
+    demandes = list(dict.fromkeys(data.ids))
+    for rang, uid in enumerate(demandes):
         user = session.get(User, uid)
         if not user:
             ignores.append({"user_id": uid, "raison": "Salarié introuvable"})
             continue
         try:
             crees.append(_creer_compte_demandeur(session, admin, user, data.mode, background))
+        except JournalOccupe as exc:  # arret au premier refus : attendre 3 s par salarie restant ne servirait a rien
+            session.rollback()
+            if not crees:
+                raise
+            ignores += [{"user_id": reste, "raison": exc.detail, "code": "journal_occupe"} for reste in demandes[rang:]]
+            break
         except HTTPException as exc:
             session.rollback()
             ignores.append({"user_id": uid, "raison": exc.detail})

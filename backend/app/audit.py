@@ -26,7 +26,9 @@
 from datetime import datetime
 import logging
 
+from fastapi import HTTPException
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlmodel import Session
 
 from . import audit_attente, audit_chaine
@@ -34,6 +36,15 @@ from .db import engine_annexe
 from .models import AuditLog, utcnow
 
 log = logging.getLogger("kikan.audit")
+
+
+ATTENTE_SCELLEE_SEC = 3
+JOURNAL_OCCUPE = "Journal d'audit occupé : rien n'a été enregistré, réessayez dans quelques instants"
+
+
+class JournalOccupe(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(503, JOURNAL_OCCUPE, headers={"Retry-After": str(audit_attente.PASSAGE_DIRECT_SEC)})
 
 
 def ecrire_dans_session(
@@ -63,23 +74,51 @@ def ecrire_dans_session(
 
 
 def audit(actor: str, action: str, *, target: str | None = None, status: int | None = None,
-          ip: str | None = None, detail: str | None = None, confirme_par: str | None = None) -> None:
+          ip: str | None = None, detail: str | None = None, confirme_par: str | None = None, sans_attendre: bool = False) -> None:
     """confirme_par : compte qui a valide une ecriture proposee par un jeton assistant (lot 0c), jamais fourni par l'appelant.
     Ne fait jamais echouer la requete : le journal occupe ou en echec, l'entree part en file d'attente (`audit_attente`)."""
-    entree = {"ts": utcnow().replace(tzinfo=None), "actor": actor, "action": action, "target": target, "status": status, "ip": ip,
-              "detail": detail, "confirme_par": confirme_par}
+    entree = _entree(actor, action, target=target, status=status, ip=ip, detail=detail, confirme_par=confirme_par)
     try:
-        ecrire_ou_ranger(engine_annexe, entree)
+        ecrire_ou_ranger(engine_annexe, entree, sans_attendre=sans_attendre)
     except Exception as exc:  # noqa: BLE001
         audit_attente.compter_perte(exc)
 
 
-def ecrire_ou_ranger(moteur, *entrees: dict) -> None:
+def _entree(actor: str, action: str, *, target: str | None = None, status: int | None = None, ip: str | None = None,
+            detail: str | None = None, confirme_par: str | None = None) -> dict:
+    return {"ts": utcnow().replace(tzinfo=None), "actor": actor, "action": action, "target": target, "status": status, "ip": ip,
+            "detail": detail, "confirme_par": confirme_par}
+
+
+def audit_en_file(session: Session, actor: str, action: str, *, target: str | None = None, status: int | None = None,
+                  ip: str | None = None) -> None:
+    """Entree en file d'attente DANS la transaction de l'action : les deux validees ensemble, sans attendre le verrou de la chaine.
+    Reservee aux gestes qui doivent aboutir journal bloque (SECURITY.md) ; le versement l'ecrit au journal a sa date."""
+    audit_attente.ajouter(session, _entree(actor, action, target=target, status=status, ip=ip))
+
+
+def audit_scelle(session: Session, actor: str, action: str, *, target: str | None = None, status: int | None = None,
+                 ip: str | None = None, detail: str | None = None) -> None:
+    """Entree chainee dans la transaction de l'action, a appeler en DERNIERE ecriture, avant le commit. Verrou de la chaine tenu
+    plus de ATTENTE_SCELLEE_SEC : JournalOccupe (503), et l'appelant n'a rien valide."""
+    session.flush()   # les verrous des lignes se prennent avant de borner l'attente, et avant celui de la chaine (rang 8)
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SELECT set_config('lock_timeout', :delai, true)"), {"delai": f"{ATTENTE_SCELLEE_SEC}s"})
+    try:
+        ecrire_dans_session(session, actor, action, target=target, status=status, ip=ip, detail=detail)
+    except DBAPIError as exc:
+        if getattr(exc.orig, "pgcode", None) != audit_attente.VERROU_REFUSE:
+            raise
+        audit_attente.noter_refus(exc)   # la trace generale du 503 part en file sans attendre a son tour
+        raise JournalOccupe() from None
+
+
+def ecrire_ou_ranger(moteur, *entrees: dict, sans_attendre: bool = False) -> None:
     """Hors transaction metier : les entrees vont au journal en une transaction ou, s'il refuse, toutes en file d'attente.
     Leve si la base refuse aussi ; chaque entree porte les champs `audit_attente.CHAMPS`, date comprise."""
     with Session(moteur) as session:
         session.connection()  # la place dans le pool s'attend avant de juger si le verrou vaut d'etre demande
-        if not audit_attente.passage_direct():
+        if not (sans_attendre or audit_attente.passage_direct()):
             try:
                 audit_attente.borner(session)
                 for entree in entrees:

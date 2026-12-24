@@ -416,6 +416,7 @@ ALLOWED_WHEN_PASSWORD_MUST_CHANGE = {"/auth/me", "/auth/change-password"}
 # Cle de la portee de la requete posee quand le portail refuse une route a un salarie : le middleware d'audit journalise
 # alors ce refus bien que la reponse soit un 404 (il ne trace sinon que les 401 et 403).
 SCOPE_REFUS_PORTAIL = "kikan_refus_portail"
+SCOPE_TRACE_EN_FILE = "kikan_trace_en_file"   # la trace generale de la requete n'attend pas le journal
 # Refus par defaut pour le role demandeur : seules ces routes (gabarits FastAPI) lui sont accessibles.
 ALLOWED_FOR_DEMANDEUR = {
     "/auth/me",

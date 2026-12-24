@@ -31,7 +31,7 @@ from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import DBAPIError
 from sqlmodel import Session, select
 
-from ..audit import audit
+from ..audit import audit, audit_en_file, audit_scelle
 from ..i18n import tr
 from ..langue import langue_instance
 from ..auth import (
@@ -53,6 +53,7 @@ from ..auth import (
     require_roles,
     ResultatRevocation,
     revoquer_jeton,
+    SCOPE_TRACE_EN_FILE,
     token_de_la_requete,
     set_session_cookie,
     verify_password,
@@ -494,6 +495,7 @@ def _compte_saisi(session: Session, saisi: str) -> Account | None:
 @router.post("/forgot", status_code=202)
 def forgot_password(data: ForgotRequest, request: Request, background: BackgroundTasks,
                     session: Session = Depends(get_session)):
+    request.scope[SCOPE_TRACE_EN_FILE] = True   # compte existant ou non : meme delai, journal bloque ou non
     ip = client_ip(request)
     ident = data.identifiant.strip().lower()
     wait = reset_limiter.retry_after(ip, ident)
@@ -531,12 +533,12 @@ def forgot_password(data: ForgotRequest, request: Request, background: Backgroun
         token = secrets.token_urlsafe(32)
         session.add(PasswordResetToken(account_id=account.id, token_hash=_empreinte(token),
                                        expire_le=now + timedelta(minutes=RESET_TTL_MIN)))
+        audit_en_file(session, audit_actor(account), "reset_demande", ip=ip, status=202)
         session.commit()
-        audit(audit_actor(account), "reset_demande", ip=ip, status=202)
         background.add_task(_send_reset_mail, address, f"{mailer.public_url()}/reinitialisation?token={token}")
     else:
+        audit_en_file(session, acteur_saisi(account, ident), "reset_demande_ignoree", ip=ip, status=202)
         session.commit()
-        audit(acteur_saisi(account, ident), "reset_demande_ignoree", ip=ip, status=202)
     session.close()   # aucune connexion a la base tenue pendant l'attente
     time.sleep(max(0.0, FORGOT_DUREE_MIN_SEC - (time.monotonic() - debut)))
     return _RESET_REPONSE
@@ -579,8 +581,8 @@ def reset_password_with_token(data: ResetRequest, request: Request, session: Ses
     session.add(account)
     for other in session.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == account.id)).all():
         session.delete(other)  # le lien utilise, comme les autres, disparait
+    audit_scelle(session, audit_actor(account), "mot_de_passe_reinitialise_par_lien", ip=ip, status=200)
     session.commit()
-    audit(audit_actor(account), "mot_de_passe_reinitialise_par_lien", ip=ip, status=200)
     return {"detail": "Mot de passe modifié : vous pouvez vous connecter."}
 
 
@@ -628,6 +630,7 @@ def change_password(
     account: Account = Depends(get_current_account),
     session: Session = Depends(get_session),
 ):
+    request.scope[SCOPE_TRACE_EN_FILE] = True   # un compte de secours a mot de passe provisoire doit travailler, journal bloque
     ip = client_ip(request)
     wait = login_limiter.retry_after(ip, account.username)
     if wait:
@@ -648,8 +651,8 @@ def change_password(
     locked.must_change_password = False
     locked.token_epoch += 1  # les autres sessions de ce compte sont revoquees
     session.add(locked)
+    audit_en_file(session, audit_actor(locked), "mot_de_passe_change", ip=ip, status=200)
     session.commit()
-    audit(audit_actor(locked), "mot_de_passe_change", ip=ip, status=200)
     token = create_access_token(locked.username, locked.role.value, locked.token_epoch, act=audit_actor(locked))
     set_session_cookie(request, response, token)
     return TokenResponse(access_token=token, username=locked.username, role=locked.role.value)
@@ -783,9 +786,9 @@ def create_account(data: AccountCreate, session: Session = Depends(get_session),
     session.flush()
     if data.role != Role.informatique and (data.portee_globale is not None or data.entites):
         _set_scope(session, account, bool(data.portee_globale), data.entites)
+    audit_scelle(session, admin.username, "compte_cree", target=account.username, detail=f"role : {account.role.value}")
     session.commit()
     session.refresh(account)
-    audit(admin.username, "compte_cree", target=account.username, detail=f"role : {account.role.value}")
     return AccountCreated(**account_out(session, account).model_dump(), mot_de_passe_provisoire=provisional)
 
 
@@ -884,10 +887,10 @@ def update_account(
     if scope_after != scope_before:
         changed.append("portee")
     session.add(target)
+    audit_scelle(session, admin.username, "compte_modifie", target=audit_actor(target),
+                 detail=",".join(changed) if changed else "aucun changement")
     session.commit()
     session.refresh(target)
-    audit(admin.username, "compte_modifie", target=audit_actor(target),
-          detail=",".join(changed) if changed else "aucun changement")
     return account_out(session, target)
 
 
@@ -905,8 +908,8 @@ def reset_password(account_id: int, session: Session = Depends(get_session),
     target.must_change_password = True
     target.token_epoch += 1
     session.add(target)
+    audit_scelle(session, admin.username, "mot_de_passe_reinitialise", target=audit_actor(target))
     session.commit()
-    audit(admin.username, "mot_de_passe_reinitialise", target=audit_actor(target))
     return ResetResult(mot_de_passe_provisoire=provisional)
 
 
@@ -938,10 +941,10 @@ def link_sso(account_id: int, data: LierSso, session: Session = Depends(get_sess
         raise HTTPException(409, "Ce nom d'utilisateur Microsoft est déjà associé à un autre compte")
     target.sso_upn = data.upn
     session.add(target)
+    detail = "liaison demandeur" if target.role == Role.demandeur else f"upn : {data.upn}"
+    audit_scelle(session, admin.username, "compte_lie_sso", target=audit_actor(target), detail=detail)
     session.commit()
     session.refresh(target)
-    detail = "liaison demandeur" if target.role == Role.demandeur else f"upn : {data.upn}"
-    audit(admin.username, "compte_lie_sso", target=audit_actor(target), detail=detail)
     return account_out(session, target)
 
 
@@ -958,7 +961,7 @@ def unlink_sso(account_id: int, session: Session = Depends(get_session),
     target.sso_oid, target.sso_upn = None, None
     target.token_epoch += 1
     session.add(target)
+    audit_scelle(session, admin.username, "compte_delie_sso", target=audit_actor(target))
     session.commit()
     session.refresh(target)
-    audit(admin.username, "compte_delie_sso", target=audit_actor(target))
     return account_out(session, target)

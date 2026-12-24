@@ -35,7 +35,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .audit import audit
 from .audit_attente import versement as versement_audit
-from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
+from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, SCOPE_TRACE_EN_FILE, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
 from . import auth as auth_mod, conflit_concurrence, echecs_connexion, horloge, journal_securise, nul_v1, proxies_confiance, reminders, siem, signing, trace_export, webhooks
@@ -350,7 +350,7 @@ async def audit_and_headers(request: Request, call_next):
     ):
         await run_in_threadpool(
             audit, actor_from_request(request), f"{request.method} {path}",
-            status=response.status_code, ip=client_ip(request),
+            status=response.status_code, ip=client_ip(request), sans_attendre=bool(request.scope.get(SCOPE_TRACE_EN_FILE)),
         )
     # Defense en profondeur hors nginx (port 8080 ou proxy tiers) : ne pas ecraser un Cache-Control pose volontairement.
     response.headers.setdefault("Cache-Control", "no-store")

@@ -45,7 +45,8 @@ le bas, jamais en sens inverse :
      stricte en fin de transaction (apres `session.flush()` des ecritures metier), utilise par le point d'ecriture unique
      `audit_chaine.ecrire_entree` (ou `ecrire_lot`, meme regle pour un changement en masse), par le versement de la file
      `audit_attente` (`audit_attente.verser`, qui ne lit et n'efface ses lignes que sous ce verrou) et par `purge.purger_audit` (apres la suppression des lignes, pour ne pas bloquer le journal) et `audit_reprise`. Aucun verrou de rang 1 a 7 n'est jamais pris apres lui. L'ecriture par `audit()` ne
-     l'attend qu'une seconde puis range l'entree dans `audit_attente`, sans verrou. Aucun
+     l'attend qu'une seconde puis range l'entree dans `audit_attente`, sans verrou. Les traces des comptes et des jetons
+     (`audit_scelle`) le prennent en dernier dans la transaction de l'action et l'attendent 3 s au plus, puis 503. Aucun
      appel `audit()` sur `engine_annexe` n'a lieu avant le `commit` d'une transaction qui le tient.
 
 Les verrous de rang 1 a 4 sont pris AVANT la ligne Confirmation (confirmations.valider) pour tout genre dont l'action peut

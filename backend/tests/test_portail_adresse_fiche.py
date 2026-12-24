@@ -18,6 +18,7 @@
 """Compte du portail et Mot de passe oublie : le lien ne part qu'a l'adresse de la fiche confirmee par l'informatique
 (accounts.email). Une adresse changee attend la confirmation. Donnees fictives."""
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi import BackgroundTasks, HTTPException
@@ -55,7 +56,8 @@ def session(monkeypatch):
     monkeypatch.setattr(comptes, "reset_limiter", SansLimite())
     monkeypatch.setattr(comptes, "_reset_disponible", lambda session: True)
     monkeypatch.setattr(comptes, "client_ip", lambda request: "192.0.2.1")
-    monkeypatch.setattr(comptes, "audit", lambda *a, **k: None)
+    for nom in ("audit", "audit_en_file", "audit_scelle"):
+        monkeypatch.setattr(comptes, nom, lambda *a, **k: None)
     monkeypatch.setattr(comptes.mailer, "public_url", lambda: "https://kikan.exemple.test")
     monkeypatch.setattr(comptes.time, "sleep", lambda duree: None)
     monkeypatch.setattr(sso_policy, "is_active", lambda session: False)
@@ -91,10 +93,16 @@ def changer(session, a, adresse):
     ajouter(session, fiche)
 
 
+def requete():
+    return SimpleNamespace(scope={})
+
+
 def demander(session, identifiant):
     """Reponse, et destinataires des mails programmes."""
     envois = BackgroundTasks()
-    reponse = comptes.forgot_password(comptes.ForgotRequest(identifiant=identifiant), None, envois, session)
+    connus = [o for o in session.identity_map.values() if isinstance(o, (Account, User))]
+    reponse = comptes.forgot_password(comptes.ForgotRequest(identifiant=identifiant), requete(), envois, session)
+    session.add_all(connus)   # la route ferme la session : les objets que l'essai tient y sont raccroches
     return reponse, [t.args[0] for t in envois.tasks]
 
 
@@ -104,7 +112,7 @@ def lien(session, a, jeton=JETON):
 
 
 def utiliser(session, jeton=JETON):
-    return comptes.reset_password_with_token(comptes.ResetRequest(token=jeton, new_password=NOUVEAU), None, session)
+    return comptes.reset_password_with_token(comptes.ResetRequest(token=jeton, new_password=NOUVEAU), requete(), session)
 
 
 def refuse(session, jeton=JETON):
@@ -267,7 +275,8 @@ def test_lien_d_activation_suit_la_fiche(session, monkeypatch):
 
     monkeypatch.setattr(portail_routes.mailer, "load_config", lambda s: Cfg())
     monkeypatch.setattr(portail_routes.mailer, "public_url", lambda: "https://kikan.exemple.test")
-    monkeypatch.setattr(portail_routes, "audit", lambda *a, **k: None)
+    for nom in ("audit", "audit_scelle"):
+        monkeypatch.setattr(portail_routes, nom, lambda *a, **k: None)
     monkeypatch.setattr(portail_routes, "_activation_heures", lambda s: 24)
     envois = BackgroundTasks()
     portail_routes._creer_compte_demandeur(session, admin, fiche, "lien", envois)
@@ -318,7 +327,7 @@ def test_confirmation(session, admin, monkeypatch):
     a = portail(session, NOUVELLE)
     lien(session, a)
     traces = []
-    monkeypatch.setattr(comptes, "audit", lambda *args, **k: traces.append((args, k)))
+    monkeypatch.setattr(comptes, "audit_scelle", lambda session, *args, **k: traces.append((args, k)))
     pris = verrous_pris(session, lambda: modifier(session, a, admin, adresse_confirmee=" " + NOUVELLE.upper()))
     assert Account in pris
     assert relire(session, a).email == NOUVELLE, "valeur de la fiche, pas celle envoyee"

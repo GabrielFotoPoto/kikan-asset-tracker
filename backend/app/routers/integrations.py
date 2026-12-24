@@ -26,7 +26,7 @@ from .. import jetons_duree, jetons_reseau
 from ..docname import jour_local
 from ..apitoken import DROITS, digest, new_token
 from ..confirmation_regles import DROITS_RESERVES_ASSISTANT, DROITS_RESERVES_OUTIL, ROLE_DROITS, ROLES_DELEGANTS, roles_de
-from ..audit import audit
+from ..audit import audit, audit_scelle
 from ..auth import require_roles
 from ..db import get_session
 from ..models import Account, ApiToken, ApiTokenScope, Entite, utcnow
@@ -224,11 +224,11 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
     session.flush()
     for eid in sorted(set(data.entites)):
         session.add(ApiTokenScope(token_id=token.id, entite_id=eid))
+    audit_scelle(session, admin.username, "jeton_api_cree", target=str(token.id),
+                 detail=f"{token.nom} ({token.droits}) {libelle_mode(token.mode_strict)}, {libelle_usage(token)}, "
+                        f"{jetons_reseau.libelle(token.hebergement, token.ips_autorisees)}")
     session.commit()
     session.refresh(token)
-    audit(admin.username, "jeton_api_cree", target=str(token.id),
-          detail=f"{token.nom} ({token.droits}) {libelle_mode(token.mode_strict)}, {libelle_usage(token)}, "
-                 f"{jetons_reseau.libelle(token.hebergement, token.ips_autorisees)}")
     return {**_view(session, token), "jeton": raw}   # le jeton n'est montre qu'ici, une seule fois
 
 
@@ -240,8 +240,8 @@ def revoke_token(token_id: int, session: Session = Depends(get_session),
     if not token:
         raise HTTPException(404, "Jeton introuvable")
     revoquer_jeton(session, token)
+    audit_scelle(session, admin.username, "jeton_api_revoque", target=str(token.id), detail=token.nom)
     session.commit()
-    audit(admin.username, "jeton_api_revoque", target=str(token.id), detail=token.nom)
     return _view(session, token)
 
 
@@ -269,10 +269,10 @@ def change_token_mode(token_id: int, data: ModeIn, session: Session = Depends(ge
     ancien = token.mode_strict
     token.mode_strict = data.mode_strict
     session.add(token)
+    audit_scelle(session, admin.username, "jeton_api_mode_modifie", target=str(token.id),
+                 detail=f"{token.nom} : {libelle_mode(ancien)} -> {libelle_mode(token.mode_strict)}")
     session.commit()
     session.refresh(token)
-    audit(admin.username, "jeton_api_mode_modifie", target=str(token.id),
-          detail=f"{token.nom} : {libelle_mode(ancien)} -> {libelle_mode(token.mode_strict)}")
     return _view(session, token)
 
 
@@ -294,10 +294,10 @@ def restreindre_reseau(token_id: int, data: HebergementIn, session: Session = De
     avant = jetons_reseau.libelle(token.hebergement, token.ips_autorisees)
     token.hebergement, token.ips_autorisees = data.hebergement, nouvelles
     session.add(token)
+    audit_scelle(session, admin.username, "jeton_api_reseau_restreint", target=str(token.id),
+                 detail=f"{token.nom} : {avant} -> {jetons_reseau.libelle(token.hebergement, token.ips_autorisees)}")
     session.commit()
     session.refresh(token)
-    audit(admin.username, "jeton_api_reseau_restreint", target=str(token.id),
-          detail=f"{token.nom} : {avant} -> {jetons_reseau.libelle(token.hebergement, token.ips_autorisees)}")
     return _view(session, token)
 
 
@@ -319,8 +319,8 @@ def change_token_usage(token_id: int, data: UsageIn, session: Session = Depends(
     etait_souple = not token.mode_strict
     token.confirmation_requise, token.roles_delegants, token.mode_strict = True, roles, True
     session.add(token)
+    audit_scelle(session, admin.username, "jeton_api_usage_modifie", target=str(token.id),
+                 detail=f"{token.nom} : outil -> {libelle_usage(token)}" + (", mode strict impose" if etait_souple else ""))
     session.commit()
     session.refresh(token)
-    audit(admin.username, "jeton_api_usage_modifie", target=str(token.id),
-          detail=f"{token.nom} : outil -> {libelle_usage(token)}" + (", mode strict impose" if etait_souple else ""))
     return _view(session, token)

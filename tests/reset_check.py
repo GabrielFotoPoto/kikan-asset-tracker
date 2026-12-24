@@ -175,10 +175,12 @@ def account(name, role="rh", **extra):
 
 
 sys.path.insert(0, "/app")
+from sqlalchemy import func, text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
+from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.auth import hash_password  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import Account, LoginAttempt, PasswordResetToken  # noqa: E402
+from app.models import Account, AuditLog, LoginAttempt, PasswordResetToken  # noqa: E402
 
 
 def portail(matricule, email=None):
@@ -276,6 +278,54 @@ def remise_a_zero():
             ses.delete(essai)
         ses.commit()
 
+
+print("== Journal bloque : le lien part quand meme, sa trace suit ==")
+remise_a_zero()
+INBOX.clear()
+
+
+def demandes_tracees(depuis):
+    with Session(engine) as ses:
+        return ses.exec(select(AuditLog).where(AuditLog.id > depuis, AuditLog.action == "reset_demande")).all()
+
+
+def chronometrer(identifiant):
+    debut = time.monotonic()
+    reponse = j("POST", "/auth/forgot", {"identifiant": identifiant})
+    return reponse, round(time.monotonic() - debut, 2)
+
+
+with Session(engine) as ses:
+    borne = ses.exec(select(func.max(AuditLog.id))).one() or 0
+with engine.connect() as verrou:
+    verrou.execute(text("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+    inconnu_b, duree_inconnu = chronometrer("sec_rs_inexistant")
+    connu_b, duree_connu = chronometrer(RS1)
+    recus = len(attendre(RS1))
+    verrou.execute(text("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
+show("journal bloque : meme reponse, en moins de 1 s", inconnu_b == connu_b and inconnu_b[0] == 202
+     and max(duree_inconnu, duree_connu) < 1, (connu_b[0], duree_inconnu, duree_connu))
+show("journal bloque : le lien part", recus == 1, recus)
+for _ in range(60):
+    if demandes_tracees(borne):
+        break
+    time.sleep(0.5)
+show("journal libere : la demande est au journal, une fois", len(demandes_tracees(borne)) == 1, len(demandes_tracees(borne)))
+
+INBOX.clear()
+with engine.begin() as cx:   # la base refuse a la validation, apres l'ecriture de la trace en file
+    cx.execute(text("CREATE OR REPLACE FUNCTION zz_refus() RETURNS trigger LANGUAGE plpgsql AS "
+                    "$$ BEGIN RAISE EXCEPTION 'zz_refus'; END $$"))
+    cx.execute(text("CREATE CONSTRAINT TRIGGER zz_refus AFTER INSERT ON audit_attente DEFERRABLE INITIALLY DEFERRED "
+                    "FOR EACH ROW EXECUTE FUNCTION zz_refus()"))
+try:
+    s, r = j("POST", "/auth/forgot", {"identifiant": RS1})
+    time.sleep(1.5)
+finally:
+    with engine.begin() as cx:
+        cx.execute(text("DROP TRIGGER zz_refus ON audit_attente"))
+show("validation refusee : aucun mail", s == 500 and not mails_for(RS1), (s, len(mails_for(RS1))))
+remise_a_zero()
 
 AVANT, APRES = "zzrs4@exemple.test", "zzrs4.apres@exemple.test"
 a4 = portail("ZZRS4", AVANT)
