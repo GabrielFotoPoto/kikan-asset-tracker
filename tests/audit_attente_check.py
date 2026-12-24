@@ -173,7 +173,50 @@ try:
          bool(entrees("audit_attente_alteree")) and etat(ADM)["attente"]["alterees"] >= 1)
     show("chaine ok", etat(ADM).get("statut") == "ok")
 
-    # 3. Droits : l'etat de la file suit le rapport d'integrite
+    # 3. Date illisible (an 20000) : seule en file d'abord, puis suivie de deux lignes lisibles
+    dates = f"zz_dates_{suffixe}"
+    alterees_avant = len(entrees("audit_attente_alteree"))
+    attendre_file_vide(ADM)
+    verrou = tenir_le_journal()
+    try:
+        audit.audit("zz_essai", dates, target="1")
+        with engine.begin() as c:
+            c.execute(text("UPDATE audit_attente SET ts = '20000-01-01' WHERE action = :a"), {"a": dates})
+        statut, _ = j("GET", "/audit/integrite", token=ADM)
+        show("date illisible seule en file : /audit/integrite repond 200", statut == 200, statut)
+        for i in ("0", "2"):
+            audit.audit("zz_essai", dates, target=i)
+    finally:
+        liberer(verrou)
+    attendre_file_vide(ADM)
+    versees = sorted(e.target for e in entrees(dates))
+    show("date illisible : les 2 autres lignes versees", versees == ["0", "2"], versees)
+    show("date illisible : ligne ecartee et mentionnee", len(entrees("audit_attente_alteree")) - alterees_avant == 1)
+    statut, _ = j("GET", "/audit/integrite", token=ADM)
+    show("date illisible ecartee : /audit/integrite repond 200 et chaine ok", statut == 200 and etat(ADM).get("statut") == "ok", statut)
+
+    # 3 bis. Ligne recopiee avant son versement, puis reinseree apres
+    rejeu = f"zz_rejeu_{suffixe}"
+    colonnes = "ts, actor, action, target, status, ip, detail, confirme_par, signature, alteree"
+    mentions_avant = len(entrees("audit_attente_deja_au_journal"))
+    verrou = tenir_le_journal()
+    try:
+        audit.audit("zz_essai", rejeu)
+        with engine.begin() as c:
+            c.execute(text(f"CREATE TABLE zz_copie AS SELECT {colonnes} FROM audit_attente WHERE action = :a"), {"a": rejeu})
+            c.execute(text(f"INSERT INTO audit_attente ({colonnes}) SELECT {colonnes} FROM zz_copie"))
+    finally:
+        liberer(verrou)
+    attendre_file_vide(ADM)
+    show("ligne recopiee : une seule trace", len(entrees(rejeu)) == 1, len(entrees(rejeu)))
+    with engine.begin() as c:
+        c.execute(text(f"INSERT INTO audit_attente ({colonnes}) SELECT {colonnes} FROM zz_copie"))
+    attendre_file_vide(ADM)
+    show("ligne reinseree apres versement : une seule trace", len(entrees(rejeu)) == 1, len(entrees(rejeu)))
+    show("lignes ecartees mentionnees comme deja au journal",
+         len(entrees("audit_attente_deja_au_journal")) - mentions_avant == 2)
+
+    # 4. Droits : l'etat de la file suit le rapport d'integrite
     for role in ("rh", "lecture"):
         nom = f"zzatt_{role}_{suffixe}"
         statut, corps = j("POST", "/auth/accounts", {"username": nom, "password": PW, "role": role}, ADM)
@@ -186,7 +229,8 @@ try:
 finally:
     with engine.begin() as c:
         if c.execute(text("SELECT to_regclass('audit_attente')")).scalar():
-            c.execute(text("DELETE FROM audit_attente WHERE actor = 'zz_autre'"))
+            c.execute(text("DELETE FROM audit_attente WHERE actor = 'zz_autre' OR actor = 'zz_essai'"))
+        c.execute(text("DROP TABLE IF EXISTS zz_copie"))
         c.execute(text("DELETE FROM applications WHERE nom LIKE :n"), {"n": f"ZZATT-{suffixe}-%"})
         for compte in comptes:
             c.execute(text("UPDATE accounts SET actif = false WHERE id = :i"), {"i": compte})

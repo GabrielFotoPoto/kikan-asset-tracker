@@ -34,8 +34,8 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
 
 import app  # noqa: E402
-from app import audit as audit_mod, audit_attente, audit_chaine, purge  # noqa: E402
-from app.models import AuditAttente, AuditLog  # noqa: E402
+from app import appsettings, audit as audit_mod, audit_attente, audit_chaine, purge, siem  # noqa: E402
+from app.models import AuditAttente, AuditLog, utcnow  # noqa: E402
 
 VERSIONS = pathlib.Path(app.__file__).resolve().parent.parent / "migrations" / "versions"
 ACTEUR, CIBLE, DETAIL = "zz_acteur", "users/ZZ-TEST-1", "ZZ-TEST detail"
@@ -156,6 +156,90 @@ def test_conservation_appliquee_a_la_file(moteur, monkeypatch, siem_actif, resta
         s.commit()
     assert len(_attente(moteur)) == restantes
     assert purge.audit_attente is audit_attente
+
+
+def _recopie(ligne):
+    return AuditAttente(**ligne.model_dump(exclude={"id"}))
+
+
+def _actions(moteur):
+    return [ligne.action for ligne in _journal(moteur)]
+
+
+def _etat(moteur):
+    with Session(moteur) as s:
+        return audit_attente.etat(s)
+
+
+def test_ligne_recopiee_dans_la_file_une_seule_trace(moteur, monkeypatch):
+    _ranger_une_entree(moteur, monkeypatch)
+    [rangee] = _attente(moteur)
+    with Session(moteur) as s:
+        s.add(_recopie(rangee))
+        s.commit()
+    audit_attente.verser()
+    assert _actions(moteur) == ["zz_action", "audit_attente_deja_au_journal"]
+    assert not _attente(moteur) and _etat(moteur)["alterees"] == 0
+
+
+def test_ligne_reinseree_apres_versement_une_seule_trace(moteur, monkeypatch):
+    _ranger_une_entree(moteur, monkeypatch)
+    copie = _recopie(_attente(moteur)[0])
+    audit_attente.verser()
+    with Session(moteur) as s:
+        s.add(copie)
+        s.commit()
+    audit_attente.verser()
+    assert _actions(moteur) == ["zz_action", "audit_attente_deja_au_journal"]
+    assert not _attente(moteur) and _etat(moteur)["alterees"] == 0
+
+
+def test_connexion_coupee_a_la_validation_une_seule_trace(moteur, monkeypatch):
+    valider, appels = Session.commit, []
+
+    def valider_puis_couper(session):
+        valider(session)
+        appels.append(1)
+        if len(appels) == 1:
+            raise RuntimeError("connexion coupee")
+
+    with monkeypatch.context() as coupure:
+        coupure.setattr(Session, "commit", valider_puis_couper)
+        audit_mod.audit(ACTEUR, "zz_action", target=CIBLE)
+    assert len(_attente(moteur)) == 1
+    audit_attente.verser()
+    assert _actions(moteur) == ["zz_action", "audit_attente_deja_au_journal"]
+    assert _etat(moteur)["alterees"] == 0
+
+
+def test_la_purge_du_journal_efface_les_lignes_echues_de_la_file(moteur, monkeypatch):
+    monkeypatch.delenv("KIKAN_SIEM_ACTIF", raising=False)
+    siem.recharger(siem.ConfigSiem(actif=False))
+    for _ in range(2):
+        _ranger_une_entree(moteur, monkeypatch)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        ancienne = s.exec(select(AuditAttente).order_by(AuditAttente.id)).first()
+        ancienne.ts = datetime(2000, 1, 1)
+        s.add(ancienne)
+        s.commit()
+        purge.purger_audit(s, "zz_admin", now_utc=utcnow())
+    assert len(_attente(moteur)) == 1
+
+
+def test_le_fil_de_versement_trace_les_pertes(moteur):
+    audit_attente.compter_perte(RuntimeError())
+    assert audit_attente.Versement().passer() is True
+    assert [(e.action, e.target) for e in _journal(moteur)] == [("audit_perte", "nombre=1")]
+
+
+@pytest.mark.parametrize("action, severite", [("audit_perte", 4), ("audit_attente_alteree", 4),
+                                              ("audit_attente_deja_au_journal", 6)])
+def test_niveau_siem_des_pertes_et_alterations(action, severite):
+    entree = siem.EntreeSiem(id=1, ts=datetime(2026, 12, 2), actor="systeme", action=action, target=None, status=None,
+                             ip=None, confirme_par=None, chaine_seq=1, chaine_empreinte="0" * 64)
+    trame = siem.formater_rfc5424(entree, siem.ConfigSiem(actif=True, hote="127.0.0.1"))
+    assert trame.startswith(f"<{80 + severite}>1 ".encode())
 
 
 def test_migration_0056_montee_descente_remontee():

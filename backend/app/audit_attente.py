@@ -20,20 +20,21 @@
 
 Le versement prend le verrou de la chaine avant de lire la file (rang 8 de `ordre_verrous.py`), insere au journal et efface de la
 file dans la meme transaction : plusieurs instances de l'API ne versent jamais deux fois la meme ligne. Le rang de chaine est celui
-du versement. Chaque ligne est signee : une ligne modifiee en base n'est pas signee au journal, elle reste dans la file et
-le journal en garde la mention. Aucun acteur, cible ni detail ne va aux journaux techniques.
+du versement. Chaque ligne est signee : une ligne modifiee en base ou a la date illisible n'est pas ecrite au journal, elle reste
+dans la file et le journal en garde la mention. Une ligne deja au journal (recopie, reinsertion, connexion coupee a la validation)
+est retiree de la file avec sa propre mention. Aucun acteur, cible ni detail ne va aux journaux techniques.
 """
 from datetime import datetime
 import logging
 import threading
 import time
 
-from sqlalchemy import delete, func, text
+from sqlalchemy import delete, func, text, update
 from sqlmodel import Session, col, select
 
 from . import audit_chaine, journal_securise
 from .db import engine
-from .models import AuditAttente, utcnow
+from .models import AuditAttente, AuditLog, utcnow
 
 log = logging.getLogger("kikan.audit")
 
@@ -41,12 +42,15 @@ ATTENTE_CHAINE_SEC = 1
 PASSAGE_DIRECT_SEC = 5  # apres un refus du verrou, les entrees suivantes ne l'attendent plus
 ACTION_PERTE = "audit_perte"
 ACTION_ALTEREE = "audit_attente_alteree"
+ACTION_DEJA_AU_JOURNAL = "audit_attente_deja_au_journal"
 CHAMPS = ("ts", "actor", "action", "target", "status", "ip", "detail", "confirme_par")
 _LOT = 50  # entrees par transaction : le verrou de la chaine n'est jamais tenu longtemps
 _RYTHME_SEC = 1
 _REPRISE_SEC = 10
 _ARRET_MAX_SEC = 5
 _VERROU_REFUSE = "55P03"
+# PostgreSQL accepte des dates que Python ne sait pas lire : une seule bloquerait le versement et le rapport d'integrite.
+_DATE_LISIBLE = col(AuditAttente.ts).between(datetime.min, datetime.max)
 
 _verrou = threading.Lock()
 _direct_jusqu_a = 0.0
@@ -104,14 +108,16 @@ def tracer_pertes(moteur=None) -> None:
 
 def verser(moteur=None) -> int:
     """Verse au journal les entrees en attente, par lots ; rend le nombre de lignes traitees."""
-    a_verser = select(AuditAttente).where(col(AuditAttente.alteree).is_(False)).order_by(col(AuditAttente.id))
+    intactes = col(AuditAttente.alteree).is_(False)
+    a_verser = select(AuditAttente).where(intactes).order_by(col(AuditAttente.id))
     total = 0
     while True:
         with Session(moteur or engine) as session:
-            if session.exec(a_verser.limit(1)).first() is None:  # file vide : le verrou de la chaine n'est pas pris
+            if session.exec(select(AuditAttente.id).where(intactes).limit(1)).first() is None:  # file vide : le verrou de la chaine n'est pas pris
                 return total
             borner(session)
             audit_chaine.verrouiller_chaine(session)
+            _ecarter_illisibles(session)
             lignes = session.exec(a_verser.limit(_LOT).execution_options(populate_existing=True)).all()
             for ligne in lignes:
                 _verser_ligne(session, ligne)
@@ -121,16 +127,36 @@ def verser(moteur=None) -> int:
             return total
 
 
+def _ecarter_illisibles(session: Session) -> None:
+    ecarter = (update(AuditAttente).where(col(AuditAttente.alteree).is_(False), ~_DATE_LISIBLE).values(alteree=True)
+               .returning(col(AuditAttente.id)))
+    for ligne_id in session.execute(ecarter).scalars().all():
+        _mentionner(session, ACTION_ALTEREE, ligne_id)
+
+
 def _verser_ligne(session: Session, ligne: AuditAttente) -> None:
     entree = {champ: getattr(ligne, champ) for champ in CHAMPS}
-    if audit_chaine.signature_attente_conforme(entree, ligne.signature):
-        session.delete(ligne)
-        audit_chaine.ecrire_entree(session, entree.pop("actor"), entree.pop("action"), **entree)
+    if not audit_chaine.signature_attente_conforme(entree, ligne.signature):
+        ligne.alteree = True
+        session.add(ligne)
+        _mentionner(session, ACTION_ALTEREE, ligne.id)
         return
-    ligne.alteree = True
-    session.add(ligne)
-    audit_chaine.ecrire_entree(session, "systeme", ACTION_ALTEREE, target=f"audit_attente/{ligne.id}")
-    log.warning("Entree d'audit en attente alteree : non versee")
+    session.delete(ligne)
+    if _deja_au_journal(session, entree):
+        _mentionner(session, ACTION_DEJA_AU_JOURNAL, ligne.id)
+    else:
+        audit_chaine.ecrire_entree(session, entree.pop("actor"), entree.pop("action"), **entree)
+
+
+def _deja_au_journal(session: Session, entree: dict) -> bool:
+    """La date, indexee, designe les rares candidates ; les autres champs doivent tous concorder."""
+    memes = [col(getattr(AuditLog, champ)).is_not_distinct_from(entree[champ]) for champ in CHAMPS if champ != "ts"]
+    return session.exec(select(AuditLog.id).where(AuditLog.ts == entree["ts"], *memes).limit(1)).first() is not None
+
+
+def _mentionner(session: Session, action: str, ligne_id: int) -> None:
+    audit_chaine.ecrire_entree(session, "systeme", action, target=f"audit_attente/{ligne_id}")
+    log.warning("Entree d'audit en attente ecartee (%s)", action)
 
 
 def purger(session: Session, limite: datetime, *, siem_actif: bool) -> None:
@@ -148,7 +174,7 @@ def purger(session: Session, limite: datetime, *, siem_actif: bool) -> None:
 def etat(session: Session) -> dict:
     """Nombres et dates seulement."""
     def compter(alteree: bool):
-        return session.exec(select(func.count(), func.min(AuditAttente.ts))
+        return session.exec(select(func.count(), func.min(AuditAttente.ts).filter(_DATE_LISIBLE))
                             .where(col(AuditAttente.alteree).is_(alteree))).one()
 
     en_attente, plus_ancienne = compter(False)
