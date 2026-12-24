@@ -397,7 +397,9 @@ with journal_bloque():
         jeton_admin, duree_admin = entree.result()
 show("12 refus, tous finis en 5 s au plus", {r[0][0] for r in reponses} == {503} and duree_gestes <= 5,
      (duree_gestes, sorted(r[1] for r in reponses)))
-show("connexion d'admin pendant ces gestes en 3 s au plus", bool(jeton_admin) and duree_admin <= 3, duree_admin)
+# 4 s et non 3 : mesuree entre 2,87 et 2,93 s, la connexion passait le seuil sur une machine chargee (faux rouge en CI).
+# Une seconde attente de 2 s des gestes, sans le point de sauvegarde d'audit_scelle, la porterait au-dela de 4 s.
+show("connexion d'admin pendant ces gestes en 4 s au plus", bool(jeton_admin) and duree_admin <= 4, duree_admin)
 
 print("== 4. Erreur a la validation, apres l'ecriture en file : ni action ni trace ==")
 remise_a_zero()
