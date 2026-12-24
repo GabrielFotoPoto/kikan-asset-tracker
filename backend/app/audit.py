@@ -20,6 +20,7 @@
 - `audit(...)` ecrit dans une session dediee (pool annexe, db.py) pour survivre a l'annulation de la requete ; journal occupe
   plus d'une seconde ou en echec, l'entree attend dans `audit_attente`.
 - `audit_obligatoire(session, ...)` remonte l'echec, dans une attente bornee : l'appelant ne rend rien sans trace.
+- `audit_lecture(...)` trace une lecture de donnees personnelles au journal ou en file, avant l'envoi ; sinon 503.
 - `ecrire_dans_session(session, ...)` ecrit dans une transaction metier existante (atomicite avec l'action),
   en respectant le rang 8 de `ordre_verrous.py`.
 - `sceller` ecrit les entrees d'une action en dernier dans sa transaction, avec une attente bornee ; `traces_reportees` retient
@@ -33,9 +34,10 @@ import logging
 from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlmodel import Session
 
-from . import audit_attente, audit_chaine
+from . import audit_attente, audit_chaine, journal_securise
 from .db import engine_annexe
 from .models import AuditLog, utcnow
 
@@ -46,11 +48,12 @@ ATTENTE_SCELLEE_SEC = 2
 TRACES_REPORTEES = "audit_traces_reportees"
 ATTENTE_SCELLEE_APRES_REFUS_MS = 100
 JOURNAL_OCCUPE = "Journal d'audit occupé : rien n'a été enregistré, réessayez dans quelques instants"
+LECTURE_NON_TRACEE = "Journal d'audit occupé : la donnée n'a pas été rendue, réessayez dans quelques instants"
 
 
 class JournalOccupe(HTTPException):
-    def __init__(self) -> None:
-        super().__init__(503, JOURNAL_OCCUPE, headers={"Retry-After": str(audit_attente.PASSAGE_DIRECT_SEC)})
+    def __init__(self, message: str = JOURNAL_OCCUPE) -> None:
+        super().__init__(503, message, headers={"Retry-After": str(audit_attente.PASSAGE_DIRECT_SEC)})
 
 
 def ecrire_dans_session(
@@ -128,6 +131,17 @@ def _entree(actor: str, action: str, *, target: str | None = None, status: int |
             "detail": detail, "confirme_par": confirme_par}
 
 
+def audit_lecture(actor: str, action: str, *, target: str | None = None, ip: str | None = None, detail: str | None = None) -> None:
+    """Trace d'une lecture de donnees personnelles, reponse prete et avant son envoi : au journal ou, s'il refuse, en file
+    d'attente. La base refuse les deux : JournalOccupe (503), la donnee n'est pas rendue et rien n'est compte en entree perdue.
+    La trace dit « reponse produite », pas « recue »."""
+    try:
+        ecrire_ou_ranger(engine_annexe, _entree(actor, action, target=target, status=200, ip=ip, detail=detail), borner_file=True)
+    except (DBAPIError, PoolTimeoutError) as exc:
+        journal_securise.erreur(log, "Lecture refusee, trace impossible (action=%s, erreur=%s)", action, type(exc).__name__, exc=exc)
+        raise JournalOccupe(LECTURE_NON_TRACEE) from None
+
+
 def audit_en_file(session: Session, actor: str, action: str, *, target: str | None = None, status: int | None = None,
                   ip: str | None = None, detail: str | None = None, confirme_par: str | None = None) -> None:
     """Entree en file d'attente DANS la transaction de l'action : les deux validees ensemble, sans attendre le verrou de la chaine.
@@ -170,9 +184,11 @@ def sceller(session: Session, traces: Iterable[dict], *, attente_sec: float = AT
     point.commit()
 
 
-def ecrire_ou_ranger(moteur, *entrees: dict, sans_attendre: bool = False) -> None:
+def ecrire_ou_ranger(moteur, *entrees: dict, sans_attendre: bool = False, borner_file: bool = False) -> None:
     """Hors transaction metier : les entrees vont au journal en une transaction ou, s'il refuse, toutes en file d'attente.
-    Leve si la base refuse aussi ; chaque entree porte les champs `audit_attente.CHAMPS`, date comprise."""
+    Leve si la base refuse aussi ; chaque entree porte les champs `audit_attente.CHAMPS`, date comprise.
+    borner_file : la mise en file n'attend pas non plus un verrou sans fin, elle leve (lectures, qui refusent alors) ; sinon
+    elle attend, pour ne pas perdre la trace d'une action deja faite."""
     with Session(moteur) as session:
         session.connection()  # la place dans le pool s'attend avant de juger si le verrou vaut d'etre demande
         if not (sans_attendre or audit_attente.passage_direct()):
@@ -185,6 +201,8 @@ def ecrire_ou_ranger(moteur, *entrees: dict, sans_attendre: bool = False) -> Non
             except Exception as exc:  # noqa: BLE001
                 session.rollback()
                 audit_attente.noter_refus(exc)
+        if borner_file:
+            audit_attente.borner(session)   # le rollback ci-dessus a annule le reglage pose pour le journal
         audit_attente.ranger(session, *entrees)
 
 

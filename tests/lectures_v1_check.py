@@ -292,7 +292,8 @@ def verifier_audit(ids, debut):
             ("api_fiche_materiel_lue", f"assets/{ids['actif']}"),
             ("api_rapport_detentions_lu", None),
             ("api_piece_jointe_ticket_lue", f"tickets/{ids['ticket_id']}/pieces-jointes/{ids['pj']}"),
-        } <= traces and all(not ligne.detail for ligne in lignes if ligne.action.startswith("api_")))
+        } <= traces and all(not ligne.detail for ligne in lignes
+                              if ligne.action.startswith("api_") and ligne.action != "api_recherche_lue"))
         assistant = session.exec(select(AuditLog).where(AuditLog.id > debut, AuditLog.actor == f"api:{MARQUEUR} assistant",
                                                         AuditLog.action == "api_rapport_detentions_lu")).all()
         comptes = {role: "pour test_" + MARQUEUR.lower() + "_" + role for role in ("informatique", "rh", "lecture")}

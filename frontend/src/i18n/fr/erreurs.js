@@ -85,6 +85,7 @@ export default {
   "erreurs.code.service_sature": "Service momentanément saturé, réessayez dans un instant.",
   "erreurs.code.export_non_trace": "Export impossible à tracer : aucun fichier n'a été remis, réessayez dans quelques instants",
   "erreurs.code.journal_occupe": "Journal d'audit occupé : rien n'a été enregistré, réessayez dans quelques instants",
+  "erreurs.code.lecture_non_tracee": "Journal d'audit occupé : la donnée n'a pas été rendue, réessayez dans quelques instants",
   "erreurs.code.export_pdf_trop_long": "PDF trop long à produire : aucun fichier n'a été remis. Choisissez Excel ou CSV, ou filtrez par entité",
   "erreurs.code.valeur_deja_utilisee": "Cette valeur est déjà utilisée (un autre enregistrement vient de la prendre)",
 

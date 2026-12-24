@@ -26,6 +26,8 @@ Lance par tests/run_all.sh dans le conteneur API (tests/run_all.sh y ecrit le fi
 Objectif : un LLM doit pouvoir piloter tout Kikan par /v1 ; seules sont exclues les categories ou une machine n'a rien a faire
 (authentification humaine, signature du salarie ou attestation humaine, libre-service du salarie, technique, creation d'un
 acces machine). L'administration n'est plus une exclusion.
+Controle aussi que chaque lecture /v1 (GET, et POST classe lecture) est declaree dans app/lectures_regles.py : tracee, sans
+trace par choix, ou en attente de son lot (L2, L3, L4).
 Le verificateur est d'abord teste sur une application et un fichier de couverture fictifs, en memoire.
 """
 import os
@@ -209,6 +211,20 @@ def verifier(routes: set, couverture) -> tuple:
     return erreurs, totaux
 
 
+LOTS_LECTURES = {"L2", "L3", "L4"}
+
+
+def verifier_lectures(routes: set, par_post: set, tracees, sans_trace, a_tracer: dict) -> list:
+    """Lectures /v1 de l'application face aux trois listes : une liste et une seule, aucune entree orpheline, lot connu."""
+    lectures = {r for r in routes if est_v1(r) and r.startswith("GET ")} | {f"POST {p}" for p in par_post if f"POST {p}" in routes
+                                                                          and p.startswith("/v1/")}
+    declarees = [*tracees, *sans_trace, *a_tracer]
+    return ([f"{r} : lecture ni tracee, ni declaree sans trace, ni inscrite a un lot" for r in sorted(lectures - set(declarees))]
+            + [f"{r} : declaree deux fois" for r in sorted({r for r in declarees if declarees.count(r) > 1})]
+            + [f"{r} : declaree mais absente des lectures /v1" for r in sorted(set(declarees) - lectures)]
+            + [f"{r} : lot {lot} inconnu" for r, lot in sorted(a_tracer.items()) if lot not in LOTS_LECTURES])
+
+
 def natures(erreurs) -> set:
     return {nature for nature, _ in erreurs}
 
@@ -357,6 +373,19 @@ except yaml.YAMLError:
     doublon_refuse = True
 show("cle en double dans le fichier -> refusee a la lecture", doublon_refuse)
 
+ROUTES_LECTURES = {"GET /v1/zz", "POST /v1/zz/recherche", "POST /v1/zz", "GET /zz/interne"}
+for libelle, routes, listes, attendu in (
+        ("listes completes : aucune erreur", ROUTES_LECTURES, (["GET /v1/zz"], [], {"POST /v1/zz/recherche": "L2"}), []),
+        ("nouvelle lecture GET non declaree -> echec", ROUTES_LECTURES | {"GET /v1/zz/nouvelle"},
+         (["GET /v1/zz"], ["POST /v1/zz/recherche"], {}), ["GET /v1/zz/nouvelle"]),
+        ("POST de lecture non declare -> echec", ROUTES_LECTURES, (["GET /v1/zz"], [], {}), ["POST /v1/zz/recherche"]),
+        ("lecture declaree deux fois -> echec", ROUTES_LECTURES,
+         (["GET /v1/zz"], ["GET /v1/zz", "POST /v1/zz/recherche"], {}), ["GET /v1/zz : declaree deux fois"]),
+        ("entree orpheline et lot inconnu -> echec", ROUTES_LECTURES,
+         (["GET /v1/zz", "POST /v1/zz/recherche"], [], {"GET /v1/zz/disparue": "L9"}), ["absente", "lot L9 inconnu"])):
+    erreurs = verifier_lectures(routes, {"/v1/zz/recherche", "/zz/interne"}, *listes)
+    show(libelle, len(erreurs) == len(attendu) and all(any(a in e for e in erreurs) for a in attendu), erreurs)
+
 # ---------------------------------------------------------------------------------------------------------------------
 # 2. L'application reelle face a docs/api/couverture-v1.yml
 # ---------------------------------------------------------------------------------------------------------------------
@@ -388,6 +417,13 @@ if fichier is not None:
     for nature, libelle in controles.items():
         messages = [m for n, m in erreurs if n == nature]
         show(libelle, not messages, "; ".join(messages[:8]) + (f" ... (+{len(messages) - 8})" if len(messages) > 8 else ""))
+    from app import lectures_regles
+    from app.main import LECTURES_PAR_POST
+
+    erreurs_lectures = verifier_lectures(routes_app, LECTURES_PAR_POST, lectures_regles.LECTURES_TRACEES,
+                                         lectures_regles.LECTURES_SANS_TRACE, lectures_regles.LECTURES_A_TRACER)
+    show("toute lecture /v1 est tracee, declaree sans trace ou inscrite a un lot", not erreurs_lectures,
+         "; ".join(erreurs_lectures[:8]))
     declarees = couverture.get("routes", {}) if isinstance(couverture, dict) else {}
     reclassees = sorted(r for r in ROUTES_DECISION_ECRAN
                         if declarees.get(r, {}).get("exclusion", {}).get("categorie") != "decision-ecran")
