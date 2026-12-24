@@ -353,7 +353,7 @@ def journal_en_panne(nom, operation, etat):
         raise RuntimeError("panne simulee du journal")
 
     avant, debut = etat(), max_audit()
-    reelle, acces_service.ecrire_lot = acces_service.ecrire_lot, panne
+    reelle, acces_service.ecrire_lot_dans_session = acces_service.ecrire_lot_dans_session, panne
     leve = False
     try:
         with Session(engine) as ses:
@@ -362,7 +362,7 @@ def journal_en_panne(nom, operation, etat):
     except RuntimeError:
         leve = True
     finally:
-        acces_service.ecrire_lot = reelle
+        acces_service.ecrire_lot_dans_session = reelle
     show(f"{nom} : panne du journal -> rien ne change", leve and etat() == avant and vues(debut) == [], (leve, avant, etat()))
 
 

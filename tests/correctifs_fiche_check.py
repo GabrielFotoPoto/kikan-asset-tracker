@@ -35,7 +35,7 @@ from sqlmodel import Session, func, select, text  # noqa: E402
 
 from app import confirmations, tickets as svc  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, AuditLog,  # noqa: E402
+from app.models import (AuditAttente, Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, AuditLog,  # noqa: E402
                         Confirmation, Entite, Ticket, TicketComment, TicketCorrectif, TicketSecurityDetail, User)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -97,6 +97,16 @@ def valider(cookie, conf_id):
     s, carte = call("GET", "/confirmations/" + conf_id, cookie=cookie)
     assert s == 200, (s, carte)
     return carte, *call("POST", "/confirmations/" + conf_id + "/valider", {"empreinte": carte["empreinte"]}, cookie=cookie)
+
+
+def attendre_file():
+    """Les traces passees par la file d'attente arrivent au journal environ une seconde plus tard."""
+    fin = time.monotonic() + 20
+    while time.monotonic() < fin:
+        with Session(engine) as s:
+            if s.exec(select(AuditAttente.id)).first() is None:
+                return
+        time.sleep(0.3)
 
 
 def audits(reference, depuis):
@@ -344,6 +354,7 @@ def main():
         sortie.append(call("POST", f"/confirmations/{conf_id}/valider", {"empreinte": carte(conf_id)["empreinte"]}, cookie=adm)[0])
 
     def traces_de(conf_id):
+        attendre_file()
         with Session(engine) as s:
             return [a.action for a in s.exec(select(AuditLog).where(AuditLog.target == f"confirmations/{conf_id}")).all()]
 
