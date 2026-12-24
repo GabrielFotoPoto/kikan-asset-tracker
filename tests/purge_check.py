@@ -123,11 +123,11 @@ s, r = j("GET", "/rgpd/retention")
 REGLAGES_AVANT = r
 # Remis meme si la suite s'arrete sur une exception : la remise de fin de passage ne serait alors pas atteinte.
 atexit.register(j, "PUT", "/rgpd/retention", REGLAGES_AVANT)
-show("valeurs par defaut : 12 mois, 30 jours de grace, 24 mois tickets clos, 60 mois violations, 60 mois stats, 0 mois audit",
+show("valeurs par defaut : 12 mois, 30 jours de grace, 24 mois tickets clos, 60 mois violations, 60 mois stats, 12 mois audit (installation neuve)",
      s == 200 and r == {"mois": 12, "delai_grace_jours": 30, "retention_tickets_clos_mois": 24,
                         "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
-                        "retention_audit_mois": 0, "retention_reprise_audit_mois": 60,
-                        "retention_reprise_audit_appliquee_mois": 0, "purge_audit_planifiee": False,
+                        "retention_audit_mois": 12, "retention_reprise_audit_mois": 60,
+                        "retention_reprise_audit_appliquee_mois": 60, "purge_audit_planifiee": False,
                         "retention_vm_disparues_mois": 12}, r)
 for body, name in (({"mois": -1}, "duree negative"), ({"mois": 241}, "duree trop longue"),
                    ({"mois": 12, "delai_grace_jours": 366}, "delai de grace trop long"), ({"mois": 12, "delai_grace_jours": -1}, "delai negatif"),
@@ -145,15 +145,15 @@ s, r = j("PUT", "/rgpd/retention", {"mois": 18, "delai_grace_jours": 7})
 show("duree et delai de grace modifiables",
      s == 200 and r == {"mois": 18, "delai_grace_jours": 7, "retention_tickets_clos_mois": 24,
                         "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
-                        "retention_audit_mois": 0, "retention_reprise_audit_mois": 60,
-                        "retention_reprise_audit_appliquee_mois": 0, "purge_audit_planifiee": False,
+                        "retention_audit_mois": 12, "retention_reprise_audit_mois": 60,
+                        "retention_reprise_audit_appliquee_mois": 60, "purge_audit_planifiee": False,
                         "retention_vm_disparues_mois": 12}, r)
 s, r = j("PUT", "/rgpd/retention", {"mois": 36})
 show("le delai de grace est conserve si on ne l'envoie pas",
      r == {"mois": 36, "delai_grace_jours": 7, "retention_tickets_clos_mois": 24,
            "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
-           "retention_audit_mois": 0, "retention_reprise_audit_mois": 60,
-           "retention_reprise_audit_appliquee_mois": 0, "purge_audit_planifiee": False,
+           "retention_audit_mois": 12, "retention_reprise_audit_mois": 60,
+           "retention_reprise_audit_appliquee_mois": 60, "purge_audit_planifiee": False,
                         "retention_vm_disparues_mois": 12}, r)
 s, r = j("PUT", "/rgpd/retention", {"mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": True})
 show("purge planifiee activable par l'informatique", s == 200 and r.get("purge_audit_planifiee") is True, r)
@@ -378,7 +378,9 @@ try:
         else:
             show(f"{rlabel} : GET /rgpd/purge-audit/etat -> 404", st_ep == 404, f"HTTP {st_ep}")
 
-    # 2. 0 = illimitee par defaut -> apercu null et POST /rgpd/purge-audit -> 409
+    # 2. 0 = illimitee -> apercu null et POST /rgpd/purge-audit -> 409
+    s, _ = j("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 0})
+    show("conservation audit illimitee (0) choisie par l'informatique", s == 200, f"HTTP {s}")
     s, pv0 = j("GET", "/rgpd/purge-preview")
     show("apercu avec conservation audit 0 : audit_count=0 et audit_date_limite=None",
          s == 200 and pv0.get("retention_audit_mois") == 0 and pv0.get("audit_count") == 0 and pv0.get("audit_date_limite") is None, pv0)

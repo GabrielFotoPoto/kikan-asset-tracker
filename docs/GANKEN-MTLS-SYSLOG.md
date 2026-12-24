@@ -506,7 +506,8 @@ avec le code actuel. Les certificats d'essai sont generes dans les tests (C17).
    Le jeton de lecture `audit_lecture` du rattrapage est global et doit rester dedie, trace et
    regulierement renouvele.
 4. **Combien de temps ?** Cote Kikan : conservation du journal d'audit (`retention_audit_mois`,
-   reglable de 6 a 120 mois, illimitee par defaut) et purge gardee par le curseur. Cote Ganken : la
+   12 mois sur une installation neuve, une installation existante garde son reglage ; reglable de 6 a
+   120 mois, ou 0 = illimitee) et purge gardee par le curseur. Cote Ganken : la
    duree de conservation des trames est parametrable (decision 5) et fixee par l'organisation et son
    DPO ; le registre existant le mentionne deja (`docs/modeles/registre-traitements-rgpd.md:153`) et
    doit etre precise avec la valeur retenue.

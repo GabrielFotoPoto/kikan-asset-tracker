@@ -64,7 +64,8 @@ AUDIT_RETENTION_KEY = "retention_audit_mois"
 REPRISE_RETENTION_KEY = "retention_reprise_audit_mois"
 RETENTION_DEFAUT = 12      # valeurs proposees a l'installation ; modifiables dans la page RGPD
 GRACE_DEFAUT = 30
-AUDIT_RETENTION_DEFAUT = 0  # 0 = illimitee par defaut (ne change rien aux installations existantes)
+# Reglage absent : illimitee (installation existante). Une installation neuve recoit 12 mois a la migration 0057.
+AUDIT_RETENTION_DEFAUT = 0
 REPRISE_RETENTION_DEFAUT = 60  # trace d'une reprise du journal d'audit : 5 ans
 REPRISE_RETENTION_MIN, REPRISE_RETENTION_MAX = REPRISE_RETENTION_BORNES
 RETENTION_MAX = 240
