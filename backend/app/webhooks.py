@@ -60,7 +60,7 @@ import traceback
 import urllib.parse
 import uuid
 
-from sqlalchemy import event
+from sqlalchemy import event, exists, select
 from sqlalchemy.orm import Session as SASession
 
 from . import netguard
@@ -68,7 +68,10 @@ from .audit import audit
 
 log = logging.getLogger("kikan.webhook")
 
-TYPES_EVENEMENTS = frozenset({"remise.signee", "restitution.signee", "depart.declare", "depart.cloture"})
+TYPES_PAR_DEFAUT = frozenset({"remise.signee", "restitution.signee", "depart.declare", "depart.cloture"})
+# Jamais compris dans une liste vide : ils ne partent que cites dans KIKAN_WEBHOOK_EVENEMENTS.
+TYPES_TICKETS = frozenset({"ticket.cree", "ticket.statut_modifie", "ticket.clos"})
+TYPES_EVENEMENTS = TYPES_PAR_DEFAUT | TYPES_TICKETS
 TYPE_TEST = "test.ping"  # émis seulement par l'action manuelle de P16, jamais par le métier
 _EXPRESSION_REFERENCE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 _TAILLE_CORPS_MAX = 1024            # charge utile toujours inférieure à 1 Kio
@@ -151,7 +154,7 @@ class ConfigWebhook:
 def _evenements_config() -> frozenset:
     brut = (os.environ.get("KIKAN_WEBHOOK_EVENEMENTS") or "").strip()
     if not brut:
-        return frozenset(TYPES_EVENEMENTS)
+        return TYPES_PAR_DEFAUT
     retenus: set = set()
     for type_evt in (t.strip() for t in brut.split(",")):
         if not type_evt:
@@ -839,22 +842,17 @@ def declarer(session, type_evenement: str, reference) -> None:
     événements déclarés DANS ce point (chaque événement porte le point courant comme marqueur),
     les faits déclarés avant lui restent commités et partent. Une simulation (dry_run) se termine
     par un rollback, donc n'envoie rien.
-    Au-delà du plafond par action, l'événement est journalisé, pas envoyé.
+    Au-delà du plafond par action, les événements sont comptés au journal, pas envoyés.
+    Un événement de ticket n'est retenu que si son type est activé, et ne part que si le ticket
+    n'est pas exclu dans l'état final de la transaction (`_verifier_tickets_webhooks`).
     """
     if type_evenement not in TYPES_EVENEMENTS:
+        return
+    if type_evenement in TYPES_TICKETS and not (_actif() and type_evenement in obtenir_expediteur().config.evenements):
         return
     if not session.in_transaction():
         session.begin()  # l'annulation doit toujours déclencher ses écouteurs, sinon l'événement survit
     en_attente = session.info.setdefault("_webhooks_en_attente", [])
-    if len(en_attente) >= _PLAFOND_EVENEMENTS_PAR_ACTION:
-        non_envoyes = session.info.get("_webhooks_non_envoyes", 0) + 1
-        session.info["_webhooks_non_envoyes"] = non_envoyes
-        if non_envoyes == 1:
-            log.warning(
-                "Webhook : plafond de %d evenements par action atteint, les suivants ne sont pas envoyes",
-                _PLAFOND_EVENEMENTS_PAR_ACTION,
-            )
-        return
     en_attente.append((type_evenement, str(reference), session.get_nested_transaction()))
 
 
@@ -866,6 +864,60 @@ def incidents_depot() -> int:
     """Nombre de dépôts après commit tombés en incident (filet de l'écouteur, jamais une erreur métier)."""
     with _incidents_depot_verrou:
         return _incidents_depot
+
+
+def _references_tickets_diffusables(session, references: set) -> set:
+    """Liste blanche : seul un ticket dont l'état prouve qu'il n'est ni de sécurité, ni suspect, ni un correctif
+    de sécurité, ni anonymisé est retenu. Colonnes relues en base, jamais les objets déjà chargés."""
+    from .models import Ticket, TicketCorrectif, TicketNature  # import tardif, comme pour l'alias de départ
+
+    requete = (
+        select(Ticket.reference)
+        .join(TicketNature, TicketNature.code == Ticket.nature_code)
+        .where(
+            Ticket.reference.in_(references),
+            Ticket.niveau_securite == "aucun",
+            Ticket.suspicion_securite.in_(("aucune", "ecartee")),
+            Ticket.anonymise_le.is_(None),
+            TicketNature.signale_securite.is_(False),
+            TicketNature.suivi_correctif.is_(False),
+            ~exists().where(TicketCorrectif.ticket_id == Ticket.id),
+        )
+    )
+    # Point de sauvegarde sur la connexion : sous PostgreSQL une requete en erreur bloque sinon la transaction metier.
+    # Celui de la session rejouerait cette ecoute.
+    connexion = session.connection()
+    with connexion.begin_nested():
+        return set(connexion.execute(requete).scalars())
+
+
+@event.listens_for(SASession, "before_commit")
+def _verifier_tickets_webhooks(session) -> None:
+    # Rejouee a chaque validation, points de sauvegarde compris : la derniere lecture porte sur l'etat final.
+    references = {r for t, r, _p in session.info.get("_webhooks_en_attente", []) if t in TYPES_TICKETS}
+    if references:
+        session.flush()  # hors protection : un echec d'ecriture metier doit faire echouer l'operation
+        try:
+            diffusables = _references_tickets_diffusables(session, references)
+        except Exception:  # noqa: BLE001 (un envoi facultatif ne fait jamais echouer l'operation du ticket)
+            diffusables = None
+        session.info["_webhooks_tickets_diffusables"] = diffusables
+
+
+def _a_envoyer(en_attente: list, tickets_diffusables: set) -> list:
+    """Retire les tickets exclus ou non vérifiés, les doublons, et le changement de statut remplacé par la clôture."""
+    clos = {r for t, r in en_attente if t == "ticket.clos"}
+    retenus: list = []
+    vus: set = set()
+    for type_evenement, reference in en_attente:
+        if type_evenement in TYPES_TICKETS:
+            if reference not in tickets_diffusables or (type_evenement, reference) in vus:
+                continue
+            if type_evenement == "ticket.statut_modifie" and reference in clos:
+                continue
+            vus.add((type_evenement, reference))
+        retenus.append((type_evenement, reference))
+    return retenus
 
 
 @event.listens_for(SASession, "after_commit")
@@ -883,8 +935,20 @@ def _apres_commit_webhooks(session) -> None:
         return
     # Seuls partent les événements remontés jusqu'à la racine : un point annulé, fermé ou en erreur n'est jamais libéré.
     en_attente = [(t, r) for t, r, p in session.info.pop("_webhooks_en_attente", []) if p is None]
+    diffusables = session.info.pop("_webhooks_tickets_diffusables", set())
+    if diffusables is None:  # ici et non a la lecture : une seule ligne par operation
+        log.warning("Webhook : lecture d'exclusion des tickets impossible, aucun evenement de ticket envoye")
+        diffusables = set()
+    en_attente = _a_envoyer(en_attente, diffusables)
     if not en_attente or not _actif():
         return
+    non_envoyes = len(en_attente) - _PLAFOND_EVENEMENTS_PAR_ACTION
+    if non_envoyes > 0:
+        del en_attente[_PLAFOND_EVENEMENTS_PAR_ACTION:]
+        log.warning(
+            "Webhook : plafond de %d evenements par action atteint, %d evenement(s) non envoye(s)",
+            _PLAFOND_EVENEMENTS_PAR_ACTION, non_envoyes,
+        )
     expediteur = None
     for type_evenement, reference in en_attente:
         try:
@@ -908,6 +972,7 @@ def _fin_transaction_webhooks(session, transaction) -> None:
     # Fin de la transaction racine (commit déjà déposé, rollback ou close) : rien ne passe à la suivante.
     if transaction.parent is None:
         session.info.pop("_webhooks_en_attente", None)
+        session.info.pop("_webhooks_tickets_diffusables", None)
 
 
 def _dans_point_annule(marqueur, annule) -> bool:
