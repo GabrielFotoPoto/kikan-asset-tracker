@@ -22,8 +22,9 @@ toutes adresses confondues) ; les suivants sont comptes, et leur total est toujo
 est detaille meme au-dela.
 
 Aucune difference de duree entre compte existant et inconnu : sous le plafond la requete ecrit elle-meme dans les deux cas ;
-au-dela elle n'ecrit dans aucun, et un fil dedie ecrit a rythme fixe. Un arret brutal perd ce que ce fil n'a pas encore ecrit :
-le total de la fenetre et les premiers echecs de compte en attente.
+au-dela elle n'ecrit dans aucun, et un fil dedie ecrit a rythme fixe. Journal occupe, ce qu'il ecrit part en file d'attente
+(`audit_attente`) : un arret brutal ne perd que la minute en cours (son total et les premiers echecs de compte pas encore ecrits).
+Base indisponible : tout reste en memoire.
 """
 import logging
 import math
@@ -31,10 +32,9 @@ import threading
 import time
 from collections import Counter
 
-from sqlmodel import Session
-
 from . import journal_securise
-from .audit import ecrire_dans_session
+from .audit import ecrire_ou_ranger
+from .audit_attente import CHAMPS
 from .auth import LoginLimiter
 from .db import engine_annexe
 from .models import utcnow
@@ -46,7 +46,7 @@ PLAFOND_PAR_IP = 60
 PLAFOND_TOTAL = 120  # deux adresses au plafond : une seule ne peut pas masquer le detail des autres
 ACTION_TOTAL = "connexion_echecs_total"
 _RYTHME_SEC = 1
-_REPRISE_SEC = 10  # journal indisponible : une erreur au journal technique toutes les 10 s, pas chaque seconde
+_REPRISE_SEC = 10  # base indisponible : une erreur au journal technique toutes les 10 s, pas chaque seconde
 _LOT = 50  # entrees par transaction : le verrou de la chaine n'est jamais tenu longtemps
 _ARRET_MAX_SEC = 5
 
@@ -96,7 +96,7 @@ class PlafondEchecs:
 
     def ecrire_en_attente(self, *, fin: bool = False) -> bool:
         """Ecrit les details en attente, puis le total si sa fenetre est finie (ou a l'arret). Rien n'est retire avant d'etre
-        ecrit : faux si le journal a refuse, tout est garde pour le passage suivant. Un seul appelant a la fois (le fil)."""
+        ecrit, au journal ou en file : faux si la base a refuse, tout est garde pour le passage suivant. Un seul appelant a la fois (le fil)."""
         while details := self._premiers_details():
             if not self._ecrire(list(details.values())):
                 return False
@@ -111,7 +111,8 @@ class PlafondEchecs:
             return True
         if not self._ecrire([{"actor": "systeme", "action": ACTION_TOTAL, "status": 429,
                               "target": f"nombre={total.total()} fenetre_s={max(1, math.ceil(fin_fenetre - debut))}",  # `detail` ne part pas au SIEM
-                              "detail": " ".join(f"{action}={n}" for action, n in sorted(total.items()))}]):
+                              "detail": " ".join(f"{action}={n}" for action, n in sorted(total.items())),
+                              "ts": utcnow()}]):   # datee avant d'ecrire : une coupure a la validation ne la double pas
             return False
         with self._verrou:
             self._total -= total
@@ -125,12 +126,9 @@ class PlafondEchecs:
     @staticmethod
     def _ecrire(entrees: list[dict]) -> bool:
         try:
-            with Session(engine_annexe) as session:
-                for entree in entrees:
-                    ecrire_dans_session(session, **entree)
-                session.commit()
+            ecrire_ou_ranger(engine_annexe, *({champ: entree.get(champ) for champ in CHAMPS} for entree in entrees))
             return True
-        except Exception as exc:  # noqa: BLE001  (journal indisponible : nouvel essai au passage suivant)
+        except Exception as exc:  # noqa: BLE001  (base indisponible : nouvel essai au passage suivant)
             journal_securise.erreur(log, "Echecs de connexion en attente d'ecriture (%s)", type(exc).__name__, exc=exc)
             return False
 

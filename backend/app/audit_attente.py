@@ -75,10 +75,11 @@ def noter_refus(exc: BaseException) -> None:
         _direct_jusqu_a = time.monotonic() + PASSAGE_DIRECT_SEC
 
 
-def ranger(session: Session, entree: dict) -> None:
-    session.add(AuditAttente(**entree, signature=audit_chaine.signer_attente(entree)))
+def ranger(session: Session, *entrees: dict) -> None:
+    for entree in entrees:
+        session.add(AuditAttente(**entree, signature=audit_chaine.signer_attente(entree)))
     session.commit()
-    log.warning("Journal d'audit occupe ou indisponible : 1 entree mise en attente")
+    log.warning("Journal d'audit occupe ou indisponible : %d entree(s) mise(s) en attente", len(entrees))
 
 
 def compter_perte(exc: BaseException) -> None:

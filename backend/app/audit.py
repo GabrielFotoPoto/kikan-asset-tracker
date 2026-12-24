@@ -69,20 +69,27 @@ def audit(actor: str, action: str, *, target: str | None = None, status: int | N
     entree = {"ts": utcnow().replace(tzinfo=None), "actor": actor, "action": action, "target": target, "status": status, "ip": ip,
               "detail": detail, "confirme_par": confirme_par}
     try:
-        with Session(engine_annexe) as session:
-            session.connection()  # la place dans le pool s'attend avant de juger si le verrou vaut d'etre demande
-            if not audit_attente.passage_direct():
-                try:
-                    audit_attente.borner(session)
-                    audit_chaine.ecrire_entree(session, **entree)
-                    session.commit()
-                    return
-                except Exception as exc:  # noqa: BLE001
-                    session.rollback()
-                    audit_attente.noter_refus(exc)
-            audit_attente.ranger(session, entree)
+        ecrire_ou_ranger(engine_annexe, entree)
     except Exception as exc:  # noqa: BLE001
         audit_attente.compter_perte(exc)
+
+
+def ecrire_ou_ranger(moteur, *entrees: dict) -> None:
+    """Hors transaction metier : les entrees vont au journal en une transaction ou, s'il refuse, toutes en file d'attente.
+    Leve si la base refuse aussi ; chaque entree porte les champs `audit_attente.CHAMPS`, date comprise."""
+    with Session(moteur) as session:
+        session.connection()  # la place dans le pool s'attend avant de juger si le verrou vaut d'etre demande
+        if not audit_attente.passage_direct():
+            try:
+                audit_attente.borner(session)
+                for entree in entrees:
+                    audit_chaine.ecrire_entree(session, **entree)
+                session.commit()
+                return
+            except Exception as exc:  # noqa: BLE001
+                session.rollback()
+                audit_attente.noter_refus(exc)
+        audit_attente.ranger(session, *entrees)
 
 
 def audit_obligatoire(session: Session, actor: str, action: str, *, attente_sec: float, target: str | None = None,

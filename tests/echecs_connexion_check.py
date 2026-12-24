@@ -23,7 +23,7 @@ journal bloque 40 s sous 5000 mots de passe faux (une personne se connecte en mo
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... <prefixe>-api python - < tests/echecs_connexion_check.py
 
-Demarre trois API jetables dans le conteneur (127.0.0.1). Donnees fictives zz-test-* (nettoyage : tests/cleanup_test_data.sql).
+Demarre cinq API jetables dans le conteneur (127.0.0.1). Donnees fictives zz-test-* (nettoyage : tests/cleanup_test_data.sql).
 Dure environ trois minutes : la fenetre du plafond est attendue en vrai. Code de sortie 1 si un test echoue.
 """
 import json
@@ -44,8 +44,9 @@ from sqlmodel import Session, col, delete, select  # noqa: E402
 
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.auth import hash_password  # noqa: E402
+from app.echecs_connexion import FENETRE_SEC, PLAFOND_TOTAL  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import Account, AuditAttente, AuditLog, LoginAttempt, Role  # noqa: E402
+from app.models import Account, AuditAttente, AuditLog, LoginAttempt, Role, utcnow  # noqa: E402
 
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
@@ -241,10 +242,12 @@ def duree(appel):
     return statut, round(time.monotonic() - debut_appel, 2)
 
 
-def en_file():
+def en_file(*conditions):
     with Session(engine) as session:
-        return session.exec(select(func.count()).select_from(AuditAttente).where(
-            col(AuditAttente.action).in_(("login_echec", "login_bloque")))).one()
+        return session.exec(select(func.count()).select_from(AuditAttente).where(*conditions)).one()
+
+
+anonymes = (col(AuditAttente.action).in_(("login_echec", "login_bloque")), col(AuditAttente.actor).like("inconnu:%"))
 
 
 with Session(engine) as bloqueur:
@@ -256,7 +259,7 @@ with Session(engine) as bloqueur:
     for nom in (DESACTIVE, f"zz-test-avant-{SUFFIXE}"):
         sous_plafond.append(duree(lambda: api.connexion(nom, ip="203.0.113.32")))
         time.sleep(6)
-    debut_blocage = time.monotonic()
+    debut_blocage, debut_utc = time.monotonic(), utcnow()
     with ThreadPoolExecutor(16) as fils:
         flot = [fils.submit(inonder, i) for i in range(ENVOIS)]
         connexions = []
@@ -266,7 +269,8 @@ with Session(engine) as bloqueur:
         existant = duree(lambda: api.connexion(LECTEUR, ip="203.0.113.30"))
         inconnu = duree(lambda: api.connexion(f"zz-test-seul-{SUFFIXE}", ip="203.0.113.31"))
         time.sleep(max(0, debut_blocage + 40 - time.monotonic()))
-        lignes_en_file = en_file()
+        lignes_en_file = en_file(*anonymes)
+        duree_blocage, liberation_utc = time.monotonic() - debut_blocage, utcnow()
         termines = sum(f.done() for f in flot)
         bloqueur.rollback()
         statuts = {f.result() for f in flot}
@@ -279,7 +283,9 @@ show("compte existant aussi rapide qu'un inconnu", existant[0] == inconnu[0] == 
      f"existant {existant}, inconnu {inconnu}")
 show("sous le plafond aussi, compte existant aussi rapide qu'un inconnu",
      sous_plafond[0][0] == sous_plafond[1][0] == 401 and abs(sous_plafond[0][1] - sous_plafond[1][1]) < 0.5, sous_plafond)
-show("au plus 1000 lignes anonymes en file", 0 < lignes_en_file <= 1000, lignes_en_file)
+plafond_du_blocage = PLAFOND_TOTAL * (int(duree_blocage // FENETRE_SEC) + 1)
+show("lignes anonymes en file : au plus le plafond par minute sur la duree du blocage",
+     0 < lignes_en_file <= plafond_du_blocage, f"{lignes_en_file} pour {plafond_du_blocage}")
 show("reponses inchangees pendant le flot", statuts == {401}, statuts)
 ecrits = ENVOIS + 4
 
@@ -291,6 +297,36 @@ def comptes():
 show("arret propre de l'API", api.arreter() in (0, -15))
 attendre(lambda: comptes() >= ecrits, 60)
 show("total exact au retour : detaillees + totaux = envois", comptes() == ecrits, f"{comptes()} pour {ecrits}")
+
+
+def reussites():
+    with Session(engine) as session:
+        return session.exec(select(AuditLog.ts).where(AuditLog.id > depart, AuditLog.action == "login_ok", AuditLog.actor == ACTIF)).all()
+
+
+attendre(lambda: len(reussites()) >= 3, 30)
+dates = reussites()
+show("connexions faites pendant le blocage : au journal ensuite, avec leur date",
+     len(dates) == 3 and all(debut_utc <= d <= liberation_utc for d in dates), dates)
+
+print("== 8. Arret propre pendant que le journal est bloque : rien n'est perdu ==")
+api = Api()
+depart = dernier_id()
+detail_en_file = (col(AuditAttente.actor) == VERROU_A,)
+total_en_file = (col(AuditAttente.action) == TOTAL,)
+with Session(engine) as bloqueur:
+    bloqueur.execute(text("SELECT pg_advisory_xact_lock(:c)"), {"c": VERROU_CHAINE})
+    with ThreadPoolExecutor(8) as fils:
+        list(fils.map(lambda i: api.connexion(f"zz-test-arret-{SUFFIXE}-{i}", ip="198.19.0.1"), range(70)))
+    api.connexion(VERROU_A, ip="198.19.0.1")   # compte existant au-dela du plafond : detaille par le fil
+    show("journal bloque : le fil met le detail en file", attendre(lambda: en_file(*detail_en_file) == 1, 5))
+    show("arret propre pendant le blocage", api.arreter() in (0, -15))
+    show("journal bloque : le total est en file a l'arret", en_file(*total_en_file) == 1, en_file(*total_en_file))
+    bloqueur.rollback()
+api = Api()
+attendre(lambda: comptes() >= 71, 30)
+show("apres redemarrage : detaillees + total = envois", comptes() == 71, f"{comptes()} pour 71")
+api.arreter()
 
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)
