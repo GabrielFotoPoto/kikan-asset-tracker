@@ -48,7 +48,7 @@ _LOT = 50  # entrees par transaction : le verrou de la chaine n'est jamais tenu 
 _RYTHME_SEC = 1
 _REPRISE_SEC = 10
 _ARRET_MAX_SEC = 5
-_VERROU_REFUSE = "55P03"
+VERROU_REFUSE = "55P03"
 # PostgreSQL accepte des dates que Python ne sait pas lire : une seule bloquerait le versement et le rapport d'integrite.
 _DATE_LISIBLE = col(AuditAttente.ts).between(datetime.min, datetime.max)
 
@@ -71,13 +71,18 @@ def passage_direct() -> bool:
 
 def noter_refus(exc: BaseException) -> None:
     global _direct_jusqu_a
-    if getattr(getattr(exc, "orig", None), "pgcode", None) == _VERROU_REFUSE:
+    if getattr(getattr(exc, "orig", None), "pgcode", None) == VERROU_REFUSE:
         _direct_jusqu_a = time.monotonic() + PASSAGE_DIRECT_SEC
+
+
+def ajouter(session: Session, entree: dict) -> None:
+    """Pose une entree signee dans la file, a valider par l'appelant."""
+    session.add(AuditAttente(**entree, signature=audit_chaine.signer_attente(entree)))
 
 
 def ranger(session: Session, *entrees: dict) -> None:
     for entree in entrees:
-        session.add(AuditAttente(**entree, signature=audit_chaine.signer_attente(entree)))
+        ajouter(session, entree)
     session.commit()
     log.warning("Journal d'audit occupe ou indisponible : %d entree(s) mise(s) en attente", len(entrees))
 

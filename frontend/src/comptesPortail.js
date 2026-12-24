@@ -10,11 +10,11 @@
  * Licence GPLv3 (voir LICENSE).
  */
 
-// Comptes du portail crees en lot : un conflit d'ecriture n'est pas un refus, ces salaries sont a renvoyer.
+// Comptes du portail crees en lot : un conflit d'ecriture ou un journal occupe n'est pas un refus, ces salaries sont a renvoyer.
 import { errorText } from "./api.js";
 
 export function trierIgnores(ignores = []) {
-  const aRenvoyer = ignores.filter((i) => i.code === "modification_concurrente");
+  const aRenvoyer = ignores.filter((i) => ["modification_concurrente", "journal_occupe"].includes(i.code));
   return { aRenvoyer, autres: ignores.filter((i) => !aRenvoyer.includes(i)) };
 }
 

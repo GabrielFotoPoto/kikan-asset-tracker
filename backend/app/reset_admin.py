@@ -28,7 +28,7 @@ import sys
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from .audit import audit
+from .audit import audit_en_file
 from .auth import generate_temp_password, hash_password
 from .db import engine
 from .models import Account
@@ -57,8 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.activer:
             account.actif = True
         session.add(account)
+        audit_en_file(session, "systeme", "mot_de_passe_reinitialise_console", target=account.username)   # outil de dernier recours
         session.commit()
-        audit("systeme", "mot_de_passe_reinitialise_console", target=account.username)
         print("Compte : %s\nMot de passe provisoire : %s\n(a changer a la premiere connexion)" % (account.username, provisional))
     return 0
 

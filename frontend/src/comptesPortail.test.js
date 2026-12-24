@@ -27,6 +27,11 @@ test("lot portail : seuls les conflits d'ecriture sont a renvoyer, les autres ga
   assert.equal(tn("comptes.users.portail_ignores", 1), "1 salarié ignoré : compte déjà existant ou salarié non actif.");
 });
 
+test("lot portail : un journal occupe n'est pas un refus, ces salaries restent a renvoyer", () => {
+  const occupe = { user_id: 3, raison: "Journal d'audit occupe", code: "journal_occupe" };
+  assert.deepEqual(trierIgnores([existant, occupe, conflit]), { aRenvoyer: [occupe, conflit], autres: [existant] });
+});
+
 test("lot portail : la raison de l'API est affichee telle quelle en francais, traduite par son code en anglais", () => {
   assert.equal(raisonIgnore(conflit), conflit.raison);
   assert.equal(tn("comptes.users.portail_a_renvoyer", 1, { raison: raisonIgnore(conflit) }),

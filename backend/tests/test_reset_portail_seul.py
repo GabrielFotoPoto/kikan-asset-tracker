@@ -18,6 +18,7 @@
 """Mot de passe oublie ne sert qu'aux comptes du portail salarie : pour un compte informatique, rh ou lecture, ni mail ni
 changement, meme reponse qu'un inconnu. L'informatique reinitialise ces comptes. Donnees fictives."""
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi import BackgroundTasks, HTTPException, Response
@@ -62,6 +63,8 @@ def session(monkeypatch):
     monkeypatch.setattr(comptes, "_reset_disponible", lambda session: True)
     monkeypatch.setattr(comptes, "client_ip", lambda request: "192.0.2.1")
     monkeypatch.setattr(comptes, "audit", lambda acteur, action, **k: traces.append(action))
+    for nom in ("audit_en_file", "audit_scelle"):   # trace dans la transaction : meme releve
+        monkeypatch.setattr(comptes, nom, lambda session, acteur, action, **k: traces.append(action))
     monkeypatch.setattr(comptes.mailer, "public_url", lambda: "https://kikan.exemple.test")
     monkeypatch.setattr(comptes.time, "sleep", attentes.append)
     monkeypatch.setattr(sso_policy, "is_active", lambda session: False)
@@ -95,14 +98,20 @@ def lien(session, a):
                                         expire_le=datetime.utcnow() + timedelta(hours=1)))
 
 
+def requete():
+    return SimpleNamespace(scope={})
+
+
 def demander(session, identifiant):
     envois = BackgroundTasks()
-    reponse = comptes.forgot_password(comptes.ForgotRequest(identifiant=identifiant), None, envois, session)
+    connus = [o for o in session.identity_map.values() if isinstance(o, (Account, User))]
+    reponse = comptes.forgot_password(comptes.ForgotRequest(identifiant=identifiant), requete(), envois, session)
+    session.add_all(connus)   # la route ferme la session : les objets que l'essai tient y sont raccroches
     return reponse, envois.tasks
 
 
 def utiliser(session):
-    return comptes.reset_password_with_token(comptes.ResetRequest(token=JETON, new_password=NOUVEAU), None, session)
+    return comptes.reset_password_with_token(comptes.ResetRequest(token=JETON, new_password=NOUVEAU), requete(), session)
 
 
 def etat(session, a):

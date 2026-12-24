@@ -30,7 +30,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from .. import appsettings, premiere_liaison, sso, sso_policy
-from ..audit import audit
+from ..audit import audit, audit_en_file
 from ..auth import LoginLimiter, audit_actor, client_ip, create_access_token, est_nom_compte_reserve, hash_password, login_limiter, require_roles, set_session_cookie, valider_nom_compte
 from ..db import get_session
 from ..echecs_connexion import plafond as plafond_echecs
@@ -139,12 +139,11 @@ def _resolve_account(session: Session, claims: dict, role: Role, cfg: dict) -> A
         account.token_epoch += 1  # le role vient de Microsoft : les sessions ouvertes sont recalculees
     account.derniere_connexion = datetime.utcnow()
     session.add(account)
+    if created or changed_role:
+        audit_en_file(session, account.username, "sso_compte_cree" if created else "sso_role_modifie", target=account.username,
+                      detail=f"role : {role.value}")
     session.commit()
     session.refresh(account)
-    if created:
-        audit(account.username, "sso_compte_cree", target=account.username, detail=f"role : {role.value}")
-    elif changed_role:
-        audit(account.username, "sso_role_modifie", target=account.username, detail=f"role : {role.value}")
     return account
 
 
@@ -212,9 +211,9 @@ def _resolve_demandeur_account(session: Session, claims: dict) -> Account:
         existing.derniere_connexion = now
         _purger_jetons_reset(session, existing.id)
         session.add(existing)
+        audit_en_file(session, audit_actor(existing), "sso_compte_lie", target=audit_actor(existing), detail="role : demandeur")
         session.commit()
         session.refresh(existing)
-        audit(audit_actor(existing), "sso_compte_lie", target=audit_actor(existing), detail="role : demandeur")
         return existing
 
     # Creation d'un nouveau compte demandeur SSO
@@ -243,9 +242,10 @@ def _resolve_demandeur_account(session: Session, claims: dict) -> Account:
         derniere_connexion=now,
     )
     session.add(account)
+    session.flush()   # la trace designe le compte par son numero
+    audit_en_file(session, audit_actor(account), "sso_compte_cree", target=audit_actor(account), detail="role : demandeur")
     session.commit()
     session.refresh(account)
-    audit(audit_actor(account), "sso_compte_cree", target=audit_actor(account), detail="role : demandeur")
     return account
 
 

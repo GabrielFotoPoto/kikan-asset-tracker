@@ -31,6 +31,7 @@ import os
 import secrets
 import socket
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -534,8 +535,12 @@ call("POST", "/auth/login", {"username": SAISIE_INCONNUE, "password": "mauvais-z
 call("POST", "/auth/forgot", {"identifiant": SAISIE_INCONNUE})
 print("== 12. Journal d'audit ==")
 adm = login(ADMIN_USER, ADMIN_PW)
-s, b, _ = call("GET", "/audit?limit=500", token=adm)
-logs = [x for x in (json.loads(b) if s == 200 else []) if x["id"] > AUDIT_ID0]
+for _ in range(20):   # la demande de reinitialisation passe par la file d'attente : versee environ 1 s apres
+    s, b, _ = call("GET", "/audit?limit=500", token=adm)
+    logs = [x for x in (json.loads(b) if s == 200 else []) if x["id"] > AUDIT_ID0]
+    if any(x["action"] == "reset_demande_ignoree" for x in logs):
+        break
+    time.sleep(0.5)
 show("le journal est consultable et recoit de nouvelles entrees", s == 200 and len(logs) > 0,
      f"{len(logs)} nouvelle(s) entree(s)")
 show("connexions echouees journalisees", any(x["action"] == "login_echec" for x in logs))

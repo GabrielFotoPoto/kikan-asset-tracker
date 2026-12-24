@@ -32,6 +32,7 @@ CODES: dict[str, str] = {
     "Service momentanément surchargé : réessayez dans quelques secondes": "service_surcharge",
     MESSAGE_SATURATION: "service_sature",
     "Export impossible à tracer : aucun fichier n'a été remis, réessayez dans quelques instants": "export_non_trace",
+    "Journal d'audit occupé : rien n'a été enregistré, réessayez dans quelques instants": "journal_occupe",
     "PDF trop long à produire : aucun fichier n'a été remis. Choisissez Excel ou CSV, ou filtrez par entité": "export_pdf_trop_long",
     MESSAGE: CODE,
     "Cette valeur est déjà utilisée (un autre enregistrement vient de la prendre)": "valeur_deja_utilisee",
