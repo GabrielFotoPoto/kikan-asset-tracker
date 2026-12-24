@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -214,7 +215,17 @@ show("le compte courant reste actif", me3["actif"] is True and j("GET", "/auth/a
 s, r = j("PUT", "/auth/accounts/999999", {"actif": False}, ADM)
 show("compte inconnu -> 404", s == 404)
 
+def attendre_file_vide(appel, delai=30):
+    """Une trace passee par la file d'attente arrive au journal environ une seconde plus tard (10 s apres un versement rate)."""
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        if (appel().get("attente") or {}).get("en_attente") == 0:
+            return
+        time.sleep(0.5)
+
+
 print("== Journal d'audit ==")
+attendre_file_vide(lambda: j("GET", "/audit/integrite", token=ADM)[1])
 s, log = j("GET", "/audit?limit=500", token=ADM)
 acts = {x["action"] for x in log}
 show("creation, modification, reinitialisation et changement journalises",
