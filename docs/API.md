@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.65.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.66.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -706,15 +706,20 @@ Envoyer `{"q": "exemple fictif", "limit": 5}` dans le corps de la recherche. Le 
 ni dans l'adresse, ni dans l'audit, ni dans la réponse de validation. Les fichiers sont renvoyés avec
 `Content-Type: application/octet-stream` et `Cache-Control: no-store`.
 
-### Lectures de salariés tracées (contrat 1.65.0)
+### Lectures de données personnelles tracées (contrats 1.65.0 et 1.66.0)
 
 `GET /v1/users`, `GET /v1/users/{id_externe}`, `.../arrivee`, `.../materiel-detenu`, `.../parcours-depart` et
-`POST /v1/recherche` laissent **une entrée de journal par appel**, écrite une fois la réponse prête et **avant son envoi** :
-pas de trace, pas de donnée.
+`POST /v1/recherche` (1.65.0), puis `GET /v1/besoins`, `/v1/remises`, `/v1/remises/{remise_id}`,
+`/v1/referentiels/postes/demandes/{demande_id}`, `/v1/parametres/postes/demandes`, `/v1/vm/{vm_id}`, `/v1/tickets`,
+`/v1/tickets/{reference}` et `.../pieces-jointes` (1.66.0) laissent **une entrée de journal par appel** (par page demandée pour
+une liste, réponse vide comprise), écrite une fois la réponse prête et **avant son envoi** : pas de trace, pas de donnée.
 
 - `actor` `api:<nom du jeton>` ; actions `api_salaries_lus`, `api_salarie_lu`, `api_arrivee_lue`, `api_materiel_detenu_lu`,
-  `api_parcours_depart_lu`, `api_recherche_lue` ; adresse IP de l'appelant.
-- `target` `users/<identifiant interne>` pour une route qui vise une fiche, vide pour une liste ou une recherche.
+  `api_parcours_depart_lu`, `api_recherche_lue`, `api_besoins_lus`, `api_remises_lues`, `api_remise_lue`,
+  `api_demande_poste_lue`, `api_demandes_postes_lues`, `api_vm_lue`, `api_tickets_lus`, `api_ticket_lu`,
+  `api_ticket_pieces_lues` ; adresse IP de l'appelant.
+- `target` l'objet lu (`users/<id>`, `remises/<id>`, `poste_demandes/<id>`, `vm/<id>`, `tickets/<id>`, identifiants internes),
+  vide pour une liste ou une recherche.
 - `detail` : `jeton=<id> lignes=N filtre=oui|non ids=<identifiants internes des salariés>` (au-delà de 50 : `premier..dernier` ;
   aucun : `ids=aucun`), puis le compte délégant et la délégation pour un assistant. `lignes` compte les éléments rendus (pour la
   recherche : matériel, salariés et tickets). Jamais de nom, de matricule, d'e-mail, d'`id_externe` ni de terme cherché.
@@ -723,7 +728,9 @@ pas de trace, pas de donnée.
 - Un refus (`403`, `404`, `429`) ne laisse pas d'entrée de lecture. La trace dit « réponse produite », pas « reçue » : un échec
   après elle (sérialisation, coupure du réseau) la laisse au journal.
 
-Les remises, besoins, demandes de postes, tickets et le détail d'une machine virtuelle ne sont pas encore tracés ainsi (`lectures_regles.LECTURES_A_TRACER`). D'autres lectures restent sans trace par choix
+`ids` ne porte que des salariés : il vaut `aucun` pour une demande de poste, une machine virtuelle ou un ticket sans salarié.
+
+Les lectures déjà tracées par ailleurs (documents, journal, comptes, etc.) ne refusent pas encore la donnée quand la trace échoue (`lectures_regles.LECTURES_A_TRACER`). D'autres lectures restent sans trace par choix
 (`lectures_regles.LECTURES_SANS_TRACE`, motifs en commentaire), dont les listes de matériel et de machines virtuelles.
 
 ### Journal d'audit et revues d'accès en lecture (contrat 1.18.0, lot 1f partie 1)

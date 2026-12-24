@@ -120,9 +120,10 @@ Cette section **documente l'existant** (décision du DPO du projet du 12/12/2026
 - **Effacement** : la purge du journal (`POST /rgpd/purge-audit` manuelle, rôle `informatique`, ou purge planifiée nocturne activée dans les réglages RGPD), limitée au dernier rang déjà exporté vers le SIEM lorsqu'il est actif (curseur `siem_derniere_seq`, refus HTTP 409 si le curseur est absent) ; le journal est chaîné, donc ses entrées ne sont pas réécrites une à une. Les sauvegardes gardent les entrées purgées jusqu'à leur expiration.
 - **Champ `code` des erreurs** : le champ technique `code` ajouté aux erreurs hors `/v1` (langue de l'instance, issue #539, `backend/app/main.py:188-197`) est une valeur statique choisie dans un registre (`backend/app/codes_erreurs.py`), **sans donnée personnelle**, sans valeur saisie ni identifiant, et n'est pas stocké.
 
-**Lectures de salariés par l'API `/v1`** (liste, fiche, parcours d'arrivée et de départ, matériel détenu, recherche) :
+**Lectures de données personnelles par l'API `/v1`** (salariés : liste, fiche, parcours d'arrivée et de départ, matériel détenu,
+recherche ; remises, besoins, demandes de postes, détail d'une machine virtuelle, tickets et liste de leurs pièces jointes) :
 1. *Quelle donnée* : nom et identifiant du jeton, adresse IP de l'appelant, compte délégant et délégation pour un assistant,
-identifiants internes des salariés lus (pseudonymes, donc données personnelles), nombre d'éléments, présence d'un filtre.
+identifiants internes des salariés lus et de l'objet lu (pseudonymes, donc données personnelles), nombre d'éléments, présence d'un filtre.
 Jamais de nom, de matricule, d'e-mail, d'identifiant externe ni de terme cherché. 2. *Pourquoi* : savoir qui a consulté quoi, le
 prouver et détecter un abus (art. 5.2 et 32). 3. *Qui la voit* : le rôle `informatique` ; `GET /v1/audit` ne donne ni adresse IP
 ni détail ; l'export SIEM, s'il est activé, reçoit l'action, la cible et l'adresse IP, sans le détail. 4. *Combien de temps* :

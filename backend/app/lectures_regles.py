@@ -31,8 +31,8 @@ TICKET_SENSIBLE = ("signale", "incident")
 
 # --- Lectures /v1 et leur trace (critere 8 : tests/api_couverture_check.py) ---
 # Toute lecture /v1 (GET, et POST classe lecture) est dans une liste et une seule. TRACEES : trace au journal ou en file avant
-# l'envoi, sinon 503 (audit.audit_lecture). A_TRACER : donnees personnelles pas encore tracees ainsi, avec leur lot (L2 et L3 :
-# aucune trace ; L4 : tracees par audit(), qui laisse partir la reponse si la trace echoue).
+# l'envoi, sinon 503 (audit.audit_lecture). A_TRACER : donnees personnelles pas encore tracees ainsi, avec leur lot (L4 :
+# tracees par audit(), qui laisse partir la reponse si la trace echoue).
 LECTURES_TRACEES = frozenset({
     "GET /v1/users",
     "GET /v1/users/{id_externe}",
@@ -40,6 +40,15 @@ LECTURES_TRACEES = frozenset({
     "GET /v1/users/{id_externe}/materiel-detenu",
     "GET /v1/users/{id_externe}/parcours-depart",
     "POST /v1/recherche",
+    "GET /v1/besoins",
+    "GET /v1/remises",
+    "GET /v1/remises/{remise_id}",
+    "GET /v1/referentiels/postes/demandes/{demande_id}",
+    "GET /v1/parametres/postes/demandes",
+    "GET /v1/vm/{vm_id}",
+    "GET /v1/tickets",
+    "GET /v1/tickets/{reference}",
+    "GET /v1/tickets/{reference}/pieces-jointes",
 })
 # Sans trace, par choix : reponse sans donnee sur une personne, ou l'une de ces trois raisons.
 # Confirmations : seul l'assistant qui a propose, dans la meme conversation, relit le statut ; l'ecriture est deja au journal.
@@ -89,15 +98,6 @@ LECTURES_SANS_TRACE = frozenset({
     "GET /v1/correctifs/avis",
 })
 LECTURES_A_TRACER = {
-    "GET /v1/besoins": "L2",
-    "GET /v1/remises": "L2",
-    "GET /v1/remises/{remise_id}": "L2",
-    "GET /v1/referentiels/postes/demandes/{demande_id}": "L2",
-    "GET /v1/parametres/postes/demandes": "L2",
-    "GET /v1/vm/{vm_id}": "L2",
-    "GET /v1/tickets": "L3",
-    "GET /v1/tickets/{reference}": "L3",
-    "GET /v1/tickets/{reference}/pieces-jointes": "L3",
     "GET /v1/remises/{remise_id}/document": "L4",
     "GET /v1/users/{id_externe}/applications": "L4",
     "GET /v1/tickets/{reference}/pieces-jointes/{pj_id}": "L4",
