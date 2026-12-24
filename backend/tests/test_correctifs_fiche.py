@@ -30,7 +30,7 @@ from sqlmodel import select  # noqa: E402
 
 from app import confirmation_regles, correctifs, tickets as svc  # noqa: E402
 from app.apitoken import ApiAuth  # noqa: E402
-from app.models import Account, ApiToken, Confirmation, Ticket, TicketComment, TicketCorrectif  # noqa: E402
+from app.models import Account, ApiToken, AuditAttente, Confirmation, Ticket, TicketComment, TicketCorrectif  # noqa: E402
 from app.routers import api_v1, tickets as routeur_tickets  # noqa: E402
 from app.scope import GLOBAL  # noqa: E402
 from tests.test_correctifs_nature_delais import session_db as base_correctifs  # noqa: E402,F401
@@ -278,12 +278,11 @@ def _confirmation(cible, statut="en_attente", operation="ticket_correctif.modifi
 
 @pytest.fixture()
 def anonymisable(fiche, monkeypatch):
-    from app import attachments, confirmations, integration, purge
+    from app import attachments, integration, purge
     monkeypatch.setattr(attachments, "planifier_purge_attachments", lambda *a, **k: None)
     monkeypatch.setattr(integration, "retirer_liens", lambda *a, **k: None)
     monkeypatch.setattr(purge, "delai_grace", lambda _s: 0)
     monkeypatch.setattr(purge, "deplacer_en_attente", lambda *_a: None)
-    monkeypatch.setattr(confirmations, "audit", svc.audit)
     return fiche
 
 
@@ -297,8 +296,8 @@ def test_anonymisation_annule_toutes_les_confirmations_en_attente_du_ticket(anon
     s.add_all(visees + autres)
     s.commit()
     assert svc.anonymiser_ticket(s, ticket) is True
-    assert audits == []   # trace apres le commit seulement
     s.commit()
+    audits = [{"action": t.action, "target": t.target, "detail": t.detail} for t in s.exec(select(AuditAttente)).all()]
     assert {(c.statut, c.motif, c.contenu, c.cible) for c in visees} == {("annulee", "situation_modifiee", None, "")}
     assert all(c.statut == "en_attente" and c.contenu for c in autres)
     assert sorted(a["target"] for a in audits) == sorted(f"confirmations/{c.id}" for c in visees)

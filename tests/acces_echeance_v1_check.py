@@ -45,7 +45,7 @@ sys.path.insert(0, "/app")
 
 from sqlmodel import Session, select  # noqa: E402
 
-from app import confirmations, purge as purge_mod  # noqa: E402
+from app import audit as journal, confirmations, purge as purge_mod  # noqa: E402
 from app.acces_regles import ACCES_HUMAIN, SALARIE_SORTI  # noqa: E402
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
@@ -618,18 +618,18 @@ show("simulation du retrait : rien n'est supprime avant le clic", R2["resultat"]
 with Session(engine) as ses:   # panne du journal au clic : ni retrait, ni confirmation validee
     compte = ses.exec(select(Account).where(Account.username == "sec_ae_rh")).one()
     clic = confirmations.Clic(account=compte, jti=ses.get(Confirmation, C2["id"]).jti, empreinte=C2["empreinte"], ip=None)
-    reelle, leve = confirmations.ecrire_dans_session, False
+    reelle, leve = journal.ecrire_dans_session, False
 
     def panne(*_args, **_kw):
         raise RuntimeError("panne simulee du journal")
 
-    confirmations.ecrire_dans_session = panne
+    journal.ecrire_dans_session = panne
     try:
         confirmations.valider(ses, C2["id"], clic)
     except RuntimeError:
         leve = True
     finally:
-        confirmations.ecrire_dans_session = reelle
+        journal.ecrire_dans_session = reelle
 show("panne du journal au clic -> acces garde, confirmation toujours en attente", leve and len(acces_de(ID["zzae-a2"])) == 1
      and statut_conf(C2)[0] == "en_attente", (leve, statut_conf(C2)))
 debut = max_audit()

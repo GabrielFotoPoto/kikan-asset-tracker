@@ -22,7 +22,11 @@
 - `audit_obligatoire(session, ...)` remonte l'echec, dans une attente bornee : l'appelant ne rend rien sans trace.
 - `ecrire_dans_session(session, ...)` ecrit dans une transaction metier existante (atomicite avec l'action),
   en respectant le rang 8 de `ordre_verrous.py`.
+- `sceller` ecrit les entrees d'une action en dernier dans sa transaction, avec une attente bornee ; `traces_reportees` retient
+  jusque-la celles que les services ecriraient plus tot.
 """
+from collections.abc import Iterable, Iterator
+import contextlib
 from datetime import datetime
 import logging
 
@@ -39,6 +43,7 @@ log = logging.getLogger("kikan.audit")
 
 
 ATTENTE_SCELLEE_SEC = 2
+TRACES_REPORTEES = "audit_traces_reportees"
 ATTENTE_SCELLEE_APRES_REFUS_MS = 100
 JOURNAL_OCCUPE = "Journal d'audit occupé : rien n'a été enregistré, réessayez dans quelques instants"
 
@@ -59,8 +64,14 @@ def ecrire_dans_session(
     detail: str | None = None,
     confirme_par: str | None = None,
     ts: datetime | None = None,
-) -> AuditLog:
-    """Insere une entree chainee dans une transaction metier existante (rang 8 dans ordre_verrous.py)."""
+) -> AuditLog | None:
+    """Insere une entree chainee dans une transaction metier existante (rang 8 dans ordre_verrous.py). Sous `traces_reportees`,
+    l'entree est seulement retenue (None) : l'appelant l'ecrit en dernier."""
+    reportees = session.info.get(TRACES_REPORTEES)
+    if reportees is not None:
+        reportees.append(trace(actor, action, target=target, status=status, ip=ip, detail=detail, confirme_par=confirme_par,
+                               **({"ts": ts} if ts else {})))
+        return None
     return audit_chaine.ecrire_entree(
         session,
         actor,
@@ -72,6 +83,32 @@ def ecrire_dans_session(
         confirme_par=confirme_par,
         ts=ts,
     )
+
+
+def trace(actor: str, action: str, **champs) -> dict:
+    """Description d'une entree pas encore ecrite (`sceller`, `ranger_dans_la_transaction`)."""
+    return {"actor": actor, "action": action, **champs}
+
+
+def ecrire_lot_dans_session(session: Session, actor: str, action: str, details: Iterable[str | None], *,
+                            target: str | None = None, confirme_par: str | None = None) -> None:
+    """`ecrire_dans_session` pour chaque detail, avec une seule lecture de la tete de chaine."""
+    reportees = session.info.get(TRACES_REPORTEES)
+    if reportees is None:
+        audit_chaine.ecrire_lot(session, actor, action, details, target=target, confirme_par=confirme_par)
+        return
+    reportees.extend(trace(actor, action, target=target, detail=detail, confirme_par=confirme_par) for detail in details)
+
+
+@contextlib.contextmanager
+def traces_reportees(session: Session) -> Iterator[list[dict]]:
+    """Retient les entrees que les services ecriraient au milieu de la transaction : le verrou de la chaine (rang 8) ne se
+    prend alors qu'a la fin, avec une attente bornee."""
+    session.info[TRACES_REPORTEES] = reportees = []
+    try:
+        yield reportees
+    finally:
+        session.info.pop(TRACES_REPORTEES, None)
 
 
 def audit(actor: str, action: str, *, target: str | None = None, status: int | None = None,
@@ -92,26 +129,39 @@ def _entree(actor: str, action: str, *, target: str | None = None, status: int |
 
 
 def audit_en_file(session: Session, actor: str, action: str, *, target: str | None = None, status: int | None = None,
-                  ip: str | None = None, detail: str | None = None) -> None:
+                  ip: str | None = None, detail: str | None = None, confirme_par: str | None = None) -> None:
     """Entree en file d'attente DANS la transaction de l'action : les deux validees ensemble, sans attendre le verrou de la chaine.
     Reservee aux gestes qui doivent aboutir journal bloque (SECURITY.md) ; le versement l'ecrit au journal a sa date."""
-    audit_attente.ajouter(session, _entree(actor, action, target=target, status=status, ip=ip, detail=detail))
+    audit_attente.ajouter(session, _entree(actor, action, target=target, status=status, ip=ip, detail=detail,
+                                           confirme_par=confirme_par))
+
+
+def ranger_dans_la_transaction(session: Session, traces: Iterable[dict]) -> None:
+    """`audit_en_file` pour des entrees retenues."""
+    for entree in traces:
+        audit_en_file(session, **entree)
 
 
 def audit_scelle(session: Session, actor: str, action: str, *, target: str | None = None, status: int | None = None,
                  ip: str | None = None, detail: str | None = None) -> None:
-    """Entree chainee dans la transaction de l'action, a appeler en DERNIERE ecriture, avant le commit. Verrou de la chaine tenu
-    plus de ATTENTE_SCELLEE_SEC : JournalOccupe (503), et l'appelant n'a rien valide. Juste apres un refus, l'attente tombe a
-    ATTENTE_SCELLEE_APRES_REFUS_MS : l'appelant tient des comptes verrouilles, et les gestes suivants les attendent."""
+    """`sceller` pour une seule entree."""
+    sceller(session, [trace(actor, action, target=target, status=status, ip=ip, detail=detail)])
+
+
+def sceller(session: Session, traces: Iterable[dict], *, attente_sec: float = ATTENTE_SCELLEE_SEC) -> None:
+    """Entrees chainees dans la transaction de l'action, a appeler en DERNIERE ecriture, avant le commit. Verrou de la chaine
+    tenu plus de `attente_sec` : JournalOccupe (503), et l'appelant n'a rien valide. Juste apres un refus, l'attente tombe a
+    ATTENTE_SCELLEE_APRES_REFUS_MS : l'appelant tient des lignes verrouillees, et les gestes suivants les attendent."""
     session.flush()   # les verrous des lignes se prennent avant de borner l'attente, et avant celui de la chaine (rang 8)
     if session.get_bind().dialect.name == "postgresql":
-        delai_ms = ATTENTE_SCELLEE_APRES_REFUS_MS if audit_attente.passage_direct() else ATTENTE_SCELLEE_SEC * 1000
+        delai_ms = ATTENTE_SCELLEE_APRES_REFUS_MS if audit_attente.passage_direct() else int(attente_sec * 1000)
         session.execute(text("SELECT set_config('lock_timeout', :delai, true)"), {"delai": f"{delai_ms}ms"})
     # Point de sauvegarde : un refus n'annule que lui. Les lignes restent verrouillees jusqu'a l'annulation de la transaction,
     # apres noter_refus : le geste suivant, qui les attend, sait deja qu'il ne doit attendre la chaine que brievement.
     point = session.begin_nested()
     try:
-        ecrire_dans_session(session, actor, action, target=target, status=status, ip=ip, detail=detail)
+        for entree in traces:
+            ecrire_dans_session(session, **entree)
     except DBAPIError as exc:
         if getattr(exc.orig, "pgcode", None) != audit_attente.VERROU_REFUSE:
             raise

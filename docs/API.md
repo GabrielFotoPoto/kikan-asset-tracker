@@ -378,6 +378,11 @@ d'audit : colonne et filtre *Confirme par*. Paramétrage, Intégrations : usage 
 (`POST /integrations/tokens`, `PUT /integrations/tokens/{id}/usage`). Un message d'assistant affiché dans Kikan sera toujours du
 texte brut : il ne peut ni dessiner la carte ni un bouton. Voir [GUIDE-UTILISATEUR.md](GUIDE-UTILISATEUR.md#510-valider-une-action-préparée-par-un-assistant-rh-et-informatique).
 
+**Journal d'audit occupé.** La validation d'une carte et l'ouverture d'une délégation écrivent leur trace avec l'action :
+journal occupé, elles répondent `503` (`journal_occupe`, avec `Retry-After`), rien n'est enregistré et la carte reste à valider.
+La proposition, le refus, le signalement, la fin d'une délégation et les essais d'un service externe aboutissent : leur trace
+rejoint le journal environ une seconde après (détail dans SECURITY.md).
+
 **Journal d'audit à deux identités.** Nouvelle colonne `confirme_par` : le compte qui a cliqué, rempli **uniquement par Kikan**
 depuis la session ; `actor` reste `api:<nom du jeton>`. Événements : `confirmation_creee`, `api_users_import` ou
 `api_assets_import`, `api_arrivees_import`, `api_corrections_import`, `api_besoins_import`, et pour un statut de besoin

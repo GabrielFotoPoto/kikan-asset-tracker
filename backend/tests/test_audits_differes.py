@@ -15,45 +15,47 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Audits differes de confirmations.py : ecrits apres le commit, jamais pour ce qui a ete annule, jamais perdus (#479)."""
+"""Traces des confirmations et des delegations posees dans la file d'attente, dans la transaction : un point de sauvegarde
+ou une transaction annules emportent les leurs, et elles seules."""
 import os
 
 os.environ.setdefault("KIKAN_ENV", "development")
 
 import pytest
-from sqlalchemy import insert
+from sqlalchemy import event, insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, create_engine
+from sqlmodel import Session, create_engine, select
 
-from app.models import Setting
-
-
-@pytest.fixture
-def ecrits(monkeypatch):
-    from app import confirmations
-
-    actions = []
-    monkeypatch.setattr(confirmations, "audit", lambda _acteur, action, **_kw: actions.append(action))
-    return actions
+from app.models import AuditAttente, Setting
 
 
 @pytest.fixture
 def session():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    with moteur.connect() as connexion:   # sans BEGIN explicite, SQLite ouvre la transaction trop tard pour les points
+        connexion.connection.dbapi_connection.isolation_level = None
+    event.listen(moteur, "begin", lambda connexion: connexion.exec_driver_sql("BEGIN"))
     Setting.__table__.create(moteur)
     with Session(moteur) as s:
+        AuditAttente.__table__.create(moteur)
         s.exec(insert(Setting).values(key="DEMO-CLE", value="1"))
         yield s
 
 
 def _differer(session, action):
-    from app import confirmations
+    from app.audit import audit_en_file
 
-    confirmations._differer(session, "systeme", action)
+    audit_en_file(session, "systeme", action)
 
 
-def test_point_annule_ne_perd_que_ses_audits(session, ecrits):
+def _ecrits(session):
+    """Actions validees : la transaction en cours est d'abord annulee."""
+    session.rollback()
+    return list(session.exec(select(AuditAttente.action).order_by(AuditAttente.id)).all())
+
+
+def test_point_annule_ne_perd_que_ses_audits(session):
     _differer(session, "avant")
     garde = session.begin_nested()
     _differer(session, "point_valide")
@@ -66,12 +68,11 @@ def test_point_annule_ne_perd_que_ses_audits(session, ecrits):
     _differer(session, "apres")
     session.begin_nested()
     _differer(session, "point_encore_ouvert")
-    assert ecrits == []
     session.commit()
-    assert ecrits == ["avant", "point_valide", "apres", "point_encore_ouvert"]
+    assert _ecrits(session) == ["avant", "point_valide", "apres", "point_encore_ouvert"]
 
 
-def test_erreur_de_flush_dans_un_point_ne_retire_que_ses_audits(session, ecrits):
+def test_erreur_de_flush_dans_un_point_ne_retire_que_ses_audits(session):
     _differer(session, "avant")
     with pytest.raises(IntegrityError):
         with session.begin_nested():
@@ -81,38 +82,39 @@ def test_erreur_de_flush_dans_un_point_ne_retire_que_ses_audits(session, ecrits)
             session.add(Setting(key="DEMO-CLE", value="2"))
             session.flush()
     session.commit()
-    assert ecrits == ["avant"]
+    assert _ecrits(session) == ["avant"]
 
 
-def test_point_ferme_sans_commit_n_ecrit_pas_ses_audits(session, ecrits):
+def test_point_ferme_sans_commit_n_ecrit_pas_ses_audits(session):
     _differer(session, "avant")
     point = session.begin_nested()
     _differer(session, "dans_le_point")
+    session.flush()
     point.close()
     session.commit()
-    assert ecrits == ["avant"]
+    assert _ecrits(session) == ["avant"]
 
 
-def test_audit_differe_avant_toute_requete_suit_aussi_l_annulation(session, ecrits):
+def test_audit_differe_avant_toute_requete_suit_aussi_l_annulation(session):
     session.commit()
     _differer(session, "annulee")
     session.rollback()
     session.exec(insert(Setting).values(key="DEMO-AUTRE", value="1"))
     session.commit()
-    assert ecrits == []
+    assert _ecrits(session) == []
 
 
-def test_annulation_ou_fermeture_de_la_transaction_n_ecrit_rien(session, ecrits):
+def test_annulation_ou_fermeture_de_la_transaction_n_ecrit_rien(session):
     _differer(session, "annulee")
     session.rollback()
     session.exec(insert(Setting).values(key="DEMO-AUTRE", value="1"))
     _differer(session, "abandonnee")
     session.close()
     session.commit()
-    assert ecrits == []
+    assert _ecrits(session) == []
 
 
-def test_clic_en_echec_oublie_seulement_les_audits_de_son_point(session, ecrits, monkeypatch):
+def test_clic_en_echec_oublie_seulement_les_audits_de_son_point(session, monkeypatch):
     from app import apitoken, confirmations
 
     monkeypatch.setattr(apitoken, "token_scope", lambda *_a: None)
@@ -127,4 +129,4 @@ def test_clic_en_echec_oublie_seulement_les_audits_de_son_point(session, ecrits,
     _differer(session, "avant")
     assert confirmations._executer(session, None, None, None)["id"] is None
     session.commit()
-    assert ecrits == ["avant"]
+    assert _ecrits(session) == ["avant"]
