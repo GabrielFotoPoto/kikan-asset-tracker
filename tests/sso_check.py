@@ -819,7 +819,17 @@ show("deux connexions simultanees de la meme personne : un compte, les deux entr
 show("journal : aucun e-mail de salarie pour la regle de premiere connexion",
      not sql("SELECT 1 FROM audit_log WHERE concat(actor, target, detail) LIKE '%zzg4b.pl%' AND action LIKE 'premiere%'"))
 
+def attendre_file_vide(appel, delai=30):
+    """Une trace passee par la file d'attente arrive au journal environ une seconde plus tard (10 s apres un versement rate)."""
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        if (appel().get("attente") or {}).get("en_attente") == 0:
+            return
+        time.sleep(0.5)
+
+
 # 8. Journal d'audit : pseudonyme dem-<id> et zero e-mail salarie demandeur
+attendre_file_vide(lambda: j("GET", "/audit/integrite", token=ADM)[1])
 s_aud, aud_g4b = j("GET", "/audit?limit=500", token=ADM)
 aud_blob = json.dumps(aud_g4b)
 DEM_EMAILS = (
@@ -902,6 +912,7 @@ show("jeton valide : revendications renvoyees", claims["oid"] == "x" and claims[
 
 print("== Journal d'audit ==")
 os.environ["KIKAN_SSO_AUTHORITY"] = AUTH
+attendre_file_vide(lambda: j("GET", "/audit/integrite", token=ADM)[1])
 s, log = j("GET", "/audit?limit=500", token=ADM)
 acts = {x["action"] for x in log}
 need = {"sso_login_ok", "sso_refuse", "sso_compte_cree", "sso_role_modifie", "sso_active", "sso_desactive", "sso_test_ok", "sso_reglages",
