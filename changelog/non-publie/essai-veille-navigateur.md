@@ -1,1 +1,0 @@
-- Tests : les essais navigateur de la veille CERT-FR, l'audit d'accessibilité et les captures attendent la fin des réponses simulées avant de fermer la page (échec intermittent « Response has been disposed »).

@@ -1,2 +1,0 @@
-### Modifié
-- **PDF des détentions plus rapide à générer** : une valeur répétée dans une colonne (type, modèle, date) n'est plus analysée ni découpée plusieurs fois. Le fichier produit est identique ; environ 17,7 s à 9,9 s pour 7 000 lignes sur la pile de mesure. Les tableaux du PDF des statistiques utilisent la même fonction. Aucune migration, aucune dépendance, contrat `/v1` inchangé, aucun cache conservé après la génération, aucune nouvelle donnée.

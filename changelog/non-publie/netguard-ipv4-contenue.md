@@ -1,5 +1,0 @@
-### Sécurité
-
-- **Serveurs sortants : IPv4 contenue dans une IPv6 (T2)** : la garde réseau (GLPI, SMTP, SIEM, webhooks, horodatage, SNTP, LDAP, CERT-FR, SharePoint, DocuWare) applique à une IPv4 contenue dans une IPv6 (compatible, traduite, NAT64, 6to4, Teredo) les règles de l'IPv4 seule, comme elle le faisait déjà pour une IPv4 mappée. Les métadonnées cloud et le link-local restent refusés sous toutes ces formes.
-  - Avec `KIKAN_CONNECTEURS_RESEAU_PRIVE=refuser`, `192.0.0.0/24`, `fec0::/10` et ces IPv6 de transition sont refusés quelle que soit la version de Python. Le NAT64 public (`64:ff9b::/96`) est jugé sur la seule IPv4 : un service public y est maintenant accepté, ce qui permet un serveur en IPv6 seul avec DNS64.
-  - Avec le réglage par défaut, les serveurs internes restent acceptés ; seule exception, quelques adresses d'un NAT64 local (`64:ff9b:1::/48`) dont le préfixe n'est pas un `/96`, refusées par prudence. Test : `backend/tests/test_netguard.py`. RGPD : aucune donnée nouvelle.
