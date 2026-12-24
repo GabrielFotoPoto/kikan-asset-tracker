@@ -982,6 +982,29 @@ show("pendant le blocage : activation refusee (503), coupure faite (200)",
      (statut_activer, statut_desactiver) == (503, 200) and actif_avant and not actif_apres, (statut_activer, statut_desactiver))
 j("POST", "/auth/sso/admin/activer", None, ADM)
 
+def essai_enregistre():
+    return j("GET", "/auth/sso/admin/etat", token=ADM)[1]["test"]
+
+
+# L'essai et sa mise en file ne font qu'une ecriture : une trace ecrite apres coup laisserait le resultat sans elle.
+avant = essai_enregistre()
+borne = sql("SELECT coalesce(max(id), 0) FROM audit_log")[0][0]
+with _engine.begin() as c:
+    c.execute(_sql("CREATE OR REPLACE FUNCTION zz_refus() RETURNS trigger LANGUAGE plpgsql AS "
+                   "$$ BEGIN RAISE EXCEPTION 'zz_refus'; END $$"))
+    c.execute(_sql("CREATE TRIGGER zz_refus BEFORE INSERT ON audit_attente FOR EACH ROW EXECUTE FUNCTION zz_refus()"))
+try:
+    essai_code, essai_state, _q = authorize(j("POST", "/auth/sso/admin/test-start", None, ADM)[1]["url"],
+                                            {"oid": "00000000-0000-0000-0000-0000000000a1", "upn": "admin.test@exemple.test",
+                                             "roles": ["Kikan.IT"]})
+    raw("GET", f"/auth/sso/callback?code={essai_code}&state={essai_state}", headers={"Cookie": "kikan_sso_state=" + essai_state})
+finally:
+    with _engine.begin() as c:
+        c.execute(_sql("DROP TRIGGER zz_refus ON audit_attente"))
+reussis = sql("SELECT count(*) FROM audit_log WHERE id > :b AND action = 'sso_test_ok'", b=borne)[0][0]
+show("trace impossible a mettre en file : aucun resultat d'essai enregistre", essai_enregistre() == avant and reussis == 0,
+     (avant, essai_enregistre(), reussis))
+
 codes_login = [raw("GET", "/auth/sso/login")[0] for _ in range(130)]
 show("GET /auth/sso/login renvoie 429 au-dela de la limite", 429 in codes_login, f"303={codes_login.count(303)} 429={codes_login.count(429)}")
 
