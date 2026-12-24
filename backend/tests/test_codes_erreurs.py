@@ -114,7 +114,7 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("routers/glpi_admin.py", 82),  # L25e : glpi.url_problem -> _url_syntax_problem (appel meme fichier non suivi par M2) + netguard.probleme_hote ; tous les messages source sont enregistres (prouve par test_codes_erreurs_l25e.py)
     ("routers/glpi_admin.py", 124),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
     ("routers/glpi_admin.py", 128),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
-    ("routers/mail_admin.py", 135),  # str(exc) MailError : detail reseau dynamique, admin informatique uniquement
+    ("routers/mail_admin.py", 136),  # str(exc) MailError : detail reseau dynamique, admin informatique uniquement
 })
 
 # Fichiers des lots paralleles L24a a L24d (Gemini, en cours) : leurs entrees de MESSAGES_NON_LITTERAUX_EN_ATTENTE
@@ -147,7 +147,7 @@ CATEGORIES_EN_ATTENTE: dict[tuple[str, int], str] = {
     ("routers/glpi_admin.py", 82): "relais_non_suivi",
     ("routers/glpi_admin.py", 124): "reseau_tiers",
     ("routers/glpi_admin.py", 128): "reseau_tiers",
-    ("routers/mail_admin.py", 135): "reseau_tiers",
+    ("routers/mail_admin.py", 136): "reseau_tiers",
 }
 
 

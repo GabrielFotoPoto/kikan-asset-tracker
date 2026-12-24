@@ -45,6 +45,7 @@ from sqlmodel import Session, col, delete, select  # noqa: E402
 from app import confirmations, exploitation_actions  # noqa: E402
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.filestore import get_backend  # noqa: E402
 from app.models import (ApiDelegation, AuditAttente, AuditLog, Confirmation, Entite, LoginAttempt, utcnow)  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -409,6 +410,87 @@ with journal_bloque():
         _, duree = chrono(lambda: confirmations.purger(s))
 show("purge : passe sans attendre", duree < 1, duree)
 show("confirmation_expiree au journal apres coup", tracees(debut, f"confirmations/{carte[0]}", ["confirmation_expiree"]))
+
+print("== 9. Protections restantes : proposition et fin de delegation, fichiers de charte, import d'acces ==")
+JWT["rh"] = connexion(f"sec_ac_rh_{X.lower()}", PW)
+JWT["info"] = connexion(f"sec_ac_info_{X.lower()}", PW)
+for cle in ("rh", "info"):
+    DEL[cle], DEL_ID[cle] = deleguer(cle)
+
+
+def cartes():
+    return nombre("SELECT count(*) FROM confirmations WHERE token_id = :t", t=TID["rh"])
+
+
+calme()
+avant = cartes()
+with validation_refusee("audit_attente"):
+    statut, _ = call("PUT", f"/v1/users/zzcf-sanstrace-{X}?dry_run=true",
+                     {"nom": "FICTIF", "prenom": "ZZCF", "matricule": f"ZZCF-sanstrace-{X}"}, bearer=JETON["rh"],
+                     delegation=DEL["rh"])
+show("proposition : sans sa trace, aucune carte creee", statut >= 500 and cartes() == avant, (statut, cartes() - avant))
+
+
+def fin_de_delegation():
+    return nombre("SELECT terminee_le FROM api_delegations WHERE id = :i", i=DEL_ID["rh"])
+
+
+calme()
+with validation_refusee("audit_attente"):
+    statut, _ = call("POST", f"/delegations/{DEL_ID['rh']}/terminer", cookie=JWT["rh"])
+show("fin de delegation demandee : sans sa trace, elle court toujours", statut >= 500 and fin_de_delegation() is None,
+     (statut, fin_de_delegation()))
+
+RACINE_CHARTES = os.path.join(get_backend("local").root, "chartes")
+
+
+def fichiers_de_charte():
+    return sorted(os.path.join(d, f) for d, _sous, noms in os.walk(RACINE_CHARTES) for f in noms)
+
+
+statut, corps = call("POST", "/integrations/tokens",
+                     {"nom": f"ZZCF charte {X}", "source": "zzcf", "droits": ["chartes_lecture", "chartes_ecriture"],
+                      "portee_globale": True, "jours": 1, "usage": "assistant", "roles_delegants": ["informatique"]},
+                     bearer=ADM)
+JETON["charte"], TID["charte"] = (corps["jeton"], corps["id"]) if statut == 201 else sys.exit(f"jeton charte : {statut} {corps}")
+JWT["charte"] = JWT["info"]
+DEL["charte"], DEL_ID["charte"] = deleguer("charte")
+calme()
+carte = proposer("charte", "POST", "/v1/chartes",
+                 {"titre": f"ZZCF Charte {X}", "nom_fichier": "charte.md",
+                  "contenu_base64": base64.b64encode(b"# ZZCF charte\n\nTexte fictif.\n").decode()})
+avant = fichiers_de_charte()
+with journal_bloque():
+    statut, _ = valider("charte", carte)
+show("depot de charte : 503, aucun fichier laisse au stockage", statut == 503 and fichiers_de_charte() == avant,
+     (statut, len(fichiers_de_charte()) - len(avant)))
+calme()
+statut, _ = valider("charte", carte)
+show("depot de charte : journal libre, la charte et ses deux fichiers", statut == 200
+     and len(fichiers_de_charte()) == len(avant) + 2, (statut, len(fichiers_de_charte()) - len(avant)))
+
+DEL["info"], DEL_ID["info"] = deleguer("info")   # un compte n'a qu'une delegation a la fois
+appli = f"ZZCF Appli {X}"
+statut, corps = call("POST", "/applications", {"nom": appli}, bearer=ADM)
+statut2, corps2 = call("POST", "/users", {"nom": "FICTIF", "prenom": "ZZCF acces", "matricule": f"ZZCF-acces-{X}",
+                                          "statut": "actif"}, bearer=ADM)
+show("jeu d'acces pret", (statut, statut2) == (201, 201), (corps, corps2))
+
+
+def acces():
+    return nombre("SELECT count(*) FROM user_applications WHERE user_id = :u", u=corps2["id"])
+
+
+calme()
+carte = proposer("info", "POST", "/v1/import/acces_applicatifs", {"fichier": base64.b64encode(
+    f"matricule_utilisateur;application;acces;note\nZZCF-acces-{X};{appli};oui;\n".encode()).decode(), "strict": False})
+with ThreadPoolExecutor(max_workers=1) as fil:
+    with journal_bloque():
+        futur = fil.submit(chrono, lambda: valider("info", carte))
+        time.sleep(15)
+        repondu = futur.done()
+    (statut, _), duree = futur.result()
+show("import d'acces : attente bornee, 503, rien d'importe", repondu and statut == 503 and not acces(), (statut, duree, acces()))
 
 print(("OK" if not fails else "KO") + f" : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)

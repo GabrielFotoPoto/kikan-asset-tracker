@@ -37,7 +37,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
 from . import anti_flood, appsettings, certfr, mailer, webhooks
-from .audit import audit
+from .audit import audit, audit_scelle
 from .auth import audit_actor
 from .charte import assainir_texte
 from .db import engine_annexe
@@ -503,7 +503,6 @@ def sauver_parametres(
         appsettings.put(session, CORRECTIF_HOTE_KEY, hote)
     if mots is not None:
         appsettings.put(session, CORRECTIF_VEILLE_MOTS_KEY, mots)
-    session.commit()
     apres = charger_parametres(session)
     diffs: list[str] = []
     for cle in (
@@ -518,7 +517,8 @@ def sauver_parametres(
         if avant["delais_cibles_heures"].get(crit) != apres["delais_cibles_heures"].get(crit):
             diffs.append(f"delai_{crit}_h={avant['delais_cibles_heures'].get(crit)}->{apres['delais_cibles_heures'].get(crit)}")
     diffs += trace_mots_veille(avant, apres)
-    audit(actor, "tickets_parametres_maj", detail=" ".join(diffs) or None)
+    audit_scelle(session, actor, "tickets_parametres_maj", target="parametres/tickets", detail=" ".join(diffs) or None)
+    session.commit()
     return apres
 
 
@@ -554,10 +554,10 @@ def creer_nature(
         suivi_correctif=suivi_correctif, actif=actif, ordre=ordre,
     )
     session.add(nature)
+    detail = f"suivi_correctif={nature.suivi_correctif}" if nature.suivi_correctif else None
+    audit_scelle(session, actor, "ticket_nature_creation", target=nature.code, detail=detail)
     session.commit()
     session.refresh(nature)
-    detail = f"suivi_correctif={nature.suivi_correctif}" if nature.suivi_correctif else None
-    audit(actor, "ticket_nature_creation", target=nature.code, detail=detail)
     return nature
 
 
@@ -588,10 +588,10 @@ def modifier_nature(
     if ordre is not None:
         nature.ordre = ordre
     session.add(nature)
+    detail = f"suivi_correctif={ancien_cor}->{nature.suivi_correctif}" if ancien_cor != nature.suivi_correctif else None
+    audit_scelle(session, actor, "ticket_nature_maj", target=nature.code, detail=detail)
     session.commit()
     session.refresh(nature)
-    detail = f"suivi_correctif={ancien_cor}->{nature.suivi_correctif}" if ancien_cor != nature.suivi_correctif else None
-    audit(actor, "ticket_nature_maj", target=nature.code, detail=detail)
     return nature
 
 

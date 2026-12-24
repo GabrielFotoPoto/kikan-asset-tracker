@@ -23,13 +23,14 @@ une nouvelle parente hors portee est interdite (403)."""
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
+from ..audit import audit_scelle
 from ..auth import get_current_account, writer_guard
 from ..db import get_session
 from ..hierarchie_entites import motif_parent_invalide
 from ..importer import refus_creation_entite
 from ..models import Account, Application, Asset, Entite, EntiteBase, Policy, User
 from ..scope import HORS_PERIMETRE, Scope, require_in_scope, scope_dep
-from ..rules import audit_change, changed_fields, count, refuse_delete, taken
+from ..rules import changed_fields, count, detail_champs, refuse_delete, taken
 
 router = APIRouter(
     prefix="/entites", tags=["entites"],
@@ -103,9 +104,12 @@ def list_entites(session: Session = Depends(get_session), scope: Scope = Depends
 
 
 @router.post("", response_model=Entite, status_code=201)
-def create_entite(data: EntiteBase, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+def create_entite(data: EntiteBase, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+                  account: Account = Depends(get_current_account)):
     obj = Entite(**valeurs_creation(session, scope, data))
     session.add(obj)
+    session.flush()   # la trace designe l'entite par son numero
+    audit_scelle(session, account.username, "entite_creation", target=f"entites/{obj.id}")
     session.commit()
     session.refresh(obj)
     return obj
@@ -144,14 +148,15 @@ def update_entite(
 ):
     obj = _visible(session, scope, entite_id)
     fields = modifier_entite(session, scope, obj, data)
+    audit_scelle(session, account.username, "modification", target=f"entites/{obj.id}", detail=detail_champs(fields))
     session.commit()
     session.refresh(obj)
-    audit_change(account.username, "entites", obj.id, fields)
     return obj
 
 
 @router.delete("/{entite_id}", status_code=204)
-def delete_entite(entite_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+def delete_entite(entite_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+                  account: Account = Depends(get_current_account)):
     obj = _visible(session, scope, entite_id)
     refuse_delete(
         "cette entité",
@@ -165,4 +170,5 @@ def delete_entite(entite_id: int, session: Session = Depends(get_session), scope
         "Désactivez l'entité (actif = non) plutôt que de la supprimer.",
     )
     session.delete(obj)
+    audit_scelle(session, account.username, "entite_suppression", target=f"entites/{entite_id}")
     session.commit()

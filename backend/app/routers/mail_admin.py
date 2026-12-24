@@ -24,13 +24,14 @@ from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session
 
 from .. import appsettings, mailer, netguard, reminders
-from ..audit import audit
+from ..audit import audit, audit_scelle
 from ..auth import require_roles
 from ..db import get_session
 from ..i18n import tr
 from ..langue import LANGUE_DEFAUT, langue_instance
 from ..mailer import MailError
 from ..models import Account
+from ..rules import detail_champs
 
 router = APIRouter(prefix="/mail", tags=["mail"], dependencies=[Depends(require_roles("informatique"))])
 
@@ -126,8 +127,8 @@ def appliquer_config(session: Session, data: MailConfigIn, *, verifier_hote: boo
 def put_config(data: MailConfigIn, session: Session = Depends(get_session),
                admin: Account = Depends(require_roles("informatique"))):
     changed = appliquer_config(session, data)
+    audit_scelle(session, admin.username, "mail_reglages", target="parametres/messagerie", detail=detail_champs(changed))
     session.commit()
-    audit(admin.username, "mail_reglages", detail="champs : " + (", ".join(changed) or "aucun changement"))
     return vue_config(session)
 
 

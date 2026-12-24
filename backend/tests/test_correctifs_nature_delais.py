@@ -44,6 +44,7 @@ def session_db(monkeypatch):
         audits.append({"actor": actor, "action": action, "target": target, "detail": detail})
 
     monkeypatch.setattr(svc, "audit", fake_audit)
+    monkeypatch.setattr(svc, "audit_scelle", lambda _session, *a, **k: fake_audit(*a, **k))
     seq = {"n": 0}
 
     def fake_ref(_session, annee):

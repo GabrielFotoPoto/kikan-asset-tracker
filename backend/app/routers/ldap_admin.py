@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from .. import appsettings, ldap_auth
-from ..audit import audit
+from ..audit import audit_en_file, audit_scelle
 from ..auth import require_roles
 from ..db import get_session
 from ..models import Account
@@ -66,13 +66,15 @@ def update_ldap_settings(
     appsettings.put(session, ldap_auth.KEY_ACTIF, "1" if data.actif else "0")
     appsettings.put(session, ldap_auth.KEY_ATTRIBUT, data.attribut)
     appsettings.put(session, ldap_auth.KEY_GROUPE_DN, groupe)
-    session.commit()
     after = ldap_auth.read_settings(session)
     if after != before:
-        audit(
-            admin.username, "ldap_reglages",
+        # Couper l'annuaire, sans rien d'autre, retire un acces : la trace passe en file pour aboutir journal occupe.
+        tracer = audit_en_file if after == {**before, "actif": False} else audit_scelle
+        tracer(
+            session, admin.username, "ldap_reglages", target="parametres/annuaire",
             detail=f"actif={after['actif']} attribut={after['attribut']} groupe={'oui' if after['groupe_dn'] else 'non'}",
         )
+    session.commit()
     return _state(session)
 
 

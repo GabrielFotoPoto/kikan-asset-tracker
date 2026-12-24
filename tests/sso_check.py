@@ -690,6 +690,10 @@ show("critere 1 : fiche recente, liee sans clic ; la permission est usee",
 u2 = fiche(2, adresse(2))
 for jour in (HIER, None):
     dater(u2, jour)
+    for _ in range(60):   # les traces en file des connexions precedentes sont versees avant de poser la borne
+        if not sql("SELECT 1 FROM audit_attente LIMIT 1"):
+            break
+        time.sleep(0.5)
     avant, borne = comptes(), sql("SELECT max(id) FROM audit_log")[0][0]
     refus = sso_login(personne(2))
     traces = [tuple(t) for t in sql("SELECT actor, action, target, detail FROM audit_log WHERE id > :b ORDER BY id", b=borne)]
@@ -947,6 +951,59 @@ for _ in range(60):
     time.sleep(0.5)
 show("connexion Microsoft 365 pendant le blocage : reussie, tracee ensuite avec sa date",
      bool(jeton_bloque) and len(reussites_sso()) == 1 and debut <= reussites_sso()[0][0] <= fin, reussites_sso())
+
+print("== Journal bloque : premiere connexion et activation ==")
+u_bloque = fiche(90, adresse(90))
+borne = sql("SELECT coalesce(max(id), 0) FROM audit_log")[0][0]
+with _engine.connect() as verrou:
+    verrou.execute(_sql("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+    debut_lien = time.monotonic()
+    issue = sso_login(personne(90))
+    duree_lien = time.monotonic() - debut_lien
+    lien = compte_de(u_bloque)
+    en_file = sql("SELECT count(*) FROM audit_attente WHERE action = 'sso_compte_cree' AND target = :t",
+                  t=f"dem-{lien[0]}" if lien else "")[0][0]
+    actif_avant = j("GET", "/auth/sso/config")[1]["actif"]
+    statut_activer = j("POST", "/auth/sso/admin/activer", None, ADM)[0]
+    essai_code, essai_state, _q = authorize(j("POST", "/auth/sso/admin/test-start", None, ADM)[1]["url"],
+                                            {"oid": "00000000-0000-0000-0000-0000000000a1", "upn": "admin.test@exemple.test",
+                                             "roles": ["Kikan.IT"]})
+    essai_retour = raw("GET", f"/auth/sso/callback?code={essai_code}&state={essai_state}",
+                       headers={"Cookie": "kikan_sso_state=" + essai_state})[1].get("Location")
+    essai_en_file = sql("SELECT count(*) FROM audit_attente WHERE action = 'sso_test_ok'")[0][0]
+    statut_desactiver = j("POST", "/auth/sso/admin/desactiver", None, ADM)[0]
+    actif_apres = j("GET", "/auth/sso/config")[1]["actif"]
+    verrou.execute(_sql("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
+show("premiere connexion pendant le blocage : liee en moins de 5 s, sa trace en file dans la meme validation",
+     issue[0] == "ticket" and lien is not None and en_file == 1 and duree_lien < 5, (issue[0], en_file, round(duree_lien, 2)))
+show("essai de connexion pendant le blocage : reussi, sa trace en file",
+     essai_retour == PUBLIC + "/parametres?sso_test=ok" and essai_en_file == 1, (essai_retour, essai_en_file))
+show("pendant le blocage : activation refusee (503), coupure faite (200)",
+     (statut_activer, statut_desactiver) == (503, 200) and actif_avant and not actif_apres, (statut_activer, statut_desactiver))
+j("POST", "/auth/sso/admin/activer", None, ADM)
+
+def essai_enregistre():
+    return j("GET", "/auth/sso/admin/etat", token=ADM)[1]["test"]
+
+
+# L'essai et sa mise en file ne font qu'une ecriture : une trace ecrite apres coup laisserait le resultat sans elle.
+avant = essai_enregistre()
+borne = sql("SELECT coalesce(max(id), 0) FROM audit_log")[0][0]
+with _engine.begin() as c:
+    c.execute(_sql("CREATE OR REPLACE FUNCTION zz_refus() RETURNS trigger LANGUAGE plpgsql AS "
+                   "$$ BEGIN RAISE EXCEPTION 'zz_refus'; END $$"))
+    c.execute(_sql("CREATE TRIGGER zz_refus BEFORE INSERT ON audit_attente FOR EACH ROW EXECUTE FUNCTION zz_refus()"))
+try:
+    essai_code, essai_state, _q = authorize(j("POST", "/auth/sso/admin/test-start", None, ADM)[1]["url"],
+                                            {"oid": "00000000-0000-0000-0000-0000000000a1", "upn": "admin.test@exemple.test",
+                                             "roles": ["Kikan.IT"]})
+    raw("GET", f"/auth/sso/callback?code={essai_code}&state={essai_state}", headers={"Cookie": "kikan_sso_state=" + essai_state})
+finally:
+    with _engine.begin() as c:
+        c.execute(_sql("DROP TRIGGER zz_refus ON audit_attente"))
+reussis = sql("SELECT count(*) FROM audit_log WHERE id > :b AND action = 'sso_test_ok'", b=borne)[0][0]
+show("trace impossible a mettre en file : aucun resultat d'essai enregistre", essai_enregistre() == avant and reussis == 0,
+     (avant, essai_enregistre(), reussis))
 
 codes_login = [raw("GET", "/auth/sso/login")[0] for _ in range(130)]
 show("GET /auth/sso/login renvoie 429 au-dela de la limite", 429 in codes_login, f"303={codes_login.count(303)} 429={codes_login.count(429)}")
