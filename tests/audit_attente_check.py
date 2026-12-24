@@ -33,6 +33,7 @@ import urllib.error
 import urllib.request
 
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, col, select
 
 from app import audit_chaine
@@ -163,8 +164,17 @@ try:
             c.execute(text("UPDATE audit_attente SET actor = 'zz_autre' WHERE action = :a"), {"a": fausse})
     finally:
         liberer(verrou)
+    def verser_malgre_la_charge(_):
+        fin = time.monotonic() + 60
+        while True:
+            try:
+                return audit_attente.verser()
+            except OperationalError as exc:  # verrou de la chaine refuse : un autre verseur le tient
+                if getattr(exc.orig, "pgcode", None) != "55P03" or time.monotonic() > fin:
+                    raise
+
     with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(lambda _: audit_attente.verser(), range(4)))
+        list(pool.map(verser_malgre_la_charge, range(4)))
     attendre_file_vide(ADM)
     cibles = [e.target for e in entrees(action)]
     show("4 verseurs : 200 entrees, aucune perdue ni doublee", sorted(cibles, key=int) == [str(i) for i in range(200)], len(cibles))
@@ -194,6 +204,19 @@ try:
     show("date illisible : ligne ecartee et mentionnee", len(entrees("audit_attente_alteree")) - alterees_avant == 1)
     statut, _ = j("GET", "/audit/integrite", token=ADM)
     show("date illisible ecartee : /audit/integrite repond 200 et chaine ok", statut == 200 and etat(ADM).get("statut") == "ok", statut)
+
+    # 3 ter. Beaucoup de dates illisibles : ecartees par lots, le verrou de la chaine est rendu entre deux
+    lots = f"zz_lots_{suffixe}"
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO audit_attente (ts, actor, action, signature, alteree) "
+                       "SELECT '20000-01-01', 'zz_essai', :a, repeat('0', 64), false FROM generate_series(1, 120)"), {"a": lots})
+    attendre_file_vide(ADM)
+    with engine.connect() as c:
+        par_transaction = c.execute(text(
+            "SELECT count(*) FROM audit_log WHERE action = 'audit_attente_alteree' AND target IN "
+            "(SELECT 'audit_attente/' || id FROM audit_attente WHERE action = :a) GROUP BY xmin::text"), {"a": lots}).scalars().all()
+    show("120 dates illisibles : toutes ecartees, 50 au plus par lot",
+         sum(par_transaction) == 120 and max(par_transaction, default=0) <= 50, par_transaction)
 
     # 3 bis. Ligne recopiee avant son versement, puis reinseree apres
     rejeu = f"zz_rejeu_{suffixe}"
