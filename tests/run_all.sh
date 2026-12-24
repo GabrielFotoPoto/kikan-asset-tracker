@@ -111,7 +111,7 @@ unset EXISTING_DB_PW DB_PW
 NORMAL_SUITES=(security_check functional_smoke signature_check cle_scellement_check policy_check import_check crud_check parametres_check accounts_check
                acces_pdf_check catalogue_check xlsx_check besoins_check scope_check search_check integrite_check arrivee_check parcours_depart_check depart_exception_check api_check storage_check verrous_check audit_chaine_check audit_chaine_origine_check audit_reprise_check siem_reprise_check index_check purge_check purge_audit_concurrence_check purge_audit_planifiee_check import_annulation_check
                revue_check stats_check apropos_check previsions_check branding_check echange_check perimetre_salarie_check perimetre_parc_check notes_materiel_check renouvellements_check audit_pagination_check assets_suppression_lot_check duplication_materiel_check users_suppression_lot_check users_minimisation_check lecture_minimisation_check tickets_check tickets_recherche_check tickets_sql_check attachments_check portail_demandeur_check tickets_securite_check stats_tickets_check api_tickets_check campagne_check tickets_plafond_v1_check mail_expediteur_inconnu_check tickets_suspicion_check correctifs_nature_delais_check correctifs_fiche_check correctifs_appareils_check propositions_ia_check certfr_veille_check ldap_check
-               api_couverture_check openapi_v1_check referentiels_check mode_strict_check jetons_duree_check postes_check confirmation_check
+               api_couverture_check openapi_v1_check referentiels_check mode_strict_check jetons_duree_check postes_check confirmation_check exemple_assistant_check
                lecture_routes_check journaux_sql_check
                confirmation_durcissement_check pool_check arrivees_v1_check verrou_identifiants_check
                besoins_concurrence_check besoins_v1_check depart_v1_check detenus_check remises_v1_check lier_salarie_v1_check
@@ -238,6 +238,7 @@ copier_contrats_v1() {
   docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-couverture-v1.yml' < docs/api/couverture-v1.yml || echo "Copie du fichier de couverture /v1 impossible" >&2
   docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-openapi-v1.json' < docs/api/openapi-v1.json || echo "Copie du contrat OpenAPI /v1 impossible" >&2
   docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-guide-llm-v1.md' < docs/api/guide-llm-v1.md || echo "Copie du guide LLM /v1 impossible" >&2
+  docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-exemple-assistant.py' < scripts/exemple_assistant.py || echo "Copie de l'exemple de connecteur impossible" >&2
 }
 
 # Suites qui pilotent elles-memes les cycles du planificateur (reminders.tick) ou manipulent des lignes expirees purgees par lui :
