@@ -28,14 +28,14 @@ import pytest  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
 
-from app import echecs_connexion as ec, ldap_auth, siem  # noqa: E402
-from app.models import Account, AuditAncre, AuditLog, EmployeeStatus, Role, User  # noqa: E402
+from app import audit_attente, audit_chaine, echecs_connexion as ec, ldap_auth, siem  # noqa: E402
+from app.models import Account, AuditAncre, AuditAttente, AuditLog, EmployeeStatus, Role, User  # noqa: E402
 
 
 @pytest.fixture
 def banc(monkeypatch):
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    SQLModel.metadata.create_all(moteur, tables=[AuditLog.__table__, AuditAncre.__table__])
+    SQLModel.metadata.create_all(moteur, tables=[AuditLog.__table__, AuditAncre.__table__, AuditAttente.__table__])
     monkeypatch.setattr(ec, "engine_annexe", moteur)
     horloge = [1000.0]
     monkeypatch.setattr(ec.time, "monotonic", lambda: horloge[0])
@@ -231,3 +231,41 @@ def test_total_transmis_au_siem_en_alerte_avec_nombre_et_fenetre(banc):
         trame = siem.formater_rfc5424(session.exec(select(AuditLog)).one(), siem.ConfigSiem(actif=True, hote="siem.exemple.test")).decode()
     assert trame.startswith("<84>1 ")   # avertissement, comme chaque login_echec
     assert f" {ec.ACTION_TOTAL} [" in trame and 'target="nombre=15 fenetre_s=1"' in trame   # MSGID non tronque
+
+
+def test_journal_refuse_tout_le_lot_part_en_file(banc, monkeypatch):
+    plafond, moteur, horloge = banc
+    echouer(plafond, 65)
+    for compte_id in (7, 8, 9):   # plusieurs details : un seul lot, qui doit partir en entier
+        plafond.a_detailler(f"zz-test-{compte_id}", "login_echec", ip="192.0.2.1", status=401, compte_id=compte_id)
+    horloge[0] += 60
+
+    def refus(*args, **kwargs):
+        raise RuntimeError("journal occupe")
+
+    with monkeypatch.context() as blocage:
+        blocage.setattr(audit_chaine, "ecrire_entree", refus)
+        assert plafond.ecrire_en_attente()
+    assert not plafond._details and not plafond._total and lire(moteur) == []
+    audit_attente.verser(moteur)
+    assert [(e[0], e[1]) for e in lire(moteur)] == [("zz-test-7", "login_echec"), ("zz-test-8", "login_echec"),
+                                                   ("zz-test-9", "login_echec"), ("systeme", ec.ACTION_TOTAL)]
+    assert lire(moteur)[3][2] == "nombre=5 fenetre_s=60"
+
+
+def test_coupure_a_la_validation_le_total_n_est_au_journal_qu_une_fois(banc, monkeypatch):
+    plafond, moteur, _ = banc
+    echouer(plafond, 61)
+    valider, appels = Session.commit, []
+
+    def valider_puis_couper(session):
+        valider(session)
+        appels.append(1)
+        if len(appels) == 1:
+            raise RuntimeError("connexion coupee")
+
+    with monkeypatch.context() as coupure:
+        coupure.setattr(Session, "commit", valider_puis_couper)
+        assert plafond.ecrire_en_attente(fin=True)
+    audit_attente.verser(moteur)
+    assert [e[1] for e in lire(moteur)] == [ec.ACTION_TOTAL, audit_attente.ACTION_DEJA_AU_JOURNAL]

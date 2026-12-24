@@ -633,7 +633,9 @@ from datetime import timedelta  # noqa: E402
 from sqlalchemy import text as _sql  # noqa: E402
 
 from app.db import engine as _engine  # noqa: E402
+from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.docname import jour_local  # noqa: E402
+from app.models import utcnow  # noqa: E402
 
 
 def sql(requete, **valeurs):
@@ -912,6 +914,29 @@ show("journal : motifs de refus renseignes", any("role" in (x.get("detail") or "
 
 print("== Limitation de debit sur GET /auth/sso/login ==")
 j("POST", "/auth/sso/admin/activer", None, ADM)
+print("== Journal bloque : la connexion Microsoft 365 reussie est tracee ensuite ==")
+BLOQUE = {"oid": "00000000-0000-0000-0000-0000000000d9", "upn": "zz-test-bloque@exemple.test", "roles": ["Kikan.RH"]}
+sso_session(BLOQUE)   # le compte existe avant le blocage
+borne = sql("SELECT max(id) FROM audit_log")[0][0]
+with _engine.connect() as verrou:
+    verrou.execute(_sql("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+    debut = utcnow()
+    jeton_bloque, _r = sso_session(BLOQUE)
+    fin = utcnow()
+    verrou.execute(_sql("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
+
+
+def reussites_sso():
+    return sql("SELECT ts FROM audit_log WHERE id > :b AND action = 'sso_login_ok'", b=borne)
+
+
+for _ in range(60):
+    if reussites_sso():
+        break
+    time.sleep(0.5)
+show("connexion Microsoft 365 pendant le blocage : reussie, tracee ensuite avec sa date",
+     bool(jeton_bloque) and len(reussites_sso()) == 1 and debut <= reussites_sso()[0][0] <= fin, reussites_sso())
+
 codes_login = [raw("GET", "/auth/sso/login")[0] for _ in range(130)]
 show("GET /auth/sso/login renvoie 429 au-dela de la limite", 429 in codes_login, f"303={codes_login.count(303)} 429={codes_login.count(429)}")
 

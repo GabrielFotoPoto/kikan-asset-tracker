@@ -292,6 +292,11 @@ def _empreinte_conforme(row: AuditLog) -> bool:
     ))
 
 
+def ligne_authentique(row: AuditLog) -> bool:
+    """Vrai si la ligne est chainee et que son empreinte correspond a son contenu."""
+    return row.chaine_seq is not None and bool(row.chaine_empreinte) and _empreinte_conforme(row)
+
+
 def ligne_suit(row: AuditLog, lien: str | None) -> bool:
     """Vrai si la ligne est authentique et suit l'empreinte `lien`."""
     return bool(lien) and _identiques(row.chaine_precedent, lien) and _empreinte_conforme(row)
