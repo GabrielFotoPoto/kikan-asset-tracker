@@ -54,8 +54,9 @@ def changed_fields(obj, new: dict) -> list[str]:
     return [k for k, v in new.items() if getattr(obj, k, None) != v]
 
 
-# Champs d'une fiche qui decident qui la voit (entite) et quel compte d'annuaire s'y lie (e-mail, matricule).
-CHAMPS_D_ACCES = frozenset({"entite_id", "entite_code", "email", "matricule"})
+# Champs d'une fiche qui decident qui la voit (entite), quel compte d'annuaire s'y lie (e-mail, matricule) et si la
+# personne peut entrer (statut).
+CHAMPS_D_ACCES = frozenset({"entite_id", "entite_code", "email", "matricule", "statut"})
 
 
 def detail_champs(fields: list[str]) -> str:

@@ -17,8 +17,8 @@
 
 """Reglages, entites et fiches salarie : la trace part avec l'action, sur une vraie API et un vrai journal PostgreSQL.
 
-Journal bloque : un reglage, une entite, l'entite, l'e-mail ou le matricule d'une fiche, une autorisation de premiere connexion
-repondent 503 sans rien changer. Journal libre : une seule entree, avec son acteur et sa cible. Ecriture metier refusee : aucune
+Journal bloque : un reglage, une entite, l'entite, l'e-mail, le matricule ou le statut d'une fiche, une autorisation de premiere
+connexion repondent 503 sans rien changer ; couper Microsoft 365 ou l'annuaire, sans rien d'autre, aboutit. Journal libre : une seule entree, avec son acteur et sa cible. Ecriture metier refusee : aucune
 trace.
 
 Usage :
@@ -34,14 +34,16 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 
 sys.path.insert(0, "/app")
 from sqlalchemy import func, text  # noqa: E402
 from sqlmodel import Session, col, delete, select  # noqa: E402
 
+from app import appsettings, ldap_auth, sso_policy  # noqa: E402
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import AuditAttente, AuditLog, LoginAttempt, User  # noqa: E402
+from app.models import Account, AuditAttente, AuditLog, EmployeeStatus, LoginAttempt, Role, User  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -75,6 +77,10 @@ def j(method, path, body=None, token=None):
             return e.code, json.loads(brut)
         except ValueError:
             return e.code, brut
+
+
+def maintenant():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def chrono(appel):
@@ -135,7 +141,7 @@ def lire(chemin):
 def fiche(uid):
     with Session(engine) as s:
         u = s.get(User, uid)
-        return (u.nom, u.email, u.matricule, u.entite_id, u.premiere_liaison_jusqu_au)
+        return (u.nom, u.email, u.matricule, u.entite_id, u.premiere_liaison_jusqu_au, u.statut)
 
 
 with Session(engine) as s:
@@ -164,8 +170,21 @@ NATURE = creer("/tickets/natures", {"code": f"zz_a_{X}", "libelle": "ZZ nature"}
 (MODIF, CORPS_MODIF), (LIEN, _), (PERMIS, CORPS_PERMIS) = (
     salarie("MODIF", email=EMAIL), salarie("LIEN", email=f"zz-lien-{X}@exemple.test"),
     salarie("PERMIS", email=f"zz-permis-{X}@exemple.test"))
-with Session(engine) as s:   # MODIF : sans permission de premiere connexion ; LIEN : permission a redonner
-    for uid in (MODIF["id"], LIEN["id"]):
+# Un champ d'acces par fiche : chaque geste n'en change qu'un.
+FICHES_A_CHAMP = {champ: salarie(champ.upper(), email=f"zz-{champ}-{X}@exemple.test",
+                                 statut="prevu" if champ == "statut" else "actif")
+                  for champ in ("entite", "matricule", "statut")}
+
+
+def compte_portail(uid):
+    with Session(engine) as s:
+        s.add(Account(username=f"zz-portail-{uid}-{X}", role=Role.demandeur, hashed_password="!", user_id=uid))
+        s.commit()
+
+
+compte_portail(FICHES_A_CHAMP["statut"][0]["id"])
+with Session(engine) as s:   # sans permission de premiere connexion ; LIEN : permission a redonner
+    for uid in (MODIF["id"], LIEN["id"], *(u["id"] for u, _c in FICHES_A_CHAMP.values())):
         u = s.get(User, uid)
         u.premiere_liaison_jusqu_au = None
         s.add(u)
@@ -174,6 +193,14 @@ JETON = creer("/integrations/tokens", {"nom": f"zz-outil-{X}", "droits": ["users
                                        "portee_globale": True, "source": f"zz-{X}"})["jeton"]
 statut, corps = j("PUT", f"/v1/users/zz-ext-{X}", {"nom": "ZZ", "prenom": "Outil", "email": f"zz-ext-{X}@exemple.test"}, JETON)
 EXT = corps["id"] if statut == 200 and corps.get("id") else sys.exit(f"fiche /v1 : {statut} {corps}")
+statut, corps = j("PUT", f"/v1/users/zz-prevu-{X}", {"nom": "ZZ", "prenom": "Prevu", "email": f"zz-prevu-{X}@exemple.test"}, JETON)
+PREVU = corps["id"] if statut == 200 and corps.get("id") else sys.exit(f"fiche /v1 prevue : {statut} {corps}")
+with Session(engine) as s:   # /v1 ne cree pas de fiche prevue
+    u = s.get(User, PREVU)
+    u.statut = EmployeeStatus.prevu
+    s.add(u)
+    s.commit()
+compte_portail(PREVU)
 
 LDAP = lire("/admin/ldap")["reglages"]
 MAIL = lire("/mail/config")["config"]
@@ -197,7 +224,7 @@ def gestes():
         ("reglages SSO", "sso_reglages", "parametres/sso", "PUT", "/auth/sso/admin/reglages",
          {**SSO, "ttl": 200 if SSO["ttl"] != 200 else 210}, lambda: lire("/auth/sso/admin/etat")["reglages"]),
         ("desactivation SSO", "sso_desactive", "parametres/sso", "POST", "/auth/sso/admin/desactiver", None,
-         lambda: lire("/auth/sso/admin/etat")["reglages"]),
+         lambda: lire("/auth/sso/admin/etat")["actif"]),
         ("annuaire", "ldap_reglages", "parametres/annuaire", "PUT", "/admin/ldap",
          {**LDAP, "groupe_dn": f"cn=zz-{X},dc=exemple,dc=test"}, lambda: lire("/admin/ldap")["reglages"]),
         ("messagerie", "mail_reglages", "parametres/messagerie", "PUT", "/mail/config",
@@ -218,11 +245,12 @@ def gestes():
         ("entite supprimee", "entite_suppression", f"entites/{VIDE['id']}", "DELETE", f"/entites/{VIDE['id']}", None, entites),
         ("e-mail d'une fiche", "modification", f"users/{MODIF['id']}", "PUT", f"/users/{MODIF['id']}",
          {**CORPS_MODIF, "email": f"zz-neuf-{X}@exemple.test"}, lambda: fiche(MODIF["id"])),
-        ("entite d'une fiche", "modification", f"users/{MODIF['id']}", "PUT", f"/users/{MODIF['id']}",
-         {**CORPS_MODIF, "email": f"zz-neuf-{X}@exemple.test", "entite_id": ENTITE["id"]}, lambda: fiche(MODIF["id"])),
-        ("matricule d'une fiche", "modification", f"users/{MODIF['id']}", "PUT", f"/users/{MODIF['id']}",
-         {**CORPS_MODIF, "email": f"zz-neuf-{X}@exemple.test", "entite_id": ENTITE["id"],
-          "matricule": f"ZZ-TEST-NEUF-{X}"}, lambda: fiche(MODIF["id"])),
+        *[(f"{libelle} d'une fiche", "modification", f"users/{u['id']}", "PUT", f"/users/{u['id']}",
+           {**c, champ: valeur}, lambda u=u: fiche(u["id"]))
+          for libelle, champ, valeur, (u, c) in (
+              ("entite", "entite_id", ENTITE["id"], FICHES_A_CHAMP["entite"]),
+              ("matricule", "matricule", f"ZZ-TEST-NEUF-{X}", FICHES_A_CHAMP["matricule"]),
+              ("statut", "statut", "actif", FICHES_A_CHAMP["statut"]))],
         ("premiere connexion autorisee", "premiere_liaison_autorisee", f"users/{LIEN['id']}", "POST",
          "/users/premiere-liaison", {"ids": [LIEN["id"]]}, lambda: fiche(LIEN["id"])),
     ]
@@ -240,13 +268,20 @@ print("== 2. Journal bloque : 503 en moins de 5 s, rien de change ==")
 depart, file_depart = dernier(AuditLog), dernier(AuditAttente)
 with journal_bloque():
     for nom, _action, _cible, methode, chemin, corps, etat in gestes():
+        if nom == "desactivation SSO":   # elle retire un acces : section 2 bis
+            continue
         avant = etat()
         (statut, reponse), duree = chrono(lambda: j(methode, chemin, corps, ADM))
         show(f"{nom} : 503 journal_occupe, rien de change", statut == 503 and duree < 5 and etat() == avant
              and reponse.get("code") == "journal_occupe", (statut, duree))
-    (statut, _r), duree = chrono(lambda: j("PATCH", f"/v1/users/zz-ext-{X}", {"email": f"zz-ext2-{X}@exemple.test"}, JETON))
-    show("correction /v1 de l'e-mail : 503, rien de change", statut == 503 and duree < 5
-         and fiche(EXT)[1] == f"zz-ext-{X}@exemple.test", (statut, duree))
+    for champ, valeur, ext, uid in (("email", f"zz-ext2-{X}@exemple.test", "ext", EXT),
+                                    ("matricule", f"ZZ-TEST-V1-{X}", "ext", EXT),
+                                    ("entite_code", ENTITE["code"], "ext", EXT),
+                                    ("statut", "actif", "prevu", PREVU)):
+        avant = fiche(uid)
+        (statut, _r), duree = chrono(lambda: j("PATCH", f"/v1/users/zz-{ext}-{X}", {champ: valeur}, JETON))
+        show(f"correction /v1, champ {champ} : 503, rien de change", statut == 503 and duree < 5 and fiche(uid) == avant,
+             (statut, duree))
     statut, _r = j("PATCH", f"/v1/users/zz-ext-{X}", {"nom": "ZZ Bloque"}, JETON)
     show("correction /v1 du nom : aboutit", statut == 200 and fiche(EXT)[0] == "ZZ Bloque", statut)
     statut, _r = j("PUT", f"/users/{PERMIS['id']}", {**CORPS_PERMIS, "nom": "ZZ Autre"}, ADM)
@@ -255,12 +290,58 @@ show("aucune entree des gestes refuses, ni au journal ni en file", attendre(lamb
      and not [t for t in traces(AuditAttente, file_depart) if t.action not in ("modification", "api_user_correction")],
      [(t.action, t.target) for t in traces(AuditLog, depart)])
 
+print("== 2 bis. Journal bloque : couper Microsoft 365 ou l'annuaire aboutit, rien d'autre ==")
+
+
+def mettre(cle, valeur):
+    with Session(engine) as s:
+        appsettings.put(s, cle, valeur)
+        s.commit()
+
+
+def actifs():
+    return lire("/auth/sso/admin/etat")["actif"], lire("/admin/ldap")["reglages"]["actif"]
+
+
+time.sleep(6)   # passage direct referme
+mettre(sso_policy.KEYS["actif"], "1")
+mettre(ldap_auth.KEY_ACTIF, "1")
+ANNUAIRE = lire("/admin/ldap")["reglages"]
+depart = dernier(AuditLog)
+debut = maintenant()
+with journal_bloque():
+    statut, reponse = j("PUT", "/admin/ldap", {**ANNUAIRE, "actif": False, "groupe_dn": f"cn=zz-mixte-{X},dc=test"}, ADM)
+    show("annuaire coupe et groupe change : 503, rien de change",
+         statut == 503 and lire("/admin/ldap")["reglages"] == ANNUAIRE, statut)
+    for nom, methode, chemin, corps in (
+            ("Microsoft 365", "POST", "/auth/sso/admin/desactiver", None),
+            ("annuaire", "PUT", "/admin/ldap", {**ANNUAIRE, "actif": False})):
+        (statut, _r), duree = chrono(lambda: j(methode, chemin, corps, ADM))
+        show(f"couper {nom} : 200 pendant le blocage", statut == 200 and duree < 5, (statut, duree))
+    show("les deux connexions sont coupees", actifs() == (False, False), actifs())
+    fin = maintenant()
+
+
+def coupures():
+    return [t for t in traces(AuditLog, depart) if t.action in ("sso_desactive", "ldap_reglages")]
+
+
+show("les deux coupures rejoignent le journal, a leur date", attendre(lambda: len(coupures()) == 2)
+     and sorted(t.action for t in coupures()) == ["ldap_reglages", "sso_desactive"]
+     and all(debut <= t.ts <= fin for t in coupures()), [(t.action, t.ts) for t in coupures()])
+
+def preparer(nom):
+    """Microsoft 365 n'est allume que pour l'essai de sa coupure : actif, il conditionne ses autres reglages."""
+    mettre(sso_policy.KEYS["actif"], "1" if nom == "desactivation SSO" else "0")
+
+
 print("== 3. Ecriture metier refusee a la validation : aucune trace de reussite ==")
 time.sleep(6)   # passage direct referme
 TABLES = {"reglages SSO": "settings", "desactivation SSO": "settings", "annuaire": "settings", "messagerie": "settings",
           "GLPI": "settings", "parametres des tickets": "settings", "retention": "settings", "nature creee": "ticket_natures",
           "nature modifiee": "ticket_natures", "entite creee": "entite", "entite modifiee": "entite", "entite supprimee": "entite"}
 for nom, _action, _cible, methode, chemin, corps, etat in gestes():
+    preparer(nom)
     avant, depart, file_depart = etat(), dernier(AuditLog), dernier(AuditAttente)
     with validation_refusee(TABLES.get(nom, "users")):
         statut, _r = j(methode, chemin, corps, ADM)
@@ -269,14 +350,14 @@ for nom, _action, _cible, methode, chemin, corps, etat in gestes():
 
 print("== 4. Journal libre : une seule entree, avec acteur et cible, sans secret ==")
 for nom, action, cible, methode, chemin, corps, etat in gestes():
+    preparer(nom)
     avant, depart = etat(), dernier(AuditLog)
     statut, reponse = j(methode, chemin, corps, ADM)
     cible = cible or f"entites/{reponse['id']}"
+    attendre(lambda: traces(AuditLog, depart))   # la coupure de Microsoft 365 passe par la file
     ecrites = traces(AuditLog, depart)
     texte = " ".join(str(t.detail) for t in ecrites)
-    # La desactivation d'un SSO deja inactif ne change rien : elle reste tracee.
-    show(f"{nom} : faite et tracee une fois", statut in (200, 201, 204)
-         and (nom == "desactivation SSO" or etat() != avant)
+    show(f"{nom} : faite et tracee une fois", statut in (200, 201, 204) and etat() != avant
          and [(t.action, t.actor, t.target) for t in ecrites] == [(action, ADMIN, cible)]
          and ADMIN_PW not in texte and PW not in texte and "@exemple.test" not in texte,
          (statut, [(t.action, t.actor, t.target) for t in ecrites]))

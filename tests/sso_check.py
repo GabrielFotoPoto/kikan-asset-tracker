@@ -965,13 +965,22 @@ with _engine.connect() as verrou:
                   t=f"dem-{lien[0]}" if lien else "")[0][0]
     actif_avant = j("GET", "/auth/sso/config")[1]["actif"]
     statut_activer = j("POST", "/auth/sso/admin/activer", None, ADM)[0]
+    essai_code, essai_state, _q = authorize(j("POST", "/auth/sso/admin/test-start", None, ADM)[1]["url"],
+                                            {"oid": "00000000-0000-0000-0000-0000000000a1", "upn": "admin.test@exemple.test",
+                                             "roles": ["Kikan.IT"]})
+    essai_retour = raw("GET", f"/auth/sso/callback?code={essai_code}&state={essai_state}",
+                       headers={"Cookie": "kikan_sso_state=" + essai_state})[1].get("Location")
+    essai_en_file = sql("SELECT count(*) FROM audit_attente WHERE action = 'sso_test_ok'")[0][0]
     statut_desactiver = j("POST", "/auth/sso/admin/desactiver", None, ADM)[0]
     actif_apres = j("GET", "/auth/sso/config")[1]["actif"]
     verrou.execute(_sql("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
 show("premiere connexion pendant le blocage : liee en moins de 5 s, sa trace en file dans la meme validation",
      issue[0] == "ticket" and lien is not None and en_file == 1 and duree_lien < 5, (issue[0], en_file, round(duree_lien, 2)))
-show("activation et desactivation pendant le blocage : 503, rien de change",
-     (statut_activer, statut_desactiver) == (503, 503) and actif_apres == actif_avant, (statut_activer, statut_desactiver))
+show("essai de connexion pendant le blocage : reussi, sa trace en file",
+     essai_retour == PUBLIC + "/parametres?sso_test=ok" and essai_en_file == 1, (essai_retour, essai_en_file))
+show("pendant le blocage : activation refusee (503), coupure faite (200)",
+     (statut_activer, statut_desactiver) == (503, 200) and actif_avant and not actif_apres, (statut_activer, statut_desactiver))
+j("POST", "/auth/sso/admin/activer", None, ADM)
 
 codes_login = [raw("GET", "/auth/sso/login")[0] for _ in range(130)]
 show("GET /auth/sso/login renvoie 429 au-dela de la limite", 429 in codes_login, f"303={codes_login.count(303)} 429={codes_login.count(429)}")

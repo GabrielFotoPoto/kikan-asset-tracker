@@ -456,6 +456,7 @@ def admin_activate(session: Session = Depends(get_session), admin: Account = Dep
 @router.post("/admin/desactiver")
 def admin_deactivate(session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     appsettings.put(session, sso_policy.KEYS["actif"], "0")
-    audit_scelle(session, admin.username, "sso_desactive", target="parametres/sso")
+    # En file et non scellee : ce geste retire un acces, il doit aboutir meme journal occupe.
+    audit_en_file(session, admin.username, "sso_desactive", target="parametres/sso")
     session.commit()
     return _state(session, admin)
