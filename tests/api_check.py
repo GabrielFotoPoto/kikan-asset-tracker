@@ -26,6 +26,7 @@ si un test echoue. Ce fichier reste en ASCII (independant du lanceur).
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
@@ -326,7 +327,17 @@ s, r = j("POST", "/v1/users/_batch?dry_run=1", {"items": [{"id_externe": "L1", "
 n = len([x for x in j("GET", "/users")[1] if x["prenom"] == "ZZAPlot1"])
 show("simulation de lot de salaries : rien d'ecrit", r["resume"] == {"cree": 1} and n == 0, r)
 
+def attendre_file_vide(appel, delai=30):
+    """Une trace passee par la file d'attente arrive au journal environ une seconde plus tard (10 s apres un versement rate)."""
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        if (appel().get("attente") or {}).get("en_attente") == 0:
+            return
+        time.sleep(0.5)
+
+
 print("== Audit et fuites ==")
+attendre_file_vide(lambda: j("GET", "/audit/integrite")[1])
 s, rows = j("GET", "/audit?limit=500")
 rows = rows if isinstance(rows, list) else rows.get("items", [])
 actions = {r.get("action") for r in rows}

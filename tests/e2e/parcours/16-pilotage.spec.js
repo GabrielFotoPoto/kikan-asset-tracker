@@ -16,7 +16,7 @@
 // horizontal a 320 px. Donnees fictives, suffixe propre au passage ; chaque test cree ses donnees.
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { PASSAGE, apiPost, seConnecter } from "../lib/session.js";
+import { PASSAGE, apiPost, attendreFileVide, seConnecter } from "../lib/session.js";
 
 const ENTETES = { "X-Kikan-Request": "1" };
 let compteur = 0;
@@ -132,6 +132,7 @@ test("Journal d'audit : panneau Reçus, empreintes réelles du journal et chaîn
     await externe.dispose();
   }
 
+  await attendreFileVide(page.request);
   await page.goto("/journal");
   await expect(page.getByRole("heading", { name: "Reçus", level: 2 })).toBeVisible();
 

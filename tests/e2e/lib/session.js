@@ -60,6 +60,12 @@ export async function apiGet(request, chemin) {
   return r.json();
 }
 
+// Une trace passee par la file d'attente arrive au journal environ une seconde plus tard : a attendre avant de le lire.
+export async function attendreFileVide(request) {
+  await expect.poll(async () => (await apiGet(request, "/audit/integrite")).attente.en_attente,
+    { message: "file d'attente du journal versee", timeout: 30_000 }).toBe(0);
+}
+
 export async function apiPost(request, chemin, data) {
   const r = await request.post(`/api${chemin}`, { headers: ENTETES, data });
   expect(r.ok(), `POST ${chemin} -> ${r.status()}`).toBeTruthy();
