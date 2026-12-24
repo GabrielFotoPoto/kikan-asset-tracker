@@ -884,7 +884,11 @@ def _references_tickets_diffusables(session, references: set) -> set:
             ~exists().where(TicketCorrectif.ticket_id == Ticket.id),
         )
     )
-    return set(session.execute(requete).scalars())
+    # Point de sauvegarde sur la connexion : sous PostgreSQL une requete en erreur bloque sinon la transaction metier.
+    # Celui de la session rejouerait cette ecoute.
+    connexion = session.connection()
+    with connexion.begin_nested():
+        return set(connexion.execute(requete).scalars())
 
 
 @event.listens_for(SASession, "before_commit")
@@ -892,8 +896,12 @@ def _verifier_tickets_webhooks(session) -> None:
     # Rejouee a chaque validation, points de sauvegarde compris : la derniere lecture porte sur l'etat final.
     references = {r for t, r, _p in session.info.get("_webhooks_en_attente", []) if t in TYPES_TICKETS}
     if references:
-        session.flush()
-        session.info["_webhooks_tickets_diffusables"] = _references_tickets_diffusables(session, references)
+        session.flush()  # hors protection : un echec d'ecriture metier doit faire echouer l'operation
+        try:
+            diffusables = _references_tickets_diffusables(session, references)
+        except Exception:  # noqa: BLE001 (un envoi facultatif ne fait jamais echouer l'operation du ticket)
+            diffusables = None
+        session.info["_webhooks_tickets_diffusables"] = diffusables
 
 
 def _a_envoyer(en_attente: list, tickets_diffusables: set) -> list:
@@ -927,7 +935,11 @@ def _apres_commit_webhooks(session) -> None:
         return
     # Seuls partent les événements remontés jusqu'à la racine : un point annulé, fermé ou en erreur n'est jamais libéré.
     en_attente = [(t, r) for t, r, p in session.info.pop("_webhooks_en_attente", []) if p is None]
-    en_attente = _a_envoyer(en_attente, session.info.pop("_webhooks_tickets_diffusables", set()))
+    diffusables = session.info.pop("_webhooks_tickets_diffusables", set())
+    if diffusables is None:  # ici et non a la lecture : une seule ligne par operation
+        log.warning("Webhook : lecture d'exclusion des tickets impossible, aucun evenement de ticket envoye")
+        diffusables = set()
+    en_attente = _a_envoyer(en_attente, diffusables)
     if not en_attente or not _actif():
         return
     non_envoyes = len(en_attente) - _PLAFOND_EVENEMENTS_PAR_ACTION

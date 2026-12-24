@@ -31,6 +31,7 @@ os.environ.setdefault("KIKAN_ENV", "development")
 import pytest
 from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy import event as sa_event
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app import tickets, webhooks
@@ -273,6 +274,64 @@ def test_verification_impossible_rien_ne_part(rec, session):
     _activer(rec)
     webhooks.declarer(session, "ticket.cree", "TKT-2026-9999")
     session.commit()
+    assert _recus(rec, 0) == []
+
+
+def _casser_la_lecture_d_exclusion(session, pannes=None):
+    """Remplace la requete d'exclusion par une requete que la base refuse (vraie erreur SQL, `pannes` fois au plus)."""
+    restantes = [pannes]
+
+    def reecrire(connexion, curseur, requete, parametres, contexte, plusieurs):
+        if requete.startswith("SELECT tickets.reference") and "ticket_natures" in requete and restantes[0] != 0:
+            if restantes[0] is not None:
+                restantes[0] -= 1
+            return "SELECT 1 FROM zz_table_absente", ()
+        return requete, parametres
+
+    sa_event.listen(session.get_bind(), "before_cursor_execute", reecrire, retval=True)
+
+
+def test_lecture_d_exclusion_en_echec_l_operation_est_validee_sans_envoi(rec, session, monkeypatch, caplog):
+    monkeypatch.setattr(tickets, "cloture_auto_jours", lambda s: 7)
+    ticket = _creer(session)
+    _statut(session, ticket, "resolu", directement=True)
+    _activer(rec)
+    _casser_la_lecture_d_exclusion(session)
+    with caplog.at_level(logging.WARNING, logger=webhooks.log.name):
+        with session.begin_nested():
+            cree = _creer(session, commit=False)
+        webhooks.declarer(session, "remise.signee", 7)
+        session.commit()
+        assert tickets.cloturer_tickets_resolus_echus(session, utcnow() + timedelta(days=30)) == 1
+        autre = _creer(session)
+        _statut(session, autre, "en_cours")
+    session.expire_all()
+    assert [session.get(Ticket, t.id).statut for t in (ticket, cree, autre)] == ["ferme", "nouveau", "en_cours"]
+    assert _recus(rec, 1) == [("remise.signee", "7")]
+    lignes = [r.getMessage() for r in caplog.records]
+    assert len(lignes) == 4, "une ligne par operation, pas par point de sauvegarde"
+    assert all("exclusion" in ligne for ligne in lignes)
+    assert not any(mot in caplog.text for mot in ("TKT-", "zz_table_absente", "SELECT"))
+
+
+def test_lecture_en_echec_le_resultat_d_une_lecture_precedente_n_est_pas_repris(rec, session):
+    _activer(rec)
+    with session.begin_nested():
+        ticket = _creer(session, commit=False)  # premiere lecture, reussie, a la liberation du point
+    _casser_la_lecture_d_exclusion(session)
+    session.commit()
+    assert session.get(Ticket, ticket.id) is not None
+    assert _recus(rec, 0) == []
+
+
+def test_echec_de_l_ecriture_metier_fait_echouer_l_operation(rec, session):
+    _activer(rec)
+    _creer(session, commit=False)
+    session.add(TicketNature(code="panne", libelle="ZZ-TEST doublon"))
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
+    assert session.exec(select(Ticket)).all() == []
     assert _recus(rec, 0) == []
 
 
