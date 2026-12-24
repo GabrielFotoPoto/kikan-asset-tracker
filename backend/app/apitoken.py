@@ -96,6 +96,7 @@ class ApiAuth:
     delegation: ApiDelegation | None = None
     account: Account | None = None
     recue_le: datetime = field(default_factory=utcnow)
+    ip: str | None = None   # adresse de l'appelant, pour les traces de lecture
 
     @property
     def assistant(self) -> bool:
@@ -247,7 +248,7 @@ def api_auth(request: Request, session: Session = Depends(get_session),
     session.commit()
     if not token.confirmation_requise:
         nul_v1.refuser_nul(request)
-        return ApiAuth(token, token_scope(session, token), regles.droits_outil_effectifs(token.droits))
+        return ApiAuth(token, token_scope(session, token), regles.droits_outil_effectifs(token.droits), ip=client_ip(request))
     trouvee = delegation_valide(session, token, x_kikan_delegation)
     if trouvee is None:
         raise HTTPException(401, DELEGATION_INVALIDE)
@@ -256,4 +257,4 @@ def api_auth(request: Request, session: Session = Depends(get_session),
     delegation, account = trouvee
     droits = regles.droits_effectifs(token.droits, getattr(account.role, "value", account.role), token.roles_delegants)
     portee = regles.intersection_portee(token_scope(session, token), compute_scope(session, account))
-    return ApiAuth(token, portee, droits, delegation, account)
+    return ApiAuth(token, portee, droits, delegation, account, ip=client_ip(request))

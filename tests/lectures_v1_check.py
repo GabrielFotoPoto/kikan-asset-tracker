@@ -292,13 +292,13 @@ def verifier_audit(ids, debut):
             ("api_fiche_materiel_lue", f"assets/{ids['actif']}"),
             ("api_rapport_detentions_lu", None),
             ("api_piece_jointe_ticket_lue", f"tickets/{ids['ticket_id']}/pieces-jointes/{ids['pj']}"),
-        } <= traces and all(not ligne.detail for ligne in lignes
-                              if ligne.action.startswith("api_") and ligne.action != "api_recherche_lue"))
+        } <= traces and all((ligne.detail or "").startswith("jeton=") for ligne in lignes
+                              if ligne.action.startswith("api_")))
         assistant = session.exec(select(AuditLog).where(AuditLog.id > debut, AuditLog.actor == f"api:{MARQUEUR} assistant",
                                                         AuditLog.action == "api_rapport_detentions_lu")).all()
         comptes = {role: "pour test_" + MARQUEUR.lower() + "_" + role for role in ("informatique", "rh", "lecture")}
         verifier("lecture d'un assistant tracee avec le compte delegant et la delegation",
-                 all(any((ligne.detail or "").startswith(compte + ", delegation ") for ligne in assistant)
+                 all(any((ligne.detail or "").partition(", ")[2].startswith(compte + ", delegation ") for ligne in assistant)
                      for compte in comptes.values()))
         recherches = session.exec(select(AuditLog).where(AuditLog.id > debut,
                                                          AuditLog.action == "POST /v1/recherche")).all()

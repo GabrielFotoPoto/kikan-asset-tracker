@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.66.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.67.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -708,7 +708,7 @@ Envoyer `{"q": "exemple fictif", "limit": 5}` dans le corps de la recherche. Le 
 ni dans l'adresse, ni dans l'audit, ni dans la réponse de validation. Les fichiers sont renvoyés avec
 `Content-Type: application/octet-stream` et `Cache-Control: no-store`.
 
-### Lectures de données personnelles tracées (contrats 1.65.0 et 1.66.0)
+### Lectures de données personnelles tracées (contrats 1.65.0 à 1.67.0)
 
 `GET /v1/users`, `GET /v1/users/{id_externe}`, `.../arrivee`, `.../materiel-detenu`, `.../parcours-depart` et
 `POST /v1/recherche` (1.65.0), puis `GET /v1/besoins`, `/v1/remises`, `/v1/remises/{remise_id}`,
@@ -726,13 +726,22 @@ une liste, réponse vide comprise), écrite une fois la réponse prête et **ava
   aucun : `ids=aucun`), puis le compte délégant et la délégation pour un assistant. `lignes` compte les éléments rendus (pour la
   recherche : matériel, salariés et tickets). Jamais de nom, de matricule, d'e-mail, d'`id_externe` ni de terme cherché.
 - Journal occupé : la trace attend dans la file d'attente et la lecture aboutit. Ni le journal ni la file ne peuvent
-  l'enregistrer : `503` avec `Retry-After`, aucune donnée.
+  l'enregistrer : `503` avec `Retry-After`, aucune donnée (exception ci-dessous).
+- **Exception, `GET /v1/audit/integrite`** (depuis 1.67.0) : ni journal ni file, le rapport est rendu (`200`) et l'entrée est
+  comptée perdue (`attente.perdues`, visible dans l'alerte). Ce contrôle sert justement quand le journal va mal et ne porte
+  aucune donnée personnelle. Limite : le rapport compte la file d'attente ; file illisible (table verrouillée), `503` avec
+  `Retry-After`, sans rien compter.
 - Un refus (`403`, `404`, `429`) ne laisse pas d'entrée de lecture. La trace dit « réponse produite », pas « reçue » : un échec
   après elle (sérialisation, coupure du réseau) la laisse au journal.
 
 `ids` ne porte que des salariés : il vaut `aucun` pour une demande de poste, une machine virtuelle ou un ticket sans salarié.
 
-Les lectures déjà tracées par ailleurs (documents, journal, comptes, etc.) ne refusent pas encore la donnée quand la trace échoue (`lectures_regles.LECTURES_A_TRACER`). D'autres lectures restent sans trace par choix
+Depuis 1.67.0, les lectures qui étaient déjà tracées suivent la même règle (documents de remise, pièces jointes, chartes, accès
+d'un salarié, dossier de sécurité et correctif d'un ticket, fiche matériel, rapports, journal d'audit, revues, RGPD, exploitation,
+comptes, jetons, entités, simulation d'annulation d'import, aperçus GLPI) : **une seule entrée**, avec l'adresse IP, avant l'envoi,
+sinon `503` sans donnée (sauf le contrôle d'intégrité, ci-dessus) (aucun octet d'un fichier). Leur `detail` commence par `jeton=<id>`, suivi de ce qu'elles notaient déjà,
+puis du compte délégant et de la délégation. `lectures_regles.LECTURES_A_TRACER` est vide et la CI refuse qu'elle se remplisse.
+D'autres lectures restent sans trace par choix
 (`lectures_regles.LECTURES_SANS_TRACE`, motifs en commentaire), dont les listes de matériel et de machines virtuelles.
 
 ### Journal d'audit et revues d'accès en lecture (contrat 1.18.0, lot 1f partie 1)
@@ -849,10 +858,11 @@ vérifie pas l'adresse du serveur (l'écran la résout dans le DNS).
   d'autorité, compte et adresse e-mail du dernier test, blocages propres au compte connecté (SSO) ; adresse du serveur et
   vérification de l'adresse (GLPI) ; compte qui a lancé et texte de l'erreur (historique GLPI) ; serveurs, base, DN de service,
   chemin du certificat et DN du groupe (LDAP) ; hôte de destination des événements sortants (webhooks) ; comptes importateur et annulateur (imports). Aucun secret n'est lu en clair.
-- **Traces** : `api_imports_lus`, `api_import_annulation_simulee` (cible `lot/{id}`), `api_etat_sso_lu`, `api_config_glpi_lue`,
+- **Traces** : `api_imports_lus`, `api_etat_sso_lu`, `api_config_glpi_lue`,
   `api_historique_glpi_lu`, `api_etat_ldap_lu`, `api_etat_webhooks_lu`, sans détail (pour un assistant : compte délégant et
   délégation). La
-  description des imports, statique, n'est pas tracée.
+  description des imports, statique, n'est pas tracée. La simulation d'annulation (`api_import_annulation_simulee`, cible
+  `lot/{id}`) suit les lectures tracées avant l'envoi (`jeton=<id>`, adresse IP).
 - **Hors de cette partie** : import d'un fichier, annulation d'un import, réglages, tests de connexion, aperçus et
   synchronisations GLPI, couverts plus loin sous confirmation prouvée (0c) ; les réglages Microsoft 365 et annuaire LDAP
   restent à l'écran.

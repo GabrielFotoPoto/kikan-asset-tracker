@@ -15,7 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Lectures de donnees personnelles par /v1 (L1 salaries, L2 remises, besoins, postes et VM, L3 tickets) : une entree par appel, adresse comprise, ecrite avant l'envoi ; journal occupe, elle
+"""Lectures de donnees personnelles par /v1 (L1 salaries, L2 remises, besoins, postes et VM, L3 tickets,
+L4 lectures deja tracees) : une entree par appel, adresse comprise, ecrite avant l'envoi ; journal occupe, elle
 part en file ; ni journal ni file, 503 sans donnee. Sur un PostgreSQL reel, verrou de la chaine tenu 40 s.
 
 Usage (dans le conteneur API de test) :
@@ -24,6 +25,8 @@ Usage (dans le conteneur API de test) :
 Strict ASCII. Donnees fictives ZZ, nettoyees en fin d'essai.
 """
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+import hashlib
 import json
 import os
 import secrets
@@ -40,7 +43,10 @@ from app import audit_chaine, confirmation_regles, lectures_regles
 from app.db import engine
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AssetStatus, Assignment,
                         AssignmentAsset, AuditAttente, AuditLog, Besoin, Entite, ExternalLink, MachineVirtuelle,
-                        PosteDemande, Ticket, TicketNature, User, VmSource, Attachment, utcnow)
+                        PosteDemande, Ticket, TicketNature, User, VmSource, Attachment, ImportLot, Policy, Signature,
+                        TicketCorrectif,
+                        Application, UserApplication, utcnow)
+from app.filestore import store_document
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 MARQUEUR = "ZZL1" + secrets.token_hex(3).upper()
@@ -49,6 +55,51 @@ TERME = "Testeur"
 ACTIONS = ("api_salaries_lus", "api_salarie_lu", "api_arrivee_lue", "api_materiel_detenu_lu", "api_parcours_depart_lu",
            "api_recherche_lue", "api_besoins_lus", "api_remises_lues", "api_remise_lue", "api_demande_poste_lue",
            "api_demandes_postes_lues", "api_vm_lue", "api_tickets_lus", "api_ticket_lu", "api_ticket_pieces_lues")
+# L4 : (route, chemin, action, droit) ; les champs {..} viennent des donnees de l'essai
+L4 = [("GET /v1/remises/{remise_id}/document", "/v1/remises/{remise}/document", "api_remise_document", "documents_lecture"),
+      ("GET /v1/users/{id_externe}/applications", "/v1/users/{ext}/applications", "api_acces_lecture", "applications_lecture"),
+      ("GET /v1/tickets/{reference}/pieces-jointes/{pj_id}", "/v1/tickets/{m}-T2/pieces-jointes/{pj}",
+       "api_piece_jointe_ticket_lue", "pieces_jointes_tickets_lecture"),
+      ("GET /v1/chartes/{policy_id}/fichier", "/v1/chartes/{charte}/fichier", "api_charte_lecture", "chartes_lecture"),
+      ("GET /v1/chartes/{policy_id}/source", "/v1/chartes/{charte}/source", "api_charte_lecture", "chartes_lecture"),
+      ("GET /v1/tickets/{reference}/securite", "/v1/tickets/{m}-T3/securite", "api_ticket_securite_lecture",
+       "tickets_securite_lecture"),
+      ("GET /v1/tickets/{reference}/correctif", "/v1/tickets/{m}-T1/correctif", "api_ticket_correctif_lecture",
+       "correctifs_lecture"),
+      ("GET /v1/tickets/{reference}/correctif/appareils", "/v1/tickets/{m}-T1/correctif/appareils",
+       "api_ticket_correctif_appareils_lecture", "correctifs_lecture"),
+      ("GET /v1/materiel/{asset_id}", "/v1/materiel/{materiel}", "api_fiche_materiel_lue", "fiche_materiel_lecture"),
+      ("GET /v1/rapports/detentions", "/v1/rapports/detentions", "api_rapport_detentions_lu", "detentions_lecture"),
+      ("GET /v1/audit", "/v1/audit?limit=2", "api_journal_audit_lu", "audit_lecture"),
+      ("GET /v1/audit/integrite", "/v1/audit/integrite", "api_journal_audit_integrite_lue", "audit_lecture"),
+      ("GET /v1/revues/acces", "/v1/revues/acces", "api_revue_acces_lu", "revues_acces_lecture"),
+      ("GET /v1/revues/anomalies", "/v1/revues/anomalies", "api_revue_anomalies_lues", "revues_acces_lecture"),
+      ("GET /v1/revues/retraits", "/v1/revues/retraits", "api_revue_retraits_lus", "revues_retraits_lecture"),
+      ("POST /v1/revues/{revue_id}/lignes/recherche", "/v1/revues/{revue}/lignes/recherche", "api_revue_lignes_lues",
+       "revues_lecture"),
+      ("GET /v1/revues/{revue_id}/rapport", "/v1/revues/{revue}/rapport", "api_revue_rapport_lu", "revues_rapport_lecture"),
+      ("GET /v1/rgpd/retention", "/v1/rgpd/retention", "api_rgpd_retention_lue", "rgpd_lecture"),
+      ("GET /v1/rgpd/etat", "/v1/rgpd/etat", "api_rgpd_etat_lu", "rgpd_lecture"),
+      ("GET /v1/rgpd/purge-audit/etat", "/v1/rgpd/purge-audit/etat", "api_rgpd_purge_audit_etat_lu", "rgpd_lecture"),
+      ("GET /v1/rgpd/purge-preview", "/v1/rgpd/purge-preview", "api_rgpd_apercu_purge_lu", "rgpd_lecture"),
+      ("GET /v1/rgpd/documents", "/v1/rgpd/documents", "api_rgpd_documents_lus", "rgpd_lecture"),
+      ("GET /v1/parametres/etat", "/v1/parametres/etat", "api_etat_certificat_lu", "exploitation_lecture"),
+      ("GET /v1/stockage/etat", "/v1/stockage/etat", "api_etat_stockage_lu", "exploitation_lecture"),
+      ("GET /v1/sauvegardes/etat", "/v1/sauvegardes/etat", "api_etat_sauvegarde_lu", "exploitation_lecture"),
+      ("GET /v1/emails/config", "/v1/emails/config", "api_config_emails_lue", "emails_lecture"),
+      ("GET /v1/emails/apercu", "/v1/emails/apercu", "api_apercu_emails_lu", "emails_lecture"),
+      ("GET /v1/apropos", "/v1/apropos", "api_apropos_lu", "exploitation_lecture"),
+      ("GET /v1/apropos/mise-a-jour", "/v1/apropos/mise-a-jour", "api_mise_a_jour_lue", "exploitation_lecture"),
+      ("GET /v1/import/lots/{lot_id}/annulation", "/v1/import/lots/{lot}/annulation", "api_import_annulation_simulee",
+       "import_lecture"),
+      ("GET /v1/comptes", "/v1/comptes", "api_comptes_lus", "comptes_lecture"),
+      ("GET /v1/jetons", "/v1/jetons", "api_jetons_lus", "jetons_lecture"),
+      ("GET /v1/entites", "/v1/entites", "api_entites_lues", "entites_lecture"),
+      ("GET /v1/entites/{entite_id}", "/v1/entites/{entite}", "api_entite_lue", "entites_lecture")]
+INTEGRITE = "GET /v1/audit/integrite"
+# Exigent un GLPI joignable : couverts par connecteurs_actions_v1_check et par backend/tests/test_audit_lecture.py
+NON_APPELEES = {"POST /v1/glpi/import/apercu", "POST /v1/glpi/export/apercu"}
+ACTIONS += tuple(sorted({a for _, _, a, _ in L4}))
 fails = 0
 
 
@@ -171,9 +222,27 @@ def donnees():
                          mime_type="application/pdf", size_bytes=1, display_name="zz-incident.pdf"))
         s.add(PosteDemande(libelle_propose=MARQUEUR + " traitee", statut="refusee", traite_le=utcnow()))
         s.flush()
+        pdf = b"%PDF-1.4 ZZ"
+        empreinte = hashlib.sha256(pdf).hexdigest()
+        ranger = lambda nom: store_document(f"{MARQUEUR}/{nom}.pdf", pdf)   # noqa: E731
+        piece = Attachment(entity_type="ticket", entity_id=tickets[1].id, storage_ref=ranger("piece"), sha256=empreinte,
+                           mime_type="application/pdf", size_bytes=len(pdf), display_name="zz.pdf")
+        charte = Policy(version="ZZ-V1", titre=MARQUEUR, statut="archivee", entite_id=dedans.id, format_source="pdf",
+                        fichier_ref=ranger("charte"), sha256=empreinte, source_ref=ranger("source"), source_sha256=empreinte,
+                        source_nom="zz.pdf")
+        lot = ImportLot(kind="users", cree_par=MARQUEUR, elements={"ids": {}})
+        outil_metier = Application(nom=MARQUEUR, entite_id=dedans.id)
+        s.add(outil_metier)
+        s.flush()
+        s.add_all([piece, charte, lot, UserApplication(user_id=salaries[0].id, application_id=outil_metier.id),
+                   Signature(assignment_id=remise.id, ged_reference=ranger("remise"), empreinte_doc=empreinte,
+                             audit_json={"type": "remise"}),
+                   TicketCorrectif(ticket_id=tickets[0].id, delai_court_jours=1, delai_long_jours=2, alerte_avant_jours=1,
+                                   echeance_le=date.today())])
+        s.flush()
         ids = {"entite": dedans.id, "salaries": [u.id for u in salaries], "hors": hors.id, "remise": remise.id,
-               "tickets": [t.id for t in tickets], "vm": vm.id,
-               "materiel": portable.id, "nature": nature}
+               "tickets": [t.id for t in tickets], "vm": vm.id, "materiel": portable.id, "pj": piece.id,
+               "charte": charte.id, "lot": lot.id, "nature": nature}
         s.commit()
     return ids
 
@@ -217,7 +286,9 @@ def routes(ext):
             ("GET /v1/tickets", "GET", "/v1/tickets", None, "api_tickets_lus", "outil"),
             ("GET /v1/tickets/{reference}", "GET", t, None, "api_ticket_lu", "outil"),
             ("GET /v1/tickets/{reference}/pieces-jointes", "GET", t + "/pieces-jointes", None, "api_ticket_pieces_lues",
-             "outil")]
+             "outil")] + [(n, "POST" if n.startswith("POST") else "GET", c.replace("{ext}", ext).replace("{m}", MARQUEUR),
+                          {"q": ""} if n.startswith("POST") else None, a, "complet") for n, c, a, _ in L4
+                         if n not in NON_APPELEES]
 
 
 def sans_donnee_personnelle(lignes):
@@ -236,6 +307,28 @@ def essais(admin, ids):
         sys.exit(f"Delegation informatique refusee ({statut})")
     qui = {"outil": {"jeton": outil}, "parc": {"jeton": parc}, "informatique": {"jeton": it, "delegation": rendu["delegation"]}}
     numeros = {"outil": token_id, "parc": parc_id, "informatique": it_id}
+    complet_id, complet = jeton(admin, ids, "complet", sorted({d for *_, d in L4}), "assistant", ["informatique"],
+                                globale=True)
+    statut, rendu, _ = appel("POST", "/delegations", {"token_id": complet_id}, cookie=admin)
+    if statut != 201:
+        sys.exit(f"Delegation complete refusee ({statut})")
+    qui["complet"] = {"jeton": complet, "delegation": rendu["delegation"]}
+    numeros["complet"] = complet_id
+    with Session(engine) as s:
+        admin_id = s.exec(select(Account.id).where(Account.username == os.environ.get("TEST_ADMIN_USER", "admin"))).one()
+        lier(confirmation_regles.espace_liens(s.get(ApiToken, complet_id).source, admin_id), ids)
+    statut, rendu, _ = appel("POST", "/revues", {"titre": MARQUEUR, "entite_ids": [ids["entite"]]}, cookie=admin)
+    if statut not in (200, 201):
+        sys.exit(f"Revue refusee ({statut} {rendu})")
+    revue = rendu["id"]
+    lignes = appel("POST", f"/v1/revues/{revue}/lignes/recherche", {"q": ""}, jeton=complet,
+                   delegation=qui["complet"]["delegation"])[1]["lignes"]
+    appel("POST", f"/revues/{revue}/decisions", {"ids": [ligne["id"] for ligne in lignes], "decision": "maintenu"}, cookie=admin)
+    statut, rendu, _ = appel("POST", f"/revues/{revue}/cloturer", cookie=admin)
+    if statut != 200:
+        sys.exit(f"Cloture refusee ({statut} {rendu})")
+    champs = {"{revue}": revue, "{lot}": ids["lot"], "{entite}": ids["entite"], "{materiel}": ids["materiel"],
+              "{pj}": ids["pj"], "{charte}": ids["charte"]}
     statut, rendu, _ = appel("POST", "/v1/referentiels/postes/demandes", {"libelle": MARQUEUR + " poste"}, jeton=outil)
     if statut != 202:
         sys.exit(f"Demande de poste refusee ({statut})")
@@ -250,7 +343,13 @@ def essais(admin, ids):
 
     def lectures():
         return [(n, m, c.replace("{remise}", str(ids["remise"])).replace("{demande}", str(demande)).replace("{vm}", str(ids["vm"])),
-                 corps, a, q) for n, m, c, corps, a, q in routes(ext)]
+                 corps, a, q) for n, m, c, corps, a, q in resolus()]
+
+    def resolus():
+        for n, m, c, corps, a, q in routes(ext):
+            for cle, valeur in champs.items():
+                c = c.replace(cle, str(valeur))
+            yield n, m, c, corps, a, q
 
     def lire(route, **kwargs):
         return appel(route[1], route[2], route[3], **qui[route[5]], **kwargs)
@@ -266,20 +365,40 @@ def essais(admin, ids):
         "GET /v1/tickets/{reference}": (t1, f"lignes=1 filtre=non ids={s2}"),
         "GET /v1/tickets/{reference}/pieces-jointes": (t1, f"lignes=0 filtre=non ids={s2}"),
     }
-    show("declaration : les routes essayees sont exactement les lectures tracees",
-         {r[0] for r in routes(ext)} == set(getattr(lectures_regles, "LECTURES_TRACEES", ())))
+    complements = {"GET /v1/remises/{remise_id}/document": "document remise",
+                   "GET /v1/users/{id_externe}/applications": "1 acces",
+                   "GET /v1/chartes/{policy_id}/fichier": "fichier pdf version=ZZ-V1",
+                   "GET /v1/chartes/{policy_id}/source": "source pdf version=ZZ-V1",
+                   "GET /v1/tickets/{reference}/securite": "niveau=incident"}
+    show("declaration : les routes essayees et les deux apercus GLPI sont exactement les lectures tracees",
+         {r[0] for r in routes(ext)} | NON_APPELEES == set(lectures_regles.LECTURES_TRACEES))
+    show("aucune lecture en attente d'un lot", not lectures_regles.LECTURES_A_TRACER, len(lectures_regles.LECTURES_A_TRACER))
 
     # Criteres 1 et 3 : une entree par appel, sur chaque route
     for route in lectures():
         nom, action, appelant = route[0], route[4], route[5]
+        attendre_file_vide()
         debut = dernier_rang()
         statut, _, _ = lire(route)
+        with Session(engine) as s:
+            ecrites = list(s.exec(select(AuditLog.action).where(col(AuditLog.id) > debut)).all())
+        show(f"{nom} : une seule entree au journal, toutes actions", ecrites == [action], (statut, ecrites))
         lignes = traces(debut, actor if appelant == "outil" else f"api:{MARQUEUR} " + ("sync-demo" if appelant == "outil" else appelant))
         show(f"{nom} : 200 et une seule entree {action}", statut == 200 and [e.action for e in lignes] == [action],
              (statut, [e.action for e in lignes]))
         if len(lignes) != 1:
             continue
         e = lignes[0]
+        if appelant == "complet":
+            show(f"{nom} : statut, adresse et jeton", e.status == 200 and bool(e.ip)
+                 and (e.detail or "").startswith(f"jeton={complet_id}") and ", pour " in e.detail, (e.status, e.ip, e.detail))
+            if nom in complements:
+                recu = (e.detail or "").split(", pour ")[0]
+                show(f"{nom} : {complements[nom]}", recu == f"jeton={complet_id} {complements[nom]}", e.detail)
+            # la cible d'un ticket de securite ou de correctif reste sa reference, comme avant ce lot
+            show(f"{nom} : aucune donnee nominative", sans_donnee_personnelle_brute([e.target and e.target.replace(MARQUEUR, ""),
+                                                                                     e.detail]), (e.target, e.detail))
+            continue
         if nom in attendu:
             vise, detail = attendu[nom]
             numero = numeros[appelant]
@@ -362,9 +481,10 @@ def essais(admin, ids):
     # Sans droit : reponse inchangee (403), aucune entree ; hors perimetre ou inconnu : 404, aucune entree
     _, aucun = jeton(admin, ids, "aucun-droit", ["assets_lecture"])
     for route in lectures()[6:]:
+        refus = (404,) if "purge-audit" in route[0] else (403,)   # reponses d'avant ce lot
         debut = dernier_rang()
         statut, rendu, _ = appel(route[1], route[2], route[3], jeton=aucun)
-        show(f"sans droit, {route[0]} : 403 sans entree", statut == 403 and set(rendu) == {"detail"} and not traces(debut),
+        show(f"sans droit, {route[0]} : refus inchange sans entree", statut in refus and "detail" in rendu and not traces(debut),
              (statut, rendu))
     for chemin in (f"/v1/tickets/{MARQUEUR}-T4", f"/v1/tickets/{MARQUEUR}-T4/pieces-jointes", "/v1/remises/2147483647"):
         debut = dernier_rang()
@@ -404,14 +524,17 @@ def essais(admin, ids):
         for route in lectures():
             nom = route[0]
             statut, rendu, entetes = lire(route)
+            if nom == INTEGRITE:   # seule exception : le rapport est rendu, l'entree est comptee perdue
+                show(f"ni journal ni file, {nom} : 200 avec le rapport", statut == 200 and "statut" in rendu, (statut, rendu))
+                continue
             show(f"ni journal ni file, {nom} : 503, Retry-After, aucune donnee",
                  statut == 503 and bool(entetes.get("Retry-After")) and set(rendu) == {"detail"} and "pas \u00e9t\u00e9 rendue" in rendu["detail"]
                  and sans_donnee_personnelle_brute(rendu), (statut, rendu))
     finally:
         refuser_la_file(False)
         liberer(verrou)
-    show("lecture refusee : aucune entree comptee perdue",
-         appel("GET", "/audit/integrite", cookie=admin)[1]["attente"]["perdues"] == perdues)
+    apres = appel("GET", "/audit/integrite", cookie=admin)[1]["attente"]["perdues"]
+    show("lectures refusees non comptees ; verification d'integrite comptee perdue", apres == perdues + 1, (perdues, apres))
 
     # Critere 6 : journal tenu 40 s, 8 lectures
     attendre_file_vide()
@@ -427,6 +550,9 @@ def essais(admin, ids):
         huit = [r for r in lectures() if r[5] == "outil"][-8:]
         with ThreadPoolExecutor(max_workers=8) as pool:
             reponses = list(pool.map(chrono, huit))
+        integrite = next(r for r in lectures() if r[0] == INTEGRITE)
+        statut, duree = chrono(integrite)
+        show("journal tenu, file libre : integrite en 200 en moins de 3 s", statut == 200 and duree < 3, (statut, round(duree, 2)))
         pire = max(d for _, d in reponses)
         show("journal tenu : 8 lectures en 200", all(s == 200 for s, _ in reponses), [s for s, _ in reponses])
         show("journal tenu : chacune en moins de 3 s", pire < 3, f"max {pire:.2f} s")
@@ -436,9 +562,13 @@ def essais(admin, ids):
         liberer(verrou)
     show("journal libere : file versee", attendre_file_vide())
     show("8 entrees apres versement", len(traces(debut, actor)) == 8, len(traces(debut, actor)))
+    verifications = [e for e in traces(debut) if e.action == "api_journal_audit_integrite_lue"]
+    show("integrite : une entree apres versement", len(verifications) == 1, len(verifications))
     show("chaine ok", appel("GET", "/audit/integrite", cookie=admin)[1].get("statut") == "ok")
 
-    file_verrouillee(admin, [r for r in lectures() if r[5] == "outil"], outil, actor)
+    integrite = next(r for r in lectures() if r[0] == INTEGRITE)
+    file_verrouillee(admin, [r for r in lectures() if r[5] == "outil"], outil, actor,
+                     lambda: appel(integrite[1], integrite[2], **qui[integrite[5]]))
 
     # Critere 7 : 301 lectures en une minute
     _, masse = jeton(admin, ids, "masse", ["users_lecture"])
@@ -452,7 +582,7 @@ def essais(admin, ids):
          and statuts[300] == 429 and nombre == 300, (round(duree), statuts.count(200), statuts[300], nombre))
 
 
-def file_verrouillee(admin, lectures_outil, outil, actor):
+def file_verrouillee(admin, lectures_outil, outil, actor, verifier_integrite):
     """Journal ET file verrouilles 40 s : les lectures refusent vite sans figer le reste ; audit() attend toujours."""
     attendre_file_vide()
     time.sleep(6)   # fin du passage direct
@@ -485,6 +615,12 @@ def file_verrouillee(admin, lectures_outil, outil, actor):
                                                           for _, r, _, _ in reponses))
         show("journal et file tenus : chaque lecture en moins de 12 s", pire < 12, f"max {pire:.2f} s")
         show("journal et file tenus : /auth/me en moins de 5 s", s_moi == 200 and d_moi < 5, (s_moi, round(d_moi, 2)))
+        t0 = time.monotonic()
+        statut, rendu, entetes = verifier_integrite()
+        d_integrite = time.monotonic() - t0
+        show("file illisible : integrite en 503 avec Retry-After, sans rapport, en moins de 12 s",
+             statut == 503 and bool(entetes.get("Retry-After")) and set(rendu) == {"detail"} and d_integrite < 12,
+             (statut, round(d_integrite, 2), rendu))
         ecriture = pool.submit(chrono, "POST", "/applications", {"nom": nom}, cookie=admin)
         time.sleep(max(0, 40 - (time.monotonic() - depart)))
         show("journal et file tenus : l'ecriture tracee par audit() attend toujours", not ecriture.done())
@@ -517,9 +653,15 @@ def nettoyage():
         comptes = select(Account.id).where(col(Account.username).startswith("zz_" + MARQUEUR.lower()))
         salaries = select(User.id).join(Entite, User.entite_id == Entite.id).where(col(Entite.code).startswith(MARQUEUR))
         remises = select(Assignment.id).where(col(Assignment.user_id).in_(salaries))
+        tickets = select(Ticket.id).where(col(Ticket.reference).startswith(MARQUEUR))
         sources = select(VmSource.id).where(col(VmSource.nom) == MARQUEUR)
         for requete in (
-            delete(Attachment).where(col(Attachment.storage_ref) == MARQUEUR + "/incident"),
+            delete(Attachment).where(Attachment.entity_type == "ticket", col(Attachment.entity_id).in_(tickets)),
+            delete(Signature).where(col(Signature.assignment_id).in_(remises)),
+            delete(Policy).where(col(Policy.titre) == MARQUEUR),
+            delete(ImportLot).where(col(ImportLot.cree_par) == MARQUEUR),
+            delete(UserApplication).where(col(UserApplication.user_id).in_(salaries)),
+            delete(Application).where(col(Application.nom) == MARQUEUR),
             delete(PosteDemande).where(col(PosteDemande.libelle_propose).startswith(MARQUEUR)),
             delete(Ticket).where(col(Ticket.reference).startswith(MARQUEUR)),
             delete(Besoin).where(col(Besoin.user_id).in_(salaries)),

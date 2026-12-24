@@ -17,17 +17,20 @@
 
 """Trace obligatoire d'une lecture de donnees personnelles (audit.audit_lecture) : au journal ou en file, sinon 503 ; et le
 detail des traces de salaries (routers/api_v1._tracer_salaries). Les routes sont couvertes par tests/lectures_tracees_check.py."""
+import inspect
 import logging
+import re
 from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine
-from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, select
 
 from app import audit as audit_mod, audit_attente, audit_chaine
 from app.codes_erreurs import code_pour_message
+from app import lectures_regles
 from app.models import AuditAttente, AuditLog
 from app.routers import api_v1
 
@@ -130,3 +133,79 @@ def test_detail_des_salaries_lus(monkeypatch, ids, lignes, attendu):
     auth = SimpleNamespace(token=SimpleNamespace(id=9), actor=ACTEUR, assistant=False, account=None)
     api_v1._tracer_salaries(auth, None, "api_salaries_lus", ids, lignes=lignes)
     assert traces == [{"target": None, "ip": "192.0.2.7", "detail": f"jeton=9 {attendu}"}]
+
+
+def _lectures_declarees():
+    for route in api_v1.router.routes:
+        for methode in route.methods:
+            cle = f"{methode} {route.path}"
+            if cle in lectures_regles.LECTURES_TRACEES:
+                yield cle, route.endpoint
+
+
+def test_toute_lecture_tracee_passe_par_l_aide_commune_et_aucune_n_attend():
+    lectures = dict(_lectures_declarees())
+    assert set(lectures) == set(lectures_regles.LECTURES_TRACEES) and not lectures_regles.LECTURES_A_TRACER
+    fautives = []
+    for cle, fonction in sorted(lectures.items()):
+        source = inspect.getsource(fonction)
+        if "_apercu_glpi(" in source:
+            source = inspect.getsource(api_v1._apercu_glpi)
+        if len(re.findall(r"\b(_auditer_lecture|_tracer_salaries)\(", source)) < 1 or re.search(r"(?<![\w.])audit\(", source):
+            fautives.append(cle)
+    assert fautives == []
+
+
+def _journal_et_file_refusent(monkeypatch):
+    monkeypatch.setattr(audit_mod, "engine_annexe", create_engine("sqlite:////nonexistent/zz.db"))
+
+
+def _assistant():
+    return SimpleNamespace(token=SimpleNamespace(id=9), actor=ACTEUR, assistant=False, account=None, ip="192.0.2.7",
+                           scope=None, need=lambda droit: None)
+
+
+@pytest.mark.parametrize("route", [api_v1.apercu_import_glpi_v1, api_v1.apercu_export_glpi_v1])
+def test_apercu_glpi_ni_journal_ni_file_503_sans_donnee(moteur, monkeypatch, route):
+    _journal_et_file_refusent(monkeypatch)
+    monkeypatch.setattr(api_v1, "_connecteur_assistant", lambda auth: None)
+    monkeypatch.setattr(api_v1.connecteurs_actions, "apercu_glpi", lambda *a, **k: {"salaries": ["ZZ"]})
+    with pytest.raises(audit_mod.JournalOccupe) as refus:
+        route(request=None, auth=_assistant(), session=None)
+    assert refus.value.status_code == 503 and audit_attente._pertes == 0
+
+
+def _integrite(monkeypatch, rapport):
+    monkeypatch.setattr(api_v1, "_exiger_portee_globale", lambda auth: None)
+    monkeypatch.setattr(api_v1.audit_log, "integrite_audit", rapport)
+    with Session(create_engine("sqlite://")) as session:
+        return api_v1.journal_audit_integrite_v1(auth=_assistant(), session=session)
+
+
+def test_integrite_ni_journal_ni_file_rend_le_rapport_et_compte_la_perte(moteur, monkeypatch):
+    _journal_et_file_refusent(monkeypatch)
+    assert _integrite(monkeypatch, lambda session: {"statut": "ok"}) == {"statut": "ok"}
+    assert audit_attente._pertes == 1
+
+
+def _erreur_de_base(pgcode):
+    origine = Exception("erreur")
+    origine.pgcode = pgcode
+
+    def rapport(session):
+        raise OperationalError("SELECT", {}, origine)
+    return rapport
+
+
+def test_integrite_file_illisible_503_sans_rien_compter(moteur, monkeypatch):
+    with pytest.raises(audit_mod.JournalOccupe) as refus:
+        _integrite(monkeypatch, _erreur_de_base(audit_attente.VERROU_REFUSE))
+    assert refus.value.status_code == 503 and audit_attente._pertes == 0 and not _lignes(moteur, AuditLog)
+
+
+@pytest.mark.parametrize("pgcode", ["42P01", None])
+def test_integrite_autre_erreur_de_base_non_masquee(moteur, monkeypatch, pgcode):
+    with pytest.raises(OperationalError):
+        _integrite(monkeypatch, _erreur_de_base(pgcode))
+    assert audit_attente._pertes == 0 and not _lignes(moteur, AuditLog)
+

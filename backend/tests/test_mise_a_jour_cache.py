@@ -137,7 +137,8 @@ def test_route_v1_mise_a_jour_ne_declenche_aucun_appel_reseau(monkeypatch):
     monkeypatch.setenv("KIKAN_UPDATE_CHECK", "true")
     monkeypatch.setenv("KIKAN_VERSION", "0.9.4")
     appels = _espion_reseau(monkeypatch)
-    monkeypatch.setattr(api_v1, "_lecture_exploitation", lambda _auth, _action: None)
+    monkeypatch.setattr(api_v1, "_exiger_portee_globale", lambda _auth: None)
+    monkeypatch.setattr(api_v1, "_auditer_lecture", lambda _auth, _action: None)
     auth = SimpleNamespace(need=lambda _droit: None)
     res = api_v1.mise_a_jour_v1(auth=auth)
     assert appels == {"github": 0, "opener": 0}

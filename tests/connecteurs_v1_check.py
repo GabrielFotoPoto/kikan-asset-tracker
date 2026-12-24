@@ -290,7 +290,8 @@ def verifier_audit(debut, ids):
         lignes = session.exec(select(AuditLog).where(AuditLog.id > debut, AuditLog.actor.startswith(f"api:{MARQUEUR}"))).all()
     globale = [ligne for ligne in lignes if ligne.actor == f"api:{MARQUEUR} global"]
     verifier("chaque lecture tracee avec des identifiants techniques", TRACES <= {ligne.action for ligne in globale}
-             and all(not ligne.detail for ligne in globale if ligne.action in TRACES)
+             and all(not ligne.detail or (ligne.action == "api_import_annulation_simulee" and ligne.detail.removeprefix("jeton=").isdigit())
+                     for ligne in globale if ligne.action in TRACES)
              and any(ligne.target == f"lot/{ids['lot']}" for ligne in globale if ligne.action == "api_import_annulation_simulee"))
     lectures = [ligne for ligne in lignes if ligne.action in TRACES]
     verifier("aucune adresse ni compte fictif dans les traces", lectures and all(

@@ -422,8 +422,10 @@ if fichier is not None:
 
     erreurs_lectures = verifier_lectures(routes_app, LECTURES_PAR_POST, lectures_regles.LECTURES_TRACEES,
                                          lectures_regles.LECTURES_SANS_TRACE, lectures_regles.LECTURES_A_TRACER)
-    show("toute lecture /v1 est tracee, declaree sans trace ou inscrite a un lot", not erreurs_lectures,
+    show("toute lecture /v1 est tracee, declaree sans trace (aucun lot en attente)", not erreurs_lectures,
          "; ".join(erreurs_lectures[:8]))
+    show("aucune lecture /v1 en attente de trace (LECTURES_A_TRACER vide)", not lectures_regles.LECTURES_A_TRACER,
+         ", ".join(sorted(lectures_regles.LECTURES_A_TRACER)[:8]))
     declarees = couverture.get("routes", {}) if isinstance(couverture, dict) else {}
     reclassees = sorted(r for r in ROUTES_DECISION_ECRAN
                         if declarees.get(r, {}).get("exclusion", {}).get("categorie") != "decision-ecran")

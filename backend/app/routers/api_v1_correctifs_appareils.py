@@ -31,7 +31,7 @@ from ..apitoken import ApiAuth, api_auth
 from ..audit import audit
 from ..db import get_session
 from ..auth import client_ip
-from .api_v1 import (DROIT_INSUFFISANT, ECRITURE_REFUSEE, INTROUVABLE, ReferenceSansNul, _appliquer, _auditer_lecture, _droit,
+from .api_v1 import (DROIT_INSUFFISANT, ECRITURE_REFUSEE, INTROUVABLE, LECTURE_503, ReferenceSansNul, _appliquer, _auditer_lecture, _droit,
                      _erreurs, _pour, _refuser_assistant_hors_simulation, _ticket_by_ref, router)
 from .correctifs_appareils import AjoutAppareils, Deploiement, IdLigne, LigneAppareil
 
@@ -128,7 +128,7 @@ def _ecrire_v1(request: Request, session: Session, auth: ApiAuth, reference: str
 
 @router.get(_BASE + "/appareils", response_model=AppareilsOut,
             summary="Lister les appareils d'un ticket de correctif (lecture tracee)",
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("correctifs_lecture"))
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("correctifs_lecture"))
 def get_appareils_v1(reference: str = ReferenceSansNul, auth: ApiAuth = Depends(api_auth),
                      session: Session = Depends(get_session)):
     auth.need("correctifs_lecture")
@@ -137,8 +137,9 @@ def get_appareils_v1(reference: str = ReferenceSansNul, auth: ApiAuth = Depends(
     masque = ticket.niveau_securite in lectures_regles.TICKET_SENSIBLE
     if masque:
         liste.update(appareils=[], outil=None)
+    reponse = {**liste, "reference": ticket.reference, "texte_masque": masque}
     _auditer_lecture(auth, "api_ticket_correctif_appareils_lecture", ticket.reference)
-    return {**liste, "reference": ticket.reference, "texte_masque": masque}
+    return reponse
 
 
 @router.post(_BASE + "/appareils", response_model=AppareilsEcritsOut, response_model_exclude_unset=True,

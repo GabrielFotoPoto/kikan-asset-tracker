@@ -31,8 +31,11 @@ TICKET_SENSIBLE = ("signale", "incident")
 
 # --- Lectures /v1 et leur trace (critere 8 : tests/api_couverture_check.py) ---
 # Toute lecture /v1 (GET, et POST classe lecture) est dans une liste et une seule. TRACEES : trace au journal ou en file avant
-# l'envoi, sinon 503 (audit.audit_lecture). A_TRACER : donnees personnelles pas encore tracees ainsi, avec leur lot (L4 :
-# tracees par audit(), qui laisse partir la reponse si la trace echoue).
+# l'envoi, sinon 503 (audit.audit_lecture). A_TRACER : donnees personnelles pas encore tracees ainsi, avec leur lot ;
+# vide depuis L4, et le controle refuse qu'elle se remplisse.
+# Seule exception, GET /v1/audit/integrite : ni journal ni file, le rapport est rendu et l'entree comptee perdue, car il sert
+# justement quand le journal va mal et ne porte aucune donnee personnelle. Limite : il compte la file d'attente, donc file
+# illisible (table verrouillee), 503 sans rien compter.
 LECTURES_TRACEES = frozenset({
     "GET /v1/users",
     "GET /v1/users/{id_externe}",
@@ -49,6 +52,42 @@ LECTURES_TRACEES = frozenset({
     "GET /v1/tickets",
     "GET /v1/tickets/{reference}",
     "GET /v1/tickets/{reference}/pieces-jointes",
+    "GET /v1/remises/{remise_id}/document",
+    "GET /v1/users/{id_externe}/applications",
+    "GET /v1/tickets/{reference}/pieces-jointes/{pj_id}",
+    "GET /v1/chartes/{policy_id}/fichier",
+    "GET /v1/chartes/{policy_id}/source",
+    "GET /v1/tickets/{reference}/securite",
+    "GET /v1/tickets/{reference}/correctif",
+    "GET /v1/materiel/{asset_id}",
+    "GET /v1/rapports/detentions",
+    "GET /v1/audit",
+    "GET /v1/audit/integrite",
+    "GET /v1/revues/acces",
+    "GET /v1/revues/anomalies",
+    "GET /v1/revues/retraits",
+    "POST /v1/revues/{revue_id}/lignes/recherche",
+    "GET /v1/revues/{revue_id}/rapport",
+    "GET /v1/rgpd/retention",
+    "GET /v1/rgpd/etat",
+    "GET /v1/rgpd/purge-audit/etat",
+    "GET /v1/rgpd/purge-preview",
+    "GET /v1/rgpd/documents",
+    "GET /v1/parametres/etat",
+    "GET /v1/stockage/etat",
+    "GET /v1/sauvegardes/etat",
+    "GET /v1/emails/config",
+    "GET /v1/emails/apercu",
+    "GET /v1/apropos",
+    "GET /v1/apropos/mise-a-jour",
+    "GET /v1/import/lots/{lot_id}/annulation",
+    "GET /v1/comptes",
+    "GET /v1/jetons",
+    "GET /v1/entites",
+    "GET /v1/entites/{entite_id}",
+    "GET /v1/tickets/{reference}/correctif/appareils",
+    "POST /v1/glpi/import/apercu",
+    "POST /v1/glpi/export/apercu",
 })
 # Sans trace, par choix : reponse sans donnee sur une personne, ou l'une de ces trois raisons.
 # Confirmations : seul l'assistant qui a propose, dans la meme conversation, relit le statut ; l'ecriture est deja au journal.
@@ -97,44 +136,7 @@ LECTURES_SANS_TRACE = frozenset({
     "GET /v1/vm/reglages",
     "GET /v1/correctifs/avis",
 })
-LECTURES_A_TRACER = {
-    "GET /v1/remises/{remise_id}/document": "L4",
-    "GET /v1/users/{id_externe}/applications": "L4",
-    "GET /v1/tickets/{reference}/pieces-jointes/{pj_id}": "L4",
-    "GET /v1/chartes/{policy_id}/fichier": "L4",
-    "GET /v1/chartes/{policy_id}/source": "L4",
-    "GET /v1/tickets/{reference}/securite": "L4",
-    "GET /v1/tickets/{reference}/correctif": "L4",
-    "GET /v1/materiel/{asset_id}": "L4",
-    "GET /v1/rapports/detentions": "L4",
-    "GET /v1/audit": "L4",
-    "GET /v1/audit/integrite": "L4",
-    "GET /v1/revues/acces": "L4",
-    "GET /v1/revues/anomalies": "L4",
-    "GET /v1/revues/retraits": "L4",
-    "POST /v1/revues/{revue_id}/lignes/recherche": "L4",
-    "GET /v1/revues/{revue_id}/rapport": "L4",
-    "GET /v1/rgpd/retention": "L4",
-    "GET /v1/rgpd/etat": "L4",
-    "GET /v1/rgpd/purge-audit/etat": "L4",
-    "GET /v1/rgpd/purge-preview": "L4",
-    "GET /v1/rgpd/documents": "L4",
-    "GET /v1/parametres/etat": "L4",
-    "GET /v1/stockage/etat": "L4",
-    "GET /v1/sauvegardes/etat": "L4",
-    "GET /v1/emails/config": "L4",
-    "GET /v1/emails/apercu": "L4",
-    "GET /v1/apropos": "L4",
-    "GET /v1/apropos/mise-a-jour": "L4",
-    "GET /v1/import/lots/{lot_id}/annulation": "L4",
-    "GET /v1/comptes": "L4",
-    "GET /v1/jetons": "L4",
-    "GET /v1/entites": "L4",
-    "GET /v1/entites/{entite_id}": "L4",
-    "GET /v1/tickets/{reference}/correctif/appareils": "L4",
-    "POST /v1/glpi/import/apercu": "L4",
-    "POST /v1/glpi/export/apercu": "L4",
-}
+LECTURES_A_TRACER: dict[str, str] = {}
 
 
 def statistiques_parc(resultat: dict, role: str, *, avec_service: bool) -> dict:
