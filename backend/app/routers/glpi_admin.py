@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from .. import appsettings, glpi
-from ..audit import audit
+from ..audit import audit, audit_scelle
 from ..auth import require_roles
 from ..db import get_session
 from ..glpi import GlpiClient, GlpiError
@@ -105,8 +105,8 @@ def appliquer_config(session: Session, data: GlpiConfigIn, *, verifier_url: bool
 @router.put("/config")
 def put_config(data: GlpiConfigIn, session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     appliquer_config(session, data)
+    audit_scelle(session, admin.username, "glpi_reglages", target="parametres/glpi", detail="reglages enregistres")
     session.commit()
-    audit(admin.username, "glpi_reglages", detail="reglages enregistres")
     return vue_config(session)
 
 

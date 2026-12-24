@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session, func, select
 
 from .. import appsettings, purge, tickets as tickets_svc, vm_service
-from ..audit import audit
+from ..audit import audit_scelle
 from ..auth import require_roles, require_roles_or_404
 from ..db import get_session
 from ..docname import heure_locale, jour_local
@@ -146,9 +146,10 @@ def detail_retention(before: dict, after: dict) -> str:
 def set_retention(data: RetentionSetting, session: Session = Depends(get_session),
                   admin: Account = Depends(require_roles("informatique"))):
     before, after = appliquer_retention(session, data)
-    session.commit()
     if after != before:
-        audit(admin.username, "rgpd_retention", detail=detail_retention(before, after))
+        audit_scelle(session, admin.username, "rgpd_retention", target="parametres/retention",
+                     detail=detail_retention(before, after))
+    session.commit()
     return after
 
 

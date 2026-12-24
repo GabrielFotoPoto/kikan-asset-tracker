@@ -937,6 +937,27 @@ for _ in range(60):
 show("connexion Microsoft 365 pendant le blocage : reussie, tracee ensuite avec sa date",
      bool(jeton_bloque) and len(reussites_sso()) == 1 and debut <= reussites_sso()[0][0] <= fin, reussites_sso())
 
+print("== Journal bloque : premiere connexion et activation ==")
+u_bloque = fiche(90, adresse(90))
+borne = sql("SELECT coalesce(max(id), 0) FROM audit_log")[0][0]
+with _engine.connect() as verrou:
+    verrou.execute(_sql("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+    debut_lien = time.monotonic()
+    issue = sso_login(personne(90))
+    duree_lien = time.monotonic() - debut_lien
+    lien = compte_de(u_bloque)
+    en_file = sql("SELECT count(*) FROM audit_attente WHERE action = 'sso_compte_cree' AND target = :t",
+                  t=f"dem-{lien[0]}" if lien else "")[0][0]
+    actif_avant = j("GET", "/auth/sso/config")[1]["actif"]
+    statut_activer = j("POST", "/auth/sso/admin/activer", None, ADM)[0]
+    statut_desactiver = j("POST", "/auth/sso/admin/desactiver", None, ADM)[0]
+    actif_apres = j("GET", "/auth/sso/config")[1]["actif"]
+    verrou.execute(_sql("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
+show("premiere connexion pendant le blocage : liee en moins de 5 s, sa trace en file dans la meme validation",
+     issue[0] == "ticket" and lien is not None and en_file == 1 and duree_lien < 5, (issue[0], en_file, round(duree_lien, 2)))
+show("activation et desactivation pendant le blocage : 503, rien de change",
+     (statut_activer, statut_desactiver) == (503, 503) and actif_apres == actif_avant, (statut_activer, statut_desactiver))
+
 codes_login = [raw("GET", "/auth/sso/login")[0] for _ in range(130)]
 show("GET /auth/sso/login renvoie 429 au-dela de la limite", 429 in codes_login, f"303={codes_login.count(303)} 429={codes_login.count(429)}")
 

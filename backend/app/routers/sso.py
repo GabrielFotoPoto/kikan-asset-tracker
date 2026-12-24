@@ -30,10 +30,11 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from .. import appsettings, premiere_liaison, sso, sso_policy
-from ..audit import audit, audit_en_file
+from ..audit import audit, audit_en_file, audit_scelle
 from ..auth import LoginLimiter, audit_actor, client_ip, create_access_token, est_nom_compte_reserve, hash_password, login_limiter, require_roles, set_session_cookie, valider_nom_compte
 from ..db import get_session
 from ..echecs_connexion import plafond as plafond_echecs
+from ..rules import detail_champs
 from ..models import Account, AccountScope, EmployeeStatus, PasswordResetToken, Role, User
 from .auth import TokenResponse
 
@@ -294,8 +295,10 @@ def callback(request: Request, code: str | None = None, state: str | None = None
         if test:
             appsettings.put(session, sso_policy.KEYS["test"], json.dumps(
                 {"par": flow["test_by"], "upn": upn, "role": role.value, "ts": time.time(), "mfa": sso.mfa_done(claims)}))
+            # En file et non scellee : ce retour de Microsoft est une redirection du navigateur, pas un appel qu'on rejoue.
+            audit_en_file(session, flow["test_by"] or "anonyme", "sso_test_ok", target="parametres/sso", ip=ip,
+                          detail=f"{upn} role {role.value}")
             session.commit()
-            audit(flow["test_by"] or "anonyme", "sso_test_ok", ip=ip, detail=f"{upn} role {role.value}")
             return _front("/parametres?sso_test=ok")
         if role == Role.demandeur:
             account = _resolve_demandeur_account(session, claims)
@@ -408,8 +411,9 @@ def admin_settings(data: Reglages, session: Session = Depends(get_session),
     for key in before:
         value = new[key]
         appsettings.put(session, sso_policy.KEYS[key], ("1" if value else "0") if isinstance(value, bool) else str(value))
+    audit_scelle(session, admin.username, "sso_reglages", target="parametres/sso",
+                 detail=detail_champs([k for k in before if before[k] != new[k]]))
     session.commit()
-    audit(admin.username, "sso_reglages", detail="champs : " + (", ".join(k for k in before if before[k] != new[k]) or "aucun changement"))
     return _state(session, admin)
 
 
@@ -444,14 +448,14 @@ def admin_activate(session: Session = Depends(get_session), admin: Account = Dep
     if blockers:
         raise HTTPException(409, f"Activation impossible : {' ; '.join(blockers)}")
     appsettings.put(session, sso_policy.KEYS["actif"], "1")
+    audit_scelle(session, admin.username, "sso_active", target="parametres/sso")
     session.commit()
-    audit(admin.username, "sso_active")
     return _state(session, admin)
 
 
 @router.post("/admin/desactiver")
 def admin_deactivate(session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     appsettings.put(session, sso_policy.KEYS["actif"], "0")
+    audit_scelle(session, admin.username, "sso_desactive", target="parametres/sso")
     session.commit()
-    audit(admin.username, "sso_desactive")
     return _state(session, admin)

@@ -42,8 +42,9 @@ from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
-from ..audit import audit
+from ..audit import audit, sceller, trace
 from ..auth import client_ip
+from ..rules import CHAMPS_D_ACCES
 from ..besoins_regles import OUVERTS
 from ..db import get_session
 from .. import lectures_api as lectures, lectures_regles
@@ -1167,10 +1168,20 @@ def corriger_user_v1(data: CorrectionIn, id_externe: str = Path(max_length=100),
     contenu = _normaliser_assistant(session, auth, "corrections", {"id_externe": id_externe, **champs})
     champs = {k: v for k, v in contenu.items() if k != "id_externe"}
     strict = auth.token.mode_strict or auth.assistant
-    resultat = _appliquer(session, lambda: arrivees.corriger_salarie(session, auth.systeme, auth.scope, id_externe, champs,
-                                                                     strict=strict), dry_run)
-    audit(auth.actor, "api_user_correction_simulation" if dry_run else "api_user_correction", target=f"users/{resultat['id']}",
-          detail=f"{resultat['resultat']}, champs : {', '.join(resultat['champs']) or 'aucun'}")
+    def trace_correction(corrige: dict) -> dict:
+        return trace(auth.actor, "api_user_correction_simulation" if dry_run else "api_user_correction",
+                     target=f"users/{corrige['id']}",
+                     detail=f"{corrige['resultat']}, champs : {', '.join(corrige['champs']) or 'aucun'}")
+
+    def corriger() -> dict:
+        corrige = arrivees.corriger_salarie(session, auth.systeme, auth.scope, id_externe, champs, strict=strict)
+        if not dry_run and CHAMPS_D_ACCES.intersection(corrige["champs"]):
+            sceller(session, [trace_correction(corrige)])
+        return corrige
+
+    resultat = _appliquer(session, corriger, dry_run)
+    if dry_run or not CHAMPS_D_ACCES.intersection(resultat["champs"]):
+        audit(**trace_correction(resultat))
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": resultat["id"], "id_externe": id_externe,
                "champs": resultat["champs"]}
     if resultat.get("champs_ignores"):

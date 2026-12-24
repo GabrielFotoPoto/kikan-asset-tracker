@@ -22,9 +22,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
-from ..audit import audit
+from ..audit import audit, audit_scelle, sceller, trace
 from ..auth import get_current_account, require_roles, writer_guard
-from .. import audit_chaine, integration, ordre_verrous, postes, premiere_liaison
+from .. import integration, ordre_verrous, postes, premiere_liaison
 from ..catalogs import canonical_service
 from ..db import get_session
 from ..derniere_activite import avec_derniere_activite
@@ -42,7 +42,7 @@ from ..models import (
     UserBase,
 )
 from ..scope import Scope, require_in_scope, scope_dep, visible_user
-from ..rules import audit_change, changed_fields, count, refuse_delete, taken
+from ..rules import CHAMPS_D_ACCES, audit_change, changed_fields, count, detail_champs, refuse_delete, taken
 from ..vue_salarie import ROLES_DERNIERE_ACTIVITE, UserListeLu, UserLu, colonnes_liste_salarie, salarie_lu, salaries_listes
 
 class UserSaisie(UserBase):
@@ -190,9 +190,13 @@ def update_user(
         setattr(obj, key, value)
     obj.maj_le = datetime.utcnow()
     session.add(obj)
+    donne_un_acces = bool(CHAMPS_D_ACCES.intersection(fields))
+    if donne_un_acces:
+        audit_scelle(session, account.username, "modification", target=f"users/{obj.id}", detail=detail_champs(fields))
     session.commit()
     session.refresh(obj)
-    audit_change(account.username, "users", obj.id, fields)
+    if not donne_un_acces:
+        audit_change(account.username, "users", obj.id, fields)
     return obj
 
 
@@ -220,9 +224,9 @@ def autoriser_premiere_liaison(
     autorises = [i for i in ids if motif_de[i] is None]
     ignores = [{"id": i, "motif": motif_de[i]} for i in ids if motif_de[i]]
     jusqu_au = premiere_liaison.autoriser(session, autorises) if autorises else None
-    for user_id in autorises:   # meme transaction : aucune autorisation sans sa trace
-        audit_chaine.ecrire_entree(session, account.username, "premiere_liaison_autorisee", target=f"users/{user_id}",
-                                   detail=f"jusqu'au {jusqu_au.isoformat()}")
+    if autorises:   # meme transaction : aucune autorisation sans sa trace
+        sceller(session, [trace(account.username, "premiere_liaison_autorisee", target=f"users/{user_id}",
+                                detail=f"jusqu'au {jusqu_au.isoformat()}") for user_id in autorises])
     session.commit()
     return {"nb_autorises": len(autorises), "nb_ignores": len(ignores), "jusqu_au": jusqu_au, "autorises": autorises,
             "ignores": ignores, "ignores_par_motif": Counter(x["motif"] for x in ignores)}

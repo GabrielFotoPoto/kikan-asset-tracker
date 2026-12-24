@@ -54,6 +54,14 @@ def changed_fields(obj, new: dict) -> list[str]:
     return [k for k, v in new.items() if getattr(obj, k, None) != v]
 
 
+# Champs d'une fiche qui decident qui la voit (entite) et quel compte d'annuaire s'y lie (e-mail, matricule).
+CHAMPS_D_ACCES = frozenset({"entite_id", "entite_code", "email", "matricule"})
+
+
+def detail_champs(fields: list[str]) -> str:
+    """Noms des champs changes, jamais leurs valeurs."""
+    return "champs : " + (", ".join(fields) if fields else "aucun changement")
+
+
 def audit_change(actor: str, resource: str, obj_id: int, fields: list[str]) -> None:
-    audit(actor, "modification", target=f"{resource}/{obj_id}",
-          detail="champs : " + (", ".join(fields) if fields else "aucun changement"))
+    audit(actor, "modification", target=f"{resource}/{obj_id}", detail=detail_champs(fields))

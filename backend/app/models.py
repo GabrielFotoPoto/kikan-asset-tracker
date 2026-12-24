@@ -231,8 +231,10 @@ def _tracer_les_liaisons_annulees(session: SASession) -> None:
     session.flush()
     for user_id in sorted(session.info.pop(LIAISONS_ANNULEES, ())):
         if session.scalar(select(User.id).where(User.id == user_id, User.premiere_liaison_jusqu_au.is_(None))):
-            from .audit_chaine import ecrire_entree
-            ecrire_entree(session, "systeme", "premiere_liaison_annulee", target=f"users/{user_id}", detail="e-mail ou matricule modifie")
+            # En file : une permission retiree doit aboutir journal occupe, sans attendre son verrou.
+            from .audit import audit_en_file
+            audit_en_file(session, "systeme", "premiere_liaison_annulee", target=f"users/{user_id}",
+                          detail="e-mail ou matricule modifie")
 
 
 # --- Actifs (materiel) ---

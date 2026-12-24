@@ -55,6 +55,7 @@ def base(engine, monkeypatch):
     numeros = iter(range(1, 1000))
     for module in (svc, correctifs_import, routes):
         monkeypatch.setattr(module, "audit", faux_audit)
+    monkeypatch.setattr(svc, "audit_scelle", lambda _session, *a, **k: faux_audit(*a, **k))
     monkeypatch.setattr(anti_flood, "audit", faux_audit)
     monkeypatch.setattr(anti_flood, "engine_annexe", engine)
     monkeypatch.setattr(svc, "prochaine_reference", lambda _s, annee: f"TKT-{annee}-{next(numeros):04d}")

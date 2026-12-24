@@ -29,7 +29,7 @@ from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
 
 from app import depart_service, ldap_auth, premiere_liaison, sso_policy  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.models import Account, AuditLog, EmployeeStatus, Role, User  # noqa: E402
+from app.models import Account, AuditAttente, AuditLog, EmployeeStatus, Role, User  # noqa: E402
 
 JOUR = timedelta(days=1)
 
@@ -246,7 +246,8 @@ def permission(session, user) -> tuple[date | None, bool]:
 
 
 def annulations(session) -> list[tuple[str, str, str | None]]:
-    lignes = session.exec(select(AuditLog).where(AuditLog.action == "premiere_liaison_annulee")).all()
+    lignes = [ligne for table in (AuditLog, AuditAttente)
+              for ligne in session.exec(select(table).where(table.action == "premiere_liaison_annulee")).all()]
     return [(a.actor, a.target, a.detail) for a in lignes]
 
 
