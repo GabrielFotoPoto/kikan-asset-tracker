@@ -27,6 +27,7 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
+from app import depart_comptes
 from app.docname import jour_local
 from app.models import Account, EmployeeStatus, Role, User
 from app.routers import lifecycle
@@ -84,7 +85,9 @@ def vus(session):
     (EmployeeStatus.en_depart, None, "avertissement"),
     (EmployeeStatus.sorti, DEMAIN, "avertissement"),
 ])
-def test_niveau(session, statut, date_sortie, niveau):
+def test_niveau(session, monkeypatch, statut, date_sortie, niveau):
+    # AUJOURD_HUI date de l'import : la suite peut passer minuit (Paris) avant cet essai.
+    monkeypatch.setattr(depart_comptes, "jour_local", lambda: AUJOURD_HUI)
     c = compte(session, "zz-cible")
     u = fiche(session, statut=statut, date_sortie=date_sortie)
     assert vus(session) == [{"compte_id": c.id, "username": "zz-cible", "role": "informatique", "user_id": u.id,
