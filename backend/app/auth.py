@@ -621,18 +621,20 @@ def demandeur_dep(
 
 
 def desactiver_compte_salarie(session: Session, user_id: int) -> bool:
-    """Coupe immediatement l'acces portail d'un salarie passe sorti (revoque ses sessions et jetons reset)."""
+    """Coupe immediatement l'acces portail d'un salarie passe sorti (revoque ses sessions et jetons reset). Vrai si le compte
+    etait encore actif."""
     from .models import PasswordResetToken
 
     acc = session.exec(select(Account).where(Account.user_id == user_id).with_for_update()).first()
     if not acc:
         return False
+    etait_actif = acc.actif
     acc.actif = False
     acc.token_epoch += 1
     session.add(acc)
     for tok in session.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == acc.id)).all():
         session.delete(tok)
-    return True
+    return etait_actif
 
 
 def supprimer_compte_salarie(session: Session, user_id: int) -> bool:

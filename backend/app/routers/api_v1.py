@@ -42,7 +42,7 @@ from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
-from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_lecture, sceller, trace
+from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, sceller, trace
 from ..auth import client_ip
 from ..rules import CHAMPS_D_ACCES
 from ..besoins_regles import OUVERTS
@@ -1325,10 +1325,19 @@ def declarer_depart_v1(data: DepartIn, id_externe: str = Path(max_length=100), d
     _id_externe_propre(id_externe)
     _normaliser_assistant(session, auth, "departs", {"id_externe": id_externe})   # caractere invisible : 422
     profil = _profil(auth, depart_regles.PROFIL_OUTIL)
-    resultat = _appliquer(session, lambda: depart_api.declarer_depart(session, auth.systeme, auth.scope, id_externe,
-                                                                      data.date_sortie, profil=profil), dry_run)
-    audit(auth.actor, "api_depart_simulation" if dry_run else "api_depart", target=f"users/{resultat['id']}",
-          detail=f"{resultat['resultat']}, {resultat['statut_precedent']} -> {resultat['statut']}")
+    def trace_depart(depart: dict) -> dict:
+        return trace(auth.actor, "api_depart_simulation" if dry_run else "api_depart", target=f"users/{depart['id']}",
+                     detail=f"{depart['resultat']}, {depart['statut_precedent']} -> {depart['statut']}")
+
+    def declarer() -> dict:
+        depart = depart_api.declarer_depart(session, auth.systeme, auth.scope, id_externe, data.date_sortie, profil=profil)
+        if not dry_run:
+            audit_en_file(session, **trace_depart(depart))
+        return depart
+
+    resultat = _appliquer(session, declarer, dry_run)
+    if dry_run:
+        audit(**trace_depart(resultat))
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id_externe": id_externe, "statut": resultat["statut"],
                "statut_precedent": resultat["statut_precedent"], "date_sortie": resultat["date_sortie"],
                "nb_materiels_detenus": resultat["nb_materiels_detenus"]}

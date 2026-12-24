@@ -420,13 +420,14 @@ def test_suppression_de_salaries_a_l_ecran_verrouille_les_comptes_avant_les_tick
     monkeypatch.setattr(ordre_verrous, "verrouiller_salaries_et_comptes", lambda _s, ids: ordre.append(("verrous", list(ids))))
     monkeypatch.setattr(users, "supprimer_salarie_dans_transaction", lambda _s, u: ordre.append(("suppression", u.id)) or 0)
     monkeypatch.setattr(users, "_usages_user", lambda *_a: {})
-    monkeypatch.setattr(users, "audit", lambda *_a, **_k: None)
+    for ecriture in ("audit_scelle", "sceller"):
+        monkeypatch.setattr(users, ecriture, lambda *_a, **_k: None)
     if lot:
         users.delete_users_batch(users.SuppressionLot(ids=[2, 1], simulation=False), session, SimpleNamespace(allows=lambda _e: True),
                                  SimpleNamespace(username="zz"))
         assert ordre == [("verrous", [2, 1]), ("suppression", 2), ("suppression", 1)]
     else:
-        users.delete_user(1, session)
+        users.delete_user(1, session, SimpleNamespace(username="zz"))
         assert ordre == [("verrous", [1]), ("suppression", 1)]
 
 

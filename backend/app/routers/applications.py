@@ -20,6 +20,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from ..acces_service import APPLICATION_INTROUVABLE, application_visible, catalogue_visible
+from ..audit import audit_scelle
 from ..auth import get_current_account, writer_guard
 from ..db import get_session
 from ..models import Account, Application, ApplicationBase, Entite, UserApplication
@@ -95,7 +96,8 @@ def update_application(
 
 
 @router.delete("/{application_id}", status_code=204)
-def delete_application(application_id: int, session: Session = Depends(get_session)):
+def delete_application(application_id: int, session: Session = Depends(get_session),
+                       account: Account = Depends(get_current_account)):
     obj = session.get(Application, application_id)
     if not obj:
         raise HTTPException(404, "Application introuvable")
@@ -104,5 +106,7 @@ def delete_application(application_id: int, session: Session = Depends(get_sessi
         {"accès attribué(s)": count(session, UserApplication, UserApplication.application_id == obj.id)},
         "Désactivez l'application (actif = non) plutôt que de la supprimer.",
     )
+    nom = obj.nom
     session.delete(obj)
+    audit_scelle(session, account.username, "application_suppression", target=f"applications/{application_id}", detail=nom)
     session.commit()
