@@ -410,3 +410,46 @@ def test_destinataire_en_panne_operation_reussie_sans_reference_dans_les_journau
     assert session.get(Ticket, ticket.id).statut == "nouveau"
     assert audits, "l'echec d'envoi est trace"
     assert ticket.reference not in " ".join(audits) + caplog.text
+
+
+@pytest.mark.parametrize("drapeau", ["signale_securite", "suivi_correctif"])
+def test_nature_devenue_sensible_apres_la_creation_plus_aucun_envoi(rec, session, drapeau):
+    ticket = _creer(session)
+    nature = session.exec(select(TicketNature).where(TicketNature.code == "panne")).one()
+    setattr(nature, drapeau, True)
+    session.add(nature)
+    session.commit()
+    _activer(rec)
+    _statut(session, ticket, "en_cours")
+    assert _recus(rec, 0) == []
+
+
+def test_fiche_correctif_sortie_du_suivi_reste_exclue(rec, session):
+    ticket = _creer(session, nature_code="correctif")
+    ticket.nature_code = "panne"
+    session.add(ticket)
+    session.commit()
+    _activer(rec)
+    _statut(session, ticket, "en_cours")
+    assert _recus(rec, 0) == []
+
+
+def test_deux_statuts_dans_la_meme_transaction_un_seul_evenement(rec, session):
+    ticket = _creer(session)
+    _activer(rec)
+    _statut(session, ticket, "en_cours", commit=False)
+    _statut(session, ticket, "en_attente", commit=False)
+    session.commit()
+    assert _recus(rec, 1) == [("ticket.statut_modifie", ticket.reference)]
+
+
+def test_la_verification_ecrit_elle_meme_les_changements_en_attente(rec, session):
+    """La lecture passe par la connexion, sans autoflush. Au commit racine, une ecoute de models.py ecrit avant celle-ci :
+    elle est donc appelee seule, pour ne pas dependre de cet ordre."""
+    ticket = _creer(session)
+    _activer(rec)
+    webhooks.declarer(session, "ticket.statut_modifie", ticket.reference)
+    ticket.suspicion_securite = "phishing"
+    webhooks._verifier_tickets_webhooks(session)
+    assert session.info["_webhooks_tickets_diffusables"] == set()
+    session.rollback()
