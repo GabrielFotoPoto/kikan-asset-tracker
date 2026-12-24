@@ -212,6 +212,18 @@ def test_connexion_coupee_a_la_validation_une_seule_trace(moteur, monkeypatch):
     assert _etat(moteur)["alterees"] == 0
 
 
+@pytest.mark.parametrize("fausse_signature", [False, True], ids=["non signee", "empreinte fausse"])
+def test_fausse_ligne_au_journal_ne_fait_pas_ecarter_la_vraie_entree(moteur, monkeypatch, fausse_signature):
+    _ranger_une_entree(moteur, monkeypatch)
+    [rangee] = _attente(moteur)
+    chaine = {"chaine_seq": 999, "chaine_precedent": "0" * 64, "chaine_empreinte": "0" * 64} if fausse_signature else {}
+    with Session(moteur) as s:
+        s.add(AuditLog(**{champ: getattr(rangee, champ) for champ in audit_attente.CHAMPS}, **chaine))
+        s.commit()
+    audit_attente.verser()
+    assert _actions(moteur) == ["zz_action", "zz_action"] and not _attente(moteur)
+
+
 def test_la_purge_du_journal_efface_les_lignes_echues_de_la_file(moteur, monkeypatch):
     monkeypatch.delenv("KIKAN_SIEM_ACTIF", raising=False)
     siem.recharger(siem.ConfigSiem(actif=False))
