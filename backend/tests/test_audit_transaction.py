@@ -82,6 +82,9 @@ class SessionPostgres:
     def flush(self):
         self.releve.append("flush")
 
+    def begin_nested(self):
+        return SimpleNamespace(commit=lambda: None)
+
     def execute(self, requete, parametres):
         self.releve.append(parametres["delai"])
 

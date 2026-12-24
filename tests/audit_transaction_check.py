@@ -41,9 +41,11 @@ from datetime import timedelta
 
 sys.path.insert(0, "/app")
 from sqlalchemy import func, text  # noqa: E402
+from sqlalchemy.exc import DBAPIError  # noqa: E402
 from sqlmodel import Session, col, delete, select  # noqa: E402
 
-from app import reset_admin  # noqa: E402
+from app import audit_attente, reset_admin  # noqa: E402
+from app.audit import JournalOccupe, audit_scelle  # noqa: E402
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import Account, ApiToken, AuditAttente, AuditLog, LoginAttempt, PasswordResetToken, utcnow  # noqa: E402
@@ -283,6 +285,37 @@ with journal_bloque():
          not traces(AuditLog, depart, SCELLEES) and not traces(AuditAttente, file_depart, SCELLEES),
          [t.action for t in traces(AuditAttente, file_depart, SCELLEES)])
 
+print("== 1 bis. Le geste refuse garde ses lignes jusqu'apres la note du refus ==")
+
+
+def ligne_libre(account_id):
+    with engine.connect() as c:
+        try:
+            c.execute(text("SELECT 1 FROM accounts WHERE id = :i FOR UPDATE NOWAIT"), {"i": account_id})
+        except DBAPIError:
+            return False
+    return True
+
+
+releve, noter = [], audit_attente.noter_refus
+
+
+def noter_et_relever(exc):
+    releve.append("libre" if ligne_libre(ids["mdp"]) else "verrouillee")
+    noter(exc)
+
+
+with journal_bloque(), Session(engine) as s:
+    s.exec(select(Account).where(Account.id == ids["mdp"]).with_for_update()).one()
+    audit_attente.noter_refus = noter_et_relever
+    try:
+        audit_scelle(s, "zz-test", "zz_action")
+    except JournalOccupe:
+        releve.append("503")
+    finally:
+        audit_attente.noter_refus = noter
+show("a la note du refus, les suivants attendent encore la ligne", releve == ["verrouillee", "503"], releve)
+
 print("== 2. Journal libre : action et trace ensemble (le lien refuse avant reste utilisable) ==")
 remise_a_zero()
 for action, methode, chemin, corps, etat in routes():
@@ -397,6 +430,21 @@ show("trace scellee refusee a la validation : ni compte ni trace", statut == 500
 
 print("== 5. Ecritures en meme temps : aucun interblocage ==")
 remise_a_zero()
+
+
+def rangees_en_file():
+    with Session(engine) as s:
+        return s.exec(text("SELECT pg_sequence_last_value(pg_get_serial_sequence('audit_attente', 'id'))")).one()[0]
+
+
+def passage_direct_referme():
+    """Vu de l'exterieur : une ecriture ne range plus sa trace generale en file."""
+    avant = rangees_en_file()
+    j("PUT", f"/auth/accounts/{ids['mdp']}", {"nom_affiche": "ZZ sonde " + secrets.token_hex(2)}, ADM)
+    return rangees_en_file() == avant
+
+
+show("aucun refus recent : l'API ecrit de nouveau au journal", attendre(passage_direct_referme))
 cibles = [(creer_compte(f"zz-croise-{i}-{X}", "rh"), creer_jeton(f"zz-croise-{i}-{X}"), salarie(f"CR{i}")) for i in range(12)]
 
 

@@ -393,7 +393,11 @@ def identite(**champs):
 
 
 def en_file(session):
-    return [ligne.action for ligne in session.exec(select(AuditAttente).order_by(AuditAttente.id))]
+    return [(ligne.action, ligne.target) for ligne in session.exec(select(AuditAttente).order_by(AuditAttente.id))]
+
+
+def designe(session, fiche):
+    return f"dem-{session.exec(select(Account.id).where(Account.user_id == fiche.id)).one()}"
 
 
 @pytest.mark.parametrize("existant, action", [(True, "ldap_compte_lie"), (False, "ldap_compte_cree")])
@@ -403,7 +407,7 @@ def test_compte_lie_ou_cree_par_l_annuaire_trace_dans_sa_transaction(session, ex
         compte(session, fiche)
     ldap_auth.resolve_ldap_account(session, identite())
     session.rollback()
-    assert en_file(session) == [action]
+    assert en_file(session) == [(action, designe(session, fiche))]
 
 
 @pytest.mark.parametrize("existant, action", [(True, "sso_compte_lie"), (False, "sso_compte_cree")])
@@ -413,7 +417,7 @@ def test_compte_lie_ou_cree_par_microsoft_trace_dans_sa_transaction(session, exi
         compte(session, fiche)
     sso_routes._resolve_demandeur_account(session, {"oid": "zz-oid", "preferred_username": NOUVELLE, "email": NOUVELLE})
     session.rollback()
-    assert en_file(session) == [action]
+    assert en_file(session) == [(action, designe(session, fiche))]
 
 
 def test_oubli_aucun_mail_programme_avant_la_validation(session, monkeypatch):

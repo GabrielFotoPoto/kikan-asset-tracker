@@ -107,13 +107,17 @@ def audit_scelle(session: Session, actor: str, action: str, *, target: str | Non
     if session.get_bind().dialect.name == "postgresql":
         delai_ms = ATTENTE_SCELLEE_APRES_REFUS_MS if audit_attente.passage_direct() else ATTENTE_SCELLEE_SEC * 1000
         session.execute(text("SELECT set_config('lock_timeout', :delai, true)"), {"delai": f"{delai_ms}ms"})
+    # Point de sauvegarde : un refus n'annule que lui. Les lignes restent verrouillees jusqu'a l'annulation de la transaction,
+    # apres noter_refus : le geste suivant, qui les attend, sait deja qu'il ne doit attendre la chaine que brievement.
+    point = session.begin_nested()
     try:
         ecrire_dans_session(session, actor, action, target=target, status=status, ip=ip, detail=detail)
     except DBAPIError as exc:
         if getattr(exc.orig, "pgcode", None) != audit_attente.VERROU_REFUSE:
             raise
-        audit_attente.noter_refus(exc)   # la trace generale du 503 part en file sans attendre a son tour
+        audit_attente.noter_refus(exc)   # la trace generale du 503 part aussi en file sans attendre a son tour
         raise JournalOccupe() from None
+    point.commit()
 
 
 def ecrire_ou_ranger(moteur, *entrees: dict, sans_attendre: bool = False) -> None:
