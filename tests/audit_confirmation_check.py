@@ -453,7 +453,8 @@ statut, corps = call("POST", "/integrations/tokens",
                       "portee_globale": True, "jours": 1, "usage": "assistant", "roles_delegants": ["informatique"]},
                      bearer=ADM)
 JETON["charte"], TID["charte"] = (corps["jeton"], corps["id"]) if statut == 201 else sys.exit(f"jeton charte : {statut} {corps}")
-JWT["charte"], (DEL["charte"], DEL_ID["charte"]) = JWT["info"], deleguer("charte")
+JWT["charte"] = JWT["info"]
+DEL["charte"], DEL_ID["charte"] = deleguer("charte")
 calme()
 carte = proposer("charte", "POST", "/v1/chartes",
                  {"titre": f"ZZCF Charte {X}", "nom_fichier": "charte.md",
@@ -468,6 +469,7 @@ statut, _ = valider("charte", carte)
 show("depot de charte : journal libre, la charte et ses deux fichiers", statut == 200
      and len(fichiers_de_charte()) == len(avant) + 2, (statut, len(fichiers_de_charte()) - len(avant)))
 
+DEL["info"], DEL_ID["info"] = deleguer("info")   # un compte n'a qu'une delegation a la fois
 appli = f"ZZCF Appli {X}"
 statut, corps = call("POST", "/applications", {"nom": appli}, bearer=ADM)
 statut2, corps2 = call("POST", "/users", {"nom": "FICTIF", "prenom": "ZZCF acces", "matricule": f"ZZCF-acces-{X}",
