@@ -19,6 +19,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
+import { alertesAttente } from "../auditAttente.js";
 import { resumeIntegrite } from "../auditIntegrite.js";
 import { t } from "../i18n.js";
 import { horodatageAudit } from "../pilotage.js";
@@ -72,7 +73,7 @@ export default function PanneauRecus() {
   const [taille, setTaille] = useState(TAILLE_PAGE);
   const [err, setErr] = useState(null);
   const [integrite, setIntegrite] = useState(null);
-  const [errIntegrite, setErrIntegrite] = useState(null);
+  const [integriteIndisponible, setIntegriteIndisponible] = useState(false);
   const [verification, setVerification] = useState(false);
   const demande = useRef(0);
   const demandeIntegrite = useRef(0);
@@ -84,9 +85,9 @@ export default function PanneauRecus() {
       .then((data) => {
         if (numero !== demandeIntegrite.current) return;
         setIntegrite(data);
-        setErrIntegrite(null);
+        setIntegriteIndisponible(false);
       })
-      .catch((e) => { if (numero === demandeIntegrite.current) setErrIntegrite(errorText(e)); })
+      .catch(() => { if (numero === demandeIntegrite.current) setIntegriteIndisponible(true); })
       .finally(() => { if (numero === demandeIntegrite.current) setVerification(false); });
   };
 
@@ -129,18 +130,30 @@ export default function PanneauRecus() {
         </Bouton>
       </div>
 
-      {etat ? (
-        <p className="k-recu-chaine">
-          <BadgeStatut ton={etat.ton}>
-            <IconeEtat nom={etat.icone} />
-            {etat.mot}
-          </BadgeStatut>
-          <span className="muted" role={etat.alerte ? "alert" : undefined}>{phraseChaine(vue)}</span>
-        </p>
+      {/* Un etat ancien ne doit pas passer pour l'etat actuel : sur echec, ni chaine ni bandeaux. */}
+      {integriteIndisponible ? (
+        <MessageErreur>{t("exploitation.attente.indisponible")}</MessageErreur>
+      ) : etat ? (
+        <>
+          <p className="k-recu-chaine">
+            <BadgeStatut ton={etat.ton}>
+              <IconeEtat nom={etat.icone} />
+              {etat.mot}
+            </BadgeStatut>
+            <span className="muted" role={etat.alerte ? "alert" : undefined}>{phraseChaine(vue)}</span>
+          </p>
+          {alertesAttente(integrite.attente).map((b) => (
+            <div key={b.cle} className={`k-encadre k-alerte-attente ${b.ton}`} role={b.role}>
+              <strong><span aria-hidden="true">{b.ton === "danger" ? "⚠ " : "ⓘ "}</span>{b.titre}</strong>
+              <p>{b.texte}</p>
+              <p className="k-alerte-a-faire">{b.aFaire}</p>
+              {b.note && <p>{b.note}</p>}
+            </div>
+          ))}
+        </>
       ) : (
         <p className="muted" role="status">{t("exploitation.recus.verification_chaine")}</p>
       )}
-      <MessageErreur>{errIntegrite}</MessageErreur>
 
       <h3 className="k-recu-soustitre">{t("exploitation.recus.sous_titre")}</h3>
       <p className="muted k-recu-note">{t("exploitation.recus.note")}</p>
