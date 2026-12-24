@@ -120,6 +120,17 @@ Cette section **documente l'existant** (décision du DPO du projet du 12/12/2026
 - **Effacement** : la purge du journal (`POST /rgpd/purge-audit` manuelle, rôle `informatique`, ou purge planifiée nocturne activée dans les réglages RGPD), limitée au dernier rang déjà exporté vers le SIEM lorsqu'il est actif (curseur `siem_derniere_seq`, refus HTTP 409 si le curseur est absent) ; le journal est chaîné, donc ses entrées ne sont pas réécrites une à une. Les sauvegardes gardent les entrées purgées jusqu'à leur expiration.
 - **Champ `code` des erreurs** : le champ technique `code` ajouté aux erreurs hors `/v1` (langue de l'instance, issue #539, `backend/app/main.py:188-197`) est une valeur statique choisie dans un registre (`backend/app/codes_erreurs.py`), **sans donnée personnelle**, sans valeur saisie ni identifiant, et n'est pas stocké.
 
+**Lectures de salariés par l'API `/v1`** (liste, fiche, parcours d'arrivée et de départ, matériel détenu, recherche) :
+1. *Quelle donnée* : nom et identifiant du jeton, adresse IP de l'appelant, compte délégant et délégation pour un assistant,
+identifiants internes des salariés lus (pseudonymes, donc données personnelles), nombre d'éléments, présence d'un filtre.
+Jamais de nom, de matricule, d'e-mail, d'identifiant externe ni de terme cherché. 2. *Pourquoi* : savoir qui a consulté quoi, le
+prouver et détecter un abus (art. 5.2 et 32). 3. *Qui la voit* : le rôle `informatique` ; `GET /v1/audit` ne donne ni adresse IP
+ni détail ; l'export SIEM, s'il est activé, reçoit l'action, la cible et l'adresse IP, sans le détail. 4. *Combien de temps* :
+celui du journal d'audit (réglage `retention_audit_mois`, illimité par défaut). 5. *Comment l'effacer* : purge du journal ; pas de
+retrait ligne à ligne. Après la purge d'un salarié, son identifiant interne ne renvoie plus à une personne.
+Les listes de matériel et de machines virtuelles (renouvellements compris) ne sont pas tracées, alors qu'un nom de poste peut
+rappeler une personne.
+
 ## Registre des traitements
 
 Un **modèle de registre des activités de traitement** (article 30 du RGPD), prérempli avec ce que fait Kikan (finalités, données, destinataires, durées, mesures de sécurité), est fourni dans [modeles/registre-traitements-rgpd.md](modeles/registre-traitements-rgpd.md). À compléter par votre organisation et à faire valider par son DPO. La fiche **T-06** couvre l'API `/v1` (jetons d'outil et d'assistant, lectures de contrôle, rapport de revue par matricule, alerte de rapport altéré). Ses choix de conception ont été validés par le DPO du projet le 01/12/2026 : base légale de l'intérêt légitime (piloter l'application pour automatiser des actions), assistant hébergé localement sans transfert hors UE ni sous-traitant, matricule dans le rapport `/v1`, jetons d'outil tenus par l'informatique, durée maximale d'un jeton de 365 jours. Votre organisation reprend la fiche avec son DPO si son usage diffère.

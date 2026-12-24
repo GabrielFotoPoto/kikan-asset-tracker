@@ -42,7 +42,7 @@ from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
-from ..audit import audit, sceller, trace
+from ..audit import audit, audit_lecture, sceller, trace
 from ..auth import client_ip
 from ..rules import CHAMPS_D_ACCES
 from ..besoins_regles import OUVERTS
@@ -79,7 +79,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.64.0"
+API_V1_VERSION = "1.65.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -117,6 +117,10 @@ def _erreurs(codes: dict[int, str] | None = None) -> dict:
 
 
 DROIT_INSUFFISANT = "Droit insuffisant pour ce jeton"
+# 503 des lectures tracees avant l'envoi (audit.audit_lecture).
+LECTURE_503 = ("Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : "
+               "reessayez apres le delai Retry-After")
+MAX_IDS_TRACES = 50
 ECRITURE_REFUSEE = ("Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, "
                     "par lot ou non confirmable)")
 TROP_EN_ATTENTE = (f"Trop de requetes pour ce jeton ; jeton assistant : deja {regles.MAX_EN_ATTENTE} confirmations en attente "
@@ -1055,8 +1059,8 @@ def _recherche(stmt, texte: str):
 @router.get("/users", response_model=list[UserOut], summary="Lister ou rechercher les salaries du perimetre (pagine)",
             description=("recherche : nom, prenom, nom complet, matricule ou e-mail, sans accents ni casse ; plusieurs "
                          "resultats = homonymes, a departager par matricule, e-mail ou entite_code."),
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("users_lecture"))
-def list_users(limit: int = Query(100, ge=1, le=500), offset: DecalageHistorique = 0,
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("users_lecture"))
+def list_users(request: Request, limit: int = Query(100, ge=1, le=500), offset: DecalageHistorique = 0,
                recherche: str | None = Query(None, min_length=2, max_length=100),
                auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("users_lecture")
@@ -1067,7 +1071,10 @@ def list_users(limit: int = Query(100, ge=1, le=500), offset: DecalageHistorique
     ents = {e.id: e.code for e in session.exec(select(Entite)).all()}
     links = {l.kikan_id: l.externe_id for l in session.exec(select(ExternalLink).where(
         ExternalLink.systeme == auth.systeme, ExternalLink.objet == "user")).all()}
-    return [_user_out(u, ents, links.get(u.id)) for u in users]
+    reponse = [_user_out(u, ents, links.get(u.id)) for u in users]
+    _tracer_salaries(auth, request, "api_salaries_lus", [u.id for u in users],
+                     filtre=bool(recherche is not None and recherche.strip()))
+    return reponse
 
 
 def _salarie(session: Session, auth: ApiAuth, id_externe: str) -> User:
@@ -1083,31 +1090,35 @@ def _code_entite(session: Session, entite_id: int | None) -> dict[int, str]:
 
 
 @router.get("/users/{id_externe}", response_model=UserDetailOut, summary="Lire un salarie par son id_externe",
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("users_lecture"))
-def get_user_v1(id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("users_lecture"))
+def get_user_v1(request: Request, id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
                 session: Session = Depends(get_session)):
     auth.need("users_lecture")
     user = _salarie(session, auth, id_externe)
-    return {**_user_out(user, _code_entite(session, user.entite_id), id_externe), "date_arrivee": user.date_arrivee,
-            "date_sortie": user.date_sortie, "acronyme": user.acronyme}
+    reponse = {**_user_out(user, _code_entite(session, user.entite_id), id_externe), "date_arrivee": user.date_arrivee,
+               "date_sortie": user.date_sortie, "acronyme": user.acronyme}
+    _tracer_salaries(auth, request, "api_salarie_lu", [user.id], cible=user.id)
+    return reponse
 
 
 @router.get("/users/{id_externe}/arrivee", response_model=ParcoursArriveeOut,
             summary="Parcours d'arrivee d'un salarie : etapes, prochaine action, besoins, journal",
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("users_lecture"))
-def get_arrivee_v1(id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("users_lecture"))
+def get_arrivee_v1(request: Request, id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
                    session: Session = Depends(get_session)):
     auth.need("users_lecture")
     user = _salarie(session, auth, id_externe)
     parcours = parcours_arrivee(session, user)
     prochaine = parcours["prochaine_action"]
-    return {"id_externe": id_externe, "statut": user.statut.value, "date_arrivee": user.date_arrivee,
+    reponse = {"id_externe": id_externe, "statut": user.statut.value, "date_arrivee": user.date_arrivee,
             "etapes": [{c: e[c] for c in ("cle", "titre", "qui", "etat", "detail")} for e in parcours["etapes"]],
             "etape_courante": parcours["etape_courante"],
             "prochaine_action": {c: prochaine[c] for c in ("etape", "qui", "texte")} if prochaine else None,
             "besoins": [{"id": b["id"], "categorie": b["type"], "gamme": b["gamme"], "quantite": b["quantite"],
                          "statut": b["statut"]} for b in parcours["besoins"]],
             "journal": parcours["journal"]}
+    _tracer_salaries(auth, request, "api_arrivee_lue", [user.id], cible=user.id)
+    return reponse
 
 
 @router.post("/arrivees", response_model=ArriveeOut, response_model_exclude_unset=True,
@@ -1358,33 +1369,37 @@ def cloturer_depart_v1(id_externe: str = Path(max_length=100), dry_run: bool = F
 @router.get("/users/{id_externe}/materiel-detenu", response_model=list[MaterielDetenuOut],
             summary="Materiel encore affecte a un salarie (a recuperer a son depart)",
             description=("404 si cet id_externe n'est lie a aucune fiche du perimetre. " + FICHE_NON_LIEE),
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("assets_lecture"))
-def materiel_detenu_v1(id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("assets_lecture"))
+def materiel_detenu_v1(request: Request, id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
                        session: Session = Depends(get_session)):
     auth.need("assets_lecture")
     user = _salarie(session, auth, id_externe)
     assets = sorted({a.id: a for a, _ in depart_service.detenus(session, user.id)}.values(), key=lambda a: a.id)
     liens = _liens(session, auth, "asset", {a.id for a in assets})
-    return [{"id": a.id, "id_externe": liens.get(a.id), "type": a.type, "marque": a.marque, "modele": a.modele,
-             "numero_serie": a.numero_serie, "identifiant_interne": a.identifiant_interne} for a in assets]
+    reponse = [{"id": a.id, "id_externe": liens.get(a.id), "type": a.type, "marque": a.marque, "modele": a.modele,
+                "numero_serie": a.numero_serie, "identifiant_interne": a.identifiant_interne} for a in assets]
+    _tracer_salaries(auth, request, "api_materiel_detenu_lu", [user.id], lignes=len(reponse), cible=user.id)
+    return reponse
 
 
 @router.get("/users/{id_externe}/parcours-depart", response_model=ParcoursDepartOut,
             summary="Parcours de depart d'un salarie : etapes, prochaine action, materiel et acces restants, journal",
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("users_lecture"))
-def parcours_depart_v1(id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("users_lecture"))
+def parcours_depart_v1(request: Request, id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
                        session: Session = Depends(get_session)):
     auth.need("users_lecture")
     user = _salarie(session, auth, id_externe)
     parcours = parcours_depart_salarie(session, user, None)
     prochaine = parcours["prochaine_action"]
-    return {"id_externe": id_externe, "statut": parcours["salarie"]["statut"], "date_sortie": user.date_sortie,
+    reponse = {"id_externe": id_externe, "statut": parcours["salarie"]["statut"], "date_sortie": user.date_sortie,
             "etapes": [{c: e.get(c) for c in ("cle", "titre", "qui", "etat", "detail", "retard_jours")}
                        for e in parcours["etapes"]],
             "etape_courante": parcours["etape_courante"],
             "prochaine_action": {c: prochaine[c] for c in ("etape", "qui", "texte")} if prochaine else None,
             "nb_materiels_detenus": len(parcours["materiel_a_recuperer"]), "acces_restants": parcours["acces_restants"],
             "reserves": parcours["reserves"], "journal": parcours["journal"]}
+    _tracer_salaries(auth, request, "api_parcours_depart_lu", [user.id], cible=user.id)
+    return reponse
 
 
 def _remise(session: Session, auth: ApiAuth, remise_id: int):
@@ -1528,6 +1543,17 @@ def _pour(auth: ApiAuth) -> str:
     """Jeton assistant : le compte qui a delegue la conversation et sa delegation, dans le detail de l'audit (lectures et
     ecritures de ce lot, comme la lecture d'un document signe)."""
     return f", pour {auth.account.username}, delegation {auth.delegation.id}" if auth.assistant and auth.account else ""
+
+
+def _tracer_salaries(auth: ApiAuth, request: Request, action: str, ids: list[int], *, lignes: int | None = None,
+                     filtre: bool = False, cible: int | None = None) -> None:
+    """Lecture de salaries, a appeler reponse prete et juste avant de la rendre : pas de trace, pas de donnee (503). Le detail
+    ne porte que des identifiants internes : ni nom, ni matricule, ni e-mail, ni terme cherche, ni identifiant externe."""
+    ids = sorted(ids)
+    cites = f"{ids[0]}..{ids[-1]}" if len(ids) > MAX_IDS_TRACES else ",".join(map(str, ids)) or "aucun"
+    detail = (f"jeton={auth.token.id} lignes={len(ids) if lignes is None else lignes} filtre={'oui' if filtre else 'non'} "
+              f"ids={cites}{_pour(auth)}")
+    audit_lecture(auth.actor, action, target=None if cible is None else f"users/{cible}", ip=client_ip(request), detail=detail)
 
 
 def _application_out(application: Application, entites: dict[int, str]) -> dict:
@@ -4432,13 +4458,16 @@ def detentions_v1(entite_id: IdEntiteLecture = None, auth: ApiAuth = Depends(api
              response_model=lectures.RechercheV1Out, response_model_exclude_unset=True,
              summary="Rechercher dans le materiel, les salaries et les tickets du perimetre",
              description="Lecture sans confirmation. Le terme q est dans le corps. Tickets non sensibles avec tickets_lecture.",
-             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("recherche_lecture"))
-def rechercher_v1(data: lectures.RechercheV1In, auth: ApiAuth = Depends(api_auth),
+             responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("recherche_lecture"))
+def rechercher_v1(request: Request, data: lectures.RechercheV1In, auth: ApiAuth = Depends(api_auth),
                   session: Session = Depends(get_session)):
     auth.need("recherche_lecture")
     role = _profil(auth, "informatique") if auth.has("tickets_lecture") else "lecture"
-    return recherche.rechercher(session, auth.scope, role, recherche.termes_de(data.q), data.limit,
-                                masquer_tickets_sensibles=True)
+    reponse = recherche.rechercher(session, auth.scope, role, recherche.termes_de(data.q), data.limit,
+                                   masquer_tickets_sensibles=True)
+    _tracer_salaries(auth, request, "api_recherche_lue", [u["id"] for u in reponse["utilisateurs"]], filtre=True,
+                     lignes=sum(len(reponse.get(groupe, ())) for groupe in ("materiel", "utilisateurs", "tickets")))
+    return reponse
 
 
 # --- Journal d'audit et revues d'acces en lecture (lot 1f, partie 1) ---

@@ -1,0 +1,132 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Trace obligatoire d'une lecture de donnees personnelles (audit.audit_lecture) : au journal ou en file, sinon 503 ; et le
+detail des traces de salaries (routers/api_v1._tracer_salaries). Les routes sont couvertes par tests/lectures_tracees_check.py."""
+import logging
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, select
+
+from app import audit as audit_mod, audit_attente, audit_chaine
+from app.codes_erreurs import code_pour_message
+from app.models import AuditAttente, AuditLog
+from app.routers import api_v1
+
+ACTEUR, CIBLE, DETAIL = "api:ZZ-TEST", "users/1", "jeton=1 lignes=1 filtre=non ids=1"
+
+
+@pytest.fixture
+def moteur(monkeypatch, origine_implicite):
+    moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(moteur)
+    monkeypatch.setattr(audit_mod, "engine_annexe", moteur)
+    monkeypatch.setattr(audit_attente, "_direct_jusqu_a", 0.0)
+    monkeypatch.setattr(audit_attente, "_pertes", 0)
+    return moteur
+
+
+def _lignes(moteur, modele):
+    with Session(moteur) as s:
+        return list(s.exec(select(modele)).all())
+
+
+def _tracer():
+    audit_mod.audit_lecture(ACTEUR, "api_salarie_lu", target=CIBLE, ip="192.0.2.7", detail=DETAIL)
+
+
+def _bloquer_le_journal(monkeypatch):
+    def refus(*args, **kwargs):
+        raise RuntimeError("journal occupe")
+    monkeypatch.setattr(audit_chaine, "ecrire_entree", refus)
+
+
+def test_journal_libre_une_entree_avec_adresse(moteur):
+    _tracer()
+    [ligne] = _lignes(moteur, AuditLog)
+    assert (ligne.actor, ligne.action, ligne.target, ligne.status, ligne.ip, ligne.detail) == (
+        ACTEUR, "api_salarie_lu", CIBLE, 200, "192.0.2.7", DETAIL)
+
+
+def test_journal_refuse_entree_en_file(moteur, monkeypatch):
+    _bloquer_le_journal(monkeypatch)
+    _tracer()
+    assert [e.action for e in _lignes(moteur, AuditAttente)] == ["api_salarie_lu"] and not _lignes(moteur, AuditLog)
+
+
+@pytest.mark.parametrize("panne", ["base", "reserve"])
+def test_ni_journal_ni_file_503_sans_perte_comptee(moteur, monkeypatch, caplog, panne):
+    if panne == "base":
+        monkeypatch.setattr(audit_mod, "engine_annexe", create_engine("sqlite:////nonexistent/zz.db"))
+    else:
+        def epuisee(*args, **kwargs):
+            raise PoolTimeoutError("reserve epuisee")
+        monkeypatch.setattr(audit_mod, "ecrire_ou_ranger", epuisee)
+    with caplog.at_level(logging.WARNING, logger="kikan.audit"), pytest.raises(audit_mod.JournalOccupe) as refus:
+        _tracer()
+    assert refus.value.status_code == 503 and refus.value.headers["Retry-After"]
+    assert "n'a pas \u00e9t\u00e9 rendue" in refus.value.detail and "enregistr\u00e9" not in refus.value.detail
+    assert code_pour_message(refus.value.detail) == "lecture_non_tracee"
+    assert audit_attente._pertes == 0
+    assert not any(v in caplog.text for v in (ACTEUR, CIBLE, DETAIL, "192.0.2.7"))
+
+
+@pytest.mark.parametrize("appel, bornes", [(_tracer, 2), (lambda: audit_mod.audit(ACTEUR, "zz_action"), 1)])
+def test_seule_une_lecture_borne_aussi_la_mise_en_file(moteur, monkeypatch, appel, bornes):
+    vues = []
+    monkeypatch.setattr(audit_attente, "borner", vues.append)
+    _bloquer_le_journal(monkeypatch)
+    appel()
+    assert len(vues) == bornes and len(_lignes(moteur, AuditAttente)) == 1
+
+
+def test_passage_direct_borne_quand_meme_la_file_d_une_lecture(moteur, monkeypatch):
+    vues = []
+    monkeypatch.setattr(audit_attente, "borner", vues.append)
+    monkeypatch.setattr(audit_attente, "passage_direct", lambda: True)
+    _tracer()
+    assert len(vues) == 1 and len(_lignes(moteur, AuditAttente)) == 1
+
+
+def test_defaut_de_notre_code_reste_une_500(moteur, monkeypatch):
+    _bloquer_le_journal(monkeypatch)
+
+    def defaut(*args, **kwargs):
+        raise TypeError("defaut")
+    monkeypatch.setattr(audit_attente, "ajouter", defaut)
+    with pytest.raises(TypeError):
+        _tracer()
+
+
+@pytest.mark.parametrize("ids, lignes, attendu", [
+    ([], None, "lignes=0 filtre=non ids=aucun"),
+    ([3, 1, 2], None, "lignes=3 filtre=non ids=1,2,3"),
+    (list(range(1, 51)), None, "lignes=50 filtre=non ids=" + ",".join(map(str, range(1, 51)))),
+    (list(range(51, 0, -1)), None, "lignes=51 filtre=non ids=1..51"),
+    ([7], 4, "lignes=4 filtre=non ids=7"),
+])
+def test_detail_des_salaries_lus(monkeypatch, ids, lignes, attendu):
+    traces = []
+    monkeypatch.setattr(api_v1, "audit_lecture", lambda actor, action, **champs: traces.append(champs))
+    monkeypatch.setattr(api_v1, "client_ip", lambda request: "192.0.2.7")
+    auth = SimpleNamespace(token=SimpleNamespace(id=9), actor=ACTEUR, assistant=False, account=None)
+    api_v1._tracer_salaries(auth, None, "api_salaries_lus", ids, lignes=lignes)
+    assert traces == [{"target": None, "ip": "192.0.2.7", "detail": f"jeton=9 {attendu}"}]
