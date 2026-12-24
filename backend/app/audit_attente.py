@@ -117,21 +117,26 @@ def verser(moteur=None) -> int:
                 return total
             borner(session)
             audit_chaine.verrouiller_chaine(session)
-            _ecarter_illisibles(session)
-            lignes = session.exec(a_verser.limit(_LOT).execution_options(populate_existing=True)).all()
+            ecartees = _ecarter_illisibles(session)
+            lisibles = a_verser.where(_DATE_LISIBLE).limit(_LOT - ecartees)   # au plus _LOT lignes traitees sous le verrou
+            lignes = session.exec(lisibles.execution_options(populate_existing=True)).all()
             for ligne in lignes:
                 _verser_ligne(session, ligne)
             session.commit()
         total += len(lignes)
-        if len(lignes) < _LOT:
+        if ecartees + len(lignes) < _LOT:
             return total
 
 
-def _ecarter_illisibles(session: Session) -> None:
-    ecarter = (update(AuditAttente).where(col(AuditAttente.alteree).is_(False), ~_DATE_LISIBLE).values(alteree=True)
+def _ecarter_illisibles(session: Session) -> int:
+    illisibles = (select(AuditAttente.id).where(col(AuditAttente.alteree).is_(False), ~_DATE_LISIBLE)
+                  .order_by(col(AuditAttente.id)).limit(_LOT))
+    ecarter = (update(AuditAttente).where(col(AuditAttente.id).in_(illisibles)).values(alteree=True)
                .returning(col(AuditAttente.id)))
-    for ligne_id in session.execute(ecarter).scalars().all():
+    ecartees = session.execute(ecarter).scalars().all()
+    for ligne_id in ecartees:
         _mentionner(session, ACTION_ALTEREE, ligne_id)
+    return len(ecartees)
 
 
 def _verser_ligne(session: Session, ligne: AuditAttente) -> None:
@@ -149,9 +154,11 @@ def _verser_ligne(session: Session, ligne: AuditAttente) -> None:
 
 
 def _deja_au_journal(session: Session, entree: dict) -> bool:
-    """La date, indexee, designe les rares candidates ; les autres champs doivent tous concorder."""
+    """La date, indexee, designe les rares candidates ; les autres champs doivent concorder et l'empreinte etre valable,
+    sinon une fausse ligne posee au journal ferait disparaitre la vraie entree."""
     memes = [col(getattr(AuditLog, champ)).is_not_distinct_from(entree[champ]) for champ in CHAMPS if champ != "ts"]
-    return session.exec(select(AuditLog.id).where(AuditLog.ts == entree["ts"], *memes).limit(1)).first() is not None
+    candidates = session.exec(select(AuditLog).where(AuditLog.ts == entree["ts"], *memes))
+    return any(audit_chaine.ligne_authentique(ligne) for ligne in candidates)
 
 
 def _mentionner(session: Session, action: str, ligne_id: int) -> None:
