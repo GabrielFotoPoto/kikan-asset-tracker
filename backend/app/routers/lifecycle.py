@@ -32,11 +32,11 @@ from ..arrivees import Refus
 from ..audit import audit
 from .. import webhooks
 from ..depart_comptes import comptes_a_desactiver
-from ..depart_service import cloturer, cloturer_si_vide, declarer, detenus, verrouiller
+from ..depart_service import cloturer, cloturer_si_vide, declarer, detenus
 from ..detentions import ligne_soldee
 from ..remise_service import constater_non_restitution
 from ..auth import client_ip, get_current_account, require_roles, writer_guard
-from ..scope import Scope, scope_dep, visible_user
+from ..scope import Scope, scope_dep, visible_user, visible_user_verrouille
 from ..db import get_session
 from ..lecture_minimisee import refuser_sans_detail
 from ..models import (
@@ -106,7 +106,7 @@ def holdings(user_id: int, session: Session = Depends(get_session), scope: Scope
 def declarer_depart(user_id: int, data: DepartRequest, session: Session = Depends(get_session),
                     account: Account = Depends(get_current_account), scope: Scope = Depends(scope_dep)):
     # Verrou sur le salarie : une cloture de depart simultanee est vue avant de le repasser en depart.
-    user = verrouiller(session, visible_user(session, scope, user_id))
+    user = visible_user_verrouille(session, scope, user_id)
     try:
         declarer(session, user, data.date_sortie, account.role)
     except Refus as exc:
@@ -162,7 +162,7 @@ def restituer(
     scope: Scope = Depends(scope_dep),
 ):
     # Verrou sur le salarie : deux restitutions simultanees se suivent, la seconde ne voit plus que le materiel restant.
-    user = verrouiller(session, visible_user(session, scope, data.user_id))
+    user = visible_user_verrouille(session, scope, data.user_id)
 
     held = detenus(session, data.user_id)
     if data.asset_ids is not None:
@@ -260,9 +260,9 @@ def constat_non_restitue(
 ):
     """Constat d'impossibilite de restitution d'actifs (reserve a l'informatique seule ; regles communes avec l'API /v1 :
     remise_service)."""
-    user = visible_user(session, scope, data.user_id)
+    user = visible_user_verrouille(session, scope, data.user_id)
     try:
-        constat = constater_non_restitution(session, user, data.asset_ids, data.motif, profil=account.role)
+        constat = constater_non_restitution(session, scope, user, data.asset_ids, data.motif, profil=account.role)
     except Refus as exc:
         session.rollback()
         raise HTTPException(exc.code, exc.message) from exc
@@ -285,7 +285,7 @@ def cloturer_depart(
     scope: Scope = Depends(scope_dep),
 ):
     """Cloture d'un depart sans materiel (ou dont tout le materiel a ete traite). RH ou informatique."""
-    user = verrouiller(session, visible_user(session, scope, user_id))
+    user = visible_user_verrouille(session, scope, user_id)
     try:
         cloturer(session, user, account.role)
     except Refus as exc:
