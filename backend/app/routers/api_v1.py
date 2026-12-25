@@ -79,7 +79,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.67.0"
+API_V1_VERSION = "1.68.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -2569,8 +2569,20 @@ class ParametresTicketsIn(BaseModel):
     correctif_veille_mots: list[str] | None = Field(
         default=None, description="Produits suivis par la veille : 0 a 50 mots de 2 a 60 caracteres, sans virgule ; "
                                   "liste vide = tous les avis")
+    correctif_veille_intervalle_heures: int | None = Field(
+        default=None, ge=tickets_svc.VEILLE_INTERVALLE_MIN, le=tickets_svc.VEILLE_INTERVALLE_MAX,
+        description="Heures entre deux lectures des flux CERT-FR ; 6 par defaut")
+    correctif_veille_alerte_heures: int | None = Field(
+        default=None, ge=tickets_svc.VEILLE_ALERTE_MIN, le=tickets_svc.VEILLE_ALERTE_MAX,
+        description="Heures sans lecture reussie avant le signalement sur l'accueil ; 48 par defaut, toujours superieur "
+                    "a l'intervalle")
+    correctif_veille_conservation_jours: int | None = Field(
+        default=None, ge=tickets_svc.VEILLE_CONSERVATION_MIN, le=tickets_svc.VEILLE_CONSERVATION_MAX,
+        description="Jours de conservation des avis traites ; 90 par defaut. Allonger seulement : une baisse efface des "
+                    "avis et se fait a l'ecran (422)")
 
-    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
+    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+                     *tickets_svc.CLES_DUREES_VEILLE, mode="before")
     @classmethod
     def _refuser_booleen(cls, v):
         if isinstance(v, bool):
@@ -2590,6 +2602,9 @@ class ParametresTicketsOut(BaseModel):
     correctif_certfr_hote: str
     correctif_veille_certfr: bool
     correctif_veille_mots: list[str]
+    correctif_veille_intervalle_heures: int
+    correctif_veille_alerte_heures: int
+    correctif_veille_conservation_jours: int
 
 
 class ParametresTicketsLuOut(ParametresTicketsOut):
@@ -2923,7 +2938,8 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                "correctif_import_certfr": resultat["correctif_import_certfr"],
                "correctif_certfr_hote": resultat["correctif_certfr_hote"],
                "correctif_veille_certfr": resultat["correctif_veille_certfr"],
-               "correctif_veille_mots": resultat["correctif_veille_mots"]}
+               "correctif_veille_mots": resultat["correctif_veille_mots"],
+               **{cle: resultat[cle] for cle in tickets_svc.CLES_DUREES_VEILLE}}
     if auth.assistant:
         contenu = {"cloture_auto_jours": resultat["cloture_auto_jours"],
                    "delais_cibles_heures": resultat["delais_cibles_heures"],
@@ -2935,7 +2951,8 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                    "correctif_import_certfr": resultat["correctif_import_certfr"],
                    "correctif_certfr_hote": resultat["correctif_certfr_hote"],
                    "correctif_veille_certfr": resultat["correctif_veille_certfr"],
-                   "correctif_veille_mots": resultat["correctif_veille_mots"]}
+                   "correctif_veille_mots": resultat["correctif_veille_mots"],
+                   **{cle: resultat[cle] for cle in tickets_svc.CLES_DUREES_VEILLE}}
         reponse["confirmation"] = _proposer(session, auth, "parametres_tickets", contenu, resultats.MODIFIE, 0,
                                             resultat["etat"])
     return reponse
