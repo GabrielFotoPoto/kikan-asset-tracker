@@ -154,6 +154,12 @@ def test_seuil_campagne_valide_inchange(monkeypatch, valeur, attendu):
     assert campagnes.seuil_mails(None) == attendu
 
 
+@pytest.mark.parametrize("valeur", ["0", "51", "999999"])
+def test_seuil_campagne_hors_bornes_garde_le_defaut(monkeypatch, valeur):
+    avec(monkeypatch, {campagnes.SEUIL_KEY: valeur})
+    assert campagnes.seuil_mails(None) == campagnes.SEUIL_DEFAUT
+
+
 @pytest.mark.parametrize("valeur, attendu", [("0", 0), ("7", 7), ("90", 90)])
 def test_cloture_auto_valide_inchangee(monkeypatch, valeur, attendu):
     avec(monkeypatch, {tickets.CLOTURE_AUTO_KEY: valeur})
