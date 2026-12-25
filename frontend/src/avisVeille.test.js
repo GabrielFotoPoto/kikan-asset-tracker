@@ -21,7 +21,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   alerteLecture, avisDisponible, enteteLecture, messageTicket, motifEchecVeille, motsSaisis, rangApresRetrait, texteNonLus, textePriseEnCompte,
-  vueTickets, DUREES_VEILLE, conservationReduite
+  vueTickets, DUREES_VEILLE, conservationReduite, sansDureesInchangees
 } from "./avisVeille.js";
 
 const MAINTENANT = new Date(2026, 11, 22, 12, 0);
@@ -142,4 +142,12 @@ test("seule une conservation reduite demande confirmation", () => {
   assert.equal(conservationReduite(enregistre, { correctif_veille_conservation_jours: 30 }), true);
   assert.equal(conservationReduite(enregistre, { correctif_veille_conservation_jours: 90 }), false);
   assert.equal(conservationReduite(enregistre, { correctif_veille_conservation_jours: 120 }), false);
+});
+
+test("seules les durees modifiees sont envoyees : une page ancienne n'annule pas le reglage d'une autre", () => {
+  const lu = { correctif_delai_court_jours: 14, correctif_veille_intervalle_heures: 6,
+    correctif_veille_alerte_heures: 48, correctif_veille_conservation_jours: 90 };
+  assert.deepEqual(sansDureesInchangees(lu, { ...lu, correctif_delai_court_jours: 10 }), { correctif_delai_court_jours: 10 });
+  assert.deepEqual(sansDureesInchangees(lu, { ...lu, correctif_veille_intervalle_heures: 12 }),
+    { correctif_delai_court_jours: 14, correctif_veille_intervalle_heures: 12 });
 });

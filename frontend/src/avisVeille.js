@@ -35,6 +35,10 @@ export const DUREES_VEILLE = [
 export const conservationReduite = (enregistre, saisie) =>
   saisie.correctif_veille_conservation_jours < enregistre.correctif_veille_conservation_jours;
 
+// Une duree inchangee depuis le chargement n'est pas renvoyee : elle annulerait le reglage fait depuis une autre page.
+export const sansDureesInchangees = (enregistre, saisie) => Object.fromEntries(Object.entries(saisie)
+  .filter(([cle, valeur]) => !DUREES_VEILLE.some((duree) => duree.cle === cle) || valeur !== enregistre[cle]));
+
 const prochaineLecture = (veille) =>
   new Date(new Date(veille.derniere_lecture).getTime() + veille.intervalle_heures * HEURE_MS);
 

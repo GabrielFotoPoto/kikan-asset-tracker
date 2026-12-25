@@ -158,3 +158,32 @@ test("Durées de la veille : réduire la conservation demande confirmation avant
   await enregistrer.click();
   await expect.poll(lu).toBe(90);
 });
+
+test("Durées de la veille : une page chargée avant n'annule pas la conservation réglée depuis une autre", async ({ page, context }) => {
+  const ouvrir = async (onglet) => {
+    await onglet.goto("/parametres?onglet=tickets");
+    await onglet.waitForLoadState("networkidle");
+    const conservation = onglet.getByLabel("Conservation des avis traités (jours)");
+    const enregistrer = onglet.locator("form").filter({ has: conservation }).getByRole("button", { name: "Enregistrer" });
+    return { conservation, enregistrer, intervalle: onglet.getByLabel("Intervalle entre deux lectures (heures)") };
+  };
+  const lus = async () => (await page.request.get("/api/parametres/tickets")).json();
+
+  const ancienne = await ouvrir(page);
+  const autre = await ouvrir(await context.newPage());
+  await autre.conservation.fill("365");
+  await autre.enregistrer.click();
+  await expect.poll(async () => (await lus()).correctif_veille_conservation_jours).toBe(365);
+
+  await ancienne.intervalle.fill("12");
+  await ancienne.enregistrer.click();
+  await expect.poll(async () => (await lus()).correctif_veille_intervalle_heures).toBe(12);
+  expect((await lus()).correctif_veille_conservation_jours).toBe(365);
+  await expect(ancienne.conservation).toHaveValue("365");
+
+  await ancienne.intervalle.fill("6");
+  await ancienne.conservation.fill("90");
+  await ancienne.enregistrer.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Réduire la conservation" }).click();
+  await expect.poll(async () => (await lus()).correctif_veille_conservation_jours).toBe(90);
+});

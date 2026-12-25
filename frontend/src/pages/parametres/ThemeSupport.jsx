@@ -19,7 +19,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
-import { conservationReduite, DUREES_VEILLE, motsSaisis, textePriseEnCompte } from "../../avisVeille.js";
+import { conservationReduite, DUREES_VEILLE, motsSaisis, sansDureesInchangees, textePriseEnCompte } from "../../avisVeille.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
 import { ListeProprietes } from "../../components/Reglages.jsx";
@@ -498,13 +498,15 @@ function TicketsSettings({ setErr, setMsg }) {
     try {
       const saisie = corpsCor();
       const conservation = saisie.correctif_veille_conservation_jours;
-      if (conservationReduite(JSON.parse(refCor), saisie) && !(await confirmer({
+      const enregistre = JSON.parse(refCor);
+      if (conservationReduite(enregistre, saisie) && !(await confirmer({
         title: t("parametrage.tickets.veille_conservation_confirmer_titre"),
         message: tn("parametrage.tickets.veille_conservation_confirmer", conservation),
         confirmLabel: t("parametrage.tickets.veille_conservation_confirmer_bouton"),
         danger: true,
       }))) return;
-      const r = await api.put("/parametres/tickets", { ...saisie, correctif_veille_mots: motsSaisis(saisie.correctif_veille_mots) });
+      const r = await api.put("/parametres/tickets",
+        { ...sansDureesInchangees(enregistre, saisie), correctif_veille_mots: motsSaisis(saisie.correctif_veille_mots) });
       const co = extraireCorrectifs(r);
       setCfgCor(co);
       setRefCor(empreinte(co));
