@@ -39,6 +39,9 @@ class _FausseSession:
     def exec(self, _stmt):
         return _FausseResultat(self._refs)
 
+    def commit(self):
+        return None
+
 
 def _ecrire_avec_age(backend: filestore.LocalBackend, key: str, contenu: bytes, mtime_utc: datetime) -> str:
     backend.write(key, contenu)
@@ -55,6 +58,8 @@ def test_purger_chartes_orphelines_supprime_vieux_conserve_references_et_recents
     monkeypatch.setattr(filestore, "get_backend", lambda name, profile="default": local)
 
     audits = []
+    monkeypatch.setattr(purge, "sceller",
+                        lambda _s, traces, **_kw: audits.extend((t["actor"], t["action"], {"detail": t.get("detail")}) for t in traces))
     monkeypatch.setattr(purge, "audit", lambda actor, action, **kw: audits.append((actor, action, kw)))
 
     maintenant = datetime(2026, 11, 30, 12, 0, 0)
@@ -86,7 +91,10 @@ def test_purger_chartes_orphelines_supprime_vieux_conserve_references_et_recents
     assert os.path.exists(p_ref_pdf)
     assert os.path.exists(p_ref_src)
     assert os.path.exists(p_hors_chartes)
-    assert audits == [("systeme", "purge_chartes_orphelines", {"detail": "2 fichier(s)"})]
+    assert audits == [
+        ("systeme", "purge_chartes_orphelines_demande", {"detail": "2 fichier(s)"}),
+        ("systeme", "purge_chartes_orphelines", {"detail": "2 fichier(s)"}),
+    ]
 
 
 def test_purger_chartes_orphelines_sans_rien_a_supprimer_ne_journalise_pas(tmp_path, monkeypatch):
@@ -96,6 +104,8 @@ def test_purger_chartes_orphelines_sans_rien_a_supprimer_ne_journalise_pas(tmp_p
     monkeypatch.setattr(filestore, "get_backend", lambda name, profile="default": local)
 
     audits = []
+    monkeypatch.setattr(purge, "sceller",
+                        lambda _s, traces, **_kw: audits.extend((t["actor"], t["action"], {"detail": t.get("detail")}) for t in traces))
     monkeypatch.setattr(purge, "audit", lambda actor, action, **kw: audits.append((actor, action, kw)))
 
     maintenant = datetime(2026, 11, 30, 12, 0, 0)
@@ -113,6 +123,7 @@ def _brancher_local(tmp_path, monkeypatch) -> filestore.LocalBackend:
     monkeypatch.setattr(filestore, "ACTIVE", "local")
     monkeypatch.setattr(filestore, "LOCAL_ROOT", str(tmp_path))
     monkeypatch.setattr(filestore, "get_backend", lambda name, profile="default": local)
+    monkeypatch.setattr(purge, "sceller", lambda *_a, **_kw: None)
     monkeypatch.setattr(purge, "audit", lambda *a, **kw: None)
     return local
 

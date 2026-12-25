@@ -79,8 +79,8 @@ def _ecrire(session: Session, account: Account, ticket_id: int, ecriture, **dema
     _exiger_ticket(ticket_id, session)
     acteur = svc.audit_actor(account)
     resultat, traces = ecriture(session, account, ticket_id, **demande)
+    correctifs.tracer(session, acteur, traces)
     session.commit()
-    correctifs.tracer(acteur, traces)
     return resultat
 
 
