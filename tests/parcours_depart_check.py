@@ -28,6 +28,7 @@ import io
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
@@ -301,6 +302,17 @@ def snapshot_db(uid):
         return u.maj_le, counts
 
 
+def attendre_file_vide(appel, delai=30):
+    """Une trace passee par la file d'attente arrive au journal environ une seconde plus tard (10 s apres un versement rate)."""
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        if (appel().get("attente") or {}).get("en_attente") == 0:
+            return
+        time.sleep(0.5)
+
+
+# La declaration de depart ci-dessus met sa trace en file : versee entre les deux mesures, elle passerait pour une ecriture du GET.
+attendre_file_vide(lambda: j("GET", "/audit/integrite", token=IT)[1])
 maj_before, counts_before = snapshot_db(UA)
 for _ in range(3):
     parcours(UA, IT)
