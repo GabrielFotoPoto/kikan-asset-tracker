@@ -403,6 +403,7 @@ remettre(AUTO2, PC_AUTO2)
 PORTAIL2 = compte(CLOT2)
 for uid in (CLOT2, CONS2, AUTO2):
     declarer(uid)
+attendre(lambda: not en_file())   # ces declarations au journal avant de prendre la borne
 statut, corps = j("PUT", f"/v1/users/zz-ext2-{X}", {"nom": "ZZ", "prenom": "Second"}, JETON)
 EXT2 = corps["id"] if statut == 200 and corps.get("id") else sys.exit(f"fiche /v1 : {statut} {corps}")
 for nom, methode, chemin, corps, token, inchange in [
