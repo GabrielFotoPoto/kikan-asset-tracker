@@ -35,7 +35,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from .. import appsettings, revue_acces, revue_periode
-from ..audit import audit
+from ..audit import audit_scelle
 from ..auth import get_current_account, require_roles_or_404
 from ..db import get_session
 from ..docname import heure_locale, jour_local
@@ -196,13 +196,13 @@ def set_reglage_application(application_id: int, data: PeriodeApplicationIn, ses
     if data.periode_mois == actuelle:
         return _vue_application(session, app)
     try:
+        audit_scelle(session, account.username, revue_periode.ACTION_AUDIT_APPLICATION, target=f"applications/{app.id}",
+                     detail=revue_periode.detail_audit_application(actuelle, data.periode_mois, data.reference))
         session.commit()
     except IntegrityError as exc:  # premiere ecriture du signalement par deux comptes en meme temps
         session.rollback()
         raise HTTPException(409, "La période a été modifiée entre-temps : rechargez la page.") from exc
     session.refresh(app)
-    audit(account.username, revue_periode.ACTION_AUDIT_APPLICATION, target=f"applications/{app.id}",
-          detail=revue_periode.detail_audit_application(actuelle, data.periode_mois, data.reference))
     return _vue_application(session, app)
 
 
@@ -229,10 +229,10 @@ def set_reglage(data: PeriodeIn, session: Session = Depends(get_session), accoun
     if data.periode_mois == actuelle:
         return vue_reglage(session)
     try:
+        audit_scelle(session, account.username, revue_periode.ACTION_AUDIT, target=revue_periode.CIBLE_AUDIT,
+                     detail=revue_periode.detail_audit(actuelle, data.periode_mois, data.reference))
         session.commit()
     except IntegrityError as exc:  # premiere ecriture du reglage par deux comptes en meme temps
         session.rollback()
         raise HTTPException(409, "La période a été modifiée entre-temps : rechargez la page.") from exc
-    audit(account.username, revue_periode.ACTION_AUDIT, target=revue_periode.CIBLE_AUDIT,
-          detail=revue_periode.detail_audit(actuelle, data.periode_mois, data.reference))
     return vue_reglage(session)

@@ -444,7 +444,7 @@ def test_cloture_de_revue_depose_le_pdf_sans_verrou_puis_verrouille_dans_l_ordre
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(revue_acces, "seal_pdf", lambda pdf, **_k: pdf)
-    monkeypatch.setattr(revue_acces, "audit", lambda *_a, **_k: None)
+    monkeypatch.setattr(revue_acces, "sceller", lambda *_a, **_k: None)
     monkeypatch.setattr(revue_acces, "store_document", lambda key, *_a: ordre.append("depot") or f"local:{key}")
     with Session(engine) as session:
         session.add_all([User(id=i, matricule=f"ZZ-TEST-{i}", nom="FICTIF", prenom="Test") for i in (1, 2)])

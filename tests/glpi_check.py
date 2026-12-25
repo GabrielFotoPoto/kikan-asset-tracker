@@ -32,6 +32,7 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -455,16 +456,51 @@ show("meme nom et prenom : homonyme", us["User:%d" % chloe]["etat_import"] == "h
 show("nouvel utilisateur", us["User:%d" % bob]["etat_import"] == "nouveau", us["User:%d" % bob])
 n_assets = len(j("GET", "/assets")[1])
 
+
+def attendre_file_vide(delai=30):
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin and j("GET", "/audit/integrite")[1].get("attente", {}).get("en_attente") != 0:
+        time.sleep(0.5)
+
+
+def traces_glpi():
+    from sqlmodel import Session as _S, col, select
+    from app.db import engine as _e
+    from app.models import AuditLog
+    with _S(_e) as ses:
+        return len(ses.exec(select(AuditLog).where(col(AuditLog.action) == "glpi_import")).all())
+
+
+from sqlalchemy import text as sql_text
+from app.audit_chaine import VERROU_CHAINE
+from app.db import engine as moteur
+
+avant = traces_glpi()
+with moteur.connect() as verrou:
+    verrou.execute(sql_text("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+    try:
+        s, r = j("POST", "/glpi/import/appliquer", {"actifs": [{"externe_id": "Computer:%d" % pc1}], "salaries": [{"externe_id": "User:%d" % bob}]})
+    finally:
+        verrou.execute(sql_text("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
+show("journal bloque : 503 journal_occupe, rien d'importe", s == 503 and r.get("code") == "journal_occupe"
+     and len(j("GET", "/assets")[1]) == n_assets and traces_glpi() == avant, (s, r))
+# Pendant PASSAGE_DIRECT_SEC apres un refus, les gestes n'attendent le journal que 0,1 s : sans cette pause, les suivants (et ceux
+# d'un passage relance aussitot) peuvent repondre 503.
+time.sleep(6)
+attendre_file_vide()
+
 s, r = j("POST", "/glpi/import/appliquer", {"actifs": [], "salaries": []})
 show("rien de selectionne -> 400", s == 400)
 s, r = j("POST", "/glpi/import/appliquer", {"actifs": [{"externe_id": "Computer:999999"}], "salaries": [{"externe_id": "User:999999"}]})
 res = r["resultats"]
 show("element absent de GLPI : refuse", all(x["resultat"] == "refuse" for x in res), res)
+avant = traces_glpi()
 s, r = j("POST", "/glpi/import/appliquer", {
     "actifs": [{"externe_id": "Computer:%d" % pc1}, {"externe_id": "Computer:%d" % pc2}, {"externe_id": "Phone:%d" % ph1}],
     "salaries": [{"externe_id": "User:%d" % alice}, {"externe_id": "User:%d" % bob}, {"externe_id": "User:%d" % chloe}]})
 res = {x["id_externe"]: x for x in r["resultats"]}
 show("import applique", s == 200, r if s != 200 else r["resume"])
+show("une seule trace d'import, ecrite avec l'import", traces_glpi() == avant + 1, traces_glpi() - avant)
 show("materiel nouveau : cree en stock", res["Computer:%d" % pc1]["resultat"] == "cree" and res["Phone:%d" % ph1]["resultat"] == "cree", res["Computer:%d" % pc1])
 na = j("GET", "/assets/%d" % res["Computer:%d" % pc1]["id"])[1]
 show("le materiel importe garde son numero de serie, son type et sa marque", na["statut"] == "stock" and na["numero_serie"] == "ZZGLSN1" and na["type"] == "ZZGL portable"
@@ -708,6 +744,7 @@ print("== Historique et journal ==")
 s, h = j("GET", "/glpi/historique")
 show("historique des synchronisations", s == 200 and {x["sens"] for x in h} == {"import", "export"} and all(isinstance(x["resume"], dict) for x in h), h[:1])
 show("l'historique ne contient ni nom ni jeton", TOKEN not in json.dumps(h) and "ZZ" not in json.dumps(h).replace("ZZGL", ""))
+attendre_file_vide()   # des traces passent encore par la file : attendre leur versement avant de compter
 s, rows = j("GET", "/audit?limit=400")
 rows = rows if isinstance(rows, list) else rows.get("items", [])
 actions = {r.get("action") for r in rows}
