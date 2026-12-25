@@ -2197,6 +2197,11 @@ def put_ticket_v1(
         if dry_run:
             session.rollback()
         else:
+            if suspicion_avant != ticket.suspicion_securite:
+                audit_en_file(
+                    session, auth.actor, "ticket_suspicion_effacee", target=ticket.reference,
+                    detail=tickets_svc.detail_suspicion_effacee(suspicion_avant, ticket.suspicion_securite),
+                )
             session.commit()
             session.refresh(ticket)
             audit(auth.actor, "ticket_maj", target=ticket.reference, detail=f"id_externe={ext_id}")
@@ -2208,8 +2213,6 @@ def put_ticket_v1(
                     target=ticket.reference,
                     detail=audit_imp,
                 )
-            if suspicion_avant != ticket.suspicion_securite:
-                tickets_svc.auditer_suspicion_effacee(auth.actor, ticket.reference, suspicion_avant, ticket.suspicion_securite)
             if hors_aff_upd and ticket.asset_id is not None and ticket.user_id is not None:
                 tickets_svc.auditer_materiel_hors_affectation(auth.actor, ticket.reference, ticket.asset_id, ticket.user_id)
             if niveau_avant == "aucun" and ticket.niveau_securite == "signale":
@@ -2306,10 +2309,12 @@ def put_ticket_v1(
             "simulation": True, "resultat": resultats.CREE, "id": None, "reference": None,
             "id_externe": ext_id, "canal": data.canal, "demandeur_verifie": demandeur_verifie,
         }
+    audit_en_file(
+        session, auth.actor, "ticket_creation", target=ticket.reference,
+        detail=tickets_svc.detail_creation(ticket.canal, ticket.nature_code, ticket.suspicion_securite, data.suspicion_securite),
+    )
     session.commit()
     session.refresh(ticket)
-    audit(auth.actor, "ticket_creation", target=ticket.reference,
-          detail=tickets_svc.detail_creation(ticket.canal, ticket.nature_code, ticket.suspicion_securite, data.suspicion_securite))
     if hors_aff_crea and asset is not None and user is not None:
         tickets_svc.auditer_materiel_hors_affectation(auth.actor, ticket.reference, asset.id, user.id)
     if user and user.email:

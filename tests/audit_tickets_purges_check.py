@@ -1,0 +1,720 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Gemini, Google DeepMind).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Securite des tickets, purges en base et suppression de piece jointe : une action = sa trace, jamais l'une sans l'autre.
+
+Couvre les 8 criteres du sprint S4 sur une vraie API et un vrai journal PostgreSQL :
+1. Qualification incident a l'ecran journal bloque -> 503, niveau inchange, aucune trace, aucun e-mail d'alerte (+ dossier).
+2. Demande assistant de qualification + validation refusee par la base -> ni changement ni trace ; clic suivant -> 1 trace.
+3. Suspicion effacee (ecran, nature, qualification) -> 1 seule trace ticket_suspicion_effacee (et 503 journal bloque).
+4. Signalement /v1 journal bloque -> ticket cree, trace en file puis versee une seule fois (+ suspicion effacee par PUT /v1).
+5. Purge tickets clos journal bloque -> 503, rien d'anonymise, aucun fichier deplace (+ violations et stats tickets).
+6. Suppression piece jointe a l'ecran journal bloque -> 503, ligne et fichier conserves.
+7. Tache periodique journal bloque -> demandes de poste et VM conservees, suite du cycle (chartes orphelines) executee.
+8. Droits : compte rh sur POST /tickets/{id}/securite/niveau -> 403, niveau inchange, aucune trace ticket_securite_niveau.
+
+Usage :
+  docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... <prefixe>-api python - < tests/audit_tickets_purges_check.py
+
+Donnees fictives ZZ-* / zz-* (nettoyage en fin de script). Code de sortie 1 si un test echoue.
+"""
+import contextlib
+from datetime import datetime, timedelta
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, "/app")
+from sqlalchemy import func, text  # noqa: E402
+from sqlmodel import Session, col, delete, select  # noqa: E402
+
+from app import filestore, reminders  # noqa: E402
+from app.audit_chaine import VERROU_CHAINE  # noqa: E402
+from app.db import engine  # noqa: E402
+from app.models import (Account, ApiDelegation, ApiToken, Attachment, AuditAttente, AuditLog, Confirmation, Entite,  # noqa: E402
+                        ExternalLink, LoginAttempt, MachineVirtuelle, PosteDemande, PurgeDocument, Setting, Ticket,
+                        TicketSecurityDetail, VmSource, utcnow)
+
+B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
+ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
+ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
+X = secrets.token_hex(3).upper()
+PW = "Zz-" + secrets.token_urlsafe(14) + "-Aa1"
+ACTIONS = (
+    "ticket_securite_niveau", "ticket_securite_maj", "ticket_suspicion_effacee",
+    "api_ticket_securite_niveau", "api_ticket_securite_maj", "confirmation_validee",
+    "ticket_creation", "rgpd_purge_tickets", "rgpd_purge_violations", "rgpd_purge_stats_tickets",
+    "pj_suppression", "vm_purge", "postes_demandes_purge",
+)
+fails = 0
+
+
+def show(name, ok, detail=""):
+    global fails
+    if not ok:
+        fails += 1
+    print(("PASS " if ok else "FAIL ") + name + (" | " + str(detail)[:260] if detail != "" else ""), flush=True)
+
+
+def call(method, path, body=None, *, bearer=None, cookie=None, delegation=None):
+    entetes = {"Content-Type": "application/json"}
+    if bearer:
+        entetes["Authorization"] = "Bearer " + bearer
+    if cookie:
+        entetes["Cookie"] = "kikan_session=" + cookie
+        entetes["X-Kikan-Request"] = "1"
+    if delegation:
+        entetes["X-Kikan-Delegation"] = delegation
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(B + path, data=data, method=method, headers=entetes)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            brut = r.read()
+            return r.status, (json.loads(brut) if brut else None)
+    except TimeoutError:
+        return 0, None
+    except urllib.error.HTTPError as e:
+        brut = e.read()
+        try:
+            return e.code, (json.loads(brut) if brut else None)
+        except ValueError:
+            return e.code, brut.decode("utf-8", errors="replace")
+
+
+def upload_txt(path, filename, content, token):
+    borne = "----zzs4pj" + X
+    corps = (
+        f"--{borne}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+        f"Content-Type: text/plain\r\n\r\n"
+    ).encode("ascii") + content + f"\r\n--{borne}--\r\n".encode("ascii")
+    req = urllib.request.Request(
+        B + path, data=corps, method="POST",
+        headers={"Content-Type": f"multipart/form-data; boundary={borne}", "Authorization": "Bearer " + token},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", errors="replace")
+
+
+def dernier(modele):
+    with Session(engine) as s:
+        return s.exec(select(func.max(modele.id))).one() or 0
+
+
+def en_file():
+    with Session(engine) as s:
+        return s.exec(select(AuditAttente.id)).first() is not None
+
+
+def attendre(condition, secondes=30):
+    fin = time.monotonic() + secondes
+    while time.monotonic() < fin:
+        if condition():
+            return True
+        time.sleep(0.4)
+    return False
+
+
+def calme():
+    time.sleep(6)
+    attendre(lambda: not en_file())
+
+
+def traces_depuis(depuis, *, action=None, cible=None):
+    with Session(engine) as s:
+        lignes = list(s.exec(select(AuditLog).where(AuditLog.id > depuis, col(AuditLog.action).in_(ACTIONS)).order_by(col(AuditLog.id))))
+    return [t for t in lignes if (action is None or t.action == action) and (cible is None or t.target == cible)]
+
+
+def file_depuis(depuis, *, action=None, cible=None):
+    with Session(engine) as s:
+        lignes = list(s.exec(select(AuditAttente).where(AuditAttente.id > depuis, col(AuditAttente.action).in_(ACTIONS)).order_by(col(AuditAttente.id))))
+    return [t for t in lignes if (action is None or t.action == action) and (cible is None or t.target == cible)]
+
+
+@contextlib.contextmanager
+def journal_bloque():
+    with engine.connect() as verrou:
+        verrou.execute(text("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+        try:
+            yield
+        finally:
+            verrou.execute(text("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
+
+
+@contextlib.contextmanager
+def validation_refusee(table):
+    with engine.begin() as c:
+        c.execute(text("CREATE OR REPLACE FUNCTION zz_s4_refus() RETURNS trigger LANGUAGE plpgsql AS "
+                       "$$ BEGIN RAISE EXCEPTION 'zz_s4_refus'; END $$"))
+        c.execute(text(f"CREATE CONSTRAINT TRIGGER zz_s4_refus AFTER INSERT OR UPDATE OR DELETE ON {table} "
+                       "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION zz_s4_refus()"))
+    try:
+        yield
+    finally:
+        with engine.begin() as c:
+            c.execute(text(f"DROP TRIGGER IF EXISTS zz_s4_refus ON {table}"))
+
+
+@contextlib.contextmanager
+def sonde_smtp():
+    """Serveur TCP local minimal : enregistre toute tentative de connexion SMTP (critere 1)."""
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    port = srv.getsockname()[1]
+    srv.listen(5)
+    srv.settimeout(0.5)
+    hits = []
+    stop = threading.Event()
+
+    def boucle():
+        while not stop.is_set():
+            try:
+                conn, _ = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            hits.append(time.monotonic())
+            try:
+                conn.sendall(b"220 zz.exemple.test ESMTP\r\n")
+                conn.close()
+            except OSError:
+                pass
+
+    th = threading.Thread(target=boucle, daemon=True)
+    th.start()
+    cles = ("mail_hote", "mail_port", "mail_expediteur", "mail_securite", "mail_actif")
+    avant = {}
+    with Session(engine) as s:
+        for k in cles:
+            row = s.get(Setting, k)
+            avant[k] = row.value if row else None
+        for k, v in (("mail_hote", "127.0.0.1"), ("mail_port", str(port)), ("mail_expediteur", "kikan@exemple.test"),
+                     ("mail_securite", "aucune"), ("mail_actif", "1")):
+            row = s.get(Setting, k)
+            if row:
+                row.value = v
+            else:
+                s.add(Setting(key=k, value=v))
+        s.commit()
+    try:
+        yield hits
+    finally:
+        stop.set()
+        srv.close()
+        th.join(timeout=2)
+        with Session(engine) as s:
+            for k, val in avant.items():
+                row = s.get(Setting, k)
+                if val is None and row:
+                    s.delete(row)
+                elif val is not None:
+                    if row:
+                        row.value = val
+                    else:
+                        s.add(Setting(key=k, value=val))
+            s.commit()
+
+
+def fichier_existe(storage_ref):
+    try:
+        filestore.read_attachment(storage_ref)
+        return True
+    except Exception:
+        return False
+
+
+def main():
+    with Session(engine) as s:
+        s.exec(delete(LoginAttempt))
+        s.commit()
+
+    st, body = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
+    if st != 200:
+        sys.exit(f"Connexion admin impossible : {st} {body}")
+    adm = body["access_token"]
+
+    # S'assurer qu'un compte IT a une adresse e-mail fictive pour l'alerte securite (critere 1)
+    it_user = f"zz_s4_it_{X.lower()}"
+    rh_user = f"zz_s4_rh_{X.lower()}"
+    crees_accounts = []
+    crees_tickets = []
+    crees_entites = []
+    crees_tokens = []
+    crees_vm_sources = []
+    crees_postes_demandes = []
+    charte_orpheline_ref = None
+
+    try:
+        for uname, role, email in ((it_user, "informatique", f"zz-it-{X.lower()}@exemple.test"),
+                                   (rh_user, "rh", f"zz-rh-{X.lower()}@exemple.test")):
+            st, acc = call("POST", "/auth/accounts", {"username": uname, "password": PW, "role": role, "email": email}, bearer=adm)
+            assert st in (200, 201), (uname, st, acc)
+            crees_accounts.append(acc["id"])
+
+        st, b_rh = call("POST", "/auth/login", {"username": rh_user, "password": PW})
+        assert st == 200, (st, b_rh)
+        rh_tok = b_rh["access_token"]
+
+        st, ent = call("POST", "/entites", {"code": f"ZZ-S4-{X}", "nom": f"ZZ S4 {X}"}, bearer=adm)
+        assert st in (200, 201), (st, ent)
+        ent_id = ent["id"]
+        crees_entites.append(ent_id)
+
+        def creer_ticket(titre, nature="panne_materiel", signaler_securite=False):
+            st, t = call("POST", "/tickets", {"nature_code": nature, "titre": titre, "signaler_securite": signaler_securite}, bearer=adm)
+            assert st in (200, 201), (st, t)
+            crees_tickets.append(t["id"])
+            return t
+
+        # ------------------------------------------------------------------
+        # Critere 1 : qualification incident a l'ecran journal bloque + dossier
+        # ------------------------------------------------------------------
+        print("== Critere 1 : niveau et dossier securite a l'ecran ==")
+        t1 = creer_ticket(f"ZZ S4 C1 {X}", signaler_securite=True)
+        calme()
+        depuis = dernier(AuditLog)
+        with sonde_smtp() as smtp_hits, journal_bloque():
+            st, resp = call("POST", f"/tickets/{t1['id']}/securite/niveau",
+                            {"niveau_securite": "incident", "sous_categorie": "phishing"}, bearer=adm)
+            time.sleep(0.8)
+        with Session(engine) as s:
+            niv_apres = s.get(Ticket, t1["id"]).niveau_securite
+        attendre(lambda: not en_file())
+        tr_c1 = traces_depuis(depuis, cible=t1["reference"])
+        show("C1 niveau journal bloque -> 503", st == 503 and isinstance(resp, dict) and resp.get("code") == "journal_occupe", f"{st} {resp}")
+        show("C1 niveau inchange", niv_apres == "signale", niv_apres)
+        show("C1 aucune trace", len(tr_c1) == 0, [t.action for t in tr_c1])
+        show("C1 aucun e-mail d'alerte", len(smtp_hits) == 0, smtp_hits)
+
+        calme()
+        depuis = dernier(AuditLog)
+        st, resp = call("POST", f"/tickets/{t1['id']}/securite/niveau",
+                        {"niveau_securite": "incident", "sous_categorie": "phishing"}, bearer=adm)
+        tr_c1_ok = traces_depuis(depuis, action="ticket_securite_niveau", cible=t1["reference"])
+        show("C1 niveau journal libre -> 200 et 1 trace", st == 200 and len(tr_c1_ok) == 1, f"{st} traces={len(tr_c1_ok)}")
+
+        # Dossier securite journal bloque -> 503, inchange, aucune trace ; libre -> 200, 1 trace
+        calme()
+        depuis = dernier(AuditLog)
+        with journal_bloque():
+            st, resp = call("PUT", f"/tickets/{t1['id']}/securite", {"cause_racine": "ZZ bloque"}, bearer=adm)
+        with Session(engine) as s:
+            cause_apres = s.get(TicketSecurityDetail, t1["id"]).cause_racine
+        attendre(lambda: not en_file())
+        tr_dos_b = traces_depuis(depuis, action="ticket_securite_maj", cible=t1["reference"])
+        show("C1 dossier journal bloque -> 503, inchange, 0 trace", st == 503 and cause_apres is None and len(tr_dos_b) == 0,
+             f"{st} cause={cause_apres} traces={len(tr_dos_b)}")
+
+        calme()
+        depuis = dernier(AuditLog)
+        st, _ = call("PUT", f"/tickets/{t1['id']}/securite", {"cause_racine": "ZZ libre"}, bearer=adm)
+        tr_dos_ok = traces_depuis(depuis, action="ticket_securite_maj", cible=t1["reference"])
+        show("C1 dossier journal libre -> 200 et 1 trace", st == 200 and len(tr_dos_ok) == 1, f"{st} traces={len(tr_dos_ok)}")
+
+        # ------------------------------------------------------------------
+        # Critere 8 : droits RH sur POST /tickets/{id}/securite/niveau
+        # ------------------------------------------------------------------
+        print("== Critere 8 : droits RH ==")
+        t8 = creer_ticket(f"ZZ S4 C8 {X}", signaler_securite=True)
+        calme()
+        depuis = dernier(AuditLog)
+        st, _ = call("POST", f"/tickets/{t8['id']}/securite/niveau",
+                     {"niveau_securite": "incident", "sous_categorie": "phishing"}, bearer=rh_tok)
+        with Session(engine) as s:
+            niv8 = s.get(Ticket, t8["id"]).niveau_securite
+        tr_c8 = traces_depuis(depuis, action="ticket_securite_niveau", cible=t8["reference"])
+        show("C8 RH -> 403, niveau inchange, 0 trace ticket_securite_niveau",
+             st == 403 and niv8 == "signale" and len(tr_c8) == 0, f"{st} niv={niv8} traces={len(tr_c8)}")
+
+        # ------------------------------------------------------------------
+        # Critere 2 : demande assistant + validation refusee par la base
+        # ------------------------------------------------------------------
+        print("== Critere 2 : demande assistant et validation refusee ==")
+        st, tok_asst = call("POST", "/integrations/tokens", {
+            "nom": f"zz-s4-asst-{X.lower()}", "source": f"zz-s4-{X.lower()}",
+            "droits": ["tickets_lecture", "tickets_securite_lecture", "tickets_securite_ecriture"],
+            "duree_jours": 30, "mode_strict": True, "usage": "assistant",
+            "portee_globale": True, "roles_delegants": ["informatique"],
+        }, cookie=adm)
+        assert st == 201, (st, tok_asst)
+        crees_tokens.append(tok_asst["id"])
+        st, deleg = call("POST", "/delegations", {"token_id": tok_asst["id"]}, cookie=adm)
+        assert st == 201, (st, deleg)
+        deleg_tok = deleg["delegation"]
+
+        t2 = creer_ticket(f"ZZ S4 C2 {X}", signaler_securite=True)
+        st, prop = call("POST", f"/v1/tickets/{t2['reference']}/securite/niveau?dry_run=true",
+                        {"niveau_securite": "incident", "sous_categorie": "phishing"},
+                        bearer=tok_asst["jeton"], delegation=deleg_tok)
+        assert st == 200, (st, prop)
+        conf_id = prop["confirmation"]["id"]
+        st, carte = call("GET", f"/confirmations/{conf_id}", cookie=adm)
+        assert st == 200, (st, carte)
+
+        calme()
+        depuis = dernier(AuditLog)
+        with validation_refusee("tickets"):
+            st_refus, _ = call("POST", f"/confirmations/{conf_id}/valider", {"empreinte": carte["empreinte"]}, cookie=adm)
+        with Session(engine) as s:
+            niv2_refus = s.get(Ticket, t2["id"]).niveau_securite
+        attendre(lambda: not en_file())
+        tr_c2_refus = traces_depuis(depuis, cible=t2["reference"])
+        show("C2 validation refusee -> erreur, niveau inchange, aucune trace",
+             st_refus >= 500 and niv2_refus == "signale" and len(tr_c2_refus) == 0,
+             f"st={st_refus} niv={niv2_refus} traces={[t.action for t in tr_c2_refus]}")
+
+        calme()
+        depuis = dernier(AuditLog)
+        st_ok, _ = call("POST", f"/confirmations/{conf_id}/valider", {"empreinte": carte["empreinte"]}, cookie=adm)
+        with Session(engine) as s:
+            niv2_ok = s.get(Ticket, t2["id"]).niveau_securite
+        tr_c2_ok = traces_depuis(depuis, action="ticket_securite_niveau", cible=t2["reference"])
+        show("C2 clic suivant reussi -> 200, niveau incident, 1 seule trace ticket_securite_niveau",
+             st_ok == 200 and niv2_ok == "incident" and len(tr_c2_ok) == 1,
+             f"st={st_ok} niv={niv2_ok} traces={len(tr_c2_ok)}")
+
+        # ------------------------------------------------------------------
+        # Critere 3 : suspicion effacee (ecran, modification de nature, qualification)
+        # ------------------------------------------------------------------
+        print("== Critere 3 : suspicion effacee (3 chemins) ==")
+        st, tok_outil = call("POST", "/integrations/tokens", {
+            "nom": f"zz-s4-outil-{X.lower()}", "source": f"zz-s4-out-{X.lower()}",
+            "droits": ["tickets_lecture", "tickets_ecriture", "tickets_creation"],
+            "duree_jours": 30, "portee_globale": True,
+        }, cookie=adm)
+        assert st == 201, (st, tok_outil)
+        crees_tokens.append(tok_outil["id"])
+
+        def creer_ticket_suspicion(suffixe):
+            ext = f"zz-s4-susp-{suffixe}-{X}"
+            st, r = call("PUT", f"/v1/tickets/{ext}", {
+                "nature_code": "panne_materiel", "titre": f"ZZ Susp {suffixe} {X}",
+                "canal": "email", "suspicion_securite": "phishing",
+            }, bearer=tok_outil["jeton"])
+            assert st == 200 and r.get("id"), (st, r)
+            crees_tickets.append(r["id"])
+            return r, ext
+
+        # Chemin A : DELETE /tickets/{id}/securite/suspicion
+        t3a, _ = creer_ticket_suspicion("A")
+        calme()
+        depuis = dernier(AuditLog)
+        with journal_bloque():
+            st_b, _ = call("DELETE", f"/tickets/{t3a['id']}/securite/suspicion", bearer=adm)
+        with Session(engine) as s:
+            susp_b = s.get(Ticket, t3a["id"]).suspicion_securite
+        attendre(lambda: not en_file())
+        tr_b = traces_depuis(depuis, action="ticket_suspicion_effacee", cible=t3a["reference"])
+        show("C3a ecran journal bloque -> 503, suspicion inchangee, 0 trace",
+             st_b == 503 and susp_b == "phishing" and len(tr_b) == 0, f"{st_b} susp={susp_b} traces={len(tr_b)}")
+
+        calme()
+        depuis = dernier(AuditLog)
+        st_ok, _ = call("DELETE", f"/tickets/{t3a['id']}/securite/suspicion", bearer=adm)
+        tr_ok = traces_depuis(depuis, action="ticket_suspicion_effacee", cible=t3a["reference"])
+        show("C3a ecran journal libre -> 200 et 1 seule trace ticket_suspicion_effacee",
+             st_ok == 200 and len(tr_ok) == 1, f"{st_ok} traces={len(tr_ok)}")
+
+        # Chemin B : PUT /tickets/{id} changement de nature vers message_suspect (signale_securite=True)
+        t3b, _ = creer_ticket_suspicion("B")
+        calme()
+        depuis = dernier(AuditLog)
+        with journal_bloque():
+            st_b, _ = call("PUT", f"/tickets/{t3b['id']}", {"nature_code": "message_suspect"}, bearer=adm)
+        with Session(engine) as s:
+            susp_b = s.get(Ticket, t3b["id"]).suspicion_securite
+        attendre(lambda: not en_file())
+        tr_b = traces_depuis(depuis, action="ticket_suspicion_effacee", cible=t3b["reference"])
+        show("C3b nature journal bloque -> 503, suspicion inchangee, 0 trace",
+             st_b == 503 and susp_b == "phishing" and len(tr_b) == 0, f"{st_b} susp={susp_b} traces={len(tr_b)}")
+
+        calme()
+        depuis = dernier(AuditLog)
+        st_ok, _ = call("PUT", f"/tickets/{t3b['id']}", {"nature_code": "message_suspect"}, bearer=adm)
+        tr_ok = traces_depuis(depuis, action="ticket_suspicion_effacee", cible=t3b["reference"])
+        show("C3b nature journal libre -> 200 et 1 seule trace ticket_suspicion_effacee",
+             st_ok == 200 and len(tr_ok) == 1, f"{st_ok} traces={len(tr_ok)}")
+
+        # Chemin C : POST /tickets/{id}/securite/niveau (qualification)
+        t3c, _ = creer_ticket_suspicion("C")
+        calme()
+        depuis = dernier(AuditLog)
+        st_ok, _ = call("POST", f"/tickets/{t3c['id']}/securite/niveau", {"niveau_securite": "signale"}, bearer=adm)
+        tr_ok = traces_depuis(depuis, action="ticket_suspicion_effacee", cible=t3c["reference"])
+        show("C3c qualification journal libre -> 200 et 1 seule trace ticket_suspicion_effacee",
+             st_ok == 200 and len(tr_ok) == 1, f"{st_ok} traces={len(tr_ok)}")
+
+        # ------------------------------------------------------------------
+        # Critere 4 : creation et suspicion par /v1 journal bloque -> en file puis versee une seule fois
+        # ------------------------------------------------------------------
+        print("== Critere 4 : creation et suspicion /v1 en file ==")
+        calme()
+        depuis_log = dernier(AuditLog)
+        depuis_file = dernier(AuditAttente)
+        ext_c4 = f"zz-s4-c4-{X}"
+        with journal_bloque():
+            st_c4, r_c4 = call("PUT", f"/v1/tickets/{ext_c4}", {
+                "nature_code": "message_suspect", "titre": f"ZZ S4 C4 {X}",
+                "canal": "api", "signaler_securite": True,
+            }, bearer=tok_outil["jeton"])
+            if st_c4 == 200 and r_c4.get("id"):
+                crees_tickets.append(r_c4["id"])
+            en_attente_c4 = file_depuis(depuis_file, action="ticket_creation", cible=r_c4.get("reference") if isinstance(r_c4, dict) else None)
+        attendre(lambda: not en_file())
+        tr_c4 = traces_depuis(depuis_log, action="ticket_creation", cible=r_c4.get("reference") if isinstance(r_c4, dict) else None)
+        show("C4 creation /v1 journal bloque -> 200, en file puis 1 trace versee",
+             st_c4 == 200 and len(en_attente_c4) == 1 and len(tr_c4) == 1,
+             f"st={st_c4} file={len(en_attente_c4)} log={len(tr_c4)}")
+
+        # PUT /v1 modification qui efface une suspicion journal bloque -> en file puis 1 trace
+        t4_susp, ext_4s = creer_ticket_suspicion("V1")
+        calme()
+        depuis_log = dernier(AuditLog)
+        depuis_file = dernier(AuditAttente)
+        with journal_bloque():
+            st_4s, _ = call("PUT", f"/v1/tickets/{ext_4s}", {
+                "nature_code": "message_suspect", "titre": f"ZZ Susp V1 {X}", "canal": "email",
+            }, bearer=tok_outil["jeton"])
+            en_attente_4s = file_depuis(depuis_file, action="ticket_suspicion_effacee", cible=t4_susp["reference"])
+        attendre(lambda: not en_file())
+        tr_4s = traces_depuis(depuis_log, action="ticket_suspicion_effacee", cible=t4_susp["reference"])
+        show("C4 PUT /v1 suspicion effacee journal bloque -> 200, en file puis 1 trace",
+             st_4s == 200 and len(en_attente_4s) == 1 and len(tr_4s) == 1,
+             f"st={st_4s} file={len(en_attente_4s)} log={len(tr_4s)}")
+
+        # ------------------------------------------------------------------
+        # Critere 6 : suppression piece jointe a l'ecran journal bloque
+        # ------------------------------------------------------------------
+        print("== Critere 6 : suppression piece jointe a l'ecran ==")
+        t6 = creer_ticket(f"ZZ S4 C6 {X}")
+        st_up, pj6 = upload_txt(f"/tickets/{t6['id']}/pieces-jointes", "zz_s4_c6.txt", b"contenu test s4 c6", adm)
+        assert st_up in (200, 201), (st_up, pj6)
+        with Session(engine) as s:
+            att6_ref = s.get(Attachment, pj6["id"]).storage_ref
+
+        calme()
+        depuis = dernier(AuditLog)
+        with journal_bloque():
+            st_del_b, _ = call("DELETE", f"/tickets/{t6['id']}/pieces-jointes/{pj6['id']}", bearer=adm)
+        with Session(engine) as s:
+            att6_still = s.get(Attachment, pj6["id"]) is not None
+        fich6_still = fichier_existe(att6_ref)
+        attendre(lambda: not en_file())
+        tr_c6_b = traces_depuis(depuis, action="pj_suppression", cible=t6["reference"])
+        show("C6 suppression PJ journal bloque -> 503, ligne et fichier conserves, 0 trace",
+             st_del_b == 503 and att6_still and fich6_still and len(tr_c6_b) == 0,
+             f"st={st_del_b} db={att6_still} file={fich6_still} traces={len(tr_c6_b)}")
+
+        calme()
+        depuis = dernier(AuditLog)
+        st_del_ok, _ = call("DELETE", f"/tickets/{t6['id']}/pieces-jointes/{pj6['id']}", bearer=adm)
+        with Session(engine) as s:
+            att6_gone = s.get(Attachment, pj6["id"]) is None
+        fich6_gone = not fichier_existe(att6_ref)
+        tr_c6_ok = traces_depuis(depuis, action="pj_suppression", cible=t6["reference"])
+        show("C6 suppression PJ journal libre -> 204, ligne et fichier supprimes, 1 trace",
+             st_del_ok == 204 and att6_gone and fich6_gone and len(tr_c6_ok) == 1,
+             f"st={st_del_ok} db_gone={att6_gone} file_gone={fich6_gone} traces={len(tr_c6_ok)}")
+
+        # ------------------------------------------------------------------
+        # Critere 5 : purge des tickets clos (et stats tickets) journal bloque
+        # ------------------------------------------------------------------
+        print("== Critere 5 : purge tickets clos et stats ==")
+        t5 = creer_ticket(f"ZZ S4 C5 {X}")
+        st_up5, pj5 = upload_txt(f"/tickets/{t5['id']}/pieces-jointes", "zz_s4_c5.txt", b"contenu test s4 c5", adm)
+        assert st_up5 in (200, 201), (st_up5, pj5)
+        vieux = utcnow() - timedelta(days=365 * 4)
+        with Session(engine) as s:
+            att5_ref = s.get(Attachment, pj5["id"]).storage_ref
+            tk5 = s.get(Ticket, t5["id"])
+            tk5.statut = "ferme"
+            tk5.cree_le = vieux
+            tk5.ferme_le = vieux
+            s.add(tk5)
+            s.commit()
+
+        calme()
+        depuis = dernier(AuditLog)
+        with Session(engine) as s:
+            nb_purge_doc_avant = s.exec(select(func.count()).select_from(PurgeDocument).where(PurgeDocument.reference == att5_ref)).one()
+        with journal_bloque():
+            st_p5_b, _ = call("POST", "/rgpd/purge-tickets", {"ids": [t5["id"]]}, bearer=adm)
+        with Session(engine) as s:
+            tk5_apres = s.get(Ticket, t5["id"])
+            anon_b = tk5_apres.anonymise_le is not None
+            nb_purge_doc_apres = s.exec(select(func.count()).select_from(PurgeDocument).where(PurgeDocument.reference == att5_ref)).one()
+        fich5_still = fichier_existe(att5_ref)
+        attendre(lambda: not en_file())
+        tr_c5_b = traces_depuis(depuis, action="rgpd_purge_tickets")
+        show("C5 purge tickets clos journal bloque -> 503, rien anonymise, aucun fichier deplace, 0 trace",
+             st_p5_b == 503 and not anon_b and fich5_still and nb_purge_doc_apres == nb_purge_doc_avant and len(tr_c5_b) == 0,
+             f"st={st_p5_b} anon={anon_b} fich={fich5_still} pdoc={nb_purge_doc_apres} traces={len(tr_c5_b)}")
+
+        calme()
+        depuis = dernier(AuditLog)
+        st_p5_ok, _ = call("POST", "/rgpd/purge-tickets", {"ids": [t5["id"]]}, bearer=adm)
+        with Session(engine) as s:
+            anon_ok = s.get(Ticket, t5["id"]).anonymise_le is not None
+        tr_c5_ok = traces_depuis(depuis, action="rgpd_purge_tickets")
+        show("C5 purge tickets clos journal libre -> 200, anonymise, 1 trace",
+             st_p5_ok == 200 and anon_ok and len(tr_c5_ok) == 1, f"st={st_p5_ok} anon={anon_ok} traces={len(tr_c5_ok)}")
+
+        # Stats tickets (conservation statistique echue : > 60 mois)
+        tres_vieux = utcnow() - timedelta(days=365 * 7)
+        with Session(engine) as s:
+            tk5 = s.get(Ticket, t5["id"])
+            tk5.cree_le = tres_vieux
+            s.add(tk5)
+            s.commit()
+        calme()
+        depuis = dernier(AuditLog)
+        with journal_bloque():
+            st_st_b, _ = call("POST", "/rgpd/purge-stats-tickets", {"ids": [t5["id"]]}, bearer=adm)
+        with Session(engine) as s:
+            tk5_still = s.get(Ticket, t5["id"]) is not None
+        attendre(lambda: not en_file())
+        tr_st_b = traces_depuis(depuis, action="rgpd_purge_stats_tickets")
+        show("C5 purge stats journal bloque -> 503, ticket conserve, 0 trace",
+             st_st_b == 503 and tk5_still and len(tr_st_b) == 0, f"st={st_st_b} still={tk5_still} traces={len(tr_st_b)}")
+
+        calme()
+        depuis = dernier(AuditLog)
+        st_st_ok, _ = call("POST", "/rgpd/purge-stats-tickets", {"ids": [t5["id"]]}, bearer=adm)
+        with Session(engine) as s:
+            tk5_gone = s.get(Ticket, t5["id"]) is None
+        tr_st_ok = traces_depuis(depuis, action="rgpd_purge_stats_tickets")
+        show("C5 purge stats journal libre -> 200, ticket supprime, 1 trace",
+             st_st_ok == 200 and tk5_gone and len(tr_st_ok) == 1, f"st={st_st_ok} gone={tk5_gone} traces={len(tr_st_ok)}")
+
+        # ------------------------------------------------------------------
+        # Critere 7 : tache periodique journal bloque -> postes et VM conserves, suite du cycle executee
+        # ------------------------------------------------------------------
+        print("== Critere 7 : tache periodique journal bloque ==")
+        il_y_a_2_ans = utcnow() - timedelta(days=730)
+        with Session(engine) as s:
+            src = VmSource(nom=f"ZZ-S4-VM-{X}", genre="fichier")
+            s.add(src)
+            s.flush()
+            crees_vm_sources.append(src.id)
+            vm = MachineVirtuelle(source_id=src.id, id_externe=f"zz-vm-{X}", nom=f"ZZ VM {X}",
+                                  cree_le=il_y_a_2_ans, vue_le=il_y_a_2_ans, disparue_le=il_y_a_2_ans)
+            s.add(vm)
+            pd = PosteDemande(libelle_propose=f"ZZ Poste S4 {X}", statut="refusee",
+                              cree_le=il_y_a_2_ans, traite_le=il_y_a_2_ans)
+            s.add(pd)
+            s.commit()
+            vm_id, pd_id = vm.id, pd.id
+            crees_postes_demandes.append(pd_id)
+
+        # Fichier de charte orphelin de plus de 48h pour prouver que la suite du cycle s'execute
+        charte_orpheline_ref = filestore.store_document(f"chartes/zz-s4-orpheline-{X}.pdf", b"%PDF-1.4\n%%EOF\n")
+        _, rel_charte = filestore.parse_reference(charte_orpheline_ref)
+        chemin_charte = Path(filestore.LOCAL_ROOT) / rel_charte
+        vieux_ts = time.time() - 72 * 3600
+        os.utime(chemin_charte, (vieux_ts, vieux_ts))
+
+        calme()
+        depuis = dernier(AuditLog)
+        with journal_bloque():
+            reminders.tick()
+        with Session(engine) as s:
+            vm_still = s.get(MachineVirtuelle, vm_id) is not None
+            pd_still = s.get(PosteDemande, pd_id) is not None
+        charte_purgee = not chemin_charte.exists()
+        attendre(lambda: not en_file())
+        tr_c7_b = [t.action for t in traces_depuis(depuis) if t.action in ("vm_purge", "postes_demandes_purge")]
+        show("C7 tache periodique journal bloque -> VM et demande de poste conservees, 0 trace, chartes executees",
+             vm_still and pd_still and charte_purgee and len(tr_c7_b) == 0,
+             f"vm={vm_still} pd={pd_still} charte_purgee={charte_purgee} traces={tr_c7_b}")
+
+        calme()
+        depuis = dernier(AuditLog)
+        reminders.tick()
+        with Session(engine) as s:
+            vm_gone = s.get(MachineVirtuelle, vm_id) is None
+            pd_gone = s.get(PosteDemande, pd_id) is None
+        tr_vm_ok = traces_depuis(depuis, action="vm_purge")
+        tr_pd_ok = traces_depuis(depuis, action="postes_demandes_purge")
+        show("C7 tache periodique journal libre -> VM et demande purgees, 1 trace chacune",
+             vm_gone and pd_gone and len(tr_vm_ok) == 1 and len(tr_pd_ok) == 1,
+             f"vm_gone={vm_gone} pd_gone={pd_gone} vm_tr={len(tr_vm_ok)} pd_tr={len(tr_pd_ok)}")
+
+    finally:
+        if charte_orpheline_ref:
+            try:
+                filestore.delete_document(charte_orpheline_ref)
+            except Exception:
+                pass
+        with Session(engine) as s:
+            for pid in crees_postes_demandes:
+                row = s.get(PosteDemande, pid)
+                if row:
+                    s.delete(row)
+            for sid in crees_vm_sources:
+                s.exec(delete(MachineVirtuelle).where(MachineVirtuelle.source_id == sid))
+                row = s.get(VmSource, sid)
+                if row:
+                    s.delete(row)
+            for tid in crees_tickets:
+                s.exec(delete(ExternalLink).where(ExternalLink.objet == "ticket", ExternalLink.kikan_id == tid))
+                for att in s.exec(select(Attachment).where(Attachment.entity_type == "ticket", Attachment.entity_id == tid)).all():
+                    try:
+                        filestore.delete_attachment(att.storage_ref)
+                    except Exception:
+                        pass
+                    s.delete(att)
+                sec = s.get(TicketSecurityDetail, tid)
+                if sec:
+                    s.delete(sec)
+                tk = s.get(Ticket, tid)
+                if tk:
+                    s.delete(tk)
+            for tok_id in crees_tokens:
+                s.exec(delete(Confirmation).where(Confirmation.token_id == tok_id))
+                s.exec(delete(ApiDelegation).where(ApiDelegation.token_id == tok_id))
+                tok = s.get(ApiToken, tok_id)
+                if tok:
+                    s.delete(tok)
+            for eid in crees_entites:
+                ent = s.get(Entite, eid)
+                if ent:
+                    s.delete(ent)
+            for aid in crees_accounts:
+                acc = s.get(Account, aid)
+                if acc:
+                    s.delete(acc)
+            s.commit()
+
+    print(f"\nTotal echecs : {fails}")
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()

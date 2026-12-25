@@ -35,7 +35,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from . import appsettings, filestore
-from .audit import audit
+from .audit import audit, audit_scelle
 from .auth import audit_actor
 from .docname import jour_local
 from .models import Account, Attachment, PurgeDocument, utcnow
@@ -256,9 +256,9 @@ def supprimer_piece_jointe(session: Session, actor_account: Account, att: Attach
     ref = att.storage_ref
     digest = att.sha256
     session.delete(att)
+    audit_scelle(session, audit_actor(actor_account), "pj_suppression", target=target_audit, detail=f"sha256={digest}")
     session.commit()
     supprimer_fichier_piece_jointe_apres_commit(session, ref, digest)
-    audit(audit_actor(actor_account), "pj_suppression", target=target_audit, detail=f"sha256={digest}")
 
 
 def planifier_purge_attachments(

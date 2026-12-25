@@ -37,7 +37,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
 from . import anti_flood, appsettings, certfr, mailer, webhooks
-from .audit import audit, audit_scelle
+from .audit import audit, audit_scelle, ecrire_dans_session, sceller, trace
 from .auth import audit_actor
 from .charte import assainir_texte
 from .db import engine_annexe
@@ -993,14 +993,14 @@ def modifier_ticket(
     ticket.maj_publique_le = now
     session.add(ticket)
     if commit:
+        actor = _actor_label(actor_account, actor_name)
+        if suspicion_remplacee:
+            sceller(session, [trace_suspicion_effacee(actor, ticket.reference, suspicion_remplacee, ticket.suspicion_securite)])
         session.commit()
         session.refresh(ticket)
-        actor = _actor_label(actor_account, actor_name)
         audit(actor, "ticket_maj", target=ticket.reference)
         if audit_importance:
             audit(actor, "ticket_correctif_importance", target=ticket.reference, detail=audit_importance)
-        if suspicion_remplacee:
-            auditer_suspicion_effacee(actor, ticket.reference, suspicion_remplacee, ticket.suspicion_securite)
         if hors_affectation_utilise and ticket.asset_id is not None and ticket.user_id is not None:
             auditer_materiel_hors_affectation(actor, ticket.reference, ticket.asset_id, ticket.user_id)
     else:
@@ -1179,8 +1179,8 @@ def detail_suspicion_effacee(ancienne: str, nouvelle: str) -> str:
     return f"suspicion={ancienne}->{nouvelle}"
 
 
-def auditer_suspicion_effacee(actor: str, reference: str, ancienne: str, nouvelle: str) -> None:
-    audit(actor, "ticket_suspicion_effacee", target=reference, detail=detail_suspicion_effacee(ancienne, nouvelle))
+def trace_suspicion_effacee(actor: str, reference: str, ancienne: str, nouvelle: str) -> dict:
+    return trace(actor, "ticket_suspicion_effacee", target=reference, detail=detail_suspicion_effacee(ancienne, nouvelle))
 
 
 def changer_niveau_securite(
@@ -1253,17 +1253,22 @@ def changer_niveau_securite(
         ticket.maj_publique_le = now
     session.add(sec)
     session.add(ticket)
+    if ecrire_audit:
+        acteur = _actor_label(actor_account, actor_name)
+        entrees = [trace(acteur, "ticket_securite_niveau", target=ticket.reference, detail=f"{ancien}->{nouveau_niveau}")]
+        if suspicion_remplacee:
+            entrees.append(trace_suspicion_effacee(acteur, ticket.reference, suspicion_remplacee, ticket.suspicion_securite))
+        if commit:
+            sceller(session, entrees)
+        else:
+            for entree in entrees:
+                ecrire_dans_session(session, **entree)
     if commit:
         session.commit()
         session.refresh(ticket)
         session.refresh(sec)
     else:
         session.flush()
-    if ecrire_audit:
-        acteur = _actor_label(actor_account, actor_name)
-        audit(acteur, "ticket_securite_niveau", target=ticket.reference, detail=f"{ancien}->{nouveau_niveau}")
-        if suspicion_remplacee:
-            auditer_suspicion_effacee(acteur, ticket.reference, suspicion_remplacee, ticket.suspicion_securite)
     return ticket, sec
 
 
@@ -1283,10 +1288,10 @@ def effacer_suspicion_securite(
     ticket.suspicion_securite = SUSPICION_ECARTEE
     ticket.maj_le = utcnow()
     session.add(ticket)
+    if ecrire_audit:
+        sceller(session, [trace_suspicion_effacee(_actor_label(actor_account, None), ticket.reference, ancienne, SUSPICION_ECARTEE)])
     session.commit()
     session.refresh(ticket)
-    if ecrire_audit:
-        auditer_suspicion_effacee(_actor_label(actor_account, None), ticket.reference, ancienne, SUSPICION_ECARTEE)
     return ticket, ancienne
 
 
@@ -1360,13 +1365,18 @@ def modifier_dossier_securite(
     ticket.maj_le = utcnow()
     session.add(sec)
     session.add(ticket)
+    if ecrire_audit:
+        entree = trace(_actor_label(actor_account, actor_name), "ticket_securite_maj", target=ticket.reference,
+                       detail=f"violation={sec.violation_donnees_potentielle}")
+        if commit:
+            sceller(session, [entree])
+        else:
+            ecrire_dans_session(session, **entree)
     if commit:
         session.commit()
         session.refresh(sec)
     else:
         session.flush()
-    if ecrire_audit:
-        audit(_actor_label(actor_account, actor_name), "ticket_securite_maj", target=ticket.reference, detail=f"violation={sec.violation_donnees_potentielle}")
     return sec
 
 
@@ -1743,8 +1753,8 @@ def purger_violations_echues(session: Session, actor: str, today: date | None = 
             session.add(sec)
             count += 1
     if count:
+        audit_scelle(session, actor, "rgpd_purge_violations", detail=f"{count} dossier(s) violation purges")
         session.commit()
-        audit(actor, "rgpd_purge_violations", detail=f"{count} dossier(s) violation purges")
     return count
 
 
@@ -1767,10 +1777,11 @@ def purger_tickets_clos(
         for ticket in locked:
             if anonymiser_ticket(session, ticket, now):
                 count += 1
+        if count:
+            audit_scelle(session, actor, "rgpd_purge_tickets", detail=f"{count} ticket(s) anonymise(s)")
         session.commit()
         if count:
             from . import purge as purge_svc
-            audit(actor, "rgpd_purge_tickets", detail=f"{count} ticket(s) anonymise(s)")
             purge_svc.deplacer_en_attente(session, actor)
     purger_violations_echues(session, actor, today)
     return count
@@ -1843,6 +1854,6 @@ def purger_stats_tickets(
         session.delete(ticket)
         count += 1
     if count:
+        audit_scelle(session, actor, "rgpd_purge_stats_tickets", detail=f"{count} ticket(s) anonymise(s) supprime(s)")
         session.commit()
-        audit(actor, "rgpd_purge_stats_tickets", detail=f"{count} ticket(s) anonymise(s) supprime(s)")
     return count
