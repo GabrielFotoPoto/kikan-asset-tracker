@@ -423,6 +423,7 @@ export default {
   "erreurs.code.dernier_compte_secours_actif": "Impossible : ce serait le dernier compte de secours actif",
   "erreurs.code.session_changee": "Cette demande ne peut plus aboutir : votre session a changé",
   "erreurs.code.role_gere_externe": "Le rôle de ce compte est géré par Microsoft 365 ou Active Directory",
+  "erreurs.code.role_compte_secours_lie": "Compte de secours lié à Microsoft 365 : déliez-le avant de changer son rôle",
   "erreurs.code.compte_externe_sans_mot_de_passe": "Ce compte est géré par Microsoft 365 ou Active Directory : pas de mot de passe local",
   "erreurs.code.compte_gere_ldap": "Ce compte est géré par Active Directory (LDAP)",
   "erreurs.code.compte_deja_lie_m365": "Ce compte est déjà lié à un compte Microsoft 365",

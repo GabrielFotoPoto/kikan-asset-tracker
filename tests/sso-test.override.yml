@@ -14,3 +14,5 @@ services:
       KIKAN_SSO_CLIENT_ID: kikan-test-client
       KIKAN_SSO_CLIENT_SECRET: test-secret-for-mock-idp
       KIKAN_SSO_AUTHORITY: http://127.0.0.1:9910
+      # L'essai tourne dans ce conteneur : son X-Real-IP (adresse fictive) donne a quelques connexions leur propre limite.
+      KIKAN_TRUSTED_PROXIES: 127.0.0.1

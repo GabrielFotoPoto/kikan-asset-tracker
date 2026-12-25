@@ -222,9 +222,10 @@ def authorize(location, spec):
     return code, q["state"][0], q
 
 
-def sso_login(spec, extra_headers=None):
+def sso_login(spec, extra_headers=None, adresse_appelante=None):
     """Parcours complet (navigateur + fournisseur) : renvoie ('ticket', valeur) ou ('erreur', code)."""
-    s, h, _ = raw("GET", "/auth/sso/login")
+    # adresse_appelante : autre adresse vue par l'API (proxy d'essai de confiance), donc autre compteur de connexions
+    s, h, _ = raw("GET", "/auth/sso/login", headers={"X-Real-IP": adresse_appelante} if adresse_appelante else None)
     if s != 303:
         return "http", s
     code, state, _q = authorize(h["Location"], spec)
@@ -1061,6 +1062,75 @@ finally:
 reussis = sql("SELECT count(*) FROM audit_log WHERE id > :b AND action = 'sso_test_ok'", b=borne)[0][0]
 show("trace impossible a mettre en file : aucun resultat d'essai enregistre", essai_enregistre() == avant and reussis == 0,
      (avant, essai_enregistre(), reussis))
+
+print("== Retour de Microsoft pendant une autre ecriture du compte, et message du refus de role ==")
+from sqlalchemy import text as _texte  # noqa: E402
+from app.db import engine as _moteur  # noqa: E402
+
+
+def retour_en_attente():
+    with _moteur.connect() as c:
+        return c.execute(_texte("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                                "AND datname = current_database() AND query ILIKE '%accounts%'")).first()
+
+
+def retour_pendant(ordre, valeurs, spec):
+    """Connexion Microsoft pendant qu'une autre transaction tient la ligne du compte ; rend (a attendu, issue)."""
+    issue = {}
+    with _moteur.connect() as autre:
+        autre.execute(_texte(ordre), valeurs)
+        retour = threading.Thread(target=lambda: issue.update(r=sso_login(spec, adresse_appelante="192.0.2.10")))
+        retour.start()
+        fin = time.monotonic() + 20
+        while time.monotonic() < fin and not retour_en_attente():
+            time.sleep(0.05)
+        attendu = retour.is_alive()
+        autre.commit()
+    retour.join(30)
+    return attendu, issue.get("r", ("", ""))
+
+
+cid = mk_local("sec_ssocourse", "informatique")
+j("POST", f"/auth/accounts/{cid}/lier-sso", {"upn": "course.it@exemple.test"}, ADM)
+COURSE = {"oid": N(33), "upn": "course.it@exemple.test", "name": "Course IT"}
+with _moteur.begin() as c:   # compte deja lie, sans passer par une connexion
+    c.execute(_texte("UPDATE accounts SET sso_oid = :o WHERE id = :i"), {"o": N(33), "i": cid})
+attendu, issue = retour_pendant("UPDATE accounts SET secours = true WHERE id = :i", {"i": cid},
+                                {**COURSE, "roles": ["Kikan.RH"]})
+a = acct("sec_ssocourse")
+show("case cochee pendant le retour : il attend puis refuse, jamais un compte RH et secours",
+     attendu and issue == ("erreur", "compte") and (a["role"], a["secours"]) == ("informatique", True),
+     (attendu, issue, a["role"], a["secours"]))
+s, r = j("PUT", f"/auth/accounts/{cid}", {"role": "rh"}, ADM)
+show("changer le role d'un compte de secours lie : 409 qui dit de le delier",
+     s == 409 and r.get("code") == "role_compte_secours_lie" and "d\u00e9liez" in r.get("detail", ""), (s, r))
+j("POST", f"/auth/accounts/{cid}/delier-sso", None, ADM)
+show("... une fois delie, le role se change", j("PUT", f"/auth/accounts/{cid}", {"role": "rh"}, ADM)[0] == 200)
+j("PUT", f"/auth/accounts/{cid}", {"secours": False, "actif": False}, ADM)
+
+for numero, auto in ((34, False), (35, True)):   # liaison preparee, posee par une connexion simultanee pas encore validee
+    j("PUT", "/auth/sso/admin/reglages", {"mode_local": "secours", "creation_auto": auto}, ADM)
+    upn = f"liee{numero}@exemple.test"
+    lid = mk_local(f"sec_ssoliee{numero}", "informatique")
+    j("POST", f"/auth/accounts/{lid}/lier-sso", {"upn": upn}, ADM)
+    avant = len(j("GET", "/auth/accounts", token=ADM)[1])
+    attendu, issue = retour_pendant("UPDATE accounts SET sso_oid = :o WHERE id = :i", {"o": N(numero), "i": lid},
+                                    {"oid": N(numero), "upn": upn, "name": "Liee IT", "roles": ["Kikan.IT"]})
+    apres = len(j("GET", "/auth/accounts", token=ADM)[1])
+    show(f"liaison posee pendant le retour (creation automatique {auto}) : entre sur ce compte, aucun compte cree",
+         attendu and issue[0] == "ticket" and apres == avant, (attendu, issue[0], issue[0] != "ticket" and issue, avant, apres))
+    j("PUT", f"/auth/accounts/{lid}", {"actif": False}, ADM)
+
+upn = "liee36@exemple.test"   # liaison preparee pas encore liee : la case secours est cochee pendant le retour
+pid = mk_local("sec_ssoliee36", "informatique")
+j("POST", f"/auth/accounts/{pid}/lier-sso", {"upn": upn}, ADM)
+attendu, issue = retour_pendant("UPDATE accounts SET secours = true WHERE id = :i", {"i": pid},
+                                {"oid": N(36), "upn": upn, "name": "Liee IT", "roles": ["Kikan.RH"]})
+a = acct("sec_ssoliee36")
+show("case cochee pendant une premiere liaison preparee : refus, le compte reste informatique et secours",
+     attendu and issue == ("erreur", "compte") and (a["role"], a["secours"]) == ("informatique", True),
+     (attendu, issue[0], a["role"], a["secours"]))
+j("PUT", f"/auth/accounts/{pid}", {"secours": False, "actif": False}, ADM)
 
 codes_login = [raw("GET", "/auth/sso/login")[0] for _ in range(130)]
 show("GET /auth/sso/login renvoie 429 au-dela de la limite", 429 in codes_login, f"303={codes_login.count(303)} 429={codes_login.count(429)}")

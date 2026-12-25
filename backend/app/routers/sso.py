@@ -102,9 +102,14 @@ def _resolve_account(session: Session, claims: dict, role: Role, cfg: dict) -> A
     oid, upn = str(claims["oid"]), sso.upn_of(claims)
     name = str(claims.get("name") or "").strip()[:120] or None
     email = str(claims.get("email") or (upn if "@" in upn else "") or "").strip()[:200] or None
-    account = session.exec(select(Account).where(Account.sso_oid == oid)).first()
+    # Compte verrouille (rang 4) avant de lire son role et « secours » : une case cochee pendant ce retour serait sinon ignoree.
+    par_oid = select(Account).where(Account.sso_oid == oid).with_for_update(key_share=True)
+    account = session.exec(par_oid).first()
     if account is None and upn:  # liaison preparee par l'administrateur : meme nom d'utilisateur Microsoft, pas encore lie
-        account = session.exec(select(Account).where(func.lower(Account.sso_upn) == upn, Account.sso_oid.is_(None))).first()
+        prepare = select(Account).where(func.lower(Account.sso_upn) == upn, Account.sso_oid.is_(None))
+        account = session.exec(prepare.with_for_update(key_share=True)).first()
+        if account is None:   # liee par une connexion simultanee pendant l'attente du verrou : relue par son identifiant
+            account = session.exec(par_oid).first()
     created = False
     if account is None:
         if not cfg["creation_auto"]:

@@ -59,6 +59,7 @@ CODES: dict[str, str] = {
     "Impossible : ce serait le dernier compte de secours actif": "dernier_compte_secours_actif",
     "Cette demande ne peut plus aboutir : votre session a changé": "session_changee",
     "Le rôle de ce compte est géré par Microsoft 365 ou Active Directory": "role_gere_externe",
+    "Compte de secours lié à Microsoft 365 : déliez-le avant de changer son rôle": "role_compte_secours_lie",
     "Ce compte est géré par Microsoft 365 ou Active Directory : il n'a pas de mot de passe local": "compte_externe_sans_mot_de_passe",
     "Ce compte est géré par Microsoft 365 ou Active Directory : pas de mot de passe local": "compte_externe_sans_mot_de_passe",
     "Ce compte est géré par Active Directory (LDAP)": "compte_gere_ldap",
