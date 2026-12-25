@@ -32,7 +32,7 @@ from datetime import date, datetime, timedelta, timezone
 from functools import partial, wraps
 
 from fastapi import HTTPException
-from sqlalchemy import text
+from sqlalchemy import and_, or_, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
@@ -1721,12 +1721,23 @@ def purger_violations_echues(
     today: date | None = None,
     *,
     commit: bool = True,
+    deja_verrouilles: bool = False,
 ) -> int:
     """Efface cause_racine/actions_correctives et ramene les dates au mois sur les dossiers violation echus."""
     from .purge import add_months
 
     today = today or jour_local()
     retention = retention_violations_mois(session)
+    if not deja_verrouilles:
+        dossiers = select(TicketSecurityDetail.ticket_id).where(
+            TicketSecurityDetail.violation_donnees_potentielle == True,  # noqa: E712
+        )
+        session.exec(
+            select(Ticket.id)
+            .where(Ticket.anonymise_le != None, Ticket.id.in_(dossiers))  # noqa: E711
+            .order_by(Ticket.id)
+            .with_for_update()
+        ).all()
     rows = session.exec(
         select(TicketSecurityDetail)
         .join(Ticket, Ticket.id == TicketSecurityDetail.ticket_id)
@@ -1735,7 +1746,7 @@ def purger_violations_echues(
             TicketSecurityDetail.violation_donnees_potentielle == True,  # noqa: E712
         )
         .order_by(TicketSecurityDetail.ticket_id)
-        .with_for_update()
+        .execution_options(populate_existing=True)
     ).all()
     count = 0
     for sec in rows:
@@ -1775,16 +1786,29 @@ def purger_tickets_clos(
     if ids is not None:
         wanted = set(ids)
         selection = [t for t in selection if t.id in wanted]
+    locked_ids = [t.id for t in selection]
+    dossiers = select(TicketSecurityDetail.ticket_id).where(
+        TicketSecurityDetail.violation_donnees_potentielle == True,  # noqa: E712
+    )
+    critere_verrou = and_(Ticket.anonymise_le != None, Ticket.id.in_(dossiers))  # noqa: E711
+    if locked_ids:
+        critere_verrou = or_(Ticket.id.in_(locked_ids), critere_verrou)
+    locked = session.exec(
+        select(Ticket)
+        .where(critere_verrou)
+        .order_by(Ticket.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
     count = 0
-    if selection:
+    if locked_ids:
         now = utcnow()
-        locked_ids = [t.id for t in selection]
-        locked = session.exec(select(Ticket).where(Ticket.id.in_(locked_ids)).order_by(Ticket.id).with_for_update()).all()
+        locked_set = set(locked_ids)
         for ticket in locked:
-            if anonymiser_ticket(session, ticket, now):
+            if ticket.id in locked_set and anonymiser_ticket(session, ticket, now):
                 count += 1
         session.flush()
-    nb_violations = purger_violations_echues(session, actor, today, commit=False)
+    nb_violations = purger_violations_echues(session, actor, today, commit=False, deja_verrouilles=True)
     traces = []
     if count:
         traces.append(trace(actor, "rgpd_purge_tickets", detail=f"{count} ticket(s) anonymise(s)"))

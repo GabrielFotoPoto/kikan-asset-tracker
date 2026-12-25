@@ -138,6 +138,20 @@ def attendre(condition, secondes=30):
     return False
 
 
+def attendre_verrous(nb_attentes, secondes=5):
+    fin = time.monotonic() + secondes
+    while time.monotonic() < fin:
+        with engine.connect() as c:
+            n = c.execute(text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'"
+            )).scalar() or 0
+        if n >= nb_attentes:
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def calme():
     time.sleep(6)
     attendre(lambda: not en_file())
@@ -197,6 +211,26 @@ def refus_trace_action(action_refusee):
         with engine.begin() as c:
             c.execute(text("DROP TRIGGER IF EXISTS zz_s4_refus_audit ON audit_log"))
             c.execute(text("DROP FUNCTION IF EXISTS zz_s4_refus_audit()"))
+
+
+@contextlib.contextmanager
+def refus_audit_attente(action_refusee):
+    with engine.begin() as c:
+        c.execute(text(
+            "CREATE OR REPLACE FUNCTION zz_s4_refus_attente() RETURNS trigger LANGUAGE plpgsql AS "
+            "$$ BEGIN IF NEW.action = TG_ARGV[0] THEN "
+            "RAISE EXCEPTION 'zz_s4_refus_attente' USING ERRCODE = '55P03'; END IF; RETURN NEW; END $$"
+        ))
+        c.execute(text(
+            f"CREATE TRIGGER zz_s4_refus_attente BEFORE INSERT ON audit_attente "
+            f"FOR EACH ROW EXECUTE FUNCTION zz_s4_refus_attente('{action_refusee}')"
+        ))
+    try:
+        yield
+    finally:
+        with engine.begin() as c:
+            c.execute(text("DROP TRIGGER IF EXISTS zz_s4_refus_attente ON audit_attente"))
+            c.execute(text("DROP FUNCTION IF EXISTS zz_s4_refus_attente()"))
 
 
 @contextlib.contextmanager
@@ -511,8 +545,50 @@ def main():
              st_c4 == 200 and len(en_attente_c4) == 1 and len(tr_c4) == 1,
              f"st={st_c4} file={len(en_attente_c4)} log={len(tr_c4)}")
 
-        # PUT /v1 modification qui efface une suspicion journal bloque -> en file puis 1 trace
+        # Refus d'insertion dans audit_attente sur creation /v1 -> echec et rien enregistre
+        calme()
+        depuis_log = dernier(AuditLog)
+        depuis_file = dernier(AuditAttente)
+        ext_c4_ref = f"zz-s4-c4-ref-{X}"
+        with refus_audit_attente("ticket_creation"):
+            st_c4_ref, r_c4_ref = call("PUT", f"/v1/tickets/{ext_c4_ref}", {
+                "nature_code": "message_suspect", "titre": f"ZZ S4 C4 Refus {X}",
+                "canal": "api", "signaler_securite": True,
+            }, bearer=tok_outil["jeton"])
+            if st_c4_ref == 200 and isinstance(r_c4_ref, dict) and r_c4_ref.get("id"):
+                crees_tickets.append(r_c4_ref["id"])
+        with Session(engine) as s:
+            lien_c4_ref = s.exec(
+                select(ExternalLink).where(ExternalLink.objet == "ticket", ExternalLink.externe_id == ext_c4_ref)
+            ).first()
+            tk_c4_ref = s.exec(select(Ticket).where(Ticket.titre == f"ZZ S4 C4 Refus {X}")).first()
+        attendre(lambda: not en_file())
+        tr_c4_ref = traces_depuis(depuis_log, action="ticket_creation")
+        fl_c4_ref = file_depuis(depuis_file, action="ticket_creation")
+        show("C4 creation /v1 refus audit_attente -> erreur, aucun ticket cree, 0 trace",
+             st_c4_ref >= 500 and lien_c4_ref is None and tk_c4_ref is None
+             and len(tr_c4_ref) == 0 and len(fl_c4_ref) == 0,
+             f"st={st_c4_ref} lien={lien_c4_ref is not None} tk={tk_c4_ref is not None} log={len(tr_c4_ref)} file={len(fl_c4_ref)}")
+
+        # PUT /v1 modification qui efface une suspicion : refus audit_attente -> erreur, suspicion inchangee, 0 trace
         t4_susp, ext_4s = creer_ticket_suspicion("V1")
+        calme()
+        depuis_log = dernier(AuditLog)
+        depuis_file = dernier(AuditAttente)
+        with refus_audit_attente("ticket_suspicion_effacee"):
+            st_4s_ref, _ = call("PUT", f"/v1/tickets/{ext_4s}", {
+                "nature_code": "message_suspect", "titre": f"ZZ Susp V1 {X}", "canal": "email",
+            }, bearer=tok_outil["jeton"])
+        with Session(engine) as s:
+            susp_4s_ref = s.get(Ticket, t4_susp["id"]).suspicion_securite
+        attendre(lambda: not en_file())
+        tr_4s_ref = traces_depuis(depuis_log, action="ticket_suspicion_effacee", cible=t4_susp["reference"])
+        fl_4s_ref = file_depuis(depuis_file, action="ticket_suspicion_effacee", cible=t4_susp["reference"])
+        show("C4 PUT /v1 suspicion effacee refus audit_attente -> erreur, suspicion inchangee, 0 trace",
+             st_4s_ref >= 500 and susp_4s_ref == "phishing" and len(tr_4s_ref) == 0 and len(fl_4s_ref) == 0,
+             f"st={st_4s_ref} susp={susp_4s_ref} log={len(tr_4s_ref)} file={len(fl_4s_ref)}")
+
+        # PUT /v1 modification qui efface une suspicion journal bloque -> en file puis 1 trace
         calme()
         depuis_log = dernier(AuditLog)
         depuis_file = dernier(AuditAttente)
@@ -664,6 +740,81 @@ def main():
         show("C5 atomicite tickets+violations journal libre -> 200, ticket+violation purges, 2 traces",
              st_at_ok == 200 and anon_5a_ok and viol_purgee_ok and len(tr_at_t) == 1 and len(tr_at_v) == 1,
              f"st={st_at_ok} anon={anon_5a_ok} viol={viol_purgee_ok} tr_t={len(tr_at_t)} tr_v={len(tr_at_v)}")
+
+        # Purges simultanees : 3 tickets clos -> la seconde purge ne compte et ne trace que ce qu'elle a fait
+        lot_c5 = [creer_ticket(f"ZZ S4 C5CONC {i} {X}") for i in range(3)]
+        ids_c5 = [t["id"] for t in lot_c5]
+        with Session(engine) as s:
+            for tid in ids_c5:
+                tk = s.get(Ticket, tid)
+                tk.statut = "ferme"
+                tk.cree_le = vieux
+                tk.ferme_le = vieux
+                s.add(tk)
+            s.commit()
+        calme()
+        depuis = dernier(AuditLog)
+        res_c5 = []
+
+        def lancer_purge_lot():
+            res_c5.append(call("POST", "/rgpd/purge-tickets", {"ids": ids_c5}, bearer=adm))
+
+        with engine.connect() as verrou_c5:
+            verrou_c5.execute(text("SELECT id FROM tickets WHERE id = :tid FOR UPDATE"), {"tid": ids_c5[0]})
+            ths = [threading.Thread(target=lancer_purge_lot), threading.Thread(target=lancer_purge_lot)]
+            for th in ths:
+                th.start()
+            attendre_verrous(2)
+            verrou_c5.rollback()
+            for th in ths:
+                th.join(timeout=30)
+        codes_c5 = [st for st, _ in res_c5]
+        comptes_c5 = sorted(r.get("anonymises") for _, r in res_c5 if isinstance(r, dict))
+        tr_c5_conc = traces_depuis(depuis, action="rgpd_purge_tickets")
+        show("C5 purges croisees 3 tickets -> [0, 3] et 1 seule trace rgpd_purge_tickets",
+             codes_c5 == [200, 200] and comptes_c5 == [0, 3] and len(tr_c5_conc) == 1
+             and tr_c5_conc[0].detail == "3 ticket(s) anonymise(s)",
+             f"codes={codes_c5} comptes={comptes_c5} traces={[(t.action, t.detail) for t in tr_c5_conc]}")
+
+        # Purges simultanees : aucun ticket a anonymiser, 1 dossier violation echu -> 1 seul dossier compte et 1 seule trace
+        t5v2 = creer_ticket(f"ZZ S4 C5V2 {X}", signaler_securite=True)
+        with Session(engine) as s:
+            tk5v2 = s.get(Ticket, t5v2["id"])
+            tk5v2.statut = "ferme"
+            tk5v2.cree_le = date_viol
+            tk5v2.ferme_le = date_viol
+            tk5v2.anonymise_le = vieux
+            s.add(tk5v2)
+            sec5v2 = s.get(TicketSecurityDetail, t5v2["id"])
+            sec5v2.violation_donnees_potentielle = True
+            sec5v2.cause_racine = "ZZ cause croisee"
+            sec5v2.actions_correctives = "ZZ action croisee"
+            sec5v2.signale_le = date_viol
+            sec5v2.date_decouverte_violation = date_viol
+            s.add(sec5v2)
+            s.commit()
+        calme()
+        depuis = dernier(AuditLog)
+        res_v2 = []
+
+        def lancer_purge_viol():
+            res_v2.append(call("POST", "/rgpd/purge-tickets", {"ids": []}, bearer=adm))
+
+        with engine.connect() as verrou_v2:
+            verrou_v2.execute(text("SELECT id FROM tickets WHERE id = :tid FOR UPDATE"), {"tid": t5v2["id"]})
+            ths = [threading.Thread(target=lancer_purge_viol), threading.Thread(target=lancer_purge_viol)]
+            for th in ths:
+                th.start()
+            attendre_verrous(2)
+            verrou_v2.rollback()
+            for th in ths:
+                th.join(timeout=30)
+        codes_v2 = [st for st, _ in res_v2]
+        tr_v2_conc = traces_depuis(depuis, action="rgpd_purge_violations")
+        show("C5 purges croisees violation seule -> 200x2 et 1 seule trace rgpd_purge_violations",
+             codes_v2 == [200, 200] and len(tr_v2_conc) == 1
+             and tr_v2_conc[0].detail == "1 dossier(s) violation purges",
+             f"codes={codes_v2} traces={[(t.action, t.detail) for t in tr_v2_conc]}")
 
         # Stats tickets (conservation statistique echue : > 60 mois)
         tres_vieux = utcnow() - timedelta(days=365 * 7)
