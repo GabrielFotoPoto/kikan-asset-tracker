@@ -119,7 +119,7 @@ test("Produits suivis : le nombre d'avis ignorés à la dernière lecture, à 36
     await route.fulfill({ json: { ...reglages, correctif_veille_mots: ["produit demo a"] } });
   });
   await page.route(/\/api\/correctifs\/avis\?/, (route) => route.fulfill({
-    json: { veille: { active: true, ignores: 1, erreur: null, derniere_lecture: null,
+    json: { veille: { active: true, intervalle_heures: 6, conservation_jours: 90, ignores: 1, erreur: null, derniere_lecture: null,
       non_lus: { nombre: 0, au_moins: false, references: [], url_liste: null } }, total: 0, lignes: [] } }));
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/parametres?onglet=tickets");
@@ -127,4 +127,34 @@ test("Produits suivis : le nombre d'avis ignorés à la dernière lecture, à 36
   await expect(page.getByText("Pris en compte à la prochaine lecture.")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("Durées de la veille : réduire la conservation demande confirmation avant d'enregistrer", async ({ page }) => {
+  await page.goto("/parametres?onglet=tickets");
+  // Les champs affichent les defauts avant la reponse du serveur, qui remplacerait la saisie.
+  await page.waitForLoadState("networkidle");
+  const conservation = page.getByLabel("Conservation des avis traités (jours)");
+  await expect(conservation).toHaveValue("90");
+  await expect(page.getByLabel("Intervalle entre deux lectures (heures)")).toHaveValue("6");
+  await expect(page.getByLabel("Signaler sur l'accueil après (heures sans lecture)")).toHaveValue("48");
+  const carte = page.locator("form").filter({ has: conservation });
+  const enregistrer = carte.getByRole("button", { name: "Enregistrer" });
+  const lu = async () => (await (await page.request.get("/api/parametres/tickets")).json()).correctif_veille_conservation_jours;
+
+  await conservation.fill("30");
+  await enregistrer.click();
+  const dialogue = page.getByRole("alertdialog", { name: "Réduire la conservation des avis traités ?" });
+  await expect(dialogue).toContainText("Les avis traités depuis plus de 30 jours seront effacés à la prochaine purge.");
+  await dialogue.getByRole("button", { name: "Annuler" }).click();
+  expect(await lu()).toBe(90);
+
+  await enregistrer.click();
+  await dialogue.getByRole("button", { name: "Réduire la conservation" }).click();
+  await expect.poll(lu).toBe(30);
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  await carte.screenshot({ path: `${process.env.KIKAN_E2E_SORTIE}/captures/veille-durees.png` });
+
+  await conservation.fill("90");
+  await enregistrer.click();
+  await expect.poll(lu).toBe(90);
 });

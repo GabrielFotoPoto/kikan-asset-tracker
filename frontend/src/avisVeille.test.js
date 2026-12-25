@@ -21,7 +21,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   alerteLecture, avisDisponible, enteteLecture, messageTicket, motifEchecVeille, motsSaisis, rangApresRetrait, texteNonLus, textePriseEnCompte,
-  vueTickets,
+  vueTickets, DUREES_VEILLE, conservationReduite
 } from "./avisVeille.js";
 
 const MAINTENANT = new Date(2026, 11, 22, 12, 0);
@@ -43,14 +43,14 @@ test("vue demandee par l'adresse : avis tant que sa disponibilite n'est pas conn
 });
 
 test("entete de lecture : derniere lecture et prochaine six heures apres", () => {
-  const veille = { active: true, erreur: null, derniere_lecture: iso(22, 8, 10) };
+  const veille = { active: true, erreur: null, derniere_lecture: iso(22, 8, 10), intervalle_heures: 6 };
   assert.equal(enteteLecture(veille, MAINTENANT), "Dernière lecture aujourd'hui à 08:10. Prochaine vers 14:10.");
   assert.equal(enteteLecture({ ...veille, derniere_lecture: iso(20, 8, 10) }, MAINTENANT),
     "Dernière lecture le 20/12/2026 à 08:10. Prochaine vers 14:10.");
 });
 
 test("entete de lecture : rien a dire en echec ou veille inactive, attente avant la premiere lecture", () => {
-  assert.equal(enteteLecture({ active: false, erreur: null, derniere_lecture: iso(22, 8) }, MAINTENANT), null);
+  assert.equal(enteteLecture({ active: false, erreur: null, derniere_lecture: iso(22, 8), intervalle_heures: 6 }, MAINTENANT), null);
   assert.equal(enteteLecture({ active: true, erreur: "injoignable", derniere_lecture: iso(19, 8) }, MAINTENANT), null);
   assert.equal(enteteLecture({ active: true, erreur: null, derniere_lecture: null }, MAINTENANT),
     "Première lecture dans les prochaines minutes.");
@@ -113,7 +113,7 @@ test("produits suivis : points-virgules et retours à la ligne séparent aussi l
 });
 
 test("produits suivis : un changement est annoncé pour la prochaine lecture", () => {
-  const veille = { active: true, erreur: null, derniere_lecture: "2026-12-22T07:00:00Z" };
+  const veille = { active: true, erreur: null, derniere_lecture: "2026-12-22T07:00:00Z", intervalle_heures: 6 };
   const avant = new Date("2026-12-22T09:00:00Z");
   assert.match(textePriseEnCompte(veille, avant), /^Pris en compte à la prochaine lecture, vers \d\d:00\.$/);
   const sansHeure = "Pris en compte à la prochaine lecture.";
@@ -122,4 +122,24 @@ test("produits suivis : un changement est annoncé pour la prochaine lecture", (
   assert.equal(textePriseEnCompte(veille, new Date("2026-12-22T14:00:00Z")), sansHeure);
   assert.equal(textePriseEnCompte({ ...veille, active: false }, avant), null);
   assert.equal(textePriseEnCompte(null, avant), null);
+});
+
+test("la prochaine lecture annoncee suit l'intervalle regle", () => {
+  const veille = { active: true, erreur: null, derniere_lecture: iso(22, 8, 10), intervalle_heures: 2 };
+  assert.equal(enteteLecture(veille, MAINTENANT), "Dernière lecture aujourd'hui à 08:10. Prochaine vers 10:10.");
+});
+
+test("les durees de la veille : valeurs par defaut et bornes affichees", () => {
+  assert.deepEqual(DUREES_VEILLE.map((d) => [d.cle, d.defaut, d.min, d.max]), [
+    ["correctif_veille_intervalle_heures", 6, 1, 24],
+    ["correctif_veille_alerte_heures", 48, 24, 168],
+    ["correctif_veille_conservation_jours", 90, 30, 365],
+  ]);
+});
+
+test("seule une conservation reduite demande confirmation", () => {
+  const enregistre = { correctif_veille_conservation_jours: 90 };
+  assert.equal(conservationReduite(enregistre, { correctif_veille_conservation_jours: 30 }), true);
+  assert.equal(conservationReduite(enregistre, { correctif_veille_conservation_jours: 90 }), false);
+  assert.equal(conservationReduite(enregistre, { correctif_veille_conservation_jours: 120 }), false);
 });

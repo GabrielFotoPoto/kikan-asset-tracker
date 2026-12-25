@@ -713,6 +713,16 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 
 **Produits suivis** (réglage `correctif_veille_mots`, même écriture, sous l'interrupteur) : 0 à 50 mots de 2 à 60 caractères, sans virgule (un point-virgule ou un retour à la ligne sépare deux mots), cherchés dans le titre et le résumé entiers, avant leur coupe, sans tenir compte de la casse ni des accents ; tirets et apostrophes valent une espace. Un changement de liste s'applique à la lecture suivante. Liste vide : tout est proposé. Les alertes le sont toujours. Un avis non retenu n'est jamais enregistré ; seul leur nombre à la dernière lecture est rendu (`veille.ignores`). Il reste proposable tant qu'il figure dans le flux, si la liste change. Les mots nomment des produits du parc : lus par le rôle `informatique` et, par `/v1`, par les seuls jetons portant `parametrage_ecriture` (`null` sinon) ; l'audit n'en garde que le nombre.
 
+**Durées** (mêmes écritures, sous la veille) :
+
+| Réglage | Par défaut | Bornes |
+|---|---|---|
+| `correctif_veille_intervalle_heures` : entre deux lectures réussies | 6 h | 1 à 24 h |
+| `correctif_veille_alerte_heures` : veille sans lecture signalée sur l'accueil | 48 h | 24 à 168 h, supérieur à l'intervalle |
+| `correctif_veille_conservation_jours` : avis traités | 90 jours | 30 à 365 jours |
+
+Hors bornes ou incohérent : `422`, rien n'est écrit. Le plancher d'un jour du signalement vient de l'accueil, qui compte en jours entiers. Après un échec, le nouvel essai reste fixé à 1 heure (protection du serveur du CERT-FR). Une conservation réduite efface les avis traités plus anciens à la purge suivante ; l'écran le fait confirmer.
+
 États d'un avis proposé (diagramme BPMN 2.0 : [processus/correctifs-02-veille-certfr-etats.drawio](processus/correctifs-02-veille-certfr-etats.drawio) ; processus de lecture : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio)) :
 
 ```mermaid
@@ -734,7 +744,7 @@ stateDiagram-v2
 
 Un ticket créé à la main pour la référence d'un avis **à valider** le passe à `ticket_cree` dans la même transaction. Un avis **écarté** reste écarté ; rétabli, il rejoint le ticket existant non annulé. Journal d'audit : `ticket_creation` (avec `avis=<référence>`), `certfr_avis_ticket_existant`, `certfr_avis_ecarte`, `certfr_avis_retabli`.
 
-`GET /accueil/compteurs` et `GET /accueil` ajoutent, pour l'informatique seule et seulement quand il y a quelque chose à signaler, `avis_a_valider` et `veille_jours_sans_lecture` (48 heures sans lecture réussie, veille active).
+`GET /accueil/compteurs` et `GET /accueil` ajoutent, pour l'informatique seule et seulement quand il y a quelque chose à signaler, `avis_a_valider` et `veille_jours_sans_lecture` (veille active sans lecture réussie depuis le délai réglé, 48 heures par défaut).
 
 ## 18. Tickets de correctif de sécurité - Étape 3 (création depuis un avis CERT-FR)
 

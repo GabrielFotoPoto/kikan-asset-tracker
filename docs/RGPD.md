@@ -282,13 +282,13 @@ Les cinq questions :
 
 ## Veille CERT-FR (avis proposés)
 
-**Désactivée par défaut** (réglage `correctif_veille_certfr`, informatique seule), activable seulement avec l'import des avis (`correctif_import_certfr`) ; couper l'import la coupe. Active, Kikan lit les deux flux RSS publics du CERT-FR (avis et alertes) toutes les 6 heures sur l'adresse réglée, sans compte ni identifiant : seuls sortent l'adresse IP du serveur et l'agent générique « Kikan » (et la référence de l'avis quand une personne crée le ticket). Source : CERT-FR, Licence ouverte 2.0.
+**Désactivée par défaut** (réglage `correctif_veille_certfr`, informatique seule), activable seulement avec l'import des avis (`correctif_import_certfr`) ; couper l'import la coupe. Active, Kikan lit les deux flux RSS publics du CERT-FR (avis et alertes) toutes les 6 heures par défaut (réglable de 1 à 24 heures) sur l'adresse réglée, sans compte ni identifiant : seuls sortent l'adresse IP du serveur et l'agent générique « Kikan » (et la référence de l'avis quand une personne crée le ticket). Source : CERT-FR, Licence ouverte 2.0.
 
 Les cinq questions :
 1. **Quelle donnée** : des avis publics (référence, type, titre, résumé, date de publication) et, pour un avis traité, le compte qui a décidé et la date de la décision.
 2. **Pourquoi** : proposer à l'informatique les nouveaux avis à traiter et savoir qui a décidé.
 3. **Qui la voit** : le rôle `informatique` à l'écran ; par `/v1`, les jetons portant `correctifs_lecture`, sans le compte.
-4. **Combien de temps** : un avis écarté (ou devenu un ticket) est supprimé 90 jours après la décision, même veille désactivée ; un avis non traité reste.
+4. **Combien de temps** : un avis écarté (ou devenu un ticket) est supprimé, même veille désactivée, à la fin de la durée de conservation comptée depuis la décision : 90 jours par défaut, réglable de 30 à 365 jours par le rôle `informatique` (`correctif_veille_conservation_jours`) ; un avis non traité reste. Réduire la durée efface les avis plus anciens à la purge suivante, après confirmation à l'écran ; chaque changement est tracé avec l'ancienne et la nouvelle valeur.
 5. **Comment l'effacer** : purge automatique ; à la suppression d'un compte, la référence à ce compte est mise à vide. Le journal d'audit garde l'auteur et la référence de l'avis (écarter, rétablir, ticket créé ou rejoint), jamais le titre.
 
 **Produits suivis** (`correctif_veille_mots`) : des noms de produits du parc, pas une donnée personnelle. **Quelle donnée** : 0 à 50 mots saisis par l'informatique. **Pourquoi** : ne proposer que les avis utiles. **Qui la voit** : le rôle `informatique` ; par `/v1`, les jetons portant `parametrage_ecriture` ; jamais dans les journaux techniques, et l'audit ne garde que le nombre de mots. **Combien de temps** : tant que le réglage les porte. **Comment l'effacer** : vider la liste. Les mots ne quittent pas le serveur : le filtre s'applique après la lecture du flux.
