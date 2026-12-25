@@ -47,6 +47,7 @@ import itertools
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -61,8 +62,17 @@ from sqlmodel import Session, select  # noqa: E402
 from app import audit_chaine  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (  # noqa: E402
-    Account, ApiToken, ApiTokenScope, AuditLog, Entite, ExternalLink, Ticket, TicketSecurityDetail, User,
+    Account, ApiToken, ApiTokenScope, AuditAttente, AuditLog, Entite, ExternalLink, Ticket, TicketSecurityDetail, User,
 )
+
+
+def attendre_file_vide(secondes=10):
+    fin = time.monotonic() + secondes
+    while time.monotonic() < fin:
+        with Session(engine) as s:
+            if s.exec(select(AuditAttente.id)).first() is None:
+                return
+        time.sleep(0.2)
 
 BASE = os.environ.get("TEST_BASE_URL", "http://127.0.0.1:8000")
 ADMIN_USER = os.environ["TEST_ADMIN_USER"]
@@ -605,6 +615,7 @@ def essais(admin):
     f = fiche(admin, rep_v["id"])
     show("PUT /v1 (jeton outil) qui change la nature en securite : meme regle, suspicion = aucune",
          statut == 200 and rep["resultat"] == "modifie" and f["niveau_securite"] == "signale" and f["suspicion_securite"] == "aucune", (statut, rep, f["suspicion_securite"]))
+    attendre_file_vide()
     with Session(engine) as s:
         lignes = s.exec(select(AuditLog).where(AuditLog.action == "ticket_suspicion_effacee", AuditLog.target == rep_v["reference"])).all()
         details = " ".join(l.detail or "" for l in lignes)
@@ -714,6 +725,7 @@ def essais(admin):
         rapport_15 = audit_chaine.verifier_chaine(sess)
 
     def creations(reference):
+        attendre_file_vide()
         with Session(engine) as sess:
             return [l.detail or "" for l in sess.exec(select(AuditLog).where(AuditLog.action == "ticket_creation", AuditLog.target == reference)).all()]
 

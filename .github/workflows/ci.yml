@@ -370,6 +370,8 @@ jobs:
         run: python tests/migration_postgresql_check.py
       - name: Anti-inondation - concurrence PostgreSQL et redemarrage reel du conteneur API
         run: python tests/anti_flood_concurrence_postgresql_check.py
+      - name: Montee puis retour de version depuis la version publiee
+        run: python tests/montee_retour_check.py
 
   images:
     name: Construction des images Docker

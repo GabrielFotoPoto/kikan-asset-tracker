@@ -89,7 +89,7 @@ Entrees (* = requis, =valeur par defaut) :
 - NatureModificationIn : libelle:str?, signale_securite:bool?, suivi_correctif:bool?, actif:bool?, ordre:int?
 - NonRestitutionIn : materiel_ids*:[int], motif*:perte|vol|refus_de_restituer|salarie_injoignable|autre
 - NoteVmIn : note*:str?
-- ParametresTicketsIn : cloture_auto_jours:int?, delais_cibles_heures:{str:int}?, pj_taille_max_mio:int?, pj_plafond_global_mio:int?, correctif_delai_court_jours:int?, correctif_delai_long_jours:int?, correctif_alerte_avant_jours:int?, correctif_import_certfr:bool?, correctif_certfr_hote:str?, correctif_veille_certfr:bool?, correctif_veille_mots:[str]?
+- ParametresTicketsIn : cloture_auto_jours:int?, delais_cibles_heures:{str:int}?, pj_taille_max_mio:int?, pj_plafond_global_mio:int?, correctif_delai_court_jours:int?, correctif_delai_long_jours:int?, correctif_alerte_avant_jours:int?, correctif_import_certfr:bool?, correctif_certfr_hote:str?, correctif_veille_certfr:bool?, correctif_veille_mots:[str]?, correctif_veille_intervalle_heures:int?, correctif_veille_alerte_heures:int?, correctif_veille_conservation_jours:int?
 - PeriodeApplicationRevueIn : periode_mois*:1|3|6|12?
 - PeriodeRevueIn : periode_mois*:1|3|6|12
 - PosteAcceptationIn : libelle*:str, code:str?, alias:[str], commentaire:str?
@@ -271,8 +271,8 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - NonLusOut : nombre:int, au_moins:bool, references:[str], url_liste:str?
 - NonRestitutionOut : simulation:bool, resultat:modifie, id:int, materiel_ids:[int], statut_salarie_precedent:en_depart, statut_salarie:en_depart|sorti, cloture_du_depart:bool, confirmation:ConfirmationProposeeOut?
 - NouvelleOut : nom:str, systeme:str?, vcpu:int?, ram_mo:int?
-- ParametresTicketsEcritsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, correctif_veille_certfr:bool, correctif_veille_mots:[str], simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
-- ParametresTicketsLuOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, correctif_veille_certfr:bool, correctif_veille_mots:[str]?, campagne_fenetre_heures:int, campagne_seuil:int
+- ParametresTicketsEcritsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, correctif_veille_certfr:bool, correctif_veille_mots:[str], correctif_veille_intervalle_heures:int, correctif_veille_alerte_heures:int, correctif_veille_conservation_jours:int, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
+- ParametresTicketsLuOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, correctif_veille_certfr:bool, correctif_veille_mots:[str]?, correctif_veille_intervalle_heures:int, correctif_veille_alerte_heures:int, correctif_veille_conservation_jours:int, campagne_fenetre_heures:int, campagne_seuil:int
 - ParcoursArriveeOut : id_externe:str, statut:str, date_arrivee:date?, etapes:[EtapeParcoursOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, besoins:[BesoinParcoursOut], journal:[JournalParcoursOut]
 - ParcoursDepartOut : id_externe:str, statut:str, date_sortie:date?, etapes:[EtapeDepartOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, nb_materiels_detenus:int, acces_restants:int, reserves:[str], journal:[JournalParcoursOut]
 - PassageGlpiOut : id:int, sens:str, debut:date-time, fin:date-time?, resume:{str:int}, erreur:bool
@@ -355,7 +355,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - TotalPeriodeOut : du:date, au:date, count:int
 - UserDetailOut : id:int, id_externe:str?, matricule:str?, nom:str, prenom:str, email:str?, service:str?, statut:str, entite_code:str?, code_poste:str?, date_arrivee:date?, date_sortie:date?, acronyme:str?
 - UserOut : id:int, id_externe:str?, matricule:str?, nom:str, prenom:str, email:str?, service:str?, statut:str, entite_code:str?, code_poste:str?
-- VeilleOut : active:bool, derniere_lecture:date-time?, erreur:str?, ignores:int, non_lus:NonLusOut
+- VeilleOut : active:bool, derniere_lecture:date-time?, erreur:str?, ignores:int, non_lus:NonLusOut, intervalle_heures:int, conservation_jours:int
 - VmDetailOut : id:int, source_id:int, source_nom:str, nom:str, genre:str, etat:str, systeme:str?, vcpu:int?, ram_mo:int?, hote:str?, grappe:str?, vue_le:date-time, disparue_le:date-time?, id_externe:str, uuid_materiel:str?, note:str?, cree_le:date-time
 - VmNoteOut : id:int, note:str?, simulation:bool
 - VmOut : id:int, source_id:int, source_nom:str, nom:str, genre:str, etat:str, systeme:str?, vcpu:int?, ram_mo:int?, hote:str?, grappe:str?, vue_le:date-time, disparue_le:date-time?

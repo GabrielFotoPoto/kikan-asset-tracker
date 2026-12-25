@@ -19,7 +19,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
-import { motsSaisis, textePriseEnCompte } from "../../avisVeille.js";
+import { conservationReduite, DUREES_VEILLE, motsSaisis, sansDureesInchangees, textePriseEnCompte } from "../../avisVeille.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
 import { ListeProprietes } from "../../components/Reglages.jsx";
@@ -48,11 +48,13 @@ function PdfTemplate({ setErr, setMsg }) {
   const [logo, setLogo] = useState(null);
   const [apercu, setApercu] = useState(null);
   const [version, setVersion] = useState(0);
+  const [charge, setCharge] = useState(false);
 
   const load = async () => {
     const tpl = await api.get("/parametres/pdf");
     setForm({ organisation: tpl.organisation, mentions: tpl.mentions, pied: tpl.pied, inclure_acces: !!tpl.inclure_acces });
     setRef(empreinte({ organisation: tpl.organisation, mentions: tpl.mentions, pied: tpl.pied, inclure_acces: !!tpl.inclure_acces }));
+    setCharge(true);
     setLogo(tpl.logo ? await fetchDataUrl("/parametres/pdf/logo") : null);
   };
   useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
@@ -60,6 +62,7 @@ function PdfTemplate({ setErr, setMsg }) {
 
   const save = async (e) => {
     e.preventDefault();
+    if (!charge) return;
     setErr(null); setMsg(null);
     try {
       await api.put("/parametres/pdf", form);
@@ -80,7 +83,7 @@ function PdfTemplate({ setErr, setMsg }) {
       try {
         await api.post("/parametres/pdf/logo", { image: reader.result });
         setMsg(t("parametrage.pdf.msg_logo"));
-        await load();
+        setLogo(await fetchDataUrl("/parametres/pdf/logo"));
         setVersion((v) => v + 1);
       } catch (ex) { setErr(errorText(ex)); }
     };
@@ -94,6 +97,8 @@ function PdfTemplate({ setErr, setMsg }) {
   };
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
+  if (!charge) return <Loading label={t("commun.chargement")} />;
 
   return (
     <>
@@ -415,6 +420,8 @@ function TicketsSettings({ setErr, setMsg }) {
   const [essai, setEssai] = useState(null);   // resultat du dernier « Tester » : { erreur, texte }
   const [ref, setRef] = useState(null);   // reglages du dernier enregistrement
   const [refCor, setRefCor] = useState(null);
+  const confirmer = useConfirm();
+  const [charge, setCharge] = useState(false);
   const [veille, setVeille] = useState(false);
   const [lecture, setLecture] = useState(null);   // etat de la derniere lecture de la veille
   const [nouvelle, setNouvelle] = useState({ code: "", libelle: "", signale_securite: false, suivi_correctif: false, ordre: 90 });
@@ -437,6 +444,7 @@ function TicketsSettings({ setErr, setMsg }) {
     correctif_import_certfr: Boolean(cfgCor.correctif_import_certfr),
     correctif_certfr_hote: (cfgCor.correctif_certfr_hote ?? HOTE_CERTFR_DEFAUT).trim().toLowerCase(),
     correctif_veille_mots: cfgCor.correctif_veille_mots ?? "",
+    ...Object.fromEntries(DUREES_VEILLE.map(({ cle, defaut }) => [cle, Number(cfgCor[cle] ?? defaut)])),
   });
 
   const extraireClassique = (p) => ({
@@ -455,6 +463,7 @@ function TicketsSettings({ setErr, setMsg }) {
     correctif_import_certfr: p.correctif_import_certfr ?? false,
     correctif_certfr_hote: p.correctif_certfr_hote ?? HOTE_CERTFR_DEFAUT,
     correctif_veille_mots: (p.correctif_veille_mots ?? []).join(", "),
+    ...Object.fromEntries(DUREES_VEILLE.map(({ cle, defaut }) => [cle, p[cle] ?? defaut])),
   });
 
   const lireLecture = () => api.get("/correctifs/avis?limit=1")
@@ -471,12 +480,14 @@ function TicketsSettings({ setErr, setMsg }) {
     setRefCor(empreinte(co));
     setVeille(Boolean(p.correctif_veille_certfr));
     setNatures(n || []);
+    setCharge(true);
     await lireLecture();
   };
   useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
 
   const saveCfg = async (e) => {
     e.preventDefault();
+    if (!charge) return;
     setErr(null); setMsg(null);
     try {
       const r = await api.put("/parametres/tickets", corps());
@@ -489,17 +500,28 @@ function TicketsSettings({ setErr, setMsg }) {
 
   const saveCorrectifs = async (e) => {
     e.preventDefault();
+    if (!charge) return;
     setErr(null); setMsg(null);
     const hote = { saisi: corpsCor().correctif_certfr_hote, enregistre: JSON.parse(refCor).correctif_certfr_hote, teste: hoteTeste };
     if (testRequisHoteCertFr(hote)) { setErr(t("parametrage.tickets.certfr_test_requis")); return; }
     try {
       const saisie = corpsCor();
-      const r = await api.put("/parametres/tickets", { ...saisie, correctif_veille_mots: motsSaisis(saisie.correctif_veille_mots) });
+      const conservation = saisie.correctif_veille_conservation_jours;
+      const enregistre = JSON.parse(refCor);
+      if (conservationReduite(enregistre, saisie) && !(await confirmer({
+        title: t("parametrage.tickets.veille_conservation_confirmer_titre"),
+        message: tn("parametrage.tickets.veille_conservation_confirmer", conservation),
+        confirmLabel: t("parametrage.tickets.veille_conservation_confirmer_bouton"),
+        danger: true,
+      }))) return;
+      const r = await api.put("/parametres/tickets",
+        { ...sansDureesInchangees(enregistre, saisie), correctif_veille_mots: motsSaisis(saisie.correctif_veille_mots) });
       const co = extraireCorrectifs(r);
       setCfgCor(co);
       setRefCor(empreinte(co));
       setVeille(Boolean(r.correctif_veille_certfr));   // couper l'import coupe la veille
       setMsg(t("parametrage.tickets.msg_correctifs_enregistres"));
+      await lireLecture();   // un nouvel intervalle deplace la prochaine lecture
     } catch (e2) { setErr(errorText(e2)); }
   };
 
@@ -536,7 +558,7 @@ function TicketsSettings({ setErr, setMsg }) {
     setErr(null); setMsg(null);
     try {
       await api.put(`/tickets/natures/${n.id}`, patch);
-      await load();
+      setNatures(await api.get("/tickets/natures?inclure_inactives=true"));
       setMsg(t("parametrage.tickets.msg_nature_maj"));
     } catch (e2) { setErr(errorText(e2)); }
   };
@@ -547,12 +569,24 @@ function TicketsSettings({ setErr, setMsg }) {
     try {
       await api.post("/tickets/natures", { ...nouvelle, ordre: Number(nouvelle.ordre) });
       setNouvelle({ code: "", libelle: "", signale_securite: false, suivi_correctif: false, ordre: 90 });
-      await load();
+      setNatures(await api.get("/tickets/natures?inclure_inactives=true"));
       setMsg(t("parametrage.tickets.msg_nature_ajoutee"));
     } catch (e2) { setErr(errorText(e2)); }
   };
 
   const importEnregistre = Boolean(refCor && JSON.parse(refCor).correctif_import_certfr);
+
+  const textesDurees = {
+    correctif_veille_intervalle_heures: {
+      libelle: t("parametrage.tickets.veille_intervalle"), aide: t("parametrage.tickets.veille_intervalle_aide"),
+    },
+    correctif_veille_alerte_heures: {
+      libelle: t("parametrage.tickets.veille_alerte"), aide: t("parametrage.tickets.veille_alerte_aide"),
+    },
+    correctif_veille_conservation_jours: {
+      libelle: t("parametrage.tickets.veille_conservation"), aide: t("parametrage.tickets.veille_conservation_aide"),
+    },
+  };
 
   const colonnesNatures = [
     { cle: "code", titre: t("parametrage.tickets.col_code"), rendu: (n) => <span className="k-id">{n.code}</span> },
@@ -571,6 +605,8 @@ function TicketsSettings({ setErr, setMsg }) {
       <input type="checkbox" className="k-coche" aria-label={t("parametrage.tickets.actif_aria", { libelle: n.libelle })} checked={n.actif} onChange={(e) => toggleNature(n, { actif: e.target.checked })} />
     ) },
   ];
+
+  if (!charge) return <Loading label={t("commun.chargement")} />;
 
   return (
     <>
@@ -631,7 +667,14 @@ function TicketsSettings({ setErr, setMsg }) {
         <h3>{t("parametrage.tickets.veille_titre")}</h3>
         <Interrupteur libelle={t("parametrage.tickets.veille_interrupteur")} coche={veille} onChange={basculerVeille}
                       disabled={!importEnregistre}
-                      aide={t(importEnregistre ? "parametrage.tickets.veille_aide" : "parametrage.tickets.veille_sans_import")} />
+                      aide={importEnregistre ? tn("parametrage.tickets.veille_aide", Number(JSON.parse(refCor).correctif_veille_intervalle_heures))
+                        : t("parametrage.tickets.veille_sans_import")} />
+        <div className="k-grille-form k-espace-haut">
+          {DUREES_VEILLE.map(({ cle, defaut, min, max }) => (
+            <Champ key={cle} {...textesDurees[cle]} type="number" min={min} max={max} required value={cfgCor[cle] ?? defaut}
+                   onChange={(e) => setCfgCor({ ...cfgCor, [cle]: e.target.value })} />
+          ))}
+        </div>
         <details className="k-espace-haut" open={motsEnregistres}>
           <summary>{t("parametrage.tickets.veille_mots_titre")}</summary>
           <Champ className="k-pleine" libelle={t("parametrage.tickets.veille_mots")} aide={t("parametrage.tickets.veille_mots_aide")}

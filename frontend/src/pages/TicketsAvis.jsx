@@ -32,7 +32,7 @@ import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { formaterDate } from "../format.js";
-import { t } from "../i18n.js";
+import { t, tn } from "../i18n.js";
 import { lienHttps } from "../support.js";
 import { pagination } from "../tableau.js";
 
@@ -275,7 +275,7 @@ export default function TicketsAvis() {
 
         <details>
           <summary ref={resumeEcartes}>{t("tickets.avis.ecartes", { n: ecartes.total })}</summary>
-          {ecartes.total === 0 ? <p className="k-aide">{t("tickets.avis.ecartes_vide")}</p> : (
+          {ecartes.total === 0 ? <p className="k-aide">{tn("tickets.avis.ecartes_vide", veille.conservation_jours)}</p> : (
             <>
               <ul className="k-liste-avis" aria-label={t("tickets.avis.liste_ecartes")} ref={listes.ecartes}>
                 {ecartes.lignes.map((a) => ligne(a, true))}

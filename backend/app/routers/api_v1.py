@@ -2200,6 +2200,11 @@ def put_ticket_v1(
         if dry_run:
             session.rollback()
         else:
+            if suspicion_avant != ticket.suspicion_securite:
+                audit_en_file(
+                    session, auth.actor, "ticket_suspicion_effacee", target=ticket.reference,
+                    detail=tickets_svc.detail_suspicion_effacee(suspicion_avant, ticket.suspicion_securite),
+                )
             session.commit()
             session.refresh(ticket)
             audit(auth.actor, "ticket_maj", target=ticket.reference, detail=f"id_externe={ext_id}")
@@ -2211,8 +2216,6 @@ def put_ticket_v1(
                     target=ticket.reference,
                     detail=audit_imp,
                 )
-            if suspicion_avant != ticket.suspicion_securite:
-                tickets_svc.auditer_suspicion_effacee(auth.actor, ticket.reference, suspicion_avant, ticket.suspicion_securite)
             if hors_aff_upd and ticket.asset_id is not None and ticket.user_id is not None:
                 tickets_svc.auditer_materiel_hors_affectation(auth.actor, ticket.reference, ticket.asset_id, ticket.user_id)
             if niveau_avant == "aucun" and ticket.niveau_securite == "signale":
@@ -2309,10 +2312,12 @@ def put_ticket_v1(
             "simulation": True, "resultat": resultats.CREE, "id": None, "reference": None,
             "id_externe": ext_id, "canal": data.canal, "demandeur_verifie": demandeur_verifie,
         }
+    audit_en_file(
+        session, auth.actor, "ticket_creation", target=ticket.reference,
+        detail=tickets_svc.detail_creation(ticket.canal, ticket.nature_code, ticket.suspicion_securite, data.suspicion_securite),
+    )
     session.commit()
     session.refresh(ticket)
-    audit(auth.actor, "ticket_creation", target=ticket.reference,
-          detail=tickets_svc.detail_creation(ticket.canal, ticket.nature_code, ticket.suspicion_securite, data.suspicion_securite))
     if hors_aff_crea and asset is not None and user is not None:
         tickets_svc.auditer_materiel_hors_affectation(auth.actor, ticket.reference, asset.id, user.id)
     if user and user.email:
@@ -2572,8 +2577,20 @@ class ParametresTicketsIn(BaseModel):
     correctif_veille_mots: list[str] | None = Field(
         default=None, description="Produits suivis par la veille : 0 a 50 mots de 2 a 60 caracteres, sans virgule ; "
                                   "liste vide = tous les avis")
+    correctif_veille_intervalle_heures: int | None = Field(
+        default=None, ge=tickets_svc.VEILLE_INTERVALLE_MIN, le=tickets_svc.VEILLE_INTERVALLE_MAX,
+        description="Heures entre deux lectures des flux CERT-FR ; 6 par defaut")
+    correctif_veille_alerte_heures: int | None = Field(
+        default=None, ge=tickets_svc.VEILLE_ALERTE_MIN, le=tickets_svc.VEILLE_ALERTE_MAX,
+        description="Heures sans lecture reussie avant le signalement sur l'accueil ; 48 par defaut, toujours superieur "
+                    "a l'intervalle")
+    correctif_veille_conservation_jours: int | None = Field(
+        default=None, ge=tickets_svc.VEILLE_CONSERVATION_MIN, le=tickets_svc.VEILLE_CONSERVATION_MAX,
+        description="Jours de conservation des avis traites ; 90 par defaut. Allonger seulement : une baisse efface des "
+                    "avis et se fait a l'ecran (422)")
 
-    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
+    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+                     *tickets_svc.CLES_DUREES_VEILLE, mode="before")
     @classmethod
     def _refuser_booleen(cls, v):
         if isinstance(v, bool):
@@ -2593,6 +2610,9 @@ class ParametresTicketsOut(BaseModel):
     correctif_certfr_hote: str
     correctif_veille_certfr: bool
     correctif_veille_mots: list[str]
+    correctif_veille_intervalle_heures: int
+    correctif_veille_alerte_heures: int
+    correctif_veille_conservation_jours: int
 
 
 class ParametresTicketsLuOut(ParametresTicketsOut):
@@ -2926,7 +2946,8 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                "correctif_import_certfr": resultat["correctif_import_certfr"],
                "correctif_certfr_hote": resultat["correctif_certfr_hote"],
                "correctif_veille_certfr": resultat["correctif_veille_certfr"],
-               "correctif_veille_mots": resultat["correctif_veille_mots"]}
+               "correctif_veille_mots": resultat["correctif_veille_mots"],
+               **{cle: resultat[cle] for cle in tickets_svc.CLES_DUREES_VEILLE}}
     if auth.assistant:
         contenu = {"cloture_auto_jours": resultat["cloture_auto_jours"],
                    "delais_cibles_heures": resultat["delais_cibles_heures"],
@@ -2938,7 +2959,8 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                    "correctif_import_certfr": resultat["correctif_import_certfr"],
                    "correctif_certfr_hote": resultat["correctif_certfr_hote"],
                    "correctif_veille_certfr": resultat["correctif_veille_certfr"],
-                   "correctif_veille_mots": resultat["correctif_veille_mots"]}
+                   "correctif_veille_mots": resultat["correctif_veille_mots"],
+                   **{cle: resultat[cle] for cle in tickets_svc.CLES_DUREES_VEILLE}}
         reponse["confirmation"] = _proposer(session, auth, "parametres_tickets", contenu, resultats.MODIFIE, 0,
                                             resultat["etat"])
     return reponse
@@ -4239,14 +4261,18 @@ def put_ticket_correctif_v1(request: Request, data: tickets_ui.CorrectifFicheUpd
     champs = _normaliser_assistant(session, auth, "ticket_correctif", data.model_dump(exclude_unset=True))
     # Lus avant le commit : le jeton ou le compte peuvent disparaitre aussitot apres.
     acteur, pour, assistant = auth.actor, _pour(auth), auth.assistant
-    resultat = _appliquer(session, lambda: correctifs.modifier_par_reference(
-        session, auth.scope, reference, champs, account=auth.account, acteur=acteur,
-        peut_resoudre=auth.has("tickets_ecriture") and not assistant,
-        scope_appareils=auth.scope if auth.has("correctifs_lecture") else None), dry_run)
-    if not dry_run:
-        correctifs.tracer(acteur, resultat["traces"])
-        if resultat["avis_resolution"]:
-            background.add_task(resultat["avis_resolution"])
+
+    def appliquer() -> dict:
+        ecrit = correctifs.modifier_par_reference(
+            session, auth.scope, reference, champs, account=auth.account, acteur=acteur,
+            peut_resoudre=auth.has("tickets_ecriture") and not assistant,
+            scope_appareils=auth.scope if auth.has("correctifs_lecture") else None)
+        correctifs.tracer(session, acteur, ecrit["traces"])   # une simulation les annule avec le reste
+        return ecrit
+
+    resultat = _appliquer(session, appliquer, dry_run)
+    if not dry_run and resultat["avis_resolution"]:
+        background.add_task(resultat["avis_resolution"])
     audit(acteur, "api_ticket_correctif_maj_simulation" if dry_run else "api_ticket_correctif_maj",
           target=resultat["reference"], ip=client_ip(request), detail=f"champs={','.join(sorted(champs))}" + pour)
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],

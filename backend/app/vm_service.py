@@ -28,7 +28,7 @@ from sqlalchemy import delete, func
 from sqlmodel import Session, select
 
 from . import appsettings, purge
-from .audit import audit
+from .audit import audit_scelle
 from .models import HorodatageUTC, MachineVirtuelle, VmSource
 
 VM_INTROUVABLE = "Machine virtuelle introuvable"
@@ -146,15 +146,15 @@ class RetentionVmOut(BaseModel):
 
 
 def retention_mois(session: Session) -> int:
-    valeur = appsettings.get(session, RETENTION_KEY)
-    return int(valeur) if valeur and valeur.isdigit() else RETENTION_DEFAUT
+    return appsettings.lire_entier(appsettings.get(session, RETENTION_KEY), RETENTION_DEFAUT, 1, RETENTION_MAX,
+                                   illisible=RETENTION_MAX)
 
 
 def purger_disparues(session: Session, maintenant: datetime) -> int:
     """Efface (note comprise) les VM disparues depuis plus longtemps que la duree de conservation."""
     limite = datetime.combine(purge.add_months(maintenant.date(), -retention_mois(session)), maintenant.time())
     effacees = session.exec(delete(MachineVirtuelle).where(MachineVirtuelle.disparue_le < limite)).rowcount
-    session.commit()
     if effacees:
-        audit("systeme", "vm_purge", detail=f"machines supprimees : {effacees}")
+        audit_scelle(session, "systeme", "vm_purge", detail=f"machines supprimees : {effacees}")
+    session.commit()
     return effacees

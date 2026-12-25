@@ -10372,9 +10372,21 @@
             "title": "Correctif Import Certfr",
             "type": "boolean"
           },
+          "correctif_veille_alerte_heures": {
+            "title": "Correctif Veille Alerte Heures",
+            "type": "integer"
+          },
           "correctif_veille_certfr": {
             "title": "Correctif Veille Certfr",
             "type": "boolean"
+          },
+          "correctif_veille_conservation_jours": {
+            "title": "Correctif Veille Conservation Jours",
+            "type": "integer"
+          },
+          "correctif_veille_intervalle_heures": {
+            "title": "Correctif Veille Intervalle Heures",
+            "type": "integer"
           },
           "correctif_veille_mots": {
             "items": {
@@ -10419,6 +10431,9 @@
           "correctif_certfr_hote",
           "correctif_veille_certfr",
           "correctif_veille_mots",
+          "correctif_veille_intervalle_heures",
+          "correctif_veille_alerte_heures",
+          "correctif_veille_conservation_jours",
           "simulation",
           "resultat"
         ],
@@ -10505,6 +10520,20 @@
             "description": "Appel sortant vers le CERT-FR ; desactive par defaut",
             "title": "Correctif Import Certfr"
           },
+          "correctif_veille_alerte_heures": {
+            "anyOf": [
+              {
+                "maximum": 168.0,
+                "minimum": 24.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Heures sans lecture reussie avant le signalement sur l'accueil ; 48 par defaut, toujours superieur a l'intervalle",
+            "title": "Correctif Veille Alerte Heures"
+          },
           "correctif_veille_certfr": {
             "anyOf": [
               {
@@ -10516,6 +10545,34 @@
             ],
             "description": "Lecture planifiee des flux CERT-FR ; 422 si l'import est desactive",
             "title": "Correctif Veille Certfr"
+          },
+          "correctif_veille_conservation_jours": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jours de conservation des avis traites ; 90 par defaut. Allonger seulement : une baisse efface des avis et se fait a l'ecran (422)",
+            "title": "Correctif Veille Conservation Jours"
+          },
+          "correctif_veille_intervalle_heures": {
+            "anyOf": [
+              {
+                "maximum": 24.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Heures entre deux lectures des flux CERT-FR ; 6 par defaut",
+            "title": "Correctif Veille Intervalle Heures"
           },
           "correctif_veille_mots": {
             "anyOf": [
@@ -10612,9 +10669,21 @@
             "title": "Correctif Import Certfr",
             "type": "boolean"
           },
+          "correctif_veille_alerte_heures": {
+            "title": "Correctif Veille Alerte Heures",
+            "type": "integer"
+          },
           "correctif_veille_certfr": {
             "title": "Correctif Veille Certfr",
             "type": "boolean"
+          },
+          "correctif_veille_conservation_jours": {
+            "title": "Correctif Veille Conservation Jours",
+            "type": "integer"
+          },
+          "correctif_veille_intervalle_heures": {
+            "title": "Correctif Veille Intervalle Heures",
+            "type": "integer"
           },
           "correctif_veille_mots": {
             "anyOf": [
@@ -10659,6 +10728,9 @@
           "correctif_certfr_hote",
           "correctif_veille_certfr",
           "correctif_veille_mots",
+          "correctif_veille_intervalle_heures",
+          "correctif_veille_alerte_heures",
+          "correctif_veille_conservation_jours",
           "campagne_fenetre_heures",
           "campagne_seuil"
         ],
@@ -17399,6 +17471,11 @@
             "title": "Active",
             "type": "boolean"
           },
+          "conservation_jours": {
+            "description": "Jours de conservation d'un avis traite",
+            "title": "Conservation Jours",
+            "type": "integer"
+          },
           "derniere_lecture": {
             "anyOf": [
               {
@@ -17427,6 +17504,11 @@
             "title": "Ignores",
             "type": "integer"
           },
+          "intervalle_heures": {
+            "description": "Heures entre deux lectures des flux",
+            "title": "Intervalle Heures",
+            "type": "integer"
+          },
           "non_lus": {
             "$ref": "#/components/schemas/NonLusOut"
           }
@@ -17436,7 +17518,9 @@
           "derniere_lecture",
           "erreur",
           "ignores",
-          "non_lus"
+          "non_lus",
+          "intervalle_heures",
+          "conservation_jours"
         ],
         "title": "VeilleOut",
         "type": "object"

@@ -154,6 +154,7 @@ def test_delete_document_et_confirmations_nettoyage_sans_nom_dans_logs(monkeypat
     caplog.clear()
     monkeypatch.setattr(confirmations, "delete_document",
                         lambda _ref: (_ for _ in ()).throw(RuntimeError(CHEMIN_INTERNE)))
+    monkeypatch.setattr(filestore, "refs_charte_en_base", lambda _s, _r: set())
     fausse_session = types.SimpleNamespace(info={"refs_stockees_confirmation": [f"local:{CLE_NOMINATIVE}"]})
     with caplog.at_level(logging.WARNING, logger="kikan.confirmations"):
         confirmations._nettoyer_refs_stockees(fausse_session)

@@ -36,7 +36,7 @@ from sqlalchemy import and_, delete, func, or_
 from sqlmodel import Session, col, select
 
 from . import appsettings, audit_attente, audit_chaine, depot_verrou, ordre_verrous, siem, tickets as tickets_svc
-from .audit import audit, ecrire_dans_session
+from .audit import ATTENTE_LOT_SEC, JournalOccupe, audit, audit_en_file, ecrire_dans_session, sceller, trace
 from .docname import fuseau, heure_locale, jour_local
 from .filestore import (
     DOCUMENT_ONLY, StorageError, delete_attachment, delete_document, lister_documents,
@@ -81,27 +81,25 @@ ISSUES_PURGE = frozenset({"ok", "limitee", "suspendue", "refusee", "illimitee"})
 MOTIFS_PURGE = frozenset({"garde_syslog", "ligne_sans_rang", "origine_absente", "chaine_rompue", "retention_illimitee", "refusee"})
 
 
-def _int(session: Session, key: str, default: int) -> int:
-    value = appsettings.get(session, key)
-    return int(value) if value and value.isdigit() else default
-
-
 def retention_mois(session: Session) -> int:
-    return _int(session, RETENTION_KEY, RETENTION_DEFAUT)
+    return appsettings.lire_entier(appsettings.get(session, RETENTION_KEY), RETENTION_DEFAUT, 0, RETENTION_MAX,
+                                   illisible=RETENTION_MAX)
 
 
 def delai_grace(session: Session) -> int:
-    return _int(session, GRACE_KEY, GRACE_DEFAUT)
+    return appsettings.lire_entier(appsettings.get(session, GRACE_KEY), GRACE_DEFAUT, 0, GRACE_MAX,
+                                   illisible=GRACE_MAX)
 
 
 def retention_audit_mois(session: Session) -> int:
-    return _int(session, AUDIT_RETENTION_KEY, AUDIT_RETENTION_DEFAUT)
+    return appsettings.lire_entier(appsettings.get(session, AUDIT_RETENTION_KEY), AUDIT_RETENTION_DEFAUT,
+                                   AUDIT_RETENTION_MIN, AUDIT_RETENTION_MAX, illisible=0)
 
 
 def retention_reprise_audit_mois(session: Session) -> int:
     """Duree reglee pour la trace d'une reprise du journal (voir retention_reprise_appliquee_mois)."""
-    mois = _int(session, REPRISE_RETENTION_KEY, REPRISE_RETENTION_DEFAUT)
-    return min(max(mois, REPRISE_RETENTION_MIN), REPRISE_RETENTION_MAX)
+    return appsettings.lire_entier(appsettings.get(session, REPRISE_RETENTION_KEY), REPRISE_RETENTION_DEFAUT,
+                                   REPRISE_RETENTION_MIN, REPRISE_RETENTION_MAX)
 
 
 def retention_reprise_appliquee_mois(session: Session) -> int:
@@ -661,16 +659,39 @@ def purger(session: Session, actor: str, ids: list[int] | None = None, today: da
             session.delete(lien)  # correspondance avec un systeme externe (GLPI...) : ne survit pas au salarie
         session.flush()
         session.delete(user)
+    sceller(session, [trace(actor, "rgpd_purge", detail=f"{len(selection)} salarie(s), {nb_documents} document(s) suivis, {nb_tickets} ticket(s) anonymise(s)")])
     session.commit()
-    audit(actor, "rgpd_purge", detail=f"{len(selection)} salarie(s), {nb_documents} document(s) suivis, {nb_tickets} ticket(s) anonymise(s)")
     moved = deplacer_en_attente(session, actor)
     return {"count": len(selection), "documents": nb_documents, "tickets_anonymises": nb_tickets, "deplaces": moved["deplaces"], "en_attente": moved["en_attente"]}
 
 
+def _reprendre(session: Session, doc_id: int, statut: str) -> PurgeDocument | None:
+    """Reprend et verrouille la ligne juste avant l'effet externe ; None si un geste simultane l'a deja traitee."""
+    return session.exec(select(PurgeDocument).where(PurgeDocument.id == doc_id, PurgeDocument.statut == statut)
+                        .with_for_update().execution_options(populate_existing=True)).first()
+
+
+def _sceller_intention(session: Session, actor: str, action: str, empreinte: str | None, moteur: str,
+                       faits: int, libelle: str) -> None:
+    """Scelle l'intention avant l'effet externe ; en cours de lot, indique combien ont deja abouti."""
+    try:
+        sceller(session, [trace(actor, action, target=empreinte, detail=moteur)])
+    except JournalOccupe:
+        if faits:
+            raise JournalOccupe(f"Journal d'audit occupé : {faits} document(s) déjà {libelle}, relancez pour la suite") from None
+        raise
+
+
 def deplacer_en_attente(session: Session, actor: str) -> dict:
-    """Range en quarantaine les PDF de la purge (reessaye a chaque purge tant que le partage est indisponible)."""
+    """Range en quarantaine les PDF de la purge (reessaye a chaque purge tant que le partage est indisponible).
+    Aussi appele apres un clic ou une annulation d'import deja valides : ne leve jamais (intention via audit, resultat en file)."""
     deplaces = en_attente = 0
-    for doc in session.exec(select(PurgeDocument).where(PurgeDocument.statut == "a_deplacer").order_by(PurgeDocument.id)).all():
+    for doc_id in session.exec(select(PurgeDocument.id).where(PurgeDocument.statut == "a_deplacer").order_by(PurgeDocument.id)).all():
+        doc = _reprendre(session, doc_id, "a_deplacer")
+        if doc is None:
+            session.rollback()
+            continue
+        audit(actor, "rgpd_document_quarantaine_demande", target=doc.empreinte, detail=doc.moteur)
         try:
             mover = mettre_en_quarantaine_attachment if doc.type_doc == "piece_jointe" else mettre_en_quarantaine
             doc.reference_quarantaine, digest = mover(doc.reference)
@@ -680,52 +701,75 @@ def deplacer_en_attente(session: Session, actor: str) -> dict:
             deplaces += 1
         except StorageError as exc:
             if "introuvable" in str(exc).lower():  # deja absent : rien a purger
-                audit(actor, "rgpd_document_absent", target=doc.empreinte)
+                audit_en_file(session, actor, "rgpd_document_absent", target=doc.empreinte)
                 session.delete(doc)
             else:
                 en_attente += 1
-                audit(actor, "rgpd_document_non_deplace", detail=type(exc).__name__)
+                audit_en_file(session, actor, "rgpd_document_non_deplace", detail=type(exc).__name__)
         session.commit()
     return {"deplaces": deplaces, "en_attente": en_attente}
 
 
 def supprimer_echus(session: Session, actor: str, ids: list[int] | None = None, today: date | None = None) -> dict:
-    """Suppression definitive des PDF en quarantaine dont l'echeance est atteinte."""
+    """Suppression definitive des PDF en quarantaine dont l'echeance est atteinte.
+    Intention scellee avant chaque effacement (503 si journal bloque) ; resultat en file dans la transaction qui met a jour la ligne."""
     today = today or jour_local()
     wanted = set(ids) if ids is not None else None
     supprimes = echecs = non_echus = 0
-    for doc in session.exec(select(PurgeDocument).where(PurgeDocument.statut == "quarantaine").order_by(PurgeDocument.id)).all():
+    for doc_id in session.exec(select(PurgeDocument.id).where(PurgeDocument.statut == "quarantaine").order_by(PurgeDocument.id)).all():
+        doc = session.get(PurgeDocument, doc_id, populate_existing=True)
+        if doc is None:
+            continue
         if wanted is not None and doc.id not in wanted:
             continue
         if doc.echeance > today:
             non_echus += 1
             continue
-        deleter = delete_attachment if doc.type_doc == "piece_jointe" else delete_document
-        if deleter(doc.reference_quarantaine):
-            audit(actor, "rgpd_document_supprime", target=doc.empreinte, detail=doc.moteur)
+        ref_q, empreinte, moteur, type_doc = doc.reference_quarantaine, doc.empreinte, doc.moteur, doc.type_doc
+        _sceller_intention(session, actor, "rgpd_document_suppression_demande", empreinte, moteur, supprimes, "supprimé(s)")
+        session.commit()
+        doc = _reprendre(session, doc_id, "quarantaine")
+        if doc is None or doc.echeance > today:
+            session.rollback()
+            continue
+        deleter = delete_attachment if type_doc == "piece_jointe" else delete_document
+        if deleter(ref_q):
+            audit_en_file(session, actor, "rgpd_document_supprime", target=empreinte, detail=moteur)
             session.delete(doc)
             supprimes += 1
         else:
             echecs += 1
-            audit(actor, "rgpd_document_non_supprime", detail=doc.moteur)
+            audit_en_file(session, actor, "rgpd_document_non_supprime", detail=moteur)
         session.commit()
     return {"supprimes": supprimes, "echecs": echecs, "non_echus": non_echus}
 
 
 def restaurer(session: Session, actor: str, ids: list[int]) -> dict:
-    """Remet des PDF de la quarantaine a leur emplacement d'origine (reserve aux PDF scelles, refuse pour les PJ)."""
+    """Remet des PDF de la quarantaine a leur emplacement d'origine (reserve aux PDF scelles, refuse pour les PJ).
+    Intention scellee avant chaque deplacement ; resultat en file dans la transaction."""
     rows = session.exec(select(PurgeDocument).where(PurgeDocument.statut == "quarantaine", PurgeDocument.id.in_(ids or [0]))).all()
     if any(doc.type_doc != "pdf_scelle" for doc in rows):
         raise HTTPException(409, "Les pièces jointes en quarantaine ne peuvent pas être restaurées")
     restaures = echecs = 0
-    for doc in rows:
+    for doc_id in [d.id for d in rows]:
+        doc = session.get(PurgeDocument, doc_id, populate_existing=True)
+        if doc is None:
+            continue
+        ref_q, empreinte, moteur = doc.reference_quarantaine, doc.empreinte, doc.moteur
+        _sceller_intention(session, actor, "rgpd_document_restauration_demande", empreinte, moteur, restaures, "restauré(s)")
+        session.commit()
+        doc = _reprendre(session, doc_id, "quarantaine")
+        if doc is None or doc.type_doc != "pdf_scelle":
+            session.rollback()
+            continue
         try:
-            sortir_de_quarantaine(doc.reference_quarantaine)
+            sortir_de_quarantaine(ref_q)
         except StorageError as exc:
             echecs += 1
-            audit(actor, "rgpd_document_non_restaure", detail=type(exc).__name__)
+            audit_en_file(session, actor, "rgpd_document_non_restaure", detail=type(exc).__name__)
+            session.commit()
             continue
-        audit(actor, "rgpd_document_restaure", target=doc.empreinte, detail=doc.moteur)
+        audit_en_file(session, actor, "rgpd_document_restaure", target=empreinte, detail=moteur)
         session.delete(doc)
         restaures += 1
         session.commit()
@@ -733,14 +777,15 @@ def restaurer(session: Session, actor: str, ids: list[int]) -> dict:
 
 
 def confirmer_ged(session: Session, actor: str, ids: list[int]) -> dict:
-    """L'equipe de la GED a supprime les documents : Kikan n'en garde que l'empreinte, dans le journal."""
-    n = 0
+    """L'equipe de la GED a supprime les documents : Kikan n'en garde que l'empreinte, dans le journal (scellee en lot)."""
+    traces = []
     for doc in session.exec(select(PurgeDocument).where(PurgeDocument.statut == "ged_a_supprimer", PurgeDocument.id.in_(ids or [0]))).all():
-        audit(actor, "rgpd_ged_confirme", target=doc.empreinte, detail=doc.moteur)
+        traces.append(trace(actor, "rgpd_ged_confirme", target=doc.empreinte, detail=doc.moteur))
         session.delete(doc)
-        n += 1
+    if traces:
+        sceller(session, traces, attente_sec=ATTENTE_LOT_SEC)
     session.commit()
-    return {"confirmes": n}
+    return {"confirmes": len(traces)}
 
 
 def etat(session: Session, today: date | None = None) -> dict:
@@ -784,6 +829,7 @@ def purger_chartes_orphelines(
                 pass
 
     supprimes = conserves = recents = echecs = 0
+    a_supprimer: list[str] = []
     for ref, modifie_le in lister_documents(CHARTES_PREFIXE):
         try:
             cle = parse_reference(ref)
@@ -797,6 +843,14 @@ def purger_chartes_orphelines(
         if modifie_le >= limite:
             recents += 1
             continue
+        a_supprimer.append(ref)
+
+    if not a_supprimer:
+        return {"supprimes": 0, "conserves": conserves, "recents": recents, "echecs": 0}
+
+    sceller(session, [trace(actor, "purge_chartes_orphelines_demande", detail=f"{len(a_supprimer)} fichier(s)")])
+    session.commit()
+    for ref in a_supprimer:
         if delete_document(ref):
             supprimes += 1
         else:
@@ -804,5 +858,6 @@ def purger_chartes_orphelines(
 
     if supprimes:
         nettoyer_dossiers_vides(CHARTES_PREFIXE)
-        audit(actor, "purge_chartes_orphelines", detail=f"{supprimes} fichier(s)")
+    detail = f"{supprimes} fichier(s)" + (f", {echecs} echec(s)" if echecs else "")
+    audit(actor, "purge_chartes_orphelines", detail=detail)
     return {"supprimes": supprimes, "conserves": conserves, "recents": recents, "echecs": echecs}

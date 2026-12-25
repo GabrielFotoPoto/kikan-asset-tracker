@@ -30,7 +30,7 @@ from sqlalchemy import func, text
 from sqlmodel import Session, select
 
 from . import acces_remise, arrivees, charte, parametrage_regles as regles, pdf_template
-from .audit import audit, ecrire_dans_session
+from .audit import ecrire_dans_session
 from .confirmation_regles import empreinte_etat
 from .docname import jour_local
 from .filestore import StorageError, delete_document, is_pending, read_document, sha256_hex, store_document
@@ -139,8 +139,8 @@ def definir_icone(session: Session, scope: Scope, image: str, *,
     _set_setting(session, ICON_KEY, base64.b64encode(png).decode("ascii"))
     session.flush()
     if ecrire_audit:
-        audit(acteur, "parametrage", target="parametres/icone",
-              detail=f"icone : {meta['largeur']}x{meta['hauteur']} sha256={meta['sha256'][:12]}")
+        ecrire_dans_session(session, acteur, "parametrage", target="parametres/icone",
+                            detail=f"icone : {meta['largeur']}x{meta['hauteur']} sha256={meta['sha256'][:12]}")
     return {"resultat": MODIFIE, "id": 0, **meta, "etat": empreinte_etat({"icone_sha256": sha_avant})}
 
 
@@ -156,7 +156,7 @@ def supprimer_icone(session: Session, scope: Scope, *,
     _set_setting(session, ICON_KEY, None)
     session.flush()
     if ecrire_audit:
-        audit(acteur, "parametrage", target="parametres/icone", detail="icone supprimee")
+        ecrire_dans_session(session, acteur, "parametrage", target="parametres/icone", detail="icone supprimee")
     return {"resultat": SUPPRIME, "id": 0, "sha256_precedent": sha_avant[:16],
             "etat": empreinte_etat({"icone_sha256": sha_avant})}
 
@@ -214,7 +214,7 @@ def modifier_modele_pdf(session: Session, scope: Scope, item: dict, *,
         acces_remise.set_include_access(session, bool(inclure_voulu))
     session.flush()
     if ecrire_audit:
-        audit(acteur, "parametrage", target="parametres/pdf", detail="champs : " + ", ".join(fields))
+        ecrire_dans_session(session, acteur, "parametrage", target="parametres/pdf", detail="champs : " + ", ".join(fields))
     apres = pdf_template.load_template(session)
     vue = {**pdf_template.public_view(apres), "inclure_acces": acces_remise.include_access(session)}
     return {"resultat": MODIFIE, "id": 0, **vue, "etat": empreinte_etat(situation)}
@@ -242,8 +242,8 @@ def definir_logo_pdf(session: Session, scope: Scope, image: str, *,
     _set_setting(session, pdf_template.LOGO_KEY, base64.b64encode(png).decode("ascii"))
     session.flush()
     if ecrire_audit:
-        audit(acteur, "parametrage", target="parametres/pdf",
-              detail=f"logo : {meta['largeur']}x{meta['hauteur']} sha256={meta['sha256'][:12]}")
+        ecrire_dans_session(session, acteur, "parametrage", target="parametres/pdf",
+                            detail=f"logo : {meta['largeur']}x{meta['hauteur']} sha256={meta['sha256'][:12]}")
     return {"resultat": MODIFIE, "id": 0, **meta, "etat": empreinte_etat({"logo_sha256": sha_avant})}
 
 
@@ -259,7 +259,7 @@ def supprimer_logo_pdf(session: Session, scope: Scope, *,
     _set_setting(session, pdf_template.LOGO_KEY, None)
     session.flush()
     if ecrire_audit:
-        audit(acteur, "parametrage", target="parametres/pdf", detail="logo supprime")
+        ecrire_dans_session(session, acteur, "parametrage", target="parametres/pdf", detail="logo supprime")
     return {"resultat": SUPPRIME, "id": 0, "sha256_precedent": sha_avant[:16],
             "etat": empreinte_etat({"logo_sha256": sha_avant})}
 
@@ -436,8 +436,9 @@ def deposer_charte(session: Session, scope: Scope, item: dict, *,
         raise   # autre erreur (SQL...) : _appliquer (409 sur conflit d'integrite) ou gestionnaires globaux (500 sans texte)
     session.info.setdefault("refs_stockees_confirmation", []).extend(refs)
     if ecrire_audit:
-        audit(acteur, "charte_deposee", target=f"chartes/{p.id}",
-              detail=f"version={p.version} format={fmt} pages={pages} portee={entite.code if entite else 'globale'}")
+        ecrire_dans_session(session, acteur, "charte_deposee", target=f"chartes/{p.id}",
+                            detail=f"version={p.version} format={fmt} pages={pages} "
+                                   f"portee={entite.code if entite else 'globale'}")
     vue = _vue_charte(session, p)
     return {"resultat": CREE, **vue, "source_sha256": src_sha, "etat": etat_reel}
 
@@ -458,6 +459,6 @@ def archiver_charte(session: Session, scope: Scope, policy_id: int, *,
     session.add(p)
     session.flush()
     if ecrire_audit:
-        audit(acteur, "charte_archivee", target=f"chartes/{p.id}", detail=f"version={p.version}")
+        ecrire_dans_session(session, acteur, "charte_archivee", target=f"chartes/{p.id}", detail=f"version={p.version}")
     vue = _vue_charte(session, p)
     return {"resultat": MODIFIE, **vue, "etat": empreinte_etat(situation)}

@@ -125,8 +125,14 @@ class TicketsParametresUpdate(BaseModel):
     correctif_certfr_hote: str | None = Field(default=None, max_length=253)
     correctif_veille_certfr: StrictBool | None = None
     correctif_veille_mots: list[str] | None = None
+    correctif_veille_intervalle_heures: int | None = Field(default=None, ge=svc.VEILLE_INTERVALLE_MIN,
+                                                           le=svc.VEILLE_INTERVALLE_MAX)
+    correctif_veille_alerte_heures: int | None = Field(default=None, ge=svc.VEILLE_ALERTE_MIN, le=svc.VEILLE_ALERTE_MAX)
+    correctif_veille_conservation_jours: int | None = Field(default=None, ge=svc.VEILLE_CONSERVATION_MIN,
+                                                            le=svc.VEILLE_CONSERVATION_MAX)
 
-    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
+    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+                     *svc.CLES_DUREES_VEILLE, mode="before")
     @classmethod
     def _refuser_booleen(cls, v):
         if isinstance(v, bool):
@@ -1187,4 +1193,7 @@ def put_tickets_parametres(
         correctif_certfr_hote=data.correctif_certfr_hote,
         correctif_veille_certfr=data.correctif_veille_certfr,
         correctif_veille_mots=data.correctif_veille_mots,
+        correctif_veille_intervalle_heures=data.correctif_veille_intervalle_heures,
+        correctif_veille_alerte_heures=data.correctif_veille_alerte_heures,
+        correctif_veille_conservation_jours=data.correctif_veille_conservation_jours,
     )

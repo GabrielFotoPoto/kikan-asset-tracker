@@ -141,7 +141,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `DELETE /v1/applications/{application_id}` | `parametrage_suppression` | Supprime une application inutilisée (informatique, portée globale, assistant sous validation humaine) |
 | `POST /v1/tickets/natures`, `PUT /v1/tickets/natures/{nature_id}` | `parametrage_ecriture` | Crée ou modifie une nature de ticket (informatique, portée globale, assistant sous validation humaine) |
 | `GET /v1/parametres/tickets` | `parametrage_lecture` | Lit les paramètres globaux des tickets (portée globale) |
-| `PUT /v1/parametres/tickets` | `parametrage_ecriture` | Modifie les paramètres globaux des tickets (informatique, portée globale, assistant sous validation humaine) ; `correctif_veille_certfr` active la veille CERT-FR (`422` sans l'import, coupée avec lui ; contrat `1.58.0`) ; `correctif_veille_mots` filtre les avis par produits suivis (contrat `1.63.0`), rendu en lecture aux seuls jetons portant `parametrage_ecriture` (`null` sinon) |
+| `PUT /v1/parametres/tickets` | `parametrage_ecriture` | Modifie les paramètres globaux des tickets (informatique, portée globale, assistant sous validation humaine) ; `correctif_veille_certfr` active la veille CERT-FR (`422` sans l'import, coupée avec lui ; contrat `1.58.0`) ; `correctif_veille_mots` filtre les avis par produits suivis (contrat `1.63.0`), rendu en lecture aux seuls jetons portant `parametrage_ecriture` (`null` sinon) ; `correctif_veille_intervalle_heures` (1 à 24, 6 par défaut), `correctif_veille_alerte_heures` (24 à 168 et supérieur à l'intervalle, 48 par défaut) et `correctif_veille_conservation_jours` (30 à 365, 90 par défaut ; **allonger seulement par `/v1`** : une baisse efface des avis et se fait à l'écran, `422`, à la demande comme au clic de validation) règlent les durées de la veille (`422` hors bornes ; contrat `1.68.0`) |
 | `POST/PUT /v1/parametres/{types,services,categories-besoin}` | `parametrage_ecriture` | Ajoute ou modifie un élément de référentiel avec renommage en cascade (informatique, portée globale, assistant sous 0c) |
 | `DELETE /v1/parametres/{types,services,categories-besoin}/{item_id}` | `parametrage_suppression` | Supprime un élément de référentiel inutilisé (informatique, portée globale, assistant sous 0c) |
 | `PUT /v1/parametres/categories-besoin/{item_id}/gammes` | `parametrage_ecriture` | Définit les gammes d'une catégorie de besoin (informatique, portée globale, assistant sous 0c) |
@@ -380,9 +380,11 @@ texte brut : il ne peut ni dessiner la carte ni un bouton. Voir [GUIDE-UTILISATE
 
 **Journal d'audit occupé.** La validation d'une carte et l'ouverture d'une délégation écrivent leur trace avec l'action :
 journal occupé, elles répondent `503` (`journal_occupe`, avec `Retry-After`), rien n'est enregistré et la carte reste à valider.
+Les écritures de la fiche et des appareils d'un correctif aboutissent même journal occupé : leur trace est mise en file avec l'écriture, puis versée au journal.
 
 La correction de l'entité, de l'e-mail ou du matricule d'une fiche par `/v1` suit la même règle : journal occupé, `503` `journal_occupe` et la fiche est inchangée.
 Les imports par jeton d'outil (`PUT /v1/assets/{id_externe}`, `PUT /v1/users/{id_externe}` et les lots `_batch`) écrivent aussi leur trace avec les données : journal occupé plus de 2 secondes, `503` et rien n'est écrit. Le connecteur renvoie alors le même envoi : la clé `id_externe` évite tout doublon.
+La création d'un ticket et l'effacement d'une suspicion par `PUT /v1/tickets/{id_externe}` aboutissent même journal occupé : leur trace est posée en file dans la transaction du ticket puis versée une seule fois.
 La proposition, le refus, le signalement, la fin d'une délégation et les essais d'un service externe aboutissent : leur trace
 rejoint le journal environ une seconde après (détail dans SECURITY.md).
 
@@ -949,7 +951,9 @@ outil reçoit `403`, même en simulation ; un rôle `rh` ou `lecture`, ou une po
   personnes se connectent à Kikan et peuvent verrouiller ou ouvrir un accès.
 - **Minimisation** : réponses, cartes et traces sans nom, identifiant de connexion, e-mail, matricule, serveur, DN, tenant
   ni texte d'erreur ; traces `api_<action>_simulation`, `api_<action>` au clic (avec `confirme_par`), `import_reel`,
-  `import_annule`, `api_glpi_import_termine` et `api_glpi_export_termine` (compteurs seulement).
+  `import_annule`, `glpi_import` (scellée avant validation, acteur = jeton et `confirme_par` = personne qui a validé ;
+  si le journal est bloqué, rien n'est importé et `api_glpi_import_termine` indique `echec`), `api_glpi_import_termine`
+  et `api_glpi_export_termine` (compteurs seulement).
 - **Traces au clic** : `import_reel`, `import_annule`, `glpi_reglages` et `api_<essai>_reussi` ne sont écrites qu'**après** la validation de la confirmation. Un clic refusé (`409 situation_modifiee`, par exemple) ne laisse aucune trace d'import ou d'annulation qui n'a pas eu lieu.
 - **Aperçus GLPI** : chaque aperçu lit GLPI. Pour qu'un assistant qui relit en boucle ne charge pas le serveur GLPI, la réponse minimisée est gardée **30 secondes** par sens (import, export). L'écran, lui, lit toujours GLPI. La limite générale de 300 requêtes par minute et par jeton s'applique aussi.
 - **Une seule synchronisation GLPI à la fois** : deux confirmations validées coup sur coup ne lancent qu'une synchronisation (verrou consultatif). La seconde s'arrête et trace « une autre synchronisation GLPI etait en cours ». Au clic, les réglages GLPI sont verrouillés dans l'ordre où l'écran les écrit, et un enregistrement simultané à l'écran attend au lieu d'être écrasé.

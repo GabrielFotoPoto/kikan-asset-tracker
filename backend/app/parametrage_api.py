@@ -145,6 +145,9 @@ def modifier_parametres_tickets(session: Session, scope: Scope, item: dict, *, p
         correctif_certfr_hote=item.get("correctif_certfr_hote"),
         correctif_veille_certfr=item.get("correctif_veille_certfr"),
         correctif_veille_mots=item.get("correctif_veille_mots"),
+        correctif_veille_intervalle_heures=item.get("correctif_veille_intervalle_heures"),
+        correctif_veille_alerte_heures=item.get("correctif_veille_alerte_heures"),
+        correctif_veille_conservation_jours=item.get("correctif_veille_conservation_jours"),
         profil=profil, portee_globale=_globale(scope),
     )
     return {"resultat": MODIFIE, "id": 0, "cloture_auto_jours": res["cloture_auto_jours"],
@@ -157,5 +160,6 @@ def modifier_parametres_tickets(session: Session, scope: Scope, item: dict, *, p
             "correctif_certfr_hote": res["correctif_certfr_hote"],
             "correctif_veille_certfr": res["correctif_veille_certfr"],
             "correctif_veille_mots": res["correctif_veille_mots"],
+            **{cle: res[cle] for cle in svc.tickets_svc.CLES_DUREES_VEILLE},
             "diffs": res.get("diffs", ""),
             "etat": empreinte_etat(res["situation"])}

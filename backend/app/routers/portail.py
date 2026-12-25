@@ -56,10 +56,8 @@ _DOUBLONS_DE_COMPTE = {"uq_accounts_user_id": COMPTE_DEJA_EXISTANT, "uq_accounts
 
 
 def _activation_heures(session: Session) -> int:
-    raw = appsettings.get(session, ACTIVATION_HEURES_KEY)
-    if raw and raw.isdigit():
-        return max(ACTIVATION_HEURES_MIN, min(ACTIVATION_HEURES_MAX, int(raw)))
-    return ACTIVATION_HEURES_DEFAUT
+    return appsettings.lire_entier(appsettings.get(session, ACTIVATION_HEURES_KEY), ACTIVATION_HEURES_DEFAUT,
+                                   ACTIVATION_HEURES_MIN, ACTIVATION_HEURES_MAX)
 
 
 def _hash_token(token: str) -> str:
