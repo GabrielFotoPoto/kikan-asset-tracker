@@ -397,10 +397,10 @@ for nom, methode, chemin, corps, present in suppressions():
 print("== 6. Trace de depart impossible a mettre en file : rien n'est fait ==")
 calme()
 DECL2, CLOT2, CONS2, AUTO2 = salarie("DEC2"), salarie("CLO2"), salarie("CON2"), salarie("AUT2")
-PC_CONS2, PC_AUTO2 = materiel("CON2"), materiel("AUT2")
-remettre(CONS2, PC_CONS2)
+PC_CONS2, PC_GARDE, PC_AUTO2 = materiel("CON2"), materiel("GAR2"), materiel("AUT2")
+# Une seule trace par geste : pas de compte portail a la cloture, un materiel sur deux au constat (sans cloture automatique).
+remettre(CONS2, PC_CONS2, PC_GARDE)
 remettre(AUTO2, PC_AUTO2)
-PORTAIL2 = compte(CLOT2)
 for uid in (CLOT2, CONS2, AUTO2):
     declarer(uid)
 attendre(lambda: not en_file())   # ces declarations au journal avant de prendre la borne
@@ -412,7 +412,7 @@ for nom, methode, chemin, corps, token, inchange in [
         ("depart par /v1", "POST", f"/v1/users/zz-ext2-{X}/depart", {"date_sortie": HIER}, JETON,
          lambda: statut_salarie(EXT2) == "actif"),
         ("cloture", "POST", f"/lifecycle/depart/{CLOT2}/cloturer", None, ADM,
-         lambda: statut_salarie(CLOT2) == "en_depart" and actif(PORTAIL2) == (True, 0)),
+         lambda: statut_salarie(CLOT2) == "en_depart"),
         ("constat de non-restitution", "POST", "/lifecycle/non-restitue",
          {"user_id": CONS2, "asset_ids": [PC_CONS2], "motif": "perte"}, ADM, lambda: statut_salarie(CONS2) == "en_depart"),
         ("derniere restitution", "POST", "/lifecycle/restituer", {"user_id": AUTO2, **SIGN}, ADM,
