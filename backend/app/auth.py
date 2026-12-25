@@ -520,8 +520,8 @@ def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURG
     l'introduction du jti (il expire alors de lui-meme, 12 h au plus) : la route est publique, un appelant anonyme ne
     declenche donc ni purge ni ecriture. Pour un jeton signe, un lot borne de lignes expirees est supprime au passage en
     une seule requete SQL (FOR UPDATE SKIP LOCKED) et l'insertion du jti est idempotente (ON CONFLICT DO NOTHING).
-    Le resultat distingue les cas : la deconnexion l'ignore (204 dans tous les cas), la prolongation n'emet un successeur que
-    pour REVOQUE.
+    Le resultat distingue les cas : la deconnexion repond 204 dans tous les cas et ne trace que REVOQUE, la prolongation
+    n'emet un successeur que pour REVOQUE.
     Appelants : POST /auth/logout (sans verrou tenu en amont) et POST /auth/session/prolonger (verrou du compte, rang 4) ;
     les autres revocations passent par le crochet before_flush de confirmations.py ; la purge periodique passe par
     purger_jetons_revoques via reminders.tick.

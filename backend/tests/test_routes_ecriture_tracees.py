@@ -248,13 +248,11 @@ def analyser(sources, routes):
 
 
 EXCEPTIONS = {
-    # Confirmation par l'analyse : assignments.py:428 et policies.py:158 atteignent audit via filestore.store_document
-    # (audit sur echec de depot) ; auth.py:319 atteint audit_en_file via revoquer_jeton -> fermer_delegations_pour_jti.
-    # Trace conditionnelle comptee comme presente : pas d'exception, sinon elle serait inutile.
+    # Limite de l'analyse : une trace conditionnelle (echec de depot, delegation a fermer) compte comme presente.
     # Ecritures sans trace hors de la liste initiale du lot S7 : signalees dans la PR.
-    ("POST", "/postes/demandes/vues"): ("a_traiter", "postes.py:266 ecrit vu_le sur PosteDemande et commit sans primitive (hors liste initiale, a traiter en S7)."),
-    ("POST", "/storage/sync"): ("a_traiter", "storage_admin.py:185 -> filestore.sync_pending/_redeposer modifie les references et commit sans primitive (hors liste initiale, a traiter en S7)."),
-    ("POST", "/storage/pieces-jointes/sync"): ("a_traiter", "storage_admin.py:197 -> filestore.sync_pending_attachments/_redeposer modifie les references et commit sans primitive (hors liste initiale, a traiter en S7)."),
+    ("POST", "/postes/demandes/vues"): ("a_traiter", "postes.py:266 ecrit vu_le sur PosteDemande et commit sans primitive (hors liste initiale, lot a part)."),
+    ("POST", "/storage/sync"): ("a_traiter", "storage_admin.py:185 -> filestore.sync_pending/_redeposer modifie les references et commit sans primitive (hors liste initiale, lot a part)."),
+    ("POST", "/storage/pieces-jointes/sync"): ("a_traiter", "storage_admin.py:197 -> filestore.sync_pending_attachments/_redeposer modifie les references et commit sans primitive (hors liste initiale, lot a part)."),
     # Previews : aucune ecriture.
     ("POST", "/correctifs/apercu"): ("apercu", "correctifs.py:58 -> correctifs_import.apercu : lecture/simulation, aucune ecriture."),
     ("POST", "/v1/correctifs/apercu"): ("apercu", "api_v1.py:4295 -> correctifs_import.apercu : lecture/simulation, aucune ecriture."),
