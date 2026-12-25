@@ -296,15 +296,23 @@ def acces_a_revoir(session: Session, entite_ids: list[int], application_ids: lis
     return session.exec(stmt).all()
 
 
+def acces_a_revoir_sous_verrou(session: Session, entite_ids: list[int], application_ids: list[int], *,
+                               sans_attente: bool = False) -> list | None:
+    """Acces a revoir, salaries verrouilles : les lignes n'ont pas de cle etrangere vers eux, une purge simultanee les laisserait
+    derriere elle. sans_attente (ligne Confirmation deja tenue) : None si un salarie vise est tenu ailleurs."""
+    vises = {u.id for _, u, _ in acces_a_revoir(session, entite_ids, application_ids)}
+    tenus = ordre_verrous.verrouiller_salaries(session, User.id.in_(vises), sans_attente=sans_attente)
+    if sans_attente and tenus != vises:
+        return None
+    return [r for r in acces_a_revoir(session, entite_ids, application_ids) if r[1].id in tenus]
+
+
 def _creer_dans_session(session: Session, account: Account, titre: str, echeance: date | None, entite_ids: list[int],
-                        application_ids: list[int]) -> tuple[RevueAcces, int]:
+                        application_ids: list[int], lus: list | None = None) -> tuple[RevueAcces, int]:
     """Ecrit la revue et ses lignes sans valider la transaction (flush) ; rend la revue et le nombre d'acces a revoir."""
     if revue_ouverte(session):
         raise HTTPException(409, "Une revue est déjà en cours : clôturez-la avant d'en lancer une autre.")
-    # Les lignes n'ont pas de cle etrangere vers le salarie : sans verrou, une purge simultanee les laisserait derriere elle.
-    vises = {u.id for _, u, _ in acces_a_revoir(session, entite_ids, application_ids)}
-    tenus = ordre_verrous.verrouiller_salaries(session, User.id.in_(vises))
-    rows = [r for r in acces_a_revoir(session, entite_ids, application_ids) if r[1].id in tenus]
+    rows = acces_a_revoir_sous_verrou(session, entite_ids, application_ids) if lus is None else lus
     if not rows:
         raise HTTPException(400, "Aucun accès actif à revoir pour ce périmètre.")
     revue = RevueAcces(titre=titre, echeance=echeance, cree_par=account.username,
@@ -320,11 +328,12 @@ def _creer_dans_session(session: Session, account: Account, titre: str, echeance
 
 
 def creer(session: Session, account: Account, titre: str, echeance: date | None, entite_ids: list[int], application_ids: list[int],
-          *, commit: bool = True) -> RevueAcces:
+          *, commit: bool = True, lus: list | None = None) -> RevueAcces:
     """Lance une revue. commit=False (clic d'une confirmation /v1) : rien n'est valide ni trace ici ; confirmations.valider
-    tient le verrou revue_lancement_unique jusqu'apres le commit et l'appelant trace dans le meme point de sauvegarde."""
+    tient le verrou revue_lancement_unique jusqu'apres le commit et l'appelant trace dans le meme point de sauvegarde.
+    `lus` : les acces que ce clic a deja lus sous verrou et controles, seuls ecrits."""
     if not commit:
-        return _creer_dans_session(session, account, titre, echeance, entite_ids, application_ids)[0]
+        return _creer_dans_session(session, account, titre, echeance, entite_ids, application_ids, lus)[0]
     with depot_verrou.revue_lancement_unique() as seul:
         if not seul:
             raise HTTPException(409, depot_verrou.REVUE_LANCEMENT_EN_COURS)

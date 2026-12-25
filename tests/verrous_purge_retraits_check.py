@@ -18,6 +18,7 @@
 """Ordre des verrous : la purge RGPD prend les lignes de revue de tous les salaries purges par identifiant, comme la confirmation
 des retraits. Une decision de revue croisee avec la purge ne repond jamais 500.
 Un lancement de revue (ecran et clic /v1) croise avec la purge n'ecrit aucune ligne sur un salarie purge.
+Au clic /v1, un acces ajoute pendant le clic n'est ni attendu ni ecrit : la revue ne porte que les acces valides.
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kikan-api python - < tests/verrous_purge_retraits_check.py
@@ -41,8 +42,10 @@ sys.path.insert(0, "/app")
 from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, func, select  # noqa: E402
 
+from app import confirmations, revues_rgpd_actions  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import Application, AuditLog, RevueAcces, RevueLigne, User, UserApplication  # noqa: E402
+from app.models import (Account, Application, AuditLog, Confirmation, RevueAcces, RevueLigne, User,  # noqa: E402
+                        UserApplication)
 from app.revues_rgpd_actions_regles import DROITS  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -408,6 +411,101 @@ with Session(engine) as retenue:
     retenue.rollback()
 fil.join(60)
 show("clic /v1 pendant la purge : la purge reussit", resultat.get("r", (0,))[0] == 200, resultat.get("r"))
+fermer_revues()
+
+def clic_avec_ajout(conf_id, ajout):
+    """Clic joue dans ce processus : `ajout` s'execute entre le controle de la situation et l'ecriture de la revue."""
+    origine = revues_rgpd_actions._situation_revue
+
+    def situation_puis_ajout(*args, **kwargs):
+        resultat = origine(*args, **kwargs)
+        ajout()
+        return resultat
+
+    with Session(engine) as ses:
+        conf = ses.get(Confirmation, conf_id)
+        compte = ses.exec(select(Account).where(Account.username == ADMIN)).one()
+        clic_admin = confirmations.Clic(account=compte, jti=conf.jti, empreinte=conf.empreinte, ip="127.0.0.1")
+        revues_rgpd_actions._situation_revue = situation_puis_ajout
+        debut = time.monotonic()
+        try:
+            recu = confirmations.valider(ses, conf_id, clic_admin)
+        finally:
+            revues_rgpd_actions._situation_revue = origine
+        return recu["statut"], time.monotonic() - debut
+
+
+def ajouter_acces(salarie_id, application_id):
+    """Acces ajoute par une autre transaction ; elle n'attend aucun verrou plus de 2 s."""
+    with Session(engine) as ses:
+        ses.execute(text("SET LOCAL lock_timeout = '2s'"))
+        ses.add(UserApplication(user_id=salarie_id, application_id=application_id))
+        ses.commit()
+
+
+def lignes_ecrites(application_ids):
+    with Session(engine) as ses:
+        noms = [ses.get(Application, i).nom for i in application_ids]
+        return sorted(ses.exec(select(RevueLigne.user_id, RevueLigne.application).where(RevueLigne.application.in_(noms))).all())
+
+
+def derniere_trace_lancement():
+    with Session(engine) as ses:
+        return ses.exec(select(AuditLog.detail).where(AuditLog.action == "revue_lancee").order_by(AuditLog.id.desc())).first()
+
+
+print("== Lancement par /v1 : acces ajoute a un autre salarie pendant le clic ==")
+salaries, _, application_id = preparer_acces("lajout")
+conf = confirmation_de_lancement(application_id)
+with Session(engine) as ses:
+    nouveau = User(matricule="ZZ-TEST-PR-lajout-d", nom="FICTIF", prenom="ZZPR d")
+    ses.add(nouveau)
+    ses.commit()
+    nouveau_id = nouveau.id
+tenue = Session(engine)
+liberation = threading.Timer(4, tenue.rollback)
+
+
+def ajout_puis_fiche_tenue():
+    ajouter_acces(nouveau_id, application_id)
+    tenue.execute(text("SELECT id FROM users WHERE id = :i FOR UPDATE"), {"i": nouveau_id})
+    liberation.start()
+
+
+statut, duree = clic_avec_ajout(conf["id"], ajout_puis_fiche_tenue)
+liberation.join()
+tenue.close()
+show("ajout sur un autre salarie : le clic reussit sans attendre sa fiche", statut == "validee" and duree < 3, (statut, duree))
+ecrites = sorted(u for u, _ in lignes_ecrites([application_id]))
+show("ajout sur un autre salarie : seuls les acces valides sont ecrits", ecrites == sorted(salaries.values()), ecrites)
+show("ajout sur un autre salarie : la trace compte les lignes ecrites",
+     derniere_trace_lancement() == "3 acces a revoir", derniere_trace_lancement())
+fermer_revues()
+
+print("== Lancement par /v1 : acces ajoute a un salarie deja verrouille ==")
+salaries, _, application_id = preparer_acces("lverrou")
+with Session(engine) as ses:
+    autre = Application(nom="ZZPR application lverrou 2")
+    ses.add(autre)
+    ses.commit()
+    autre_id = autre.id
+s, r = call("POST", "/v1/revues?dry_run=true", {"entite_ids": [], "application_ids": [application_id, autre_id]},
+            bearer=JETON, delegation=DELEGATION)
+show("v1 : confirmation sur deux applications proposee", s == 200, (s, r))
+ajout_passe = []
+
+
+def ajout_sur_fiche_verrouillee():
+    ajouter_acces(salaries["c"], autre_id)
+    ajout_passe.append(True)
+
+
+statut, _ = clic_avec_ajout(r["confirmation"]["id"], ajout_sur_fiche_verrouillee)
+show("salarie deja verrouille : la creation de l'acces n'attend pas le clic", ajout_passe == [True], ajout_passe)
+ecrites = lignes_ecrites([application_id, autre_id])
+show("salarie deja verrouille : seuls les acces valides sont ecrits", statut == "validee" and len(ecrites) == 3, (statut, ecrites))
+show("salarie deja verrouille : la trace compte les lignes ecrites",
+     derniere_trace_lancement() == "3 acces a revoir", derniere_trace_lancement())
 fermer_revues()
 
 print("== Purge sans ligne de revue, ou sans salarie ==")

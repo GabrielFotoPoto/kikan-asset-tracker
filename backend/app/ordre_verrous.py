@@ -89,7 +89,7 @@ Le retour de connexion Microsoft 365 d'un compte IT ou RH verrouille ce compte (
 
 Le lancement d'une revue (revue_acces._creer_dans_session) verrouille les salaries vises (rang 3) puis relit leurs acces avant
 d'ecrire les lignes, qui n'ont pas de cle etrangere vers eux ; au clic /v1, la ligne Confirmation etant deja tenue,
-revues_rgpd_actions les prend d'abord sans attendre (SKIP LOCKED, refus 409). Une decision verrouille la revue puis ses lignes
+revues_rgpd_actions les prend en une seule fois, sans attendre (SKIP LOCKED, refus 409), et n'ecrit que les acces lus alors. Une decision verrouille la revue puis ses lignes
 par identifiant (rang 7).
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
 sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs

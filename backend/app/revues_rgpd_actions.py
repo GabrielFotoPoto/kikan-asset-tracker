@@ -35,12 +35,12 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from . import arrivees, depot_verrou, ordre_verrous, revue_acces, revue_periode
+from . import arrivees, depot_verrou, revue_acces, revue_periode
 from . import revues_rgpd_actions_regles as regles
 from .confirmation_regles import empreinte_etat
 from .audit import ecrire_dans_session
 from .docname import jour_local
-from .models import Account, Application, Entite, Setting, User
+from .models import Account, Application, Entite, Setting
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE
 from .routers import revue_periode as periode_ui, rgpd as rgpd_ui
@@ -132,12 +132,12 @@ def _noms(session: Session, modele, ids: list[int]) -> str:
     return ", ".join(sorted(getattr(l, "nom") for l in lignes))
 
 
-def _situation_revue(session: Session, item: dict) -> tuple[dict, dict]:
+def _situation_revue(session: Session, item: dict, lus: list | None = None) -> tuple[dict, dict]:
     if revue_acces.revue_ouverte(session):
         raise arrivees.Refus(409, "Une revue est déjà en cours : clôturez-la avant d'en lancer une autre.")
     entites = sorted(set(item.get("entite_ids") or []))
     applications = sorted(set(item.get("application_ids") or []))
-    lignes = revue_acces.acces_a_revoir(session, entites, applications)
+    lignes = revue_acces.acces_a_revoir(session, entites, applications) if lus is None else lus
     if not lignes:
         raise arrivees.Refus(409, "Aucun accès actif à revoir pour ce périmètre.")
     today = jour_local()
@@ -150,21 +150,22 @@ def _situation_revue(session: Session, item: dict) -> tuple[dict, dict]:
 
 
 def _executer_revue(session, contenu, account, acteur, etat_attendu) -> dict:
-    # La ligne Confirmation est deja tenue : les salaries se prennent sans attendre (app/ordre_verrous.py), avant de relire.
-    vises = {u.id for _, u, _ in revue_acces.acces_a_revoir(session, contenu["entite_ids"], contenu["application_ids"])}
-    if ordre_verrous.verrouiller_salaries(session, User.id.in_(vises), sans_attente=True) != vises:
+    # La ligne Confirmation est deja tenue : jamais d'attente (app/ordre_verrous.py). Cette seule lecture sert au controle,
+    # aux lignes ecrites et a la trace.
+    lus = revue_acces.acces_a_revoir_sous_verrou(session, contenu["entite_ids"], contenu["application_ids"], sans_attente=True)
+    if lus is None:
         raise arrivees.Refus(409, "situation modifiee")
-    situation, _ = _situation_revue(session, contenu)
+    situation, _ = _situation_revue(session, contenu, lus)
     etat = empreinte_etat(situation)
     if etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
     echeance = date.fromisoformat(contenu["echeance"]) if contenu.get("echeance") else None
     try:
         revue = revue_acces.creer(session, account, contenu["titre"], echeance, contenu["entite_ids"],
-                                  contenu["application_ids"], commit=False)
+                                  contenu["application_ids"], commit=False, lus=lus)
     except HTTPException as exc:
         raise _refus(exc) from exc
-    _tracer(session, acteur, "revue_lancee", target=f"revue/{revue.id}", detail=f"{contenu['acces']} acces a revoir",
+    _tracer(session, acteur, "revue_lancee", target=f"revue/{revue.id}", detail=f"{len(lus)} acces a revoir",
             confirme_par=account.username)
     return {"resultat": CREE, "id": revue.id, "etat": etat}
 
