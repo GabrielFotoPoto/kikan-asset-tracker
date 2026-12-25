@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { alertesAttente } from "../auditAttente.js";
 import { resumeIntegrite } from "../auditIntegrite.js";
+import { libelleAction } from "../formatAudit.js";
 import { t } from "../i18n.js";
 import { horodatageAudit } from "../pilotage.js";
 import { etatChaine, phraseChaine, recusDepuis } from "../recus.js";
@@ -44,12 +45,18 @@ function construireColonnes() {
     {
       cle: "demande",
       titre: t("exploitation.recus.col_demande"),
-      rendu: (r) => (
-        <span className="k-recu-demande">
-          <b>{r.type}</b>
-          <span className="k-recu-sous">{r.action}{r.cible ? ` (${r.cible})` : ""} - {r.acteur}</span>
-        </span>
-      ),
+      rendu: (r) => {
+        const libelle = libelleAction(r.action);
+        return (
+          <span className="k-recu-demande">
+            <b>{r.type}</b>
+            <span className="k-recu-sous">
+              {libelle}{r.cible ? ` (${r.cible})` : ""} - {r.acteur}
+              {libelle !== r.action && r.action ? <code className="k-action-code">{r.action}</code> : null}
+            </span>
+          </span>
+        );
+      },
     },
     { cle: "resultat", titre: t("exploitation.recus.col_resultat"), rendu: (r) => <BadgeStatut ton={r.ton}>{r.libelle}</BadgeStatut> },
     { cle: "date", titre: t("exploitation.recus.col_date"), rendu: (r) => <span className="k-id">{horodatageAudit(r.ts)}</span> },

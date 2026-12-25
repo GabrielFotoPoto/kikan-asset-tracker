@@ -85,7 +85,7 @@ test("detailAudit : jamais d'interprétation HTML", () => {
 
 test("Audit.jsx : la colonne Détail passe par le formateur, le format brut n'est plus affiché", () => {
   const source = lit("pages/Audit.jsx");
-  assert.match(source, /import \{ detailAudit \} from "\.\.\/formatAudit\.js";/);
+  assert.match(source, /import \{ detailAudit, libelleAction \} from "\.\.\/formatAudit\.js";/);
   // L'ancien rendu brut a disparu.
   assert.doesNotMatch(source, /\{r\.detail \|\| ""\}/);
   // La colonne Détail passe par le formateur (l'unicité de l'import est couverte par le test suivant,
@@ -96,7 +96,7 @@ test("Audit.jsx : la colonne Détail passe par le formateur, le format brut n'es
   assert.match(colonne[0], /detailAudit\(r\.detail\)/);
 });
 
-test("formatAudit.js : importé seulement par Audit.jsx, l'export et l'intégrité gardent le format brut", () => {
+test("formatAudit.js : importé seulement par Audit.jsx et PanneauRecus.jsx, l'export et l'intégrité gardent le format brut", () => {
   const importeurs = [];
   const parcourt = (dossier) => {
     for (const entree of readdirSync(dossier, { withFileTypes: true })) {
@@ -108,5 +108,8 @@ test("formatAudit.js : importé seulement par Audit.jsx, l'export et l'intégrit
     }
   };
   parcourt(RACINE);
-  assert.deepEqual(importeurs, [join(RACINE, "pages", "Audit.jsx")]);
+  assert.deepEqual([...importeurs].sort(),
+    [join(RACINE, "components", "PanneauRecus.jsx"), join(RACINE, "pages", "Audit.jsx")].sort());
+  // Les reçus ne reformatent pas le détail : ils n'empruntent que les libellés d'action.
+  assert.doesNotMatch(lit("components/PanneauRecus.jsx"), /detailAudit/);
 });
