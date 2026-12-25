@@ -131,7 +131,7 @@ test("Produits suivis : le nombre d'avis ignorés à la dernière lecture, à 36
 
 test("Durées de la veille : réduire la conservation demande confirmation avant d'enregistrer", async ({ page }) => {
   await page.goto("/parametres?onglet=tickets");
-  // Les champs affichent les defauts avant la reponse du serveur, qui remplacerait la saisie.
+  // Les champs attendent la reponse du serveur avant de s'afficher.
   await page.waitForLoadState("networkidle");
   const conservation = page.getByLabel("Conservation des avis traités (jours)");
   await expect(conservation).toHaveValue("90");
