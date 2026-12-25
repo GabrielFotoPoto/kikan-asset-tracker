@@ -292,7 +292,8 @@ def acces_a_revoir(session: Session, entite_ids: list[int], application_ids: lis
     stmt = _acces_actifs(session, perimetre)
     if application_ids:
         stmt = stmt.where(UserApplication.application_id.in_(application_ids))
-    return session.exec(stmt.order_by(User.nom, User.prenom, Application.nom)).all()
+    stmt = stmt.order_by(User.nom, User.prenom, Application.nom).execution_options(populate_existing=True)
+    return session.exec(stmt).all()
 
 
 def _creer_dans_session(session: Session, account: Account, titre: str, echeance: date | None, entite_ids: list[int],
@@ -300,7 +301,10 @@ def _creer_dans_session(session: Session, account: Account, titre: str, echeance
     """Ecrit la revue et ses lignes sans valider la transaction (flush) ; rend la revue et le nombre d'acces a revoir."""
     if revue_ouverte(session):
         raise HTTPException(409, "Une revue est déjà en cours : clôturez-la avant d'en lancer une autre.")
-    rows = acces_a_revoir(session, entite_ids, application_ids)
+    # Les lignes n'ont pas de cle etrangere vers le salarie : sans verrou, une purge simultanee les laisserait derriere elle.
+    vises = {u.id for _, u, _ in acces_a_revoir(session, entite_ids, application_ids)}
+    tenus = ordre_verrous.verrouiller_salaries(session, User.id.in_(vises))
+    rows = [r for r in acces_a_revoir(session, entite_ids, application_ids) if r[1].id in tenus]
     if not rows:
         raise HTTPException(400, "Aucun accès actif à revoir pour ce périmètre.")
     revue = RevueAcces(titre=titre, echeance=echeance, cree_par=account.username,

@@ -87,6 +87,10 @@ La premiere connexion par l'annuaire (premiere_liaison.fiche_a_lier, LDAP et Mic
 toute reponse de l'annuaire, et relit la date limite sous ces verrous ; un refus annule la transaction avant d'ecrire au journal.
 Le retour de connexion Microsoft 365 d'un compte IT ou RH verrouille ce compte (rang 4) avant de lire son role et sa case secours.
 
+Le lancement d'une revue (revue_acces._creer_dans_session) verrouille les salaries vises (rang 3) puis relit leurs acces avant
+d'ecrire les lignes, qui n'ont pas de cle etrangere vers eux ; au clic /v1, la ligne Confirmation etant deja tenue,
+revues_rgpd_actions les prend d'abord sans attendre (SKIP LOCKED, refus 409). Une decision verrouille la revue puis ses lignes
+par identifiant (rang 7).
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
 sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs
 comptes et celui de l'auteur (rang 4), la ligne RevueAcces et les lignes UserApplication par identifiant croissant ; elle recontrole
@@ -132,11 +136,13 @@ from sqlmodel import Session, select
 from .models import Account, Asset, RevueLigne, Ticket, User
 
 
-def verrouiller_salaries(session: Session, filtre) -> set[int]:
+def verrouiller_salaries(session: Session, filtre, *, sans_attente: bool = False) -> set[int]:
     """Rang 3, avant d'ecrire sur plusieurs salaries dans une transaction : toutes leurs lignes en une requete, par identifiant.
     Une mise a jour en masse les prend dans l'ordre physique, un lot dans celui du fichier : les deux croisent un import d'acces.
-    FOR NO KEY UPDATE, le verrou que prend leur mise a jour : une creation de ticket n'attend pas. Rend les salaries tenus."""
-    return set(session.exec(select(User.id).where(filtre).order_by(User.id).with_for_update(key_share=True)).all())
+    FOR NO KEY UPDATE, le verrou que prend leur mise a jour : une creation de ticket n'attend pas. Rend les salaries tenus ;
+    sans_attente (ligne Confirmation deja tenue) : ceux qu'un autre tient sont laisses, a l'appelant de refuser."""
+    requete = select(User.id).where(filtre).order_by(User.id).with_for_update(key_share=True, skip_locked=sans_attente)
+    return set(session.exec(requete).all())
 
 
 def salaries_si_ajout(session: Session, filtre, tenus: set[int]) -> int:

@@ -35,12 +35,12 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from . import arrivees, depot_verrou, revue_acces, revue_periode
+from . import arrivees, depot_verrou, ordre_verrous, revue_acces, revue_periode
 from . import revues_rgpd_actions_regles as regles
 from .confirmation_regles import empreinte_etat
 from .audit import ecrire_dans_session
 from .docname import jour_local
-from .models import Account, Application, Entite, Setting
+from .models import Account, Application, Entite, Setting, User
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE
 from .routers import revue_periode as periode_ui, rgpd as rgpd_ui
@@ -150,6 +150,10 @@ def _situation_revue(session: Session, item: dict) -> tuple[dict, dict]:
 
 
 def _executer_revue(session, contenu, account, acteur, etat_attendu) -> dict:
+    # La ligne Confirmation est deja tenue : les salaries se prennent sans attendre (app/ordre_verrous.py), avant de relire.
+    vises = {u.id for _, u, _ in revue_acces.acces_a_revoir(session, contenu["entite_ids"], contenu["application_ids"])}
+    if ordre_verrous.verrouiller_salaries(session, User.id.in_(vises), sans_attente=True) != vises:
+        raise arrivees.Refus(409, "situation modifiee")
     situation, _ = _situation_revue(session, contenu)
     etat = empreinte_etat(situation)
     if etat != etat_attendu:

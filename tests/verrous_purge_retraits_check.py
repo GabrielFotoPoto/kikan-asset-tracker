@@ -17,6 +17,7 @@
 
 """Ordre des verrous : la purge RGPD prend les lignes de revue de tous les salaries purges par identifiant, comme la confirmation
 des retraits. Une decision de revue croisee avec la purge ne repond jamais 500.
+Un lancement de revue (ecran et clic /v1) croise avec la purge n'ecrit aucune ligne sur un salarie purge.
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kikan-api python - < tests/verrous_purge_retraits_check.py
@@ -42,6 +43,7 @@ from sqlmodel import Session, func, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
 from app.models import Application, AuditLog, RevueAcces, RevueLigne, User, UserApplication  # noqa: E402
+from app.revues_rgpd_actions_regles import DROITS  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -57,10 +59,15 @@ def show(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (" | " + str(detail)[:200] if detail else ""))
 
 
-def call(method, path, payload=None, bearer=None):
+def call(method, path, payload=None, bearer=None, cookie=None, delegation=None):
     h = {"Content-Type": "application/json"}
     if bearer:
         h["Authorization"] = "Bearer " + bearer
+    if cookie:
+        h["Cookie"] = "kikan_session=" + cookie
+        h["X-Kikan-Request"] = "1"
+    if delegation:
+        h["X-Kikan-Delegation"] = delegation
     req = urllib.request.Request(B + path, data=json.dumps(payload).encode() if payload is not None else None, method=method,
                                  headers=h)
     try:
@@ -245,6 +252,163 @@ show("decision d'abord : la decision reussit", r_decision == (200, {"mises_a_jou
 show("decision d'abord : la purge reussit", r_purge[0] == 200 and r_purge[1]["count"] == 2, r_purge)
 show("decision d'abord : lignes des salaries purges effacees", decisions(lignes) == {"c": "maintenu"}, decisions(lignes))
 fermer_revue(revue_id)
+
+def preparer_acces(tag):
+    """Salaries A et B (purgeables) et C, chacun avec un acces actif a une application propre au cas ; aucune revue."""
+    with Session(engine) as ses:
+        application = Application(nom=f"ZZPR application {tag}")
+        ses.add(application)
+        ses.flush()
+        salaries, acces = {}, {}
+        for lettre, champs in (("a", {"statut": "sorti", "date_sortie": date(2000, 1, 1)}),
+                               ("b", {"statut": "sorti", "date_sortie": date(2000, 1, 1)}), ("c", {})):
+            salaries[lettre] = User(matricule=f"ZZ-TEST-PR-{tag}-{lettre}", nom="FICTIF", prenom=f"ZZPR {lettre}", **champs)
+            ses.add(salaries[lettre])
+            ses.flush()
+            acces[lettre] = UserApplication(user_id=salaries[lettre].id, application_id=application.id)
+            ses.add(acces[lettre])
+            ses.flush()
+        ids = ({k: u.id for k, u in salaries.items()}, {k: a.id for k, a in acces.items()}, application.id)
+        ses.commit()
+    return ids
+
+
+def porteurs_de_lignes(salaries, application_id):
+    """Lettres des salaries qui ont une ligne de revue pour cette application."""
+    with Session(engine) as ses:
+        nom = ses.get(Application, application_id).nom
+        vises = set(ses.exec(select(RevueLigne.user_id).where(RevueLigne.application == nom)).all())
+    return sorted(k for k, i in salaries.items() if i in vises)
+
+
+def fermer_revues():
+    with Session(engine) as ses:
+        for revue in ses.exec(select(RevueAcces).where(RevueAcces.statut == "en_cours")).all():
+            revue.statut = "cloturee"
+            ses.add(revue)
+        ses.commit()
+
+
+def pendant_le_lancement(lancement, salaries):
+    """La revue ne peut pas s'inserer (table retenue) : le lancement a lu les acces et n'a pas ecrit ses lignes. La purge passe
+    alors, ou attend les salaries que le lancement tient."""
+    resultats = [None, None]
+    fils = [threading.Thread(target=lambda rang=rang, appel=appel: resultats.__setitem__(rang, appel()))
+            for rang, appel in enumerate((lancement, lambda: purge(salaries)))]
+    with Session(engine) as retenue:
+        retenue.execute(text("LOCK TABLE revues_acces IN EXCLUSIVE MODE"))
+        fils[0].start()
+        show("le lancement attend avant d'ecrire", attendre_blocages(1))
+        fils[1].start()
+        attendre_fin_ou_blocages(fils[1], 2)
+        retenue.rollback()
+    for fil in fils:
+        fil.join(60)
+    return resultats
+
+
+def pendant_la_purge(lancement, salaries, acces_b):
+    """La purge tient ses salaries et s'arrete sur l'acces de B : le lancement lit des acces pas encore effaces."""
+    resultats = [None, None]
+    fils = [threading.Thread(target=lambda rang=rang, appel=appel: resultats.__setitem__(rang, appel()))
+            for rang, appel in enumerate((lambda: purge(salaries), lancement))]
+    with Session(engine) as retenue:
+        retenue.execute(text("SELECT id FROM user_applications WHERE id = :i FOR UPDATE"), {"i": acces_b})
+        fils[0].start()
+        show("la purge attend apres avoir verrouille ses salaries", attendre_blocages(1))
+        fils[1].start()
+        attendre_fin_ou_blocages(fils[1], 2)
+        retenue.rollback()
+    for fil in fils:
+        fil.join(60)
+    return resultats
+
+
+def attendre_fin_ou_blocages(fil, nombre, delai=20):
+    fin = time.monotonic() + delai
+    while fil.is_alive() and time.monotonic() < fin and not attendre_blocages(nombre, 0.1):
+        pass
+
+
+def lancement_ecran(application_id):
+    return call("POST", "/revues", {"titre": "ZZPR lancement", "entite_ids": [], "application_ids": [application_id]}, bearer=ADM)
+
+
+def confirmation_de_lancement(application_id):
+    s, r = call("POST", "/v1/revues?dry_run=true", {"entite_ids": [], "application_ids": [application_id]}, bearer=JETON,
+                delegation=DELEGATION)
+    show("v1 : confirmation de lancement proposee", s == 200, (s, r))
+    return r["confirmation"]
+
+
+def clic(conf):
+    return call("POST", f"/confirmations/{conf['id']}/valider", {"empreinte": conf["empreinte"]}, cookie=ADM)
+
+
+fermer_revues()
+s, r = call("POST", "/integrations/tokens", {"nom": "ZZPR Assistant", "source": "zzpr", "droits": sorted(DROITS),
+                                             "portee_globale": True, "jours": 1, "usage": "assistant",
+                                             "roles_delegants": ["informatique"]}, bearer=ADM)
+JETON, TID = (r["jeton"], r["id"]) if s == 201 else (None, None)
+s, r = call("POST", "/delegations", {"token_id": TID}, cookie=ADM)
+DELEGATION = r["delegation"] if s == 201 else None
+
+print("== Lancement a l'ecran : la purge arrive pendant le lancement ==")
+salaries, _, application_id = preparer_acces("lecran")
+r_lancement, r_purge = pendant_le_lancement(lambda: lancement_ecran(application_id), salaries)
+show("lancement ecran : le lancement et la purge reussissent", (r_lancement[0], r_purge[0]) == (201, 200), (r_lancement, r_purge))
+show("lancement ecran : aucune ligne sur un salarie purge", porteurs_de_lignes(salaries, application_id) == ["c"],
+     porteurs_de_lignes(salaries, application_id))
+fermer_revues()
+
+print("== Lancement a l'ecran : la purge passe d'abord ==")
+salaries, acces, application_id = preparer_acces("lpurge")
+r_purge, r_lancement = pendant_la_purge(lambda: lancement_ecran(application_id), salaries, acces["b"])
+show("purge puis lancement : les deux reussissent", (r_lancement[0], r_purge[0]) == (201, 200), (r_lancement, r_purge))
+show("purge puis lancement : aucune ligne sur un salarie purge", porteurs_de_lignes(salaries, application_id) == ["c"],
+     porteurs_de_lignes(salaries, application_id))
+fermer_revues()
+
+print("== Lancement par /v1 : la purge arrive pendant le clic ==")
+salaries, _, application_id = preparer_acces("lclic")
+conf = confirmation_de_lancement(application_id)
+r_clic, r_purge = pendant_le_lancement(lambda: clic(conf), salaries)
+show("clic /v1 : le lancement et la purge reussissent", (r_clic[0], r_purge[0]) == (200, 200), (r_clic, r_purge))
+show("clic /v1 : aucune ligne sur un salarie purge", porteurs_de_lignes(salaries, application_id) == ["c"],
+     porteurs_de_lignes(salaries, application_id))
+fermer_revues()
+
+def clic_refuse_sans_ecriture(nom, conf, salaries, application_id, attendues):
+    debut = time.monotonic()
+    s, r = clic(conf)
+    duree = time.monotonic() - debut
+    show(f"{nom} : 409 sans attendre", s == 409 and duree < 5, (s, r, duree))
+    show(f"{nom} : aucune ligne ecrite", porteurs_de_lignes(salaries, application_id) == attendues,
+         porteurs_de_lignes(salaries, application_id))
+
+
+print("== Lancement par /v1 : un salarie vise est tenu ailleurs ==")
+salaries, _, application_id = preparer_acces("ltenu")
+conf = confirmation_de_lancement(application_id)
+with Session(engine) as retenue:
+    retenue.execute(text("SELECT id FROM users WHERE id = :i FOR UPDATE"), {"i": salaries["a"]})
+    clic_refuse_sans_ecriture("clic /v1, salarie tenu", conf, salaries, application_id, [])
+    retenue.rollback()
+
+print("== Lancement par /v1 : la purge est en cours au clic ==")
+salaries, acces, application_id = preparer_acces("lencours")
+conf = confirmation_de_lancement(application_id)
+resultat = {}
+fil = threading.Thread(target=lambda: resultat.update(r=purge(salaries)))
+with Session(engine) as retenue:
+    retenue.execute(text("SELECT id FROM user_applications WHERE id = :i FOR UPDATE"), {"i": acces["b"]})
+    fil.start()
+    show("la purge attend apres avoir verrouille ses salaries", attendre_blocages(1))
+    clic_refuse_sans_ecriture("clic /v1 pendant la purge", conf, salaries, application_id, [])
+    retenue.rollback()
+fil.join(60)
+show("clic /v1 pendant la purge : la purge reussit", resultat.get("r", (0,))[0] == 200, resultat.get("r"))
+fermer_revues()
 
 print("== Purge sans ligne de revue, ou sans salarie ==")
 salaries, lignes, _ = preparer("vide")
