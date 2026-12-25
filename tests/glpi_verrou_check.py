@@ -366,7 +366,7 @@ def verifier_audit_import_glpi_clic():
 
 def verifier_audit_apercus_glpi():
     """Apercus GLPI a l'ecran (S6) : journal et file verrouilles -> 503 lecture_non_tracee sans donnee ;
-    journal libre -> trace au detail identique ; compte rh -> 403 sans trace."""
+    journal libre -> une seule trace par apercu (detail, statut 200, adresse IP) ; compte rh -> 403 sans trace."""
     statut, corps = appel("POST", "/auth/login", {"username": os.environ.get("TEST_ADMIN_USER", "admin"),
                                                   "password": os.environ["TEST_ADMIN_PASSWORD"]})
     assert statut == 200, f"Connexion de test refusee ({statut})"
@@ -402,22 +402,27 @@ def verifier_audit_apercus_glpi():
     verifier("S6 apercus GLPI refuses : aucune entree comptee perdue",
              appel("GET", "/audit/integrite", cookie=admin)[1]["attente"]["perdues"] == perdues_avant)
 
-    with Session(engine) as session:
-        borne = session.exec(select(func.max(AuditLog.id))).one() or 0
-    st_imp, rep_imp = appel("POST", "/glpi/import/apercu", {}, cookie=admin)
-    st_exp, rep_exp = appel("POST", "/glpi/export/apercu", {}, cookie=admin)
-    _calme()
-    with Session(engine) as session:
-        traces = session.exec(
-            select(AuditLog).where(AuditLog.id > borne,
-                                   AuditLog.action.in_(("glpi_import_apercu", "glpi_export_apercu")))
-            .order_by(AuditLog.id)).all()
-    attendu_imp = f"{len(rep_imp.get('actifs', []))} actif(s), {len(rep_imp.get('salaries', []))} salarie(s) lus"
-    attendu_exp = f"{len(rep_exp.get('salaries', []))} salarie(s) examines"
-    verifier("S6 apercus GLPI journal libre : traces au detail identique et sans IP",
-             st_imp == 200 and st_exp == 200 and len(traces) == 2
-             and traces[0].action == "glpi_import_apercu" and traces[0].detail == attendu_imp and traces[0].ip is None
-             and traces[1].action == "glpi_export_apercu" and traces[1].detail == attendu_exp and traces[1].ip is None)
+    for chemin, action_attendue, formater_detail in (
+        ("/glpi/import/apercu", "glpi_import_apercu",
+         lambda rep: f"{len(rep.get('actifs', []))} actif(s), {len(rep.get('salaries', []))} salarie(s) lus"),
+        ("/glpi/export/apercu", "glpi_export_apercu",
+         lambda rep: f"{len(rep.get('salaries', []))} salarie(s) examines"),
+    ):
+        with Session(engine) as session:
+            borne = session.exec(select(func.max(AuditLog.id))).one() or 0
+        st, rep = appel("POST", chemin, {}, cookie=admin)
+        _calme()
+        with Session(engine) as session:
+            traces = session.exec(select(AuditLog).where(AuditLog.id > borne).order_by(AuditLog.id)).all()
+        attendu = formater_detail(rep)
+        ok = (st == 200 and len(traces) == 1
+              and traces[0].action == action_attendue
+              and traces[0].detail == attendu
+              and traces[0].status == 200
+              and bool(traces[0].ip) and traces[0].ip != "?")
+        if not ok:
+            print("  DIAG", chemin, st, [(t.action, t.status, t.ip, t.detail) for t in traces])
+        verifier(f"S6 {chemin} journal libre : une seule trace (detail, statut 200, IP)", ok)
 
     with Session(engine) as session:
         borne_rh = session.exec(select(func.max(AuditLog.id))).one() or 0

@@ -23,7 +23,7 @@ import logging
 import re
 from types import SimpleNamespace
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
@@ -313,13 +313,17 @@ def _simuler_glpi_ecran(monkeypatch):
     ])
 
 
+def _requete_glpi(ip="192.0.2.10"):
+    return Request({"type": "http", "headers": [], "client": (ip, 12345)})
+
+
 @pytest.mark.parametrize("route", [glpi_admin.import_preview, glpi_admin.export_preview])
 def test_apercu_glpi_ecran_ni_journal_ni_file_503_sans_donnee(moteur, monkeypatch, route):
     _simuler_glpi_ecran(monkeypatch)
     _journal_et_file_refusent(monkeypatch)
     admin = Account(id=1, username="zz_admin", role="informatique")
     with pytest.raises(audit_mod.JournalOccupe) as refus:
-        route(session=None, admin=admin)
+        route(request=_requete_glpi(), session=None, admin=admin)
     assert refus.value.status_code == 503 and refus.value.headers["Retry-After"]
     assert code_pour_message(refus.value.detail) == "lecture_non_tracee"
     assert "ZZ-SALARIE-1" not in str(refus.value.detail) and "ZZ-PC-1" not in str(refus.value.detail)
@@ -333,11 +337,11 @@ def test_apercu_glpi_ecran_ni_journal_ni_file_503_sans_donnee(moteur, monkeypatc
 def test_apercu_glpi_ecran_journal_libre_detail_identique(moteur, monkeypatch, route, action_attendue, detail_attendu):
     _simuler_glpi_ecran(monkeypatch)
     admin = Account(id=1, username="zz_admin", role="informatique")
-    rendu = route(session=None, admin=admin)
+    rendu = route(request=_requete_glpi("192.0.2.10"), session=None, admin=admin)
     assert "salaries" in rendu
     [ligne] = _lignes(moteur, AuditLog)
     assert (ligne.actor, ligne.action, ligne.status, ligne.ip, ligne.detail) == (
-        "zz_admin", action_attendue, 200, None, detail_attendu)
+        "zz_admin", action_attendue, 200, "192.0.2.10", detail_attendu)
 
 
 @pytest.mark.parametrize("route, action_attendue, detail_attendu", [
@@ -348,10 +352,11 @@ def test_apercu_glpi_ecran_journal_bloque_200_et_trace_en_file(moteur, monkeypat
     _simuler_glpi_ecran(monkeypatch)
     _bloquer_le_journal(monkeypatch)
     admin = Account(id=1, username="zz_admin", role="informatique")
-    rendu = route(session=None, admin=admin)
+    rendu = route(request=_requete_glpi("192.0.2.10"), session=None, admin=admin)
     assert "salaries" in rendu
     en_file = _lignes(moteur, AuditAttente)
-    assert [(e.actor, e.action, e.detail) for e in en_file] == [("zz_admin", action_attendue, detail_attendu)]
+    assert [(e.actor, e.action, e.status, e.ip, e.detail) for e in en_file] == [
+        ("zz_admin", action_attendue, 200, "192.0.2.10", detail_attendu)]
 
 
 def _appel_asgi_post(app, chemin):
