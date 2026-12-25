@@ -293,7 +293,7 @@ for nom, attendues, table, appel, etat in GESTES:
     with journal_bloque():
         (statut, reponse), duree = chrono(appel)
         inchange = etat() == avant
-    show(f"{nom}, journal bloque : 503 journal_occupe, rien de change", statut == 503 and duree < 15 and inchange
+    show(f"{nom}, journal bloque : 503 journal_occupe, rien de change", statut == 503 and duree < (5 if "/v1" in nom else 15) and inchange
          and isinstance(reponse, dict) and str(reponse.get("detail", "")).startswith("Journal d'audit occup"), (statut, duree, inchange, reponse))
     calme()
     show(f"{nom}, journal bloque : aucune trace d'action", not traces(AuditLog, depart)

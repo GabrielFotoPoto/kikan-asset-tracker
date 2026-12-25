@@ -32,6 +32,7 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -733,6 +734,9 @@ print("== Historique et journal ==")
 s, h = j("GET", "/glpi/historique")
 show("historique des synchronisations", s == 200 and {x["sens"] for x in h} == {"import", "export"} and all(isinstance(x["resume"], dict) for x in h), h[:1])
 show("l'historique ne contient ni nom ni jeton", TOKEN not in json.dumps(h) and "ZZ" not in json.dumps(h).replace("ZZGL", ""))
+fin = time.monotonic() + 30   # des traces passent encore par la file : attendre leur versement avant de compter
+while time.monotonic() < fin and j("GET", "/audit/integrite")[1].get("attente", {}).get("en_attente") != 0:
+    time.sleep(0.5)
 s, rows = j("GET", "/audit?limit=400")
 rows = rows if isinstance(rows, list) else rows.get("items", [])
 actions = {r.get("action") for r in rows}

@@ -42,7 +42,7 @@ from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
-from ..audit import ATTENTE_LOT_SEC, LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, sceller, trace
+from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, sceller, trace
 from ..auth import client_ip
 from ..rules import CHAMPS_D_ACCES
 from ..besoins_regles import OUVERTS
@@ -865,7 +865,7 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
             r["id"] = None
         audit(auth.actor, f"api_{kind}s_simulation", detail=detail)
     else:   # trace dans la transaction : journal occupe, 503 et rien n'est ecrit, le connecteur rejoue le meme envoi
-        sceller(session, [trace(auth.actor, f"api_{kind}s_import", detail=detail)], attente_sec=ATTENTE_LOT_SEC)
+        sceller(session, [trace(auth.actor, f"api_{kind}s_import", detail=detail)])
         session.commit()
     lot = {"simulation": dry_run, "resume": summary, "resultats": results}
     if dry_run:
