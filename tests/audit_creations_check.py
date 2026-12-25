@@ -33,6 +33,7 @@ import json
 import os
 import secrets
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -431,6 +432,34 @@ show("table journal libre charte archivee : une trace charte_archivee avec ident
      statut == 200 and resume(ecrites) == ["charte_archivee"] and cible(ecrites, f"chartes/{pid}"),
      (statut, pid, resume(ecrites)))
 calme()
+
+def requetes_bloquees():
+    with engine.connect() as c:
+        return c.execute(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                              "AND datname = current_database()")).scalar_one()
+
+
+statut, reponse = upload(f"ZZ-TEST-CHARTE-C-{X}", ENTITE_CHARTE)
+pid_course = reponse["id"] if statut == 201 else sys.exit(f"depot de charte : {statut} {reponse}")
+calme()
+depart, file_depart = borne()
+statuts = []
+fils = [threading.Thread(target=lambda: statuts.append(j("POST", f"/policies/{pid_course}/archiver", None, ADM)[0]))
+        for _ in range(4)]
+# La ligne est tenue ici jusqu'a ce que les quatre requetes attendent : elles se croisent a coup sur.
+with engine.connect() as verrou:
+    verrou.execute(text("SELECT id FROM policies WHERE id = :i FOR UPDATE"), {"i": pid_course})
+    for fil in fils:
+        fil.start()
+    ensemble = attendre(lambda: requetes_bloquees() >= 4, 20)
+    verrou.rollback()
+for fil in fils:
+    fil.join(100)
+calme()
+ecrites = traces(AuditLog, depart)
+show("4 archivages simultanes : un seul 200, trois 409, une seule trace",
+     ensemble and sorted(statuts) == [200, 409, 409, 409] and resume(ecrites) == ["charte_archivee"],
+     (ensemble, sorted(statuts), resume(ecrites)))
 
 depart, file_depart = borne()
 statut, reponse = j("POST", "/applications", {"nom": f"ZZ-TEST-403-{X}", "entite_id": ENTITE}, LECT)

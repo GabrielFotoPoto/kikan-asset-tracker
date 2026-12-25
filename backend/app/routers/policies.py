@@ -272,7 +272,9 @@ def download_source(policy_id: int, session: Session = Depends(get_session), sco
 def archive_policy(policy_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
                    account: Account = Depends(get_current_account)):
     """Retire la charte : la portee retombe sur la charte de l'entite parente, ou sur la charte globale."""
-    p = session.get(Policy, policy_id)
+    # Des archivages simultanes se suivent : le second relit la charte archivee (409) au lieu de la tracer une seconde fois.
+    # NO KEY UPDATE : les remises qui referencent la charte (KEY SHARE) ne sont pas bloquees.
+    p = session.get(Policy, policy_id, with_for_update={"key_share": True})
     if not p or not p.fichier_ref:
         raise HTTPException(404, "Charte introuvable")
     if p.entite_id is None:

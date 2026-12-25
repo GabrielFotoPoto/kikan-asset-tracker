@@ -91,7 +91,7 @@ class SessionFactice:
         self.committed = False
         self.next_id = 100
 
-    def get(self, modele, ident):
+    def get(self, modele, ident, with_for_update=None):
         if modele is Entite:
             return self.entites.get(ident)
         if modele is Policy:
