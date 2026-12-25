@@ -91,13 +91,26 @@ def setting(key):
 
 
 ADMIN_PW = setting("KIKAN_ADMIN_PASSWORD")
+VALEURS_MASQUEES = tuple(valeur for valeur in (ADMIN_PW, PG_PW) if valeur)
+
+
+def masquer(texte):
+    texte = str(texte)
+    for valeur in VALEURS_MASQUEES:
+        texte = texte.replace(valeur, "***")
+    return texte
+
+
+def masquage_verifie():
+    return all(valeur not in masquer("ZZ-TEST " + valeur + " ZZ-TEST") for valeur in VALEURS_MASQUEES if valeur)
 
 
 def show(name, ok, detail=""):
     global fails
     if not ok:
         fails += 1
-    print(("PASS " if ok else "FAIL ") + name + (" | " + str(detail)[:170] if detail else ""), flush=True)
+    texte = masquer(detail) if detail else ""
+    print(("PASS " if ok else "FAIL ") + name + (" | " + texte[:170] if texte else ""), flush=True)
 
 
 def sh(cmd, stdin=None, timeout=900):
@@ -124,7 +137,7 @@ def wait_db(container):
     return False
 
 
-def secret_mounts():
+def montages_scellement():
     args = []
     for variable, cible in (("KIKAN_SIGN_KEY_HOST_FILE", "/run/secrets/kikan-sign-key.pem"),
                             ("KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE", "/run/secrets/kikan-sign-key-passphrase")):
@@ -134,12 +147,12 @@ def secret_mounts():
     return args
 
 
-def secrets_prets():
+def fichiers_scellement_prets():
     for variable in ("KIKAN_SIGN_KEY_HOST_FILE", "KIKAN_SIGN_KEY_PASSPHRASE_HOST_FILE"):
-        source = os.environ.get(variable, "")
-        if not source or not Path(source).is_file():
-            return False, f"{variable} absent ou fichier introuvable (tests/generer_secrets_test.sh)"
-    return True, ""
+        chemin = os.environ.get(variable, "")
+        if not chemin or not Path(chemin).is_file():
+            return False
+    return True
 
 
 def api_env(host):
@@ -155,12 +168,12 @@ def start_db():
 
 def start_api(name, image, host):
     return sh(["docker", "run", "-d", "--name", name, "--network", NET, *api_env(host),
-               "-v", f"{VOLUMES[1]}:/archive", "-v", f"{VOLUMES[2]}:/certs", *secret_mounts(), image])
+               "-v", f"{VOLUMES[1]}:/archive", "-v", f"{VOLUMES[2]}:/certs", *montages_scellement(), image])
 
 
 def run_alembic(image, *args):
     return sh(["docker", "run", "--rm", "--network", NET, *api_env(DB), "-v", f"{VOLUMES[1]}:/archive",
-               "-v", f"{VOLUMES[2]}:/certs", *secret_mounts(), image, "alembic", *args])
+               "-v", f"{VOLUMES[2]}:/certs", *montages_scellement(), image, "alembic", *args])
 
 
 HEALTH_PY = "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/health', timeout=2).read().decode())"
@@ -250,15 +263,20 @@ def table_exists(name):
 print("== Preparation ==", flush=True)
 cleanup()
 try:
-    ok_secrets, detail_secrets = secrets_prets()
-    show("secrets de scellement de test disponibles", ok_secrets, detail_secrets)
+    fichiers_prets = fichiers_scellement_prets()
+    show("fichiers de scellement de test disponibles", fichiers_prets,
+         "" if fichiers_prets else "fichiers absents ou illisibles (script de generation du job backup)")
     show("mot de passe administrateur de test disponible", bool(ADMIN_PW), "" if ADMIN_PW else "KIKAN_ADMIN_PASSWORD absent (.env ou variable)")
     version, detail_version = latest_version()
     show("derniere version publiee (tag vX.Y.Z sans -rc) trouvee", bool(version), version or detail_version)
     new_img = f"{PFX}-api"
     rc, out = sh(["docker", "image", "inspect", "--format", "{{.Id}}", new_img], timeout=60)
     show("image de l'API de la PR trouvee", rc == 0 and bool(out.strip()), new_img)
-    if not (ok_secrets and ADMIN_PW and version and rc == 0):
+    if not (fichiers_prets and ADMIN_PW and version and rc == 0):
+        raise SystemExit(1)
+    masquage_ok = masquage_verifie()
+    show("masquage des mots de passe dans les sorties", masquage_ok)
+    if not masquage_ok:
         raise SystemExit(1)
     old_img = IMAGE_PUBLIEE_ESSAI or f"{API_GHCR}:{version}"
     if IMAGE_PUBLIEE_ESSAI and image_presente(old_img):
@@ -266,26 +284,27 @@ try:
     else:
         ok_image, out_image, tentatives = telecharger_image(old_img, ATTENTE_IMAGE_SEC)
         if ok_image:
-            show("image publiee telechargee sans secret supplementaire", True, out_image[-170:])
+            show("image publiee telechargee", True, masquer(out_image[-170:]))
         else:
             show("image publiee pour la derniere version disponible sur GHCR", False,
                  f"tag v{version} publie, {old_img} indisponible (publication en cours ?), "
                  f"{tentatives} tentative(s)/{ATTENTE_IMAGE_SEC}s, aucun repli de version")
             raise SystemExit(1)
     rc, out = sh(["docker", "network", "create", NET], timeout=60)
-    show("reseau jetable cree", rc == 0, out[-120:])
+    show("reseau jetable cree", rc == 0, masquer(out[-120:]))
     if rc != 0:
         raise SystemExit(1)
 
     print("== Base PostgreSQL 19 vierge, API de la version publiee ==", flush=True)
     rc, out = start_db()
-    show("PostgreSQL 19 demarre", rc == 0 and wait_db(DB), out[-150:])
+    show("PostgreSQL 19 demarre", rc == 0 and wait_db(DB), masquer(out[-150:]))
     show("version du serveur : 19", (psql(DB, "show server_version") or "").startswith("19."), psql(DB, "show server_version"))
     show("base initialement vierge (aucune table publique)", counts(DB) == {}, sorted(counts(DB))[:5])
     rc, out = start_api(API_OLD, old_img, DB)
-    show("l'API publiee demarre sur la base vierge", rc == 0, out[-150:])
+    show("l'API publiee demarre sur la base vierge", rc == 0, masquer(out[-150:]))
     h_old = wait_health(API_OLD) if rc == 0 else None
-    show("l'API de la version publiee est saine", bool(h_old) and h_old.get("status") == "ok", h_old or logs(API_OLD)[-170:])
+    show("l'API de la version publiee est saine", bool(h_old) and h_old.get("status") == "ok",
+         masquer(h_old if h_old else logs(API_OLD)[-170:]))
     if not IMAGE_PUBLIEE_ESSAI:
         show("l'API publiee annonce sa version", bool(h_old) and h_old.get("version") == version, (h_old or {}).get("version"))
     old_head = psql(DB, "select version_num from alembic_version") or ""
@@ -297,7 +316,7 @@ try:
     match = re.search(r"SEED:(\{.*\})", out)
     seed = json.loads(match.group(1)) if match else {}
     show("donnees fictives ZZ creees par l'API publiee (remise signee)",
-         seed.get("status") in (200, 201) and bool(seed.get("signature")), seed or out[-170:])
+         seed.get("status") in (200, 201) and bool(seed.get("signature")), masquer(seed if seed else out[-170:]))
     stop_rm(API_OLD)
     SRC = counts(DB)
     show("comptes par table releves avant la montee",
@@ -308,9 +327,10 @@ try:
 
     print("== Montee : API construite depuis la PR ==", flush=True)
     rc, out = start_api(API_NEW, new_img, DB)
-    show("l'API de la PR demarre sur la base publiee", rc == 0, out[-150:])
+    show("l'API de la PR demarre sur la base publiee", rc == 0, masquer(out[-150:]))
     h_new = wait_health(API_NEW) if rc == 0 else None
-    show("l'API de la PR est saine", bool(h_new) and h_new.get("status") == "ok", h_new or logs(API_NEW)[-170:])
+    show("l'API de la PR est saine", bool(h_new) and h_new.get("status") == "ok",
+         masquer(h_new if h_new else logs(API_NEW)[-170:]))
     if not h_new:
         raise SystemExit(1)
     new_head = psql(DB, "select version_num from alembic_version") or ""
@@ -347,9 +367,10 @@ try:
         print("== Erreur : ancienne API sans retour de schema ==", flush=True)
         stop_rm(API_NEW)
         rc, out = start_api(API_OLD, old_img, DB)
-        show("l'ancienne image demarre sur la base montee", rc == 0, out[-150:])
+        show("l'ancienne image demarre sur la base montee", rc == 0, masquer(out[-150:]))
         h_err = wait_health(API_OLD, essais=15) if rc == 0 else None
-        show("sans retour de schema, l'ancienne image ne devient pas saine", h_err is None, h_err or logs(API_OLD)[-170:])
+        show("sans retour de schema, l'ancienne image ne devient pas saine", h_err is None,
+             masquer(h_err if h_err else logs(API_OLD)[-170:]))
         head_sans_retour = psql(DB, "select version_num from alembic_version") or ""
         show("la base reste a la nouvelle tete apres l'essai de l'ancienne image", head_sans_retour == new_head, head_sans_retour)
         stop_rm(API_OLD)
@@ -364,7 +385,7 @@ try:
              all(inserted) and n_attente == n_attente_base + 2 and n_zz == 2,
              {"total": n_attente, "zz": n_zz, "base": n_attente_base})
         rc, out = run_alembic(new_img, "downgrade", old_head)
-        show("alembic downgrade vers l'ancienne tete avec la nouvelle image", rc == 0, out[-170:])
+        show("alembic downgrade vers l'ancienne tete avec la nouvelle image", rc == 0, masquer(out[-170:]))
         if rc != 0:
             raise SystemExit(1)
         head_retour = psql(DB, "select version_num from alembic_version") or ""
@@ -385,9 +406,10 @@ try:
             if attente_absente:
                 print(f"SIGNAL 0056.downgrade() supprime audit_attente sans prevenir : {n_zz} entree(s) fictive(s) perdue(s) ; non corrige ici", flush=True)
         rc, out = start_api(API_OLD, old_img, DB)
-        show("l'ancienne API demarre apres le retour", rc == 0, out[-150:])
+        show("l'ancienne API demarre apres le retour", rc == 0, masquer(out[-150:]))
         h_retour = wait_health(API_OLD) if rc == 0 else None
-        show("l'ancienne API est saine apres le retour", bool(h_retour) and h_retour.get("status") == "ok", h_retour or logs(API_OLD)[-170:])
+        show("l'ancienne API est saine apres le retour", bool(h_retour) and h_retour.get("status") == "ok",
+             masquer(h_retour if h_retour else logs(API_OLD)[-170:]))
         if h_retour and not IMAGE_PUBLIEE_ESSAI:
             show("l'ancienne API annonce sa version apres le retour", h_retour.get("version") == version, h_retour.get("version"))
         RETOUR = counts(DB)
