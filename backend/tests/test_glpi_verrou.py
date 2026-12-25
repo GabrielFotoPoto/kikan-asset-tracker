@@ -48,7 +48,7 @@ def glpi_factice(monkeypatch):
     monkeypatch.setattr(glpi_admin, "_ready", lambda s: SimpleNamespace())
     monkeypatch.setattr(glpi_admin, "_client", lambda cfg: _Client())
     monkeypatch.setattr(glpi_admin.glpi, "read_glpi", lambda client: None)
-    monkeypatch.setattr(glpi_admin.glpi, "import_apply", lambda *a: appels.append("import") or {"resume": {}})
+    monkeypatch.setattr(glpi_admin.glpi, "import_apply", lambda *a, **k: appels.append("import") or {"resume": {}})
     monkeypatch.setattr(glpi_admin.glpi, "export_apply", lambda *a: appels.append("export") or {"resume": {}})
     monkeypatch.setattr(glpi_admin, "_run", lambda *a, **k: None)
     monkeypatch.setattr(glpi_admin, "audit", lambda *a, **k: None)

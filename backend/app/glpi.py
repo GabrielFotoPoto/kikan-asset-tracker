@@ -32,6 +32,7 @@ import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -474,7 +475,8 @@ def _asset_item(cfg: GlpiConfig, it: dict, entite_kikan: int | None) -> dict | N
             "identifiant_interne": it[CHAMPS_GLPI[cfg.champs["identifiant_interne"]]], "entite_id": entite_kikan, "notes": note}
 
 
-def import_apply(session: Session, cfg: GlpiConfig, snap: Snapshot, actifs: list[dict], salaries: list[dict]) -> dict:
+def import_apply(session: Session, cfg: GlpiConfig, snap: Snapshot, actifs: list[dict], salaries: list[dict],
+                 avant_commit: Callable[[dict], None] | None = None) -> dict:
     results: list[dict] = []
     fiches = [{**u, "id_externe": u["externe_id"]} for sel in salaries if (u := snap.users.get(sel.get("externe_id")))]
     integration.verrouiller_identifiants(session, fiches)
@@ -510,8 +512,11 @@ def import_apply(session: Session, cfg: GlpiConfig, snap: Snapshot, actifs: list
         except Exception as exc:  # noqa: BLE001
             res = {"id_externe": it["externe_id"], "resultat": "refuse", **conflit_concurrence.refus_element(exc)}
         results.append({"objet": "actif", **res})
+    outcome = summarize(results)
+    if avant_commit:
+        avant_commit(outcome)   # derniere ecriture de la transaction (trace de l'import)
     session.commit()
-    return summarize(results)
+    return outcome
 
 
 def summarize(results: list[dict]) -> dict:

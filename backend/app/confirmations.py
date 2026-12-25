@@ -42,7 +42,7 @@ from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api)
 from .asset_catalog import AssetCatalog
-from .audit import audit, audit_en_file, audit_scelle, ranger_dans_la_transaction, sceller, trace, traces_reportees
+from .audit import ATTENTE_LOT_SEC, audit, audit_en_file, audit_scelle, ranger_dans_la_transaction, sceller, trace, traces_reportees
 from .catalogs import nom_actif
 from .docname import acronyme_defaut, jour_local
 from .filestore import delete_document, identifiant_journal
@@ -112,7 +112,7 @@ ESSAIS_EXTERNES = frozenset({regles.exploitation.STOCKAGE_TEST, regles.exploitat
                              regles.connecteurs.SSO_TEST, regles.connecteurs.WEBHOOKS_TEST})
 # Ecritures longues : attendre le journal plus longtemps plutot que de les refaire.
 GENRES_LONGS = frozenset({regles.connecteurs.IMPORT_FICHIER, regles.connecteurs.IMPORT_ANNULATION})
-ATTENTE_GENRES_LONGS_SEC = 10
+ATTENTE_GENRES_LONGS_SEC = ATTENTE_LOT_SEC
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
 # Cle du contenu stocke : empreinte de la situation vue a la simulation (arrivees.etat_arrivee, arrivees.etat_fiche), couverte
 # par l'empreinte de la confirmation, effacee avec le contenu, jamais montree ni transmise a l'ecriture.

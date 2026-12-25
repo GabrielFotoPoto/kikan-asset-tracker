@@ -45,7 +45,7 @@ from sqlalchemy import and_, or_, update
 from sqlmodel import Session, func, select
 
 from . import acces_service, appsettings, depot_verrou, journal_securise, ordre_verrous, revue_periode
-from .audit import audit, ecrire_dans_session
+from .audit import audit_scelle, sceller, trace, traces_reportees
 from .docname import heure_locale, jour_local
 from .filestore import (
     ecarter_copie_inutile, identifiant_journal, is_pending, make_reference, meta_for, sha256_hex, store_document, target_for,
@@ -227,11 +227,12 @@ def retirer_anomalies(session: Session, account: Account, acces_ids: list[int], 
     personne qui a clique."""
     if not commit:
         return _retirer_dans_session(session, account, acces_ids, scope, acteur=acteur, confirme_par=confirme_par)
-    rapport = _retirer_dans_session(session, account, acces_ids, scope)
+    with traces_reportees(session) as traces:
+        rapport = _retirer_dans_session(session, account, acces_ids, scope)
     if rapport["retires"]:
-        # Trace dans la MEME transaction que l'ecriture (jamais de retrait sans sa trace, ni l'inverse).
-        ecrire_dans_session(session, account.username, "revue_retrait_anomalie", target="revues/anomalies",
-                            detail=f"{len(rapport['retires'])} acces retiré(s), {len(rapport['refuses'])} refusé(s)")
+        # Traces dans la MEME transaction que l'ecriture (jamais de retrait sans sa trace, ni l'inverse).
+        sceller(session, traces + [trace(account.username, "revue_retrait_anomalie", target="revues/anomalies",
+                                         detail=f"{len(rapport['retires'])} acces retiré(s), {len(rapport['refuses'])} refusé(s)")])
     session.commit()
     return rapport
 
@@ -325,8 +326,8 @@ def creer(session: Session, account: Account, titre: str, echeance: date | None,
             raise HTTPException(409, depot_verrou.REVUE_LANCEMENT_EN_COURS)
         revue, nb_lignes = _creer_dans_session(session, account, titre, echeance, entite_ids, application_ids)
         # Trace chainee dans la transaction de creation, sous le verrou : jamais de revue sans sa trace, ni de trace sans revue.
-        ecrire_dans_session(session, account.username, "revue_lancee", target=f"revue/{revue.id}",
-                            detail=f"{nb_lignes} acces a revoir")
+        audit_scelle(session, account.username, "revue_lancee", target=f"revue/{revue.id}",
+                     detail=f"{nb_lignes} acces a revoir")
         session.commit()
     session.refresh(revue)
     return revue
@@ -368,8 +369,9 @@ def decider(session: Session, account: Account, scope: Scope, revue: RevueAcces,
         l.decide_par = account.username if decision != "a_traiter" else None
         l.decide_le = now if decision != "a_traiter" else None
         session.add(l)
+    audit_scelle(session, account.username, "revue_decision", target=f"revue/{revue.id}",
+                 detail=f"{len(lignes)} ligne(s) : {decision}")
     session.commit()
-    audit(account.username, "revue_decision", target=f"revue/{revue.id}", detail=f"{len(lignes)} ligne(s) : {decision}")
     return len(lignes)
 
 
@@ -488,12 +490,14 @@ def cloturer(session: Session, account: Account, revue: RevueAcces, verifier_aut
         revue.cloture_le, revue.cloture_par = now, account.username
         revue.rapport_ref, revue.rapport_empreinte = ref, empreinte
         session.add(revue)
-        acces_service.tracer_en_masse(session, account.username, "acces_applicatif", MODIFIE, retires, target=f"revue/{revue.id}")
+        with traces_reportees(session) as traces:
+            acces_service.tracer_en_masse(session, account.username, "acces_applicatif", MODIFIE, retires, target=f"revue/{revue.id}")
+        sceller(session, traces + [trace(account.username, "revue_cloturee", target=f"revue/{revue.id}",
+                                         detail=f"{len(lignes)} acces revus, {len(actifs)} passe(s) a non, empreinte {empreinte[:12]}")])
         session.commit()
     except Exception:
         _ecarter_rapport(session, key, ref, empreinte)
         raise
-    audit(account.username, "revue_cloturee", target=f"revue/{revue.id}", detail=f"{len(lignes)} acces revus, {len(actifs)} passe(s) a non, empreinte {empreinte[:12]}")
     return {"acces_retires": len(actifs), "lignes": len(lignes), "empreinte": empreinte}
 
 
@@ -513,9 +517,9 @@ def confirmer_retraits(session: Session, account: Account, ids: list[int]) -> in
         l.retrait, l.retrait_par, l.retrait_le = "fait", account.username, now
         session.add(l)
         n += 1
-    session.commit()
     if n:
-        audit(account.username, "revue_retrait_confirme", detail=f"{n} retrait(s) confirme(s) dans les systemes")
+        audit_scelle(session, account.username, "revue_retrait_confirme", detail=f"{n} retrait(s) confirme(s) dans les systemes")
+    session.commit()
     return n
 
 
