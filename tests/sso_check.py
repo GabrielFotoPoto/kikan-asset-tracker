@@ -1121,6 +1121,17 @@ for numero, auto in ((34, False), (35, True)):   # liaison preparee, posee par u
          attendu and issue[0] == "ticket" and apres == avant, (attendu, issue[0], issue[0] != "ticket" and issue, avant, apres))
     j("PUT", f"/auth/accounts/{lid}", {"actif": False}, ADM)
 
+upn = "liee36@exemple.test"   # liaison preparee pas encore liee : la case secours est cochee pendant le retour
+pid = mk_local("sec_ssoliee36", "informatique")
+j("POST", f"/auth/accounts/{pid}/lier-sso", {"upn": upn}, ADM)
+attendu, issue = retour_pendant("UPDATE accounts SET secours = true WHERE id = :i", {"i": pid},
+                                {"oid": N(36), "upn": upn, "name": "Liee IT", "roles": ["Kikan.RH"]})
+a = acct("sec_ssoliee36")
+show("case cochee pendant une premiere liaison preparee : refus, le compte reste informatique et secours",
+     attendu and issue == ("erreur", "compte") and (a["role"], a["secours"]) == ("informatique", True),
+     (attendu, issue[0], a["role"], a["secours"]))
+j("PUT", f"/auth/accounts/{pid}", {"secours": False, "actif": False}, ADM)
+
 codes_login = [raw("GET", "/auth/sso/login")[0] for _ in range(130)]
 show("GET /auth/sso/login renvoie 429 au-dela de la limite", 429 in codes_login, f"303={codes_login.count(303)} 429={codes_login.count(429)}")
 
