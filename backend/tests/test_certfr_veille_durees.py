@@ -27,7 +27,8 @@ os.environ.setdefault("KIKAN_ENV", "development")
 
 import pytest  # noqa: E402
 
-from app import arrivees, certfr_veille_service as service, parametrage_api, parametrage_regles  # noqa: E402
+from app import appsettings, arrivees, certfr_veille_service as service, confirmation_regles  # noqa: E402
+from app import parametrage_api, parametrage_regles  # noqa: E402
 from app import tickets as svc  # noqa: E402
 from app.accueil_service import compteurs_accueil  # noqa: E402
 from app.models import CertfrAvisPropose  # noqa: E402
@@ -154,13 +155,15 @@ def test_bornes_admises(base):
 @pytest.mark.parametrize("voie", ["interne", "v1"])
 def test_audit_ancienne_et_nouvelle_valeur(base, voie):
     engine, _, traces = base
-    saisie = {INTERVALLE: 12, ALERTE: 72, CONSERVATION: 30}
+    # /v1 ne peut qu'allonger la conservation ; l'ecran peut la reduire.
+    conservation = 30 if voie == "interne" else 120
+    saisie = {INTERVALLE: 12, ALERTE: 72, CONSERVATION: conservation}
     if voie == "interne":
         _regler(engine, **saisie)
         detail = traces[-1][3]
     else:
         detail = _regler_v1(engine, saisie)["diffs"]
-    for attendu in (f"{INTERVALLE}=6->12", f"{ALERTE}=48->72", f"{CONSERVATION}=90->30"):
+    for attendu in (f"{INTERVALLE}=6->12", f"{ALERTE}=48->72", f"{CONSERVATION}=90->{conservation}"):
         assert attendu in detail
 
 
@@ -201,3 +204,77 @@ def test_v1_sans_droit_de_parametrage_meme_refus_que_les_autres_reglages(base, d
                 api_v1.lire_parametres_tickets_v1(auth=auth, session=s)
             assert refus.value.status_code == 403
     assert _regler(engine)[INTERVALLE] == 6
+
+
+@pytest.mark.parametrize("demandee", [30, 364])
+def test_v1_ne_reduit_jamais_la_conservation(base, demandee):
+    engine, _, _ = base
+    _regler(engine, correctif_veille_conservation_jours=365)
+    avant = _regler(engine)
+    with pytest.raises(arrivees.Refus) as refus:
+        _regler_v1(engine, {CONSERVATION: demandee, INTERVALLE: 12})
+    assert (refus.value.code, refus.value.message) == (422, svc.BAISSE_VEILLE_A_L_ECRAN)
+    assert _regler(engine) == avant
+
+
+def test_v1_allonge_ou_repete_la_conservation(base):
+    engine, _, _ = base
+    for demandee in (90, 120):
+        assert _regler_v1(engine, {CONSERVATION: demandee})[CONSERVATION] == demandee
+
+
+def test_baisse_refusee_aussi_au_clic_de_validation(base):
+    """La valeur a ete allongee a l'ecran entre la proposition (90 vers 120) et le clic."""
+    from app import confirmations
+
+    engine, _, _ = base
+    _regler(engine, correctif_veille_conservation_jours=365)
+    with Session(engine) as s:
+        with pytest.raises(arrivees.Refus) as refus:
+            confirmations._ecrire_parametrage(s, "parametres_tickets", {CONSERVATION: 120}, Scope(GLOBAL), PROFIL, "tech.test")
+    assert refus.value.message == svc.BAISSE_VEILLE_A_L_ECRAN
+    assert _regler(engine)[CONSERVATION] == 365
+
+
+def _ecrire_brut(engine, cle: str, valeur: str) -> None:
+    with Session(engine) as s:
+        appsettings.put(s, cle, valeur)
+        s.commit()
+
+
+@pytest.mark.parametrize("illisible", ["365.0", "", "abc", "0", "5", "29", "366", "\u00b2", "9" * 5000],
+                         ids=["decimal", "vide", "texte", "zero", "cinq", "29", "366", "exposant", "5000_chiffres"])
+def test_conservation_illisible_en_base_ne_purge_pas_trop_tot(base, illisible):
+    engine, _, _ = base
+    _ecrire_brut(engine, svc.VEILLE_CONSERVATION_KEY, illisible)
+    _avis_traite(engine, "CERTFR-2026-AVI-8001", timedelta(days=364))
+    _avis_traite(engine, "CERTFR-2026-AVI-8002", timedelta(days=366))
+    assert _regler(engine)[CONSERVATION] == 365
+    assert _purger(engine) == 1
+
+
+@pytest.mark.parametrize("modele", ["interne", "v1"])
+@pytest.mark.parametrize("cle", list(DEFAUTS))
+@pytest.mark.parametrize("valeur", [True, False])
+def test_booleen_refuse_comme_tel_par_les_deux_api(modele, cle, valeur):
+    from pydantic import ValidationError
+
+    from app.routers.api_v1 import ParametresTicketsIn
+    from app.routers.tickets import TicketsParametresUpdate
+
+    classe = TicketsParametresUpdate if modele == "interne" else ParametresTicketsIn
+    with pytest.raises(ValidationError, match="pas un bool"):
+        classe(**{cle: valeur})
+
+
+def test_signalement_lu_toujours_au_dessus_de_l_intervalle(base):
+    engine, _, _ = base
+    _ecrire_brut(engine, svc.VEILLE_INTERVALLE_KEY, "24")
+    _ecrire_brut(engine, svc.VEILLE_ALERTE_KEY, "24")
+    assert _regler(engine)[ALERTE] == 25
+
+
+def test_les_durees_figurent_sur_la_carte_de_confirmation():
+    lignes = confirmation_regles.recapitulatif("parametres_tickets.modifier", {INTERVALLE: 12, ALERTE: 72, CONSERVATION: 120})
+    valeurs = {ligne["champ"]: ligne["valeur"] for ligne in lignes}
+    assert {cle: valeurs.get(cle) for cle in DEFAUTS} == {INTERVALLE: "12", ALERTE: "72", CONSERVATION: "120"}

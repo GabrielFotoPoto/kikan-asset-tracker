@@ -133,6 +133,7 @@ VEILLE_CONSERVATION_DEFAUT, VEILLE_CONSERVATION_MIN, VEILLE_CONSERVATION_MAX = 9
 CLES_DUREES_VEILLE = (VEILLE_INTERVALLE_KEY, VEILLE_ALERTE_KEY, VEILLE_CONSERVATION_KEY)
 DUREES_VEILLE_REFUSEES = ("Durées de la veille CERT-FR refusées : lecture de 1 à 24 heures, signalement de 24 à 168 heures "
                           "et supérieur à l'intervalle de lecture, conservation de 30 à 365 jours")
+BAISSE_VEILLE_A_L_ECRAN = "Une baisse de la conservation des avis CERT-FR traités se fait à l'écran (Paramétrage > Support)"
 MOTS_VEILLE_REFUSES = "Produits suivis : 50 mots au plus, de 2 à 60 caractères chacun, sans virgule"
 HOTE_CERTFR_REFUSE = "Adresse du CERT-FR invalide : nom de domaine public seul, sans http, port, chemin ni identifiant"
 IMPORT_DESACTIVE = "L'import des avis CERT-FR est désactivé"
@@ -392,8 +393,13 @@ def veille_alerte_heures(session: Session) -> int:
 
 
 def veille_conservation_jours(session: Session) -> int:
-    return _int_setting(session, VEILLE_CONSERVATION_KEY, VEILLE_CONSERVATION_DEFAUT,
-                        VEILLE_CONSERVATION_MIN, VEILLE_CONSERVATION_MAX)
+    """La purge est definitive : une valeur enregistree illisible ou hors bornes vaut la plus longue conservation."""
+    brut = appsettings.get(session, VEILLE_CONSERVATION_KEY)
+    if brut is None:
+        return VEILLE_CONSERVATION_DEFAUT
+    if re.fullmatch(r"[0-9]{1,3}", brut) and VEILLE_CONSERVATION_MIN <= int(brut) <= VEILLE_CONSERVATION_MAX:
+        return int(brut)
+    return VEILLE_CONSERVATION_MAX
 
 
 def durees_veille_a_ecrire(session: Session, intervalle: int | None, alerte: int | None,

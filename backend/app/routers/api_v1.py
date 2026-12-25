@@ -2578,8 +2578,8 @@ class ParametresTicketsIn(BaseModel):
                     "a l'intervalle")
     correctif_veille_conservation_jours: int | None = Field(
         default=None, ge=tickets_svc.VEILLE_CONSERVATION_MIN, le=tickets_svc.VEILLE_CONSERVATION_MAX,
-        description="Jours de conservation des avis traites ; 90 par defaut. La reduire efface les plus anciens a la "
-                    "prochaine purge")
+        description="Jours de conservation des avis traites ; 90 par defaut. Allonger seulement : une baisse efface des "
+                    "avis et se fait a l'ecran (422)")
 
     @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
                      *tickets_svc.CLES_DUREES_VEILLE, mode="before")

@@ -10557,7 +10557,7 @@
                 "type": "null"
               }
             ],
-            "description": "Jours de conservation des avis traites ; 90 par defaut. La reduire efface les plus anciens a la prochaine purge",
+            "description": "Jours de conservation des avis traites ; 90 par defaut. Allonger seulement : une baisse efface des avis et se fait a l'ecran (422)",
             "title": "Correctif Veille Conservation Jours"
           },
           "correctif_veille_intervalle_heures": {

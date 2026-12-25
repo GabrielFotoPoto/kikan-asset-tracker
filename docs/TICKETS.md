@@ -721,7 +721,7 @@ Les sept points ouverts du cadrage initial sont tranchés, ainsi qu'un huitième
 | `correctif_veille_alerte_heures` : veille sans lecture signalée sur l'accueil | 48 h | 24 à 168 h, supérieur à l'intervalle |
 | `correctif_veille_conservation_jours` : avis traités | 90 jours | 30 à 365 jours |
 
-Hors bornes ou incohérent : `422`, rien n'est écrit. Le plancher d'un jour du signalement vient de l'accueil, qui compte en jours entiers. Après un échec, le nouvel essai reste fixé à 1 heure (protection du serveur du CERT-FR). Une conservation réduite efface les avis traités plus anciens à la purge suivante ; l'écran le fait confirmer.
+Hors bornes ou incohérent : `422`, rien n'est écrit. Le plancher d'un jour du signalement vient de l'accueil, qui compte en jours entiers. Après un échec, le nouvel essai reste fixé à 1 heure (protection du serveur du CERT-FR). Une conservation réduite efface les avis traités plus anciens à la purge suivante ; l'écran le fait confirmer. Par `/v1`, la conservation ne peut que s'allonger (`422` sinon, à la demande comme au clic de validation). Une valeur illisible en base vaut 365 jours.
 
 États d'un avis proposé (diagramme BPMN 2.0 : [processus/correctifs-02-veille-certfr-etats.drawio](processus/correctifs-02-veille-certfr-etats.drawio) ; processus de lecture : [processus/correctifs-01-veille-certfr.drawio](processus/correctifs-01-veille-certfr.drawio)) :
 

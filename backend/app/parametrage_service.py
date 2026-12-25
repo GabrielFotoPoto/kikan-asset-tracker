@@ -508,6 +508,10 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
                                                     correctif_veille_alerte_heures, correctif_veille_conservation_jours)
     except ValueError as exc:
         raise Refus(422, tickets_svc.DUREES_VEILLE_REFUSEES) from exc
+    # Cette voie est celle de /v1 (demande et clic de validation) : elle n'efface jamais, comme PUT /v1/rgpd/retention.
+    demandee = durees.get(tickets_svc.VEILLE_CONSERVATION_KEY)
+    if demandee is not None and demandee < tickets_svc.veille_conservation_jours(session):
+        raise Refus(422, tickets_svc.BAISSE_VEILLE_A_L_ECRAN)
     avant = tickets_svc.charger_parametres(session)
     import_apres = avant["correctif_import_certfr"] if correctif_import_certfr is None else correctif_import_certfr
     if correctif_veille_certfr and not import_apres:
