@@ -26,11 +26,14 @@ suivis ; les dependances FastAPI (Depends) ne sont pas comptees comme appels du 
 """
 import ast
 import inspect
+import os
+import secrets
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
-RACINE_APP = Path(__file__).resolve().parents[1] / "app"
+os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
+
 METHODES_ECRITURE = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 PRIMITIVES_DEFINIES = {
     ("audit.py", "audit"), ("audit.py", "audit_scelle"), ("audit.py", "audit_en_file"),
@@ -297,12 +300,12 @@ def verifier_exceptions(routes, non_tracees, exceptions):
 def routes_ecriture():
     """Routes d'ecriture effectives de app.routes, avec module et fonction de l'endpoint."""
     from app.main import app
+    racine = racine_app()
     try:
         from fastapi.routing import iter_route_contexts
         contextes = list(iter_route_contexts(app.routes))
     except ImportError:
         contextes = list(app.routes)
-    racine = RACINE_APP.resolve()
     resultat = []
     for ctx in contextes:
         methodes = set(getattr(ctx, "methods", None) or ()) & METHODES_ECRITURE
@@ -315,17 +318,26 @@ def routes_ecriture():
             endpoint = getattr(orig, "endpoint", None)
             chemin = chemin or getattr(orig, "path", None)
         fonction = inspect.unwrap(endpoint)
-        fichier = Path(fonction.__code__.co_filename).resolve()
-        module = fichier.relative_to(racine).as_posix()
+        nom_module = fonction.__module__
+        assert nom_module.startswith("app."), f"endpoint hors application : {nom_module}"
+        module = nom_module[4:].replace(".", "/") + ".py"
+        if not (racine / module).is_file():
+            module = nom_module[4:].replace(".", "/") + "/__init__.py"
         for methode in sorted(methodes):
             resultat.append(Route(methode, chemin, module, fonction.__name__, fonction.__code__.co_firstlineno))
     return resultat
 
 
+def racine_app():
+    import app as paquet
+    return Path(paquet.__file__).resolve().parent
+
+
 def sources_app():
+    racine = racine_app()
     return {
-        p.relative_to(RACINE_APP).as_posix(): p.read_text(encoding="utf-8")
-        for p in sorted(RACINE_APP.rglob("*.py"))
+        p.relative_to(racine).as_posix(): p.read_text(encoding="utf-8")
+        for p in sorted(racine.rglob("*.py"))
     }
 
 
