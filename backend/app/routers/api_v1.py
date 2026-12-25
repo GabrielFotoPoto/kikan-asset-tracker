@@ -4923,7 +4923,8 @@ def mise_a_jour_v1(auth: ApiAuth = Depends(api_auth)):
 
 def _lecture_connecteur(auth: ApiAuth, action: str, cible: str | None = None) -> None:
     """Apres auth.need dans la route : portee globale exigee, puis lecture tracee (sans donnee personnelle ni secret :
-    reponse rendue dans les 2 s et entree comptee perdue si journal et file sont indisponibles)."""
+    attente bornee, 2 s par lecture, davantage si plusieurs lectures attendent ensemble, et entree comptee perdue si
+    journal et file sont indisponibles)."""
     _exiger_portee_globale(auth)
     audit_lecture(auth.actor, action, target=cible, detail=_pour(auth).removeprefix(", ") or None, perte_admise=True)
 
