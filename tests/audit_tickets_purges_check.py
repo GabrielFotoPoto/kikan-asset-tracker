@@ -36,7 +36,6 @@ import contextlib
 from datetime import datetime, timedelta
 import json
 import os
-from pathlib import Path
 import secrets
 import socket
 import sys
@@ -49,7 +48,7 @@ sys.path.insert(0, "/app")
 from sqlalchemy import func, text  # noqa: E402
 from sqlmodel import Session, col, delete, select  # noqa: E402
 
-from app import filestore, reminders  # noqa: E402
+from app import filestore, purge, reminders  # noqa: E402
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (Account, ApiDelegation, ApiToken, Attachment, AuditAttente, AuditLog, Confirmation, Entite,  # noqa: E402
@@ -181,6 +180,26 @@ def validation_refusee(table):
 
 
 @contextlib.contextmanager
+def refus_trace_action(action_refusee):
+    with engine.begin() as c:
+        c.execute(text(
+            "CREATE OR REPLACE FUNCTION zz_s4_refus_audit() RETURNS trigger LANGUAGE plpgsql AS "
+            "$$ BEGIN IF NEW.action = TG_ARGV[0] THEN "
+            "RAISE EXCEPTION 'zz_s4_refus_audit' USING ERRCODE = '55P03'; END IF; RETURN NEW; END $$"
+        ))
+        c.execute(text(
+            f"CREATE TRIGGER zz_s4_refus_audit BEFORE INSERT ON audit_log "
+            f"FOR EACH ROW EXECUTE FUNCTION zz_s4_refus_audit('{action_refusee}')"
+        ))
+    try:
+        yield
+    finally:
+        with engine.begin() as c:
+            c.execute(text("DROP TRIGGER IF EXISTS zz_s4_refus_audit ON audit_log"))
+            c.execute(text("DROP FUNCTION IF EXISTS zz_s4_refus_audit()"))
+
+
+@contextlib.contextmanager
 def sonde_smtp():
     """Serveur TCP local minimal : enregistre toute tentative de connexion SMTP (critere 1)."""
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -269,7 +288,6 @@ def main():
     crees_tokens = []
     crees_vm_sources = []
     crees_postes_demandes = []
-    charte_orpheline_ref = None
 
     try:
         for uname, role, email in ((it_user, "informatique", f"zz-it-{X.lower()}@exemple.test"),
@@ -586,6 +604,67 @@ def main():
         show("C5 purge tickets clos journal libre -> 200, anonymise, 1 trace",
              st_p5_ok == 200 and anon_ok and len(tr_c5_ok) == 1, f"st={st_p5_ok} anon={anon_ok} traces={len(tr_c5_ok)}")
 
+        # Atomicite tickets clos + violations : refus au moment de la trace des violations -> rien modifie
+        t5a = creer_ticket(f"ZZ S4 C5A {X}")
+        st_up5a, pj5a = upload_txt(f"/tickets/{t5a['id']}/pieces-jointes", "zz_s4_c5a.txt", b"contenu test s4 c5a", adm)
+        assert st_up5a in (200, 201), (st_up5a, pj5a)
+        t5v = creer_ticket(f"ZZ S4 C5V {X}", signaler_securite=True)
+        date_viol = datetime(2019, 6, 15, 14, 30, 0)
+        with Session(engine) as s:
+            att5a_ref = s.get(Attachment, pj5a["id"]).storage_ref
+            tk5a = s.get(Ticket, t5a["id"])
+            tk5a.statut = "ferme"
+            tk5a.cree_le = vieux
+            tk5a.ferme_le = vieux
+            s.add(tk5a)
+            tk5v = s.get(Ticket, t5v["id"])
+            tk5v.statut = "ferme"
+            tk5v.cree_le = date_viol
+            tk5v.ferme_le = date_viol
+            tk5v.anonymise_le = vieux
+            s.add(tk5v)
+            sec5v = s.get(TicketSecurityDetail, t5v["id"])
+            sec5v.violation_donnees_potentielle = True
+            sec5v.cause_racine = "ZZ cause violation"
+            sec5v.actions_correctives = "ZZ action violation"
+            sec5v.signale_le = date_viol
+            sec5v.date_decouverte_violation = date_viol
+            s.add(sec5v)
+            s.commit()
+
+        calme()
+        depuis = dernier(AuditLog)
+        with Session(engine) as s:
+            nb_pdoc_5a_avant = s.exec(select(func.count()).select_from(PurgeDocument).where(PurgeDocument.reference == att5a_ref)).one()
+        with refus_trace_action("rgpd_purge_violations"):
+            st_at_b, _ = call("POST", "/rgpd/purge-tickets", {"ids": [t5a["id"]]}, bearer=adm)
+        with Session(engine) as s:
+            tk5a_b = s.get(Ticket, t5a["id"])
+            sec5v_b = s.get(TicketSecurityDetail, t5v["id"])
+            anon_5a_b = tk5a_b.anonymise_le is not None
+            viol_intacte_b = sec5v_b.cause_racine == "ZZ cause violation" and sec5v_b.actions_correctives == "ZZ action violation"
+            nb_pdoc_5a_apres = s.exec(select(func.count()).select_from(PurgeDocument).where(PurgeDocument.reference == att5a_ref)).one()
+        fich5a_still = fichier_existe(att5a_ref)
+        attendre(lambda: not en_file())
+        tr_at_b = [t.action for t in traces_depuis(depuis) if t.action in ("rgpd_purge_tickets", "rgpd_purge_violations")]
+        show("C5 atomicite tickets+violations refus sur violations -> 503, rien modifie, 0 trace, 0 fichier deplace",
+             st_at_b == 503 and not anon_5a_b and viol_intacte_b and fich5a_still
+             and nb_pdoc_5a_apres == nb_pdoc_5a_avant and len(tr_at_b) == 0,
+             f"st={st_at_b} anon={anon_5a_b} viol_ok={viol_intacte_b} fich={fich5a_still} pdoc={nb_pdoc_5a_apres} tr={tr_at_b}")
+
+        calme()
+        depuis = dernier(AuditLog)
+        st_at_ok, _ = call("POST", "/rgpd/purge-tickets", {"ids": [t5a["id"]]}, bearer=adm)
+        with Session(engine) as s:
+            anon_5a_ok = s.get(Ticket, t5a["id"]).anonymise_le is not None
+            sec5v_ok = s.get(TicketSecurityDetail, t5v["id"])
+            viol_purgee_ok = sec5v_ok.cause_racine is None and sec5v_ok.actions_correctives is None
+        tr_at_t = traces_depuis(depuis, action="rgpd_purge_tickets")
+        tr_at_v = traces_depuis(depuis, action="rgpd_purge_violations")
+        show("C5 atomicite tickets+violations journal libre -> 200, ticket+violation purges, 2 traces",
+             st_at_ok == 200 and anon_5a_ok and viol_purgee_ok and len(tr_at_t) == 1 and len(tr_at_v) == 1,
+             f"st={st_at_ok} anon={anon_5a_ok} viol={viol_purgee_ok} tr_t={len(tr_at_t)} tr_v={len(tr_at_v)}")
+
         # Stats tickets (conservation statistique echue : > 60 mois)
         tres_vieux = utcnow() - timedelta(days=365 * 7)
         with Session(engine) as s:
@@ -633,26 +712,30 @@ def main():
             vm_id, pd_id = vm.id, pd.id
             crees_postes_demandes.append(pd_id)
 
-        # Fichier de charte orphelin de plus de 48h pour prouver que la suite du cycle s'execute
-        charte_orpheline_ref = filestore.store_document(f"chartes/zz-s4-orpheline-{X}.pdf", b"%PDF-1.4\n%%EOF\n")
-        _, rel_charte = filestore.parse_reference(charte_orpheline_ref)
-        chemin_charte = Path(filestore.LOCAL_ROOT) / rel_charte
-        vieux_ts = time.time() - 72 * 3600
-        os.utime(chemin_charte, (vieux_ts, vieux_ts))
+        # Remplacer purge.purger_chartes_orphelines le temps du tick pour prouver que la suite du cycle s'execute (compatible S5)
+        appels_chartes = []
+        orig_purger_chartes = purge.purger_chartes_orphelines
+
+        def spy_purger_chartes(session, *args, **kwargs):
+            appels_chartes.append(True)
+            return 0
 
         calme()
         depuis = dernier(AuditLog)
-        with journal_bloque():
-            reminders.tick()
+        purge.purger_chartes_orphelines = spy_purger_chartes
+        try:
+            with journal_bloque():
+                reminders.tick()
+        finally:
+            purge.purger_chartes_orphelines = orig_purger_chartes
         with Session(engine) as s:
             vm_still = s.get(MachineVirtuelle, vm_id) is not None
             pd_still = s.get(PosteDemande, pd_id) is not None
-        charte_purgee = not chemin_charte.exists()
         attendre(lambda: not en_file())
         tr_c7_b = [t.action for t in traces_depuis(depuis) if t.action in ("vm_purge", "postes_demandes_purge")]
         show("C7 tache periodique journal bloque -> VM et demande de poste conservees, 0 trace, chartes executees",
-             vm_still and pd_still and charte_purgee and len(tr_c7_b) == 0,
-             f"vm={vm_still} pd={pd_still} charte_purgee={charte_purgee} traces={tr_c7_b}")
+             vm_still and pd_still and len(appels_chartes) == 1 and len(tr_c7_b) == 0,
+             f"vm={vm_still} pd={pd_still} chartes={len(appels_chartes)} traces={tr_c7_b}")
 
         calme()
         depuis = dernier(AuditLog)
@@ -667,11 +750,6 @@ def main():
              f"vm_gone={vm_gone} pd_gone={pd_gone} vm_tr={len(tr_vm_ok)} pd_tr={len(tr_pd_ok)}")
 
     finally:
-        if charte_orpheline_ref:
-            try:
-                filestore.delete_document(charte_orpheline_ref)
-            except Exception:
-                pass
         with Session(engine) as s:
             for pid in crees_postes_demandes:
                 row = s.get(PosteDemande, pid)

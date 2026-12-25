@@ -1715,7 +1715,13 @@ def candidats_tickets_clos(session: Session, today: date | None = None) -> list[
     return [t for t in rows if t.ferme_le and add_months(heure_locale(t.ferme_le).date(), retention) <= today]
 
 
-def purger_violations_echues(session: Session, actor: str, today: date | None = None) -> int:
+def purger_violations_echues(
+    session: Session,
+    actor: str,
+    today: date | None = None,
+    *,
+    commit: bool = True,
+) -> int:
     """Efface cause_racine/actions_correctives et ramene les dates au mois sur les dossiers violation echus."""
     from .purge import add_months
 
@@ -1752,7 +1758,7 @@ def purger_violations_echues(session: Session, actor: str, today: date | None = 
             sec.notification_dpo_le = _debut_mois(sec.notification_dpo_le)
             session.add(sec)
             count += 1
-    if count:
+    if count and commit:
         audit_scelle(session, actor, "rgpd_purge_violations", detail=f"{count} dossier(s) violation purges")
         session.commit()
     return count
@@ -1777,13 +1783,19 @@ def purger_tickets_clos(
         for ticket in locked:
             if anonymiser_ticket(session, ticket, now):
                 count += 1
-        if count:
-            audit_scelle(session, actor, "rgpd_purge_tickets", detail=f"{count} ticket(s) anonymise(s)")
+        session.flush()
+    nb_violations = purger_violations_echues(session, actor, today, commit=False)
+    traces = []
+    if count:
+        traces.append(trace(actor, "rgpd_purge_tickets", detail=f"{count} ticket(s) anonymise(s)"))
+    if nb_violations:
+        traces.append(trace(actor, "rgpd_purge_violations", detail=f"{nb_violations} dossier(s) violation purges"))
+    if traces:
+        sceller(session, traces)
         session.commit()
-        if count:
-            from . import purge as purge_svc
-            purge_svc.deplacer_en_attente(session, actor)
-    purger_violations_echues(session, actor, today)
+    if count:
+        from . import purge as purge_svc
+        purge_svc.deplacer_en_attente(session, actor)
     return count
 
 
