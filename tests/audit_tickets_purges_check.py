@@ -48,12 +48,12 @@ sys.path.insert(0, "/app")
 from sqlalchemy import func, text  # noqa: E402
 from sqlmodel import Session, col, delete, select  # noqa: E402
 
-from app import filestore, purge, reminders  # noqa: E402
+from app import filestore, purge, reminders, tickets  # noqa: E402
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (Account, ApiDelegation, ApiToken, Attachment, AuditAttente, AuditLog, Confirmation, Entite,  # noqa: E402
                         ExternalLink, LoginAttempt, MachineVirtuelle, PosteDemande, PurgeDocument, Setting, Ticket,
-                        TicketSecurityDetail, VmSource, utcnow)
+                        TicketSecurityDetail, User, VmSource, utcnow)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -146,6 +146,21 @@ def attendre_verrous(nb_attentes, secondes=5):
                 "SELECT count(*) FROM pg_stat_activity "
                 "WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'"
             )).scalar() or 0
+        if n >= nb_attentes:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def attendre_verrous_hors(pid_exclu, nb_attentes, secondes=5):
+    fin = time.monotonic() + secondes
+    while time.monotonic() < fin:
+        with engine.connect() as c:
+            n = c.execute(text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND pid <> pg_backend_pid() "
+                "AND wait_event_type = 'Lock' AND NOT (:p = ANY(pg_blocking_pids(pid)))"
+            ), {"p": pid_exclu}).scalar() or 0
         if n >= nb_attentes:
             return True
         time.sleep(0.05)
@@ -318,6 +333,7 @@ def main():
     rh_user = f"zz_s4_rh_{X.lower()}"
     crees_accounts = []
     crees_tickets = []
+    crees_users = []
     crees_entites = []
     crees_tokens = []
     crees_vm_sources = []
@@ -816,6 +832,163 @@ def main():
              and tr_v2_conc[0].detail == "1 dossier(s) violation purges",
              f"codes={codes_v2} traces={[(t.action, t.detail) for t in tr_v2_conc]}")
 
+        # Course purger_tickets_clos / suppression salarie / purge stats : ne pas toucher un dossier non verrouille
+        tres_vieux_nv = utcnow() - timedelta(days=365 * 7)
+        t_nv_clos = creer_ticket(f"ZZ S4 C5NV CLOS {X}")
+        st_u1, u1 = call("POST", "/users", {
+            "matricule": f"ZZ-S4-U1-{X}", "nom": "ZZ", "prenom": f"S4U1-{X}", "entite_id": ent_id,
+        }, bearer=adm)
+        assert st_u1 == 201, (st_u1, u1)
+        crees_users.append(u1["id"])
+        t_nv_viol = creer_ticket(f"ZZ S4 C5NV VIOL {X}", signaler_securite=True)
+        with Session(engine) as s:
+            tk_c = s.get(Ticket, t_nv_clos["id"])
+            tk_c.statut = "ferme"
+            tk_c.cree_le = vieux
+            tk_c.ferme_le = vieux
+            s.add(tk_c)
+            tk_v = s.get(Ticket, t_nv_viol["id"])
+            tk_v.user_id = u1["id"]
+            tk_v.statut = "ferme"
+            tk_v.cree_le = tres_vieux_nv
+            tk_v.ferme_le = tres_vieux_nv
+            tk_v.anonymise_le = None
+            s.add(tk_v)
+            sec_v = s.get(TicketSecurityDetail, t_nv_viol["id"])
+            sec_v.violation_donnees_potentielle = True
+            sec_v.cause_racine = "ZZ cause non verrouillee"
+            sec_v.actions_correctives = "ZZ action non verrouillee"
+            sec_v.signale_le = tres_vieux_nv
+            sec_v.date_decouverte_violation = tres_vieux_nv
+            s.add(sec_v)
+            s.commit()
+
+        calme()
+        depuis = dernier(AuditLog)
+        res_nv_clos = []
+        res_nv_stats = []
+
+        def lancer_nv_clos():
+            res_nv_clos.append(call("POST", "/rgpd/purge-tickets", {"ids": [t_nv_clos["id"]]}, bearer=adm))
+
+        def lancer_nv_stats():
+            res_nv_stats.append(call("POST", "/rgpd/purge-stats-tickets", {"ids": [t_nv_viol["id"]]}, bearer=adm))
+
+        with engine.connect() as verrou_nv:
+            pid_nv = verrou_nv.execute(text("SELECT pg_backend_pid()")).scalar()
+            verrou_nv.execute(text("SELECT id FROM tickets WHERE id = :tid FOR UPDATE"), {"tid": t_nv_clos["id"]})
+            th_clos = threading.Thread(target=lancer_nv_clos)
+            th_clos.start()
+            attendre_verrous(1)
+            # Suppression du salarie pendant que purger_tickets_clos attend : t_nv_viol devient anonymise hors verrou
+            st_del_u1, _ = call("DELETE", f"/users/{u1['id']}", bearer=adm)
+            assert st_del_u1 == 204, st_del_u1
+            with engine.connect() as verrou_ch:
+                verrou_ch.execute(text("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+                try:
+                    th_stats = threading.Thread(target=lancer_nv_stats)
+                    th_stats.start()
+                    attendre_verrous(2)
+                    verrou_nv.rollback()
+                    attendre_verrous_hors(pid_nv, 2)
+                finally:
+                    verrou_ch.execute(text("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
+            th_clos.join(timeout=30)
+            th_stats.join(timeout=30)
+        st_nv_clos = res_nv_clos[0][0] if res_nv_clos else 0
+        st_nv_stats = res_nv_stats[0][0] if res_nv_stats else 0
+        tr_nv_t = traces_depuis(depuis, action="rgpd_purge_tickets")
+        tr_nv_v = traces_depuis(depuis, action="rgpd_purge_violations")
+        tr_nv_s = traces_depuis(depuis, action="rgpd_purge_stats_tickets")
+        show("C5 course purger_tickets_clos dossier non verrouille -> 200 sans double trace",
+             st_nv_clos == 200 and st_nv_stats == 200
+             and len(tr_nv_t) == 1 and len(tr_nv_v) == 0 and len(tr_nv_s) == 1,
+             f"st_clos={st_nv_clos} st_stats={st_nv_stats} tr_t={len(tr_nv_t)} tr_v={len(tr_nv_v)} tr_s={len(tr_nv_s)}")
+
+        # Course appel direct purger_violations_echues / suppression salarie / purge stats : meme regle
+        t_dir_a = creer_ticket(f"ZZ S4 C5DIR A {X}", signaler_securite=True)
+        st_u2, u2 = call("POST", "/users", {
+            "matricule": f"ZZ-S4-U2-{X}", "nom": "ZZ", "prenom": f"S4U2-{X}", "entite_id": ent_id,
+        }, bearer=adm)
+        assert st_u2 == 201, (st_u2, u2)
+        crees_users.append(u2["id"])
+        t_dir_b = creer_ticket(f"ZZ S4 C5DIR B {X}", signaler_securite=True)
+        with Session(engine) as s:
+            tk_a = s.get(Ticket, t_dir_a["id"])
+            tk_a.statut = "ferme"
+            tk_a.cree_le = date_viol
+            tk_a.ferme_le = date_viol
+            tk_a.anonymise_le = vieux
+            s.add(tk_a)
+            sec_a = s.get(TicketSecurityDetail, t_dir_a["id"])
+            sec_a.violation_donnees_potentielle = True
+            sec_a.cause_racine = "ZZ cause dir A"
+            sec_a.actions_correctives = "ZZ action dir A"
+            sec_a.signale_le = date_viol
+            sec_a.date_decouverte_violation = date_viol
+            s.add(sec_a)
+            tk_b = s.get(Ticket, t_dir_b["id"])
+            tk_b.user_id = u2["id"]
+            tk_b.statut = "ferme"
+            tk_b.cree_le = tres_vieux_nv
+            tk_b.ferme_le = tres_vieux_nv
+            tk_b.anonymise_le = None
+            s.add(tk_b)
+            sec_b = s.get(TicketSecurityDetail, t_dir_b["id"])
+            sec_b.violation_donnees_potentielle = True
+            sec_b.cause_racine = "ZZ cause dir B"
+            sec_b.actions_correctives = "ZZ action dir B"
+            sec_b.signale_le = tres_vieux_nv
+            sec_b.date_decouverte_violation = tres_vieux_nv
+            s.add(sec_b)
+            s.commit()
+
+        calme()
+        depuis = dernier(AuditLog)
+        res_dir = []
+        res_dir_stats = []
+
+        def lancer_dir_viol():
+            try:
+                with Session(engine) as s_dir:
+                    n = tickets.purger_violations_echues(s_dir, ADMIN)
+                res_dir.append(("ok", n))
+            except Exception as exc:
+                res_dir.append(("err", f"{type(exc).__name__}: {exc}"))
+
+        def lancer_dir_stats():
+            res_dir_stats.append(call("POST", "/rgpd/purge-stats-tickets", {"ids": [t_dir_b["id"]]}, bearer=adm))
+
+        with engine.connect() as verrou_dir:
+            pid_dir = verrou_dir.execute(text("SELECT pg_backend_pid()")).scalar()
+            verrou_dir.execute(text("SELECT id FROM tickets WHERE id = :tid FOR UPDATE"), {"tid": t_dir_a["id"]})
+            th_dir = threading.Thread(target=lancer_dir_viol)
+            th_dir.start()
+            attendre_verrous(1)
+            st_del_u2, _ = call("DELETE", f"/users/{u2['id']}", bearer=adm)
+            assert st_del_u2 == 204, st_del_u2
+            with engine.connect() as verrou_ch2:
+                verrou_ch2.execute(text("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+                try:
+                    th_stats2 = threading.Thread(target=lancer_dir_stats)
+                    th_stats2.start()
+                    attendre_verrous(2)
+                    verrou_dir.rollback()
+                    attendre_verrous_hors(pid_dir, 2)
+                finally:
+                    verrou_ch2.execute(text("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
+            th_dir.join(timeout=30)
+            th_stats2.join(timeout=30)
+        etat_dir = res_dir[0] if res_dir else ("none", None)
+        st_dir_stats = res_dir_stats[0][0] if res_dir_stats else 0
+        tr_dir_v = traces_depuis(depuis, action="rgpd_purge_violations")
+        tr_dir_s = traces_depuis(depuis, action="rgpd_purge_stats_tickets")
+        show("C5 course purger_violations_echues direct dossier non verrouille -> ok(1) sans erreur ni double trace",
+             etat_dir == ("ok", 1) and st_dir_stats == 200
+             and len(tr_dir_v) == 1 and tr_dir_v[0].detail == "1 dossier(s) violation purges"
+             and len(tr_dir_s) == 1,
+             f"dir={etat_dir} st_stats={st_dir_stats} tr_v={[(t.action, t.detail) for t in tr_dir_v]} tr_s={len(tr_dir_s)}")
+
         # Stats tickets (conservation statistique echue : > 60 mois)
         tres_vieux = utcnow() - timedelta(days=365 * 7)
         with Session(engine) as s:
@@ -931,6 +1104,10 @@ def main():
                 tok = s.get(ApiToken, tok_id)
                 if tok:
                     s.delete(tok)
+            for uid in crees_users:
+                u = s.get(User, uid)
+                if u:
+                    s.delete(u)
             for eid in crees_entites:
                 ent = s.get(Entite, eid)
                 if ent:
