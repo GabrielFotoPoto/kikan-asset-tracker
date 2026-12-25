@@ -695,4 +695,8 @@ export default {
   "erreurs.detail.sso_configuration_incomplete_champs": ": {champs}",
   "erreurs.detail.sso_activation_impossible": ": {raisons}",
   "erreurs.detail.ticket_resolution_appareils_restants_nombre": " (remaining: {nombre})",
+  "erreurs.code.journal_occupe_lot_supprimes": "Audit log busy, run again to continue",
+  "erreurs.code.journal_occupe_lot_restaures": "Audit log busy, run again to continue",
+  "erreurs.detail.journal_occupe_lot_supprimes": " (already deleted: {nombre})",
+  "erreurs.detail.journal_occupe_lot_restaures": " (already restored: {nombre})",
 };

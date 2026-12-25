@@ -488,6 +488,40 @@ def main():
              atom_err and d_atom_rel is not None, f"err={atom_err} ligne={d_atom_rel is not None}")
         calme()
 
+        # Meme controle sur restaurer : refus d'insertion dans audit_attente -> exception et ligne conservee.
+        ref_ratom = ecrire_local(f"A_PURGER/ZZS5_{X}_ratom.pdf", b"%PDF-1.4\nratom")
+        ref_ratom_orig = f"local:ZZS5_{X}_ratom.pdf"
+        refs_a_nettoyer.extend([ref_ratom, ref_ratom_orig])
+        with Session(engine) as s:
+            d_ratom = PurgeDocument(reference=ref_ratom_orig, reference_quarantaine=ref_ratom,
+                                    moteur="local", type_doc="pdf_scelle",
+                                    empreinte=hashlib.sha256(b"%PDF-1.4\nratom").hexdigest(),
+                                    echeance=hier, statut="quarantaine")
+            s.add(d_ratom)
+            s.commit()
+            d_ratom_id = d_ratom.id
+            purge_ids.append(d_ratom_id)
+        with engine.begin() as c:
+            c.execute(text("CREATE OR REPLACE FUNCTION zz_refus_file() RETURNS trigger LANGUAGE plpgsql AS "
+                           "$$ BEGIN RAISE EXCEPTION 'zz_refus_file'; END $$"))
+            c.execute(text("CREATE TRIGGER zz_refus_file BEFORE INSERT ON audit_attente "
+                           "FOR EACH ROW EXECUTE FUNCTION zz_refus_file()"))
+        ratom_err = False
+        try:
+            with Session(engine) as s:
+                purge.restaurer(s, ADMIN, ids=[d_ratom_id])
+        except Exception:  # noqa: BLE001
+            ratom_err = True
+        finally:
+            with engine.begin() as c:
+                c.execute(text("DROP TRIGGER IF EXISTS zz_refus_file ON audit_attente"))
+                c.execute(text("DROP FUNCTION IF EXISTS zz_refus_file()"))
+        with Session(engine) as s:
+            d_ratom_rel = s.get(PurgeDocument, d_ratom_id)
+        show("critere 5 durci (restaurer) : refus d'insertion dans audit_attente -> exception et ligne conservee",
+             ratom_err and d_ratom_rel is not None, f"err={ratom_err} ligne={d_ratom_rel is not None}")
+        calme()
+
         # --- Point 2 : gestes simultanes (deux suppressions, deux restaurations, croisees, deux rangements) ---
         def _creer_doc(tag, statut="quarantaine", echeance=hier):
             if statut == "quarantaine":
