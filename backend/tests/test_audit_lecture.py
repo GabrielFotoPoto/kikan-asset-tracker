@@ -17,11 +17,13 @@
 
 """Trace obligatoire d'une lecture de donnees personnelles (audit.audit_lecture) : au journal ou en file, sinon 503 ; et le
 detail des traces de salaries (routers/api_v1._tracer_salaries). Les routes sont couvertes par tests/lectures_tracees_check.py."""
+import asyncio
 import inspect
 import logging
 import re
 from types import SimpleNamespace
 
+from fastapi import FastAPI
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
@@ -29,10 +31,12 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, select
 
 from app import audit as audit_mod, audit_attente, audit_chaine
+from app.auth import get_current_account
 from app.codes_erreurs import code_pour_message
+from app.db import get_session
 from app import lectures_regles
 from app.models import Account, AuditAttente, AuditLog, Ticket, TicketSecurityDetail
-from app.routers import api_v1, tickets as tickets_router
+from app.routers import api_v1, glpi_admin, tickets as tickets_router
 
 ACTEUR, CIBLE, DETAIL = "api:ZZ-TEST", "users/1", "jeton=1 lignes=1 filtre=non ids=1"
 
@@ -293,5 +297,94 @@ def test_lecture_connecteur_journal_libre_detail_identique(moteur, monkeypatch, 
     [ligne] = _lignes(moteur, AuditLog)
     assert (ligne.actor, ligne.action, ligne.status, ligne.detail) == (
         ACTEUR, "api_etat_sso_lu", 200, detail_attendu)
+
+
+def _simuler_glpi_ecran(monkeypatch):
+    cfg = SimpleNamespace(profil="Self-Service")
+    snap = SimpleNamespace(profils={"Self-Service"})
+    monkeypatch.setattr(glpi_admin, "lire_glpi", lambda session: (cfg, None, snap))
+    monkeypatch.setattr(glpi_admin.glpi, "import_proposals", lambda session, c, s: {
+        "actifs": [{"externe_id": "Computer:1", "nom": "ZZ-PC-1"}],
+        "salaries": [{"externe_id": "User:1", "login": "zz.salarie", "nom": "ZZ-SALARIE-1"}],
+    })
+    monkeypatch.setattr(glpi_admin.glpi, "type_for", lambda c, k: "PC" if k == "Computer" else "Tel")
+    monkeypatch.setattr(glpi_admin.glpi, "export_proposals", lambda session, c, s: [
+        {"id": 1, "nom": "ZZ-SALARIE-1", "email": "zz@exemple.test"},
+    ])
+
+
+@pytest.mark.parametrize("route", [glpi_admin.import_preview, glpi_admin.export_preview])
+def test_apercu_glpi_ecran_ni_journal_ni_file_503_sans_donnee(moteur, monkeypatch, route):
+    _simuler_glpi_ecran(monkeypatch)
+    _journal_et_file_refusent(monkeypatch)
+    admin = Account(id=1, username="zz_admin", role="informatique")
+    with pytest.raises(audit_mod.JournalOccupe) as refus:
+        route(session=None, admin=admin)
+    assert refus.value.status_code == 503 and refus.value.headers["Retry-After"]
+    assert code_pour_message(refus.value.detail) == "lecture_non_tracee"
+    assert "ZZ-SALARIE-1" not in str(refus.value.detail) and "ZZ-PC-1" not in str(refus.value.detail)
+    assert audit_attente._pertes == 0
+
+
+@pytest.mark.parametrize("route, action_attendue, detail_attendu", [
+    (glpi_admin.import_preview, "glpi_import_apercu", "1 actif(s), 1 salarie(s) lus"),
+    (glpi_admin.export_preview, "glpi_export_apercu", "1 salarie(s) examines"),
+])
+def test_apercu_glpi_ecran_journal_libre_detail_identique(moteur, monkeypatch, route, action_attendue, detail_attendu):
+    _simuler_glpi_ecran(monkeypatch)
+    admin = Account(id=1, username="zz_admin", role="informatique")
+    rendu = route(session=None, admin=admin)
+    assert "salaries" in rendu
+    [ligne] = _lignes(moteur, AuditLog)
+    assert (ligne.actor, ligne.action, ligne.status, ligne.ip, ligne.detail) == (
+        "zz_admin", action_attendue, 200, None, detail_attendu)
+
+
+@pytest.mark.parametrize("route, action_attendue, detail_attendu", [
+    (glpi_admin.import_preview, "glpi_import_apercu", "1 actif(s), 1 salarie(s) lus"),
+    (glpi_admin.export_preview, "glpi_export_apercu", "1 salarie(s) examines"),
+])
+def test_apercu_glpi_ecran_journal_bloque_200_et_trace_en_file(moteur, monkeypatch, route, action_attendue, detail_attendu):
+    _simuler_glpi_ecran(monkeypatch)
+    _bloquer_le_journal(monkeypatch)
+    admin = Account(id=1, username="zz_admin", role="informatique")
+    rendu = route(session=None, admin=admin)
+    assert "salaries" in rendu
+    en_file = _lignes(moteur, AuditAttente)
+    assert [(e.actor, e.action, e.detail) for e in en_file] == [("zz_admin", action_attendue, detail_attendu)]
+
+
+def _appel_asgi_post(app, chemin):
+    statut = None
+
+    async def recevoir():
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    async def envoyer(message):
+        nonlocal statut
+        if message["type"] == "http.response.start":
+            statut = message["status"]
+
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "method": "POST", "scheme": "http", "path": chemin, "raw_path": chemin.encode(),
+        "query_string": b"", "headers": [(b"content-type", b"application/json")],
+        "client": ("127.0.0.1", 12345), "server": ("testserver", 80),
+    }
+    asyncio.run(app(scope, recevoir, envoyer))
+    return statut
+
+
+@pytest.mark.parametrize("chemin", ["/glpi/import/apercu", "/glpi/export/apercu"])
+def test_apercu_glpi_ecran_rh_refuse_403_sans_trace(moteur, monkeypatch, chemin):
+    appels_glpi = []
+    monkeypatch.setattr(glpi_admin, "lire_glpi", lambda session: appels_glpi.append(1))
+    app = FastAPI()
+    app.include_router(glpi_admin.router)
+    app.dependency_overrides[get_current_account] = lambda: Account(id=2, username="zz_rh", role="rh")
+    app.dependency_overrides[get_session] = lambda: None
+    assert _appel_asgi_post(app, chemin) == 403
+    assert appels_glpi == [] and not _lignes(moteur, AuditLog) and not _lignes(moteur, AuditAttente)
+
 
 

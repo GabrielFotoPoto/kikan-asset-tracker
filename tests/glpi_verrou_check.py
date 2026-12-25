@@ -46,8 +46,9 @@ from sqlmodel import Session, select  # noqa: E402
 from app import appsettings, connecteurs_actions, connecteurs_actions_regles as regles  # noqa: E402
 from app import depot_verrou  # noqa: E402
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
+from app.codes_erreurs import code_pour_message  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import AuditAttente, AuditLog, Entite, ExternalLink, IntegrationRun, User  # noqa: E402
+from app.models import Account, AuditAttente, AuditLog, Entite, ExternalLink, IntegrationRun, User  # noqa: E402
 from app.routers import glpi_admin  # noqa: E402
 
 BASE = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -56,6 +57,8 @@ PORT = 2582
 JETON = os.environ.get("KIKAN_GLPI_USER_TOKEN", "")
 REGLAGES = {"glpi_actif": "1", "glpi_url": f"http://127.0.0.1:{PORT}"}
 VALIDEUR = "compte_" + MARQUEUR.lower()
+COMPTE_RH = "zz_rh_" + MARQUEUR.lower()
+MDP_RH = "Zz-" + secrets.token_urlsafe(16) + "-9a"
 echecs = 0
 
 
@@ -129,7 +132,7 @@ class FauxGlpi(BaseHTTPRequestHandler):
         self._route("PUT")
 
 
-def appel(methode, chemin, corps=None, cookie=None):
+def appel(methode, chemin, corps=None, cookie=None, avec_entetes=False):
     headers = {"Content-Type": "application/json"}
     if cookie:
         headers.update({"Cookie": "kikan_session=" + cookie, "X-Kikan-Request": "1"})
@@ -143,6 +146,8 @@ def appel(methode, chemin, corps=None, cookie=None):
         contenu = reponse.read()
         if reponse.headers.get_content_type() == "application/json":
             contenu = json.loads(contenu)
+        if avec_entetes:
+            return reponse.status, contenu, {k.lower(): v for k, v in reponse.headers.items()}
         return reponse.status, contenu
 
 
@@ -167,6 +172,7 @@ def nettoyage(anciens):
         salaries = select(User.id).where(User.nom == MARQUEUR)
         for requete in (delete(ExternalLink).where(ExternalLink.objet == "user", ExternalLink.kikan_id.in_(salaries)),
                         delete(IntegrationRun).where(IntegrationRun.lance_par == VALIDEUR),
+                        delete(Account).where(Account.username == COMPTE_RH),
                         delete(User).where(User.nom == MARQUEUR), delete(Entite).where(Entite.code == MARQUEUR)):
             session.execute(requete)
         for cle, valeur in anciens.items():
@@ -358,6 +364,78 @@ def verifier_audit_import_glpi_clic():
              len(imp) == 1 and imp[0].actor == acteur and imp[0].confirme_par == VALIDEUR)
 
 
+def verifier_audit_apercus_glpi():
+    """Apercus GLPI a l'ecran (S6) : journal et file verrouilles -> 503 lecture_non_tracee sans donnee ;
+    journal libre -> trace au detail identique ; compte rh -> 403 sans trace."""
+    statut, corps = appel("POST", "/auth/login", {"username": os.environ.get("TEST_ADMIN_USER", "admin"),
+                                                  "password": os.environ["TEST_ADMIN_PASSWORD"]})
+    assert statut == 200, f"Connexion de test refusee ({statut})"
+    admin = corps["access_token"]
+    st_c, _ = appel("POST", "/auth/accounts", {"username": COMPTE_RH, "password": MDP_RH, "role": "rh"}, cookie=admin)
+    assert st_c in (200, 201), f"Creation compte RH de test refusee ({st_c})"
+    with Session(engine) as session:
+        cpt = session.exec(select(Account).where(Account.username == COMPTE_RH)).one()
+        cpt.must_change_password = False
+        session.commit()
+    st_rh, corps_rh = appel("POST", "/auth/login", {"username": COMPTE_RH, "password": MDP_RH})
+    assert st_rh == 200, f"Connexion RH de test refusee ({st_rh})"
+    cookie_rh = corps_rh["access_token"]
+
+    _calme()
+    perdues_avant = appel("GET", "/audit/integrite", cookie=admin)[1]["attente"]["perdues"]
+    with engine.connect() as verrou, engine.connect() as table:
+        verrou.execute(text("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+        try:
+            table.execute(text("LOCK TABLE audit_attente IN ACCESS EXCLUSIVE MODE"))
+            for chemin in ("/glpi/import/apercu", "/glpi/export/apercu"):
+                st, rep, entetes = appel("POST", chemin, {}, cookie=admin, avec_entetes=True)
+                verifier(f"S6 {chemin} journal+file verrouilles -> 503 lecture_non_tracee sans donnee",
+                         st == 503 and bool(entetes.get("retry-after"))
+                         and isinstance(rep, dict) and set(rep) == {"detail", "code"}
+                         and rep.get("code") == "lecture_non_tracee"
+                         and code_pour_message(rep.get("detail", "")) == "lecture_non_tracee"
+                         and MARQUEUR not in json.dumps(rep))
+        finally:
+            table.rollback()
+            verrou.execute(text("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
+    _calme()
+    verifier("S6 apercus GLPI refuses : aucune entree comptee perdue",
+             appel("GET", "/audit/integrite", cookie=admin)[1]["attente"]["perdues"] == perdues_avant)
+
+    with Session(engine) as session:
+        borne = session.exec(select(func.max(AuditLog.id))).one() or 0
+    st_imp, rep_imp = appel("POST", "/glpi/import/apercu", {}, cookie=admin)
+    st_exp, rep_exp = appel("POST", "/glpi/export/apercu", {}, cookie=admin)
+    _calme()
+    with Session(engine) as session:
+        traces = session.exec(
+            select(AuditLog).where(AuditLog.id > borne,
+                                   AuditLog.action.in_(("glpi_import_apercu", "glpi_export_apercu")))
+            .order_by(AuditLog.id)).all()
+    attendu_imp = f"{len(rep_imp.get('actifs', []))} actif(s), {len(rep_imp.get('salaries', []))} salarie(s) lus"
+    attendu_exp = f"{len(rep_exp.get('salaries', []))} salarie(s) examines"
+    verifier("S6 apercus GLPI journal libre : traces au detail identique et sans IP",
+             st_imp == 200 and st_exp == 200 and len(traces) == 2
+             and traces[0].action == "glpi_import_apercu" and traces[0].detail == attendu_imp and traces[0].ip is None
+             and traces[1].action == "glpi_export_apercu" and traces[1].detail == attendu_exp and traces[1].ip is None)
+
+    with Session(engine) as session:
+        borne_rh = session.exec(select(func.max(AuditLog.id))).one() or 0
+        borne_file_rh = session.exec(select(func.max(AuditAttente.id))).one() or 0
+    for chemin in ("/glpi/import/apercu", "/glpi/export/apercu"):
+        st, _ = appel("POST", chemin, {}, cookie=cookie_rh)
+        verifier(f"S6 compte rh sur {chemin} -> 403", st == 403)
+    _calme()
+    with Session(engine) as session:
+        traces_rh = session.exec(
+            select(AuditLog).where(AuditLog.id > borne_rh,
+                                   AuditLog.action.in_(("glpi_import_apercu", "glpi_export_apercu")))).all()
+        file_rh = session.exec(
+            select(AuditAttente).where(AuditAttente.id > borne_file_rh,
+                                       AuditAttente.action.in_(("glpi_import_apercu", "glpi_export_apercu")))).all()
+    verifier("S6 compte rh sur apercus GLPI : aucune trace d'apercu", not traces_rh and not file_rh)
+
+
 def main():
     serveur = ThreadingHTTPServer(("127.0.0.1", PORT), FauxGlpi)
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
@@ -369,6 +447,7 @@ def main():
         verifier_rendu_apres_erreur()
         verifier_audit_export_glpi(salarie_id)
         verifier_audit_import_glpi_clic()
+        verifier_audit_apercus_glpi()
     finally:
         serveur.shutdown()
         nettoyage(anciens)
