@@ -32,6 +32,7 @@ seulement. Code de sortie 1 si un test echoue. Ce fichier reste en ASCII.
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
@@ -46,7 +47,7 @@ from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.depart_regles import CLOTURE_HUMAINE, DEJA_SORTI, PAS_EN_DEPART, materiel_restant  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.models import Account, AuditLog, EmployeeStatus, ExternalLink, User  # noqa: E402
+from app.models import Account, AuditAttente, AuditLog, EmployeeStatus, ExternalLink, User  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -99,11 +100,23 @@ def adm(method, path, payload=None):
 
 
 def max_audit():
+    attendre_file_vide()   # une trace encore en file passerait la borne
     with Session(engine) as s:
         return max([a.id for a in s.exec(select(AuditLog)).all()] or [0])
 
 
+def attendre_file_vide(delai=30):
+    """Les traces de depart passent par la file : elles arrivent au journal environ une seconde plus tard."""
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        with Session(engine) as s:
+            if not s.exec(select(AuditAttente.id).limit(1)).first():
+                return
+        time.sleep(0.5)
+
+
 def audit_depuis(debut):
+    attendre_file_vide()
     with Session(engine) as s:
         return s.exec(select(AuditLog).where(AuditLog.id > debut).order_by(AuditLog.id)).all()
 

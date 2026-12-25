@@ -29,7 +29,8 @@ from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session, select
 
 from ..arrivees import Refus
-from ..audit import audit
+from ..audit import audit_en_file
+from ..resultats import MODIFIE
 from .. import webhooks
 from ..depart_comptes import comptes_a_desactiver
 from ..depart_service import cloturer, cloturer_si_vide, declarer, detenus
@@ -108,10 +109,12 @@ def declarer_depart(user_id: int, data: DepartRequest, session: Session = Depend
     # Verrou sur le salarie : une cloture de depart simultanee est vue avant de le repasser en depart.
     user = visible_user_verrouille(session, scope, user_id)
     try:
-        declarer(session, user, data.date_sortie, account.role)
+        resultat = declarer(session, user, data.date_sortie, account.role)
     except Refus as exc:
         session.rollback()
         raise HTTPException(exc.code, exc.message) from exc
+    if resultat == MODIFIE:
+        audit_en_file(session, account.username, "depart_declare", target=f"user:{user.id}")
     session.commit()
     held = [a for a, _ in detenus(session, user_id)]
     return {
@@ -266,9 +269,9 @@ def constat_non_restitue(
     except Refus as exc:
         session.rollback()
         raise HTTPException(exc.code, exc.message) from exc
+    audit_en_file(session, account.username, "constat_non_restitution", target=f"user:{user.id}",
+                  detail=f"{len(constat['actifs'])} actif(s), motif:{data.motif}")
     session.commit()
-    audit(account.username, "constat_non_restitution", target=f"user:{user.id}",
-          detail=f"{len(constat['actifs'])} actif(s), motif:{data.motif}")
     return {
         "user_id": user.id,
         "statut_salarie": constat["statut"],
@@ -291,10 +294,10 @@ def cloturer_depart(
     except Refus as exc:
         session.rollback()
         raise HTTPException(exc.code, exc.message) from exc
+    audit_en_file(session, account.username, "depart_cloture", target=f"user:{user.id}", detail="sans materiel")
     session.commit()
 
     statut_str = user.statut.value if hasattr(user.statut, "value") else str(user.statut)
-    audit(account.username, "depart_cloture", target=f"user:{user.id}", detail="sans materiel")
 
     return {
         "user_id": user.id,

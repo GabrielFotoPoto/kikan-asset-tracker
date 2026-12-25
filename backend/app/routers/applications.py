@@ -20,6 +20,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from ..acces_service import APPLICATION_INTROUVABLE, application_visible, catalogue_visible
+from ..audit import audit_scelle
 from ..auth import get_current_account, writer_guard
 from ..db import get_session
 from ..models import Account, Application, ApplicationBase, Entite, UserApplication
@@ -95,8 +96,10 @@ def update_application(
 
 
 @router.delete("/{application_id}", status_code=204)
-def delete_application(application_id: int, session: Session = Depends(get_session)):
-    obj = session.get(Application, application_id)
+def delete_application(application_id: int, session: Session = Depends(get_session),
+                       account: Account = Depends(get_current_account)):
+    # Sous verrou avant les refus : supprimee entre-temps, 404 et aucune trace ; acces attribue entre-temps, refus.
+    obj = session.exec(select(Application).where(Application.id == application_id).with_for_update()).first()
     if not obj:
         raise HTTPException(404, "Application introuvable")
     refuse_delete(
@@ -104,5 +107,7 @@ def delete_application(application_id: int, session: Session = Depends(get_sessi
         {"accès attribué(s)": count(session, UserApplication, UserApplication.application_id == obj.id)},
         "Désactivez l'application (actif = non) plutôt que de la supprimer.",
     )
+    nom = obj.nom
     session.delete(obj)
+    audit_scelle(session, account.username, "application_suppression", target=f"applications/{application_id}", detail=nom)
     session.commit()

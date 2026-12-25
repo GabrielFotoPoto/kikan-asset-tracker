@@ -27,6 +27,7 @@ from datetime import date, datetime
 from sqlmodel import Session, select
 
 from .arrivees import lever
+from .audit import audit_en_file
 from .auth import desactiver_compte_salarie
 from .depart_regles import refus_cloture, refus_declaration
 from .detentions import lignes_detenues
@@ -55,13 +56,16 @@ def _passer_sorti(session: Session, user: User) -> None:
     user.statut = EmployeeStatus.sorti
     user.maj_le = datetime.utcnow()
     session.add(user)
-    desactiver_compte_salarie(session, user.id)
+    # En file, dans la transaction : un depart aboutit meme journal occupe.
+    if desactiver_compte_salarie(session, user.id):
+        audit_en_file(session, "systeme", "compte_portail_desactive", target=f"user:{user.id}", detail="depart")
 
 
 def cloturer_si_vide(session: Session, user: User) -> bool:
     """Cloture automatique apres une restitution ou un constat : un salarie en depart qui ne detient plus rien passe sorti."""
     if user.statut == EmployeeStatus.en_depart and not detenus(session, user.id):
         _passer_sorti(session, user)
+        audit_en_file(session, "systeme", "depart_cloture", target=f"user:{user.id}", detail="automatique")
         webhooks.declarer(session, "depart.cloture", webhooks.alias_depart(user.id))
         return True
     return False

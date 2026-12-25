@@ -24,7 +24,7 @@ from sqlmodel import Session, func, select
 from ..auth import get_current_account, writer_guard
 from ..asset_catalog import AssetCatalog
 from ..plafond_recherche import plafond_recherche
-from ..audit import audit
+from ..audit import audit_scelle, sceller, trace
 from .. import correctifs_appareils, integration
 from ..catalogs import canonical_type
 from ..db import get_session
@@ -296,9 +296,9 @@ def delete_assets_batch(
         correctifs_appareils.verrouiller_avant_suppression(session, supprimes_ids)
         for obj in supprimables:
             supprimer_actif_dans_transaction(session, obj)
+        sceller(session, [trace(account.username, "suppression", target=f"assets/{asset_id}", detail="suppression en lot")
+                          for asset_id in supprimes_ids])
         session.commit()
-        for asset_id in supprimes_ids:
-            audit(account.username, "suppression", target=f"assets/{asset_id}", detail="suppression en lot")
     return {
         "simulation": data.simulation,
         "supprimes": supprimes_ids,
@@ -308,8 +308,14 @@ def delete_assets_batch(
 
 
 @router.delete("/{asset_id}", status_code=204)
-def delete_asset(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    obj = visible_asset(session, scope, asset_id)
+def delete_asset(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+                 account: Account = Depends(get_current_account)):
+    visible_asset(session, scope, asset_id)   # hors perimetre : 404 sans attendre, avant tout verrou
+    # Relu sous verrou avant les refus : supprime entre-temps, 404 et aucune trace ; remis entre-temps, refus.
+    obj = session.exec(select(Asset).where(Asset.id == asset_id).with_for_update()
+                       .execution_options(populate_existing=True)).first()
+    if not obj or not scope.allows(obj.entite_id):
+        raise HTTPException(404, "Actif introuvable")
     refuse_delete(
         "cet actif",
         {"affectation(s)": count(session, AssignmentAsset, AssignmentAsset.asset_id == obj.id)},
@@ -318,4 +324,5 @@ def delete_asset(asset_id: int, session: Session = Depends(get_session), scope: 
     )
     correctifs_appareils.verrouiller_avant_suppression(session, [obj.id])
     supprimer_actif_dans_transaction(session, obj)
+    audit_scelle(session, account.username, "suppression", target=f"assets/{asset_id}")
     session.commit()

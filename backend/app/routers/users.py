@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
-from ..audit import audit, audit_scelle, sceller, trace
+from ..audit import audit_scelle, sceller, trace
 from ..auth import get_current_account, require_roles, writer_guard
 from .. import integration, ordre_verrous, postes, premiere_liaison
 from ..catalogs import canonical_service
@@ -300,11 +300,11 @@ def delete_users_batch(
         ordre_verrous.verrouiller_tickets_salaries(session, supprimes_ids)
         for obj in supprimables:
             nb_tkt += supprimer_salarie_dans_transaction(session, obj)
+        sceller(session, [trace(account.username, "suppression", target=f"users/{user_id}", detail="suppression en lot")
+                          for user_id in supprimes_ids])
         session.commit()
         if nb_tkt:
             purge_svc.deplacer_en_attente(session, account.username)
-        for user_id in supprimes_ids:
-            audit(account.username, "suppression", target=f"users/{user_id}", detail="suppression en lot")
     return {
         "simulation": data.simulation,
         "supprimes": supprimes_ids,
@@ -314,7 +314,7 @@ def delete_users_batch(
 
 
 @router.delete("/{user_id}", status_code=204, dependencies=[Depends(require_roles("informatique"))])
-def delete_user(user_id: int, session: Session = Depends(get_session)):
+def delete_user(user_id: int, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
     ordre_verrous.verrouiller_salaries_et_comptes(session, [user_id])   # comptes avant les confirmations videes avec les tickets
     obj = session.exec(select(User).where(User.id == user_id).with_for_update()).first()
     if not obj:
@@ -327,6 +327,7 @@ def delete_user(user_id: int, session: Session = Depends(get_session)):
     )
     from .. import purge as purge_svc
     nb_tkt = supprimer_salarie_dans_transaction(session, obj)
+    audit_scelle(session, account.username, "suppression", target=f"users/{user_id}")
     session.commit()
     if nb_tkt:
         purge_svc.deplacer_en_attente(session, "informatique")

@@ -53,7 +53,7 @@ from app.docname import jour_local  # noqa: E402
 from app.echeance_regles import (DANS_LE_PASSE, DEJA_CETTE_ECHEANCE, PLUS_A_RENOUVELER, REPORT_HUMAIN,  # noqa: E402
                                  TROP_LOIN, echeance_max)
 from app.integration import FICHE_CLOSE  # noqa: E402
-from app.models import (Account, ApiDelegation, Application, Asset, AssetStatus, AuditLog, Confirmation,  # noqa: E402
+from app.models import (Account, ApiDelegation, Application, Asset, AssetStatus, AuditAttente, AuditLog, Confirmation,  # noqa: E402
                         EcheanceReport, EmployeeStatus, ExternalLink, User, UserApplication)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -106,6 +106,13 @@ def adm(method, path, payload=None):
 
 
 def max_audit():
+    """Une trace encore en file (un depart, par exemple) passerait la borne : attendre qu'elle soit versee."""
+    fin = time.monotonic() + 30
+    while time.monotonic() < fin:
+        with Session(engine) as s:
+            if not s.exec(select(AuditAttente.id).limit(1)).first():
+                break
+        time.sleep(0.5)
     with Session(engine) as s:
         return max([a.id for a in s.exec(select(AuditLog)).all()] or [0])
 
