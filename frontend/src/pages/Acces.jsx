@@ -34,7 +34,7 @@ import { t } from "../i18n.js";
 import { nomSalarie, tonDeClasse } from "../personnes.js";
 import { avertissementApplication, badgeEtatApplication, cleChoix, libellePeriode, libellePeriodeApplication } from "../revuePeriode.js";
 import {
-  brouillonDe, cleBrouillon, enregistrerAvecReprise, oublierBrouillon, poserBrouillon, rechargerApresEchec,
+  enregistrerAvecReprise, rechargerApresEchec,
 } from "../saisieErreur.js";
 
 const VIDE = { nom: "", description: "", entite_id: "", actif: true };
@@ -70,7 +70,6 @@ export default function Acces() {
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
   const [envoi, setEnvoi] = useState(false);  // enregistrement d'une application en cours : pas de double envoi
-  const [brouillons, setBrouillons] = useState({});
   const salarieAffiche = useRef("");          // une reponse arrivee apres le choix d'un autre salarie est ignoree
 
   useEffect(() => {
@@ -90,7 +89,7 @@ export default function Acces() {
     setState(m);
   };
   // Un autre salarie choisi : le message du precedent disparait (pas apres un enregistrement, qui recharge aussi la liste).
-  useEffect(() => { setMsg(null); setBrouillons({}); loadAcces(userId).catch((e) => setErr(errorText(e))); }, [userId]);
+  useEffect(() => { setMsg(null); loadAcces(userId).catch((e) => setErr(errorText(e))); }, [userId]);
 
   // --- Catalogue des applications (informatique) ---
   const reloadApps = () => api.get("/applications").then(setApps);
@@ -133,10 +132,7 @@ export default function Acces() {
 
   // Valeur choisie dans la liste et pas encore appliquee : changer la liste n'ouvre rien (RGAA 7.4).
   const [periodesChoisies, setPeriodesChoisies] = useState({});
-  const oublierChoix = (appId) => {
-    setPeriodesChoisies(({ [appId]: _, ...reste }) => reste);
-    setBrouillons((b) => oublierBrouillon(b, cleBrouillon("periode", appId)));
-  };
+  const oublierChoix = (appId) => setPeriodesChoisies(({ [appId]: _, ...reste }) => reste);
 
   // Un seul parcours a la fois, des la premiere activation : une seconde confirmation remplacerait la premiere pendant le
   // chargement de l'apercu. Les boutons restent actifs pour garder le focus.
@@ -154,8 +150,7 @@ export default function Acces() {
     let vue;
     try { vue = await api.get(`/parametres/revue-acces/applications/${a.id}`); } catch (e) { setErr(errorText(e)); return; }
     if (choix === vue.periode_mois) return;
-    const cle = cleBrouillon("periode", a.id);
-    const saisie = brouillonDe(brouillons, cle) || { reference: "" };
+    const saisie = { reference: "" };
     const avant = vue.apercu[cleChoix(vue.periode_mois)];
     const apres = vue.apercu[cleChoix(choix)];
     const alerte = avertissementApplication(vue, choix);
@@ -209,7 +204,6 @@ export default function Acces() {
         });
       },
       surSucces: async (d) => {
-        setBrouillons((b) => oublierBrouillon(b, cle));
         setMsg(t("chartes.acces.msg_periode_enregistree", {
           nom: a.nom,
           periode: libellePeriodeApplication(d.periode_mois, d.periode_globale),
@@ -223,10 +217,8 @@ export default function Acces() {
         setErr(message);
         if (reprise) {
           erreur = message;
-          setBrouillons((b) => poserBrouillon(b, cle, { reference: saisie.reference }));
           return;
         }
-        setBrouillons((b) => oublierBrouillon(b, cle));
         if (rechargerApresEchec(e)) {
           await reloadApps();
           oublierChoix(a.id);
@@ -280,11 +272,7 @@ export default function Acces() {
         <div className="k-rangee">
           <select className="k-saisie" aria-label={t("chartes.acces.aria_periode_revue", { nom: a.nom })}
                   value={periodesChoisies[a.id] ?? cleChoix(a.revue_periode_mois)} disabled={periodeGlobale === null}
-                  onChange={(e) => {
-                    const valeur = e.target.value;
-                    setPeriodesChoisies((c) => ({ ...c, [a.id]: valeur }));
-                    setBrouillons((b) => oublierBrouillon(b, cleBrouillon("periode", a.id)));
-                  }}>
+                  onChange={(e) => { const valeur = e.target.value; setPeriodesChoisies((c) => ({ ...c, [a.id]: valeur })); }}>
             <option value="globale">{periodeGlobale === null ? t("chartes.acces.globale") : libellePeriodeApplication(null, periodeGlobale)}</option>
             {PERIODES.map((p) => <option key={p} value={String(p)}>{libellePeriodeApplication(p, periodeGlobale)}</option>)}
           </select>

@@ -20,9 +20,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { errorText } from "./api.js";
 import {
-  brouillonDe, brouillonJeton, cleBrouillon, enregistrerAvecReprise, estEchec503, oublierBrouillon,
-  poserBrouillon, rechargerApresEchec,
+  enregistrerAvecReprise, estEchec503, rechargerApresEchec, rechargerApresSucces,
 } from "./saisieErreur.js";
 
 const page = (nom) => readFileSync(new URL(nom, import.meta.url), "utf8");
@@ -88,6 +88,43 @@ describe("saisie gardée sur 503", () => {
     assert.equal(annulations, 1);
   });
 
+  it("enregistrement réussi puis rechargement en 503 : un seul PUT, pas de réouverture, erreur affichée", async () => {
+    const ex = erreurHttp(503, {
+      detail: "Journal d'audit occupé : rien n'a été enregistré, réessayez dans quelques instants",
+      code: "journal_occupe",
+    });
+    const journal = [];
+    const resultat = await enregistrerAvecReprise({
+      confirmer: async () => {
+        journal.push("confirmer");
+        return true;
+      },
+      enregistrer: async () => {
+        journal.push("put");
+        return "ok";
+      },
+      surSucces: async () => {
+        journal.push("succes");
+        await rechargerApresSucces(
+          async () => { throw ex; },
+          (e) => journal.push(`rechargement:${e.status}:${errorText(e)}`),
+        );
+      },
+      surEchec: () => assert.fail("le rechargement ne doit pas être pris pour un échec d'enregistrement"),
+    });
+    assert.equal(resultat, true);
+    assert.deepEqual(journal, [
+      "confirmer", "put", "succes",
+      "rechargement:503:Journal d'audit occupé : rien n'a été enregistré, réessayez dans quelques instants",
+    ]);
+    const jetons = page("./pages/ParametresJetons.jsx");
+    assert.equal(
+      jetons.match(/rechargerApresSucces\(load, \(ex\) => setErr\(errorText\(ex\)\)\)/g)?.length,
+      2,
+      "usage et réseau traitent tous deux l'échec de rechargement après succès",
+    );
+  });
+
   it("les trois écrans partagent la reprise et la confirmation commune affiche l'erreur", () => {
     for (const nom of ["ParametresJetons.jsx", "Acces.jsx", "ParametresRevue.jsx"]) {
       const source = page(`./pages/${nom}`);
@@ -96,7 +133,7 @@ describe("saisie gardée sur 503", () => {
     }
     const dialogue = page("./components/ConfirmDialog.jsx");
     assert.match(dialogue, /opts\.erreur/, "la confirmation affiche l'erreur de reprise");
-    assert.match(dialogue, /key=\{req\.id\}/, "la confirmation remonte les saisies du brouillon à la reprise");
+    assert.match(dialogue, /key=\{req\.id\}/, "la confirmation remonte la saisie conservée à la reprise");
     const acces = page("./pages/Acces.jsx");
     const revue = page("./pages/ParametresRevue.jsx");
     const jetons = page("./pages/ParametresJetons.jsx");
@@ -162,44 +199,12 @@ describe("409 et refus de droits", () => {
   });
 });
 
-describe("brouillons", () => {
-  it("critère 4 : un brouillon est par élément, oublié à l'annulation et jamais partagé", async () => {
-    let brouillons = {};
-    const cle7 = cleBrouillon("usage", 7);
-    const cle8 = cleBrouillon("usage", 8);
-    brouillons = poserBrouillon(brouillons, cle7, brouillonJeton({ roles: ["rh", "informatique"] }));
-    assert.deepEqual(brouillonDe(brouillons, cle7), { roles: ["rh", "informatique"] });
-    assert.equal(brouillonDe(brouillons, cle8), null, "jamais visible sur un autre jeton");
-    let surAnnulation = 0;
-    await enregistrerAvecReprise({
-      confirmer: async () => false,
-      enregistrer: async () => assert.fail("aucun envoi sans confirmation"),
-      surSucces: () => assert.fail("aucun succès attendu"),
-      surEchec: () => assert.fail("aucune erreur attendue"),
-      surAnnulation: () => {
-        surAnnulation += 1;
-        brouillons = oublierBrouillon(brouillons, cle7);
-      },
-    });
-    assert.equal(surAnnulation, 1);
-    assert.equal(brouillonDe(brouillons, cle7), null, "oublié à l'annulation");
-  });
-
-  it("critère 5 : le secret d'un jeton n'entre jamais dans un brouillon ni dans le stockage du navigateur", () => {
-    const brouillon = brouillonJeton({
-      roles: ["rh"],
-      hebergement: "local",
-      ips: "192.0.2.10",
-      jeton: "secret-qui-ne-doit-pas-rester",
-      secret: "autre-secret",
-      token: "x",
-    });
-    assert.deepEqual(brouillon, { roles: ["rh"], hebergement: "local", ips: "192.0.2.10" });
+describe("secret et stockage", () => {
+  it("critère 5 : la saisie vit seulement dans la fonction en cours, jamais dans le stockage du navigateur", () => {
     for (const nom of [
       "./pages/ParametresJetons.jsx", "./pages/Acces.jsx", "./pages/ParametresRevue.jsx", "./components/ConfirmDialog.jsx",
     ]) {
       assert.doesNotMatch(page(nom), /localStorage|sessionStorage/, nom);
     }
-    assert.match(page("./pages/ParametresJetons.jsx"), /brouillonJeton\(/, "les brouillons de jeton sont filtrés");
   });
 });

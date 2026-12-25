@@ -30,31 +30,16 @@ export function rechargerApresEchec(ex) {
   return !estEchec503(ex) && !estModificationConcurrente(ex);
 }
 
-export function cleBrouillon(type, id) {
-  return `${type}:${id}`;
-}
-
-export function brouillonDe(brouillons, cle) {
-  return (brouillons && brouillons[cle]) || null;
-}
-
-export function poserBrouillon(brouillons, cle, valeurs) {
-  return { ...(brouillons || {}), [cle]: valeurs };
-}
-
-export function oublierBrouillon(brouillons, cle) {
-  if (!brouillons || !(cle in brouillons)) return brouillons || {};
-  const { [cle]: _oublie, ...reste } = brouillons;
-  return reste;
-}
-
-// Brouillon d'un jeton : seuls les choix saisis (roles, hebergement, adresses), jamais un secret.
-export function brouillonJeton(valeurs = {}) {
-  const brouillon = {};
-  if (Array.isArray(valeurs.roles)) brouillon.roles = [...valeurs.roles];
-  if (typeof valeurs.hebergement === "string") brouillon.hebergement = valeurs.hebergement;
-  if (typeof valeurs.ips === "string") brouillon.ips = valeurs.ips;
-  return brouillon;
+// L'enregistrement a reussi : un echec du rechargement de la liste s'affiche sans etre pris pour un echec
+// d'enregistrement ni rouvrir la boite de confirmation.
+export async function rechargerApresSucces(recharger, surErreur) {
+  try {
+    await recharger();
+    return true;
+  } catch (ex) {
+    surErreur(ex);
+    return false;
+  }
 }
 
 // Rejoue l'enregistrement seulement apres une nouvelle confirmation de l'utilisateur : un 503 n'ecrit rien et
@@ -62,7 +47,7 @@ export function brouillonJeton(valeurs = {}) {
 export async function enregistrerAvecReprise({ confirmer, enregistrer, surSucces, surEchec, surAnnulation }) {
   for (;;) {
     if (!(await confirmer())) {
-      await surAnnulation();
+      await surAnnulation?.();
       return false;
     }
     let resultat;

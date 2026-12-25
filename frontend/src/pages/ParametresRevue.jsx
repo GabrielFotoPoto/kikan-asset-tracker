@@ -32,10 +32,8 @@ import { t } from "../i18n.js";
 import { tonDeClasse } from "../personnes.js";
 import { avertissementChangement, badgeEtat, libellePeriode, texteEcheance } from "../revuePeriode.js";
 import {
-  brouillonDe, cleBrouillon, enregistrerAvecReprise, oublierBrouillon, poserBrouillon, rechargerApresEchec,
+  enregistrerAvecReprise, rechargerApresEchec,
 } from "../saisieErreur.js";
-
-const CLE_BROUILLON = cleBrouillon("revue", "globale");
 
 function Badge({ etat }) {
   const b = badgeEtat(etat.etat, etat.jours_restants);
@@ -47,7 +45,6 @@ export default function ParametresRevue({ setErr, setMsg }) {
   const confirm = useConfirm();
   const [data, setData] = useState(null);
   const [choix, setChoix] = useState(null);
-  const [brouillons, setBrouillons] = useState({});
   const charger = () => api.get("/parametres/revue-acces")
     .then((d) => { setData(d); setChoix(d.situation.periode_mois); })
     .catch((e) => setErr(errorText(e)));
@@ -70,7 +67,7 @@ export default function ParametresRevue({ setErr, setMsg }) {
   ];
 
   const enregistrer = async () => {
-    const saisie = brouillonDe(brouillons, CLE_BROUILLON) || { reference: "" };
+    const saisie = { reference: "" };
     const avant = data.apercu[String(actuelle)];
     const apres = data.apercu[String(choix)];
     const alerte = avertissementChangement(actuelle, choix, avant, apres);
@@ -120,7 +117,6 @@ export default function ParametresRevue({ setErr, setMsg }) {
         });
       },
       surSucces: (d) => {
-        setBrouillons((b) => oublierBrouillon(b, CLE_BROUILLON));
         setData(d); setChoix(d.situation.periode_mois);
         setMsg(t("parametrage.revue.msg_enregistree", {
           periode: libellePeriode(d.situation.periode_mois),
@@ -132,14 +128,11 @@ export default function ParametresRevue({ setErr, setMsg }) {
         setErr(message);
         if (reprise) {
           erreur = message;
-          setBrouillons((b) => poserBrouillon(b, CLE_BROUILLON, { reference: saisie.reference }));
           return;
         }
-        setBrouillons((b) => oublierBrouillon(b, CLE_BROUILLON));
         // 409 de valeur modifiée, 403, 404 : recharger comme avant ; 409 réessayable : garder la sélection.
         if (rechargerApresEchec(e)) charger();
       },
-      surAnnulation: () => setBrouillons((b) => oublierBrouillon(b, CLE_BROUILLON)),
     });
   };
 
@@ -152,7 +145,7 @@ export default function ParametresRevue({ setErr, setMsg }) {
             {data.periodes.map((p) => (
               <label key={p} className="k-choix">
                 <input type="radio" name="periode-revue" checked={p === choix}
-                       onChange={() => { setChoix(p); setBrouillons((b) => oublierBrouillon(b, CLE_BROUILLON)); }} />
+                       onChange={() => setChoix(p)} />
                 {libellePeriode(p)}{p === s.periode_defaut ? t("parametrage.revue.par_defaut") : ""}
               </label>
             ))}

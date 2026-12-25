@@ -36,7 +36,7 @@ import {
 } from "../jetons.js";
 import { etatJeton, tonMode, tonUsage } from "../parametrage.js";
 import {
-  brouillonDe, brouillonJeton, cleBrouillon, enregistrerAvecReprise, oublierBrouillon, poserBrouillon,
+  enregistrerAvecReprise, rechargerApresSucces,
 } from "../saisieErreur.js";
 import AssistantNouveauJeton from "./AssistantNouveauJeton.jsx";
 import CartesPermissionsJeton from "./CartesPermissionsJeton.jsx";
@@ -48,7 +48,6 @@ export default function ParametresJetons({ setErr, setMsg }) {
   const { user } = useAuth();
   const [tokens, setTokens] = useState([]);
   const [entites, setEntites] = useState([]);
-  const [brouillons, setBrouillons] = useState({});
   const [assistantOuvert, setAssistantOuvert] = useState(false);
   const [detailJeton, setDetailJeton] = useState(null);
   const confirm = useConfirm();
@@ -99,8 +98,7 @@ export default function ParametresJetons({ setErr, setMsg }) {
     if (!bilan.possible) { setMsg(null); setErr(conversionSansDroit()); return; }
     const rolesPermis = rolesDelegantsPermis(jeton.droits);
     const defaut = rolesPermis.some(([r]) => r === "rh") ? ["rh"] : [rolesPermis[0][0]];
-    const cle = cleBrouillon("usage", jeton.id);
-    const choix = brouillonJeton(brouillonDe(brouillons, cle) || { roles: defaut });
+    const choix = { roles: defaut };
     let erreur = null;
     await enregistrerAvecReprise({
       confirmer: async () => {
@@ -137,31 +135,23 @@ export default function ParametresJetons({ setErr, setMsg }) {
         return api.put(`/integrations/tokens/${jeton.id}/usage`, { usage: "assistant", roles_delegants: choix.roles });
       },
       surSucces: async () => {
-        setBrouillons((b) => oublierBrouillon(b, cle));
         setMsg(t("jetons.liste.msg_usage", { nom: jeton.nom }));
-        await load();
+        await rechargerApresSucces(load, (ex) => setErr(errorText(ex)));
       },
       surEchec: (ex, reprise) => {
         const message = errorText(ex);
         setErr(message);
         if (reprise) {
           erreur = message;
-          setBrouillons((b) => poserBrouillon(b, cle, brouillonJeton({ roles: choix.roles })));
           return;
         }
-        setBrouillons((b) => oublierBrouillon(b, cle));
       },
-      surAnnulation: () => setBrouillons((b) => oublierBrouillon(b, cle)),
     });
   };
 
   // Sens unique : si le jeton est deja local, le choix « Externe » n'existe pas dans la fenetre.
   const restreindreReseau = async (jeton) => {
-    const cle = cleBrouillon("reseau", jeton.id);
-    const choix = brouillonJeton(brouillonDe(brouillons, cle) || {
-      hebergement: jeton.hebergement,
-      ips: (jeton.ips_autorisees || []).join(", "),
-    });
+    const choix = { hebergement: jeton.hebergement, ips: (jeton.ips_autorisees || []).join(", ") };
     const hebergementsPermis = jeton.hebergement === "local" ? ["local"] : ["local", "externe"];
     let erreur = null;
     await enregistrerAvecReprise({
@@ -208,21 +198,17 @@ export default function ParametresJetons({ setErr, setMsg }) {
         });
       },
       surSucces: async () => {
-        setBrouillons((b) => oublierBrouillon(b, cle));
         setMsg(t("jetons.liste.msg_reseau", { nom: jeton.nom }));
-        await load();
+        await rechargerApresSucces(load, (ex) => setErr(errorText(ex)));
       },
       surEchec: (ex, reprise) => {
         const message = errorText(ex);
         setErr(message);
         if (reprise) {
           erreur = message;
-          setBrouillons((b) => poserBrouillon(b, cle, brouillonJeton(choix)));
           return;
         }
-        setBrouillons((b) => oublierBrouillon(b, cle));
       },
-      surAnnulation: () => setBrouillons((b) => oublierBrouillon(b, cle)),
     });
   };
 
