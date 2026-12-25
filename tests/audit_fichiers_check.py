@@ -235,37 +235,37 @@ def main():
                     raise OperationalError("COMMIT", {}, Exception("connexion coupee"))
 
                 s.commit = _commit_puis_coupure
-                # Archive temporairement toute charte active globale si besoin : on utilise une entite sans charte?
-                # Plus simple : on teste directement via statut unique deja present ou si aucune globale active.
                 active_globale = s.exec(select(Policy).where(Policy.entite_id == None, Policy.statut == "active")).first()  # noqa: E711
-                if active_globale is not None:
-                    active_globale_id = active_globale.id
-                else:
-                    active_globale_id = None
+                active_globale_id = active_globale.id if active_globale is not None else None
+                r2_pdf = r2_src = None
                 try:
-                    policies_router.upload_policy(
-                        file=UploadFile(filename="charte.md", file=BytesIO(b"# zz2")),
-                        titre=f"{MARQUEUR} Ecran", entite_id=None,
-                        session=s, account=Account(username=ADMIN, hashed_password="x", role=Role.informatique), scope=GLOBAL,
-                    )
-                except OperationalError:
-                    pass
-                p2 = s.exec(select(Policy).where(Policy.titre == f"{MARQUEUR} Ecran")).first()
-                if p2 is not None:
-                    created_pid.append(p2.id)
-                    policy_ids.append(p2.id)
-                    r2_pdf, r2_src = p2.fichier_ref, p2.source_ref
-                else:
-                    r2_pdf = r2_src = None
-                # Remet la charte active precedente si elle existait
-                if active_globale_id is not None and p2 is not None:
-                    p2.statut = "archivee"
-                    s.add(p2)
-                    s.flush()
-                    ancienne = s.get(Policy, active_globale_id)
-                    ancienne.statut = "active"
-                    s.add(ancienne)
-                    s.commit()
+                    try:
+                        policies_router.upload_policy(
+                            file=UploadFile(filename="charte.md", file=BytesIO(b"# zz2")),
+                            titre=f"{MARQUEUR} Ecran", entite_id=None,
+                            session=s, account=Account(username=ADMIN, hashed_password="x", role=Role.informatique), scope=GLOBAL,
+                        )
+                    except OperationalError:
+                        pass
+                    p2 = s.exec(select(Policy).where(Policy.titre == f"{MARQUEUR} Ecran")).first()
+                    if p2 is not None:
+                        created_pid.append(p2.id)
+                        policy_ids.append(p2.id)
+                        r2_pdf, r2_src = p2.fichier_ref, p2.source_ref
+                finally:
+                    # Restaure la charte active d'origine meme si l'essai echoue au milieu.
+                    if active_globale_id is not None:
+                        s.rollback()
+                        p2_rest = s.exec(select(Policy).where(Policy.titre == f"{MARQUEUR} Ecran")).first()
+                        if p2_rest is not None and p2_rest.statut == "active":
+                            p2_rest.statut = "archivee"
+                            s.add(p2_rest)
+                            s.flush()
+                        ancienne = s.get(Policy, active_globale_id)
+                        if ancienne is not None and ancienne.statut != "active":
+                            ancienne.statut = "active"
+                            s.add(ancienne)
+                        s.commit()
             show("critere 2 (ecran, PostgreSQL) : charte commitee avant coupure conservee",
                  bool(r2_pdf and r2_src and existe_local(r2_pdf) and existe_local(r2_src)))
         finally:
