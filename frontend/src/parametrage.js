@@ -25,7 +25,7 @@ import { THEME_PAR_DEFAUT, sectionsDuTheme, themeDeSection } from "./parametrage
 
 const CLES_SECTIONS = [
   "types", "categories-besoin", "services", "postes", "couts", "marques",
-  "tickets", "revue-acces", "mail", "integrations", "evenements-sortants",
+  "tickets", "revue-acces", "mail", "accueil", "integrations", "evenements-sortants",
   "apparence", "pdf", "auth", "etat",
 ];
 

@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from . import certfr_veille_service
+from . import appsettings, certfr_veille_service
 from .accents import sql_replier
 from .docname import jour_local
 from .echeance_regles import A_RENOUVELER
@@ -35,6 +35,19 @@ BESOINS_A_TRAITER = ("demande", "en_preparation")
 STATUTS_A_RENOUVELER = tuple(AssetStatus(s) for s in A_RENOUVELER)
 LIMITE_DEPARTS_ACCUEIL = 50
 JOURS_SORTIS_RECENTS = 90
+JOURS_SORTIS_RECENTS_KEY = "accueil_jours_sortis_recents"
+JOURS_SORTIS_RECENTS_MIN = 7
+JOURS_SORTIS_RECENTS_MAX = 365
+
+
+def lire_jours_sortis_recents(session: Session) -> int:
+    """Duree reglable des sortis recents ; valeur absente, illisible ou hors bornes : 90 (jamais d'erreur 500)."""
+    brut = appsettings.get(session, JOURS_SORTIS_RECENTS_KEY)
+    try:
+        jours = int(brut)
+    except (TypeError, ValueError):
+        return JOURS_SORTIS_RECENTS
+    return jours if JOURS_SORTIS_RECENTS_MIN <= jours <= JOURS_SORTIS_RECENTS_MAX else JOURS_SORTIS_RECENTS
 
 
 def compter_besoins(session: Session, scope: Scope) -> int:
@@ -166,8 +179,9 @@ def lister_departs_accueil(
 
     - `en_depart` : trie par `date_sortie` croissante (sans date en fin) puis nom/prenom pour `informatique` et `rh` ;
       strictement par nom/prenom pour `lecture` (sans jamais trier ni renvoyer `date_sortie`).
-    - `sortis_recents` (90 derniers jours, `date_sortie` decroissante) : calcule et renvoye uniquement pour
-      `informatique` et `rh` ; cles `sortis_recents` et `sortis_recents_total` absentes pour `lecture`.
+    - `sortis_recents` (duree reglable, 90 jours par defaut, `date_sortie` decroissante) : calcule et renvoye uniquement
+      pour `informatique` et `rh` ; cles `sortis_recents`, `sortis_recents_total` et `jours_sortis_recents` absentes pour
+      `lecture`.
     """
     avec_date = voit_service_et_dates(role)
     # Repli des accents via accents.sql_replier : tri francais independant de la collation PostgreSQL du conteneur
@@ -189,7 +203,8 @@ def lister_departs_accueil(
         return resultat
 
     jour = aujourd_hui or jour_local()
-    seuil = jour - timedelta(days=JOURS_SORTIS_RECENTS)
+    jours_sortis = lire_jours_sortis_recents(session)
+    seuil = jour - timedelta(days=jours_sortis)
     # Parite volontaire avec l'ancien filtre navigateur : pas de borne haute sur date_sortie (un salarie deja passe
     # en statut 'sorti' avec une date_sortie future reste visible dans la liste).
     filtre_sortis = (
@@ -210,6 +225,7 @@ def lister_departs_accueil(
         ).one())
     resultat["sortis_recents"] = [salarie_depart_accueil(u, role) for u in rows_sortis]
     resultat["sortis_recents_total"] = total_sortis
+    resultat["jours_sortis_recents"] = jours_sortis
     return resultat
 
 

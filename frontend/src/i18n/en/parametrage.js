@@ -53,12 +53,21 @@ export default {
   "parametrage.section.tickets": "Tickets",
   "parametrage.section.revue-acces": "Access review",
   "parametrage.section.mail": "Emails",
+  "parametrage.section.accueil": "Dashboard",
   "parametrage.section.integrations": "Integrations",
   "parametrage.section.evenements-sortants": "Outgoing events",
   "parametrage.section.apparence": "Appearance",
   "parametrage.section.pdf": "PDF template",
   "parametrage.section.auth": "Authentication",
   "parametrage.section.etat": "Sealing status",
+
+  // ThemeSupport - Dashboard (recently left)
+  "parametrage.accueil.chargement": "Loading setting…",
+  "parametrage.accueil.titre": "Recently left on the dashboard",
+  "parametrage.accueil.aide": "How long an employee who has left remains in the recently left list on the Today page. The list and the screen wording follow this value.",
+  "parametrage.accueil.champ_jours": "Period (days)",
+  "parametrage.accueil.aide_bornes": "From {min} to {max} days (default: {defaut}).",
+  "parametrage.accueil.msg_enregistre": "Setting saved.",
 
   // parametrage.js : etats jeton et GLPI
   "parametrage.jeton.revoque": "revoked",

@@ -53,12 +53,21 @@ export default {
   "parametrage.section.tickets": "Tickets",
   "parametrage.section.revue-acces": "Revue des accès",
   "parametrage.section.mail": "E-mails",
+  "parametrage.section.accueil": "Tableau de bord",
   "parametrage.section.integrations": "Intégrations",
   "parametrage.section.evenements-sortants": "Événements sortants",
   "parametrage.section.apparence": "Apparence",
   "parametrage.section.pdf": "Modèle de PDF",
   "parametrage.section.auth": "Authentification",
   "parametrage.section.etat": "État du scellement",
+
+  // ThemeSupport - Tableau de bord (sortis recents)
+  "parametrage.accueil.chargement": "Chargement du réglage…",
+  "parametrage.accueil.titre": "Sortis récents du tableau de bord",
+  "parametrage.accueil.aide": "Durée pendant laquelle un salarié sorti reste dans la liste des sortis récents de la page Aujourd'hui. La liste et les textes de l'écran suivent cette valeur.",
+  "parametrage.accueil.champ_jours": "Durée (jours)",
+  "parametrage.accueil.aide_bornes": "De {min} à {max} jours (valeur par défaut : {defaut}).",
+  "parametrage.accueil.msg_enregistre": "Réglage enregistré.",
 
   // parametrage.js : etats jeton et GLPI
   "parametrage.jeton.revoque": "révoqué",

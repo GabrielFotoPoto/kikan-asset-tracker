@@ -492,6 +492,7 @@ export default {
   "erreurs.code.ticket_cloture_auto_hors_bornes": "Le délai de clôture automatique est hors bornes",
   "erreurs.code.ticket_nature_cumul_interdit": "Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif",
   "erreurs.code.champ_entier_requis": "Cette valeur doit être un nombre entier",
+  "erreurs.code.accueil_jours_sortis_hors_bornes": "La durée des sortis récents est hors bornes (7 à 365 jours)",
   "erreurs.code.ticket_correctif_delai_court_hors_bornes": "Le délai court de correctif est hors bornes (1 à 90 jours)",
   "erreurs.code.ticket_correctif_delai_long_hors_bornes": "Le délai long de correctif est hors bornes (du délai court à 180 jours)",
   "erreurs.code.ticket_correctif_alerte_hors_bornes": "La marge d'alerte doit être inférieure au délai court",

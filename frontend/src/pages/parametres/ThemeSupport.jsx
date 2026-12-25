@@ -401,6 +401,43 @@ function Courriel({ setErr, setMsg }) {
   );
 }
 
+// Tableau de bord : duree pendant laquelle un salarie sorti reste dans les sortis recents.
+function AccueilSettings({ setErr, setMsg }) {
+  const [data, setData] = useState(null);
+  const [jours, setJours] = useState("");
+
+  const load = async () => {
+    const d = await api.get("/parametres/accueil");
+    setData(d);
+    setJours(String(d.jours_sortis_recents));
+  };
+  useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
+
+  if (!data) return <Loading label={t("parametrage.accueil.chargement")} />;
+  const modifie = jours !== String(data.jours_sortis_recents);
+  const save = async (e) => {
+    e.preventDefault();
+    setErr(null); setMsg(null);
+    try {
+      const d = await api.put("/parametres/accueil", { jours_sortis_recents: Number(jours) });
+      setData(d);
+      setJours(String(d.jours_sortis_recents));
+      setMsg(t("parametrage.accueil.msg_enregistre"));
+    } catch (ex) { setErr(errorText(ex)); }
+  };
+
+  return (
+    <CarteParametre titre={t("parametrage.accueil.titre")} aide={t("parametrage.accueil.aide")}
+      modifie={modifie} onEnregistrer={save} onAnnuler={() => setJours(String(data.jours_sortis_recents))}>
+      <div className="k-grille-form">
+        <Champ libelle={t("parametrage.accueil.champ_jours")} type="number" min={data.min} max={data.max}
+          value={jours} onChange={(e) => setJours(e.target.value)} />
+      </div>
+      <p className="muted">{t("parametrage.accueil.aide_bornes", { min: data.min, max: data.max, defaut: data.defaut })}</p>
+    </CarteParametre>
+  );
+}
+
 function TicketsSettings({ setErr, setMsg }) {
   const [cfg, setCfg] = useState({
     cloture_auto_jours: 7,
@@ -714,6 +751,7 @@ export default function ThemeSupport({ cle, setErr, setMsg }) {
     case "tickets": return <TicketsSettings {...p} />;
     case "revue-acces": return <ParametresRevue {...p} />;
     case "mail": return <Courriel {...p} />;
+    case "accueil": return <AccueilSettings {...p} />;
     case "pdf": return <PdfTemplate {...p} />;
     case "etat": return <Etat setErr={setErr} />;
     default: return null;

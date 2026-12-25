@@ -55,4 +55,8 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"^Un essai a eu lieu depuis moins de \d+ s \(ou est en cours\) : patientez$"),
         "horodatage_essai_trop_rapproche",
     ),
+    (
+        re.compile(r"^Nombre de jours pour les sortis récents hors bornes \(\d+ à \d+ jours\)$"),
+        "accueil_jours_sortis_hors_bornes",
+    ),
 )

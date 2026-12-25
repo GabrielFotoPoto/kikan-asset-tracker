@@ -50,6 +50,7 @@ describe("i18n lot L11 - domaine parametrage", () => {
     assert.equal(libelleTheme("referentiels"), "Référentiels métier");
     assert.equal(libelleSection("postes"), "Postes");
     assert.equal(libelleSection("revue-acces"), "Revue des accès");
+    assert.equal(libelleSection("accueil"), "Tableau de bord");
     assert.deepEqual(etatJeton({ actif: false, expire: true }), { libelle: "révoqué", ton: "danger" });
     assert.deepEqual(etatGlpi(ETATS_IMPORT_GLPI, "homonyme"), { libelle: "Homonyme dans Kikan", ton: "danger" });
 
@@ -61,6 +62,7 @@ describe("i18n lot L11 - domaine parametrage", () => {
     assert.equal(libelleSection("postes"), "Job roles");
     assert.equal(libelleSection("services"), "Departments");
     assert.equal(libelleSection("revue-acces"), "Access review");
+    assert.equal(libelleSection("accueil"), "Dashboard");
     assert.equal(SECTIONS_PARAMETRAGE[0][1], "Equipment types");
     assert.deepEqual(etatJeton({ actif: false, expire: true }), { libelle: "revoked", ton: "danger" });
     assert.deepEqual(etatJeton({ actif: true, expire: true }), { libelle: "expired", ton: "danger" });
