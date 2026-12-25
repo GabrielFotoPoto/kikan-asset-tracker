@@ -149,3 +149,24 @@ test("Support > PDF : chargement en echec, erreur affichee et aucun enregistreme
   await page.waitForTimeout(300);
   expect(ecritures).toEqual([]);
 });
+
+test("Support > PDF : logo enregistre illisible, textes modifiables et depot de logo disponible", async ({ page }) => {
+  await page.route(PDF, async (route) => {
+    if (route.request().method() !== "GET") return route.abort();
+    const reponse = await route.fetch();
+    await route.fulfill({ response: reponse, json: { ...(await reponse.json()), logo: true } });
+  });
+  await page.route(LOGO, (route) => route.request().method() === "GET"
+    ? route.fulfill({ status: 500, contentType: "text/plain", body: "Logo illisible" })
+    : route.abort());
+  await page.goto("/parametres?onglet=pdf");
+
+  await expect(page.getByText("Logo illisible")).toBeVisible();
+  const organisation = page.getByLabel(/Nom de l'organisation/);
+  await expect(organisation).toBeEditable();
+  await organisation.fill("ZZ-TEST Texte modifiable");
+  await expect(organisation).toHaveValue("ZZ-TEST Texte modifiable");
+  await expect(page.getByText("Déposer un logo (PNG ou JPEG)…")).toBeVisible();
+  await expect(page.locator('input[type="file"]')).toHaveCount(1);
+  await expect(page.locator('[role="status"].skeleton')).toHaveCount(0);
+});

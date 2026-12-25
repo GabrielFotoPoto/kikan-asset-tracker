@@ -54,9 +54,10 @@ function PdfTemplate({ setErr, setMsg }) {
     const tpl = await api.get("/parametres/pdf");
     setForm({ organisation: tpl.organisation, mentions: tpl.mentions, pied: tpl.pied, inclure_acces: !!tpl.inclure_acces });
     setRef(empreinte({ organisation: tpl.organisation, mentions: tpl.mentions, pied: tpl.pied, inclure_acces: !!tpl.inclure_acces }));
+    setCharge(true);
     setLogo(tpl.logo ? await fetchDataUrl("/parametres/pdf/logo") : null);
   };
-  useEffect(() => { load().then(() => setCharge(true)).catch((e) => setErr(errorText(e))); }, []);
+  useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
   useEffect(() => { fetchDataUrl("/parametres/pdf/apercu?format=png").then(setApercu).catch(() => setApercu(null)); }, [version]);
 
   const save = async (e) => {
