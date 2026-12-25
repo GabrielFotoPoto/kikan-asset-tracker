@@ -23,6 +23,10 @@ Deroule sur une base PostgreSQL 19 vierge et des conteneurs jetables :
 3. ancienne image sans retour de schema : elle ne doit pas devenir saine ;
 4. retour documente : alembic downgrade vers l'ancienne tete avec la nouvelle image, puis ancienne API saine et memes comptes.
 Signale la perte des entrees de audit_attente au downgrade 0056 (table supprimee sans avertissement), sans corriger la migration.
+Si la version publiee et la PR ont la meme tete, aucune migration n'est tentee : sante et comptes sont controles, sans essai d'erreur ni downgrade.
+Si audit_attente existait deja avant la montee, le retour doit conserver la table et les 2 entrees fictives.
+Variables d'environnement d'essai : KIKAN_MONTEE_ATTENTE_IMAGE_SEC (duree totale des tentatives de pull de l'image publiee,
+120 s par defaut) et KIKAN_MONTEE_IMAGE_PUBLIEE_ESSAI (image publiee de remplacement, reservee aux essais locaux, jamais posee en CI).
 
 A lancer depuis la machine hote, a la racine du projet, apres avoir construit l'image API de la pile de test
 et genere les secrets de scellement comme dans le job backup :
@@ -54,6 +58,21 @@ PG_IMG = "postgres:19"
 API_GHCR = "ghcr.io/gabrielfotopoto/kikan-api"
 PG_PW = "monteepass"
 fails = 0
+
+
+def env_entier(name, defaut):
+    brut = os.environ.get(name, str(defaut)).strip()
+    try:
+        valeur = int(brut)
+    except ValueError:
+        sys.exit(f"{name} doit etre un entier positif ou nul")
+    if valeur < 0:
+        sys.exit(f"{name} doit etre un entier positif ou nul")
+    return valeur
+
+
+ATTENTE_IMAGE_SEC = env_entier("KIKAN_MONTEE_ATTENTE_IMAGE_SEC", 120)
+IMAGE_PUBLIEE_ESSAI = os.environ.get("KIKAN_MONTEE_IMAGE_PUBLIEE_ESSAI", "").strip()
 
 COUNT_ALL = ("select table_name || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), "
              "false, true, '')))[1]::text from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by 1")
@@ -204,6 +223,26 @@ def latest_version():
     return ".".join(str(x) for x in max(versions)), ""
 
 
+def image_presente(image):
+    rc, out = sh(["docker", "image", "inspect", "--format", "{{.Id}}", image], timeout=60)
+    return rc == 0 and bool(out.strip())
+
+
+def telecharger_image(image, attendre_sec):
+    tentatives, debut = 0, time.monotonic()
+    while True:
+        rc, out = sh(["docker", "pull", image], timeout=900)
+        tentatives += 1
+        if rc == 0:
+            return True, out, tentatives
+        ecoule = time.monotonic() - debut
+        if ecoule >= attendre_sec:
+            return False, out, tentatives
+        pause = min(15, max(1, int(attendre_sec - ecoule)))
+        print(f"INFO image {image} pas encore disponible (tentative {tentatives}) : nouvelle tentative dans {pause}s", flush=True)
+        time.sleep(pause)
+
+
 def table_exists(name):
     return (psql(DB, f"select to_regclass('public.{name}') is not null") or "").lower() == "t"
 
@@ -221,11 +260,18 @@ try:
     show("image de l'API de la PR trouvee", rc == 0 and bool(out.strip()), new_img)
     if not (ok_secrets and ADMIN_PW and version and rc == 0):
         raise SystemExit(1)
-    old_img = f"{API_GHCR}:{version}"
-    rc, out = sh(["docker", "pull", old_img], timeout=900)
-    show("image publiee telechargee sans secret supplementaire", rc == 0, out[-170:])
-    if rc != 0:
-        raise SystemExit(1)
+    old_img = IMAGE_PUBLIEE_ESSAI or f"{API_GHCR}:{version}"
+    if IMAGE_PUBLIEE_ESSAI and image_presente(old_img):
+        show("image publiee d'essai presente localement (variable reservee aux essais locaux)", True, old_img)
+    else:
+        ok_image, out_image, tentatives = telecharger_image(old_img, ATTENTE_IMAGE_SEC)
+        if ok_image:
+            show("image publiee telechargee sans secret supplementaire", True, out_image[-170:])
+        else:
+            show("image publiee pour la derniere version disponible sur GHCR", False,
+                 f"tag v{version} publie, {old_img} indisponible (publication en cours ?), "
+                 f"{tentatives} tentative(s)/{ATTENTE_IMAGE_SEC}s, aucun repli de version")
+            raise SystemExit(1)
     rc, out = sh(["docker", "network", "create", NET], timeout=60)
     show("reseau jetable cree", rc == 0, out[-120:])
     if rc != 0:
@@ -240,7 +286,8 @@ try:
     show("l'API publiee demarre sur la base vierge", rc == 0, out[-150:])
     h_old = wait_health(API_OLD) if rc == 0 else None
     show("l'API de la version publiee est saine", bool(h_old) and h_old.get("status") == "ok", h_old or logs(API_OLD)[-170:])
-    show("l'API publiee annonce sa version", bool(h_old) and h_old.get("version") == version, (h_old or {}).get("version"))
+    if not IMAGE_PUBLIEE_ESSAI:
+        show("l'API publiee annonce sa version", bool(h_old) and h_old.get("version") == version, (h_old or {}).get("version"))
     old_head = psql(DB, "select version_num from alembic_version") or ""
     show("base migree a l'ancienne tete", bool(old_head), old_head)
     if not h_old or not old_head:
@@ -256,6 +303,8 @@ try:
     show("comptes par table releves avant la montee",
          bool(SRC) and int(SRC.get("users", "0")) >= 1 and int(SRC.get("assets", "0")) >= 1,
          {k: SRC.get(k) for k in ("users", "assets", "assignments", "audit_log")})
+    avait_attente = "audit_attente" in SRC
+    n_attente_base = int(SRC.get("audit_attente", "0"))
 
     print("== Montee : API construite depuis la PR ==", flush=True)
     rc, out = start_api(API_NEW, new_img, DB)
@@ -268,56 +317,91 @@ try:
     rc, out = sh(["docker", "exec", API_NEW, "alembic", "heads"], timeout=60)
     match = re.search(r"(?m)^\s*([0-9A-Za-z_]+)\s+\(head\)", out)
     expected_new_head = match.group(1) if match else ""
-    show("base montee a la nouvelle tete des migrations",
-         bool(new_head) and new_head == expected_new_head and new_head != old_head,
-         f"{old_head} -> {new_head} (attendu {expected_new_head})")
-    APRES = counts(DB)
-    changed = {t: (SRC[t], APRES.get(t)) for t in SRC if APRES.get(t) != SRC[t]}
-    show("donnees conservees : comptes identiques sur toutes les tables existantes", bool(SRC) and not changed, changed)
-    nouvelles = sorted(set(APRES) - set(SRC))
-    show("table audit_attente creee par la montee", "audit_attente" in APRES and APRES.get("audit_attente") == "0",
-         {t: APRES[t] for t in nouvelles})
-
-    print("== Erreur : ancienne API sans retour de schema ==", flush=True)
-    stop_rm(API_NEW)
-    rc, out = start_api(API_OLD, old_img, DB)
-    show("l'ancienne image demarre sur la base montee", rc == 0, out[-150:])
-    h_err = wait_health(API_OLD, essais=15) if rc == 0 else None
-    show("sans retour de schema, l'ancienne image ne devient pas saine", h_err is None, h_err or logs(API_OLD)[-170:])
-    head_sans_retour = psql(DB, "select version_num from alembic_version") or ""
-    show("la base reste a la nouvelle tete apres l'essai de l'ancienne image", head_sans_retour == new_head, head_sans_retour)
-    stop_rm(API_OLD)
-
-    print("== Retour : audit_attente puis alembic downgrade ==", flush=True)
-    attente = ("INSERT INTO audit_attente (ts, actor, action, target, status, ip, detail, confirme_par, signature, alteree) "
-               "VALUES (now(), 'ZZ-MONTEE', 'zz_retour', 'ZZ-TEST', 200, '127.0.0.1', 'ZZ-TEST file attente', 'ZZ-MONTEE', repeat('a', 64), false)")
-    inserted = [psql(DB, attente) is not None for _ in range(2)]
-    n_attente = int(psql(DB, "select count(*) from audit_attente") or "-1")
-    show("entrees fictives placees dans audit_attente avant le retour", all(inserted) and n_attente == 2, n_attente)
-    rc, out = run_alembic(new_img, "downgrade", old_head)
-    show("alembic downgrade vers l'ancienne tete avec la nouvelle image", rc == 0, out[-170:])
-    if rc != 0:
+    memes_tetes = bool(new_head) and new_head == expected_new_head and new_head == old_head
+    if memes_tetes:
+        show("base a la meme tete que la version publiee", True, new_head)
+    else:
+        show("base montee a la nouvelle tete des migrations",
+             bool(new_head) and new_head == expected_new_head and new_head != old_head,
+             f"{old_head} -> {new_head} (attendu {expected_new_head})")
+    if not new_head or new_head != expected_new_head:
         raise SystemExit(1)
-    head_retour = psql(DB, "select version_num from alembic_version") or ""
-    show("la base est revenue a l'ancienne tete", head_retour == old_head, head_retour)
-    attente_absente = not table_exists("audit_attente")
-    show("0056.downgrade() supprime la table audit_attente (comportement lu, non corrige)", attente_absente,
-         "table encore presente" if not attente_absente else "table absente")
-    if attente_absente:
-        print(f"SIGNAL 0056.downgrade() supprime audit_attente sans prevenir : {n_attente} entree(s) fictive(s) perdue(s) ; non corrige ici", flush=True)
-    rc, out = start_api(API_OLD, old_img, DB)
-    show("l'ancienne API demarre apres le retour", rc == 0, out[-150:])
-    h_retour = wait_health(API_OLD) if rc == 0 else None
-    show("l'ancienne API est saine apres le retour", bool(h_retour) and h_retour.get("status") == "ok", h_retour or logs(API_OLD)[-170:])
-    if h_retour:
-        show("l'ancienne API annonce sa version apres le retour", h_retour.get("version") == version, h_retour.get("version"))
-    RETOUR = counts(DB)
-    changed_retour = {t: (SRC[t], RETOUR.get(t)) for t in SRC if RETOUR.get(t) != SRC[t]}
-    extra_retour = sorted(set(RETOUR) - set(SRC))
-    show("ancienne API saine avec les memes comptes apres le retour",
-         bool(SRC) and not changed_retour and not extra_retour, {"changees": changed_retour, "tables_en_plus": extra_retour})
-    head_final = psql(DB, "select version_num from alembic_version") or ""
-    show("la base reste a l'ancienne tete apres redemarrage de l'ancienne API", head_final == old_head, head_final)
+    APRES = counts(DB)
+    if memes_tetes:
+        ecarts = {t: (SRC.get(t), APRES.get(t)) for t in sorted(set(SRC) | set(APRES)) if SRC.get(t) != APRES.get(t)}
+        show("donnees conservees : comptes identiques sur toutes les tables", bool(SRC) and not ecarts, ecarts)
+        print(f"INFO aucune migration \u00e0 essayer (tete publiee = tete de la PR : {new_head})", flush=True)
+        stop_rm(API_NEW)
+    else:
+        changed = {t: (SRC[t], APRES.get(t)) for t in SRC if APRES.get(t) != SRC[t]}
+        show("donnees conservees : comptes identiques sur toutes les tables existantes", bool(SRC) and not changed, changed)
+        nouvelles = sorted(set(APRES) - set(SRC))
+        if avait_attente:
+            show("table audit_attente deja presente avant la montee, comptes conserves",
+                 "audit_attente" in APRES and APRES.get("audit_attente") == SRC.get("audit_attente"),
+                 {"avant": SRC.get("audit_attente"), "apres": APRES.get("audit_attente"), "nouvelles_tables": nouvelles})
+        else:
+            show("table audit_attente creee par la montee", "audit_attente" in APRES and APRES.get("audit_attente") == "0",
+                 {t: APRES[t] for t in nouvelles})
+
+        print("== Erreur : ancienne API sans retour de schema ==", flush=True)
+        stop_rm(API_NEW)
+        rc, out = start_api(API_OLD, old_img, DB)
+        show("l'ancienne image demarre sur la base montee", rc == 0, out[-150:])
+        h_err = wait_health(API_OLD, essais=15) if rc == 0 else None
+        show("sans retour de schema, l'ancienne image ne devient pas saine", h_err is None, h_err or logs(API_OLD)[-170:])
+        head_sans_retour = psql(DB, "select version_num from alembic_version") or ""
+        show("la base reste a la nouvelle tete apres l'essai de l'ancienne image", head_sans_retour == new_head, head_sans_retour)
+        stop_rm(API_OLD)
+
+        print("== Retour : audit_attente puis alembic downgrade ==", flush=True)
+        attente = ("INSERT INTO audit_attente (ts, actor, action, target, status, ip, detail, confirme_par, signature, alteree) "
+                   "VALUES (now(), 'ZZ-MONTEE', 'zz_retour', 'ZZ-TEST', 200, '127.0.0.1', 'ZZ-TEST file attente', 'ZZ-MONTEE', repeat('a', 64), false)")
+        inserted = [psql(DB, attente) is not None for _ in range(2)]
+        n_attente = int(psql(DB, "select count(*) from audit_attente") or "-1")
+        n_zz = int(psql(DB, "select count(*) from audit_attente where actor = 'ZZ-MONTEE'") or "-1")
+        show("entrees fictives placees dans audit_attente avant le retour",
+             all(inserted) and n_attente == n_attente_base + 2 and n_zz == 2,
+             {"total": n_attente, "zz": n_zz, "base": n_attente_base})
+        rc, out = run_alembic(new_img, "downgrade", old_head)
+        show("alembic downgrade vers l'ancienne tete avec la nouvelle image", rc == 0, out[-170:])
+        if rc != 0:
+            raise SystemExit(1)
+        head_retour = psql(DB, "select version_num from alembic_version") or ""
+        show("la base est revenue a l'ancienne tete", head_retour == old_head, head_retour)
+        if avait_attente:
+            attente_presente = table_exists("audit_attente")
+            n_attente_apres = int(psql(DB, "select count(*) from audit_attente") or "-1") if attente_presente else -1
+            n_zz_apres = int(psql(DB, "select count(*) from audit_attente where actor = 'ZZ-MONTEE'") or "-1") if attente_presente else -1
+            show("le retour conserve la table audit_attente deja presente avant la montee", attente_presente,
+                 "table absente" if not attente_presente else "table presente")
+            show("le retour conserve les 2 entrees fictives de audit_attente",
+                 attente_presente and n_attente_apres == n_attente and n_zz_apres == 2,
+                 {"total": n_attente_apres, "zz": n_zz_apres})
+        else:
+            attente_absente = not table_exists("audit_attente")
+            show("0056.downgrade() supprime la table audit_attente (comportement lu, non corrige)", attente_absente,
+                 "table encore presente" if not attente_absente else "table absente")
+            if attente_absente:
+                print(f"SIGNAL 0056.downgrade() supprime audit_attente sans prevenir : {n_zz} entree(s) fictive(s) perdue(s) ; non corrige ici", flush=True)
+        rc, out = start_api(API_OLD, old_img, DB)
+        show("l'ancienne API demarre apres le retour", rc == 0, out[-150:])
+        h_retour = wait_health(API_OLD) if rc == 0 else None
+        show("l'ancienne API est saine apres le retour", bool(h_retour) and h_retour.get("status") == "ok", h_retour or logs(API_OLD)[-170:])
+        if h_retour and not IMAGE_PUBLIEE_ESSAI:
+            show("l'ancienne API annonce sa version apres le retour", h_retour.get("version") == version, h_retour.get("version"))
+        RETOUR = counts(DB)
+        attendu = dict(SRC)
+        if avait_attente:
+            attendu["audit_attente"] = str(n_attente_base + 2)
+        changed_retour = {t: (attendu.get(t), RETOUR.get(t)) for t in attendu if RETOUR.get(t) != attendu[t]}
+        extra_retour = sorted(set(RETOUR) - set(attendu))
+        libelle = ("ancienne API saine avec les memes comptes et les 2 entrees audit_attente conservees" if avait_attente
+                   else "ancienne API saine avec les memes comptes apres le retour")
+        show(libelle, bool(SRC) and not changed_retour and not extra_retour,
+             {"changees": changed_retour, "tables_en_plus": extra_retour})
+        head_final = psql(DB, "select version_num from alembic_version") or ""
+        show("la base reste a l'ancienne tete apres redemarrage de l'ancienne API", head_final == old_head, head_final)
 finally:
     cleanup()
 
