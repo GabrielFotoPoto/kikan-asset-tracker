@@ -310,7 +310,12 @@ def delete_assets_batch(
 @router.delete("/{asset_id}", status_code=204)
 def delete_asset(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
                  account: Account = Depends(get_current_account)):
-    obj = visible_asset(session, scope, asset_id)
+    visible_asset(session, scope, asset_id)   # hors perimetre : 404 sans attendre, avant tout verrou
+    # Relu sous verrou avant les refus : supprime entre-temps, 404 et aucune trace ; remis entre-temps, refus.
+    obj = session.exec(select(Asset).where(Asset.id == asset_id).with_for_update()
+                       .execution_options(populate_existing=True)).first()
+    if not obj or not scope.allows(obj.entite_id):
+        raise HTTPException(404, "Actif introuvable")
     refuse_delete(
         "cet actif",
         {"affectation(s)": count(session, AssignmentAsset, AssignmentAsset.asset_id == obj.id)},

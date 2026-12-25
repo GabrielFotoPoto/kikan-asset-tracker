@@ -98,7 +98,8 @@ def update_application(
 @router.delete("/{application_id}", status_code=204)
 def delete_application(application_id: int, session: Session = Depends(get_session),
                        account: Account = Depends(get_current_account)):
-    obj = session.get(Application, application_id)
+    # Sous verrou avant les refus : supprimee entre-temps, 404 et aucune trace ; acces attribue entre-temps, refus.
+    obj = session.exec(select(Application).where(Application.id == application_id).with_for_update()).first()
     if not obj:
         raise HTTPException(404, "Application introuvable")
     refuse_delete(
