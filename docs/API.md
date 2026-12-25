@@ -382,6 +382,7 @@ texte brut : il ne peut ni dessiner la carte ni un bouton. Voir [GUIDE-UTILISATE
 journal occupé, elles répondent `503` (`journal_occupe`, avec `Retry-After`), rien n'est enregistré et la carte reste à valider.
 
 La correction de l'entité, de l'e-mail ou du matricule d'une fiche par `/v1` suit la même règle : journal occupé, `503` `journal_occupe` et la fiche est inchangée.
+Les imports par jeton d'outil (`PUT /v1/assets/{id_externe}`, `PUT /v1/users/{id_externe}` et les lots `_batch`) écrivent aussi leur trace avec les données : journal occupé plus de 2 secondes, `503` et rien n'est écrit. Le connecteur renvoie alors le même envoi : la clé `id_externe` évite tout doublon.
 La proposition, le refus, le signalement, la fin d'une délégation et les essais d'un service externe aboutissent : leur trace
 rejoint le journal environ une seconde après (détail dans SECURITY.md).
 

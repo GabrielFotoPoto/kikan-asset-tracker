@@ -103,14 +103,13 @@ def test_identifiant_inconnu_refuse_tout_le_lot_404(engine_memoire):
 
 def test_audit_sans_matricule_ni_nom(engine_memoire, monkeypatch):
     traces = []
-    monkeypatch.setattr(revue_acces, "ecrire_dans_session", lambda *a, **k: traces.append((a, k)))
+    monkeypatch.setattr(revue_acces, "sceller", lambda _s, entrees, **_k: traces.extend(entrees))
     with Session(engine_memoire) as session:
         ids = _peupler(session)
         account = Account(username="it_test", hashed_password="x", role=Role.informatique, actif=True)
         revue_acces.retirer_anomalies(session, account, [ids["ua_anomalie"]])
-    assert len(traces) == 1
-    args, kwargs = traces[0]
-    texte = " ".join(str(v) for v in (*args, *kwargs.values()))
+    assert [t["action"] for t in traces].count("revue_retrait_anomalie") == 1
+    texte = " ".join(str(v) for t in traces for v in t.values())
     assert "DEMO-0231" not in texte and "Lenoir" not in texte and "Camille" not in texte
 
 

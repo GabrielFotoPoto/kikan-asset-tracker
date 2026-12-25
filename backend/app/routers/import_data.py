@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
 
-from ..audit import audit
+from ..audit import ATTENTE_LOT_SEC, audit, sceller, trace, traces_reportees
 from ..auth import get_current_account, require_roles, writer_guard
 from ..csv_io import ecrire_csv
 from ..asset_catalog import AssetCatalog
@@ -658,17 +658,28 @@ def _importer(kind: str, raw: bytes, dry_run: bool, strict: bool, attendu: str |
         session.flush()
         if lot is not None:
             rep.extra["lot_id"] = lot.id
-            acces_service.tracer_en_masse(session, acteur, "acces_applicatif", CREE, rep.acces_crees,
-                                          target=f"imports/lot/{lot.id}", confirme_par=confirme_par)
-        if commit:
-            session.commit()
     detail = (f"lignes={rep.total} creees={rep.imported} ignorees={rep.skipped} "
               f"erreurs={rep.errors_total} sha256={digest[:12]}")
-    if commit:
-        audit(acteur, "import_simulation" if dry_run else "import_reel", target=kind, confirme_par=confirme_par, detail=detail)
-    else:   # clic /v1 : la confirmation compare encore le resultat ; la trace ne part qu'une fois l'import valide
+    if not dry_run and commit:   # traces ecrites en dernier, dans la transaction de l'import : journal occupe, rien n'est importe
+        with traces_reportees(session) as traces:
+            _tracer_acces_importes(session, acteur, lot, rep, confirme_par)
+        sceller(session, traces + [trace(acteur, "import_reel", target=kind, confirme_par=confirme_par, detail=detail)],
+                attente_sec=ATTENTE_LOT_SEC)
+        session.commit()
+    elif not dry_run:   # clic /v1 : la confirmation compare encore le resultat ; la trace ne part qu'une fois l'import valide
+        _tracer_acces_importes(session, acteur, lot, rep, confirme_par)
+        rep.extra["trace"] = ("import_reel", kind, detail)
+    elif commit:
+        audit(acteur, "import_simulation", target=kind, confirme_par=confirme_par, detail=detail)
+    else:
         rep.extra["trace"] = ("import_reel", kind, detail)
     return rep.dict()
+
+
+def _tracer_acces_importes(session: Session, acteur: str, lot: ImportLot | None, rep: "Report", confirme_par: str | None) -> None:
+    if lot is not None:
+        acces_service.tracer_en_masse(session, acteur, "acces_applicatif", CREE, rep.acces_crees,
+                                      target=f"imports/lot/{lot.id}", confirme_par=confirme_par)
 
 
 # --- Annulation d'un import ---
@@ -717,6 +728,13 @@ def undo_import(lot_id: int, session: Session = Depends(get_session), account: A
             409,
             f"Annulation impossible : {bloquants}. Ces éléments sont déjà utilisés : annulez d'abord ce qui en dépend, ou conservez-les.",
         )
-    result = import_undo.annuler(session, lot, account.username)
-    audit(account.username, "import_annule", target=f"lot/{lot.id}", detail=f"{lot.kind} : {result['supprimes']} ligne(s) supprimee(s)")
+    with traces_reportees(session) as traces:
+        result = import_undo.annuler(session, lot, account.username, commit=False)
+    sceller(session, traces + [trace(account.username, "import_annule", target=f"lot/{lot.id}",
+                                     detail=f"{lot.kind} : {result['supprimes']} ligne(s) supprimee(s)")],
+            attente_sec=ATTENTE_LOT_SEC)
+    session.commit()
+    if result.pop("tickets_purges"):
+        from .. import purge as purge_svc
+        purge_svc.deplacer_en_attente(session, account.username)
     return {**result, "id": lot.id}
