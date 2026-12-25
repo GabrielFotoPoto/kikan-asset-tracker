@@ -350,7 +350,7 @@ export const ECRANS = [
   { nom: "ticket-detail", chemin: ticketIncident },
   { nom: "ticket-detail-campagne", chemin: ticketCampagne },
   { nom: "ticket-proposition-ia", chemin: ticketIncident, simuler: simulerPropositionIa },
-  { nom: "ticket-correctif-apercu", chemin: "/tickets", simuler: simulerApercuCertFr, preparer: feuilleImportAvis },
+  { nom: "ticket-correctif-apercu", chemin: "/vulnerabilites", simuler: simulerApercuCertFr, preparer: feuilleImportAvis },
   { nom: "ticket-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte },
   { nom: "ticket-correctif-differences", chemin: ticketCorrectif, simuler: simulerAvisImporte, preparer: relireAvis },
   { nom: "ticket-correctif-appareils", chemin: ticketAppareils, preparer: deploiementOuvert },

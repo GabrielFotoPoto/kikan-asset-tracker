@@ -740,7 +740,7 @@ Un ticket créé à la main pour la référence d'un avis **à valider** le pass
 
 Processus (BPMN 2.0) : [processus/correctifs-03-import-avis.drawio](processus/correctifs-03-import-avis.drawio). Réservé au rôle `informatique` (`404` sinon).
 
-- **Saisie** (écran *Tickets*, bouton *Importer un avis CERT-FR*) : référence `CERTFR-AAAA-AVI-NNNN` ou `CERTFR-AAAA-ALE-NNN`, ou lien de l'avis sur `cert.cyber.gouv.fr`, `www.cert.ssi.gouv.fr` ou l'adresse réglée. L'URL appelée est toujours reconstruite sur l'adresse réglée. Référence hors format ou autre hôte : `422` sans aucun appel sortant.
+- **Saisie** (écran *Cybersécurité > Vulnérabilités*, bouton *Importer un avis CERT-FR*) : référence `CERTFR-AAAA-AVI-NNNN` ou `CERTFR-AAAA-ALE-NNN`, ou lien de l'avis sur `cert.cyber.gouv.fr`, `www.cert.ssi.gouv.fr` ou l'adresse réglée. L'URL appelée est toujours reconstruite sur l'adresse réglée. Référence hors format ou autre hôte : `422` sans aucun appel sortant.
 - **Aperçu avant création** : titre, résumé, CVE, produits touchés, risques, bulletins de l'éditeur et source ; un champ absent de l'avis est signalé. Rien n'est écrit. L'avis est affiché comme du texte ; seul un lien `https` est cliquable.
 - **Création** : ticket de la première nature active avec suivi de correctif, importance non renseignée (donc délai court). Titre repris de l'avis, ou `Avis <référence>`. Kikan garde la référence, le lien et, si l'avis a été lu, sa copie datée (sans le champ `content`).
 - **Avis non lu** (introuvable, injoignable, redirection, réponse trop grosse ou au mauvais format, adresse refusée) ou **import désactivé** : le ticket est créé avec la référence et le lien. Une redirection vers un autre hôte est refusée et le message dit où régler l'adresse.
