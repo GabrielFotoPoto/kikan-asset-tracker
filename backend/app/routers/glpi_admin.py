@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from .. import appsettings, glpi
-from ..audit import audit, audit_scelle
+from ..audit import ATTENTE_LOT_SEC, audit, audit_scelle, sceller, trace
 from ..auth import require_roles
 from ..db import get_session
 from ..glpi import GlpiClient, GlpiError
@@ -201,10 +201,11 @@ def import_apply(data: ImportIn, session: Session = Depends(get_session), admin:
         raise HTTPException(400, "Rien n'est sélectionné")
     with _synchro_seule():
         cfg, _, snap = lire_glpi(session)   # les donnees sont relues dans GLPI : le client ne fournit que le choix des elements
-        outcome = glpi.import_apply(session, cfg, snap, [s.model_dump() for s in data.actifs],
-                                    [s.model_dump() for s in data.salaries])
+        outcome = glpi.import_apply(
+            session, cfg, snap, [s.model_dump() for s in data.actifs], [s.model_dump() for s in data.salaries],
+            avant_commit=lambda o: sceller(session, [trace(admin.username, "glpi_import", detail=", ".join(
+                f"{k}={v}" for k, v in sorted(o["resume"].items())))], attente_sec=ATTENTE_LOT_SEC))
     _run(session, "import", admin, outcome)
-    audit(admin.username, "glpi_import", detail=", ".join(f"{k}={v}" for k, v in sorted(outcome["resume"].items())))
     return outcome
 
 

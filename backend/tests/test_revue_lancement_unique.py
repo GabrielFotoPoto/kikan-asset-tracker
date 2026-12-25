@@ -85,6 +85,15 @@ class _SessionEcran:
     def refresh(self, _obj):
         self.journal.append("refresh")
 
+    def flush(self):
+        pass
+
+    def get_bind(self):
+        return SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+
+    def begin_nested(self):
+        return SimpleNamespace(commit=lambda: None)
+
 
 def _contexte_confirmation():
     maintenant = confirmations.utcnow()
