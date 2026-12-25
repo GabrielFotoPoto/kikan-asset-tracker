@@ -108,6 +108,8 @@ def _resolve_account(session: Session, claims: dict, role: Role, cfg: dict) -> A
     if account is None and upn:  # liaison preparee par l'administrateur : meme nom d'utilisateur Microsoft, pas encore lie
         prepare = select(Account).where(func.lower(Account.sso_upn) == upn, Account.sso_oid.is_(None))
         account = session.exec(prepare.with_for_update(key_share=True)).first()
+        if account is None:   # liee par une connexion simultanee pendant l'attente du verrou : relue par son identifiant
+            account = session.exec(par_oid).first()
     created = False
     if account is None:
         if not cfg["creation_auto"]:
