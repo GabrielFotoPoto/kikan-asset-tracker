@@ -26,7 +26,7 @@ from sqlmodel import Session
 from .. import acces_service, integration
 from ..acces_regles import NOTE_MAX, detail_journal
 from ..arrivees import Refus
-from ..audit import ecrire_dans_session
+from ..audit import audit_scelle
 from ..auth import client_ip, get_current_account, writer_guard
 from ..scope import Scope, scope_dep, visible_user, visible_user_verrouille
 from ..db import get_session
@@ -57,7 +57,7 @@ def _role(account: Account) -> str:
 
 def _tracer(session: Session, request: Request, account: Account, action: str, acces_id: int, detail: str) -> None:
     """Dans la transaction de l'ecriture : ni acces change sans sa trace, ni trace d'une operation refusee."""
-    ecrire_dans_session(session, account.username, action, target=f"acces_applicatifs/{acces_id}", ip=client_ip(request), detail=detail)
+    audit_scelle(session, account.username, action, target=f"acces_applicatifs/{acces_id}", ip=client_ip(request), detail=detail)
 
 
 @router.get("/users/{user_id}/applications")
