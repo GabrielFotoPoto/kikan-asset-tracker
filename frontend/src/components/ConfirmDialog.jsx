@@ -31,10 +31,12 @@ export function ConfirmProvider({ children }) {
   const [req, setReq] = useState(null);
   const [saisie, setSaisie] = useState("");
   const dialogRef = useRef(null);
+  const prochainId = useRef(0);
 
   const confirm = useCallback((opts) => new Promise((resolve) => {
     setSaisie("");
-    setReq({ opts, resolve });
+    prochainId.current += 1;
+    setReq({ id: prochainId.current, opts, resolve });
   }), []);
 
   useEffect(() => {
@@ -61,6 +63,7 @@ export function ConfirmProvider({ children }) {
       {children}
       {req && (
         <dialog
+          key={req.id}
           ref={dialogRef}
           className="confirm"
           role={opts.danger ? "alertdialog" : "dialog"}
@@ -72,6 +75,7 @@ export function ConfirmProvider({ children }) {
           <form data-ctrl-entree={opts.danger ? "non" : undefined} onSubmit={(e) => { e.preventDefault(); if (autorise) finish(true); }}>
             <h2 id="confirm-titre">{opts.title}</h2>
             <div id="confirm-detail" className="confirm-detail">{opts.message}</div>
+            {opts.erreur && <p className="k-msg-erreur" role="alert">{`! ${opts.erreur}`}</p>}
             {opts.details}
             {opts.requireText && (
               <label>
