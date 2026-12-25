@@ -438,6 +438,9 @@ try:
             for fil in fils:
                 fil.join(20)
         finally:
+            # Sorti avant de rendre le verrou : sans cela le declencheur resterait sur la table des reglages.
+            verrou.rollback()
+            verrou.execute(text("SELECT pg_advisory_unlock_all()"))
             verrou.execute(text("DROP TRIGGER zzvei_attente ON settings"))
             verrou.execute(text("DROP FUNCTION zzvei_attendre()"))
             verrou.commit()
