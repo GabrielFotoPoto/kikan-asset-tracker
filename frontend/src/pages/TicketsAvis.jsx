@@ -18,9 +18,12 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, errorText } from "../api.js";
+import { useAuth } from "../auth.jsx";
 import { alerteLecture, enteteLecture, messageTicket, rangApresRetrait, texteNonLus } from "../avisVeille.js";
+import Feuille from "../components/charte/Feuille.jsx";
+import ImportAvisCertFr from "../components/ImportAvisCertFr.jsx";
 import LienExterne from "../components/LienExterne.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
@@ -39,8 +42,12 @@ const lirePage = (statut, page) => api.get(`/correctifs/avis?statut=${statut}&li
 // Avis CERT-FR proposes par la veille : creer le ticket, ecarter (un ou plusieurs), retablir. Titre et resume viennent de
 // l'exterieur : ils ne sont rendus que comme du texte.
 export default function TicketsAvis() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
   const { recharger: rechargerCompteurs } = useCompteurs();
   const [donnees, setDonnees] = useState(null);
+  const [peutImporter, setPeutImporter] = useState(false);
+  const [importOuvert, setImportOuvert] = useState(false);
   const [pages, setPages] = useState({ aValider: 1, ecartes: 1 });
   const [choisis, setChoisis] = useState(() => new Set());
   const [message, setMessage] = useState(null);
@@ -55,7 +62,10 @@ export default function TicketsAvis() {
   const charger = useCallback(async () => {
     const numero = ++demande.current;
     try {
-      const [aValider, ecartes] = await Promise.all([lirePage("a_valider", pages.aValider), lirePage("ecarte", pages.ecartes)]);
+      const [aValider, ecartes] = await Promise.all([
+        lirePage("a_valider", pages.aValider),
+        lirePage("ecarte", pages.ecartes),
+      ]);
       if (numero !== demande.current) return;
       const derniere = (liste) => pagination(liste.total, Number.MAX_SAFE_INTEGER, PAR_PAGE).page;
       // La derniere ligne d'une page vient d'etre traitee : revenir a la page qui existe.
@@ -69,6 +79,13 @@ export default function TicketsAvis() {
       if (numero === demande.current) setErr(errorText(e));
     }
   }, [pages]);
+
+  useEffect(() => {
+    if (user?.role !== "informatique") { setPeutImporter(false); return; }
+    api.get("/tickets/natures")
+      .then((natures) => setPeutImporter(Array.isArray(natures) && natures.some((n) => n.suivi_correctif && n.actif)))
+      .catch(() => {});
+  }, [user?.role]);
 
   useEffect(() => { charger(); }, [charger]);
 
@@ -128,11 +145,22 @@ export default function TicketsAvis() {
 
   const entete = (
     <div className="k-entete-page">
-      <h1 ref={titre} tabIndex={-1}>{t("tickets.avis.titre")}</h1>
+      <h1 ref={titre} tabIndex={-1}>{t("cadre.nav.item.vulnerabilites")}</h1>
+      {peutImporter && (
+        <div className="k-rangee">
+          <Bouton onClick={() => setImportOuvert(true)}>{t("tickets.certfr.bouton")}</Bouton>
+        </div>
+      )}
     </div>
   );
+  const feuilleImport = (
+    <Feuille ouverte={importOuvert} onFermer={() => setImportOuvert(false)} titre={t("tickets.certfr.feuille_titre")}>
+      <ImportAvisCertFr onFermer={() => setImportOuvert(false)}
+                        onCree={(cree) => { setImportOuvert(false); rechargerCompteurs(true); navigate(`/tickets/${cree.ticket_id}`); }} />
+    </Feuille>
+  );
   if (!donnees) {
-    return <div>{entete}<Feedback err={err} />{!err && <Loading label={t("tickets.avis.chargement")} />}</div>;
+    return <div>{entete}<Feedback err={err} />{!err && <Loading label={t("tickets.avis.chargement")} />}{feuilleImport}</div>;
   }
 
   const { veille, aValider, ecartes } = donnees;
@@ -226,6 +254,7 @@ export default function TicketsAvis() {
 
         {aValider.total === 0 ? <p className="k-encadre neutre">{t("tickets.avis.vide")}</p> : (
           <>
+            <h2>{t("tickets.avis.liste")}</h2>
             <div className="k-rangee k-entre">
               <label className="k-case">
                 <input type="checkbox" checked={tousChoisis}
@@ -261,6 +290,7 @@ export default function TicketsAvis() {
             : t("tickets.avis.source_sans_date")}
         </p>
       </div>
+      {feuilleImport}
     </div>
   );
 }

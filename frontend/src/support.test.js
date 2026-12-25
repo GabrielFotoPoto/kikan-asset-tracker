@@ -315,3 +315,13 @@ test("correctif : echeance en jours restants, aujourd'hui, depassee et delai app
   assert.equal(delaiAppliqueCorrectif({ importance_choisie: "moyenne", delai_court_jours: 14, delai_long_jours: 30 }), 30);
   assert.equal(delaiAppliqueCorrectif({ importance_choisie: "faible", delai_court_jours: 14, delai_long_jours: 30 }), 30);
 });
+
+test("corpsRechercheTickets : inclut type_ticket seulement si renseigne", () => {
+  assert.deepEqual(corpsRechercheTickets({ type_ticket: "correctif", limit: 20, offset: 0 }), {
+    type_ticket: "correctif",
+    limit: 20,
+    offset: 0,
+  });
+  assert.deepEqual(corpsRechercheTickets({ type_ticket: "demande" }), { type_ticket: "demande" });
+  assert.deepEqual(corpsRechercheTickets({ type_ticket: "" }), {});
+});

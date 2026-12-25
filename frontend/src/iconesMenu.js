@@ -42,6 +42,9 @@ export const ICONES_MENU = {
     ["circle", { cx: "12", cy: "12", r: "3.5" }],
     ["path", { d: "M6 6l3.5 3.5M14.5 14.5 18 18M18 6l-3.5 3.5M9.5 14.5 6 18" }],
   ],
+  "espace:cyber": [
+    ["path", { d: "M12 3l7 3v5.5c0 4.5-3 7.8-7 9.5-4-1.7-7-5-7-9.5V6z" }],
+  ],
   "espace:admin": [
     ["path", { d: "M4 7h9M17 7h3M4 17h3M11 17h9" }],
     ["circle", { cx: "15", cy: "7", r: "2" }],
@@ -52,6 +55,14 @@ export const ICONES_MENU = {
     ["path", { d: "M8.5 12.2l2.3 2.3 4.8-4.8" }],
   ],
   "/tickets": TICKET,
+  "/vulnerabilites": [
+    ["path", { d: "M12 3l7 3v5.5c0 4.5-3 7.8-7 9.5-4-1.7-7-5-7-9.5V6z" }],
+    ["path", { d: "M12 8.5v4.5M12 16h.01" }],
+  ],
+  "/correctifs": [
+    ["path", { d: "M12 3l7 3v5.5c0 4.5-3 7.8-7 9.5-4-1.7-7-5-7-9.5V6z" }],
+    ["path", { d: "M9 12.2l2 2 4-4" }],
+  ],
   "/materiel": [
     ["rect", { x: "5", y: "5.5", width: "14", height: "10", rx: "1.8" }],
     ["path", { d: "M3 19h18" }],

@@ -67,6 +67,8 @@ import Sign from "./pages/Sign.jsx";
 import Arrivant from "./pages/Arrivant.jsx";
 import DepartParcours from "./pages/DepartParcours.jsx";
 import TicketsVues from "./pages/TicketsVues.jsx";
+import TicketsAvis from "./pages/TicketsAvis.jsx";
+import Correctifs from "./pages/Correctifs.jsx";
 import TicketDetail from "./pages/TicketDetail.jsx";
 import MesTickets from "./pages/MesTickets.jsx";
 import MonTicketDetail from "./pages/MonTicketDetail.jsx";
@@ -98,6 +100,8 @@ const ROUTES_GESTION = [
   { path: "/machines-virtuelles", element: <MachinesVirtuelles /> },
   { path: "/tickets", element: <TicketsVues /> },
   { path: "/tickets/:id", element: <TicketDetail /> },
+  { path: "/vulnerabilites", element: <TicketsAvis /> },
+  { path: "/correctifs", element: <Correctifs /> },
   { path: "/remises", element: <Assignments /> },
   { path: "/chartes", element: <Policies /> },
   { path: "/sorties", element: <Departures /> },

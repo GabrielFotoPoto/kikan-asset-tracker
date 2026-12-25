@@ -428,6 +428,7 @@ class RechercheTicketsIn(BaseModel):
     canal: str | None = Field(default=None, max_length=40)
     niveau_securite: str | None = Field(default=None, max_length=40)
     suspicion_securite: str | None = Field(default=None, max_length=40)
+    type_ticket: Literal["demande", "correctif"] | None = None
     user_id: int | None = None
     asset_id: int | None = None
     limit: int = Field(default=50, ge=1, le=200)
@@ -448,6 +449,7 @@ def list_tickets(
     canal: str | None = None,
     niveau_securite: str | None = None,
     suspicion_securite: str | None = None,
+    type_ticket: Literal["demande", "correctif"] | None = None,
     user_id: int | None = None,
     asset_id: int | None = None,
     q: str | None = Query(default=None, include_in_schema=False),
@@ -466,7 +468,7 @@ def list_tickets(
         raise HTTPException(422, "Suspicion de sécurité invalide")
     # model_construct : les parametres sont deja valides par Query, et une valeur longue ne doit pas finir en 500.
     filtres = RechercheTicketsIn.model_construct(statut=statut, nature=nature, criticite=criticite, canal=canal, niveau_securite=niveau_securite,
-                                                 suspicion_securite=suspicion_securite, user_id=user_id, asset_id=asset_id, limit=limit, offset=offset)
+                                                 suspicion_securite=suspicion_securite, type_ticket=type_ticket, user_id=user_id, asset_id=asset_id, limit=limit, offset=offset)
     return _lister_tickets(filtres, ctx, session)
 
 
@@ -501,6 +503,8 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
                 filtres.append(Ticket.suspicion_securite.in_(svc.SUSPICIONS_ACTIVES))
             else:
                 filtres.append(Ticket.suspicion_securite == f.suspicion_securite)
+        if f.type_ticket:
+            filtres.append(svc.clause_ticket_correctif(f.type_ticket))
         if f.user_id is not None:
             filtres.append(Ticket.user_id == f.user_id)
         if f.asset_id is not None:
