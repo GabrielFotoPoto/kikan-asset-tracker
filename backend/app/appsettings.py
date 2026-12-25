@@ -16,6 +16,8 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Acces simple a la table des reglages (cle / valeur texte)."""
+import re
+
 from sqlmodel import Session
 
 from .models import Setting
@@ -33,3 +35,22 @@ def put(session: Session, key: str, value: str | None) -> None:
     else:
         row.value = value
     session.add(row)
+
+
+def lire_entier(valeur: str | None, defaut: int, minimum: int, maximum: int, *,
+                illisible: int | None = None) -> int:
+    """Lit un entier decimal borne d'un reglage, sans jamais lever sur une valeur corrompue.
+
+    Absent (None) : defaut. Valeur illisible (non numerique, negative, vide, trop longue) ou hors bornes :
+    `illisible` s'il est fourni, sinon le defaut pour une valeur illisible et la borne la plus proche pour un nombre
+    hors bornes. Une valeur valide garde son resultat d'origine."""
+    if valeur is None:
+        return defaut
+    if not isinstance(valeur, str) or not re.fullmatch(r"[0-9]{1,9}", valeur):
+        return defaut if illisible is None else illisible
+    nombre = int(valeur)
+    if minimum <= nombre <= maximum:
+        return nombre
+    if illisible is not None:
+        return illisible
+    return max(minimum, min(maximum, nombre))

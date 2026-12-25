@@ -32,12 +32,12 @@ from datetime import date, datetime, timedelta, timezone
 from functools import partial, wraps
 
 from fastapi import HTTPException
-from sqlalchemy import text
+from sqlalchemy import and_, or_, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
 from . import anti_flood, appsettings, certfr, mailer, webhooks
-from .audit import audit, audit_scelle
+from .audit import audit, audit_scelle, ecrire_dans_session, sceller, trace
 from .auth import audit_actor
 from .charte import assainir_texte
 from .db import engine_annexe
@@ -194,63 +194,51 @@ def valider_code_nature(code: str) -> str:
     return c
 
 
-def _int_setting(session: Session, key: str, default: int, lo: int, hi: int) -> int:
-    raw = appsettings.get(session, key)
-    if raw is not None and raw.isdigit():
-        return max(lo, min(hi, int(raw)))
-    return default
-
-
 def cloture_auto_jours(session: Session) -> int:
-    return _int_setting(session, CLOTURE_AUTO_KEY, CLOTURE_AUTO_DEFAUT, 0, CLOTURE_AUTO_MAX)
+    return appsettings.lire_entier(appsettings.get(session, CLOTURE_AUTO_KEY), CLOTURE_AUTO_DEFAUT, 0,
+                                   CLOTURE_AUTO_MAX)
 
 
 def retention_tickets_clos_mois(session: Session) -> int:
-    return _int_setting(session, RETENTION_TICKETS_CLOS_KEY, RETENTION_TICKETS_CLOS_DEFAUT, 0, RETENTION_TICKETS_CLOS_MAX)
+    return appsettings.lire_entier(appsettings.get(session, RETENTION_TICKETS_CLOS_KEY), RETENTION_TICKETS_CLOS_DEFAUT,
+                                   0, RETENTION_TICKETS_CLOS_MAX, illisible=RETENTION_TICKETS_CLOS_MAX)
 
 
 def retention_violations_mois(session: Session) -> int:
-    return _int_setting(
-        session, RETENTION_VIOLATIONS_KEY, RETENTION_VIOLATIONS_DEFAUT,
-        RETENTION_VIOLATIONS_MIN, RETENTION_VIOLATIONS_MAX,
-    )
+    return appsettings.lire_entier(appsettings.get(session, RETENTION_VIOLATIONS_KEY), RETENTION_VIOLATIONS_DEFAUT,
+                                   RETENTION_VIOLATIONS_MIN, RETENTION_VIOLATIONS_MAX,
+                                   illisible=RETENTION_VIOLATIONS_MAX)
 
 
 def retention_stats_tickets_mois(session: Session) -> int:
-    return _int_setting(
-        session, RETENTION_STATS_TICKETS_KEY, RETENTION_STATS_TICKETS_DEFAUT,
-        RETENTION_STATS_TICKETS_MIN, RETENTION_STATS_TICKETS_MAX,
-    )
+    return appsettings.lire_entier(appsettings.get(session, RETENTION_STATS_TICKETS_KEY),
+                                   RETENTION_STATS_TICKETS_DEFAUT, RETENTION_STATS_TICKETS_MIN,
+                                   RETENTION_STATS_TICKETS_MAX, illisible=RETENTION_STATS_TICKETS_MAX)
 
 
 def delais_cibles(session: Session) -> dict[str, int]:
     return {
-        crit: _int_setting(session, f"tickets_delai_{crit}_h", default, 1, 720)
+        crit: appsettings.lire_entier(appsettings.get(session, f"tickets_delai_{crit}_h"), default, 1, 720)
         for crit, default in DELAIS_CIBLES_DEFAUT.items()
     }
 
 
 def correctif_delai_court_jours(session: Session) -> int:
-    return _int_setting(
-        session, CORRECTIF_DELAI_COURT_KEY, CORRECTIF_DELAI_COURT_DEFAUT,
-        CORRECTIF_DELAI_COURT_MIN, CORRECTIF_DELAI_COURT_MAX,
-    )
+    return appsettings.lire_entier(appsettings.get(session, CORRECTIF_DELAI_COURT_KEY), CORRECTIF_DELAI_COURT_DEFAUT,
+                                   CORRECTIF_DELAI_COURT_MIN, CORRECTIF_DELAI_COURT_MAX)
 
 
 def correctif_delai_long_jours(session: Session) -> int:
     court = correctif_delai_court_jours(session)
-    return _int_setting(
-        session, CORRECTIF_DELAI_LONG_KEY, max(court, CORRECTIF_DELAI_LONG_DEFAUT),
-        court, CORRECTIF_DELAI_LONG_MAX,
-    )
+    return appsettings.lire_entier(appsettings.get(session, CORRECTIF_DELAI_LONG_KEY),
+                                   max(court, CORRECTIF_DELAI_LONG_DEFAUT), court, CORRECTIF_DELAI_LONG_MAX)
 
 
 def correctif_alerte_avant_jours(session: Session) -> int:
     court = correctif_delai_court_jours(session)
-    return _int_setting(
-        session, CORRECTIF_ALERTE_AVANT_KEY, min(CORRECTIF_ALERTE_AVANT_DEFAUT, max(0, court - 1)),
-        0, max(0, court - 1),
-    )
+    return appsettings.lire_entier(appsettings.get(session, CORRECTIF_ALERTE_AVANT_KEY),
+                                   min(CORRECTIF_ALERTE_AVANT_DEFAUT, max(0, court - 1)),
+                                   0, max(0, court - 1))
 
 
 def correctif_import_certfr(session: Session) -> bool:
@@ -383,23 +371,21 @@ def mots_veille_a_ecrire(mots: list[str] | None) -> str | None:
 
 
 def veille_intervalle_heures(session: Session) -> int:
-    return _int_setting(session, VEILLE_INTERVALLE_KEY, VEILLE_INTERVALLE_DEFAUT,
-                        VEILLE_INTERVALLE_MIN, VEILLE_INTERVALLE_MAX)
+    return appsettings.lire_entier(appsettings.get(session, VEILLE_INTERVALLE_KEY), VEILLE_INTERVALLE_DEFAUT,
+                                   VEILLE_INTERVALLE_MIN, VEILLE_INTERVALLE_MAX)
 
 
 def veille_alerte_heures(session: Session) -> int:
     plancher = max(VEILLE_ALERTE_MIN, veille_intervalle_heures(session) + 1)
-    return _int_setting(session, VEILLE_ALERTE_KEY, VEILLE_ALERTE_DEFAUT, plancher, VEILLE_ALERTE_MAX)
+    return appsettings.lire_entier(appsettings.get(session, VEILLE_ALERTE_KEY), VEILLE_ALERTE_DEFAUT, plancher,
+                                   VEILLE_ALERTE_MAX)
 
 
 def veille_conservation_jours(session: Session) -> int:
     """La purge est definitive : une valeur enregistree illisible ou hors bornes vaut la plus longue conservation."""
-    brut = appsettings.get(session, VEILLE_CONSERVATION_KEY)
-    if brut is None:
-        return VEILLE_CONSERVATION_DEFAUT
-    if re.fullmatch(r"[0-9]{1,3}", brut) and VEILLE_CONSERVATION_MIN <= int(brut) <= VEILLE_CONSERVATION_MAX:
-        return int(brut)
-    return VEILLE_CONSERVATION_MAX
+    return appsettings.lire_entier(appsettings.get(session, VEILLE_CONSERVATION_KEY), VEILLE_CONSERVATION_DEFAUT,
+                                   VEILLE_CONSERVATION_MIN, VEILLE_CONSERVATION_MAX,
+                                   illisible=VEILLE_CONSERVATION_MAX)
 
 
 def durees_veille_a_ecrire(session: Session, intervalle: int | None, alerte: int | None,
@@ -1061,14 +1047,14 @@ def modifier_ticket(
     ticket.maj_publique_le = now
     session.add(ticket)
     if commit:
+        actor = _actor_label(actor_account, actor_name)
+        if suspicion_remplacee:
+            sceller(session, [trace_suspicion_effacee(actor, ticket.reference, suspicion_remplacee, ticket.suspicion_securite)])
         session.commit()
         session.refresh(ticket)
-        actor = _actor_label(actor_account, actor_name)
         audit(actor, "ticket_maj", target=ticket.reference)
         if audit_importance:
             audit(actor, "ticket_correctif_importance", target=ticket.reference, detail=audit_importance)
-        if suspicion_remplacee:
-            auditer_suspicion_effacee(actor, ticket.reference, suspicion_remplacee, ticket.suspicion_securite)
         if hors_affectation_utilise and ticket.asset_id is not None and ticket.user_id is not None:
             auditer_materiel_hors_affectation(actor, ticket.reference, ticket.asset_id, ticket.user_id)
     else:
@@ -1247,8 +1233,8 @@ def detail_suspicion_effacee(ancienne: str, nouvelle: str) -> str:
     return f"suspicion={ancienne}->{nouvelle}"
 
 
-def auditer_suspicion_effacee(actor: str, reference: str, ancienne: str, nouvelle: str) -> None:
-    audit(actor, "ticket_suspicion_effacee", target=reference, detail=detail_suspicion_effacee(ancienne, nouvelle))
+def trace_suspicion_effacee(actor: str, reference: str, ancienne: str, nouvelle: str) -> dict:
+    return trace(actor, "ticket_suspicion_effacee", target=reference, detail=detail_suspicion_effacee(ancienne, nouvelle))
 
 
 def changer_niveau_securite(
@@ -1321,17 +1307,22 @@ def changer_niveau_securite(
         ticket.maj_publique_le = now
     session.add(sec)
     session.add(ticket)
+    if ecrire_audit:
+        acteur = _actor_label(actor_account, actor_name)
+        entrees = [trace(acteur, "ticket_securite_niveau", target=ticket.reference, detail=f"{ancien}->{nouveau_niveau}")]
+        if suspicion_remplacee:
+            entrees.append(trace_suspicion_effacee(acteur, ticket.reference, suspicion_remplacee, ticket.suspicion_securite))
+        if commit:
+            sceller(session, entrees)
+        else:
+            for entree in entrees:
+                ecrire_dans_session(session, **entree)
     if commit:
         session.commit()
         session.refresh(ticket)
         session.refresh(sec)
     else:
         session.flush()
-    if ecrire_audit:
-        acteur = _actor_label(actor_account, actor_name)
-        audit(acteur, "ticket_securite_niveau", target=ticket.reference, detail=f"{ancien}->{nouveau_niveau}")
-        if suspicion_remplacee:
-            auditer_suspicion_effacee(acteur, ticket.reference, suspicion_remplacee, ticket.suspicion_securite)
     return ticket, sec
 
 
@@ -1351,10 +1342,10 @@ def effacer_suspicion_securite(
     ticket.suspicion_securite = SUSPICION_ECARTEE
     ticket.maj_le = utcnow()
     session.add(ticket)
+    if ecrire_audit:
+        sceller(session, [trace_suspicion_effacee(_actor_label(actor_account, None), ticket.reference, ancienne, SUSPICION_ECARTEE)])
     session.commit()
     session.refresh(ticket)
-    if ecrire_audit:
-        auditer_suspicion_effacee(_actor_label(actor_account, None), ticket.reference, ancienne, SUSPICION_ECARTEE)
     return ticket, ancienne
 
 
@@ -1428,13 +1419,18 @@ def modifier_dossier_securite(
     ticket.maj_le = utcnow()
     session.add(sec)
     session.add(ticket)
+    if ecrire_audit:
+        entree = trace(_actor_label(actor_account, actor_name), "ticket_securite_maj", target=ticket.reference,
+                       detail=f"violation={sec.violation_donnees_potentielle}")
+        if commit:
+            sceller(session, [entree])
+        else:
+            ecrire_dans_session(session, **entree)
     if commit:
         session.commit()
         session.refresh(sec)
     else:
         session.flush()
-    if ecrire_audit:
-        audit(_actor_label(actor_account, actor_name), "ticket_securite_maj", target=ticket.reference, detail=f"violation={sec.violation_donnees_potentielle}")
     return sec
 
 
@@ -1773,21 +1769,43 @@ def candidats_tickets_clos(session: Session, today: date | None = None) -> list[
     return [t for t in rows if t.ferme_le and add_months(heure_locale(t.ferme_le).date(), retention) <= today]
 
 
-def purger_violations_echues(session: Session, actor: str, today: date | None = None) -> int:
+def purger_violations_echues(
+    session: Session,
+    actor: str,
+    today: date | None = None,
+    *,
+    commit: bool = True,
+    verrouilles: set[int] | None = None,
+) -> int:
     """Efface cause_racine/actions_correctives et ramene les dates au mois sur les dossiers violation echus."""
     from .purge import add_months
 
     today = today or jour_local()
     retention = retention_violations_mois(session)
+    if verrouilles is None:
+        dossiers = select(TicketSecurityDetail.ticket_id).where(
+            TicketSecurityDetail.violation_donnees_potentielle == True,  # noqa: E712
+        )
+        ids = set(session.exec(
+            select(Ticket.id)
+            .where(Ticket.anonymise_le != None, Ticket.id.in_(dossiers))  # noqa: E711
+            .order_by(Ticket.id)
+            .with_for_update()
+        ).all())
+    else:
+        ids = verrouilles
+    if not ids:
+        return 0
     rows = session.exec(
         select(TicketSecurityDetail)
         .join(Ticket, Ticket.id == TicketSecurityDetail.ticket_id)
         .where(
             Ticket.anonymise_le != None,  # noqa: E711
+            TicketSecurityDetail.ticket_id.in_(ids),
             TicketSecurityDetail.violation_donnees_potentielle == True,  # noqa: E712
         )
         .order_by(TicketSecurityDetail.ticket_id)
-        .with_for_update()
+        .execution_options(populate_existing=True)
     ).all()
     count = 0
     for sec in rows:
@@ -1810,9 +1828,9 @@ def purger_violations_echues(session: Session, actor: str, today: date | None = 
             sec.notification_dpo_le = _debut_mois(sec.notification_dpo_le)
             session.add(sec)
             count += 1
-    if count:
+    if count and commit:
+        audit_scelle(session, actor, "rgpd_purge_violations", detail=f"{count} dossier(s) violation purges")
         session.commit()
-        audit(actor, "rgpd_purge_violations", detail=f"{count} dossier(s) violation purges")
     return count
 
 
@@ -1827,20 +1845,42 @@ def purger_tickets_clos(
     if ids is not None:
         wanted = set(ids)
         selection = [t for t in selection if t.id in wanted]
+    locked_ids = [t.id for t in selection]
+    dossiers = select(TicketSecurityDetail.ticket_id).where(
+        TicketSecurityDetail.violation_donnees_potentielle == True,  # noqa: E712
+    )
+    critere_verrou = and_(Ticket.anonymise_le != None, Ticket.id.in_(dossiers))  # noqa: E711
+    if locked_ids:
+        critere_verrou = or_(Ticket.id.in_(locked_ids), critere_verrou)
+    locked = session.exec(
+        select(Ticket)
+        .where(critere_verrou)
+        .order_by(Ticket.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
     count = 0
-    if selection:
+    if locked_ids:
         now = utcnow()
-        locked_ids = [t.id for t in selection]
-        locked = session.exec(select(Ticket).where(Ticket.id.in_(locked_ids)).order_by(Ticket.id).with_for_update()).all()
+        locked_set = set(locked_ids)
         for ticket in locked:
-            if anonymiser_ticket(session, ticket, now):
+            if ticket.id in locked_set and anonymiser_ticket(session, ticket, now):
                 count += 1
+        session.flush()
+    nb_violations = purger_violations_echues(
+        session, actor, today, commit=False, verrouilles={t.id for t in locked if t.id is not None},
+    )
+    traces = []
+    if count:
+        traces.append(trace(actor, "rgpd_purge_tickets", detail=f"{count} ticket(s) anonymise(s)"))
+    if nb_violations:
+        traces.append(trace(actor, "rgpd_purge_violations", detail=f"{nb_violations} dossier(s) violation purges"))
+    if traces:
+        sceller(session, traces)
         session.commit()
-        if count:
-            from . import purge as purge_svc
-            audit(actor, "rgpd_purge_tickets", detail=f"{count} ticket(s) anonymise(s)")
-            purge_svc.deplacer_en_attente(session, actor)
-    purger_violations_echues(session, actor, today)
+    if count:
+        from . import purge as purge_svc
+        purge_svc.deplacer_en_attente(session, actor)
     return count
 
 
@@ -1911,6 +1951,6 @@ def purger_stats_tickets(
         session.delete(ticket)
         count += 1
     if count:
+        audit_scelle(session, actor, "rgpd_purge_stats_tickets", detail=f"{count} ticket(s) anonymise(s) supprime(s)")
         session.commit()
-        audit(actor, "rgpd_purge_stats_tickets", detail=f"{count} ticket(s) anonymise(s) supprime(s)")
     return count
