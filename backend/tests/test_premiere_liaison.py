@@ -19,7 +19,7 @@
 Les parcours complets sont dans tests/ldap_check.py et tests/sso_check.py. SQLite memoire, donnees fictives. ASCII strict."""
 import os
 import secrets
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 
@@ -27,11 +27,26 @@ import pytest  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
 
-from app import depart_service, ldap_auth, premiere_liaison, sso_policy  # noqa: E402
-from app.docname import jour_local  # noqa: E402
+from app import depart_service, docname, ldap_auth, premiere_liaison, sso_policy  # noqa: E402
 from app.models import Account, AuditLog, EmployeeStatus, Role, User  # noqa: E402
 
 JOUR = timedelta(days=1)
+# Un seul instant pour tout le fichier : a minuit, la date ecrite et la date comparee differeraient.
+INSTANT = datetime.utcnow()
+
+
+def jour_local() -> date:
+    return docname.jour_local(INSTANT)
+
+
+@pytest.fixture(autouse=True)
+def jour_fige(monkeypatch):
+    class Horloge(datetime):
+        @classmethod
+        def utcnow(cls):
+            return INSTANT
+
+    monkeypatch.setattr(docname, "datetime", Horloge)
 
 
 @pytest.fixture
