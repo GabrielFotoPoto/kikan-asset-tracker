@@ -457,6 +457,12 @@ show("nouvel utilisateur", us["User:%d" % bob]["etat_import"] == "nouveau", us["
 n_assets = len(j("GET", "/assets")[1])
 
 
+def attendre_file_vide(delai=30):
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin and j("GET", "/audit/integrite")[1].get("attente", {}).get("en_attente") != 0:
+        time.sleep(0.5)
+
+
 def traces_glpi():
     from sqlmodel import Session as _S, col, select
     from app.db import engine as _e
@@ -478,6 +484,10 @@ with moteur.connect() as verrou:
         verrou.execute(sql_text("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
 show("journal bloque : 503 journal_occupe, rien d'importe", s == 503 and r.get("code") == "journal_occupe"
      and len(j("GET", "/assets")[1]) == n_assets and traces_glpi() == avant, (s, r))
+# Pendant PASSAGE_DIRECT_SEC apres un refus, les gestes n'attendent le journal que 0,1 s : sans cette pause, les suivants (et ceux
+# d'un passage relance aussitot) peuvent repondre 503.
+time.sleep(6)
+attendre_file_vide()
 
 s, r = j("POST", "/glpi/import/appliquer", {"actifs": [], "salaries": []})
 show("rien de selectionne -> 400", s == 400)
@@ -734,9 +744,7 @@ print("== Historique et journal ==")
 s, h = j("GET", "/glpi/historique")
 show("historique des synchronisations", s == 200 and {x["sens"] for x in h} == {"import", "export"} and all(isinstance(x["resume"], dict) for x in h), h[:1])
 show("l'historique ne contient ni nom ni jeton", TOKEN not in json.dumps(h) and "ZZ" not in json.dumps(h).replace("ZZGL", ""))
-fin = time.monotonic() + 30   # des traces passent encore par la file : attendre leur versement avant de compter
-while time.monotonic() < fin and j("GET", "/audit/integrite")[1].get("attente", {}).get("en_attente") != 0:
-    time.sleep(0.5)
+attendre_file_vide()   # des traces passent encore par la file : attendre leur versement avant de compter
 s, rows = j("GET", "/audit?limit=400")
 rows = rows if isinstance(rows, list) else rows.get("items", [])
 actions = {r.get("action") for r in rows}
