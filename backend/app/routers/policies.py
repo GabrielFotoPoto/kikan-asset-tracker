@@ -200,11 +200,12 @@ def upload_policy(
         session.commit()
     except Exception as exc:  # noqa: BLE001  (echec de stockage : rien n'est conserve, l'ancienne charte reste active)
         session.rollback()
-        en_base = refs_charte_en_base(session, refs)
-        if en_base is not None:
-            for ref in refs:
-                if ref not in en_base:
-                    delete_document(ref)
+        if not getattr(exc, "connection_invalidated", False):
+            en_base = refs_charte_en_base(session, refs)
+            if en_base is not None:
+                for ref in refs:
+                    if ref not in en_base:
+                        delete_document(ref)
         if isinstance(exc, StorageError):   # message redige par Kikan (filestore), sans detail interne
             raise HTTPException(503, f"Dépôt de la charte impossible : {exc}") from exc
         raise   # autre erreur (SQL...) : gestionnaires globaux (409 sur doublon, sinon 500 sans le texte de l'exception)

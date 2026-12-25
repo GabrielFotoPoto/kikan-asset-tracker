@@ -177,3 +177,134 @@ def test_ecran_echec_stockage_supprime_fichiers(engine_memoire, tmp_path, monkey
 
     assert exc.value.status_code == 503
     assert supprimes == ecrits and len(supprimes) == 1
+
+
+def test_clic_perte_connexion_pendant_commit_garde_fichiers_sans_relire(engine_memoire, tmp_path, monkeypatch):
+    """Point 1 (clic) : connection_invalidated=True alors que la ligne n'est pas encore visible -> fichiers gardes sans relecture."""
+    ref_pdf, ref_src = _ecrire_charte_disque(tmp_path, monkeypatch, 10)
+    supprimes = []
+    relectures = []
+    monkeypatch.setattr(confirmations, "delete_document", lambda ref: supprimes.append(ref) or True)
+    monkeypatch.setattr(filestore, "refs_charte_en_base",
+                        lambda _s, _r: relectures.append(1) or set())
+    monkeypatch.setattr(confirmations, "_executer",
+                        lambda s, *_a: (s.info["refs_stockees_confirmation"].extend([ref_pdf, ref_src]),
+                                        {"resultat": "cree", "id": 10})[1])
+    monkeypatch.setattr(confirmations, "_traces_du_clic", lambda *_a: [])
+    monkeypatch.setattr(confirmations, "sceller", lambda *_a, **_k: None)
+    monkeypatch.setattr(confirmations, "_effacer", lambda _c: None)
+
+    conf = SimpleNamespace(operation="chartes.deposer", statut="en_attente", resultat=None, reference=None,
+                           effet_detail=None, id="zz-c1", empreinte="a" * 64)
+    token = SimpleNamespace(nom="zz")
+    admin = SimpleNamespace(username="admin_fictif")
+
+    with Session(engine_memoire) as session:
+        session.info["refs_stockees_confirmation"] = []
+        session.add = lambda _obj: None
+
+        def _commit_perdu():
+            raise OperationalError("COMMIT", {}, Exception("connexion perdue"), connection_invalidated=True)
+
+        session.commit = _commit_perdu
+        with pytest.raises(OperationalError):
+            confirmations._executer_et_valider(session, conf, token, admin, {}, None)
+
+    assert supprimes == [] and relectures == []
+
+
+def test_ecran_perte_connexion_pendant_commit_garde_fichiers_sans_relire(engine_memoire, tmp_path, monkeypatch):
+    """Point 1 (ecran) : connection_invalidated=True alors que la ligne n'est pas encore visible -> fichiers gardes sans relecture."""
+    local = filestore.LocalBackend(root=str(tmp_path))
+    monkeypatch.setattr(filestore, "ACTIVE", "local")
+    monkeypatch.setattr(filestore, "LOCAL_ROOT", str(tmp_path))
+    monkeypatch.setattr(filestore, "get_backend", lambda name, profile="default": local)
+    monkeypatch.setattr(policies_router, "store_document",
+                        lambda key, data: (local.write(key, data), f"local:{key}")[1])
+    monkeypatch.setattr(policies_router.charte, "normalize",
+                        lambda fn, raw, titre: ("markdown", b"%PDF-1.4\nfictif", 1))
+    monkeypatch.setattr(policies_router.charte, "avertissement_depot", lambda pdf: None)
+
+    supprimes = []
+    relectures = []
+    monkeypatch.setattr(policies_router, "delete_document", lambda ref: supprimes.append(ref) or True)
+    monkeypatch.setattr(policies_router, "refs_charte_en_base",
+                        lambda _s, _r: relectures.append(1) or set())
+
+    with Session(engine_memoire) as session:
+        def _commit_perdu():
+            raise OperationalError("COMMIT", {}, Exception("connexion perdue"), connection_invalidated=True)
+
+        session.commit = _commit_perdu
+        upload = UploadFile(filename="charte.md", file=BytesIO(b"# Charte fictive"))
+        admin = SimpleNamespace(username="admin_fictif")
+
+        with pytest.raises(OperationalError):
+            policies_router.upload_policy(
+                file=upload, titre="ZZ Charte Perdue", entite_id=None,
+                session=session, account=admin, scope=GLOBAL,
+            )
+
+    assert supprimes == [] and relectures == []
+
+
+def test_ecran_echec_validation_base_joignable_efface_fichiers(engine_memoire, tmp_path, monkeypatch):
+    """Point 1 (ecran, cas contraire) : connection_invalidated=False, base joignable -> fichiers effaces."""
+    local = filestore.LocalBackend(root=str(tmp_path))
+    monkeypatch.setattr(filestore, "ACTIVE", "local")
+    monkeypatch.setattr(filestore, "LOCAL_ROOT", str(tmp_path))
+    monkeypatch.setattr(filestore, "get_backend", lambda name, profile="default": local)
+    ecrits = []
+    supprimes = []
+    monkeypatch.setattr(policies_router, "store_document",
+                        lambda key, data: (ecrits.append(f"local:{key}"), local.write(key, data), f"local:{key}")[2])
+    monkeypatch.setattr(policies_router, "delete_document", lambda ref: supprimes.append(ref) or True)
+    monkeypatch.setattr(policies_router.charte, "normalize",
+                        lambda fn, raw, titre: ("markdown", b"%PDF-1.4\nfictif", 1))
+
+    with Session(engine_memoire) as session:
+        def _commit_refuse():
+            raise OperationalError("COMMIT", {}, Exception("echec validation"), connection_invalidated=False)
+
+        session.commit = _commit_refuse
+        upload = UploadFile(filename="charte.md", file=BytesIO(b"# Charte fictive"))
+        admin = SimpleNamespace(username="admin_fictif")
+
+        with pytest.raises(OperationalError):
+            policies_router.upload_policy(
+                file=upload, titre="ZZ Charte Refusee", entite_id=None,
+                session=session, account=admin, scope=GLOBAL,
+            )
+
+    assert supprimes == ecrits and len(supprimes) == 2
+
+
+def test_clic_echec_validation_base_joignable_efface_fichiers(engine_memoire, tmp_path, monkeypatch):
+    """Point 1 (clic, cas contraire) : connection_invalidated=False, base joignable -> fichiers effaces."""
+    ref_pdf, ref_src = _ecrire_charte_disque(tmp_path, monkeypatch, 11)
+    supprimes = []
+    monkeypatch.setattr(confirmations, "delete_document", lambda ref: supprimes.append(ref) or True)
+    monkeypatch.setattr(confirmations, "_executer",
+                        lambda s, *_a: (s.info["refs_stockees_confirmation"].extend([ref_pdf, ref_src]),
+                                        {"resultat": "cree", "id": 11})[1])
+    monkeypatch.setattr(confirmations, "_traces_du_clic", lambda *_a: [])
+    monkeypatch.setattr(confirmations, "sceller", lambda *_a, **_k: None)
+    monkeypatch.setattr(confirmations, "_effacer", lambda _c: None)
+
+    conf = SimpleNamespace(operation="chartes.deposer", statut="en_attente", resultat=None, reference=None,
+                           effet_detail=None, id="zz-c2", empreinte="b" * 64)
+    token = SimpleNamespace(nom="zz")
+    admin = SimpleNamespace(username="admin_fictif")
+
+    with Session(engine_memoire) as session:
+        session.info["refs_stockees_confirmation"] = []
+        session.add = lambda _obj: None
+
+        def _commit_refuse():
+            raise OperationalError("COMMIT", {}, Exception("echec validation"), connection_invalidated=False)
+
+        session.commit = _commit_refuse
+        with pytest.raises(OperationalError):
+            confirmations._executer_et_valider(session, conf, token, admin, {}, None)
+
+    assert supprimes == [ref_pdf, ref_src]

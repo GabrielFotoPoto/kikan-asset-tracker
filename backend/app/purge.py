@@ -36,7 +36,7 @@ from sqlalchemy import and_, delete, func, or_
 from sqlmodel import Session, col, select
 
 from . import appsettings, audit_attente, audit_chaine, depot_verrou, ordre_verrous, siem, tickets as tickets_svc
-from .audit import ATTENTE_LOT_SEC, audit, audit_en_file, ecrire_dans_session, sceller, trace
+from .audit import ATTENTE_LOT_SEC, JournalOccupe, audit, audit_en_file, ecrire_dans_session, sceller, trace
 from .docname import fuseau, heure_locale, jour_local
 from .filestore import (
     DOCUMENT_ONLY, StorageError, delete_attachment, delete_document, lister_documents,
@@ -667,11 +667,32 @@ def purger(session: Session, actor: str, ids: list[int] | None = None, today: da
     return {"count": len(selection), "documents": nb_documents, "tickets_anonymises": nb_tickets, "deplaces": moved["deplaces"], "en_attente": moved["en_attente"]}
 
 
+def _reprendre(session: Session, doc_id: int, statut: str) -> PurgeDocument | None:
+    """Reprend et verrouille la ligne juste avant l'effet externe ; None si un geste simultane l'a deja traitee."""
+    return session.exec(select(PurgeDocument).where(PurgeDocument.id == doc_id, PurgeDocument.statut == statut)
+                        .with_for_update().execution_options(populate_existing=True)).first()
+
+
+def _sceller_intention(session: Session, actor: str, action: str, empreinte: str | None, moteur: str,
+                       faits: int, libelle: str) -> None:
+    """Scelle l'intention avant l'effet externe ; en cours de lot, indique combien ont deja abouti."""
+    try:
+        sceller(session, [trace(actor, action, target=empreinte, detail=moteur)])
+    except JournalOccupe:
+        if faits:
+            raise JournalOccupe(f"Journal d'audit occupé : {faits} document(s) déjà {libelle}, relancez pour la suite") from None
+        raise
+
+
 def deplacer_en_attente(session: Session, actor: str) -> dict:
     """Range en quarantaine les PDF de la purge (reessaye a chaque purge tant que le partage est indisponible).
     Aussi appele apres un clic ou une annulation d'import deja valides : ne leve jamais (intention via audit, resultat en file)."""
     deplaces = en_attente = 0
-    for doc in session.exec(select(PurgeDocument).where(PurgeDocument.statut == "a_deplacer").order_by(PurgeDocument.id)).all():
+    for doc_id in session.exec(select(PurgeDocument.id).where(PurgeDocument.statut == "a_deplacer").order_by(PurgeDocument.id)).all():
+        doc = _reprendre(session, doc_id, "a_deplacer")
+        if doc is None:
+            session.rollback()
+            continue
         audit(actor, "rgpd_document_quarantaine_demande", target=doc.empreinte, detail=doc.moteur)
         try:
             mover = mettre_en_quarantaine_attachment if doc.type_doc == "piece_jointe" else mettre_en_quarantaine
@@ -697,15 +718,22 @@ def supprimer_echus(session: Session, actor: str, ids: list[int] | None = None, 
     today = today or jour_local()
     wanted = set(ids) if ids is not None else None
     supprimes = echecs = non_echus = 0
-    for doc in session.exec(select(PurgeDocument).where(PurgeDocument.statut == "quarantaine").order_by(PurgeDocument.id)).all():
+    for doc_id in session.exec(select(PurgeDocument.id).where(PurgeDocument.statut == "quarantaine").order_by(PurgeDocument.id)).all():
+        doc = session.get(PurgeDocument, doc_id, populate_existing=True)
+        if doc is None:
+            continue
         if wanted is not None and doc.id not in wanted:
             continue
         if doc.echeance > today:
             non_echus += 1
             continue
         ref_q, empreinte, moteur, type_doc = doc.reference_quarantaine, doc.empreinte, doc.moteur, doc.type_doc
-        sceller(session, [trace(actor, "rgpd_document_suppression_demande", target=empreinte, detail=moteur)])
+        _sceller_intention(session, actor, "rgpd_document_suppression_demande", empreinte, moteur, supprimes, "supprimé(s)")
         session.commit()
+        doc = _reprendre(session, doc_id, "quarantaine")
+        if doc is None or doc.echeance > today:
+            session.rollback()
+            continue
         deleter = delete_attachment if type_doc == "piece_jointe" else delete_document
         if deleter(ref_q):
             audit_en_file(session, actor, "rgpd_document_supprime", target=empreinte, detail=moteur)
@@ -725,10 +753,17 @@ def restaurer(session: Session, actor: str, ids: list[int]) -> dict:
     if any(doc.type_doc != "pdf_scelle" for doc in rows):
         raise HTTPException(409, "Les pièces jointes en quarantaine ne peuvent pas être restaurées")
     restaures = echecs = 0
-    for doc in rows:
+    for doc_id in [d.id for d in rows]:
+        doc = session.get(PurgeDocument, doc_id, populate_existing=True)
+        if doc is None:
+            continue
         ref_q, empreinte, moteur = doc.reference_quarantaine, doc.empreinte, doc.moteur
-        sceller(session, [trace(actor, "rgpd_document_restauration_demande", target=empreinte, detail=moteur)])
+        _sceller_intention(session, actor, "rgpd_document_restauration_demande", empreinte, moteur, restaures, "restauré(s)")
         session.commit()
+        doc = _reprendre(session, doc_id, "quarantaine")
+        if doc is None or doc.type_doc != "pdf_scelle":
+            session.rollback()
+            continue
         try:
             sortir_de_quarantaine(ref_q)
         except StorageError as exc:

@@ -1327,9 +1327,13 @@ def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, 
         else:
             sceller(session, traces)
         session.commit()
-    except Exception:
+    except Exception as exc:
         session.rollback()
-        _nettoyer_refs_stockees(session)
+        if getattr(exc, "connection_invalidated", False):
+            if session.info.pop("refs_stockees_confirmation", None):
+                log.warning("Connexion perdue au commit (%s) : fichiers de charte conserves", type(exc).__name__)
+        else:
+            _nettoyer_refs_stockees(session)
         raise
     return resultat
 
