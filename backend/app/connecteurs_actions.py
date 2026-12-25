@@ -39,7 +39,7 @@ from sqlmodel import Session, select
 
 from . import arrivees, glpi, import_undo, journal_securise, ldap_auth, purge, sso
 from . import connecteurs_actions_regles as regles
-from .audit import audit
+from .audit import ATTENTE_LOT_SEC, audit, sceller, trace
 from .confirmation_regles import empreinte_etat
 from .db import engine
 from .exploitation_actions import ActionEchouee
@@ -366,7 +366,7 @@ def executer_tache(genre: str, options: dict, acteur: str, valide_par: str) -> N
     try:
         if genre in regles.DIFFEREES:
             with verrou_unique(VERROU_SYNCHRO_GLPI) as seule:
-                detail = _synchroniser(genre, options, valide_par) if seule else regles.SYNCHRO_EN_COURS
+                detail = _synchroniser(genre, options, valide_par, acteur) if seule else regles.SYNCHRO_EN_COURS
         else:
             with Session(engine) as session:
                 detail = "deplaces={deplaces}, en_attente={en_attente}".format(**purge.deplacer_en_attente(session, acteur))
@@ -376,13 +376,17 @@ def executer_tache(genre: str, options: dict, acteur: str, valide_par: str) -> N
     audit(acteur, f"api_{genre}_termine", target=f"connecteurs/{genre}", confirme_par=valide_par, detail=detail)
 
 
-def _synchroniser(genre: str, options: dict, valide_par: str) -> str:
+def _synchroniser(genre: str, options: dict, valide_par: str, acteur: str) -> str:
     """Synchronisation GLPI validee par un clic, une seule a la fois (comme l'ecran, elle valide ses transactions)."""
     with Session(engine) as session:
         if genre == regles.GLPI_IMPORT:
             cfg, _, snap = glpi_admin.lire_glpi(session)
             selection = options["selection"]
-            outcome = glpi.import_apply(session, cfg, snap, selection["actifs"], selection["salaries"])
+            outcome = glpi.import_apply(
+                session, cfg, snap, selection["actifs"], selection["salaries"],
+                avant_commit=lambda o: sceller(
+                    session, [trace(acteur, "glpi_import", confirme_par=valide_par, detail=regles.bilan(o))],
+                    attente_sec=ATTENTE_LOT_SEC))
             glpi_admin._run(session, "import", valide_par, outcome)
             return regles.bilan(outcome)
         cfg = glpi_admin._ready(session)

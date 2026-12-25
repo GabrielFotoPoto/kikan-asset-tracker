@@ -64,22 +64,14 @@ _CTRL_TEXT_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _PIL_LOCK = threading.Lock()
 
 
-def _int_setting(session: Session, key: str, default: int, lo: int, hi: int) -> int:
-    raw = appsettings.get(session, key)
-    if raw is not None and raw.isdigit():
-        return max(lo, min(hi, int(raw)))
-    return default
-
-
 def taille_max_mio(session: Session) -> int:
-    return _int_setting(session, TAILLE_MAX_KEY, TAILLE_MAX_DEFAUT_MIO, TAILLE_MAX_MIN_MIO, TAILLE_MAX_MAX_MIO)
+    return appsettings.lire_entier(appsettings.get(session, TAILLE_MAX_KEY), TAILLE_MAX_DEFAUT_MIO,
+                                   TAILLE_MAX_MIN_MIO, TAILLE_MAX_MAX_MIO)
 
 
 def plafond_global_mio(session: Session) -> int:
-    return _int_setting(
-        session, PLAFOND_GLOBAL_KEY, PLAFOND_GLOBAL_DEFAUT_MIO,
-        PLAFOND_GLOBAL_MIN_MIO, PLAFOND_GLOBAL_MAX_MIO,
-    )
+    return appsettings.lire_entier(appsettings.get(session, PLAFOND_GLOBAL_KEY), PLAFOND_GLOBAL_DEFAUT_MIO,
+                                   PLAFOND_GLOBAL_MIN_MIO, PLAFOND_GLOBAL_MAX_MIO)
 
 
 def volume_total_octets(session: Session) -> int:

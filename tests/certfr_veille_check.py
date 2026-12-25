@@ -30,9 +30,10 @@ from datetime import timedelta
 
 sys.path.insert(0, "/app")
 
+from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, func, select  # noqa: E402
 
-from app import appsettings, certfr, certfr_veille_service as service  # noqa: E402
+from app import appsettings, certfr, certfr_veille_service as service, tickets as svc  # noqa: E402
 from app.auth import hash_password  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.depot_verrou import verrou_unique  # noqa: E402
@@ -47,7 +48,8 @@ PW = "Sec-Test-Passw0rd-2026!"
 REFS = [f"CERTFR-2026-AVI-99{n:04d}" for n in range(1, 7)]
 INCONNUE = "CERTFR-2026-AVI-990999"
 HOTE_FICTIF = "certfr.zz-test.invalid"   # ne se resout jamais : le serveur ne peut joindre aucune source
-REGLAGES = (service.CLE_VEILLE, "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_mots")
+REGLAGES = (service.CLE_VEILLE, "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_mots",
+            *svc.CLES_DUREES_VEILLE)
 fails = 0
 
 
@@ -409,6 +411,43 @@ try:
     show("lignes de reglage absentes : l'activation attend la lecture puis s'applique",
          lu is False and [bloque for _, bloque in en_attente] == [True] and activations == [200],
          f"lu={lu} {[b for _, b in en_attente]} {activations}")
+
+    # Deux ecritures simultanees : intervalle et signalement a 24 h, chacun valide seul. Un declencheur retient la premiere
+    # apres ses controles ; la seconde doit attendre son tour et lire la valeur ecrite, sinon les deux passent.
+    ecritures = []
+
+    def ecrire(cle):
+        ecritures.append((cle, call("PUT", "/parametres/tickets", {cle: 24}, cookie=it)[0]))
+
+    with engine.connect() as verrou:
+        for ordre in (
+                "CREATE OR REPLACE FUNCTION zzvei_attendre() RETURNS trigger AS $$ BEGIN "
+                "PERFORM pg_advisory_xact_lock(990024); RETURN NEW; END $$ LANGUAGE plpgsql",
+                "CREATE TRIGGER zzvei_attente BEFORE INSERT ON settings FOR EACH ROW "
+                "WHEN (NEW.key LIKE 'correctif_veille_%_heures') EXECUTE FUNCTION zzvei_attendre()"):
+            verrou.execute(text(ordre))
+        verrou.commit()
+        try:
+            verrou.execute(text("SELECT pg_advisory_lock(990024)"))
+            fils = [threading.Thread(target=ecrire, args=(cle,))
+                    for cle in (svc.VEILLE_INTERVALLE_KEY, svc.VEILLE_ALERTE_KEY)]
+            for fil in fils:
+                fil.start()
+                fil.join(2)
+            verrou.execute(text("SELECT pg_advisory_unlock(990024)"))
+            for fil in fils:
+                fil.join(20)
+        finally:
+            # Sorti avant de rendre le verrou : sans cela le declencheur resterait sur la table des reglages.
+            verrou.rollback()
+            verrou.execute(text("SELECT pg_advisory_unlock_all()"))
+            verrou.execute(text("DROP TRIGGER zzvei_attente ON settings"))
+            verrou.execute(text("DROP FUNCTION zzvei_attendre()"))
+            verrou.commit()
+    with Session(engine) as s:
+        durees = (svc.veille_intervalle_heures(s), appsettings.get(s, svc.VEILLE_ALERTE_KEY))
+    show("deux durees ecrites en meme temps : la seconde attend et est refusee",
+         sorted(statut for _, statut in ecritures) == [200, 422], f"{ecritures} {durees}")
 
     with Session(engine) as s:
         service.purger(s, utcnow() + timedelta(days=91))

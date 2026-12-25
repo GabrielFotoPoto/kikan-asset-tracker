@@ -66,21 +66,14 @@ _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 def fenetre_heures(session: Session) -> int:
     """Fenetre en heures : 48 si le reglage n'a jamais ete ecrit, 0 = desactive. Une valeur ecrite mais illisible ou hors bornes
     (reglage corrompu) vaut desactive : refus par defaut."""
-    brut = appsettings.get(session, FENETRE_KEY)
-    if brut is None:
-        return FENETRE_DEFAUT
-    if not brut.isdigit():
-        return FENETRE_DESACTIVE
-    h = int(brut)
-    return h if h == FENETRE_DESACTIVE or FENETRE_MIN <= h <= FENETRE_MAX else FENETRE_DESACTIVE
+    return appsettings.lire_entier(appsettings.get(session, FENETRE_KEY), FENETRE_DEFAUT, FENETRE_MIN, FENETRE_MAX,
+                                   illisible=FENETRE_DESACTIVE)
 
 
 def seuil_mails(session: Session) -> int:
     """Nombre de tickets de la campagne a partir duquel les mails suivants sont regroupes (5 par defaut). Illisible : defaut."""
-    brut = appsettings.get(session, SEUIL_KEY)
-    if brut is None or not brut.isdigit() or not SEUIL_MIN <= int(brut) <= SEUIL_MAX:
-        return SEUIL_DEFAUT
-    return int(brut)
+    return appsettings.lire_entier(appsettings.get(session, SEUIL_KEY), SEUIL_DEFAUT, SEUIL_MIN, SEUIL_MAX,
+                                   illisible=SEUIL_DEFAUT)
 
 
 def normaliser_objet(titre: str | None) -> str:
