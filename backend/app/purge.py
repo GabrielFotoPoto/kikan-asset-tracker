@@ -81,27 +81,25 @@ ISSUES_PURGE = frozenset({"ok", "limitee", "suspendue", "refusee", "illimitee"})
 MOTIFS_PURGE = frozenset({"garde_syslog", "ligne_sans_rang", "origine_absente", "chaine_rompue", "retention_illimitee", "refusee"})
 
 
-def _int(session: Session, key: str, default: int) -> int:
-    value = appsettings.get(session, key)
-    return int(value) if value and value.isdigit() else default
-
-
 def retention_mois(session: Session) -> int:
-    return _int(session, RETENTION_KEY, RETENTION_DEFAUT)
+    return appsettings.lire_entier(appsettings.get(session, RETENTION_KEY), RETENTION_DEFAUT, 0, RETENTION_MAX,
+                                   illisible=RETENTION_MAX)
 
 
 def delai_grace(session: Session) -> int:
-    return _int(session, GRACE_KEY, GRACE_DEFAUT)
+    return appsettings.lire_entier(appsettings.get(session, GRACE_KEY), GRACE_DEFAUT, 0, GRACE_MAX,
+                                   illisible=GRACE_MAX)
 
 
 def retention_audit_mois(session: Session) -> int:
-    return _int(session, AUDIT_RETENTION_KEY, AUDIT_RETENTION_DEFAUT)
+    return appsettings.lire_entier(appsettings.get(session, AUDIT_RETENTION_KEY), AUDIT_RETENTION_DEFAUT,
+                                   AUDIT_RETENTION_MIN, AUDIT_RETENTION_MAX, illisible=0)
 
 
 def retention_reprise_audit_mois(session: Session) -> int:
     """Duree reglee pour la trace d'une reprise du journal (voir retention_reprise_appliquee_mois)."""
-    mois = _int(session, REPRISE_RETENTION_KEY, REPRISE_RETENTION_DEFAUT)
-    return min(max(mois, REPRISE_RETENTION_MIN), REPRISE_RETENTION_MAX)
+    return appsettings.lire_entier(appsettings.get(session, REPRISE_RETENTION_KEY), REPRISE_RETENTION_DEFAUT,
+                                   REPRISE_RETENTION_MIN, REPRISE_RETENTION_MAX)
 
 
 def retention_reprise_appliquee_mois(session: Session) -> int:
