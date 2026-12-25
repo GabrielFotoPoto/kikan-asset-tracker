@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.67.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.68.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -514,7 +514,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/stockage/pieces-jointes/test | exploitation_action | ?dry_run:bool=false | 200 ActionExploitationOut | 401 403 422 429 503 : Tester le stockage des pieces jointes, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Aucun effet avant le clic.
 - POST /v1/stockage/sync | exploitation_action | ?dry_run:bool=false | 200 ActionExploitationOut | 401 403 422 429 503 : Deposer sur le stockage les documents et pieces jointes en attente, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Le depot part apres le clic ; son bilan se lit ensuite dans l'etat du stockage. inchange (sans confirmation) s'il n'y a rien a deposer.
 - POST /v1/stockage/test | exploitation_action | ?dry_run:bool=false | 200 ActionExploitationOut | 401 403 422 429 503 : Tester le stockage des documents (ecrire, relire et supprimer un fichier de test), apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Aucun effet avant le clic.
-- GET /v1/tickets | tickets_lecture | ?statut:str? ?nature:str? ?criticite:str? ?modifie_depuis:date-time? ?limit:int=100 (1-500) ?offset:int=0 | 200 [TicketOut] | 401 403 422 429 503 : Lister les tickets du perimetre (pagine, filtres)
+- GET /v1/tickets | tickets_lecture | ?statut:str? ?nature:str? ?criticite:str? ?type_ticket:demande|correctif? ?modifie_depuis:date-time? ?limit:int=100 (1-500) ?offset:int=0 | 200 [TicketOut] | 401 403 422 429 503 : Lister les tickets du perimetre (pagine, filtres)
 - GET /v1/tickets/compteurs | compteurs_tickets_lecture | - | 200 CompteursTicketsOut | 401 403 422 429 503 : Compter les tickets du perimetre par etat
 - GET /v1/tickets/natures | tickets_lecture | - | 200 [NatureOut] | 401 403 422 429 503 : Natures de ticket actives
 - POST /v1/tickets/natures | parametrage_ecriture | ?dry_run:bool=false NatureCreationIn | 200 NatureEcriteOut | 401 403 409 422 429 503 : Creer une nature de ticket. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.

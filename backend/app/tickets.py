@@ -33,7 +33,6 @@ from functools import partial, wraps
 
 from fastapi import HTTPException
 from sqlalchemy import exists, or_, text
-from sqlmodel import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
