@@ -953,8 +953,20 @@ def _ecrire_postes(session: Session, genre: str, contenu: dict, portee, account:
 
 
 def _nettoyer_refs_stockees(session: Session) -> None:
-    """Supprime du stockage les fichiers ecrits pendant une tentative annulee (TOCTOU, rollback, echec commit)."""
-    for ref in session.info.pop("refs_stockees_confirmation", []):
+    """Supprime du stockage les fichiers ecrits pendant une tentative annulee (TOCTOU, rollback, echec commit).
+    Relit la base dans une session neuve : si le commit a reussi avant une coupure, ou si la relecture echoue,
+    les fichiers sont gardes (purger_chartes_orphelines retirera les orphelins apres 24 h)."""
+    from .filestore import refs_charte_en_base
+
+    refs = session.info.pop("refs_stockees_confirmation", [])
+    if not refs:
+        return
+    en_base = refs_charte_en_base(session, refs)
+    if en_base is None:
+        return
+    for ref in refs:
+        if ref in en_base:
+            continue
         try:
             delete_document(ref)
         except Exception as exc:  # noqa: BLE001

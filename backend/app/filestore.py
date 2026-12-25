@@ -1018,6 +1018,32 @@ def check_active() -> dict:
         return {"backend": name, "ok": False, "latency_ms": int((time.time() - started) * 1000), "detail": _motif_erreur(exc)}
 
 
+def refs_charte_en_base(session, refs: list[str]) -> set[str] | None:
+    """Relit dans une session neuve les references encore portees par une charte. None si la relecture echoue
+    (les fichiers sont alors conserves ; purger_chartes_orphelines retirera les orphelins apres 24 h)."""
+    cibles = [r for r in refs if r]
+    if not cibles:
+        return set()
+    from sqlalchemy import or_
+    from sqlmodel import Session, select
+    from .models import Policy
+
+    try:
+        bind = session.get_bind()
+        moteur = getattr(bind, "engine", None) or bind
+        with Session(moteur) as neuve:
+            rows = neuve.exec(
+                select(Policy.fichier_ref, Policy.source_ref).where(
+                    or_(Policy.fichier_ref.in_(cibles), Policy.source_ref.in_(cibles))
+                )
+            ).all()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Verification en base impossible avant nettoyage de charte (%s) : fichiers conserves",
+                    type(exc).__name__)
+        return None
+    return {r for row in rows for r in row if r}
+
+
 def ecarter_copie_inutile(session, ref_col, reference: str, copie: str, empreinte: str | None, profile: str) -> None:
     """Un document purge pendant sa reprise, ou le rapport d'une cloture de revue refusee (revue_acces.cloturer), ne doit pas rester
     sur le stockage. La copie est gardee si la base designe encore l'original (la prochaine reprise la remplacera), si une autre
