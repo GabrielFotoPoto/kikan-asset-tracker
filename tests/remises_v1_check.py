@@ -55,7 +55,7 @@ from app import purge as purge_mod  # noqa: E402
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.models import (Account, ApiDelegation, Asset, AssetStatus, Assignment, AssignmentAsset, AuditLog, Besoin,  # noqa: E402
+from app.models import (Account, ApiDelegation, Asset, AssetStatus, Assignment, AssignmentAsset, AuditAttente, AuditLog, Besoin,  # noqa: E402
                         Confirmation, EmployeeStatus, ExternalLink, User)
 from app.remise_api import INTROUVABLE  # noqa: E402
 from app.remise_regles import NON_RESTITUTION_HUMAINE, PAS_EN_DEPART, REMISE_HUMAINE, SALARIE_SORTI  # noqa: E402
@@ -113,6 +113,13 @@ def adm(method, path, payload=None):
 
 
 def max_audit():
+    """Une trace encore en file (un depart, par exemple) passerait la borne : attendre qu'elle soit versee."""
+    fin = time.monotonic() + 30
+    while time.monotonic() < fin:
+        with Session(engine) as s:
+            if not s.exec(select(AuditAttente.id).limit(1)).first():
+                break
+        time.sleep(0.5)
     with Session(engine) as s:
         return max([a.id for a in s.exec(select(AuditLog)).all()] or [0])
 
