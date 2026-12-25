@@ -126,9 +126,15 @@ def load_config(session: Session) -> GlpiConfig:
         glpi_default = int(g("glpi_entite_glpi"))
     except ValueError:
         glpi_default = 0
+    kikan = g("glpi_entite_kikan")
+    entite_kikan = None
+    if kikan.isascii() and kikan.isdigit():
+        chiffres = kikan.lstrip("0")
+        if 1 <= len(chiffres) <= 10 and int(chiffres) <= 2_147_483_647:
+            entite_kikan = int(chiffres)
     return GlpiConfig(actif=g("glpi_actif") == "1", url=g("glpi_url").strip(), verifier_cert=g("glpi_verifier_cert") == "1",
                       types_computer=_split(g("glpi_types_computer")), types_phone=_split(g("glpi_types_phone")),
-                      entites=entites, champs={**CHAMPS_DEFAUT, **champs}, entite_kikan=int(kikan) if kikan.isdigit() else None, entite_glpi=glpi_default,
+                      entites=entites, champs={**CHAMPS_DEFAUT, **champs}, entite_kikan=entite_kikan, entite_glpi=glpi_default,
                       profil=g("glpi_profil").strip())
 
 
