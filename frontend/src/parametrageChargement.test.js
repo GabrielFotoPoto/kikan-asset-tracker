@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 const ici = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(join(ici, "pages/parametres/ThemeSupport.jsx"), "utf-8");
 const tickets = source.slice(source.indexOf("function TicketsSettings("), source.indexOf("// Contenu du theme"));
+const pdf = source.slice(source.indexOf("function PdfTemplate("), source.indexOf("function Etat("));
 
 test("Support > Tickets : chargement initial avec l'ecran d'attente, sans champs ni Enregistrer", () => {
   assert.match(tickets, /const \[charge, setCharge\] = useState\(false\)/);
@@ -38,4 +39,12 @@ test("Support > Tickets : chargement initial avec l'ecran d'attente, sans champs
 test("Support > Tickets : aucun enregistrement tant que le chargement n'a pas abouti", () => {
   assert.match(tickets, /const saveCfg = async \(e\) => \{\s*e\.preventDefault\(\);\s*if \(!charge\) return;/);
   assert.match(tickets, /const saveCorrectifs = async \(e\) => \{\s*e\.preventDefault\(\);\s*if \(!charge\) return;/);
+});
+
+test("Support > PDF : chargement initial avec l'ecran d'attente et saisie gardee apres depot du logo", () => {
+  assert.match(pdf, /const \[charge, setCharge\] = useState\(false\)/);
+  assert.match(pdf, /if \(!charge\) return <Loading label=\{t\("commun\.chargement"\)\} \/>;/);
+  assert.match(pdf, /setCharge\(true\)/);
+  assert.match(pdf, /const save = async \(e\) => \{\s*e\.preventDefault\(\);\s*if \(!charge\) return;/);
+  assert.doesNotMatch(pdf, /await load\(\);/, "le depot du logo ne doit pas recharger le formulaire");
 });

@@ -48,6 +48,7 @@ function PdfTemplate({ setErr, setMsg }) {
   const [logo, setLogo] = useState(null);
   const [apercu, setApercu] = useState(null);
   const [version, setVersion] = useState(0);
+  const [charge, setCharge] = useState(false);
 
   const load = async () => {
     const tpl = await api.get("/parametres/pdf");
@@ -55,11 +56,12 @@ function PdfTemplate({ setErr, setMsg }) {
     setRef(empreinte({ organisation: tpl.organisation, mentions: tpl.mentions, pied: tpl.pied, inclure_acces: !!tpl.inclure_acces }));
     setLogo(tpl.logo ? await fetchDataUrl("/parametres/pdf/logo") : null);
   };
-  useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
+  useEffect(() => { load().then(() => setCharge(true)).catch((e) => setErr(errorText(e))); }, []);
   useEffect(() => { fetchDataUrl("/parametres/pdf/apercu?format=png").then(setApercu).catch(() => setApercu(null)); }, [version]);
 
   const save = async (e) => {
     e.preventDefault();
+    if (!charge) return;
     setErr(null); setMsg(null);
     try {
       await api.put("/parametres/pdf", form);
@@ -80,7 +82,7 @@ function PdfTemplate({ setErr, setMsg }) {
       try {
         await api.post("/parametres/pdf/logo", { image: reader.result });
         setMsg(t("parametrage.pdf.msg_logo"));
-        await load();
+        setLogo(await fetchDataUrl("/parametres/pdf/logo"));
         setVersion((v) => v + 1);
       } catch (ex) { setErr(errorText(ex)); }
     };
@@ -94,6 +96,8 @@ function PdfTemplate({ setErr, setMsg }) {
   };
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
+  if (!charge) return <Loading label={t("commun.chargement")} />;
 
   return (
     <>
