@@ -33,6 +33,7 @@ import json
 import os
 import secrets
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -44,7 +45,8 @@ from sqlmodel import Session, col, delete, select  # noqa: E402
 
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import Account, Application, Asset, AuditAttente, AuditLog, LoginAttempt, Role, User, utcnow  # noqa: E402
+from app.models import (Account, Application, AssignmentAsset, Asset, AuditAttente, AuditLog, LoginAttempt, PasswordResetToken,  # noqa: E402
+                        Role, User, utcnow)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -126,6 +128,41 @@ def journal_bloque():
             yield
         finally:
             verrou.execute(text("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
+
+
+@contextlib.contextmanager
+def file_refusee():
+    """La base refuse toute insertion dans la file d'attente du journal."""
+    with engine.begin() as c:
+        c.execute(text("CREATE OR REPLACE FUNCTION zz_refus() RETURNS trigger LANGUAGE plpgsql AS "
+                       "$$ BEGIN RAISE EXCEPTION 'zz_refus'; END $$"))
+        c.execute(text("CREATE TRIGGER zz_refus BEFORE INSERT ON audit_attente FOR EACH ROW EXECUTE FUNCTION zz_refus()"))
+    try:
+        yield
+    finally:
+        with engine.begin() as c:
+            c.execute(text("DROP TRIGGER zz_refus ON audit_attente"))
+
+
+def pendant_une_autre_transaction(ordres, appel):
+    """`appel` part pendant qu'une autre transaction a ecrit `ordres` sans avoir valide ; rend (a attendu, reponse)."""
+    attente = text("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")
+    issue = {}
+    with engine.connect() as autre:
+        for sql, valeurs in ordres:
+            autre.execute(text(sql), valeurs)
+        fil = threading.Thread(target=lambda: issue.update(r=appel()))
+        fil.start()
+
+        def en_attente():
+            with engine.connect() as c:
+                return c.execute(attente).first() is not None
+
+        attendre(lambda: en_attente() or not fil.is_alive(), 20)
+        attendu = fil.is_alive()
+        autre.commit()
+    fil.join(60)
+    return attendu, issue.get("r", (0, None))
 
 
 @contextlib.contextmanager
@@ -357,6 +394,80 @@ for nom, methode, chemin, corps, present in suppressions():
     show(f"suppression {nom} : faite, tracee dans la reponse", statut in (200, 204) and not present()
          and resume(traces(AuditLog, depart)) == sorted((action, ADMIN, c) for c in cibles),
          (statut, resume(traces(AuditLog, depart))))
+print("== 6. Trace de depart impossible a mettre en file : rien n'est fait ==")
+calme()
+DECL2, CLOT2, CONS2, AUTO2 = salarie("DEC2"), salarie("CLO2"), salarie("CON2"), salarie("AUT2")
+PC_CONS2, PC_AUTO2 = materiel("CON2"), materiel("AUT2")
+remettre(CONS2, PC_CONS2)
+remettre(AUTO2, PC_AUTO2)
+PORTAIL2 = compte(CLOT2)
+for uid in (CLOT2, CONS2, AUTO2):
+    declarer(uid)
+statut, corps = j("PUT", f"/v1/users/zz-ext2-{X}", {"nom": "ZZ", "prenom": "Second"}, JETON)
+EXT2 = corps["id"] if statut == 200 and corps.get("id") else sys.exit(f"fiche /v1 : {statut} {corps}")
+for nom, methode, chemin, corps, token, inchange in [
+        ("depart a l'ecran", "POST", f"/lifecycle/depart/{DECL2}", {"date_sortie": HIER}, ADM,
+         lambda: statut_salarie(DECL2) == "actif"),
+        ("depart par /v1", "POST", f"/v1/users/zz-ext2-{X}/depart", {"date_sortie": HIER}, JETON,
+         lambda: statut_salarie(EXT2) == "actif"),
+        ("cloture", "POST", f"/lifecycle/depart/{CLOT2}/cloturer", None, ADM,
+         lambda: statut_salarie(CLOT2) == "en_depart" and actif(PORTAIL2) == (True, 0)),
+        ("constat de non-restitution", "POST", "/lifecycle/non-restitue",
+         {"user_id": CONS2, "asset_ids": [PC_CONS2], "motif": "perte"}, ADM, lambda: statut_salarie(CONS2) == "en_depart"),
+        ("derniere restitution", "POST", "/lifecycle/restituer", {"user_id": AUTO2, **SIGN}, ADM,
+         lambda: statut_salarie(AUTO2) == "en_depart")]:
+    depart = dernier(AuditLog)
+    with file_refusee():
+        statut, _r = j(methode, chemin, corps, token)
+    show(f"{nom}, file refusee : 500 et rien de change", statut == 500 and inchange() and not traces(AuditLog, depart),
+         (statut, resume(traces(AuditLog, depart))))
+
+print("== 7. Compte portail deja inactif : sessions et liens coupes quand meme au depart ==")
+calme()
+INACTIF = salarie("INAC")
+PORTAIL3 = compte(INACTIF)
+with Session(engine) as s:
+    s.get(Account, PORTAIL3).actif = False
+    s.add(PasswordResetToken(account_id=PORTAIL3, token_hash=f"zz-{X}-{secrets.token_hex(16)}", expire_le=utcnow()))
+    s.commit()
+declarer(INACTIF)
+depart = dernier(AuditLog)
+statut, _r = j("POST", f"/lifecycle/depart/{INACTIF}/cloturer", None, ADM)
+with Session(engine) as s:
+    liens = s.exec(select(PasswordResetToken.id).where(PasswordResetToken.account_id == PORTAIL3)).all()
+show("cloture : sessions revoquees et liens supprimes", statut == 200 and actif(PORTAIL3) == (False, 1) and not liens,
+     (statut, actif(PORTAIL3), len(liens)))
+show("... sans annoncer une desactivation qui n'a pas eu lieu",
+     attendre(lambda: any(t.action == "depart_cloture" for t in traces(AuditLog, depart)))
+     and not any(t.action == "compte_portail_desactive" for t in traces(AuditLog, depart)), resume(traces(AuditLog, depart)))
+
+print("== 8. Deux suppressions du meme objet : une seule, une seule trace ==")
+calme()
+PC_DOUBLE, PC_REMIS, APPLI_DOUBLE, APPLI_ACCES = materiel("DBL"), materiel("REM"), None, None
+APPLI_DOUBLE = creer("/applications", {"nom": f"ZZ Double {X}"})["id"]
+APPLI_ACCES = creer("/applications", {"nom": f"ZZ Acces {X}"})["id"]
+AFFECTE = salarie("AFFE")
+with Session(engine) as s:
+    REMISE = s.exec(select(AssignmentAsset.assignment_id).where(AssignmentAsset.asset_id == PC_AUTO2)).first()
+for nom, chemin, ordres, attendu, present in [
+        ("materiel supprime entre-temps", f"/assets/{PC_DOUBLE}", [("DELETE FROM assets WHERE id = :i", {"i": PC_DOUBLE})],
+         404, lambda: not existe(Asset, PC_DOUBLE)),
+        ("application supprimee entre-temps", f"/applications/{APPLI_DOUBLE}",
+         [("DELETE FROM applications WHERE id = :i", {"i": APPLI_DOUBLE})], 404, lambda: not existe(Application, APPLI_DOUBLE)),
+        ("materiel remis entre-temps", f"/assets/{PC_REMIS}",
+         [("SELECT id FROM assets WHERE id = :i FOR UPDATE", {"i": PC_REMIS}),
+          ("INSERT INTO assignment_assets (assignment_id, asset_id) VALUES (:a, :i)", {"a": REMISE, "i": PC_REMIS})],
+         409, lambda: existe(Asset, PC_REMIS)),
+        ("acces attribue entre-temps", f"/applications/{APPLI_ACCES}",
+         [("INSERT INTO user_applications (user_id, application_id, acces, date_maj) VALUES (:u, :a, true, now())",
+           {"u": AFFECTE, "a": APPLI_ACCES})], 409, lambda: existe(Application, APPLI_ACCES))]:
+    depart = dernier(AuditLog)
+    attendu_verrou, (statut, _r) = pendant_une_autre_transaction(ordres, lambda: j("DELETE", chemin, None, ADM))
+    time.sleep(2)
+    show(f"{nom} : {attendu}, aucune trace de suppression",
+         attendu_verrou and statut == attendu and present() and not traces(AuditLog, depart),
+         (attendu_verrou, statut, resume(traces(AuditLog, depart))))
+
 show("chaine du journal intacte", j("GET", "/audit/integrite", token=ADM)[1].get("statut") == "ok")
 
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
