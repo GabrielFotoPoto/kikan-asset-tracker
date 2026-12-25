@@ -4236,14 +4236,18 @@ def put_ticket_correctif_v1(request: Request, data: tickets_ui.CorrectifFicheUpd
     champs = _normaliser_assistant(session, auth, "ticket_correctif", data.model_dump(exclude_unset=True))
     # Lus avant le commit : le jeton ou le compte peuvent disparaitre aussitot apres.
     acteur, pour, assistant = auth.actor, _pour(auth), auth.assistant
-    resultat = _appliquer(session, lambda: correctifs.modifier_par_reference(
-        session, auth.scope, reference, champs, account=auth.account, acteur=acteur,
-        peut_resoudre=auth.has("tickets_ecriture") and not assistant,
-        scope_appareils=auth.scope if auth.has("correctifs_lecture") else None), dry_run)
-    if not dry_run:
-        correctifs.tracer(acteur, resultat["traces"])
-        if resultat["avis_resolution"]:
-            background.add_task(resultat["avis_resolution"])
+
+    def appliquer() -> dict:
+        ecrit = correctifs.modifier_par_reference(
+            session, auth.scope, reference, champs, account=auth.account, acteur=acteur,
+            peut_resoudre=auth.has("tickets_ecriture") and not assistant,
+            scope_appareils=auth.scope if auth.has("correctifs_lecture") else None)
+        correctifs.tracer(session, acteur, ecrit["traces"])   # une simulation les annule avec le reste
+        return ecrit
+
+    resultat = _appliquer(session, appliquer, dry_run)
+    if not dry_run and resultat["avis_resolution"]:
+        background.add_task(resultat["avis_resolution"])
     audit(acteur, "api_ticket_correctif_maj_simulation" if dry_run else "api_ticket_correctif_maj",
           target=resultat["reference"], ip=client_ip(request), detail=f"champs={','.join(sorted(champs))}" + pour)
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],

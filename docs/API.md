@@ -380,6 +380,7 @@ texte brut : il ne peut ni dessiner la carte ni un bouton. Voir [GUIDE-UTILISATE
 
 **Journal d'audit occupé.** La validation d'une carte et l'ouverture d'une délégation écrivent leur trace avec l'action :
 journal occupé, elles répondent `503` (`journal_occupe`, avec `Retry-After`), rien n'est enregistré et la carte reste à valider.
+Les écritures de la fiche et des appareils d'un correctif aboutissent même journal occupé : leur trace est mise en file avec l'écriture, puis versée au journal.
 
 La correction de l'entité, de l'e-mail ou du matricule d'une fiche par `/v1` suit la même règle : journal occupé, `503` `journal_occupe` et la fiche est inchangée.
 Les imports par jeton d'outil (`PUT /v1/assets/{id_externe}`, `PUT /v1/users/{id_externe}` et les lots `_batch`) écrivent aussi leur trace avec les données : journal occupé plus de 2 secondes, `503` et rien n'est écrit. Le connecteur renvoie alors le même envoi : la clé `id_externe` évite tout doublon.
