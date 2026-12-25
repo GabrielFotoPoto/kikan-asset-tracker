@@ -17,6 +17,8 @@ const REFERENCE = "CERTFR-2026-AVI-0001";
 
 const ouvrirImport = async (page) => {
   await page.goto("/tickets");
+  await expect(page.getByRole("button", { name: "Importer un avis CERT-FR" })).toHaveCount(0);
+  await page.goto("/vulnerabilites");
   await page.getByRole("button", { name: "Importer un avis CERT-FR" }).click();
   return page.getByRole("dialog", { name: "Ticket de correctif depuis un avis" });
 };
@@ -96,4 +98,22 @@ test("Réglage de l'adresse du CERT-FR : une nouvelle adresse se teste avant l'e
 
   await page.getByRole("button", { name: "Rétablir l'adresse par défaut" }).click();
   await expect(adresse).toHaveValue("cert.cyber.gouv.fr");
+});
+
+test("Sans droit d'import : aucun bouton sur Vulnérabilités ni sur Tickets", async ({ page }) => {
+  await page.route("**/api/auth/me", (route) => route.fulfill({ json: { id: 99, username: "lecture.test", role: "lecture", langue: "fr", must_change_password: false } }));
+  await page.route("**/api/correctifs/avis*", (route) => route.fulfill({ status: 404, json: { detail: "Introuvable" } }));
+  await page.goto("/vulnerabilites");
+  await expect(page.getByRole("button", { name: "Importer un avis CERT-FR" })).toHaveCount(0);
+  await page.goto("/tickets");
+  await expect(page.getByRole("button", { name: "Importer un avis CERT-FR" })).toHaveCount(0);
+});
+
+test("Avis en erreur 503 avec nature de correctif active : le bouton reste disponible sur Vulnérabilités", async ({ page }) => {
+  await page.route("**/api/correctifs/avis*", (route) => route.fulfill({ status: 503, json: { detail: "Service indisponible" } }));
+  await page.goto("/vulnerabilites");
+  const bouton = page.getByRole("button", { name: "Importer un avis CERT-FR" });
+  await expect(bouton).toBeVisible();
+  await bouton.click();
+  await expect(page.getByRole("dialog", { name: "Ticket de correctif depuis un avis" })).toBeVisible();
 });

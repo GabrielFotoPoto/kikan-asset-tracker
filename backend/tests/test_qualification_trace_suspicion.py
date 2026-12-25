@@ -39,7 +39,10 @@ def session(monkeypatch):
     Ticket.__table__.create(moteur)
     TicketSecurityDetail.__table__.create(moteur)
     traces = []
-    monkeypatch.setattr(tickets, "audit", lambda acteur, action, **kw: traces.append((acteur, action, kw.get("target"), kw.get("detail"))))
+    enregistrer = lambda acteur, action, **kw: traces.append((acteur, action, kw.get("target"), kw.get("detail")))
+    monkeypatch.setattr(tickets, "audit", enregistrer)
+    monkeypatch.setattr(tickets, "sceller", lambda _s, entrees, **_k: [enregistrer(e["actor"], e["action"], target=e.get("target"), detail=e.get("detail")) for e in entrees])
+    monkeypatch.setattr(tickets, "ecrire_dans_session", lambda _s, acteur, action, **kw: enregistrer(acteur, action, **kw))
     with Session(moteur) as s:
         s.traces = traces
         yield s

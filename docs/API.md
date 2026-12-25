@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.68.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.69.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -113,7 +113,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `POST /v1/referentiels/postes/demandes` | `postes_demande` | Demande l'ajout d'un poste absent : `202 {id, statut}` ; la liste ne change qu'après validation par l'informatique (voir ci-dessous) |
 | `GET /v1/referentiels/postes/demandes/{demande_id}` | `postes_demande` | Statut d'une demande **faite par ce jeton** (`404` sinon) |
 | `GET /v1/tickets/natures` | `tickets_lecture` | Catalogue des natures actives |
-| `GET /v1/tickets` | `tickets_lecture` | Tickets du périmètre (filtres `statut`, `nature`, `criticite`, `modifie_depuis`) |
+| `GET /v1/tickets` | `tickets_lecture` | Tickets du périmètre (filtres `statut`, `nature`, `criticite`, `type_ticket`, `modifie_depuis`) |
 | `GET /v1/tickets/{reference}` | `tickets_lecture` | Détail d'un ticket et commentaires publics (+ internes si `tickets_interne`) |
 | `PUT /v1/tickets/{id_externe}` | `tickets_ecriture` ou `tickets_creation` | Crée ou met à jour un ticket de façon idempotente (`?dry_run=1` supporté). Un mail de canal `email` d'une campagne déjà ouverte (même objet, même domaine d'expéditeur, même entité, fenêtre de 48 h par défaut, **à partir de 5 tickets identiques ouverts** : réglages `campagne_fenetre_heures` et `campagne_seuil` de `GET /v1/parametres/tickets`) répond `resultat: modifie` et `regroupe: true` avec `id`, `reference` et `nb_mails` du ticket parent, sans créer de ticket (champs ajoutés au contrat 1.37.0, aucune valeur d'énumération nouvelle) ; le rejouer répond `inchange`. `tickets_creation` (contrat 1.41.0, issue #483) crée seulement : un jeton qui ne porte que ce droit reçoit `403` s'il rejoue `PUT` sur un `id_externe` déjà lié à un ticket (avec ou sans `?dry_run=1`), et n'a accès à aucune autre route d'écriture des tickets (statut, commentaires, pièces jointes) ; jamais proposé à un jeton assistant (refusé `422` à la création) |
 | `PUT /v1/tickets/{reference}/proposition` | `tickets_proposition` (jeton outil seulement) | Dépose la proposition de l'IA locale : `nature_code`, `criticite`, `titre`, `modele`, ou `{"indisponible": true}`. **Ne modifie jamais le ticket** : une personne applique ou écarte à l'écran. Seuls les tickets créés par le même système que le jeton sont visés (`404` sinon). Une valeur hors liste, une nature inactive ou avec suivi de correctif, un titre de plus de 200 caractères sont ignorés (`champs_ignores`) ; `422` si rien n'est valable. `resultat` : `enregistree`, ou `inchange` (ticket clos, de sécurité, proposition déjà traitée, ou `indisponible` alors qu'une proposition attend) ; contrat `1.60.0` |
@@ -384,6 +384,7 @@ Les écritures de la fiche et des appareils d'un correctif aboutissent même jou
 
 La correction de l'entité, de l'e-mail ou du matricule d'une fiche par `/v1` suit la même règle : journal occupé, `503` `journal_occupe` et la fiche est inchangée.
 Les imports par jeton d'outil (`PUT /v1/assets/{id_externe}`, `PUT /v1/users/{id_externe}` et les lots `_batch`) écrivent aussi leur trace avec les données : journal occupé plus de 2 secondes, `503` et rien n'est écrit. Le connecteur renvoie alors le même envoi : la clé `id_externe` évite tout doublon.
+La création d'un ticket et l'effacement d'une suspicion par `PUT /v1/tickets/{id_externe}` aboutissent même journal occupé : leur trace est posée en file dans la transaction du ticket puis versée une seule fois.
 La proposition, le refus, le signalement, la fin d'une délégation et les essais d'un service externe aboutissent : leur trace
 rejoint le journal environ une seconde après (détail dans SECURITY.md).
 

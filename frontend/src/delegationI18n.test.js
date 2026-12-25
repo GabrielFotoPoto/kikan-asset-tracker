@@ -140,7 +140,7 @@ describe("menu (nav.js) : libelles traduits, droits inchanges", () => {
   it("en francais, les libelles du menu sont ceux d'aujourd'hui", () => {
     assert.equal(ACCUEIL.label, "Aujourd'hui");
     assert.equal(A_VALIDER.label, "À valider");
-    assert.deepEqual(SECTIONS.map((s) => libelleSection(s)), ["Parc", "Personnes", "Support", "Administration"]);
+    assert.deepEqual(SECTIONS.map((s) => libelleSection(s)), ["Parc", "Personnes", "Support", "Cybersécurité", "Administration"]);
     assert.equal(libelleEntree(SECTIONS[0].items[0]), "Matériel");
     assert.equal(libelleEntree(SECTIONS.find((s) => s.id === "admin").items[0]), "Paramétrage");
   });
@@ -148,7 +148,7 @@ describe("menu (nav.js) : libelles traduits, droits inchanges", () => {
     definirLangue("en");
     assert.equal(ACCUEIL.label, "Today");
     assert.equal(A_VALIDER.label, "To approve");
-    assert.deepEqual(SECTIONS.map((s) => libelleSection(s)), ["Equipment", "People", "Support", "Administration"]);
+    assert.deepEqual(SECTIONS.map((s) => libelleSection(s)), ["Equipment", "People", "Support", "Cybersecurity", "Administration"]);
     assert.equal(libelleEntree(SECTIONS[0].items[0]), "Equipment");
     assert.equal(libelleEntree(SECTIONS.find((s) => s.id === "admin").items[0]), "Settings");
   });
