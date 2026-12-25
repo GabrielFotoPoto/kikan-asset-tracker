@@ -1,0 +1,14 @@
+# Test de proxy (tests/proxy_confiance_check.sh) : en-tete Sec-WebSocket-Key d'une requete WebSocket de test, nonce de protocole sans valeur d'authentification.
+7de339e8a101ed92a0401121973a4a2da9c6d07e:tests/proxy_confiance_check.sh:generic-api-key:169
+# Test n8n (tests/n8n_webhooks_check.js) : secret local fictif repete pour signer les requetes de test (en-tete du fichier : secrets et donnees fictifs).
+1cfe7656da3e9254c50ea1f08170faa48d86c205:tests/n8n_webhooks_check.js:generic-api-key:28
+# Test Python (backend/tests/test_anti_flood.py) : valeur posee par monkeypatch pour verifier que l'empreinte HMAC change avec la cle secrete.
+a650b27a682b4d9faff69c59544d9b4010e785b4:backend/tests/test_anti_flood.py:generic-api-key:94
+# Test Python (backend/tests/test_webhooks_api.py) : cle d'essai publiee dans le cadrage, jamais utilisee en vrai (SECRET_ESSAI).
+d655dcb602b547bc2b4af0cb4f01be020c29f7b9:backend/tests/test_webhooks_api.py:generic-api-key:47
+# Test Python (tests/security_check.py) : jeton d'API de test au format factice, verifie comme refuse en 401.
+030349b1046e9dfb63b5dd802472dc08bd9bad96:tests/security_check.py:generic-api-key:1022
+# Test Python (backend/tests/test_webhooks_evenements.py) : cle d'essai partagee par les tests webhooks (SECRET_ESSAI), jamais utilisee en vrai.
+7775d95c318dae71e1bd77df8b58fc164b56741a:backend/tests/test_webhooks_evenements.py:generic-api-key:64
+# Test Python (backend/tests/test_webhooks.py) : cle d'essai publiee dans le cadrage, jamais utilisee en vrai (SECRET_ESSAI).
+0b11d765c0eb61be4e046fa2da21464d18c29a60:backend/tests/test_webhooks.py:generic-api-key:57
