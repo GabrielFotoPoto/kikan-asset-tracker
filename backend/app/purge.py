@@ -621,6 +621,7 @@ def purger(session: Session, actor: str, ids: list[int] | None = None, today: da
     # d'une suppression en lot simultanee (/v1) qui les prend par identifiant croissant.
     ordre_verrous.verrouiller_salaries_et_comptes(session, [u.id for u in selection])
     ordre_verrous.verrouiller_tickets_salaries(session, [u.id for u in selection])
+    ordre_verrous.verrouiller_lignes_revue_salaries(session, [u.id for u in selection])
     for user in selection:
         from .auth import supprimer_compte_salarie
         nb_tickets += tickets_svc.purger_tickets_salarie(session, user.id)
