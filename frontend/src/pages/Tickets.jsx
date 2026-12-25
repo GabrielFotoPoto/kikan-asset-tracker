@@ -37,7 +37,7 @@ import { choixCorrespond, corpsRechercheChoix, libelleSalarieChoix } from "../ch
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, libelleCanalTicket } from "../format.js";
 import { t, tn } from "../i18n.js";
-import { SUSPICIONS_FILTRE, corpsRechercheTickets, dernierePageDepassee, estCampagne, expediteurInconnu, etatSuspicion, filtrerTicketsParType, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, pageValide, texteCampagnesSecurite, texteEcheanceCorrectif, tonEcheanceCorrectif } from "../support.js";
+import { SUSPICIONS_FILTRE, corpsRechercheTickets, dernierePageDepassee, estCampagne, expediteurInconnu, etatSuspicion, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, pageValide, texteCampagnesSecurite, texteEcheanceCorrectif, tonEcheanceCorrectif } from "../support.js";
 import { pagination } from "../tableau.js";
 import { conserverAssetPourSalarie, grouperParType, menuMaterielAffecte } from "../ticketsMateriel.js";
 import { useTableau } from "../useTableau.js";
@@ -94,7 +94,7 @@ export default function Tickets() {
     try {
       // POST : le terme cherche (souvent un nom de salarie) reste dans le corps, hors de l'adresse et des journaux d'acces.
       const liste = await api.post("/tickets/recherche", corpsRechercheTickets({
-        ...filtres, limit: taille, offset: (pageDemandee - 1) * taille,
+        ...filtres, type_ticket: typeTicket === "tous" ? "" : typeTicket, limit: taille, offset: (pageDemandee - 1) * taille,
       }));
       if (numero !== demande.current) return;
       const n = Number(liste.total) || 0;
@@ -113,7 +113,12 @@ export default function Tickets() {
       setErr(errorText(e));
       setItems((x) => x ?? []);
     }
-  }, [filtres, taille, pageDemandee, tentative]);
+  }, [filtres, typeTicket, taille, pageDemandee, tentative]);
+
+  const changerTypeTicket = (v) => {
+    setTypeTicket(v);
+    if (pageDemandee !== 1) changerPage(1);
+  };
 
   useEffect(() => { load(); }, [load]);
 
@@ -285,7 +290,6 @@ export default function Tickets() {
   ];
 
   const filtresActifs = Object.values(filtres).some(Boolean) || typeTicket !== "tous";
-  const itemsVisibles = items ? filtrerTicketsParType(items, typeTicket, natures) : null;
 
   return (
     <div>
@@ -342,17 +346,17 @@ export default function Tickets() {
         <div className="k-entete-liste">
           <h2 id="titre-liste-tickets">{t("tickets.liste.section_titre")}</h2>
           <Segmente libelle={t("tickets.type.libelle")} options={[["tous", t("tickets.type.tous")], ["demande", t("tickets.type.demande")], ["correctif", t("tickets.type.correctif")]]}
-                    valeur={typeTicket} onChange={setTypeTicket} />
-          {itemsVisibles && <p className="muted" role="status"><strong>{tn("tickets.liste.compteur", typeTicket === "tous" ? total : itemsVisibles.length)}</strong></p>}
+                    valeur={typeTicket} onChange={changerTypeTicket} />
+          {items && <p className="muted" role="status"><strong>{tn("tickets.liste.compteur", total)}</strong></p>}
         </div>
-        {itemsVisibles === null ? <Loading label={t("tickets.liste.chargement")} />
-          : itemsVisibles.length === 0 ? (
+        {items === null ? <Loading label={t("tickets.liste.chargement")} />
+          : items.length === 0 ? (
             <Empty title={filtresActifs ? t("tickets.liste.vide_filtre_titre") : t("tickets.liste.vide_titre")}
                    hint={filtresActifs ? [filtresSansResultatPossible(filtres) && t("tickets.liste.explication_suspicion_qualifiee"), t("tickets.liste.vide_filtre_aide")].filter(Boolean).join(" ") : t("tickets.liste.vide_aide")} />
           ) : (
             <>
               <p className="muted">{t("tickets.liste.aide_ouverture")}</p>
-              <Tableau legende={t("tickets.liste.titre")} legendeMasquee colonnes={colonnes} lignes={itemsVisibles} empilable
+              <Tableau legende={t("tickets.liste.titre")} legendeMasquee colonnes={colonnes} lignes={items} empilable
                        onOuvrir={(tk) => navigate(`/tickets/${tk.id}`)} onActualiser={actualiser} />
               <Pagination pag={pag} taille={tailleAffichee} onTaille={changerTaille} onPage={allerPage} />
             </>

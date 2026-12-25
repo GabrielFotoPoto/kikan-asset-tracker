@@ -28,18 +28,17 @@ import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
 import { t, tn } from "../i18n.js";
 import {
-  corpsRechercheTickets, dernierePageDepassee, estTicketCorrectif,
+  corpsRechercheTickets, dernierePageDepassee,
   texteEcheanceCorrectif, tonEcheanceCorrectif,
 } from "../support.js";
 import { pagination } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
 
-// Liste des tickets de suivi de correctif, alimentee par les donnees existantes (/tickets/natures et /tickets/recherche).
+// Liste des tickets de suivi de correctif, filtree cote serveur via type_ticket=correctif.
 export default function Correctifs() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { taille, page: pageDemandee, changerTaille, changerPage } = useTableau(searchParams, setSearchParams, []);
-  const [natures, setNatures] = useState(null);
   const [items, setItems] = useState(null);
   const [total, setTotal] = useState(0);
   const [pageAffichee, setPageAffichee] = useState(pageDemandee);
@@ -48,31 +47,20 @@ export default function Correctifs() {
   const [err, setErr] = useState(null);
   const demande = useRef(0);
 
-  useEffect(() => {
-    api.get("/tickets/natures")
-      .then((n) => setNatures(n || []))
-      .catch(() => setNatures([]));
-  }, []);
-
   const load = useCallback(async () => {
-    if (natures === null) return;
     const numero = ++demande.current;
-    const naturesCorrectif = natures.filter((n) => n.suivi_correctif);
-    const natureUnique = naturesCorrectif.length === 1 ? naturesCorrectif[0].code : "";
     try {
       const liste = await api.post("/tickets/recherche", corpsRechercheTickets({
-        nature: natureUnique, limit: taille, offset: (pageDemandee - 1) * taille,
+        type_ticket: "correctif", limit: taille, offset: (pageDemandee - 1) * taille,
       }));
       if (numero !== demande.current) return;
-      const bruts = liste.items || [];
-      const filtres = natureUnique ? bruts : bruts.filter((tk) => estTicketCorrectif(tk, natures));
-      const n = natureUnique ? (Number(liste.total) || 0) : filtres.length;
+      const n = Number(liste.total) || 0;
       const derniere = dernierePageDepassee(n, pageDemandee, taille);
       if (derniere !== null) {
         changerPage(derniere);
         return;
       }
-      setItems(filtres);
+      setItems(liste.items || []);
       setTotal(n);
       setPageAffichee(pageDemandee);
       setTailleAffichee(taille);
@@ -82,7 +70,7 @@ export default function Correctifs() {
       setErr(errorText(e));
       setItems((x) => x ?? []);
     }
-  }, [natures, taille, pageDemandee, tentative]);
+  }, [taille, pageDemandee, tentative]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -129,7 +117,7 @@ export default function Correctifs() {
       <Feedback err={err} />
       <section className="card" aria-labelledby="titre-liste-correctifs">
         <div className="k-entete-liste">
-          <h2 id="titre-liste-correctifs">{t("tickets.correctifs.titre")}</h2>
+          <h2 id="titre-liste-correctifs" className="visually-hidden">{t("tickets.correctifs.titre")}</h2>
           {items && <p className="muted" role="status"><strong>{tn("tickets.liste.compteur", total)}</strong></p>}
         </div>
         {items === null ? <Loading label={t("tickets.correctifs.chargement")} />

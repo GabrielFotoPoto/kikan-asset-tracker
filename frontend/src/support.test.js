@@ -30,7 +30,6 @@ import {
   actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estFinal, formatDuree, identifiantMateriel, lienHttps, materielPreselectionne, mentionMessage, messageNiveauSecurite,
   corpsRechercheTickets, estCampagne, expediteurInconnu, filtresSansResultatPossible, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
   texteEcheanceCorrectif, tonEcheanceCorrectif, SUSPICIONS_FILTRE, transitionsTicket, versSaisieLocale,
-  estTicketCorrectif, filtrerTicketsParType,
 } from "./support.js";
 
 test("transitions de l'informatique : une seule action principale par état, rien sur un ticket clos", () => {
@@ -317,17 +316,12 @@ test("correctif : echeance en jours restants, aujourd'hui, depassee et delai app
   assert.equal(delaiAppliqueCorrectif({ importance_choisie: "faible", delai_court_jours: 14, delai_long_jours: 30 }), 30);
 });
 
-test("filtre tickets : Tous, Demandes et incidents, Correctifs", () => {
-  const natures = [{ code: "incident", suivi_correctif: false }, { code: "correctif_securite", suivi_correctif: true }];
-  const items = [
-    { id: 1, nature_code: "incident", correctif: null },
-    { id: 2, nature_code: "correctif_securite", correctif: { actif: true } },
-    { id: 3, nature_code: "autre", correctif: { actif: true } },
-  ];
-  assert.equal(estTicketCorrectif(items[0], natures), false);
-  assert.equal(estTicketCorrectif(items[1], natures), true);
-  assert.equal(estTicketCorrectif(items[2], natures), true);
-  assert.deepEqual(filtrerTicketsParType(items, "tous", natures).map((x) => x.id), [1, 2, 3]);
-  assert.deepEqual(filtrerTicketsParType(items, "demande", natures).map((x) => x.id), [1]);
-  assert.deepEqual(filtrerTicketsParType(items, "correctif", natures).map((x) => x.id), [2, 3]);
+test("corpsRechercheTickets : inclut type_ticket seulement si renseigne", () => {
+  assert.deepEqual(corpsRechercheTickets({ type_ticket: "correctif", limit: 20, offset: 0 }), {
+    type_ticket: "correctif",
+    limit: 20,
+    offset: 0,
+  });
+  assert.deepEqual(corpsRechercheTickets({ type_ticket: "demande" }), { type_ticket: "demande" });
+  assert.deepEqual(corpsRechercheTickets({ type_ticket: "" }), {});
 });

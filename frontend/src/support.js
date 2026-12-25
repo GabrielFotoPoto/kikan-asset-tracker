@@ -160,13 +160,14 @@ export const mentionMessage = (c) => (c.interne
 
 // Filtres de la liste des tickets vers le corps de POST /tickets/recherche (seuls les filtres remplis partent). Le terme,
 // souvent un nom de salarie, reste dans le corps : jamais dans l'adresse, les journaux d'acces ni l'historique du navigateur.
-export function corpsRechercheTickets({ statut, nature, criticite, securite, suspicion, q, limit, offset } = {}) {
+export function corpsRechercheTickets({ statut, nature, criticite, securite, suspicion, type_ticket, q, limit, offset } = {}) {
   const corps = {};
   if (statut) corps.statut = statut;
   if (nature) corps.nature = nature;
   if (criticite) corps.criticite = criticite;
   if (securite) corps.niveau_securite = securite;
   if (suspicion) corps.suspicion_securite = suspicion;
+  if (type_ticket) corps.type_ticket = type_ticket;
   if (q && q.trim()) corps.q = q.trim();
   if (limit !== undefined) corps.limit = limit;
   if (offset !== undefined) corps.offset = offset;
@@ -292,17 +293,4 @@ export function codeErreur(ex) {
   } catch {
     return null;
   }
-}
-
-export function estTicketCorrectif(tk, natures = []) {
-  if (!tk) return false;
-  if (tk.correctif?.actif) return true;
-  return Array.isArray(natures) && natures.some((n) => n.code === tk.nature_code && n.suivi_correctif);
-}
-
-export function filtrerTicketsParType(items, type = "tous", natures = []) {
-  if (!Array.isArray(items)) return [];
-  if (type === "correctif") return items.filter((tk) => estTicketCorrectif(tk, natures));
-  if (type === "demande") return items.filter((tk) => !estTicketCorrectif(tk, natures));
-  return items;
 }

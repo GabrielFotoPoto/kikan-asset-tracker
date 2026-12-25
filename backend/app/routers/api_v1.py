@@ -79,7 +79,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.67.0"
+API_V1_VERSION = "1.68.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -1988,6 +1988,7 @@ def list_tickets(
     statut: str | None = None,
     nature: str | None = None,
     criticite: str | None = None,
+    type_ticket: Literal["demande", "correctif"] | None = None,
     modifie_depuis: datetime | None = None,
     limit: int = Query(100, ge=1, le=500),
     offset: DecalageHistorique = 0,
@@ -2008,6 +2009,8 @@ def list_tickets(
         stmt = stmt.where(Ticket.criticite == criticite)
     if modifie_depuis is not None:
         stmt = stmt.where(Ticket.maj_le >= tickets_svc._to_utc_naive(modifie_depuis))
+    if type_ticket is not None:
+        stmt = stmt.where(tickets_svc.clause_ticket_correctif(type_ticket))
     rows = session.exec(stmt.order_by(Ticket.id).offset(offset).limit(limit)).all()
     ents = {e.id: e.code for e in session.exec(select(Entite)).all()}
     links = {
@@ -2023,7 +2026,7 @@ def list_tickets(
     } if t_ids else {}
     reponse = [_ticket_v1_dict(t, ents=ents, id_externe=links.get(t.id), correctif=cors.get(t.id)) for t in rows]
     _tracer_salaries(auth, request, "api_tickets_lus", [t.user_id for t in rows], lignes=len(reponse),
-                     filtre=any((statut, nature, criticite, modifie_depuis)))
+                     filtre=any((statut, nature, criticite, modifie_depuis, type_ticket)))
     return reponse
 
 

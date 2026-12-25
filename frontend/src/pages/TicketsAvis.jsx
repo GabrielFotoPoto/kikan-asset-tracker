@@ -128,7 +128,7 @@ export default function TicketsAvis() {
 
   const entete = (
     <div className="k-entete-page">
-      <h1 ref={titre} tabIndex={-1}>{t("tickets.avis.titre")}</h1>
+      <h1 ref={titre} tabIndex={-1}>{t("cadre.nav.item.vulnerabilites")}</h1>
     </div>
   );
   if (!donnees) {
@@ -226,6 +226,7 @@ export default function TicketsAvis() {
 
         {aValider.total === 0 ? <p className="k-encadre neutre">{t("tickets.avis.vide")}</p> : (
           <>
+            <h2>{t("tickets.avis.liste")}</h2>
             <div className="k-rangee k-entre">
               <label className="k-case">
                 <input type="checkbox" checked={tousChoisis}

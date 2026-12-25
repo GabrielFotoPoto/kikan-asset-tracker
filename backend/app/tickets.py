@@ -32,7 +32,8 @@ from datetime import date, datetime, timedelta, timezone
 from functools import partial, wraps
 
 from fastapi import HTTPException
-from sqlalchemy import text
+from sqlalchemy import exists, or_, text
+from sqlmodel import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
@@ -356,6 +357,15 @@ def serialiser_correctif(
         "jours_restants": jours_restants,
         "depasse": jours_restants < 0,
     }
+
+
+def clause_ticket_correctif(type_ticket: str):
+    """Predicat SQL pour filtrer les tickets de correctif ou les demandes/incidents."""
+    est_correctif = or_(
+        exists(select(1).where(TicketCorrectif.ticket_id == Ticket.id, TicketCorrectif.actif == True)),  # noqa: E712
+        Ticket.nature_code.in_(select(TicketNature.code).where(TicketNature.suivi_correctif == True)),  # noqa: E712
+    )
+    return est_correctif if type_ticket == "correctif" else ~est_correctif
 
 
 def correctif_veille_mots(session: Session) -> list[str]:
