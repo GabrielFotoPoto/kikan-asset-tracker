@@ -25,7 +25,7 @@ from fastapi import BackgroundTasks, HTTPException
 from sqlmodel import Session, select
 
 from . import arrivees, certfr, correctifs_import, tickets as svc, tickets_securite_api
-from .audit import audit
+from .audit import audit, ranger_dans_la_transaction, trace
 from .confirmation_regles import empreinte_etat, invisible
 from .lectures_regles import TICKET_SENSIBLE
 from .models import Account, Ticket, TicketCorrectif, utcnow
@@ -161,9 +161,10 @@ def _ecrire(session: Session, account: Account | None, ticket_id: int, champs: d
     return ticket, traces, avis
 
 
-def tracer(acteur: str, traces: list[tuple]) -> None:
-    for action, reference, detail in traces:
-        audit(acteur, action, target=reference, detail=detail)
+def tracer(session: Session, acteur: str, traces: list[tuple]) -> None:
+    """A appeler avant le commit : les traces sont mises en file avec l'ecriture, qui aboutit meme journal occupe."""
+    ranger_dans_la_transaction(session, [trace(acteur, action, target=reference, detail=detail)
+                                         for action, reference, detail in traces])
 
 
 def modifier_fiche(session: Session, account: Account, ticket_id: int, champs: dict, *, scope_appareils: Scope | None = None,
@@ -173,8 +174,8 @@ def modifier_fiche(session: Session, account: Account, ticket_id: int, champs: d
     ticket, traces, avis = _ecrire(session, account, ticket_id, champs, None, peut_resoudre=True,
                                    scope_appareils=scope_appareils)
     fiche = lire_fiche(session, ticket)
+    tracer(session, acteur, traces)
     session.commit()
-    tracer(acteur, traces)
     if avis and taches is not None:
         taches.add_task(avis)
     return fiche
@@ -182,7 +183,7 @@ def modifier_fiche(session: Session, account: Account, ticket_id: int, champs: d
 
 def modifier_par_reference(session: Session, scope: Scope, reference: str, champs: dict, *, account: Account | None,
                            acteur: str, peut_resoudre: bool = False, scope_appareils: Scope | None = None) -> dict:
-    """Ecriture /v1, sans commit ni trace : l'appelant ecrit `traces` apres le commit. La reponse ne porte aucune valeur de la fiche, ni meme « inchange » : un jeton limite a
+    """Ecriture /v1, sans commit ni trace : l'appelant ecrit `traces` avant le commit. La reponse ne porte aucune valeur de la fiche, ni meme « inchange » : un jeton limite a
     l'ecriture n'apprend rien de son contenu."""
     if not champs:
         raise arrivees.Refus(422, "Aucun champ à modifier")

@@ -33,7 +33,7 @@ from app.apitoken import ApiAuth  # noqa: E402
 from app.models import Account, ApiToken, AuditAttente, Confirmation, Ticket, TicketComment, TicketCorrectif  # noqa: E402
 from app.routers import api_v1, tickets as routeur_tickets  # noqa: E402
 from app.scope import GLOBAL  # noqa: E402
-from tests.test_correctifs_nature_delais import session_db as base_correctifs  # noqa: E402,F401
+from tests.test_correctifs_nature_delais import doubler_file_du_correctif, session_db as base_correctifs  # noqa: E402,F401
 
 OUVERTURE = datetime(2026, 12, 18, 10, 0, 0)
 LIEN = "https://editeur.exemple.test/avis/ZZ-2026-1?lang=fr#details"
@@ -44,6 +44,7 @@ def fiche(base_correctifs, monkeypatch):  # noqa: F811
     s, acc, audits = base_correctifs
     monkeypatch.setattr(svc, "utcnow", lambda: OUVERTURE)
     monkeypatch.setattr(correctifs, "audit", svc.audit)
+    doubler_file_du_correctif(monkeypatch, correctifs, svc.audit)
     ticket = svc.creer_ticket(s, acc, nature_code="correctif_securite", titre="ZZ Faille")
     audits.clear()
 

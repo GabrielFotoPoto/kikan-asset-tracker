@@ -16,6 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Codes d'erreur RGPD et purge (issue #539, lot L15)."""
+import re
 
 CODES: dict[str, str] = {
     "La durée de conservation des statistiques de tickets ne peut pas être inférieure à celle des tickets clos": "rgpd_conservation_stats_inferieure",
@@ -26,3 +27,14 @@ CODES: dict[str, str] = {
     "Une purge du journal d'audit est déjà en cours : réessayez dans quelques instants": "rgpd_audit_purge_en_cours",
     "Les pièces jointes en quarantaine ne peuvent pas être restaurées": "rgpd_quarantaine_non_restaurable",
 }
+
+MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(r"^Journal d'audit occupé : \d+ document\(s\) déjà supprimé\(s\), relancez pour la suite$"),
+        "journal_occupe_lot_supprimes",
+    ),
+    (
+        re.compile(r"^Journal d'audit occupé : \d+ document\(s\) déjà restauré\(s\), relancez pour la suite$"),
+        "journal_occupe_lot_restaures",
+    ),
+)

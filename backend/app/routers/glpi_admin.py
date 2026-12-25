@@ -225,11 +225,15 @@ class ExportIn(BaseModel):
 def export_apply(data: ExportIn, session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     cfg = _ready(session)
     client = _client(cfg)
+    user_ids = list(dict.fromkeys(data.user_ids))
     with _synchro_seule():
         try:
             with client:
                 snap = glpi.read_glpi(client)
-                outcome = glpi.export_apply(session, cfg, client, snap, list(dict.fromkeys(data.user_ids)))
+                # Intention scellee et validee avant tout appel d'ecriture vers GLPI (aucun appel externe sous verrou).
+                sceller(session, [trace(admin.username, "glpi_export_demande", detail=f"{len(user_ids)} salarie(s)")])
+                session.commit()
+                outcome = glpi.export_apply(session, cfg, client, snap, user_ids)
         except GlpiError as exc:
             raise _gateway(exc) from exc
     _run(session, "export", admin, outcome)

@@ -105,7 +105,6 @@ def _ecrire_v1(request: Request, session: Session, auth: ApiAuth, reference: str
     """L'appelant a deja exige correctifs_ecriture."""
     _refuser_assistant_hors_simulation(auth, dry_run)
     acteur, pour = auth.actor, _pour(auth)   # lus avant le commit : le jeton peut disparaitre aussitot apres
-    traces: list[tuple] = []
 
     def appliquer() -> dict:
         ticket = tickets_securite_api._trouver_ticket(session, auth.scope, reference)
@@ -115,12 +114,10 @@ def _ecrire_v1(request: Request, session: Session, auth: ApiAuth, reference: str
             resultat, nouvelles = ecriture(session, auth.account, ticket.id, scope=auth.scope, **demande)
         except HTTPException as exc:
             raise arrivees.Refus(exc.status_code, str(exc.detail)) from exc
-        traces.extend(nouvelles)
+        correctifs.tracer(session, acteur, nouvelles)   # une simulation les annule avec le reste
         return {**resultat, "reference": ticket.reference}
 
     resultat = _appliquer(session, appliquer, dry_run)
-    if not dry_run:
-        correctifs.tracer(acteur, traces)
     audit(acteur, trace + ("_simulation" if dry_run else ""), target=resultat["reference"], ip=client_ip(request),
           detail=pour.removeprefix(", ") or None)
     return resultat, {"simulation": dry_run, "resultat": resultats.MODIFIE, "reference": resultat["reference"]}

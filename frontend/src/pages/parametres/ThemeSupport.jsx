@@ -48,11 +48,13 @@ function PdfTemplate({ setErr, setMsg }) {
   const [logo, setLogo] = useState(null);
   const [apercu, setApercu] = useState(null);
   const [version, setVersion] = useState(0);
+  const [charge, setCharge] = useState(false);
 
   const load = async () => {
     const tpl = await api.get("/parametres/pdf");
     setForm({ organisation: tpl.organisation, mentions: tpl.mentions, pied: tpl.pied, inclure_acces: !!tpl.inclure_acces });
     setRef(empreinte({ organisation: tpl.organisation, mentions: tpl.mentions, pied: tpl.pied, inclure_acces: !!tpl.inclure_acces }));
+    setCharge(true);
     setLogo(tpl.logo ? await fetchDataUrl("/parametres/pdf/logo") : null);
   };
   useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
@@ -60,6 +62,7 @@ function PdfTemplate({ setErr, setMsg }) {
 
   const save = async (e) => {
     e.preventDefault();
+    if (!charge) return;
     setErr(null); setMsg(null);
     try {
       await api.put("/parametres/pdf", form);
@@ -80,7 +83,7 @@ function PdfTemplate({ setErr, setMsg }) {
       try {
         await api.post("/parametres/pdf/logo", { image: reader.result });
         setMsg(t("parametrage.pdf.msg_logo"));
-        await load();
+        setLogo(await fetchDataUrl("/parametres/pdf/logo"));
         setVersion((v) => v + 1);
       } catch (ex) { setErr(errorText(ex)); }
     };
@@ -94,6 +97,8 @@ function PdfTemplate({ setErr, setMsg }) {
   };
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
+  if (!charge) return <Loading label={t("commun.chargement")} />;
 
   return (
     <>
@@ -416,6 +421,7 @@ function TicketsSettings({ setErr, setMsg }) {
   const [ref, setRef] = useState(null);   // reglages du dernier enregistrement
   const [refCor, setRefCor] = useState(null);
   const confirmer = useConfirm();
+  const [charge, setCharge] = useState(false);
   const [veille, setVeille] = useState(false);
   const [lecture, setLecture] = useState(null);   // etat de la derniere lecture de la veille
   const [nouvelle, setNouvelle] = useState({ code: "", libelle: "", signale_securite: false, suivi_correctif: false, ordre: 90 });
@@ -474,12 +480,14 @@ function TicketsSettings({ setErr, setMsg }) {
     setRefCor(empreinte(co));
     setVeille(Boolean(p.correctif_veille_certfr));
     setNatures(n || []);
+    setCharge(true);
     await lireLecture();
   };
   useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
 
   const saveCfg = async (e) => {
     e.preventDefault();
+    if (!charge) return;
     setErr(null); setMsg(null);
     try {
       const r = await api.put("/parametres/tickets", corps());
@@ -492,6 +500,7 @@ function TicketsSettings({ setErr, setMsg }) {
 
   const saveCorrectifs = async (e) => {
     e.preventDefault();
+    if (!charge) return;
     setErr(null); setMsg(null);
     const hote = { saisi: corpsCor().correctif_certfr_hote, enregistre: JSON.parse(refCor).correctif_certfr_hote, teste: hoteTeste };
     if (testRequisHoteCertFr(hote)) { setErr(t("parametrage.tickets.certfr_test_requis")); return; }
@@ -549,7 +558,7 @@ function TicketsSettings({ setErr, setMsg }) {
     setErr(null); setMsg(null);
     try {
       await api.put(`/tickets/natures/${n.id}`, patch);
-      await load();
+      setNatures(await api.get("/tickets/natures?inclure_inactives=true"));
       setMsg(t("parametrage.tickets.msg_nature_maj"));
     } catch (e2) { setErr(errorText(e2)); }
   };
@@ -560,7 +569,7 @@ function TicketsSettings({ setErr, setMsg }) {
     try {
       await api.post("/tickets/natures", { ...nouvelle, ordre: Number(nouvelle.ordre) });
       setNouvelle({ code: "", libelle: "", signale_securite: false, suivi_correctif: false, ordre: 90 });
-      await load();
+      setNatures(await api.get("/tickets/natures?inclure_inactives=true"));
       setMsg(t("parametrage.tickets.msg_nature_ajoutee"));
     } catch (e2) { setErr(errorText(e2)); }
   };
@@ -596,6 +605,8 @@ function TicketsSettings({ setErr, setMsg }) {
       <input type="checkbox" className="k-coche" aria-label={t("parametrage.tickets.actif_aria", { libelle: n.libelle })} checked={n.actif} onChange={(e) => toggleNature(n, { actif: e.target.checked })} />
     ) },
   ];
+
+  if (!charge) return <Loading label={t("commun.chargement")} />;
 
   return (
     <>

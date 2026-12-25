@@ -33,7 +33,7 @@ from app.docname import jour_local  # noqa: E402
 from app.models import Asset, Entite, TicketCorrectif, TicketCorrectifAppareil  # noqa: E402
 from app.routers.correctifs_appareils import get_appareils  # noqa: E402
 from app.scope import GLOBAL, Scope  # noqa: E402
-from tests.test_correctifs_nature_delais import session_db as base_correctifs  # noqa: E402,F401
+from tests.test_correctifs_nature_delais import doubler_file_du_correctif, session_db as base_correctifs  # noqa: E402,F401
 
 OUVERTURE = datetime(2026, 12, 18, 10, 0, 0)
 JOUR = date(2026, 12, 20)
@@ -44,7 +44,7 @@ def parc(base_correctifs, monkeypatch):  # noqa: F811
     s, acc, audits = base_correctifs
     monkeypatch.setattr(svc, "utcnow", lambda: OUVERTURE)
     monkeypatch.setattr(appareils, "jour_local", lambda instant=None: jour_local(instant) if instant else JOUR)
-    monkeypatch.setattr(correctifs, "audit", svc.audit)
+    doubler_file_du_correctif(monkeypatch, correctifs, svc.audit)
     s.add(Entite(id=1, nom="ZZ A", code="ZZA"))
     s.add(Entite(id=2, nom="ZZ B", code="ZZB"))
     actifs = [Asset(identifiant_interne=f"DEMO-PC-{n:02d}", numero_serie=f"ZZSN{n:03d}", type="Ordinateur", entite_id=1)
@@ -62,8 +62,8 @@ def ajouter(parc, **demande):
     s, acc, _, ticket, _ = parc
     scope = demande.pop("scope", GLOBAL)
     resultat, traces = appareils.ajouter(s, acc, ticket.id, scope=scope, **demande)
+    correctifs.tracer(s, acc.username, traces)
     s.commit()
-    correctifs.tracer(acc.username, traces)
     return resultat
 
 
@@ -73,16 +73,16 @@ def deployer(parc, echecs=(), attendus=None, jour=JOUR, outil="ZZ Outil", scope=
         attendus = len([l for l in lignes(parc) if l.etat == "a_faire" and l.id not in echecs])
     resultat, traces = appareils.deployer(s, acc, ticket.id, scope=scope, echecs=list(echecs), date_deploiement=jour,
                                           outil=outil, corriges_attendus=attendus)
+    correctifs.tracer(s, acc.username, traces)
     s.commit()
-    correctifs.tracer(acc.username, traces)
     return resultat
 
 
 def modifier(parc, ligne_id, scope=GLOBAL, **champs):
     s, acc, _, ticket, _ = parc
     resultat, traces = appareils.modifier_ligne(s, acc, ticket.id, ligne_id, scope=scope, **champs)
+    correctifs.tracer(s, acc.username, traces)
     s.commit()
-    correctifs.tracer(acc.username, traces)
     return resultat
 
 
