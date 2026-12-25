@@ -20,9 +20,9 @@ test("Accueil : cartes de la veille, puis la vue des avis et ses actions au clav
   await simulerVeille(page);
   await page.goto("/");
   await page.getByRole("link", { name: "Voir les avis : Avis à valider" }).click();
-  await expect(page).toHaveURL(/\/tickets\?vue=avis$/);
-  const vues = page.getByRole("group", { name: "Vues des tickets" });
-  await expect(vues.getByRole("button", { name: "Avis à valider" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/\/vulnerabilites$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Vulnérabilités" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Avis à valider" })).toBeVisible();
   await expect(page.getByText(/Dernière lecture .* Prochaine vers/)).toBeVisible();
   const avis = page.getByRole("list", { name: "Avis à valider" }).getByRole("listitem");
   await expect(avis).toHaveCount(3);
@@ -39,7 +39,7 @@ test("Accueil : cartes de la veille, puis la vue des avis et ses actions au clav
   await page.getByLabel("Tout sélectionner").check();
   await page.getByRole("button", { name: "Écarter la sélection (2)" }).click();
   await expect(page.getByText("Aucun avis à valider.")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "Avis à valider" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1, name: "Vulnérabilités" })).toBeFocused();
 
   await page.getByText("Avis écartés (3)").click();
   const ecartes = page.getByRole("list", { name: "Avis écartés" }).getByRole("listitem");
@@ -56,7 +56,7 @@ test("Source en échec : avis toujours utilisables, motif et numéros manqués, 
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Voir la veille : Veille CERT-FR sans lecture" })).toBeVisible();
-  await page.goto("/tickets?vue=avis");
+  await page.goto("/vulnerabilites");
   await expect(page.getByText("Le CERT-FR ne répond pas depuis 3 jours.")).toBeVisible();
   await expect(page.getByText("3 avis n'ont peut-être pas été lus", { exact: false })).toBeVisible();
   await expect(page.getByRole("list", { name: "Avis à valider" }).getByRole("listitem")).toHaveCount(3);
@@ -78,8 +78,9 @@ test("Interrupteur : activable seulement avec l'import enregistré, coupé avec 
   await enregistrer.click();
   await interrupteur.click();
   await expect(interrupteur).toHaveAttribute("aria-checked", "true");
-  await page.goto("/tickets");
-  await expect(page.getByRole("group", { name: "Vues des tickets" })).toBeVisible();
+  await page.goto("/vulnerabilites");
+  await expect(page.getByRole("heading", { level: 1, name: "Vulnérabilités" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ouvrir les réglages" })).toHaveCount(0);
 
   await page.goto("/parametres?onglet=tickets");
   await expect(interrupteur).toHaveAttribute("aria-checked", "true");
@@ -106,7 +107,7 @@ test("Interrupteur : activable seulement avec l'import enregistré, coupé avec 
 
 test("Ticket déjà fermé pour la référence : le message le dit, sans annoncer de suivi", async ({ page }) => {
   await simulerVeille(page, { ticketExistant: { statut: "ferme" } });
-  await page.goto("/tickets?vue=avis");
+  await page.goto("/vulnerabilites");
   const avis = page.getByRole("list", { name: "Avis à valider" }).getByRole("listitem");
   await avis.first().getByRole("button", { name: /Créer le ticket/ }).click();
   await expect(page.getByText("porté par le ticket TKT-2026-0001, déjà fermé : aucun nouveau ticket n'est créé.")).toBeVisible();

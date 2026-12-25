@@ -96,7 +96,7 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
         court: tn("accueil.attention.avis.court", avis),
         aide: t("accueil.attention.avis.aide"),
         action: t("accueil.attention.avis.action"),
-        vers: "/tickets?vue=avis",
+        vers: "/vulnerabilites",
         ton: "info",
       });
     }
@@ -109,7 +109,7 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
         court: t("accueil.attention.veille.court"),
         aide: t("accueil.attention.veille.aide"),
         action: t("accueil.attention.veille.action"),
-        vers: "/tickets?vue=avis",
+        vers: "/vulnerabilites",
         ton: "attention",
       });
     }

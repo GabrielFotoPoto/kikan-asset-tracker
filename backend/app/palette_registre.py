@@ -54,6 +54,8 @@ PAGES = (
     Entree("page-sorties", "Départs", "/sorties", TOUS_LES_AGENTS, "Personnes", "sortie sorties depart restitution"),
     Entree("page-chartes", "Chartes", "/chartes", TOUS_LES_AGENTS, "Personnes"),
     Entree("page-tickets", "Tickets", "/tickets", INFORMATIQUE, "Support", "support incident demande"),
+    Entree("page-vulnerabilites", "Vulnérabilités", "/vulnerabilites", INFORMATIQUE, "Cybersécurité", "cert-fr avis cve veille securite"),
+    Entree("page-correctifs", "Correctifs", "/correctifs", INFORMATIQUE, "Cybersécurité", "patch securite echeance"),
     Entree("page-parametres", "Paramétrage", "/parametres", INFORMATIQUE, "Administration", "reglages parametres"),
     Entree("page-comptes", "Comptes", "/comptes", INFORMATIQUE, "Administration", "jeton api"),
     Entree("page-rgpd", "RGPD", "/rgpd", INFORMATIQUE, "Administration", "conservation purge"),

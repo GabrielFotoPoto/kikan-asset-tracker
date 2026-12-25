@@ -21,7 +21,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, champErreur, errorText } from "../api.js";
 import Autocomplete from "../components/Autocomplete.jsx";
-import ImportAvisCertFr from "../components/ImportAvisCertFr.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
@@ -31,6 +30,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
+import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { choixCorrespond, corpsRechercheChoix, libelleSalarieChoix } from "../choixRecherche.js";
 import { useCompteurs } from "../compteurs.jsx";
@@ -69,13 +69,13 @@ export default function Tickets() {
   const [assetsSalarie, setAssetsSalarie] = useState([]);
   const [err, setErr] = useState(null);
   const [filtres, setFiltres] = useState({ statut: "", nature: "", criticite: "", securite: "", suspicion: "", q: "" });
+  const [typeTicket, setTypeTicket] = useState("tous");
   const [feuilleOuverte, setFeuilleOuverte] = useState(() => searchParams.get("nouveau") === "1");
   const [form, setForm] = useState(FORMULAIRE_VIDE);
   const [errFeuille, setErrFeuille] = useState(null);
   const [champErr, setChampErr] = useState(null);
   useFocusErreur(errFeuille, champErr);
   const [envoi, setEnvoi] = useState(false);
-  const [importOuvert, setImportOuvert] = useState(false);
   const demande = useRef(0);
 
   useEffect(() => { if (searchParams.get("nouveau") === "1") setFeuilleOuverte(true); }, [searchParams]);
@@ -92,7 +92,7 @@ export default function Tickets() {
     try {
       // POST : le terme cherche (souvent un nom de salarie) reste dans le corps, hors de l'adresse et des journaux d'acces.
       const liste = await api.post("/tickets/recherche", corpsRechercheTickets({
-        ...filtres, limit: taille, offset: (pageDemandee - 1) * taille,
+        ...filtres, type_ticket: typeTicket === "tous" ? "" : typeTicket, limit: taille, offset: (pageDemandee - 1) * taille,
       }));
       if (numero !== demande.current) return;
       const n = Number(liste.total) || 0;
@@ -111,7 +111,12 @@ export default function Tickets() {
       setErr(errorText(e));
       setItems((x) => x ?? []);
     }
-  }, [filtres, taille, pageDemandee, tentative]);
+  }, [filtres, typeTicket, taille, pageDemandee, tentative]);
+
+  const changerTypeTicket = (v) => {
+    setTypeTicket(v);
+    if (pageDemandee !== 1) changerPage(1);
+  };
 
   useEffect(() => { load(); }, [load]);
 
@@ -282,14 +287,13 @@ export default function Tickets() {
     },
   ];
 
-  const filtresActifs = Object.values(filtres).some(Boolean);
+  const filtresActifs = Object.values(filtres).some(Boolean) || typeTicket !== "tous";
 
   return (
     <div>
       <div className="k-entete-page">
         <h1>{t("tickets.liste.titre")}</h1>
         <div className="k-rangee">
-          {natures.some((n) => n.suivi_correctif && n.actif) && <Bouton onClick={() => setImportOuvert(true)}>{t("tickets.certfr.bouton")}</Bouton>}
           <Bouton variante="principal" onClick={ouvrir}>{t("tickets.liste.nouveau_bouton")}</Bouton>
         </div>
       </div>
@@ -338,6 +342,8 @@ export default function Tickets() {
       <section className="card" aria-labelledby="titre-liste-tickets">
         <div className="k-entete-liste">
           <h2 id="titre-liste-tickets">{t("tickets.liste.section_titre")}</h2>
+          <Segmente libelle={t("tickets.type.libelle")} options={[["tous", t("tickets.type.tous")], ["demande", t("tickets.type.demande")], ["correctif", t("tickets.type.correctif")]]}
+                    valeur={typeTicket} onChange={changerTypeTicket} />
           {items && <p className="muted" role="status"><strong>{tn("tickets.liste.compteur", total)}</strong></p>}
         </div>
         {items === null ? <Loading label={t("tickets.liste.chargement")} />
@@ -353,11 +359,6 @@ export default function Tickets() {
             </>
           )}
       </section>
-
-      <Feuille ouverte={importOuvert} onFermer={() => setImportOuvert(false)} titre={t("tickets.certfr.feuille_titre")}>
-        <ImportAvisCertFr onFermer={() => setImportOuvert(false)}
-                          onCree={(cree) => { setImportOuvert(false); rechargerCompteurs(); navigate(`/tickets/${cree.ticket_id}`); }} />
-      </Feuille>
 
       <Feuille ouverte={feuilleOuverte} onFermer={fermer} titre={t("tickets.liste.feuille_titre")}>
         <form className="k-formulaire k-grille-form" onSubmit={creer}>
