@@ -293,3 +293,16 @@ export function codeErreur(ex) {
     return null;
   }
 }
+
+export function estTicketCorrectif(tk, natures = []) {
+  if (!tk) return false;
+  if (tk.correctif?.actif) return true;
+  return Array.isArray(natures) && natures.some((n) => n.code === tk.nature_code && n.suivi_correctif);
+}
+
+export function filtrerTicketsParType(items, type = "tous", natures = []) {
+  if (!Array.isArray(items)) return [];
+  if (type === "correctif") return items.filter((tk) => estTicketCorrectif(tk, natures));
+  if (type === "demande") return items.filter((tk) => !estTicketCorrectif(tk, natures));
+  return items;
+}

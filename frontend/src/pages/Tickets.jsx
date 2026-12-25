@@ -31,12 +31,13 @@ import Bouton from "../components/charte/Bouton.jsx";
 import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
+import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { choixCorrespond, corpsRechercheChoix, libelleSalarieChoix } from "../choixRecherche.js";
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, libelleCanalTicket } from "../format.js";
 import { t, tn } from "../i18n.js";
-import { SUSPICIONS_FILTRE, corpsRechercheTickets, dernierePageDepassee, estCampagne, expediteurInconnu, etatSuspicion, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, pageValide, texteCampagnesSecurite, texteEcheanceCorrectif, tonEcheanceCorrectif } from "../support.js";
+import { SUSPICIONS_FILTRE, corpsRechercheTickets, dernierePageDepassee, estCampagne, expediteurInconnu, etatSuspicion, filtrerTicketsParType, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, pageValide, texteCampagnesSecurite, texteEcheanceCorrectif, tonEcheanceCorrectif } from "../support.js";
 import { pagination } from "../tableau.js";
 import { conserverAssetPourSalarie, grouperParType, menuMaterielAffecte } from "../ticketsMateriel.js";
 import { useTableau } from "../useTableau.js";
@@ -69,6 +70,7 @@ export default function Tickets() {
   const [assetsSalarie, setAssetsSalarie] = useState([]);
   const [err, setErr] = useState(null);
   const [filtres, setFiltres] = useState({ statut: "", nature: "", criticite: "", securite: "", suspicion: "", q: "" });
+  const [typeTicket, setTypeTicket] = useState("tous");
   const [feuilleOuverte, setFeuilleOuverte] = useState(() => searchParams.get("nouveau") === "1");
   const [form, setForm] = useState(FORMULAIRE_VIDE);
   const [errFeuille, setErrFeuille] = useState(null);
@@ -282,7 +284,8 @@ export default function Tickets() {
     },
   ];
 
-  const filtresActifs = Object.values(filtres).some(Boolean);
+  const filtresActifs = Object.values(filtres).some(Boolean) || typeTicket !== "tous";
+  const itemsVisibles = items ? filtrerTicketsParType(items, typeTicket, natures) : null;
 
   return (
     <div>
@@ -338,16 +341,18 @@ export default function Tickets() {
       <section className="card" aria-labelledby="titre-liste-tickets">
         <div className="k-entete-liste">
           <h2 id="titre-liste-tickets">{t("tickets.liste.section_titre")}</h2>
-          {items && <p className="muted" role="status"><strong>{tn("tickets.liste.compteur", total)}</strong></p>}
+          <Segmente libelle={t("tickets.type.libelle")} options={[["tous", t("tickets.type.tous")], ["demande", t("tickets.type.demande")], ["correctif", t("tickets.type.correctif")]]}
+                    valeur={typeTicket} onChange={setTypeTicket} />
+          {itemsVisibles && <p className="muted" role="status"><strong>{tn("tickets.liste.compteur", typeTicket === "tous" ? total : itemsVisibles.length)}</strong></p>}
         </div>
-        {items === null ? <Loading label={t("tickets.liste.chargement")} />
-          : items.length === 0 ? (
+        {itemsVisibles === null ? <Loading label={t("tickets.liste.chargement")} />
+          : itemsVisibles.length === 0 ? (
             <Empty title={filtresActifs ? t("tickets.liste.vide_filtre_titre") : t("tickets.liste.vide_titre")}
                    hint={filtresActifs ? [filtresSansResultatPossible(filtres) && t("tickets.liste.explication_suspicion_qualifiee"), t("tickets.liste.vide_filtre_aide")].filter(Boolean).join(" ") : t("tickets.liste.vide_aide")} />
           ) : (
             <>
               <p className="muted">{t("tickets.liste.aide_ouverture")}</p>
-              <Tableau legende={t("tickets.liste.titre")} legendeMasquee colonnes={colonnes} lignes={items} empilable
+              <Tableau legende={t("tickets.liste.titre")} legendeMasquee colonnes={colonnes} lignes={itemsVisibles} empilable
                        onOuvrir={(tk) => navigate(`/tickets/${tk.id}`)} onActualiser={actualiser} />
               <Pagination pag={pag} taille={tailleAffichee} onTaille={changerTaille} onPage={allerPage} />
             </>
