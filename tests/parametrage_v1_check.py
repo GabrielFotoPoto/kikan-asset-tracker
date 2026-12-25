@@ -313,6 +313,16 @@ def main():
     # Restauration des parametres tickets initiaux
     call("PUT", "/parametres/tickets", params_init, cookie=adm_cookie)
 
+    # La carte de la personne porte les durees de la veille proposees par l'assistant (conservation allongee).
+    durees = {"correctif_veille_intervalle_heures": 12, "correctif_veille_alerte_heures": 72,
+              "correctif_veille_conservation_jours": 365}
+    s, sim_d = call("PUT", "/v1/parametres/tickets?dry_run=true", durees, bearer=tok_ass, delegation=deleg_it)
+    show("durees de la veille : proposition de l'assistant", s == 200 and "confirmation" in sim_d, sim_d)
+    s, carte_d = call("GET", f"/confirmations/{sim_d['confirmation']['id']}", cookie=adm_cookie)
+    lignes = {ligne["champ"]: ligne["valeur"] for ligne in carte_d.get("recapitulatif", [])}
+    show("durees de la veille : les trois valeurs sur la carte de confirmation",
+         s == 200 and {cle: lignes.get(cle) for cle in durees} == {cle: str(v) for cle, v in durees.items()}, lignes)
+
     # 6. Listes souples (types, services, categories-besoin) + gammes + TOCTOU cascade / couts / 409 utilise
     for kind in ("types", "services", "categories-besoin"):
         s, sc = call("POST", f"/v1/parametres/{kind}?dry_run=true", {"nom": f"ZZ1A_{kind}_1", "actif": True},
