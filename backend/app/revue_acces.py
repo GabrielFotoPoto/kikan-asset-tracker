@@ -513,7 +513,10 @@ def retraits(session: Session, scope: Scope = GLOBAL) -> list[dict]:
 
 def confirmer_retraits(session: Session, account: Account, ids: list[int]) -> int:
     n, now = 0, datetime.utcnow()
-    for l in session.exec(select(RevueLigne).where(RevueLigne.id.in_(ids or [0]), RevueLigne.retrait == "a_faire")).all():
+    # Lignes verrouillees par identifiant : une confirmation simultanee attend, relit, et ne les confirme ni ne les trace a nouveau.
+    a_faire = (select(RevueLigne).where(RevueLigne.id.in_(ids or [0]), RevueLigne.retrait == "a_faire").order_by(RevueLigne.id)
+               .with_for_update().execution_options(populate_existing=True))
+    for l in session.exec(a_faire).all():
         l.retrait, l.retrait_par, l.retrait_le = "fait", account.username, now
         session.add(l)
         n += 1
