@@ -34,10 +34,11 @@ def test_nom_fichier_propre_windows_et_controles():
 
 def test_nettoyer_refs_stockees(monkeypatch):
     from types import SimpleNamespace
-    from app import confirmations
+    from app import confirmations, filestore
 
     supprimes = []
     monkeypatch.setattr(confirmations, "delete_document", lambda ref: supprimes.append(ref))
+    monkeypatch.setattr(filestore, "refs_charte_en_base", lambda _s, _r: set())
     fausse_session = SimpleNamespace(info={"refs_stockees_confirmation": ["local:chartes/1/charte.pdf", "local:chartes/1/origine.md"]})
     confirmations._nettoyer_refs_stockees(fausse_session)
     assert supprimes == ["local:chartes/1/charte.pdf", "local:chartes/1/origine.md"]

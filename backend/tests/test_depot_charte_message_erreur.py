@@ -148,6 +148,7 @@ def test_erreur_inattendue_du_stockage_relancee_sans_reponse_construite(chemins,
                          ids=["sql", "integrite"])
 def test_echec_de_validation_apres_depot_relance_et_nettoie(chemins, monkeypatch, depot, module, refus, erreur):
     session = SessionFactice(echec_apres_depot=erreur)
+    monkeypatch.setattr(route_policies, "refs_charte_en_base", lambda _s, _r: set())
     supprimes = _brancher(monkeypatch, module, session)
     with pytest.raises(type(erreur)):
         depot(session)

@@ -697,4 +697,8 @@ export default {
   "erreurs.detail.sso_configuration_incomplete_champs": " : {champs}",
   "erreurs.detail.sso_activation_impossible": " : {raisons}",
   "erreurs.detail.ticket_resolution_appareils_restants_nombre": " (restants : {nombre})",
+  "erreurs.code.journal_occupe_lot_supprimes": "Journal d'audit occupé, relancez pour la suite",
+  "erreurs.code.journal_occupe_lot_restaures": "Journal d'audit occupé, relancez pour la suite",
+  "erreurs.detail.journal_occupe_lot_supprimes": " (déjà supprimés : {nombre})",
+  "erreurs.detail.journal_occupe_lot_restaures": " (déjà restaurés : {nombre})",
 };

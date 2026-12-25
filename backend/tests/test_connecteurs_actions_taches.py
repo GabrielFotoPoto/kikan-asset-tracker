@@ -40,13 +40,49 @@ def _verrou(pris):
 
 def test_une_synchronisation_glpi_a_la_fois(monkeypatch, traces):
     lancees = []
-    monkeypatch.setattr(actions, "_synchroniser", lambda genre, options, valide_par: lancees.append(genre) or "cree=1")
+    monkeypatch.setattr(actions, "_synchroniser", lambda genre, options, valide_par, acteur: lancees.append((genre, acteur)) or "cree=1")
     monkeypatch.setattr(actions, "verrou_unique", _verrou(False))
     actions.executer_tache(regles.GLPI_IMPORT, {"selection": {}}, "api:fictif", "compte_fictif")
     assert lancees == [] and traces == [("api_glpi_import_termine", regles.SYNCHRO_EN_COURS)]
     monkeypatch.setattr(actions, "verrou_unique", _verrou(True))
     actions.executer_tache(regles.GLPI_EXPORT, {"selection": {}}, "api:fictif", "compte_fictif")
-    assert lancees == [regles.GLPI_EXPORT] and traces[-1] == ("api_glpi_export_termine", "cree=1")
+    assert lancees == [(regles.GLPI_EXPORT, "api:fictif")] and traces[-1] == ("api_glpi_export_termine", "cree=1")
+
+
+def test_synchroniser_import_trace_acteur_jeton_et_confirme_par(monkeypatch):
+    scellees = []
+
+    class _SessionFactice:
+        def __init__(self, _engine):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+    def _faux_import(_s, _cfg, _snap, _actifs, _salaries, avant_commit=None):
+        outcome = {"resume": {"salarie_cree": 1}}
+        if avant_commit:
+            avant_commit(outcome)
+        return outcome
+
+    monkeypatch.setattr(actions, "Session", _SessionFactice)
+    monkeypatch.setattr(actions.glpi_admin, "lire_glpi", lambda _s: (None, None, None))
+    monkeypatch.setattr(actions.glpi, "import_apply", _faux_import)
+    monkeypatch.setattr(actions.glpi_admin, "_run", lambda *_a, **_k: None)
+    monkeypatch.setattr(actions, "sceller", lambda _s, traces, attente_sec=None: scellees.extend(traces))
+
+    bilan = actions._synchroniser(regles.GLPI_IMPORT, {"selection": {"actifs": [], "salaries": []}}, "compte_fictif", "api:fictif")
+
+    assert bilan == "salarie_cree=1"
+    assert scellees == [{
+        "actor": "api:fictif",
+        "action": "glpi_import",
+        "confirme_par": "compte_fictif",
+        "detail": "salarie_cree=1",
+    }]
 
 
 class _Enregistreuse:

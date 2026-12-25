@@ -27,6 +27,7 @@ import io
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import timedelta
@@ -87,7 +88,7 @@ from sqlmodel import Session, select  # noqa: E402
 from app import filestore, mailer, reminders  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.models import PurgeDocument, Signature  # noqa: E402
+from app.models import AuditAttente, PurgeDocument, Signature  # noqa: E402
 
 n_user = [0]
 
@@ -114,6 +115,13 @@ def existe(ref):
 
 
 def audit_rows():
+    # Les traces de resultat de purge passent par audit_attente : attendre le versement avant de lire /audit.
+    fin = time.monotonic() + 15
+    while time.monotonic() < fin:
+        with Session(engine) as ss:
+            if ss.exec(select(AuditAttente.id)).first() is None:
+                break
+        time.sleep(0.25)
     s, rows = j("GET", "/audit?limit=500")
     return rows if isinstance(rows, list) else rows.get("items", [])
 
