@@ -31,8 +31,8 @@ from sqlmodel import Session, SQLModel, select
 from app import audit as audit_mod, audit_attente, audit_chaine
 from app.codes_erreurs import code_pour_message
 from app import lectures_regles
-from app.models import AuditAttente, AuditLog
-from app.routers import api_v1
+from app.models import Account, AuditAttente, AuditLog, Ticket, TicketSecurityDetail
+from app.routers import api_v1, tickets as tickets_router
 
 ACTEUR, CIBLE, DETAIL = "api:ZZ-TEST", "users/1", "jeton=1 lignes=1 filtre=non ids=1"
 
@@ -208,4 +208,90 @@ def test_integrite_autre_erreur_de_base_non_masquee(moteur, monkeypatch, pgcode)
     with pytest.raises(OperationalError):
         _integrite(monkeypatch, _erreur_de_base(pgcode))
     assert audit_attente._pertes == 0 and not _lignes(moteur, AuditLog)
+
+
+def _preparer_ticket_securite(moteur, avec_dossier):
+    with Session(moteur) as s:
+        ticket = Ticket(
+            reference="ZZ-S6-1" if avec_dossier else "ZZ-S6-2",
+            nature_code="autre",
+            titre="ZZ-TEST",
+            niveau_securite="incident" if avec_dossier else "aucun",
+        )
+        s.add(ticket)
+        s.flush()
+        if avec_dossier:
+            s.add(TicketSecurityDetail(
+                ticket_id=ticket.id,
+                signale_par="informatique",
+                cause_racine="ZZ-CAUSE-CONFIDENTIELLE",
+            ))
+        s.commit()
+        return ticket.id
+
+
+def test_dossier_securite_ni_journal_ni_file_503_sans_champ(moteur, monkeypatch):
+    ticket_id = _preparer_ticket_securite(moteur, avec_dossier=True)
+    _journal_et_file_refusent(monkeypatch)
+    admin = Account(id=1, username="zz_admin", role="informatique")
+    with Session(moteur) as s, pytest.raises(audit_mod.JournalOccupe) as refus:
+        tickets_router.get_ticket_securite(ticket_id, session=s, admin=admin)
+    assert refus.value.status_code == 503 and refus.value.headers["Retry-After"]
+    assert "ZZ-CAUSE-CONFIDENTIELLE" not in str(refus.value.detail)
+    assert audit_attente._pertes == 0
+
+
+def test_dossier_securite_journal_bloque_200_et_trace_en_file(moteur, monkeypatch):
+    ticket_id = _preparer_ticket_securite(moteur, avec_dossier=True)
+    _bloquer_le_journal(monkeypatch)
+    admin = Account(id=1, username="zz_admin", role="informatique")
+    with Session(moteur) as s:
+        rendu = tickets_router.get_ticket_securite(ticket_id, session=s, admin=admin)
+    assert rendu["cause_racine"] == "ZZ-CAUSE-CONFIDENTIELLE"
+    en_file = _lignes(moteur, AuditAttente)
+    assert [(e.action, e.target) for e in en_file] == [("ticket_securite_lecture", "ZZ-S6-1")]
+
+
+def test_dossier_securite_absent_sans_trace(moteur, monkeypatch):
+    ticket_id = _preparer_ticket_securite(moteur, avec_dossier=False)
+    _journal_et_file_refusent(monkeypatch)
+    admin = Account(id=1, username="zz_admin", role="informatique")
+    with Session(moteur) as s:
+        rendu = tickets_router.get_ticket_securite(ticket_id, session=s, admin=admin)
+    assert rendu == {"ticket_id": ticket_id, "niveau_securite": "aucun", "dossier": None}
+    assert audit_attente._pertes == 0
+
+
+def test_lecture_connecteur_ni_journal_ni_file_rend_et_compte_perte(moteur, monkeypatch):
+    _journal_et_file_refusent(monkeypatch)
+    appels = []
+    vrai_audit_lecture = audit_mod.audit_lecture
+
+    def espion(*args, **kwargs):
+        appels.append(kwargs)
+        return vrai_audit_lecture(*args, **kwargs)
+
+    monkeypatch.setattr(api_v1, "audit_lecture", espion)
+    monkeypatch.setattr(api_v1, "_exiger_portee_globale", lambda auth: None)
+    api_v1._lecture_connecteur(_assistant(), "api_etat_sso_lu")
+    assert appels and appels[0].get("perte_admise") is True
+    assert audit_attente._pertes == 1
+
+
+@pytest.mark.parametrize("assistant, detail_attendu", [
+    (False, None),
+    (True, "pour zz_alice, delegation 7"),
+])
+def test_lecture_connecteur_journal_libre_detail_identique(moteur, monkeypatch, assistant, detail_attendu):
+    monkeypatch.setattr(api_v1, "_exiger_portee_globale", lambda auth: None)
+    auth = _assistant()
+    if assistant:
+        auth.assistant = True
+        auth.account = SimpleNamespace(username="zz_alice")
+        auth.delegation = SimpleNamespace(id=7)
+    api_v1._lecture_connecteur(auth, "api_etat_sso_lu")
+    [ligne] = _lignes(moteur, AuditLog)
+    assert (ligne.actor, ligne.action, ligne.status, ligne.detail) == (
+        ACTEUR, "api_etat_sso_lu", 200, detail_attendu)
+
 

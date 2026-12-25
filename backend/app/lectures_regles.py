@@ -33,9 +33,10 @@ TICKET_SENSIBLE = ("signale", "incident")
 # Toute lecture /v1 (GET, et POST classe lecture) est dans une liste et une seule. TRACEES : trace au journal ou en file avant
 # l'envoi, sinon 503 (audit.audit_lecture). A_TRACER : donnees personnelles pas encore tracees ainsi, avec leur lot ;
 # vide depuis L4, et le controle refuse qu'elle se remplisse.
-# Seule exception, GET /v1/audit/integrite : ni journal ni file, le rapport est rendu et l'entree comptee perdue, car il sert
-# justement quand le journal va mal et ne porte aucune donnee personnelle. Limite : il compte la file d'attente, donc file
-# illisible (table verrouillee), 503 sans rien compter.
+# Exceptions avec perte_admise=True (aucune donnee personnelle ni secret) : GET /v1/audit/integrite (sert quand le journal va
+# mal ; limite : il compte la file d'attente, donc file illisible -> 503 sans rien compter) et les lectures d'etat/reglages
+# connecteurs (/v1/import/lots, /v1/sso/etat, /v1/glpi/config, /v1/glpi/historique, /v1/ldap/etat, /v1/webhooks/etat) : ni
+# journal ni file, la reponse est rendue dans le delai borne et l'entree comptee perdue.
 LECTURES_TRACEES = frozenset({
     "GET /v1/users",
     "GET /v1/users/{id_externe}",

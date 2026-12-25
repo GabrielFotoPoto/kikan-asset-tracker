@@ -186,3 +186,12 @@ test("lot L15 : codes authentification, droits, confirmations et RGPD en fr et e
     assert.equal(errorText(exJson(fr, { code })), en);
   }
 });
+
+test("sprint S6 : 503 lecture_non_tracee (dossier securite) en fr et en-GB", () => {
+  const fr = "Journal d'audit occupé : la donnée n'a pas été rendue, réessayez dans quelques instants";
+  const en = "The audit log is busy: the data was not returned, try again in a few moments";
+  assert.equal(errorText(exJson(fr, { code: "lecture_non_tracee" })), fr);
+  definirLangue("en");
+  assert.equal(errorText(exJson(fr, { code: "lecture_non_tracee" })), en);
+});
+
