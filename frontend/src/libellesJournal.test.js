@@ -82,3 +82,12 @@ test("familles dynamiques : referentiels, apercus GLPI et requetes HTTP", () => 
   assert.equal(libelleAction("POST /api/users"), "Requête POST sur /api/users");
   assert.equal(libelleAction("DELETE /api/assets/12"), "Requête DELETE sur /api/assets/12");
 });
+
+test("codes prepares par S7 : libelles exacts", () => {
+  assert.equal(libelleAction("salarie_creation"), "Salarié créé");
+  assert.equal(libelleAction("materiel_creation"), "Matériel créé");
+  assert.equal(libelleAction("application_creation"), "Application créée");
+  assert.equal(libelleAction("remise_creation"), "Remise créée");
+  assert.equal(libelleAction("remise_signee"), "Remise signée");
+  assert.equal(libelleAction("logout"), "Déconnexion");
+});

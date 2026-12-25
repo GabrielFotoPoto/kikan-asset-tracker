@@ -25,7 +25,7 @@
  * tronquée) et les valeurs ne sont jamais interprétées comme du HTML.
  */
 
-// Libellés français des clés réellement écrites par les appels audit(...) du backend (inventaire du 2026-12-04).
+// Libellés français des clés réellement écrites par les appels audit(...) du backend (inventaire).
 // Une clé absente de cette liste garde son nom brut ; la valeur n'est jamais traduite ni interprétée.
 const LIBELLES_CLES = {
   a_creer: "à créer",
@@ -61,7 +61,7 @@ const LIBELLES_CLES = {
   violation: "violation",
 };
 
-// Libellés français des actions écrites par le backend (inventaire du 2026-12-04, appels audit/audit_scelle/
+// Libellés français des actions écrites par le backend (inventaire, appels audit/audit_scelle/
 // audit_en_file/audit_lecture/écritures en session). Une action absente garde son code brut. Les codes ne changent pas :
 // le filtre, le tri, la chaîne d'audit et les exports continuent de travailler sur le code stocké.
 const LIBELLES_ACTIONS = Object.freeze({
@@ -201,6 +201,7 @@ const LIBELLES_ACTIONS = Object.freeze({
   api_vm_lue: "Machine virtuelle lue",
   api_vm_note: "Note de machine virtuelle modifiée",
   api_webhooks_test: "Test de webhook",
+  application_creation: "Application créée",
   application_suppression: "Application supprimée",
   audit_attente_alteree: "Entrée d'audit en attente altérée",
   audit_attente_deja_au_journal: "Entrée d'audit déjà au journal",
@@ -269,9 +270,11 @@ const LIBELLES_ACTIONS = Object.freeze({
   login_echec: "Échec de connexion",
   login_local_refuse: "Connexion par mot de passe refusée",
   login_ok: "Connexion réussie",
+  logout: "Déconnexion",
   mail_execution_manuelle: "Exécution manuelle des e-mails",
   mail_reglages: "Réglages de messagerie modifiés",
   mail_test: "Test d'envoi d'e-mail",
+  materiel_creation: "Matériel créé",
   modification: "Modification enregistrée",
   mot_de_passe_change: "Mot de passe modifié",
   mot_de_passe_reinitialise: "Mot de passe réinitialisé",
@@ -298,6 +301,8 @@ const LIBELLES_ACTIONS = Object.freeze({
   rappels_envoyes: "Rappels envoyés",
   rapport_mensuel_envoye: "Rapport mensuel envoyé",
   recherche_plafond: "Plafond de recherches atteint",
+  remise_creation: "Remise créée",
+  remise_signee: "Remise signée",
   reset_demande: "Réinitialisation demandée",
   reset_demande_ignoree: "Demande de réinitialisation ignorée",
   reset_lien_refuse: "Lien de réinitialisation refusé",
@@ -326,6 +331,7 @@ const LIBELLES_ACTIONS = Object.freeze({
   rgpd_retention: "Durées de conservation RGPD modifiées",
   session_prolongation_refusee: "Prolongation de session refusée",
   session_prolongee: "Session prolongée",
+  salarie_creation: "Salarié créé",
   sso_active: "SSO activé",
   sso_compte_cree: "Compte créé via SSO",
   sso_compte_lie: "Compte lié au SSO",
