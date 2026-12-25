@@ -423,3 +423,40 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "0"
+      - name: Dossier des nomenclatures CycloneDX
+        run: mkdir -p sbom-images
+      - name: Nomenclature CycloneDX de l'image API (information, ne bloque pas)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: kikan-api
+          format: cyclonedx
+          output: sbom-images/kikan-api.cdx.json
+      - name: Nomenclature CycloneDX de l'image web (information, ne bloque pas)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: kikan-web
+          format: cyclonedx
+          output: sbom-images/kikan-web.cdx.json
+      - name: Nomenclature CycloneDX de l'image convertisseur (information, ne bloque pas)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: kikan-converter
+          format: cyclonedx
+          output: sbom-images/kikan-converter.cdx.json
+      - name: Nomenclature CycloneDX de l'image sauvegarde (information, ne bloque pas)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: kikan-backup
+          format: cyclonedx
+          output: sbom-images/kikan-backup.cdx.json
+      - name: Artefact des nomenclatures CycloneDX (sbom-images)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-images
+          path: sbom-images/*.json
+          if-no-files-found: warn
+          retention-days: 7

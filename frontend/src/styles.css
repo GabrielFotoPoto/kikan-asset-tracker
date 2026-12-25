@@ -1049,6 +1049,8 @@ dialog.palette::backdrop { background: var(--voile); }
 .k-marge-bas { margin-bottom: var(--sp-4); }
 .k-exports { margin: var(--sp-3) 0; }
 .k-coupe { overflow-wrap: anywhere; }
+.k-action-audit { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.k-action-code { display: block; color: var(--muted); font-family: var(--mono); font-size: var(--fs-1); overflow-wrap: anywhere; }
 .k-formulaire.k-formulaire-large { max-width: none; }
 /* Titre d'un encadre « A traiter » : meme couleur que le texte de l'encadre (paire deja verifiee). */
 .k-titre-encadre { margin: 0 0 var(--sp-1); font-size: var(--fs-3); color: inherit; }
