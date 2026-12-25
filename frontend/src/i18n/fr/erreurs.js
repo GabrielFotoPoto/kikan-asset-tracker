@@ -499,6 +499,8 @@ export default {
   "erreurs.code.ticket_correctif_reference_absente": "Aucune référence CERT-FR sur ce ticket",
   "erreurs.code.certfr_import_desactive": "L'import des avis CERT-FR est désactivé",
   "erreurs.code.veille_mots_refuses": "Produits suivis : 50 mots au plus, de 2 à 60 caractères chacun, sans virgule",
+  "erreurs.code.veille_durees_refusees": "Durées de la veille CERT-FR refusées : lecture de 1 à 24 heures, signalement de 24 à 168 heures et supérieur à l'intervalle de lecture, conservation de 30 à 365 jours",
+  "erreurs.code.veille_conservation_baisse_ecran": "Une baisse de la conservation des avis CERT-FR traités se fait à l'écran (Paramétrage > Support)",
   "erreurs.code.certfr_avis_modifie": "L'avis a changé depuis l'aperçu : relancez « Actualiser »",
   "erreurs.code.certfr_reference_invalide": "Référence CERT-FR invalide : CERTFR-AAAA-AVI-NNNN, CERTFR-AAAA-ALE-NNN ou lien de l'avis. Si un lien est refusé, collez la référence seule.",
   "erreurs.code.certfr_trop_d_appels": "Trop d'appels au CERT-FR : réessayez dans une heure",

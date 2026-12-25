@@ -122,6 +122,18 @@ CORRECTIF_IMPORT_KEY = "correctif_import_certfr"
 CORRECTIF_HOTE_KEY = "correctif_certfr_hote"
 CORRECTIF_VEILLE_KEY = "correctif_veille_certfr"
 CORRECTIF_VEILLE_MOTS_KEY = "correctif_veille_mots"
+# Durees de la veille : la cle du reglage est aussi le nom du champ des API.
+VEILLE_INTERVALLE_KEY = "correctif_veille_intervalle_heures"
+VEILLE_INTERVALLE_DEFAUT, VEILLE_INTERVALLE_MIN, VEILLE_INTERVALLE_MAX = 6, 1, 24
+# Plancher d'un jour : l'accueil compte la veille sans lecture en jours entiers.
+VEILLE_ALERTE_KEY = "correctif_veille_alerte_heures"
+VEILLE_ALERTE_DEFAUT, VEILLE_ALERTE_MIN, VEILLE_ALERTE_MAX = 48, 24, 168
+VEILLE_CONSERVATION_KEY = "correctif_veille_conservation_jours"
+VEILLE_CONSERVATION_DEFAUT, VEILLE_CONSERVATION_MIN, VEILLE_CONSERVATION_MAX = 90, 30, 365
+CLES_DUREES_VEILLE = (VEILLE_INTERVALLE_KEY, VEILLE_ALERTE_KEY, VEILLE_CONSERVATION_KEY)
+DUREES_VEILLE_REFUSEES = ("Durées de la veille CERT-FR refusées : lecture de 1 à 24 heures, signalement de 24 à 168 heures "
+                          "et supérieur à l'intervalle de lecture, conservation de 30 à 365 jours")
+BAISSE_VEILLE_A_L_ECRAN = "Une baisse de la conservation des avis CERT-FR traités se fait à l'écran (Paramétrage > Support)"
 MOTS_VEILLE_REFUSES = "Produits suivis : 50 mots au plus, de 2 à 60 caractères chacun, sans virgule"
 HOTE_CERTFR_REFUSE = "Adresse du CERT-FR invalide : nom de domaine public seul, sans http, port, chemin ni identifiant"
 IMPORT_DESACTIVE = "L'import des avis CERT-FR est désactivé"
@@ -370,6 +382,47 @@ def mots_veille_a_ecrire(mots: list[str] | None) -> str | None:
     return json.dumps(certfr_veille.valider_mots(mots), ensure_ascii=False)
 
 
+def veille_intervalle_heures(session: Session) -> int:
+    return _int_setting(session, VEILLE_INTERVALLE_KEY, VEILLE_INTERVALLE_DEFAUT,
+                        VEILLE_INTERVALLE_MIN, VEILLE_INTERVALLE_MAX)
+
+
+def veille_alerte_heures(session: Session) -> int:
+    plancher = max(VEILLE_ALERTE_MIN, veille_intervalle_heures(session) + 1)
+    return _int_setting(session, VEILLE_ALERTE_KEY, VEILLE_ALERTE_DEFAUT, plancher, VEILLE_ALERTE_MAX)
+
+
+def veille_conservation_jours(session: Session) -> int:
+    """La purge est definitive : une valeur enregistree illisible ou hors bornes vaut la plus longue conservation."""
+    brut = appsettings.get(session, VEILLE_CONSERVATION_KEY)
+    if brut is None:
+        return VEILLE_CONSERVATION_DEFAUT
+    if re.fullmatch(r"[0-9]{1,3}", brut) and VEILLE_CONSERVATION_MIN <= int(brut) <= VEILLE_CONSERVATION_MAX:
+        return int(brut)
+    return VEILLE_CONSERVATION_MAX
+
+
+def durees_veille_a_ecrire(session: Session, intervalle: int | None, alerte: int | None,
+                           conservation: int | None) -> dict[str, int]:
+    """Durees demandees, par cle de reglage ; ValueError hors bornes ou si le signalement ne depasse pas l'intervalle.
+    A appeler sous le verrou des reglages : la coherence se juge contre les valeurs en base."""
+    saisies = dict(zip(CLES_DUREES_VEILLE, (intervalle, alerte, conservation)))
+    a_ecrire = {cle: valeur for cle, valeur in saisies.items() if valeur is not None}
+    if not a_ecrire:
+        return {}
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in a_ecrire.values()):
+        raise ValueError(DUREES_VEILLE_REFUSEES)
+    eff_intervalle = veille_intervalle_heures(session) if intervalle is None else intervalle
+    eff_alerte = veille_alerte_heures(session) if alerte is None else alerte
+    eff_conservation = veille_conservation_jours(session) if conservation is None else conservation
+    if not (VEILLE_INTERVALLE_MIN <= eff_intervalle <= VEILLE_INTERVALLE_MAX
+            and VEILLE_ALERTE_MIN <= eff_alerte <= VEILLE_ALERTE_MAX
+            and eff_intervalle < eff_alerte
+            and VEILLE_CONSERVATION_MIN <= eff_conservation <= VEILLE_CONSERVATION_MAX):
+        raise ValueError(DUREES_VEILLE_REFUSEES)
+    return a_ecrire
+
+
 def trace_mots_veille(avant: dict, apres: dict) -> list[str]:
     """Ligne d'audit : le nombre de mots seul, les mots nomment des produits du parc."""
     anciens, nouveaux = avant["correctif_veille_mots"], apres["correctif_veille_mots"]
@@ -394,6 +447,9 @@ def charger_parametres(session: Session) -> dict:
         "correctif_certfr_hote": correctif_certfr_hote(session),
         "correctif_veille_certfr": correctif_veille_certfr(session),
         "correctif_veille_mots": correctif_veille_mots(session),
+        VEILLE_INTERVALLE_KEY: veille_intervalle_heures(session),
+        VEILLE_ALERTE_KEY: veille_alerte_heures(session),
+        VEILLE_CONSERVATION_KEY: veille_conservation_jours(session),
     }
 
 
@@ -414,6 +470,9 @@ def sauver_parametres(
     correctif_certfr_hote: str | None = None,
     correctif_veille_certfr: bool | None = None,
     correctif_veille_mots: list[str] | None = None,
+    correctif_veille_intervalle_heures: int | None = None,
+    correctif_veille_alerte_heures: int | None = None,
+    correctif_veille_conservation_jours: int | None = None,
 ) -> dict:
     from . import attachments as att_svc, campagnes, certfr_veille_service
     hote = None if correctif_certfr_hote is None else valider_hote_certfr(correctif_certfr_hote)
@@ -456,6 +515,7 @@ def sauver_parametres(
             CORRECTIF_HOTE_KEY,
             CORRECTIF_VEILLE_KEY,
             CORRECTIF_VEILLE_MOTS_KEY,
+            *CLES_DUREES_VEILLE,
             certfr_veille_service.CLE_ETAT,
         ])
         session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_PARAMETRES_TICKETS})
@@ -472,6 +532,12 @@ def sauver_parametres(
             long=correctif_delai_long_jours,
             alerte=correctif_alerte_avant_jours,
         )
+
+    try:
+        durees = durees_veille_a_ecrire(session, correctif_veille_intervalle_heures, correctif_veille_alerte_heures,
+                                        correctif_veille_conservation_jours)
+    except ValueError as exc:
+        raise HTTPException(422, DUREES_VEILLE_REFUSEES) from exc
 
     avant = charger_parametres(session)
     import_apres = avant["correctif_import_certfr"] if correctif_import_certfr is None else correctif_import_certfr
@@ -503,13 +569,15 @@ def sauver_parametres(
         appsettings.put(session, CORRECTIF_HOTE_KEY, hote)
     if mots is not None:
         appsettings.put(session, CORRECTIF_VEILLE_MOTS_KEY, mots)
+    for cle, valeur in durees.items():
+        appsettings.put(session, cle, str(valeur))
     apres = charger_parametres(session)
     diffs: list[str] = []
     for cle in (
         "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio",
         "campagne_fenetre_heures", "campagne_seuil",
         "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
-        "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_certfr",
+        "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_certfr", *CLES_DUREES_VEILLE,
     ):
         if avant.get(cle) != apres.get(cle):
             diffs.append(f"{cle}={avant.get(cle)}->{apres.get(cle)}")

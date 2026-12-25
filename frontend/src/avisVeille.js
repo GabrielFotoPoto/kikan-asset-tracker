@@ -21,8 +21,26 @@
 import { formaterDate, formaterDateHeure, libelleStatutTicket } from "./format.js";
 import { t, tn } from "./i18n.js";
 
-export const LECTURE_TOUTES_LES_MS = 6 * 60 * 60 * 1000;
+const HEURE_MS = 60 * 60 * 1000;
 const JOUR_MS = 24 * 60 * 60 * 1000;
+
+// Durees reglables : memes bornes que le serveur, qui les controle.
+export const DUREES_VEILLE = [
+  { cle: "correctif_veille_intervalle_heures", defaut: 6, min: 1, max: 24 },
+  { cle: "correctif_veille_alerte_heures", defaut: 48, min: 24, max: 168 },
+  { cle: "correctif_veille_conservation_jours", defaut: 90, min: 30, max: 365 },
+];
+
+// Conserver moins longtemps efface des avis : l'ecran le fait confirmer.
+export const conservationReduite = (enregistre, saisie) =>
+  saisie.correctif_veille_conservation_jours < enregistre.correctif_veille_conservation_jours;
+
+// Une duree inchangee depuis le chargement n'est pas renvoyee : elle annulerait le reglage fait depuis une autre page.
+export const sansDureesInchangees = (enregistre, saisie) => Object.fromEntries(Object.entries(saisie)
+  .filter(([cle, valeur]) => !DUREES_VEILLE.some((duree) => duree.cle === cle) || valeur !== enregistre[cle]));
+
+const prochaineLecture = (veille) =>
+  new Date(new Date(veille.derniere_lecture).getTime() + veille.intervalle_heures * HEURE_MS);
 
 const MOTIFS = {
   redirection: "adresse_changee", introuvable: "adresse_changee",
@@ -57,7 +75,7 @@ export function enteteLecture(veille, maintenant = new Date()) {
   if (!veille.active || veille.erreur) return null;
   if (!veille.derniere_lecture) return t("tickets.avis.premiere_lecture");
   const { date, heure } = dateEtHeure(veille.derniere_lecture);
-  const suivante = new Date(new Date(veille.derniere_lecture).getTime() + LECTURE_TOUTES_LES_MS);
+  const suivante = prochaineLecture(veille);
   const prochaine = dateEtHeure(suivante.toISOString()).heure;
   const aujourdhui = date === dateEtHeure(maintenant.toISOString()).date;
   return aujourdhui ? t("tickets.avis.derniere_aujourdhui", { heure, prochaine })
@@ -67,8 +85,7 @@ export function enteteLecture(veille, maintenant = new Date()) {
 // Un reglage change ne filtre qu'a la lecture suivante ; son heure n'est annoncee que si elle est a venir.
 export function textePriseEnCompte(veille, maintenant = new Date()) {
   if (!veille?.active) return null;
-  const suivante = !veille.erreur && veille.derniere_lecture
-    && new Date(new Date(veille.derniere_lecture).getTime() + LECTURE_TOUTES_LES_MS);
+  const suivante = !veille.erreur && veille.derniere_lecture && prochaineLecture(veille);
   if (!suivante || suivante <= maintenant) return t("tickets.avis.prise_en_compte");
   return t("tickets.avis.prise_en_compte_vers", { heure: dateEtHeure(suivante.toISOString()).heure });
 }

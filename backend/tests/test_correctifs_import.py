@@ -38,7 +38,7 @@ from app.models import Account, ApiToken, ExternalLink, Role, Ticket, TicketCorr
 from app.routers import api_v1, correctifs as routes, tickets as routeur_tickets  # noqa: E402
 from app.scope import GLOBAL, Scope  # noqa: E402
 from tests.test_certfr import _FauxServeurCertFr, _brancher_serveur_local, _payload_avis_valide  # noqa: E402
-from tests.test_correctifs_nature_delais import session_db as base_correctifs  # noqa: E402,F401
+from tests.test_correctifs_nature_delais import doubler_file_du_correctif, session_db as base_correctifs  # noqa: E402,F401
 
 OUVERTURE = datetime(2026, 12, 18, 10, 0, 0)
 REF = "CERTFR-2026-AVI-1746"
@@ -71,6 +71,7 @@ def base(base_correctifs, monkeypatch):  # noqa: F811
     for module in (correctifs, correctifs_import, routes, routeur_tickets, api_v1):
         if hasattr(module, "audit"):
             monkeypatch.setattr(module, "audit", svc.audit)
+    doubler_file_du_correctif(monkeypatch, correctifs, svc.audit)
     monkeypatch.setattr(anti_flood, "engine_annexe", s.get_bind())
     monkeypatch.setattr(anti_flood, "audit", svc.audit)
     s.refresh(acc)

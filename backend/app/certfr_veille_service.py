@@ -42,10 +42,7 @@ log = logging.getLogger("kikan.certfr_veille")
 CLE_VEILLE = svc.CORRECTIF_VEILLE_KEY
 CLE_ETAT = "certfr_veille_etat"
 VERROU_VEILLE = 4_100_861
-INTERVALLE_APRES_SUCCES = timedelta(hours=6)
-INTERVALLE_APRES_ECHEC = timedelta(hours=1)
-ALERTE_SANS_LECTURE = timedelta(hours=48)
-CONSERVATION_DECISION = timedelta(days=90)
+INTERVALLE_APRES_ECHEC = timedelta(hours=1)   # fixe : protege le serveur du CERT-FR
 REFERENCES_PAR_APPEL_MAX = 100
 
 AVIS_INTROUVABLE = "Avis introuvable"
@@ -121,12 +118,12 @@ def regler_veille(session: Session, demandee: bool | None, *, import_apres: bool
 
 # --- Lecture planifiee ---
 
-def _lecture_due(etat: dict, maintenant: datetime) -> bool:
+def _lecture_due(etat: dict, maintenant: datetime, intervalle: timedelta) -> bool:
     tentative = _instant(etat, "derniere_tentative")
     if tentative is None:
         return True
     reussie = tentative == _instant(etat, "dernier_succes")
-    return maintenant - tentative >= (INTERVALLE_APRES_SUCCES if reussie else INTERVALLE_APRES_ECHEC)
+    return maintenant - tentative >= (intervalle if reussie else INTERVALLE_APRES_ECHEC)
 
 
 def _reserver_la_lecture(maintenant: datetime) -> tuple[str, str] | None:
@@ -137,7 +134,7 @@ def _reserver_la_lecture(maintenant: datetime) -> tuple[str, str] | None:
         if not veille_active(session):
             return None
         etat = _lire_etat(session)
-        if not _lecture_due(etat, maintenant):
+        if not _lecture_due(etat, maintenant, timedelta(hours=svc.veille_intervalle_heures(session))):
             return None
         etat.setdefault("activee_le", maintenant.isoformat())
         etat["derniere_tentative"] = maintenant.isoformat()
@@ -203,9 +200,10 @@ def lire_si_due(maintenant: datetime | None = None) -> bool:
 
 
 def purger(session: Session, maintenant: datetime) -> int:
-    """Supprime les avis traites depuis plus de 90 jours. Un avis non traite reste."""
+    """Supprime les avis traites depuis plus longtemps que la conservation reglee. Un avis non traite reste."""
+    conservation = timedelta(days=svc.veille_conservation_jours(session))
     resultat = session.exec(delete(CertfrAvisPropose).where(
-        CertfrAvisPropose.statut != A_VALIDER, CertfrAvisPropose.traite_le < maintenant - CONSERVATION_DECISION))
+        CertfrAvisPropose.statut != A_VALIDER, CertfrAvisPropose.traite_le < maintenant - conservation))
     session.commit()
     return resultat.rowcount
 
@@ -263,6 +261,8 @@ def lister(session: Session, statut: str, *, limit: int, offset: int, maintenant
             "erreur": etat.get("erreur"),
             "ignores": etat.get("ignores", 0),
             "non_lus": _resume_non_lus(etat, jour_local(maintenant or utcnow()), hote),
+            "intervalle_heures": svc.veille_intervalle_heures(session),
+            "conservation_jours": svc.veille_conservation_jours(session),
         },
         "total": total,
         "lignes": [_ligne(avis, hote) for avis in lignes],
@@ -275,13 +275,13 @@ def compter_a_valider(session: Session) -> int:
 
 
 def jours_sans_lecture(session: Session, maintenant: datetime | None = None) -> int | None:
-    """Jours ecoules sans lecture reussie, a partir de 48 h ; None en deca ou veille inactive."""
+    """Jours ecoules sans lecture reussie, a partir du delai de signalement regle ; None en deca ou veille inactive."""
     if not veille_active(session):
         return None
     etat = _lire_etat(session)
     depuis = _instant(etat, "dernier_succes") or _instant(etat, "activee_le")
     ecart = (maintenant or utcnow()) - depuis if depuis else timedelta()
-    return ecart.days if ecart >= ALERTE_SANS_LECTURE else None
+    return ecart.days if ecart >= timedelta(hours=svc.veille_alerte_heures(session)) else None
 
 
 # --- Decisions de l'informatique ---
