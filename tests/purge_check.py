@@ -84,10 +84,10 @@ def j(method, path, body=None):
 
 
 from sqlmodel import Session, select  # noqa: E402
-from app import filestore, mailer, reminders  # noqa: E402
+from app import appsettings, filestore, mailer, purge, reminders  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.models import PurgeDocument, Signature  # noqa: E402
+from app.models import PurgeDocument, Setting, Signature  # noqa: E402
 
 n_user = [0]
 
@@ -163,6 +163,45 @@ s, r = j("PUT", "/rgpd/retention", {"mois": 36, "retention_reprise_audit_mois": 
 show("duree de la trace de reprise modifiable et journalisee", s == 200 and r.get("retention_reprise_audit_mois") == 24
      and any("trace de reprise 60 -> 24 mois" in (x.get("detail") or "") for x in audit_rows()), r)
 show("les changements de reglage sont journalises", any(x.get("action") == "rgpd_retention" for x in audit_rows()))
+
+print("== Reglage de sortie illisible : lecture et purge ne purgent pas trop tot ==")
+with Session(engine) as ss:
+    _ligne_sortie = ss.get(Setting, purge.RETENTION_KEY)
+    RETENTION_AVANT = _ligne_sortie.value if _ligne_sortie is not None else None
+sortie_13_mois = purge.add_months(jour_local(), -13).isoformat()
+user_ill, _refs_ill, _hash_ill = salarie_sorti(sortie_13_mois)
+for brut, label in (("\u00b2", "exposant"), ("9" * 40, "40 chiffres")):
+    try:
+        with Session(engine) as ss:
+            appsettings.put(ss, purge.RETENTION_KEY, brut)
+            ss.commit()
+        s_page, page = j("GET", "/rgpd/retention")
+        s_pv, pv = j("GET", "/rgpd/purge-preview")
+        candidats = {c.get("id") for c in pv.get("candidats", [])} if isinstance(pv, dict) else set()
+        show(f"reglage sortie illisible ({label}) : page RGPD et apercu en 200, salarie sorti depuis 13 mois non candidat",
+             s_page == 200 and s_pv == 200 and user_ill["id"] not in candidats,
+             (s_page, s_pv, page if s_page != 200 else ""))
+        s_purge, reponse_purge = j("POST", "/rgpd/purge", {"ids": [user_ill["id"]]})
+        s_user, _ = j("GET", f"/users/{user_ill['id']}")
+        show(f"reglage sortie illisible ({label}) : salarie sorti depuis 13 mois non purge",
+             s_purge == 200 and isinstance(reponse_purge, dict) and reponse_purge.get("count") == 0 and s_user == 200,
+             (s_purge, reponse_purge, s_user))
+    finally:
+        with Session(engine) as ss:
+            ligne = ss.get(Setting, purge.RETENTION_KEY)
+            if RETENTION_AVANT is None:
+                if ligne is not None:
+                    ss.delete(ligne)
+            else:
+                if ligne is None:
+                    ligne = Setting(key=purge.RETENTION_KEY, value=RETENTION_AVANT)
+                else:
+                    ligne.value = RETENTION_AVANT
+                ss.add(ligne)
+            ss.commit()
+with Session(engine) as ss:
+    remise = appsettings.get(ss, purge.RETENTION_KEY)
+show("reglage de sortie remis a sa valeur d'origine", remise == RETENTION_AVANT, (remise, RETENTION_AVANT))
 
 print("== Previsualisation et purge selective ==")
 user_a, refs_a, hash_a = salarie_sorti("2019-01-01")
