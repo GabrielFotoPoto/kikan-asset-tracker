@@ -18,7 +18,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { SECTIONS_PARAMETRAGE, sectionDeAdresse, themeDeAdresse } from "./parametrage.js";
+import { SECTIONS_PARAMETRAGE, joursSortisRecentsValides, sectionDeAdresse, themeDeAdresse } from "./parametrage.js";
 import { sectionsDuTheme, themeDeSection } from "./parametrageThemes.js";
 
 test("la section Accueil est rangee dans Support et conformite et lue dans l'adresse", () => {
@@ -37,5 +37,14 @@ test("la carte Accueil charge et enregistre /parametres/accueil, sans 90 en dur"
   assert.match(source, /jours_sortis_recents/);
   assert.match(source, /min=\{data\.min\}/);
   assert.match(source, /max=\{data\.max\}/);
+  assert.match(source, /joursSortisRecentsValides/);
+  assert.match(source, /parametrage\.accueil\.erreur_bornes/);
   assert.doesNotMatch(source, /90\s*jours/);
+});
+
+test("saisie des jours : entier strict dans les bornes, champ vide refuse avec message de bornes", () => {
+  for (const [saisie, attendu] of [["", null], ["   ", null], ["0", null], ["6", null], ["7", 7], ["45", 45],
+    ["365", 365], ["366", null], ["45.5", null], ["abc", null], [null, null], [undefined, null]]) {
+    assert.equal(joursSortisRecentsValides(saisie, 7, 365), attendu, String(saisie));
+  }
 });

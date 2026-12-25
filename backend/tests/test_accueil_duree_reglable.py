@@ -133,6 +133,7 @@ def test_enregistrement_hors_bornes_refuse_422_sans_ecriture(session, valeur):
     with pytest.raises(Exception) as exc:
         parametrage_service.enregistrer_jours_sortis_recents(session, valeur, profil="informatique")
     assert getattr(exc.value, "status_code", None) == 422
+    assert "7 à 365 jours" in exc.value.detail
     assert session.get(Setting, JOURS_SORTIS_RECENTS_KEY) is None
 
 

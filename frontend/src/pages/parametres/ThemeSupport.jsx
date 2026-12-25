@@ -32,7 +32,7 @@ import Interrupteur from "../../components/charte/Interrupteur.jsx";
 import Tableau from "../../components/charte/Tableau.jsx";
 import { Donnee } from "../../donnee.js";
 import { t, tn } from "../../i18n.js";
-import { empreinte, estModifie, fusionnerCles } from "../../parametrage.js";
+import { empreinte, estModifie, fusionnerCles, joursSortisRecentsValides } from "../../parametrage.js";
 import { ligneChaine, ligneHorloge, ligneHorodatage, ligneSecret } from "../../scellement.js";
 import { HOTE_CERTFR_DEFAUT, testRequisHoteCertFr } from "../../support.js";
 import ParametresRevue from "../ParametresRevue.jsx";
@@ -418,8 +418,13 @@ function AccueilSettings({ setErr, setMsg }) {
   const save = async (e) => {
     e.preventDefault();
     setErr(null); setMsg(null);
+    const valeur = joursSortisRecentsValides(jours, data.min, data.max);
+    if (valeur === null) {
+      setErr(t("parametrage.accueil.erreur_bornes", { min: data.min, max: data.max }));
+      return;
+    }
     try {
-      const d = await api.put("/parametres/accueil", { jours_sortis_recents: Number(jours) });
+      const d = await api.put("/parametres/accueil", { jours_sortis_recents: valeur });
       setData(d);
       setJours(String(d.jours_sortis_recents));
       setMsg(t("parametrage.accueil.msg_enregistre"));
