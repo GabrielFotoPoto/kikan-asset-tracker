@@ -38,13 +38,13 @@ def avec(monkeypatch, valeurs):
     monkeypatch.setattr(appsettings, "get", lambda _session, cle, defaut=None: valeurs.get(cle, defaut))
 
 
-@pytest.mark.parametrize("valeur", ILLISIBLES)
+@pytest.mark.parametrize("valeur", ILLISIBLES + ("0", "9999999999"))
 def test_glpi_entite_kikan_illisible_vaut_non_reglee(monkeypatch, valeur):
     avec(monkeypatch, {"glpi_entite_kikan": valeur})
     assert glpi.load_config(None).entite_kikan is None
 
 
-@pytest.mark.parametrize("valeur, attendu", [("1", 1), ("12", 12), ("2147483647", 2147483647)])
+@pytest.mark.parametrize("valeur, attendu", [("1", 1), ("12", 12), ("999999999", 999999999)])
 def test_glpi_entite_kikan_valide_inchangee(monkeypatch, valeur, attendu):
     avec(monkeypatch, {"glpi_entite_kikan": valeur})
     assert glpi.load_config(None).entite_kikan == attendu
@@ -58,6 +58,16 @@ def test_glpi_entite_kikan_valide_inchangee(monkeypatch, valeur, attendu):
 def test_periode_relance_illisible_retombe_sur_defaut(monkeypatch, cle, attribut, defaut, valeur):
     avec(monkeypatch, {cle: valeur})
     assert getattr(mailer.load_config(None), attribut) == defaut
+
+
+@pytest.mark.parametrize(("cle", "attribut"), [
+    ("rappel_nonrestit_sem", "nonrestit_sem"),
+    ("rappel_purge_sem", "purge_sem"),
+])
+@pytest.mark.parametrize(("valeur", "attendu"), [("0", 1), ("99", 12)])
+def test_periode_relance_hors_bornes_prend_la_borne_la_plus_proche(monkeypatch, cle, attribut, valeur, attendu):
+    avec(monkeypatch, {cle: valeur})
+    assert getattr(mailer.load_config(None), attribut) == attendu
 
 
 @pytest.mark.parametrize(("cle", "attribut", "valeur", "attendu"), [

@@ -121,17 +121,11 @@ def load_config(session: Session) -> GlpiConfig:
         champs = {k: v for k, v in json.loads(g("glpi_champs")).items() if k in CHAMPS_DEFAUT and v in CHAMPS_GLPI}
     except (ValueError, TypeError, AttributeError):
         champs = {}
-    kikan = g("glpi_entite_kikan")
     try:
         glpi_default = int(g("glpi_entite_glpi"))
     except ValueError:
         glpi_default = 0
-    kikan = g("glpi_entite_kikan")
-    entite_kikan = None
-    if kikan.isascii() and kikan.isdigit():
-        chiffres = kikan.lstrip("0")
-        if 1 <= len(chiffres) <= 10 and int(chiffres) <= 2_147_483_647:
-            entite_kikan = int(chiffres)
+    entite_kikan = appsettings.lire_entier(g("glpi_entite_kikan"), 0, 1, 999_999_999, illisible=0) or None
     return GlpiConfig(actif=g("glpi_actif") == "1", url=g("glpi_url").strip(), verifier_cert=g("glpi_verifier_cert") == "1",
                       types_computer=_split(g("glpi_types_computer")), types_phone=_split(g("glpi_types_phone")),
                       entites=entites, champs={**CHAMPS_DEFAUT, **champs}, entite_kikan=entite_kikan, entite_glpi=glpi_default,
