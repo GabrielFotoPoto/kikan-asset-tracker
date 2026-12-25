@@ -40,13 +40,14 @@ from types import SimpleNamespace
 os.environ.setdefault("KIKAN_ENV", "development")
 
 from fastapi import HTTPException  # noqa: E402
-from sqlalchemy import delete  # noqa: E402
+from sqlalchemy import delete, func, text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app import appsettings, connecteurs_actions, connecteurs_actions_regles as regles  # noqa: E402
 from app import depot_verrou  # noqa: E402
+from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import Entite, ExternalLink, IntegrationRun, User  # noqa: E402
+from app.models import AuditAttente, AuditLog, Entite, ExternalLink, IntegrationRun, User  # noqa: E402
 from app.routers import glpi_admin  # noqa: E402
 
 BASE = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -70,6 +71,7 @@ TABLES = {"Entity": [{"id": 0, "name": "Root entity", "completename": "Root enti
 CREATIONS = []
 SEQ = [500]
 VERROU_FAUX = threading.Lock()
+REFUSER_POST = [False]
 
 
 class FauxGlpi(BaseHTTPRequestHandler):
@@ -106,6 +108,8 @@ class FauxGlpi(BaseHTTPRequestHandler):
                 return self._envoyer(400, ["ERROR_RANGE_EXCEED_TOTAL", "depasse"])
             return self._envoyer(206 if len(lignes) > fin + 1 else 200, lignes[debut:fin + 1])
         time.sleep(0.5)
+        if REFUSER_POST[0]:
+            return self._envoyer(500, ["ERROR_TEST", "refus partiel"])
         valeurs = (corps or {}).get("input", {})
         with VERROU_FAUX:
             SEQ[0] += 1
@@ -254,6 +258,62 @@ def verifier_rendu_apres_erreur():
         verifier("verrou rendu apres une erreur dans la synchronisation", seule)
 
 
+def _calme():
+    time.sleep(6)
+    fin = time.monotonic() + 30
+    while time.monotonic() < fin:
+        with Session(engine) as session:
+            if session.exec(select(AuditAttente.id)).first() is None:
+                return
+        time.sleep(0.5)
+
+
+def verifier_audit_export_glpi(salarie_id):
+    """Criteres 7 et 8 (S5) : export GLPI refuse en 503 sans ecriture si journal bloque ; echec partiel trace intention + resultat."""
+    statut, corps = appel("POST", "/auth/login", {"username": os.environ.get("TEST_ADMIN_USER", "admin"),
+                                                  "password": os.environ["TEST_ADMIN_PASSWORD"]})
+    assert statut == 200, f"Connexion de test refusee ({statut})"
+    admin = corps["access_token"]
+    with Session(engine) as session:
+        ent = session.exec(select(Entite).where(Entite.code == MARQUEUR)).one()
+        u_err = User(nom=MARQUEUR, prenom="EchecPartiel", entite_id=ent.id,
+                     email="echec@" + MARQUEUR.lower() + ".exemple.test")
+        session.add(u_err)
+        session.commit()
+        u_err_id = u_err.id
+
+    _calme()
+    avant_ecritures = len(CREATIONS)
+    with engine.connect() as verrou:
+        verrou.execute(text("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+        try:
+            st, _ = appel("POST", "/glpi/export/appliquer", {"user_ids": [u_err_id]}, cookie=admin)
+        finally:
+            verrou.execute(text("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
+    verifier("critere 7 : journal bloque + export GLPI -> 503 et aucune ecriture GLPI",
+             st == 503 and len(CREATIONS) == avant_ecritures)
+    _calme()
+
+    with Session(engine) as session:
+        borne = session.exec(select(func.max(AuditLog.id))).one() or 0
+    REFUSER_POST[0] = True
+    try:
+        st, rep = appel("POST", "/glpi/export/appliquer", {"user_ids": [salarie_id, u_err_id]}, cookie=admin)
+    finally:
+        REFUSER_POST[0] = False
+    _calme()
+    with Session(engine) as session:
+        actions = [(a.action, a.detail or "") for a in session.exec(
+            select(AuditLog).where(AuditLog.id > borne, AuditLog.action.in_(("glpi_export_demande", "glpi_export")))
+            .order_by(AuditLog.id)).all()]
+    verifier("critere 8 : export GLPI en echec partiel -> intention et resultat au journal",
+             st == 200 and len(actions) == 2
+             and actions[0][0] == "glpi_export_demande"
+             and actions[1][0] == "glpi_export"
+             and "salarie_erreur=1" in actions[1][1]
+             and "salarie_inchange=1" in actions[1][1])
+
+
 def main():
     serveur = ThreadingHTTPServer(("127.0.0.1", PORT), FauxGlpi)
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
@@ -263,6 +323,7 @@ def main():
         verifier_entre_processus()
         verifier_simultanes(salarie_id)
         verifier_rendu_apres_erreur()
+        verifier_audit_export_glpi(salarie_id)
     finally:
         serveur.shutdown()
         nettoyage(anciens)

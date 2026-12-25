@@ -51,15 +51,21 @@ def glpi_factice(monkeypatch):
     monkeypatch.setattr(glpi_admin.glpi, "import_apply", lambda *a, **k: appels.append("import") or {"resume": {}})
     monkeypatch.setattr(glpi_admin.glpi, "export_apply", lambda *a: appels.append("export") or {"resume": {}})
     monkeypatch.setattr(glpi_admin, "_run", lambda *a, **k: None)
+    monkeypatch.setattr(glpi_admin, "sceller", lambda *a, **k: None)
     monkeypatch.setattr(glpi_admin, "audit", lambda *a, **k: None)
     return appels
+
+
+class _FausseSession:
+    def commit(self):
+        return None
 
 
 def _appliquer(sens):
     admin = SimpleNamespace(username="compte_fictif")
     if sens == "import":
-        return glpi_admin.import_apply(glpi_admin.ImportIn(actifs=[{"externe_id": "Computer:1"}]), None, admin)
-    return glpi_admin.export_apply(glpi_admin.ExportIn(user_ids=[1]), None, admin)
+        return glpi_admin.import_apply(glpi_admin.ImportIn(actifs=[{"externe_id": "Computer:1"}]), _FausseSession(), admin)
+    return glpi_admin.export_apply(glpi_admin.ExportIn(user_ids=[1]), _FausseSession(), admin)
 
 
 @pytest.mark.parametrize("sens", ["import", "export"])

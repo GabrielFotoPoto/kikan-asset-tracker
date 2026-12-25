@@ -39,7 +39,7 @@ from sqlmodel import Session, select
 
 from . import arrivees, glpi, import_undo, journal_securise, ldap_auth, purge, sso
 from . import connecteurs_actions_regles as regles
-from .audit import audit
+from .audit import ATTENTE_LOT_SEC, audit, sceller, trace
 from .confirmation_regles import empreinte_etat
 from .db import engine
 from .exploitation_actions import ActionEchouee
@@ -382,7 +382,10 @@ def _synchroniser(genre: str, options: dict, valide_par: str) -> str:
         if genre == regles.GLPI_IMPORT:
             cfg, _, snap = glpi_admin.lire_glpi(session)
             selection = options["selection"]
-            outcome = glpi.import_apply(session, cfg, snap, selection["actifs"], selection["salaries"])
+            outcome = glpi.import_apply(
+                session, cfg, snap, selection["actifs"], selection["salaries"],
+                avant_commit=lambda o: sceller(
+                    session, [trace(valide_par, "glpi_import", detail=regles.bilan(o))], attente_sec=ATTENTE_LOT_SEC))
             glpi_admin._run(session, "import", valide_par, outcome)
             return regles.bilan(outcome)
         cfg = glpi_admin._ready(session)
