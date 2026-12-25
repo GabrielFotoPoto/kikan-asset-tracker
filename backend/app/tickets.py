@@ -194,63 +194,51 @@ def valider_code_nature(code: str) -> str:
     return c
 
 
-def _int_setting(session: Session, key: str, default: int, lo: int, hi: int) -> int:
-    raw = appsettings.get(session, key)
-    if raw is not None and raw.isdigit():
-        return max(lo, min(hi, int(raw)))
-    return default
-
-
 def cloture_auto_jours(session: Session) -> int:
-    return _int_setting(session, CLOTURE_AUTO_KEY, CLOTURE_AUTO_DEFAUT, 0, CLOTURE_AUTO_MAX)
+    return appsettings.lire_entier(appsettings.get(session, CLOTURE_AUTO_KEY), CLOTURE_AUTO_DEFAUT, 0,
+                                   CLOTURE_AUTO_MAX)
 
 
 def retention_tickets_clos_mois(session: Session) -> int:
-    return _int_setting(session, RETENTION_TICKETS_CLOS_KEY, RETENTION_TICKETS_CLOS_DEFAUT, 0, RETENTION_TICKETS_CLOS_MAX)
+    return appsettings.lire_entier(appsettings.get(session, RETENTION_TICKETS_CLOS_KEY), RETENTION_TICKETS_CLOS_DEFAUT,
+                                   0, RETENTION_TICKETS_CLOS_MAX, illisible=RETENTION_TICKETS_CLOS_MAX)
 
 
 def retention_violations_mois(session: Session) -> int:
-    return _int_setting(
-        session, RETENTION_VIOLATIONS_KEY, RETENTION_VIOLATIONS_DEFAUT,
-        RETENTION_VIOLATIONS_MIN, RETENTION_VIOLATIONS_MAX,
-    )
+    return appsettings.lire_entier(appsettings.get(session, RETENTION_VIOLATIONS_KEY), RETENTION_VIOLATIONS_DEFAUT,
+                                   RETENTION_VIOLATIONS_MIN, RETENTION_VIOLATIONS_MAX,
+                                   illisible=RETENTION_VIOLATIONS_MAX)
 
 
 def retention_stats_tickets_mois(session: Session) -> int:
-    return _int_setting(
-        session, RETENTION_STATS_TICKETS_KEY, RETENTION_STATS_TICKETS_DEFAUT,
-        RETENTION_STATS_TICKETS_MIN, RETENTION_STATS_TICKETS_MAX,
-    )
+    return appsettings.lire_entier(appsettings.get(session, RETENTION_STATS_TICKETS_KEY),
+                                   RETENTION_STATS_TICKETS_DEFAUT, RETENTION_STATS_TICKETS_MIN,
+                                   RETENTION_STATS_TICKETS_MAX, illisible=RETENTION_STATS_TICKETS_MAX)
 
 
 def delais_cibles(session: Session) -> dict[str, int]:
     return {
-        crit: _int_setting(session, f"tickets_delai_{crit}_h", default, 1, 720)
+        crit: appsettings.lire_entier(appsettings.get(session, f"tickets_delai_{crit}_h"), default, 1, 720)
         for crit, default in DELAIS_CIBLES_DEFAUT.items()
     }
 
 
 def correctif_delai_court_jours(session: Session) -> int:
-    return _int_setting(
-        session, CORRECTIF_DELAI_COURT_KEY, CORRECTIF_DELAI_COURT_DEFAUT,
-        CORRECTIF_DELAI_COURT_MIN, CORRECTIF_DELAI_COURT_MAX,
-    )
+    return appsettings.lire_entier(appsettings.get(session, CORRECTIF_DELAI_COURT_KEY), CORRECTIF_DELAI_COURT_DEFAUT,
+                                   CORRECTIF_DELAI_COURT_MIN, CORRECTIF_DELAI_COURT_MAX)
 
 
 def correctif_delai_long_jours(session: Session) -> int:
     court = correctif_delai_court_jours(session)
-    return _int_setting(
-        session, CORRECTIF_DELAI_LONG_KEY, max(court, CORRECTIF_DELAI_LONG_DEFAUT),
-        court, CORRECTIF_DELAI_LONG_MAX,
-    )
+    return appsettings.lire_entier(appsettings.get(session, CORRECTIF_DELAI_LONG_KEY),
+                                   max(court, CORRECTIF_DELAI_LONG_DEFAUT), court, CORRECTIF_DELAI_LONG_MAX)
 
 
 def correctif_alerte_avant_jours(session: Session) -> int:
     court = correctif_delai_court_jours(session)
-    return _int_setting(
-        session, CORRECTIF_ALERTE_AVANT_KEY, min(CORRECTIF_ALERTE_AVANT_DEFAUT, max(0, court - 1)),
-        0, max(0, court - 1),
-    )
+    return appsettings.lire_entier(appsettings.get(session, CORRECTIF_ALERTE_AVANT_KEY),
+                                   min(CORRECTIF_ALERTE_AVANT_DEFAUT, max(0, court - 1)),
+                                   0, max(0, court - 1))
 
 
 def correctif_import_certfr(session: Session) -> bool:
@@ -383,23 +371,21 @@ def mots_veille_a_ecrire(mots: list[str] | None) -> str | None:
 
 
 def veille_intervalle_heures(session: Session) -> int:
-    return _int_setting(session, VEILLE_INTERVALLE_KEY, VEILLE_INTERVALLE_DEFAUT,
-                        VEILLE_INTERVALLE_MIN, VEILLE_INTERVALLE_MAX)
+    return appsettings.lire_entier(appsettings.get(session, VEILLE_INTERVALLE_KEY), VEILLE_INTERVALLE_DEFAUT,
+                                   VEILLE_INTERVALLE_MIN, VEILLE_INTERVALLE_MAX)
 
 
 def veille_alerte_heures(session: Session) -> int:
     plancher = max(VEILLE_ALERTE_MIN, veille_intervalle_heures(session) + 1)
-    return _int_setting(session, VEILLE_ALERTE_KEY, VEILLE_ALERTE_DEFAUT, plancher, VEILLE_ALERTE_MAX)
+    return appsettings.lire_entier(appsettings.get(session, VEILLE_ALERTE_KEY), VEILLE_ALERTE_DEFAUT, plancher,
+                                   VEILLE_ALERTE_MAX)
 
 
 def veille_conservation_jours(session: Session) -> int:
     """La purge est definitive : une valeur enregistree illisible ou hors bornes vaut la plus longue conservation."""
-    brut = appsettings.get(session, VEILLE_CONSERVATION_KEY)
-    if brut is None:
-        return VEILLE_CONSERVATION_DEFAUT
-    if re.fullmatch(r"[0-9]{1,3}", brut) and VEILLE_CONSERVATION_MIN <= int(brut) <= VEILLE_CONSERVATION_MAX:
-        return int(brut)
-    return VEILLE_CONSERVATION_MAX
+    return appsettings.lire_entier(appsettings.get(session, VEILLE_CONSERVATION_KEY), VEILLE_CONSERVATION_DEFAUT,
+                                   VEILLE_CONSERVATION_MIN, VEILLE_CONSERVATION_MAX,
+                                   illisible=VEILLE_CONSERVATION_MAX)
 
 
 def durees_veille_a_ecrire(session: Session, intervalle: int | None, alerte: int | None,

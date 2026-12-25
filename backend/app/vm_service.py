@@ -146,8 +146,8 @@ class RetentionVmOut(BaseModel):
 
 
 def retention_mois(session: Session) -> int:
-    valeur = appsettings.get(session, RETENTION_KEY)
-    return int(valeur) if valeur and valeur.isdigit() else RETENTION_DEFAUT
+    return appsettings.lire_entier(appsettings.get(session, RETENTION_KEY), RETENTION_DEFAUT, 1, RETENTION_MAX,
+                                   illisible=RETENTION_MAX)
 
 
 def purger_disparues(session: Session, maintenant: datetime) -> int:
