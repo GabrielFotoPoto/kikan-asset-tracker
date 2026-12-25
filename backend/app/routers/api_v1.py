@@ -42,7 +42,7 @@ from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
-from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, sceller, trace
+from ..audit import ATTENTE_LOT_SEC, LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, sceller, trace
 from ..auth import client_ip
 from ..rules import CHAMPS_D_ACCES
 from ..besoins_regles import OUVERTS
@@ -855,16 +855,18 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
             results.append({"id_externe": item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
                             **conflit_concurrence.refus_element(exc)})
     ids_simules = [r.get("id") for r in results]
+    summary: dict[str, int] = {}
+    for r in results:
+        summary[r["resultat"]] = summary.get(r["resultat"], 0) + 1
+    detail = ", ".join(f"{k}={v}" for k, v in sorted(summary.items()))
     if dry_run:
         session.rollback()
         for r in results:
             r["id"] = None
-    else:
+        audit(auth.actor, f"api_{kind}s_simulation", detail=detail)
+    else:   # trace dans la transaction : journal occupe, 503 et rien n'est ecrit, le connecteur rejoue le meme envoi
+        sceller(session, [trace(auth.actor, f"api_{kind}s_import", detail=detail)], attente_sec=ATTENTE_LOT_SEC)
         session.commit()
-    summary: dict[str, int] = {}
-    for r in results:
-        summary[r["resultat"]] = summary.get(r["resultat"], 0) + 1
-    audit(auth.actor, f"api_{kind}s_{'simulation' if dry_run else 'import'}", detail=", ".join(f"{k}={v}" for k, v in sorted(summary.items())))
     lot = {"simulation": dry_run, "resume": summary, "resultats": results}
     if dry_run:
         lot["ids_simules"] = ids_simules   # usage interne (confirmation) ; absent de la reponse (modele de sortie)

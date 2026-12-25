@@ -45,6 +45,7 @@ log = logging.getLogger("kikan.audit")
 
 
 ATTENTE_SCELLEE_SEC = 2
+ATTENTE_LOT_SEC = 10   # imports : attendre le journal plus longtemps plutot que de tout refaire
 TRACES_REPORTEES = "audit_traces_reportees"
 ATTENTE_SCELLEE_APRES_REFUS_MS = 100
 JOURNAL_OCCUPE = "Journal d'audit occupé : rien n'a été enregistré, réessayez dans quelques instants"

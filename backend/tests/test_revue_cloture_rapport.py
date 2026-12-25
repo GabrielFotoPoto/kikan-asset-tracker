@@ -52,7 +52,7 @@ def base(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(revue_acces, "seal_pdf", lambda pdf, **_k: pdf)
-    monkeypatch.setattr(revue_acces, "audit", lambda *_a, **_k: None)
+    monkeypatch.setattr(revue_acces, "sceller", lambda *_a, **_k: None)
     with Session(engine) as session:
         session.add_all([Entite(id=1, code="ZZ1", nom="ZZ entite"), Entite(id=2, code="ZZ2", nom="ZZ perimetre")])
         session.flush()
