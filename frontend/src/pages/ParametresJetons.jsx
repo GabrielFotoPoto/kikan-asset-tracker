@@ -35,6 +35,9 @@ import {
   modeJeton, nbDroitsAttribuables, rolesDelegantsPermis, usageJeton,
 } from "../jetons.js";
 import { etatJeton, tonMode, tonUsage } from "../parametrage.js";
+import {
+  brouillonDe, brouillonJeton, cleBrouillon, enregistrerAvecReprise, oublierBrouillon, poserBrouillon,
+} from "../saisieErreur.js";
 import AssistantNouveauJeton from "./AssistantNouveauJeton.jsx";
 import CartesPermissionsJeton from "./CartesPermissionsJeton.jsx";
 
@@ -45,6 +48,7 @@ export default function ParametresJetons({ setErr, setMsg }) {
   const { user } = useAuth();
   const [tokens, setTokens] = useState([]);
   const [entites, setEntites] = useState([]);
+  const [brouillons, setBrouillons] = useState({});
   const [assistantOuvert, setAssistantOuvert] = useState(false);
   const [detailJeton, setDetailJeton] = useState(null);
   const confirm = useConfirm();
@@ -95,89 +99,131 @@ export default function ParametresJetons({ setErr, setMsg }) {
     if (!bilan.possible) { setMsg(null); setErr(conversionSansDroit()); return; }
     const rolesPermis = rolesDelegantsPermis(jeton.droits);
     const defaut = rolesPermis.some(([r]) => r === "rh") ? ["rh"] : [rolesPermis[0][0]];
-    const choix = { roles: defaut };
-    const opts = confirmationUsage(jeton.nom, !jeton.mode_strict, bilan.perdus);
-    const ok = await confirm({
-      ...opts,
-      details: (
-        <fieldset className="k-groupe-cases">
-          <legend>{t("jetons.liste.roles_delegants_legend")}</legend>
-          {rolesPermis.map(([r, l]) => (
-            <label key={r} className="k-case">
-              <input
-                type="checkbox"
-                defaultChecked={choix.roles.includes(r)}
-                onChange={(e) => {
-                  choix.roles = e.target.checked ? [...choix.roles, r] : choix.roles.filter((x) => x !== r);
-                }}
-              />
-              {l}
-            </label>
-          ))}
-        </fieldset>
-      ),
+    const cle = cleBrouillon("usage", jeton.id);
+    const choix = brouillonJeton(brouillonDe(brouillons, cle) || { roles: defaut });
+    let erreur = null;
+    await enregistrerAvecReprise({
+      confirmer: async () => {
+        const ok = await confirm({
+          ...confirmationUsage(jeton.nom, !jeton.mode_strict, bilan.perdus),
+          erreur,
+          details: (
+            <fieldset className="k-groupe-cases">
+              <legend>{t("jetons.liste.roles_delegants_legend")}</legend>
+              {rolesPermis.map(([r, l]) => (
+                <label key={r} className="k-case">
+                  <input
+                    type="checkbox"
+                    defaultChecked={choix.roles.includes(r)}
+                    onChange={(e) => {
+                      choix.roles = e.target.checked ? [...choix.roles, r] : choix.roles.filter((x) => x !== r);
+                    }}
+                  />
+                  {l}
+                </label>
+              ))}
+            </fieldset>
+          ),
+        });
+        if (!ok) return false;
+        if (!choix.roles.length) {
+          setMsg(null); setErr(t("jetons.err.roles"));
+          return false;
+        }
+        return true;
+      },
+      enregistrer: () => {
+        setErr(null); setMsg(null);
+        return api.put(`/integrations/tokens/${jeton.id}/usage`, { usage: "assistant", roles_delegants: choix.roles });
+      },
+      surSucces: async () => {
+        setBrouillons((b) => oublierBrouillon(b, cle));
+        setMsg(t("jetons.liste.msg_usage", { nom: jeton.nom }));
+        await load();
+      },
+      surEchec: (ex, reprise) => {
+        const message = errorText(ex);
+        setErr(message);
+        if (reprise) {
+          erreur = message;
+          setBrouillons((b) => poserBrouillon(b, cle, brouillonJeton({ roles: choix.roles })));
+          return;
+        }
+        setBrouillons((b) => oublierBrouillon(b, cle));
+      },
+      surAnnulation: () => setBrouillons((b) => oublierBrouillon(b, cle)),
     });
-    if (!ok) return;
-    setErr(null); setMsg(null);
-    if (!choix.roles.length) {
-      setErr(t("jetons.err.roles"));
-      return;
-    }
-    try {
-      await api.put(`/integrations/tokens/${jeton.id}/usage`, { usage: "assistant", roles_delegants: choix.roles });
-      setMsg(t("jetons.liste.msg_usage", { nom: jeton.nom }));
-      await load();
-    } catch (ex) { setErr(errorText(ex)); }
   };
 
   // Sens unique : si le jeton est deja local, le choix « Externe » n'existe pas dans la fenetre.
   const restreindreReseau = async (jeton) => {
-    const choix = { hebergement: jeton.hebergement, ips: (jeton.ips_autorisees || []).join(", ") };
-    const hebergementsPermis = jeton.hebergement === "local" ? ["local"] : ["local", "externe"];
-    const ok = await confirm({
-      ...confirmationReseau(jeton.nom),
-      details: (
-        <div className="k-pile">
-          {hebergementsPermis.length > 1 ? (
-            <fieldset className="k-groupe-cases">
-              <legend>{t("jetons.liste.hebergement_legend")}</legend>
-              {hebergementsPermis.map((h) => {
-                const info = hebergementJeton(h);
-                return (
-                  <label key={h} className="k-case">
-                    <input
-                      type="radio"
-                      name={`hebergement-${jeton.id}`}
-                      defaultChecked={jeton.hebergement === h}
-                      onChange={() => { choix.hebergement = h; }}
-                    />
-                    <span><strong>{info.titre}</strong> : {info.aide}</span>
-                  </label>
-                );
-              })}
-            </fieldset>
-          ) : (
-            <p className="k-aide">
-              <strong>{t("jetons.liste.hebergement_local_titre")}</strong>{t("jetons.liste.hebergement_local_suite")}
-            </p>
-          )}
-          <label className="k-champ">{t("jetons.liste.adresses_autorisees")}
-            <textarea rows={2} defaultValue={choix.ips} onChange={(e) => { choix.ips = e.target.value; }} />
-          </label>
-          <p className="k-aide">{aideAdresses()}</p>
-        </div>
-      ),
+    const cle = cleBrouillon("reseau", jeton.id);
+    const choix = brouillonJeton(brouillonDe(brouillons, cle) || {
+      hebergement: jeton.hebergement,
+      ips: (jeton.ips_autorisees || []).join(", "),
     });
-    if (!ok) return;
-    setErr(null); setMsg(null);
-    try {
-      await api.put(`/integrations/tokens/${jeton.id}/hebergement`, {
-        hebergement: choix.hebergement,
-        ips_autorisees: adressesDepuisTexte(choix.ips),
-      });
-      setMsg(t("jetons.liste.msg_reseau", { nom: jeton.nom }));
-      await load();
-    } catch (ex) { setErr(errorText(ex)); }
+    const hebergementsPermis = jeton.hebergement === "local" ? ["local"] : ["local", "externe"];
+    let erreur = null;
+    await enregistrerAvecReprise({
+      confirmer: () => confirm({
+        ...confirmationReseau(jeton.nom),
+        erreur,
+        details: (
+          <div className="k-pile">
+            {hebergementsPermis.length > 1 ? (
+              <fieldset className="k-groupe-cases">
+                <legend>{t("jetons.liste.hebergement_legend")}</legend>
+                {hebergementsPermis.map((h) => {
+                  const info = hebergementJeton(h);
+                  return (
+                    <label key={h} className="k-case">
+                      <input
+                        type="radio"
+                        name={`hebergement-${jeton.id}`}
+                        defaultChecked={choix.hebergement === h}
+                        onChange={() => { choix.hebergement = h; }}
+                      />
+                      <span><strong>{info.titre}</strong> : {info.aide}</span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+            ) : (
+              <p className="k-aide">
+                <strong>{t("jetons.liste.hebergement_local_titre")}</strong>{t("jetons.liste.hebergement_local_suite")}
+              </p>
+            )}
+            <label className="k-champ">{t("jetons.liste.adresses_autorisees")}
+              <textarea rows={2} defaultValue={choix.ips} onChange={(e) => { choix.ips = e.target.value; }} />
+            </label>
+            <p className="k-aide">{aideAdresses()}</p>
+          </div>
+        ),
+      }),
+      enregistrer: () => {
+        setErr(null); setMsg(null);
+        return api.put(`/integrations/tokens/${jeton.id}/hebergement`, {
+          hebergement: choix.hebergement,
+          ips_autorisees: adressesDepuisTexte(choix.ips),
+        });
+      },
+      surSucces: async () => {
+        setBrouillons((b) => oublierBrouillon(b, cle));
+        setMsg(t("jetons.liste.msg_reseau", { nom: jeton.nom }));
+        await load();
+      },
+      surEchec: (ex, reprise) => {
+        const message = errorText(ex);
+        setErr(message);
+        if (reprise) {
+          erreur = message;
+          setBrouillons((b) => poserBrouillon(b, cle, brouillonJeton(choix)));
+          return;
+        }
+        setBrouillons((b) => oublierBrouillon(b, cle));
+      },
+      surAnnulation: () => setBrouillons((b) => oublierBrouillon(b, cle)),
+    });
   };
 
   const scope = (jeton) => (

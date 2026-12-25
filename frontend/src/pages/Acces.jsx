@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { api, champErreur, errorText, estModificationConcurrente } from "../api.js";
+import { api, champErreur, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
@@ -33,6 +33,9 @@ import { formaterDate, formaterJour } from "../format.js";
 import { t } from "../i18n.js";
 import { nomSalarie, tonDeClasse } from "../personnes.js";
 import { avertissementApplication, badgeEtatApplication, cleChoix, libellePeriode, libellePeriodeApplication } from "../revuePeriode.js";
+import {
+  brouillonDe, cleBrouillon, enregistrerAvecReprise, oublierBrouillon, poserBrouillon, rechargerApresEchec,
+} from "../saisieErreur.js";
 
 const VIDE = { nom: "", description: "", entite_id: "", actif: true };
 const PERIODES = [1, 3, 6, 12];
@@ -67,6 +70,7 @@ export default function Acces() {
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
   const [envoi, setEnvoi] = useState(false);  // enregistrement d'une application en cours : pas de double envoi
+  const [brouillons, setBrouillons] = useState({});
   const salarieAffiche = useRef("");          // une reponse arrivee apres le choix d'un autre salarie est ignoree
 
   useEffect(() => {
@@ -86,7 +90,7 @@ export default function Acces() {
     setState(m);
   };
   // Un autre salarie choisi : le message du precedent disparait (pas apres un enregistrement, qui recharge aussi la liste).
-  useEffect(() => { setMsg(null); loadAcces(userId).catch((e) => setErr(errorText(e))); }, [userId]);
+  useEffect(() => { setMsg(null); setBrouillons({}); loadAcces(userId).catch((e) => setErr(errorText(e))); }, [userId]);
 
   // --- Catalogue des applications (informatique) ---
   const reloadApps = () => api.get("/applications").then(setApps);
@@ -129,7 +133,10 @@ export default function Acces() {
 
   // Valeur choisie dans la liste et pas encore appliquee : changer la liste n'ouvre rien (RGAA 7.4).
   const [periodesChoisies, setPeriodesChoisies] = useState({});
-  const oublierChoix = (appId) => setPeriodesChoisies(({ [appId]: _, ...reste }) => reste);
+  const oublierChoix = (appId) => {
+    setPeriodesChoisies(({ [appId]: _, ...reste }) => reste);
+    setBrouillons((b) => oublierBrouillon(b, cleBrouillon("periode", appId)));
+  };
 
   // Un seul parcours a la fois, des la premiere activation : une seconde confirmation remplacerait la premiere pendant le
   // chargement de l'apercu. Les boutons restent actifs pour garder le focus.
@@ -147,61 +154,86 @@ export default function Acces() {
     let vue;
     try { vue = await api.get(`/parametres/revue-acces/applications/${a.id}`); } catch (e) { setErr(errorText(e)); return; }
     if (choix === vue.periode_mois) return;
+    const cle = cleBrouillon("periode", a.id);
+    const saisie = brouillonDe(brouillons, cle) || { reference: "" };
     const avant = vue.apercu[cleChoix(vue.periode_mois)];
     const apres = vue.apercu[cleChoix(choix)];
     const alerte = avertissementApplication(vue, choix);
     const derniere = vue.derniere_revue
       ? t("chartes.acces.derniere_revue", { titre: vue.derniere_revue.titre, date: formaterJour(vue.derniere_revue.cloture_le) })
       : t("chartes.commun.aucune");
-    const saisie = { reference: "" };
-    declencheur.focus();  // la boite rend le focus a l'element actif a son ouverture
-    const ok = await confirm({
-      title: t("chartes.acces.confirm_periode_titre", {
-        nom: a.nom,
-        avant: libellePeriodeApplication(vue.periode_mois, vue.periode_globale),
-        apres: libellePeriodeApplication(choix, vue.periode_globale),
-      }),
-      message: (
-        <ul className="k-liste-puces muted">
-          <li>{t("chartes.acces.confirm_periode_1", { derniere })}</li>
-          <li>{t("chartes.acces.confirm_periode_2")}</li>
-          <li>{t("chartes.acces.confirm_periode_3")}</li>
-        </ul>
-      ),
-      details: (
-        <div className="k-pile">
-          <table className="k-tableau k-comparatif">
-            <caption className="visually-hidden">{t("chartes.acces.comparatif_caption")}</caption>
-            <thead><tr><td /><th scope="col">{t("chartes.acces.avant")}</th><th scope="col">{t("chartes.acces.apres")}</th></tr></thead>
-            <tbody>
-              <tr><th scope="row">{t("chartes.acces.periode")}</th><td>{libellePeriodeApplication(vue.periode_mois, vue.periode_globale)}</td><td>{libellePeriodeApplication(choix, vue.periode_globale)}</td></tr>
-              <tr><th scope="row">{t("chartes.acces.prochaine_echeance")}</th><td>{echeanceTexte(avant.echeance)}</td><td>{echeanceTexte(apres.echeance)}</td></tr>
-              <tr><th scope="row">{t("chartes.acces.etat")}</th><td><BadgeApplication etat={avant} /></td><td><BadgeApplication etat={apres} /></td></tr>
-            </tbody>
-          </table>
-          {alerte && <p className={`k-encadre ${alerte.niveau === "err" ? "danger" : "attention"}`}>{alerte.texte}</p>}
-          <Champ libelle={t("chartes.acces.ref_smsi_libelle", { max: vue.reference_max })} maxLength={vue.reference_max}
-                 placeholder={t("chartes.acces.ref_smsi_placeholder")} autoComplete="off" onChange={(e) => { saisie.reference = e.target.value; }}
-                 aide={t("chartes.acces.ref_smsi_aide")} />
-        </div>
-      ),
-      confirmLabel: t("chartes.acces.confirmer_changement"),
-      danger: alerte?.niveau === "err",
+    let erreur = null;
+    await enregistrerAvecReprise({
+      confirmer: () => {
+        declencheur.focus();  // la boite rend le focus a l'element actif a son ouverture
+        return confirm({
+          title: t("chartes.acces.confirm_periode_titre", {
+            nom: a.nom,
+            avant: libellePeriodeApplication(vue.periode_mois, vue.periode_globale),
+            apres: libellePeriodeApplication(choix, vue.periode_globale),
+          }),
+          message: (
+            <ul className="k-liste-puces muted">
+              <li>{t("chartes.acces.confirm_periode_1", { derniere })}</li>
+              <li>{t("chartes.acces.confirm_periode_2")}</li>
+              <li>{t("chartes.acces.confirm_periode_3")}</li>
+            </ul>
+          ),
+          erreur,
+          details: (
+            <div className="k-pile">
+              <table className="k-tableau k-comparatif">
+                <caption className="visually-hidden">{t("chartes.acces.comparatif_caption")}</caption>
+                <thead><tr><td /><th scope="col">{t("chartes.acces.avant")}</th><th scope="col">{t("chartes.acces.apres")}</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">{t("chartes.acces.periode")}</th><td>{libellePeriodeApplication(vue.periode_mois, vue.periode_globale)}</td><td>{libellePeriodeApplication(choix, vue.periode_globale)}</td></tr>
+                  <tr><th scope="row">{t("chartes.acces.prochaine_echeance")}</th><td>{echeanceTexte(avant.echeance)}</td><td>{echeanceTexte(apres.echeance)}</td></tr>
+                  <tr><th scope="row">{t("chartes.acces.etat")}</th><td><BadgeApplication etat={avant} /></td><td><BadgeApplication etat={apres} /></td></tr>
+                </tbody>
+              </table>
+              {alerte && <p className={`k-encadre ${alerte.niveau === "err" ? "danger" : "attention"}`}>{alerte.texte}</p>}
+              <Champ libelle={t("chartes.acces.ref_smsi_libelle", { max: vue.reference_max })} maxLength={vue.reference_max}
+                     placeholder={t("chartes.acces.ref_smsi_placeholder")} autoComplete="off"
+                     defaultValue={saisie.reference} onChange={(e) => { saisie.reference = e.target.value; }}
+                     aide={t("chartes.acces.ref_smsi_aide")} />
+            </div>
+          ),
+          confirmLabel: t("chartes.acces.confirmer_changement"),
+          danger: alerte?.niveau === "err",
+        });
+      },
+      enregistrer: () => {
+        setErr(null); setMsg(null);
+        return api.put(`/parametres/revue-acces/applications/${a.id}`, {
+          periode_mois: choix, periode_actuelle: vue.periode_mois, reference: saisie.reference.trim() || null,
+        });
+      },
+      surSucces: async (d) => {
+        setBrouillons((b) => oublierBrouillon(b, cle));
+        setMsg(t("chartes.acces.msg_periode_enregistree", {
+          nom: a.nom,
+          periode: libellePeriodeApplication(d.periode_mois, d.periode_globale),
+          echeance: echeanceTexte(d.apercu[cleChoix(d.periode_mois)].echeance),
+        }));
+        await reloadApps();
+        oublierChoix(a.id);
+      },
+      surEchec: async (e, reprise) => {
+        const message = errorText(e);
+        setErr(message);
+        if (reprise) {
+          erreur = message;
+          setBrouillons((b) => poserBrouillon(b, cle, { reference: saisie.reference }));
+          return;
+        }
+        setBrouillons((b) => oublierBrouillon(b, cle));
+        if (rechargerApresEchec(e)) {
+          await reloadApps();
+          oublierChoix(a.id);
+        }
+      },
+      surAnnulation: () => oublierChoix(a.id),
     });
-    if (!ok) { oublierChoix(a.id); return; }
-    try {
-      const d = await api.put(`/parametres/revue-acces/applications/${a.id}`, { periode_mois: choix, periode_actuelle: vue.periode_mois, reference: saisie.reference.trim() || null });
-      setMsg(t("chartes.acces.msg_periode_enregistree", {
-        nom: a.nom,
-        periode: libellePeriodeApplication(d.periode_mois, d.periode_globale),
-        echeance: echeanceTexte(d.apercu[cleChoix(d.periode_mois)].echeance),
-      }));
-    } catch (e) {
-      setErr(errorText(e));
-      if (estModificationConcurrente(e)) return;
-    } // 409 : valeur changee entre-temps, la liste rechargee montre la valeur a jour
-    await reloadApps();
-    oublierChoix(a.id);
   };
 
   const setField = (appId, field, value) =>
@@ -248,7 +280,11 @@ export default function Acces() {
         <div className="k-rangee">
           <select className="k-saisie" aria-label={t("chartes.acces.aria_periode_revue", { nom: a.nom })}
                   value={periodesChoisies[a.id] ?? cleChoix(a.revue_periode_mois)} disabled={periodeGlobale === null}
-                  onChange={(e) => { const valeur = e.target.value; setPeriodesChoisies((c) => ({ ...c, [a.id]: valeur })); }}>
+                  onChange={(e) => {
+                    const valeur = e.target.value;
+                    setPeriodesChoisies((c) => ({ ...c, [a.id]: valeur }));
+                    setBrouillons((b) => oublierBrouillon(b, cleBrouillon("periode", a.id)));
+                  }}>
             <option value="globale">{periodeGlobale === null ? t("chartes.acces.globale") : libellePeriodeApplication(null, periodeGlobale)}</option>
             {PERIODES.map((p) => <option key={p} value={String(p)}>{libellePeriodeApplication(p, periodeGlobale)}</option>)}
           </select>
