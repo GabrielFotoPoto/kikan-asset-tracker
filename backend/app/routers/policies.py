@@ -23,6 +23,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 from sqlmodel import Session, select
 
 from .. import charte
+from ..audit import audit_en_file
 from ..auth import get_current_account, writer_guard
 from ..db import get_session
 from ..docname import jour_local
@@ -197,6 +198,8 @@ def upload_policy(
         p.source_ref = store_document(f"chartes/{p.id}/origine.{EXT[fmt]}", raw)
         refs.append(p.source_ref)
         session.add(p)
+        audit_en_file(session, account.username, "charte_deposee", target=f"chartes/{p.id}",
+                      detail=f"version={p.version} format={fmt} pages={pages} portee={entite_id or 'globale'}")
         session.commit()
     except Exception as exc:  # noqa: BLE001  (echec de stockage : rien n'est conserve, l'ancienne charte reste active)
         session.rollback()
@@ -266,7 +269,8 @@ def download_source(policy_id: int, session: Session = Depends(get_session), sco
 
 
 @router.post("/{policy_id}/archiver")
-def archive_policy(policy_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+def archive_policy(policy_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+                   account: Account = Depends(get_current_account)):
     """Retire la charte : la portee retombe sur la charte de l'entite parente, ou sur la charte globale."""
     p = session.get(Policy, policy_id)
     if not p or not p.fichier_ref:
@@ -280,5 +284,6 @@ def archive_policy(policy_id: int, session: Session = Depends(get_session), scop
         raise HTTPException(409, "Cette charte est déjà archivée")
     p.statut = "archivee"
     session.add(p)
+    audit_en_file(session, account.username, "charte_archivee", target=f"chartes/{p.id}", detail=f"version={p.version}")
     session.commit()
     return view(session, p)

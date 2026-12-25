@@ -36,6 +36,7 @@ from ..i18n import tr
 from ..langue import langue_instance
 from ..auth import (
     acteur_saisi,
+    actor_from_request,
     audit_actor,
     check_password_policy,
     clear_session_cookie,
@@ -326,7 +327,7 @@ def logout(request: Request, response: Response, cred: HTTPAuthorizationCredenti
     token = token_de_la_requete(request, cred)
     for essai in (1, 2):
         try:
-            revoquer_jeton(session, token)
+            resultat = revoquer_jeton(session, token)
             break
         except DBAPIError as erreur:
             session.rollback()
@@ -336,6 +337,9 @@ def logout(request: Request, response: Response, cred: HTTPAuthorizationCredenti
         clear_session_cookie(indisponible)
         return indisponible
     clear_session_cookie(response)
+    # Route publique : seul un jeton que CET appel a ferme laisse une trace, jamais un appel anonyme ou rejoue.
+    if resultat is ResultatRevocation.REVOQUE:
+        audit(actor_from_request(request), "logout", status=204, ip=client_ip(request), sans_attendre=True)
 
 
 # --- Fin de session : lecture du temps restant et prolongation sur clic (lot P5-e) ---

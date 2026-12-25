@@ -248,15 +248,10 @@ def analyser(sources, routes):
 
 
 EXCEPTIONS = {
-    # Liste initiale du brief (quick read) : a traiter en S7.
-    ("POST", "/users"): ("a_traiter", "users.py:116 cree un compte sans primitive de trace (a traiter en S7)."),
-    ("POST", "/assets"): ("a_traiter", "assets.py:129 cree un actif sans primitive de trace (a traiter en S7)."),
-    ("POST", "/applications"): ("a_traiter", "applications.py:60 cree une application sans primitive de trace (a traiter en S7)."),
-    ("POST", "/policies/{policy_id}/archiver"): ("a_traiter", "policies.py:264 archive une charte sans primitive de trace (a traiter en S7)."),
     # Confirmation par l'analyse : assignments.py:428 et policies.py:158 atteignent audit via filestore.store_document
     # (audit sur echec de depot) ; auth.py:319 atteint audit_en_file via revoquer_jeton -> fermer_delegations_pour_jti.
     # Trace conditionnelle comptee comme presente : pas d'exception, sinon elle serait inutile.
-    # Ecritures sans trace hors de la liste initiale : meme traitement, signalees dans la PR.
+    # Ecritures sans trace hors de la liste initiale du lot S7 : signalees dans la PR.
     ("POST", "/postes/demandes/vues"): ("a_traiter", "postes.py:266 ecrit vu_le sur PosteDemande et commit sans primitive (hors liste initiale, a traiter en S7)."),
     ("POST", "/storage/sync"): ("a_traiter", "storage_admin.py:185 -> filestore.sync_pending/_redeposer modifie les references et commit sans primitive (hors liste initiale, a traiter en S7)."),
     ("POST", "/storage/pieces-jointes/sync"): ("a_traiter", "storage_admin.py:197 -> filestore.sync_pending_attachments/_redeposer modifie les references et commit sans primitive (hors liste initiale, a traiter en S7)."),
