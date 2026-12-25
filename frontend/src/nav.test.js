@@ -18,11 +18,23 @@ test("titre de l'onglet : page puis Kikan", () => {
   assert.equal(titreDocument("/journal"), "Journal d'audit - Kikan");
 });
 
-test("menu en 5 espaces : Aujourd'hui + Parc, Personnes, Support, Administration", () => {
+test("menu en 6 espaces : Aujourd'hui + Parc, Personnes, Support, Cybersécurité, Administration", () => {
   assert.equal(ACCUEIL.label, "Aujourd'hui");
-  assert.deepEqual(SECTIONS.map((s) => s.label), ["Parc", "Personnes", "Support", "Administration"]);
+  assert.deepEqual(SECTIONS.map((s) => s.label), ["Parc", "Personnes", "Support", "Cybersécurité", "Administration"]);
   assert.equal(SECTIONS.find((s) => s.id === "support").direct, true);
   assert.equal(SECTIONS.find((s) => s.id === "admin").replie, true);
+  const cyber = SECTIONS.find((s) => s.id === "cyber");
+  assert.equal(cyber.direct, undefined);
+  assert.deepEqual(cyber.items.map((i) => i.to), ["/vulnerabilites", "/correctifs"]);
+  assert.equal(cyber.items[0].badge, "avis_a_valider");
+  assert.equal(cyber.items[0].alerte, true);
+  assert.equal(cyber.items[1].badge, undefined);
+  assert.deepEqual(badgeSection(cyber.items, { avis_a_valider: 3 }), { total: 3, alerte: true });
+  for (const p of ["/vulnerabilites", "/correctifs"]) {
+    assert.equal(routeVisible(p, "informatique"), true);
+    assert.equal(routeVisible(p, "rh"), false);
+    assert.equal(routeVisible(p, "lecture"), false);
+  }
 });
 
 test("badgeSection : somme les compteurs positifs presents et propage l'alerte sans inventer de cles absentes", () => {

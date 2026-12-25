@@ -53,6 +53,10 @@ export const SECTIONS = [
   { id: "support", label: "Support", direct: true, items: [
     { to: "/tickets", label: "Tickets", roles: IT, badge: "tickets" },
   ] },
+  { id: "cyber", label: "Cybersécurité", items: [
+    { to: "/vulnerabilites", label: "Vulnérabilités", roles: IT, badge: "avis_a_valider", alerte: true },
+    { to: "/correctifs", label: "Correctifs", roles: IT },
+  ] },
   { id: "admin", label: "Administration", replie: true, items: [
     { to: "/parametres", label: "Paramétrage", roles: IT },
     { to: "/comptes", label: "Comptes", roles: IT },
@@ -119,6 +123,8 @@ const CLES_ENTREES = {
   "/sorties": "cadre.nav.item.sorties",
   "/chartes": "cadre.nav.item.chartes",
   "/tickets": "cadre.nav.item.tickets",
+  "/vulnerabilites": "cadre.nav.item.vulnerabilites",
+  "/correctifs": "cadre.nav.item.correctifs",
   "/parametres": "cadre.nav.item.parametres",
   "/comptes": "cadre.nav.item.comptes",
   "/rgpd": "cadre.nav.item.rgpd",

@@ -1019,7 +1019,7 @@ export const CAPTURES = [
   { nom: "suspicion-filtre", chemin: listeSuspecte, hauteur: 1000, preparer: filtrerSuspicion("active") },
   { nom: "suspicion-filtre-vide", chemin: listeSuspecte, hauteur: 1000, preparer: filtrerSuspicion("active", "incident") },
   // Correctifs de securite : avis fictif, aucun appel au CERT-FR.
-  { nom: "tickets-correctif-apercu", chemin: "/tickets", simuler: simulerApercuCertFr, preparer: feuilleImportAvis, hauteur: 1100 },
+  { nom: "tickets-correctif-apercu", chemin: "/vulnerabilites", simuler: simulerApercuCertFr, preparer: feuilleImportAvis, hauteur: 1100 },
   { nom: "tickets-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte, cadre: "contenu", hauteur: 1400 },
-  { nom: "tickets-avis-a-valider", chemin: "/tickets?vue=avis", simuler: simulerVeille, hauteur: 1000 },
+  { nom: "tickets-avis-a-valider", chemin: "/vulnerabilites", simuler: simulerVeille, hauteur: 1000 },
 ];

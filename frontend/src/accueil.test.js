@@ -167,12 +167,12 @@ test("contrat C1 : Dashboard.jsx et Palette.jsx partagent le noyau POST /palette
   assert.doesNotMatch(dash, /from ["']\.\.\/nav\.js["']/);
 });
 
-test("veille CERT-FR : deux cartes pour l'informatique seule, vers la vue des avis", () => {
+test("veille CERT-FR : deux cartes pour l'informatique seule, vers /vulnerabilites", () => {
   const compteurs = { avis: 3, veilleJours: 3 };
   const cartes = cartesAttentionAccueil("informatique", compteurs);
   assert.deepEqual(cartes.map((c) => [c.cle, c.ton, c.vers, c.valeur ?? c.n]), [
-    ["avis", "info", "/tickets?vue=avis", 3],
-    ["veille", "attention", "/tickets?vue=avis", "3 jours"],
+    ["avis", "info", "/vulnerabilites", 3],
+    ["veille", "attention", "/vulnerabilites", "3 jours"],
   ]);
   assert.equal(cartes[0].label, "Avis à valider");
   assert.equal(cartes[1].label, "Veille CERT-FR sans lecture");
