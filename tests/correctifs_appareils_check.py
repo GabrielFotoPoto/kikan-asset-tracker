@@ -38,7 +38,7 @@ from app import filestore, import_undo, tickets as svc  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, Assignment, AssignmentAsset, Attachment,  # noqa: E402
-                        AuditLog,
+                        AuditAttente, AuditLog,
                         Confirmation, Entite, ExternalLink, ImportLot, Ticket, TicketComment, TicketCorrectif, TicketCorrectifAppareil, TicketNature,  # noqa: E402
                         TicketPropositionIA, TicketSecurityDetail, User, Poste, PosteDemande)
 
@@ -115,13 +115,25 @@ def jeton(adm, nom, droits, *, assistant=False, entites=None):
     return b["id"], b["jeton"]
 
 
+def attendre_file():
+    """Les traces du correctif passent par la file d'attente : au journal environ une seconde plus tard."""
+    fin = time.monotonic() + 20
+    while time.monotonic() < fin:
+        with Session(engine) as s:
+            if s.exec(select(AuditAttente.id)).first() is None:
+                return
+        time.sleep(0.3)
+
+
 def audits(reference, depuis):
+    attendre_file()
     with Session(engine) as s:
         return [(a.action, a.detail or "") for a in s.exec(
             select(AuditLog).where(AuditLog.target == reference, AuditLog.id > depuis).order_by(AuditLog.id)).all()]
 
 
 def dernier_audit():
+    attendre_file()
     with Session(engine) as s:
         return s.exec(select(func.max(AuditLog.id))).one() or 0
 
@@ -855,6 +867,7 @@ def ticket_face_aux_clics(adm, entite_id):
 
     def rien_apres_attente(libelle, compte_id, changement, tid, appel, attendu):
         def etat_ticket():
+            attendre_file()
             with Session(engine) as session:
                 t = session.get(Ticket, tid)
                 commentaires = session.exec(select(func.count()).select_from(TicketComment).where(
@@ -1139,12 +1152,14 @@ def cas_par_cas(adm, ouvrir):
     call("PUT", f"{url2}/{m}", {"etat": "a_faire"}, cookie=adm)
     call("PUT", f"{url2}/{m}", {"etat": "en_echec"}, cookie=adm)
     call("PUT", f"{url2}/{m}", {"etat": "a_la_main"}, cookie=adm)
+    attendre_file()
     with Session(engine) as se:
         technicien = se.get(TicketCorrectifAppareil, m).technicien_account_id
         depuis2 = se.exec(select(func.max(AuditLog.id))).one()
     ref2 = call("GET", f"/tickets/{tid2}", cookie=adm)[1]["reference"]
     s, r = call("PUT", f"/v1/tickets/{ref2}/correctif/appareils/{m}",
                 {"etat": "en_echec", "cause": "autre", "action": "ZZCA", "technicien_id": technicien}, bearer=les2)
+    attendre_file()
     with Session(engine) as se:
         auteurs = set(se.exec(select(AuditLog.actor).where(AuditLog.target == ref2, AuditLog.id > depuis2)).all())
     show("technicien declare par un jeton : accepte, le journal nomme le jeton", s == 200 and auteurs == {"api:ZZCA_CAS"},

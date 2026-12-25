@@ -24,7 +24,7 @@ Chaque resultat provient de app/resultats.py (verifie statiquement par backend/t
 from sqlmodel import Session, select
 
 from . import arrivees, confirmation_regles as cr, csv_io, parametrage_regles as regles, postes, postes_demandes
-from .audit import audit
+from .audit import ecrire_dans_session
 from .confirmation_regles import empreinte_etat
 from .models import Account, Poste, PosteDemande
 from .resultats import CREE, INCHANGE, MODIFIE
@@ -109,8 +109,8 @@ def accepter_demande(session: Session, scope: Scope, demande_id: int, item: dict
         _traduire_erreur(exc)
     poste = session.exec(select(Poste).where(Poste.code == d.code_poste_cree)).one()
     if ecrire_audit:
-        audit(acteur, "poste_demande_acceptee", target=f"poste_demandes/{d.id}",
-              detail=f"poste cree : {poste.code}")
+        ecrire_dans_session(session, acteur, "poste_demande_acceptee", target=f"poste_demandes/{d.id}",
+                            detail=f"poste cree : {poste.code}")
     vue = postes_demandes.vues_validateur(session, [d], account)[0]
     return {"resultat": CREE, "id": poste.id, "demande_id": d.id, "code_poste": poste.code,
             "libelle": poste.libelle, "alias": list(poste.alias or []), "commentaire": d.commentaire,
@@ -131,7 +131,7 @@ def refuser_demande(session: Session, scope: Scope, demande_id: int, item: dict,
     except Exception as exc:  # noqa: BLE001
         _traduire_erreur(exc)
     if ecrire_audit:
-        audit(acteur, "poste_demande_refusee", target=f"poste_demandes/{d.id}", detail="demande refusee")
+        ecrire_dans_session(session, acteur, "poste_demande_refusee", target=f"poste_demandes/{d.id}", detail="demande refusee")
     vue = postes_demandes.vues_validateur(session, [d], account)[0]
     return {"resultat": MODIFIE, "id": d.id, "demande_id": d.id, "libelle_propose": d.libelle_propose,
             "commentaire": d.commentaire, "demande": vue, "demande_mail_id": d.id, "etat": empreinte_etat(situation)}
@@ -146,7 +146,7 @@ def creer_poste(session: Session, scope: Scope, item: dict, *,
     except Exception as exc:  # noqa: BLE001
         _traduire_erreur(exc)
     if ecrire_audit:
-        audit(acteur, "parametrage", target=f"postes/{p.id}", detail=f"ajout : {p.code}")
+        ecrire_dans_session(session, acteur, "parametrage", target=f"postes/{p.id}", detail=f"ajout : {p.code}")
     return {"resultat": CREE, "id": p.id, "code": p.code, "libelle": p.libelle,
             "alias": list(p.alias or []), "actif": p.actif, "salaries": 0,
             "etat": empreinte_etat({"code": p.code})}
@@ -167,11 +167,11 @@ def modifier_poste(session: Session, scope: Scope, poste_id: int, item: dict, *,
     inchange = (p.libelle == ancien_lib and list(p.alias or []) == ancien_alias and p.actif == ancien_actif)
     if ecrire_audit and not inchange:
         if p.actif != ancien_actif:
-            audit(acteur, "parametrage", target=f"postes/{p.id}",
-                  detail=f"{'reactivation' if p.actif else 'desactivation'} : {p.code}")
+            ecrire_dans_session(session, acteur, "parametrage", target=f"postes/{p.id}",
+                                detail=f"{'reactivation' if p.actif else 'desactivation'} : {p.code}")
         autres = [c for c, a, b in (("libelle", ancien_lib, p.libelle), ("alias", ancien_alias, list(p.alias or []))) if a != b]
         if autres:
-            audit(acteur, "modification", target=f"postes/{p.id}", detail="champs : " + ", ".join(autres))
+            ecrire_dans_session(session, acteur, "modification", target=f"postes/{p.id}", detail="champs : " + ", ".join(autres))
     return {"resultat": INCHANGE if inchange else MODIFIE, "id": p.id, "code": p.code,
             "libelle_precedent": ancien_lib, "libelle": p.libelle, "alias": list(p.alias or []),
             "actif_precedent": ancien_actif, "actif": p.actif,
@@ -196,8 +196,9 @@ def changer_code_poste(session: Session, scope: Scope, poste_id: int, item: dict
     except Exception as exc:  # noqa: BLE001
         _traduire_erreur(exc)
     if ecrire_audit:
-        audit(acteur, "poste_code_change", target=f"postes/{p.id}",
-              detail=f"{ch.ancien} -> {ch.nouveau} ; {ch.salaries} salarie(s) mis a jour ; ancien code garde en alias")
+        ecrire_dans_session(session, acteur, "poste_code_change", target=f"postes/{p.id}",
+                            detail=f"{ch.ancien} -> {ch.nouveau} ; {ch.salaries} salarie(s) mis a jour ; "
+                                   "ancien code garde en alias")
     return {"resultat": MODIFIE, "id": p.id, "ancien": ch.ancien, "nouveau": ch.nouveau,
             "salaries": ch.salaries, "poste": postes.vue(p, ch.salaries), "etat": empreinte_etat(situation)}
 
@@ -252,8 +253,9 @@ def importer_postes(session: Session, scope: Scope, texte: str, *,
                       "message": r.get("message") or ""}
                      for r in rapport["lignes"] if r["resultat"] == "refuse"]
     if ecrire_audit and not simulation and nb_crees > 0:
-        audit(acteur, "postes_import", target="postes",
-              detail=f"{resume.get('cree', 0)} cree(s), {resume.get('ignore', 0)} ignore(s), {resume.get('refuse', 0)} refuse(s)")
+        ecrire_dans_session(session, acteur, "postes_import", target="postes",
+                            detail=f"{resume.get('cree', 0)} cree(s), {resume.get('ignore', 0)} ignore(s), "
+                                   f"{resume.get('refuse', 0)} refuse(s)")
     situation = {"empreinte": emp, "a_creer": nb_crees,
                  "creations": [(c["code"], c["libelle"]) for c in creations]}
     return {"resultat": CREE if nb_crees > 0 else INCHANGE, "id": 0, "empreinte": emp,
