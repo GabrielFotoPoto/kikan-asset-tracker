@@ -16,7 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Ordre des verrous : la purge RGPD prend les lignes de revue de tous les salaries purges par identifiant, comme la confirmation
-des retraits.
+des retraits. Une decision de revue croisee avec la purge ne repond jamais 500.
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kikan-api python - < tests/verrous_purge_retraits_check.py
@@ -141,6 +141,38 @@ def confirmation(lignes):
     return call("POST", "/revues/retraits/confirmer", {"ids": list(lignes.values())}, bearer=ADM)
 
 
+def remettre_en_cours(lignes):
+    """La revue preparee redevient en cours, ses lignes a traiter."""
+    with Session(engine) as ses:
+        for identifiant in lignes.values():
+            ligne = ses.get(RevueLigne, identifiant)
+            ligne.retrait, ligne.decision = None, "a_traiter"
+            ses.add(ligne)
+        revue = ses.get(RevueAcces, ligne.revue_id)
+        revue.statut, revue.cloture_le, revue.cloture_par = "en_cours", None, None
+        ses.add(revue)
+        ses.commit()
+        return revue.id
+
+
+def decisions(lignes):
+    with Session(engine) as ses:
+        return {k: l.decision for k, i in lignes.items() if (l := ses.get(RevueLigne, i)) is not None}
+
+
+def compter_traces_decision():
+    with Session(engine) as ses:
+        return ses.exec(select(func.count(AuditLog.id)).where(AuditLog.action == "revue_decision")).one()
+
+
+def fermer_revue(revue_id):
+    with Session(engine) as ses:
+        revue = ses.get(RevueAcces, revue_id)
+        revue.statut = "cloturee"
+        ses.add(revue)
+        ses.commit()
+
+
 def croiser(table, ligne_retenue, premier, second):
     """Retient une ligne, lance `premier` jusqu'a ce qu'il l'attende, puis `second` jusqu'a ce qu'il attende a son tour, et relache."""
     resultats = [None, None]
@@ -188,6 +220,31 @@ show("purge d'abord : une seule trace, pour la seule ligne restante",
      nouvelles_traces(avant) == ["1 retrait(s) confirme(s) dans les systemes"], nouvelles_traces(avant))
 show("purge d'abord : lignes des salaries purges effacees", lignes_restantes(lignes) == {"c": "fait"},
      lignes_restantes(lignes))
+
+def decision(revue_id, lignes):
+    return call("POST", f"/revues/{revue_id}/decisions", {"ids": list(lignes.values()), "decision": "maintenu"}, bearer=ADM)
+
+
+print("== Decision : la purge passe d'abord ==")
+salaries, lignes, acces_b = preparer("dpurge")
+revue_id = remettre_en_cours(lignes)
+avant = compter_traces_decision()
+r_purge, r_decision = croiser("user_applications", acces_b, lambda: purge(salaries), lambda: decision(revue_id, lignes))
+show("decision apres la purge : la purge reussit", r_purge[0] == 200 and r_purge[1]["count"] == 2, r_purge)
+show("decision apres la purge : 404 neutre", r_decision == (404, {"detail": "Ligne de revue introuvable",
+     "code": "revue_ligne_introuvable"}), r_decision)
+show("decision apres la purge : rien d'ecrit et aucune trace",
+     decisions(lignes) == {"c": "a_traiter"} and compter_traces_decision() == avant, decisions(lignes))
+fermer_revue(revue_id)
+
+print("== Decision : la decision passe d'abord ==")
+salaries, lignes, _ = preparer("dabord")
+revue_id = remettre_en_cours(lignes)
+r_decision, r_purge = croiser("revue_lignes", lignes["c"], lambda: decision(revue_id, lignes), lambda: purge(salaries))
+show("decision d'abord : la decision reussit", r_decision == (200, {"mises_a_jour": 3}), r_decision)
+show("decision d'abord : la purge reussit", r_purge[0] == 200 and r_purge[1]["count"] == 2, r_purge)
+show("decision d'abord : lignes des salaries purges effacees", decisions(lignes) == {"c": "maintenu"}, decisions(lignes))
+fermer_revue(revue_id)
 
 print("== Purge sans ligne de revue, ou sans salarie ==")
 salaries, lignes, _ = preparer("vide")

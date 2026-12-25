@@ -358,8 +358,10 @@ def decider(session: Session, account: Account, scope: Scope, revue: RevueAcces,
     if decision not in DECISIONS:
         raise HTTPException(400, "Décision inconnue")
     wanted = set(ids)
-    lignes = [l for l in session.exec(select(RevueLigne).where(RevueLigne.revue_id == revue.id, RevueLigne.id.in_(wanted))).all()
-              if scope.allows(l.entite_id)]
+    # Lignes verrouillees par identifiant : une purge simultanee attend, ou les efface d'abord et elles sont alors introuvables.
+    choisies = (select(RevueLigne).where(RevueLigne.revue_id == revue.id, RevueLigne.id.in_(wanted)).order_by(RevueLigne.id)
+                .with_for_update().execution_options(populate_existing=True))
+    lignes = [l for l in session.exec(choisies).all() if scope.allows(l.entite_id)]
     if not wanted or len(lignes) != len(wanted):
         raise HTTPException(404, "Ligne de revue introuvable")
     now = datetime.utcnow()
