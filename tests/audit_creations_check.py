@@ -28,6 +28,7 @@ Donnees fictives zz-* (nettoyage : tests/cleanup_test_data.sql). Code de sortie 
 """
 import base64
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -39,14 +40,16 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, "/app")
+import jwt  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 from reportlab.pdfgen import canvas  # noqa: E402
 from sqlalchemy import func, text  # noqa: E402
 from sqlmodel import Session, col, delete, select  # noqa: E402
 
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
+from app.auth import ALGO, SECRET  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import (Application, Asset, Assignment, AuditAttente, AuditLog, LoginAttempt, Policy,  # noqa: E402
+from app.models import (Account, Application, Asset, Assignment, AuditAttente, AuditLog, LoginAttempt, Policy,  # noqa: E402
                         Signature, User)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -500,6 +503,49 @@ ecrites = traces(AuditLog, depart)
 show("critere 4 logout journal bloque : 204, trace versee une fois ensuite",
      statut == 204 and resume(ecrites) == ["logout"] and ecrites[0].actor == LECT_USER
      and not traces(AuditAttente, file_depart), (statut, resume(ecrites)))
+# La trace HTTP de la meme requete suit celle de logout : si logout avait attendu le journal (1 s au moins), l'ecart le
+# montrerait. Les dates sont posees par le serveur : ni le reseau ni le hachage n'entrent dans la mesure.
+with Session(engine) as s:
+    http = s.exec(select(AuditLog).where(AuditLog.id > depart, AuditLog.action == "POST /auth/logout")).first()
+ecart = (http.ts - ecrites[0].ts).total_seconds() if http and ecrites else None
+show("logout journal bloque : la trace est rangee sans attendre le journal", ecart is not None and 0 <= ecart < 0.8,
+     ecart)
+
+calme()
+
+
+def jeton_de_lecture(expire_dans_s):
+    maintenant = int(time.time())
+    return jwt.encode({"sub": LECT_USER, "act": LECT_USER, "role": "lecture", "te": 0, "jti": secrets.token_urlsafe(16),
+                       "iat": maintenant - 7200, "oiat": maintenant - 7200, "exp": maintenant + expire_dans_s},
+                      SECRET, algorithm=ALGO)
+
+
+depart, file_depart = borne()
+# Temoin : le meme jeton non echu est accepte, donc seul son echeance distingue le suivant.
+statut_temoin, _ = j("GET", "/auth/me", None, jeton_de_lecture(3600))
+statut, _ = j("POST", "/auth/logout", None, jeton_de_lecture(-3600))
+show("logout avec un jeton expire : 204 et aucune trace logout",
+     statut_temoin == 200 and statut == 204
+     and not [t for t in traces(AuditLog, depart) + traces(AuditAttente, file_depart) if t.action == "logout"],
+     (statut_temoin, statut))
+
+email_demandeur = f"{EMAIL_BASE}-dema@exemple.test"
+reponse = creer(f"/users/{salarie('DEMA')}/compte-demandeur", {"mode": "mot_de_passe"})
+with Session(engine) as s:
+    compte_demandeur = s.exec(select(Account.id).where(Account.username == email_demandeur)).one()
+statut, corps = j("POST", "/auth/login", {"username": email_demandeur, "password": reponse["mot_de_passe_provisoire"]})
+jeton = corps["access_token"] if statut == 200 and isinstance(corps, dict) else sys.exit("Connexion demandeur impossible")
+calme()
+depart, file_depart = borne()
+statut, _ = j("POST", "/auth/logout", None, jeton)
+attendre(lambda: any(t.action == "logout" for t in traces(AuditLog, depart)), 5)
+ecrites = traces(AuditLog, depart)
+show("logout d'un compte demandeur : trace au nom dem-<id>, jamais l'e-mail",
+     statut == 204 and [(t.action, t.actor) for t in ecrites] == [("logout", f"dem-{compte_demandeur}")]
+     and email_demandeur not in f"{ecrites[0].actor} {ecrites[0].target} {ecrites[0].detail}",
+     (statut, len(ecrites), [t.actor.startswith("dem-") for t in ecrites]))
+
 
 calme()
 statut, corps = j("POST", "/auth/login", {"username": LECT_USER, "password": PW})
