@@ -473,6 +473,23 @@ show("critere 4 logout journal bloque : 204, trace versee une fois ensuite",
      and not traces(AuditAttente, file_depart), (statut, resume(ecrites)))
 
 calme()
+statut, corps = j("POST", "/auth/login", {"username": LECT_USER, "password": PW})
+LECT = corps["access_token"] if statut == 200 and isinstance(corps, dict) else sys.exit("Reconnexion lecture impossible")
+calme()
+depart, file_depart = borne()
+# En-tete Authorization non Bearer (proxy, authentification basique) : le jeton ferme est celui du cookie.
+req = urllib.request.Request(B + "/auth/logout", method="POST", headers={
+    "Authorization": "Basic zz", "Cookie": f"kikan_session={LECT}", "X-Kikan-Request": "1"})
+with urllib.request.urlopen(req, timeout=90) as r:
+    statut = r.status
+attendre(lambda: any(t.action == "logout" for t in traces(AuditLog, depart)), 5)
+ecrites = traces(AuditLog, depart)
+statut_apres, _ = j("GET", "/auth/me", None, LECT)
+show("logout par cookie avec un Authorization non Bearer : jeton revoque, trace au nom du compte",
+     statut == 204 and statut_apres == 401 and [(t.action, t.actor) for t in ecrites] == [("logout", LECT_USER)],
+     (statut, statut_apres, [(t.action, t.actor) for t in ecrites]))
+
+calme()
 toutes = traces(AuditLog, depart_suite[0]) + traces(AuditAttente, depart_suite[1])
 textes = [f"{t.target or ''} {t.detail or ''}".lower() for t in toutes]
 show("traces sans nom, e-mail ni matricule dans la cible ni le detail",

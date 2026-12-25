@@ -554,6 +554,14 @@ def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURG
     return ResultatRevocation.REVOQUE if insertion.rowcount == 1 else ResultatRevocation.DEJA_REVOQUE
 
 
+def acteur_du_jeton_revoque(token: str) -> str:
+    """Acteur du jeton que revoquer_jeton vient de fermer (REVOQUE), et non de l'en-tete Authorization : le jeton ferme peut
+    venir du cookie. Signature reverifiee, pas l'echeance : il a pu expirer depuis la revocation."""
+    charge = jwt.decode(token, SECRET, algorithms=[jeton_session.ALGO], leeway=jeton_session.TOLERANCE_HORLOGE_S,
+                        options={"verify_exp": False})
+    return str(charge.get("act") or charge.get("sub", "?"))
+
+
 def token_de_la_requete(request: Request, cred: HTTPAuthorizationCredentials | None) -> str | None:
     """Jeton presente dans la requete : en-tete Bearer, sinon cookie de session."""
     return cred.credentials if cred is not None else request.cookies.get(SESSION_COOKIE)

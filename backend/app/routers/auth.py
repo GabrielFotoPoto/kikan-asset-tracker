@@ -35,8 +35,8 @@ from ..audit import audit, audit_en_file, audit_scelle
 from ..i18n import tr
 from ..langue import langue_instance
 from ..auth import (
+    acteur_du_jeton_revoque,
     acteur_saisi,
-    actor_from_request,
     audit_actor,
     check_password_policy,
     clear_session_cookie,
@@ -339,7 +339,7 @@ def logout(request: Request, response: Response, cred: HTTPAuthorizationCredenti
     clear_session_cookie(response)
     # Route publique : seul un jeton que CET appel a ferme laisse une trace, jamais un appel anonyme ou rejoue.
     if resultat is ResultatRevocation.REVOQUE:
-        audit(actor_from_request(request), "logout", status=204, ip=client_ip(request), sans_attendre=True)
+        audit(acteur_du_jeton_revoque(token), "logout", status=204, ip=client_ip(request), sans_attendre=True)
 
 
 # --- Fin de session : lecture du temps restant et prolongation sur clic (lot P5-e) ---
