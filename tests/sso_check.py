@@ -1065,6 +1065,44 @@ show("trace impossible a mettre en file : aucun resultat d'essai enregistre", es
 codes_login = [raw("GET", "/auth/sso/login")[0] for _ in range(130)]
 show("GET /auth/sso/login renvoie 429 au-dela de la limite", 429 in codes_login, f"303={codes_login.count(303)} 429={codes_login.count(429)}")
 
+print("== Compte de secours : case cochee pendant le retour de Microsoft, et message du refus de role ==")
+time.sleep(61)   # la limite de /auth/sso/login vient d'etre atteinte : toute sa fenetre (60 s) doit s'ecouler
+cid = mk_local("sec_ssocourse", "informatique")
+j("POST", f"/auth/accounts/{cid}/lier-sso", {"upn": "course.it@exemple.test"}, ADM)
+COURSE = {"oid": N(33), "upn": "course.it@exemple.test", "name": "Course IT"}
+sso_login({**COURSE, "roles": ["Kikan.IT"]})
+from sqlalchemy import text as _texte  # noqa: E402
+from app.db import engine as _moteur  # noqa: E402
+
+
+def retour_en_attente():
+    with _moteur.connect() as c:
+        return c.execute(_texte("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                                "AND datname = current_database() AND query ILIKE '%accounts%'")).first()
+
+
+issue = {}
+with _moteur.connect() as autre:   # une autre session coche la case secours : sa transaction tient la ligne du compte
+    autre.execute(_texte("UPDATE accounts SET secours = true WHERE id = :i"), {"i": cid})
+    retour = threading.Thread(target=lambda: issue.update(r=sso_login({**COURSE, "roles": ["Kikan.RH"]})))
+    retour.start()
+    fin = time.monotonic() + 20
+    while time.monotonic() < fin and not retour_en_attente():
+        time.sleep(0.05)
+    attendu = retour.is_alive()
+    autre.commit()
+retour.join(30)
+a = acct("sec_ssocourse")
+show("case cochee pendant le retour : il attend puis refuse, jamais un compte RH et secours",
+     attendu and issue.get("r") == ("erreur", "compte") and (a["role"], a["secours"]) == ("informatique", True),
+     (attendu, issue.get("r"), a["role"], a["secours"]))
+s, r = j("PUT", f"/auth/accounts/{cid}", {"role": "rh"}, ADM)
+show("changer le role d'un compte de secours lie : 409 qui dit de le delier",
+     s == 409 and r.get("code") == "role_compte_secours_lie" and "d\u00e9liez" in r.get("detail", ""), (s, r))
+j("POST", f"/auth/accounts/{cid}/delier-sso", None, ADM)
+show("... une fois delie, le role se change", j("PUT", f"/auth/accounts/{cid}", {"role": "rh"}, ADM)[0] == 200)
+j("PUT", f"/auth/accounts/{cid}", {"secours": False, "actif": False}, ADM)
+
 print("== Invariant I1 : Microsoft 365 actif mais injoignable ==")
 srv.shutdown()
 srv.server_close()

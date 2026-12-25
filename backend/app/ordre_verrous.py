@@ -85,6 +85,7 @@ salaries puis les materiels du fichier, par identifiant et avant de les lire (au
 verrouille ses salaries (crees ou porteurs de ses affectations) et ses materiels (crees ou remis) avant d'analyser ce qui la bloque. Une fiche a l'ecran dont le service a change pendant l'attente repond 409.
 La premiere connexion par l'annuaire (premiere_liaison.fiche_a_lier, LDAP et Microsoft 365) prend la fiche puis son compte, apres
 toute reponse de l'annuaire, et relit la date limite sous ces verrous ; un refus annule la transaction avant d'ecrire au journal.
+Le retour de connexion Microsoft 365 d'un compte IT ou RH verrouille ce compte (rang 4) avant de lire son role et sa case secours.
 
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
 sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs

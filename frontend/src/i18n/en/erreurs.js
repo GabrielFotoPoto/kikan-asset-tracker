@@ -423,6 +423,7 @@ export default {
   "erreurs.code.dernier_compte_secours_actif": "Cannot proceed: this would be the last active fallback account",
   "erreurs.code.session_changee": "This request can no longer complete: your session has changed",
   "erreurs.code.role_gere_externe": "This account's role is managed by Microsoft 365 or Active Directory",
+  "erreurs.code.role_compte_secours_lie": "Break-glass account linked to Microsoft 365: unlink it before changing its role",
   "erreurs.code.compte_externe_sans_mot_de_passe": "This account is managed by Microsoft 365 or Active Directory: no local password",
   "erreurs.code.compte_gere_ldap": "This account is managed by Active Directory (LDAP)",
   "erreurs.code.compte_deja_lie_m365": "This account is already linked to a Microsoft 365 account",

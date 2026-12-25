@@ -830,6 +830,8 @@ def update_account(
         raise HTTPException(409, "Cette demande ne peut plus aboutir : votre session a changé")
 
     if data.role is not None and data.role != target.role and (target.sso_oid or target.source_auth == "ldap"):
+        if target.secours:   # Microsoft ne change pas le role d'un compte de secours : le delier rend la main a l'ecran
+            raise HTTPException(409, "Compte de secours lié à Microsoft 365 : déliez-le avant de changer son rôle")
         raise HTTPException(409, "Le rôle de ce compte est géré par Microsoft 365 ou Active Directory")
     if data.secours is not None and data.secours != target.secours:
         if data.secours and target.source_auth in ("sso", "ldap"):
