@@ -1,0 +1,3 @@
+﻿id_edr;nom_hote;numero_serie;uuid_materiel;os_nom;derniere_vue_le;cves;produit;version;editeur
+zz-test-edr-001;ZZ-TEST-PC-01;ZZ-TEST-SN-001;11111111-2222-3333-4444-555555555551;Debian 13;2026-01-15 08:30:00;CVE-2026-90001;Navigateur Demo;12.0;Editeur Demo
+zz-test-edr-002;ZZ-TEST-PC-02;ZZ-TEST-SN-002;11111111-2222-3333-4444-555555555552;Windows 11;2026-01-15 09:15:00;;Suite Bureautique Demo;4.2;Editeur Demo

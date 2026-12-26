@@ -54,6 +54,9 @@ REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
     "conservation_jours": (CLE_CONSERVATION_JOURS, CONSERVATION_DEFAUT, CONSERVATION_MIN, CONSERVATION_MAX, CONSERVATION_MAX),
 }
 CHAMPS_AUTORISES = frozenset({"actif", "mode", *REGLAGES_ENTIERS.keys()})
+CLES_REGLAGES: tuple[str, ...] = tuple(
+    sorted((CLE_ACTIF, CLE_MODE, *(spec[0] for spec in REGLAGES_ENTIERS.values())))
+)
 
 
 def source_active(session: Session) -> bool:
@@ -92,15 +95,15 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
     dans la meme transaction.
     """
     if not isinstance(valeurs, dict):
-        raise HTTPException(422, "Format de reglages invalide")
+        raise HTTPException(422, "Format de réglages invalide")
     inconnus = set(valeurs.keys()) - CHAMPS_AUTORISES
     if inconnus:
-        raise HTTPException(422, f"Reglage non pris en charge : {', '.join(sorted(inconnus))}")
+        raise HTTPException(422, f"Réglage non pris en charge : {', '.join(sorted(inconnus))}")
 
     ecritures: list[tuple[str, str]] = []
     if "actif" in valeurs:
         if not isinstance(valeurs["actif"], bool):
-            raise HTTPException(422, "actif doit etre un booleen")
+            raise HTTPException(422, "actif doit être un booléen")
         ecritures.append((CLE_ACTIF, "1" if valeurs["actif"] else "0"))
 
     if "mode" in valeurs:
@@ -114,7 +117,7 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
             continue
         val = valeurs[champ]
         if isinstance(val, bool) or not isinstance(val, int) or not (minimum <= val <= maximum):
-            raise HTTPException(422, f"{champ} doit etre un entier entre {minimum} et {maximum}")
+            raise HTTPException(422, f"{champ} doit être un entier entre {minimum} et {maximum}")
         ecritures.append((cle, str(val)))
 
     for cle, texte in ecritures:

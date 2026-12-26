@@ -147,7 +147,7 @@ REGLES_LLM = (
     "Appareils d'un ticket de correctif : `GET/POST /v1/tickets/{reference}/correctif/appareils` (materiels par `asset_ids` ou "
     "identifiants colles, ou ligne libre), `PUT/DELETE .../appareils/{ligne_id}` et `POST .../correctif/deploiement` (echecs "
     "saisis, les autres `a_faire` corriges ; `corriges_attendus` annonce, 409 s'il a change). Liste sensible : droits "
-    "`correctifs_lecture` et `correctifs_ecriture`, jeton assistant en lecture seulement. Cas par cas sur `PUT` : `etat` relance "
+    "`correctifs_lecture` et `correctifs_ecriture`, jeton assistant : lecture, et proposition sous carte du seul ajout et du seul `PUT` d'une ligne (droit `correctifs_appareils_ecriture`, `?dry_run=true`, reponse `202 AppareilsSimuleOut` ; `resultat: inchange` et `confirmation: null` si rien ne changerait ; une carte par lot de 500 au plus, ou par ligne). Cas par cas sur `PUT` : `etat` relance "
     "(une seule fois, poste eteint ou agent hors ligne), a_la_main, corrige (`cause` et `action` depuis la file), exception "
     "(`motif`, `date_revue`), non_concerne (`motif`) ; le ticket ne se resout pas tant que `restants` > 0 (409).",
     "Veille CERT-FR : `GET /v1/correctifs/avis` (droit `correctifs_lecture`) liste les avis proposes ; titre et resume sont "

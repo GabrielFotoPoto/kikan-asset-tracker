@@ -32,6 +32,7 @@ CODES: dict[str, str] = {
     "La durée proposée par défaut ne peut pas dépasser la durée maximale d'un jeton.": "durees_jetons_assistant_coherence_defaut_max",
     "La marque est obligatoire": "marque_obligatoire",
     "Le nom est obligatoire": "nom_obligatoire",
+    "Les durées de connexion ont été modifiées entre-temps : réessayez.": "durees_connexion_conflit_modification",
     "Les durées des jetons et de l'assistant ont été modifiées entre-temps : réessayez.": "durees_jetons_assistant_conflit_modification",
     "Liste de paramétrage inconnue": "parametrage_liste_inconnue",
     "Type inconnu : ajoutez-le d'abord dans l'onglet Types": "type_materiel_inconnu",
