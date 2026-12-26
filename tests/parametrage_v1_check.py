@@ -34,12 +34,14 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 sys.path.insert(0, "/app")
 
+from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
@@ -150,6 +152,31 @@ def _transitions_durees(action, cle, id_min):
                 avant, apres = morceau.split("=", 1)[1].split("->", 1)
                 transitions.append((int(avant), int(apres)))
     return transitions
+
+
+def _cle_absente_409(chemin, corps, cle, valeur, cookie):
+    resultat = {}
+    with Session(engine) as sdb:
+        sdb.add(Setting(key=cle, value=valeur))
+        sdb.flush()
+        fil = threading.Thread(target=lambda: resultat.update(
+            r=call("PUT", chemin, corps, cookie=cookie)))
+        fil.start()
+        limite = time.time() + 10
+        bloque = False
+        while time.time() < limite:
+            with engine.connect() as conn:
+                n = conn.execute(text(
+                    "select count(*) from pg_stat_activity where datname = current_database() "
+                    "and state = 'active' and wait_event_type = 'Lock' "
+                    "and query ilike '%setting%'")).scalar_one()
+            if n:
+                bloque = True
+                break
+            time.sleep(0.05)
+        sdb.commit()
+        fil.join(timeout=20)
+    return resultat.get("r"), bloque, not fil.is_alive()
 
 
 def nettoyer():
@@ -505,22 +532,19 @@ def main():
                  "renouvellement_horizon_max_mois")))).all():
             sdb.delete(row)
         sdb.commit()
-    res_abs_pre = _en_parallele([
-        lambda: call("PUT", "/parametres/previsions",
-                     {"previsions_max_mois": 80, "fenetre_defaut_mois": 12}, cookie=adm_cookie),
-        lambda: call("PUT", "/parametres/previsions",
-                     {"previsions_max_mois": 100, "fenetre_defaut_mois": 12}, cookie=adm_cookie),
-    ])
-    show("previsions : cle absente creee simultanement -> 409, pas de 500",
-         sorted(r[0] for r in res_abs_pre) == [200, 409], [r[0] for r in res_abs_pre])
-    res_abs_ren = _en_parallele([
-        lambda: call("PUT", "/parametres/renouvellements",
-                     {"echeance_max_mois": 80, "horizon_defaut_mois": 3, "horizon_max_mois": 24}, cookie=adm_cookie),
-        lambda: call("PUT", "/parametres/renouvellements",
-                     {"echeance_max_mois": 100, "horizon_defaut_mois": 3, "horizon_max_mois": 24}, cookie=adm_cookie),
-    ])
-    show("renouvellements : cle absente creee simultanement -> 409, pas de 500",
-         sorted(r[0] for r in res_abs_ren) == [200, 409], [r[0] for r in res_abs_ren])
+    r_abs_pre, bloque_pre, fini_pre = _cle_absente_409(
+        "/parametres/previsions", {"previsions_max_mois": 100, "fenetre_defaut_mois": 12},
+        "previsions_max_mois", "80", adm_cookie)
+    show("previsions : cle absente tenue ouverte -> 409, pas de 500",
+         bloque_pre and fini_pre and r_abs_pre is not None and r_abs_pre[0] == 409,
+         (bloque_pre, fini_pre, r_abs_pre[0] if r_abs_pre else None))
+    r_abs_ren, bloque_ren, fini_ren = _cle_absente_409(
+        "/parametres/renouvellements",
+        {"echeance_max_mois": 100, "horizon_defaut_mois": 3, "horizon_max_mois": 24},
+        "renouvellement_echeance_max_mois", "80", adm_cookie)
+    show("renouvellements : cle absente tenue ouverte -> 409, pas de 500",
+         bloque_ren and fini_ren and r_abs_ren is not None and r_abs_ren[0] == 409,
+         (bloque_ren, fini_ren, r_abs_ren[0] if r_abs_ren else None))
     call("PUT", "/parametres/previsions",
          {"previsions_max_mois": pre_init["previsions_max_mois"],
           "fenetre_defaut_mois": pre_init["fenetre_defaut_mois"]}, cookie=adm_cookie)
