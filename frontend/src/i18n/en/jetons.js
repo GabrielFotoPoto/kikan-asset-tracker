@@ -533,6 +533,7 @@ export default {
   "jetons.edr.erreur_bornes": "Expected value: integer from {min} to {max}.",
   "jetons.edr.confirm_baisse_conservation_titre": "Shorten retention for missing machines?",
   "jetons.edr.confirm_baisse_conservation_msg": "Machines missing for more than {n} days will be permanently deleted at the next purge.",
+  "jetons.edr.confirm_baisse_conservation_actuelle": "It is currently {avant} days.",
   "jetons.edr.confirm_baisse_conservation_btn": "Shorten retention",
   "jetons.edr.msg_reglages_enregistres": "EDR source settings saved.",
   "jetons.edr.carte_import_titre": "CSV import (EDR)",

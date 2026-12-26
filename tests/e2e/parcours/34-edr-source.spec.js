@@ -260,8 +260,9 @@ test("critere 3 et 6 : reglage hors bornes, garde de saisie, echec de chargement
   // Restauration de la valeur initiale de conservation.
   await champConservation.fill(String(avant.conservation_jours));
   await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
-  const dlgRestaure = page.getByRole("alertdialog");
-  if (await dlgRestaure.isVisible().catch(() => false)) {
+  if (avant.conservation_jours < valeurBaisse) {
+    const dlgRestaure = page.getByRole("alertdialog");
+    await expect(dlgRestaure).toBeVisible();
     await dlgRestaure.getByRole("button", { name: "Réduire la conservation" }).click();
   }
   await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
@@ -446,6 +447,85 @@ test("import bloque tant que l'actualisation de la liste des sources est en eche
   await ligne.getByRole("button", { name: "Supprimer…" }).click();
   await page.getByRole("alertdialog", { name: new RegExp(nomTemp) }).getByRole("button", { name: "Supprimer définitivement" }).click();
   await expect(carteEtat(page).getByText(nomTemp)).toHaveCount(0);
+});
+
+test("baisse concurrente de conservation, PUT minimal et echec de relecture GET /edr/reglages", async ({ page }) => {
+  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  await expect(carteReglages(page)).toBeVisible();
+
+  const champSeuil = carteReglages(page).getByLabel("Alerte si source sans import réussi (heures)");
+  const champConservation = carteReglages(page).getByLabel("Conservation d'une machine absente avant purge (jours)");
+  const avant = await apiGet(page.request, "/edr/reglages");
+
+  // b) Seul le seuil d'alerte modifie -> conservation_jours absent du corps du PUT.
+  const corpsPuts = [];
+  const capterPut = (req) => {
+    if (req.method() === "PUT" && req.url().includes("/api/edr/reglages")) {
+      corpsPuts.push(req.postDataJSON());
+    }
+  };
+  page.on("request", capterPut);
+  try {
+    const nouveauSeuil = avant.seuil_alerte_heures === 72 ? 60 : 72;
+    await champSeuil.fill(String(nouveauSeuil));
+    await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
+    await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
+    expect(corpsPuts).toHaveLength(1);
+    expect(corpsPuts[0]).toEqual({ seuil_alerte_heures: nouveauSeuil });
+    expect("conservation_jours" in corpsPuts[0]).toBe(false);
+
+    // Restauration du seuil initial.
+    await champSeuil.fill(String(avant.seuil_alerte_heures));
+    await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
+    await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
+    corpsPuts.length = 0;
+
+    // a) 30 au chargement (ou valeur initiale), 90 sur le serveur a la relecture, saisie 45 ->
+    // question posee avec "Elle est aujourd'hui de 90 jours.".
+    let modeRelecture = "concurrent_90";
+    await page.route("**/api/edr/reglages", (route) => {
+      if (route.request().method() === "GET") {
+        if (modeRelecture === "concurrent_90") {
+          return route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ ...avant, conservation_jours: 90 }),
+          });
+        }
+        if (modeRelecture === "echec") {
+          return route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ detail: "Relecture reglages indisponible" }),
+          });
+        }
+      }
+      return route.continue();
+    });
+
+    try {
+      await champConservation.fill("45");
+      await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
+      const dlg = page.getByRole("alertdialog");
+      await expect(dlg).toBeVisible();
+      await expect(dlg).toContainText("Elle est aujourd'hui de 90 jours.");
+      await dlg.getByRole("button", { name: "Annuler" }).click();
+      await expect(dlg).toHaveCount(0);
+      expect(corpsPuts).toHaveLength(0);
+      await expect(champConservation).toHaveValue("45");
+
+      // c) Relecture GET /edr/reglages en echec -> aucun PUT, erreur affichee, saisie gardee.
+      modeRelecture = "echec";
+      await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
+      await expect(page.getByText("Relecture reglages indisponible")).toBeVisible();
+      expect(corpsPuts).toHaveLength(0);
+      await expect(champConservation).toHaveValue("45");
+    } finally {
+      await page.unroute("**/api/edr/reglages");
+    }
+  } finally {
+    page.off("request", capterPut);
+  }
 });
 
 test("critere 5 : autres roles (rh, lecture, demandeur) -> ni menu, ni page, et 404 cote serveur", async ({ page, browser }) => {

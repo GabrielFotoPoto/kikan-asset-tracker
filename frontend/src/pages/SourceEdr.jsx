@@ -32,9 +32,10 @@ import {
   BORNES_REGLAGES_EDR,
   CHAMPS_REGLAGES_CSV,
   NOUVELLE_SOURCE,
+  avecVerrouSynchrone,
   champsImportEdr,
-  conservationEdrReduite,
   derniereLectureSources,
+  enregistrerReglagesEdr,
   executerAvecRechargementSources,
   peutLancerApercuEdr,
   peutValiderImportEdr,
@@ -65,6 +66,8 @@ export default function SourceEdr({ setErr, setMsg }) {
   const confirm = useConfirm();
   const ancreRef = useRef(null);
   const champsRefs = useRef({});
+  const verrouReglagesRef = useRef(false);
+  const verrouImportRef = useRef(false);
 
   const [etat, setEtat] = useState("chargement"); // "chargement" | "pret" | "erreur"
   const [errChargement, setErrChargement] = useState(null);
@@ -179,35 +182,40 @@ export default function SourceEdr({ setErr, setMsg }) {
   const enregistrerReglages = async (e) => {
     e.preventDefault();
     if (!charge) return;
-    setErr(null);
-    setMsg(null);
-    const check = validerReglagesEdr(form);
-    if (!check.valide) {
-      setErreursChamps(check.erreurs);
-      const premier = CHAMPS_REGLAGES_CSV.find((c) => check.erreurs[c]);
-      if (premier) champsRefs.current[premier]?.focus();
-      return;
-    }
-    if (conservationEdrReduite(reglagesServeur, check.valeurs)) {
-      const ok = await confirm({
-        title: t("jetons.edr.confirm_baisse_conservation_titre"),
-        message: t("jetons.edr.confirm_baisse_conservation_msg", { n: check.valeurs.conservation_jours }),
-        confirmLabel: t("jetons.edr.confirm_baisse_conservation_btn"),
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    try {
-      const maj = await api.put("/edr/reglages", check.valeurs);
-      const f = formDepuisReglages(maj);
-      setReglagesServeur(maj);
-      setForm(f);
-      setRefReglages(empreinte(f));
-      setErreursChamps({});
-      setMsg(t("jetons.edr.msg_reglages_enregistres"));
-    } catch (ex) {
-      setErr(errorText(ex));
-    }
+    await avecVerrouSynchrone(verrouReglagesRef, async () => {
+      setErr(null);
+      setMsg(null);
+      const check = validerReglagesEdr(form);
+      if (!check.valide) {
+        setErreursChamps(check.erreurs);
+        const premier = CHAMPS_REGLAGES_CSV.find((c) => check.erreurs[c]);
+        if (premier) champsRefs.current[premier]?.focus();
+        return;
+      }
+      try {
+        const res = await enregistrerReglagesEdr({
+          enregistre: reglagesServeur,
+          saisie: check.valeurs,
+          lireServeur: () => api.get("/edr/reglages"),
+          confirmerBaisse: ({ message }) => confirm({
+            title: t("jetons.edr.confirm_baisse_conservation_titre"),
+            message,
+            confirmLabel: t("jetons.edr.confirm_baisse_conservation_btn"),
+            danger: true,
+          }),
+          envoyer: (corps) => api.put("/edr/reglages", corps),
+        });
+        if (!res.enregistre) return;
+        const f = formDepuisReglages(res.maj);
+        setReglagesServeur(res.maj);
+        setForm(f);
+        setRefReglages(empreinte(f));
+        setErreursChamps({});
+        setMsg(t("jetons.edr.msg_reglages_enregistres"));
+      } catch (ex) {
+        setErr(errorText(ex));
+      }
+    });
   };
 
   const annulerReglages = () => {
@@ -236,54 +244,58 @@ export default function SourceEdr({ setErr, setMsg }) {
 
   const lancerApercu = async () => {
     if (!peutLancerApercuEdr(fichier, { occupe: importOccupe, listeDesynchronisee })) return;
-    setErrImport(null);
-    setErr(null);
-    setMsg(null);
-    setImportOccupe(true);
-    try {
-      const vu = await envoyerImport("/edr/import/apercu", fichier, { ...importCfg, confirmer: false });
-      setApercu(vu);
-      setImportCfg((cur) => ({
-        ...cur,
-        source: vu.source?.id ? String(vu.source.id) : NOUVELLE_SOURCE,
-        nom: vu.source?.id ? "" : (cur.nom || vu.source?.nom || ""),
-        confirmer: false,
-      }));
-    } catch (ex) {
-      setErrImport(errorText(ex));
-      setApercu(null);
-    } finally {
-      setImportOccupe(false);
-    }
+    await avecVerrouSynchrone(verrouImportRef, async () => {
+      setErrImport(null);
+      setErr(null);
+      setMsg(null);
+      setImportOccupe(true);
+      try {
+        const vu = await envoyerImport("/edr/import/apercu", fichier, { ...importCfg, confirmer: false });
+        setApercu(vu);
+        setImportCfg((cur) => ({
+          ...cur,
+          source: vu.source?.id ? String(vu.source.id) : NOUVELLE_SOURCE,
+          nom: vu.source?.id ? "" : (cur.nom || vu.source?.nom || ""),
+          confirmer: false,
+        }));
+      } catch (ex) {
+        setErrImport(errorText(ex));
+        setApercu(null);
+      } finally {
+        setImportOccupe(false);
+      }
+    });
   };
 
   const validerImport = async () => {
     if (!fichier || !apercu?.empreinte || importOccupe || listeDesynchronisee) return;
-    setErrImport(null);
-    setErrRechargementSources(null);
-    setErr(null);
-    setMsg(null);
-    setImportOccupe(true);
-    try {
-      const { resultat: fait, erreurRechargement } = await executerAvecRechargementSources(
-        () => envoyerImport("/edr/import", fichier, importCfg, apercu.empreinte),
-        rechargerSources,
-      );
-      setApercu(null);
-      setFichier(null);
-      setImportCfg((cur) => ({
-        source: fait.source?.id ? String(fait.source.id) : cur.source,
-        nom: "",
-        confirmer: false,
-      }));
-      setMsg(tn("jetons.edr.msg_import_ok", fait.compte.lues, { nom: fait.source.nom }));
-      if (erreurRechargement) setErrRechargementSources(errorText(erreurRechargement));
-    } catch (ex) {
-      setErrImport(errorText(ex));
-      perimerApercu();
-    } finally {
-      setImportOccupe(false);
-    }
+    await avecVerrouSynchrone(verrouImportRef, async () => {
+      setErrImport(null);
+      setErrRechargementSources(null);
+      setErr(null);
+      setMsg(null);
+      setImportOccupe(true);
+      try {
+        const { resultat: fait, erreurRechargement } = await executerAvecRechargementSources(
+          () => envoyerImport("/edr/import", fichier, importCfg, apercu.empreinte),
+          rechargerSources,
+        );
+        setApercu(null);
+        setFichier(null);
+        setImportCfg((cur) => ({
+          source: fait.source?.id ? String(fait.source.id) : cur.source,
+          nom: "",
+          confirmer: false,
+        }));
+        setMsg(tn("jetons.edr.msg_import_ok", fait.compte.lues, { nom: fait.source.nom }));
+        if (erreurRechargement) setErrRechargementSources(errorText(erreurRechargement));
+      } catch (ex) {
+        setErrImport(errorText(ex));
+        perimerApercu();
+      } finally {
+        setImportOccupe(false);
+      }
+    });
   };
 
   const supprimerSource = async (src) => {

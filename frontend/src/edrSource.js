@@ -57,6 +57,47 @@ export function conservationEdrReduite(serveur, saisie) {
   return Number.isFinite(avant) && Number.isFinite(apres) && apres < avant;
 }
 
+// Un reglage inchange depuis le chargement n'est pas renvoye : il ecraserait un changement fait ailleurs.
+export function sansReglagesEdrInchanges(enregistre, saisie) {
+  return Object.fromEntries(
+    Object.entries(saisie).filter(([cle, valeur]) => valeur !== Number(enregistre?.[cle])),
+  );
+}
+
+// Enregistre les seuls reglages modifies. Si la conservation change, relit la valeur serveur juste avant
+// et demande confirmation si la saisie est inferieure a cette valeur fraiche (avec rappel si elle a change).
+export async function enregistrerReglagesEdr({ enregistre, saisie, lireServeur, confirmerBaisse, envoyer }) {
+  const corps = sansReglagesEdrInchanges(enregistre, saisie);
+  if (Object.keys(corps).length === 0) return { enregistre: false, annule: false, maj: null };
+  if ("conservation_jours" in corps) {
+    const frais = await lireServeur();
+    if (conservationEdrReduite(frais, saisie)) {
+      const avant = Number(frais.conservation_jours);
+      const changeEntreTemps = avant !== Number(enregistre?.conservation_jours);
+      const base = t("jetons.edr.confirm_baisse_conservation_msg", { n: corps.conservation_jours });
+      const message = changeEntreTemps
+        ? `${base} ${t("jetons.edr.confirm_baisse_conservation_actuelle", { avant })}`
+        : base;
+      const ok = await confirmerBaisse({ avant, apres: corps.conservation_jours, changeEntreTemps, message });
+      if (!ok) return { enregistre: false, annule: true, maj: null };
+    }
+  }
+  const maj = await envoyer(corps);
+  return { enregistre: true, annule: false, maj };
+}
+
+// Verrou synchrone contre les doubles clics avant le rerendu React.
+export async function avecVerrouSynchrone(verrou, action) {
+  if (verrou.current) return { execute: false, resultat: undefined };
+  verrou.current = true;
+  try {
+    const resultat = await action();
+    return { execute: true, resultat };
+  } finally {
+    verrou.current = false;
+  }
+}
+
 export function peutLancerApercuEdr(fichier, { occupe = false, listeDesynchronisee = false } = {}) {
   return Boolean(fichier) && !occupe && !listeDesynchronisee;
 }

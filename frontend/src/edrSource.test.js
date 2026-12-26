@@ -29,13 +29,16 @@ import {
   BORNES_REGLAGES_EDR,
   CHAMPS_REGLAGES_CSV,
   NOUVELLE_SOURCE,
+  avecVerrouSynchrone,
   champsImportEdr,
   conservationEdrReduite,
   derniereLectureSources,
+  enregistrerReglagesEdr,
   estImportAncien,
   executerAvecRechargementSources,
   peutLancerApercuEdr,
   peutValiderImportEdr,
+  sansReglagesEdrInchanges,
   sourcesAnciennes,
   totauxSources,
   validerReglagesEdr,
@@ -226,6 +229,183 @@ test("executerAvecRechargementSources : conserve le succes de l'import ou de la 
   assert.equal(rechargeAppele, false);
 });
 
+test("sansReglagesEdrInchanges : n'envoie que les champs reellement modifies par rapport au chargement", () => {
+  // Seul le seuil d'alerte modifie -> conservation_jours absent du corps du PUT.
+  assert.deepEqual(
+    sansReglagesEdrInchanges(
+      { seuil_alerte_heures: 48, conservation_jours: 30 },
+      { seuil_alerte_heures: 72, conservation_jours: 30 },
+    ),
+    { seuil_alerte_heures: 72 },
+  );
+  assert.deepEqual(
+    sansReglagesEdrInchanges(
+      { seuil_alerte_heures: 48, conservation_jours: 30 },
+      { seuil_alerte_heures: 48, conservation_jours: 45 },
+    ),
+    { conservation_jours: 45 },
+  );
+  assert.deepEqual(
+    sansReglagesEdrInchanges(
+      { seuil_alerte_heures: 48, conservation_jours: 30 },
+      { seuil_alerte_heures: 48, conservation_jours: 30 },
+    ),
+    {},
+  );
+});
+
+test("enregistrerReglagesEdr : baisse concurrente (30 -> 90 serveur, saisie 45) demande confirmation avec valeur serveur", async () => {
+  const confirmations = [];
+  const appelsPut = [];
+  const resAnnule = await enregistrerReglagesEdr({
+    enregistre: { seuil_alerte_heures: 48, conservation_jours: 30 },
+    saisie: { seuil_alerte_heures: 48, conservation_jours: 45 },
+    lireServeur: async () => ({ seuil_alerte_heures: 48, conservation_jours: 90 }),
+    confirmerBaisse: async (info) => {
+      confirmations.push(info);
+      return false;
+    },
+    envoyer: async (corps) => {
+      appelsPut.push(corps);
+      return corps;
+    },
+  });
+  assert.equal(resAnnule.enregistre, false);
+  assert.equal(resAnnule.annule, true);
+  assert.equal(appelsPut.length, 0);
+  assert.equal(confirmations.length, 1);
+  assert.equal(confirmations[0].avant, 90);
+  assert.equal(confirmations[0].apres, 45);
+  assert.equal(confirmations[0].changeEntreTemps, true);
+  assert.ok(confirmations[0].message.includes("45"));
+  assert.ok(confirmations[0].message.includes("Elle est aujourd'hui de 90 jours."));
+
+  // Equivalent EN et confirmation acceptee -> PUT avec conservation_jours seul.
+  definirLangue("en");
+  const confirmationsEn = [];
+  const resOk = await enregistrerReglagesEdr({
+    enregistre: { seuil_alerte_heures: 48, conservation_jours: 30 },
+    saisie: { seuil_alerte_heures: 48, conservation_jours: 45 },
+    lireServeur: async () => ({ seuil_alerte_heures: 48, conservation_jours: 90 }),
+    confirmerBaisse: async (info) => {
+      confirmationsEn.push(info);
+      return true;
+    },
+    envoyer: async (corps) => {
+      appelsPut.push(corps);
+      return { seuil_alerte_heures: 48, ...corps };
+    },
+  });
+  assert.equal(resOk.enregistre, true);
+  assert.equal(confirmationsEn.length, 1);
+  assert.ok(confirmationsEn[0].message.includes("It is currently 90 days."));
+  assert.deepEqual(appelsPut, [{ conservation_jours: 45 }]);
+});
+
+test("enregistrerReglagesEdr : baisse sans changement concurrent ne repete pas la valeur serveur", async () => {
+  const confirmations = [];
+  await enregistrerReglagesEdr({
+    enregistre: { seuil_alerte_heures: 48, conservation_jours: 60 },
+    saisie: { seuil_alerte_heures: 48, conservation_jours: 45 },
+    lireServeur: async () => ({ seuil_alerte_heures: 48, conservation_jours: 60 }),
+    confirmerBaisse: async (info) => {
+      confirmations.push(info);
+      return false;
+    },
+    envoyer: async () => { throw new Error("ne doit pas envoyer"); },
+  });
+  assert.equal(confirmations.length, 1);
+  assert.equal(confirmations[0].changeEntreTemps, false);
+  assert.equal(confirmations[0].message.includes("aujourd'hui"), false);
+});
+
+test("enregistrerReglagesEdr : seul seuil_alerte_heures modifie -> pas de relecture et conservation_jours absent du PUT", async () => {
+  let relectures = 0;
+  let confirmations = 0;
+  const appelsPut = [];
+  const res = await enregistrerReglagesEdr({
+    enregistre: { seuil_alerte_heures: 48, conservation_jours: 30 },
+    saisie: { seuil_alerte_heures: 72, conservation_jours: 30 },
+    lireServeur: async () => {
+      relectures += 1;
+      return { seuil_alerte_heures: 48, conservation_jours: 90 };
+    },
+    confirmerBaisse: async () => {
+      confirmations += 1;
+      return true;
+    },
+    envoyer: async (corps) => {
+      appelsPut.push(corps);
+      return { seuil_alerte_heures: 72, conservation_jours: 90 };
+    },
+  });
+  assert.equal(res.enregistre, true);
+  assert.equal(relectures, 0);
+  assert.equal(confirmations, 0);
+  assert.deepEqual(appelsPut, [{ seuil_alerte_heures: 72 }]);
+  assert.equal("conservation_jours" in appelsPut[0], false);
+});
+
+test("enregistrerReglagesEdr : echec de relecture GET /edr/reglages -> aucun PUT, erreur propagee", async () => {
+  let appelsPut = 0;
+  await assert.rejects(
+    () => enregistrerReglagesEdr({
+      enregistre: { seuil_alerte_heures: 48, conservation_jours: 30 },
+      saisie: { seuil_alerte_heures: 48, conservation_jours: 45 },
+      lireServeur: async () => { throw new Error("reseau indisponible"); },
+      confirmerBaisse: async () => true,
+      envoyer: async () => {
+        appelsPut += 1;
+        return {};
+      },
+    }),
+    /reseau indisponible/,
+  );
+  assert.equal(appelsPut, 0);
+});
+
+test("avecVerrouSynchrone : deux appels immediats ne declenchent qu'un seul envoi puis le verrou se libere", async () => {
+  const verrou = { current: false };
+  let appels = 0;
+  let liberer;
+  const attente = new Promise((resolve) => { liberer = resolve; });
+
+  const p1 = avecVerrouSynchrone(verrou, async () => {
+    appels += 1;
+    await attente;
+    return "ok-1";
+  });
+  const p2 = avecVerrouSynchrone(verrou, async () => {
+    appels += 1;
+    return "ok-2";
+  });
+
+  const r2 = await p2;
+  assert.equal(r2.execute, false);
+  assert.equal(appels, 1);
+
+  liberer();
+  const r1 = await p1;
+  assert.equal(r1.execute, true);
+  assert.equal(r1.resultat, "ok-1");
+  assert.equal(verrou.current, false);
+
+  // En cas d'erreur, le verrou est aussi libere.
+  await assert.rejects(
+    () => avecVerrouSynchrone(verrou, async () => { throw new Error("boom"); }),
+    /boom/,
+  );
+  assert.equal(verrou.current, false);
+
+  const r3 = await avecVerrouSynchrone(verrou, async () => {
+    appels += 1;
+    return "ok-3";
+  });
+  assert.equal(r3.execute, true);
+  assert.equal(r3.resultat, "ok-3");
+  assert.equal(appels, 2);
+});
+
 test("SourceEdr.jsx : chargement protege, saisie preservee, retrait reglages sans effet et garde informatique", () => {
   const source = readFileSync(join(ici, "pages/SourceEdr.jsx"), "utf-8");
   assert.match(source, /user\?\.role === "informatique"/);
@@ -235,9 +415,11 @@ test("SourceEdr.jsx : chargement protege, saisie preservee, retrait reglages san
   assert.match(source, /if \(!charge\) return;/);
   assert.match(source, /executerAvecRechargementSources/);
   assert.match(source, /errRechargementSources/);
-  assert.match(source, /conservationEdrReduite/);
+  assert.match(source, /enregistrerReglagesEdr/);
+  assert.match(source, /avecVerrouSynchrone/);
+  assert.match(source, /verrouReglagesRef/);
+  assert.match(source, /verrouImportRef/);
   assert.match(source, /peutLancerApercuEdr/);
-  assert.match(source, /confirm_baisse_conservation_msg/);
   assert.doesNotMatch(source, /option value="api"/, "ne pas proposer le mode API tant qu'E4 n'existe pas");
   assert.doesNotMatch(source, /Interrupteur|activer_libelle|seuil_obsolescence_jours|mode_libelle|note_reglages_api/);
 });
