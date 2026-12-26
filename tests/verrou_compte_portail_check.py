@@ -24,6 +24,7 @@ Usage :
 Une transaction du test ecrit (ou retient) la fiche, la requete est lancee, puis le test valide des qu'elle attend ou a repondu.
 Donnees fictives ZZVC (nettoyage en fin de script). Code de sortie 1 si un test echoue. Ce fichier reste en ASCII.
 """
+import contextlib
 import json
 import os
 import re
@@ -46,6 +47,8 @@ ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 CLE = 912_337
 INACTIF = "Le salari\u00e9 n'est pas actif"
 INTROUVABLE = "Salari\u00e9 introuvable"
+IDENTIFIANT_PRIS = "Cet identifiant de connexion est d\u00e9j\u00e0 utilis\u00e9 par un autre compte"
+VALEUR_PRISE = "Cette valeur est d\u00e9j\u00e0 utilis\u00e9e (un autre enregistrement vient de la prendre)"
 fails = 0
 
 
@@ -152,6 +155,23 @@ def croiser(ident, premier, second):
     return r1[0], r2[0]
 
 
+@contextlib.contextmanager
+def frein(moment, ident):
+    """Pendant le bloc, la creation du compte de la fiche `ident` s'arrete avant (BEFORE) ou apres (AFTER) son insertion."""
+    sql("""CREATE OR REPLACE FUNCTION zzvc_frein() RETURNS trigger LANGUAGE plpgsql AS $$
+           BEGIN PERFORM pg_advisory_xact_lock(%d); RETURN NEW; END $$""" % CLE)
+    sql("DROP TRIGGER IF EXISTS zzvc_frein ON accounts")
+    sql("CREATE TRIGGER zzvc_frein %s INSERT ON accounts FOR EACH ROW WHEN (NEW.user_id = %d) EXECUTE FUNCTION zzvc_frein()"
+        % (moment, ident))
+    porte = engine.connect()
+    porte.execute(text("SELECT pg_advisory_xact_lock(:c)"), {"c": CLE})
+    try:
+        yield
+    finally:
+        porte.rollback()
+        porte.close()
+
+
 def sans_conflit(*reponses):
     return all(s < 500 and "modification_concurrente" not in json.dumps(r) for s, r in reponses)
 
@@ -190,20 +210,13 @@ try:
 
     print("== Creation en cours, puis e-mail rempli sur la fiche ==")
     u = salarie("put2")
-    sql("""CREATE OR REPLACE FUNCTION zzvc_frein() RETURNS trigger LANGUAGE plpgsql AS $$
-           BEGIN PERFORM pg_advisory_xact_lock(%d); RETURN NEW; END $$""" % CLE)
-    sql("CREATE TRIGGER zzvc_frein BEFORE INSERT ON accounts FOR EACH ROW WHEN (NEW.user_id = %d) EXECUTE FUNCTION zzvc_frein()" % u)
-    porte = engine.connect()
-    porte.execute(text("SELECT pg_advisory_xact_lock(:c)"), {"c": CLE})
-    fil_creer, r_creer = lancer(lambda: creer(u))
-    attendre(1, [fil_creer])
-    fil_put, r_put = lancer(saisie(u, "put2", "put2.zzvc@exemple.test"))
-    attendre(2, [fil_put])
-    porte.rollback()
-    porte.close()
+    with frein("BEFORE", u):
+        fil_creer, r_creer = lancer(lambda: creer(u))
+        attendre(1, [fil_creer])
+        fil_put, r_put = lancer(saisie(u, "put2", "put2.zzvc@exemple.test"))
+        attendre(2, [fil_put])
     fil_creer.join(60)
     fil_put.join(60)
-    sql("DROP TRIGGER zzvc_frein ON accounts")
     show("compte puis fiche : deux succes", (r_creer[0][0], r_put[0][0]) == (201, 200), (r_creer[0][0], r_put[0]))
     show("compte puis fiche : delai de premiere liaison referme", delai(u) is None, delai(u))
 
@@ -231,6 +244,44 @@ try:
     show("double : un 201 et un 409", sorted((r1[0], r2[0])) == [201, 409], (r1[0], r2))
     show("double : un seul compte", len(comptes(u)) == 1, comptes(u))
 
+    def compte_informatique(identifiant):
+        return call("POST", "/auth/accounts", {"username": identifiant, "role": "informatique"}, ADM)
+
+    def porteurs(identifiant):
+        return sql("SELECT role::text, user_id FROM accounts WHERE username = :n", n=identifiant)
+
+    print("== Identifiant pris par un compte informatique pendant le lot ==")
+    nom = "a.zzvc-doublon@exemple.test"
+    a, x, c = salarie("dbl-a"), salarie("dbl-x", email=nom), salarie("dbl-c")
+    with frein("BEFORE", x):   # le controle de l'identifiant est passe, l'insertion pas encore
+        fil_lot, r_lot = lancer(lambda: creer_lot([a, x, c]))
+        attendre(1, [fil_lot])
+        s_it, r_it = compte_informatique(nom)
+    fil_lot.join(60)
+    s, r = r_lot[0]
+    show("compte IT d'abord : cree", s_it == 201, (s_it, r_it))
+    show("compte IT d'abord : la fiche est ignoree avec son motif",
+         s == 201 and r["ignores"] == [{"user_id": x, "raison": IDENTIFIANT_PRIS}], (s, r))
+    show("compte IT d'abord : les autres comptes et mots de passe sont rendus",
+         s == 201 and [c_["user_id"] for c_ in r["crees"] if c_.get("mot_de_passe_provisoire")] == [a, c], (s, r))
+    show("compte IT d'abord : un seul porteur de l'identifiant", porteurs(nom) == [("informatique", None)], porteurs(nom))
+
+    print("== Identifiant pris par le portail pendant la creation d'un compte informatique ==")
+    nom = "b.zzvc-doublon@exemple.test"
+    u = salarie("dbl-u", email=nom)
+    with frein("AFTER", u):   # compte du portail insere, pas encore valide
+        fil_creer, r_creer = lancer(lambda: creer(u))
+        attendre(1, [fil_creer])
+        fil_it, r_it = lancer(lambda: compte_informatique(nom))
+        bloques = attendre(2, [fil_it])
+    fil_creer.join(60)
+    fil_it.join(60)
+    show("portail d'abord : les deux envois se sont croises", bloques)
+    show("portail d'abord : compte du portail cree", r_creer[0][0] == 201, r_creer[0])
+    show("portail d'abord : le compte IT recoit un 409 clair",
+         (r_it[0][0], r_it[0][1].get("detail") if isinstance(r_it[0][1], dict) else None) == (409, VALEUR_PRISE), r_it[0])
+    show("portail d'abord : un seul porteur de l'identifiant", [p[1] for p in porteurs(nom)] == [u], porteurs(nom))
+
     def depart(ident):
         return lambda: call("POST", f"/lifecycle/depart/{ident}", {"date_sortie": date.today().isoformat()}, ADM)
 
@@ -250,6 +301,7 @@ try:
 finally:
     sql("DROP TRIGGER IF EXISTS zzvc_frein ON accounts")
     sql("DROP FUNCTION IF EXISTS zzvc_frein()")
+    sql("DELETE FROM accounts WHERE username LIKE '%.zzvc-doublon@exemple.test'")
     sql("DELETE FROM accounts WHERE user_id IN (SELECT id FROM users WHERE matricule LIKE 'ZZ-TEST-VC-%')")
     sql("DELETE FROM users WHERE matricule LIKE 'ZZ-TEST-VC-%'")
 

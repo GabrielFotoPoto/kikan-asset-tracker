@@ -122,7 +122,7 @@ salarie ; au clic /v1, sans attendre (SKIP LOCKED, refus 409).
 
 Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
 tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py,
-tests/verrous_purge_retraits_check.py,
+tests/verrous_purge_retraits_check.py, tests/verrou_compte_portail_check.py,
 tests/revue_lignes_suppression_check.py,
 tests/revue_cloture_concurrence_check.py, tests/acces_traces_check.py, tests/verrous_croises_check.py (ecritures en masse deux a deux) et tests/audit_chaine_check.py (concurrence reelle).
 Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session
