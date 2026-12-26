@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.73.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.74.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -188,7 +188,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ConfirmationProposeeOut : id:str, statut:en_attente, operation:str, empreinte:str, expire_le:date-time, recapitulatif:[ChampRecapitulatif]
 - ConfirmationStatutOut : id:str, operation:str, statut:en_attente|validee|refusee|expiree|annulee, motif:str?, expire_le:date-time, resultat:cree|modifie|lie?, effet:cree|modifie|lie|supprime?, reference:str?, retires:[int]?, refuses:[RetraitAnomalieRefusOut]?
 - ConservationOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, retention_reprise_audit_mois:int, retention_reprise_audit_appliquee_mois:int, retention_vm_disparues_mois:int
-- CopieAvisOut : titre:str, resume:str, date_publication:str, date_revision:str, date_cloture:str?, cves:[str], produits:[str], risques:[str], liens:[LienAvisOut], avis_editeurs:[AvisEditeurOut], revisions:[RevisionAvisOut], champs_manquants:[str], url_source:str
+- CopieAvisOut : titre:str, resume:str, date_publication:str, date_revision:str, date_cloture:str?, cves:[str], cves_total:int?, produits:[str], produits_total:int?, risques:[str], liens:[LienAvisOut], avis_editeurs:[AvisEditeurOut], revisions:[RevisionAvisOut], champs_manquants:[str], url_source:str
 - CorrectifImporteOut : simulation:bool, resultat:cree|inchange, id:int?, reference:str?, id_externe:str, avis_importe:bool, erreur:str?
 - CorrectionOut : simulation:bool, resultat:modifie|inchange, id:int, id_externe:str, champs:[str], champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
 - CoutRemplacementEcritOut : simulation:bool, resultat:str, id:int?, type:str, marque:str?, modele:str?, montant:num, utilise:int, confirmation:ConfirmationProposeeOut?

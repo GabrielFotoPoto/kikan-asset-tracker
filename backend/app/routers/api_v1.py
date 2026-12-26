@@ -32,6 +32,7 @@ from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.orm import defer
 from sqlmodel import Session, select
 
 from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc, audit_attente,
@@ -80,7 +81,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.73.0"
+API_V1_VERSION = "1.74.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -2023,7 +2024,9 @@ def list_tickets(
     t_ids = [t.id for t in rows if t.id is not None]
     cors = {
         c.ticket_id: c
-        for c in session.exec(select(TicketCorrectif).where(TicketCorrectif.ticket_id.in_(t_ids))).all()
+        for c in session.exec(
+            select(TicketCorrectif).options(defer(TicketCorrectif.avis_copie)).where(TicketCorrectif.ticket_id.in_(t_ids))
+        ).all()
     } if t_ids else {}
     reponse = [_ticket_v1_dict(t, ents=ents, id_externe=links.get(t.id), correctif=cors.get(t.id)) for t in rows]
     _tracer_salaries(auth, request, "api_tickets_lus", [t.user_id for t in rows], lignes=len(reponse),
@@ -4247,7 +4250,9 @@ class CopieAvisOut(BaseModel):
     date_revision: str
     date_cloture: str | None
     cves: list[str]
+    cves_total: int | None = Field(default=None, description="Nombre total de CVE distinctes dans l'avis d'origine ; null pour une copie anterieure")
     produits: list[str]
+    produits_total: int | None = Field(default=None, description="Nombre total de produits distincts dans l'avis d'origine ; null pour une copie anterieure")
     risques: list[str]
     liens: list[LienAvisOut]
     avis_editeurs: list[AvisEditeurOut]
