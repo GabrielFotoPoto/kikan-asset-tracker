@@ -27,6 +27,12 @@ le bas, jamais en sens inverse :
      distincte de la forme a un seul : un verrou par campagne, pris avant la ligne du ticket parent (rang 7) ;
      l'import de machines virtuelles (vm_import.py) prend `pg_advisory_xact_lock(4_100_871)`, puis la ligne de la source
      (rang 7) avant celles de ses machines, comme la suppression d'une source ;
+     l'import CSV et la suppression d'une source EDR (`edr_import.py`) prennent `pg_advisory_xact_lock(4_100_881)`,
+     puis verrouillent d'abord `edr_machines` par identifiant croissant via `verrouiller_edr_machines` (rang 7)
+     avant la ligne `edr_sources` et les tables filles, puis `audit_scelle` (rang 8) ; une source EDR ne s'efface
+     que par `edr_import.supprimer_source` (protegee par `4_100_881`, jamais par DELETE direct sur `edr_sources`) ;
+     l'ecriture des reglages EDR
+     prend le verrou consultatif des reglages puis verrouille les lignes `Setting` par cle croissante via `appsettings.verrouiller` (rang 7) avant `audit_scelle` (rang 8) ;
   2. ligne ApiToken (revocation d'un jeton, ouverture d'une delegation) ;
   3. lignes User (le salarie vise : depart, cloture, remise, suppression), par identifiant croissant ;
      au meme rang, les places d'un expediteur inconnu (lignes echeance_notification, anti_flood.py), par rang croissant ;
