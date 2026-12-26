@@ -26,7 +26,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import DBAPIError
 from sqlmodel import Session, select
 
-from .. import conflit_concurrence, durees_connexion, mailer, sso_policy
+from .. import conflit_concurrence, durees_connexion, mailer, ordre_verrous, sso_policy
 from ..audit import JournalOccupe, audit, audit_scelle
 from ..i18n import tr
 from ..langue import langue_instance
@@ -93,6 +93,14 @@ def _verifier_creation_locale_autorisee(session: Session) -> None:
         )
 
 
+def _fiche_verrouillee(session: Session, user_id: int) -> User:
+    """Rang 3, avant le compte (rang 4), et relue sous ce verrou : un depart, un e-mail ou une suppression simultanes passent
+    entierement avant la creation du compte, ou apres elle."""
+    if not ordre_verrous.verrouiller_salaries(session, User.id == user_id):
+        raise HTTPException(404, "Salarié introuvable")
+    return session.get(User, user_id, populate_existing=True)
+
+
 def _creer_compte_demandeur(
     session: Session,
     admin: Account,
@@ -100,6 +108,7 @@ def _creer_compte_demandeur(
     mode: str,
     background: BackgroundTasks,
 ) -> dict:
+    user = _fiche_verrouillee(session, user.id)
     if user.statut != EmployeeStatus.actif:
         raise HTTPException(409, "Le salarié n'est pas actif")
     existant = session.exec(select(Account).where(Account.user_id == user.id)).first()

@@ -1178,3 +1178,60 @@ class MachineVirtuelle(SQLModel, table=True):
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
     vue_le: NaiveDatetime = Field(default_factory=utcnow)
     disparue_le: Optional[NaiveDatetime] = None
+
+
+# --- Source d'inventaire et de vulnerabilites (EDR, lot E1 : tables tampons minimisees) ---
+
+class EdrSource(SQLModel, table=True):
+    """Source d'inventaire et de vulnerabilites (mode CSV ou API en lecture seule)."""
+    __tablename__ = "edr_sources"
+    __table_args__ = (
+        CheckConstraint("mode IN ('csv', 'api')", name="ck_edr_sources_mode"),
+        CheckConstraint("dernier_statut IS NULL OR dernier_statut IN ('ok', 'erreur')", name="ck_edr_sources_statut"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    nom: str = Field(max_length=120, unique=True)
+    mode: str = Field(default="csv", max_length=12)
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+    derniere_lecture_le: Optional[NaiveDatetime] = None
+    dernier_statut: Optional[str] = Field(default=None, max_length=16)
+    dernier_motif: Optional[str] = Field(default=None, max_length=200)
+
+
+class EdrMachine(SQLModel, table=True):
+    """Machine lue depuis une source EDR (ni IP, ni MAC, ni utilisateur)."""
+    __tablename__ = "edr_machines"
+    __table_args__ = (
+        UniqueConstraint("source_id", "id_edr", name="uq_edr_machines_source_id_edr"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    source_id: int = Field(sa_column=Column(Integer, ForeignKey("edr_sources.id", ondelete="CASCADE"), nullable=False, index=True))
+    id_edr: str = Field(max_length=120)
+    nom_hote: str = Field(max_length=200)
+    numero_serie: Optional[str] = Field(default=None, max_length=120)
+    uuid_materiel: Optional[str] = Field(default=None, max_length=64)
+    os_nom: Optional[str] = Field(default=None, max_length=200)
+    derniere_vue_le: NaiveDatetime = Field(default_factory=utcnow, index=True)
+    disparue_le: Optional[NaiveDatetime] = Field(default=None, index=True)
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+
+
+class EdrMachineCve(SQLModel, table=True):
+    """CVE detectee sur une machine EDR (passe 1 du rapprochement)."""
+    __tablename__ = "edr_machine_cves"
+    __table_args__ = (
+        UniqueConstraint("machine_id", "cve_id", name="uq_edr_machine_cves_machine_cve"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    machine_id: int = Field(sa_column=Column(Integer, ForeignKey("edr_machines.id", ondelete="CASCADE"), nullable=False, index=True))
+    cve_id: str = Field(max_length=32, index=True)
+
+
+class EdrMachineLogiciel(SQLModel, table=True):
+    """Logiciel installe sur une machine EDR (passe 2 du rapprochement)."""
+    __tablename__ = "edr_machine_logiciels"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    machine_id: int = Field(sa_column=Column(Integer, ForeignKey("edr_machines.id", ondelete="CASCADE"), nullable=False, index=True))
+    editeur: Optional[str] = Field(default=None, max_length=160)
+    produit: str = Field(max_length=200)
+    version: Optional[str] = Field(default=None, max_length=100)

@@ -1,0 +1,150 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Gemini).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+"""Routes internes de la source d'inventaire et de vulnerabilites (lot E2a).
+
+Reservees au role informatique : tout autre role recoit un 404 neutre (require_roles_or_404).
+"""
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Request, UploadFile
+from sqlmodel import Session
+from starlette.concurrency import run_in_threadpool
+
+from .. import anti_flood, appsettings, edr_import, edr_socle
+from ..audit import audit_scelle
+from ..auth import client_ip, require_roles_or_404
+from ..db import get_session
+from ..models import Account
+
+router = APIRouter(prefix="/edr", tags=["edr"])
+INFORMATIQUE = require_roles_or_404("informatique")
+Identifiant = Annotated[int, Path(ge=1, le=2_147_483_647)]
+
+
+def _demande_import(
+    source_id: int | None = Form(None, ge=1, le=2_147_483_647),
+    source_nom: str | None = Form(None, max_length=120),
+    confirmer_disparitions: bool = Form(False),
+    attendu: str | None = Form(None, max_length=64),
+) -> edr_import.DemandeImportEdr:
+    return edr_import.DemandeImportEdr(
+        source_id=source_id,
+        source_nom=source_nom,
+        confirmer_disparitions=confirmer_disparitions,
+        attendu=attendu,
+    )
+
+
+async def _lire_fichier(fichier: UploadFile) -> bytes:
+    limite = edr_import.MAX_OCTETS_ECRAN
+    brut = await fichier.read(limite + 1)
+    if len(brut) > limite:
+        raise HTTPException(422, edr_import.FICHIER_TROP_VOLUMINEUX)
+    return brut
+
+
+@router.get("/reglages", response_model=edr_import.ReglagesEdrOut)
+def lire_reglages_edr(account: Account = Depends(INFORMATIQUE), session: Session = Depends(get_session)):
+    return edr_socle.lire_reglages(session)
+
+
+@router.put("/reglages", response_model=edr_import.ReglagesEdrOut)
+def modifier_reglages_edr(
+    request: Request,
+    data: edr_import.ReglagesEdrIn,
+    account: Account = Depends(INFORMATIQUE),
+    session: Session = Depends(get_session),
+):
+    valeurs = data.model_dump(exclude_unset=True)
+    appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
+    avant = edr_socle.lire_reglages(session)
+    reglages = edr_socle.enregistrer_reglages(session, valeurs)
+    detail = edr_import.detail_reglages(avant, reglages)
+    if detail is None:
+        session.rollback()
+        return reglages
+    try:
+        audit_scelle(
+            session,
+            account.username,
+            "edr_reglages",
+            target="edr/reglages",
+            ip=client_ip(request),
+            detail=detail,
+        )
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return reglages
+
+
+@router.get("/sources", response_model=list[edr_import.SourceEdrOut])
+def lister_sources_edr(account: Account = Depends(INFORMATIQUE), session: Session = Depends(get_session)):
+    return edr_import.lister_sources(session)
+
+
+@router.post("/import/apercu", response_model=edr_import.ImportEdrOut)
+async def apercu_import_edr(
+    account: Account = Depends(INFORMATIQUE),
+    file: UploadFile = File(...),
+    demande: edr_import.DemandeImportEdr = Depends(_demande_import),
+    session: Session = Depends(get_session),
+):
+    if not await run_in_threadpool(anti_flood.consommer, f"edr_import:{account.id}", edr_import.IMPORTS_PAR_HEURE):
+        raise HTTPException(429, edr_import.TROP_D_IMPORTS)
+    brut = await _lire_fichier(file)
+    return await run_in_threadpool(edr_import.apercu, session, brut, demande, max_octets=edr_import.MAX_OCTETS_ECRAN)
+
+
+@router.post("/import", response_model=edr_import.ImportEdrOut)
+async def importer_edr(
+    request: Request,
+    account: Account = Depends(INFORMATIQUE),
+    file: UploadFile = File(...),
+    demande: edr_import.DemandeImportEdr = Depends(_demande_import),
+    session: Session = Depends(get_session),
+):
+    if not await run_in_threadpool(anti_flood.consommer, f"edr_import:{account.id}", edr_import.IMPORTS_PAR_HEURE):
+        raise HTTPException(429, edr_import.TROP_D_IMPORTS)
+    brut = await _lire_fichier(file)
+    return await run_in_threadpool(
+        edr_import.importer,
+        session,
+        brut,
+        demande,
+        account.username,
+        max_octets=edr_import.MAX_OCTETS_ECRAN,
+        action_audit="edr_import",
+        ip=client_ip(request),
+    )
+
+
+@router.delete("/sources/{source_id}", status_code=204)
+def supprimer_source_edr(
+    request: Request,
+    source_id: Identifiant,
+    account: Account = Depends(INFORMATIQUE),
+    session: Session = Depends(get_session),
+):
+    edr_import.supprimer_source(
+        session,
+        source_id,
+        account.username,
+        action_audit="edr_source_suppression",
+        ip=client_ip(request),
+    )

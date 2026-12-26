@@ -43,8 +43,8 @@ import yaml
 # nouvel acces machine et n'elargit pas celui d'un jeton).
 CATEGORIES = {"authentification", "signature-humaine", "portail-salarie", "technique", "acces-machine", "suppression-ecran",
               "decision-ecran"}
-# suppression-ecran n'est pas une categorie fourre-tout : elle ne vaut que pour ces suppressions irreversibles de l'inventaire VM.
-ROUTES_SUPPRESSION_ECRAN = {"DELETE /vm/{vm_id}", "DELETE /vm/sources/{source_id}"}
+# suppression-ecran n'est pas une categorie fourre-tout : elle ne vaut que pour ces suppressions irreversibles (VM et sources EDR).
+ROUTES_SUPPRESSION_ECRAN = {"DELETE /vm/{vm_id}", "DELETE /vm/sources/{source_id}", "DELETE /edr/sources/{source_id}"}
 # decision-ecran : liste fermee des decisions laissees a une personne (2026-12-23 et 2026-12-24). Aucune autre route ne prend cette
 # categorie, et aucune de celles-ci ne redevient une dette ou une route /v1 sans modifier cette liste.
 ROUTES_DECISION_ECRAN = {
@@ -171,7 +171,7 @@ def _verifier_entree(route, entree, routes_v1, lots):
             if valeur["categorie"] not in CATEGORIES:
                 erreurs.append(("format", f"{route} : categorie inconnue {valeur['categorie']!r}"))
             elif valeur["categorie"] == "suppression-ecran" and route not in ROUTES_SUPPRESSION_ECRAN:
-                erreurs.append(("format", f"{route} : suppression-ecran est reservee aux suppressions de machines virtuelles"))
+                erreurs.append(("format", f"{route} : suppression-ecran est reservee aux suppressions VM et sources EDR"))
             elif valeur["categorie"] == "decision-ecran" and route not in ROUTES_DECISION_ECRAN:
                 erreurs.append(("format", f"{route} : decision-ecran est reservee aux decisions listees"))
             if not isinstance(valeur["motif"], str) or len(valeur["motif"].strip()) < MOTIF_MIN:

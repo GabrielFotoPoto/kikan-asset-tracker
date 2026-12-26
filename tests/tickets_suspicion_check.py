@@ -230,6 +230,8 @@ def essais(admin):
 
     droits = ["tickets_lecture", "tickets_ecriture"]
     outil = creer_jeton(admin, "ZZSU outil", "zzsu_a", droits, ent["id"])
+    with Session(engine) as s:
+        outil_id = s.exec(select(ApiToken.id).where(ApiToken.nom == "ZZSU outil").order_by(ApiToken.id.desc())).first()
     compteur = creer_jeton(admin, "ZZSU compteur", "zzsu_c", ["compteurs_tickets_lecture"], ent["id"])
     compteur_autre = creer_jeton(admin, "ZZSU compteur autre entite", "zzsu_d", ["compteurs_tickets_lecture"], ent2["id"])
     lecture_seule = creer_jeton(admin, "ZZSU lecture", "zzsu_l", ["tickets_lecture"], ent["id"])
@@ -735,18 +737,18 @@ def essais(admin):
 
     statut, rep = mail(outil, "zzsu-15a", "phishing")
     show("non qualifiee : detail inchange (suspicion=phishing, pas de suspicion_annoncee)",
-         statut == 200 and creations(rep["reference"]) == ["canal=email nature=autre suspicion=phishing"], (statut, creations(rep["reference"])))
+         statut == 200 and creations(rep["reference"]) == [f"canal=email nature=autre suspicion=phishing jeton={outil_id}"], (statut, creations(rep["reference"])))
     statut, rep = mail(outil, "zzsu-15b", "phishing", extra={"signaler_securite": True})
     t = fiche(admin, rep["id"])
     show("qualifiee + phishing : signale, suspicion vide en lecture", t["niveau_securite"] == "signale" and t["suspicion_securite"] == "aucune", t)
     show("une seule entree ticket_creation, suspicion_annoncee=phishing, jamais suspicion=",
-         creations(rep["reference"]) == ["canal=email nature=autre suspicion_annoncee=phishing"], creations(rep["reference"]))
+         creations(rep["reference"]) == [f"canal=email nature=autre suspicion_annoncee=phishing jeton={outil_id}"], creations(rep["reference"]))
     statut, rep = mail(outil, "zzsu-15c", "vol", extra={"signaler_securite": True})
-    show("qualifiee + vol : suspicion_annoncee=vol", creations(rep["reference"]) == ["canal=email nature=autre suspicion_annoncee=vol"], creations(rep["reference"]))
+    show("qualifiee + vol : suspicion_annoncee=vol", creations(rep["reference"]) == [f"canal=email nature=autre suspicion_annoncee=vol jeton={outil_id}"], creations(rep["reference"]))
     statut, rep = mail(outil, "zzsu-15d", "aucune", extra={"signaler_securite": True})
-    show("qualifiee + aucune : aucune mention de suspicion", creations(rep["reference"]) == ["canal=email nature=autre"], creations(rep["reference"]))
+    show("qualifiee + aucune : aucune mention de suspicion", creations(rep["reference"]) == [f"canal=email nature=autre jeton={outil_id}"], creations(rep["reference"]))
     statut, rep = mail(outil, "zzsu-15e", None, extra={"signaler_securite": True})
-    show("qualifiee, champ absent : aucune mention de suspicion", creations(rep["reference"]) == ["canal=email nature=autre"], creations(rep["reference"]))
+    show("qualifiee, champ absent : aucune mention de suspicion", creations(rep["reference"]) == [f"canal=email nature=autre jeton={outil_id}"], creations(rep["reference"]))
 
     avant = len(annoncees())
     corps_refuse = {"suspicion": "phishing", "extra": {"signaler_securite": True}}

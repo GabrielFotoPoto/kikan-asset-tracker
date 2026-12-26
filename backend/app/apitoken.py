@@ -43,7 +43,7 @@ from . import comptes_entites_regles, revues_rgpd_actions_regles
 from . import suppressions_regles
 from .confirmations import DELEGATION_INVALIDE, delegation_valide
 from . import jetons_reseau
-from .audit import audit
+from .audit import audit, porter_jeton
 from .auth import MUTATING, client_ip
 from .db import get_session
 from .models import Account, ApiDelegation, ApiToken, ApiTokenScope, utcnow
@@ -60,7 +60,7 @@ DROITS = (
     "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
     "tickets_securite_lecture", "tickets_securite_ecriture", "vm_lecture", "vm_ecriture",
-    "correctifs_lecture", "correctifs_ecriture",
+    "correctifs_lecture", "correctifs_ecriture", "edr_lecture", "edr_ecriture",
 ) + tuple(sorted(DROITS_LECTURES)) + tuple(sorted(audit_revues_regles.DROITS)) + tuple(sorted(exploitation_regles.DROITS)) \
   + tuple(sorted(connecteurs_regles.DROITS)) + tuple(sorted(exploitation_actions_regles.DROITS)) \
   + tuple(sorted(connecteurs_actions_regles.DROITS)) \
@@ -240,6 +240,8 @@ def api_auth(request: Request, session: Session = Depends(get_session),
     if (token is None or not hmac.compare_digest(token.token_hash, empreinte)
             or not token.actif or token.expire_le < jour_local()):
         raise HTTPException(401, JETON_INVALIDE)
+    if (request.method, getattr(request.scope.get("route"), "path", None)) not in regles.LECTURES_PAR_POST:   # une recherche est une lecture
+        porter_jeton(token.id)
     _refuser_hors_reseau(request, token)
     _throttle(token.id)
     token.derniere_utilisation = datetime.utcnow()

@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.69.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.70.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:82` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -389,7 +389,7 @@ La proposition, le refus, le signalement, la fin d'une délégation et les essai
 rejoint le journal environ une seconde après (détail dans SECURITY.md).
 
 **Journal d'audit à deux identités.** Nouvelle colonne `confirme_par` : le compte qui a cliqué, rempli **uniquement par Kikan**
-depuis la session ; `actor` reste `api:<nom du jeton>`. Événements : `confirmation_creee`, `api_users_import` ou
+depuis la session ; `actor` reste `api:<nom du jeton>`. Le `detail` de chaque trace d'écriture d'un jeton (acteur `api` ou `api:<nom>`, clic et tâche lancée par le clic compris) se termine par `jeton=<id>`, l'identifiant du jeton ; une valeur `jeton=` située ailleurs dans le `detail` n'en tient pas lieu. Événements : `confirmation_creee`, `api_users_import` ou
 `api_assets_import`, `api_arrivees_import`, `api_corrections_import`, `api_besoins_import`, et pour un statut de besoin
 `api_besoin_statut`, un départ `api_depart`, une clôture `api_depart_cloture` (mêmes actions que les routes directes) (avec `confirme_par`), `confirmation_validee`, `confirmation_refusee`, `confirmation_signalee`,
 `confirmation_expiree`, `confirmation_annulee`, `confirmation_acces_refuse`, `delegation_creee`, `delegation_terminee`. Le détail

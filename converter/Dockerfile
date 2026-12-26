@@ -1,7 +1,7 @@
 # Kikan : service isole de conversion Word (.docx) vers PDF.
 # Aucun acces a Internet (reseau interne), systeme de fichiers en lecture seule, utilisateur non privilegie.
 # Les polices Carlito et Caladea sont metriquement compatibles avec Calibri et Cambria (mise en page fidele).
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libreoffice-writer fonts-liberation fonts-dejavu-core \

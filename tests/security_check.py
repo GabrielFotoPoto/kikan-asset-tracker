@@ -117,7 +117,7 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages", "/edr/reglages", "/edr/sources", "/v1/edr/reglages", "/v1/edr/sources"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
@@ -750,6 +750,9 @@ class _FakeSyncSession:
         self._calls += 1
         return _FakeExecResult(self._sigs if self._calls == 1 else [])
 
+    def commit(self):
+        pass
+
     def rollback(self):
         pass
 
@@ -767,13 +770,20 @@ class _FailingBackend:
 
 _prev_get_backend = _fs_mod.get_backend
 _prev_active = _fs_mod.ACTIVE
+_prev_en_attente = _storage_admin._en_attente_documents
+_prev_scelle = _storage_admin.audit_scelle
+_prev_en_file = _storage_admin.audit_en_file
+_fake_admin = SimpleNamespace(username="zz_sec")
 try:
     _fs_mod.ACTIVE = "webdav"
     _fs_mod.get_backend = lambda *a, **k: _FailingBackend(RuntimeError(_SECRET_ERR))
+    _storage_admin._en_attente_documents = lambda _s: 1
+    _storage_admin.audit_scelle = lambda *_a, **_k: None
+    _storage_admin.audit_en_file = lambda *_a, **_k: None
     _r_test = _storage_admin.test_connection()
     _r_pj = _storage_admin.test_attachments_connection()
     _fake_sig = SimpleNamespace(id=999999, ged_reference="local:2026/zz_test_err.pdf", empreinte_doc=None)
-    _r_sync = _storage_admin.sync(_FakeSyncSession([_fake_sig]))
+    _r_sync = _storage_admin.sync(_FakeSyncSession([_fake_sig]), admin=_fake_admin)
     show("storage/test masque une erreur inattendue (RuntimeError)",
          _r_test["ok"] is False and _r_test["detail"] == _GENERIC_MSG and _SECRET_ERR not in json.dumps(_r_test), str(_r_test))
     show("storage/pieces-jointes/test masque une erreur inattendue (RuntimeError)",
@@ -784,7 +794,7 @@ try:
     _fs_mod.get_backend = lambda *a, **k: _FailingBackend(_StorageError("Message metier lisible"))
     _r_test_ok = _storage_admin.test_connection()
     _r_pj_ok = _storage_admin.test_attachments_connection()
-    _r_sync_ok = _storage_admin.sync(_FakeSyncSession([_fake_sig]))
+    _r_sync_ok = _storage_admin.sync(_FakeSyncSession([_fake_sig]), admin=_fake_admin)
     show("storage/test conserve le message lisible d'une StorageError",
          _r_test_ok["ok"] is False and _r_test_ok["detail"] == "Message metier lisible", str(_r_test_ok))
     show("storage/pieces-jointes/test conserve le message lisible d'une StorageError",
@@ -794,6 +804,9 @@ try:
 finally:
     _fs_mod.get_backend = _prev_get_backend
     _fs_mod.ACTIVE = _prev_active
+    _storage_admin._en_attente_documents = _prev_en_attente
+    _storage_admin.audit_scelle = _prev_scelle
+    _storage_admin.audit_en_file = _prev_en_file
 
 print("== 18. Defauts faibles d'audit : plafond offset (F1) et jokers LIKE (F2) ==")
 _BIG_OFFSET = 2_147_483_648
