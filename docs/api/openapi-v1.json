@@ -11289,21 +11289,14 @@
             "title": "Delai Date Limite Jours"
           },
           "periode_mois": {
-            "anyOf": [
-              {
-                "enum": [
-                  1,
-                  3,
-                  6,
-                  12
-                ],
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              1,
+              3,
+              6,
+              12
             ],
-            "title": "Periode Mois"
+            "title": "Periode Mois",
+            "type": "integer"
           },
           "preavis_jours": {
             "anyOf": [

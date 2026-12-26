@@ -5484,7 +5484,8 @@ class RetraitAnomaliesLotIn(BaseModel):
 class PeriodeRevueIn(BaseModel):
     """Periode de la revue en mois et/ou delais associes. Pas de reference SMSI par l'API (texte libre) : a saisir a l'ecran si besoin."""
     model_config = ConfigDict(extra="forbid")
-    periode_mois: Literal[1, 3, 6, 12] | None = None
+    # Facultatif sans accepter null : garder le schema enum entier sans anyOf null (compatibilite oasdiff /v1).
+    periode_mois: Literal[1, 3, 6, 12] = None  # type: ignore[assignment]
     preavis_jours: StrictInt | None = Field(default=None, ge=revue_periode.PREAVIS_BORNES[0],
                                             le=revue_periode.PREAVIS_BORNES[1])
     retrait_delai_jours: StrictInt | None = Field(default=None, ge=revue_periode.RETRAIT_DELAI_BORNES[0],

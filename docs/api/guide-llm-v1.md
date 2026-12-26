@@ -92,7 +92,7 @@ Entrees (* = requis, =valeur par defaut) :
 - NoteVmIn : note*:str?
 - ParametresTicketsIn : cloture_auto_jours:int?, delais_cibles_heures:{str:int}?, pj_taille_max_mio:int?, pj_plafond_global_mio:int?, correctif_delai_court_jours:int?, correctif_delai_long_jours:int?, correctif_alerte_avant_jours:int?, correctif_import_certfr:bool?, correctif_certfr_hote:str?, correctif_veille_certfr:bool?, correctif_veille_mots:[str]?, correctif_veille_intervalle_heures:int?, correctif_veille_alerte_heures:int?, correctif_veille_conservation_jours:int?
 - PeriodeApplicationRevueIn : periode_mois*:1|3|6|12?
-- PeriodeRevueIn : periode_mois:1|3|6|12?, preavis_jours:int?, retrait_delai_jours:int?, delai_date_limite_jours:int?, allongement_signale_jours:int?, rapport_alerte_heures:int?
+- PeriodeRevueIn : periode_mois:1|3|6|12, preavis_jours:int?, retrait_delai_jours:int?, delai_date_limite_jours:int?, allongement_signale_jours:int?, rapport_alerte_heures:int?
 - PosteAcceptationIn : libelle*:str, code:str?, alias:[str], commentaire:str?
 - PosteCodeIn : code*:str, salaries:int?
 - PosteCreationIn : libelle*:str, code:str?, alias:[str]
