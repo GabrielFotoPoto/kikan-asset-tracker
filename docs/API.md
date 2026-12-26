@@ -721,7 +721,7 @@ une liste, réponse vide comprise), écrite une fois la réponse prête et **ava
 
 - `actor` `api:<nom du jeton>` ; actions `api_salaries_lus`, `api_salarie_lu`, `api_arrivee_lue`, `api_materiel_detenu_lu`,
   `api_parcours_depart_lu`, `api_recherche_lue`, `api_besoins_lus`, `api_remises_lues`, `api_remise_lue`,
-  `api_demande_poste_lue`, `api_demandes_postes_lues`, `api_vm_lue`, `api_tickets_lus`, `api_ticket_lu`,
+  `api_demande_poste_lue`, `api_demandes_postes_lues`, `api_vm_liste_lue`, `api_vm_sources_lues`, `api_vm_reglages_lus`, `api_vm_lue`, `api_tickets_lus`, `api_ticket_lu`,
   `api_ticket_pieces_lues` ; adresse IP de l'appelant.
 - `target` l'objet lu (`users/<id>`, `remises/<id>`, `poste_demandes/<id>`, `vm/<id>`, `tickets/<id>`, identifiants internes),
   vide pour une liste ou une recherche.
@@ -745,7 +745,7 @@ comptes, jetons, entités, simulation d'annulation d'import, aperçus GLPI) : **
 sinon `503` sans donnée (sauf le contrôle d'intégrité, ci-dessus) (aucun octet d'un fichier). Leur `detail` commence par `jeton=<id>`, suivi de ce qu'elles notaient déjà,
 puis du compte délégant et de la délégation. `lectures_regles.LECTURES_A_TRACER` est vide et la CI refuse qu'elle se remplisse.
 D'autres lectures restent sans trace par choix
-(`lectures_regles.LECTURES_SANS_TRACE`, motifs en commentaire), dont les listes de matériel et de machines virtuelles.
+(`lectures_regles.LECTURES_SANS_TRACE`, motifs en commentaire), dont les listes de matériel (les lectures `/v1/vm*` sont toutes tracées).
 
 ### Journal d'audit et revues d'accès en lecture (contrat 1.18.0, lot 1f partie 1)
 
