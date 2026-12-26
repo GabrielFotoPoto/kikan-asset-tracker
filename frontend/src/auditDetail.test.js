@@ -113,3 +113,12 @@ test("formatAudit.js : importé seulement par Audit.jsx et PanneauRecus.jsx, l'e
   // Les reçus ne reformatent pas le détail : ils n'empruntent que les libellés d'action.
   assert.doesNotMatch(lit("components/PanneauRecus.jsx"), /detailAudit/);
 });
+
+test("detailAudit : transition d'un jeton /v1, en clair puis le jeton", () => {
+  assert.equal(detailAudit("nouveau->resolu jeton=12"), "de nouveau à résolu jeton : 12");
+  assert.equal(detailAudit("demande -> en_preparation jeton=12"), "de demande à en preparation jeton : 12");
+  assert.equal(detailAudit("jeton=12"), "jeton : 12");
+  // Sans jeton, ou suivie d'autre chose qu'un jeton : comme avant.
+  assert.equal(detailAudit("nouveau->resolu"), "de nouveau à résolu");
+  assert.equal(detailAudit("nouveau->resolu motif=x"), "nouveau->resolu motif : x");
+});

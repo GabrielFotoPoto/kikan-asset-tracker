@@ -37,7 +37,7 @@ from sqlmodel import Session, col, delete, select  # noqa: E402
 
 from app import appsettings  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import ApiToken, AuditAttente, AuditLog, LoginAttempt  # noqa: E402
+from app.models import ApiToken, AuditAttente, AuditLog, LoginAttempt, Setting  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -123,13 +123,22 @@ def creer_jeton(droits, **champs):
 
 
 def regler(valeurs):
-    """Ecrit les reglages et rend les anciens."""
+    """Ecrit les reglages ; rend les anciennes valeurs et les cles qui n'existaient pas."""
     with Session(engine) as s:
-        anciens = {cle: appsettings.get(s, cle) for cle in valeurs}
+        lignes = {cle: s.get(Setting, cle) for cle in valeurs}
+        anciens = {cle: ligne.value for cle, ligne in lignes.items() if ligne is not None}
         for cle, valeur in valeurs.items():
             appsettings.put(s, cle, valeur)
         s.commit()
-    return anciens
+    return anciens, [cle for cle, ligne in lignes.items() if ligne is None]
+
+
+def remettre(anciens, absentes):
+    with Session(engine) as s:
+        for cle, valeur in anciens.items():
+            appsettings.put(s, cle, valeur)
+        s.exec(delete(Setting).where(col(Setting.key).in_(absentes)))
+        s.commit()
 
 
 def salarie(suffixe):
@@ -232,7 +241,7 @@ show("clic : confirmation_validee et traces metier avec jeton=",
      statut == 200 and "confirmation_validee" in [l.action for l in lignes] and len(lignes) >= 2
      and all(finit_par(l, ASS_ID) for l in lignes), (statut, resume(lignes)))
 
-anciens = regler(REGLAGES_MAIL)
+anciens, absentes = regler(REGLAGES_MAIL)
 try:
     carte = proposer("/v1/emails/executer", {"rappels": True, "rapport": False})
     debut = borne()
@@ -244,6 +253,9 @@ try:
          statut == 200 and termine in [l.action for l in lignes] and all(finit_par(l, ASS_ID) for l in lignes),
          (statut, resume(lignes)))
 finally:
-    regler({cle: valeur for cle, valeur in anciens.items() if valeur is not None})
+    remettre(anciens, absentes)
+with Session(engine) as s:
+    restantes = [cle for cle in absentes if s.get(Setting, cle) is not None]
+show("reglages d'e-mails remis comme avant : aucune cle ajoutee ne reste", not restantes, restantes)
 
 sys.exit(1 if fails else 0)
