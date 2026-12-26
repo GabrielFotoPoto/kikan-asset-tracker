@@ -162,6 +162,7 @@ def _executer_salarie(session: Session, contenu: dict, scope, etat_attendu: str 
     etat = _etat_salarie(obj, usages, nb_tkt_avant, nb_pj_avant)
     if etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
+    ordre_verrous.verrouiller_tickets_salaries(session, [user_id])   # tickets avant les lignes, comme le lot et la purge
     _tenir_lignes_revue(session, [user_id])
     nb_tkt = users_ui.supprimer_salarie_dans_transaction(session, obj)
     return {

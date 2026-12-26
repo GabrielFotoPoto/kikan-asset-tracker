@@ -276,6 +276,33 @@ show("ordre : en attente d'un ticket, la ligne de revue n'est pas encore prise",
 show("ordre : l'annulation reussit ensuite", resultat.get("r", (0,))[0] == 200 and restantes(lignes) == "bc",
      (resultat.get("r"), restantes(lignes)))
 
+print("== /v1, suppression unitaire : les tickets avant les lignes de revue ==")
+salaries, lignes, _ = preparer("ordre-unitaire")
+with Session(engine) as ses:
+    ticket = Ticket(reference="ZZRL-ORDRE-U", user_id=salaries["a"], nature_code=ses.exec(select(TicketNature.code)).first(),
+                    titre="ZZRL ticket fictif", description="ZZRL", statut="en_cours")
+    ses.add(ticket)
+    ses.commit()
+    ticket_id = ticket.id
+conf = simuler("unitaire", salaries, "a")
+resultat = {}
+fil = threading.Thread(target=lambda: resultat.update(r=clic(conf)))
+with Session(engine) as retenue:
+    retenue.execute(text("SELECT id FROM tickets WHERE id = :i FOR UPDATE"), {"i": ticket_id})
+    fil.start()
+    bloque = attendre_blocages(1)
+    libre = True
+    with Session(engine) as temoin:
+        try:
+            temoin.execute(text("SELECT id FROM revue_lignes WHERE id = :i FOR UPDATE NOWAIT"), {"i": lignes["a"]})
+        except DBAPIError:
+            libre = False
+    retenue.rollback()
+fil.join(60)
+show("ordre unitaire : en attente d'un ticket, la ligne de revue n'est pas encore prise", bloque and libre, (bloque, libre))
+show("ordre unitaire : la suppression reussit ensuite", resultat.get("r", (0,))[0] == 200 and restantes(lignes) == "bc",
+     (resultat.get("r"), restantes(lignes)))
+
 print("== Suppression refusee ==")
 salaries, lignes, _ = preparer("refus")
 with Session(engine) as ses:
