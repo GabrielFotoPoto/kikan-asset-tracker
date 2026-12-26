@@ -46,6 +46,19 @@ async function chercher(page, texte) {
   return ligne;
 }
 
+async function rendreLent(page) {
+  await page.addInitScript(() => {
+    const Native = window.MessageChannel;
+    window.MessageChannel = class extends Native {
+      constructor() {
+        super();
+        const poster = this.port2.postMessage.bind(this.port2);
+        this.port2.postMessage = (message) => setTimeout(() => poster(message), 100);
+      }
+    };
+  });
+}
+
 test("Utilisateurs : titre d'onglet, un seul h1 et un seul bouton principal", async ({ page }) => {
   await page.goto("/utilisateurs");
   await expect(page).toHaveTitle("Salariés - Kikan");
@@ -531,16 +544,7 @@ async function ouvrirFichePremiereConnexion(page) {
 }
 
 test("Premiere connexion : la ligne autorisee reprend le focus meme si le rendu est retarde", async ({ page }) => {
-  await page.addInitScript(() => {
-    const Native = window.MessageChannel;
-    window.MessageChannel = class extends Native {
-      constructor() {
-        super();
-        const poster = this.port2.postMessage.bind(this.port2);
-        this.port2.postMessage = (message) => setTimeout(() => poster(message), 100);
-      }
-    };
-  });
+  await rendreLent(page);
   await assurerSalarie(page.request);
   await simulerPremiereConnexion(page);
   const fenetre = await ouvrirFichePremiereConnexion(page);
@@ -577,6 +581,95 @@ test("Premiere connexion : un echec garde le focus sur le bouton et affiche l'er
   await fenetre.getByRole("button", { name: "Autoriser" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Journal d'audit indisponible pour l'essai" })).toBeVisible();
   await expect(page.getByRole("button", { name: BOUTON_PREMIERE })).toBeFocused();
+});
+
+async function supprimerFiche(page, mat, nom) {
+  await page.goto("/utilisateurs");
+  await page.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(mat);
+  await page.getByRole("row").filter({ hasText: nom }).click();
+  await page.getByRole("button", { name: "Supprimer le salarié…" }).click();
+  const fenetre = page.getByRole("alertdialog");
+  await fenetre.getByRole("textbox").fill(mat);
+  await fenetre.getByRole("button", { name: "Supprimer", exact: true }).click();
+}
+
+test("Utilisateurs : le titre reprend le focus apres suppression d'une fiche, meme rendu retarde", async ({ page }) => {
+  await rendreLent(page);
+  const mat = `ZZ-LT-DEL-${PASSAGE}`;
+  const nom = `LtDel${PASSAGE}`;
+  await apiPost(page.request, "/users", { matricule: mat, nom, prenom: "Test", statut: "actif" });
+  await supprimerFiche(page, mat, nom);
+  await expect(page.getByText(`Fiche de Test ${nom} supprimée.`)).toBeVisible();
+  await expect(page.locator("#titre-liste-salaries")).toBeFocused();
+});
+
+test("Utilisateurs : le titre reprend le focus apres suppression en lot, meme rendu retarde", async ({ page }) => {
+  await rendreLent(page);
+  const mat = `ZZ-LT-LOT-${PASSAGE}`;
+  const nom = `LtLot${PASSAGE}`;
+  await apiPost(page.request, "/users", { matricule: mat, nom, prenom: "Test", statut: "actif" });
+  await page.goto("/utilisateurs");
+  await page.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(mat);
+  const ligne = page.getByRole("row").filter({ hasText: nom });
+  await ligne.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Supprimer la sélection…" }).click();
+  const fenetre = page.getByRole("alertdialog", { name: /Supprimer 1 salarié/ });
+  await fenetre.getByRole("textbox").fill("SUPPRIMER");
+  await fenetre.getByRole("button", { name: /Confirmer : supprimer/ }).click();
+  await expect(page.getByText("1 salarié supprimé.")).toBeVisible();
+  await expect(page.locator("#titre-liste-salaries")).toBeFocused();
+});
+
+test("Premiere connexion : le titre reprend le focus apres autorisation en lot, meme rendu retarde", async ({ page }) => {
+  await rendreLent(page);
+  await assurerSalarie(page.request);
+  await simulerPremiereConnexion(page);
+  await page.goto("/utilisateurs");
+  await page.getByRole("button", { name: /^Filtres/ }).click();
+  await page.getByLabel(CASE_PREMIERE).check();
+  const lignes = page.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr");
+  await expect(lignes).not.toHaveCount(0);
+  await page.getByRole("button", { name: /^Tout cocher/ }).click();
+  await page.getByRole("button", { name: BOUTON_PREMIERE }).click();
+  const fenetre = page.getByRole("dialog", { name: /Autoriser la première connexion de/ });
+  await fenetre.getByRole("button", { name: "Autoriser" }).click();
+  await expect(page.getByText(/salariés? autorisés?\./)).toBeVisible();
+  await expect(page.locator("#titre-liste-salaries")).toBeFocused();
+});
+
+test("Utilisateurs : le titre ne prend pas un focus deja place ailleurs", async ({ page }) => {
+  const mat = `ZZ-LT-AIL-${PASSAGE}`;
+  const nom = `LtAil${PASSAGE}`;
+  await apiPost(page.request, "/users", { matricule: mat, nom, prenom: "Test", statut: "actif" });
+  await page.route(/\/api\/users\/\d+$/, async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await route.fallback();
+  });
+  await supprimerFiche(page, mat, nom);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  const recherche = page.getByRole("searchbox", { name: "Rechercher un salarié" });
+  await recherche.focus();
+  await expect(page.getByText(`Fiche de Test ${nom} supprimée.`)).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: nom })).toHaveCount(0);
+  await expect(recherche).toBeFocused();
+});
+
+test("Utilisateurs : un echec de suppression garde le focus sur le bouton et affiche l'erreur", async ({ page }) => {
+  const mat = `ZZ-LT-ERR-${PASSAGE}`;
+  const nom = `LtErr${PASSAGE}`;
+  await apiPost(page.request, "/users", { matricule: mat, nom, prenom: "Test", statut: "actif" });
+  await page.route(/\/api\/users\/\d+$/, (route) => (route.request().method() === "DELETE"
+    ? route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "Suppression impossible pour l'essai" }),
+    })
+    : route.fallback()));
+  await supprimerFiche(page, mat, nom);
+  await expect(page.getByRole("alert").filter({ hasText: "Suppression impossible pour l'essai" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Supprimer le salarié…" })).toBeFocused();
+  await expect(page.getByRole("row").filter({ hasText: nom })).toHaveCount(1);
 });
 
 test("Personnes : aucun style en ligne dans les ecrans du domaine", async ({ page }) => {

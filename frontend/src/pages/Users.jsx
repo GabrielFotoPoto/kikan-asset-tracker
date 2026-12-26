@@ -113,6 +113,8 @@ export default function Users() {
   const chargeurFiche = useRef(null);
   if (!chargeurFiche.current) chargeurFiche.current = chargeurDeFiche((id) => api.get(`/users/${id}`));
   const titreListe = useRef(null);
+  const [rechargementListe, setRechargementListe] = useState(0);
+  const reprendreFocusListe = useRef(false);
 
   // Filtres locaux (ni la recherche ni les filtres ne partent dans l'adresse).
   const [filtreStatut, setFiltreStatut] = useState("");
@@ -143,7 +145,21 @@ export default function Users() {
   useEffect(() => { if (qArrivee !== null) setSaisie(qArrivee); }, [qArrivee]);
 
   // La liste entiere du perimetre est chargee une fois ; recherche et filtres se font ici (meme portee que le serveur).
-  const load = () => api.get("/users").then(setItems).catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); });
+  const load = () => api.get("/users")
+    .then((liste) => { setItems(liste); return true; })
+    .catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); return false; });
+  // Apres une action qui retire une ligne ou la fiche, le titre de la liste reprend le focus perdu sur body,
+  // une fois le rechargement reussi affiche.
+  useEffect(() => {
+    if (!reprendreFocusListe.current) return;
+    reprendreFocusListe.current = false;
+    if (document.activeElement === document.body) titreListe.current?.focus();
+  }, [rechargementListe]);
+  const rechargerListe = async () => {
+    if (!(await load())) return;
+    reprendreFocusListe.current = true;
+    setRechargementListe((n) => n + 1);
+  };
   useEffect(() => { load(); api.get("/entites").then(setEntites).catch(() => {}); }, []);
   useEffect(() => { api.get("/besoins/choix").then(setChoix).catch(() => {}); }, []);
   // Services et postes ne servent qu'au formulaire et aux colonnes Service et Poste : inutiles au role lecture.
@@ -314,9 +330,7 @@ export default function Users() {
       await api.del(`/users/${u.id}`);
       setMsg(t("comptes.users.supprime", { nom: nomSalarie(u) }));
       setDetailId(null);
-      await load();
-      // La ligne supprimee a disparu avec le focus qu'on lui rendait : le titre de la liste le reprend.
-      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+      await rechargerListe();
     } catch (ex) { setErr(errorText(ex)); }
   };
 
@@ -367,8 +381,7 @@ export default function Users() {
       const refuses = r.refuses.length ? t("comptes.users.lot_ignores", { nb: tn("comptes.nb.refuse", r.refuses.length) }) : "";
       setMsg(tn("comptes.users.lot_supprime_msg", r.supprimes.length, { refuses }));
       if (detailId && r.supprimes.includes(detailId)) setDetailId(null);
-      setSel(new Set()); await load();
-      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+      setSel(new Set()); await rechargerListe();
     } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
   };
   const autoriserPremiereLot = async () => {
@@ -382,8 +395,7 @@ export default function Users() {
         confirmLabel: t("comptes.users.premiere_autoriser"),
       }))) return;
       setMsg(messageAutorisation(await api.post("/users/premiere-liaison", { ids: [...sel] })));
-      setSel(new Set()); await load();
-      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+      setSel(new Set()); await rechargerListe();
     } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
   };
   const autoriserPremiere = async (u) => {
