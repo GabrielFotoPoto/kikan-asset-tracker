@@ -27,11 +27,14 @@ import { fileURLToPath } from "node:url";
 import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import {
   BORNES_REGLAGES_EDR,
+  CHAMPS_REGLAGES_CSV,
   NOUVELLE_SOURCE,
   champsImportEdr,
   derniereLectureSources,
   estImportAncien,
+  executerAvecRechargementSources,
   peutValiderImportEdr,
+  sourcesAnciennes,
   totauxSources,
   validerReglagesEdr,
 } from "./edrSource.js";
@@ -39,8 +42,11 @@ import {
 const ici = dirname(fileURLToPath(import.meta.url));
 afterEach(() => definirLangue(LANGUE_DEFAUT));
 
-test("validation des reglages EDR : valeurs dans les bornes acceptees et converties en entiers", () => {
+test("validation des reglages EDR : payload limite aux champs affiches (sans source_active ni seuil_obsolescence_jours)", () => {
+  assert.deepEqual(CHAMPS_REGLAGES_CSV, ["seuil_alerte_heures", "conservation_jours"]);
   const res = validerReglagesEdr({
+    actif: true,
+    source_active: true,
     seuil_obsolescence_jours: "7",
     seuil_alerte_heures: "48",
     conservation_jours: "30",
@@ -48,40 +54,37 @@ test("validation des reglages EDR : valeurs dans les bornes acceptees et convert
   assert.equal(res.valide, true);
   assert.deepEqual(res.erreurs, {});
   assert.deepEqual(res.valeurs, {
-    seuil_obsolescence_jours: 7,
     seuil_alerte_heures: 48,
     conservation_jours: 30,
   });
+  assert.equal("actif" in res.valeurs, false);
+  assert.equal("source_active" in res.valeurs, false);
+  assert.equal("seuil_obsolescence_jours" in res.valeurs, false);
 });
 
 test("validation des reglages EDR : hors bornes, vide ou non entier refuse avec erreur par champ (FR et EN)", () => {
   const resFr = validerReglagesEdr({
-    seuil_obsolescence_jours: "0",
     seuil_alerte_heures: "500",
     conservation_jours: "12.5",
   });
   assert.equal(resFr.valide, false);
-  assert.ok(resFr.erreurs.seuil_obsolescence_jours.includes("1"));
-  assert.ok(resFr.erreurs.seuil_obsolescence_jours.includes("90"));
   assert.ok(resFr.erreurs.seuil_alerte_heures.includes("6"));
   assert.ok(resFr.erreurs.seuil_alerte_heures.includes("168"));
   assert.ok(resFr.erreurs.conservation_jours.length > 0);
 
   definirLangue("en");
   const resEn = validerReglagesEdr({
-    seuil_obsolescence_jours: "",
     seuil_alerte_heures: "48",
     conservation_jours: "3",
   });
   assert.equal(resEn.valide, false);
-  assert.ok(resEn.erreurs.seuil_obsolescence_jours.length > 0);
   assert.equal(resEn.erreurs.seuil_alerte_heures, undefined);
   assert.ok(resEn.erreurs.conservation_jours.includes("7"));
   assert.ok(resEn.erreurs.conservation_jours.includes("365"));
 });
 
-test("bornes EDR alignees sur edr_socle.py", () => {
-  assert.deepEqual(BORNES_REGLAGES_EDR.seuil_obsolescence_jours, { defaut: 7, min: 1, max: 90 });
+test("bornes EDR alignees sur edr_socle.py pour les champs affiches", () => {
+  assert.deepEqual(Object.keys(BORNES_REGLAGES_EDR), ["seuil_alerte_heures", "conservation_jours"]);
   assert.deepEqual(BORNES_REGLAGES_EDR.seuil_alerte_heures, { defaut: 48, min: 6, max: 168 });
   assert.deepEqual(BORNES_REGLAGES_EDR.conservation_jours, { defaut: 30, min: 7, max: 365 });
 });
@@ -142,14 +145,65 @@ test("derniereLectureSources et estImportAncien : detection de fraicheur selon l
   assert.deepEqual(totauxSources(sources), { nb_machines: 8, nb_disparues: 1, nb_cves: 14, nb_logiciels: 28 });
 });
 
-test("SourceEdr.jsx : chargement protege, saisie preservee, pas de mode API et garde informatique", () => {
+test("sourcesAnciennes : signale toute source ancienne parmi plusieurs et ignore sans planter celles sans import", () => {
+  const maintenant = Date.parse("2026-12-26T12:00:00Z");
+  const sources = [
+    { id: 1, nom: "ZZ-TEST-ANCIENNE-1", derniere_lecture_le: "2026-12-20T06:00:00Z" },
+    { id: 2, nom: "ZZ-TEST-RECENTE", derniere_lecture_le: "2026-12-25T18:00:00Z" },
+    { id: 3, nom: "ZZ-TEST-SANS-IMPORT", derniere_lecture_le: null },
+    { id: 4, nom: "ZZ-TEST-ABSENT" },
+    { id: 5, nom: "ZZ-TEST-ANCIENNE-2", derniere_lecture_le: "2026-12-22T00:00:00Z" },
+    { id: 6, nom: "ZZ-TEST-INVALIDE", derniere_lecture_le: "date-invalide" },
+    null,
+  ];
+  const anciennes = sourcesAnciennes(sources, 48, maintenant);
+  assert.deepEqual(
+    anciennes.map((s) => s.nom),
+    ["ZZ-TEST-ANCIENNE-1", "ZZ-TEST-ANCIENNE-2"],
+  );
+  assert.deepEqual(sourcesAnciennes([], 48, maintenant), []);
+  assert.deepEqual(sourcesAnciennes(null, 48, maintenant), []);
+  assert.deepEqual(sourcesAnciennes(sources, 0, maintenant), []);
+});
+
+test("executerAvecRechargementSources : conserve le succes de l'import ou de la suppression si le rechargement echoue", async () => {
+  const errListe = new Error("reseau indisponible");
+  const resImport = await executerAvecRechargementSources(
+    async () => ({ source: { id: 1, nom: "ZZ-TEST-SRC" }, compte: { lues: 2 } }),
+    async () => { throw errListe; },
+  );
+  assert.equal(resImport.resultat.source.nom, "ZZ-TEST-SRC");
+  assert.equal(resImport.erreurRechargement, errListe);
+
+  const resSupp = await executerAvecRechargementSources(
+    async () => ({ supprime: true }),
+    async () => { throw errListe; },
+  );
+  assert.deepEqual(resSupp.resultat, { supprime: true });
+  assert.equal(resSupp.erreurRechargement, errListe);
+
+  let rechargeAppele = false;
+  await assert.rejects(
+    () => executerAvecRechargementSources(
+      async () => { throw new Error("echec import"); },
+      async () => { rechargeAppele = true; },
+    ),
+    /echec import/,
+  );
+  assert.equal(rechargeAppele, false);
+});
+
+test("SourceEdr.jsx : chargement protege, saisie preservee, retrait reglages sans effet et garde informatique", () => {
   const source = readFileSync(join(ici, "pages/SourceEdr.jsx"), "utf-8");
   assert.match(source, /user\?\.role === "informatique"/);
   assert.match(source, /if \(!autorise\) return null;/);
   assert.match(source, /<Loading/);
   assert.match(source, /<MessageErreur/);
   assert.match(source, /if \(!charge\) return;/);
+  assert.match(source, /executerAvecRechargementSources/);
+  assert.match(source, /errRechargementSources/);
   assert.doesNotMatch(source, /option value="api"/, "ne pas proposer le mode API tant qu'E4 n'existe pas");
+  assert.doesNotMatch(source, /Interrupteur|activer_libelle|seuil_obsolescence_jours|mode_libelle|note_reglages_api/);
 });
 
 test("modele-source-edr.csv : BOM UTF-8, separateur point-virgule, donnees fictives ZZ-TEST uniquement", () => {

@@ -1313,11 +1313,13 @@ dialog.k-feuille:has(.k-assistant-jeton) { width: min(760px, calc(100vw - 24px))
 .k-edr-rappel-intro { margin: 0; }
 .k-edr-mention { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: 0; max-width: 100%; }
 .k-edr-mention .k-badge { white-space: normal; height: auto; line-height: 1.35; padding: var(--sp-1) var(--sp-3); max-width: 100%; }
-.k-edr-mode-lecture { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; }
+.k-edr-rechargement { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); }
 .k-edr-apercu { padding-top: var(--sp-3); border-top: 1px solid var(--line); }
 .k-edr-apercu h4 { margin: 0 0 var(--sp-2); font-size: var(--fs-2); }
-.k-edr-tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: var(--sp-3); }
+.k-edr-tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr)); gap: var(--sp-3); }
 .k-edr-tuile { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3); border: 1px solid var(--line);
   border-radius: var(--r-1); background: var(--surface-2); min-width: 0; }
 .k-edr-tuile-valeur { font-size: var(--fs-3); font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .k-edr-tuile-libelle { font-size: var(--fs-1); color: var(--muted); }
+.k-edr-col-nom { word-break: normal; overflow-wrap: break-word; }
+.k-edr-btn-supprimer { white-space: nowrap; }

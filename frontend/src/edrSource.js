@@ -19,9 +19,8 @@
 
 import { t } from "./i18n.js";
 
-// Bornes alignees sur backend/app/edr_socle.py (REGLAGES_ENTIERS).
+// Bornes alignees sur backend/app/edr_socle.py (REGLAGES_ENTIERS) pour les champs affiches en mode CSV.
 export const BORNES_REGLAGES_EDR = {
-  seuil_obsolescence_jours: { defaut: 7, min: 1, max: 90 },
   seuil_alerte_heures: { defaut: 48, min: 6, max: 168 },
   conservation_jours: { defaut: 30, min: 7, max: 365 },
 };
@@ -92,6 +91,23 @@ export function estImportAncien(derniereLectureIso, seuilAlerteHeures, maintenan
   const ms = Date.parse(derniereLectureIso);
   if (!Number.isFinite(ms)) return false;
   return (maintenant - ms) > seuilAlerteHeures * 3600 * 1000;
+}
+
+export function sourcesAnciennes(sources, seuilAlerteHeures, maintenant = Date.now()) {
+  if (!Array.isArray(sources) || !Number.isFinite(seuilAlerteHeures) || seuilAlerteHeures <= 0) return [];
+  return sources.filter((s) => s?.derniere_lecture_le && estImportAncien(s.derniere_lecture_le, seuilAlerteHeures, maintenant));
+}
+
+// Execute une mutation (import ou suppression) puis tente de recharger la liste des sources.
+// En cas d'echec du rechargement, le succes de la mutation est conserve et l'erreur retournee a part.
+export async function executerAvecRechargementSources(action, recharger) {
+  const resultat = await action();
+  try {
+    await recharger();
+    return { resultat, erreurRechargement: null };
+  } catch (ex) {
+    return { resultat, erreurRechargement: ex };
+  }
 }
 
 export function totauxSources(sources) {

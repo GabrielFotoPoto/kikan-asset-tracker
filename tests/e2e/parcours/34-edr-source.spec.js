@@ -24,18 +24,18 @@ const SORTIE_CAPTURES = process.env.KIKAN_E2E_SORTIE
   ? join(process.env.KIKAN_E2E_SORTIE, "captures-edr-ecran")
   : null;
 
-async function capturer(page, nom, largeur, element = null) {
+async function capturer(page, nom, largeur, element = null, hauteur = null) {
   if (!SORTIE_CAPTURES) return;
   mkdirSync(SORTIE_CAPTURES, { recursive: true });
-  await page.setViewportSize({ width: largeur, height: largeur <= 400 ? 844 : 900 });
+  await page.setViewportSize({ width: largeur, height: hauteur || (largeur <= 400 ? 844 : 900) });
   const cible = element || page.locator("#source-edr");
-  await cible.scrollIntoViewIfNeeded();
+  await cible.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
   await page.screenshot({ path: join(SORTIE_CAPTURES, `${nom}-${largeur}.png`) });
 }
 
 const carteReglages = (page) => page.getByRole("region", { name: "Source d'inventaire et de vulnérabilités (EDR)" });
-const carteImport = (page) => page.getByRole("region", { name: "Import CSV générique (EDR)" });
-const carteEtat = (page) => page.getByRole("region", { name: "État de la dernière lecture et sources EDR" });
+const carteImport = (page) => page.getByRole("region", { name: "Import CSV (EDR)" });
+const carteEtat = (page) => page.getByRole("region", { name: "État du dernier import et sources EDR" });
 
 test("lien depuis Correctifs (Parametrage > Support) et mentions obligatoires", async ({ page }) => {
   await page.goto("/parametres?theme=support&onglet=tickets");
@@ -46,7 +46,9 @@ test("lien depuis Correctifs (Parametrage > Support) et mentions obligatoires", 
 
   await expect(page.getByText("Aucune correspondance ne veut pas dire que la machine est à l'abri.")).toBeVisible();
   await expect(page.getByText("Aucun import réussi pour le moment.")).toBeVisible();
-  await expect(carteReglages(page).getByText(/fréquence de lecture et délai de nouvel essai/)).toBeVisible();
+  await expect(carteReglages(page).getByText("Activer la source EDR")).toHaveCount(0);
+  await expect(carteReglages(page).getByText("Mode d'alimentation")).toHaveCount(0);
+  await expect(carteReglages(page).getByText(/connecteur API/)).toHaveCount(0);
   await expect(carteImport(page).getByText(/adresse IP, utilisateur connecté/)).toBeVisible();
 });
 
@@ -89,13 +91,15 @@ test("critere 1 et 7 : modele CSV Excel FR passe l'apercu sans ecrire puis l'imp
 
   await carteImport(page).getByRole("button", { name: "Valider l'import" }).click();
   await expect(carteEtat(page).getByText(nomSource)).toBeVisible();
+  await expect(carteEtat(page).locator(".k-edr-tuile")).toHaveCount(5);
 
   const apres = await apiGet(page.request, "/edr/sources");
   const cree = apres.find((s) => s.nom === nomSource);
   expect(cree).toBeTruthy();
   expect(cree.nb_machines).toBe(2);
 
-  await capturer(page, "reglages", 1280, page.locator("#source-edr"));
+  await page.locator(".toasts button").first().click().catch(() => {});
+  await capturer(page, "reglages", 1280, page.locator("#source-edr"), 1350);
   await capturer(page, "reglages", 390, page.locator("#source-edr"));
   await page.setViewportSize({ width: 1280, height: 900 });
 
@@ -105,7 +109,7 @@ test("critere 1 et 7 : modele CSV Excel FR passe l'apercu sans ecrire puis l'imp
     + "zz-test-edr-001;ZZ-TEST-PC-01;10.0.0.1;compte.fictif;CVE-2026-90001\r\n",
     "utf-8",
   );
-  await carteImport(page).getByLabel("Source cible").selectOption(String(cree.id));
+  await carteImport(page).getByLabel("Source", { exact: true }).selectOption(String(cree.id));
   await carteImport(page).locator('input[type="file"]').setInputFiles({
     name: "chute.csv",
     mimeType: "text/csv",
@@ -115,7 +119,8 @@ test("critere 1 et 7 : modele CSV Excel FR passe l'apercu sans ecrire puis l'imp
   await expect(apercu).toContainText("1 machine lue");
   await expect(apercu).toContainText("1 disparue");
   await expect(apercu).toContainText("2 colonnes ignorées");
-  await expect(apercu).toContainText(/réduit fortement le cliché EDR/);
+  await expect(apercu).toContainText("ce fichier ferait disparaître 1 machine sur 2.");
+  await expect(apercu).toContainText("Je confirme la disparition de 1 machine");
 
   const btnValider = carteImport(page).getByRole("button", { name: "Valider l'import" });
   await expect(btnValider).toBeDisabled();
@@ -159,7 +164,7 @@ test("critere 2 : fichier refuse en FR et en EN avec numero de ligne, ancien imp
   try {
     await page.reload();
     await expect(page.getByText("No match does not mean the machine is safe.")).toBeVisible();
-    const carteEn = page.getByRole("region", { name: "Generic CSV import (EDR)" });
+    const carteEn = page.getByRole("region", { name: "CSV import (EDR)" });
     await carteEn.locator('input[type="file"]').setInputFiles({
       name: "invalide.csv",
       mimeType: "text/csv",
@@ -177,31 +182,31 @@ test("critere 3 et 6 : reglage hors bornes, garde de saisie, echec de chargement
   await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
   await expect(carteReglages(page)).toBeVisible();
 
-  const champSeuil = carteReglages(page).getByLabel("Seuil machine ancienne / hors couverture (jours)");
+  const champSeuil = carteReglages(page).getByLabel("Alerte si source sans import réussi (heures)");
   const avant = await apiGet(page.request, "/edr/reglages");
 
   // Hors bornes -> erreur sous le champ, rien n'est enregistre.
   await champSeuil.fill("0");
   await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
   await expect(champSeuil).toHaveAttribute("aria-invalid", "true");
-  await expect(carteReglages(page).getByRole("alert")).toContainText("1");
-  await expect(carteReglages(page).getByRole("alert")).toContainText("90");
+  await expect(carteReglages(page).getByRole("alert")).toContainText("6");
+  await expect(carteReglages(page).getByRole("alert")).toContainText("168");
   const apresInvalide = await apiGet(page.request, "/edr/reglages");
-  expect(apresInvalide.seuil_obsolescence_jours).toBe(avant.seuil_obsolescence_jours);
+  expect(apresInvalide.seuil_alerte_heures).toBe(avant.seuil_alerte_heures);
 
   // Saisie valide en cours : un rechargement refuse ne l'efface pas.
-  await champSeuil.fill("14");
+  await champSeuil.fill("72");
   await expect(carteReglages(page).getByText("Modifications non enregistrées")).toBeVisible();
   const demande = page.waitForEvent("dialog");
   page.evaluate(() => window.location.reload()).catch(() => null);
   const dlg = await demande;
   expect(dlg.type()).toBe("beforeunload");
   await dlg.dismiss();
-  await expect(champSeuil).toHaveValue("14");
+  await expect(champSeuil).toHaveValue("72");
 
   // Annuler revient a la valeur serveur.
   await carteReglages(page).getByRole("button", { name: "Annuler" }).click();
-  await expect(champSeuil).toHaveValue(String(avant.seuil_obsolescence_jours));
+  await expect(champSeuil).toHaveValue(String(avant.seuil_alerte_heures));
   await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
 
   // Echec de chargement : les valeurs par defaut ne sont jamais affichees.
@@ -212,45 +217,98 @@ test("critere 3 et 6 : reglage hors bornes, garde de saisie, echec de chargement
   }));
   await page.reload();
   await expect(page.getByText("Erreur serveur simulee")).toBeVisible();
-  await expect(page.getByLabel("Seuil machine ancienne / hors couverture (jours)")).toHaveCount(0);
+  await expect(page.getByLabel("Alerte si source sans import réussi (heures)")).toHaveCount(0);
   await page.unroute("**/api/edr/reglages");
 
-  // Bandeau d'alerte si import ancien au-dela du seuil regle (48 h par defaut).
+  // Bandeau d'alerte si une source parmi plusieurs est ancienne (meme si une autre est recente ou sans import).
   const ancienneDate = new Date(Date.now() - 72 * 3600 * 1000).toISOString();
+  const recenteDate = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
   await page.route("**/api/edr/sources", (route) => route.fulfill({
     status: 200,
     contentType: "application/json",
-    body: JSON.stringify([{
-      id: 999,
-      nom: "ZZ-TEST-ANCIENNE",
-      mode: "csv",
-      cree_le: ancienneDate,
-      derniere_lecture_le: ancienneDate,
-      dernier_statut: "ok",
-      dernier_motif: null,
-      nb_machines: 3,
-      nb_disparues: 0,
-      nb_cves: 2,
-      nb_logiciels: 4,
-    }]),
+    body: JSON.stringify([
+      {
+        id: 998,
+        nom: "ZZ-TEST-RECENTE",
+        mode: "csv",
+        cree_le: recenteDate,
+        derniere_lecture_le: recenteDate,
+        dernier_statut: "ok",
+        dernier_motif: null,
+        nb_machines: 2,
+        nb_disparues: 0,
+        nb_cves: 1,
+        nb_logiciels: 2,
+      },
+      {
+        id: 999,
+        nom: "ZZ-TEST-ANCIENNE",
+        mode: "csv",
+        cree_le: ancienneDate,
+        derniere_lecture_le: ancienneDate,
+        dernier_statut: "ok",
+        dernier_motif: null,
+        nb_machines: 3,
+        nb_disparues: 0,
+        nb_cves: 2,
+        nb_logiciels: 4,
+      },
+      {
+        id: 1000,
+        nom: "ZZ-TEST-VIDE",
+        mode: "csv",
+        cree_le: recenteDate,
+        derniere_lecture_le: null,
+        dernier_statut: null,
+        dernier_motif: null,
+        nb_machines: 0,
+        nb_disparues: 0,
+        nb_cves: 0,
+        nb_logiciels: 0,
+      },
+    ]),
   }));
   await page.reload();
-  await expect(page.getByText(/Import ancien : la dernière lecture réussie date du/)).toBeVisible();
+  await expect(page.getByText(/Import ancien pour « ZZ-TEST-ANCIENNE »/)).toBeVisible();
   await page.unroute("**/api/edr/sources");
 });
 
-test("critere 4 et 8 : suppression avec confirmation explicite et absence de debordement a 390 px", async ({ page }) => {
+test("critere 4 et 8 : suppression avec confirmation explicite et non-debordement 1280 / 390 / 320 px", async ({ page }) => {
   const nomSource = `ZZ-TEST-SRC-${PASSAGE}`;
   await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
   await expect(carteEtat(page).getByText(nomSource)).toBeVisible();
 
-  // Controle 390 px sans debordement horizontal.
+  // Controle 1280 px : aucun debordement horizontal de la page ni du tableau des sources, bouton entier.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const etat1280 = await carteEtat(page).evaluate((el) => {
+    const defile = el.querySelector(".k-defile");
+    const btn = el.querySelector(".k-edr-btn-supprimer");
+    const nom = el.querySelector(".k-edr-col-nom");
+    const dRect = defile?.getBoundingClientRect();
+    const bRect = btn?.getBoundingClientRect();
+    const nRect = nom?.getBoundingClientRect();
+    return {
+      pageDeborde: document.documentElement.scrollWidth > window.innerWidth + 1,
+      tableauDeborde: defile ? defile.scrollWidth > defile.clientWidth + 1 : true,
+      boutonCoupe: !(dRect && bRect && bRect.right <= dRect.right + 1),
+      hauteurNom: nRect ? nRect.height : 999,
+    };
+  });
+  expect(etat1280.pageDeborde, "aucun debordement horizontal page a 1280 px").toBe(false);
+  expect(etat1280.tableauDeborde, "aucun debordement horizontal tableau sources a 1280 px").toBe(false);
+  expect(etat1280.boutonCoupe, "bouton Supprimer non coupe a 1280 px").toBe(false);
+  expect(etat1280.hauteurNom, "nom de source non casse sur 4 lignes a 1280 px").toBeLessThanOrEqual(52);
+
+  // Controles 390 px et 320 px sans debordement horizontal.
+  for (const largeur of [390, 320]) {
+    await page.setViewportSize({ width: largeur, height: 844 });
+    const deborde = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(deborde, `aucun debordement horizontal a ${largeur} px`).toBe(false);
+  }
   await page.setViewportSize({ width: 390, height: 844 });
-  const deborde = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-  expect(deborde, "aucun debordement horizontal a 390 px").toBe(false);
 
   const ligne = carteEtat(page).getByRole("row", { name: new RegExp(nomSource) });
-  await ligne.getByRole("button", { name: "Effacer cette source…" }).click();
+  await ligne.getByRole("button", { name: "Supprimer…" }).click();
   const dialog = page.getByRole("alertdialog", { name: new RegExp(nomSource) });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("2 machines");
@@ -264,7 +322,7 @@ test("critere 4 et 8 : suppression avec confirmation explicite et absence de deb
   await expect(carteEtat(page).getByText(nomSource)).toBeVisible();
 
   // Confirmer supprime la source.
-  await ligne.getByRole("button", { name: "Effacer cette source…" }).click();
+  await ligne.getByRole("button", { name: "Supprimer…" }).click();
   await dialog.getByRole("button", { name: "Supprimer définitivement" }).click();
   await expect(carteEtat(page).getByText(nomSource)).toHaveCount(0);
 });
