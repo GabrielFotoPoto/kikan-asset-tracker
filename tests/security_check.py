@@ -212,6 +212,9 @@ for name, tok in (("lecture", lect), ("rh", rh)):
     show(f"{name}: GET /audit -> 403", s == 403, f"HTTP {s}")
     s, _, _ = call("GET", "/auth/accounts", token=tok)
     show(f"{name}: GET /auth/accounts -> 403", s == 403, f"HTTP {s}")
+    for method, body in (("GET", None), ("PUT", {"reset_mdp_min": 15})):
+        s, _, _ = call(method, "/parametres/durees-connexion", body, tok)
+        show(f"{name}: {method} /parametres/durees-connexion -> 403", s == 403, f"HTTP {s}")
     # Reglage de la revue d'acces : hors role informatique, la route ne revele pas son existence (404, comme une route inconnue).
     for method, body in (("GET", None), ("PUT", {"periode_mois": 1, "periode_actuelle": 12})):
         s, _, _ = call(method, "/parametres/revue-acces", body, tok)

@@ -31,6 +31,7 @@ def get(session: Session, key: str, default: str | None = None) -> str | None:
 
 VERROU_REGLAGES = 4_100_891   # avant les lignes de reglages (ordre_verrous.py, rang 7) : vaut aussi pour une cle encore absente
 
+
 def verrouiller(session: Session, cles) -> list[Setting]:
     """Verrouille des reglages, presents ou encore absents, jusqu'a la fin de la transaction, et rafraichit le cache de session.
 

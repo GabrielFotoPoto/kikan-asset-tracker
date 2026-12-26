@@ -217,8 +217,9 @@ def autoriser_premiere_liaison(
     data: PremiereLiaisonLot, session: Session = Depends(get_session),
     scope: Scope = Depends(scope_dep), account: Account = Depends(get_current_account),
 ):
-    """Autorise pendant 7 jours la premiere connexion par l'annuaire d'une ou plusieurs fiches actives, une fois la personne
-    verifiee. Les fiches ignorees sont listees avec leur motif ; les autres sont autorisees et tracees ensemble."""
+    """Autorise pendant la duree reglee (7 jours par defaut) la premiere connexion par l'annuaire d'une ou plusieurs fiches
+    actives, une fois la personne verifiee. Les fiches ignorees sont listees avec leur motif ; les autres sont autorisees et
+    tracees ensemble."""
     ids = list(dict.fromkeys(data.ids))
     ordre_verrous.verrouiller_salaries(session, User.id.in_(ids))
     visibles = scope.users(select(User.id).where(User.id.in_(ids)))
