@@ -18,6 +18,7 @@
  */
 
 import { useEffect, useId, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
 import { conservationReduite, DUREES_VEILLE, motsSaisis, sansDureesInchangees, textePriseEnCompte } from "../../avisVeille.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
@@ -683,6 +684,9 @@ function TicketsSettings({ setErr, setMsg }) {
           {priseEnCompte && <p className="k-aide">{priseEnCompte}</p>}
           {motsEnregistres && lecture?.ignores > 0 && <p className="k-aide">{tn("parametrage.tickets.veille_ignores", lecture.ignores)}</p>}
         </details>
+        <p className="k-espace-haut">
+          <Link to="/parametres?theme=jetons&onglet=integrations#source-edr">{t("parametrage.tickets.lien_source_edr")}</Link>
+        </p>
       </CarteParametre>
 
       <CarteParametre titre={t("parametrage.tickets.natures_titre")} aide={t("parametrage.tickets.natures_aide")}>
