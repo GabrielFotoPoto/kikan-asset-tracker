@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.74.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.75.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -102,7 +102,7 @@ Entrees (* = requis, =valeur par defaut) :
 - PropositionIn : nature_code:str?, criticite:str?, titre:str?, modele:str?, indisponible:bool
 - RechercheLignesIn : q:str="", decision:a_traiter|maintenu|a_retirer?, anomalies:bool, limit:int=200, offset:int
 - RechercheV1In : q*:str, limit:int=5
-- ReglagesEdrIn : actif:bool?, mode:csv|api?, frequence_heures:int?, delai_nouvel_essai_minutes:int?, seuil_obsolescence_jours:int?, seuil_alerte_heures:int?, conservation_jours:int?
+- ReglagesEdrIn : actif:bool?, mode:csv|api?, frequence_heures:int?, delai_nouvel_essai_minutes:int?, seuil_obsolescence_jours:int?, seuil_alerte_heures:int?, conservation_jours:int?, types_materiel_suivis_ids:[int]?
 - ReglagesGlpiIn : actif:bool?, types_computer:[str]?, types_phone:[str]?, entites:{str:int}?, champs:{str:str}?, entite_kikan:int?, entite_glpi:int?, profil:str?
 - ReglagesRappelsIn : actif:bool?, heure:int?, renouv:bool?, renouv_jours:int?, depart:bool?, depart_jours:int?, nonrestit:bool?, nonrestit_sem:int?, purge:bool?, purge_sem:int?, revue:bool?, besoins:bool?, besoins_jours:int?, rapport:bool?, rapport_jour:int?, rapport_pj:aucune|xlsx|pdf?
 - RemiseIn : id_externe*:str, salarie_id_externe*:str, materiel_ids*:[int], besoin_ids:[int]
@@ -306,8 +306,8 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - RefuseeOut : ligne:int, motif:str
 - ReglageApplicationOut : application_id:int, nom:str, periode_mois:int?, periode_globale:int, periodes:[int], reference_max:int, derniere_revue:RevueRefOut?, apercu:{str:ApercuPeriodeApplicationOut}
 - ReglageRevueOut : periodes:[int], reference_max:int, situation:SituationPeriodiqueOut, apercu:{str:ApercuPeriodeOut}, historique:[HistoriquePeriodeOut]
-- ReglagesEdrOut : actif:bool, mode:str, frequence_heures:int, delai_nouvel_essai_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int
-- ReglagesEdrV1Out : actif:bool, mode:str, frequence_heures:int, delai_nouvel_essai_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int, simulation:bool
+- ReglagesEdrOut : actif:bool, mode:str, frequence_heures:int, delai_nouvel_essai_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int, types_materiel_suivis_ids:[int]
+- ReglagesEdrV1Out : actif:bool, mode:str, frequence_heures:int, delai_nouvel_essai_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int, types_materiel_suivis_ids:[int], simulation:bool
 - ReglagesEmailsOut : actif:bool, port:int, securite:str, verifier_cert:bool, heure:int, renouv:bool, renouv_jours:int, depart:bool, depart_jours:int, nonrestit:bool, nonrestit_sem:int, purge:bool, purge_sem:int, revue:bool, besoins:bool, besoins_jours:int, rapport:bool, rapport_jour:int, rapport_pj:str
 - ReglagesGlpiOut : actif:bool, verifier_cert:bool, types_computer:[str], types_phone:[str], entites:{str:int}, champs:{str:str}, entite_kikan:int?, entite_glpi:int, profil:str
 - ReglagesLdapOut : actif:bool, attribut:str, groupe_defini:bool

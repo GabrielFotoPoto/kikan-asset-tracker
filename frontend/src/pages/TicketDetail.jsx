@@ -20,11 +20,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl, postForm } from "../api.js";
+import { useAuth } from "../auth.jsx";
 import AvisImporte from "../components/AvisImporte.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import AppareilsCorrectif from "../components/AppareilsCorrectif.jsx";
 import FicheCorrectif from "../components/FicheCorrectif.jsx";
 import PropositionIa from "../components/PropositionIa.jsx";
+import PropositionsEdr from "../components/PropositionsEdr.jsx";
 import { CartePiecesJointes, EnteteTicket, ListeMessages } from "../components/FicheTicket.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { Loading } from "../components/State.jsx";
@@ -66,6 +68,7 @@ function dossierDepuis(sec) {
 // informations, securite, pieces jointes). Les regles (transitions, niveaux de securite, cloture) restent au serveur.
 export default function TicketDetail() {
   const { id } = useParams();
+  const { user } = useAuth();
   const { recharger: rechargerCompteurs } = useCompteurs();
   const confirmer = useConfirm();
   const supprimer = useDialogueSuppression();
@@ -74,6 +77,8 @@ export default function TicketDetail() {
   const [secErr, setSecErr] = useState(null);
   const [dossier, setDossier] = useState(DOSSIER_VIDE);
   const [fiche, setFiche] = useState(null);
+  const [edrActif, setEdrActif] = useState(false);
+  const [versionAppareils, setVersionAppareils] = useState(0);
   const [natures, setNatures] = useState([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState(null);
@@ -98,7 +103,14 @@ export default function TicketDetail() {
       setTicket(tk);
       setSecErr(erreurSec);
       // Fiche illisible (nature changee entre-temps, panne passagere) : message, mais le ticket reste affiche.
-      setFiche(tk.correctif ? await api.get(`/tickets/${id}/correctif`).catch((e) => { setErr(errorText(e)); return null; }) : null);
+      const f = tk.correctif ? await api.get(`/tickets/${id}/correctif`).catch((e) => { setErr(errorText(e)); return null; }) : null;
+      setFiche(f);
+      if (f && user?.role === "informatique") {
+        const regEdr = await api.get("/edr/reglages").catch(() => null);
+        setEdrActif(Boolean(regEdr?.actif));
+      } else {
+        setEdrActif(false);
+      }
       setNatures((n || []).filter((x) => x.actif || x.code === tk.nature_code));
       const avecDossier = Boolean(sec && sec.dossier !== null);
       setSecurite(avecDossier ? sec : null);
@@ -114,7 +126,7 @@ export default function TicketDetail() {
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, user?.role]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -322,7 +334,15 @@ export default function TicketDetail() {
             <FicheCorrectif key={id} fiche={fiche} statut={ticket.statut} clos={clos}
                             onEnregistrer={(patch) => agir(() => api.put(`/tickets/${id}/correctif`, patch), t("tickets.correctif.msg_enregistree"))} />
           )}
-          {fiche && <AppareilsCorrectif key={`appareils-${id}`} ticketId={id} clos={clos} />}
+          {fiche && user?.role === "informatique" && edrActif && (
+            <PropositionsEdr
+              key={`edr-prop-${id}`}
+              ticketId={id}
+              clos={clos}
+              onAppareilsAjoutes={() => setVersionAppareils((v) => v + 1)}
+            />
+          )}
+          {fiche && <AppareilsCorrectif key={`appareils-${id}`} ticketId={id} clos={clos} reloadKey={versionAppareils} />}
         </div>
 
         <div className="k-pile">
