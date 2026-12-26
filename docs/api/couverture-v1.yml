@@ -245,8 +245,10 @@ routes:
     note: "Nature, criticité et matériel d'un ticket lié."
   "POST /tickets/{ticket_id}/statut":
     v1: "POST /v1/tickets/{reference}/statut"
+    note: "Jeton assistant : droit dedie tickets_suivi_ecriture, sous confirmation prouvee (#743)."
   "POST /tickets/{ticket_id}/commentaires":
     v1: "POST /v1/tickets/{reference}/commentaires"
+    note: "Jeton assistant : droit dedie tickets_suivi_ecriture, commentaire public seulement, sous confirmation prouvee (#743)."
   "POST /tickets/{ticket_id}/pieces-jointes":
     v1: "POST /v1/tickets/{reference}/pieces-jointes"
   "GET /tickets/{ticket_id}/pieces-jointes/{pj_id}":
