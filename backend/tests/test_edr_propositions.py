@@ -55,12 +55,14 @@ from app.models import (  # noqa: E402
     Account,
     Asset,
     AssetStatus,
+    AssetType,
     AuditLog,
     EdrMachine,
     EdrMachineCve,
     EdrMachineLogiciel,
     EdrSource,
     Entite,
+    MachineVirtuelle,
     Role,
     Ticket,
     TicketCorrectif,
@@ -1120,3 +1122,130 @@ def test_mineur_8_determinisme_evaluer_logiciel_avis_apres_redemarrage():
         proc = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, check=True)
         sorties.append(proc.stdout.strip())
     assert len(set(sorties)) == 1, f"Resultats non deterministes selon PYTHONHASHSEED: {sorties}"
+
+
+def test_e3b_couverture_non_configuree_aucun_type_choisi(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+    # Aucun type suivi configure
+    appsettings.put(session_memoire, edr_socle.CLE_TYPES_SUIVIS, "[]")
+    a = Asset(
+        identifiant_interne="ZZ-TEST-PC-NC1",
+        numero_serie="ZZ-TEST-SN-NC1",
+        type="Ordinateur portable",
+        statut=AssetStatus.affecte,
+        entite_id=ctx["entite_a"].id,
+    )
+    vm = MachineVirtuelle(
+        id_externe="ZZ-TEST-VM-NC1",
+        nom="ZZ-TEST-VM-NC1",
+        uuid_materiel="11111111-2222-3333-4444-555555555551",
+    )
+    m = EdrMachine(
+        source_id=ctx["source"].id,
+        id_edr="ZZ-TEST-EDR-NC1",
+        nom_hote="ZZ-TEST-PC-NC1",
+        numero_serie="ZZ-TEST-SN-NC1",
+        derniere_vue_le=NOW - timedelta(hours=1),
+    )
+    session_memoire.add_all([a, vm, m])
+    session_memoire.flush()
+    session_memoire.add(EdrMachineCve(machine_id=m.id, cve_id="CVE-2026-90001"))
+    session_memoire.commit()
+
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r.status_code == 200, r.text
+    corps = r.json()
+    assert corps["couverture_configuree"] is False
+    assert corps["machines_kikan_total"] is None
+    assert corps["machines_kikan_couvertes"] is None
+    assert corps["nb_hors_couverture"] is None
+    # Les propositions restent calculees normalement
+    assert corps["total_propositions"] == 1
+    assert corps["propositions"][0]["nom"] == "ZZ-TEST-PC-NC1"
+
+
+def test_e3b_couverture_filtree_par_types_suivis_et_vms_toujours_comptees(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    t_pc = AssetType(nom="Ordinateur portable", actif=True)
+    t_ecran = AssetType(nom="Ecran", actif=True)
+    t_tel = AssetType(nom="Telephone", actif=True)
+    session_memoire.add_all([t_pc, t_ecran, t_tel])
+    session_memoire.flush()
+    edr_socle.enregistrer_reglages(session_memoire, {"types_materiel_suivis_ids": [t_pc.id]})
+
+    # 2 portables (1 couvert, 1 non couvert), 2 ecrans, 1 telephone, 1 VM active non couverte
+    pc1 = Asset(identifiant_interne="ZZ-TEST-PC-01", numero_serie="ZZ-TEST-SN-P1", type="Ordinateur portable", statut=AssetStatus.affecte, entite_id=ctx["entite_a"].id)
+    pc2 = Asset(identifiant_interne="ZZ-TEST-PC-02", numero_serie="ZZ-TEST-SN-P2", type="Ordinateur portable", statut=AssetStatus.affecte, entite_id=ctx["entite_a"].id)
+    ecr1 = Asset(identifiant_interne="ZZ-TEST-ECR-01", numero_serie="ZZ-TEST-SN-E1", type="Ecran", statut=AssetStatus.affecte, entite_id=ctx["entite_a"].id)
+    ecr2 = Asset(identifiant_interne="ZZ-TEST-ECR-02", numero_serie="ZZ-TEST-SN-E2", type="Ecran", statut=AssetStatus.affecte, entite_id=ctx["entite_a"].id)
+    tel1 = Asset(identifiant_interne="ZZ-TEST-TEL-01", numero_serie="ZZ-TEST-SN-T1", type="Telephone", statut=AssetStatus.affecte, entite_id=ctx["entite_a"].id)
+    vm1 = MachineVirtuelle(id_externe="ZZ-TEST-VM-01", nom="ZZ-TEST-VM-01", uuid_materiel="11111111-2222-3333-4444-555555555552")
+    m1 = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-EDR-P1", nom_hote="ZZ-TEST-PC-01", numero_serie="ZZ-TEST-SN-P1", derniere_vue_le=NOW - timedelta(hours=1))
+    session_memoire.add_all([pc1, pc2, ecr1, ecr2, tel1, vm1, m1])
+    session_memoire.commit()
+
+    # Portee globale : 2 portables + 1 VM = 3 total, 1 couverte, 2 hors couverture (ecrans et tel exclus)
+    r_glob = _client_pour(session_memoire, ctx["info"], scope=GLOBAL).get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r_glob.status_code == 200
+    corps = r_glob.json()
+    assert corps["couverture_configuree"] is True
+    assert corps["machines_kikan_total"] == 3
+    assert corps["machines_kikan_couvertes"] == 1
+    assert corps["nb_hors_couverture"] == 2
+    assert corps["nb_sans_correspondance"] == 1
+
+    # Portee entite A : 2 portables seulement (VM hors portee non globale)
+    scope_a = Scope(globale=False, entites=frozenset({ctx["entite_a"].id}))
+    r_a = _client_pour(session_memoire, ctx["info"], scope=scope_a).get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r_a.status_code == 200
+    corps_a = r_a.json()
+    assert corps_a["couverture_configuree"] is True
+    assert corps_a["machines_kikan_total"] == 2
+    assert corps_a["machines_kikan_couvertes"] == 1
+    assert corps_a["nb_hors_couverture"] == 1
+
+
+def test_e3b_type_renomme_desactive_et_retire_couverture(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    t_pc = AssetType(nom="Ordinateur portable", actif=True)
+    session_memoire.add(t_pc)
+    session_memoire.flush()
+    edr_socle.enregistrer_reglages(session_memoire, {"types_materiel_suivis_ids": [t_pc.id]})
+
+    pc = Asset(identifiant_interne="ZZ-TEST-PC-REN", numero_serie="ZZ-TEST-SN-REN", type="Ordinateur portable", statut=AssetStatus.affecte, entite_id=ctx["entite_a"].id)
+    session_memoire.add(pc)
+    session_memoire.commit()
+
+    # 1. Renommage du type (et maj Asset.type comme parametres.py)
+    t_pc.nom = "PC Portable"
+    pc.type = "PC Portable"
+    session_memoire.add_all([t_pc, pc])
+    session_memoire.commit()
+    client = _client_pour(session_memoire, ctx["info"])
+    r1 = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr").json()
+    assert r1["couverture_configuree"] is True
+    assert r1["machines_kikan_total"] == 1
+    assert r1["nb_hors_couverture"] == 1
+
+    # 2. Desactivation du type : actif existant toujours compte
+    t_pc.actif = False
+    session_memoire.add(t_pc)
+    session_memoire.commit()
+    r2 = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr").json()
+    assert r2["couverture_configuree"] is True
+    assert r2["machines_kikan_total"] == 1
+
+    # 3. Suppression du type : plus aucun type suivi valide -> couverture non configuree
+    session_memoire.delete(t_pc)
+    session_memoire.commit()
+    r3 = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr").json()
+    assert r3["couverture_configuree"] is False
+    assert r3["machines_kikan_total"] is None
+    assert r3["nb_hors_couverture"] is None
+

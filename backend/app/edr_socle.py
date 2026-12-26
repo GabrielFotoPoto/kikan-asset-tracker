@@ -19,14 +19,15 @@
 Desactive par defaut. Aucune donnee nominative ni CVE dans les traces d'audit.
 """
 from datetime import datetime, timedelta
+import json
 
 from fastapi import HTTPException
 from sqlalchemy import and_, delete
-from sqlmodel import Session, col
+from sqlmodel import Session, col, select
 
 from . import appsettings
 from .audit import audit_scelle
-from .models import EdrMachine, EdrMachineCve, EdrMachineLogiciel
+from .models import AssetType, EdrMachine, EdrMachineCve, EdrMachineLogiciel
 from .ordre_verrous import verrouiller_edr_machines
 
 CLE_ACTIF = "edr_actif"
@@ -36,6 +37,7 @@ CLE_DELAI_NOUVEL_ESSAI_MIN = "edr_delai_nouvel_essai_minutes"
 CLE_SEUIL_OBSOLESCENCE_JOURS = "edr_seuil_obsolescence_jours"
 CLE_SEUIL_ALERTE_HEURES = "edr_seuil_alerte_heures"
 CLE_CONSERVATION_JOURS = "edr_conservation_jours"
+CLE_TYPES_SUIVIS = "edr_types_materiel_suivis"
 
 MODES_AUTORISES = frozenset({"csv", "api"})
 MODE_DEFAUT = "csv"
@@ -44,6 +46,7 @@ CONSERVATION_DEFAUT = 30
 CONSERVATION_MIN = 7
 CONSERVATION_MAX = 365
 PURGE_LOT_MAX = 1000
+MAX_TYPES_SUIVIS = 500
 
 # champ -> (cle_setting, defaut, minimum, maximum, illisible)
 REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
@@ -53,9 +56,9 @@ REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
     "seuil_alerte_heures": (CLE_SEUIL_ALERTE_HEURES, 48, 6, 168, 48),
     "conservation_jours": (CLE_CONSERVATION_JOURS, CONSERVATION_DEFAUT, CONSERVATION_MIN, CONSERVATION_MAX, CONSERVATION_MAX),
 }
-CHAMPS_AUTORISES = frozenset({"actif", "mode", *REGLAGES_ENTIERS.keys()})
+CHAMPS_AUTORISES = frozenset({"actif", "mode", "types_materiel_suivis_ids", *REGLAGES_ENTIERS.keys()})
 CLES_REGLAGES: tuple[str, ...] = tuple(
-    sorted((CLE_ACTIF, CLE_MODE, *(spec[0] for spec in REGLAGES_ENTIERS.values())))
+    sorted((CLE_ACTIF, CLE_MODE, CLE_TYPES_SUIVIS, *(spec[0] for spec in REGLAGES_ENTIERS.values())))
 )
 
 
@@ -79,9 +82,49 @@ def conservation_jours(session: Session) -> int:
     return _lire_entier_reglage(session, "conservation_jours")
 
 
+def _lire_ids_types_bruts(session: Session) -> list[int]:
+    brut = appsettings.get(session, CLE_TYPES_SUIVIS)
+    if not brut:
+        return []
+    try:
+        donnees = json.loads(brut)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(donnees, list):
+        return []
+    ids: list[int] = []
+    for item in donnees:
+        if isinstance(item, bool) or not isinstance(item, int) or item < 1 or item > 2_147_483_647:
+            continue
+        ids.append(item)
+    return sorted(set(ids))[:MAX_TYPES_SUIVIS]
+
+
+def types_materiel_suivis_ids(session: Session) -> list[int]:
+    """Identifiants AssetType existants suivis par l'EDR (ignores silencieusement si supprimes)."""
+    ids = _lire_ids_types_bruts(session)
+    if not ids:
+        return []
+    existants = session.exec(select(AssetType.id).where(col(AssetType.id).in_(ids))).all()
+    return sorted(int(i) for i in existants if i is not None)
+
+
+def types_materiel_suivis_noms(session: Session) -> set[str]:
+    """Noms (en minuscules) des types de materiel suivis (inclut les types desactives pour les actifs existants)."""
+    ids = _lire_ids_types_bruts(session)
+    if not ids:
+        return set()
+    noms = session.exec(select(AssetType.nom).where(col(AssetType.id).in_(ids))).all()
+    return {n.strip().lower() for n in noms if n and n.strip()}
+
+
 def lire_reglages(session: Session) -> dict:
     """Renvoie l'ensemble des reglages globaux de la source EDR."""
-    resultat: dict = {"actif": source_active(session), "mode": mode_source(session)}
+    resultat: dict = {
+        "actif": source_active(session),
+        "mode": mode_source(session),
+        "types_materiel_suivis_ids": types_materiel_suivis_ids(session),
+    }
     for champ in REGLAGES_ENTIERS:
         resultat[champ] = _lire_entier_reglage(session, champ)
     return resultat
@@ -119,6 +162,26 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
         if isinstance(val, bool) or not isinstance(val, int) or not (minimum <= val <= maximum):
             raise HTTPException(422, f"{champ} doit être un entier entre {minimum} et {maximum}")
         ecritures.append((cle, str(val)))
+
+    if "types_materiel_suivis_ids" in valeurs:
+        brut_ids = valeurs["types_materiel_suivis_ids"]
+        if not isinstance(brut_ids, list) or len(brut_ids) > MAX_TYPES_SUIVIS:
+            raise HTTPException(422, "types_materiel_suivis_ids doit être une liste d'identifiants valides")
+        ids_propres: set[int] = set()
+        for item in brut_ids:
+            if isinstance(item, bool) or not isinstance(item, int) or not (1 <= item <= 2_147_483_647):
+                raise HTTPException(422, "types_materiel_suivis_ids doit contenir uniquement des identifiants entiers positifs")
+            ids_propres.add(item)
+        ids_tries = sorted(ids_propres)
+        if ids_tries:
+            existants = {
+                int(i)
+                for i in session.exec(select(AssetType.id).where(col(AssetType.id).in_(ids_tries))).all()
+                if i is not None
+            }
+            if len(existants) != len(ids_tries):
+                raise HTTPException(422, "Un ou plusieurs types de matériel choisis sont introuvables")
+        ecritures.append((CLE_TYPES_SUIVIS, json.dumps(ids_tries, separators=(",", ":"))))
 
     for cle, texte in ecritures:
         appsettings.put(session, cle, texte)

@@ -78,18 +78,19 @@ class PropositionEdrOut(BaseModel):
 class PropositionsEdrOut(BaseModel):
     ticket_reference: str
     source_active: bool
+    couverture_configuree: bool
     derniere_lecture_le: str | None
     donnees_anciennes: bool
     sources_anciennes: list[str]
     seuil_alerte_heures: int
     seuil_obsolescence_jours: int
-    machines_kikan_total: int
-    machines_kikan_couvertes: int
+    machines_kikan_total: int | None
+    machines_kikan_couvertes: int | None
     nb_concerne_cve: int
     nb_a_verifier_produit: int
     total_propositions: int
     nb_sans_correspondance: int
-    nb_hors_couverture: int
+    nb_hors_couverture: int | None
     tronque: bool
     comptes_exacts: bool
     motif_troncature: str | None
@@ -158,20 +159,24 @@ def _extraire_avis(cor: TicketCorrectif) -> tuple[tuple[str, ...], tuple[str, ..
 def _charger_candidats_kikan_complet(
     session: Session,
     scope: Scope,
-) -> tuple[list[edr_moteur.CandidatKikan], dict[int, int | None], int]:
+    types_suivis_noms: set[str] | None = None,
+) -> tuple[list[edr_moteur.CandidatKikan], dict[int, int | None], set[tuple[str, int]]]:
     """Charge l'inventaire Kikan complet (toutes entites, tous actifs non reformes + VM actives)
-    pour garantir un rapprochement sans fuite entre entites, et calcule le total dans la portee."""
-    stmt_assets = select(Asset.id, Asset.identifiant_interne, Asset.numero_serie, Asset.entite_id).where(
+    pour garantir un rapprochement sans fuite entre entites, et determine l'ensemble des objets
+    suivis dans la portee (actifs dont le type est suivi + VM actives a portee globale)."""
+    stmt_assets = select(Asset.id, Asset.identifiant_interne, Asset.numero_serie, Asset.entite_id, Asset.type).where(
         col(Asset.statut) != AssetStatus.reforme
     )
     candidats: list[edr_moteur.CandidatKikan] = []
     entites_par_asset: dict[int, int | None] = {}
-    total_scope = 0
-    for asset_id, ident, serie, entite_id in session.exec(stmt_assets).all():
+    objets_suivis_scope: set[tuple[str, int]] = set()
+    suivi_actif = bool(types_suivis_noms)
+    for asset_id, ident, serie, entite_id, asset_type in session.exec(stmt_assets).all():
         aid = int(asset_id)
         entites_par_asset[aid] = entite_id
-        if scope.globale or scope.allows(entite_id):
-            total_scope += 1
+        if suivi_actif and (scope.globale or scope.allows(entite_id)):
+            if asset_type and asset_type.strip().lower() in types_suivis_noms:
+                objets_suivis_scope.add(("asset", aid))
         candidats.append(
             edr_moteur.CandidatKikan(
                 type_objet="asset",
@@ -185,17 +190,18 @@ def _charger_candidats_kikan_complet(
         col(MachineVirtuelle.disparue_le).is_(None)
     )
     for vm_id, nom, uuid_mat in session.exec(stmt_vms).all():
-        if scope.globale:
-            total_scope += 1
+        vid = int(vm_id)
+        if suivi_actif and scope.globale:
+            objets_suivis_scope.add(("machine_virtuelle", vid))
         candidats.append(
             edr_moteur.CandidatKikan(
                 type_objet="machine_virtuelle",
-                objet_id=int(vm_id),
+                objet_id=vid,
                 nom=nom,
                 uuid_materiel=uuid_mat,
             )
         )
-    return candidats, entites_par_asset, total_scope
+    return candidats, entites_par_asset, objets_suivis_scope
 
 
 def _charger_lignes_edr_actives(
@@ -409,26 +415,35 @@ def lister_propositions(
     derniere_lec, sources_anciennes = _etat_sources(session, maintenant, seuil_alerte, actif)
     donnees_anciennes = bool(sources_anciennes)
 
-    candidats, entites_par_asset, machines_kikan_total = _charger_candidats_kikan_complet(session, scope)
+    types_suivis_noms = edr_socle.types_materiel_suivis_noms(session)
+    couverture_configuree = bool(types_suivis_noms)
+    candidats, entites_par_asset, objets_suivis_scope = _charger_candidats_kikan_complet(
+        session, scope, types_suivis_noms
+    )
 
     if not actif:
-        detail = f"actif=non cve=0 produit=0 sans=0 hors_couverture={machines_kikan_total} tronque=non"
+        total_kikan = len(objets_suivis_scope) if couverture_configuree else None
+        detail = (
+            f"actif=non cve=0 produit=0 sans=0 "
+            f"hors_couverture={total_kikan if couverture_configuree else 'non_configure'} tronque=non"
+        )
         _sceller_lecture_ou_503(session, svc.audit_actor(account), ticket.reference, ip=ip, detail=detail)
         return PropositionsEdrOut(
             ticket_reference=ticket.reference,
             source_active=False,
+            couverture_configuree=couverture_configuree,
             derniere_lecture_le=_iso_utc(derniere_lec),
             donnees_anciennes=False,
             sources_anciennes=[],
             seuil_alerte_heures=seuil_alerte,
             seuil_obsolescence_jours=seuil_obsolescence,
-            machines_kikan_total=machines_kikan_total,
-            machines_kikan_couvertes=0,
+            machines_kikan_total=total_kikan,
+            machines_kikan_couvertes=0 if couverture_configuree else None,
             nb_concerne_cve=0,
             nb_a_verifier_produit=0,
             total_propositions=0,
             nb_sans_correspondance=0,
-            nb_hors_couverture=machines_kikan_total,
+            nb_hors_couverture=total_kikan,
             tronque=False,
             comptes_exacts=True,
             motif_troncature=None,
@@ -446,7 +461,7 @@ def lister_propositions(
 
     # Filtrage par portee d'entite APRES rapprochement sur l'inventaire complet et AVANT tout total.
     lignes_visibles = []
-    objets_kikan_couverts: set[tuple[str, int]] = set()
+    objets_kikan_couverts_tous: set[tuple[str, int]] = set()
     for row in lignes_edr:
         mid = int(row[0])
         rap = rapprochements[mid]
@@ -454,10 +469,18 @@ def lister_propositions(
             continue
         lignes_visibles.append(row)
         if rap.statut == edr_moteur.STATUT_RAPPROCHEE and rap.candidat is not None:
-            objets_kikan_couverts.add((rap.candidat.type_objet, rap.candidat.objet_id))
+            objets_kikan_couverts_tous.add((rap.candidat.type_objet, rap.candidat.objet_id))
 
-    machines_kikan_couvertes = len(objets_kikan_couverts)
-    nb_hors_couverture = max(0, machines_kikan_total - machines_kikan_couvertes)
+    if couverture_configuree:
+        objets_kikan_suivis_couverts = objets_kikan_couverts_tous & objets_suivis_scope
+        machines_kikan_total: int | None = len(objets_suivis_scope)
+        machines_kikan_couvertes: int | None = len(objets_kikan_suivis_couverts)
+        nb_hors_couverture: int | None = max(0, machines_kikan_total - machines_kikan_couvertes)
+    else:
+        objets_kikan_suivis_couverts = set()
+        machines_kikan_total = None
+        machines_kikan_couvertes = None
+        nb_hors_couverture = None
 
     cves_brut, prods_brut, avis_tronque = _extraire_avis(cor)
     avis = edr_moteur.preparer_avis(cves_brut, prods_brut, avis_tronque=avis_tronque)
@@ -529,7 +552,12 @@ def lister_propositions(
         )
 
     # Sans correspondance : machines couvertes de l'inventaire Kikan non proposees (jamais hors inventaire)
-    nb_sans_correspondance = max(0, machines_kikan_couvertes - len(objets_kikan_proposes))
+    if couverture_configuree:
+        nb_sans_correspondance = max(
+            0, len(objets_kikan_suivis_couverts) - len(objets_kikan_proposes & objets_kikan_suivis_couverts)
+        )
+    else:
+        nb_sans_correspondance = max(0, len(objets_kikan_couverts_tous) - len(objets_kikan_proposes))
 
     # Tri deterministe : CVE d'abord, puis produit, puis nom (insensible a la casse), puis id_edr, puis id
     propositions_toutes.sort(
@@ -550,13 +578,15 @@ def lister_propositions(
     tronque = evaluation.tronque
     detail_audit = (
         f"cve={nb_cve} produit={nb_produit} sans={nb_sans_correspondance} "
-        f"hors_couverture={nb_hors_couverture} tronque={'oui' if tronque else 'non'}"
+        f"hors_couverture={nb_hors_couverture if couverture_configuree else 'non_configure'} "
+        f"tronque={'oui' if tronque else 'non'}"
     )
     _sceller_lecture_ou_503(session, svc.audit_actor(account), ticket.reference, ip=ip, detail=detail_audit)
 
     return PropositionsEdrOut(
         ticket_reference=ticket.reference,
         source_active=True,
+        couverture_configuree=couverture_configuree,
         derniere_lecture_le=_iso_utc(derniere_lec),
         donnees_anciennes=donnees_anciennes,
         sources_anciennes=sources_anciennes,
