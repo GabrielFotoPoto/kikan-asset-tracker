@@ -51,7 +51,6 @@ MAX_EN_ATTENTE = 10        # valeur par defaut : demandes en attente par compte 
 MAX_EN_ATTENTE_KEY = "postes_demandes_max_en_attente"
 MAX_EN_ATTENTE_MIN = 1
 MAX_EN_ATTENTE_MAX = 50
-VERROU_POSTES_REGLAGES = 4_100_823
 RETENTION_KEY = "retention_demandes_poste_mois"
 RETENTION_DEFAUT_MOIS = 12
 RETENTION_MIN_MOIS = 1

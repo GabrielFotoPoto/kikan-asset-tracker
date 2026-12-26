@@ -24,7 +24,6 @@ import re
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import text
 from sqlmodel import Session, select
 
 from .. import appsettings, postes, postes_demandes
@@ -304,9 +303,7 @@ def lire_reglages(session: Session = Depends(get_session)):
 def modifier_reglages(data: PostesReglagesIn, session: Session = Depends(get_session),
                       account: Account = Depends(get_current_account)):
     """Modifie le plafond de demandes en attente (1 a 50) ; trace ancienne -> nouvelle valeur dans la meme transaction."""
-    if session.get_bind().dialect.name == "postgresql":
-        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": postes_demandes.VERROU_POSTES_REGLAGES})
-        appsettings.verrouiller(session, (postes_demandes.MAX_EN_ATTENTE_KEY,))
+    appsettings.verrouiller(session, (postes_demandes.MAX_EN_ATTENTE_KEY,))
     avant = postes_demandes.max_en_attente(session)
     if data.max_demandes_en_attente is not None:
         appsettings.put(session, postes_demandes.MAX_EN_ATTENTE_KEY, str(data.max_demandes_en_attente))

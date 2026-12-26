@@ -52,6 +52,10 @@ from app.models import Account, AuditAttente, AuditLog, LoginAttempt, Role, utcn
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 TOTAL = "connexion_echecs_total"
+PAIRES_SOUS_PLAFOND = 5
+PAIRES_AU_DELA = 15
+PAIRES_MIN_AU_DELA = 9
+DUREE_MAX_AU_DELA_SEC = 45
 fails = 0
 
 
@@ -141,7 +145,7 @@ SUFFIXE = secrets.token_hex(3)
 ACTIF, DESACTIVE, VERROU_A, VERROU_D, LECTEUR = (f"zz-test-{n}-{SUFFIXE}" for n in ("actif", "desactive", "va", "vd", "lecteur"))
 with Session(engine) as session:
     session.exec(delete(LoginAttempt))
-    COMPARES = [f"zz-test-compare-{rang}-{SUFFIXE}" for rang in range(5)]
+    COMPARES = [f"zz-test-compare-{rang}-{SUFFIXE}" for rang in range(PAIRES_AU_DELA)]
     for nom, actif in ((ACTIF, True), (DESACTIVE, False), (VERROU_A, True), (VERROU_D, False), (LECTEUR, True),
                        *((nom, True) for nom in COMPARES)):
         session.add(Account(username=nom, actif=actif, hashed_password=hash_password(MDP), role=Role.lecture))
@@ -246,10 +250,13 @@ def duree(appel):
     return statut, round(time.monotonic() - debut_appel, 2)
 
 
-def comparer(cible, existants, etiquette, premiere_ip, pause=0):
-    """Paires alternees (existant puis inconnu, puis l'inverse) : une mesure unique par cas varie trop sur une machine chargee."""
+def comparer(cible, existants, etiquette, premiere_ip, pause=0, fin=None):
+    """Paires alternees (existant puis inconnu, puis l'inverse) : une mesure unique par cas varie trop sur une machine chargee.
+    `fin` (time.monotonic) optionnelle : aucune nouvelle paire n'est commencee apres cette echeance."""
     statuts, durees = [], {"existant": [], "inconnu": []}
     for rang, existant in enumerate(existants):
+        if fin is not None and time.monotonic() >= fin:
+            break
         paire = [("existant", existant), ("inconnu", f"zz-test-{etiquette}-{rang}-{SUFFIXE}")]
         for place, (cas, nom) in enumerate(paire if rang % 2 == 0 else paire[::-1]):
             statut, secondes = duree(lambda: cible.connexion(nom, ip=f"203.0.113.{premiere_ip + 2 * rang + place}"))
@@ -261,9 +268,10 @@ def comparer(cible, existants, etiquette, premiere_ip, pause=0):
 
 def aussi_rapides(nom_essai, mesures):
     statuts, durees = mesures
-    medianes = {cas: statistics.median(valeurs) for cas, valeurs in durees.items()}
-    show(nom_essai, set(statuts) == {401} and abs(medianes["existant"] - medianes["inconnu"]) < 0.5,
-         f"medianes {medianes}, statuts {set(statuts)}, durees {durees}")
+    ecarts = [existant - inconnu for existant, inconnu in zip(durees["existant"], durees["inconnu"])]
+    mediane = statistics.median(ecarts) if ecarts else float("nan")
+    show(nom_essai, set(statuts) == {401} and abs(mediane) < 0.5,
+         f"mediane des ecarts par paire {mediane:.2f} s, ecarts {ecarts}, statuts {set(statuts)}, durees {durees}")
 
 
 def en_file(*conditions):
@@ -278,7 +286,7 @@ with Session(engine) as bloqueur:
     bloqueur.execute(text("SELECT pg_advisory_xact_lock(:c)"), {"c": VERROU_CHAINE})
     # Sous le plafond d'abord (chaque echec attend le journal), puis au-dela : meme duree dans les deux cas.
     # La pause laisse repasser l'attente du journal : apres un refus, l'API le contourne pendant quelques secondes.
-    sous_plafond = comparer(api_sous_plafond, [DESACTIVE] * len(COMPARES), "avant", 100, pause=6)
+    sous_plafond = comparer(api_sous_plafond, [DESACTIVE] * PAIRES_SOUS_PLAFOND, "avant", 100, pause=6)
     api_sous_plafond.arreter()
     lignes_avant_flot = en_file(*anonymes)
     debut_blocage, debut_utc = time.monotonic(), utcnow()
@@ -288,7 +296,8 @@ with Session(engine) as bloqueur:
         for rang in range(1, 4):
             time.sleep(max(0, debut_blocage + 10 * rang - time.monotonic()))
             connexions.append(duree(lambda r=rang: api.connexion(ACTIF, MDP, ip=f"203.0.113.{20 + r}")))
-        au_dela = comparer(api, COMPARES, "seul", 120)   # premier echec de chaque compte : le chemin le plus different
+        # premier echec de chaque compte : le chemin le plus different ; 15 paires visees, au moins 9, bornees a 45 s de mesure
+        au_dela = comparer(api, COMPARES, "seul", 120, fin=time.monotonic() + DUREE_MAX_AU_DELA_SEC)
         time.sleep(max(0, debut_blocage + 40 - time.monotonic()))
         lignes_en_file = en_file(*anonymes) - lignes_avant_flot
         duree_blocage, liberation_utc = time.monotonic() - debut_blocage, utcnow()
@@ -302,6 +311,9 @@ show("la personne se connecte en moins de 3 s pendant le blocage",
      all(s == 200 and d < 3 for s, d in connexions), connexions)
 aussi_rapides("compte existant aussi rapide qu'un inconnu", au_dela)
 aussi_rapides("sous le plafond aussi, compte existant aussi rapide qu'un inconnu", sous_plafond)
+paires_au_dela = len(au_dela[1]["existant"])
+show(f"au-dela du plafond : au moins {PAIRES_MIN_AU_DELA} paires mesurees pendant le blocage",
+     paires_au_dela >= PAIRES_MIN_AU_DELA, f"{paires_au_dela} paire(s) sur {PAIRES_AU_DELA} visees")
 plafond_du_blocage = PLAFOND_TOTAL * (int(duree_blocage // FENETRE_SEC) + 1)
 show("lignes anonymes en file : au plus le plafond par minute sur la duree du blocage",
      0 < lignes_en_file <= plafond_du_blocage, f"{lignes_en_file} pour {plafond_du_blocage}")

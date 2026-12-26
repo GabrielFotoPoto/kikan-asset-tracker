@@ -42,6 +42,7 @@ import { choixStatutMateriel, identifiantMateriel, mentionRetour, nomMateriel, s
 import { codesStatut, statut } from "../statuts.js";
 import { fold, paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
+import { useRepriseFocusListe } from "../useRepriseFocusListe.js";
 
 const DATES = ["date_achat", "fin_garantie", "echeance_renouvellement"];
 const TEXTES = ["identifiant_interne", "type", "marque", "modele", "numero_serie", "notes"];
@@ -95,6 +96,7 @@ export default function Assets() {
   const titreListe = useRef(null);
 
   const load = () => api.get("/assets").then(setItems).catch((e) => setErr(errorText(e)));
+  const rechargerListe = useRepriseFocusListe(titreListe, load);
   useEffect(() => { api.get("/entites").then(setEntites).catch(() => {}); load(); }, []);
   useEffect(() => { api.get("/assets/catalogue/types").then(setTypes).catch(() => {}); }, [items]);
   // Retours en stock : materiels deja remis puis restitues (id -> date du dernier retour), calcules par le serveur.
@@ -166,9 +168,7 @@ export default function Assets() {
       await api.del(`/assets/${a.id}`);
       setMsg(t("materiel.liste.supprime"));
       setDetailId(null);
-      await load();
-      // La ligne supprimee a disparu avec le focus qu'on lui rendait : le titre de la liste le reprend.
-      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+      await rechargerListe();
     } catch (ex) { setErr(errorText(ex)); }
   };
 
@@ -206,8 +206,7 @@ export default function Assets() {
       const n = (action === "reforme" ? r.reformes : r.supprimes).length;
       const refuses = r.refuses.length ? t("materiel.lot.resultat_refuses", { nb: tn("materiel.nb.refuse", r.refuses.length) }) : "";
       setMsg(tn(action === "reforme" ? "materiel.lot.resultat_reforme" : "materiel.lot.resultat_supprime", n, { refuses }));
-      setSel(new Set()); await load();
-      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+      setSel(new Set()); await rechargerListe();
     } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
   };
 

@@ -269,11 +269,8 @@ def importer_postes(session: Session, scope: Scope, texte: str, *,
 def modifier_reglages(session: Session, scope: Scope, item: dict, *,
                       profil: str, acteur: str, ecrire_audit: bool = False) -> dict:
     """Modifie le plafond de demandes de poste en attente (1 a 50), sous verrou."""
-    from sqlalchemy import text
     _verifier_admin(profil, scope)
-    if session.get_bind().dialect.name == "postgresql":
-        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": postes_demandes.VERROU_POSTES_REGLAGES})
-        appsettings.verrouiller(session, (postes_demandes.MAX_EN_ATTENTE_KEY,))
+    appsettings.verrouiller(session, (postes_demandes.MAX_EN_ATTENTE_KEY,))
     avant = postes_demandes.max_en_attente(session)
     nouveau = item.get("max_demandes_en_attente")
     if nouveau is not None:

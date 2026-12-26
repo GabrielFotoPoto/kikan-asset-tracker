@@ -45,7 +45,7 @@ from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE
 from .routers import revue_periode as periode_ui, rgpd as rgpd_ui
 
-VERROU = regles.VERROU_RGPD
+VERROU = 4_100_821
 
 
 def _verifier(profil: str, scope, *, exige_globale: bool = True) -> None:

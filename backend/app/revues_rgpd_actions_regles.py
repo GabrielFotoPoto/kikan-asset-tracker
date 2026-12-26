@@ -27,7 +27,6 @@ from datetime import date
 DROIT_REVUES = "revues_action"
 DROIT_RGPD = "rgpd_action"
 DROITS = frozenset({DROIT_REVUES, DROIT_RGPD})
-VERROU_RGPD = 4_100_821
 
 REVUE_CREATION = "revue_creation"
 REVUE_PERIODE = "revue_periode"

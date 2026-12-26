@@ -21,10 +21,9 @@ Reserve au role informatique. Le deroulement est decrit dans app/purge.py.
 """
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import text
 from sqlmodel import Session, func, select
 
-from .. import appsettings, postes_demandes, purge, revue_acces, revues_rgpd_actions_regles as rgpd_regles, tickets as tickets_svc, vm_service
+from .. import appsettings, postes_demandes, purge, revue_acces, tickets as tickets_svc, vm_service
 from ..audit import audit_scelle
 from ..auth import require_roles, require_roles_or_404
 from ..db import get_session
@@ -142,9 +141,7 @@ def get_retention(
 
 def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict, dict]:
     """Controle et enregistre les durees de conservation (sans commit ni trace) : ecran et /v1. Retourne avant et apres."""
-    if session.get_bind().dialect.name == "postgresql":
-        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": rgpd_regles.VERROU_RGPD})
-        appsettings.verrouiller(session, CLES_RGPD)
+    appsettings.verrouiller(session, CLES_RGPD)
     before = reglages(session)
     eff_clos = data.retention_tickets_clos_mois if data.retention_tickets_clos_mois is not None else before["retention_tickets_clos_mois"]
     eff_stats = data.retention_stats_tickets_mois if data.retention_stats_tickets_mois is not None else before["retention_stats_tickets_mois"]

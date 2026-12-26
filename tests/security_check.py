@@ -117,7 +117,7 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/parametres/postes/reglages", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/parametres/postes/reglages", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages", "/edr/reglages", "/edr/sources", "/v1/edr/reglages", "/v1/edr/sources"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
@@ -213,6 +213,9 @@ for name, tok in (("lecture", lect), ("rh", rh)):
     show(f"{name}: GET /audit -> 403", s == 403, f"HTTP {s}")
     s, _, _ = call("GET", "/auth/accounts", token=tok)
     show(f"{name}: GET /auth/accounts -> 403", s == 403, f"HTTP {s}")
+    for method, body in (("GET", None), ("PUT", {"reset_mdp_min": 15})):
+        s, _, _ = call(method, "/parametres/durees-connexion", body, tok)
+        show(f"{name}: {method} /parametres/durees-connexion -> 403", s == 403, f"HTTP {s}")
     # Reglage de la revue d'acces : hors role informatique, la route ne revele pas son existence (404, comme une route inconnue).
     for method, body in (("GET", None), ("PUT", {"periode_mois": 1, "periode_actuelle": 12})):
         s, _, _ = call(method, "/parametres/revue-acces", body, tok)
@@ -986,7 +989,7 @@ _DROITS_S1_9 = (
     "tickets_securite_ecriture", "postes_validation", "postes_code_ecriture",
     "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
 )
-# 1) Creation d'un jeton outil avec chacun des 22 droits reserves assistant -> 422 clair
+# 1) Creation d'un jeton outil avec chacun des 24 droits reserves assistant -> 422 clair
 _refus_creation_ok = True
 _refus_creation_err = ""
 for _d in sorted(_DROITS_ASS):
@@ -998,7 +1001,7 @@ for _d in sorted(_DROITS_ASS):
         _refus_creation_ok = False
         _refus_creation_err = f"{_d}: HTTP {_sc} {_bc[:120]}"
         break
-show("lot S1 : creation jeton outil refusee (422) pour chacun des 22 droits reserves assistant",
+show("lot S1 : creation jeton outil refusee (422) pour chacun des 24 droits reserves assistant",
      _refus_creation_ok, _refus_creation_err)
 
 # 2) Creation d'un jeton assistant avec ces memes droits -> 201 inchange
@@ -1053,7 +1056,7 @@ try:
         show("lot S1 migration : GET /v1/jetons lit le jeton outil legacy sans 500",
              _s_vj == 200 and any(x.get("id") == _legacy_id for x in _vj), f"HTTP {_s_vj}")
 
-    # 3b) GET /v1/me ne renvoie que les droits effectifs (aucun des 22 droits reserves assistant)
+    # 3b) GET /v1/me ne renvoie que les droits effectifs (aucun des 24 droits reserves assistant)
     _s_me, _b_me, _ = call("GET", "/v1/me", token=_legacy_raw)
     _me_droits = set(json.loads(_b_me).get("droits", [])) if _s_me == 200 else set()
     show("lot S1 migration : GET /v1/me masque les droits reserves assistant et garde les lectures",

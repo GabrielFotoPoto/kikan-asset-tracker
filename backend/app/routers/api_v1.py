@@ -28,6 +28,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -37,12 +38,12 @@ from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_ch
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
                campagnes, correctifs, echeance_api, echeance_regles, expediteur_inconnu, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
-               plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
+               plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api, tickets_suivi_api)
 from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
-from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, sceller, trace
+from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, audit_scelle, sceller, trace
 from ..auth import client_ip
 from ..rules import CHAMPS_D_ACCES
 from ..besoins_regles import OUVERTS
@@ -55,7 +56,7 @@ from .. import exploitation_actions, exploitation_actions_regles as actions_regl
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
-from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_import, vm_service
+from .. import appsettings, duplication_materiel, edr_import, edr_socle, suppressions_api, suppressions_regles, vm_import, vm_service
 from .. import certfr_veille_service, conflit_concurrence
 from .certfr_veille import AvisProposesOut
 from .. import correctifs_import
@@ -79,7 +80,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.70.0"
+API_V1_VERSION = "1.80.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -2344,15 +2345,62 @@ def _refuser_si_securite(ticket: Ticket) -> None:
         raise HTTPException(403, "Ticket sécurité réservé à l'interface informatique")
 
 
-@router.post("/tickets/{reference}/statut", response_model=TicketOut, summary="Changer le statut d'un ticket",
-             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE, 409: "Transition de statut interdite"}), openapi_extra=_droit("tickets_ecriture"))
+# --- Suivi d'un ticket par un assistant, sous carte de confirmation (#743) ---
+
+COMMENTAIRE_ASSISTANT_PUBLIC = "Un assistant ne peut proposer qu'un commentaire public de l'informatique"
+SUIVI_DRY_RUN = ("Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. "
+                 "Ignoré pour un jeton outil, qui écrit directement.")
+SUIVI_REFUS = (TICKET_SECURITE + " ; jeton outil sans tickets_ecriture ; jeton assistant : sans tickets_suivi_ecriture, sans "
+               "simulation, note interne ou commentaire au nom du demandeur")
+
+
+class TicketSuiviSimuleOut(BaseModel):
+    simulation: Literal[True]
+    resultat: Literal["modifie"]
+    reference: str
+    confirmation: ConfirmationProposeeOut
+
+
+# Code a part (202) : un second schema sous le 200/201 des jetons outil romprait le contrat /v1.
+SUIVI_SIMULE = {202: {"model": TicketSuiviSimuleOut,
+                      "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"}}
+
+
+def _proposer_suivi(session: Session, auth: ApiAuth, genre: str, reference: str, saisie: dict, dry_run: bool) -> JSONResponse:
+    """Simulation et carte : ni titre, ni salarie, ni texte ; seul le statut actuel est rendu (recapitulatif, 409 de transition),
+    l'assistant n'ayant pas forcement le droit de lire le ticket."""
+    auth.need("tickets_suivi_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    ticket = _ticket_by_ref(session, auth, reference)
+    _refuser_si_securite(ticket)
+    reference = ticket.reference
+    item = _normaliser_assistant(session, auth, genre, {**saisie, "reference": reference})
+    scope_appareils = auth.scope if auth.has("correctifs_lecture") else None
+    contenu, etat = _appliquer(session, lambda: tickets_suivi_api.simuler(session, genre, ticket.id, item, scope_appareils),
+                               dry_run=True)
+    audit(auth.actor, f"api_{genre}_simulation", target=reference, detail="simulation" + _pour(auth))
+    confirmation = _proposer(session, auth, genre, contenu, resultats.MODIFIE, ticket.id, etat)
+    reponse = TicketSuiviSimuleOut(simulation=True, resultat=resultats.MODIFIE, reference=reference,
+                                   confirmation=confirmation)
+    return JSONResponse(reponse.model_dump(mode="json"), status_code=202)
+
+
+@router.post("/tickets/{reference}/statut", response_model=TicketOut,
+             summary="Changer le statut d'un ticket (jeton assistant : sous confirmation, 202 TicketSuiviSimuleOut)",
+             responses={**SUIVI_SIMULE, **_erreurs({403: SUIVI_REFUS, 404: INTROUVABLE,
+                                                    409: "Transition de statut interdite", 429: TROP_EN_ATTENTE})},
+             openapi_extra=_droit("tickets_ecriture", "tickets_suivi_ecriture"))
 def change_ticket_statut_v1(
     reference: str,
     data: TicketStatutIn,
     background: BackgroundTasks,
+    dry_run: bool = Query(False, description=SUIVI_DRY_RUN),
     auth: ApiAuth = Depends(api_auth),
     session: Session = Depends(get_session),
 ):
+    auth.need_un("tickets_ecriture", "tickets_suivi_ecriture")
+    if auth.assistant:
+        return _proposer_suivi(session, auth, "ticket_statut", reference, {"statut": data.statut}, dry_run)
     auth.need("tickets_ecriture")
     ticket = _ticket_by_ref(session, auth, reference)
     _refuser_si_securite(ticket)
@@ -2367,15 +2415,24 @@ def change_ticket_statut_v1(
 
 
 @router.post("/tickets/{reference}/commentaires", status_code=201, response_model=CommentaireCreeOut,
-             summary="Ajouter un commentaire (interne : droit tickets_interne en plus)",
-             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE, 409: "Ticket ferme ou annule"}), openapi_extra=_droit("tickets_ecriture"))
+             summary=("Ajouter un commentaire (interne : droit tickets_interne en plus ; jeton assistant : public, sous confirmation, "
+                      "202 TicketSuiviSimuleOut)"),
+             responses={**SUIVI_SIMULE, **_erreurs({403: SUIVI_REFUS, 404: INTROUVABLE, 409: "Ticket ferme ou annule",
+                                                    429: TROP_EN_ATTENTE})},
+             openapi_extra=_droit("tickets_ecriture", "tickets_suivi_ecriture"))
 def add_ticket_comment_v1(
     reference: str,
     data: TicketCommentIn,
     background: BackgroundTasks,
+    dry_run: bool = Query(False, description=SUIVI_DRY_RUN),
     auth: ApiAuth = Depends(api_auth),
     session: Session = Depends(get_session),
 ):
+    auth.need_un("tickets_ecriture", "tickets_suivi_ecriture")
+    if auth.assistant:
+        if data.interne or ("auteur_type" in data.model_fields_set and data.auteur_type != "it"):
+            raise HTTPException(403, COMMENTAIRE_ASSISTANT_PUBLIC)
+        return _proposer_suivi(session, auth, "ticket_commentaire", reference, {"contenu": data.contenu}, dry_run)
     auth.need("tickets_ecriture")
     if data.interne:
         auth.need("tickets_interne")
@@ -6095,33 +6152,41 @@ def modifier_entite_v1(request: Request, data: EntiteModificationIn, entite_id: 
 # --- Machines virtuelles : reservees aux jetons a portee globale (aucune entite), sans aucune suppression par /v1 ---
 
 @router.get("/vm", response_model=list[vm_service.VmOut], summary="Lister les machines virtuelles (pagine)",
-            description="Jeton a portee globale. Ordre : nom. La note n'est rendue que par la fiche.",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
-def list_vm_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=2_147_483_647),
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee). Ordre : nom. La note n'est rendue que par la fiche.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
+def list_vm_v1(request: Request, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=2_147_483_647),
                source_id: int | None = Query(None, ge=1, le=2_147_483_647),
                disparue: bool | None = Query(None, description="true : disparues seulement ; false : presentes"),
                auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
-    return vm_service.lister(session, source_id, disparue, limit, offset)
+    reponse = vm_service.lister(session, source_id, disparue, limit, offset)
+    _tracer_salaries(auth, request, "api_vm_liste_lue", [], lignes=len(reponse),
+                     filtre=any((source_id is not None, disparue is not None)), objet="vm")
+    return reponse
 
 
 @router.get("/vm/sources", response_model=list[vm_service.VmSourceOut], summary="Sources des machines virtuelles",
-            description="Jeton a portee globale. Nombres de machines et de disparues par source.",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
-def list_vm_sources_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee). Nombres de machines et de disparues par source.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
+def list_vm_sources_v1(request: Request, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
-    return vm_service.lister_sources(session)
+    reponse = vm_service.lister_sources(session)
+    _tracer_salaries(auth, request, "api_vm_sources_lues", [], lignes=len(reponse), objet="vm")
+    return reponse
 
 
 @router.get("/vm/reglages", response_model=vm_service.RetentionVmOut,
             summary="Duree de conservation des machines virtuelles disparues",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
-def get_reglages_vm_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee).",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
+def get_reglages_vm_v1(request: Request, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
-    return {"mois": vm_service.retention_mois(session)}
+    reponse = {"mois": vm_service.retention_mois(session)}
+    _tracer_salaries(auth, request, "api_vm_reglages_lus", [], lignes=1, objet="vm")
+    return reponse
 
 
 class ImportVmIn(vm_import.Demande):
@@ -6180,6 +6245,7 @@ def importer_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(a
 
 
 @router.get("/vm/{vm_id}", response_model=vm_service.VmDetailOut, summary="Lire une machine virtuelle",
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee).",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
 def get_vm_v1(request: Request, vm_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
               session: Session = Depends(get_session)):
@@ -6221,6 +6287,110 @@ def list_avis_certfr_v1(statut: Literal["a_valider", "ecarte"] = "a_valider", li
                         session: Session = Depends(get_session)):
     auth.need("correctifs_lecture")
     return certfr_veille_service.lister(session, statut, limit=limit, offset=offset)
+
+
+# --- Source d'inventaire et de vulnerabilites (EDR, lot E2a) : jeton outil a portee globale, sans export de matrice ---
+
+class ImportEdrIn(edr_import.DemandeImportEdr):
+    model_config = ConfigDict(extra="forbid")
+    fichier: str = Field(min_length=1, max_length=2_900_000,
+                         description="Fichier CSV EDR en base64, 2 Mo au plus")
+
+
+def _fichier_edr(data: ImportEdrIn) -> bytes:
+    try:
+        brut = base64.b64decode(data.fichier, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(422, edr_import.BASE64_INVALIDE) from exc
+    if len(brut) > edr_import.MAX_OCTETS_API:
+        raise HTTPException(422, edr_import.FICHIER_TROP_VOLUMINEUX)
+    return brut
+
+
+_REPONSES_IMPORT_EDR = {403: ECRITURE_REFUSEE, 404: INTROUVABLE, 409: "Source, apercu ou confirmation a revoir",
+                        422: "Fichier ou donnees invalides", 503: LECTURE_503}
+_DESCRIPTION_IMPORT_EDR = ("Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. "
+                           "Aucune matrice machines x CVE n'est exposee sur /v1.")
+
+
+@router.get("/edr/reglages", response_model=edr_import.ReglagesEdrOut,
+            summary="Lire les reglages globaux de la source EDR",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("edr_lecture"))
+def get_reglages_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    return edr_socle.lire_reglages(session)
+
+
+@router.put("/edr/reglages", response_model=edr_import.ReglagesEdrV1Out,
+            summary="Modifier les reglages globaux de la source EDR",
+            description="Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. "
+                        "conservation_jours : allongement seulement par /v1 (une baisse se fait a l'ecran, 422).",
+            responses=_erreurs({403: ECRITURE_REFUSEE, 422: "Reglages invalides ou baisse de conservation", 503: LECTURE_503}),
+            openapi_extra=_droit("edr_ecriture"))
+def put_reglages_edr_v1(request: Request, data: edr_import.ReglagesEdrIn, dry_run: bool = False,
+                        auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("edr_ecriture")
+    _exiger_portee_globale(auth)
+    valeurs = data.model_dump(exclude_unset=True)
+    appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
+    avant = edr_socle.lire_reglages(session)
+    reglages = edr_socle.enregistrer_reglages(session, valeurs)
+    if "conservation_jours" in valeurs and reglages["conservation_jours"] < avant["conservation_jours"]:
+        session.rollback()
+        raise HTTPException(422, edr_import.BAISSE_CONSERVATION_A_L_ECRAN)
+    if dry_run:
+        session.rollback()
+        return {**reglages, "simulation": True}
+    detail = edr_import.detail_reglages(avant, reglages)
+    if detail is None:
+        session.rollback()
+        return {**reglages, "simulation": False}
+    try:
+        audit_scelle(session, auth.actor, "api_edr_reglages", target="edr/reglages", ip=client_ip(request),
+                     detail=detail)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return {**reglages, "simulation": False}
+
+
+@router.get("/edr/sources", response_model=list[edr_import.SourceEdrOut],
+            summary="Lister les sources EDR et leurs compteurs",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("edr_lecture"))
+def list_sources_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    return edr_import.lister_sources(session)
+
+
+@router.post("/edr/import/apercu", response_model=edr_import.ImportEdrOut,
+             summary="Apercu de l'import d'un fichier CSV EDR (rien n'est ecrit)",
+             description=_DESCRIPTION_IMPORT_EDR,
+             responses=_erreurs(_REPONSES_IMPORT_EDR), openapi_extra=_droit("edr_ecriture"))
+def apercu_import_edr_v1(request: Request, data: ImportEdrIn, auth: ApiAuth = Depends(api_auth),
+                         session: Session = Depends(get_session)):
+    auth.need("edr_ecriture")
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    resultat = edr_import.apercu(session, _fichier_edr(data), data, max_octets=edr_import.MAX_OCTETS_API)
+    audit(auth.actor, "api_edr_import_simulation", target="edr", ip=client_ip(request))
+    return resultat
+
+
+@router.post("/edr/import", response_model=edr_import.ImportEdrOut,
+             summary="Importer un fichier CSV EDR apres apercu",
+             description=_DESCRIPTION_IMPORT_EDR + " attendu = empreinte rendue par l'apercu.",
+             responses=_erreurs(_REPONSES_IMPORT_EDR), openapi_extra=_droit("edr_ecriture"))
+def importer_edr_v1(request: Request, data: ImportEdrIn, auth: ApiAuth = Depends(api_auth),
+                    session: Session = Depends(get_session)):
+    auth.need("edr_ecriture")
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    return edr_import.importer(session, _fichier_edr(data), data, auth.actor,
+                               max_octets=edr_import.MAX_OCTETS_API, action_audit="api_edr_import",
+                               ip=client_ip(request))
 
 
 # Appareils d'un ticket de correctif : module a part, memes routeur et gardes (en fin de fichier, il reutilise les aides ci-dessus).
