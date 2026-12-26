@@ -240,7 +240,8 @@ def api_auth(request: Request, session: Session = Depends(get_session),
     if (token is None or not hmac.compare_digest(token.token_hash, empreinte)
             or not token.actif or token.expire_le < jour_local()):
         raise HTTPException(401, JETON_INVALIDE)
-    porter_jeton(token.id)
+    if (request.method, getattr(request.scope.get("route"), "path", None)) not in regles.LECTURES_PAR_POST:   # une recherche est une lecture
+        porter_jeton(token.id)
     _refuser_hors_reseau(request, token)
     _throttle(token.id)
     token.derniere_utilisation = datetime.utcnow()

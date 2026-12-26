@@ -42,8 +42,7 @@ from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api)
 from .asset_catalog import AssetCatalog
-from .audit import (ATTENTE_LOT_SEC, audit, audit_en_file, audit_scelle, porter_jeton, ranger_dans_la_transaction, sceller, trace,
-                    traces_reportees)
+from .audit import ATTENTE_LOT_SEC, audit, audit_en_file, audit_scelle, porter_jeton, ranger_dans_la_transaction, sceller, trace, traces_reportees
 from .catalogs import nom_actif
 from .docname import acronyme_defaut, jour_local
 from .filestore import delete_document, identifiant_journal
