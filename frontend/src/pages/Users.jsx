@@ -145,18 +145,16 @@ export default function Users() {
   useEffect(() => { if (qArrivee !== null) setSaisie(qArrivee); }, [qArrivee]);
 
   // La liste entiere du perimetre est chargee une fois ; recherche et filtres se font ici (meme portee que le serveur).
-  const load = () => api.get("/users")
-    .then((liste) => { setItems(liste); return true; })
-    .catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); return false; });
+  const load = () => api.get("/users").then(setItems).catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); });
   // Apres une action qui retire une ligne ou la fiche, le titre de la liste reprend le focus perdu sur body,
-  // une fois le rechargement reussi affiche.
+  // une fois le rechargement termine, meme en echec (l'erreur reste affichee).
   useEffect(() => {
     if (!reprendreFocusListe.current) return;
     reprendreFocusListe.current = false;
     if (document.activeElement === document.body) titreListe.current?.focus();
   }, [rechargementListe]);
   const rechargerListe = async () => {
-    if (!(await load())) return;
+    await load();
     reprendreFocusListe.current = true;
     setRechargementListe((n) => n + 1);
   };

@@ -620,6 +620,35 @@ test("Utilisateurs : le titre reprend le focus apres suppression en lot, meme re
   await expect(page.locator("#titre-liste-salaries")).toBeFocused();
 });
 
+test("Utilisateurs : le titre reprend le focus si le rechargement echoue apres une suppression en lot reussie", async ({ page }) => {
+  const mat = `ZZ-LT-REL-${PASSAGE}`;
+  const nom = `LtRel${PASSAGE}`;
+  let echecRechargement = false;
+  await apiPost(page.request, "/users", { matricule: mat, nom, prenom: "Test", statut: "actif" });
+  await page.route(/\/api\/users$/, (route) => {
+    if (route.request().method() === "GET" && echecRechargement) {
+      return route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Rechargement impossible pour l'essai" }),
+      });
+    }
+    return route.fallback();
+  });
+  await page.goto("/utilisateurs");
+  await page.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(mat);
+  const ligne = page.getByRole("row").filter({ hasText: nom });
+  await ligne.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Supprimer la sélection…" }).click();
+  const fenetre = page.getByRole("alertdialog", { name: /Supprimer 1 salarié/ });
+  await fenetre.getByRole("textbox").fill("SUPPRIMER");
+  echecRechargement = true;
+  await fenetre.getByRole("button", { name: /Confirmer : supprimer/ }).click();
+  await expect(page.getByText("1 salarié supprimé.")).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Rechargement impossible pour l'essai" })).toBeVisible();
+  await expect(page.locator("#titre-liste-salaries")).toBeFocused();
+});
+
 test("Premiere connexion : le titre reprend le focus apres autorisation en lot, meme rendu retarde", async ({ page }) => {
   await rendreLent(page);
   await assurerSalarie(page.request);
