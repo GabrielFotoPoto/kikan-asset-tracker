@@ -20,7 +20,7 @@
 Le filtre d'entite inclut les sous-entites et ne sort jamais de la portee du compte (B2) ; une entite hors portee est
 "introuvable". Les repartitions (statut, entite, service, modeles, age, taux d'equipement) decrivent le parc a
 l'instant de la requete, restreint a l'entite choisie. La periode (du, au) pilote les mouvements (remises,
-restitutions, achats, par mois) et la fenetre des renouvellements ; sans periode, la fenetre va d'aujourd'hui a 12 mois.
+restitutions, achats, par mois) et la fenetre des renouvellements ; sans periode, la fenetre suit la duree par defaut reglee (12 mois par defaut).
 """
 import io
 import statistics

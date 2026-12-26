@@ -17,7 +17,7 @@
 """Reglages globaux des durees de previsions, statistiques et renouvellements (lot 6).
 
 Lecture tolerante (valeur absente, illisible ou hors bornes : repli au defaut, jamais 500).
-Les plafonds absolus de protection du serveur restent dans le code et ne sont jamais depasses par un reglage.
+Le maximum de chaque reglage est le plafond dans le code.
 """
 from fastapi import HTTPException
 from sqlmodel import Session
@@ -30,7 +30,6 @@ PREVISIONS_MAX_KEY = "previsions_max_mois"
 PREVISIONS_MAX_DEFAUT = 60
 PREVISIONS_MAX_MIN = 12
 PREVISIONS_MAX_MAX = 120
-PREVISIONS_MAX_ABSOLU = 240   # protection serveur : liste mensuelle et exports bornes
 
 # A24 : fenetre par defaut des statistiques et previsions sans dates.
 FENETRE_DEFAUT_KEY = "previsions_fenetre_defaut_mois"
@@ -43,7 +42,6 @@ ECHEANCE_MAX_KEY = "renouvellement_echeance_max_mois"
 ECHEANCE_MAX_DEFAUT = 60
 ECHEANCE_MAX_MIN = 12
 ECHEANCE_MAX_MAX = 120
-ECHEANCE_ABSOLU_MOIS = 240    # protection serveur : aucune date au-dela de 20 ans
 
 # A27 : horizon par defaut et maximal de la liste des renouvellements.
 HORIZON_DEFAUT_KEY = "renouvellement_horizon_defaut_mois"
@@ -55,7 +53,6 @@ HORIZON_MAX_KEY = "renouvellement_horizon_max_mois"
 HORIZON_MAX_DEFAUT = 24
 HORIZON_MAX_MIN = 12
 HORIZON_MAX_MAX = 60
-HORIZON_ABSOLU_MOIS = 120     # protection serveur : lecture de liste bornee
 
 MSG_PREVISIONS_MAX_HORS_BORNES = "Période maximale des prévisions hors bornes (12 à 120 mois)"
 MSG_FENETRE_DEFAUT_HORS_BORNES = "Fenêtre par défaut des prévisions et statistiques hors bornes (1 à 60 mois)"
@@ -70,8 +67,7 @@ def _lire(session: Session | None, cle: str, defaut: int, minimum: int, maximum:
 
 
 def lire_previsions_max_mois(session: Session | None) -> int:
-    return min(_lire(session, PREVISIONS_MAX_KEY, PREVISIONS_MAX_DEFAUT, PREVISIONS_MAX_MIN,
-                      PREVISIONS_MAX_MAX), PREVISIONS_MAX_ABSOLU)
+    return _lire(session, PREVISIONS_MAX_KEY, PREVISIONS_MAX_DEFAUT, PREVISIONS_MAX_MIN, PREVISIONS_MAX_MAX)
 
 
 def lire_fenetre_defaut_mois(session: Session | None) -> int:
@@ -79,8 +75,7 @@ def lire_fenetre_defaut_mois(session: Session | None) -> int:
 
 
 def lire_echeance_max_mois(session: Session | None) -> int:
-    return min(_lire(session, ECHEANCE_MAX_KEY, ECHEANCE_MAX_DEFAUT, ECHEANCE_MAX_MIN, ECHEANCE_MAX_MAX),
-               ECHEANCE_ABSOLU_MOIS)
+    return _lire(session, ECHEANCE_MAX_KEY, ECHEANCE_MAX_DEFAUT, ECHEANCE_MAX_MIN, ECHEANCE_MAX_MAX)
 
 
 def lire_horizon_defaut_mois(session: Session | None) -> int:
@@ -88,14 +83,11 @@ def lire_horizon_defaut_mois(session: Session | None) -> int:
 
 
 def lire_horizon_max_mois(session: Session | None) -> int:
-    return min(_lire(session, HORIZON_MAX_KEY, HORIZON_MAX_DEFAUT, HORIZON_MAX_MIN, HORIZON_MAX_MAX),
-               HORIZON_ABSOLU_MOIS)
+    return _lire(session, HORIZON_MAX_KEY, HORIZON_MAX_DEFAUT, HORIZON_MAX_MIN, HORIZON_MAX_MAX)
 
 
 def lire_horizon_renouvellement(session: Session | None) -> tuple[int, int]:
-    maximum = lire_horizon_max_mois(session)
-    defaut = min(lire_horizon_defaut_mois(session), maximum)
-    return defaut, maximum
+    return lire_horizon_defaut_mois(session), lire_horizon_max_mois(session)
 
 
 def bornes_previsions() -> dict:

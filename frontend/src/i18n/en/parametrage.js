@@ -59,7 +59,7 @@ export default {
   "parametrage.section.pdf": "PDF template",
   "parametrage.section.auth": "Authentication",
   "parametrage.section.etat": "Sealing status",
-  "parametrage.section.previsions": "Forecasts and statistics",
+  "parametrage.section.previsions": "Forecasts and renewals",
 
   // parametrage.js : etats jeton et GLPI
   "parametrage.jeton.revoque": "revoked",

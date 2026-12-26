@@ -421,7 +421,7 @@ class AssetIn(BaseModel):
     date_achat: date | None = None
     fin_garantie: date | None = None
     echeance_renouvellement: date | None = Field(default=None, description=(
-        "Ecrite a la creation seulement : ni passee, ni au-dela de 5 ans (sinon PUT 422, element refuse dans un lot). Sur un "
+        "Ecrite a la creation seulement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) (sinon PUT 422, element refuse dans un lot). Sur un "
         "materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer "
         "passe par POST /v1/assets/{id_externe}/report-echeance"))
     entite_code: str | None = Field(default=None, max_length=100)
@@ -785,7 +785,7 @@ class RetraitAccesOut(BaseModel):
 class ReportEcheanceIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     echeance: date = Field(description=(
-        "Nouvelle echeance de renouvellement : ni passee, ni au-dela de 5 ans ; plus tard (report) ou plus tot (avancement). "
+        "Nouvelle echeance de renouvellement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) ; plus tard (report) ou plus tot (avancement). "
         "Supprimer l'echeance se fait dans Kikan"))
     motif: str | None = Field(default=None, max_length=200, description=(
         "Facultatif, garde dans l'historique des reports (jamais dans le journal d'audit)"))
@@ -810,7 +810,7 @@ class ReportEcheanceOut(BaseModel):
 MISE_A_JOUR_MATERIEL = (
     "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un "
     "materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une "
-    "echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).")
+    "echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut) est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).")
 
 
 class AssetPut(AssetIn):
@@ -1695,7 +1695,7 @@ def retirer_acces_v1(request: Request, acces_id: int = Path(ge=1, le=2_147_483_6
              responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne qui n'est pas de l'informatique",
                                  404: INTROUVABLE,
                                  409: "Materiel rendu, reforme ou non restitue, ou echeance deja a cette date",
-                                 422: "Echeance passee ou au-dela de 5 ans, ou donnees invalides", 429: TROP_EN_ATTENTE}),
+                                 422: "Echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut), ou donnees invalides", 429: TROP_EN_ATTENTE}),
              openapi_extra=_droit("assets_ecriture"))
 def reporter_echeance_v1(request: Request, data: ReportEcheanceIn, id_externe: str = Path(max_length=100),
                          dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
@@ -1738,7 +1738,7 @@ def put_asset(id_externe: str, data: AssetPut, dry_run: bool = False, auth: ApiA
     item["id_externe"] = id_externe
     resultat = _ecrire_unitaire(session, auth, "assets", item, dry_run)
     if resultat["resultat"] == "refuse" and resultat.get("message") in echeance_regles.SAISIE_INVALIDE:
-        raise HTTPException(422, resultat["message"])   # echeance d'une creation : passee ou au-dela de 5 ans
+        raise HTTPException(422, resultat["message"])   # echeance d'une creation : passee ou au-dela de l'échéance maximale réglée (5 ans par défaut)
     return resultat
 
 
@@ -4611,7 +4611,9 @@ def fiche_materiel_v1(asset_id: int = Path(ge=1, le=2_147_483_647),
             description="Informatique. Echeances depassees ou dans l'horizon en mois, sans historique de report ni detenteur.",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
             openapi_extra=_droit("renouvellements_lecture"))
-def renouvellements_v1(horizon_mois: int | None = Query(None), entite_id: IdEntiteLecture = None,
+def renouvellements_v1(horizon_mois: int | None = Query(None, ge=0, le=durees_reglages.HORIZON_MAX_MAX,
+                                                         description="Absent : horizon par défaut réglé ; au plus l'horizon maximal réglé."),
+                      entite_id: IdEntiteLecture = None,
                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("renouvellements_lecture")
     horizon = renouvellements.resoudre_horizon(session, horizon_mois)

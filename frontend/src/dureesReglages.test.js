@@ -55,6 +55,7 @@ test("lot 6 : section Parametrage, cles FR/EN et textes dynamiques sans nombre e
     assert.ok(t(cle).length > 0 && t(cle) !== cle, `EN ${cle}`);
   }
   definirLangue("fr");
+  assert.equal(t("parametrage.section.previsions"), "Prévisions et renouvellements");
   for (const cle of [
     "parametrage.previsions.max_mois_aide",
     "parametrage.previsions.fenetre_defaut_aide",
@@ -75,6 +76,9 @@ test("lot 6 : section Parametrage, cles FR/EN et textes dynamiques sans nombre e
     assert.doesNotMatch(t(cle), /\b12 mois\b|\b60 mois\b|\b24 mois\b/, cle);
   }
   definirLangue(LANGUE_DEFAUT);
+  definirLangue("en");
+  assert.equal(t("parametrage.section.previsions"), "Forecasts and renewals");
+  definirLangue(LANGUE_DEFAUT);
 
   const theme = lit("pages/parametres/ThemeSupport.jsx");
   assert.match(theme, /\/parametres\/previsions/);
@@ -89,6 +93,10 @@ test("lot 6 : section Parametrage, cles FR/EN et textes dynamiques sans nombre e
   const renouvellements = lit("pages/Renouvellements.jsx");
   assert.match(renouvellements, /horizon_aide/);
   assert.match(renouvellements, /echeance_max_aide/);
+  assert.match(renouvellements, /const \[horizon, setHorizon\] = useState\(null\)/);
+  assert.match(renouvellements, /valeur=\{horizon \?\? data\?\.horizon_mois\}/);
+  assert.doesNotMatch(renouvellements, /setHorizon\(d\.horizon_mois\)/);
+  assert.match(renouvellements, /useEffect\(\(\) => \{ setErr\(null\); charger\(\); \}, \[horizon, entiteId\]\)/);
 });
 
 test("lot 6 : horizons des renouvellements gardent le defaut actuel et suivent defaut/max regles", () => {

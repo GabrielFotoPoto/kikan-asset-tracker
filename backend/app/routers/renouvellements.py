@@ -69,7 +69,8 @@ def _fiche(a, today: date, entites: dict, detenteurs: dict, reports: dict) -> di
 
 @router.get("")
 def lister(
-    horizon_mois: int | None = Query(None),   # None : horizon par defaut regle ; 0 : seulement les echeances depassees
+    horizon_mois: int | None = Query(None, ge=0, le=durees_reglages.HORIZON_MAX_MAX,
+                                     description="Absent : horizon par défaut réglé ; au plus l'horizon maximal réglé."),
     entite_id: int | None = None,
     session: Session = Depends(get_session),
     scope: Scope = Depends(scope_dep),

@@ -2093,7 +2093,7 @@
                 "type": "null"
               }
             ],
-            "description": "Ecrite a la creation seulement : ni passee, ni au-dela de 5 ans (sinon PUT 422, element refuse dans un lot). Sur un materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer passe par POST /v1/assets/{id_externe}/report-echeance",
+            "description": "Ecrite a la creation seulement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) (sinon PUT 422, element refuse dans un lot). Sur un materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer passe par POST /v1/assets/{id_externe}/report-echeance",
             "title": "Echeance Renouvellement"
           },
           "entite_code": {
@@ -2329,7 +2329,7 @@
                 "type": "null"
               }
             ],
-            "description": "Ecrite a la creation seulement : ni passee, ni au-dela de 5 ans (sinon PUT 422, element refuse dans un lot). Sur un materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer passe par POST /v1/assets/{id_externe}/report-echeance",
+            "description": "Ecrite a la creation seulement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) (sinon PUT 422, element refuse dans un lot). Sur un materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer passe par POST /v1/assets/{id_externe}/report-echeance",
             "title": "Echeance Renouvellement"
           },
           "entite_code": {
@@ -13661,7 +13661,7 @@
         "additionalProperties": false,
         "properties": {
           "echeance": {
-            "description": "Nouvelle echeance de renouvellement : ni passee, ni au-dela de 5 ans ; plus tard (report) ou plus tot (avancement). Supprimer l'echeance se fait dans Kikan",
+            "description": "Nouvelle echeance de renouvellement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) ; plus tard (report) ou plus tot (avancement). Supprimer l'echeance se fait dans Kikan",
             "format": "date",
             "title": "Echeance",
             "type": "string"
@@ -19545,7 +19545,7 @@
     },
     "/v1/assets/_batch": {
       "post": {
-        "description": "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).",
+        "description": "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut) est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).",
         "operationId": "put_assets_v1_assets__batch_post",
         "parameters": [
           {
@@ -19674,7 +19674,7 @@
     },
     "/v1/assets/{id_externe}": {
       "put": {
-        "description": "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).",
+        "description": "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut) est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).",
         "operationId": "put_asset_v1_assets__id_externe__put",
         "parameters": [
           {
@@ -19923,7 +19923,7 @@
                 }
               }
             },
-            "description": "Echeance passee ou au-dela de 5 ans, ou donnees invalides"
+            "description": "Echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut), ou donnees invalides"
           },
           "429": {
             "content": {
@@ -34737,18 +34737,22 @@
         "operationId": "renouvellements_v1_v1_renouvellements_get",
         "parameters": [
           {
+            "description": "Absent : horizon par défaut réglé ; au plus l'horizon maximal réglé.",
             "in": "query",
             "name": "horizon_mois",
             "required": false,
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 60,
+                  "minimum": 0,
                   "type": "integer"
                 },
                 {
                   "type": "null"
                 }
               ],
+              "description": "Absent : horizon par défaut réglé ; au plus l'horizon maximal réglé.",
               "title": "Horizon Mois"
             }
           },

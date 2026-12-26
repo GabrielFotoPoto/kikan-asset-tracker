@@ -58,7 +58,6 @@ export default function Renouvellements() {
     if (entiteId) q.set("entite_id", entiteId);
     return api.get(`/renouvellements?${q}`).then((d) => {
       setData(d);
-      if (horizon === null) setHorizon(d.horizon_mois);
     }).catch((e) => setErr(errorText(e)));
   };
   useEffect(() => { api.get("/entites").then(setEntites).catch(() => {}); }, []);
@@ -128,7 +127,7 @@ export default function Renouvellements() {
           <span className="k-libelle">{t("materiel.renouvellements.horizon")}</span>
           <Segmente libelle={t("materiel.renouvellements.horizon")}
             options={horizonsRenouvellement(data ? { defaut: data.horizon_defaut_mois, max: data.horizon_max_mois } : undefined)}
-            valeur={horizon} onChange={(v) => { setHorizon(v); changerPage(1); }} />
+            valeur={horizon ?? data?.horizon_mois} onChange={(v) => { setHorizon(v); changerPage(1); }} />
           {data && <p className="k-aide">{t("materiel.renouvellements.horizon_aide", { defaut: data.horizon_defaut_mois, max: data.horizon_max_mois })}</p>}
         </div>
         <Champ libelle={t("materiel.renouvellements.entite")} element="select" value={entiteId} onChange={(e) => { setEntiteId(e.target.value); changerPage(1); }}>
