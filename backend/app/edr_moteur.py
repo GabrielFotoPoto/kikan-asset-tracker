@@ -21,6 +21,7 @@ Aucune dependance reseau ni base de donnees. Deux candidats possibles = ambiguit
 from dataclasses import dataclass, field
 import ipaddress
 import re
+import time
 from typing import Iterable
 import unicodedata
 
@@ -31,6 +32,14 @@ NIVEAU_SANS = "sans_correspondance"
 STATUT_RAPPROCHEE = "rapprochee"
 STATUT_AMBIGUITE = "ambiguite"
 STATUT_HORS_INVENTAIRE = "hors_inventaire"
+
+# Protections techniques anti-DoS de la passe 2 (produits) : ce ne sont pas des reglages metier.
+# La passe 1 (CVE) n'est jamais bornee par ces limites et accepte >= 2 000 CVE sans plafond a 200.
+MAX_PRODUITS_AVIS = 200
+MAX_CARACTERES_PRODUIT_AVIS = 200
+MAX_LOGICIELS_DISTINCTS = 50_000
+MAX_COMPARAISONS_PRODUITS = 250_000
+MAX_DUREE_EVALUATION_SEC = 2.0  # filet de securite seulement ; les bornes deterministes declenchent avant
 
 # Formes alphanumeriques seules (majuscules + chiffres), independantes de la ponctuation.
 _SERIES_GENERIQUES_ALNUM = frozenset({
@@ -105,16 +114,40 @@ class ResultatRapprochementAvis:
     niveau: str
     cves_trouvees: tuple[str, ...] = ()
     logiciels_trouves: tuple[str, ...] = ()
+    non_evaluee: bool = False
 
 
 @dataclass
 class AvisPrepare:
-    """Avis CERT-FR normalise une seule fois, avec index par mot et cache par logiciel distinct."""
+    """Avis CERT-FR normalise une seule fois, avec pre-calcul, postings, ancrage mot rare et cache."""
 
     cves: frozenset[str]
     produits: tuple[str, ...]
     par_mot: dict[str, tuple[int, ...]]
+    produits_prepares: tuple[tuple[str, frozenset[str], int], ...] = ()
+    par_mot_sets: dict[str, frozenset[int]] = field(default_factory=dict)
+    par_ancre: dict[str, tuple[int, ...]] = field(default_factory=dict)
     cache_logiciels: dict[tuple[str, str | None], tuple[bool, str]] = field(default_factory=dict)
+    tronque: bool = False
+    motifs_troncature: list[str] = field(default_factory=list)
+    comparaisons_produits: int = 0
+    logiciels_distincts: int = 0
+
+    def marquer_troncature(self, motif: str) -> None:
+        self.tronque = True
+        if motif not in self.motifs_troncature:
+            self.motifs_troncature.append(motif)
+
+
+@dataclass(frozen=True)
+class ResultatEvaluationAvis:
+    """Resultat d'evaluation d'un lot de machines contre un avis CERT-FR avec etat de troncature."""
+
+    resultats: list[ResultatRapprochementAvis]
+    tronque: bool
+    motifs_troncature: tuple[str, ...]
+    comparaisons_produits: int
+    logiciels_distincts: int
 
 
 def _nettoyer_invisibles(valeur: str) -> str:
@@ -346,49 +379,189 @@ def _libelle_logiciel(log: LogicielEdrDonnee) -> str:
     return f"{log.produit.strip()} {log.version.strip()}".strip() if log.version else log.produit.strip()
 
 
+def _total_depasse(total: object, nb_gardes: int) -> bool:
+    """Vrai si `total` est un entier strict (ni bool, ni float, ni str) superieur au nombre garde."""
+    return isinstance(total, int) and not isinstance(total, bool) and total > nb_gardes
+
+
+def extraire_avis_copie(copie: object) -> tuple[tuple[str, ...], tuple[str, ...], bool]:
+    """Extrait (cves, produits, avis_tronque) depuis un dict avis_copie JSON ou un objet avis CERT-FR.
+
+    Prend en compte les marques explicites (tronque, avis_tronque, cves_tronquees, produits_tronques)
+    ainsi que les compteurs CERT-FR `cves_total` et `produits_total` lorsqu'ils depassent le nombre
+    d'elements gardes (sans dependre de certfr.py).
+    """
+    if copie is None:
+        return (), (), False
+    if isinstance(copie, dict):
+        brut_cves = copie.get("cves") or ()
+        brut_prods = copie.get("produits") or ()
+        tronque = bool(
+            copie.get("tronque")
+            or copie.get("avis_tronque")
+            or copie.get("cves_tronquees")
+            or copie.get("produits_tronques")
+        )
+        cves_total = copie.get("cves_total")
+        produits_total = copie.get("produits_total")
+    else:
+        brut_cves = getattr(copie, "cves", ()) or ()
+        brut_prods = getattr(copie, "produits", ()) or ()
+        tronque = bool(
+            getattr(copie, "tronque", False)
+            or getattr(copie, "avis_tronque", False)
+            or getattr(copie, "cves_tronquees", False)
+            or getattr(copie, "produits_tronques", False)
+        )
+        cves_total = getattr(copie, "cves_total", None)
+        produits_total = getattr(copie, "produits_total", None)
+    cves = tuple(str(c) for c in brut_cves if isinstance(c, str))
+    prods = tuple(str(p) for p in brut_prods if isinstance(p, str))
+    if _total_depasse(cves_total, len(cves)) or _total_depasse(produits_total, len(prods)):
+        tronque = True
+    return cves, prods, tronque
+
+
+def _tronquer_produit_avis(texte: str, limite: int) -> tuple[str, bool]:
+    if len(texte) <= limite:
+        return texte, False
+    coupe = texte[:limite]
+    if " " in coupe and texte[limite : limite + 1] not in ("", " "):
+        coupe = coupe.rsplit(" ", 1)[0]
+    return coupe.strip(), True
+
+
 def preparer_avis(
     cves_avis: Iterable[str],
     produits_avis: Iterable[str] = (),
+    *,
+    avis_tronque: bool = False,
+    max_produits_avis: int = MAX_PRODUITS_AVIS,
+    max_caracteres_produit: int = MAX_CARACTERES_PRODUIT_AVIS,
 ) -> AvisPrepare:
-    """Normalise un avis CERT-FR une seule fois pour evaluer un lot de machines sans retraiter l'avis."""
+    """Normalise un avis CERT-FR une seule fois pour evaluer un lot de machines sans retraiter l'avis.
+
+    Pre-calcule (adv_pad, adv_mots, adv_len), l'index inverse par mot significatif et l'ancrage par mot
+    le plus rare. Ne borne jamais le nombre de CVE (accepte >= 2 000 CVE).
+    """
     cves = frozenset(c for raw in cves_avis if (c := normaliser_cve(raw)))
     produits_vus: list[str] = []
+    produits_prepares: list[tuple[str, frozenset[str], int]] = []
     deja: set[str] = set()
     par_mot_listes: dict[str, list[int]] = {}
+    motifs: list[str] = []
+    if avis_tronque:
+        motifs.append("avis_certfr_tronque")
+
     for raw in produits_avis:
         p = normaliser_texte_produit(raw)
+        if not p:
+            continue
+        p, coupe = _tronquer_produit_avis(p, max_caracteres_produit)
+        if coupe and "caracteres_produit_avis" not in motifs:
+            motifs.append("caracteres_produit_avis")
         if not p or p in deja:
             continue
+        if len(produits_vus) >= max_produits_avis:
+            if "produits_avis" not in motifs:
+                motifs.append("produits_avis")
+            break
         deja.add(p)
         idx = len(produits_vus)
+        adv_mots = frozenset(_mots_significatifs(p))
         produits_vus.append(p)
-        for mot in _mots_significatifs(p):
+        produits_prepares.append((f" {p} ", adv_mots, len(p)))
+        for mot in adv_mots:
             par_mot_listes.setdefault(mot, []).append(idx)
+
     par_mot = {mot: tuple(indices) for mot, indices in par_mot_listes.items()}
-    return AvisPrepare(cves=cves, produits=tuple(produits_vus), par_mot=par_mot)
+    par_mot_sets = {mot: frozenset(indices) for mot, indices in par_mot_listes.items()}
+    par_ancre_listes: dict[str, list[int]] = {}
+    for idx, (_adv_pad, adv_mots, _adv_len) in enumerate(produits_prepares):
+        if not adv_mots:
+            continue
+        ancre = min(adv_mots, key=lambda m: (len(par_mot_listes[m]), m))
+        par_ancre_listes.setdefault(ancre, []).append(idx)
+    par_ancre = {mot: tuple(indices) for mot, indices in par_ancre_listes.items()}
+
+    return AvisPrepare(
+        cves=cves,
+        produits=tuple(produits_vus),
+        par_mot=par_mot,
+        produits_prepares=tuple(produits_prepares),
+        par_mot_sets=par_mot_sets,
+        par_ancre=par_ancre,
+        tronque=bool(motifs),
+        motifs_troncature=motifs,
+    )
 
 
-def _evaluer_logiciel_avis(avis: AvisPrepare, log: LogicielEdrDonnee) -> tuple[bool, str]:
+def _evaluer_logiciel_avis(
+    avis: AvisPrepare,
+    log: LogicielEdrDonnee,
+    *,
+    max_comparaisons: int | None = None,
+) -> tuple[bool, str, bool]:
+    """Evalue un logiciel distinct contre un avis prepare.
+
+    Retourne (correspond, libelle, budget_depasse).
+    Sens 1 (prod_norm dans adv) : intersection des posting lists en commencant par le mot le plus rare.
+    Sens 2 (adv dans complet_norm) : parcours uniquement des produits ancres sur leur mot le plus rare.
+    """
     lib = _libelle_logiciel(log)
     if not lib:
-        return False, ""
+        return False, "", False
     complet_norm = normaliser_texte_produit(lib)
-    mots_log = _mots_significatifs(complet_norm)
-    if not mots_log:
-        return False, ""
-    indices_candidats: set[int] = set()
-    for mot in mots_log:
-        indices = avis.par_mot.get(mot)
-        if indices:
-            indices_candidats.update(indices)
-    if not indices_candidats:
-        return False, ""
+    mots_complet = _mots_significatifs(complet_norm)
+    if not mots_complet:
+        return False, "", False
+
+    # Sens 1 : prod_norm contenu dans adv
     prod_norm = normaliser_texte_produit(log.produit)
-    for idx in indices_candidats:
-        adv = avis.produits[idx]
-        if _contient_sequence_mots(adv, prod_norm) or _contient_sequence_mots(complet_norm, adv):
-            return True, lib
-    return False, ""
+    mots_prod = _mots_significatifs(prod_norm)
+    if mots_prod and all(m in avis.par_mot_sets for m in mots_prod):
+        mots_tries = sorted(mots_prod, key=lambda m: (len(avis.par_mot_sets[m]), m))
+        candidats: set[int] = set(avis.par_mot_sets[mots_tries[0]])
+        for mot in mots_tries[1:]:
+            candidats &= avis.par_mot_sets[mot]
+            if not candidats:
+                break
+        if candidats:
+            prod_pad = f" {prod_norm} "
+            prod_len = len(prod_norm)
+            for idx in sorted(candidats):
+                if max_comparaisons is not None and avis.comparaisons_produits >= max_comparaisons:
+                    return False, "", True
+                avis.comparaisons_produits += 1
+                adv_pad, _adv_mots, adv_len = avis.produits_prepares[idx]
+                if prod_len <= adv_len and prod_pad in adv_pad:
+                    return True, lib, False
+
+    # Sens 2 : adv contenu dans complet_norm (ancrage par mot le plus rare)
+    complet_pad = f" {complet_norm} "
+    complet_len = len(complet_norm)
+    for mot in sorted(mots_complet):
+        ancres = avis.par_ancre.get(mot)
+        if not ancres:
+            continue
+        for idx in ancres:
+            if max_comparaisons is not None and avis.comparaisons_produits >= max_comparaisons:
+                return False, "", True
+            avis.comparaisons_produits += 1
+            adv_pad, adv_mots, adv_len = avis.produits_prepares[idx]
+            if adv_len <= complet_len and adv_mots <= mots_complet and adv_pad in complet_pad:
+                return True, lib, False
+
+    return False, "", False
+
+
+def _evaluer_passe_cve(machine: MachineEdrDonnee, avis: AvisPrepare) -> ResultatRapprochementAvis | None:
+    if avis.cves and machine.cves:
+        cves_machine = {c for raw in machine.cves if (c := normaliser_cve(raw))}
+        communes = tuple(sorted(avis.cves & cves_machine))
+        if communes:
+            return ResultatRapprochementAvis(machine.id_edr, machine.nom_hote, NIVEAU_CVE, cves_trouvees=communes)
+    return None
 
 
 def rapprocher_avis(
@@ -398,11 +571,9 @@ def rapprocher_avis(
 ) -> ResultatRapprochementAvis:
     """Rapproche une machine EDR d'un avis CERT-FR : passe 1 (CVE exacte), puis passe 2 (produit/version)."""
     avis = cves_avis if isinstance(cves_avis, AvisPrepare) else preparer_avis(cves_avis, produits_avis)
-    if avis.cves and machine.cves:
-        cves_machine = {c for raw in machine.cves if (c := normaliser_cve(raw))}
-        communes = tuple(sorted(avis.cves & cves_machine))
-        if communes:
-            return ResultatRapprochementAvis(machine.id_edr, machine.nom_hote, NIVEAU_CVE, cves_trouvees=communes)
+    res_cve = _evaluer_passe_cve(machine, avis)
+    if res_cve is not None:
+        return res_cve
 
     logiciels_trouves: list[str] = []
     if avis.produits and machine.logiciels:
@@ -411,8 +582,10 @@ def rapprocher_avis(
             cle_log = (log.produit, log.version)
             eval_res = cache.get(cle_log)
             if eval_res is None:
-                eval_res = _evaluer_logiciel_avis(avis, log)
+                touche, lib, _ = _evaluer_logiciel_avis(avis, log)
+                eval_res = (touche, lib)
                 cache[cle_log] = eval_res
+                avis.logiciels_distincts += 1
             touche, lib = eval_res
             if touche and lib and lib not in logiciels_trouves:
                 logiciels_trouves.append(lib)
@@ -423,11 +596,112 @@ def rapprocher_avis(
     return ResultatRapprochementAvis(machine.id_edr, machine.nom_hote, NIVEAU_SANS)
 
 
+def evaluer_machines_avis(
+    machines: Iterable[MachineEdrDonnee],
+    cves_avis: Iterable[str] | AvisPrepare,
+    produits_avis: Iterable[str] = (),
+    *,
+    avis_tronque: bool = False,
+    max_comparaisons: int | None = None,
+    max_logiciels_distincts: int | None = None,
+    max_duree_sec: float | None = None,
+) -> ResultatEvaluationAvis:
+    """Evalue un lot de machines en deux passes strictes :
+
+    1. Passe CVE d'abord, toujours complete, jamais tronquee par le budget produits.
+    2. Passe produits sur les seules machines restantes, protegee par des bornes deterministes
+       (logiciels distincts, comparaisons) puis le filet de securite temporel (2.0 s).
+    """
+    plafond_comparaisons = MAX_COMPARAISONS_PRODUITS if max_comparaisons is None else max_comparaisons
+    plafond_logiciels = MAX_LOGICIELS_DISTINCTS if max_logiciels_distincts is None else max_logiciels_distincts
+    plafond_duree = MAX_DUREE_EVALUATION_SEC if max_duree_sec is None else max_duree_sec
+    liste_machines = list(machines)
+    avis = (
+        cves_avis
+        if isinstance(cves_avis, AvisPrepare)
+        else preparer_avis(cves_avis, produits_avis, avis_tronque=avis_tronque)
+    )
+
+    resultats: list[ResultatRapprochementAvis | None] = [None] * len(liste_machines)
+    indices_passe2: list[int] = []
+
+    # Passe 1 : CVE d'abord, toujours complete
+    for i, m in enumerate(liste_machines):
+        res_cve = _evaluer_passe_cve(m, avis)
+        if res_cve is not None:
+            resultats[i] = res_cve
+        else:
+            indices_passe2.append(i)
+
+    # Passe 2 : produits sur les machines restantes, avec bornes deterministes
+    budget_depasse = False
+    debut = time.monotonic()
+    if avis.produits and indices_passe2:
+        cache = avis.cache_logiciels
+        for i in indices_passe2:
+            m = liste_machines[i]
+            if not m.logiciels:
+                resultats[i] = ResultatRapprochementAvis(m.id_edr, m.nom_hote, NIVEAU_SANS)
+                continue
+            logiciels_trouves: list[str] = []
+            machine_non_evaluee = False
+            for log in m.logiciels:
+                cle_log = (log.produit, log.version)
+                eval_res = cache.get(cle_log)
+                if eval_res is None:
+                    if budget_depasse:
+                        machine_non_evaluee = True
+                        break
+                    if avis.logiciels_distincts >= plafond_logiciels:
+                        avis.marquer_troncature("logiciels_distincts")
+                        budget_depasse = True
+                        machine_non_evaluee = True
+                        break
+                    if (avis.logiciels_distincts & 63) == 63 and (time.monotonic() - debut) >= plafond_duree:
+                        avis.marquer_troncature("duree_evaluation")
+                        budget_depasse = True
+                        machine_non_evaluee = True
+                        break
+                    touche, lib, depasse_cmp = _evaluer_logiciel_avis(
+                        avis, log, max_comparaisons=plafond_comparaisons
+                    )
+                    if depasse_cmp:
+                        avis.marquer_troncature("comparaisons_produits")
+                        budget_depasse = True
+                        machine_non_evaluee = True
+                        break
+                    eval_res = (touche, lib)
+                    cache[cle_log] = eval_res
+                    avis.logiciels_distincts += 1
+                touche, lib = eval_res
+                if touche and lib and lib not in logiciels_trouves:
+                    logiciels_trouves.append(lib)
+            if logiciels_trouves:
+                resultats[i] = ResultatRapprochementAvis(
+                    m.id_edr, m.nom_hote, NIVEAU_PRODUIT, logiciels_trouves=tuple(logiciels_trouves)
+                )
+            else:
+                resultats[i] = ResultatRapprochementAvis(
+                    m.id_edr, m.nom_hote, NIVEAU_SANS, non_evaluee=machine_non_evaluee
+                )
+    else:
+        for i in indices_passe2:
+            m = liste_machines[i]
+            resultats[i] = ResultatRapprochementAvis(m.id_edr, m.nom_hote, NIVEAU_SANS)
+
+    return ResultatEvaluationAvis(
+        resultats=[r for r in resultats if r is not None],
+        tronque=avis.tronque,
+        motifs_troncature=tuple(avis.motifs_troncature),
+        comparaisons_produits=avis.comparaisons_produits,
+        logiciels_distincts=avis.logiciels_distincts,
+    )
+
+
 def rapprocher_machines_avis(
     machines: Iterable[MachineEdrDonnee],
     cves_avis: Iterable[str],
     produits_avis: Iterable[str] = (),
 ) -> list[ResultatRapprochementAvis]:
     """Prepare l'avis une seule fois et evalue chaque logiciel distinct une seule fois sur tout le lot."""
-    avis = preparer_avis(cves_avis, produits_avis)
-    return [rapprocher_avis(m, avis) for m in machines]
+    return evaluer_machines_avis(machines, cves_avis, produits_avis).resultats

@@ -4602,6 +4602,18 @@
             "title": "Cves",
             "type": "array"
           },
+          "cves_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nombre total de CVE distinctes dans l'avis d'origine ; null pour une copie anterieure",
+            "title": "Cves Total"
+          },
           "date_cloture": {
             "anyOf": [
               {
@@ -4634,6 +4646,18 @@
             },
             "title": "Produits",
             "type": "array"
+          },
+          "produits_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nombre total de produits distincts dans l'avis d'origine ; null pour une copie anterieure",
+            "title": "Produits Total"
           },
           "resume": {
             "description": "Peut contenir du HTML ou du Markdown : a afficher en texte brut",
@@ -12816,6 +12840,23 @@
               }
             ],
             "title": "Seuil Obsolescence Jours"
+          },
+          "types_materiel_suivis_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "maximum": 2147483647.0,
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Types Materiel Suivis Ids"
           }
         },
         "title": "ReglagesEdrIn",
@@ -12850,6 +12891,13 @@
           "seuil_obsolescence_jours": {
             "title": "Seuil Obsolescence Jours",
             "type": "integer"
+          },
+          "types_materiel_suivis_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Types Materiel Suivis Ids",
+            "type": "array"
           }
         },
         "required": [
@@ -12898,6 +12946,13 @@
             "default": false,
             "title": "Simulation",
             "type": "boolean"
+          },
+          "types_materiel_suivis_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Types Materiel Suivis Ids",
+            "type": "array"
           }
         },
         "required": [

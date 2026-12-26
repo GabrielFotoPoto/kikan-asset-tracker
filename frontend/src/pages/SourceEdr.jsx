@@ -41,6 +41,7 @@ import {
   peutValiderImportEdr,
   sourcesAnciennes,
   totauxSources,
+  typesMaterielAffichablesEdr,
   validerReglagesEdr,
 } from "../edrSource.js";
 import { formaterDateHeure } from "../format.js";
@@ -49,8 +50,11 @@ import { empreinte, estModifie } from "../parametrage.js";
 
 function formDepuisReglages(r) {
   return {
+    actif: Boolean(r.actif),
+    seuil_obsolescence_jours: String(r.seuil_obsolescence_jours),
     seuil_alerte_heures: String(r.seuil_alerte_heures),
     conservation_jours: String(r.conservation_jours),
+    types_materiel_suivis_ids: [...(r.types_materiel_suivis_ids || [])].map(Number).sort((a, b) => a - b),
   };
 }
 
@@ -72,6 +76,7 @@ export default function SourceEdr({ setErr, setMsg }) {
   const [etat, setEtat] = useState("chargement"); // "chargement" | "pret" | "erreur"
   const [errChargement, setErrChargement] = useState(null);
   const [reglagesServeur, setReglagesServeur] = useState(null);
+  const [typesMateriel, setTypesMateriel] = useState([]);
   const [form, setForm] = useState(null);
   const [refReglages, setRefReglages] = useState(null);
   const [erreursChamps, setErreursChamps] = useState({});
@@ -92,9 +97,14 @@ export default function SourceEdr({ setErr, setMsg }) {
     setEtat("chargement");
     setErrChargement(null);
     try {
-      const [reg, srcs] = await Promise.all([api.get("/edr/reglages"), api.get("/edr/sources")]);
+      const [reg, srcs, types] = await Promise.all([
+        api.get("/edr/reglages"),
+        api.get("/edr/sources"),
+        api.get("/parametres/types"),
+      ]);
       const f = formDepuisReglages(reg);
       setReglagesServeur(reg);
+      setTypesMateriel(Array.isArray(types) ? types : []);
       setForm(f);
       setRefReglages(empreinte(f));
       setErreursChamps({});
@@ -334,6 +344,18 @@ export default function SourceEdr({ setErr, setMsg }) {
   const peutApercu = peutLancerApercuEdr(fichier, { occupe: importOccupe, listeDesynchronisee });
   const validePourEnvoi = peutValiderImportEdr(apercu, importCfg, { listeDesynchronisee });
 
+  const basculerTypeSuivi = (typeId) => {
+    setForm((prev) => {
+      const courant = new Set(prev.types_materiel_suivis_ids || []);
+      if (courant.has(typeId)) courant.delete(typeId);
+      else courant.add(typeId);
+      return { ...prev, types_materiel_suivis_ids: Array.from(courant).sort((a, b) => a - b) };
+    });
+  };
+
+  const typesVisibles = typesMaterielAffichablesEdr(typesMateriel, form.types_materiel_suivis_ids);
+  const typesSelectionnes = new Set(form.types_materiel_suivis_ids || []);
+
   const colonnesSources = [
     { cle: "nom", titre: t("jetons.edr.col_nom"), classe: "k-edr-col-nom", rendu: (s) => <Donnee>{s.nom}</Donnee> },
     { cle: "derniere_lecture_le", titre: t("jetons.edr.col_derniere_lecture"), rendu: (s) => formaterDateHeure(s.derniere_lecture_le, t("jetons.edr.aucun_import")) },
@@ -397,6 +419,18 @@ export default function SourceEdr({ setErr, setMsg }) {
         onEnregistrer={enregistrerReglages}
         onAnnuler={annulerReglages}
       >
+        <div className="k-edr-activation">
+          <label className="k-case">
+            <input
+              type="checkbox"
+              checked={Boolean(form.actif)}
+              onChange={(e) => setForm((prev) => ({ ...prev, actif: e.target.checked }))}
+            />
+            <span><strong>{t("jetons.edr.champ_actif")}</strong></span>
+          </label>
+          <p className="k-aide k-edr-prop-p">{t("jetons.edr.aide_actif")}</p>
+        </div>
+
         <div className="k-grille-form">
           {CHAMPS_REGLAGES_CSV.map((cle) => {
             const { defaut, min, max } = BORNES_REGLAGES_EDR[cle];
@@ -415,6 +449,30 @@ export default function SourceEdr({ setErr, setMsg }) {
             );
           })}
         </div>
+
+        <fieldset className="k-edr-types">
+          <legend>{t("jetons.edr.champ_types_suivis")}</legend>
+          <p className="k-aide k-edr-prop-p">{t("jetons.edr.aide_types_suivis")}</p>
+          {typesVisibles.length === 0 ? (
+            <p className="k-aide">{t("jetons.edr.types_suivis_vide")}</p>
+          ) : (
+            <div className="k-edr-types-grille">
+              {typesVisibles.map((tp) => (
+                <label key={tp.id} className="k-case">
+                  <input
+                    type="checkbox"
+                    checked={typesSelectionnes.has(tp.id)}
+                    onChange={() => basculerTypeSuivi(tp.id)}
+                  />
+                  <span>
+                    {tp.nom}
+                    {!tp.actif && ` (${t("jetons.edr.type_desactive")})`}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+        </fieldset>
       </CarteParametre>
 
       <CarteParametre

@@ -868,3 +868,98 @@ def test_corps_non_encode_demande_et_lu(monkeypatch, entetes):
         assert serveur.requetes[0]["accept_encoding"] == "identity"
     finally:
         serveur.fermer()
+
+
+# ---------------------------------------------------------------------------
+# Plafond 2000 CVE, totaux distincts (cves_total / produits_total) et avis hostile
+# ---------------------------------------------------------------------------
+
+
+def test_plafond_cves_2000_et_totaux_distincts_sous_et_au_dela():
+    assert certfr.MAX_CVES == 2000
+    assert certfr.MAX_PRODUITS == 200
+    ref = certfr.analyser_reference("CERTFR-2026-AVI-1746")
+
+    # Sous le plafond (1568 CVE distinctes + doublons + invalides)
+    payload_sous = _payload_avis_valide("CERTFR-2026-AVI-1746")
+    payload_sous["cves"] = (
+        [{"name": f"CVE-2026-{i:05d}"} for i in range(1568)]
+        + [{"name": "CVE-2026-00001"}, {"name": "   "}, {"name": None}, 42, "CVE-2026-00002"]
+    )
+    payload_sous["affected_systems"] = (
+        [{"description": f"Produit {i}"} for i in range(12)]
+        + [{"description": "Produit 1"}, {"description": ""}, None, 99]
+    )
+    avis_sous = certfr.normaliser_avis(payload_sous, ref)
+    assert len(avis_sous.cves) == 1568
+    assert avis_sous.cves_total == 1568
+    assert len(avis_sous.produits) == 12
+    assert avis_sous.produits_total == 12
+
+    # Au-dela des plafonds (2345 CVE distinctes, 235 produits distincts)
+    payload_dessus = _payload_avis_valide("CERTFR-2026-AVI-1746")
+    payload_dessus["cves"] = (
+        [{"name": f"CVE-2026-{i:05d}"} for i in range(2345)]
+        + [{"name": "CVE-2026-02344"}, {"name": ""}]
+    )
+    payload_dessus["affected_systems"] = (
+        [{"description": f"Produit {i}"} for i in range(235)]
+        + [{"description": "Produit 234"}, {"description": "  "}]
+    )
+    avis_dessus = certfr.normaliser_avis(payload_dessus, ref)
+    assert len(avis_dessus.cves) == 2000
+    assert avis_dessus.cves_total == 2345
+    assert len(avis_dessus.produits) == 200
+    assert avis_dessus.produits_total == 235
+
+    # Champs absents ou invalides -> totaux a 0
+    payload_vide = _payload_avis_valide("CERTFR-2026-AVI-1746")
+    payload_vide["cves"] = "invalide"
+    payload_vide["affected_systems"] = None
+    avis_vide = certfr.normaliser_avis(payload_vide, ref)
+    assert avis_vide.cves == ()
+    assert avis_vide.cves_total == 0
+    assert avis_vide.produits == ()
+    assert avis_vide.produits_total == 0
+
+
+def test_avis_hostile_512_ko_cves_courtes_et_elements_geants():
+    import time
+    import tracemalloc
+
+    ref = certfr.analyser_reference("CERTFR-2026-AVI-1746")
+    # 512 Ko remplis de CVE courtes distinctes (~29 000 entrees)
+    payload = _payload_avis_valide("CERTFR-2026-AVI-1746")
+    cves = [f"CVE-2026-{i:05d}" for i in range(29000)]
+    payload["cves"] = cves
+    brut_octets = json.dumps(payload).encode("utf-8")
+    while len(brut_octets) > certfr.REPONSE_MAX_OCTETS:
+        cves.pop()
+        brut_octets = json.dumps(payload).encode("utf-8")
+    assert len(brut_octets) <= certfr.REPONSE_MAX_OCTETS
+    assert len(cves) > 25000
+
+    tracemalloc.start()
+    t0 = time.perf_counter()
+    avis = certfr.normaliser_avis(json.loads(brut_octets.decode("utf-8")), ref)
+    duree_ms = (time.perf_counter() - t0) * 1000.0
+    _, pic_octets = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+
+    assert len(avis.cves) == 2000
+    assert avis.cves_total == len(cves)
+    assert duree_ms < 2000.0
+    assert pic_octets < 32 * 1024 * 1024
+
+    # Elements geants et repetes sous 512 Ko
+    payload_geant = _payload_avis_valide("CERTFR-2026-AVI-1746")
+    chaine_geante = "X" * 20000
+    payload_geant["cves"] = [chaine_geante] * 10 + [f"CVE-2026-{i:05d}" for i in range(5)]
+    payload_geant["affected_systems"] = [chaine_geante] * 10
+    avis_geant = certfr.normaliser_avis(payload_geant, ref)
+    assert len(avis_geant.cves) == 6
+    assert avis_geant.cves_total == 6
+    assert len(avis_geant.cves[0]) == 64
+    assert len(avis_geant.produits) == 1
+    assert avis_geant.produits_total == 1
+    assert len(avis_geant.produits[0]) == certfr.MAX_ELEMENT_TEXTE

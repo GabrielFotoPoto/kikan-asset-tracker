@@ -47,7 +47,7 @@ from app.edr_moteur import (  # noqa: E402
     rapprocher_machine,
     rapprocher_machines,
 )
-from app.models import AuditLog, EdrMachine, EdrMachineCve, EdrMachineLogiciel, EdrSource  # noqa: E402
+from app.models import AssetType, AuditLog, EdrMachine, EdrMachineCve, EdrMachineLogiciel, EdrSource  # noqa: E402
 
 
 NOW = datetime(2026, 12, 26, 8, 0, 0)
@@ -722,3 +722,60 @@ def test_uuid_generique_0001_ignore():
         uuid_materiel=uuid_0001,
     )
     assert rapprocher_machine(machine, [vm]).statut == STATUT_HORS_INVENTAIRE
+
+
+def test_e3b_types_suivis_reglages_defaut_validation_et_cycle_de_vie(session_memoire):
+    assert edr_socle.lire_reglages(session_memoire)["types_materiel_suivis_ids"] == []
+    assert edr_socle.CLE_TYPES_SUIVIS in edr_socle.CLES_REGLAGES
+
+    t_pc = AssetType(nom="Ordinateur portable", actif=True)
+    t_srv = AssetType(nom="Serveur", actif=True)
+    t_ecran = AssetType(nom="Ecran", actif=True)
+    session_memoire.add_all([t_pc, t_srv, t_ecran])
+    session_memoire.commit()
+    session_memoire.refresh(t_pc)
+    session_memoire.refresh(t_srv)
+    session_memoire.refresh(t_ecran)
+
+    # Enregistrement deduplique et trie
+    apres = edr_socle.enregistrer_reglages(
+        session_memoire,
+        {"types_materiel_suivis_ids": [t_srv.id, t_pc.id, t_srv.id]},
+    )
+    session_memoire.commit()
+    assert apres["types_materiel_suivis_ids"] == sorted([t_pc.id, t_srv.id])
+    assert edr_socle.types_materiel_suivis_noms(session_memoire) == {"ordinateur portable", "serveur"}
+
+    # Renommage d'un AssetType : l'ID reste suivi, le nom suit automatiquement
+    t_pc.nom = "PC Portable"
+    session_memoire.add(t_pc)
+    session_memoire.commit()
+    assert edr_socle.lire_reglages(session_memoire)["types_materiel_suivis_ids"] == sorted([t_pc.id, t_srv.id])
+    assert edr_socle.types_materiel_suivis_noms(session_memoire) == {"pc portable", "serveur"}
+
+    # Desactivation d'un AssetType : reste suivi pour les actifs existants
+    t_srv.actif = False
+    session_memoire.add(t_srv)
+    session_memoire.commit()
+    assert edr_socle.lire_reglages(session_memoire)["types_materiel_suivis_ids"] == sorted([t_pc.id, t_srv.id])
+    assert "serveur" in edr_socle.types_materiel_suivis_noms(session_memoire)
+
+    # Suppression d'un AssetType : ignore proprement a la lecture
+    session_memoire.delete(t_srv)
+    session_memoire.commit()
+    assert edr_socle.lire_reglages(session_memoire)["types_materiel_suivis_ids"] == [t_pc.id]
+    assert edr_socle.types_materiel_suivis_noms(session_memoire) == {"pc portable"}
+
+    # Valeurs invalides -> 422 sans rien modifier
+    avant = edr_socle.lire_reglages(session_memoire)
+    for invalide in ("1", [True], [0], [-3], [999999], [t_pc.id, 999999]):
+        with pytest.raises(HTTPException) as exc:
+            edr_socle.enregistrer_reglages(session_memoire, {"types_materiel_suivis_ids": invalide})
+        assert exc.value.status_code == 422
+    assert edr_socle.lire_reglages(session_memoire) == avant
+
+    # Valeur corrompue en base -> liste vide sans erreur
+    appsettings.put(session_memoire, edr_socle.CLE_TYPES_SUIVIS, "pas-du-json")
+    session_memoire.commit()
+    assert edr_socle.lire_reglages(session_memoire)["types_materiel_suivis_ids"] == []
+
