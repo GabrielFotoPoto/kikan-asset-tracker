@@ -155,6 +155,83 @@ def test_a11_purge_respecte_reglage_en_mois():
         assert [d.libelle_propose for d in restantes] == ["Poste Recent"]
 
 
+def test_a11_en_attente_5_ans_jamais_purgee_et_toujours_traitable():
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 15, 10, 0, 0)
+    with Session(moteur) as s:
+        validateur = _creer_compte(s, username="zz_validateur", role="informatique")
+        demandeur = _creer_compte(s, username="zz_demandeur", role="rh")
+        d = PosteDemande(libelle_propose="Poste Attente 5 Ans", statut="en_attente",
+                         demande_par_account_id=demandeur.id,
+                         cree_le=maintenant - timedelta(days=5 * 365))
+        s.add(d)
+        appsettings.put(s, postes_demandes.RETENTION_KEY, "1")
+        s.commit()
+        s.refresh(d)
+
+        assert postes_demandes.compter_a_purger(s, 1, now=maintenant) == 0
+        assert postes_demandes.purger(s, now=maintenant) == 0
+        relue = s.get(PosteDemande, d.id)
+        assert relue is not None and relue.statut == "en_attente"
+        postes_demandes.accepter(s, relue, validateur, libelle="Poste Attente 5 Ans")
+        s.commit()
+        assert s.get(PosteDemande, d.id).statut == "acceptee"
+
+
+def test_a11_traitee_hier_creee_5_ans_reste():
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 15, 10, 0, 0)
+    with Session(moteur) as s:
+        d = PosteDemande(libelle_propose="Poste Traite Hier", statut="refusee",
+                         cree_le=maintenant - timedelta(days=5 * 365),
+                         traite_le=maintenant - timedelta(days=1))
+        s.add(d)
+        appsettings.put(s, postes_demandes.RETENTION_KEY, "1")
+        s.commit()
+
+        assert postes_demandes.compter_a_purger(s, 1, now=maintenant) == 0
+        assert postes_demandes.purger(s, now=maintenant) == 0
+        assert len(s.exec(select(PosteDemande)).all()) == 1
+
+
+def test_a11_borne_exacte_avant_et_apres_n_mois():
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 15, 10, 0, 0)
+    limite = datetime(2026, 6, 15, 10, 0, 0)  # 6 mois avant
+    with Session(moteur) as s:
+        s.add(PosteDemande(libelle_propose="Poste Echue", statut="acceptee",
+                           cree_le=limite - timedelta(days=10),
+                           traite_le=limite - timedelta(seconds=1)))
+        s.add(PosteDemande(libelle_propose="Poste Juste Avant", statut="acceptee",
+                           cree_le=limite - timedelta(days=10),
+                           traite_le=limite + timedelta(seconds=1)))
+        appsettings.put(s, postes_demandes.RETENTION_KEY, "6")
+        s.commit()
+
+        assert postes_demandes.compter_a_purger(s, 6, now=maintenant) == 1
+        assert postes_demandes.purger(s, now=maintenant) == 1
+        restantes = s.exec(select(PosteDemande)).all()
+        assert [d.libelle_propose for d in restantes] == ["Poste Juste Avant"]
+
+
+def test_a11_traitee_avec_traite_le_vide_repli_cree_le():
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 15, 10, 0, 0)
+    limite = datetime(2026, 6, 15, 10, 0, 0)  # 6 mois avant
+    with Session(moteur) as s:
+        s.add(PosteDemande(libelle_propose="Poste Sans Date Vieille", statut="refusee",
+                           cree_le=limite - timedelta(days=1), traite_le=None))
+        s.add(PosteDemande(libelle_propose="Poste Sans Date Recente", statut="refusee",
+                           cree_le=limite + timedelta(days=1), traite_le=None))
+        appsettings.put(s, postes_demandes.RETENTION_KEY, "6")
+        s.commit()
+
+        assert postes_demandes.compter_a_purger(s, 6, now=maintenant) == 1
+        assert postes_demandes.purger(s, now=maintenant) == 1
+        restantes = s.exec(select(PosteDemande)).all()
+        assert [d.libelle_propose for d in restantes] == ["Poste Sans Date Recente"]
+
+
 def test_a11_v1_allongement_accepte_baisse_refusee():
     actuelles = {
         "mois": 12, "delai_grace_jours": 30, "retention_tickets_clos_mois": 24,

@@ -27,9 +27,10 @@
   poste (libelle corrigeable, code propose, alias) ; refuser accepte un commentaire court, visible du demandeur.
 - Prevenir : le compte demandeur voit le traitement dans l'application (notification a sa prochaine page) et recoit un e-mail
   minimal si l'envoi est configure ; un jeton n'est pas prevenu, il lit le statut par l'API (ses demandes seulement).
-- RGPD : libelle, motif (200 caracteres, sans nom de salarie), compte ou jeton demandeur ; aucun salarie. Purge automatique
-  12 mois apres traitement, et 12 mois apres creation pour une demande jamais traitee (planificateur). Le journal d'audit ne
-  garde ni le motif ni le commentaire.
+- RGPD : libelle, motif (200 caracteres, texte libre pouvant contenir un nom malgre la consigne), compte ou jeton
+  demandeur. Purge automatique des demandes traitees (statut != en_attente) N mois apres traite_le (defaut 12 mois,
+  reglable 1 a 60 mois ; repli sur cree_le si traite_le est vide) ; une demande en attente n'est jamais purgee. Le
+  journal d'audit ne garde ni le motif ni le commentaire.
 """
 import logging
 from datetime import datetime
@@ -51,7 +52,7 @@ MAX_EN_ATTENTE_KEY = "postes_demandes_max_en_attente"
 MAX_EN_ATTENTE_MIN = 1
 MAX_EN_ATTENTE_MAX = 50
 VERROU_POSTES_REGLAGES = 4_100_823
-CONSERVATION_JOURS = 365   # compatibilite (12 mois par defaut)
+CONSERVATION_JOURS = 365   # compatibilite (12 mois apres traitement par defaut ; demandes en attente jamais purgees)
 RETENTION_KEY = "retention_demandes_poste_mois"
 RETENTION_DEFAUT_MOIS = 12
 RETENTION_MIN_MOIS = 1
@@ -226,10 +227,11 @@ def _limite_purge(mois: int, now: datetime | None = None) -> datetime:
 
 
 def _filtre_purge(limite: datetime):
-    """Filtre des demandes de poste purgeables avant `limite`."""
-    return or_(
-        and_(PosteDemande.statut != "en_attente", PosteDemande.traite_le < limite),
-        and_(PosteDemande.statut == "en_attente", PosteDemande.cree_le < limite),
+    """Filtre des demandes de poste traitees purgeables avant `limite` (une demande en_attente n'est jamais purgee).
+    traite_le etant nullable en base (models.py:479), repli sur cree_le si traite_le est vide."""
+    return and_(
+        PosteDemande.statut != "en_attente",
+        func.coalesce(PosteDemande.traite_le, PosteDemande.cree_le) < limite,
     )
 
 

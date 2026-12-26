@@ -221,14 +221,25 @@ from app import postes_demandes  # noqa: E402
 with Session(engine) as s_:
     vieille = PosteDemande(libelle_propose="ZZGN Oubliee", statut="en_attente", demande_par_token_id=VUE_OUTIL["id"],
                            cree_le=utcnow() - timedelta(days=400))
+    vieille_traitee = PosteDemande(libelle_propose="ZZGN Traitee Ancienne", statut="refusee",
+                                   demande_par_token_id=VUE_OUTIL["id"],
+                                   cree_le=utcnow() - timedelta(days=410),
+                                   traite_le=utcnow() - timedelta(days=400))
     s_.add(vieille)
+    s_.add(vieille_traitee)
     s_.commit()
-    VIEILLE = vieille.id
+    VIEILLE, VIEILLE_TRAITEE = vieille.id, vieille_traitee.id
 purge = getattr(postes_demandes, "purger", None) or postes_demandes.purger_traitees
 with Session(engine) as s_:
     purge(s_)
-show("1c purge : demande en attente depuis plus de 12 mois supprimee", demande_db(VIEILLE) is None)
+show("1c purge : demande en attente ancienne conservee (jamais purgee)", demande_db(VIEILLE) is not None)
+show("1c purge : demande traitee depuis plus de 12 mois supprimee", demande_db(VIEILLE_TRAITEE) is None)
 show("1c purge : demande en attente recente conservee", demande_db(ID_ALICE) is not None)
+with Session(engine) as s_:
+    row_v = s_.get(PosteDemande, VIEILLE)
+    if row_v is not None:
+        s_.delete(row_v)
+        s_.commit()
 
 print("== 2. Chemin /v1 sans donnee personnelle ==")
 debut = max_audit()

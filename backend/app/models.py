@@ -460,7 +460,8 @@ class PosteDemande(SQLModel, table=True):
     """Demande d'ajout de poste (lot 0b-2) : venue d'un compte ou d'un jeton d'API, traitee par le role informatique.
 
     Ne memorise aucun salarie. statut : en_attente | acceptee | refusee | annulee (retiree par le demandeur). vu_le : le compte demandeur a ete prevenu du
-    traitement (notification dans l'application). Purgee 12 mois apres traitement, ou apres creation si jamais traitee (postes_demandes.purger)."""
+    traitement (notification dans l'application). Demandes traitees purgees apres la duree reglee (12 mois par defaut,
+    postes_demandes.purger) ; une demande en attente n'est jamais purgee."""
     __tablename__ = "poste_demandes"
     # Une seule demande en attente par libelle (casse ignoree) : filet de securite du controle applicatif (sans accents ni casse).
     __table_args__ = (Index("uq_poste_demandes_en_attente", func.lower(literal_column("libelle_propose")), unique=True,

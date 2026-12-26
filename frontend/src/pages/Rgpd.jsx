@@ -101,7 +101,9 @@ export default function Rgpd() {
       const nb = apercu.demandes_poste_a_purger ?? 0;
       if (!(await confirm({
         title: t("exploitation.rgpd.baisse_demandes_poste_titre"),
-        message: tn("exploitation.rgpd.baisse_demandes_poste_message", nb, { mois }),
+        message: nb === 0
+          ? t("exploitation.rgpd.baisse_demandes_poste_aucune", { mois })
+          : tn("exploitation.rgpd.baisse_demandes_poste_message", nb, { mois }),
         confirmLabel: t("exploitation.rgpd.baisse_demandes_poste_confirmer"),
         danger: true,
       }))) return;

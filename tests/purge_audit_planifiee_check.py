@@ -106,7 +106,7 @@ try:
         etat = purge.etat_purge_audit(s, now=due)
         show("etat : derniere execution planifiee, 8 lignes, prochaine execution 03:00 locale",
              etat == {
-                 "planification_active": True, "retention_audit_mois": 6,
+                 "planification_active": True, "retention_audit_mois": 6, "purge_audit_heure": 3,
                  "derniere_execution": {"date": due.isoformat(timespec="seconds"), "mode": "planifiee",
                                         "lignes_purgees": 8, "issue": "ok", "motif": None},
                  "prochaine_execution": "2026-12-03T02:00:00",
