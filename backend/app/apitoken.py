@@ -43,7 +43,7 @@ from . import comptes_entites_regles, revues_rgpd_actions_regles
 from . import suppressions_regles
 from .confirmations import DELEGATION_INVALIDE, delegation_valide
 from . import jetons_reseau
-from .audit import audit
+from .audit import audit, porter_jeton
 from .auth import MUTATING, client_ip
 from .db import get_session
 from .models import Account, ApiDelegation, ApiToken, ApiTokenScope, utcnow
@@ -240,6 +240,7 @@ def api_auth(request: Request, session: Session = Depends(get_session),
     if (token is None or not hmac.compare_digest(token.token_hash, empreinte)
             or not token.actif or token.expire_le < jour_local()):
         raise HTTPException(401, JETON_INVALIDE)
+    porter_jeton(token.id)
     _refuser_hors_reseau(request, token)
     _throttle(token.id)
     token.derniere_utilisation = datetime.utcnow()

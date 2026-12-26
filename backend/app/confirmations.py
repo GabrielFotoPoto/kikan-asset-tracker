@@ -42,7 +42,8 @@ from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api)
 from .asset_catalog import AssetCatalog
-from .audit import ATTENTE_LOT_SEC, audit, audit_en_file, audit_scelle, ranger_dans_la_transaction, sceller, trace, traces_reportees
+from .audit import (ATTENTE_LOT_SEC, audit, audit_en_file, audit_scelle, porter_jeton, ranger_dans_la_transaction, sceller, trace,
+                    traces_reportees)
 from .catalogs import nom_actif
 from .docname import acronyme_defaut, jour_local
 from .filestore import delete_document, identifiant_journal
@@ -1343,6 +1344,7 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     revocation concurrente passent avant ou apres, jamais en interblocage, et le perdant recoit 409."""
     account = clic.account
     conf_initiale = _de_ce_compte(session, conf_id, account, verrou=False)
+    porter_jeton(conf_initiale.token_id)   # la requete est une session de personne : les traces `api:` sont celles de ce jeton
     genre = regles.genre_de(conf_initiale.operation)
     _verrouiller_avant_confirmation(session, genre, conf_initiale, account)
     conf = _de_ce_compte(session, conf_id, account, verrou=True)
@@ -1405,6 +1407,7 @@ def refuser(session: Session, conf_id: str, account: Account, *, signaler: bool,
     if conf.statut != "en_attente":
         _refuser(session, conf, regles.Verdict(409))
     token = session.get(ApiToken, conf.token_id)
+    porter_jeton(conf.token_id)
     _terminer(session, conf, "refusee")
     action = "confirmation_signalee" if signaler else "confirmation_refusee"
     detail = f"operation {conf.operation}, empreinte {conf.empreinte[:8]}"
