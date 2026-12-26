@@ -210,6 +210,14 @@ def verrouiller(session: Session, lot: ImportLot) -> None:
     session.expire_all()
 
 
+def verrouiller_tickets(session: Session, lot: ImportLot) -> list[int]:
+    """Tickets des materiels et des salaries crees par l'import, avant les lignes de revue de ces salaries. Rend ces salaries,
+    les seuls que l'annulation supprime (pas les porteurs d'affectations)."""
+    salaries_ids = [int(i) for i in _ids(lot, "salarie")]
+    correctifs_appareils.verrouiller_tickets(session, [int(i) for i in _ids(lot, "actif")], salaries_ids)
+    return salaries_ids
+
+
 def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = True, acteur: str | None = None,
             confirme_par: str | None = None) -> dict:
     """Supprime ce que le lot a cree (l'appelant a verifie `analyser`). Valide en une seule transaction. commit=False (clic
@@ -217,9 +225,8 @@ def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = Tr
     commit (tickets_purges). acteur : jeton /v1, confirme_par : la personne qui a clique."""
     statuts = (lot.elements or {}).get("statuts_actifs", {})
     verrouiller(session, lot)
-    salaries_ids = [int(i) for i in _ids(lot, "salarie")]
     actifs_ids = [int(i) for i in _ids(lot, "actif")]
-    correctifs_appareils.verrouiller_tickets(session, actifs_ids, salaries_ids)
+    salaries_ids = verrouiller_tickets(session, lot)
     for aid, prev in statuts.items():  # les actifs remis par un import d'affectations reprennent leur statut d'avant
         asset = session.get(Asset, int(aid))
         if asset is not None and asset.statut == AssetStatus.affecte:

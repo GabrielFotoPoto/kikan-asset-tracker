@@ -151,7 +151,7 @@ def _executer_annulation(session, contenu, scope, account, acteur) -> dict:
     plan = import_undo.analyser(session, lot, scope)
     if not plan["annulable"]:
         raise arrivees.Refus(409, "situation modifiee")
-    salaries = import_undo.salaries_du_lot(session, lot)
+    salaries = import_undo.verrouiller_tickets(session, lot)   # tickets avant les lignes, comme la purge
     if ordre_verrous.verrouiller_lignes_revue_salaries(session, salaries, sans_attente=True) is None:
         raise arrivees.Refus(409, "situation modifiee")   # ligne Confirmation tenue : jamais d'attente
     resultat = import_undo.annuler(session, lot, account.username, commit=False, acteur=acteur, confirme_par=account.username)

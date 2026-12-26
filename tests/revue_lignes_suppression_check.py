@@ -38,11 +38,12 @@ from datetime import date, datetime
 sys.path.insert(0, "/app")
 
 from sqlalchemy import text  # noqa: E402
+from sqlalchemy.exc import DBAPIError  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
-from app.models import (Application, AuditLog, ExternalLink, ImportLot, RevueAcces, RevueLigne, User,  # noqa: E402
-                        UserApplication)
+from app.models import (Application, Asset, Assignment, AssignmentAsset, AuditLog, ExternalLink,  # noqa: E402
+                        ImportLot, RevueAcces, RevueLigne, Ticket, TicketNature, User, UserApplication)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -220,6 +221,60 @@ for chemin, lettres in CHEMINS:
         retenue.rollback()
     show(f"v1 {chemin}, ligne tenue : rien n'est supprime", (fiches(salaries), restantes(lignes)) == ("abc", "abc"),
          (fiches(salaries), restantes(lignes)))
+
+print("== /v1, annulation d'un import d'affectations : le porteur n'est pas supprime ==")
+salaries, lignes, _ = preparer("porteur")
+with Session(engine) as ses:
+    actif = Asset(identifiant_interne="ZZ-TEST-RL-porteur", marque="ZZRL", statut="affecte")
+    remise = Assignment(user_id=salaries["b"], cree_par="import")
+    ses.add(actif)
+    ses.add(remise)
+    ses.flush()
+    ses.add(AssignmentAsset(assignment_id=remise.id, asset_id=actif.id))
+    lot = ImportLot(kind="affectations", cree_par=ADMIN, nb_creees=1,
+                    elements={"ids": {"affectation": [remise.id], "affectation_actif": [[remise.id, actif.id]]},
+                              "statuts_actifs": {str(actif.id): "stock"}})
+    ses.add(lot)
+    ses.commit()
+    lot_id, remise_id = lot.id, remise.id
+s, r = call("POST", f"/v1/import/lots/{lot_id}/annuler?dry_run=true", bearer=JETON, delegation=DELEGATION)
+show("porteur : confirmation proposee", s == 200 and bool(r.get("confirmation")), (s, r))
+with Session(engine) as retenue:
+    retenue.execute(text("SELECT id FROM revue_lignes WHERE id = :i FOR UPDATE"), {"i": lignes["b"]})
+    s, r = clic(r["confirmation"])
+    retenue.rollback()
+with Session(engine) as ses:
+    annulee = ses.get(Assignment, remise_id) is None
+show("porteur : ligne de B tenue par une decision, l'annulation reussit", s == 200 and annulee, (s, r))
+show("porteur : la ligne de B reste, B aussi", (fiches(salaries), restantes(lignes)) == ("abc", "abc"),
+     (fiches(salaries), restantes(lignes)))
+
+print("== /v1, annulation d'import : les tickets avant les lignes de revue ==")
+salaries, lignes, _ = preparer("ordre")
+with Session(engine) as ses:
+    ticket = Ticket(reference="ZZRL-ORDRE", user_id=salaries["a"], nature_code=ses.exec(select(TicketNature.code)).first(),
+                    titre="ZZRL ticket fictif", description="ZZRL", statut="en_cours")
+    ses.add(ticket)
+    ses.commit()
+    ticket_id = ticket.id
+conf = simuler("import", salaries, "a")
+resultat = {}
+fil = threading.Thread(target=lambda: resultat.update(r=clic(conf)))
+with Session(engine) as retenue:
+    retenue.execute(text("SELECT id FROM tickets WHERE id = :i FOR UPDATE"), {"i": ticket_id})
+    fil.start()
+    bloque = attendre_blocages(1)
+    libre = True
+    with Session(engine) as temoin:
+        try:
+            temoin.execute(text("SELECT id FROM revue_lignes WHERE id = :i FOR UPDATE NOWAIT"), {"i": lignes["a"]})
+        except DBAPIError:
+            libre = False
+    retenue.rollback()
+fil.join(60)
+show("ordre : en attente d'un ticket, la ligne de revue n'est pas encore prise", bloque and libre, (bloque, libre))
+show("ordre : l'annulation reussit ensuite", resultat.get("r", (0,))[0] == 200 and restantes(lignes) == "bc",
+     (resultat.get("r"), restantes(lignes)))
 
 print("== Suppression refusee ==")
 salaries, lignes, _ = preparer("refus")
