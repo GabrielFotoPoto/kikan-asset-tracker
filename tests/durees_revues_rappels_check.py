@@ -30,6 +30,7 @@ import os
 import secrets
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -43,6 +44,7 @@ from app import (  # noqa: E402
     appsettings, arrivees, audit_chaine, auth as auth_svc, mailer, rapport_alerte, reminders,
     revue_acces, revue_periode, revues_rgpd_actions, revues_rgpd_actions_regles,
 )
+from app.audit_attente import PASSAGE_DIRECT_SEC  # noqa: E402
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.confirmation_regles import empreinte_etat  # noqa: E402
 from app.routers import revue_periode as periode_ui  # noqa: E402
@@ -821,6 +823,8 @@ def main():
             v_m = appsettings.get(s, "rappel_relance_jours")
         show("journal bloque -> 503 et rien ecrit en base",
              s_503_r == 503 and s_503_m == 503 and v_r == "7" and v_m == "7")
+        # Apres un refus, l'API passe un temps par la file : sans cette attente, la suite suivante lirait le journal trop tot.
+        time.sleep(PASSAGE_DIRECT_SEC + 0.5)
 
         # 12. Integrite de la chaine d'audit en fin de suite
         with Session(engine) as s:
