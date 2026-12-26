@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Request
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
-from .. import anti_flood, edr_import, edr_socle
+from .. import anti_flood, appsettings, edr_import, edr_socle
 from ..audit import audit_scelle
 from ..auth import client_ip, require_roles_or_404
 from ..db import get_session
@@ -70,6 +70,7 @@ def modifier_reglages_edr(
     session: Session = Depends(get_session),
 ):
     valeurs = data.model_dump(exclude_unset=True)
+    appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
     avant = edr_socle.lire_reglages(session)
     reglages = edr_socle.enregistrer_reglages(session, valeurs)
     detail = edr_import.detail_reglages(avant, reglages)

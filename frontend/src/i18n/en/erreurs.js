@@ -735,4 +735,5 @@ export default {
   "erreurs.code.edr_source_mode_non_csv": "This EDR source is not in CSV mode.",
   "erreurs.code.edr_import_base64_invalide": "EDR file: invalid base64 encoding.",
   "erreurs.code.edr_import_trop_d_appels": "Too many EDR CSV imports this hour: try again later.",
+  "erreurs.detail.edr_import_ligne": " (line {ligne})",
 };

@@ -12617,6 +12617,8 @@
           "conservation_jours": {
             "anyOf": [
               {
+                "maximum": 365.0,
+                "minimum": 7.0,
                 "type": "integer"
               },
               {
@@ -12628,6 +12630,8 @@
           "delai_nouvel_essai_minutes": {
             "anyOf": [
               {
+                "maximum": 360.0,
+                "minimum": 15.0,
                 "type": "integer"
               },
               {
@@ -12639,6 +12643,8 @@
           "frequence_heures": {
             "anyOf": [
               {
+                "maximum": 24.0,
+                "minimum": 1.0,
                 "type": "integer"
               },
               {
@@ -12650,6 +12656,10 @@
           "mode": {
             "anyOf": [
               {
+                "enum": [
+                  "csv",
+                  "api"
+                ],
                 "type": "string"
               },
               {
@@ -12661,6 +12671,8 @@
           "seuil_alerte_heures": {
             "anyOf": [
               {
+                "maximum": 168.0,
+                "minimum": 6.0,
                 "type": "integer"
               },
               {
@@ -12672,6 +12684,8 @@
           "seuil_obsolescence_jours": {
             "anyOf": [
               {
+                "maximum": 90.0,
+                "minimum": 1.0,
                 "type": "integer"
               },
               {

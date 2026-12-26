@@ -55,7 +55,7 @@ from .. import exploitation_actions, exploitation_actions_regles as actions_regl
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
-from .. import duplication_materiel, edr_import, edr_socle, suppressions_api, suppressions_regles, vm_import, vm_service
+from .. import appsettings, duplication_materiel, edr_import, edr_socle, suppressions_api, suppressions_regles, vm_import, vm_service
 from .. import certfr_veille_service, conflit_concurrence
 from .certfr_veille import AvisProposesOut
 from .. import correctifs_import
@@ -6181,6 +6181,7 @@ def put_reglages_edr_v1(request: Request, data: edr_import.ReglagesEdrIn, dry_ru
     auth.need("edr_ecriture")
     _exiger_portee_globale(auth)
     valeurs = data.model_dump(exclude_unset=True)
+    appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
     avant = edr_socle.lire_reglages(session)
     reglages = edr_socle.enregistrer_reglages(session, valeurs)
     if "conservation_jours" in valeurs and reglages["conservation_jours"] < avant["conservation_jours"]:

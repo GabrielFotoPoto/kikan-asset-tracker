@@ -18,7 +18,7 @@
 """Acces simple a la table des reglages (cle / valeur texte)."""
 import re
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from .models import Setting
 
@@ -26,6 +26,16 @@ from .models import Setting
 def get(session: Session, key: str, default: str | None = None) -> str | None:
     row = session.get(Setting, key)
     return row.value if row is not None and row.value is not None else default
+
+
+def verrouiller(session: Session, cles) -> list[Setting]:
+    """Verrouille les lignes existantes de `setting` par cle croissante et rafraichit le cache de session."""
+    return list(
+        session.exec(
+            select(Setting).where(Setting.key.in_(cles)).order_by(Setting.key).with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+    )
 
 
 def put(session: Session, key: str, value: str | None) -> None:

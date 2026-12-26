@@ -930,3 +930,158 @@ def test_15_anti_flood_imports_manuels(env_test, monkeypatch):
     assert client.post("/edr/import/apercu", **_multipart_dict(CSV_5_MACHINES_8_CVES, source_nom="ZZ-AF-2")).status_code == 200
     r3 = client.post("/edr/import/apercu", **_multipart_dict(CSV_5_MACHINES_8_CVES, source_nom="ZZ-AF-3"))
     assert r3.status_code == 429
+
+
+# --- Lot E2a perf + 4 retouches (TDD) ---
+
+def test_e2a_echec_au_dernier_lot_rollback_complet(env_test, monkeypatch):
+    client = env_test["client"]
+    # Charger un premier cliche valide (5 machines, 8 CVE, 3 logiciels)
+    ap1 = client.post("/edr/import/apercu", **_multipart_dict(CSV_5_MACHINES_8_CVES, source_nom="ZZ-TEST-ROLLBACK")).json()
+    imp1 = client.post(
+        "/edr/import",
+        **_multipart_dict(CSV_5_MACHINES_8_CVES, source_nom="ZZ-TEST-ROLLBACK", attendu=ap1["empreinte"]),
+    )
+    assert imp1.status_code == 200
+    src_id = imp1.json()["source"]["id"]
+
+    # Nouveau cliche different avec 6 machines et 6 CVE
+    csv_v2 = (
+        "id_edr;nom_hote;cves;logiciels\n"
+        + "\n".join(
+            f"ZZ-TEST-EDR-0{i};ZZ-TEST-PC-0{i}-V2;CVE-2026-9900{i};Outil V2|{i}.0|Ed"
+            for i in range(1, 7)
+        )
+        + "\n"
+    ).encode("utf-8")
+    ap2 = client.post("/edr/import/apercu", **_multipart_dict(csv_v2, source_id=src_id)).json()
+
+    # Forcer de petits lots (2) et echouer au dernier lot d'insertion Core
+    monkeypatch.setattr(edr_import, "LOT_INSERTION", 2)
+    orig_inserer = edr_import._inserer_lot
+    appels = [0]
+
+    def _echouer_dernier_lot(session, table, lot):
+        appels[0] += 1
+        if table.name == "edr_machine_logiciels" and appels[0] >= 5:
+            raise RuntimeError("panne simulee au dernier lot")
+        return orig_inserer(session, table, lot)
+
+    monkeypatch.setattr(edr_import, "_inserer_lot", _echouer_dernier_lot)
+
+    with pytest.raises(RuntimeError, match="panne simulee au dernier lot"):
+        with Session(env_test["engine"]) as s:
+            dem = edr_import.DemandeImportEdr(source_id=src_id, attendu=ap2["empreinte"])
+            edr_import.importer(s, csv_v2, dem, "zz-test-it")
+
+    # Ancien cliche strictement intact et aucune nouvelle trace d'audit
+    with Session(env_test["engine"]) as s:
+        machines = s.exec(select(EdrMachine).where(EdrMachine.source_id == src_id)).all()
+        cves = s.exec(select(EdrMachineCve)).all()
+        logiciels = s.exec(select(EdrMachineLogiciel)).all()
+        traces = s.exec(select(AuditLog).where(AuditLog.action == "edr_import")).all()
+        assert len(machines) == 5
+        assert all("-V2" not in m.nom_hote for m in machines)
+        assert len(cves) == 8
+        assert len(logiciels) == 3
+        assert len(traces) == 1
+
+
+def test_e2a_messages_accents_francais_et_codes(env_test):
+    client = env_test["client"]
+    # Verifier quelques messages accentues cles en francais + correspondance dans le registre
+    f, d = _multipart_csv(b"id_edr;nom_hote\nZZ-1;=CMD\n", source_nom="ZZ-TEST-ACC")
+    r_formule = client.post("/edr/import/apercu", files=f, data=d)
+    assert r_formule.status_code == 422
+    assert "commen\u00e7ant" in r_formule.json()["detail"]
+    assert code_pour_message(r_formule.json()["detail"]) == "edr_import_formule_interdite"
+
+    f, d = _multipart_csv(b"id_edr;nom_hote\nZZ-1;ZZ\x00PC\n", source_nom="ZZ-TEST-ACC")
+    r_nul = client.post("/edr/import/apercu", files=f, data=d)
+    assert r_nul.status_code == 422
+    assert "caract\u00e8re" in r_nul.json()["detail"]
+    assert code_pour_message(r_nul.json()["detail"]) == "edr_import_caractere_nul"
+
+    tok = _creer_jeton(env_test["engine"], ["edr_lecture", "edr_ecriture"])
+    r_baisse = client.put(
+        "/v1/edr/reglages",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"conservation_jours": 10},
+    )
+    assert r_baisse.status_code == 422
+    assert "\u00e0 l'\u00e9cran" in r_baisse.json()["detail"]
+    assert code_pour_message(r_baisse.json()["detail"]) == "edr_conservation_baisse_ecran"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"conservation_jours": True},
+        {"conservation_jours": "30"},
+        {"conservation_jours": 6},
+        {"conservation_jours": 366},
+        {"frequence_heures": True},
+        {"frequence_heures": "6"},
+        {"frequence_heures": 0},
+        {"frequence_heures": 25},
+        {"delai_nouvel_essai_minutes": 14},
+        {"delai_nouvel_essai_minutes": 361},
+        {"seuil_obsolescence_jours": 0},
+        {"seuil_obsolescence_jours": 91},
+        {"seuil_alerte_heures": 5},
+        {"seuil_alerte_heures": 169},
+        {"actif": "true"},
+        {"actif": 1},
+        {"mode": "autre"},
+    ],
+)
+def test_e2a_reglages_types_stricts_et_bornes_422_ecran_et_v1(env_test, payload):
+    client = env_test["client"]
+    tok = _creer_jeton(env_test["engine"], ["edr_lecture", "edr_ecriture"])
+    r_ecran = client.put("/edr/reglages", json=payload)
+    assert r_ecran.status_code == 422, f"ecran {payload!r} -> {r_ecran.status_code}"
+    r_v1 = client.put(
+        "/v1/edr/reglages",
+        headers={"Authorization": f"Bearer {tok}"},
+        json=payload,
+    )
+    assert r_v1.status_code == 422, f"v1 {payload!r} -> {r_v1.status_code}"
+
+
+def test_e2a_reglages_verrouiller_avant_lire_ecran_et_v1(env_test, monkeypatch):
+    from app import appsettings
+
+    client = env_test["client"]
+    tok = _creer_jeton(env_test["engine"], ["edr_lecture", "edr_ecriture"])
+    ordre = []
+
+    orig_verrou = appsettings.verrouiller
+    orig_lire = edr_socle.lire_reglages
+
+    def _spy_verrou(session, cles):
+        ordre.append(("verrouiller", tuple(cles)))
+        return orig_verrou(session, cles)
+
+    def _spy_lire(session):
+        ordre.append(("lire",))
+        return orig_lire(session)
+
+    monkeypatch.setattr(appsettings, "verrouiller", _spy_verrou)
+    monkeypatch.setattr(edr_socle, "lire_reglages", _spy_lire)
+
+    r1 = client.put("/edr/reglages", json={"conservation_jours": 45})
+    assert r1.status_code == 200
+    assert ordre[0][0] == "verrouiller"
+    assert ordre[1] == ("lire",)
+    assert set(ordre[0][1]) == set(edr_socle.CLES_REGLAGES)
+
+    ordre.clear()
+    r2 = client.put(
+        "/v1/edr/reglages",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"conservation_jours": 60},
+    )
+    assert r2.status_code == 200
+    assert ordre[0][0] == "verrouiller"
+    assert ordre[1] == ("lire",)
+    assert set(ordre[0][1]) == set(edr_socle.CLES_REGLAGES)

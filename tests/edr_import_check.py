@@ -29,17 +29,21 @@ Nettoie toutes les donnees ZZ-TEST-* sans toucher a audit_log. ASCII strict.
 from datetime import timedelta
 import sys
 import threading
+import time
+from types import SimpleNamespace
 
 sys.path.insert(0, "/app")
 
 from fastapi import HTTPException  # noqa: E402
-from sqlalchemy import text  # noqa: E402
+from sqlalchemy import func, text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
+from starlette.requests import Request  # noqa: E402
 
-from app import audit_chaine, edr_import, edr_socle  # noqa: E402
-from app.audit import JournalOccupe  # noqa: E402
+from app import appsettings, audit_chaine, edr_import, edr_socle  # noqa: E402
+from app.audit import JournalOccupe, audit_scelle  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import EdrMachine, EdrMachineCve, EdrMachineLogiciel, EdrSource, utcnow  # noqa: E402
+from app.models import Account, AuditLog, EdrMachine, EdrMachineCve, EdrMachineLogiciel, EdrSource, Setting, utcnow  # noqa: E402
+from app.routers import api_v1, edr as edr_router  # noqa: E402
 
 fails = 0
 
@@ -55,7 +59,24 @@ def _csv(lignes: list[str]) -> bytes:
     return ("id_edr;nom_hote;cves;logiciels\n" + "\n".join(lignes) + "\n").encode("utf-8")
 
 
+def _fake_request() -> Request:
+    scope = {
+        "type": "http",
+        "method": "PUT",
+        "path": "/edr/reglages",
+        "headers": [],
+        "client": ("127.0.0.1", 50000),
+        "server": ("testserver", 80),
+        "scheme": "http",
+    }
+    return Request(scope)
+
+
 sources_creees: list[int] = []
+reglages_edr_avant: dict[str, str | None] = {}
+with Session(engine) as s_init:
+    for cle in edr_socle.CLES_REGLAGES:
+        reglages_edr_avant[cle] = appsettings.get(s_init, cle)
 
 try:
     # 1. Import CSV croise avec la purge (purger_disparues)
@@ -257,11 +278,137 @@ try:
         src_503 = s.exec(select(EdrSource).where(EdrSource.nom == "ZZ-TEST-PG-503")).first()
     show("journal occupe PG reel : 503 et rollback complet", code_503 == 503 and src_503 is None, (code_503, src_503))
 
+    # 5. Deux enregistrements simultanes des reglages EDR sur PostgreSQL 19 reel
+    # 5a. Deux PUT /edr/reglages simultanes (30 -> 45 et 30 -> 60) : traces sequentielles sans doublon '30 ->'
+    fake_account = Account(id=1, username="zz-test-pg-reg", role="informatique", active=True)
+    with Session(engine) as s:
+        edr_socle.enregistrer_reglages(s, {"conservation_jours": 30})
+        s.commit()
+        max_audit_id = s.exec(select(func.max(AuditLog.id))).one() or 0
+
+    bar_reg = threading.Barrier(2)
+    res_reg = [None, None]
+
+    def _ecrire_reglage(idx: int, jours: int):
+        try:
+            bar_reg.wait(timeout=5)
+            with Session(engine) as s_r:
+                edr_router.modifier_reglages_edr(
+                    _fake_request(),
+                    edr_import.ReglagesEdrIn(conservation_jours=jours),
+                    account=fake_account,
+                    session=s_r,
+                )
+            res_reg[idx] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            res_reg[idx] = f"err:{type(exc).__name__}:{exc}"
+
+    tr1 = threading.Thread(target=_ecrire_reglage, args=(0, 45))
+    tr2 = threading.Thread(target=_ecrire_reglage, args=(1, 60))
+    tr1.start()
+    tr2.start()
+    tr1.join(timeout=15)
+    tr2.join(timeout=15)
+
+    with Session(engine) as s:
+        logs_reg = list(
+            s.exec(
+                select(AuditLog)
+                .where(AuditLog.id > max_audit_id, AuditLog.action == "edr_reglages")
+                .order_by(AuditLog.id)
+            ).all()
+        )
+    details_reg = [lg.detail for lg in logs_reg]
+    ok_reg_seq = (
+        res_reg == ["ok", "ok"]
+        and details_reg
+        in (
+            ["conservation_jours : 30 -> 45", "conservation_jours : 45 -> 60"],
+            ["conservation_jours : 30 -> 60", "conservation_jours : 60 -> 45"],
+        )
+    )
+    show(
+        "concurrence PG reglages EDR (30 -> 45/60) : traces sequentielles sans doublon '30 ->'",
+        ok_reg_seq,
+        (res_reg, details_reg),
+    )
+
+    # 5b. Hausse ecran (30 -> 60) croisee avec /v1 (45) : sous verrou, /v1 relit 60 et refuse la baisse en 422
+    with Session(engine) as s:
+        edr_socle.enregistrer_reglages(s, {"conservation_jours": 30})
+        s.commit()
+
+    ev_reg_lock = threading.Event()
+    res_v1_conc = {"ecran": None, "v1": None}
+
+    class _FakeAuthV1:
+        actor = "zz-test-pg-v1"
+        scope = SimpleNamespace(globale=True)
+        token = SimpleNamespace(portee_globale=True, confirmation_requise=False)
+
+        def need(self, droit: str) -> None:
+            return None
+
+    def _ecran_monte_60():
+        try:
+            with Session(engine) as s_e:
+                appsettings.verrouiller(s_e, edr_socle.CLES_REGLAGES)
+                ev_reg_lock.set()
+                time.sleep(0.2)
+                avant_e = edr_socle.lire_reglages(s_e)
+                apres_e = edr_socle.enregistrer_reglages(s_e, {"conservation_jours": 60})
+                det_e = edr_import.detail_reglages(avant_e, apres_e)
+                if det_e:
+                    audit_scelle(s_e, "zz-test-pg-reg", "edr_reglages", target="edr/reglages", detail=det_e)
+                s_e.commit()
+            res_v1_conc["ecran"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            res_v1_conc["ecran"] = f"err:{type(exc).__name__}:{exc}"
+
+    def _v1_tente_45():
+        ev_reg_lock.wait(timeout=5)
+        try:
+            with Session(engine) as s_v:
+                api_v1.put_reglages_edr_v1(
+                    _fake_request(),
+                    edr_import.ReglagesEdrIn(conservation_jours=45),
+                    dry_run=False,
+                    auth=_FakeAuthV1(),
+                    session=s_v,
+                )
+            res_v1_conc["v1"] = "ok"
+        except HTTPException as exc:
+            res_v1_conc["v1"] = f"http:{exc.status_code}"
+        except Exception as exc:  # noqa: BLE001
+            res_v1_conc["v1"] = f"err:{type(exc).__name__}:{exc}"
+
+    tv1 = threading.Thread(target=_ecran_monte_60)
+    tv2 = threading.Thread(target=_v1_tente_45)
+    tv1.start()
+    tv2.start()
+    tv1.join(timeout=15)
+    tv2.join(timeout=15)
+
+    with Session(engine) as s:
+        cons_finale = edr_socle.conservation_jours(s)
+    show(
+        "concurrence PG hausse ecran (30 -> 60) vs /v1 (45) : /v1 refuse en 422 et conservation reste 60",
+        res_v1_conc == {"ecran": "ok", "v1": "http:422"} and cons_finale == 60,
+        (res_v1_conc, cons_finale),
+    )
+
 finally:
-    # Nettoyage des donnees ZZ-TEST-* sans toucher a audit_log
+    # Nettoyage des donnees ZZ-TEST-* et restauration des reglages EDR sans toucher a audit_log
     with Session(engine) as s:
         for src in s.exec(select(EdrSource).where(EdrSource.nom.like("ZZ-TEST-%"))).all():
             s.delete(src)
+        for cle, val_avant in reglages_edr_avant.items():
+            row = s.get(Setting, cle)
+            if val_avant is None:
+                if row is not None:
+                    s.delete(row)
+            else:
+                appsettings.put(s, cle, val_avant)
         s.commit()
 
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
