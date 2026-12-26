@@ -330,6 +330,7 @@ CHAMPS = {
                            ("delais_cibles_heures", "Délais cibles (heures)"),
                            ("pj_taille_max_mio", "Taille max pièce jointe (Mio)"),
                            ("pj_plafond_global_mio", "Plafond global pièces jointes (Mio)"),
+                           ("pj_max_par_ticket", "Nombre max de pièces jointes par ticket"),
                            ("correctif_delai_court_jours", "Correctifs - délai court (jours)"),
                            ("correctif_delai_long_jours", "Correctifs - délai long (jours)"),
                            ("correctif_alerte_avant_jours", "Correctifs - alerte avant échéance (jours)"),

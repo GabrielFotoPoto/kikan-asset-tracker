@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { LANGUE_DEFAUT, definirLangue, t, tn } from "./i18n.js";
 import { statut } from "./statuts.js";
 import {
-  actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estFinal, formatDuree, identifiantMateriel, lienHttps, materielPreselectionne, mentionMessage, messageNiveauSecurite,
+  actionsSecurite, delaiAppliqueCorrectif, descriptionSuspicion, estFinal, formatDuree, identifiantMateriel, lienHttps, maxPiecesJointes, materielPreselectionne, mentionMessage, messageNiveauSecurite,
   corpsRechercheTickets, estCampagne, expediteurInconnu, filtresSansResultatPossible, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
   texteEcheanceCorrectif, tonEcheanceCorrectif, SUSPICIONS_FILTRE, transitionsTicket, versSaisieLocale,
 } from "./support.js";
@@ -115,6 +115,15 @@ test("pièces jointes : cinq au plus, aucune sur un ticket clos", () => {
   assert.equal(peutAjouterPieceJointe({ statut: "ferme", pieces_jointes: [] }), false);
   assert.equal(peutAjouterPieceJointe({ statut: "annule", pieces_jointes: [] }), false);
   assert.equal(estFinal("resolu"), false);
+});
+
+test("A25 : maximum de pièces jointes lu sur le ticket, cinq par défaut", () => {
+  const pj = (n) => Array.from({ length: n }, (_, i) => ({ id: i }));
+  assert.equal(maxPiecesJointes({}), 5);
+  assert.equal(maxPiecesJointes({ pj_max_par_ticket: 8 }), 8);
+  assert.equal(peutAjouterPieceJointe({ statut: "en_cours", pieces_jointes: pj(7), pj_max_par_ticket: 8 }), true);
+  assert.equal(peutAjouterPieceJointe({ statut: "en_cours", pieces_jointes: pj(8), pj_max_par_ticket: 8 }), false);
+  assert.equal(peutAjouterPieceJointe({ statut: "ferme", pieces_jointes: [], pj_max_par_ticket: 8 }), false);
 });
 
 test("échanges : une note interne le dit en toutes lettres", () => {

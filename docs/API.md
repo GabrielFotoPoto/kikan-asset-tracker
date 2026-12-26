@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.69.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.73.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:82` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -120,7 +120,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `POST /v1/tickets/{reference}/statut` | `tickets_ecriture` | Fait évoluer le statut (mêmes transitions que l'interface IT) |
 | `POST /v1/tickets/{reference}/commentaires` | `tickets_ecriture` (+ `tickets_interne`) | Ajoute un commentaire public ou une note interne (`interne: true`) |
 | `GET /v1/tickets/{reference}/pieces-jointes` | `tickets_lecture` | Liste les pièces jointes (vide pour les tickets `signale`/`incident`) |
-| `POST /v1/tickets/{reference}/pieces-jointes` | `tickets_ecriture` | Dépose une pièce jointe (mêmes contrôles et quotas que l'interface) |
+| `POST /v1/tickets/{reference}/pieces-jointes` | `tickets_ecriture` | Dépose une pièce jointe (mêmes contrôles et quotas que l'interface, dont le nombre maximal par ticket réglé `pj_max_par_ticket`) |
 | `GET /v1/tickets/{reference}/securite` | `tickets_securite_lecture` | Dossier d'investigation sécurité d'un ticket du périmètre (informatique, minimisé sans identifiant de compte, lecture tracée ; contrat `1.17.0`, lot 1c) |
 | `POST /v1/tickets/{reference}/securite/niveau` | `tickets_securite_ecriture` | Qualifie ou escalade le niveau de sécurité d'un ticket du périmètre (informatique, jeton assistant sous confirmation prouvée 0c ; `403` pour un jeton outil) |
 | `PUT /v1/tickets/{reference}/securite` | `tickets_securite_ecriture` | Met à jour le dossier d'investigation sécurité d'un ticket `signale` ou `incident` (informatique, jeton assistant sous confirmation prouvée 0c ; `403` pour un jeton outil) |
@@ -140,8 +140,8 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `POST /v1/applications`, `PUT /v1/applications/{application_id}` | `parametrage_ecriture` | Crée ou modifie une application du catalogue (informatique, portée globale, assistant sous validation humaine) |
 | `DELETE /v1/applications/{application_id}` | `parametrage_suppression` | Supprime une application inutilisée (informatique, portée globale, assistant sous validation humaine) |
 | `POST /v1/tickets/natures`, `PUT /v1/tickets/natures/{nature_id}` | `parametrage_ecriture` | Crée ou modifie une nature de ticket (informatique, portée globale, assistant sous validation humaine) |
-| `GET /v1/parametres/tickets` | `parametrage_lecture` | Lit les paramètres globaux des tickets (portée globale) |
-| `PUT /v1/parametres/tickets` | `parametrage_ecriture` | Modifie les paramètres globaux des tickets (informatique, portée globale, assistant sous validation humaine) ; `correctif_veille_certfr` active la veille CERT-FR (`422` sans l'import, coupée avec lui ; contrat `1.58.0`) ; `correctif_veille_mots` filtre les avis par produits suivis (contrat `1.63.0`), rendu en lecture aux seuls jetons portant `parametrage_ecriture` (`null` sinon) ; `correctif_veille_intervalle_heures` (1 à 24, 6 par défaut), `correctif_veille_alerte_heures` (24 à 168 et supérieur à l'intervalle, 48 par défaut) et `correctif_veille_conservation_jours` (30 à 365, 90 par défaut ; **allonger seulement par `/v1`** : une baisse efface des avis et se fait à l'écran, `422`, à la demande comme au clic de validation) règlent les durées de la veille (`422` hors bornes ; contrat `1.68.0`) |
+| `GET /v1/parametres/tickets` | `parametrage_lecture` | Lit les paramètres globaux des tickets (portée globale), dont `pj_max_par_ticket` (nombre maximal de pièces jointes par ticket, 1 à 20, 5 par défaut) |
+| `PUT /v1/parametres/tickets` | `parametrage_ecriture` | Modifie les paramètres globaux des tickets (informatique, portée globale, assistant sous validation humaine) ; `pj_max_par_ticket` règle le nombre maximal de pièces jointes par ticket (1 à 20, 5 par défaut ; un champ absent laisse la valeur inchangée ; contrat `1.73.0`) ; `correctif_veille_certfr` active la veille CERT-FR (`422` sans l'import, coupée avec lui ; contrat `1.58.0`) ; `correctif_veille_mots` filtre les avis par produits suivis (contrat `1.63.0`), rendu en lecture aux seuls jetons portant `parametrage_ecriture` (`null` sinon) ; `correctif_veille_intervalle_heures` (1 à 24, 6 par défaut), `correctif_veille_alerte_heures` (24 à 168 et supérieur à l'intervalle, 48 par défaut) et `correctif_veille_conservation_jours` (30 à 365, 90 par défaut ; **allonger seulement par `/v1`** : une baisse efface des avis et se fait à l'écran, `422`, à la demande comme au clic de validation) règlent les durées de la veille (`422` hors bornes ; contrat `1.68.0`) |
 | `POST/PUT /v1/parametres/{types,services,categories-besoin}` | `parametrage_ecriture` | Ajoute ou modifie un élément de référentiel avec renommage en cascade (informatique, portée globale, assistant sous 0c) |
 | `DELETE /v1/parametres/{types,services,categories-besoin}/{item_id}` | `parametrage_suppression` | Supprime un élément de référentiel inutilisé (informatique, portée globale, assistant sous 0c) |
 | `PUT /v1/parametres/categories-besoin/{item_id}/gammes` | `parametrage_ecriture` | Définit les gammes d'une catégorie de besoin (informatique, portée globale, assistant sous 0c) |
@@ -1132,7 +1132,7 @@ et les erreurs documentées (`401`, `403`, dont le refus d'écriture sur un tick
 Il est **généré depuis le code**, ne décrit que les chemins `/v1`, ne contient ni serveur, ni exemple, ni adresse, et il est
 **joint à chaque version GitHub**.
 
-- **Version du contrat** : `info.version` du fichier (aujourd'hui `1.5.0`), aussi renvoyée par `GET /v1/me` (`api_version`). Elle
+- **Version du contrat** : `info.version` du fichier (aujourd'hui `1.73.0`), aussi renvoyée par `GET /v1/me` (`api_version`). Elle
   est distincte de la version de l'application et suit le versionnement sémantique : version **majeure** pour une rupture (champ
   retiré, type changé, route retirée), **mineure** pour un ajout compatible, **corrective** pour la documentation seule.
   La constante est `API_V1_VERSION` dans `backend/app/routers/api_v1.py`.

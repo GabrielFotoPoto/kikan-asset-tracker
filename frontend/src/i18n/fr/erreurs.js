@@ -535,6 +535,7 @@ export default {
   "erreurs.code.ticket_delai_cible_hors_bornes": "Le délai cible d'une criticité est hors bornes",
   "erreurs.code.ticket_pj_taille_max_hors_bornes": "La taille maximale des pièces jointes est hors bornes",
   "erreurs.code.ticket_pj_plafond_global_hors_bornes": "Le plafond global des pièces jointes est hors bornes",
+  "erreurs.code.ticket_pj_max_par_ticket_hors_bornes": "Le nombre maximal de pièces jointes par ticket est hors bornes",
   "erreurs.code.ticket_transition_interdite": "Transition de statut interdite pour ce ticket",
   "erreurs.code.ticket_securite_transition_interdite": "Transition de niveau de sécurité interdite pour ce ticket",
   "erreurs.code.ticket_appareil_action_requise": "Indiquez l'action faite",

@@ -10402,6 +10402,10 @@
             "title": "Delais Cibles Heures",
             "type": "object"
           },
+          "pj_max_par_ticket": {
+            "title": "Pj Max Par Ticket",
+            "type": "integer"
+          },
           "pj_plafond_global_mio": {
             "title": "Pj Plafond Global Mio",
             "type": "integer"
@@ -10424,6 +10428,7 @@
           "delais_cibles_heures",
           "pj_taille_max_mio",
           "pj_plafond_global_mio",
+          "pj_max_par_ticket",
           "correctif_delai_court_jours",
           "correctif_delai_long_jours",
           "correctif_alerte_avant_jours",
@@ -10603,6 +10608,20 @@
             ],
             "title": "Delais Cibles Heures"
           },
+          "pj_max_par_ticket": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nombre maximal de pieces jointes par ticket ; 5 par defaut",
+            "title": "Pj Max Par Ticket"
+          },
           "pj_plafond_global_mio": {
             "anyOf": [
               {
@@ -10707,6 +10726,10 @@
             "title": "Delais Cibles Heures",
             "type": "object"
           },
+          "pj_max_par_ticket": {
+            "title": "Pj Max Par Ticket",
+            "type": "integer"
+          },
           "pj_plafond_global_mio": {
             "title": "Pj Plafond Global Mio",
             "type": "integer"
@@ -10721,6 +10744,7 @@
           "delais_cibles_heures",
           "pj_taille_max_mio",
           "pj_plafond_global_mio",
+          "pj_max_par_ticket",
           "correctif_delai_court_jours",
           "correctif_delai_long_jours",
           "correctif_alerte_avant_jours",
@@ -17962,7 +17986,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.69.0"
+    "version": "1.73.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -40419,7 +40443,7 @@
                 }
               }
             },
-            "description": "Ticket ferme ou annule"
+            "description": "Ticket ferme ou annule, ou nombre maximal de pieces jointes atteint"
           },
           "413": {
             "content": {

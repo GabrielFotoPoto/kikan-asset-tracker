@@ -490,6 +490,7 @@ export default {
   "parametrage.tickets.champ_cloture": "Automatic closure after resolution (days, 0 = disabled)",
   "parametrage.tickets.champ_pj_max": "Max size per attachment (1 to 10 MiB)",
   "parametrage.tickets.champ_pj_plafond": "Overall attachment cap (MiB on /archive)",
+  "parametrage.tickets.champ_pj_nombre": "Maximum number of attachments per ticket (1 to 20)",
   "parametrage.tickets.delai_critique": "Critical target time (hours)",
   "parametrage.tickets.delai_haute": "High target time (hours)",
   "parametrage.tickets.delai_moyenne": "Medium target time (hours)",

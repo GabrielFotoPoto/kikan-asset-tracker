@@ -33,6 +33,7 @@ Donnees fictives ZZ1A* uniquement, nettoyees en fin d'execution. Ce fichier rest
 import json
 import os
 import sys
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -44,7 +45,7 @@ from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Application, Asset,  # noqa: E402
                         AssetType, AuditLog, BesoinCategorie, Confirmation, CoutRemplacement, Entite, Service,
-                        TicketNature)
+                        Setting, TicketNature)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -114,6 +115,22 @@ def valider_conf(adm_cookie, conf_id, bearer, deleg):
     sr, relu = call("GET", f"/v1/confirmations/{conf_id}", bearer=bearer, delegation=deleg)
     assert sr == 200 and relu["statut"] == "validee", f"relire {conf_id}: {sr} {relu}"
     return val, relu
+
+
+def _en_parallele(appels):
+    barriere = threading.Barrier(len(appels))
+    resultats = [None] * len(appels)
+
+    def lancer(rang, appel):
+        barriere.wait()
+        resultats[rang] = appel()
+
+    fils = [threading.Thread(target=lancer, args=(rang, appel)) for rang, appel in enumerate(appels)]
+    for fil in fils:
+        fil.start()
+    for fil in fils:
+        fil.join()
+    return resultats
 
 
 def nettoyer():
@@ -311,6 +328,96 @@ def main():
     s, pt_lu = call("GET", "/v1/parametres/tickets", bearer=tok_ro)
     show("Parametres tickets mis a jour", s == 200 and pt_lu["cloture_auto_jours"] == 14, pt_lu)
     # Restauration des parametres tickets initiaux
+    call("PUT", "/parametres/tickets", params_init, cookie=adm_cookie)
+
+    # 5bis. A25 : nombre max de pieces jointes par ticket (ecran, /v1, carte assistant, concurrence)
+    show("A25 GET /parametres/tickets expose pj_max_par_ticket (defaut 5)",
+         params_init.get("pj_max_par_ticket") == 5, params_init.get("pj_max_par_ticket"))
+    s, lu_t = call("GET", "/v1/parametres/tickets", bearer=tok_ro)
+    show("A25 GET /v1/parametres/tickets expose pj_max_par_ticket (defaut 5)",
+         s == 200 and lu_t.get("pj_max_par_ticket") == 5, (s, lu_t.get("pj_max_par_ticket")))
+    invalides = (0, 21, "", "\u00b2", True, False)
+    for valeur in invalides:
+        s, _ = call("PUT", "/parametres/tickets", {"pj_max_par_ticket": valeur}, cookie=adm_cookie)
+        show(f"A25 PUT ecran valeur invalide {valeur!r} -> 422", s == 422, s)
+    s, _ = call("PUT", "/parametres/tickets", {"pj_max_par_ticket": 8, "inconnu": 1}, cookie=adm_cookie)
+    show("A25 PUT ecran champ en trop -> 422", s == 422, s)
+    for valeur in invalides:
+        s, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {"pj_max_par_ticket": valeur},
+                    bearer=tok_ass, delegation=deleg_it)
+        show(f"A25 PUT /v1 valeur invalide {valeur!r} -> 422", s == 422, s)
+    s, _ = call("PUT", "/v1/parametres/tickets?dry_run=true",
+                {"pj_max_par_ticket": 8, "inconnu": 1}, bearer=tok_ass, delegation=deleg_it)
+    show("A25 PUT /v1 champ en trop -> 422", s == 422, s)
+    s, _ = call("PUT", "/parametres/tickets", {"pj_max_par_ticket": 8}, cookie=rh_cookie)
+    show("A25 PUT ecran RH -> 403", s == 403, s)
+    s, _ = call("PUT", "/v1/parametres/tickets?dry_run=true", {"pj_max_par_ticket": 8}, bearer=tok_ro)
+    show("A25 PUT /v1 jeton lecture -> 403", s == 403, s)
+    s, relu = call("GET", "/v1/parametres/tickets", bearer=tok_ro)
+    show("A25 valeurs inchangees apres refus",
+         s == 200 and relu.get("pj_max_par_ticket") == 5, relu.get("pj_max_par_ticket"))
+
+    s, cur = call("GET", "/parametres/tickets", cookie=adm_cookie)
+    cible_cloture = 8 if cur["cloture_auto_jours"] != 8 else 9
+    call("PUT", "/parametres/tickets", {"cloture_auto_jours": cible_cloture}, cookie=adm_cookie)
+    s, lu_sans = call("GET", "/v1/parametres/tickets", bearer=tok_ro)
+    show("A25 PUT ecran champ absent laisse pj_max_par_ticket inchange",
+         s == 200 and lu_sans.get("pj_max_par_ticket") == 5, lu_sans.get("pj_max_par_ticket"))
+    s, sim_t = call("PUT", "/v1/parametres/tickets?dry_run=true", {"cloture_auto_jours": cible_cloture},
+                    bearer=tok_ass, delegation=deleg_it)
+    show("A25 PUT /v1 champ absent : simulation assistant",
+         s == 200 and sim_t.get("pj_max_par_ticket") == 5 and "confirmation" in sim_t, sim_t)
+    s, carte_t = call("GET", f"/confirmations/{sim_t['confirmation']['id']}", cookie=adm_cookie)
+    champs_t = {ligne["champ"]: ligne["valeur"] for ligne in carte_t.get("recapitulatif", [])}
+    show("A25 carte assistant : pj_max_par_ticket present",
+         s == 200 and champs_t.get("pj_max_par_ticket") == "5", champs_t.get("pj_max_par_ticket"))
+    valider_conf(adm_cookie, sim_t["confirmation"]["id"], tok_ass, deleg_it)
+    s, lu_apres = call("GET", "/v1/parametres/tickets", bearer=tok_ro)
+    show("A25 PUT /v1 champ absent laisse pj_max_par_ticket inchange apres validation",
+         s == 200 and lu_apres.get("pj_max_par_ticket") == 5, lu_apres.get("pj_max_par_ticket"))
+
+    s, sim_nb = call("PUT", "/v1/parametres/tickets?dry_run=true", {"pj_max_par_ticket": 6},
+                     bearer=tok_ass, delegation=deleg_it)
+    show("A25 PUT /v1 pj_max_par_ticket dry_run assistant",
+         s == 200 and sim_nb.get("pj_max_par_ticket") == 6 and "confirmation" in sim_nb, sim_nb)
+    valider_conf(adm_cookie, sim_nb["confirmation"]["id"], tok_ass, deleg_it)
+    with Session(engine) as sdb:
+        tr_t = sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_tickets")
+                        .order_by(AuditLog.id.desc())).all()
+    show("A25 trace /v1 ancienne->nouvelle valeur",
+         bool(tr_t) and "pj_max_par_ticket=5->6" in (tr_t[0].detail or ""),
+         tr_t[0].detail if tr_t else None)
+    call("PUT", "/parametres/tickets", {"pj_max_par_ticket": 5}, cookie=adm_cookie)
+    with Session(engine) as sdb:
+        dernier = sdb.exec(select(AuditLog).order_by(AuditLog.id.desc())).first()
+        id_min = dernier.id if dernier else 0
+    res_pre = _en_parallele([
+        lambda: call("PUT", "/parametres/tickets", {"pj_max_par_ticket": 8}, cookie=adm_cookie),
+        lambda: call("PUT", "/parametres/tickets", {"pj_max_par_ticket": 12}, cookie=adm_cookie),
+    ])
+    show("A25 deux enregistrements simultanes reussissent",
+         [r[0] for r in res_pre] == [200, 200], [r[0] for r in res_pre])
+    with Session(engine) as sdb:
+        traces = sdb.exec(select(AuditLog).where(AuditLog.action == "tickets_parametres_maj",
+                                                 AuditLog.id > id_min).order_by(AuditLog.id)).all()
+    valeurs = []
+    for trace in traces:
+        for morceau in (trace.detail or "").split(" ; "):
+            if morceau.startswith("pj_max_par_ticket=") and "->" in morceau:
+                av, ap = morceau.split("=", 1)[1].split("->", 1)
+                valeurs.append((int(av), int(ap)))
+    show("A25 traces simultanees chainees 5->8->12 ou 5->12->8, jamais deux 5->",
+         valeurs in ([(5, 8), (8, 12)], [(5, 12), (12, 8)]), valeurs)
+    with Session(engine) as sdb:
+        row = sdb.get(Setting, "pj_max_par_ticket")
+        if row is None:
+            sdb.add(Setting(key="pj_max_par_ticket", value="abc"))
+        else:
+            row.value = "abc"
+        sdb.commit()
+    s, cfg_ill = call("GET", "/parametres/tickets", cookie=adm_cookie)
+    show("A25 valeur illisible en base -> 5, jamais 500",
+         s == 200 and cfg_ill.get("pj_max_par_ticket") == 5, (s, cfg_ill.get("pj_max_par_ticket")))
     call("PUT", "/parametres/tickets", params_init, cookie=adm_cookie)
 
     # La carte de la personne porte les durees de la veille proposees par l'assistant (conservation allongee).

@@ -59,6 +59,11 @@ test("detailAudit : paires cle=valeur affichées en phrases avec libellé franç
   assert.equal(detailAudit("inconnu=valeur"), "inconnu : valeur");
 });
 
+test("detailAudit : nombre max de pièces jointes par ticket (A25)", () => {
+  assert.equal(detailAudit("pj_max_par_ticket=5->8"),
+    "nombre max de pièces jointes par ticket : de 5 à 8");
+});
+
 test("detailAudit : paires imbriquées dans une phrase déjà lisible", () => {
   assert.equal(detailAudit("icone : 1920x1080 sha256=abcd1234ef56"), "icone : 1920x1080 empreinte SHA-256 : abcd1234ef56");
 });
