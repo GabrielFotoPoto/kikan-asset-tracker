@@ -33,6 +33,7 @@ Donnees fictives ZZ1A* uniquement, nettoyees en fin d'execution. Ce fichier rest
 import json
 import os
 import sys
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -44,7 +45,7 @@ from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Application, Asset,  # noqa: E402
                         AssetType, AuditLog, BesoinCategorie, Confirmation, CoutRemplacement, Entite, Service,
-                        TicketNature)
+                        Setting, TicketNature)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -114,6 +115,41 @@ def valider_conf(adm_cookie, conf_id, bearer, deleg):
     sr, relu = call("GET", f"/v1/confirmations/{conf_id}", bearer=bearer, delegation=deleg)
     assert sr == 200 and relu["statut"] == "validee", f"relire {conf_id}: {sr} {relu}"
     return val, relu
+
+
+def _en_parallele(appels):
+    barriere = threading.Barrier(len(appels))
+    resultats = [None] * len(appels)
+
+    def lancer(rang, appel):
+        barriere.wait()
+        resultats[rang] = appel()
+
+    fils = [threading.Thread(target=lancer, args=(rang, appel)) for rang, appel in enumerate(appels)]
+    for fil in fils:
+        fil.start()
+    for fil in fils:
+        fil.join()
+    return resultats
+
+
+def _dernier_audit_id():
+    with Session(engine) as s:
+        dernier = s.exec(select(AuditLog).order_by(AuditLog.id.desc())).first()
+        return dernier.id if dernier else 0
+
+
+def _transitions_durees(action, cle, id_min):
+    with Session(engine) as s:
+        traces = s.exec(select(AuditLog).where(AuditLog.action == action, AuditLog.id > id_min)
+                        .order_by(AuditLog.id)).all()
+    transitions = []
+    for trace in traces:
+        for morceau in (trace.detail or "").split(" ; "):
+            if morceau.startswith(cle + "=") and "->" in morceau:
+                avant, apres = morceau.split("=", 1)[1].split("->", 1)
+                transitions.append((int(avant), int(apres)))
+    return transitions
 
 
 def nettoyer():
@@ -420,6 +456,74 @@ def main():
          len(tr_ren) == base_traces_ren + 1 and tr_ren[0].actor == "api:ZZ1A_Ass"
          and tr_ren[0].confirme_par == ADMIN and tr_ren[0].target == "parametres/renouvellements",
          [(a.action, a.actor, a.target) for a in tr_ren[:1]])
+    call("PUT", "/parametres/renouvellements",
+         {"echeance_max_mois": ren_init["echeance_max_mois"],
+          "horizon_defaut_mois": ren_init["horizon_defaut_mois"],
+          "horizon_max_mois": ren_init["horizon_max_mois"]}, cookie=adm_cookie)
+
+    # 5quater. Concurrence des durees : verrouillage des lignes et cle absente -> 409.
+    call("PUT", "/parametres/previsions",
+         {"previsions_max_mois": 60, "fenetre_defaut_mois": 12}, cookie=adm_cookie)
+    id_pre = _dernier_audit_id()
+    res_pre = _en_parallele([
+        lambda: call("PUT", "/parametres/previsions",
+                     {"previsions_max_mois": 80, "fenetre_defaut_mois": 12}, cookie=adm_cookie),
+        lambda: call("PUT", "/parametres/previsions",
+                     {"previsions_max_mois": 100, "fenetre_defaut_mois": 12}, cookie=adm_cookie),
+    ])
+    show("previsions : deux ecritures simultanees reussissent", [r[0] for r in res_pre] == [200, 200],
+         [r[0] for r in res_pre])
+    chaine_pre = _transitions_durees("previsions_parametres_maj", "previsions_max_mois", id_pre)
+    show("previsions : traces chainees 60->80->100 ou 60->100->80, jamais deux 60->",
+         chaine_pre in ([(60, 80), (80, 100)], [(60, 100), (100, 80)]), chaine_pre)
+    s, fin_pre = call("GET", "/v1/parametres/previsions", bearer=tok_ro)
+    show("previsions : valeur finale egale au dernier changement",
+         s == 200 and bool(chaine_pre) and fin_pre["previsions_max_mois"] == chaine_pre[-1][1], fin_pre)
+
+    call("PUT", "/parametres/renouvellements",
+         {"echeance_max_mois": 60, "horizon_defaut_mois": 3, "horizon_max_mois": 24}, cookie=adm_cookie)
+    id_ren = _dernier_audit_id()
+    res_ren = _en_parallele([
+        lambda: call("PUT", "/parametres/renouvellements",
+                     {"echeance_max_mois": 80, "horizon_defaut_mois": 3, "horizon_max_mois": 24}, cookie=adm_cookie),
+        lambda: call("PUT", "/parametres/renouvellements",
+                     {"echeance_max_mois": 100, "horizon_defaut_mois": 3, "horizon_max_mois": 24}, cookie=adm_cookie),
+    ])
+    show("renouvellements : deux ecritures simultanees reussissent", [r[0] for r in res_ren] == [200, 200],
+         [r[0] for r in res_ren])
+    chaine_ren = _transitions_durees("renouvellements_parametres_maj", "echeance_max_mois", id_ren)
+    show("renouvellements : traces chainees 60->80->100 ou 60->100->80, jamais deux 60->",
+         chaine_ren in ([(60, 80), (80, 100)], [(60, 100), (100, 80)]), chaine_ren)
+    s, fin_ren = call("GET", "/v1/parametres/renouvellements", bearer=tok_ro)
+    show("renouvellements : valeur finale egale au dernier changement",
+         s == 200 and bool(chaine_ren) and fin_ren["echeance_max_mois"] == chaine_ren[-1][1], fin_ren)
+
+    with Session(engine) as sdb:
+        for row in sdb.exec(select(Setting).where(Setting.key.in_(
+                ("previsions_max_mois", "previsions_fenetre_defaut_mois",
+                 "renouvellement_echeance_max_mois", "renouvellement_horizon_defaut_mois",
+                 "renouvellement_horizon_max_mois")))).all():
+            sdb.delete(row)
+        sdb.commit()
+    res_abs_pre = _en_parallele([
+        lambda: call("PUT", "/parametres/previsions",
+                     {"previsions_max_mois": 80, "fenetre_defaut_mois": 12}, cookie=adm_cookie),
+        lambda: call("PUT", "/parametres/previsions",
+                     {"previsions_max_mois": 100, "fenetre_defaut_mois": 12}, cookie=adm_cookie),
+    ])
+    show("previsions : cle absente creee simultanement -> 409, pas de 500",
+         sorted(r[0] for r in res_abs_pre) == [200, 409], [r[0] for r in res_abs_pre])
+    res_abs_ren = _en_parallele([
+        lambda: call("PUT", "/parametres/renouvellements",
+                     {"echeance_max_mois": 80, "horizon_defaut_mois": 3, "horizon_max_mois": 24}, cookie=adm_cookie),
+        lambda: call("PUT", "/parametres/renouvellements",
+                     {"echeance_max_mois": 100, "horizon_defaut_mois": 3, "horizon_max_mois": 24}, cookie=adm_cookie),
+    ])
+    show("renouvellements : cle absente creee simultanement -> 409, pas de 500",
+         sorted(r[0] for r in res_abs_ren) == [200, 409], [r[0] for r in res_abs_ren])
+    call("PUT", "/parametres/previsions",
+         {"previsions_max_mois": pre_init["previsions_max_mois"],
+          "fenetre_defaut_mois": pre_init["fenetre_defaut_mois"]}, cookie=adm_cookie)
     call("PUT", "/parametres/renouvellements",
          {"echeance_max_mois": ren_init["echeance_max_mois"],
           "horizon_defaut_mois": ren_init["horizon_defaut_mois"],

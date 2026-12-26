@@ -113,6 +113,34 @@ def test_previsions_defaut_plus_grand_que_maximum_422_clair(engine):
         assert appsettings.get(s, durees_reglages.FENETRE_DEFAUT_KEY) is None
 
 
+def test_previsions_relation_porte_sur_les_valeurs_envoyees(engine):
+    _ecrire_brut(engine, durees_reglages.PREVISIONS_MAX_KEY, "120")
+    _ecrire_brut(engine, durees_reglages.FENETRE_DEFAUT_KEY, "60")
+    with Session(engine) as s:
+        with pytest.raises(Refus) as refus:
+            parametrage_service.enregistrer_durees_previsions(
+                s, previsions_max_mois=12, fenetre_defaut_mois=60, profil="informatique",
+            )
+        assert refus.value.code == 422
+        assert "maximum" in refus.value.message
+        assert appsettings.get(s, durees_reglages.PREVISIONS_MAX_KEY) == "120"
+        assert appsettings.get(s, durees_reglages.FENETRE_DEFAUT_KEY) == "60"
+
+
+def test_verrouiller_selectionne_les_cles_existantes(engine):
+    _ecrire_brut(engine, durees_reglages.PREVISIONS_MAX_KEY, "80")
+    _ecrire_brut(engine, durees_reglages.FENETRE_DEFAUT_KEY, "6")
+    with Session(engine) as s:
+        lignes = appsettings.verrouiller(
+            s, [durees_reglages.PREVISIONS_MAX_KEY, durees_reglages.FENETRE_DEFAUT_KEY,
+                durees_reglages.ECHEANCE_MAX_KEY],
+        )
+        assert [(ligne.key, ligne.value) for ligne in lignes] == [
+            (durees_reglages.FENETRE_DEFAUT_KEY, "6"),
+            (durees_reglages.PREVISIONS_MAX_KEY, "80"),
+        ]
+
+
 @pytest.mark.parametrize("champ, valeur", [
     ("echeance_max_mois", 11), ("echeance_max_mois", 121),
     ("horizon_defaut_mois", 0), ("horizon_defaut_mois", 13),
