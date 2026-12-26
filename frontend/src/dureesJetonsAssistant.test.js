@@ -34,6 +34,7 @@ import {
 import {
   DEFAUTS_DUREES_JETONS_ASSISTANT,
   construirePayloadDurees,
+  normaliserDureesJetonsAssistant,
   validerDureesJetonsAssistant,
 } from "./dureesJetonsAssistant.js";
 import { definirLangue, t } from "./i18n.js";
@@ -151,6 +152,93 @@ test("ParametresJetons : un rechargement apres action sur un jeton conserve les 
   assert.match(srcParametresJetons, /const saisieDurees = useRef\(\{\}\)/);
   assert.match(srcParametresJetons, /setBrouillonDurees\(\{ \.\.\.norm, \.\.\.saisieDurees\.current \}\)/);
   assert.match(srcParametresJetons, /saisieDurees\.current = \{\};/);
+});
+
+function instancierChargementParametresJetons(apiGet, saisieInitiale = {}) {
+  const debut = srcParametresJetons.indexOf("  const chargerDurees = async () => {");
+  const fin = srcParametresJetons.indexOf("  useEffect(() => {", debut);
+  assert.ok(debut !== -1 && fin !== -1, "bloc chargerDurees/load introuvable dans ParametresJetons.jsx");
+  const bloc = srcParametresJetons.slice(debut, fin);
+  const etat = {
+    tokens: [],
+    entites: [],
+    durees: DEFAUTS_DUREES_JETONS_ASSISTANT,
+    brouillonDurees: DEFAUTS_DUREES_JETONS_ASSISTANT,
+    dureesChargees: false,
+    erreurChargementDurees: null,
+    erreursDurees: {},
+    err: null,
+    saisieDurees: { current: { ...saisieInitiale } },
+    dureesChargeesRef: { current: false },
+  };
+  const fabrique = new Function(
+    "api",
+    "errorText",
+    "normaliserDureesJetonsAssistant",
+    "setTokens",
+    "setEntites",
+    "setDurees",
+    "setBrouillonDurees",
+    "setDureesChargees",
+    "setErreurChargementDurees",
+    "setErreursDurees",
+    "setErr",
+    "saisieDurees",
+    "dureesChargeesRef",
+    `${bloc}\nreturn { chargerDurees, load };`,
+  );
+  const fns = fabrique(
+    { get: apiGet },
+    (ex) => (ex instanceof Error ? ex.message : String(ex)),
+    normaliserDureesJetonsAssistant,
+    (v) => { etat.tokens = v; },
+    (v) => { etat.entites = v; },
+    (v) => { etat.durees = v; },
+    (v) => { etat.brouillonDurees = v; },
+    (v) => { etat.dureesChargees = v; },
+    (v) => { etat.erreurChargementDurees = v; },
+    (v) => { etat.erreursDurees = v; },
+    (v) => { etat.err = v; },
+    etat.saisieDurees,
+    etat.dureesChargeesRef,
+  );
+  return { ...fns, etat };
+}
+
+test("ParametresJetons : echec de /integrations/tokens ne bloque pas chargerDurees et conserve la saisie en cours", async () => {
+  const dureesServeur = { ...DEFAUTS_DUREES_JETONS_ASSISTANT, confirmation_validite_min: 15, jeton_duree_max_jours: 120 };
+  const appels = [];
+  const { load, etat } = instancierChargementParametresJetons(async (url) => {
+    appels.push(url);
+    if (url === "/integrations/tokens") throw new Error("erreur tokens");
+    if (url === "/entites") return [{ id: 1, nom: "Siege" }];
+    if (url === "/parametres/durees-jetons-assistant") return dureesServeur;
+    throw new Error(`url inattendue: ${url}`);
+  }, { confirmation_validite_min: "25" });
+
+  await assert.rejects(() => load(), /erreur tokens/);
+  assert.ok(appels.includes("/parametres/durees-jetons-assistant"), "chargerDurees doit etre lance en parallele");
+  assert.equal(etat.dureesChargees, true, "les durees ne doivent pas rester bloquees sur Chargement");
+  assert.equal(etat.erreurChargementDurees, null);
+  assert.equal(etat.durees.confirmation_validite_min, 15);
+  assert.equal(etat.durees.jeton_duree_max_jours, 120);
+  assert.equal(etat.brouillonDurees.confirmation_validite_min, "25", "la saisie en cours doit rester protegee");
+  assert.equal(etat.brouillonDurees.jeton_duree_max_jours, 120);
+});
+
+test("ParametresJetons : echec de /entites ne bloque pas chargerDurees", async () => {
+  const dureesServeur = { ...DEFAUTS_DUREES_JETONS_ASSISTANT, delegation_duree_max_min: 45 };
+  const { load, etat } = instancierChargementParametresJetons(async (url) => {
+    if (url === "/integrations/tokens") return [];
+    if (url === "/entites") throw new Error("erreur entites");
+    if (url === "/parametres/durees-jetons-assistant") return dureesServeur;
+    throw new Error(`url inattendue: ${url}`);
+  });
+
+  await assert.rejects(() => load(), /erreur entites/);
+  assert.equal(etat.dureesChargees, true, "les durees doivent se charger meme si /entites echoue");
+  assert.equal(etat.erreurChargementDurees, null);
+  assert.equal(etat.durees.delegation_duree_max_min, 45);
 });
 
 test("ParametresJetons : espacement des champs via k-grille-form", () => {

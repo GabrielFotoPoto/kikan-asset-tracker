@@ -95,14 +95,23 @@ export default function ParametresJetons({ setErr, setMsg }) {
     }
   };
 
-  const load = async () => {
+  const chargerJetonsEtEntites = async () => {
     const [t, e] = await Promise.all([
       api.get("/integrations/tokens"),
       api.get("/entites"),
     ]);
     setTokens(t);
     setEntites(e);
-    await chargerDurees();
+  };
+
+  const load = async () => {
+    const [resJetons] = await Promise.allSettled([
+      chargerJetonsEtEntites(),
+      chargerDurees(),
+    ]);
+    if (resJetons.status === "rejected") {
+      throw resJetons.reason;
+    }
   };
 
   useEffect(() => {
