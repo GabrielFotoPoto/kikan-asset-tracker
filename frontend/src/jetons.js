@@ -137,7 +137,7 @@ export const CATALOGUE_DROITS = [
     "Déposer ou archiver une charte informatique (informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Gérer les chartes"),
 
-  // 4. Tickets (12)
+  // 4. Tickets (13)
   lecture("tickets_lecture", "tickets", INFO, "Lire les tickets (droit sensible : textes libres)", "Lire les tickets"),
   lecture("tickets_interne", "tickets", INFO,
     "Lire les notes internes des tickets (et en ajouter pour un jeton outil doté aussi d'Écrire les tickets)",
@@ -162,6 +162,9 @@ export const CATALOGUE_DROITS = [
     libelle: "Écrire les tickets",
     court: "Écrire les tickets",
   },
+  actionAssistant("tickets_suivi_ecriture", "tickets", INFO,
+    "Changer le statut et commenter publiquement les tickets (informatique, jeton assistant seulement, chaque action validée dans Kikan)",
+    "Suivre les tickets"),
   {
     cle: "tickets_proposition",
     domaine: "tickets",
