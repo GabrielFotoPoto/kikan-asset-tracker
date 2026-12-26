@@ -17,6 +17,7 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { simulerPremiereConnexion } from "../accessibilite/simulations.js";
+import { rendreLent } from "../lib/rendu.js";
 import { PASSAGE, apiGet, apiPost, ouvrirEtLire, seConnecter } from "../lib/session.js";
 
 const NOM = `Personne${PASSAGE}`;
@@ -44,19 +45,6 @@ async function chercher(page, texte) {
   const ligne = page.getByRole("row").filter({ hasText: NOM });
   await expect(ligne).toHaveCount(1);
   return ligne;
-}
-
-async function rendreLent(page) {
-  await page.addInitScript(() => {
-    const Native = window.MessageChannel;
-    window.MessageChannel = class extends Native {
-      constructor() {
-        super();
-        const poster = this.port2.postMessage.bind(this.port2);
-        this.port2.postMessage = (message) => setTimeout(() => poster(message), 100);
-      }
-    };
-  });
 }
 
 test("Utilisateurs : titre d'onglet, un seul h1 et un seul bouton principal", async ({ page }) => {
@@ -418,6 +406,19 @@ test("Entites : ajout dans une feuille, suppression par le dialogue commun (focu
   await expect(fenetre.getByRole("button", { name: "Annuler" })).toBeFocused();
   await fenetre.getByRole("button", { name: "Supprimer", exact: true }).click();
   await expect(page.getByRole("row").filter({ hasText: code })).toHaveCount(0);
+});
+
+test("Entites : le titre reprend le focus apres suppression, meme rendu retarde", async ({ page }) => {
+  await rendreLent(page);
+  const code = `ZZ-FOCUS-ENT-${PASSAGE}`;
+  await apiPost(page.request, "/entites", { code, nom: `Entite focus ${PASSAGE}` });
+  await page.goto("/entites");
+  const ligne = page.getByRole("row").filter({ hasText: code });
+  await ligne.getByRole("button", { name: `Supprimer l'entité ${code}` }).click();
+  const fenetre = page.getByRole("alertdialog", { name: "Supprimer cette entité ?" });
+  await fenetre.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: code })).toHaveCount(0);
+  await expect(page.locator("#titre-liste-entites")).toBeFocused();
 });
 
 test("Acces applicatifs : acces d'un salarie dans un tableau nomme, enregistrement par application", async ({ page }) => {

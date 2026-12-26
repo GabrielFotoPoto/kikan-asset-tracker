@@ -55,6 +55,7 @@ import {
 } from "../personnes.js";
 import { paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
+import { useRepriseFocusListe } from "../useRepriseFocusListe.js";
 
 const VIDE = { matricule: "", acronyme: "", nom: "", prenom: "", entite_id: "", service: "", code_poste: "", email: "", statut: "actif", date_arrivee: "", date_sortie: "" };
 const LOT_SUPPRESSION_MAX = 500;
@@ -113,8 +114,6 @@ export default function Users() {
   const chargeurFiche = useRef(null);
   if (!chargeurFiche.current) chargeurFiche.current = chargeurDeFiche((id) => api.get(`/users/${id}`));
   const titreListe = useRef(null);
-  const [rechargementListe, setRechargementListe] = useState(0);
-  const reprendreFocusListe = useRef(false);
 
   // Filtres locaux (ni la recherche ni les filtres ne partent dans l'adresse).
   const [filtreStatut, setFiltreStatut] = useState("");
@@ -146,18 +145,7 @@ export default function Users() {
 
   // La liste entiere du perimetre est chargee une fois ; recherche et filtres se font ici (meme portee que le serveur).
   const load = () => api.get("/users").then(setItems).catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); });
-  // Apres une action qui retire une ligne ou la fiche, le titre de la liste reprend le focus perdu sur body,
-  // une fois le rechargement termine, meme en echec (l'erreur reste affichee).
-  useEffect(() => {
-    if (!reprendreFocusListe.current) return;
-    reprendreFocusListe.current = false;
-    if (document.activeElement === document.body) titreListe.current?.focus();
-  }, [rechargementListe]);
-  const rechargerListe = async () => {
-    await load();
-    reprendreFocusListe.current = true;
-    setRechargementListe((n) => n + 1);
-  };
+  const rechargerListe = useRepriseFocusListe(titreListe, load);
   useEffect(() => { load(); api.get("/entites").then(setEntites).catch(() => {}); }, []);
   useEffect(() => { api.get("/besoins/choix").then(setChoix).catch(() => {}); }, []);
   // Services et postes ne servent qu'au formulaire et aux colonnes Service et Poste : inutiles au role lecture.
