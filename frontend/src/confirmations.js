@@ -20,6 +20,7 @@
 // Confirmation prouvee (lot 0c-2) : textes et calculs de la carte rendue par Kikan, de la liste "A valider" et du recu.
 // Le serveur fait foi (statut, motif, empreinte, contenu) ; ces fonctions ne font qu'expliquer ce qu'il renvoie.
 
+import { STATUT_TICKET_LABELS } from "./format.js";
 import { langueActive, t } from "./i18n.js";
 
 export const DUREE_CONFIRMATION_MIN = 5;
@@ -158,6 +159,15 @@ const INVISIBLES = /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\
 // sauts : un texte libre (commentaire de ticket) garde ses sauts de ligne, tout le reste reste visible.
 export function valeurAffichee(valeur, { sauts = false } = {}) {
   return String(valeur).replace(INVISIBLES, (c) => (sauts && c === "\n" ? c : `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`));
+}
+
+// Statuts de ticket traduits a l'affichage seulement, sur les deux cartes de suivi : le contenu signe garde les codes.
+const OPERATIONS_SUIVI = new Set(["ticket_statut.modifier", "ticket_commentaire.ajouter"]);
+const CHAMPS_STATUT_TICKET = new Set(["statut", "statut_precedent", "statut_ticket"]);
+
+export function valeurRecap(operation, champ, valeur) {
+  const statutTicket = OPERATIONS_SUIVI.has(operation) && CHAMPS_STATUT_TICKET.has(champ) && Object.hasOwn(STATUT_TICKET_LABELS, valeur);
+  return statutTicket ? t(`materiel.statut.ticket.${valeur}`) : valeur;
 }
 
 // Recapitulatif : modification si le serveur a joint les valeurs actuelles ("avant") ; "valeur" est alors celle que la fiche

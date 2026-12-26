@@ -39031,7 +39031,7 @@
             }
           }
         },
-        "summary": "Ajouter un commentaire (interne : droit tickets_interne en plus ; jeton assistant : public, sous confirmation)",
+        "summary": "Ajouter un commentaire (interne : droit tickets_interne en plus ; jeton assistant : public, sous confirmation, 202 TicketSuiviSimuleOut)",
         "tags": [
           "api-v1"
         ],
@@ -41597,7 +41597,7 @@
             }
           }
         },
-        "summary": "Changer le statut d'un ticket (jeton assistant : sous confirmation)",
+        "summary": "Changer le statut d'un ticket (jeton assistant : sous confirmation, 202 TicketSuiviSimuleOut)",
         "tags": [
           "api-v1"
         ],

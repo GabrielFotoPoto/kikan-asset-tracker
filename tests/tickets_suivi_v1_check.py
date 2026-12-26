@@ -332,7 +332,7 @@ def main():
     s, b = simuler_statut(ref.lower(), "en_cours")
     show("simulation : 202, carte proposee, rien d'ecrit", s == 202 and b["simulation"] is True
          and b["confirmation"]["operation"] == "ticket_statut.modifier" and etat(tid)[0] == "nouveau", (s, b))
-    show("simulation : la reponse ne rend rien du ticket", "ZZTS nominal" not in str(b) and "ZZ-TEST" not in str(b)
+    show("simulation : ni titre, ni salarie, ni texte ; seul le statut actuel est rendu", "ZZTS nominal" not in str(b) and "ZZ-TEST" not in str(b)
          and "ZZTSa" not in str(b) and set(b) == {"simulation", "resultat", "reference", "confirmation"}, b)
     cid = b["confirmation"]["id"]
     s, carte = carte_de(adm, cid)

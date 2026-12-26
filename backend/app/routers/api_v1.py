@@ -2367,7 +2367,8 @@ SUIVI_SIMULE = {202: {"model": TicketSuiviSimuleOut,
 
 
 def _proposer_suivi(session: Session, auth: ApiAuth, genre: str, reference: str, saisie: dict, dry_run: bool) -> JSONResponse:
-    """Simulation et carte : la reponse ne rend rien du ticket, que l'assistant n'a pas forcement le droit de lire."""
+    """Simulation et carte : ni titre, ni salarie, ni texte ; seul le statut actuel est rendu (recapitulatif, 409 de transition),
+    l'assistant n'ayant pas forcement le droit de lire le ticket."""
     auth.need("tickets_suivi_ecriture")
     _refuser_assistant_hors_simulation(auth, dry_run)
     ticket = _ticket_by_ref(session, auth, reference)
@@ -2385,7 +2386,7 @@ def _proposer_suivi(session: Session, auth: ApiAuth, genre: str, reference: str,
 
 
 @router.post("/tickets/{reference}/statut", response_model=TicketOut,
-             summary="Changer le statut d'un ticket (jeton assistant : sous confirmation)",
+             summary="Changer le statut d'un ticket (jeton assistant : sous confirmation, 202 TicketSuiviSimuleOut)",
              responses={**SUIVI_SIMULE, **_erreurs({403: SUIVI_REFUS, 404: INTROUVABLE,
                                                     409: "Transition de statut interdite", 429: TROP_EN_ATTENTE})},
              openapi_extra=_droit("tickets_ecriture", "tickets_suivi_ecriture"))
@@ -2414,7 +2415,8 @@ def change_ticket_statut_v1(
 
 
 @router.post("/tickets/{reference}/commentaires", status_code=201, response_model=CommentaireCreeOut,
-             summary="Ajouter un commentaire (interne : droit tickets_interne en plus ; jeton assistant : public, sous confirmation)",
+             summary=("Ajouter un commentaire (interne : droit tickets_interne en plus ; jeton assistant : public, sous confirmation, "
+                      "202 TicketSuiviSimuleOut)"),
              responses={**SUIVI_SIMULE, **_erreurs({403: SUIVI_REFUS, 404: INTROUVABLE, 409: "Ticket ferme ou annule",
                                                     429: TROP_EN_ATTENTE})},
              openapi_extra=_droit("tickets_ecriture", "tickets_suivi_ecriture"))
