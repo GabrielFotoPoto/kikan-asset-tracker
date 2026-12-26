@@ -29,6 +29,7 @@ import json
 import os
 import secrets
 import sys
+import threading
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -617,6 +618,166 @@ def main():
         show("concurrence PG _executer_periode entre comparaison et verrou -> 409 et rien d'ecrase",
              statut_conc_exec == 409 and val_finale == "16",
              f"statut={statut_conc_exec} val={val_finale}")
+
+        # 8c. Essai 1 (TDD VERROU_REGLAGES) : toutes les cles revue absentes, preavis=25 vs delai=20 en parallele (10 tours)
+        # Ecran PUT /parametres/revue-acces
+        toutes_cles_revue = [revue_periode.CLE_REGLAGE, *revue_periode.CLES_DELAIS.values()]
+        ecran_incoherent = 0
+        ecran_statuts = []
+        for _ in range(10):
+            with Session(engine) as s:
+                s.exec(delete(Setting).where(Setting.key.in_(toutes_cles_revue)))
+                s.commit()
+            bar1 = threading.Barrier(2)
+
+            def _put_revue(payload):
+                bar1.wait(timeout=5)
+                return j("PUT", "/parametres/revue-acces", payload, tok_admin)[0]
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_pre = pool.submit(_put_revue, {"preavis_jours": 25})
+                f_del = pool.submit(_put_revue, {"delai_date_limite_jours": 20})
+                pair = sorted([f_pre.result(), f_del.result()])
+            ecran_statuts.append(pair)
+            with Session(engine) as s:
+                vp = revue_acces.preavis_jours(s)
+                vd = revue_acces.delai_date_limite_jours(s)
+            if vp >= vd:
+                ecran_incoherent += 1
+        show("8c-1 cles absentes ecran : preavis=25 vs delai=20 (10 tours) -> [200, 422], jamais 25 >= 20",
+             ecran_incoherent == 0 and all(p == [200, 422] for p in ecran_statuts),
+             f"incoherents={ecran_incoherent} statuts={ecran_statuts}")
+
+        # Clic /v1 croise avec ecran sur cles absentes (10 tours)
+        v1_incoherent = 0
+        v1_statuts = []
+        for _ in range(10):
+            with Session(engine) as s:
+                s.exec(delete(Setting).where(Setting.key.in_(toutes_cles_revue)))
+                s.commit()
+            st_sim_c, sim_c = j("PUT", "/v1/parametres/revue-acces?dry_run=true", {"preavis_jours": 25},
+                                token=tok_v1, extra_headers=hdr_del)
+            cid_c = sim_c["confirmation"]["id"] if st_sim_c == 200 else None
+            bar_v1 = threading.Barrier(2)
+
+            def _clic_v1():
+                bar_v1.wait(timeout=5)
+                return valider_carte(cid_c)[0]
+
+            def _ecran_delai():
+                bar_v1.wait(timeout=5)
+                return j("PUT", "/parametres/revue-acces", {"delai_date_limite_jours": 20}, tok_admin)[0]
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                fv1 = pool.submit(_clic_v1)
+                fec = pool.submit(_ecran_delai)
+                pair_v1 = (fv1.result(), fec.result())
+            v1_statuts.append(pair_v1)
+            with Session(engine) as s:
+                vp = revue_acces.preavis_jours(s)
+                vd = revue_acces.delai_date_limite_jours(s)
+            if vp >= vd:
+                v1_incoherent += 1
+        show("8c-2 cles absentes clic /v1 vs ecran : preavis=25 vs delai=20 (10 tours) -> un 200 et un 409/422, jamais 25 >= 20",
+             v1_incoherent == 0 and all(p in ((200, 422), (409, 200)) for p in v1_statuts),
+             f"incoherents={v1_incoherent} statuts={v1_statuts}")
+
+        # 8d. Essai 2 : cles absentes, meme champ ecrit deux fois en parallele -> 200/200, traces qui se suivent, jamais 500
+        with Session(engine) as s:
+            s.exec(delete(Setting).where(Setting.key.in_(toutes_cles_revue)))
+            s.commit()
+            max_abs = s.exec(select(func.max(AuditLog.id))).one() or 0
+        bar2 = threading.Barrier(2)
+
+        def _put_retrait(val):
+            bar2.wait(timeout=5)
+            return j("PUT", "/parametres/revue-acces", {"retrait_delai_jours": val}, tok_admin)[0]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fa = pool.submit(_put_retrait, 10)
+            fb = pool.submit(_put_retrait, 15)
+            ra_abs, rb_abs = fa.result(), fb.result()
+        with Session(engine) as s:
+            abs_logs = [l.detail for l in s.exec(
+                select(AuditLog).where(AuditLog.id > max_abs, AuditLog.action == revue_periode.ACTION_AUDIT_DELAIS)
+                .order_by(AuditLog.id)
+            ).all()]
+        abs_seq_ok = (
+            ra_abs == 200 and rb_abs == 200 and len(abs_logs) == 2
+            and (
+                abs_logs == ["retrait_delai_jours : 7 j -> 10 j", "retrait_delai_jours : 10 j -> 15 j"]
+                or abs_logs == ["retrait_delai_jours : 7 j -> 15 j", "retrait_delai_jours : 15 j -> 10 j"]
+            )
+        )
+        show("8d-1 cles absentes meme champ en parallele -> 200/200 et traces qui se suivent (jamais 500)",
+             abs_seq_ok, f"statuts={(ra_abs, rb_abs)} logs={abs_logs}")
+
+        # 8d-2. INSERT exterieur concurrent sans ce verrou -> toujours 409 (jamais 500)
+        with Session(engine) as s:
+            s.exec(delete(Setting).where(Setting.key.in_(toutes_cles_revue)))
+            s.commit()
+        vrai_put_ins = periode_ui.appsettings.put
+        insere_ext = {"ok": False}
+
+        def put_avec_insert_exterieur(sess, key, value):
+            vrai_put_ins(sess, key, value)
+            if not insere_ext["ok"] and key == revue_periode.CLE_RETRAIT_DELAI:
+                insere_ext["ok"] = True
+                with Session(engine) as s_ext:
+                    s_ext.add(Setting(key=revue_periode.CLE_RETRAIT_DELAI, value="11"))
+                    s_ext.commit()
+
+        statut_ins_ext = 200
+        try:
+            periode_ui.appsettings.put = put_avec_insert_exterieur
+            with Session(engine) as s:
+                acc_admin2 = s.exec(select(Account).where(Account.username == ADMIN)).one()
+                try:
+                    periode_ui.set_reglage(periode_ui.PeriodeIn(retrait_delai_jours=12), session=s, account=acc_admin2)
+                except periode_ui.HTTPException as exc:
+                    statut_ins_ext = exc.status_code
+        finally:
+            periode_ui.appsettings.put = vrai_put_ins
+        show("8d-2 INSERT exterieur sans verrou sur cle absente -> 409 propre (jamais 500)",
+             statut_ins_ext == 409, f"statut={statut_ins_ext}")
+
+        # 8e. Essai 3 : interblocage croise (clic /v1, ecran revue, ecran e-mails, ecriture journal) -> 0 erreur 40P01
+        erreurs_40p01 = []
+        for tour in range(5):
+            st_s3, sim_3 = j("PUT", "/v1/parametres/revue-acces?dry_run=true", {"rapport_alerte_heures": 6 + (tour % 3)},
+                             token=tok_v1, extra_headers=hdr_del)
+            cid_3 = sim_3["confirmation"]["id"] if st_s3 == 200 else None
+            bar4 = threading.Barrier(4)
+
+            def _t_v1():
+                bar4.wait(timeout=5)
+                return ("v1", valider_carte(cid_3))
+
+            def _t_revue():
+                bar4.wait(timeout=5)
+                return ("revue", j("PUT", "/parametres/revue-acces", {"retrait_delai_jours": 4 + (tour % 5)}, tok_admin))
+
+            def _t_mail():
+                bar4.wait(timeout=5)
+                return ("mail", j("PUT", "/mail/config", {**base_mail, "relance_jours": 5 + (tour % 4)}, tok_admin))
+
+            def _t_audit():
+                bar4.wait(timeout=5)
+                try:
+                    with Session(engine) as s_a:
+                        audit_chaine.ecrire_entree(s_a, ADMIN, "zz_test_croise_verrou", target=f"tour/{tour}", detail="ok")
+                        s_a.commit()
+                    return ("audit", (200, "ok"))
+                except Exception as exc:
+                    return ("audit", (500, str(exc)))
+
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                res4 = [f.result() for f in (pool.submit(_t_v1), pool.submit(_t_revue), pool.submit(_t_mail), pool.submit(_t_audit))]
+            for nom_t, (code_t, body_t) in res4:
+                if code_t >= 500 or "40P01" in str(body_t):
+                    erreurs_40p01.append((tour, nom_t, code_t, body_t))
+        show("8e croisement clic /v1 + ecran revue + ecran e-mails + audit (5 tours) -> 0 erreur 40P01 / 500",
+             len(erreurs_40p01) == 0, f"erreurs={erreurs_40p01}")
 
         # 9. Repli sur DB corrompue sans 500
         with Session(engine) as s:
