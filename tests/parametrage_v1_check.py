@@ -545,6 +545,30 @@ def main():
     show("renouvellements : cle absente tenue ouverte -> 409, pas de 500",
          bloque_ren and fini_ren and r_abs_ren is not None and r_abs_ren[0] == 409,
          (bloque_ren, fini_ren, r_abs_ren[0] if r_abs_ren else None))
+
+    mauvais = []
+    for tour in range(10):
+        with Session(engine) as sdb:
+            for row in sdb.exec(select(Setting).where(Setting.key.in_(
+                    ("previsions_max_mois", "previsions_fenetre_defaut_mois")))).all():
+                sdb.delete(row)
+            sdb.commit()
+        res_abs = _en_parallele([
+            lambda: call("PUT", "/parametres/previsions",
+                         {"previsions_max_mois": 12, "fenetre_defaut_mois": 12}, cookie=adm_cookie),
+            lambda: call("PUT", "/parametres/previsions",
+                         {"previsions_max_mois": 60, "fenetre_defaut_mois": 24}, cookie=adm_cookie),
+        ])
+        with Session(engine) as sdb:
+            lues = {r.key: int(r.value) for r in sdb.exec(select(Setting).where(Setting.key.in_(
+                ("previsions_max_mois", "previsions_fenetre_defaut_mois")))).all()}
+        statuts = [r[0] for r in res_abs]
+        maximum_lu = lues.get("previsions_max_mois", 60)
+        fenetre_lue = lues.get("previsions_fenetre_defaut_mois", 12)
+        if statuts != [200, 200] or fenetre_lue > maximum_lu:
+            mauvais.append((tour, statuts, lues))
+    show("previsions : cles absentes, max 12 vs defaut 24 en parallele x10 : jamais defaut > maximum, jamais 500",
+         not mauvais, mauvais)
     call("PUT", "/parametres/previsions",
          {"previsions_max_mois": pre_init["previsions_max_mois"],
           "fenetre_defaut_mois": pre_init["fenetre_defaut_mois"]}, cookie=adm_cookie)

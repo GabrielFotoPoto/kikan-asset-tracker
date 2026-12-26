@@ -63,8 +63,8 @@ def _ajouter_mois(jour: date, n: int) -> date:
 
 def _periode(du: date | None, au: date | None, session: Session | None = None) -> tuple[date, date]:
     """Par defaut : du premier jour du mois courant a la fin de la fenetre reglee (12 mois par defaut)."""
-    fenetre_mois = durees_reglages.lire_fenetre_defaut_mois(session)
     max_mois = durees_reglages.lire_previsions_max_mois(session)
+    fenetre_mois = min(durees_reglages.lire_fenetre_defaut_mois(session), max_mois)
     debut = du or jour_local().replace(day=1)
     fin = au or _ajouter_mois(debut.replace(day=1), fenetre_mois) - timedelta(days=1)
     if debut > fin:

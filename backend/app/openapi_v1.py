@@ -107,7 +107,8 @@ REGLES_LLM = (
     "par application) ; retirer `DELETE /v1/acces-applicatifs/{id}` (droit applications_ecriture). Ces ecritures : RH ou "
     "informatique, jeton assistant sous validation humaine ; un jeton outil recoit 403.",
     "Echeance de renouvellement : `POST /v1/assets/{id_externe}/report-echeance` (droit assets_ecriture, `echeance` ni passee "
-    "ni au-dela de 5 ans, `motif` facultatif) ; informatique seulement, jeton assistant sous validation humaine ; un jeton outil "
+    "ni au-dela de l'echeance maximale reglee (5 ans par defaut), `motif` facultatif) ; informatique seulement, jeton assistant "
+    "sous validation humaine ; un jeton outil "
     "recoit 403 ; materiel rendu ou reforme = 409.",
     "Lots : 100 elements au plus ; listes paginees par `limit` et `offset` : une page de `limit` elements peut avoir une "
     "suite, relire avec `offset` augmente de `limit` jusqu'a une page plus courte ; `X-Total-Count` (en-tete), quand il "

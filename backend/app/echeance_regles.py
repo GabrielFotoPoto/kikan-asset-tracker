@@ -40,7 +40,6 @@ PLUS_A_RENOUVELER = "Ce matériel n'est plus à renouveler (rendu ou réformé)"
 DANS_LE_PASSE = "La nouvelle échéance ne peut pas être dans le passé"
 TROP_LOIN = f"La nouvelle échéance ne peut pas dépasser {HORIZON_MAX_MOIS // 12} ans"
 DEJA_CETTE_ECHEANCE = "Cette échéance est déjà celle du matériel"
-SAISIE_INVALIDE = (DANS_LE_PASSE, TROP_LOIN)   # donnee invalide : 422 dans le contrat /v1
 
 
 def ajouter_mois(jour: date, n: int) -> date:
@@ -58,6 +57,14 @@ def _message_trop_loin(max_mois: int) -> str:
     if max_mois == HORIZON_MAX_MOIS:
         return TROP_LOIN
     return f"La nouvelle échéance ne peut pas dépasser {max_mois} mois"
+
+
+def est_refus_saisie(message: str | None) -> bool:
+    """Vrai si `message` est un refus de saisie d'echeance (passee ou au-dela du maximum regle)."""
+    if message == DANS_LE_PASSE:
+        return True
+    return any(message == _message_trop_loin(max_mois)
+               for max_mois in range(1, durees_reglages.ECHEANCE_MAX_MAX + 1))
 
 
 def refus_saisie(nouvelle: date | None, aujourd_hui: date, max_mois: int | None = None) -> tuple[int, str] | None:

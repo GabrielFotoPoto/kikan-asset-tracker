@@ -558,9 +558,9 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
 def enregistrer_durees_previsions(session: Session, previsions_max_mois: int, fenetre_defaut_mois: int, *,
                                   profil: str, portee_globale: bool = True) -> dict:
     lever(refus_admin(profil, portee_globale=portee_globale))
-    maximum, fenetre = durees_reglages.valider_previsions(previsions_max_mois, fenetre_defaut_mois)
     appsettings.verrouiller(session, [durees_reglages.PREVISIONS_MAX_KEY, durees_reglages.FENETRE_DEFAUT_KEY])
     avant = durees_reglages.reglages_previsions(session)
+    maximum, fenetre = durees_reglages.valider_previsions(previsions_max_mois, fenetre_defaut_mois)
     if maximum != avant["previsions_max_mois"]:
         appsettings.put(session, durees_reglages.PREVISIONS_MAX_KEY, str(maximum))
     if fenetre != avant["fenetre_defaut_mois"]:
@@ -575,12 +575,12 @@ def enregistrer_durees_previsions(session: Session, previsions_max_mois: int, fe
 def enregistrer_durees_renouvellements(session: Session, echeance_max_mois: int, horizon_defaut_mois: int,
                                        horizon_max_mois: int, *, profil: str, portee_globale: bool = True) -> dict:
     lever(refus_admin(profil, portee_globale=portee_globale))
-    echeance, defaut, maximum = durees_reglages.valider_renouvellements(
-        echeance_max_mois, horizon_defaut_mois, horizon_max_mois,
-    )
     appsettings.verrouiller(session, [durees_reglages.ECHEANCE_MAX_KEY, durees_reglages.HORIZON_DEFAUT_KEY,
                                       durees_reglages.HORIZON_MAX_KEY])
     avant = durees_reglages.reglages_renouvellements(session)
+    echeance, defaut, maximum = durees_reglages.valider_renouvellements(
+        echeance_max_mois, horizon_defaut_mois, horizon_max_mois,
+    )
     if echeance != avant["echeance_max_mois"]:
         appsettings.put(session, durees_reglages.ECHEANCE_MAX_KEY, str(echeance))
     if defaut != avant["horizon_defaut_mois"]:

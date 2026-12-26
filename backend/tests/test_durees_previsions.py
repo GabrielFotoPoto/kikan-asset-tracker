@@ -267,6 +267,17 @@ def test_previsions_max_brut_99999_garde_la_periode_bornee(engine, monkeypatch):
         assert refus.value.status_code == 422 and "60 mois" in refus.value.detail
 
 
+def test_periode_borne_la_fenetre_defaut_au_maximum(engine, monkeypatch):
+    _ecrire_brut(engine, durees_reglages.PREVISIONS_MAX_KEY, "12")
+    _ecrire_brut(engine, durees_reglages.FENETRE_DEFAUT_KEY, "24")
+    monkeypatch.setattr(previsions, "jour_local", lambda: date(2026, 2, 15))
+    with Session(engine) as s:
+        assert previsions._periode(None, None, s) == (date(2026, 2, 1), date(2027, 1, 31))
+        with pytest.raises(HTTPException) as refus:
+            previsions._periode(date(2026, 1, 1), date(2027, 2, 1), s)
+        assert refus.value.status_code == 422 and "12 mois" in refus.value.detail
+
+
 def test_stats_page_suit_reglage_sans_dates(engine, monkeypatch):
     _ecrire_brut(engine, durees_reglages.FENETRE_DEFAUT_KEY, "6")
     monkeypatch.setattr(stats, "jour_local", lambda: date(2026, 2, 15))

@@ -1737,8 +1737,8 @@ def put_asset(id_externe: str, data: AssetPut, dry_run: bool = False, auth: ApiA
     item = data.model_dump()
     item["id_externe"] = id_externe
     resultat = _ecrire_unitaire(session, auth, "assets", item, dry_run)
-    if resultat["resultat"] == "refuse" and resultat.get("message") in echeance_regles.SAISIE_INVALIDE:
-        raise HTTPException(422, resultat["message"])   # echeance d'une creation : passee ou au-dela de l'échéance maximale réglée (5 ans par défaut)
+    if resultat["resultat"] == "refuse" and echeance_regles.est_refus_saisie(resultat.get("message")):
+        raise HTTPException(422, resultat["message"])   # echeance d'une creation : refus de saisie (passee ou au-dela du maximum regle)
     return resultat
 
 
