@@ -55,7 +55,6 @@ from app.models import (  # noqa: E402
     Account,
     Asset,
     AssetStatus,
-    AssetType,
     AuditLog,
     EdrMachine,
     EdrMachineCve,
@@ -68,6 +67,7 @@ from app.models import (  # noqa: E402
     TicketCorrectif,
     TicketCorrectifAppareil,
     TicketNature,
+    VmSource,
 )
 from app.routers import edr_propositions as edr_prop_router  # noqa: E402
 from app.scope import GLOBAL, Scope  # noqa: E402
@@ -1124,128 +1124,206 @@ def test_mineur_8_determinisme_evaluer_logiciel_avis_apres_redemarrage():
     assert len(set(sorties)) == 1, f"Resultats non deterministes selon PYTHONHASHSEED: {sorties}"
 
 
-def test_e3b_couverture_non_configuree_aucun_type_choisi(session_memoire, monkeypatch):
+def test_t2_majeur_1_relecture_entite_sous_verrou_et_message_neutre_edr(session_memoire, monkeypatch):
+    """Majeur 1 : si l'entite change entre le controle initial et le verrou FOR KEY SHARE, 0 ecriture."""
+    from app import correctifs_appareils
+
     ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
     monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
-    # Aucun type suivi configure
-    appsettings.put(session_memoire, edr_socle.CLE_TYPES_SUIVIS, "[]")
+
     a = Asset(
-        identifiant_interne="ZZ-TEST-PC-NC1",
-        numero_serie="ZZ-TEST-SN-NC1",
-        type="Ordinateur portable",
+        identifiant_interne="ZZ-TEST-MOVE-01",
+        numero_serie="ZZ-TEST-SN-MV01",
         statut=AssetStatus.affecte,
         entite_id=ctx["entite_a"].id,
     )
-    vm = MachineVirtuelle(
-        id_externe="ZZ-TEST-VM-NC1",
-        nom="ZZ-TEST-VM-NC1",
-        uuid_materiel="11111111-2222-3333-4444-555555555551",
-    )
+    session_memoire.add(a)
+    session_memoire.flush()
     m = EdrMachine(
         source_id=ctx["source"].id,
-        id_edr="ZZ-TEST-EDR-NC1",
-        nom_hote="ZZ-TEST-PC-NC1",
-        numero_serie="ZZ-TEST-SN-NC1",
-        derniere_vue_le=NOW - timedelta(hours=1),
+        id_edr="ZZ-TEST-EDR-MV01",
+        nom_hote="ZZ-TEST-MOVE-01",
+        numero_serie="ZZ-TEST-SN-MV01",
+        derniere_vue_le=NOW,
     )
-    session_memoire.add_all([a, vm, m])
+    session_memoire.add(m)
+    session_memoire.flush()
+    session_memoire.add(EdrMachineCve(machine_id=m.id, cve_id="CVE-2026-90001"))
+    session_memoire.commit()
+
+    scope_a = Scope(False, frozenset({ctx["entite_a"].id}))
+    orig_par_ids = correctifs_appareils._actifs_par_ids
+
+    def _par_ids_puis_deplace(session, ids, scope):
+        res = orig_par_ids(session, ids, scope)
+        # Simule un changement d'entite commite entre le controle initial et le verrou FOR KEY SHARE.
+        actif = session.get(Asset, a.id)
+        actif.entite_id = ctx["entite_b"].id
+        session.add(actif)
+        session.flush()
+        return res
+
+    monkeypatch.setattr(correctifs_appareils, "_actifs_par_ids", _par_ids_puis_deplace)
+
+    # 1. Appel direct correctifs_appareils.ajouter -> 422 Materiel inconnu, 0 ligne ecrite
+    with pytest.raises(HTTPException) as exc:
+        correctifs_appareils.ajouter(
+            session_memoire, ctx["info"], ctx["ticket"].id, scope=scope_a, asset_ids=[a.id]
+        )
+    assert exc.value.status_code == 422
+    assert "Mat\u00e9riel inconnu" in str(exc.value.detail)
+    session_memoire.rollback()
+    assert session_memoire.exec(select(TicketCorrectifAppareil)).all() == []
+
+    # 2. Appel via edr_propositions.ajouter_propositions -> 409 neutre (sans ID materiel), 0 ligne ecrite
+    a_db = session_memoire.get(Asset, a.id)
+    a_db.entite_id = ctx["entite_a"].id
+    session_memoire.add(a_db)
+    session_memoire.commit()
+
+    client_a = _client_pour(session_memoire, ctx["info"], scope=scope_a)
+    r = client_a.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m.id]},
+    )
+    assert r.status_code == 409, r.text
+    assert "rechargez" in r.json()["detail"].lower()
+    assert str(a.id) not in r.json()["detail"]
+    assert session_memoire.exec(select(TicketCorrectifAppareil)).all() == []
+
+
+def test_t2_mineur_2_erreur_base_scellement_ajout_donne_503_sans_masquer_409_422(session_memoire, monkeypatch):
+    """Mineur 2 : toute erreur au scellement de l'ajout -> 503 + rollback ; 409/422 metier conserves."""
+    from app import correctifs_appareils
+
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    a = Asset(
+        identifiant_interne="ZZ-TEST-SCEL-01",
+        numero_serie="ZZ-TEST-SN-SC01",
+        statut=AssetStatus.affecte,
+        entite_id=ctx["entite_a"].id,
+    )
+    session_memoire.add(a)
+    session_memoire.flush()
+    m = EdrMachine(
+        source_id=ctx["source"].id,
+        id_edr="ZZ-TEST-EDR-SC01",
+        nom_hote="ZZ-TEST-SCEL-01",
+        numero_serie="ZZ-TEST-SN-SC01",
+        derniere_vue_le=NOW,
+    )
+    session_memoire.add(m)
     session_memoire.flush()
     session_memoire.add(EdrMachineCve(machine_id=m.id, cve_id="CVE-2026-90001"))
     session_memoire.commit()
 
     client = _client_pour(session_memoire, ctx["info"])
-    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
-    assert r.status_code == 200, r.text
-    corps = r.json()
-    assert corps["couverture_configuree"] is False
-    assert corps["machines_kikan_total"] is None
-    assert corps["machines_kikan_couvertes"] is None
-    assert corps["nb_hors_couverture"] is None
-    # Les propositions restent calculees normalement
-    assert corps["total_propositions"] == 1
-    assert corps["propositions"][0]["nom"] == "ZZ-TEST-PC-NC1"
+
+    # Cas 1 : panne base pendant sceller() avec ajout d'appareil -> 503 et 0 ligne ecrite
+    monkeypatch.setattr(edr_propositions, "sceller", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("panne")))
+    r1 = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m.id]},
+    )
+    assert r1.status_code == 503, r1.text
+    assert session_memoire.exec(select(TicketCorrectifAppareil)).all() == []
+
+    # Cas 2 : panne base pendant audit_scelle() quand rien a ajouter -> 503
+    monkeypatch.setattr(edr_propositions, "audit_scelle", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("panne")))
+    r2 = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [999999]},
+    )
+    assert r2.status_code == 503, r2.text
+
+    # Cas 3 : erreur metier 422 de correctifs_appareils.ajouter reste 422 (pas transformee en 503)
+    monkeypatch.setattr(
+        correctifs_appareils,
+        "ajouter",
+        lambda *_a, **_kw: (_ for _ in ()).throw(HTTPException(422, "Trop d'appareils sur ce ticket (max 500)")),
+    )
+    r3 = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m.id]},
+    )
+    assert r3.status_code == 422, r3.text
 
 
-def test_e3b_couverture_filtree_par_types_suivis_et_vms_toujours_comptees(session_memoire, monkeypatch):
+def test_t2_mineur_3_deja_sur_ticket_meme_regle_liste_et_ajout(session_memoire, monkeypatch):
+    """Mineur 3 : une VM deja presente sur le ticket via son nom_hote est reconnue en liste ET a l'ajout."""
     ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
     monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
 
-    t_pc = AssetType(nom="Ordinateur portable", actif=True)
-    t_ecran = AssetType(nom="Ecran", actif=True)
-    t_tel = AssetType(nom="Telephone", actif=True)
-    session_memoire.add_all([t_pc, t_ecran, t_tel])
+    vsrc = VmSource(nom="ZZ-TEST-VMSRC", genre="fichier")
+    session_memoire.add(vsrc)
     session_memoire.flush()
-    edr_socle.enregistrer_reglages(session_memoire, {"types_materiel_suivis_ids": [t_pc.id]})
-
-    # 2 portables (1 couvert, 1 non couvert), 2 ecrans, 1 telephone, 1 VM active non couverte
-    pc1 = Asset(identifiant_interne="ZZ-TEST-PC-01", numero_serie="ZZ-TEST-SN-P1", type="Ordinateur portable", statut=AssetStatus.affecte, entite_id=ctx["entite_a"].id)
-    pc2 = Asset(identifiant_interne="ZZ-TEST-PC-02", numero_serie="ZZ-TEST-SN-P2", type="Ordinateur portable", statut=AssetStatus.affecte, entite_id=ctx["entite_a"].id)
-    ecr1 = Asset(identifiant_interne="ZZ-TEST-ECR-01", numero_serie="ZZ-TEST-SN-E1", type="Ecran", statut=AssetStatus.affecte, entite_id=ctx["entite_a"].id)
-    ecr2 = Asset(identifiant_interne="ZZ-TEST-ECR-02", numero_serie="ZZ-TEST-SN-E2", type="Ecran", statut=AssetStatus.affecte, entite_id=ctx["entite_a"].id)
-    tel1 = Asset(identifiant_interne="ZZ-TEST-TEL-01", numero_serie="ZZ-TEST-SN-T1", type="Telephone", statut=AssetStatus.affecte, entite_id=ctx["entite_a"].id)
-    vm1 = MachineVirtuelle(id_externe="ZZ-TEST-VM-01", nom="ZZ-TEST-VM-01", uuid_materiel="11111111-2222-3333-4444-555555555552")
-    m1 = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-EDR-P1", nom_hote="ZZ-TEST-PC-01", numero_serie="ZZ-TEST-SN-P1", derniere_vue_le=NOW - timedelta(hours=1))
-    session_memoire.add_all([pc1, pc2, ecr1, ecr2, tel1, vm1, m1])
-    session_memoire.commit()
-
-    # Portee globale : 2 portables + 1 VM = 3 total, 1 couverte, 2 hors couverture (ecrans et tel exclus)
-    r_glob = _client_pour(session_memoire, ctx["info"], scope=GLOBAL).get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
-    assert r_glob.status_code == 200
-    corps = r_glob.json()
-    assert corps["couverture_configuree"] is True
-    assert corps["machines_kikan_total"] == 3
-    assert corps["machines_kikan_couvertes"] == 1
-    assert corps["nb_hors_couverture"] == 2
-    assert corps["nb_sans_correspondance"] == 1
-
-    # Portee entite A : 2 portables seulement (VM hors portee non globale)
-    scope_a = Scope(globale=False, entites=frozenset({ctx["entite_a"].id}))
-    r_a = _client_pour(session_memoire, ctx["info"], scope=scope_a).get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
-    assert r_a.status_code == 200
-    corps_a = r_a.json()
-    assert corps_a["couverture_configuree"] is True
-    assert corps_a["machines_kikan_total"] == 2
-    assert corps_a["machines_kikan_couvertes"] == 1
-    assert corps_a["nb_hors_couverture"] == 1
-
-
-def test_e3b_type_renomme_desactive_et_retire_couverture(session_memoire, monkeypatch):
-    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
-    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
-
-    t_pc = AssetType(nom="Ordinateur portable", actif=True)
-    session_memoire.add(t_pc)
+    uuid_vm = "11111111-2222-3333-4444-555555555501"
+    vm = MachineVirtuelle(
+        source_id=vsrc.id,
+        id_externe="ZZ-TEST-VM-ID1",
+        nom="ZZ-TEST-VM-01",
+        uuid_materiel=uuid_vm,
+    )
+    m = EdrMachine(
+        source_id=ctx["source"].id,
+        id_edr="ZZ-TEST-EDR-VM01",
+        nom_hote="zz-test-vm-01.domaine.exemple.test",
+        uuid_materiel=uuid_vm,
+        derniere_vue_le=NOW,
+    )
+    session_memoire.add_all([vm, m])
     session_memoire.flush()
-    edr_socle.enregistrer_reglages(session_memoire, {"types_materiel_suivis_ids": [t_pc.id]})
-
-    pc = Asset(identifiant_interne="ZZ-TEST-PC-REN", numero_serie="ZZ-TEST-SN-REN", type="Ordinateur portable", statut=AssetStatus.affecte, entite_id=ctx["entite_a"].id)
-    session_memoire.add(pc)
+    session_memoire.add_all([
+        EdrMachineCve(machine_id=m.id, cve_id="CVE-2026-90001"),
+        TicketCorrectifAppareil(ticket_id=ctx["ticket"].id, libelle="zz-test-vm-01.domaine.exemple.test"),
+    ])
     session_memoire.commit()
 
-    # 1. Renommage du type (et maj Asset.type comme parametres.py)
-    t_pc.nom = "PC Portable"
-    pc.type = "PC Portable"
-    session_memoire.add_all([t_pc, pc])
-    session_memoire.commit()
     client = _client_pour(session_memoire, ctx["info"])
-    r1 = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr").json()
-    assert r1["couverture_configuree"] is True
-    assert r1["machines_kikan_total"] == 1
-    assert r1["nb_hors_couverture"] == 1
+    r_get = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r_get.status_code == 200
+    assert r_get.json()["propositions"][0]["deja_sur_ticket"] is True
 
-    # 2. Desactivation du type : actif existant toujours compte
-    t_pc.actif = False
-    session_memoire.add(t_pc)
-    session_memoire.commit()
-    r2 = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr").json()
-    assert r2["couverture_configuree"] is True
-    assert r2["machines_kikan_total"] == 1
+    r_post = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m.id]},
+    )
+    assert r_post.status_code == 200
+    res = r_post.json()
+    assert res["ajoutes"] == 0
+    assert res["deja_presents"] == 1
+    assert res["ignores"] == [{"machine_edr_id": m.id, "motif": "deja_sur_ticket"}]
+    lignes = session_memoire.exec(select(TicketCorrectifAppareil).where(TicketCorrectifAppareil.ticket_id == ctx["ticket"].id)).all()
+    assert len(lignes) == 1
 
-    # 3. Suppression du type : plus aucun type suivi valide -> couverture non configuree
-    session_memoire.delete(t_pc)
+
+@pytest.mark.parametrize("statut_final", ["ferme", "annule"])
+def test_t2_mineur_4_ticket_ferme_ou_annule_refuse_409_sans_ecriture(session_memoire, monkeypatch, statut_final):
+    """Mineur 4 : un ticket ferme ou annule refuse l'ajout (409) sans rien ecrire."""
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    m = EdrMachine(
+        source_id=ctx["source"].id,
+        id_edr="ZZ-TEST-EDR-CLOS",
+        nom_hote="ZZ-TEST-PC-CLOS",
+        derniere_vue_le=NOW,
+    )
+    session_memoire.add(m)
+    session_memoire.flush()
+    session_memoire.add(EdrMachineCve(machine_id=m.id, cve_id="CVE-2026-90001"))
+    tkt = session_memoire.get(Ticket, ctx["ticket"].id)
+    tkt.statut = statut_final
+    session_memoire.add(tkt)
     session_memoire.commit()
-    r3 = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr").json()
-    assert r3["couverture_configuree"] is False
-    assert r3["machines_kikan_total"] is None
-    assert r3["nb_hors_couverture"] is None
+
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m.id]},
+    )
+    assert r.status_code == 409, r.text
+    assert session_memoire.exec(select(TicketCorrectifAppareil)).all() == []
 

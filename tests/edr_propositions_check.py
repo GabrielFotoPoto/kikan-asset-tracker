@@ -28,9 +28,12 @@ Nettoie toutes les donnees ZZ-TEST-* sans toucher a audit_log. ASCII strict.
 """
 from datetime import date, timedelta
 import json
+import os
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 
 sys.path.insert(0, "/app")
 
@@ -40,6 +43,7 @@ from sqlmodel import Session, col, select  # noqa: E402
 
 from app import appsettings, audit_chaine, correctifs_appareils, edr_propositions, edr_socle  # noqa: E402
 from app.audit import JournalOccupe  # noqa: E402
+from app.auth import hash_password  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (  # noqa: E402
     Account,
@@ -76,6 +80,33 @@ ids_assets: list[int] = []
 ids_entites: list[int] = []
 nature_creee_id: int | None = None
 compte_cree_id: int | None = None
+comptes_crees_ids: list[int] = []
+BASE_URL = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
+HTTP_PW = "Zz-Test-E3a-Passw0rd-2026!"
+
+
+def _http_call(method: str, path: str, payload=None, cookie: str | None = None):
+    headers = {"Content-Type": "application/json"}
+    if cookie:
+        headers["Cookie"] = "kikan_session=" + cookie
+        headers["X-Kikan-Request"] = "1"
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(BASE_URL + path, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            status, body = resp.status, resp.read()
+    except urllib.error.HTTPError as exc:
+        status, body = exc.code, exc.read()
+    try:
+        return status, json.loads(body) if body else None
+    except ValueError:
+        return status, body
+
+
+def _http_login(username: str, password: str) -> str:
+    st, body = _http_call("POST", "/auth/login", {"username": username, "password": password})
+    assert st == 200 and isinstance(body, dict) and body.get("access_token"), (username, st, body)
+    return body["access_token"]
 
 with Session(engine) as s_init:
     for cle in edr_socle.CLES_REGLAGES:
@@ -357,6 +388,207 @@ try:
         show("point 2 PG 19 (2 sources) : ajout voit ambiguite inter-sources et cachee par scope", ok_p2,
              f"global={add_p2_global.ignores} scope={add_p2_scope.ignores}")
 
+    # 3c. Majeur 1 PG 19 reel a deux sessions : entite changee entre le controle initial et la prise du verrou FOR KEY SHARE
+    with Session(engine) as s:
+        a_move = Asset(
+            identifiant_interne="ZZ-TEST-E3A-MOVE",
+            numero_serie="ZZ-TEST-E3A-SNMV",
+            statut=AssetStatus.affecte,
+            entite_id=ent_a_id,
+        )
+        s.add(a_move)
+        s.flush()
+        ids_assets.append(a_move.id)
+        m_move = EdrMachine(
+            source_id=ids_sources[0],
+            id_edr="ZZ-TEST-E3A-MOVE",
+            nom_hote="ZZ-TEST-E3A-MOVE",
+            numero_serie="ZZ-TEST-E3A-SNMV",
+            derniere_vue_le=now,
+        )
+        s.add(m_move)
+        s.flush()
+        s.add(EdrMachineCve(machine_id=m_move.id, cve_id="CVE-2026-95001"))
+        s.commit()
+        a_move_id, m_move_id = a_move.id, m_move.id
+        ent_b_id = ids_entites[1]
+
+    def _attendre_blocage_verrou(timeout_sec: float = 5.0) -> bool:
+        fin = time.monotonic() + timeout_sec
+        while time.monotonic() < fin:
+            with Session(engine) as s_chk:
+                attente = s_chk.execute(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity "
+                        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                    )
+                ).scalar()
+                if attente and int(attente) > 0:
+                    return True
+            time.sleep(0.02)
+        return False
+
+    # 3c-1 : correctifs_appareils.ajouter direct
+    res_move_direct = {"code": None, "detail": None}
+    s2_prete = threading.Event()
+    s2_peut_commiter = threading.Event()
+
+    def _s2_deplace_entite():
+        with Session(engine) as s2:
+            # FOR UPDATE bloque FOR KEY SHARE : S1 lit encore ent_a au controle initial (READ COMMITTED),
+            # puis attend sur FOR KEY SHARE jusqu'au commit de S2 qui deplace le materiel vers ent_b.
+            s2.execute(text("SELECT id FROM assets WHERE id = :aid FOR UPDATE"), {"aid": a_move_id})
+            s2.execute(
+                text("UPDATE assets SET entite_id = :eb WHERE id = :aid"),
+                {"eb": ent_b_id, "aid": a_move_id},
+            )
+            s2_prete.set()
+            s2_peut_commiter.wait(timeout=8)
+            s2.commit()
+
+    def _s1_ajoute_direct():
+        try:
+            with Session(engine) as s1:
+                acc_1 = s1.get(Account, acc_id)
+                correctifs_appareils.ajouter(
+                    s1, acc_1, tkt_id, scope=scope_ea, asset_ids=[a_move_id]
+                )
+                s1.commit()
+                res_move_direct["code"] = 200
+        except HTTPException as exc:
+            res_move_direct["code"] = exc.status_code
+            res_move_direct["detail"] = str(exc.detail)
+
+    th2 = threading.Thread(target=_s2_deplace_entite)
+    th2.start()
+    s2_prete.wait(timeout=5)
+    th1 = threading.Thread(target=_s1_ajoute_direct)
+    th1.start()
+    bloque = _attendre_blocage_verrou()
+    s2_peut_commiter.set()
+    th1.join(timeout=10)
+    th2.join(timeout=10)
+
+    with Session(engine) as s:
+        lignes_mv = s.exec(
+            select(TicketCorrectifAppareil).where(
+                TicketCorrectifAppareil.ticket_id == tkt_id,
+                TicketCorrectifAppareil.asset_id == a_move_id,
+            )
+        ).all()
+    ok_mv_direct = (
+        bloque
+        and res_move_direct["code"] == 422
+        and "Mat\u00e9riel inconnu" in (res_move_direct["detail"] or "")
+        and len(lignes_mv) == 0
+    )
+    show("majeur 1 PG 19 (2 sessions, ajouter direct) : entite changee sous verrou -> 422, 0 ligne ecrite",
+         ok_mv_direct, f"bloque={bloque} res={res_move_direct} lignes={len(lignes_mv)}")
+
+    # 3c-2 : edr_propositions.ajouter_propositions (remise en ent_a puis meme course -> 409 neutre, 0 ligne)
+    with Session(engine) as s:
+        s.exec(
+            delete(TicketCorrectifAppareil).where(
+                TicketCorrectifAppareil.ticket_id == tkt_id,
+                TicketCorrectifAppareil.asset_id == a_move_id,
+            )
+        )
+        s.execute(text("UPDATE assets SET entite_id = :ea WHERE id = :aid"), {"ea": ent_a_id, "aid": a_move_id})
+        s.commit()
+
+    res_move_edr = {"code": None, "detail": None}
+    s2_prete.clear()
+    s2_peut_commiter.clear()
+
+    def _s1_ajoute_edr():
+        try:
+            with Session(engine) as s1:
+                acc_1 = s1.get(Account, acc_id)
+                edr_propositions.ajouter_propositions(
+                    s1, acc_1, tkt_id, scope=scope_ea, machine_edr_ids=[m_move_id]
+                )
+                res_move_edr["code"] = 200
+        except HTTPException as exc:
+            res_move_edr["code"] = exc.status_code
+            res_move_edr["detail"] = str(exc.detail)
+
+    th2b = threading.Thread(target=_s2_deplace_entite)
+    th2b.start()
+    s2_prete.wait(timeout=5)
+    th1b = threading.Thread(target=_s1_ajoute_edr)
+    th1b.start()
+    bloque_edr = _attendre_blocage_verrou()
+    s2_peut_commiter.set()
+    th1b.join(timeout=10)
+    th2b.join(timeout=10)
+
+    with Session(engine) as s:
+        lignes_mv_edr = s.exec(
+            select(TicketCorrectifAppareil).where(
+                TicketCorrectifAppareil.ticket_id == tkt_id,
+                TicketCorrectifAppareil.asset_id == a_move_id,
+            )
+        ).all()
+    ok_mv_edr = (
+        bloque_edr
+        and res_move_edr["code"] == 409
+        and str(a_move_id) not in (res_move_edr["detail"] or "")
+        and len(lignes_mv_edr) == 0
+    )
+    show("majeur 1 PG 19 (2 sessions, propositions EDR) : entite changee sous verrou -> 409 neutre, 0 ligne ecrite",
+         ok_mv_edr, f"bloque={bloque_edr} res={res_move_edr} lignes={len(lignes_mv_edr)}")
+
+    # 3d. Mineur 4 : vraies requetes HTTP (401 sans session, 404 role sans droit, 422 invalide, 200 ajout reussi)
+    with Session(engine) as s:
+        s.exec(delete(TicketCorrectifAppareil).where(TicketCorrectifAppareil.ticket_id == tkt_id))
+        acc_http_info = Account(
+            username="zz-test-e3a-http-info",
+            hashed_password=hash_password(HTTP_PW),
+            nom_affiche="ZZ E3a HTTP Info",
+            role=Role.informatique,
+            must_change_password=False,
+        )
+        acc_http_lec = Account(
+            username="zz-test-e3a-http-lec",
+            hashed_password=hash_password(HTTP_PW),
+            nom_affiche="ZZ E3a HTTP Lec",
+            role=Role.lecture,
+            must_change_password=False,
+        )
+        s.add_all([acc_http_info, acc_http_lec])
+        s.commit()
+        comptes_crees_ids.extend([acc_http_info.id, acc_http_lec.id])
+
+    chemin_prop = f"/tickets/{tkt_id}/correctif/propositions-edr"
+    st_anon_get, _ = _http_call("GET", chemin_prop)
+    st_anon_post, _ = _http_call("POST", chemin_prop + "/ajouter", {"machine_edr_ids": [m1_id]})
+    show("HTTP sans session -> 401 (GET + POST)", st_anon_get == 401 and st_anon_post == 401,
+         f"get={st_anon_get} post={st_anon_post}")
+
+    ck_lec = _http_login("zz-test-e3a-http-lec", HTTP_PW)
+    st_lec_get, _ = _http_call("GET", chemin_prop, cookie=ck_lec)
+    st_lec_post, _ = _http_call("POST", chemin_prop + "/ajouter", {"machine_edr_ids": [m1_id]}, cookie=ck_lec)
+    show("HTTP role lecture -> 404 neutre (GET + POST)", st_lec_get == 404 and st_lec_post == 404,
+         f"get={st_lec_get} post={st_lec_post}")
+
+    ck_info = _http_login("zz-test-e3a-http-info", HTTP_PW)
+    st_bad_get, _ = _http_call("GET", chemin_prop + "?par_page=999", cookie=ck_info)
+    st_bad_post, _ = _http_call("POST", chemin_prop + "/ajouter", {"machine_edr_ids": []}, cookie=ck_info)
+    show("HTTP parametre invalide -> 422 (GET + POST)", st_bad_get == 422 and st_bad_post == 422,
+         f"get={st_bad_get} post={st_bad_post}")
+
+    st_ok_post, body_ok = _http_call("POST", chemin_prop + "/ajouter", {"machine_edr_ids": [m1_id]}, cookie=ck_info)
+    with Session(engine) as s:
+        lignes_http = s.exec(
+            select(TicketCorrectifAppareil).where(
+                TicketCorrectifAppareil.ticket_id == tkt_id,
+                TicketCorrectifAppareil.asset_id == a1_id,
+            )
+        ).all()
+    ok_http_add = st_ok_post == 200 and isinstance(body_ok, dict) and body_ok.get("ajoutes") == 1 and len(lignes_http) == 1
+    show("HTTP ajout reussi (role informatique) -> 200 et ligne ecrite", ok_http_add,
+         f"status={st_ok_post} body={body_ok} lignes={len(lignes_http)}")
+
     # 4. Mesure PG 19 reel : 2 000 CVE + 20 000 machines / 200 000 CVE / 200 000 logiciels
     with Session(engine) as s:
         src_vol = EdrSource(nom="ZZ-TEST-E3A-VOL", mode="csv", derniere_lecture_le=now - timedelta(minutes=5), dernier_statut="ok")
@@ -462,6 +694,8 @@ finally:
             s_clean.exec(delete(TicketNature).where(TicketNature.id == nature_creee_id))
         if compte_cree_id is not None:
             s_clean.exec(delete(Account).where(Account.id == compte_cree_id))
+        if comptes_crees_ids:
+            s_clean.exec(delete(Account).where(col(Account.id).in_(comptes_crees_ids)))
         for cle, val in reglages_avant.items():
             if val is None:
                 s_clean.execute(text("DELETE FROM settings WHERE key = :k"), {"k": cle})
