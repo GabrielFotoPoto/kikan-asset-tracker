@@ -121,7 +121,7 @@ Cette section **documente l'existant** (décision du DPO du projet du 12/12/2026
 - **Champ `code` des erreurs** : le champ technique `code` ajouté aux erreurs hors `/v1` (langue de l'instance, issue #539, `backend/app/main.py:188-197`) est une valeur statique choisie dans un registre (`backend/app/codes_erreurs.py`), **sans donnée personnelle**, sans valeur saisie ni identifiant, et n'est pas stocké.
 
 **Lectures de données personnelles par l'API `/v1`** (salariés : liste, fiche, parcours d'arrivée et de départ, matériel détenu,
-recherche ; remises, besoins, demandes de postes, détail d'une machine virtuelle, tickets et liste de leurs pièces jointes ; et les lectures déjà tracées : documents, pièces jointes,
+recherche ; remises, besoins, demandes de postes, machines virtuelles (liste, sources, réglages et fiche), tickets et liste de leurs pièces jointes ; et les lectures déjà tracées : documents, pièces jointes,
 chartes, accès, rapports, journal, revues, RGPD, exploitation, comptes, jetons, entités) :
 1. *Quelle donnée* : nom et identifiant du jeton, adresse IP de l'appelant, compte délégant et délégation pour un assistant,
 identifiants internes des salariés lus et de l'objet lu (pseudonymes, donc données personnelles), nombre d'éléments, présence d'un filtre.
@@ -130,8 +130,8 @@ prouver et détecter un abus (art. 5.2 et 32). 3. *Qui la voit* : le rôle `info
 ni détail ; l'export SIEM, s'il est activé, reçoit l'action, la cible et l'adresse IP, sans le détail. 4. *Combien de temps* :
 celui du journal d'audit (réglage `retention_audit_mois` : 12 mois sur une installation neuve ; une installation existante garde son réglage). 5. *Comment l'effacer* : purge du journal ; pas de
 retrait ligne à ligne. Après la purge d'un salarié, son identifiant interne ne renvoie plus à une personne.
-Les listes de matériel et de machines virtuelles (renouvellements compris) ne sont pas tracées, alors qu'un nom de poste peut
-rappeler une personne.
+Les listes de matériel (renouvellements compris) et les écrans de machines virtuelles ne sont pas tracés, alors qu'un nom de poste peut
+rappeler une personne ; les lectures `/v1/vm*` sont toutes tracées.
 
 ## Registre des traitements
 
@@ -179,7 +179,18 @@ Le champ `notes` d'un matériel est un texte libre (2 000 caractères à l'écra
 
 ## Machines virtuelles (lots A1 et A2)
 
-Caractéristiques des machines (nom, identifiants, état, système, vCPU, mémoire, hôte, grappe) et une note libre ; un nom ou une note peut désigner une personne. Finalité : inventaire et correctifs. Accès : rôle informatique, et jetons à portée globale avec un droit VM. Journal : identifiants et nombres, jamais de nom ni de note. Effacement : suppression d'une machine disparue ou d'une source avec toutes ses machines. Import d'un export VMware : seules les colonnes d'inventaire sont lues (ni adresses, ni annotations, ni disques), le fichier n'est pas conservé, l'historique ne garde que l'auteur et des nombres. Conservation : les machines disparues sont purgées automatiquement, note comprise, après 12 mois (réglable de 1 à 120 sur la page ; par l'API, allongement seulement).
+Caractéristiques des machines (nom, identifiants, état, système, vCPU, mémoire, hôte, grappe) et une note libre ; un nom ou une note peut désigner une personne. Finalité : inventaire et correctifs. Accès : rôle informatique, jetons outil à portée globale (`vm_lecture` ou `vm_ecriture`) et jetons assistant délégués par un compte informatique à portée globale (`vm_lecture` uniquement, lecture tracée). Journal : identifiants et nombres, jamais de nom ni de note. Effacement : suppression d'une machine disparue ou d'une source avec toutes ses machines. Import d'un export VMware : seules les colonnes d'inventaire sont lues (ni adresses, ni annotations, ni disques), le fichier n'est pas conservé, l'historique ne garde que l'auteur et des nombres. Conservation : les machines disparues sont purgées automatiquement, note comprise, après 12 mois (réglable de 1 à 120 sur la page ; par l'API, allongement seulement).
+
+## Source d'inventaire et de vulnérabilités (EDR, lot E1)
+
+Socle désactivé par défaut (`edr_actif = 0`, aucun appel réseau). Minimisation stricte : seules les données techniques utiles au rapprochement (`id_edr`, `nom_hote`, `numero_serie`, `uuid_materiel`, `os_nom`, `derniere_vue_le`, `disparue_le`, CVE et logiciels/versions) sont prévues dans les tables tampons (`edr_sources`, `edr_machines`, `edr_machine_cves`, `edr_machine_logiciels`) ; aucune adresse IP, adresse MAC, compte utilisateur, alerte ou détection n'est collectée ni stockée.
+
+Les cinq questions :
+1. **Quelle donnée** : identifiants techniques de machines (`nom_hote` pouvant parfois contenir un nom de salarié, `numero_serie`, `uuid_materiel`, `os_nom`), liste de logiciels/versions et CVE associées, dates de dernière vue et de disparition. Aucun utilisateur connecté, IP ni MAC.
+2. **Pourquoi** : rapprocher plus vite le parc des avis CERT-FR (gestion des vulnérabilités, ISO 27001 A.8.8).
+3. **Qui la voit** : uniquement le rôle `informatique` (dans les lots suivants, avec cloisonnement par entité) ; aucune route exposée dans le lot E1.
+4. **Combien de temps** : conservation réglable d'une machine absente avant purge, **30 jours par défaut** (bornes `7` à `365` jours ; valeur illisible = `365` jours pour éviter tout effacement prématuré).
+5. **Comment l'effacer** : purge automatique planifiée (`reminders.tick` -> `edr_socle.purger_disparues`, trace d'audit `edr_purge` scellée dans la même transaction avec des nombres uniquement, sans nom de machine ni CVE) et suppression en cascade lors de la suppression de la source.
 
 ## Demandes d'ajout de poste (lot 0b-2)
 

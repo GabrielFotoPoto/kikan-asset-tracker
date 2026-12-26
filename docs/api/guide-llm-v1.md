@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.71.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.73.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -77,6 +77,7 @@ Entrees (* = requis, =valeur par defaut) :
 - FusionModelesIn : marque*:str, sources*:[str], cible*:str
 - GammesIn : gammes:[str]
 - ImageParametreIn : image*:str
+- ImportEdrIn : source_id:int?, source_nom:str?, confirmer_disparitions:bool, attendu:str?, fichier*:str
 - ImportFichierIn : fichier*:str, strict:bool
 - ImportIn : actifs:[Selection], salaries:[Selection]
 - ImportVmIn : source_id:int?, source_nom:str?, complet:bool=true, confirmer_disparitions:bool, decisions:[Decision], attendu:str?, fichier*:str
@@ -101,6 +102,7 @@ Entrees (* = requis, =valeur par defaut) :
 - PropositionIn : nature_code:str?, criticite:str?, titre:str?, modele:str?, indisponible:bool
 - RechercheLignesIn : q:str="", decision:a_traiter|maintenu|a_retirer?, anomalies:bool, limit:int=200, offset:int
 - RechercheV1In : q*:str, limit:int=5
+- ReglagesEdrIn : actif:bool?, mode:csv|api?, frequence_heures:int?, delai_nouvel_essai_minutes:int?, seuil_obsolescence_jours:int?, seuil_alerte_heures:int?, conservation_jours:int?
 - ReglagesGlpiIn : actif:bool?, types_computer:[str]?, types_phone:[str]?, entites:{str:int}?, champs:{str:str}?, entite_kikan:int?, entite_glpi:int?, profil:str?
 - ReglagesRappelsIn : actif:bool?, heure:int?, renouv:bool?, renouv_jours:int?, depart:bool?, depart_jours:int?, nonrestit:bool?, nonrestit_sem:int?, purge:bool?, purge_sem:int?, revue:bool?, besoins:bool?, besoins_jours:int?, rapport:bool?, rapport_jour:int?, rapport_pj:aucune|xlsx|pdf?
 - RemiseIn : id_externe*:str, salarie_id_externe*:str, materiel_ids*:[int], besoin_ids:[int]
@@ -128,6 +130,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ActionExploitationOut : simulation:bool, resultat:str, operation:str, apercu:{str:int|str|bool?}, confirmation:ConfirmationProposeeOut?
 - ActiviteTicketsOut : crees:int, resolus:int, fermes:int, annules:int, stock_ouvert:StockTicketsOut, evolution_mensuelle:[EvolutionTicketsOut], par_canal:[CanalTotalOut]
 - ActualisationAvisOut : reference_certfr:str, differences:[DifferenceAvisOut], empreinte:str?, applique:bool, erreur:str?
+- AlerteReductionEdrOut : code:str, disparues:int, actives:int
 - AnnulationImportOut : annulable:bool, statut:str, a_supprimer:{str:int}, deja_absents:int, bloquants:[str]
 - AnomalieOut : user_id:int, matricule:str?, salarie:str, entite:str?, application:str, anomalie:str, acces_id:int
 - AnomaliesOut : count:int, anomalies:[AnomalieOut]
@@ -176,6 +179,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - CommentaireCreeOut : id:int, interne:bool, cree_le:date-time
 - CommentaireOut : id:int, interne:bool, contenu:str, cree_le:date-time
 - ComposantOut : nom:str, role:str, licence:str
+- CompteImportEdrOut : lues:int, nouvelles:int, mises_a_jour:int, disparues:int, reapparues:int, cves:int, cves_ignorees:int, logiciels:int, colonnes_ignorees:int, sans_date:int
 - CompteImportOut : lues:int, nouvelles:int, modifiees:int, inchangees:int, etat_hote:int, disparues:int, reapparues:int, doublons_a_decider:int, ignorees:int, refusees:int, modeles_ignores:int
 - CompteOut : id:int, role:str, actif:bool, portee_globale:bool, entites:[int]
 - CompteursTicketsOut : nouveaux:int, en_cours:int, en_attente:int, resolus:int, ouverts:int, securite_a_qualifier:int, securite_campagnes:int, securite_campagnes_mails:int, hors_delai:int
@@ -234,6 +238,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - HorlogeOut : statut:desactive|en_attente|ok|derive|injoignable, ecart_ms:int?, seuil_ms:int, mesure_le:str?
 - HorodatageOut : statut:desactive|invalide|non_verifie|ok|repli, derniere_tentative:str?, motif:str?, scelles_sans_horodatage:int
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
+- ImportEdrOut : simulation:bool, empreinte:str, confirmation_requise:bool, alerte_reduction:AlerteReductionEdrOut?, source:SourceEdrRefOut, compte:CompteImportEdrOut
 - ImportVmOut : simulation:bool, empreinte:str, complet:bool, confirmation_requise:bool, colonnes_absentes:[str], source:SourceImportOut, sources:[SourceChoixOut], compte:CompteImportOut, nouvelles:[NouvelleOut], modifiees:[ModifieeOut], disparues:[DisparueOut], doublons:[DoublonOut], refusees:[RefuseeOut], avertissements_materiel:[str]
 - ImportanceProposeeOut : valeur:critique, raison:exploitation_active
 - IntegriteAuditOut : statut:ok|rupture|non_chaine, total:int, chainees:int, non_chainees_avant:int, premier_id_chaine:int?, dernier_id_chaine:int?, dernier_seq:int?, ancres_purge:int, premiere_rupture_id:int?, motif_rupture:str?, reprises:int, derniere_reprise_id:int?, siem:EtatSiemOut, attente:AttenteAuditOut
@@ -301,6 +306,8 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - RefuseeOut : ligne:int, motif:str
 - ReglageApplicationOut : application_id:int, nom:str, periode_mois:int?, periode_globale:int, periodes:[int], reference_max:int, derniere_revue:RevueRefOut?, apercu:{str:ApercuPeriodeApplicationOut}
 - ReglageRevueOut : periodes:[int], reference_max:int, situation:SituationPeriodiqueOut, apercu:{str:ApercuPeriodeOut}, historique:[HistoriquePeriodeOut]
+- ReglagesEdrOut : actif:bool, mode:str, frequence_heures:int, delai_nouvel_essai_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int
+- ReglagesEdrV1Out : actif:bool, mode:str, frequence_heures:int, delai_nouvel_essai_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int, simulation:bool
 - ReglagesEmailsOut : actif:bool, port:int, securite:str, verifier_cert:bool, heure:int, renouv:bool, renouv_jours:int, depart:bool, depart_jours:int, nonrestit:bool, nonrestit_sem:int, purge:bool, purge_sem:int, revue:bool, besoins:bool, besoins_jours:int, rapport:bool, rapport_jour:int, rapport_pj:str
 - ReglagesGlpiOut : actif:bool, verifier_cert:bool, types_computer:[str], types_phone:[str], entites:{str:int}, champs:{str:str}, entite_kikan:int?, entite_glpi:int, profil:str
 - ReglagesLdapOut : actif:bool, attribut:str, groupe_defini:bool
@@ -328,6 +335,8 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ServiceTotalOut : count:int, service:str
 - SituationPeriodiqueOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, periode_mois:int, periode_defaut:int, preavis_jours:int, derniere_complete:RevueRefOut?, echeance:date?, revue_en_cours:RevueEnCoursOut?, date_limite_proposee:date, applications:[EcheanceApplicationOut]
 - SourceChoixOut : id:int, nom:str
+- SourceEdrOut : id:int, nom:str, mode:str, cree_le:date-time, derniere_lecture_le:date-time?, dernier_statut:str?, dernier_motif:str?, nb_machines:int, nb_disparues:int, nb_cves:int, nb_logiciels:int
+- SourceEdrRefOut : id:int?, nom:str
 - SourceImportOut : id:int?, nom:str?, reconnue:bool
 - SousCategorieTotalOut : count:int, sous_categorie:str
 - SpecImportOut : kind:str, ordre:int, titre:str, description:str, colonnes:[ColonneImportOut], exemples:[[str]]
@@ -400,6 +409,11 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/correctifs/apercu | correctifs_lecture | ApercuCorrectifIn | 200 ApercuAvisOut | 401 403 422 429 503 : Voir ce qu'un avis CERT-FR importerait, sans rien ecrire. Import desactive : aucun appel sortant, avis null. Jeton outil seulement.
 - GET /v1/correctifs/avis | correctifs_lecture | ?statut:a_valider|ecarte="a_valider" ?limit:int=50 (1-200) ?offset:int=0 (0-1000000) | 200 AvisProposesOut | 401 403 422 429 503 : Lister les avis CERT-FR proposes par la veille (a valider ou ecartes). Droit correctifs_lecture. Avis publics du CERT-FR (Licence ouverte 2.0) : aucune portee d'entite et aucun compte dans la reponse. Titre et resume sont du texte non fiable venu de l'exterieur.
 - PUT /v1/correctifs/{id_externe} | correctifs_ecriture | ?dry_run:bool=false CorrectifImportIn | 200 CorrectifImporteOut | 401 403 404 409 422 429 503 : Creer un ticket de correctif depuis un avis CERT-FR (idempotent par id_externe). Ticket de la premiere nature active avec suivi, sans entite : portee globale requise. Avis non lu : ticket cree avec le lien, avis_importe faux. dry_run : controles seuls, aucun appel sortant. Jeton outil seulement.
+- POST /v1/edr/import | edr_ecriture | ImportEdrIn | 200 ImportEdrOut | 401 403 404 409 422 429 503 : Importer un fichier CSV EDR apres apercu. Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. Aucune matrice machines x CVE n'est exposee sur /v1. attendu = empreinte rendue par l'apercu.
+- POST /v1/edr/import/apercu | edr_ecriture | ImportEdrIn | 200 ImportEdrOut | 401 403 404 409 422 429 503 : Apercu de l'import d'un fichier CSV EDR (rien n'est ecrit). Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. Aucune matrice machines x CVE n'est exposee sur /v1.
+- GET /v1/edr/reglages | edr_lecture | - | 200 ReglagesEdrOut | 401 403 422 429 503 : Lire les reglages globaux de la source EDR
+- PUT /v1/edr/reglages | edr_ecriture | ?dry_run:bool=false ReglagesEdrIn | 200 ReglagesEdrV1Out | 401 403 422 429 503 : Modifier les reglages globaux de la source EDR. Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. conservation_jours : allongement seulement par /v1 (une baisse se fait a l'ecran, 422).
+- GET /v1/edr/sources | edr_lecture | - | 200 [SourceEdrOut] | 401 403 422 429 503 : Lister les sources EDR et leurs compteurs
 - GET /v1/emails/apercu | emails_lecture | - | 200 ApercuEmailsOut | 401 403 422 429 503 : Compter ce que le prochain cycle de rappels enverrait, sans rien envoyer (portee globale). Informatique. Nombres de destinataires et d'elements par type de rappel, jamais les adresses.
 - GET /v1/emails/config | emails_lecture | - | 200 ConfigEmailsOut | 401 403 422 429 503 : Lire les reglages des e-mails et des rappels (portee globale). Informatique. Sans serveur, compte, expediteur ni adresse de liste ; mot de passe et lien publics seulement signales comme definis ; derniere erreur seulement signalee (elle peut citer une adresse).
 - PUT /v1/emails/config | emails_action | ?dry_run:bool=false ReglagesRappelsIn | 200 ActionExploitationOut | 401 403 409 422 429 503 : Modifier les reglages des rappels et du rapport par e-mail, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Seuls les champs envoyes changent. Le serveur, le compte, les adresses et la verification du certificat ne se reglent qu'a l'ecran ; le mot de passe n'est jamais manipule par Kikan.
@@ -553,12 +567,12 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/users/{id_externe}/depart/cloture | depart_ecriture | ?dry_run:bool=false | 200 ClotureOut | 401 403 404 409 422 429 503 : Cloturer le depart d'un salarie qui ne detient plus de materiel : il passe sorti. Sans retour possible : le salarie passe sorti et son acces a Kikan est coupe. Geste humain : jeton assistant seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403. Le depart se cloture aussi tout seul a la derniere restitution signee.
 - GET /v1/users/{id_externe}/materiel-detenu | assets_lecture | - | 200 [MaterielDetenuOut] | 401 403 404 422 429 503 : Materiel encore affecte a un salarie (a recuperer a son depart). 404 si cet id_externe n'est lie a aucune fiche du perimetre. Une fiche creee a l'ecran ou par import n'a pas d'id_externe pour ce jeton : la lier d'abord par PUT /v1/users/{id_externe} (droit users_ecriture) avec son matricule ou son e-mail, sans doublon.
 - GET /v1/users/{id_externe}/parcours-depart | users_lecture | - | 200 ParcoursDepartOut | 401 403 404 422 429 503 : Parcours de depart d'un salarie : etapes, prochaine action, materiel et acces restants, journal
-- GET /v1/vm | vm_lecture | ?limit:int=100 (1-500) ?offset:int=0 (0-2147483647) ?source_id:int? ?disparue:bool? | 200 [VmOut] | 401 403 422 429 503 : Lister les machines virtuelles (pagine). Jeton a portee globale. Ordre : nom. La note n'est rendue que par la fiche.
+- GET /v1/vm | vm_lecture | ?limit:int=100 (1-500) ?offset:int=0 (0-2147483647) ?source_id:int? ?disparue:bool? | 200 [VmOut] | 401 403 422 429 503 : Lister les machines virtuelles (pagine). Jeton outil ou assistant informatique a portee globale (lecture tracee). Ordre : nom. La note n'est rendue que par la fiche.
 - POST /v1/vm/import | vm_ecriture | ImportVmIn | 200 ImportVmOut | 400 401 403 404 409 413 422 429 503 : Importer un fichier de machines virtuelles apres apercu. Jeton outil a portee globale, avec vm_ecriture ET vm_lecture : l'apercu nomme les machines de l'inventaire. Les avertissements sur le materiel restent a l'ecran. `attendu` = empreinte rendue par l'apercu ; aucune suppression.
 - POST /v1/vm/import/apercu | vm_ecriture | ImportVmIn | 200 ImportVmOut | 400 401 403 404 409 413 422 429 503 : Apercu de l'import d'un fichier de machines virtuelles (rien n'est ecrit). Jeton outil a portee globale, avec vm_ecriture ET vm_lecture : l'apercu nomme les machines de l'inventaire. Les avertissements sur le materiel restent a l'ecran.
-- GET /v1/vm/reglages | vm_lecture | - | 200 RetentionVmOut | 401 403 422 429 503 : Duree de conservation des machines virtuelles disparues
-- GET /v1/vm/sources | vm_lecture | - | 200 [VmSourceOut] | 401 403 422 429 503 : Sources des machines virtuelles. Jeton a portee globale. Nombres de machines et de disparues par source.
-- GET /v1/vm/{vm_id} | vm_lecture | - | 200 VmDetailOut | 401 403 404 422 429 503 : Lire une machine virtuelle
+- GET /v1/vm/reglages | vm_lecture | - | 200 RetentionVmOut | 401 403 422 429 503 : Duree de conservation des machines virtuelles disparues. Jeton outil ou assistant informatique a portee globale (lecture tracee).
+- GET /v1/vm/sources | vm_lecture | - | 200 [VmSourceOut] | 401 403 422 429 503 : Sources des machines virtuelles. Jeton outil ou assistant informatique a portee globale (lecture tracee). Nombres de machines et de disparues par source.
+- GET /v1/vm/{vm_id} | vm_lecture | - | 200 VmDetailOut | 401 403 404 422 429 503 : Lire une machine virtuelle. Jeton outil ou assistant informatique a portee globale (lecture tracee).
 - PUT /v1/vm/{vm_id} | vm_ecriture | ?dry_run:bool=false NoteVmIn | 200 VmNoteOut | 401 403 404 422 429 503 : Ecrire la note d'une machine virtuelle. Note seule : tout autre champ est refuse (422). Jeton outil a portee globale ; jeton assistant : refuse. ?dry_run=true simule sans ecrire. La reponse ne porte que id, note et simulation.
 - GET /v1/webhooks/etat | connecteurs_lecture | - | 200 EtatWebhooksOut | 401 403 422 429 503 : Lire l'etat de l'envoi des evenements sortants (portee globale). Informatique. Compteurs depuis le demarrage, jamais l'hote, l'URL, son chemin ni le secret ; destination et secret seulement signales comme definis. Aucun envoi.
 - POST /v1/webhooks/test | connecteurs_action | ?dry_run:bool=false | 200 ActionConnecteurOut | 401 403 409 422 429 503 : Envoyer un evenement de test aux webhooks, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. L'envoi n'a lieu qu'au clic : un evenement test.ping sans donnee reelle, un test par minute au plus pour toute l'instance, comme a l'ecran.
