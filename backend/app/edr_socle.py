@@ -21,12 +21,13 @@ Desactive par defaut. Aucune donnee nominative ni CVE dans les traces d'audit.
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import delete
-from sqlmodel import Session, col, select
+from sqlalchemy import and_, delete
+from sqlmodel import Session, col
 
 from . import appsettings
 from .audit import audit_scelle
 from .models import EdrMachine, EdrMachineCve, EdrMachineLogiciel
+from .ordre_verrous import verrouiller_edr_machines
 
 CLE_ACTIF = "edr_actif"
 CLE_MODE = "edr_mode"
@@ -124,20 +125,20 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
 def purger_disparues(session: Session, maintenant: datetime) -> int:
     """Efface les machines EDR disparues au-dela de la conservation, par lot borne, et scelle la trace dans la meme transaction.
 
-    Verrouille les lignes edr_machines a la lecture par identifiant croissant (FOR UPDATE SKIP LOCKED)
-    avec la condition disparue_le dans la meme requete (rang 7 avant audit_scelle au rang 8). Une ligne
-    tenue par une transaction concurrente est ignoree sans attente ; au-dela du plafond PURGE_LOT_MAX,
-    le cycle suivant prend la suite.
+    Passe par ordre_verrous.verrouiller_edr_machines (rang 7, par identifiant croissant, FOR UPDATE SKIP LOCKED)
+    avec la condition disparue_le dans la meme requete, avant toute suppression dans les tables filles et avant
+    audit_scelle (rang 8). Une ligne tenue par une transaction concurrente est ignoree sans attente ; au-dela du
+    plafond PURGE_LOT_MAX, le cycle suivant prend la suite. Ferme sa transaction meme quand 0 ligne est purgee.
     """
     limite = maintenant - timedelta(days=conservation_jours(session))
-    ids = list(session.exec(
-        select(EdrMachine.id)
-        .where(col(EdrMachine.disparue_le).is_not(None), col(EdrMachine.disparue_le) < limite)
-        .order_by(col(EdrMachine.id))
-        .limit(PURGE_LOT_MAX)
-        .with_for_update(skip_locked=True)
-    ).all())
+    ids = verrouiller_edr_machines(
+        session,
+        and_(col(EdrMachine.disparue_le).is_not(None), col(EdrMachine.disparue_le) < limite),
+        limite=PURGE_LOT_MAX,
+        sans_attente=True,
+    )
     if not ids:
+        session.rollback()
         return 0
     cves = int(session.exec(delete(EdrMachineCve).where(col(EdrMachineCve.machine_id).in_(ids))).rowcount or 0)
     logiciels = int(session.exec(delete(EdrMachineLogiciel).where(col(EdrMachineLogiciel.machine_id).in_(ids))).rowcount or 0)

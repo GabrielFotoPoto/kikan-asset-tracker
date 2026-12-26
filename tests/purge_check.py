@@ -726,6 +726,100 @@ try:
     show("purge EDR plafond par passage : 2 puis 1 puis 0 par id croissant",
          n1 == 2 and restantes_apres_1 == [lot_ids[2]] and n2 == 1 and n3 == 0,
          (n1, restantes_apres_1, lot_ids, n2, n3))
+
+    # Point 5 : croisement sur PostgreSQL reel entre ecriture passant par ordre_verrous.verrouiller_edr_machines
+    # (modifiant edr_machines + tables filles edr_machine_cves / edr_machine_logiciels) et edr_socle.purger_disparues.
+    from sqlalchemy import delete as sa_delete  # noqa: E402
+    from app.ordre_verrous import verrouiller_edr_machines  # noqa: E402
+
+    with Session(engine) as ss:
+        m_c1 = EdrMachine(
+            source_id=edr_source_id,
+            id_edr="ZZ-TEST-EDR-X1",
+            nom_hote="ZZ-TEST-X1",
+            derniere_vue_le=disparue_ancienne,
+            disparue_le=disparue_ancienne,
+        )
+        m_c2 = EdrMachine(
+            source_id=edr_source_id,
+            id_edr="ZZ-TEST-EDR-X2",
+            nom_hote="ZZ-TEST-X2",
+            derniere_vue_le=disparue_ancienne,
+            disparue_le=disparue_ancienne,
+        )
+        m_c3 = EdrMachine(
+            source_id=edr_source_id,
+            id_edr="ZZ-TEST-EDR-X3",
+            nom_hote="ZZ-TEST-X3",
+            derniere_vue_le=disparue_ancienne,
+            disparue_le=disparue_ancienne,
+        )
+        ss.add_all([m_c1, m_c2, m_c3])
+        ss.flush()
+        xc1_id, xc2_id, xc3_id = m_c1.id, m_c2.id, m_c3.id
+        for mid, cve_s in ((xc1_id, "CVE-2026-99101"), (xc2_id, "CVE-2026-99102"), (xc3_id, "CVE-2026-99103")):
+            ss.add(EdrMachineCve(machine_id=mid, cve_id=cve_s))
+            ss.add(EdrMachineLogiciel(machine_id=mid, editeur="ZZ-TEST", produit="ZZ-TEST-CROISE", version="1.0"))
+        ss.commit()
+
+    ev_verrou_pris = threading.Event()
+    ev_purge_faite = threading.Event()
+    err_croisement = {"ecrivain": None, "purge": None, "count": None}
+
+    def _ecrivain_edr():
+        try:
+            with Session(engine) as s_w:
+                # Passe par la fonction commune (ordre id croissant, meme si la liste est inversee).
+                tenus = verrouiller_edr_machines(s_w, EdrMachine.id.in_([xc2_id, xc1_id]))
+                assert tenus == sorted([xc1_id, xc2_id]), f"ordre inattendu: {tenus}"
+                ev_verrou_pris.set()
+                ev_purge_faite.wait(timeout=5.0)
+                for mid in tenus:
+                    m_obj = s_w.get(EdrMachine, mid)
+                    m_obj.disparue_le = None
+                    s_w.add(m_obj)
+                s_w.exec(sa_delete(EdrMachineCve).where(EdrMachineCve.machine_id.in_(tenus)))
+                s_w.exec(sa_delete(EdrMachineLogiciel).where(EdrMachineLogiciel.machine_id.in_(tenus)))
+                for mid in tenus:
+                    s_w.add(EdrMachineCve(machine_id=mid, cve_id=f"CVE-2026-9920{mid % 10}"))
+                    s_w.add(EdrMachineLogiciel(machine_id=mid, editeur="ZZ-TEST", produit="ZZ-TEST-CROISE-MAJ", version="2.0"))
+                s_w.commit()
+        except Exception as exc:  # noqa: BLE001
+            err_croisement["ecrivain"] = repr(exc)
+            ev_verrou_pris.set()
+
+    def _purgeur_edr():
+        try:
+            ev_verrou_pris.wait(timeout=5.0)
+            with Session(engine) as s_p:
+                err_croisement["count"] = edr_socle.purger_disparues(s_p, maintenant_edr)
+        except Exception as exc:  # noqa: BLE001
+            err_croisement["purge"] = repr(exc)
+        finally:
+            ev_purge_faite.set()
+
+    tw = threading.Thread(target=_ecrivain_edr, daemon=True)
+    tp = threading.Thread(target=_purgeur_edr, daemon=True)
+    tw.start()
+    tp.start()
+    tw.join(timeout=10.0)
+    tp.join(timeout=10.0)
+
+    with Session(engine) as ss:
+        x1_ok = ss.get(EdrMachine, xc1_id)
+        x2_ok = ss.get(EdrMachine, xc2_id)
+        x3_ok = ss.get(EdrMachine, xc3_id)
+        cves_x12 = ss.exec(select(EdrMachineCve).where(EdrMachineCve.machine_id.in_([xc1_id, xc2_id]))).all()
+        logs_x12 = ss.exec(select(EdrMachineLogiciel).where(EdrMachineLogiciel.machine_id.in_([xc1_id, xc2_id]))).all()
+        show("purge EDR croisee avec ecriture verrouiller_edr_machines : 0 erreur 40P01, 1 libre purgee, 2 tenues conservees",
+             err_croisement["ecrivain"] is None and err_croisement["purge"] is None
+             and err_croisement["count"] == 1
+             and x1_ok is not None and x1_ok.disparue_le is None
+             and x2_ok is not None and x2_ok.disparue_le is None
+             and x3_ok is None
+             and len(cves_x12) == 2 and len(logs_x12) == 2
+             and all(lg.produit == "ZZ-TEST-CROISE-MAJ" for lg in logs_x12),
+             (err_croisement, x1_ok is not None, x2_ok is not None, x3_ok is None, len(cves_x12), len(logs_x12)))
 finally:
     if edr_source_id is not None:
         with Session(engine) as ss:

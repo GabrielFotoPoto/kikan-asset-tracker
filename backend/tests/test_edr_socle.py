@@ -469,3 +469,237 @@ def test_e1_08_reglages_valides_enregistres(session_memoire):
     assert apres == edr_socle.lire_reglages(session_memoire)
     assert apres["actif"] is True
     assert apres["conservation_jours"] == 60
+
+
+# --- Relecture T2 : points 1 a 5 et mineurs ---
+
+@pytest.mark.parametrize(
+    "serie_generique",
+    [
+        "To Be Filled By O.E.M",
+        "To_Be_Filled_By_O.E.M.",
+        "Default_String",
+        "NULL",
+        "NOT AVAILABLE",
+        "Not-Available",
+        "SERIAL",
+        "SERIAL NUMBER",
+        "Serial_Number",
+        "0123456789",
+        "123456789",
+    ],
+)
+def test_t2_point1_series_generiques_ponctuation_et_ajouts(serie_generique):
+    actif_nom = CandidatKikan(
+        type_objet="asset",
+        objet_id=101,
+        nom="ZZ-TEST-PC-GEN",
+        numero_serie=serie_generique,
+        identifiant_interne="ZZ-TEST-PC-GEN",
+    )
+    machine = MachineEdrDonnee(
+        id_edr="ZZ-TEST-EDR-GEN",
+        nom_hote="ZZ-TEST-PC-GEN",
+        numero_serie=serie_generique,
+    )
+    res = rapprocher_machine(machine, [actif_nom])
+    assert res.statut == STATUT_RAPPROCHEE
+    assert res.cle == "nom_hote"
+    assert res.candidat == actif_nom
+
+
+def test_t2_point2_nom_hote_domaines_differents_et_ip():
+    c_site_b = CandidatKikan(
+        type_objet="asset",
+        objet_id=201,
+        nom="pc-01.siteb.exemple.test",
+        identifiant_interne="pc-01.siteb.exemple.test",
+    )
+    c_site_a = CandidatKikan(
+        type_objet="machine_virtuelle",
+        objet_id=202,
+        nom="pc-01.sitea.exemple.test",
+    )
+    c_court = CandidatKikan(
+        type_objet="asset",
+        objet_id=203,
+        nom="pc-02",
+        identifiant_interne="pc-02",
+    )
+
+    # Domaines differents : pas de rapprochement
+    m_diff = MachineEdrDonnee(id_edr="ZZ-TEST-DOM-1", nom_hote="pc-01.sitea.exemple.test")
+    assert rapprocher_machine(m_diff, [c_site_b]).statut == STATUT_HORS_INVENTAIRE
+
+    # Meme domaine : rapprochee
+    res_meme = rapprocher_machine(m_diff, [c_site_a, c_site_b])
+    assert res_meme.statut == STATUT_RAPPROCHEE
+    assert res_meme.candidat == c_site_a
+
+    # Un des deux sans domaine : comparaison sur le nom court
+    m_sans_dom = MachineEdrDonnee(id_edr="ZZ-TEST-DOM-2", nom_hote="pc-01")
+    res_amb = rapprocher_machine(m_sans_dom, [c_site_a, c_site_b])
+    assert res_amb.statut == STATUT_AMBIGUITE
+    assert set(res_amb.candidats_ambigus) == {c_site_a, c_site_b}
+
+    m_avec_dom = MachineEdrDonnee(id_edr="ZZ-TEST-DOM-3", nom_hote="pc-02.sitea.exemple.test")
+    res_court = rapprocher_machine(m_avec_dom, [c_court])
+    assert res_court.statut == STATUT_RAPPROCHEE
+    assert res_court.candidat == c_court
+
+    # Adresse IPv4 ou IPv6 comme nom d'hote : cle ignoree
+    for ip_nom in ("192.0.2.10", "2001:db8::1", "[2001:db8::1]"):
+        c_ip = CandidatKikan(type_objet="asset", objet_id=204, nom=ip_nom, identifiant_interne=ip_nom)
+        m_ip = MachineEdrDonnee(id_edr="ZZ-TEST-IP", nom_hote=ip_nom)
+        assert rapprocher_machine(m_ip, [c_ip]).statut == STATUT_HORS_INVENTAIRE
+
+
+def test_t2_point3_id_edr_repete_cibles_differentes_ambiguite_sans_ordre():
+    c1 = CandidatKikan(type_objet="asset", objet_id=301, nom="ZZ-TEST-C1", numero_serie="ZZ-TEST-SN-C1")
+    c2 = CandidatKikan(type_objet="asset", objet_id=302, nom="ZZ-TEST-C2", numero_serie="ZZ-TEST-SN-C2")
+    m1 = MachineEdrDonnee(id_edr="ZZ-TEST-SAME-ID", nom_hote="ZZ-TEST-C1", numero_serie="ZZ-TEST-SN-C1")
+    m2 = MachineEdrDonnee(id_edr="ZZ-TEST-SAME-ID", nom_hote="ZZ-TEST-C2", numero_serie="ZZ-TEST-SN-C2")
+
+    res_12 = rapprocher_machines([m1, m2], [c1, c2])["ZZ-TEST-SAME-ID"]
+    res_21 = rapprocher_machines([m2, m1], [c1, c2])["ZZ-TEST-SAME-ID"]
+    assert res_12.statut == STATUT_AMBIGUITE
+    assert res_12.candidat is None
+    assert set(res_12.candidats_ambigus) == {c1, c2}
+    assert res_12 == res_21
+
+
+def test_t2_point4_rapprocher_avis_equivalence_et_nombre_evaluations(monkeypatch):
+    def _reference_rapprocher_avis(machine, cves_avis, produits_avis):
+        cves_cible = {c for raw in cves_avis if (c := edr_moteur.normaliser_cve(raw))}
+        cves_machine = {c for raw in machine.cves if (c := edr_moteur.normaliser_cve(raw))}
+        communes = tuple(sorted(cves_cible & cves_machine))
+        if communes:
+            return edr_moteur.ResultatRapprochementAvis(
+                machine.id_edr, machine.nom_hote, NIVEAU_CVE, cves_trouvees=communes
+            )
+        produits_norm = [p for raw in produits_avis if (p := edr_moteur.normaliser_texte_produit(raw))]
+        trouves = []
+        if produits_norm and machine.logiciels:
+            for log in machine.logiciels:
+                prod_norm = edr_moteur.normaliser_texte_produit(log.produit)
+                lib = edr_moteur._libelle_logiciel(log)
+                complet_norm = edr_moteur.normaliser_texte_produit(lib)
+                if any(
+                    edr_moteur._contient_sequence_mots(adv, prod_norm)
+                    or edr_moteur._contient_sequence_mots(complet_norm, adv)
+                    for adv in produits_norm
+                ):
+                    if lib and lib not in trouves:
+                        trouves.append(lib)
+        if trouves:
+            return edr_moteur.ResultatRapprochementAvis(
+                machine.id_edr, machine.nom_hote, NIVEAU_PRODUIT, logiciels_trouves=tuple(trouves)
+            )
+        return edr_moteur.ResultatRapprochementAvis(machine.id_edr, machine.nom_hote, NIVEAU_SANS)
+
+    cves_avis = ("CVE-2026-90001", "cve-2026-90002", "invalide")
+    produits_avis = (
+        "Navigateur Demo",
+        "Serveur Web Alpha 2.4",
+        "Suite Bureautique Pro",
+        "1234",
+        "ab",
+    )
+    logiciels_communs = (
+        LogicielEdrDonnee(produit="Navigateur Demo", version="12.0"),
+        LogicielEdrDonnee(produit="Serveur Web Alpha", version="2.4.1"),
+        LogicielEdrDonnee(produit="Outil Neutre", version="1.0"),
+        LogicielEdrDonnee(produit="Suite Bureautique", version="2026"),
+    )
+    machines = [
+        MachineEdrDonnee(id_edr="ZZ-TEST-AV-1", nom_hote="pc-1", cves=("CVE-2026-90001",), logiciels=logiciels_communs),
+        MachineEdrDonnee(id_edr="ZZ-TEST-AV-2", nom_hote="pc-2", logiciels=logiciels_communs),
+        MachineEdrDonnee(id_edr="ZZ-TEST-AV-3", nom_hote="pc-3", logiciels=(logiciels_communs[2],)),
+        MachineEdrDonnee(
+            id_edr="ZZ-TEST-AV-4",
+            nom_hote="pc-4",
+            logiciels=(logiciels_communs[0], logiciels_communs[0], logiciels_communs[1]),
+        ),
+    ]
+    avis = edr_moteur.preparer_avis(cves_avis, produits_avis)
+    for m in machines:
+        attendu = _reference_rapprocher_avis(m, cves_avis, produits_avis)
+        assert rapprocher_avis(m, cves_avis, produits_avis) == attendu
+        assert rapprocher_avis(m, avis) == attendu
+
+    # Compte le nombre d'evaluations distinctes : 30 machines partageant 4 logiciels -> 4 evaluations max
+    nb_evals = [0]
+    orig_eval = edr_moteur._evaluer_logiciel_avis
+
+    def _compter_eval(*args, **kwargs):
+        nb_evals[0] += 1
+        return orig_eval(*args, **kwargs)
+
+    monkeypatch.setattr(edr_moteur, "_evaluer_logiciel_avis", _compter_eval)
+    lot = [
+        MachineEdrDonnee(id_edr=f"ZZ-TEST-LOT-AV-{i}", nom_hote=f"pc-{i}", logiciels=logiciels_communs)
+        for i in range(30)
+    ]
+    res_lot = edr_moteur.rapprocher_machines_avis(lot, cves_avis, produits_avis)
+    assert len(res_lot) == 30
+    assert nb_evals[0] == len(logiciels_communs)
+
+
+def test_t2_point5_verrouiller_edr_machines_commun_et_alignement(session_memoire, monkeypatch):
+    from app import ordre_verrous
+
+    appels_verrou = []
+    orig_verrou = ordre_verrous.verrouiller_edr_machines
+
+    def _espion_verrou(session, filtre, *, limite=None, sans_attente=False):
+        appels_verrou.append((limite, sans_attente))
+        return orig_verrou(session, filtre, limite=limite, sans_attente=sans_attente)
+
+    monkeypatch.setattr(edr_socle, "verrouiller_edr_machines", _espion_verrou)
+    monkeypatch.setattr(edr_socle, "audit_scelle", lambda *a, **kw: None)
+
+    src = EdrSource(nom="ZZ-TEST-SRC-V", mode="csv")
+    session_memoire.add(src)
+    session_memoire.flush()
+    m = EdrMachine(
+        source_id=src.id,
+        id_edr="ZZ-TEST-V1",
+        nom_hote="ZZ-TEST-PC-V1",
+        derniere_vue_le=NOW - timedelta(days=40),
+        disparue_le=NOW - timedelta(days=35),
+    )
+    session_memoire.add(m)
+    session_memoire.commit()
+
+    assert edr_socle.purger_disparues(session_memoire, NOW) == 1
+    assert appels_verrou == [(edr_socle.PURGE_LOT_MAX, True)]
+
+
+def test_t2_mineur_purge_zero_ferme_transaction(session_memoire):
+    assert edr_socle.purger_disparues(session_memoire, NOW) == 0
+    assert session_memoire.in_transaction() is False
+
+
+def test_t2_mineurs_invisibles_cve_uuid_et_candidat_duplique():
+    # Caracteres de controle, bidirectionnels et de largeur nulle retires
+    assert edr_moteur.normaliser_numero_serie("ZZ\u200b-TEST-\u202eSN01\x00") == "ZZ-TEST-SN01"
+    assert edr_moteur.normaliser_nom_hote("pc\u200b-01\u200f.sitea\x07.exemple.test") == "pc-01.sitea.exemple.test"
+    assert edr_moteur.normaliser_texte_produit("Nav\u200bigateur \ufeffDemo\x00") == "navigateur demo"
+
+    # CVE : chiffres ASCII [0-9] uniquement
+    assert edr_moteur.normaliser_cve("CVE-2026-90001") == "CVE-2026-90001"
+    assert edr_moteur.normaliser_cve("CVE-\u0662\u0660\u0662\u0666-90001") is None
+
+    # UUID : format 8-4-4-4-12 ou 32 hex, generiques filtres
+    assert edr_moteur.normaliser_uuid("11111111222233334444555555555555") == "11111111-2222-3333-4444-555555555555"
+    assert edr_moteur.normaliser_uuid("11111111-22223333-4444-555555555555") is None
+    assert edr_moteur.normaliser_uuid("03000200-0400-0500-0006-000700080009") is None
+    assert edr_moteur.normaliser_uuid("11111111-1111-1111-1111-111111111111") is None
+    assert edr_moteur.normaliser_uuid("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa") is None
+
+    # Meme candidat (type, id) fourni deux fois : pas de fausse ambiguite
+    c = CandidatKikan(type_objet="asset", objet_id=401, nom="ZZ-TEST-UNIQ", numero_serie="ZZ-TEST-SN-UNIQ")
+    m = MachineEdrDonnee(id_edr="ZZ-TEST-UNIQ-M", nom_hote="ZZ-TEST-UNIQ", numero_serie="ZZ-TEST-SN-UNIQ")
+    res = rapprocher_machine(m, [c, c])
+    assert res.statut == STATUT_RAPPROCHEE
+    assert res.candidat == c
