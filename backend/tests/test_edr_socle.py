@@ -28,6 +28,7 @@ os.environ.setdefault("KIKAN_ENV", "development")
 
 from fastapi import HTTPException  # noqa: E402
 import pytest  # noqa: E402
+from sqlalchemy.dialects import postgresql  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
 
@@ -198,6 +199,45 @@ def test_e1_06_ambiguite_deux_machines_edr_meme_serie():
     assert res["ZZ-TEST-EDR-06A"].candidat is None
 
 
+def test_e1_06_id_edr_repete_ne_cree_pas_ambiguite():
+    actif = CandidatKikan(type_objet="asset", objet_id=33, nom="ZZ-TEST-DUP-ID", numero_serie="ZZ-TEST-SN-333")
+    m = MachineEdrDonnee(id_edr="ZZ-TEST-EDR-33", nom_hote="ZZ-TEST-DUP-ID", numero_serie="ZZ-TEST-SN-333")
+    res = rapprocher_machines([m, m], [actif])
+    assert res["ZZ-TEST-EDR-33"].statut == STATUT_RAPPROCHEE
+    assert res["ZZ-TEST-EDR-33"].candidat == actif
+    assert res["ZZ-TEST-EDR-33"].cle == "numero_serie"
+
+
+def test_e1_06_serie_ambigue_arret_immediat_sans_uuid_ni_nom():
+    a1 = CandidatKikan(
+        type_objet="asset",
+        objet_id=34,
+        nom="ZZ-TEST-SN-DUP-1",
+        numero_serie="ZZ-TEST-SN-DUP",
+        uuid_materiel="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        identifiant_interne="ZZ-TEST-SN-DUP-1",
+    )
+    a2 = CandidatKikan(
+        type_objet="asset",
+        objet_id=35,
+        nom="ZZ-TEST-SN-DUP-2",
+        numero_serie="ZZ-TEST-SN-DUP",
+        uuid_materiel=None,
+        identifiant_interne="ZZ-TEST-SN-DUP-2",
+    )
+    machine = MachineEdrDonnee(
+        id_edr="ZZ-TEST-EDR-34",
+        nom_hote="ZZ-TEST-SN-DUP-1",
+        numero_serie="ZZ-TEST-SN-DUP",
+        uuid_materiel="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    )
+    res = rapprocher_machine(machine, [a1, a2])
+    assert res.statut == STATUT_AMBIGUITE
+    assert res.cle == "numero_serie"
+    assert res.candidat is None
+    assert set(res.candidats_ambigus) == {a1, a2}
+
+
 def test_machine_inconnue_hors_inventaire():
     machine = MachineEdrDonnee(id_edr="ZZ-TEST-EDR-99", nom_hote="ZZ-TEST-INCONNU")
     res = rapprocher_machine(machine, [])
@@ -283,6 +323,59 @@ def test_e1_07_purge_atomique_si_trace_echoue(session_memoire, monkeypatch):
         edr_socle.purger_disparues(session_memoire, NOW)
     session_memoire.rollback()
     assert len(session_memoire.exec(select(EdrMachine)).all()) == 1
+
+
+def test_e1_07_purge_plafond_par_passage_et_requete_verrou(session_memoire, monkeypatch):
+    traces = []
+    requetes_sql = []
+
+    def _faux_scelle(session, actor, action, target=None, detail=None):
+        traces.append((actor, action, detail))
+
+    orig_exec = session_memoire.exec
+
+    def _espion_exec(stmt, *args, **kwargs):
+        requetes_sql.append(str(stmt.compile(dialect=postgresql.dialect())))
+        return orig_exec(stmt, *args, **kwargs)
+
+    monkeypatch.setattr(edr_socle, "audit_scelle", _faux_scelle)
+    monkeypatch.setattr(edr_socle, "PURGE_LOT_MAX", 2)
+    monkeypatch.setattr(session_memoire, "exec", _espion_exec)
+
+    src = EdrSource(nom="ZZ-TEST-SOURCE-LOT", mode="csv")
+    session_memoire.add(src)
+    session_memoire.flush()
+    for i in range(5):
+        m = EdrMachine(
+            source_id=src.id,
+            id_edr=f"ZZ-TEST-LOT-{i}",
+            nom_hote=f"ZZ-TEST-PC-LOT-{i}",
+            derniere_vue_le=NOW - timedelta(days=45),
+            disparue_le=NOW - timedelta(days=35),
+        )
+        session_memoire.add(m)
+        session_memoire.flush()
+        session_memoire.add(EdrMachineCve(machine_id=m.id, cve_id=f"CVE-2026-9100{i}"))
+        session_memoire.add(EdrMachineLogiciel(machine_id=m.id, produit="Outil Demo", version=f"{i}.0"))
+    session_memoire.commit()
+
+    assert edr_socle.purger_disparues(session_memoire, NOW) == 2
+    assert edr_socle.purger_disparues(session_memoire, NOW) == 2
+    assert edr_socle.purger_disparues(session_memoire, NOW) == 1
+    assert edr_socle.purger_disparues(session_memoire, NOW) == 0
+    assert orig_exec(select(EdrMachine)).all() == []
+    assert orig_exec(select(EdrMachineCve)).all() == []
+    assert orig_exec(select(EdrMachineLogiciel)).all() == []
+    assert len(traces) == 3
+
+    selects_edr = [q for q in requetes_sql if "FROM edr_machines" in q and q.startswith("SELECT")]
+    assert selects_edr
+    for sql in selects_edr:
+        assert "disparue_le IS NOT NULL" in sql
+        assert "disparue_le <" in sql
+        assert "ORDER BY edr_machines.id" in sql
+        assert "LIMIT" in sql
+        assert "FOR UPDATE SKIP LOCKED" in sql
 
 
 def test_e1_07_conservation_illisible_garde_maximum(session_memoire):

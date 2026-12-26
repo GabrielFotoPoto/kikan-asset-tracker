@@ -41,6 +41,9 @@ le bas, jamais en sens inverse :
      d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie ;
      l'export SIEM (`siem.py`) pose `FOR UPDATE SKIP LOCKED` sur la ligne Setting `siem_exportateur` (rang 7) dans une
      transaction courte, jamais pendant l'envoi reseau, et avance `siem_derniere_seq` par UPDATE CAS sans verrou tenu ;
+     la purge des machines EDR disparues (`edr_socle.purger_disparues`) verrouille les lignes `edr_machines` (rang 7) par
+     identifiant croissant, bornees par lot (`PURGE_LOT_MAX`), en `FOR UPDATE SKIP LOCKED` avec la condition `disparue_le`
+     dans la meme requete, avant `audit_scelle` (rang 8), sans jamais attendre une transaction concurrente ;
   8. verrou consultatif du journal d'audit chaine (`pg_advisory_xact_lock(4_100_841)`, `audit_chaine.VERROU_CHAINE`) : feuille
      stricte en fin de transaction (apres `session.flush()` des ecritures metier), utilise par le point d'ecriture unique
      `audit_chaine.ecrire_entree` (ou `ecrire_lot`, meme regle pour un changement en masse), par le versement de la file

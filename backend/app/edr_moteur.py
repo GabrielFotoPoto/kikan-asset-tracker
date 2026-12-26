@@ -189,7 +189,11 @@ def _rapprocher_avec_index(
 
 
 def rapprocher_machine(machine: MachineEdrDonnee, candidats: Iterable[CandidatKikan]) -> ResultatRapprochementMachine:
-    """Rapproche une machine EDR de l'inventaire Kikan (serie -> UUID -> nom d'hote)."""
+    """Rapproche une machine EDR de l'inventaire Kikan (serie -> UUID -> nom d'hote).
+
+    En cas de numero de serie ambigu (plusieurs candidats Kikan), le moteur s'arrete immediatement en
+    ambiguite sans essayer l'UUID ni le nom d'hote.
+    """
     par_serie, par_uuid, par_nom = _indexer_candidats(candidats)
     return _rapprocher_avec_index(machine, par_serie, par_uuid, par_nom)
 
@@ -198,15 +202,20 @@ def rapprocher_machines(
     machines: Iterable[MachineEdrDonnee],
     candidats: Iterable[CandidatKikan],
 ) -> dict[str, ResultatRapprochementMachine]:
-    """Rapproche un lot de machines EDR ; si 2 machines EDR visent le meme objet Kikan, elles passent en ambiguite."""
+    """Rapproche un lot de machines EDR issu d'une seule source par appel.
+
+    Si deux machines EDR distinctes (id_edr differents) visent le meme objet Kikan, elles passent en ambiguite.
+    Un meme id_edr repete dans la liste d'entree ne se rend pas ambigu avec lui-meme. En cas de numero de serie
+    ambigu, le moteur s'arrete immediatement en ambiguite sans essayer l'UUID ni le nom d'hote.
+    """
     par_serie, par_uuid, par_nom = _indexer_candidats(candidats)
     resultats: dict[str, ResultatRapprochementMachine] = {}
-    par_cible: dict[tuple[str, int], list[str]] = {}
     for m in machines:
-        res = _rapprocher_avec_index(m, par_serie, par_uuid, par_nom)
-        resultats[m.id_edr] = res
+        resultats[m.id_edr] = _rapprocher_avec_index(m, par_serie, par_uuid, par_nom)
+    par_cible: dict[tuple[str, int], list[str]] = {}
+    for id_edr, res in resultats.items():
         if res.statut == STATUT_RAPPROCHEE and res.candidat is not None:
-            par_cible.setdefault((res.candidat.type_objet, res.candidat.objet_id), []).append(m.id_edr)
+            par_cible.setdefault((res.candidat.type_objet, res.candidat.objet_id), []).append(id_edr)
     for ids_edr in par_cible.values():
         if len(ids_edr) > 1:
             for id_edr in ids_edr:

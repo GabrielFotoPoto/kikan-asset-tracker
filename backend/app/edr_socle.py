@@ -42,6 +42,7 @@ MODE_DEFAUT = "csv"
 CONSERVATION_DEFAUT = 30
 CONSERVATION_MIN = 7
 CONSERVATION_MAX = 365
+PURGE_LOT_MAX = 1000
 
 # champ -> (cle_setting, defaut, minimum, maximum, illisible)
 REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
@@ -83,7 +84,12 @@ def lire_reglages(session: Session) -> dict:
 
 
 def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
-    """Valide toutes les bornes avant toute ecriture (422 si invalide, rien n'est modifie)."""
+    """Valide toutes les bornes avant toute ecriture (422 si invalide, rien n'est modifie).
+
+    Ne controle aucun droit, n'ecrit aucune trace d'audit et ne fait pas de commit :
+    l'appelant (route HTTP /v1 en E2) assure le controle de role, la trace scellee et le commit
+    dans la meme transaction.
+    """
     if not isinstance(valeurs, dict):
         raise HTTPException(422, "Format de reglages invalide")
     inconnus = set(valeurs.keys()) - CHAMPS_AUTORISES
@@ -116,10 +122,20 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
 
 
 def purger_disparues(session: Session, maintenant: datetime) -> int:
-    """Efface les machines EDR disparues au-dela de la conservation, et scelle la trace dans la meme transaction."""
+    """Efface les machines EDR disparues au-dela de la conservation, par lot borne, et scelle la trace dans la meme transaction.
+
+    Verrouille les lignes edr_machines a la lecture par identifiant croissant (FOR UPDATE SKIP LOCKED)
+    avec la condition disparue_le dans la meme requete (rang 7 avant audit_scelle au rang 8). Une ligne
+    tenue par une transaction concurrente est ignoree sans attente ; au-dela du plafond PURGE_LOT_MAX,
+    le cycle suivant prend la suite.
+    """
     limite = maintenant - timedelta(days=conservation_jours(session))
     ids = list(session.exec(
-        select(EdrMachine.id).where(col(EdrMachine.disparue_le).is_not(None), col(EdrMachine.disparue_le) < limite)
+        select(EdrMachine.id)
+        .where(col(EdrMachine.disparue_le).is_not(None), col(EdrMachine.disparue_le) < limite)
+        .order_by(col(EdrMachine.id))
+        .limit(PURGE_LOT_MAX)
+        .with_for_update(skip_locked=True)
     ).all())
     if not ids:
         return 0
