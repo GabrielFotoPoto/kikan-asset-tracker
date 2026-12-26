@@ -56,10 +56,15 @@ def show(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (" | " + str(detail)[:200] if detail else ""))
 
 
-def call(method, path, body=None, token=None):
+def call(method, path, body=None, token=None, delegation=None, cookie=None):
     h = {"Content-Type": "application/json"}
     if token:
         h["Authorization"] = "Bearer " + token
+    if delegation:
+        h["X-Kikan-Delegation"] = delegation
+    if cookie:
+        h["Cookie"] = "kikan_session=" + cookie
+        h["X-Kikan-Request"] = "1"
     req = urllib.request.Request(B + path, data=json.dumps(body).encode() if body is not None else None, method=method, headers=h)
     try:
         r = urllib.request.urlopen(req, timeout=60)
@@ -278,6 +283,78 @@ show("/v1 note : effacee avec null", s == 200
 call("PUT", f"/vm/{PRESENTE}/note", {"note": NOTE}, ADM)
 s, _ = call("DELETE", f"/v1/vm/{DISPARUE}", token=ECRIVAIN)
 show("/v1 : aucune suppression", s in (404, 405) and existe(MachineVirtuelle, DISPARUE), f"HTTP {s}")
+
+# --- Assistant IA (#757) : lecture tracee pour informatique a portee globale, ecriture refusee ---
+def make_assistant(nom, droits, *, globale=True, entites=None, roles_del=None):
+    s_t, b_t = call("POST", "/integrations/tokens", {
+        "nom": nom, "source": "zz_vm_ass", "droits": droits,
+        "usage": "assistant", "roles_delegants": roles_del or ["informatique"], "mode_strict": True,
+        "portee_globale": globale, "entites": entites or [], "jours": 30,
+    }, ADM)
+    assert s_t in (200, 201), (s_t, b_t)
+    return b_t["jeton"], b_t["id"]
+
+def login_compte(username, role, *, globale=True, entites=None):
+    s_c, c = call("POST", "/auth/accounts", {
+        "username": username, "password": TEST_PW, "role": role,
+        "portee_globale": globale, "entites": entites or [],
+    }, ADM)
+    assert s_c in (200, 201, 409), (username, s_c, c)
+    s_l, l_b = call("POST", "/auth/login", {"username": username, "password": TEST_PW})
+    assert s_l == 200, (username, s_l, l_b)
+    if l_b and l_b.get("must_change_password"):
+        s_ch, ch = call("POST", "/auth/change-password", {"old_password": TEST_PW, "new_password": TEST_PW + "2!"}, l_b["access_token"])
+        assert s_ch == 200, (username, s_ch, ch)
+        return ch["access_token"]
+    return l_b["access_token"]
+
+def deleguer(jwt_user, token_id):
+    s_d, b_d = call("POST", "/delegations", {"token_id": token_id}, cookie=jwt_user)
+    assert s_d in (200, 201), (s_d, b_d)
+    return b_d["delegation"]
+
+ASS_VM, ass_vm_id = make_assistant("ZZVM-ass", ["vm_lecture", "vm_ecriture", "stats_parc_lecture"], roles_del=["informatique", "rh", "lecture"])
+ASS_RESTR, ass_restr_id = make_assistant("ZZVM-ass-restr", ["vm_lecture"], globale=False, entites=[ent])
+ASS_SANS, ass_sans_id = make_assistant("ZZVM-ass-sans", ["assets_lecture"])
+del_ass = deleguer(ADM, ass_vm_id)
+del_restr = deleguer(ADM, ass_restr_id)
+del_sans = deleguer(ADM, ass_sans_id)
+
+tok_rh = login_compte("zzvm_rh", "rh")
+tok_lec = login_compte("zzvm_lec", "lecture")
+del_rh = deleguer(tok_rh, ass_vm_id)
+del_lec = deleguer(tok_lec, ass_vm_id)
+
+s1, o_liste = call("GET", "/v1/vm?limit=500", token=LECTEUR)
+s2, a_liste = call("GET", "/v1/vm?limit=500", token=ASS_VM, delegation=del_ass)
+s3, a_srcs = call("GET", "/v1/vm/sources", token=ASS_VM, delegation=del_ass)
+s4, a_regl = call("GET", "/v1/vm/reglages", token=ASS_VM, delegation=del_ass)
+s5, a_fiche = call("GET", f"/v1/vm/{PRESENTE}", token=ASS_VM, delegation=del_ass)
+_, o_fiche = call("GET", f"/v1/vm/{PRESENTE}", token=LECTEUR)
+show("assistant IT global + vm_lecture : 200 sur GET /v1/vm*, memes champs que outil",
+     s1 == 200 and s2 == 200 and s3 == 200 and s4 == 200 and s5 == 200
+     and a_liste == o_liste and a_fiche == o_fiche, (s2, s3, s4, s5))
+
+show("assistant sans delegation : 401", call("GET", "/v1/vm", token=ASS_VM)[0] == 401)
+show("assistant portee restreinte : 403", call("GET", "/v1/vm", token=ASS_RESTR, delegation=del_restr)[0] == 403)
+show("assistant sans vm_lecture : 403", call("GET", "/v1/vm", token=ASS_SANS, delegation=del_sans)[0] == 403)
+show("delegant rh ou lecture : 403",
+     call("GET", "/v1/vm", token=ASS_VM, delegation=del_rh)[0] == 403
+     and call("GET", "/v1/vm", token=ASS_VM, delegation=del_lec)[0] == 403)
+show("assistant avec vm_ecriture : PUT /v1/vm/{id} et POST /v1/vm/import* refuses (403)",
+     call("PUT", f"/v1/vm/{PRESENTE}", {"note": "x"}, token=ASS_VM, delegation=del_ass)[0] == 403
+     and call("POST", "/v1/vm/import/apercu", {"fichier": "QQ=="}, token=ASS_VM, delegation=del_ass)[0] == 403
+     and call("POST", "/v1/vm/import", {"fichier": "QQ==", "attendu": "x"}, token=ASS_VM, delegation=del_ass)[0] == 403)
+
+for act, cid in (("api_vm_liste_lue", None), ("api_vm_sources_lues", None),
+                 ("api_vm_reglages_lus", None), ("api_vm_lue", f"vm/{PRESENTE}")):
+    tr = traces(act, cid)
+    show(f"trace {act} avec assistant et personne",
+         any(x.get("actor") == "api:ZZVM-ass" and "pour admin" in (x.get("detail") or "") for x in tr), tr)
+
+for ident in (ass_vm_id, ass_restr_id, ass_sans_id):
+    if ident:
+        call("POST", f"/integrations/tokens/{ident}/revoquer", token=ADM)
 
 # --- Suppressions (ecran) ---
 s, b = call("DELETE", f"/vm/{PRESENTE}", token=ADM)

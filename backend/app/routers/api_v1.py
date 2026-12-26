@@ -28,6 +28,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -37,7 +38,7 @@ from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_ch
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
                campagnes, correctifs, echeance_api, echeance_regles, expediteur_inconnu, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
-               plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
+               plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api, tickets_suivi_api)
 from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
@@ -79,7 +80,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.70.0"
+API_V1_VERSION = "1.72.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -2344,15 +2345,62 @@ def _refuser_si_securite(ticket: Ticket) -> None:
         raise HTTPException(403, "Ticket sécurité réservé à l'interface informatique")
 
 
-@router.post("/tickets/{reference}/statut", response_model=TicketOut, summary="Changer le statut d'un ticket",
-             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE, 409: "Transition de statut interdite"}), openapi_extra=_droit("tickets_ecriture"))
+# --- Suivi d'un ticket par un assistant, sous carte de confirmation (#743) ---
+
+COMMENTAIRE_ASSISTANT_PUBLIC = "Un assistant ne peut proposer qu'un commentaire public de l'informatique"
+SUIVI_DRY_RUN = ("Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. "
+                 "Ignoré pour un jeton outil, qui écrit directement.")
+SUIVI_REFUS = (TICKET_SECURITE + " ; jeton outil sans tickets_ecriture ; jeton assistant : sans tickets_suivi_ecriture, sans "
+               "simulation, note interne ou commentaire au nom du demandeur")
+
+
+class TicketSuiviSimuleOut(BaseModel):
+    simulation: Literal[True]
+    resultat: Literal["modifie"]
+    reference: str
+    confirmation: ConfirmationProposeeOut
+
+
+# Code a part (202) : un second schema sous le 200/201 des jetons outil romprait le contrat /v1.
+SUIVI_SIMULE = {202: {"model": TicketSuiviSimuleOut,
+                      "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"}}
+
+
+def _proposer_suivi(session: Session, auth: ApiAuth, genre: str, reference: str, saisie: dict, dry_run: bool) -> JSONResponse:
+    """Simulation et carte : ni titre, ni salarie, ni texte ; seul le statut actuel est rendu (recapitulatif, 409 de transition),
+    l'assistant n'ayant pas forcement le droit de lire le ticket."""
+    auth.need("tickets_suivi_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    ticket = _ticket_by_ref(session, auth, reference)
+    _refuser_si_securite(ticket)
+    reference = ticket.reference
+    item = _normaliser_assistant(session, auth, genre, {**saisie, "reference": reference})
+    scope_appareils = auth.scope if auth.has("correctifs_lecture") else None
+    contenu, etat = _appliquer(session, lambda: tickets_suivi_api.simuler(session, genre, ticket.id, item, scope_appareils),
+                               dry_run=True)
+    audit(auth.actor, f"api_{genre}_simulation", target=reference, detail="simulation" + _pour(auth))
+    confirmation = _proposer(session, auth, genre, contenu, resultats.MODIFIE, ticket.id, etat)
+    reponse = TicketSuiviSimuleOut(simulation=True, resultat=resultats.MODIFIE, reference=reference,
+                                   confirmation=confirmation)
+    return JSONResponse(reponse.model_dump(mode="json"), status_code=202)
+
+
+@router.post("/tickets/{reference}/statut", response_model=TicketOut,
+             summary="Changer le statut d'un ticket (jeton assistant : sous confirmation, 202 TicketSuiviSimuleOut)",
+             responses={**SUIVI_SIMULE, **_erreurs({403: SUIVI_REFUS, 404: INTROUVABLE,
+                                                    409: "Transition de statut interdite", 429: TROP_EN_ATTENTE})},
+             openapi_extra=_droit("tickets_ecriture", "tickets_suivi_ecriture"))
 def change_ticket_statut_v1(
     reference: str,
     data: TicketStatutIn,
     background: BackgroundTasks,
+    dry_run: bool = Query(False, description=SUIVI_DRY_RUN),
     auth: ApiAuth = Depends(api_auth),
     session: Session = Depends(get_session),
 ):
+    auth.need_un("tickets_ecriture", "tickets_suivi_ecriture")
+    if auth.assistant:
+        return _proposer_suivi(session, auth, "ticket_statut", reference, {"statut": data.statut}, dry_run)
     auth.need("tickets_ecriture")
     ticket = _ticket_by_ref(session, auth, reference)
     _refuser_si_securite(ticket)
@@ -2367,15 +2415,24 @@ def change_ticket_statut_v1(
 
 
 @router.post("/tickets/{reference}/commentaires", status_code=201, response_model=CommentaireCreeOut,
-             summary="Ajouter un commentaire (interne : droit tickets_interne en plus)",
-             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE, 409: "Ticket ferme ou annule"}), openapi_extra=_droit("tickets_ecriture"))
+             summary=("Ajouter un commentaire (interne : droit tickets_interne en plus ; jeton assistant : public, sous confirmation, "
+                      "202 TicketSuiviSimuleOut)"),
+             responses={**SUIVI_SIMULE, **_erreurs({403: SUIVI_REFUS, 404: INTROUVABLE, 409: "Ticket ferme ou annule",
+                                                    429: TROP_EN_ATTENTE})},
+             openapi_extra=_droit("tickets_ecriture", "tickets_suivi_ecriture"))
 def add_ticket_comment_v1(
     reference: str,
     data: TicketCommentIn,
     background: BackgroundTasks,
+    dry_run: bool = Query(False, description=SUIVI_DRY_RUN),
     auth: ApiAuth = Depends(api_auth),
     session: Session = Depends(get_session),
 ):
+    auth.need_un("tickets_ecriture", "tickets_suivi_ecriture")
+    if auth.assistant:
+        if data.interne or ("auteur_type" in data.model_fields_set and data.auteur_type != "it"):
+            raise HTTPException(403, COMMENTAIRE_ASSISTANT_PUBLIC)
+        return _proposer_suivi(session, auth, "ticket_commentaire", reference, {"contenu": data.contenu}, dry_run)
     auth.need("tickets_ecriture")
     if data.interne:
         auth.need("tickets_interne")
@@ -6009,33 +6066,41 @@ def modifier_entite_v1(request: Request, data: EntiteModificationIn, entite_id: 
 # --- Machines virtuelles : reservees aux jetons a portee globale (aucune entite), sans aucune suppression par /v1 ---
 
 @router.get("/vm", response_model=list[vm_service.VmOut], summary="Lister les machines virtuelles (pagine)",
-            description="Jeton a portee globale. Ordre : nom. La note n'est rendue que par la fiche.",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
-def list_vm_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=2_147_483_647),
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee). Ordre : nom. La note n'est rendue que par la fiche.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
+def list_vm_v1(request: Request, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=2_147_483_647),
                source_id: int | None = Query(None, ge=1, le=2_147_483_647),
                disparue: bool | None = Query(None, description="true : disparues seulement ; false : presentes"),
                auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
-    return vm_service.lister(session, source_id, disparue, limit, offset)
+    reponse = vm_service.lister(session, source_id, disparue, limit, offset)
+    _tracer_salaries(auth, request, "api_vm_liste_lue", [], lignes=len(reponse),
+                     filtre=any((source_id is not None, disparue is not None)), objet="vm")
+    return reponse
 
 
 @router.get("/vm/sources", response_model=list[vm_service.VmSourceOut], summary="Sources des machines virtuelles",
-            description="Jeton a portee globale. Nombres de machines et de disparues par source.",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
-def list_vm_sources_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee). Nombres de machines et de disparues par source.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
+def list_vm_sources_v1(request: Request, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
-    return vm_service.lister_sources(session)
+    reponse = vm_service.lister_sources(session)
+    _tracer_salaries(auth, request, "api_vm_sources_lues", [], lignes=len(reponse), objet="vm")
+    return reponse
 
 
 @router.get("/vm/reglages", response_model=vm_service.RetentionVmOut,
             summary="Duree de conservation des machines virtuelles disparues",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
-def get_reglages_vm_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee).",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
+def get_reglages_vm_v1(request: Request, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
-    return {"mois": vm_service.retention_mois(session)}
+    reponse = {"mois": vm_service.retention_mois(session)}
+    _tracer_salaries(auth, request, "api_vm_reglages_lus", [], lignes=1, objet="vm")
+    return reponse
 
 
 class ImportVmIn(vm_import.Demande):
@@ -6094,6 +6159,7 @@ def importer_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(a
 
 
 @router.get("/vm/{vm_id}", response_model=vm_service.VmDetailOut, summary="Lire une machine virtuelle",
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee).",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
 def get_vm_v1(request: Request, vm_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
               session: Session = Depends(get_session)):

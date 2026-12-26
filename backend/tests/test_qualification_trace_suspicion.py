@@ -30,7 +30,7 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, create_engine  # noqa: E402
 
 from app import tickets  # noqa: E402
-from app.models import Ticket, TicketSecurityDetail  # noqa: E402
+from app.models import Confirmation, Ticket, TicketSecurityDetail  # noqa: E402
 
 
 @pytest.fixture()
@@ -38,6 +38,7 @@ def session(monkeypatch):
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Ticket.__table__.create(moteur)
     TicketSecurityDetail.__table__.create(moteur)
+    Confirmation.__table__.create(moteur)
     traces = []
     enregistrer = lambda acteur, action, **kw: traces.append((acteur, action, kw.get("target"), kw.get("detail")))
     monkeypatch.setattr(tickets, "audit", enregistrer)

@@ -84,7 +84,7 @@ _DROITS_ASSISTANT_ATTENDUS = frozenset({
     "exploitation_action", "emails_action", "import_action", "connecteurs_action",
     "revues_action", "rgpd_action", "entites_action", "jetons_action", "comptes_action",
     "salaries_suppression", "materiel_suppression", "materiel_reforme",
-    "pieces_jointes_tickets_suppression",
+    "pieces_jointes_tickets_suppression", "tickets_suivi_ecriture",
 })
 
 _DROITS_OUTIL_ECRITURE = frozenset({
@@ -96,7 +96,7 @@ _DROITS_OUTIL_ECRITURE = frozenset({
 
 def test_droits_reserves_assistant_complet_et_coherent():
     assert r.DROITS_RESERVES_ASSISTANT == _DROITS_ASSISTANT_ATTENDUS
-    assert len(r.DROITS_RESERVES_ASSISTANT) == 22
+    assert len(r.DROITS_RESERVES_ASSISTANT) == 23
     assert r.DROITS_RESERVES_ASSISTANT < r.ROLE_DROITS["informatique"]
     assert r.DROITS_RESERVES_ASSISTANT.isdisjoint(_DROITS_OUTIL_ECRITURE)
     assert not any(d.endswith("_lecture") for d in r.DROITS_RESERVES_ASSISTANT)
@@ -240,7 +240,8 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("PUT", "/v1/parametres/revue-acces"),
                                    ("PUT", "/v1/parametres/revue-acces/applications/{application_id}"),
                                    ("PUT", "/v1/rgpd/retention"), ("POST", "/v1/entites"),
-                                   ("POST", "/v1/tickets/{reference}/securite/niveau"),
+                                   ("POST", "/v1/tickets/{reference}/securite/niveau"), ("POST", "/v1/tickets/{reference}/statut"),
+                                   ("POST", "/v1/tickets/{reference}/commentaires"),
                                    ("DELETE", "/v1/salaries/{user_id}"),
                                    ("POST", "/v1/salaries/suppression-lot"),
                                    ("DELETE", "/v1/materiel/{asset_id}"),
@@ -311,6 +312,7 @@ def test_chaque_operation_a_un_libelle():
                                  "pdf_logo_suppression.supprimer", "charte_depot.deposer",
                                  "charte_archivage.archiver",
                                  "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",
+                                 "ticket_statut.modifier", "ticket_commentaire.ajouter",
                                  "stockage_test.tester", "horodatage_test.lancer", "stockage_pj_test.tester", "stockage_sync.lancer",
                                  "stockage_pj_sync.lancer", "emails_reglages.modifier", "emails_test.envoyer",
                                  "emails_cycle.lancer", "import_fichier.importer", "import_annulation.annuler",
@@ -926,7 +928,11 @@ def test_echeance_d_une_creation_reste_ecrite():
     assert ligne["valeur"] == "2028-01-01" and "ignoree" not in ligne
 
 
-def test_assistant_sans_acces_aux_machines_virtuelles():
-    # Cadrage VM : l'assistant IA est hors perimetre, y compris quand il agit pour l'informatique.
-    assert r.droits_effectifs("vm_lecture,vm_ecriture,assets_lecture", "informatique", "informatique") == {"assets_lecture"}
+def test_assistant_lecture_vm_informatique_seulement():
+    # Issue #757 : vm_lecture autorisee pour l'informatique, vm_ecriture reste refusee.
+    assert r.droits_effectifs("vm_lecture,vm_ecriture,assets_lecture", "informatique", "informatique") == {
+        "vm_lecture", "assets_lecture",
+    }
+    assert r.droits_effectifs("vm_lecture,vm_ecriture", "rh", "rh,informatique") == set()
+    assert r.droits_effectifs("vm_lecture,vm_ecriture", "lecture", "lecture,informatique") == set()
     assert r.droits_outil_effectifs("vm_lecture,vm_ecriture") == {"vm_lecture", "vm_ecriture"}
