@@ -163,3 +163,11 @@ def modifier_parametres_tickets(session: Session, scope: Scope, item: dict, *, p
             **{cle: res[cle] for cle in svc.tickets_svc.CLES_DUREES_VEILLE},
             "diffs": res.get("diffs", ""),
             "etat": empreinte_etat(res["situation"])}
+
+
+def modifier_parametres_accueil(session: Session, scope: Scope, item: dict, *, profil: str) -> dict:
+    res = svc.enregistrer_jours_sortis_recents(
+        session, item.get("jours_sortis_recents"), profil=profil, portee_globale=_globale(scope),
+    )
+    return {"resultat": MODIFIE, "id": 0, "jours_sortis_recents": res["jours_sortis_recents"],
+            "diffs": res.get("diffs") or "", "etat": empreinte_etat(res["situation"])}

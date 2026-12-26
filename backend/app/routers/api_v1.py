@@ -28,21 +28,21 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlmodel import Session, select
 
 from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc, audit_attente,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
-               campagnes, correctifs, echeance_api, echeance_regles, expediteur_inconnu, integration, parametrage_api, parametrage_regles, parametrage_service,
+               accueil_service, campagnes, correctifs, echeance_api, echeance_regles, expediteur_inconnu, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
                plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
 from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
-from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, sceller, trace
+from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, audit_scelle, sceller, trace
 from ..auth import client_ip
 from ..rules import CHAMPS_D_ACCES
 from ..besoins_regles import OUVERTS
@@ -79,7 +79,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.69.0"
+API_V1_VERSION = "1.70.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -2630,6 +2630,30 @@ class ParametresTicketsEcritsOut(ParametresTicketsOut):
     confirmation: ConfirmationProposeeOut | None = None
 
 
+class ParametresAccueilIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    jours_sortis_recents: StrictInt = Field(
+        ge=accueil_service.JOURS_SORTIS_RECENTS_MIN, le=accueil_service.JOURS_SORTIS_RECENTS_MAX,
+        description="Duree des sortis recents de la page d'accueil, en jours (7 a 365, 90 par defaut)",
+    )
+
+
+class ParametresAccueilOut(BaseModel):
+    jours_sortis_recents: int = Field(description="Duree des sortis recents de la page d'accueil, en jours")
+
+
+class ParametresAccueilLuOut(ParametresAccueilOut):
+    min: int = Field(description="Borne minimale : 7 jours")
+    max: int = Field(description="Borne maximale : 365 jours")
+    defaut: int = Field(description="Valeur par defaut : 90 jours")
+
+
+class ParametresAccueilEcritsOut(ParametresAccueilOut):
+    simulation: bool
+    resultat: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
 class ListeElementIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nom: str = Field(min_length=1, max_length=100)
@@ -2962,6 +2986,49 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                    "correctif_veille_mots": resultat["correctif_veille_mots"],
                    **{cle: resultat[cle] for cle in tickets_svc.CLES_DUREES_VEILLE}}
         reponse["confirmation"] = _proposer(session, auth, "parametres_tickets", contenu, resultats.MODIFIE, 0,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.get("/parametres/accueil", response_model=ParametresAccueilLuOut,
+            summary="Lire la duree des sortis recents de la page d'accueil",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
+def lire_parametres_accueil_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    return parametrage_service.reglage_accueil(session)
+
+
+@router.put("/parametres/accueil", response_model=ParametresAccueilEcritsOut, response_model_exclude_unset=True,
+            summary="Modifier la duree des sortis recents de la page d'accueil",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Parametre hors bornes", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_parametres_accueil_v1(request: Request, data: ParametresAccueilIn, dry_run: bool = False,
+                                   auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = data.model_dump(exclude_unset=True)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+
+    def ecrire() -> dict:
+        resultat = parametrage_api.modifier_parametres_accueil(session, auth.scope, item, profil=profil)
+        if not dry_run:
+            detail = resultat.get("diffs") or f"jours_sortis_recents={resultat['jours_sortis_recents']}j"
+            audit_scelle(session, auth.actor, "api_parametres_accueil", target="parametres/accueil",
+                         ip=client_ip(request), detail=detail + _pour(auth))
+        return resultat
+
+    resultat = _appliquer(session, ecrire, dry_run)
+    detail_audit = resultat.get("diffs") or f"jours_sortis_recents={resultat['jours_sortis_recents']}j"
+    if dry_run:
+        audit(auth.actor, "api_parametres_accueil_simulation", target="parametres/accueil",
+              ip=client_ip(request), detail=detail_audit + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"],
+               "jours_sortis_recents": resultat["jours_sortis_recents"]}
+    if auth.assistant:
+        contenu = {"jours_sortis_recents": resultat["jours_sortis_recents"]}
+        reponse["confirmation"] = _proposer(session, auth, "parametres_accueil", contenu, resultats.MODIFIE, 0,
                                             resultat["etat"])
     return reponse
 

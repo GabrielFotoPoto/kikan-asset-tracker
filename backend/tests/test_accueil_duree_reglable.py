@@ -106,7 +106,7 @@ def test_reglage_30_jours_borne_la_liste_et_reste_dans_la_reponse(session, donne
 
 
 def test_bornes_et_valeur_illisible_en_base_retombent_sur_90_sans_500(session):
-    for valeur in ("²", "beaucoup", "9" * 5000, str(10 ** 100), "0", "-5", "6", "366", ""):
+    for valeur in ("\u00b2", "beaucoup", "9" * 5000, str(10 ** 100), "0", "-5", "6", "366", ""):
         appsettings.put(session, JOURS_SORTIS_RECENTS_KEY, valeur)
         session.commit()
         assert lire_jours_sortis_recents(session) == 90, valeur[:20]
@@ -133,7 +133,7 @@ def test_enregistrement_hors_bornes_refuse_422_sans_ecriture(session, valeur):
     with pytest.raises(Exception) as exc:
         parametrage_service.enregistrer_jours_sortis_recents(session, valeur, profil="informatique")
     assert getattr(exc.value, "status_code", None) == 422
-    assert "7 à 365 jours" in exc.value.detail
+    assert "7 \u00e0 365 jours" in exc.value.detail
     assert session.get(Setting, JOURS_SORTIS_RECENTS_KEY) is None
 
 

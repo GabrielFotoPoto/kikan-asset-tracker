@@ -42,12 +42,11 @@ JOURS_SORTIS_RECENTS_MAX = 365
 
 def lire_jours_sortis_recents(session: Session) -> int:
     """Duree reglable des sortis recents ; valeur absente, illisible ou hors bornes : 90 (jamais d'erreur 500)."""
-    brut = appsettings.get(session, JOURS_SORTIS_RECENTS_KEY)
-    try:
-        jours = int(brut)
-    except (TypeError, ValueError):
-        return JOURS_SORTIS_RECENTS
-    return jours if JOURS_SORTIS_RECENTS_MIN <= jours <= JOURS_SORTIS_RECENTS_MAX else JOURS_SORTIS_RECENTS
+    return appsettings.lire_entier(
+        appsettings.get(session, JOURS_SORTIS_RECENTS_KEY),
+        JOURS_SORTIS_RECENTS, JOURS_SORTIS_RECENTS_MIN, JOURS_SORTIS_RECENTS_MAX,
+        illisible=JOURS_SORTIS_RECENTS,
+    )
 
 
 def compter_besoins(session: Session, scope: Scope) -> int:

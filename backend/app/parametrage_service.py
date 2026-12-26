@@ -587,4 +587,5 @@ def enregistrer_jours_sortis_recents(session: Session, jours: int, *, profil: st
         appsettings.put(session, accueil_service.JOURS_SORTIS_RECENTS_KEY, str(jours))
         session.flush()
         diffs = f"jours_sortis_recents : {avant} -> {jours}"
-    return {"jours_sortis_recents": jours, "diffs": diffs, "situation": avant}
+    return {"jours_sortis_recents": jours, "diffs": diffs,
+            "situation": {"jours_sortis_recents": avant}}

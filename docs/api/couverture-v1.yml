@@ -319,6 +319,12 @@ routes:
   "PUT /parametres/tickets":
     v1: "PUT /v1/parametres/tickets"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a) ; reglages de correctifs modifiables separement."
+  "GET /parametres/accueil":
+    v1: "GET /v1/parametres/accueil"
+    note: "Droit parametrage_lecture, portee globale : duree des sortis recents de la page d'accueil (7 a 365 jours, 90 par defaut)."
+  "PUT /parametres/accueil":
+    v1: "PUT /v1/parametres/accueil"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee ; duree 7 a 365 jours, 90 par defaut, 422 hors bornes, trace api_parametres_accueil."
 
   # ---- Lecture transverse (accueil.py, stats.py, previsions.py, reports.py, palette.py) : lecture seule ----
   "GET /accueil":
