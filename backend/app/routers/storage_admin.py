@@ -20,8 +20,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import case, literal, union_all
 from sqlmodel import Session, func, select
 
-from .. import attachments as att_svc, filestore as storage
-from ..audit import audit
+from .. import attachments as att_svc, audit_attente, filestore as storage
+from ..audit import audit, audit_en_file, audit_scelle
 from ..auth import require_roles
 from ..db import get_session
 from ..depot_verrou import DEPOT_EN_COURS, depot_unique
@@ -182,10 +182,69 @@ def _depot_seul(depot, session: Session) -> dict:
         return depot(session)
 
 
+def _en_attente_pj(session: Session) -> int:
+    if storage.attachments_active_name() == "local":
+        return 0
+    refs = session.exec(select(Attachment.storage_ref).where(Attachment.storage_ref.is_not(None))).all()
+    return sum(1 for ref in refs if storage.is_attachment_pending(ref))
+
+
+def _en_attente_documents(session: Session) -> int:
+    if storage.ACTIVE == "local":
+        return 0
+    total = 0
+    for ref_col, _, _ in storage.documents_scelles():
+        refs = session.exec(select(ref_col).where(ref_col.is_not(None))).all()
+        total += sum(1 for ref in refs if storage.is_pending(ref))
+    return total + _en_attente_pj(session)
+
+
+def _synchroniser_et_tracer(
+    session: Session,
+    acteur: str,
+    action_demande: str,
+    action_resultat: str,
+    actif: str,
+    compter,
+    depot,
+) -> dict:
+    """Modele S5 sous depot_unique : rien a deposer = 0 trace ; sinon intention scellee et validee AVANT tout depot
+    (503 si journal occupe, 0 fichier envoye), depot par document, puis resultat en file sans jamais renvoyer 503."""
+    with depot_unique() as seul:
+        if not seul:
+            raise HTTPException(409, DEPOT_EN_COURS)
+        en_attente = compter(session)
+        if en_attente == 0:
+            return {"active": actif, "pending": 0, "synced": 0, "failed": 0, "errors": []}
+        audit_scelle(session, acteur, action_demande, detail=f"{en_attente} fichier(s) en attente")
+        session.commit()
+        result = depot(session)
+        try:
+            audit_en_file(
+                session,
+                acteur,
+                action_resultat,
+                detail=f"{result.get('synced', 0)} deplace(s), {result.get('failed', 0)} echec(s)",
+            )
+            session.commit()
+        except Exception as exc:  # noqa: BLE001
+            session.rollback()
+            audit_attente.compter_perte(exc)
+        return result
+
+
 @router.post("/sync")
-def sync(session: Session = Depends(get_session)):
+def sync(session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     """Depose sur le partage distant les documents restes dans le tampon local."""
-    return _depot_seul(storage.sync_pending, session)
+    return _synchroniser_et_tracer(
+        session,
+        admin.username,
+        "stockage_sync_demande",
+        "stockage_sync",
+        storage.ACTIVE,
+        _en_attente_documents,
+        storage.sync_pending,
+    )
 
 
 @router.post("/pieces-jointes/test")
@@ -195,6 +254,14 @@ def test_attachments_connection():
 
 
 @router.post("/pieces-jointes/sync")
-def sync_attachments(session: Session = Depends(get_session)):
+def sync_attachments(session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     """Depose sur le stockage PJ distant les pieces jointes restees dans le tampon local."""
-    return _depot_seul(storage.sync_pending_attachments, session)
+    return _synchroniser_et_tracer(
+        session,
+        admin.username,
+        "stockage_pj_sync_demande",
+        "stockage_pj_sync",
+        storage.attachments_active_name(),
+        _en_attente_pj,
+        storage.sync_pending_attachments,
+    )

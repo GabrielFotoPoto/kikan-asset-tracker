@@ -1213,7 +1213,7 @@ def non_concerne(adm, ouvrir):
     v1 = f"/v1/tickets/{ref}/correctif"
     droits = ["correctifs_ecriture", "tickets_ecriture", "tickets_lecture", "correctifs_lecture"]
     _, seul = jeton(adm, "ZZCA_NC_SEUL", ["correctifs_ecriture"])
-    _, complet = jeton(adm, "ZZCA_NC_TOUT", droits)
+    complet_id, complet = jeton(adm, "ZZCA_NC_TOUT", droits)
     id_ass, ass = jeton(adm, "ZZCA_NC_ASS", droits, assistant=True)
     s, d = call("POST", "/delegations", {"token_id": id_ass}, cookie=adm)
     assert s == 201, (s, d)
@@ -1227,7 +1227,7 @@ def non_concerne(adm, ouvrir):
     s, r = call("PUT", v1, fiche, bearer=complet)
     traces = audits(ref, depuis)
     show("/v1 : ticket resolu et trace, sans le motif", s == 200 and statut_et_etats(tid)[0] == "resolu"
-         and ("ticket_statut", "nouveau->resolu") in [tuple(t) for t in traces] and "secret" not in str(traces), (s, r, traces))
+         and ("ticket_statut", f"nouveau->resolu jeton={complet_id}") in [tuple(t) for t in traces] and "secret" not in str(traces), (s, r, traces))
     depuis = dernier_audit()
     s, r = call("PUT", v1, {**fiche, "contournement": "ZZCA"}, bearer=seul)
     show("ticket deja resolu : fiche ecrite sans second statut", s == 200

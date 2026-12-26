@@ -221,7 +221,7 @@ export default function TicketDetail() {
   const clos = estFinal(ticket.statut);
   const transitions = transitionsTicket(ticket.statut);
   const suspicion = etatSuspicion(ticket);
-  const txtCorrectif = texteEcheanceCorrectif(ticket.correctif);
+  const txtCorrectif = texteEcheanceCorrectif(ticket.correctif, ticket.statut);
   const delaiCorrectif = delaiAppliqueCorrectif(ticket.correctif);
   const champ = (cle) => (e) => setDossier({ ...dossier, [cle]: e.target.value });
   const sousCategories = [
@@ -241,7 +241,7 @@ export default function TicketDetail() {
         badges={<>
           <BadgeStatut domaine="ticket" code={ticket.statut} />
           <BadgeStatut domaine="ticket_criticite" code={ticket.criticite}>{t("tickets.detail.badge_criticite", { valeur: libelleCriticiteTicket(ticket.criticite) })}</BadgeStatut>
-          {txtCorrectif && <BadgeStatut ton={tonEcheanceCorrectif(ticket.correctif)}>{txtCorrectif}</BadgeStatut>}
+          {txtCorrectif && <BadgeStatut ton={tonEcheanceCorrectif(ticket.correctif, ticket.statut)}>{txtCorrectif}</BadgeStatut>}
           {fiche?.exploitation && fiche.exploitation !== "aucune" && <BadgeStatut ton="attention">{t(`tickets.certfr.badge.${fiche.exploitation}`)}</BadgeStatut>}
           <BadgeSuspicion ticket={ticket} />
           {ticket.niveau_securite !== "aucun" && (
@@ -327,10 +327,10 @@ export default function TicketDetail() {
 
         <div className="k-pile">
           {ticket.correctif && (
-            <section className={ticket.correctif.depasse ? "card k-pile k-carte-alerte" : "card k-pile"} aria-labelledby="titre-echeance-correctif">
+            <section className={ticket.statut !== "annule" && ticket.correctif.depasse ? "card k-pile k-carte-alerte" : "card k-pile"} aria-labelledby="titre-echeance-correctif">
               <div className="k-entete-liste">
                 <h2 id="titre-echeance-correctif">{t("tickets.correctif.titre")}</h2>
-                {txtCorrectif && <BadgeStatut ton={tonEcheanceCorrectif(ticket.correctif)}>{txtCorrectif}</BadgeStatut>}
+                {txtCorrectif && <BadgeStatut ton={tonEcheanceCorrectif(ticket.correctif, ticket.statut)}>{txtCorrectif}</BadgeStatut>}
               </div>
               <p className="k-aide">
                 {t("tickets.correctif.detail_ligne", {

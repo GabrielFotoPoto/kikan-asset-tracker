@@ -17,6 +17,7 @@
 
 """Un seul depot vers le stockage a la fois : ecran, demarrage et API /v1 prennent le meme verrou (depot_verrou)."""
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -55,14 +56,18 @@ def test_ecran_refuse_un_second_depot_sans_attendre(monkeypatch, route):
     monkeypatch.setattr(storage_admin.storage, "sync_pending", lambda s: appels.append("doc"))
     monkeypatch.setattr(storage_admin.storage, "sync_pending_attachments", lambda s: appels.append("pj"))
     with pytest.raises(HTTPException) as exc:
-        route(object())
+        route(object(), admin=SimpleNamespace(username="zz_test"))
     assert exc.value.status_code == 409 and exc.value.detail == depot_verrou.DEPOT_EN_COURS and appels == []
 
 
 def test_ecran_depose_quand_il_est_seul(monkeypatch):
     monkeypatch.setattr(storage_admin, "depot_unique", _verrou(True))
-    monkeypatch.setattr(storage_admin.storage, "sync_pending", lambda s: {"pending": 1, "synced": 1})
-    assert storage_admin.sync(object()) == {"pending": 1, "synced": 1}
+    monkeypatch.setattr(storage_admin, "_en_attente_documents", lambda s: 1)
+    monkeypatch.setattr(storage_admin, "audit_scelle", lambda *_a, **_k: None)
+    monkeypatch.setattr(storage_admin, "audit_en_file", lambda *_a, **_k: None)
+    monkeypatch.setattr(storage_admin.storage, "sync_pending", lambda s: {"pending": 1, "synced": 1, "failed": 0})
+    session = SimpleNamespace(commit=lambda: None, rollback=lambda: None)
+    assert storage_admin.sync(session, admin=SimpleNamespace(username="zz_test")) == {"pending": 1, "synced": 1, "failed": 0}
 
 
 def test_demarrage_passe_son_tour_si_un_depot_est_en_cours(monkeypatch, main):

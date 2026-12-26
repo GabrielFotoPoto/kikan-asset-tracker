@@ -266,11 +266,11 @@ export default function Tickets() {
     { cle: "criticite", titre: t("tickets.liste.colonne.criticite"), rendu: (tk) => <BadgeStatut domaine="ticket_criticite" code={tk.criticite} /> },
     {
       cle: "statut", titre: t("tickets.liste.colonne.statut"), rendu: (tk) => {
-        const txtCor = texteEcheanceCorrectif(tk.correctif);
+        const txtCor = texteEcheanceCorrectif(tk.correctif, tk.statut);
         return (
           <span className="k-badges">
             <BadgeStatut domaine="ticket" code={tk.statut} />
-            {txtCor && <BadgeStatut ton={tonEcheanceCorrectif(tk.correctif)}>{txtCor}</BadgeStatut>}
+            {txtCor && <BadgeStatut ton={tonEcheanceCorrectif(tk.correctif, tk.statut)}>{txtCor}</BadgeStatut>}
             {tk.hors_delai && <BadgeStatut ton="attention">{t("tickets.liste.hors_delai")}</BadgeStatut>}
           </span>
         );

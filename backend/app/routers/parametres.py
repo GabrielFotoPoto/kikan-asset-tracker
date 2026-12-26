@@ -27,10 +27,11 @@ from cryptography.hazmat.primitives import hashes
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import and_, func, update
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from .. import (
-    accueil_service, acces_remise, charte, horloge, horodatage, ordre_verrous,
+    accueil_service, acces_remise, charte, durees_connexion, horloge, horodatage, ordre_verrous,
     parametrage_service, pdf_template, signature_image, signing,
 )
 from ..audit import audit, audit_scelle, ecrire_dans_session
@@ -447,6 +448,36 @@ def preview(format: str = Query("png", pattern="^(png|pdf)$"), session: Session 
         return Response(pdf, media_type="application/pdf",
                         headers={"Content-Disposition": 'inline; filename="apercu.pdf"'})
     return Response(charte.render_page_png(pdf, 0), media_type="image/png")
+
+
+@router.get("/durees-connexion")
+def get_durees_connexion(session: Session = Depends(get_session)):
+    """Durees reglables liees a la connexion (reinitialisation, activation portail, premiere liaison, alerte secret SSO)."""
+    return durees_connexion.lire(session)
+
+
+@router.put("/durees-connexion")
+def put_durees_connexion(
+    data: durees_connexion.DureesConnexionIn,
+    session: Session = Depends(get_session),
+    account: Account = Depends(get_current_account),
+):
+    """Met a jour les durees de connexion fournies (mise a jour partielle), avec trace d'audit scellee avant/apres."""
+    _avant, apres, detail = durees_connexion.appliquer(session, data)
+    try:
+        if detail:
+            audit_scelle(
+                session,
+                account.username,
+                "durees_connexion_reglages",
+                target="parametres/durees-connexion",
+                detail=detail,
+            )
+        session.commit()
+    except IntegrityError as exc:  # premiere ecriture d'une cle encore absente par deux comptes en meme temps
+        session.rollback()
+        raise HTTPException(409, "Les durées de connexion ont été modifiées entre-temps : réessayez.") from exc
+    return apres
 
 
 # --- Etat du scellement et des limites (lecture), essai de l'autorite de temps (a la demande) ---

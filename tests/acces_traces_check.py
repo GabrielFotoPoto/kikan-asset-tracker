@@ -330,18 +330,18 @@ s, r = cliquer(conf)
 LOT = r["reference"] if s == 200 else None
 show("v1 : import au clic, trace au nom du jeton et de la personne", s == 200 and vues(debut) == [
     ("acces_applicatif", f"imports/lot/{LOT}", f"cree, application {A5}, acces oui, salaries {' '.join(str(i) for i, _ in V)}, "
-     "acces precedent aucun")] and identites(debut) == {("api:ZZTA Assistant", ADMIN)}, (s, vues(debut), identites(debut)))
+     f"acces precedent aucun jeton={TID}")] and identites(debut) == {("api:ZZTA Assistant", ADMIN)}, (s, vues(debut), identites(debut)))
 conf = simuler(f"/v1/import/lots/{LOT}/annuler")
 debut = max_audit()
 s, r = cliquer(conf)
 show("v1 : annulation au clic tracee de meme", s == 200 and [d for _, _, d in vues(debut)] == [
-    f"supprime, application {A5}, acces aucun, salaries {' '.join(str(i) for i, _ in V)}, acces precedent oui"]
+    f"supprime, application {A5}, acces aucun, salaries {' '.join(str(i) for i, _ in V)}, acces precedent oui jeton={TID}"]
      and identites(debut) == {("api:ZZTA Assistant", ADMIN)}, (s, vues(debut), identites(debut)))
 conf = simuler("/v1/revues/anomalies/retirer", {"acces_ids": L4[2:]})
 debut = max_audit()
 s, r = cliquer(conf)
 show("v1 : retrait d'anomalie au clic trace de meme", s == 200 and vues(debut) == [
-    ("acces_applicatif", "revues/anomalies", f"modifie, application {A4}, acces non, salarie {S[2][0]}, acces precedent oui")]
+    ("acces_applicatif", "revues/anomalies", f"modifie, application {A4}, acces non, salarie {S[2][0]}, acces precedent oui jeton={TID}")]
      and identites(debut) == {("api:ZZTA Assistant", ADMIN)}, (s, vues(debut), identites(debut)))
 
 print("== Journal indisponible : ni changement ni trace ==")

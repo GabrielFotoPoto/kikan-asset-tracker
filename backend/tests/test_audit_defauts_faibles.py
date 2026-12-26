@@ -299,7 +299,7 @@ def test_f11_api_auth_utilise_hmac_compare_digest(monkeypatch):
 
     monkeypatch.setattr(apitoken.hmac, "compare_digest", spy_compare)
     req = SimpleNamespace(headers={"authorization": f"Bearer {raw}"}, client=SimpleNamespace(host="127.0.0.1"),
-                          query_params=QueryParams(), path_params={})
+                          query_params=QueryParams(), path_params={}, method="GET", scope={})
     auth = apitoken.api_auth(req, session=_FakeSession(), x_kikan_delegation=None)
     assert auth.token.id == 42
     assert len(appels) >= 1, "api_auth doit appeler hmac.compare_digest sur l'empreinte du jeton"
