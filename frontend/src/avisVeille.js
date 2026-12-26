@@ -60,12 +60,6 @@ export function messageTicket({ reference: ticket, echeance, statut, suivi_actif
   return { attention: false, texte: t("tickets.avis.ticket_suit", { reference, ticket, date: formaterDate(echeance) }) };
 }
 
-// La vue n'existe que si la veille tourne ou s'il reste des avis a traiter ou a retablir.
-export const avisDisponible = ({ active, aValider, ecartes }) => Boolean(active || aValider > 0 || ecartes > 0);
-
-// `disponible` vaut null tant que le serveur n'a pas repondu : l'adresse demandee est alors suivie.
-export const vueTickets = (demandee, disponible) => (demandee === "avis" && disponible !== false ? "avis" : "tickets");
-
 const dateEtHeure = (iso) => {
   const [date, heure] = formaterDateHeure(iso).split(" ");
   return { date, heure };
