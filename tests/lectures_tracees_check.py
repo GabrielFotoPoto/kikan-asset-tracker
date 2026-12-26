@@ -44,7 +44,7 @@ from app.db import engine
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AssetStatus, Assignment,
                         AssignmentAsset, AuditAttente, AuditLog, Besoin, Entite, ExternalLink, MachineVirtuelle,
                         PosteDemande, Ticket, TicketNature, User, VmSource, Attachment, ImportLot, Policy, Signature,
-                        TicketCorrectif,
+                        TicketCorrectif, TicketSecurityDetail,
                         Application, UserApplication, utcnow)
 from app.filestore import store_document
 
@@ -581,6 +581,131 @@ def essais(admin, ids):
     show("301e lecture en une minute : 429, et exactement 300 entrees", duree < 60 and statuts[:300] == [200] * 300
          and statuts[300] == 429 and nombre == 300, (round(duree), statuts.count(200), statuts[300], nombre))
 
+    verifier_s6_lectures_restantes(admin, ids)
+
+
+def verifier_s6_lectures_restantes(admin, ids):
+    """Sprint S6 : dossier de securite a l'ecran (503 si ni journal ni file) et _lecture_connecteur (200 + perte)."""
+    t_sans = ids["tickets"][0]
+    t_avec = ids["tickets"][2]
+    ref_avec = f"{MARQUEUR}-T3"
+    with Session(engine) as s:
+        if not s.get(TicketSecurityDetail, t_avec):
+            s.add(TicketSecurityDetail(
+                ticket_id=t_avec,
+                signale_par="informatique",
+                sous_categorie="phishing",
+                cause_racine="ZZ-S6-CAUSE-SECRETE",
+                actions_correctives="ZZ-S6-ACTION-SECRETE",
+            ))
+            s.commit()
+
+    _, jeton_conn = jeton(admin, ids, "s6-conn", ["connecteurs_lecture"], globale=True)
+    actor_conn = f"api:{MARQUEUR} s6-conn"
+    compte_rh = "zz_" + MARQUEUR.lower() + "_s6_rh"
+    statut_c, _, _ = appel("POST", "/auth/accounts",
+                           {"username": compte_rh, "password": SECRET_TEST, "role": "rh"}, cookie=admin)
+    show("S6 creation compte rh", statut_c in (200, 201), statut_c)
+    cookie_rh = connexion(compte_rh, SECRET_TEST)
+
+    def chrono(*args, **kwargs):
+        t0 = time.monotonic()
+        statut, rendu, entetes = appel(*args, **kwargs)
+        return statut, rendu, entetes, time.monotonic() - t0
+
+    # Criteres 1 et 4 : journal ET file verrouilles
+    attendre_file_vide()
+    time.sleep(6)
+    perdues_avant = appel("GET", "/audit/integrite", cookie=admin)[1]["attente"]["perdues"]
+    debut = dernier_rang()
+    verrou = tenir_le_journal()
+    table = engine.connect()
+    pool = ThreadPoolExecutor(max_workers=2)
+    try:
+        table.execute(text("LOCK TABLE audit_attente IN ACCESS EXCLUSIVE MODE"))
+        depart = time.monotonic()
+        fut_sec = pool.submit(chrono, "GET", f"/tickets/{t_avec}/securite", cookie=admin)
+        fut_sso = pool.submit(chrono, "GET", "/v1/sso/etat", jeton=jeton_conn)
+        time.sleep(max(0, 6 - (time.monotonic() - depart)))
+        sec_rapide = fut_sec.done()
+        sso_rapide = fut_sso.done()
+    finally:
+        table.rollback()
+        table.close()
+        liberer(verrou)
+    st_sec, r_sec, h_sec, d_sec = fut_sec.result()
+    st_sso, r_sso, _, d_sso = fut_sso.result()
+    pool.shutdown()
+    attendre_file_vide()
+    perdues_apres = appel("GET", "/audit/integrite", cookie=admin)[1]["attente"]["perdues"]
+    with Session(engine) as s:
+        traces_sec_refus = list(s.exec(select(AuditLog).where(
+            col(AuditLog.id) > debut, AuditLog.action == "ticket_securite_lecture",
+            AuditLog.target == ref_avec)).all())
+    show("S6 C1 dossier securite journal+file verrouilles : 503 sans champ",
+         sec_rapide and st_sec == 503 and bool(h_sec.get("Retry-After"))
+         and isinstance(r_sec, dict) and set(r_sec) == {"detail", "code"}
+         and r_sec.get("code") == "lecture_non_tracee"
+         and "ZZ-S6-CAUSE-SECRETE" not in json.dumps(r_sec) and not traces_sec_refus,
+         (sec_rapide, st_sec, round(d_sec, 2), r_sec, len(traces_sec_refus)))
+    show("S6 C4 /v1/sso/etat journal+file verrouilles : 200 en < 5 s et 1 perte comptee",
+         sso_rapide and st_sso == 200 and d_sso < 5 and isinstance(r_sso, dict) and "configure" in r_sso
+         and perdues_apres == perdues_avant + 1,
+         (sso_rapide, st_sso, round(d_sso, 2), perdues_avant, perdues_apres))
+
+    # Critere 2 : journal seul bloque -> 200 puis trace versee une fois
+    attendre_file_vide()
+    time.sleep(6)
+    debut = dernier_rang()
+    verrou = tenir_le_journal()
+    try:
+        st_sec2, r_sec2, _ = appel("GET", f"/tickets/{t_avec}/securite", cookie=admin)
+    finally:
+        liberer(verrou)
+    file_ok = attendre_file_vide()
+    with Session(engine) as s:
+        traces_sec2 = list(s.exec(select(AuditLog).where(
+            col(AuditLog.id) > debut, AuditLog.action == "ticket_securite_lecture",
+            AuditLog.target == ref_avec)).all())
+    show("S6 C2 dossier securite journal seul bloque : 200 et 1 trace versee",
+         st_sec2 == 200 and isinstance(r_sec2, dict) and r_sec2.get("cause_racine") == "ZZ-S6-CAUSE-SECRETE"
+         and file_ok and len(traces_sec2) == 1,
+         (st_sec2, file_ok, len(traces_sec2)))
+
+    # Critere 3 : ticket sans dossier -> reponse actuelle sans trace
+    debut = dernier_rang()
+    st_sans, r_sans, _ = appel("GET", f"/tickets/{t_sans}/securite", cookie=admin)
+    attendre_file_vide()
+    with Session(engine) as s:
+        traces_sans = list(s.exec(select(AuditLog).where(
+            col(AuditLog.id) > debut, AuditLog.action == "ticket_securite_lecture")).all())
+    show("S6 C3 ticket sans dossier : reponse dossier=None sans trace",
+         st_sans == 200 and r_sans == {"ticket_id": t_sans, "niveau_securite": "aucun", "dossier": None}
+         and not traces_sans, (st_sans, r_sans, len(traces_sans)))
+
+    # Critere 5 : journal libre -> /v1/sso/etat trace api_etat_sso_lu au detail identique (None pour outil)
+    debut = dernier_rang()
+    st_sso_ok, _, _ = appel("GET", "/v1/sso/etat", jeton=jeton_conn)
+    attendre_file_vide()
+    with Session(engine) as s:
+        traces_sso = list(s.exec(select(AuditLog).where(
+            col(AuditLog.id) > debut, AuditLog.action == "api_etat_sso_lu",
+            AuditLog.actor == actor_conn)).all())
+    show("S6 C5 /v1/sso/etat journal libre : 1 trace api_etat_sso_lu detail=None",
+         st_sso_ok == 200 and len(traces_sso) == 1 and traces_sso[0].detail is None
+         and traces_sso[0].status == 200,
+         (st_sso_ok, len(traces_sso), traces_sso[0].detail if traces_sso else None))
+
+    # Critere 6 : droits -> compte rh recoit 403, aucune trace ticket_securite_lecture
+    debut = dernier_rang()
+    st_rh, _, _ = appel("GET", f"/tickets/{t_avec}/securite", cookie=cookie_rh)
+    attendre_file_vide()
+    with Session(engine) as s:
+        traces_rh = list(s.exec(select(AuditLog).where(
+            col(AuditLog.id) > debut, AuditLog.action == "ticket_securite_lecture")).all())
+    show("S6 C6 compte rh sur dossier securite : 403 sans trace ticket_securite_lecture",
+         st_rh == 403 and not traces_rh, (st_rh, len(traces_rh)))
+
 
 def file_verrouillee(admin, lectures_outil, outil, actor, verifier_integrite):
     """Journal ET file verrouilles 40 s : les lectures refusent vite sans figer le reste ; audit() attend toujours."""
@@ -657,6 +782,7 @@ def nettoyage():
         sources = select(VmSource.id).where(col(VmSource.nom) == MARQUEUR)
         for requete in (
             delete(Attachment).where(Attachment.entity_type == "ticket", col(Attachment.entity_id).in_(tickets)),
+            delete(TicketSecurityDetail).where(col(TicketSecurityDetail.ticket_id).in_(tickets)),
             delete(Signature).where(col(Signature.assignment_id).in_(remises)),
             delete(Policy).where(col(Policy.titre) == MARQUEUR),
             delete(ImportLot).where(col(ImportLot.cree_par) == MARQUEUR),

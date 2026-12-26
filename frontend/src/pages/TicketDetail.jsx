@@ -71,6 +71,7 @@ export default function TicketDetail() {
   const supprimer = useDialogueSuppression();
   const [ticket, setTicket] = useState(null);
   const [securite, setSecurite] = useState(null);
+  const [secErr, setSecErr] = useState(null);
   const [dossier, setDossier] = useState(DOSSIER_VIDE);
   const [fiche, setFiche] = useState(null);
   const [natures, setNatures] = useState([]);
@@ -88,16 +89,18 @@ export default function TicketDetail() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      let erreurSec = null;
       const [tk, n, sec] = await Promise.all([
         api.get(`/tickets/${id}`),
         api.get("/tickets/natures?inclure_inactives=true"),
-        api.get(`/tickets/${id}/securite`),
+        api.get(`/tickets/${id}/securite`).catch((e) => { erreurSec = errorText(e); return null; }),
       ]);
       setTicket(tk);
+      setSecErr(erreurSec);
       // Fiche illisible (nature changee entre-temps, panne passagere) : message, mais le ticket reste affiche.
       setFiche(tk.correctif ? await api.get(`/tickets/${id}/correctif`).catch((e) => { setErr(errorText(e)); return null; }) : null);
       setNatures((n || []).filter((x) => x.actif || x.code === tk.nature_code));
-      const avecDossier = sec && sec.dossier !== null;
+      const avecDossier = Boolean(sec && sec.dossier !== null);
       setSecurite(avecDossier ? sec : null);
       if (avecDossier) setDossier(dossierDepuis(sec));
       const images = (tk.pieces_jointes || []).filter((p) => p.mime_type.startsWith("image/"));
@@ -391,6 +394,7 @@ export default function TicketDetail() {
                 ))}
               </div>
             )}
+            {secErr && <Feedback err={secErr} />}
             {securite && (
               <form className="k-pile" onSubmit={sauverDossier}>
                 <Champ libelle={t("tickets.detail.sous_categorie")} element="select" value={dossier.sous_categorie} onChange={champ("sous_categorie")}>
