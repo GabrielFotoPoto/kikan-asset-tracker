@@ -671,20 +671,17 @@ def ajouter_propositions(
             motif = "non_evaluee" if res.non_evaluee else "non_disponible"
             ignores.append(PropositionIgnoreeOut(machine_edr_id=mid, motif=motif))
             continue
-        if rap.statut == edr_moteur.STATUT_RAPPROCHEE and rap.candidat is not None and rap.candidat.type_objet == "asset":
+        nom_aff = _nom_affichage(nom_hote, rap)
+        if _est_deja_sur_ticket(nom_aff, nom_hote, rap, assets_deja, libelles_deja):
+            deja_presents_pre += 1
+            ignores.append(PropositionIgnoreeOut(machine_edr_id=mid, motif="deja_sur_ticket"))
+        elif rap.statut == edr_moteur.STATUT_RAPPROCHEE and rap.candidat is not None and rap.candidat.type_objet == "asset":
             aid = rap.candidat.objet_id
-            if aid in assets_deja:
-                deja_presents_pre += 1
-                ignores.append(PropositionIgnoreeOut(machine_edr_id=mid, motif="deja_sur_ticket"))
-            elif aid not in asset_ids_a_ajouter:
+            if aid not in asset_ids_a_ajouter:
                 asset_ids_a_ajouter.append(aid)
         else:
-            lib = _nom_affichage(nom_hote, rap)
-            if lib.lower() in libelles_deja:
-                deja_presents_pre += 1
-                ignores.append(PropositionIgnoreeOut(machine_edr_id=mid, motif="deja_sur_ticket"))
-            elif lib.lower() not in {x.lower() for x in libelles_a_ajouter}:
-                libelles_a_ajouter.append(lib)
+            if nom_aff.lower() not in {x.lower() for x in libelles_a_ajouter}:
+                libelles_a_ajouter.append(nom_aff)
 
     acteur = svc.audit_actor(account)
     if not asset_ids_a_ajouter and not libelles_a_ajouter:
@@ -700,9 +697,12 @@ def ajouter_propositions(
                 detail=f"ajoutes=0 deja_presents={deja_presents_pre} ignores={len(ignores)}",
             )
             session.commit()
-        except Exception:
+        except JournalOccupe:
             session.rollback()
             raise
+        except Exception as exc:  # noqa: BLE001
+            session.rollback()
+            raise JournalOccupe() from exc
         return AjoutPropositionsEdrOut(ajoutes=0, deja_presents=deja_presents_pre, lignes=[], ignores=ignores)
 
     try:
@@ -715,26 +715,39 @@ def ajouter_propositions(
             libelles=libelles_a_ajouter or None,
             pilote=pilote,
         )
-        total_deja = deja_presents_pre + int(res_ajout["deja_presents"])
-        traces_a_sceller = [
-            trace(acteur, action, target=ref, ip=ip, detail=det)
-            for action, ref, det in traces_appareils
-        ]
-        traces_a_sceller.append(
-            trace(
-                acteur,
-                "edr_propositions_ajout",
-                target=ticket.reference,
-                status=200,
-                ip=ip,
-                detail=f"ajoutes={res_ajout['ajoutes']} deja_presents={total_deja} ignores={len(ignores)}",
-            )
-        )
-        sceller(session, traces_a_sceller)
-        session.commit()
+    except HTTPException as exc:
+        session.rollback()
+        if exc.status_code == 422 and isinstance(exc.detail, str) and exc.detail.startswith("Matériel inconnu"):
+            raise HTTPException(409, "La liste des appareils vient de changer : rechargez le ticket") from exc
+        raise
     except Exception:
         session.rollback()
         raise
+
+    total_deja = deja_presents_pre + int(res_ajout["deja_presents"])
+    traces_a_sceller = [
+        trace(acteur, action, target=ref, ip=ip, detail=det)
+        for action, ref, det in traces_appareils
+    ]
+    traces_a_sceller.append(
+        trace(
+            acteur,
+            "edr_propositions_ajout",
+            target=ticket.reference,
+            status=200,
+            ip=ip,
+            detail=f"ajoutes={res_ajout['ajoutes']} deja_presents={total_deja} ignores={len(ignores)}",
+        )
+    )
+    try:
+        sceller(session, traces_a_sceller)
+        session.commit()
+    except JournalOccupe:
+        session.rollback()
+        raise
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        raise JournalOccupe() from exc
 
     return AjoutPropositionsEdrOut(
         ajoutes=int(res_ajout["ajoutes"]),

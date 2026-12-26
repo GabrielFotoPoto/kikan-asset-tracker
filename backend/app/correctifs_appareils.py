@@ -220,8 +220,17 @@ def ajouter(session: Session, account: Account | None, ticket_id: int, *, scope:
         raise HTTPException(422, f"Trop d'appareils en une fois (max {AJOUT_MAX})")
     if demandes:
         # Materiel avant ticket : la suppression d'un materiel verrouille dans ce sens (materiel puis lignes qui le citent).
-        session.exec(select(Asset.id).where(Asset.id.in_(demandes)).order_by(Asset.id)
-                     .with_for_update(read=True, key_share=True)).all()
+        # Relecture de entite_id sous verrou FOR KEY SHARE : un materiel deplace hors portee ou supprime pendant l'attente n'est pas ajoute.
+        verrouilles = session.exec(
+            select(Asset.id, Asset.entite_id)
+            .where(Asset.id.in_(demandes))
+            .order_by(Asset.id)
+            .with_for_update(read=True, key_share=True)
+        ).all()
+        autorises = {aid for aid, entite_id in verrouilles if scope.allows(entite_id)}
+        inconnus = [i for i in demandes if i not in autorises]
+        if inconnus:
+            raise HTTPException(422, f"Matériel inconnu : {_cites(inconnus)}. Rien n'a été ajouté")
     ticket, _ = _suivi_ouvert(session, ticket_id)
     existantes = session.exec(select(TicketCorrectifAppareil).where(TicketCorrectifAppareil.ticket_id == ticket.id)).all()
     deja = {ligne.asset_id for ligne in existantes}
