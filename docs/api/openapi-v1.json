@@ -673,6 +673,29 @@
         "title": "AjoutAppareils",
         "type": "object"
       },
+      "AlerteReductionEdrOut": {
+        "properties": {
+          "actives": {
+            "title": "Actives",
+            "type": "integer"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "disparues": {
+            "title": "Disparues",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "disparues",
+          "actives"
+        ],
+        "title": "AlerteReductionEdrOut",
+        "type": "object"
+      },
       "AnnulationImportOut": {
         "properties": {
           "a_supprimer": {
@@ -3915,6 +3938,10 @@
           "reapparues": {
             "title": "Reapparues",
             "type": "integer"
+          },
+          "sans_date": {
+            "title": "Sans Date",
+            "type": "integer"
           }
         },
         "required": [
@@ -3926,7 +3953,8 @@
           "cves",
           "cves_ignorees",
           "logiciels",
-          "colonnes_ignorees"
+          "colonnes_ignorees",
+          "sans_date"
         ],
         "title": "CompteImportEdrOut",
         "type": "object"
@@ -8037,13 +8065,12 @@
           "alerte_reduction": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/AlerteReductionEdrOut"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Alerte Reduction"
+            ]
           },
           "compte": {
             "$ref": "#/components/schemas/CompteImportEdrOut"
@@ -23136,7 +23163,7 @@
         "x-kikan-droit": "edr_lecture"
       },
       "put": {
-        "description": "Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire.",
+        "description": "Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. conservation_jours : allongement seulement par /v1 (une baisse se fait a l'ecran, 422).",
         "operationId": "put_reglages_edr_v1_v1_edr_reglages_put",
         "parameters": [
           {
@@ -23217,7 +23244,7 @@
                 }
               }
             },
-            "description": "Reglages invalides"
+            "description": "Reglages invalides ou baisse de conservation"
           },
           "429": {
             "content": {
@@ -23373,128 +23400,6 @@
           "api-v1"
         ],
         "x-kikan-droit": "edr_lecture"
-      }
-    },
-    "/v1/edr/sources/{source_id}": {
-      "delete": {
-        "operationId": "supprimer_source_edr_v1_v1_edr_sources__source_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "source_id",
-            "required": true,
-            "schema": {
-              "maximum": 2147483647,
-              "minimum": 1,
-              "title": "Source Id",
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
-            "in": "header",
-            "name": "X-Kikan-Delegation",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
-              "title": "X-Kikan-Delegation"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erreur"
-                }
-              }
-            },
-            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erreur"
-                }
-              }
-            },
-            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erreur"
-                }
-              }
-            },
-            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erreur"
-                }
-              }
-            },
-            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
-            "headers": {
-              "Retry-After": {
-                "description": "Secondes a attendre avant de reessayer",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erreur"
-                }
-              }
-            },
-            "description": "Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : reessayez apres le delai Retry-After",
-            "headers": {
-              "Retry-After": {
-                "description": "Secondes a attendre avant de reessayer",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Supprimer une source EDR et ses donnees locales",
-        "tags": [
-          "api-v1"
-        ],
-        "x-kikan-droit": "edr_ecriture"
       }
     },
     "/v1/emails/apercu": {

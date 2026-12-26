@@ -20,21 +20,24 @@ Couvre E2-01 a E2-04, fichiers hostiles, cycle de vie (disparition/retour/reduct
 empreinte 409, journal occupe 503, verrouillage verrouiller_edr_machines et routes /v1.
 SQLite memoire, donnees fictives ZZ-TEST-*, aucun appel reseau. ASCII strict.
 """
+import asyncio
 import base64
 from datetime import date, timedelta
+import json as json_mod
 import os
 import secrets
+from types import SimpleNamespace
 
 os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 os.environ.setdefault("KIKAN_ENV", "development")
 
 from fastapi import FastAPI  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
 import pytest  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
 
-from app import apitoken, audit as audit_mod, edr_import, edr_socle  # noqa: E402
+from app import anti_flood as anti_flood_mod, apitoken, audit as audit_mod, edr_import, edr_socle  # noqa: E402
+from app.codes_erreurs import code_pour_message  # noqa: E402
 from app.auth import get_current_account  # noqa: E402
 from app.db import get_session  # noqa: E402
 from app.models import (  # noqa: E402
@@ -62,11 +65,96 @@ CSV_5_MACHINES_8_CVES = (
 ).encode("utf-8")
 
 
+class _ClientASGI:
+    """Client HTTP minimal appelant l'application ASGI directement (sans httpx ni TestClient)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    def request(self, methode, chemin, *, json=None, files=None, data=None, headers=None):
+        if "?" in chemin:
+            path_part, qs = chemin.split("?", 1)
+        else:
+            path_part, qs = chemin, ""
+        hdrs = [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in (headers or {}).items()]
+        corps = b""
+        if json is not None:
+            corps = json_mod.dumps(json).encode("utf-8")
+            hdrs.append((b"content-type", b"application/json"))
+        elif files is not None or data is not None:
+            boundary = "----kikan-test-boundary-7f3a"
+            morceaux = []
+            for k, v in (data or {}).items():
+                morceaux.append(
+                    f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8")
+                )
+            for k, (nom_fichier, contenu, ctype) in (files or {}).items():
+                morceaux.append(
+                    f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"; filename="{nom_fichier}"\r\n'
+                    f"Content-Type: {ctype}\r\n\r\n".encode("utf-8")
+                    + contenu
+                    + b"\r\n"
+                )
+            morceaux.append(f"--{boundary}--\r\n".encode("utf-8"))
+            corps = b"".join(morceaux)
+            hdrs.append((b"content-type", f"multipart/form-data; boundary={boundary}".encode("ascii")))
+        if corps:
+            hdrs.append((b"content-length", str(len(corps)).encode("ascii")))
+
+        envoyes = []
+        livre = False
+
+        async def receive():
+            nonlocal livre
+            if livre:
+                return {"type": "http.disconnect"}
+            livre = True
+            return {"type": "http.request", "body": corps, "more_body": False}
+
+        async def send(message):
+            envoyes.append(message)
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": methode.upper(),
+            "scheme": "http",
+            "path": path_part,
+            "raw_path": path_part.encode("ascii"),
+            "query_string": qs.encode("ascii"),
+            "headers": hdrs,
+            "client": ("127.0.0.1", 50000),
+            "server": ("testserver", 80),
+        }
+        asyncio.run(self.app(scope, receive, send))
+        statut = next(m["status"] for m in envoyes if m["type"] == "http.response.start")
+        brut = b"".join(m.get("body", b"") for m in envoyes if m["type"] == "http.response.body")
+        return SimpleNamespace(
+            status_code=statut,
+            text=brut.decode("utf-8", errors="replace"),
+            json=lambda: json_mod.loads(brut),
+        )
+
+    def get(self, chemin, **kwargs):
+        return self.request("GET", chemin, **kwargs)
+
+    def post(self, chemin, **kwargs):
+        return self.request("POST", chemin, **kwargs)
+
+    def put(self, chemin, **kwargs):
+        return self.request("PUT", chemin, **kwargs)
+
+    def delete(self, chemin, **kwargs):
+        return self.request("DELETE", chemin, **kwargs)
+
+
 @pytest.fixture()
 def env_test(monkeypatch):
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SQLModel.metadata.create_all(moteur)
     monkeypatch.setattr(audit_mod, "engine_annexe", moteur)
+    monkeypatch.setattr(anti_flood_mod, "engine_annexe", moteur)
 
     compte_courant = {"compte": Account(id=1, username="zz-test-it", role="informatique", active=True)}
 
@@ -84,7 +172,7 @@ def env_test(monkeypatch):
     app_test.dependency_overrides[get_session] = _session_override
     app_test.dependency_overrides[get_current_account] = _account_override
 
-    client = TestClient(app_test)
+    client = _ClientASGI(app_test)
     return {
         "engine": moteur,
         "client": client,
@@ -252,7 +340,7 @@ def test_e2_04_fichiers_hostiles_422_et_cliche_intact(env_test, monkeypatch):
         r = client.post("/edr/import/apercu", files=f, data=d)
         assert r.status_code == 422, f"prefixe {prefixe!r} -> {r.status_code}"
 
-    # 6. id_edr repete
+    # 6. id_edr repete avec champs machine differents -> 422
     dup = b"id_edr;nom_hote\nZZ-DUP-1;ZZ-PC-1\nZZ-DUP-1;ZZ-PC-2\n"
     f, d = _multipart_csv(dup, source_id=src_id)
     assert client.post("/edr/import/apercu", files=f, data=d).status_code == 422
@@ -268,16 +356,16 @@ def test_e2_04_fichiers_hostiles_422_et_cliche_intact(env_test, monkeypatch):
     assert client.post("/edr/import/apercu", files=f, data=d).status_code == 422
 
     # 9. Trop de lignes (plafond abaisse pour le test)
-    monkeypatch.setattr(edr_import, "MAX_LIGNES", 3)
-    f, d = _multipart_csv(CSV_5_MACHINES_8_CVES, source_id=src_id)
-    assert client.post("/edr/import/apercu", files=f, data=d).status_code == 422
-    monkeypatch.undo()
+    with monkeypatch.context() as mp:
+        mp.setattr(edr_import, "MAX_LIGNES", 3)
+        f, d = _multipart_csv(CSV_5_MACHINES_8_CVES, source_id=src_id)
+        assert client.post("/edr/import/apercu", files=f, data=d).status_code == 422
 
     # 10. Fichier trop volumineux (plafond abaisse)
-    monkeypatch.setattr(edr_import, "MAX_OCTETS_ECRAN", 50)
-    f, d = _multipart_csv(CSV_5_MACHINES_8_CVES, source_id=src_id)
-    assert client.post("/edr/import/apercu", files=f, data=d).status_code == 422
-    monkeypatch.undo()
+    with monkeypatch.context() as mp:
+        mp.setattr(edr_import, "MAX_OCTETS_ECRAN", 50)
+        f, d = _multipart_csv(CSV_5_MACHINES_8_CVES, source_id=src_id)
+        assert client.post("/edr/import/apercu", files=f, data=d).status_code == 422
 
     # Ancien cliche strictement intact
     with Session(env_test["engine"]) as s:
@@ -345,7 +433,7 @@ def test_cycle_de_vie_disparition_retour_et_alerte_reduction(env_test):
     assert ap4.status_code == 200
     b4 = ap4.json()
     assert b4["confirmation_requise"] is True
-    assert b4["alerte_reduction"] is not None
+    assert b4["alerte_reduction"] == {"code": "fichier_vide", "disparues": 5, "actives": 5}
     assert b4["compte"]["disparues"] == 5
 
     f, d = _multipart_csv(csv_vide, source_id=src_id, attendu=b4["empreinte"])
@@ -546,10 +634,299 @@ def test_v1_droits_et_flux_complet(env_test):
     assert imp.status_code == 200
     src_id = imp.json()["source"]["id"]
 
-    # Liste sources + suppression
+    # Liste sources + suppression retiree de /v1 (ecran seulement)
     r_src = client.get("/v1/edr/sources", headers={"Authorization": f"Bearer {tok_lect}"})
     assert r_src.status_code == 200
     assert len(r_src.json()) == 1
 
     r_del = client.delete(f"/v1/edr/sources/{src_id}", headers={"Authorization": f"Bearer {tok_complet}"})
+    assert r_del.status_code in (404, 405)
+
+
+# --- Corrections de revue (points 1 a 15) ---
+
+def test_01_date_limite_overflow_422(env_test):
+    client = env_test["client"]
+    for dt_str in ("0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-14:00"):
+        csv_data = f"id_edr;nom_hote;derniere_vue_le\nZZ-TEST-1;ZZ-PC-1;{dt_str}\n".encode("utf-8")
+        f, d = _multipart_csv(csv_data, source_nom="ZZ-TEST-OVF")
+        r = client.post("/edr/import/apercu", files=f, data=d)
+        assert r.status_code == 422
+        assert "ligne 2" in r.json()["detail"]
+        assert dt_str not in r.json()["detail"]
+
+
+def test_02_dates_illisibles_futur_fr_et_sans_date(env_test):
+    client = env_test["client"]
+    # Date illisible -> 422 avec ligne, sans recopier la cellule
+    f, d = _multipart_csv(
+        b"id_edr;nom_hote;derniere_vue_le\nZZ-TEST-1;ZZ-PC-1;VALEUR-SECRETE-99\n",
+        source_nom="ZZ-TEST-DT",
+    )
+    r = client.post("/edr/import/apercu", files=f, data=d)
+    assert r.status_code == 422
+    assert "ligne 2" in r.json()["detail"]
+    assert "VALEUR-SECRETE-99" not in r.json()["detail"]
+
+    # Date dans le futur au-dela d'un jour -> 422
+    futur = (utcnow() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%S")
+    f, d = _multipart_csv(
+        f"id_edr;nom_hote;derniere_vue_le\nZZ-TEST-1;ZZ-PC-1;{futur}\n".encode("utf-8"),
+        source_nom="ZZ-TEST-DT",
+    )
+    r_fut = client.post("/edr/import/apercu", files=f, data=d)
+    assert r_fut.status_code == 422
+    assert "ligne 2" in r_fut.json()["detail"]
+
+    # Formats JJ/MM/AAAA (avec et sans heure) + vide -> sans_date=1
+    csv_fr = (
+        "id_edr;nom_hote;derniere_vue_le\n"
+        "ZZ-TEST-1;ZZ-PC-1;15/06/2026\n"
+        "ZZ-TEST-2;ZZ-PC-2;15/06/2026 10:30\n"
+        "ZZ-TEST-3;ZZ-PC-3;15/06/2026 10:30:45\n"
+        "ZZ-TEST-4;ZZ-PC-4;\n"
+    ).encode("utf-8")
+    f, d = _multipart_csv(csv_fr, source_nom="ZZ-TEST-DT-OK")
+    ap = client.post("/edr/import/apercu", files=f, data=d)
+    assert ap.status_code == 200, ap.text
+    assert ap.json()["compte"]["sans_date"] == 1
+    f, d = _multipart_csv(csv_fr, source_nom="ZZ-TEST-DT-OK", attendu=ap.json()["empreinte"])
+    imp = client.post("/edr/import", files=f, data=d)
+    assert imp.status_code == 200
+    with Session(env_test["engine"]) as s:
+        m3 = s.exec(select(EdrMachine).where(EdrMachine.id_edr == "ZZ-TEST-3")).one()
+        assert m3.derniere_vue_le.year == 2026 and m3.derniere_vue_le.month == 6 and m3.derniere_vue_le.day == 15
+        assert m3.derniere_vue_le.hour == 10 and m3.derniere_vue_le.minute == 30 and m3.derniere_vue_le.second == 45
+        m4 = s.exec(select(EdrMachine).where(EdrMachine.id_edr == "ZZ-TEST-4")).one()
+        assert m4.derniere_vue_le is not None
+
+
+def test_03_apercu_perime_cve_logiciels_et_nom_source(env_test):
+    client = env_test["client"]
+    csv_a = (
+        "id_edr;nom_hote;derniere_vue_le;cves\n"
+        "ZZ-TEST-1;ZZ-PC-1;2026-06-01T10:00:00Z;CVE-2026-10001\n"
+    ).encode("utf-8")
+    csv_b = (
+        "id_edr;nom_hote;derniere_vue_le;cves\n"
+        "ZZ-TEST-1;ZZ-PC-1;2026-06-01T10:00:00Z;CVE-2026-10002\n"
+    ).encode("utf-8")
+
+    # Empreinte liee au nom normalise d'une source a creer
+    ap_nom = client.post("/edr/import/apercu", **_multipart_dict(csv_a, source_nom="ZZ-TEST-NOM-A")).json()
+    r_autre_nom = client.post(
+        "/edr/import",
+        **_multipart_dict(csv_a, source_nom="ZZ-TEST-NOM-B", attendu=ap_nom["empreinte"]),
+    )
+    assert r_autre_nom.status_code == 409
+
+    # Import initial A
+    src_id = client.post(
+        "/edr/import",
+        **_multipart_dict(csv_a, source_nom="ZZ-TEST-NOM-A", attendu=ap_nom["empreinte"]),
+    ).json()["source"]["id"]
+
+    # Apercu A2 (sur etat actuel), puis import B qui ne change que les CVE (date fixe) -> valider A2 renvoie 409
+    ap_a2 = client.post("/edr/import/apercu", **_multipart_dict(csv_a, source_id=src_id)).json()
+    ap_b = client.post("/edr/import/apercu", **_multipart_dict(csv_b, source_id=src_id)).json()
+    assert client.post("/edr/import", **_multipart_dict(csv_b, source_id=src_id, attendu=ap_b["empreinte"])).status_code == 200
+    r_perime = client.post("/edr/import", **_multipart_dict(csv_a, source_id=src_id, attendu=ap_a2["empreinte"]))
+    assert r_perime.status_code == 409
+
+
+def _multipart_dict(contenu: bytes, **champs):
+    f, d = _multipart_csv(contenu, **champs)
+    return {"files": f, "data": d}
+
+
+def test_04_baisse_conservation_refusee_v1_autorisee_ecran(env_test):
+    client = env_test["client"]
+    tok = _creer_jeton(env_test["engine"], ["edr_lecture", "edr_ecriture"])
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    # Par defaut conservation_jours = 30 : baisse par /v1 refusee (422), dry_run compris
+    r_dry = client.put("/v1/edr/reglages?dry_run=true", headers=headers, json={"conservation_jours": 15})
+    assert r_dry.status_code == 422
+    r_v1 = client.put("/v1/edr/reglages", headers=headers, json={"conservation_jours": 15})
+    assert r_v1.status_code == 422
+
+    # Allongement par /v1 autorise
+    r_up = client.put("/v1/edr/reglages", headers=headers, json={"conservation_jours": 60})
+    assert r_up.status_code == 200
+    assert r_up.json()["conservation_jours"] == 60
+
+    # Baisse a l'ecran autorisee
+    r_ecran = client.put("/edr/reglages", json={"conservation_jours": 15})
+    assert r_ecran.status_code == 200
+    assert r_ecran.json()["conservation_jours"] == 15
+
+
+def test_06_multi_lignes_par_vulnerabilite_et_plafond_machines(env_test, monkeypatch):
+    client = env_test["client"]
+    csv_multi = (
+        "id_edr;nom_hote;os_nom;cves;produit;version;editeur\n"
+        "ZZ-TEST-M1;ZZ-PC-M1;Linux Demo;CVE-2026-20001;Outil A;1.0;Editeur X\n"
+        "ZZ-TEST-M1;ZZ-PC-M1;;CVE-2026-20002;Outil A;1.0;Editeur X\n"
+        "ZZ-TEST-M1;ZZ-PC-M1;Linux Demo;CVE-2026-20001;Outil B;2.0;Editeur Y\n"
+    ).encode("utf-8")
+    ap = client.post("/edr/import/apercu", **_multipart_dict(csv_multi, source_nom="ZZ-TEST-MULTI"))
+    assert ap.status_code == 200, ap.text
+    c = ap.json()["compte"]
+    assert c["lues"] == 1
+    assert c["cves"] == 2
+    assert c["logiciels"] == 2
+
+    # Champ machine different pour meme id_edr -> 422 avec ligne
+    csv_conflit = (
+        "id_edr;nom_hote;os_nom;cves\n"
+        "ZZ-TEST-M1;ZZ-PC-M1;Linux Demo;CVE-2026-20001\n"
+        "ZZ-TEST-M1;ZZ-PC-M1;Windows Demo;CVE-2026-20002\n"
+    ).encode("utf-8")
+    r_conf = client.post("/edr/import/apercu", **_multipart_dict(csv_conflit, source_nom="ZZ-TEST-MULTI"))
+    assert r_conf.status_code == 422
+    assert "ligne 3" in r_conf.json()["detail"]
+
+    # Plafond distinct MAX_MACHINES < MAX_LIGNES
+    assert edr_import.MAX_LIGNES > edr_import.MAX_MACHINES
+    monkeypatch.setattr(edr_import, "MAX_MACHINES", 2)
+    r_max = client.post("/edr/import/apercu", **_multipart_dict(CSV_5_MACHINES_8_CVES, source_nom="ZZ-TEST-MAX"))
+    assert r_max.status_code == 422
+    assert "ligne 4" in r_max.json()["detail"]
+
+
+def test_07_cellule_cves_et_logiciels_plafond_propre(env_test):
+    client = env_test["client"]
+    cves_600 = ",".join(f"CVE-2026-{30000 + i}" for i in range(600))
+    assert len(cves_600) > edr_import.MAX_CARACTERES_CELLULE
+    logiciels_long = ";".join(f"LogicielDemo{i}|1.0.{i}|EditeurDemo{i}" for i in range(300))
+    assert len(logiciels_long) > edr_import.MAX_CARACTERES_CELLULE
+    csv_data = f'id_edr;nom_hote;cves;logiciels\nZZ-TEST-BIG;ZZ-PC-BIG;{cves_600};"{logiciels_long}"\n'.encode("utf-8")
+    ap = client.post("/edr/import/apercu", **_multipart_dict(csv_data, source_nom="ZZ-TEST-BIG"))
+    assert ap.status_code == 200, ap.text
+    assert ap.json()["compte"]["cves"] == 600
+    assert ap.json()["compte"]["logiciels"] == 300
+
+
+def test_08_cellule_tiret_seul_vide_autres_formules_refusees(env_test):
+    client = env_test["client"]
+    csv_ok = (
+        "id_edr;nom_hote;numero_serie;os_nom;derniere_vue_le;cves;logiciels\n"
+        "ZZ-TEST-T1;ZZ-PC-T1;-; - ;-;-;-\n"
+    ).encode("utf-8")
+    ap = client.post("/edr/import/apercu", **_multipart_dict(csv_ok, source_nom="ZZ-TEST-TIRET"))
+    assert ap.status_code == 200, ap.text
+    assert ap.json()["compte"]["sans_date"] == 1
+
+    for formule in ("-1+1", "-cmd", "--", "=1", "+1", "@SUM"):
+        csv_bad = f"id_edr;nom_hote;os_nom\nZZ-TEST-T1;ZZ-PC-T1;{formule}\n".encode("utf-8")
+        r = client.post("/edr/import/apercu", **_multipart_dict(csv_bad, source_nom="ZZ-TEST-TIRET"))
+        assert r.status_code == 422, f"{formule!r} -> {r.status_code}"
+        assert "ligne 2" in r.json()["detail"]
+        assert formule not in r.json()["detail"]
+
+
+def test_09_code_erreur_sur_messages_avec_ligne(env_test):
+    client = env_test["client"]
+    csv_bad = b"id_edr;nom_hote\nZZ-TEST-1;ZZ-PC-1\nZZ-TEST-2;=CMD\n"
+    r = client.post("/edr/import/apercu", **_multipart_dict(csv_bad, source_nom="ZZ-TEST-CODE"))
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert "ligne 3" in detail
+    assert "=CMD" not in detail
+    assert code_pour_message(detail) == "edr_import_formule_interdite"
+
+
+def test_10_import_source_mode_non_csv_409(env_test):
+    client = env_test["client"]
+    with Session(env_test["engine"]) as s:
+        src = EdrSource(nom="ZZ-TEST-API-SRC", mode="api")
+        s.add(src)
+        s.commit()
+        s.refresh(src)
+        src_id = src.id
+
+    r_ap = client.post("/edr/import/apercu", **_multipart_dict(CSV_5_MACHINES_8_CVES, source_id=src_id))
+    assert r_ap.status_code == 409
+    r_imp = client.post("/edr/import", **_multipart_dict(CSV_5_MACHINES_8_CVES, source_id=src_id, attendu="0" * 64))
+    assert r_imp.status_code == 409
+    with Session(env_test["engine"]) as s:
+        assert s.exec(select(EdrMachine)).all() == []
+
+
+def test_11_trace_reglages_ancienne_nouvelle_et_aucune_si_inchange(env_test):
+    client = env_test["client"]
+    r1 = client.put("/edr/reglages", json={"actif": True, "conservation_jours": 45})
+    assert r1.status_code == 200
+    with Session(env_test["engine"]) as s:
+        traces = s.exec(select(AuditLog).where(AuditLog.action == "edr_reglages")).all()
+        assert len(traces) == 1
+        assert "actif : False -> True" in (traces[0].detail or "")
+        assert "conservation_jours : 30 -> 45" in (traces[0].detail or "")
+        assert "mode" not in (traces[0].detail or "")
+
+    # Re-envoyer les memes valeurs -> aucune nouvelle trace
+    r2 = client.put("/edr/reglages", json={"actif": True, "conservation_jours": 45})
+    assert r2.status_code == 200
+    with Session(env_test["engine"]) as s:
+        traces = s.exec(select(AuditLog).where(AuditLog.action == "edr_reglages")).all()
+        assert len(traces) == 1
+
+    # Meme comportement sur /v1
+    tok = _creer_jeton(env_test["engine"], ["edr_lecture", "edr_ecriture"])
+    r3 = client.put(
+        "/v1/edr/reglages",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"actif": True, "conservation_jours": 45},
+    )
+    assert r3.status_code == 200
+    with Session(env_test["engine"]) as s:
+        traces_v1 = s.exec(select(AuditLog).where(AuditLog.action == "api_edr_reglages")).all()
+        assert len(traces_v1) == 0
+
+
+def test_12_id_edr_et_nom_hote_trop_long_422(env_test):
+    client = env_test["client"]
+    id_long = "Z" * 121
+    r1 = client.post(
+        "/edr/import/apercu",
+        **_multipart_dict(f"id_edr;nom_hote\n{id_long};ZZ-PC-1\n".encode("utf-8"), source_nom="ZZ-TEST-LEN"),
+    )
+    assert r1.status_code == 422
+    assert "ligne 2" in r1.json()["detail"]
+    assert id_long not in r1.json()["detail"]
+
+    hote_long = "H" * 201
+    r2 = client.post(
+        "/edr/import/apercu",
+        **_multipart_dict(f"id_edr;nom_hote\nZZ-1;{hote_long}\n".encode("utf-8"), source_nom="ZZ-TEST-LEN"),
+    )
+    assert r2.status_code == 422
+    assert "ligne 2" in r2.json()["detail"]
+    assert hote_long not in r2.json()["detail"]
+
+
+def test_14_supprimer_source_par_lots_bornes(env_test, monkeypatch):
+    client = env_test["client"]
+    ap = client.post("/edr/import/apercu", **_multipart_dict(CSV_5_MACHINES_8_CVES, source_nom="ZZ-TEST-LOT")).json()
+    src_id = client.post(
+        "/edr/import",
+        **_multipart_dict(CSV_5_MACHINES_8_CVES, source_nom="ZZ-TEST-LOT", attendu=ap["empreinte"]),
+    ).json()["source"]["id"]
+
+    monkeypatch.setattr(edr_import, "LOT_SUPPRESSION", 2)
+    r_del = client.delete(f"/edr/sources/{src_id}")
     assert r_del.status_code == 204
+    with Session(env_test["engine"]) as s:
+        assert s.exec(select(EdrSource)).all() == []
+        assert s.exec(select(EdrMachine)).all() == []
+        assert s.exec(select(EdrMachineCve)).all() == []
+        assert s.exec(select(EdrMachineLogiciel)).all() == []
+
+
+def test_15_anti_flood_imports_manuels(env_test, monkeypatch):
+    client = env_test["client"]
+    monkeypatch.setattr(edr_import, "IMPORTS_PAR_HEURE", 2)
+    assert client.post("/edr/import/apercu", **_multipart_dict(CSV_5_MACHINES_8_CVES, source_nom="ZZ-AF-1")).status_code == 200
+    assert client.post("/edr/import/apercu", **_multipart_dict(CSV_5_MACHINES_8_CVES, source_nom="ZZ-AF-2")).status_code == 200
+    r3 = client.post("/edr/import/apercu", **_multipart_dict(CSV_5_MACHINES_8_CVES, source_nom="ZZ-AF-3"))
+    assert r3.status_code == 429

@@ -375,7 +375,6 @@ const LIBELLES_ACTIONS = Object.freeze({
   edr_reglages: "Réglages de la source EDR modifiés",
   api_edr_reglages: "Réglages de la source EDR modifiés par /v1",
   edr_source_suppression: "Source EDR supprimée",
-  api_edr_source_suppression: "Source EDR supprimée par /v1",
   edr_purge: "Purge des machines EDR disparues",
   webhook_config_refusee: "Configuration de webhook refusée",
   webhook_test: "Test de webhook",

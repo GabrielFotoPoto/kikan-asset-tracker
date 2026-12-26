@@ -130,6 +130,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ActionExploitationOut : simulation:bool, resultat:str, operation:str, apercu:{str:int|str|bool?}, confirmation:ConfirmationProposeeOut?
 - ActiviteTicketsOut : crees:int, resolus:int, fermes:int, annules:int, stock_ouvert:StockTicketsOut, evolution_mensuelle:[EvolutionTicketsOut], par_canal:[CanalTotalOut]
 - ActualisationAvisOut : reference_certfr:str, differences:[DifferenceAvisOut], empreinte:str?, applique:bool, erreur:str?
+- AlerteReductionEdrOut : code:str, disparues:int, actives:int
 - AnnulationImportOut : annulable:bool, statut:str, a_supprimer:{str:int}, deja_absents:int, bloquants:[str]
 - AnomalieOut : user_id:int, matricule:str?, salarie:str, entite:str?, application:str, anomalie:str, acces_id:int
 - AnomaliesOut : count:int, anomalies:[AnomalieOut]
@@ -177,7 +178,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - CommentaireCreeOut : id:int, interne:bool, cree_le:date-time
 - CommentaireOut : id:int, interne:bool, contenu:str, cree_le:date-time
 - ComposantOut : nom:str, role:str, licence:str
-- CompteImportEdrOut : lues:int, nouvelles:int, mises_a_jour:int, disparues:int, reapparues:int, cves:int, cves_ignorees:int, logiciels:int, colonnes_ignorees:int
+- CompteImportEdrOut : lues:int, nouvelles:int, mises_a_jour:int, disparues:int, reapparues:int, cves:int, cves_ignorees:int, logiciels:int, colonnes_ignorees:int, sans_date:int
 - CompteImportOut : lues:int, nouvelles:int, modifiees:int, inchangees:int, etat_hote:int, disparues:int, reapparues:int, doublons_a_decider:int, ignorees:int, refusees:int, modeles_ignores:int
 - CompteOut : id:int, role:str, actif:bool, portee_globale:bool, entites:[int]
 - CompteursTicketsOut : nouveaux:int, en_cours:int, en_attente:int, resolus:int, ouverts:int, securite_a_qualifier:int, securite_campagnes:int, securite_campagnes_mails:int, hors_delai:int
@@ -236,7 +237,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - HorlogeOut : statut:desactive|en_attente|ok|derive|injoignable, ecart_ms:int?, seuil_ms:int, mesure_le:str?
 - HorodatageOut : statut:desactive|invalide|non_verifie|ok|repli, derniere_tentative:str?, motif:str?, scelles_sans_horodatage:int
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
-- ImportEdrOut : simulation:bool, empreinte:str, confirmation_requise:bool, alerte_reduction:str?, source:SourceEdrRefOut, compte:CompteImportEdrOut
+- ImportEdrOut : simulation:bool, empreinte:str, confirmation_requise:bool, alerte_reduction:AlerteReductionEdrOut?, source:SourceEdrRefOut, compte:CompteImportEdrOut
 - ImportVmOut : simulation:bool, empreinte:str, complet:bool, confirmation_requise:bool, colonnes_absentes:[str], source:SourceImportOut, sources:[SourceChoixOut], compte:CompteImportOut, nouvelles:[NouvelleOut], modifiees:[ModifieeOut], disparues:[DisparueOut], doublons:[DoublonOut], refusees:[RefuseeOut], avertissements_materiel:[str]
 - ImportanceProposeeOut : valeur:critique, raison:exploitation_active
 - IntegriteAuditOut : statut:ok|rupture|non_chaine, total:int, chainees:int, non_chainees_avant:int, premier_id_chaine:int?, dernier_id_chaine:int?, dernier_seq:int?, ancres_purge:int, premiere_rupture_id:int?, motif_rupture:str?, reprises:int, derniere_reprise_id:int?, siem:EtatSiemOut, attente:AttenteAuditOut
@@ -409,9 +410,8 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/edr/import | edr_ecriture | ImportEdrIn | 200 ImportEdrOut | 401 403 404 409 422 429 503 : Importer un fichier CSV EDR apres apercu. Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. Aucune matrice machines x CVE n'est exposee sur /v1. attendu = empreinte rendue par l'apercu.
 - POST /v1/edr/import/apercu | edr_ecriture | ImportEdrIn | 200 ImportEdrOut | 401 403 404 409 422 429 503 : Apercu de l'import d'un fichier CSV EDR (rien n'est ecrit). Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. Aucune matrice machines x CVE n'est exposee sur /v1.
 - GET /v1/edr/reglages | edr_lecture | - | 200 ReglagesEdrOut | 401 403 422 429 503 : Lire les reglages globaux de la source EDR
-- PUT /v1/edr/reglages | edr_ecriture | ?dry_run:bool=false ReglagesEdrIn | 200 ReglagesEdrV1Out | 401 403 422 429 503 : Modifier les reglages globaux de la source EDR. Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire.
+- PUT /v1/edr/reglages | edr_ecriture | ?dry_run:bool=false ReglagesEdrIn | 200 ReglagesEdrV1Out | 401 403 422 429 503 : Modifier les reglages globaux de la source EDR. Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. conservation_jours : allongement seulement par /v1 (une baisse se fait a l'ecran, 422).
 - GET /v1/edr/sources | edr_lecture | - | 200 [SourceEdrOut] | 401 403 422 429 503 : Lister les sources EDR et leurs compteurs
-- DELETE /v1/edr/sources/{source_id} | edr_ecriture | - | 204 | 401 403 404 422 429 503 : Supprimer une source EDR et ses donnees locales
 - GET /v1/emails/apercu | emails_lecture | - | 200 ApercuEmailsOut | 401 403 422 429 503 : Compter ce que le prochain cycle de rappels enverrait, sans rien envoyer (portee globale). Informatique. Nombres de destinataires et d'elements par type de rappel, jamais les adresses.
 - GET /v1/emails/config | emails_lecture | - | 200 ConfigEmailsOut | 401 403 422 429 503 : Lire les reglages des e-mails et des rappels (portee globale). Informatique. Sans serveur, compte, expediteur ni adresse de liste ; mot de passe et lien publics seulement signales comme definis ; derniere erreur seulement signalee (elle peut citer une adresse).
 - PUT /v1/emails/config | emails_action | ?dry_run:bool=false ReglagesRappelsIn | 200 ActionExploitationOut | 401 403 409 422 429 503 : Modifier les reglages des rappels et du rapport par e-mail, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Seuls les champs envoyes changent. Le serveur, le compte, les adresses et la verification du certificat ne se reglent qu'a l'ecran ; le mot de passe n'est jamais manipule par Kikan.

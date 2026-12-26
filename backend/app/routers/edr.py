@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Request
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
-from .. import edr_import, edr_socle
+from .. import anti_flood, edr_import, edr_socle
 from ..audit import audit_scelle
 from ..auth import client_ip, require_roles_or_404
 from ..db import get_session
@@ -70,8 +70,12 @@ def modifier_reglages_edr(
     session: Session = Depends(get_session),
 ):
     valeurs = data.model_dump(exclude_unset=True)
+    avant = edr_socle.lire_reglages(session)
     reglages = edr_socle.enregistrer_reglages(session, valeurs)
-    champs = ", ".join(sorted(valeurs.keys())) or "aucun"
+    detail = edr_import.detail_reglages(avant, reglages)
+    if detail is None:
+        session.rollback()
+        return reglages
     try:
         audit_scelle(
             session,
@@ -79,7 +83,7 @@ def modifier_reglages_edr(
             "edr_reglages",
             target="edr/reglages",
             ip=client_ip(request),
-            detail=f"champs modifies : {champs}",
+            detail=detail,
         )
         session.commit()
     except Exception:
@@ -100,6 +104,8 @@ async def apercu_import_edr(
     demande: edr_import.DemandeImportEdr = Depends(_demande_import),
     session: Session = Depends(get_session),
 ):
+    if not await run_in_threadpool(anti_flood.consommer, f"edr_import:{account.id}", edr_import.IMPORTS_PAR_HEURE):
+        raise HTTPException(429, edr_import.TROP_D_IMPORTS)
     brut = await _lire_fichier(file)
     return await run_in_threadpool(edr_import.apercu, session, brut, demande, max_octets=edr_import.MAX_OCTETS_ECRAN)
 
@@ -112,6 +118,8 @@ async def importer_edr(
     demande: edr_import.DemandeImportEdr = Depends(_demande_import),
     session: Session = Depends(get_session),
 ):
+    if not await run_in_threadpool(anti_flood.consommer, f"edr_import:{account.id}", edr_import.IMPORTS_PAR_HEURE):
+        raise HTTPException(429, edr_import.TROP_D_IMPORTS)
     brut = await _lire_fichier(file)
     return await run_in_threadpool(
         edr_import.importer,

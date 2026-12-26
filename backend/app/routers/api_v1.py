@@ -6172,22 +6172,30 @@ def get_reglages_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = De
 
 @router.put("/edr/reglages", response_model=edr_import.ReglagesEdrV1Out,
             summary="Modifier les reglages globaux de la source EDR",
-            description="Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire.",
-            responses=_erreurs({403: ECRITURE_REFUSEE, 422: "Reglages invalides", 503: LECTURE_503}),
+            description="Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. "
+                        "conservation_jours : allongement seulement par /v1 (une baisse se fait a l'ecran, 422).",
+            responses=_erreurs({403: ECRITURE_REFUSEE, 422: "Reglages invalides ou baisse de conservation", 503: LECTURE_503}),
             openapi_extra=_droit("edr_ecriture"))
 def put_reglages_edr_v1(request: Request, data: edr_import.ReglagesEdrIn, dry_run: bool = False,
                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("edr_ecriture")
     _exiger_portee_globale(auth)
     valeurs = data.model_dump(exclude_unset=True)
+    avant = edr_socle.lire_reglages(session)
     reglages = edr_socle.enregistrer_reglages(session, valeurs)
+    if "conservation_jours" in valeurs and reglages["conservation_jours"] < avant["conservation_jours"]:
+        session.rollback()
+        raise HTTPException(422, edr_import.BAISSE_CONSERVATION_A_L_ECRAN)
     if dry_run:
         session.rollback()
         return {**reglages, "simulation": True}
-    champs = ", ".join(sorted(valeurs.keys())) or "aucun"
+    detail = edr_import.detail_reglages(avant, reglages)
+    if detail is None:
+        session.rollback()
+        return {**reglages, "simulation": False}
     try:
         audit_scelle(session, auth.actor, "api_edr_reglages", target="edr/reglages", ip=client_ip(request),
-                     detail=f"champs modifies : {champs}")
+                     detail=detail)
         session.commit()
     except Exception:
         session.rollback()
@@ -6230,18 +6238,6 @@ def importer_edr_v1(request: Request, data: ImportEdrIn, auth: ApiAuth = Depends
     return edr_import.importer(session, _fichier_edr(data), data, auth.actor,
                                max_octets=edr_import.MAX_OCTETS_API, action_audit="api_edr_import",
                                ip=client_ip(request))
-
-
-@router.delete("/edr/sources/{source_id}", status_code=204,
-               summary="Supprimer une source EDR et ses donnees locales",
-               responses=_erreurs({403: ECRITURE_REFUSEE, 404: INTROUVABLE, 503: LECTURE_503}),
-               openapi_extra=_droit("edr_ecriture"))
-def supprimer_source_edr_v1(request: Request, source_id: int = Path(ge=1, le=2_147_483_647),
-                            auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
-    auth.need("edr_ecriture")
-    _exiger_portee_globale(auth)
-    edr_import.supprimer_source(session, source_id, auth.actor,
-                                action_audit="api_edr_source_suppression", ip=client_ip(request))
 
 
 # Appareils d'un ticket de correctif : module a part, memes routeur et gardes (en fin de fichier, il reutilise les aides ci-dessus).

@@ -932,7 +932,7 @@ routes:
     note: "Droit edr_lecture, jeton outil a portee globale."
   "PUT /edr/reglages":
     v1: "PUT /v1/edr/reglages"
-    note: "Droit edr_ecriture, jeton outil a portee globale ; ?dry_run=true supporte ; audit scelle."
+    note: "Droit edr_ecriture, jeton outil a portee globale ; ?dry_run=true supporte ; conservation_jours allongement seulement (baisse a l'ecran) ; audit scelle."
   "GET /edr/sources":
     v1: "GET /v1/edr/sources"
     note: "Droit edr_lecture, jeton outil a portee globale ; compteurs uniquement."
@@ -943,5 +943,4 @@ routes:
     v1: "POST /v1/edr/import"
     note: "Apres apercu (empreinte), droits edr_ecriture et edr_lecture ; audit scelle."
   "DELETE /edr/sources/{source_id}":
-    v1: "DELETE /v1/edr/sources/{source_id}"
-    note: "Droit edr_ecriture, jeton outil a portee globale ; audit scelle."
+    exclusion: {categorie: suppression-ecran, motif: "Suppression d'une source EDR avec toutes ses machines, CVE et logiciels : ecran seulement (cadrage)."}
