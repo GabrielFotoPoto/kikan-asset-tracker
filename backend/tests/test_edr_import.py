@@ -1085,3 +1085,29 @@ def test_e2a_reglages_verrouiller_avant_lire_ecran_et_v1(env_test, monkeypatch):
     assert ordre[0][0] == "verrouiller"
     assert ordre[1] == ("lire",)
     assert set(ordre[0][1]) == set(edr_socle.CLES_REGLAGES)
+
+
+def test_e2a_insert_nouvelles_machines_sort_by_parameter_order(env_test, monkeypatch):
+    from sqlalchemy.sql.dml import Insert
+
+    client = env_test["client"]
+    ap = client.post("/edr/import/apercu", **_multipart_dict(CSV_5_MACHINES_8_CVES, source_nom="ZZ-TEST-SORT")).json()
+
+    inserts_machines = []
+    orig_execute = Session.execute
+
+    def _spy_execute(self, statement, *args, **kwargs):
+        if isinstance(statement, Insert) and statement.table.name == EdrMachine.__tablename__:
+            inserts_machines.append(statement)
+        return orig_execute(self, statement, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "execute", _spy_execute)
+
+    imp = client.post(
+        "/edr/import",
+        **_multipart_dict(CSV_5_MACHINES_8_CVES, source_nom="ZZ-TEST-SORT", attendu=ap["empreinte"]),
+    )
+    assert imp.status_code == 200, imp.text
+    assert len(inserts_machines) >= 1
+    assert all(getattr(stmt, "_sort_by_parameter_order", False) is True for stmt in inserts_machines)
+

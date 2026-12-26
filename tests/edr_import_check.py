@@ -397,6 +397,112 @@ try:
         (res_v1_conc, cons_finale),
     )
 
+    # 5c. Aucune cle EDR en base : deux PUT simultanes des reglages -> traces qui s'enchainent
+    with Session(engine) as s:
+        for cle in edr_socle.CLES_REGLAGES:
+            row = s.get(Setting, cle)
+            if row is not None:
+                s.delete(row)
+        s.commit()
+        max_audit_id_vide = s.exec(select(func.max(AuditLog.id))).one() or 0
+
+    bar_vide = threading.Barrier(2)
+    res_vide = [None, None]
+
+    def _ecrire_reglage_vide(idx: int, jours: int):
+        try:
+            bar_vide.wait(timeout=5)
+            with Session(engine) as s_r:
+                edr_router.modifier_reglages_edr(
+                    _fake_request(),
+                    edr_import.ReglagesEdrIn(conservation_jours=jours),
+                    account=fake_account,
+                    session=s_r,
+                )
+            res_vide[idx] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            res_vide[idx] = f"err:{type(exc).__name__}:{exc}"
+
+    tv_a = threading.Thread(target=_ecrire_reglage_vide, args=(0, 45))
+    tv_b = threading.Thread(target=_ecrire_reglage_vide, args=(1, 60))
+    tv_a.start()
+    tv_b.start()
+    tv_a.join(timeout=15)
+    tv_b.join(timeout=15)
+
+    with Session(engine) as s:
+        logs_vide = list(
+            s.exec(
+                select(AuditLog)
+                .where(AuditLog.id > max_audit_id_vide, AuditLog.action == "edr_reglages")
+                .order_by(AuditLog.id)
+            ).all()
+        )
+    details_vide = [lg.detail for lg in logs_vide]
+    ok_vide_seq = (
+        res_vide == ["ok", "ok"]
+        and details_vide
+        in (
+            ["conservation_jours : 30 -> 45", "conservation_jours : 45 -> 60"],
+            ["conservation_jours : 30 -> 60", "conservation_jours : 60 -> 45"],
+        )
+    )
+    show(
+        "concurrence PG reglages EDR sans cle initiale : deux PUT simultanes s'enchainent",
+        ok_vide_seq,
+        (res_vide, details_vide),
+    )
+
+    # 6. Plus de 1 000 nouvelles machines (1 200, 2 lots internes) : correspondance exacte id_edr -> CVE / logiciel
+    nb_ord = 1200
+    lignes_ord = [
+        f"ZZ-TEST-ORD-{i:04d};ZZ-TEST-PC-ORD-{i:04d};CVE-2026-{40000 + i};LogicielOrd{i:04d}|1.0|EdOrd{i:04d}"
+        for i in range(1, nb_ord + 1)
+    ]
+    csv_ord = _csv(lignes_ord)
+    with Session(engine) as s:
+        ap_ord = edr_import.apercu(s, csv_ord, edr_import.DemandeImportEdr(source_nom="ZZ-TEST-PG-ORDRE"))
+        dem_ord = edr_import.DemandeImportEdr(source_nom="ZZ-TEST-PG-ORDRE", attendu=ap_ord["empreinte"])
+        res_ord = edr_import.importer(s, csv_ord, dem_ord, "zz-test-pg-ord")
+        src_ord_id = res_ord["source"]["id"]
+        sources_creees.append(src_ord_id)
+
+    with Session(engine) as s:
+        machines_ord = s.exec(select(EdrMachine).where(EdrMachine.source_id == src_ord_id)).all()
+        id_vers_edr = {m.id: m.id_edr for m in machines_ord}
+        cves_par_edr: dict[str, list[str]] = {m.id_edr: [] for m in machines_ord}
+        for mid, cve_id in s.exec(
+            select(EdrMachineCve.machine_id, EdrMachineCve.cve_id)
+            .join(EdrMachine, EdrMachine.id == EdrMachineCve.machine_id)
+            .where(EdrMachine.source_id == src_ord_id)
+        ).all():
+            cves_par_edr[id_vers_edr[mid]].append(cve_id)
+        logs_par_edr: dict[str, list[tuple[str, str, str]]] = {m.id_edr: [] for m in machines_ord}
+        for mid, prod, ver, ed in s.exec(
+            select(
+                EdrMachineLogiciel.machine_id,
+                EdrMachineLogiciel.produit,
+                EdrMachineLogiciel.version,
+                EdrMachineLogiciel.editeur,
+            )
+            .join(EdrMachine, EdrMachine.id == EdrMachineLogiciel.machine_id)
+            .where(EdrMachine.source_id == src_ord_id)
+        ).all():
+            logs_par_edr[id_vers_edr[mid]].append((prod, ver, ed))
+
+    ecarts_ord = 0
+    for i in range(1, nb_ord + 1):
+        cle_m = f"ZZ-TEST-ORD-{i:04d}"
+        if cves_par_edr.get(cle_m) != [f"CVE-2026-{40000 + i}"]:
+            ecarts_ord += 1
+        if logs_par_edr.get(cle_m) != [(f"LogicielOrd{i:04d}", "1.0", f"EdOrd{i:04d}")]:
+            ecarts_ord += 1
+    show(
+        f"import > 1 000 nouvelles machines ({nb_ord}) : chaque id_edr porte exactement sa CVE et son logiciel",
+        len(machines_ord) == nb_ord and ecarts_ord == 0,
+        f"machines={len(machines_ord)}, ecarts={ecarts_ord}",
+    )
+
 finally:
     # Nettoyage des donnees ZZ-TEST-* et restauration des reglages EDR sans toucher a audit_log
     with Session(engine) as s:

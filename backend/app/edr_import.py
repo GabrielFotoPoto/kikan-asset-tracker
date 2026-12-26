@@ -946,11 +946,11 @@ def importer(
             ]
             ids_inseres = list(
                 session.execute(
-                    insert(table_machines).returning(table_machines.c.id),
+                    insert(table_machines).returning(table_machines.c.id, sort_by_parameter_order=True),
                     lot_nouvelles,
                 ).scalars().all()
             )
-            nouvelles_ids.extend(zip(ids_inseres, tranche))
+            nouvelles_ids.extend(zip(ids_inseres, tranche, strict=True))
 
         ids_disparues = [absente.id for absente in plan.disparues if absente.id is not None]
         for i in range(0, len(ids_disparues), LOT_SUPPRESSION):

@@ -30,7 +30,7 @@ le bas, jamais en sens inverse :
      l'import CSV et la suppression d'une source EDR (`edr_import.py`) prennent `pg_advisory_xact_lock(4_100_881)`,
      puis verrouillent d'abord `edr_machines` par identifiant croissant via `verrouiller_edr_machines` (rang 7)
      avant la ligne `edr_sources` et les tables filles, puis `audit_scelle` (rang 8) ; l'ecriture des reglages EDR
-     verrouille les lignes `Setting` par cle croissante via `appsettings.verrouiller` (rang 7) avant `audit_scelle` (rang 8) ;
+     prend le verrou consultatif des reglages puis verrouille les lignes `Setting` par cle croissante via `appsettings.verrouiller` (rang 7) avant `audit_scelle` (rang 8) ;
   2. ligne ApiToken (revocation d'un jeton, ouverture d'une delegation) ;
   3. lignes User (le salarie vise : depart, cloture, remise, suppression), par identifiant croissant ;
      au meme rang, les places d'un expediteur inconnu (lignes echeance_notification, anti_flood.py), par rang croissant ;
