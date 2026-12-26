@@ -275,6 +275,46 @@ def test_moteur_bornes_deterministes_et_accroche_certfr():
     assert tronque is True
 
 
+def test_extraire_avis_copie_totaux_certfr():
+    """cves_total / produits_total > nb gardes marque avis_tronque ; ==, None et mauvais types ignores."""
+    from types import SimpleNamespace
+
+    # Depassement sur dict JSON
+    _, _, t_cve = edr_moteur.extraire_avis_copie(
+        {"cves": ["CVE-2026-90001"], "produits": ["Demo"], "cves_total": 2, "produits_total": 1}
+    )
+    assert t_cve is True
+    _, _, t_prod = edr_moteur.extraire_avis_copie(
+        {"cves": ["CVE-2026-90001"], "produits": ["Demo"], "cves_total": 1, "produits_total": 3}
+    )
+    assert t_prod is True
+
+    # Depassement sur objet avis CERT-FR
+    obj_cve = SimpleNamespace(cves=("CVE-2026-90001",), produits=("Demo",), cves_total=5, produits_total=1)
+    assert edr_moteur.extraire_avis_copie(obj_cve)[2] is True
+    obj_prod = SimpleNamespace(cves=("CVE-2026-90001",), produits=("Demo",), cves_total=1, produits_total=4)
+    assert edr_moteur.extraire_avis_copie(obj_prod)[2] is True
+
+    # Egalite exacte -> non tronque
+    _, _, t_egal = edr_moteur.extraire_avis_copie(
+        {"cves": ["CVE-2026-90001", "CVE-2026-90002"], "produits": ["Demo"], "cves_total": 2, "produits_total": 1}
+    )
+    assert t_egal is False
+
+    # Ancienne copie avec null ou champs absents -> non tronque
+    assert edr_moteur.extraire_avis_copie({"cves": ["CVE-2026-90001"], "produits": ["Demo"]})[2] is False
+    assert edr_moteur.extraire_avis_copie(
+        {"cves": ["CVE-2026-90001"], "produits": ["Demo"], "cves_total": None, "produits_total": None}
+    )[2] is False
+
+    # Valeurs de mauvais type (str, bool avec liste vide, float, negatif, dict) -> ignorees proprement
+    for mauvais in ("10", True, False, 10.5, -1, {"n": 10}):
+        _, _, t_m_cve = edr_moteur.extraire_avis_copie({"cves": [], "produits": [], "cves_total": mauvais})
+        assert t_m_cve is False, f"cves_total={mauvais!r} ne doit pas marquer tronque"
+        _, _, t_m_prod = edr_moteur.extraire_avis_copie({"cves": [], "produits": [], "produits_total": mauvais})
+        assert t_m_prod is False, f"produits_total={mauvais!r} ne doit pas marquer tronque"
+
+
 # --- Fixtures base en memoire pour la partie B (propositions serveur + routes) ---
 
 @pytest.fixture()

@@ -379,11 +379,17 @@ def _libelle_logiciel(log: LogicielEdrDonnee) -> str:
     return f"{log.produit.strip()} {log.version.strip()}".strip() if log.version else log.produit.strip()
 
 
+def _total_depasse(total: object, nb_gardes: int) -> bool:
+    """Vrai si `total` est un entier strict (ni bool, ni float, ni str) superieur au nombre garde."""
+    return isinstance(total, int) and not isinstance(total, bool) and total > nb_gardes
+
+
 def extraire_avis_copie(copie: object) -> tuple[tuple[str, ...], tuple[str, ...], bool]:
     """Extrait (cves, produits, avis_tronque) depuis un dict avis_copie JSON ou un objet avis CERT-FR.
 
-    Prevoit l'accroche pour la future marque de coupure CERT-FR (tronque, avis_tronque, cves_tronquees,
-    produits_tronques) sans dependre de certfr.py.
+    Prend en compte les marques explicites (tronque, avis_tronque, cves_tronquees, produits_tronques)
+    ainsi que les compteurs CERT-FR `cves_total` et `produits_total` lorsqu'ils depassent le nombre
+    d'elements gardes (sans dependre de certfr.py).
     """
     if copie is None:
         return (), (), False
@@ -396,6 +402,8 @@ def extraire_avis_copie(copie: object) -> tuple[tuple[str, ...], tuple[str, ...]
             or copie.get("cves_tronquees")
             or copie.get("produits_tronques")
         )
+        cves_total = copie.get("cves_total")
+        produits_total = copie.get("produits_total")
     else:
         brut_cves = getattr(copie, "cves", ()) or ()
         brut_prods = getattr(copie, "produits", ()) or ()
@@ -405,8 +413,12 @@ def extraire_avis_copie(copie: object) -> tuple[tuple[str, ...], tuple[str, ...]
             or getattr(copie, "cves_tronquees", False)
             or getattr(copie, "produits_tronques", False)
         )
+        cves_total = getattr(copie, "cves_total", None)
+        produits_total = getattr(copie, "produits_total", None)
     cves = tuple(str(c) for c in brut_cves if isinstance(c, str))
     prods = tuple(str(p) for p in brut_prods if isinstance(p, str))
+    if _total_depasse(cves_total, len(cves)) or _total_depasse(produits_total, len(prods)):
+        tronque = True
     return cves, prods, tronque
 
 
