@@ -603,6 +603,137 @@ finally:
                 if row:
                     ss.delete(row)
         ss.commit()
+
+print("== Purge EDR : concurrence PostgreSQL (SKIP LOCKED) et plafond par passage ==")
+import threading  # noqa: E402
+from app import edr_socle  # noqa: E402
+from app.models import EdrMachine, EdrMachineCve, EdrMachineLogiciel, EdrSource  # noqa: E402
+
+edr_source_id = None
+try:
+    maintenant_edr = utcnow()
+    disparue_ancienne = maintenant_edr - timedelta(days=45)
+    with Session(engine) as ss:
+        src_edr = EdrSource(nom="ZZ-TEST-EDR-CONC", mode="csv")
+        ss.add(src_edr)
+        ss.flush()
+        edr_source_id = src_edr.id
+        m_tenue = EdrMachine(
+            source_id=edr_source_id,
+            id_edr="ZZ-TEST-EDR-M1",
+            nom_hote="ZZ-TEST-HOST-1",
+            derniere_vue_le=disparue_ancienne,
+            disparue_le=disparue_ancienne,
+        )
+        m_libre = EdrMachine(
+            source_id=edr_source_id,
+            id_edr="ZZ-TEST-EDR-M2",
+            nom_hote="ZZ-TEST-HOST-2",
+            derniere_vue_le=disparue_ancienne,
+            disparue_le=disparue_ancienne,
+        )
+        ss.add(m_tenue)
+        ss.add(m_libre)
+        ss.flush()
+        m_tenue_id, m_libre_id = m_tenue.id, m_libre.id
+        ss.add(EdrMachineCve(machine_id=m_tenue_id, cve_id="CVE-2026-99001"))
+        ss.add(EdrMachineLogiciel(machine_id=m_tenue_id, editeur="ZZ-TEST", produit="ZZ-TEST-APP-1", version="1.0"))
+        ss.add(EdrMachineCve(machine_id=m_libre_id, cve_id="CVE-2026-99002"))
+        ss.add(EdrMachineLogiciel(machine_id=m_libre_id, editeur="ZZ-TEST", produit="ZZ-TEST-APP-2", version="2.0"))
+        ss.commit()
+
+    # Transaction concurrente T1 : verrouille m_tenue et remet disparue_le a None sans commiter encore.
+    resultat_purge = {"count": None, "err": None, "duree": None}
+
+    def _lancer_purge_edr():
+        t0 = time.monotonic()
+        try:
+            with Session(engine) as s_purge:
+                resultat_purge["count"] = edr_socle.purger_disparues(s_purge, maintenant_edr)
+        except Exception as exc:  # noqa: BLE001
+            resultat_purge["err"] = repr(exc)
+        finally:
+            resultat_purge["duree"] = time.monotonic() - t0
+
+    with Session(engine) as s_conc:
+        ligne_tenue = s_conc.exec(
+            select(EdrMachine).where(EdrMachine.id == m_tenue_id).with_for_update()
+        ).one()
+        ligne_tenue.disparue_le = None
+        s_conc.add(ligne_tenue)
+        s_conc.flush()
+
+        th_purge = threading.Thread(target=_lancer_purge_edr, daemon=True)
+        th_purge.start()
+        th_purge.join(timeout=2.0)
+        sans_attente = not th_purge.is_alive()
+
+        # Commit T1 : m_tenue revient active ; si le thread etait bloque sans SKIP LOCKED, il se debloque ici.
+        s_conc.commit()
+        if not sans_attente:
+            th_purge.join(timeout=5.0)
+
+    show("purge EDR concurrente : termine sans attente (FOR UPDATE SKIP LOCKED) et ne purge que la machine libre",
+         sans_attente and resultat_purge["err"] is None and resultat_purge["count"] == 1,
+         (sans_attente, resultat_purge))
+
+    with Session(engine) as ss:
+        m1_apres = ss.get(EdrMachine, m_tenue_id)
+        m2_apres = ss.get(EdrMachine, m_libre_id)
+        cves_m1 = ss.exec(select(EdrMachineCve).where(EdrMachineCve.machine_id == m_tenue_id)).all()
+        logs_m1 = ss.exec(select(EdrMachineLogiciel).where(EdrMachineLogiciel.machine_id == m_tenue_id)).all()
+        cves_m2 = ss.exec(select(EdrMachineCve).where(EdrMachineCve.machine_id == m_libre_id)).all()
+        logs_m2 = ss.exec(select(EdrMachineLogiciel).where(EdrMachineLogiciel.machine_id == m_libre_id)).all()
+        show("purge EDR concurrente : machine tenue et ses CVE/logiciels conserves avec disparue_le=None",
+             m1_apres is not None and m1_apres.disparue_le is None and len(cves_m1) == 1 and len(logs_m1) == 1,
+             (m1_apres is not None, m1_apres.disparue_le if m1_apres else None, len(cves_m1), len(logs_m1)))
+        show("purge EDR concurrente : machine libre et ses CVE/logiciels supprimes",
+             m2_apres is None and len(cves_m2) == 0 and len(logs_m2) == 0,
+             (m2_apres is None, len(cves_m2), len(logs_m2)))
+
+    # Verification du plafond par passage (PURGE_LOT_MAX) et de l'ordre par id croissant sur PostgreSQL.
+    with Session(engine) as ss:
+        lot_ids = []
+        for k in (1, 2, 3):
+            mk = EdrMachine(
+                source_id=edr_source_id,
+                id_edr=f"ZZ-TEST-EDR-LOT-{k}",
+                nom_hote=f"ZZ-TEST-LOT-{k}",
+                derniere_vue_le=disparue_ancienne,
+                disparue_le=disparue_ancienne,
+            )
+            ss.add(mk)
+            ss.flush()
+            lot_ids.append(mk.id)
+        ss.commit()
+    lot_ids.sort()
+
+    plafond_origine = edr_socle.PURGE_LOT_MAX
+    edr_socle.PURGE_LOT_MAX = 2
+    try:
+        with Session(engine) as ss:
+            n1 = edr_socle.purger_disparues(ss, maintenant_edr)
+            restantes_apres_1 = [
+                m.id for m in ss.exec(
+                    select(EdrMachine).where(EdrMachine.id.in_(lot_ids)).order_by(EdrMachine.id)
+                ).all()
+            ]
+            n2 = edr_socle.purger_disparues(ss, maintenant_edr)
+            n3 = edr_socle.purger_disparues(ss, maintenant_edr)
+    finally:
+        edr_socle.PURGE_LOT_MAX = plafond_origine
+
+    show("purge EDR plafond par passage : 2 puis 1 puis 0 par id croissant",
+         n1 == 2 and restantes_apres_1 == [lot_ids[2]] and n2 == 1 and n3 == 0,
+         (n1, restantes_apres_1, lot_ids, n2, n3))
+finally:
+    if edr_source_id is not None:
+        with Session(engine) as ss:
+            src_net = ss.get(EdrSource, edr_source_id)
+            if src_net is not None:
+                ss.delete(src_net)
+                ss.commit()
+
 j("PUT", "/rgpd/retention", REGLAGES_AVANT)
 s, r = j("GET", "/rgpd/retention")
 show("reglages de conservation remis comme avant le passage", s == 200 and r == REGLAGES_AVANT, r)
