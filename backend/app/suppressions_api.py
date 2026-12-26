@@ -97,6 +97,12 @@ def _raison_refus_reforme_materiel(obj: Asset) -> str | None:
     return None
 
 
+def _tenir_lignes_revue(session: Session, salaries_ids: list[int]) -> None:
+    """Au clic (ligne Confirmation tenue) : les lignes de revue se prennent toutes, sans attendre, avant les suppressions."""
+    if ordre_verrous.verrouiller_lignes_revue_salaries(session, salaries_ids, sans_attente=True) is None:
+        raise arrivees.Refus(409, "situation modifiee")
+
+
 # --- Salarie unitaire ---
 
 def _etat_salarie(obj: User, usages: dict[str, int], nb_tkt: int, nb_pj: int) -> str:
@@ -156,6 +162,8 @@ def _executer_salarie(session: Session, contenu: dict, scope, etat_attendu: str 
     etat = _etat_salarie(obj, usages, nb_tkt_avant, nb_pj_avant)
     if etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
+    ordre_verrous.verrouiller_tickets_salaries(session, [user_id])   # tickets avant les lignes, comme le lot et la purge
+    _tenir_lignes_revue(session, [user_id])
     nb_tkt = users_ui.supprimer_salarie_dans_transaction(session, obj)
     return {
         "resultat": SUPPRIME,
@@ -242,6 +250,7 @@ def _executer_lot_salaries(session: Session, contenu: dict, scope, etat_attendu:
     supprimes_ids = [u.id for u in supprimables]
     nb_tkt = 0
     ordre_verrous.verrouiller_tickets_salaries(session, supprimes_ids)
+    _tenir_lignes_revue(session, supprimes_ids)
     for obj in supprimables:
         nb_tkt += users_ui.supprimer_salarie_dans_transaction(session, obj)
     return {
