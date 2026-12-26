@@ -23,6 +23,8 @@ CODES: dict[str, str] = {
     "Format de réglages invalide": "edr_reglages_format_invalide",
     "actif doit être un booléen": "edr_reglage_actif_booleen",
     "mode doit valoir 'csv' ou 'api'": "edr_reglage_mode_invalide",
+    "types_materiel_suivis_ids doit être une liste d'identifiants entiers positifs": "edr_reglage_types_invalides",
+    "Un ou plusieurs types de matériel choisis sont introuvables": "edr_reglage_type_inconnu",
     "Une baisse de la conservation des machines EDR disparues se fait à l'écran.": "edr_conservation_baisse_ecran",
     "Le fichier CSV EDR est vide.": "edr_import_fichier_vide",
     "Fichier CSV EDR trop volumineux.": "edr_import_fichier_trop_volumineux",

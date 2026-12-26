@@ -166,11 +166,11 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
     if "types_materiel_suivis_ids" in valeurs:
         brut_ids = valeurs["types_materiel_suivis_ids"]
         if not isinstance(brut_ids, list) or len(brut_ids) > MAX_TYPES_SUIVIS:
-            raise HTTPException(422, "types_materiel_suivis_ids doit être une liste d'identifiants valides")
+            raise HTTPException(422, "types_materiel_suivis_ids doit être une liste d'identifiants entiers positifs")
         ids_propres: set[int] = set()
         for item in brut_ids:
             if isinstance(item, bool) or not isinstance(item, int) or not (1 <= item <= 2_147_483_647):
-                raise HTTPException(422, "types_materiel_suivis_ids doit contenir uniquement des identifiants entiers positifs")
+                raise HTTPException(422, "types_materiel_suivis_ids doit être une liste d'identifiants entiers positifs")
             ids_propres.add(item)
         ids_tries = sorted(ids_propres)
         if ids_tries:

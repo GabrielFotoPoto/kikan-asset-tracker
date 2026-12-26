@@ -705,6 +705,8 @@ export default {
   "erreurs.code.edr_reglages_format_invalide": "Format de réglages invalide",
   "erreurs.code.edr_reglage_actif_booleen": "Le réglage actif doit être un booléen",
   "erreurs.code.edr_reglage_mode_invalide": "Le mode doit valoir csv ou api",
+  "erreurs.code.edr_reglage_types_invalides": "La liste des types de matériel suivis est invalide",
+  "erreurs.code.edr_reglage_type_inconnu": "Un ou plusieurs types de matériel choisis sont introuvables",
   "erreurs.code.edr_reglage_inconnu": "Réglage EDR non pris en charge",
   "erreurs.code.edr_reglage_hors_bornes": "Réglage EDR hors bornes autorisées",
   "erreurs.code.edr_conservation_baisse_ecran": "Une baisse de la conservation des machines EDR disparues se fait à l'écran.",

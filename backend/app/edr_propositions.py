@@ -29,6 +29,7 @@ Principes de securite :
 from datetime import datetime, timedelta
 import json
 import math
+import re
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
@@ -146,9 +147,20 @@ def _verifier_ticket_correctif(session: Session, ticket_id: int) -> tuple[Ticket
     return ticket, cor
 
 
+_RE_CVE_MANUELLE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
+
+
 def _extraire_avis(cor: TicketCorrectif) -> tuple[tuple[str, ...], tuple[str, ...], bool]:
     if not cor.avis_copie:
-        return (), (), False
+        cves_manuelles = tuple(
+            dict.fromkeys(
+                m.upper()
+                for champ in (cor.titre, cor.analyse)
+                if champ
+                for m in _RE_CVE_MANUELLE.findall(champ)
+            )
+        )
+        return cves_manuelles, (), False
     try:
         brut = json.loads(cor.avis_copie)
     except (TypeError, ValueError):

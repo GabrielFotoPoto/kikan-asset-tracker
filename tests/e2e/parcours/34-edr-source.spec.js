@@ -46,7 +46,9 @@ test("lien depuis Correctifs (Parametrage > Support) et mentions obligatoires", 
 
   await expect(page.getByText("Aucune correspondance ne veut pas dire que la machine est à l'abri.")).toBeVisible();
   await expect(page.getByText("Aucun import réussi pour le moment.")).toBeVisible();
-  await expect(carteReglages(page).getByText("Activer la source EDR")).toHaveCount(0);
+  await expect(carteReglages(page).getByLabel("Activer la source EDR")).toBeVisible();
+  await expect(carteReglages(page).getByLabel("Seuil machine ancienne / hors couverture (jours)")).toBeVisible();
+  await expect(carteReglages(page).getByText("Types de matériel suivis par l'EDR")).toBeVisible();
   await expect(carteReglages(page).getByText("Mode d'alimentation")).toHaveCount(0);
   await expect(carteReglages(page).getByText(/connecteur API/)).toHaveCount(0);
   await expect(carteImport(page).getByText(/adresse IP, utilisateur connecté/)).toBeVisible();

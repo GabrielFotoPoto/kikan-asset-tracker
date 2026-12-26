@@ -705,6 +705,8 @@ export default {
   "erreurs.code.edr_reglages_format_invalide": "Invalid EDR settings format",
   "erreurs.code.edr_reglage_actif_booleen": "Active setting must be a boolean",
   "erreurs.code.edr_reglage_mode_invalide": "Mode must be csv or api",
+  "erreurs.code.edr_reglage_types_invalides": "The list of tracked asset types is invalid",
+  "erreurs.code.edr_reglage_type_inconnu": "One or more selected asset types were not found",
   "erreurs.code.edr_reglage_inconnu": "Unsupported EDR setting",
   "erreurs.code.edr_reglage_hors_bornes": "EDR setting out of allowed range",
   "erreurs.code.edr_conservation_baisse_ecran": "Lowering retention for missing EDR machines must be done from the UI.",
