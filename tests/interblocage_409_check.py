@@ -248,8 +248,8 @@ try:
     for fil in fils:
         fil.start()
     attente = []
-    for _ in range(400):  # les deux envois ont passe leur controle et attendent d'inserer le meme compte
-        attente = sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = :c AND NOT granted", c=CLE)
+    for _ in range(400):  # un envoi attend d'inserer le compte, l'autre attend la fiche que le premier tient
+        attente = sql("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")
         if len(attente) == 2:
             break
         time.sleep(0.05)
@@ -258,7 +258,7 @@ try:
     for fil in fils:
         fil.join(60)
     rendus = [c["user_id"] for s, r in reponses if s == 201 for c in r["crees"] if c.get("mot_de_passe_provisoire")]
-    show("lots croises : collision provoquee", len(attente) == 2, len(attente))
+    show("lots croises : les deux envois se sont croises", len(attente) == 2, len(attente))
     show("lots croises : les deux reponses aboutissent", [s for s, _ in reponses] == [201, 201], [s for s, _ in reponses])
     show("lots croises : chaque mot de passe est rendu une fois", sorted(rendus) == sorted(ids), sorted(rendus))
     show("lots croises : un compte par salarie", comptes() == sorted(ids), comptes())
