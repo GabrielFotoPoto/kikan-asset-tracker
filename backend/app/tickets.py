@@ -1171,7 +1171,9 @@ def ajouter_commentaire(
     actor_name: str | None = None,
     compter_premiere_reponse: bool = False,
     reprendre_si_en_attente: bool = False,
+    commit: bool = True,
 ) -> tuple[Ticket, TicketComment]:
+    """commit=False : ni validation, ni trace ; l'appelant s'en charge."""
     if demandeur_user_id is not None and interne:
         raise HTTPException(403, "Notes internes réservées à l'informatique")
     retenir_comptes(session, actor_account.id if actor_account is not None else None)
@@ -1209,6 +1211,8 @@ def ajouter_commentaire(
 
     session.add(comment)
     session.add(ticket)
+    if not commit:
+        return ticket, comment
     session.commit()
     session.refresh(comment)
     session.refresh(ticket)
@@ -1316,6 +1320,9 @@ def changer_niveau_securite(
         ticket.maj_publique_le = now
     session.add(sec)
     session.add(ticket)
+    if nouveau_niveau in ("signale", "incident"):
+        from . import confirmations   # importe ce module : import differe
+        confirmations.annuler_suivi_pour_ticket(session, ticket.reference)
     if ecrire_audit:
         acteur = _actor_label(actor_account, actor_name)
         entrees = [trace(acteur, "ticket_securite_niveau", target=ticket.reference, detail=f"{ancien}->{nouveau_niveau}")]
