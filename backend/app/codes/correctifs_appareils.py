@@ -40,6 +40,7 @@ CODES: dict[str, str] = {
     "La date de revue ne peut pas être passée": "ticket_appareil_revue_passee",
     "La date du résultat doit aller de l'ouverture du ticket à aujourd'hui": "ticket_appareil_date_resultat",
     "Indiquez le technicien": "ticket_appareil_technicien_requis",
+    "Un assistant ne désigne pas le technicien : c'est la personne qui valide": "ticket_appareil_technicien_assistant",
     "Ticket résolu : rouvrez-le avant de laisser un appareil à traiter": "ticket_appareil_ticket_resolu",
     "Des appareils restent à traiter : le ticket ne peut pas être résolu": "ticket_resolution_appareils_restants",
 }
