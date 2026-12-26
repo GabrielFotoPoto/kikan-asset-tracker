@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.70.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:82` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.71.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:82` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -97,11 +97,11 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `POST /v1/remises/{remise_id}/non-restitution` | `remises_ecriture` | Constat définitif de non-restitution (informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `GET /v1/applications?actif=&limit=100&offset=0` | `applications_lecture` | Catalogue des applications du périmètre (commun et entités), `id` à envoyer pour un accès (voir [Accès applicatifs](#accès-applicatifs-et-report-déchéance-contrat-1120-lot-0d-5)) |
 | `GET /v1/applications/{application_id}` | `applications_lecture` | Une application du catalogue |
-| `GET /v1/vm?source_id=&disparue=&limit=100&offset=0` | `vm_lecture` | Machines virtuelles (sans la note), jeton à portée globale (voir [Machines virtuelles](#machines-virtuelles-contrat-1490-lot-a1)) |
-| `GET /v1/vm/sources` | `vm_lecture` | Sources et nombres de machines et de disparues |
-| `GET /v1/vm/{vm_id}` | `vm_lecture` | Fiche d'une machine, note comprise |
+| `GET /v1/vm?source_id=&disparue=&limit=100&offset=0` | `vm_lecture` | Machines virtuelles (sans la note), jeton outil ou assistant `informatique` à portée globale, lecture tracée (voir [Machines virtuelles](#machines-virtuelles-contrat-1490-lot-a1)) |
+| `GET /v1/vm/sources` | `vm_lecture` | Sources et nombres de machines et de disparues (outil ou assistant `informatique` à portée globale, lecture tracée) |
+| `GET /v1/vm/{vm_id}` | `vm_lecture` | Fiche d'une machine, note comprise (outil ou assistant `informatique` à portée globale, lecture tracée) |
 | `PUT /v1/vm/{vm_id}` | `vm_ecriture` | Écrit la note seule (`{"note": "..."}` ou `null`) ; jeton outil ; `?dry_run=true` simule |
-| `GET /v1/vm/reglages` | `vm_lecture` | Conservation des machines disparues (mois) |
+| `GET /v1/vm/reglages` | `vm_lecture` | Conservation des machines disparues (mois ; outil ou assistant `informatique` à portée globale, lecture tracée) |
 | `POST /v1/vm/import/apercu` | `vm_ecriture` | Aperçu de l'import d'un export VMware, sans écriture |
 | `POST /v1/vm/import` | `vm_ecriture` | Import après aperçu, sans aucune suppression |
 | `GET /v1/users/{id_externe}/applications` | `applications_lecture` | Accès applicatifs d'un salarié (accordés, refusés ou retirés ; lecture tracée) |
@@ -674,7 +674,7 @@ Toutes leurs écritures exigent un jeton **assistant** sous confirmation humaine
 
 ### Machines virtuelles (contrat 1.49.0, lot A1)
 
-Les machines virtuelles n'appartiennent à aucune entité : les routes `/v1/vm` exigent un jeton à **portée globale** (`403` sinon), avec `vm_lecture` ou `vm_ecriture`. `PUT /v1/vm/{vm_id}` n'accepte que `note` (2000 caractères au plus, tout autre champ refusé en `422`) ; un jeton assistant n'a aucun accès aux machines virtuelles, ni en lecture ni en écriture. La réponse de `PUT` ne porte que `id`, `note` et `simulation`. La suppression d'une machine disparue ou d'une source se fait à l'écran seulement.
+Les machines virtuelles n'appartiennent à aucune entité : les routes `/v1/vm` exigent un jeton à **portée globale** (`403` sinon), avec `vm_lecture` ou `vm_ecriture`. La lecture (`GET /v1/vm`, `GET /v1/vm/sources`, `GET /v1/vm/reglages`, `GET /v1/vm/{vm_id}`, droit `vm_lecture`, lecture tracée) est ouverte aux jetons outil et aux jetons assistant délégués par un compte `informatique` à portée globale. `PUT /v1/vm/{vm_id}` n'accepte que `note` (2000 caractères au plus, tout autre champ refusé en `422`) ; l'écriture (`PUT` et `POST /v1/vm/import*`) reste réservée aux jetons outil (`403` pour un assistant). La réponse de `PUT` ne porte que `id`, `note` et `simulation`. La suppression d'une machine disparue ou d'une source se fait à l'écran seulement.
 
 **Import (lot A2)** : `POST /v1/vm/import/apercu` puis `POST /v1/vm/import` (droits `vm_ecriture` **et** `vm_lecture`, portée globale). Corps JSON : `fichier` (export VMware `.xlsx`, onglet `vInfo`, ou CSV au modèle Kikan depuis le contrat 1.56.0, en base64, 2 Mo au plus), `source_id` ou `source_nom` (inutiles si la source est reconnue), `complet` (vrai par défaut : les absentes sont marquées disparues), `decisions` (`[{"cle", "choix": "meme" | "nouvelle" | "ignorer", "vm_id"}]`), `confirmer_disparitions`, et pour l'import `attendu` (l'`empreinte` rendue par l'aperçu, `409` sinon). Un jeton auquel manque l'un des deux droits reçoit `403`. Les avertissements sur le matériel restent à l'écran. Une colonne `VM` absente donne un `422` qui la nomme ; les colonnes facultatives absentes sont listées dans `colonnes_absentes`. `GET /v1/vm/reglages` (`vm_lecture`) lit la conservation des disparues ; elle se règle avec les autres durées (`PUT /v1/rgpd/retention`, champ `retention_vm_disparues_mois`, allongement seulement, ou à l'écran RGPD).
 
@@ -715,13 +715,13 @@ ni dans l'adresse, ni dans l'audit, ni dans la réponse de validation. Les fichi
 
 `GET /v1/users`, `GET /v1/users/{id_externe}`, `.../arrivee`, `.../materiel-detenu`, `.../parcours-depart` et
 `POST /v1/recherche` (1.65.0), puis `GET /v1/besoins`, `/v1/remises`, `/v1/remises/{remise_id}`,
-`/v1/referentiels/postes/demandes/{demande_id}`, `/v1/parametres/postes/demandes`, `/v1/vm/{vm_id}`, `/v1/tickets`,
+`/v1/referentiels/postes/demandes/{demande_id}`, `/v1/parametres/postes/demandes`, `/v1/vm`, `/v1/vm/sources`, `/v1/vm/reglages`, `/v1/vm/{vm_id}`, `/v1/tickets`,
 `/v1/tickets/{reference}` et `.../pieces-jointes` (1.66.0) laissent **une entrée de journal par appel** (par page demandée pour
 une liste, réponse vide comprise), écrite une fois la réponse prête et **avant son envoi** : pas de trace, pas de donnée.
 
 - `actor` `api:<nom du jeton>` ; actions `api_salaries_lus`, `api_salarie_lu`, `api_arrivee_lue`, `api_materiel_detenu_lu`,
   `api_parcours_depart_lu`, `api_recherche_lue`, `api_besoins_lus`, `api_remises_lues`, `api_remise_lue`,
-  `api_demande_poste_lue`, `api_demandes_postes_lues`, `api_vm_lue`, `api_tickets_lus`, `api_ticket_lu`,
+  `api_demande_poste_lue`, `api_demandes_postes_lues`, `api_vm_liste_lue`, `api_vm_sources_lues`, `api_vm_reglages_lus`, `api_vm_lue`, `api_tickets_lus`, `api_ticket_lu`,
   `api_ticket_pieces_lues` ; adresse IP de l'appelant.
 - `target` l'objet lu (`users/<id>`, `remises/<id>`, `poste_demandes/<id>`, `vm/<id>`, `tickets/<id>`, identifiants internes),
   vide pour une liste ou une recherche.
@@ -745,7 +745,7 @@ comptes, jetons, entités, simulation d'annulation d'import, aperçus GLPI) : **
 sinon `503` sans donnée (sauf le contrôle d'intégrité, ci-dessus) (aucun octet d'un fichier). Leur `detail` commence par `jeton=<id>`, suivi de ce qu'elles notaient déjà,
 puis du compte délégant et de la délégation. `lectures_regles.LECTURES_A_TRACER` est vide et la CI refuse qu'elle se remplisse.
 D'autres lectures restent sans trace par choix
-(`lectures_regles.LECTURES_SANS_TRACE`, motifs en commentaire), dont les listes de matériel et de machines virtuelles.
+(`lectures_regles.LECTURES_SANS_TRACE`, motifs en commentaire), dont les listes de matériel (les lectures `/v1/vm*` sont toutes tracées).
 
 ### Journal d'audit et revues d'accès en lecture (contrat 1.18.0, lot 1f partie 1)
 

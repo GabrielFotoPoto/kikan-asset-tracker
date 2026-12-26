@@ -926,7 +926,11 @@ def test_echeance_d_une_creation_reste_ecrite():
     assert ligne["valeur"] == "2028-01-01" and "ignoree" not in ligne
 
 
-def test_assistant_sans_acces_aux_machines_virtuelles():
-    # Cadrage VM : l'assistant IA est hors perimetre, y compris quand il agit pour l'informatique.
-    assert r.droits_effectifs("vm_lecture,vm_ecriture,assets_lecture", "informatique", "informatique") == {"assets_lecture"}
+def test_assistant_lecture_vm_informatique_seulement():
+    # Issue #757 : vm_lecture autorisee pour l'informatique, vm_ecriture reste refusee.
+    assert r.droits_effectifs("vm_lecture,vm_ecriture,assets_lecture", "informatique", "informatique") == {
+        "vm_lecture", "assets_lecture",
+    }
+    assert r.droits_effectifs("vm_lecture,vm_ecriture", "rh", "rh,informatique") == set()
+    assert r.droits_effectifs("vm_lecture,vm_ecriture", "lecture", "lecture,informatique") == set()
     assert r.droits_outil_effectifs("vm_lecture,vm_ecriture") == {"vm_lecture", "vm_ecriture"}
