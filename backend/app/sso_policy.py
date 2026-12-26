@@ -24,7 +24,7 @@ from datetime import date
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from . import appsettings, sso
+from . import appsettings, durees_connexion, sso
 from .docname import jour_local
 from .models import Account, Role
 
@@ -119,6 +119,6 @@ def secret_expiry_warning(session: Session) -> str | None:
         return None
     if days < 0:
         return "Le secret du client Microsoft a expiré : la connexion SSO ne fonctionne plus"
-    if days <= 30:
+    if days <= durees_connexion.sso_secret_alerte_jours(session):
         return f"Le secret du client Microsoft expire dans {days} jour(s) : renouvelez-le dans Entra et dans .env"
     return None

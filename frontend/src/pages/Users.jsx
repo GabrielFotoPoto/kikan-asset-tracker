@@ -47,6 +47,7 @@ import {
 import { etapesArrivee } from "../cycle.js";
 import { EtapesParcours, JournalParcours, PastilleParcours } from "../components/EtapesParcours.jsx";
 import { formaterDate } from "../format.js";
+import { preparerConfirmationPremiereConnexion } from "../dureesConnexion.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
 import {
   choixStatutSalarie, colonnesTriSalaries,
@@ -375,9 +376,14 @@ export default function Users() {
     lotEnCours.current = true;
     setErr(null); setMsg(null);
     try {
+      const prep = await preparerConfirmationPremiereConnexion({ getFn: api.get, lot: true });
+      if (!prep.ok) {
+        setErr(prep.erreur);
+        return;
+      }
       if (!(await confirm({
         title: t("comptes.users.premiere_lot_titre", { nb: tn("comptes.nb.salarie", sel.size) }),
-        message: t("comptes.users.premiere_lot_msg"),
+        message: prep.message,
         confirmLabel: t("comptes.users.premiere_autoriser"),
       }))) return;
       setMsg(messageAutorisation(await api.post("/users/premiere-liaison", { ids: [...sel] })));
@@ -386,9 +392,14 @@ export default function Users() {
   };
   const autoriserPremiere = async (u) => {
     setErr(null); setMsg(null);
+    const prep = await preparerConfirmationPremiereConnexion({ getFn: api.get, nom: nomSalarie(u) });
+    if (!prep.ok) {
+      setErr(prep.erreur);
+      return;
+    }
     if (!(await confirm({
       title: t("comptes.users.premiere_titre"),
-      message: t("comptes.users.premiere_msg", { nom: nomSalarie(u) }),
+      message: prep.message,
       confirmLabel: t("comptes.users.premiere_autoriser"),
     }))) return;
     try {

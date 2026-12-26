@@ -53,6 +53,8 @@ ROUTES_DECISION_ECRAN = {
     "POST /auth/accounts",
     "POST /auth/accounts/{account_id}/reset-password",
     "PUT /auth/sso/admin/reglages",
+    "GET /parametres/durees-connexion",
+    "PUT /parametres/durees-connexion",
     "POST /auth/sso/admin/activer",
     "POST /auth/sso/admin/desactiver",
     "PUT /admin/ldap",
