@@ -30,6 +30,7 @@ import Champ from "../../components/charte/Champ.jsx";
 import Segmente from "../../components/charte/Segmente.jsx";
 import { useDialogueSuppression } from "../../components/charte/DialogueSuppression.jsx";
 import { formaterDateHeure } from "../../format.js";
+import { BORNES_DUREES_CONNEXION, diffDureesConnexion } from "../../dureesConnexion.js";
 import { langueActive, t, tn } from "../../i18n.js";
 import { empreinte, estModifie } from "../../parametrage.js";
 
@@ -264,8 +265,93 @@ function AuthSso({ setErr, setMsg }) {
         <p className="muted">{t("parametrage.sso.aide_activation")}</p>
       </CarteParametre>
 
+      <DureesConnexion setErr={setErr} setMsg={setMsg} />
+
       <AuthLdap setErr={setErr} setMsg={setMsg} />
     </>
+  );
+}
+
+// Durees reglables liees a la connexion (lot 2 : reinitialisation, activation portail, premiere liaison, alerte secret SSO).
+function DureesConnexion({ setErr, setMsg }) {
+  const [ref, setRef] = useState(null);
+  const [form, setForm] = useState(null);
+
+  const load = async () => {
+    const d = await api.get("/parametres/durees-connexion");
+    setRef(d);
+    setForm(d);
+  };
+  useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
+
+  if (!ref || !form) return null;
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const diff = diffDureesConnexion(ref, form);
+  const b = BORNES_DUREES_CONNEXION;
+
+  const save = async (e) => {
+    e.preventDefault();
+    if (Object.keys(diff).length === 0) return;
+    setErr(null); setMsg(null);
+    try {
+      const maj = await api.put("/parametres/durees-connexion", diff);
+      setRef(maj);
+      setForm(maj);
+      setMsg(t("parametrage.durees_connexion.msg_enregistrees"));
+    } catch (ex) { setErr(errorText(ex)); }
+  };
+
+  return (
+    <CarteParametre
+      titre={t("parametrage.durees_connexion.titre")}
+      aide={t("parametrage.durees_connexion.aide")}
+      modifie={Object.keys(diff).length > 0}
+      onEnregistrer={save}
+      onAnnuler={() => setForm(ref)}
+    >
+      <div className="k-grille-form">
+        <Champ
+          libelle={t("parametrage.durees_connexion.reset_mdp_min", b.reset_mdp_min)}
+          type="number"
+          min={b.reset_mdp_min.min}
+          max={b.reset_mdp_min.max}
+          value={form.reset_mdp_min}
+          onChange={set("reset_mdp_min")}
+        />
+        <Champ
+          libelle={t("parametrage.durees_connexion.portail_activation_heures", b.portail_activation_heures)}
+          type="number"
+          min={b.portail_activation_heures.min}
+          max={b.portail_activation_heures.max}
+          value={form.portail_activation_heures}
+          onChange={set("portail_activation_heures")}
+        />
+        <Champ
+          libelle={t("parametrage.durees_connexion.premiere_liaison_autorisation_jours", b.premiere_liaison_autorisation_jours)}
+          type="number"
+          min={b.premiere_liaison_autorisation_jours.min}
+          max={b.premiere_liaison_autorisation_jours.max}
+          value={form.premiere_liaison_autorisation_jours}
+          onChange={set("premiere_liaison_autorisation_jours")}
+        />
+        <Champ
+          libelle={t("parametrage.durees_connexion.premiere_liaison_initiale_jours", b.premiere_liaison_initiale_jours)}
+          type="number"
+          min={b.premiere_liaison_initiale_jours.min}
+          max={b.premiere_liaison_initiale_jours.max}
+          value={form.premiere_liaison_initiale_jours}
+          onChange={set("premiere_liaison_initiale_jours")}
+        />
+        <Champ
+          libelle={t("parametrage.durees_connexion.sso_secret_alerte_jours", b.sso_secret_alerte_jours)}
+          type="number"
+          min={b.sso_secret_alerte_jours.min}
+          max={b.sso_secret_alerte_jours.max}
+          value={form.sso_secret_alerte_jours}
+          onChange={set("sso_secret_alerte_jours")}
+        />
+      </div>
+    </CarteParametre>
   );
 }
 

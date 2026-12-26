@@ -26,7 +26,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import DBAPIError
 from sqlmodel import Session, select
 
-from .. import appsettings, conflit_concurrence, mailer, sso_policy
+from .. import appsettings, conflit_concurrence, durees_connexion, mailer, sso_policy
 from ..audit import JournalOccupe, audit, audit_scelle
 from ..i18n import tr
 from ..langue import langue_instance
@@ -44,10 +44,8 @@ from ..models import Account, Asset, AssetStatus, Assignment, AssignmentAsset, E
 
 router = APIRouter(tags=["portail"])
 
-ACTIVATION_HEURES_KEY = "portail_activation_heures"
-ACTIVATION_HEURES_DEFAUT = 72
-ACTIVATION_HEURES_MIN = 24
-ACTIVATION_HEURES_MAX = 168
+ACTIVATION_HEURES_KEY = durees_connexion.CLES["portail_activation_heures"]
+ACTIVATION_HEURES_DEFAUT, ACTIVATION_HEURES_MIN, ACTIVATION_HEURES_MAX = durees_connexion.BORNES["portail_activation_heures"]
 
 COMPTE_DEJA_EXISTANT = "Ce salarié possède déjà un compte"
 IDENTIFIANT_DEJA_UTILISE = "Cet identifiant de connexion est déjà utilisé par un autre compte"
@@ -56,10 +54,7 @@ _DOUBLONS_DE_COMPTE = {"uq_accounts_user_id": COMPTE_DEJA_EXISTANT, "uq_accounts
 
 
 def _activation_heures(session: Session) -> int:
-    raw = appsettings.get(session, ACTIVATION_HEURES_KEY)
-    if raw and raw.isdigit():
-        return max(ACTIVATION_HEURES_MIN, min(ACTIVATION_HEURES_MAX, int(raw)))
-    return ACTIVATION_HEURES_DEFAUT
+    return durees_connexion.portail_activation_heures(session)
 
 
 def _hash_token(token: str) -> str:

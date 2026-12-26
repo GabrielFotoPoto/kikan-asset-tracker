@@ -140,20 +140,22 @@ JOURS_PREMIERE_LIAISON = 90
 LIAISONS_ANNULEES = "premieres_liaisons_annulees"   # session.info : fiches dont la trace reste a ecrire
 
 
-def _premiere_liaison_depuis(arrivee: date | None) -> date:
-    """90 jours, comptes depuis l'arrivee si elle est a venir."""
+def _premiere_liaison_depuis(arrivee: date | None, jours: int | None = None) -> date:
+    """Duree initiale de premiere connexion (90 jours par defaut), comptee depuis l'arrivee si elle est a venir."""
     from .docname import jour_local
-    delai = timedelta(days=JOURS_PREMIERE_LIAISON)
+    delai = timedelta(days=JOURS_PREMIERE_LIAISON if jours is None else jours)
     return min(max(jour_local(), arrivee or date.min), date.max - delai) + delai
 
 
 def _premiere_liaison_initiale(contexte) -> date | None:
     """Valeur posee a l'insertion, quel que soit le chemin (ecran, import, connecteur, /v1). Aucune pour une fiche creee en
     depart ou sortie."""
+    from . import durees_connexion
     valeurs = contexte.get_current_parameters()
     if valeurs["statut"] in (EmployeeStatus.en_depart, EmployeeStatus.sorti):
         return None
-    return _premiere_liaison_depuis(valeurs.get("date_arrivee"))
+    jours = durees_connexion.premiere_liaison_initiale_jours_connexion(getattr(contexte, "connection", None))
+    return _premiere_liaison_depuis(valeurs.get("date_arrivee"), jours=jours)
 
 
 class User(UserBase, table=True):
@@ -210,7 +212,9 @@ def _premiere_liaison_suit_la_fiche(_mapper, connexion, cible: User) -> None:
         nouvelle = None
         object_session(cible).info.setdefault(LIAISONS_ANNULEES, set()).add(cible.id)   # tracee a la validation
     elif not autorisee and avant.statut == EmployeeStatus.prevu and avant.date_arrivee != cible.date_arrivee:
-        suivie = _premiere_liaison_depuis(cible.date_arrivee)
+        from . import durees_connexion
+        jours = durees_connexion.premiere_liaison_initiale_jours_connexion(connexion)
+        suivie = _premiere_liaison_depuis(cible.date_arrivee, jours=jours)
         a_venir = cible.date_arrivee is not None and cible.date_arrivee > aujourd_hui
         nouvelle = suivie if a_venir else min(limite, suivie)
     else:

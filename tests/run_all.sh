@@ -115,7 +115,7 @@ NORMAL_SUITES=(security_check functional_smoke signature_check cle_scellement_ch
                lecture_routes_check journaux_sql_check
                confirmation_durcissement_check pool_check arrivees_v1_check verrou_identifiants_check
                besoins_concurrence_check besoins_v1_check depart_v1_check detenus_check remises_v1_check lier_salarie_v1_check
-               acces_echeance_v1_check acces_traces_check verrous_croises_check parametrage_v1_check postes_v1_check chartes_apparence_v1_check
+               acces_echeance_v1_check acces_traces_check verrous_croises_check parametrage_v1_check postes_v1_check chartes_apparence_v1_check durees_connexion_check
                lectures_v1_check tickets_securite_v1_check audit_revues_v1_check rgpd_v1_check
                exploitation_v1_check connecteurs_v1_check
                exploitation_actions_v1_check depot_verrou_check reprise_documents_check reprise_pieces_jointes_check

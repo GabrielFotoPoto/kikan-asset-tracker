@@ -107,6 +107,7 @@ export default function Users() {
   useFocusErreur(errFeuille, champErr);
   const [besoins, setBesoins] = useState({});         // souhaits coches : { categorie: gamme choisie ("" = non precisee) }
   const [choix, setChoix] = useState([]);             // categories de besoin actives, avec leurs gammes
+  const [joursAutorisation, setJoursAutorisation] = useState(7); // duree reglee d'autorisation de premiere connexion
   const [portailRes, setPortailRes] = useState(null); // comptes portail crees : mots de passe montres une seule fois
   const [envoi, setEnvoi] = useState(false);          // enregistrement en cours : pas de double envoi
   const [lectureFiche, setLectureFiche] = useState(null);  // salarie dont la fiche complete est en cours de lecture
@@ -149,6 +150,11 @@ export default function Users() {
   // Services et postes ne servent qu'au formulaire et aux colonnes Service et Poste : inutiles au role lecture.
   useEffect(() => { if (writable) api.get("/users/catalogue/services").then(setServices).catch(() => {}); }, [items]);
   useEffect(() => { if (detaille) api.get("/postes").then(setPostes).catch(() => {}); }, [items]);
+  useEffect(() => {
+    if (isIt) api.get("/parametres/durees-connexion").then((d) => {
+      if (d && Number.isInteger(d.premiere_liaison_autorisation_jours)) setJoursAutorisation(d.premiere_liaison_autorisation_jours);
+    }).catch(() => {});
+  }, [isIt]);
 
   const entiteNom = (id) => entites.find((e) => e.id === id)?.nom || "";
   const lignes = useMemo(() => (items || []).map((u) => ({
@@ -378,7 +384,7 @@ export default function Users() {
     try {
       if (!(await confirm({
         title: t("comptes.users.premiere_lot_titre", { nb: tn("comptes.nb.salarie", sel.size) }),
-        message: t("comptes.users.premiere_lot_msg"),
+        message: tn("comptes.users.premiere_lot_msg", joursAutorisation),
         confirmLabel: t("comptes.users.premiere_autoriser"),
       }))) return;
       setMsg(messageAutorisation(await api.post("/users/premiere-liaison", { ids: [...sel] })));
@@ -390,7 +396,7 @@ export default function Users() {
     setErr(null); setMsg(null);
     if (!(await confirm({
       title: t("comptes.users.premiere_titre"),
-      message: t("comptes.users.premiere_msg", { nom: nomSalarie(u) }),
+      message: tn("comptes.users.premiere_msg", joursAutorisation, { nom: nomSalarie(u) }),
       confirmLabel: t("comptes.users.premiere_autoriser"),
     }))) return;
     try {

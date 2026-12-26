@@ -26,11 +26,11 @@ from pydantic import BaseModel
 from sqlalchemy import true, update
 from sqlmodel import Session, select
 
-from . import ordre_verrous
+from . import durees_connexion, ordre_verrous
 from .docname import jour_local
 from .models import Account, EmployeeStatus, Role, User
 
-JOURS_AUTORISATION = 7
+JOURS_AUTORISATION = durees_connexion.BORNES["premiere_liaison_autorisation_jours"][0]
 
 
 class LiaisonAValider(Exception):
@@ -130,8 +130,9 @@ def etats(session: Session) -> dict[int, PremiereLiaisonLue]:
 
 
 def autoriser(session: Session, ids: list[int]) -> date:
-    """Permet la premiere connexion de ces fiches pendant 7 jours. Fiches verrouillees par l'appelant."""
-    fin = jour_local() + timedelta(days=JOURS_AUTORISATION)
+    """Permet la premiere connexion de ces fiches pendant la duree reglee (7 jours par defaut). Fiches verrouillees par l'appelant."""
+    jours = durees_connexion.premiere_liaison_autorisation_jours(session)
+    fin = jour_local() + timedelta(days=jours)
     session.exec(update(User).where(User.id.in_(ids)).values(
         premiere_liaison_jusqu_au=fin, premiere_liaison_autorisee=True))
     return fin

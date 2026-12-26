@@ -24,7 +24,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LANGUE_DEFAUT, definirLangue, t } from "./i18n.js";
+import { LANGUE_DEFAUT, definirLangue, t, tn } from "./i18n.js";
 import {
   INFO_DERNIERE_ACTIVITE, choixStatutSalarie, colonnesTriSalaries,
   filtrerListeSalaries, filtrerSalaries, formaterDerniereActivite, infoDerniereActivite, libelleEntite, messageAutorisation, nomSalarie,
@@ -234,11 +234,18 @@ test("autorisation en lot : nombres, motifs courants, puis les autres motifs", (
 });
 
 test("confirmation de premiere connexion : e-mail et matricule a verifier, seul et en lot, FR et EN", () => {
-  const textes = () => [t("comptes.users.premiere_msg", { nom: "Alex Fictif" }), t("comptes.users.premiere_lot_msg")];
-  assert.deepEqual(textes(), [
+  const textes = (jours) => [
+    tn("comptes.users.premiere_msg", jours, { nom: "Alex Fictif" }),
+    tn("comptes.users.premiere_lot_msg", jours),
+  ];
+  assert.deepEqual(textes(7), [
     "Vérifiez d'abord que Alex Fictif travaille toujours ici et que l'adresse e-mail et le matricule de sa fiche sont bien les siens. L'autorisation vaut 7 jours et une seule connexion. Elle est inscrite au journal.",
     "Vérifiez d'abord que chacun travaille toujours ici et que l'adresse e-mail et le matricule de sa fiche sont bien les siens. L'autorisation vaut 7 jours et une seule connexion par salarié. Elle est inscrite au journal.",
   ]);
+  assert.match(textes(1)[0], /vaut 1 jour et une seule connexion/);
+  assert.match(textes(14)[1], /vaut 14 jours et une seule connexion/);
   definirLangue("en");
-  for (const texte of textes()) assert.match(texte, /that the email address and employee ID on their profile are really theirs\./);
+  for (const texte of textes(7)) assert.match(texte, /that the email address and employee ID on their profile are really theirs\./);
+  assert.match(textes(1)[0], /lasts 1 day and covers a single sign-in/);
+  assert.match(textes(14)[1], /lasts 14 days and covers a single sign-in/);
 });

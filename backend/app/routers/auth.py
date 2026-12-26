@@ -31,6 +31,7 @@ from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import DBAPIError
 from sqlmodel import Session, select
 
+from .. import durees_connexion
 from ..audit import audit, audit_en_file, audit_scelle
 from ..i18n import tr
 from ..langue import langue_instance
@@ -430,12 +431,15 @@ def prolonger_session(request: Request, response: Response, cred: HTTPAuthorizat
 # Lien a usage unique envoye a l'adresse du compte ; reponse identique que le compte existe ou non (pas d'enumeration) ;
 # envoi en tache de fond (le temps de reponse ne trahit rien) ; tentatives limitees par adresse IP et par identifiant.
 
-RESET_TTL_MIN = 30
+RESET_TTL_MIN = durees_connexion.BORNES["reset_mdp_min"][0]
 reset_limiter = LoginLimiter(max_per_account=3, max_per_ip=15, window=900, partage=True, portee="reset")
-_RESET_REPONSE = {"detail": "Si un compte correspond et que l'envoi d'e-mails est configuré, un lien de réinitialisation "
-                            "vient d'être envoyé à son adresse (valable 30 minutes)."}
 # Toute demande acceptee repond apres cette duree au moins : sa rapidite ne dit pas si un compte existe.
 FORGOT_DUREE_MIN_SEC = 0.25
+
+
+def _reset_reponse(duree: int) -> dict[str, str]:
+    return {"detail": "Si un compte correspond et que l'envoi d'e-mails est configuré, un lien de réinitialisation "
+                      f"vient d'être envoyé à son adresse (valable {duree} minutes)."}
 
 
 def _empreinte(token: str) -> str:
@@ -462,14 +466,15 @@ def reset_config(session: Session = Depends(get_session)):
     return {"disponible": _reset_disponible(session)}
 
 
-def _send_reset_mail(to: str, link: str) -> None:
+def _send_reset_mail(to: str, link: str, duree: int | None = None) -> None:
     try:   # tache de fond : la requete tient encore sa connexion, lecture courte sur le pool annexe
         with Session(engine_annexe) as session:
             cfg = mailer.load_config(session)
             langue = langue_instance(session)
+        ttl = duree if duree is not None else RESET_TTL_MIN
         subject = tr("mails_securite.reinitialisation.sujet", langue)
         body = tr("mails_securite.reinitialisation.corps", langue, echappement=mailer.echapper_parametre,
-                  duree=RESET_TTL_MIN, lien=link)
+                  duree=ttl, lien=link)
         mailer.send(cfg, [to], subject, body)
     except Exception as exc:  # noqa: BLE001  (jamais d'echec visible : la reponse est deja partie)
         audit("systeme", "reset_mail_echec", detail=type(exc).__name__)
@@ -526,22 +531,23 @@ def forgot_password(data: ForgotRequest, request: Request, background: Backgroun
     address = adresse_du_lien(account)
     for old in session.exec(select(PasswordResetToken).where(PasswordResetToken.expire_le < now)).all():
         session.delete(old)  # menage des liens expires (apres le verrou du compte : jamais un lien avant son compte)
+    duree_reset = durees_connexion.reset_mdp_min(session)
     if address:
         for old in session.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == account.id)
                                 .order_by(PasswordResetToken.id)).all():
             session.delete(old)  # un seul lien valide a la fois
         token = secrets.token_urlsafe(32)
         session.add(PasswordResetToken(account_id=account.id, token_hash=_empreinte(token),
-                                       expire_le=now + timedelta(minutes=RESET_TTL_MIN)))
+                                       expire_le=now + timedelta(minutes=duree_reset)))
         audit_en_file(session, audit_actor(account), "reset_demande", ip=ip, status=202)
         session.commit()
-        background.add_task(_send_reset_mail, address, f"{mailer.public_url()}/reinitialisation?token={token}")
+        background.add_task(_send_reset_mail, address, f"{mailer.public_url()}/reinitialisation?token={token}", duree_reset)
     else:
         audit_en_file(session, acteur_saisi(account, ident), "reset_demande_ignoree", ip=ip, status=202)
         session.commit()
     session.close()   # aucune connexion a la base tenue pendant l'attente
     time.sleep(max(0.0, FORGOT_DUREE_MIN_SEC - (time.monotonic() - debut)))
-    return _RESET_REPONSE
+    return _reset_reponse(duree_reset)
 
 
 @router.post("/reset")

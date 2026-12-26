@@ -428,6 +428,10 @@ routes:
   "DELETE /parametres/couts/{cout_id}":
     v1: "DELETE /v1/parametres/couts/{cout_id}"
     note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
+  "GET /parametres/durees-connexion":
+    exclusion: {categorie: decision-ecran, motif: "Lecture des durées de connexion réservée à l'écran de paramétrage Authentification."}
+  "PUT /parametres/durees-connexion":
+    exclusion: {categorie: decision-ecran, motif: "Change les durées de validité des liens et délais de connexion à Kikan : reste à l'écran."}
   "GET /parametres/etat":
     v1: "GET /v1/parametres/etat"
     note: "Droit exploitation_lecture, portee globale, tracee ; certificat sans sujet ni emetteurs, autorite de temps sans adresse, horloge et horodatage sans nom de serveur (1h, P12, P22)."
