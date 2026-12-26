@@ -245,11 +245,12 @@ def _usages_user(session: Session, user_id: int) -> dict[str, int]:
 
 def supprimer_salarie_dans_transaction(session: Session, obj: User) -> int:
     """Supprime un salarie et ses dependances (tickets, compte portail, liens) dans la transaction courante sans commit."""
-    from .. import tickets as tickets_svc
+    from .. import revue_acces, tickets as tickets_svc
     from ..auth import supprimer_compte_salarie
 
     nb_tkt = tickets_svc.purger_tickets_salarie(session, obj.id)
     supprimer_compte_salarie(session, obj.id)
+    revue_acces.effacer_lignes_salaries(session, [obj.id])
     integration.retirer_liens(session, "user", obj.id)
     session.flush()
     session.delete(obj)
@@ -301,6 +302,7 @@ def delete_users_batch(
         from .. import purge as purge_svc
         nb_tkt = 0
         ordre_verrous.verrouiller_tickets_salaries(session, supprimes_ids)
+        ordre_verrous.verrouiller_lignes_revue_salaries(session, supprimes_ids)
         for obj in supprimables:
             nb_tkt += supprimer_salarie_dans_transaction(session, obj)
         sceller(session, [trace(account.username, "suppression", target=f"users/{user_id}", detail="suppression en lot")
