@@ -97,6 +97,8 @@ export default {
   "jetons.droit.tickets_ecriture.libelle": "Écrire les tickets",
   "jetons.droit.tickets_suivi_ecriture.libelle": "Changer le statut et commenter publiquement les tickets (informatique, jeton assistant seulement, chaque action validée dans Kikan)",
   "jetons.droit.tickets_suivi_ecriture.court": "Suivre les tickets",
+  "jetons.droit.correctifs_appareils_ecriture.libelle": "Ajouter des appareils aux tickets de correctif et mettre à jour leur état (informatique, jeton assistant seulement, chaque action validée dans Kikan)",
+  "jetons.droit.correctifs_appareils_ecriture.court": "Suivre les appareils",
   "jetons.droit.tickets_proposition.libelle": "Proposer la nature, la criticité et le titre d'un ticket qu'il a créé, sans le modifier (IA locale)",
   "jetons.droit.tickets_proposition.court": "Proposer une qualification",
   "jetons.droit.tickets_creation.libelle": "Créer un ticket (sans le modifier, ni son statut, ses commentaires ou ses pièces jointes)",

@@ -35,6 +35,8 @@ import { useNotify } from "./Notifications.jsx";
 // texte de l'assistant. Composant reutilisable : page seule /confirmations/{id} aujourd'hui, fil de conversation plus tard.
 // Le clic envoie l'empreinte affichee ; le serveur relit tout (compte, session, delai, droits, perimetre) et ecrit lui-meme.
 
+const CHAMPS_MULTILIGNES = new Set(["contenu", "action", "motif"]);
+
 // Chaque valeur est isolee (<bdi>, sens d'ecriture propre) et ses caracteres invisibles sont rendus visibles : elle ne peut
 // deborder ni sur les autres colonnes ni sur les autres lignes du recapitulatif.
 function Valeur({ v, sauts = false }) {
@@ -54,7 +56,7 @@ function TableauChamps({ lignes, modification, surligner, operation }) {
         <thead><tr><th scope="col">{t("exploitation.carte.col_champ")}</th>{modification && <th scope="col">{t("exploitation.carte.col_avant")}</th>}<th scope="col">{modification ? t("exploitation.carte.col_apres") : t("exploitation.carte.col_valeur")}</th></tr></thead>
         <tbody>{lignes.map((l) => (
           <tr key={l.champ} className={surligner ? "champ-change" : undefined}>
-            <td>{l.libelle}</td>{modification && <td><Valeur v={l.avant} /></td>}<td><Valeur v={valeurRecap(operation, l.champ, l.valeur)} sauts={l.champ === "contenu"} /></td>
+            <td>{l.libelle}</td>{modification && <td><Valeur v={l.avant} /></td>}<td><Valeur v={valeurRecap(operation, l.champ, l.valeur)} sauts={CHAMPS_MULTILIGNES.has(l.champ)} /></td>
           </tr>
         ))}</tbody>
       </table>

@@ -302,13 +302,13 @@ routes:
     note: "Droit correctifs_lecture, lecture tracee ; lignes et outil masques sur un ticket de securite."
   "POST /tickets/{ticket_id}/correctif/appareils":
     v1: "POST /v1/tickets/{reference}/correctif/appareils"
-    note: "Droit correctifs_ecriture : jeton outil ou personne, jeton assistant refuse ; ticket de securite refuse (403)."
+    note: "Droit correctifs_ecriture : jeton outil ou personne ; jeton assistant : droit dedie correctifs_appareils_ecriture, sous confirmation prouvee (#756) ; ticket de securite refuse (403)."
   "PUT /tickets/{ticket_id}/correctif/appareils/{ligne_id}":
     v1: "PUT /v1/tickets/{reference}/correctif/appareils/{ligne_id}"
-    note: "Droit correctifs_ecriture, memes regles que l'ajout."
+    note: "Droit correctifs_ecriture, memes regles que l'ajout (assistant compris, une carte par ligne)."
   "DELETE /tickets/{ticket_id}/correctif/appareils/{ligne_id}":
     v1: "DELETE /v1/tickets/{reference}/correctif/appareils/{ligne_id}"
-    note: "Droit correctifs_ecriture, memes regles que l'ajout."
+    note: "Droit correctifs_ecriture : jeton outil ou personne, jeton assistant refuse."
   "POST /tickets/{ticket_id}/correctif/deploiement":
     v1: "POST /v1/tickets/{reference}/correctif/deploiement"
     note: "Droits correctifs_ecriture et correctifs_lecture, memes regles que l'ajout."

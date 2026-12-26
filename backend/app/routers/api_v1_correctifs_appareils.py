@@ -15,29 +15,75 @@
 # You should have received a copy of the GNU General Public License
 """Appareils d'un ticket de correctif sur /v1, droits dedies correctifs_lecture et correctifs_ecriture.
 
-Importe en fin de api_v1.py : ses routes rejoignent le meme routeur, donc le contrat OpenAPI et la garde des jetons. Aucune de ces
-ecritures n'est « confirmable » : un jeton assistant y est refuse (apitoken._refuser_ecriture_directe), seuls un jeton outil ou
-une personne ecrivent la liste.
+Importe en fin de api_v1.py : ses routes rejoignent le meme routeur, donc le contrat OpenAPI et la garde des jetons. Seuls l'ajout
+et la mise a jour d'une ligne sont « confirmables » : un jeton assistant les propose sous carte (#756) ; il est refuse sur les autres
+ecritures (apitoken._refuser_ecriture_directe).
 """
 from datetime import date
 from typing import Literal
 
 from fastapi import Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from .. import arrivees, correctifs, correctifs_appareils as appareils, lectures_regles, resultats, tickets_securite_api
+from .. import arrivees, correctifs, correctifs_appareils as appareils, correctifs_appareils_api, lectures_regles, resultats, tickets_securite_api
 from ..apitoken import ApiAuth, api_auth
 from ..audit import audit
 from ..db import get_session
 from ..auth import client_ip
-from .api_v1 import (DROIT_INSUFFISANT, ECRITURE_REFUSEE, INTROUVABLE, LECTURE_503, ReferenceSansNul, _appliquer, _auditer_lecture, _droit,
-                     _erreurs, _pour, _refuser_assistant_hors_simulation, _ticket_by_ref, router)
+from .api_v1 import (DROIT_INSUFFISANT, ECRITURE_REFUSEE, INTROUVABLE, LECTURE_503, TROP_EN_ATTENTE, ConfirmationProposeeOut,
+                     ReferenceSansNul, _appliquer, _auditer_lecture, _droit, _erreurs, _normaliser_assistant, _pour, _proposer,
+                     _refuser_assistant_hors_simulation, _refuser_si_securite, _ticket_by_ref, router)
 from .correctifs_appareils import AjoutAppareils, Deploiement, IdLigne, LigneAppareil
 
 _BASE = "/tickets/{reference}/correctif"
 _REFUS = _erreurs({403: ECRITURE_REFUSEE + " ; ou ticket de securite", 404: INTROUVABLE,
                    409: "Ticket ferme ou annule, resultat non modifiable ou nombre annonce depasse", 422: "Demande refusee"})
+
+
+REFUS_ASSISTANT = (ECRITURE_REFUSEE + " ; ou ticket de securite ; jeton outil : sans correctifs_ecriture ; jeton assistant : "
+                   "sans correctifs_appareils_ecriture, sans "
+               "simulation, ou technicien_id d'une autre personne")
+
+
+class AppareilsSimuleOut(BaseModel):
+    simulation: Literal[True]
+    resultat: Literal["modifie", "inchange"]
+    reference: str
+    confirmation: ConfirmationProposeeOut | None = Field(description="Null si rien ne changerait : aucune carte")
+
+
+# Code a part (202) : un second schema sous le 200 des jetons outil romprait le contrat /v1.
+SIMULE = {202: {"model": AppareilsSimuleOut,
+                "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"}}
+_REFUS_CONFIRMABLE = {**SIMULE, **_erreurs({403: REFUS_ASSISTANT, 404: INTROUVABLE,
+                      409: "Ticket ferme ou annule, resultat non modifiable ou nombre annonce depasse", 422: "Demande refusee",
+                      429: TROP_EN_ATTENTE})}
+
+
+def _proposer_appareils(request: Request, session: Session, auth: ApiAuth, genre: str, reference: str, saisie: dict,
+                        dry_run: bool) -> JSONResponse:
+    """Simulation et carte : la reponse ne rend ni titre, ni materiel, ni nombre ; la carte les relit pour la personne."""
+    auth.need("correctifs_appareils_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    ticket = _ticket_by_ref(session, auth, reference)
+    _refuser_si_securite(ticket)
+    reference = ticket.reference
+    item = _normaliser_assistant(session, auth, genre, {**saisie, "reference": reference})
+
+    def simuler():
+        if genre == correctifs_appareils_api.AJOUT:
+            return correctifs_appareils_api.simuler_ajout(session, ticket.id, item, auth.scope)
+        return correctifs_appareils_api.simuler_ligne(session, ticket.id, item, auth.scope, auth.account)
+
+    contenu, etat, change = _appliquer(session, simuler, dry_run=True)
+    audit(auth.actor, f"api_{genre}_simulation", target=reference, ip=client_ip(request),
+          detail="simulation" + _pour(auth))
+    resultat = resultats.MODIFIE if change else resultats.INCHANGE
+    confirmation = (_proposer(session, auth, genre, contenu, resultat, ticket.id, etat) if change else None)
+    reponse = AppareilsSimuleOut(simulation=True, resultat=resultat, reference=reference, confirmation=confirmation)
+    return JSONResponse(reponse.model_dump(mode="json"), status_code=202)
 
 
 class AppareilMaterielOut(BaseModel):
@@ -140,10 +186,14 @@ def get_appareils_v1(reference: str = ReferenceSansNul, auth: ApiAuth = Depends(
 
 
 @router.post(_BASE + "/appareils", response_model=AppareilsEcritsOut, response_model_exclude_unset=True,
-             summary="Ajouter des appareils a un ticket de correctif", responses=_REFUS,
-             openapi_extra=_droit("correctifs_ecriture"))
+             summary="Ajouter des appareils a un ticket de correctif (jeton assistant : sous confirmation, 202 AppareilsSimuleOut)",
+             responses=_REFUS_CONFIRMABLE, openapi_extra=_droit("correctifs_ecriture", "correctifs_appareils_ecriture"))
 def post_appareils_v1(request: Request, data: AjoutAppareils, reference: str = ReferenceSansNul, dry_run: bool = False,
                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need_un("correctifs_ecriture", "correctifs_appareils_ecriture")
+    if auth.assistant:
+        return _proposer_appareils(request, session, auth, correctifs_appareils_api.AJOUT, reference,
+                                   data.model_dump(), dry_run)
     auth.need("correctifs_ecriture")
     resultat, reponse = _ecrire_v1(request, session, auth, reference, dry_run, "api_ticket_correctif_appareils_ajout",
                                    appareils.ajouter, **data.model_dump())
@@ -155,10 +205,19 @@ def post_appareils_v1(request: Request, data: AjoutAppareils, reference: str = R
 
 
 @router.put(_BASE + "/appareils/{ligne_id}", response_model=AppareilsEcritsOut, response_model_exclude_unset=True,
-            summary="Marquer une ligne du groupe pilote, la prendre en charge, la relancer ou noter son resultat", responses=_REFUS,
-            openapi_extra=_droit("correctifs_ecriture"))
+            summary=("Marquer une ligne du groupe pilote, la prendre en charge, la relancer ou noter son resultat (jeton assistant : "
+                     "sous confirmation, 202 AppareilsSimuleOut)"),
+            responses=_REFUS_CONFIRMABLE, openapi_extra=_droit("correctifs_ecriture", "correctifs_appareils_ecriture"))
 def put_appareil_v1(request: Request, data: LigneAppareil, ligne_id: IdLigne, reference: str = ReferenceSansNul,
                     dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need_un("correctifs_ecriture", "correctifs_appareils_ecriture")
+    if auth.assistant:
+        auth.need("correctifs_appareils_ecriture")
+        if data.technicien_id not in (None, auth.account.id):
+            raise HTTPException(403, "Un assistant ne désigne pas le technicien : c'est la personne qui valide")
+        saisie = data.model_dump(mode="json", exclude={"technicien_id"})
+        return _proposer_appareils(request, session, auth, correctifs_appareils_api.MAJ, reference,
+                                   {**saisie, "ligne_id": ligne_id}, dry_run)
     auth.need("correctifs_ecriture")
     return _ecrire_v1(request, session, auth, reference, dry_run, "api_ticket_correctif_appareil_maj",
                       appareils.modifier_ligne, ligne_id=ligne_id, **data.model_dump())[1]

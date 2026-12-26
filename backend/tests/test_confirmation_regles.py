@@ -84,7 +84,7 @@ _DROITS_ASSISTANT_ATTENDUS = frozenset({
     "exploitation_action", "emails_action", "import_action", "connecteurs_action",
     "revues_action", "rgpd_action", "entites_action", "jetons_action", "comptes_action",
     "salaries_suppression", "materiel_suppression", "materiel_reforme",
-    "pieces_jointes_tickets_suppression", "tickets_suivi_ecriture",
+    "pieces_jointes_tickets_suppression", "tickets_suivi_ecriture", "correctifs_appareils_ecriture",
 })
 
 _DROITS_OUTIL_ECRITURE = frozenset({
@@ -96,7 +96,7 @@ _DROITS_OUTIL_ECRITURE = frozenset({
 
 def test_droits_reserves_assistant_complet_et_coherent():
     assert r.DROITS_RESERVES_ASSISTANT == _DROITS_ASSISTANT_ATTENDUS
-    assert len(r.DROITS_RESERVES_ASSISTANT) == 23
+    assert len(r.DROITS_RESERVES_ASSISTANT) == 24
     assert r.DROITS_RESERVES_ASSISTANT < r.ROLE_DROITS["informatique"]
     assert r.DROITS_RESERVES_ASSISTANT.isdisjoint(_DROITS_OUTIL_ECRITURE)
     assert not any(d.endswith("_lecture") for d in r.DROITS_RESERVES_ASSISTANT)
@@ -242,6 +242,8 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("PUT", "/v1/rgpd/retention"), ("POST", "/v1/entites"),
                                    ("POST", "/v1/tickets/{reference}/securite/niveau"), ("POST", "/v1/tickets/{reference}/statut"),
                                    ("POST", "/v1/tickets/{reference}/commentaires"),
+                                   ("POST", "/v1/tickets/{reference}/correctif/appareils"),
+                                   ("PUT", "/v1/tickets/{reference}/correctif/appareils/{ligne_id}"),
                                    ("DELETE", "/v1/salaries/{user_id}"),
                                    ("POST", "/v1/salaries/suppression-lot"),
                                    ("DELETE", "/v1/materiel/{asset_id}"),
@@ -313,6 +315,7 @@ def test_chaque_operation_a_un_libelle():
                                  "charte_archivage.archiver",
                                  "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",
                                  "ticket_statut.modifier", "ticket_commentaire.ajouter",
+                                 "ticket_correctif_appareils_ajout.ajouter", "ticket_correctif_appareil_maj.modifier",
                                  "stockage_test.tester", "horodatage_test.lancer", "stockage_pj_test.tester", "stockage_sync.lancer",
                                  "stockage_pj_sync.lancer", "emails_reglages.modifier", "emails_test.envoyer",
                                  "emails_cycle.lancer", "import_fichier.importer", "import_annulation.annuler",
@@ -936,3 +939,10 @@ def test_assistant_lecture_vm_informatique_seulement():
     assert r.droits_effectifs("vm_lecture,vm_ecriture", "rh", "rh,informatique") == set()
     assert r.droits_effectifs("vm_lecture,vm_ecriture", "lecture", "lecture,informatique") == set()
     assert r.droits_outil_effectifs("vm_lecture,vm_ecriture") == {"vm_lecture", "vm_ecriture"}
+
+
+def test_carte_maj_appareil_les_etats_se_suivent():
+    champs = [l["champ"] for l in r.recapitulatif("ticket_correctif_appareil_maj.modifier", {}, contexte={})]
+    debut = champs.index("etat_avant")
+    assert champs[debut:debut + 4] == ["etat_avant", "pilote_avant", "etat", "pilote"]
+    assert champs[-2:] == ["reference", "ligne_id"]
