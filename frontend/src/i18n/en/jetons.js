@@ -535,7 +535,7 @@ export default {
   "jetons.edr.champ_conservation_jours": "Retention for missing machines before purge (days)",
   "jetons.edr.aide_conservation_jours": "Default: {defaut} d. From {min} to {max} d.",
   "jetons.edr.champ_types_suivis": "Asset types tracked by EDR",
-  "jetons.edr.aide_types_suivis": "Only these asset types (plus virtual machines at global scope) count toward coverage. If none is selected, coverage is not computed.",
+  "jetons.edr.aide_types_suivis": "Only these types count toward coverage, along with virtual machines. When no type is selected, coverage is not calculated.",
   "jetons.edr.types_suivis_vide": "No asset types configured.",
   "jetons.edr.type_desactive": "inactive",
   "jetons.edr.erreur_bornes": "Expected value: integer from {min} to {max}.",

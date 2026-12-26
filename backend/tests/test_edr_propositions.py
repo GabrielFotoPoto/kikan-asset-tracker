@@ -1455,3 +1455,42 @@ def test_e3b_type_renomme_desactive_et_retire_couverture(session_memoire, monkey
     assert r3["nb_hors_couverture"] is None
 
 
+def test_ticket_sans_avis_certfr_ignore_titre_et_analyse(session_memoire, monkeypatch):
+    """Point 1 : sans avis CERT-FR importe, ne jamais lire les CVE dans titre/analyse."""
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-98001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+    cor = session_memoire.exec(select(TicketCorrectif).where(TicketCorrectif.ticket_id == ctx["ticket"].id)).one()
+    cor.avis_copie = None
+    cor.avis_copie_le = None
+    cor.titre = "Correctif manuel CVE-2026-98001"
+    cor.analyse = "Analyse mentionnant CVE-2026-98001"
+    session_memoire.add(cor)
+    m = EdrMachine(
+        source_id=ctx["source"].id,
+        id_edr="M-SA-1",
+        nom_hote="ZZ-TEST-PC01",
+        derniere_vue_le=NOW - timedelta(hours=1),
+    )
+    session_memoire.add(m)
+    session_memoire.flush()
+    session_memoire.add(EdrMachineCve(machine_id=m.id, cve_id="CVE-2026-98001"))
+    session_memoire.commit()
+
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["avis_importe"] is False
+    assert body["total_propositions"] == 0
+    assert body["propositions"] == []
+
+    r_add = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m.id]},
+    )
+    assert r_add.status_code == 200
+    assert r_add.json()["ajoutes"] == 0
+    assert r_add.json()["ignores"] == [{"machine_edr_id": m.id, "motif": "non_disponible"}]
+
+
+

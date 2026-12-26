@@ -70,6 +70,92 @@ let sourceId = null;
 let typePcId = null;
 let typeEcranId = null;
 let reglagesInit = null;
+let pc01Id = null;
+
+function construireReponsePropositions(pfx, {
+  couvertureConfiguree = true,
+  dejaAjoute = false,
+  niveauFiltre = "",
+} = {}) {
+  const maintenant = new Date().toISOString();
+  const toutes = [
+    {
+      machine_edr_id: 9001,
+      source_id: sourceId || 1,
+      id_edr: `${pfx}-M3`,
+      nom: `${pfx}-AMB`,
+      nom_hote: `${pfx}-AMB`,
+      niveau: "concerne_cve",
+      cves_trouvees: ["CVE-2026-98001"],
+      logiciels_trouves: [],
+      statut_kikan: "ambiguite",
+      type_objet: null,
+      objet_id: null,
+      cle_rapprochement: null,
+      derniere_vue_le: maintenant,
+      deja_sur_ticket: false,
+    },
+    {
+      machine_edr_id: 9002,
+      source_id: sourceId || 1,
+      id_edr: `${pfx}-M2`,
+      nom: `${pfx}-HORS-01`,
+      nom_hote: `${pfx}-HORS-01`,
+      niveau: "concerne_cve",
+      cves_trouvees: ["CVE-2026-98001"],
+      logiciels_trouves: ["Navigateur Demo 12.0"],
+      statut_kikan: "hors_inventaire",
+      type_objet: null,
+      objet_id: null,
+      cle_rapprochement: null,
+      derniere_vue_le: maintenant,
+      deja_sur_ticket: dejaAjoute,
+    },
+    {
+      machine_edr_id: 9003,
+      source_id: sourceId || 1,
+      id_edr: `${pfx}-M1`,
+      nom: `${pfx}-PC01`,
+      nom_hote: `${pfx}-PC01`,
+      niveau: "concerne_cve",
+      cves_trouvees: ["CVE-2026-98001"],
+      logiciels_trouves: ["Navigateur Demo 12.0"],
+      statut_kikan: "rapprochee",
+      type_objet: "asset",
+      objet_id: pc01Id,
+      cle_rapprochement: "numero_serie",
+      derniere_vue_le: maintenant,
+      deja_sur_ticket: dejaAjoute,
+    },
+  ];
+  const propositions = niveauFiltre ? toutes.filter((p) => p.niveau === niveauFiltre) : toutes;
+  return {
+    ticket_reference: `TK-E3B-${PASSAGE}`,
+    source_active: true,
+    avis_importe: true,
+    couverture_configuree: couvertureConfiguree,
+    derniere_lecture_le: maintenant,
+    donnees_anciennes: false,
+    sources_anciennes: [],
+    seuil_alerte_heures: 48,
+    seuil_obsolescence_jours: 7,
+    machines_kikan_total: couvertureConfiguree ? 4 : null,
+    machines_kikan_couvertes: couvertureConfiguree ? 1 : null,
+    nb_concerne_cve: 3,
+    nb_a_verifier_produit: 0,
+    total_propositions: 3,
+    nb_sans_correspondance: 0,
+    nb_hors_couverture: couvertureConfiguree ? 3 : null,
+    tronque: false,
+    comptes_exacts: true,
+    motif_troncature: null,
+    motifs_troncature: [],
+    page: 1,
+    par_page: 50,
+    total_pages: propositions.length ? 1 : 0,
+    propositions,
+  };
+}
 
 const BASE_URL = process.env.KIKAN_E2E_BASE_URL || "https://web";
 
@@ -95,12 +181,13 @@ test.beforeAll(async ({ browser }) => {
 
   // Creer 3 actifs fictifs (2 portables + 1 ecran) et 2 actifs homonymes pour l'ambiguite
   const pfx = `ZZ-TEST-E3B-${PASSAGE}`;
-  await apiPost(req, "/assets", {
+  const pc01 = await apiPost(req, "/assets", {
     identifiant_interne: `${pfx}-PC01`,
     numero_serie: `${pfx}-SN01`,
     type: tPc.nom,
     statut: "stock",
   });
+  pc01Id = pc01.id;
   await apiPost(req, "/assets", {
     identifiant_interne: `${pfx}-PC02`,
     numero_serie: `${pfx}-SN02`,
@@ -178,6 +265,7 @@ test.beforeAll(async ({ browser }) => {
     headers: { "X-Kikan-Request": "1" },
     data: {
       titre: "Correctif Navigateur Demo (CVE-2026-98001)",
+      analyse: "Analyse manuelle mentionnant CVE-2026-98001",
     },
   });
   expect(rAvis.status(), await rAvis.text()).toBe(200);
@@ -204,7 +292,7 @@ test.afterAll(async ({ browser }) => {
   await ctx.close();
 });
 
-test("chargement a la demande et couverture non configuree (lien Source EDR)", async ({ page }) => {
+test("ticket sans avis CERT-FR importe : 0 proposition et message explicite (vrai backend + captures)", async ({ page }) => {
   let appelsPropositions = 0;
   page.on("request", (req) => {
     if (req.url().includes("/correctif/propositions-edr") && req.method() === "GET") {
@@ -218,18 +306,61 @@ test("chargement a la demande et couverture non configuree (lien Source EDR)", a
   // Jamais charge automatiquement a l'ouverture du ticket
   expect(appelsPropositions).toBe(0);
 
-  // Ouvrir l'encadre declenche la lecture
+  // Ouvrir l'encadre declenche la lecture reelle : pas d'avis CERT-FR importe -> message clair
   await encadre.locator("summary").click();
-  await expect(encadre.getByText("Aucune correspondance ne veut pas dire que la machine est à l'abri.")).toBeVisible();
+  await expect(encadre.getByText("Ce ticket n'a pas d'avis CERT-FR importé : il n'y a rien à comparer.")).toBeVisible();
   expect(appelsPropositions).toBe(1);
 
-  // Couverture non configuree : aucun chiffre faux, lien vers Source EDR
-  const lien = encadre.getByRole("link", { name: "Choisissez les types de matériel suivis" }).first();
-  await expect(lien).toBeVisible();
-  await expect(lien).toHaveAttribute("href", "/parametres?theme=jetons&onglet=integrations#source-edr");
+  await capturer(page, "ticket-sans-avis", 1280, encadre);
+  await capturer(page, "ticket-sans-avis", 390, encadre);
+});
+
+test("couverture non configuree (1 seul lien), source desactivee et 503 a la lecture", async ({ page }) => {
+  const pfx = `ZZ-TEST-E3B-${PASSAGE}`;
+
+  // 1. 503 a la lecture : message dedie sans parler de selection ni d'enregistrement
+  await page.route(`**/tickets/${ticketId}/correctif/propositions-edr*`, (route) =>
+    route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Journal occupe" }) }),
+  );
+  await page.goto(`/tickets/${ticketId}`);
+  let encadre = page.getByRole("region", { name: "Propositions de la source EDR (à valider)" });
+  await encadre.locator("summary").click();
+  await expect(encadre.getByRole("alert")).toContainText("Le journal d'audit est occupé, la liste n'a pas pu être affichée. Réessayez.");
+  await expect(encadre.getByRole("alert")).not.toContainText("sélection");
+  await page.unroute(`**/tickets/${ticketId}/correctif/propositions-edr*`);
+
+  // 2. Source desactivee entre-temps : affiche uniquement "La source EDR est désactivée."
+  await page.route(`**/tickets/${ticketId}/correctif/propositions-edr*`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ...construireReponsePropositions(pfx), source_active: false, propositions: [] }),
+    }),
+  );
+  await encadre.getByRole("button", { name: "Réessayer" }).click();
+  await expect(encadre.getByText("La source EDR est désactivée.")).toBeVisible();
+  await expect(encadre.getByText("machines Kikan couvertes")).toHaveCount(0);
+  await page.unroute(`**/tickets/${ticketId}/correctif/propositions-edr*`);
+
+  // 3. Couverture non configuree : un seul lien vers Source EDR dans le bandeau, pas de lien en bas
+  await page.route(`**/tickets/${ticketId}/correctif/propositions-edr*`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(construireReponsePropositions(pfx, { couvertureConfiguree: false })),
+    }),
+  );
+  await page.goto(`/tickets/${ticketId}`);
+  encadre = page.getByRole("region", { name: "Propositions de la source EDR (à valider)" });
+  await encadre.locator("summary").click();
+  await expect(encadre.getByText("L'absence de correspondance ne veut pas dire que la machine est à l'abri.")).toBeVisible();
+  const liens = encadre.getByRole("link", { name: "Choisissez les types de matériel suivis" });
+  await expect(liens).toHaveCount(1);
+  await expect(liens.first()).toHaveAttribute("href", "/parametres?theme=jetons&onglet=integrations#source-edr");
 
   await capturer(page, "couverture-non-configuree", 1280, encadre);
   await capturer(page, "couverture-non-configuree", 390, encadre);
+  await page.unroute(`**/tickets/${ticketId}/correctif/propositions-edr*`);
 });
 
 test("reglage types suivis sur Source EDR + accessibilite et captures Integrations", async ({ page }) => {
@@ -253,17 +384,35 @@ test("reglage types suivis sur Source EDR + accessibilite et captures Integratio
   await verifierAxeEtThemes(page, "source-edr");
 });
 
-test("propositions EDR : selection visibles, ambiguite, hors inventaire, erreur 503, ajout et accessibilite", async ({ page }) => {
+test("propositions EDR : selection visibles, ambiguite, hors inventaire, erreur 409/503, filtre sans perte, ajout + echec rechargement et accessibilite", async ({ page }) => {
   const pfx = `ZZ-TEST-E3B-${PASSAGE}`;
+  let dejaAjoute = false;
+  let echouerProchainGet = false;
+
+  await page.route(`**/tickets/${ticketId}/correctif/propositions-edr?*`, (route) => {
+    if (echouerProchainGet) {
+      echouerProchainGet = false;
+      return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Journal occupe" }) });
+    }
+    const url = new URL(route.request().url());
+    const niveauFiltre = url.searchParams.get("niveau") || "";
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(construireReponsePropositions(pfx, { couvertureConfiguree: true, dejaAjoute, niveauFiltre })),
+    });
+  });
+
   await page.goto(`/tickets/${ticketId}`);
   const encadre = page.getByRole("region", { name: "Propositions de la source EDR (à valider)" });
   await encadre.locator("summary").click();
   await expect(encadre.getByText(`${pfx}-PC01`)).toBeVisible();
 
-  // Mention de securite + texte ambiguite + badge hors inventaire
-  await expect(encadre.getByText("Aucune correspondance ne veut pas dire que la machine est à l'abri.")).toBeVisible();
+  // Mention de securite + texte ambiguite + badge hors inventaire + pas de repetition "hors couverture" en bas
+  await expect(encadre.getByText("L'absence de correspondance ne veut pas dire que la machine est à l'abri.")).toBeVisible();
   await expect(encadre.getByText("Plusieurs appareils possibles : ajoutez-la à la main.")).toBeVisible();
   await expect(encadre.getByText("Hors inventaire Kikan")).toBeVisible();
+  await expect(encadre.locator(".k-edr-prop-resume")).not.toContainText("hors couverture");
 
   // Machine ambigue non cochable
   const caseAmb = encadre.getByRole("checkbox", { name: `Sélectionner ${pfx}-AMB` });
@@ -273,23 +422,57 @@ test("propositions EDR : selection visibles, ambiguite, hors inventaire, erreur 
   await capturer(page, "propositions-ouvert", 1280, encadre, 1050);
   await capturer(page, "propositions-ouvert", 390, encadre);
 
+  // Changement de filtre : la liste reste rendue dans le DOM (pas de disparition de l'encadre)
+  const btnFiltreCve = encadre.getByRole("button", { name: "CVE trouvée (3)" });
+  await btnFiltreCve.click();
+  await expect(encadre.getByText(`${pfx}-PC01`)).toBeVisible();
+  await encadre.getByRole("button", { name: "Toutes (3)" }).click();
+
   // Tout selectionner (visibles) coche uniquement les 2 cochables (PC01 + HORS-01)
   await encadre.getByLabel("Tout sélectionner (visibles)").check();
   const btnAjouter = encadre.getByRole("button", { name: "Ajouter la sélection (2)" });
   await expect(btnAjouter).toBeEnabled();
 
-  // Erreur 503 simulee : message clair, selection gardee intacte
-  await page.route(`**/tickets/${ticketId}/correctif/propositions-edr/ajouter`, (route) =>
-    route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Journal occupe" }) }),
-  );
-  await btnAjouter.click();
-  await expect(encadre.getByRole("alert")).toContainText("Votre sélection est conservée");
-  await expect(encadre.getByRole("button", { name: "Ajouter la sélection (2)" })).toBeEnabled();
-  await page.unroute(`**/tickets/${ticketId}/correctif/propositions-edr/ajouter`);
+  // Erreur 409 puis 503 simulees : message clair, selection gardee intacte,
+  // et clic sur "Recharger la liste" efface le message d'erreur au succes du rechargement.
+  for (const [statut, detail, texteAttendu] of [
+    [409, "La liste des appareils vient de changer : rechargez le ticket", "La liste des appareils vient de changer"],
+    [503, "Journal occupe", "Votre sélection est conservée"],
+  ]) {
+    await page.route(`**/tickets/${ticketId}/correctif/propositions-edr/ajouter`, (route) =>
+      route.fulfill({ status: statut, contentType: "application/json", body: JSON.stringify({ detail }) }),
+    );
+    await btnAjouter.click();
+    await expect(encadre.getByRole("alert")).toContainText(texteAttendu);
+    await expect(encadre.getByRole("button", { name: "Ajouter la sélection (2)" })).toBeEnabled();
+    await page.unroute(`**/tickets/${ticketId}/correctif/propositions-edr/ajouter`);
 
-  // Ajout reel : 2 appareils ajoutes, liste appareils actualisee, marques "Deja sur le ticket"
+    await encadre.getByRole("button", { name: "Recharger la liste" }).click();
+    await expect(encadre.getByText(`${pfx}-PC01`)).toBeVisible();
+    await expect(encadre.getByRole("alert")).toHaveCount(0);
+    await expect(encadre.getByRole("button", { name: "Ajouter la sélection (2)" })).toBeEnabled();
+  }
+
+  // Ajout reussi suivi d'un rechargement 503 en echec :
+  // "2 appareils ajoutés au ticket." reste visible AU-DESSUS de l'erreur 503 de lecture.
+  await page.route(`**/tickets/${ticketId}/correctif/propositions-edr/ajouter`, async (route) => {
+    await apiPost(page.request, `/tickets/${ticketId}/correctif/appareils`, { asset_ids: [pc01Id] });
+    await apiPost(page.request, `/tickets/${ticketId}/correctif/appareils`, { libelle: `${pfx}-HORS-01` });
+    dejaAjoute = true;
+    echouerProchainGet = true;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ajoutes: 2, deja_presents: 0, lignes: [1, 2], ignores: [] }),
+    });
+  });
   await btnAjouter.click();
   await expect(encadre.getByText("2 appareils ajoutés au ticket.")).toBeVisible();
+  await expect(encadre.getByRole("alert")).toContainText("Le journal d'audit est occupé, la liste n'a pas pu être affichée. Réessayez.");
+
+  // Reessayer reussit : lignes marquees "Deja sur le ticket" et erreur effacee
+  await encadre.getByRole("button", { name: "Réessayer" }).click();
+  await expect(encadre.getByRole("alert")).toHaveCount(0);
   await expect(encadre.getByText("Déjà sur le ticket")).toHaveCount(2);
   await expect(encadre.getByRole("checkbox", { name: `Sélectionner ${pfx}-PC01` })).toBeDisabled();
 
@@ -303,4 +486,5 @@ test("propositions EDR : selection visibles, ambiguite, hors inventaire, erreur 
 
   // Accessibilite axe-core + clair/sombre + 1280/390/320 px sur le ticket correctif ouvert
   await verifierAxeEtThemes(page, "ticket-correctif-propositions-edr");
+  await page.unroute(`**/tickets/${ticketId}/correctif/propositions-edr*`);
 });

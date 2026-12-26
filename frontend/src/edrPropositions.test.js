@@ -21,8 +21,13 @@
 // regroupement des motifs ignores et parite FR/EN. Donnees fictives uniquement.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import frTickets from "./i18n/fr/tickets.js";
 import enTickets from "./i18n/en/tickets.js";
+import frJetons from "./i18n/fr/jetons.js";
+import enJetons from "./i18n/en/jetons.js";
 import {
   MOTIFS_IGNORE_CONNUS,
   MOTIFS_TRONCATURE_CONNUS,
@@ -30,13 +35,17 @@ import {
   basculerSelectionLigne,
   basculerSelectionVisible,
   construireUrlPropositions,
+  estPremierChargementPropositions,
   estPropositionCochable,
   idsCochablesVisibles,
   plageAffichage,
+  reinitialiserErreurAjoutSiSucces,
   resumerIgnores,
   totalPourFiltre,
   tousVisiblesCoches,
 } from "./edrPropositions.js";
+
+const ici = dirname(fileURLToPath(import.meta.url));
 
 test("estPropositionCochable : refuse deja_sur_ticket et ambiguite, autorise rapprochee et hors_inventaire", () => {
   assert.equal(estPropositionCochable({ machine_edr_id: 1, deja_sur_ticket: false, statut_kikan: "rapprochee" }), true);
@@ -120,4 +129,95 @@ test("i18n tickets.edr.* : parite FR/EN et traduction de tous les motifs connus"
     assert.ok(enTickets[`tickets.edr.ignore.${motif}.one`], `EN .one manquant : ${motif}`);
     assert.ok(enTickets[`tickets.edr.ignore.${motif}.other`], `EN .other manquant : ${motif}`);
   }
+});
+
+test("mention de securite EDR : formulation exacte FR et EN sur ticket et Source EDR", () => {
+  const frAttendu = "L'absence de correspondance ne veut pas dire que la machine est à l'abri.";
+  const enAttendu = "No match does not mean the machine is safe.";
+  assert.equal(frTickets["tickets.edr.mention_securite"], frAttendu);
+  assert.equal(enTickets["tickets.edr.mention_securite"], enAttendu);
+  assert.equal(frJetons["jetons.edr.mention_securite"], frAttendu);
+  assert.equal(enJetons["jetons.edr.mention_securite"], enAttendu);
+});
+
+test("rechargement apres erreur 409/503 : efface errAjout au succes et le conserve en echec", () => {
+  const err409 = "La liste des appareils vient de changer : rechargez le ticket";
+  const err503 = "Journal d'audit momentanement indisponible.";
+  assert.equal(reinitialiserErreurAjoutSiSucces(err409, true), null);
+  assert.equal(reinitialiserErreurAjoutSiSucces(err503, true), null);
+  assert.equal(reinitialiserErreurAjoutSiSucces(err409, false), err409);
+  assert.equal(reinitialiserErreurAjoutSiSucces(err503, false), err503);
+
+  const source = readFileSync(join(ici, "components/PropositionsEdr.jsx"), "utf-8");
+  assert.match(source, /setErrAjout\(\(cur\) => reinitialiserErreurAjoutSiSucces\(cur, true\)\)|setErrAjout\(null\)/);
+  const blocCharger = source.slice(source.indexOf("const charger = useCallback"), source.indexOf("const basculerOuverture"));
+  assert.match(blocCharger, /reinitialiserErreurAjoutSiSucces/);
+});
+
+test("bandeau Propositions EDR : aligne a gauche dans styles.css", () => {
+  const css = readFileSync(join(ici, "styles.css"), "utf-8");
+  assert.match(css, /\.k-edr-prop-bandeau\s*\{[^}]*align-items:\s*(?:flex-start|stretch)/);
+});
+
+test("points 1 a 7 : sans avis, source desactivee, chargement sans perte de focus, 503 lecture, repetitions, aide types et 390px", () => {
+  // Point 1 : ticket sans avis CERT-FR importe (FR/EN)
+  assert.equal(
+    frTickets["tickets.edr.sans_avis_certfr"],
+    "Ce ticket n'a pas d'avis CERT-FR importé : il n'y a rien à comparer.",
+  );
+  assert.equal(
+    enTickets["tickets.edr.sans_avis_certfr"],
+    "This ticket has no imported CERT-FR advisory: there is nothing to compare.",
+  );
+
+  // Point 2 : source EDR desactivee entre-temps (FR/EN)
+  assert.equal(frTickets["tickets.edr.source_desactivee"], "La source EDR est désactivée.");
+  assert.equal(enTickets["tickets.edr.source_desactivee"], "The EDR source is disabled.");
+
+  // Point 3 : premier chargement vs rechargement filtre/page
+  assert.equal(estPremierChargementPropositions(null, "chargement"), true);
+  assert.equal(estPremierChargementPropositions({ propositions: [] }, "chargement"), false);
+  assert.equal(estPremierChargementPropositions(null, "pret"), false);
+
+  // Point 5 : 503 a la lecture (ne parle pas de selection ni d'enregistrement)
+  assert.equal(
+    frTickets["tickets.edr.erreur_503_lecture"],
+    "Le journal d'audit est occupé, la liste n'a pas pu être affichée. Réessayez.",
+  );
+  assert.equal(
+    enTickets["tickets.edr.erreur_503_lecture"],
+    "The audit log is busy, the list could not be displayed. Please try again.",
+  );
+  assert.doesNotMatch(frTickets["tickets.edr.erreur_503_lecture"], /sélection|enregistr/i);
+  assert.doesNotMatch(enTickets["tickets.edr.erreur_503_lecture"], /selection|saved/i);
+
+  // Point 7 : aide types suivis sans "portee globale" / "global scope"
+  assert.equal(
+    frJetons["jetons.edr.aide_types_suivis"],
+    "Seuls ces types comptent dans la couverture, avec les machines virtuelles. Sans type choisi, la couverture n'est pas chiffrée.",
+  );
+  assert.doesNotMatch(frJetons["jetons.edr.aide_types_suivis"], /portée globale/i);
+  assert.doesNotMatch(enJetons["jetons.edr.aide_types_suivis"], /global scope/i);
+
+  // Verifications structurelles sur PropositionsEdr.jsx
+  const source = readFileSync(join(ici, "components/PropositionsEdr.jsx"), "utf-8");
+  assert.match(source, /verrouChargementRef/);
+  assert.match(source, /estPremierChargementPropositions/);
+  assert.match(source, /tickets\.edr\.erreur_503_lecture/);
+  assert.match(source, /tickets\.edr\.source_desactivee/);
+  assert.match(source, /tickets\.edr\.sans_avis_certfr/);
+  // Point 4 : msgAjout rendu au-dessus de errChargement
+  assert.ok(
+    source.indexOf("{msgAjout &&") < source.indexOf("{errChargement &&") && source.indexOf("{msgAjout &&") > -1,
+    "msgAjout doit rester affiche au-dessus de errChargement",
+  );
+  // Point 6 : un seul lien Source EDR et plus de repetition de hors_couverture en bas
+  const liensSource = source.match(/to=\{LIEN_SOURCE_EDR\}/g) || [];
+  assert.equal(liensSource.length, 1, "un seul lien vers Source EDR dans PropositionsEdr.jsx");
+  assert.doesNotMatch(source, /tickets\.edr\.hors_couverture/);
+
+  // Point 7 : regle mobile 390 px pour que la pastille ne se coupe pas a droite
+  const css = readFileSync(join(ici, "styles.css"), "utf-8");
+  assert.match(css, /\.k-edr-prop-col-justif/);
+  assert.match(css, /\.k-edr-prop-carte\s+\.k-empilable/);
 });

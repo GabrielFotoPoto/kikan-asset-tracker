@@ -26,9 +26,11 @@ import {
   basculerSelectionLigne,
   basculerSelectionVisible,
   construireUrlPropositions,
+  estPremierChargementPropositions,
   estPropositionCochable,
   idsCochablesVisibles,
   plageAffichage,
+  reinitialiserErreurAjoutSiSucces,
   resumerIgnores,
   totalPourFiltre,
   tousVisiblesCoches,
@@ -47,6 +49,7 @@ const LIEN_SOURCE_EDR = "/parametres?theme=jetons&onglet=integrations#source-edr
 // Charge UNIQUEMENT quand le technicien l'ouvre (chaque lecture est tracee et coute ~1 s).
 export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) {
   const verrouAjoutRef = useRef(false);
+  const verrouChargementRef = useRef(false);
   const retourRef = useRef(null);
 
   const [ouvert, setOuvert] = useState(false);
@@ -62,18 +65,21 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
   const [errAjout, setErrAjout] = useState(null);
 
   const charger = useCallback(async (ciblePage = 1, cibleNiveau = "") => {
-    setEtat("chargement");
-    setErrChargement(null);
-    try {
-      const res = await api.get(construireUrlPropositions(ticketId, { page: ciblePage, parPage: PAR_PAGE_DEFAUT, niveau: cibleNiveau }));
-      setDonnees(res);
-      setPage(res.page);
-      setNiveau(cibleNiveau);
-      setEtat("pret");
-    } catch (ex) {
-      setErrChargement(ex?.status === 503 ? t("tickets.edr.erreur_503") : errorText(ex));
-      setEtat("erreur");
-    }
+    await avecVerrouSynchrone(verrouChargementRef, async () => {
+      setEtat("chargement");
+      setErrChargement(null);
+      try {
+        const res = await api.get(construireUrlPropositions(ticketId, { page: ciblePage, parPage: PAR_PAGE_DEFAUT, niveau: cibleNiveau }));
+        setDonnees(res);
+        setPage(res.page);
+        setNiveau(cibleNiveau);
+        setErrAjout((cur) => reinitialiserErreurAjoutSiSucces(cur, true));
+        setEtat("pret");
+      } catch (ex) {
+        setErrChargement(ex?.status === 503 ? t("tickets.edr.erreur_503_lecture") : errorText(ex));
+        setEtat("erreur");
+      }
+    });
   }, [ticketId]);
 
   const basculerOuverture = (e) => {
@@ -142,6 +148,9 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
     });
   };
 
+  const enChargement = etat === "chargement";
+  const premierChargement = estPremierChargementPropositions(donnees, etat);
+  const occupe = enChargement || envoi;
   const propositions = donnees?.propositions || [];
   const cochables = idsCochablesVisibles(propositions);
   const toutCoche = tousVisiblesCoches(propositions, selection);
@@ -159,7 +168,7 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
           <input
             type="checkbox"
             className="k-coche"
-            disabled={clos || envoi || !cochable}
+            disabled={clos || occupe || !cochable}
             checked={cochable && selection.has(p.machine_edr_id)}
             aria-label={t("tickets.edr.selectionner_nom", { nom: p.nom })}
             onChange={() => setSelection((cur) => basculerSelectionLigne(cur, p.machine_edr_id))}
@@ -228,19 +237,31 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
           {!ouvert && <span className="k-aide">{t("tickets.edr.ouvrir_aide")}</span>}
         </summary>
 
-        <div className="k-pile k-edr-prop-corps">
-          {etat === "chargement" && <Loading label={t("tickets.edr.chargement")} />}
+        <div className="k-pile k-edr-prop-corps" aria-busy={enChargement || undefined}>
+          {premierChargement && <Loading label={t("tickets.edr.chargement")} />}
 
-          {etat === "erreur" && (
-            <div className="k-encadre danger k-pile" role="alert">
+          {!donnees && etat === "erreur" && (
+            <div className="k-encadre danger k-pile k-encadre-liste" role="alert">
               <p className="k-edr-prop-p">{errChargement || t("tickets.edr.erreur_chargement")}</p>
               <div className="k-rangee">
-                <Bouton onClick={() => charger(page, niveau)}>{t("tickets.edr.reessayer")}</Bouton>
+                <Bouton onClick={() => charger(page, niveau)} disabled={occupe}>{t("tickets.edr.reessayer")}</Bouton>
               </div>
             </div>
           )}
 
-          {etat === "pret" && donnees && (
+          {donnees && !donnees.source_active && (
+            <p className="k-encadre neutre k-edr-prop-p" role="status">
+              {t("tickets.edr.source_desactivee")}
+            </p>
+          )}
+
+          {donnees && donnees.source_active && donnees.avis_importe === false && (
+            <p className="k-encadre neutre k-edr-prop-p" role="status">
+              {t("tickets.edr.sans_avis_certfr")}
+            </p>
+          )}
+
+          {donnees && donnees.source_active && donnees.avis_importe !== false && (
             <>
               <div className="k-encadre attention k-pile k-edr-prop-bandeau">
                 <p className="k-edr-prop-p">
@@ -269,8 +290,7 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                 </p>
                 {!donnees.couverture_configuree && (
                   <p className="k-aide k-edr-prop-p">
-                    {t("tickets.edr.couverture_non_configuree_aide")}{" "}
-                    <Link to={LIEN_SOURCE_EDR}>{t("tickets.edr.lien_source_edr")}</Link>
+                    {t("tickets.edr.couverture_non_configuree_aide")}
                   </p>
                 )}
                 <p className="k-edr-prop-p">
@@ -305,10 +325,19 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                 </p>
               )}
 
+              {errChargement && (
+                <div className="k-encadre danger k-edr-prop-erreur-ajout" role="alert">
+                  <span>{errChargement}</span>
+                  <Bouton petit onClick={() => charger(page, niveau)} disabled={occupe}>
+                    {t("tickets.edr.reessayer")}
+                  </Bouton>
+                </div>
+              )}
+
               {errAjout && (
                 <div ref={retourRef} tabIndex={-1} className="k-encadre danger k-edr-prop-erreur-ajout" role="alert">
                   <span>{errAjout}</span>
-                  <Bouton petit onClick={() => charger(page, niveau)} disabled={envoi}>
+                  <Bouton petit onClick={() => charger(page, niveau)} disabled={occupe}>
                     {t("tickets.edr.recharger")}
                   </Bouton>
                 </div>
@@ -320,6 +349,7 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                     petit
                     variante={niveau === "" ? "principal" : "secondaire"}
                     aria-pressed={niveau === ""}
+                    disabled={occupe}
                     onClick={() => changerFiltre("")}
                   >
                     {t("tickets.edr.filtre_toutes", { n: donnees.total_propositions })}
@@ -328,6 +358,7 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                     petit
                     variante={niveau === "concerne_cve" ? "principal" : "secondaire"}
                     aria-pressed={niveau === "concerne_cve"}
+                    disabled={occupe}
                     onClick={() => changerFiltre("concerne_cve")}
                   >
                     {t("tickets.edr.filtre_cve", { n: donnees.nb_concerne_cve })}
@@ -336,16 +367,20 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                     petit
                     variante={niveau === "a_verifier_produit" ? "principal" : "secondaire"}
                     aria-pressed={niveau === "a_verifier_produit"}
+                    disabled={occupe}
                     onClick={() => changerFiltre("a_verifier_produit")}
                   >
                     {t("tickets.edr.filtre_produit", { n: donnees.nb_a_verifier_produit })}
                   </Bouton>
+                  {enChargement && (
+                    <span className="k-aide" role="status">{t("tickets.edr.rechargement")}</span>
+                  )}
                 </div>
 
                 {!clos && (
                   <Bouton
                     variante="principal"
-                    disabled={envoi || selection.size === 0}
+                    disabled={occupe || selection.size === 0}
                     onClick={ajouterSelection}
                   >
                     {t("tickets.edr.btn_ajouter", { n: selection.size })}
@@ -358,7 +393,7 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                   <label className="k-case">
                     <input
                       type="checkbox"
-                      disabled={clos || envoi || cochables.length === 0}
+                      disabled={clos || occupe || cochables.length === 0}
                       checked={toutCoche}
                       onChange={() => setSelection((cur) => basculerSelectionVisible(propositions, cur))}
                     />
@@ -389,13 +424,13 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
 
               {donnees.total_pages > 1 && (
                 <div className="k-rangee k-edr-prop-pagination">
-                  <Bouton petit disabled={donnees.page <= 1} onClick={() => changerPage(donnees.page - 1)}>
+                  <Bouton petit disabled={occupe || donnees.page <= 1} onClick={() => changerPage(donnees.page - 1)}>
                     {t("tickets.edr.page_precedente")}
                   </Bouton>
                   <span className="k-aide">
                     {t("tickets.edr.page_indicateur", { page: donnees.page, pages: donnees.total_pages })}
                   </span>
-                  <Bouton petit disabled={donnees.page >= donnees.total_pages} onClick={() => changerPage(donnees.page + 1)}>
+                  <Bouton petit disabled={occupe || donnees.page >= donnees.total_pages} onClick={() => changerPage(donnees.page + 1)}>
                     {t("tickets.edr.page_suivante")}
                   </Bouton>
                 </div>
@@ -405,15 +440,6 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                 <p className="k-aide k-edr-prop-p">
                   {tn("tickets.edr.sans_correspondance", donnees.nb_sans_correspondance)}
                 </p>
-                {donnees.couverture_configuree ? (
-                  <p className="k-aide k-edr-prop-p">
-                    {tn("tickets.edr.hors_couverture", donnees.nb_hors_couverture)}
-                  </p>
-                ) : (
-                  <p className="k-aide k-edr-prop-p">
-                    <Link to={LIEN_SOURCE_EDR}>{t("tickets.edr.couverture_non_configuree")}</Link>
-                  </p>
-                )}
               </div>
             </>
           )}

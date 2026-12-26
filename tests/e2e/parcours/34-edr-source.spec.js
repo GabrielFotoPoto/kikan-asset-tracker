@@ -44,7 +44,7 @@ test("lien depuis Correctifs (Parametrage > Support) et mentions obligatoires", 
   await lien.click();
   await expect(page).toHaveURL(/\/parametres\?theme=jetons&onglet=integrations#source-edr/);
 
-  await expect(page.getByText("Aucune correspondance ne veut pas dire que la machine est à l'abri.")).toBeVisible();
+  await expect(page.getByText("L'absence de correspondance ne veut pas dire que la machine est à l'abri.")).toBeVisible();
   await expect(page.getByText("Aucun import réussi pour le moment.")).toBeVisible();
   await expect(carteReglages(page).getByLabel("Activer la source EDR")).toBeVisible();
   await expect(carteReglages(page).getByLabel("Seuil machine ancienne / hors couverture (jours)")).toBeVisible();

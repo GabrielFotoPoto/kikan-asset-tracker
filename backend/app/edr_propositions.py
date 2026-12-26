@@ -29,7 +29,6 @@ Principes de securite :
 from datetime import datetime, timedelta
 import json
 import math
-import re
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
@@ -79,6 +78,7 @@ class PropositionEdrOut(BaseModel):
 class PropositionsEdrOut(BaseModel):
     ticket_reference: str
     source_active: bool
+    avis_importe: bool
     couverture_configuree: bool
     derniere_lecture_le: str | None
     donnees_anciennes: bool
@@ -147,20 +147,9 @@ def _verifier_ticket_correctif(session: Session, ticket_id: int) -> tuple[Ticket
     return ticket, cor
 
 
-_RE_CVE_MANUELLE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
-
-
 def _extraire_avis(cor: TicketCorrectif) -> tuple[tuple[str, ...], tuple[str, ...], bool]:
     if not cor.avis_copie:
-        cves_manuelles = tuple(
-            dict.fromkeys(
-                m.upper()
-                for champ in (cor.titre, cor.analyse)
-                if champ
-                for m in _RE_CVE_MANUELLE.findall(champ)
-            )
-        )
-        return cves_manuelles, (), False
+        return (), (), False
     try:
         brut = json.loads(cor.avis_copie)
     except (TypeError, ValueError):
@@ -433,6 +422,7 @@ def lister_propositions(
         session, scope, types_suivis_noms
     )
 
+    avis_importe = bool(cor.avis_copie)
     if not actif:
         total_kikan = len(objets_suivis_scope) if couverture_configuree else None
         detail = (
@@ -443,6 +433,7 @@ def lister_propositions(
         return PropositionsEdrOut(
             ticket_reference=ticket.reference,
             source_active=False,
+            avis_importe=avis_importe,
             couverture_configuree=couverture_configuree,
             derniere_lecture_le=_iso_utc(derniere_lec),
             donnees_anciennes=False,
@@ -598,6 +589,7 @@ def lister_propositions(
     return PropositionsEdrOut(
         ticket_reference=ticket.reference,
         source_active=True,
+        avis_importe=avis_importe,
         couverture_configuree=couverture_configuree,
         derniere_lecture_le=_iso_utc(derniere_lec),
         donnees_anciennes=donnees_anciennes,

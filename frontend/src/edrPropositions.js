@@ -107,3 +107,11 @@ export function construireUrlPropositions(ticketId, { page = 1, parPage = PAR_PA
   }
   return `/tickets/${ticketId}/correctif/propositions-edr?${params.toString()}`;
 }
+
+export function reinitialiserErreurAjoutSiSucces(errAjout, succes) {
+  return succes ? null : errAjout;
+}
+
+export function estPremierChargementPropositions(donnees, etat) {
+  return donnees === null && etat === "chargement";
+}

@@ -695,6 +695,9 @@ export default {
   "tickets.edr.titre": "EDR source suggestions (to review)",
   "tickets.edr.ouvrir_aide": "Open to compute suggestions (logged read).",
   "tickets.edr.chargement": "Loading EDR suggestions…",
+  "tickets.edr.rechargement": "Refreshing…",
+  "tickets.edr.sans_avis_certfr": "This ticket has no imported CERT-FR advisory: there is nothing to compare.",
+  "tickets.edr.source_desactivee": "The EDR source is disabled.",
   "tickets.edr.erreur_chargement": "Unable to load EDR suggestions.",
   "tickets.edr.reessayer": "Retry",
   "tickets.edr.recharger": "Reload list",
@@ -764,4 +767,5 @@ export default {
   "tickets.edr.ignore.non_evaluee.one": "{n} not evaluated (limit reached)",
   "tickets.edr.ignore.non_evaluee.other": "{n} not evaluated (limit reached)",
   "tickets.edr.erreur_503": "The audit log is temporarily busy: nothing was saved. Your selection is kept, please retry.",
+  "tickets.edr.erreur_503_lecture": "The audit log is busy, the list could not be displayed. Please try again.",
 };
