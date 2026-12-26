@@ -200,7 +200,35 @@ def _droits_refuses_aux_outils_sur_v1() -> set[str]:
         droit
         for droit, endpoints in routes_par_droit.items()
         if endpoints and all(_route_refuse_jeton_outil(ep, aides_assistant, lectures_chartes) for ep in endpoints)
+    } | _droits_exiges_des_seuls_assistants()
+
+
+def _appels_nommes(noeud: ast.AST) -> list[ast.Call]:
+    return [a for a in ast.walk(noeud) if isinstance(a, ast.Call) and isinstance(a.func, ast.Name)]
+
+
+def _droits_exiges_des_seuls_assistants() -> set[str]:
+    """Route partagee outil et assistant (#743) : un droit exige par une aide de api_v1 appelee uniquement sous
+    `if auth.assistant:` n'ouvre rien a un jeton outil."""
+    arbre = ast.parse(inspect.getsource(api_v1))
+    sous_assistant = {
+        id(appel)
+        for noeud in ast.walk(arbre)
+        if isinstance(noeud, ast.If) and ast.unparse(noeud.test) == "auth.assistant"
+        for instr in noeud.body for appel in _appels_nommes(instr)
     }
+    appels = _appels_nommes(arbre)
+    droits = set()
+    for fn in arbre.body:
+        if not isinstance(fn, ast.FunctionDef) or not fn.name.startswith("_"):
+            continue
+        siens = [a for a in appels if a.func.id == fn.name]
+        if siens and all(id(a) in sous_assistant for a in siens):
+            droits |= {
+                a.args[0].value for a in ast.walk(fn)
+                if isinstance(a, ast.Call) and ast.unparse(a.func) == "auth.need" and isinstance(a.args[0], ast.Constant)
+            }
+    return droits
 
 
 def test_aucun_droit_affiche_hors_serveur_ni_droit_serveur_omis():
@@ -229,7 +257,7 @@ def test_parite_modes_confirmation_et_roles_delegants():
     }
     assert interdits_assistant_ui == {
         "tickets_ecriture", "tickets_creation", "tickets_proposition",
-        "vm_lecture", "vm_ecriture", "edr_lecture", "edr_ecriture",
+        "vm_ecriture", "edr_lecture", "edr_ecriture",
     }
 
     demandes_sans_conf_ui = {

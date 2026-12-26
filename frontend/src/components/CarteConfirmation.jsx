@@ -24,7 +24,7 @@ import { useAuth } from "../auth.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import {
   ALERTE_SECONDES, aideSignaler, compteARebours, empreinteLisible, estModification, etatCarte, heure,
-  libelleBouton, lienReference, lignesRapport, motifIgnoree, nonRenseigne, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
+  libelleBouton, lienReference, lignesRapport, motifIgnoree, nonRenseigne, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee, valeurRecap,
 } from "../confirmations.js";
 import { formaterDateHeure } from "../format.js";
 import { t } from "../i18n.js";
@@ -37,13 +37,13 @@ import { useNotify } from "./Notifications.jsx";
 
 // Chaque valeur est isolee (<bdi>, sens d'ecriture propre) et ses caracteres invisibles sont rendus visibles : elle ne peut
 // deborder ni sur les autres colonnes ni sur les autres lignes du recapitulatif.
-function Valeur({ v }) {
+function Valeur({ v, sauts = false }) {
   return v === null || v === undefined
     ? <span className="non-renseigne">{nonRenseigne()}</span>
-    : <bdi dir="auto" className="valeur-recap">{valeurAffichee(v)}</bdi>;
+    : <bdi dir="auto" className={sauts ? "valeur-recap valeur-texte" : "valeur-recap"}>{valeurAffichee(v, { sauts })}</bdi>;
 }
 
-function TableauChamps({ lignes, modification, surligner }) {
+function TableauChamps({ lignes, modification, surligner, operation }) {
   const legende = modification
     ? (surligner ? t("exploitation.carte.champs_modifies") : t("exploitation.carte.champs_inchanges"))
     : t("exploitation.carte.recap_champs");
@@ -54,7 +54,7 @@ function TableauChamps({ lignes, modification, surligner }) {
         <thead><tr><th scope="col">{t("exploitation.carte.col_champ")}</th>{modification && <th scope="col">{t("exploitation.carte.col_avant")}</th>}<th scope="col">{modification ? t("exploitation.carte.col_apres") : t("exploitation.carte.col_valeur")}</th></tr></thead>
         <tbody>{lignes.map((l) => (
           <tr key={l.champ} className={surligner ? "champ-change" : undefined}>
-            <td>{l.libelle}</td>{modification && <td><Valeur v={l.avant} /></td>}<td><Valeur v={l.valeur} /></td>
+            <td>{l.libelle}</td>{modification && <td><Valeur v={l.avant} /></td>}<td><Valeur v={valeurRecap(operation, l.champ, l.valeur)} sauts={l.champ === "contenu"} /></td>
           </tr>
         ))}</tbody>
       </table>
@@ -86,7 +86,7 @@ function TableauIgnorees({ lignes, operation }) {
 }
 
 function Recapitulatif({ recapitulatif, operation }) {
-  if (!estModification(recapitulatif)) return <TableauChamps lignes={recapitulatif || []} modification={false} />;
+  if (!estModification(recapitulatif)) return <TableauChamps lignes={recapitulatif || []} modification={false} operation={operation} />;
   const { changes, ignorees, inchanges } = separerChamps(recapitulatif);
   return (
     <>

@@ -4218,7 +4218,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, ticket_statut.modifier, ticket_commentaire.ajouter, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
             "title": "Operation",
             "type": "string"
           },
@@ -4289,7 +4289,7 @@
             "title": "Motif"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, ticket_statut.modifier, ticket_commentaire.ajouter, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
             "title": "Operation",
             "type": "string"
           },
@@ -17382,6 +17382,35 @@
           "statut"
         ],
         "title": "TicketStatutIn",
+        "type": "object"
+      },
+      "TicketSuiviSimuleOut": {
+        "properties": {
+          "confirmation": {
+            "$ref": "#/components/schemas/ConfirmationProposeeOut"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "resultat": {
+            "const": "modifie",
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "const": true,
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "reference",
+          "confirmation"
+        ],
+        "title": "TicketSuiviSimuleOut",
         "type": "object"
       },
       "TotalOut": {
@@ -39993,6 +40022,18 @@
             }
           },
           {
+            "description": "Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. Ignoré pour un jeton outil, qui écrit directement.",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. Ignoré pour un jeton outil, qui écrit directement.",
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
             "in": "header",
             "name": "X-Kikan-Delegation",
@@ -40032,6 +40073,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketSuiviSimuleOut"
+                }
+              }
+            },
+            "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -40050,7 +40101,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton, ou ticket de securite (niveau signale ou incident) : ecriture reservee a l'interface informatique"
+            "description": "Droit insuffisant pour ce jeton, ou ticket de securite (niveau signale ou incident) : ecriture reservee a l'interface informatique ; jeton outil sans tickets_ecriture ; jeton assistant : sans tickets_suivi_ecriture, sans simulation, note interne ou commentaire au nom du demandeur"
           },
           "404": {
             "content": {
@@ -40090,7 +40141,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -40119,11 +40170,14 @@
             }
           }
         },
-        "summary": "Ajouter un commentaire (interne : droit tickets_interne en plus)",
+        "summary": "Ajouter un commentaire (interne : droit tickets_interne en plus ; jeton assistant : public, sous confirmation, 202 TicketSuiviSimuleOut)",
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "tickets_ecriture"
+        "x-kikan-droit": [
+          "tickets_ecriture",
+          "tickets_suivi_ecriture"
+        ]
       }
     },
     "/v1/tickets/{reference}/correctif": {
@@ -42534,6 +42588,18 @@
             }
           },
           {
+            "description": "Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. Ignoré pour un jeton outil, qui écrit directement.",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. Ignoré pour un jeton outil, qui écrit directement.",
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
             "in": "header",
             "name": "X-Kikan-Delegation",
@@ -42573,6 +42639,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketSuiviSimuleOut"
+                }
+              }
+            },
+            "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -42591,7 +42667,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton, ou ticket de securite (niveau signale ou incident) : ecriture reservee a l'interface informatique"
+            "description": "Droit insuffisant pour ce jeton, ou ticket de securite (niveau signale ou incident) : ecriture reservee a l'interface informatique ; jeton outil sans tickets_ecriture ; jeton assistant : sans tickets_suivi_ecriture, sans simulation, note interne ou commentaire au nom du demandeur"
           },
           "404": {
             "content": {
@@ -42631,7 +42707,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -42660,11 +42736,14 @@
             }
           }
         },
-        "summary": "Changer le statut d'un ticket",
+        "summary": "Changer le statut d'un ticket (jeton assistant : sous confirmation, 202 TicketSuiviSimuleOut)",
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "tickets_ecriture"
+        "x-kikan-droit": [
+          "tickets_ecriture",
+          "tickets_suivi_ecriture"
+        ]
       }
     },
     "/v1/users": {
@@ -44359,7 +44438,7 @@
     },
     "/v1/vm": {
       "get": {
-        "description": "Jeton a portee globale. Ordre : nom. La note n'est rendue que par la fiche.",
+        "description": "Jeton outil ou assistant informatique a portee globale (lecture tracee). Ordre : nom. La note n'est rendue que par la fiche.",
         "operationId": "list_vm_v1_v1_vm_get",
         "parameters": [
           {
@@ -44512,7 +44591,7 @@
                 }
               }
             },
-            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "description": "Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : reessayez apres le delai Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -44850,6 +44929,7 @@
     },
     "/v1/vm/reglages": {
       "get": {
+        "description": "Jeton outil ou assistant informatique a portee globale (lecture tracee).",
         "operationId": "get_reglages_vm_v1_v1_vm_reglages_get",
         "parameters": [
           {
@@ -44938,7 +45018,7 @@
                 }
               }
             },
-            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "description": "Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : reessayez apres le delai Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -44958,7 +45038,7 @@
     },
     "/v1/vm/sources": {
       "get": {
-        "description": "Jeton a portee globale. Nombres de machines et de disparues par source.",
+        "description": "Jeton outil ou assistant informatique a portee globale (lecture tracee). Nombres de machines et de disparues par source.",
         "operationId": "list_vm_sources_v1_v1_vm_sources_get",
         "parameters": [
           {
@@ -45051,7 +45131,7 @@
                 }
               }
             },
-            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "description": "Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : reessayez apres le delai Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -45071,6 +45151,7 @@
     },
     "/v1/vm/{vm_id}": {
       "get": {
+        "description": "Jeton outil ou assistant informatique a portee globale (lecture tracee).",
         "operationId": "get_vm_v1_v1_vm__vm_id__get",
         "parameters": [
           {

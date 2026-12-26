@@ -86,17 +86,9 @@ export const CATALOGUE_DROITS = [
   actionAssistant("materiel_suppression", "materiel", INFO,
     "Supprimer définitivement du matériel jamais remis (unitaire ou en lot) : informatique, jeton assistant seulement",
     "Supprimer du matériel"),
-  // Droits VM : jamais delegues a un assistant (inventaire hors perimetre de l'assistant IA), d'ou rolesAssistant vide.
-  {
-    cle: "vm_lecture",
-    domaine: "materiel",
-    genre: "lecture",
-    modeAssistant: "interdit",
-    outilPermis: true,
-    rolesAssistant: [],
-    libelle: "Lire les machines virtuelles (jeton outil, portée globale)",
-    court: "Lire les machines virtuelles",
-  },
+  // Lecture VM : ouverte aux assistants informatique a portee globale (tracee) ; ecriture VM reste au jeton outil.
+  lecture("vm_lecture", "materiel", INFO,
+    "Lire les machines virtuelles (informatique, portée globale, lecture tracée)", "Lire les machines virtuelles"),
   {
     cle: "vm_ecriture",
     domaine: "materiel",
@@ -145,7 +137,7 @@ export const CATALOGUE_DROITS = [
     "Déposer ou archiver une charte informatique (informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Gérer les chartes"),
 
-  // 4. Tickets (12)
+  // 4. Tickets (13)
   lecture("tickets_lecture", "tickets", INFO, "Lire les tickets (droit sensible : textes libres)", "Lire les tickets"),
   lecture("tickets_interne", "tickets", INFO,
     "Lire les notes internes des tickets (et en ajouter pour un jeton outil doté aussi d'Écrire les tickets)",
@@ -170,6 +162,9 @@ export const CATALOGUE_DROITS = [
     libelle: "Écrire les tickets",
     court: "Écrire les tickets",
   },
+  actionAssistant("tickets_suivi_ecriture", "tickets", INFO,
+    "Changer le statut et commenter publiquement les tickets (informatique, jeton assistant seulement, chaque action validée dans Kikan)",
+    "Suivre les tickets"),
   {
     cle: "tickets_proposition",
     domaine: "tickets",

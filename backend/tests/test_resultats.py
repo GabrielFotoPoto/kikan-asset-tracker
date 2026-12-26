@@ -33,7 +33,7 @@ RACINE = Path(app.__file__).resolve().parent
 # confirmation, routes).
 PRODUCTEURS = ("resultats.py", "arrivees.py", "besoins_api.py", "depart_api.py", "depart_service.py", "remise_api.py",
                "acces_regles.py", "acces_api.py", "echeance_api.py", "parametrage_api.py", "postes_api.py",
-               "apparence_chartes_api.py", "tickets_securite_api.py", "correctifs.py", "exploitation_actions.py", "connecteurs_actions.py", "revues_rgpd_actions.py",
+               "apparence_chartes_api.py", "tickets_securite_api.py", "tickets_suivi_api.py", "correctifs.py", "exploitation_actions.py", "connecteurs_actions.py", "revues_rgpd_actions.py",
                "comptes_entites_actions.py", "suppressions_api.py",
                "integration.py", "confirmations.py",
                "routers/api_v1.py", "routers/api_v1_correctifs_appareils.py")

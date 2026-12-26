@@ -440,6 +440,7 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); }
 .carte-kikan-bandeau .etat-carte.annulee { color: var(--danger); }
 .carte-kikan .champ-change td { background: var(--warn-bg); }
 .carte-kikan .valeur-recap { unicode-bidi: isolate; white-space: normal; overflow-wrap: anywhere; }
+.carte-kikan .valeur-texte { white-space: pre-wrap; }
 .carte-kikan .non-renseigne { color: var(--muted); font-style: italic; }
 .carte-kikan-titre-ignorees { margin: 12px 0 4px; }
 .carte-kikan-details { margin-top: 8px; }

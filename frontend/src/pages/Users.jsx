@@ -55,6 +55,7 @@ import {
 } from "../personnes.js";
 import { paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
+import { useRepriseFocusListe } from "../useRepriseFocusListe.js";
 
 const VIDE = { matricule: "", acronyme: "", nom: "", prenom: "", entite_id: "", service: "", code_poste: "", email: "", statut: "actif", date_arrivee: "", date_sortie: "" };
 const LOT_SUPPRESSION_MAX = 500;
@@ -144,6 +145,7 @@ export default function Users() {
 
   // La liste entiere du perimetre est chargee une fois ; recherche et filtres se font ici (meme portee que le serveur).
   const load = () => api.get("/users").then(setItems).catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); });
+  const rechargerListe = useRepriseFocusListe(titreListe, load);
   useEffect(() => { load(); api.get("/entites").then(setEntites).catch(() => {}); }, []);
   useEffect(() => { api.get("/besoins/choix").then(setChoix).catch(() => {}); }, []);
   // Services et postes ne servent qu'au formulaire et aux colonnes Service et Poste : inutiles au role lecture.
@@ -314,9 +316,7 @@ export default function Users() {
       await api.del(`/users/${u.id}`);
       setMsg(t("comptes.users.supprime", { nom: nomSalarie(u) }));
       setDetailId(null);
-      await load();
-      // La ligne supprimee a disparu avec le focus qu'on lui rendait : le titre de la liste le reprend.
-      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+      await rechargerListe();
     } catch (ex) { setErr(errorText(ex)); }
   };
 
@@ -367,8 +367,7 @@ export default function Users() {
       const refuses = r.refuses.length ? t("comptes.users.lot_ignores", { nb: tn("comptes.nb.refuse", r.refuses.length) }) : "";
       setMsg(tn("comptes.users.lot_supprime_msg", r.supprimes.length, { refuses }));
       if (detailId && r.supprimes.includes(detailId)) setDetailId(null);
-      setSel(new Set()); await load();
-      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+      setSel(new Set()); await rechargerListe();
     } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
   };
   const autoriserPremiereLot = async () => {
@@ -382,8 +381,7 @@ export default function Users() {
         confirmLabel: t("comptes.users.premiere_autoriser"),
       }))) return;
       setMsg(messageAutorisation(await api.post("/users/premiere-liaison", { ids: [...sel] })));
-      setSel(new Set()); await load();
-      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+      setSel(new Set()); await rechargerListe();
     } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
   };
   const autoriserPremiere = async (u) => {
