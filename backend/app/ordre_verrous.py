@@ -41,6 +41,11 @@ le bas, jamais en sens inverse :
      d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie ;
      l'export SIEM (`siem.py`) pose `FOR UPDATE SKIP LOCKED` sur la ligne Setting `siem_exportateur` (rang 7) dans une
      transaction courte, jamais pendant l'envoi reseau, et avance `siem_derniere_seq` par UPDATE CAS sans verrou tenu ;
+     la purge des machines EDR disparues (`edr_socle.purger_disparues`) et toute ecriture sur `edr_machines` ou ses
+     tables filles (`edr_machine_cves`, `edr_machine_logiciels`) verrouillent d'abord les lignes `edr_machines` (rang 7)
+     par identifiant croissant via `ordre_verrous.verrouiller_edr_machines` avant toute ecriture dans les tables filles
+     (interdit les interblocages 40P01) ; la purge utilise `sans_attente=True` (`FOR UPDATE SKIP LOCKED`) et borne
+     chaque lot (`PURGE_LOT_MAX`), avec la condition `disparue_le` dans la meme requete, avant `audit_scelle` (rang 8) ;
   8. verrou consultatif du journal d'audit chaine (`pg_advisory_xact_lock(4_100_841)`, `audit_chaine.VERROU_CHAINE`) : feuille
      stricte en fin de transaction (apres `session.flush()` des ecritures metier), utilise par le point d'ecriture unique
      `audit_chaine.ecrire_entree` (ou `ecrire_lot`, meme regle pour un changement en masse), par le versement de la file
@@ -135,7 +140,7 @@ from collections.abc import Iterable
 from sqlalchemy import func, or_
 from sqlmodel import Session, select
 
-from .models import Account, Asset, RevueLigne, Ticket, User
+from .models import Account, Asset, EdrMachine, RevueLigne, Ticket, User
 
 
 def verrouiller_salaries(session: Session, filtre, *, sans_attente: bool = False) -> set[int]:
@@ -165,6 +170,27 @@ def verrouiller_materiels_vises(session: Session, filtre) -> list[int]:
     """Rang 7, avant d'ecrire en masse sur des materiels : par identifiant, comme une reforme ou une remise. Sans cela la mise a
     jour les prend dans l'ordre physique. FOR NO KEY UPDATE, le verrou que prend cette mise a jour."""
     return list(session.exec(select(Asset.id).where(filtre).order_by(Asset.id).with_for_update(key_share=True)).all())
+
+
+def verrouiller_edr_machines(
+    session: Session,
+    filtre,
+    *,
+    limite: int | None = None,
+    sans_attente: bool = False,
+) -> list[int]:
+    """Rang 7, avant toute ecriture ou suppression sur edr_machines et ses tables filles
+    (edr_machine_cves, edr_machine_logiciels) : verrouille les lignes edr_machines par
+    identifiant croissant (FOR UPDATE).
+
+    Toute ecriture (import CSV/API, mise a jour, purge) passe par cette fonction avant de
+    toucher aux tables filles pour interdire les interblocages (40P01). Avec
+    sans_attente=True (SKIP LOCKED, utilise par edr_socle.purger_disparues), une ligne
+    tenue ailleurs est ignoree sans attente."""
+    requete = select(EdrMachine.id).where(filtre).order_by(EdrMachine.id)
+    if limite is not None:
+        requete = requete.limit(limite)
+    return list(session.exec(requete.with_for_update(skip_locked=sans_attente)).all())
 
 
 def verrouiller_tickets_salaries(session: Session, salaries_ids: Iterable[int]) -> None:
