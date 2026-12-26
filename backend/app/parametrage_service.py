@@ -581,6 +581,7 @@ def enregistrer_jours_sortis_recents(session: Session, jours: int, *, profil: st
             f"Nombre de jours pour les sortis récents hors bornes "
             f"({accueil_service.JOURS_SORTIS_RECENTS_MIN} à {accueil_service.JOURS_SORTIS_RECENTS_MAX} jours)",
         )
+    appsettings.verrouiller(session, (accueil_service.JOURS_SORTIS_RECENTS_KEY,))
     avant = accueil_service.lire_jours_sortis_recents(session)
     diffs = None
     if jours != avant:
