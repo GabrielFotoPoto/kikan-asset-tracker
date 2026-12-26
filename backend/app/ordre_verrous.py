@@ -27,6 +27,12 @@ le bas, jamais en sens inverse :
      distincte de la forme a un seul : un verrou par campagne, pris avant la ligne du ticket parent (rang 7) ;
      l'import de machines virtuelles (vm_import.py) prend `pg_advisory_xact_lock(4_100_871)`, puis la ligne de la source
      (rang 7) avant celles de ses machines, comme la suppression d'une source ;
+     l'import CSV et la suppression d'une source EDR (`edr_import.py`) prennent `pg_advisory_xact_lock(4_100_881)`,
+     puis verrouillent d'abord `edr_machines` par identifiant croissant via `verrouiller_edr_machines` (rang 7)
+     avant la ligne `edr_sources` et les tables filles, puis `audit_scelle` (rang 8) ; une source EDR ne s'efface
+     que par `edr_import.supprimer_source` (protegee par `4_100_881`, jamais par DELETE direct sur `edr_sources`) ;
+     l'ecriture des reglages EDR
+     prend le verrou consultatif des reglages puis verrouille les lignes `Setting` par cle croissante via `appsettings.verrouiller` (rang 7) avant `audit_scelle` (rang 8) ;
   2. ligne ApiToken (revocation d'un jeton, ouverture d'une delegation) ;
   3. lignes User (le salarie vise : depart, cloture, remise, suppression), par identifiant croissant ;
      au meme rang, les places d'un expediteur inconnu (lignes echeance_notification, anti_flood.py), par rang croissant ;
@@ -88,6 +94,8 @@ Une ecriture en masse sur des materiels (renommage d'un type, fusion de marques 
 identifiant (verrouiller_materiels_vises), comme une reforme, une suppression ou une remise. L'import d'affectations prend les
 salaries puis les materiels du fichier, par identifiant et avant de les lire (au clic, sans attendre : 409). L'annulation d'un import
 verrouille ses salaries (crees ou porteurs de ses affectations) et ses materiels (crees ou remis) avant d'analyser ce qui la bloque. Une fiche a l'ecran dont le service a change pendant l'attente repond 409.
+La creation d'un compte du portail a l'ecran (routers/portail.py, unitaire et lot) prend la fiche (rang 3) puis la relit avant
+d'inserer le compte ; en lot, une fiche a la fois, chacune dans sa transaction.
 La premiere connexion par l'annuaire (premiere_liaison.fiche_a_lier, LDAP et Microsoft 365) prend la fiche puis son compte, apres
 toute reponse de l'annuaire, et relit la date limite sous ces verrous ; un refus annule la transaction avant d'ecrire au journal.
 Le retour de connexion Microsoft 365 d'un compte IT ou RH verrouille ce compte (rang 4) avant de lire son role et sa case secours.
@@ -120,7 +128,7 @@ salarie ; au clic /v1, sans attendre (SKIP LOCKED, refus 409).
 
 Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
 tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py,
-tests/verrous_purge_retraits_check.py,
+tests/verrous_purge_retraits_check.py, tests/verrou_compte_portail_check.py,
 tests/revue_lignes_suppression_check.py,
 tests/revue_cloture_concurrence_check.py, tests/acces_traces_check.py, tests/verrous_croises_check.py (ecritures en masse deux a deux) et tests/audit_chaine_check.py (concurrence reelle).
 Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session

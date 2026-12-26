@@ -374,6 +374,13 @@ const LIBELLES_ACTIONS = Object.freeze({
   tickets_parametres_maj: "Paramètres des tickets modifiés",
   vm_import: "Machines virtuelles importées",
   vm_purge: "Purge des machines virtuelles",
+  edr_import: "Inventaire EDR importé (CSV)",
+  api_edr_import: "Inventaire EDR importé par /v1 (CSV)",
+  api_edr_import_simulation: "Aperçu d'import EDR par /v1",
+  edr_reglages: "Réglages de la source EDR modifiés",
+  api_edr_reglages: "Réglages de la source EDR modifiés par /v1",
+  edr_source_suppression: "Source EDR supprimée",
+  edr_purge: "Purge des machines EDR disparues",
   webhook_config_refusee: "Configuration de webhook refusée",
   webhook_test: "Test de webhook",
 });
