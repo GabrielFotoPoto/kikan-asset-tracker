@@ -35,6 +35,7 @@ CODES: dict[str, str] = {
     "Le fichier réduit fortement le cliché EDR : confirmez explicitement les disparitions.": "edr_import_confirmation_requise",
     "Choisissez une source EDR existante ou donnez un nom de source.": "edr_import_source_requise",
     "Source EDR introuvable.": "edr_source_introuvable",
+    "Source EDR désactivée": "edr_source_desactivee",
     "Ce nom de source EDR est déjà utilisé.": "edr_source_nom_pris",
     "Cette source EDR n'est pas en mode CSV.": "edr_source_mode_non_csv",
     "Fichier EDR : encodage base64 invalide.": "edr_import_base64_invalide",

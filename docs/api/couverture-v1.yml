@@ -949,6 +949,5 @@ routes:
       categorie: signature-humaine
       motif: "Consultation des propositions EDR sur un ticket pour validation humaine a l'ecran ; aucune ouverture /v1 par jeton assistant ou outil dans le lot E3a (carte d'attaque, arbitrage /v1 dedie)."
   "POST /tickets/{ticket_id}/correctif/propositions-edr/ajouter":
-    exclusion:
-      categorie: signature-humaine
-      motif: "Validation humaine d'une selection de propositions EDR a ajouter au ticket ; en /v1, l'ajout direct d'appareils passe par POST /v1/tickets/{reference}/correctif/appareils."
+    v1: "POST /v1/tickets/{reference}/correctif/appareils"
+    note: "Deja couvert en /v1 par POST /v1/tickets/{reference}/correctif/appareils (droit correctifs_ecriture) ; la validation humaine d'une selection de propositions EDR reste a l'ecran."

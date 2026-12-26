@@ -732,6 +732,7 @@ export default {
   "erreurs.code.edr_import_confirmation_requise": "Le fichier réduit fortement le cliché EDR : confirmez explicitement les disparitions.",
   "erreurs.code.edr_import_source_requise": "Choisissez une source EDR existante ou donnez un nom de source.",
   "erreurs.code.edr_source_introuvable": "Source EDR introuvable.",
+  "erreurs.code.edr_source_desactivee": "Source EDR désactivée.",
   "erreurs.code.edr_source_nom_pris": "Ce nom de source EDR est déjà utilisé.",
   "erreurs.code.edr_source_mode_non_csv": "Cette source EDR n'est pas en mode CSV.",
   "erreurs.code.edr_import_base64_invalide": "Fichier EDR : encodage base64 invalide.",

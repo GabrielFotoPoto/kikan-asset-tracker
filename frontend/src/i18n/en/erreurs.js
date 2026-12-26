@@ -732,6 +732,7 @@ export default {
   "erreurs.code.edr_import_confirmation_requise": "The file strongly reduces the EDR snapshot: confirm removals explicitly.",
   "erreurs.code.edr_import_source_requise": "Choose an existing EDR source or provide a source name.",
   "erreurs.code.edr_source_introuvable": "EDR source not found.",
+  "erreurs.code.edr_source_desactivee": "EDR source disabled.",
   "erreurs.code.edr_source_nom_pris": "This EDR source name is already taken.",
   "erreurs.code.edr_source_mode_non_csv": "This EDR source is not in CSV mode.",
   "erreurs.code.edr_import_base64_invalide": "EDR file: invalid base64 encoding.",

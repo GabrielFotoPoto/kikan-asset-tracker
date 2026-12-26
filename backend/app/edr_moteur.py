@@ -114,6 +114,7 @@ class ResultatRapprochementAvis:
     niveau: str
     cves_trouvees: tuple[str, ...] = ()
     logiciels_trouves: tuple[str, ...] = ()
+    non_evaluee: bool = False
 
 
 @dataclass
@@ -516,7 +517,7 @@ def _evaluer_logiciel_avis(
         if candidats:
             prod_pad = f" {prod_norm} "
             prod_len = len(prod_norm)
-            for idx in candidats:
+            for idx in sorted(candidats):
                 if max_comparaisons is not None and avis.comparaisons_produits >= max_comparaisons:
                     return False, "", True
                 avis.comparaisons_produits += 1
@@ -527,7 +528,7 @@ def _evaluer_logiciel_avis(
     # Sens 2 : adv contenu dans complet_norm (ancrage par mot le plus rare)
     complet_pad = f" {complet_norm} "
     complet_len = len(complet_norm)
-    for mot in mots_complet:
+    for mot in sorted(mots_complet):
         ancres = avis.par_ancre.get(mot)
         if not ancres:
             continue
@@ -589,9 +590,9 @@ def evaluer_machines_avis(
     produits_avis: Iterable[str] = (),
     *,
     avis_tronque: bool = False,
-    max_comparaisons: int = MAX_COMPARAISONS_PRODUITS,
-    max_logiciels_distincts: int = MAX_LOGICIELS_DISTINCTS,
-    max_duree_sec: float = MAX_DUREE_EVALUATION_SEC,
+    max_comparaisons: int | None = None,
+    max_logiciels_distincts: int | None = None,
+    max_duree_sec: float | None = None,
 ) -> ResultatEvaluationAvis:
     """Evalue un lot de machines en deux passes strictes :
 
@@ -599,6 +600,9 @@ def evaluer_machines_avis(
     2. Passe produits sur les seules machines restantes, protegee par des bornes deterministes
        (logiciels distincts, comparaisons) puis le filet de securite temporel (2.0 s).
     """
+    plafond_comparaisons = MAX_COMPARAISONS_PRODUITS if max_comparaisons is None else max_comparaisons
+    plafond_logiciels = MAX_LOGICIELS_DISTINCTS if max_logiciels_distincts is None else max_logiciels_distincts
+    plafond_duree = MAX_DUREE_EVALUATION_SEC if max_duree_sec is None else max_duree_sec
     liste_machines = list(machines)
     avis = (
         cves_avis
@@ -628,26 +632,31 @@ def evaluer_machines_avis(
                 resultats[i] = ResultatRapprochementAvis(m.id_edr, m.nom_hote, NIVEAU_SANS)
                 continue
             logiciels_trouves: list[str] = []
+            machine_non_evaluee = False
             for log in m.logiciels:
                 cle_log = (log.produit, log.version)
                 eval_res = cache.get(cle_log)
                 if eval_res is None:
                     if budget_depasse:
+                        machine_non_evaluee = True
                         break
-                    if avis.logiciels_distincts >= max_logiciels_distincts:
+                    if avis.logiciels_distincts >= plafond_logiciels:
                         avis.marquer_troncature("logiciels_distincts")
                         budget_depasse = True
+                        machine_non_evaluee = True
                         break
-                    if (avis.logiciels_distincts & 63) == 63 and (time.monotonic() - debut) >= max_duree_sec:
+                    if (avis.logiciels_distincts & 63) == 63 and (time.monotonic() - debut) >= plafond_duree:
                         avis.marquer_troncature("duree_evaluation")
                         budget_depasse = True
+                        machine_non_evaluee = True
                         break
                     touche, lib, depasse_cmp = _evaluer_logiciel_avis(
-                        avis, log, max_comparaisons=max_comparaisons
+                        avis, log, max_comparaisons=plafond_comparaisons
                     )
                     if depasse_cmp:
                         avis.marquer_troncature("comparaisons_produits")
                         budget_depasse = True
+                        machine_non_evaluee = True
                         break
                     eval_res = (touche, lib)
                     cache[cle_log] = eval_res
@@ -660,7 +669,9 @@ def evaluer_machines_avis(
                     m.id_edr, m.nom_hote, NIVEAU_PRODUIT, logiciels_trouves=tuple(logiciels_trouves)
                 )
             else:
-                resultats[i] = ResultatRapprochementAvis(m.id_edr, m.nom_hote, NIVEAU_SANS)
+                resultats[i] = ResultatRapprochementAvis(
+                    m.id_edr, m.nom_hote, NIVEAU_SANS, non_evaluee=machine_non_evaluee
+                )
     else:
         for i in indices_passe2:
             m = liste_machines[i]

@@ -18,8 +18,9 @@
 
 Principes de securite :
 - Carte d'attaque critique : reserve au role informatique (404 neutre hors droits).
-- Portee d'entite appliquee en SQL AVANT tout calcul de total ; les machines hors inventaire
-  Kikan et les machines virtuelles (sans entite) ne sont visibles qu'a portee globale.
+- Rapprochement toujours calcule sur l'inventaire complet et toutes les machines EDR actives,
+  puis filtrage par portee d'entite du compte AVANT tout total, trace ou reponse ; les machines
+  hors inventaire Kikan, ambigues et machines virtuelles (sans entite) ne sont visibles qu'a portee globale.
 - Trace scellee obligatoire avant toute reponse (reference du ticket et nombres uniquement,
   jamais de nom de machine ni de CVE), sinon 503 sans donnee.
 - Aucun ajout automatique : seules les machines cochees sont reevaluees directement puis
@@ -32,10 +33,9 @@ from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from . import correctifs, correctifs_appareils as appareils, edr_moteur, edr_socle, tickets as svc
+from . import correctifs_appareils as appareils, edr_moteur, edr_socle, tickets as svc
 from .audit import JournalOccupe, audit_scelle, sceller, trace
 from .models import (
     Account,
@@ -49,7 +49,6 @@ from .models import (
     Ticket,
     TicketCorrectif,
     TicketCorrectifAppareil,
-    User,
     utcnow,
 )
 from .scope import Scope
@@ -57,16 +56,6 @@ from .scope import Scope
 PAR_PAGE_DEFAUT = 50
 PAR_PAGE_MAX = 100
 _PAQUET_SQL = 900
-
-MENTION_TRONCATURE_PRODUITS = (
-    "L'evaluation des logiciels a atteint sa protection technique : "
-    "les comptes de propositions produit et de machines sans correspondance sont partiels. "
-    "La passe CVE reste complete."
-)
-MENTION_TRONCATURE_AVIS = (
-    "L'avis CERT-FR associe est marque comme tronque : "
-    "les comptes de propositions et de machines sans correspondance peuvent etre incomplets."
-)
 
 
 class PropositionEdrOut(BaseModel):
@@ -91,6 +80,7 @@ class PropositionsEdrOut(BaseModel):
     source_active: bool
     derniere_lecture_le: str | None
     donnees_anciennes: bool
+    sources_anciennes: list[str]
     seuil_alerte_heures: int
     seuil_obsolescence_jours: int
     machines_kikan_total: int
@@ -104,7 +94,6 @@ class PropositionsEdrOut(BaseModel):
     comptes_exacts: bool
     motif_troncature: str | None
     motifs_troncature: list[str]
-    mention_troncature: str | None
     page: int
     par_page: int
     total_pages: int
@@ -143,22 +132,11 @@ def _iso_utc(dt: datetime | None) -> str | None:
     return dt.replace(tzinfo=None).isoformat() + "Z"
 
 
-def _verifier_ticket_et_portee(session: Session, ticket_id: int, scope: Scope) -> tuple[Ticket, TicketCorrectif]:
-    """Controle l'existence, le suivi correctif actif et la portee d'entite du ticket (404 neutre sinon)."""
-    ticket = session.get(Ticket, ticket_id)
-    if ticket is None or ticket.anonymise_le is not None:
-        raise HTTPException(404, "Not Found")
-    if not scope.globale:
-        if ticket.entite_id is not None and not scope.allows(ticket.entite_id):
-            raise HTTPException(404, "Not Found")
-        if ticket.asset_id is not None:
-            entite_asset = session.exec(select(Asset.entite_id).where(Asset.id == ticket.asset_id)).first()
-            if not scope.allows(entite_asset):
-                raise HTTPException(404, "Not Found")
-        if ticket.user_id is not None:
-            entite_user = session.exec(select(User.entite_id).where(User.id == ticket.user_id)).first()
-            if not scope.allows(entite_user):
-                raise HTTPException(404, "Not Found")
+def _verifier_ticket_correctif(session: Session, ticket_id: int) -> tuple[Ticket, TicketCorrectif]:
+    """Reutilise _exiger_ticket (tickets.py) et verifie le suivi correctif actif (404 neutre sinon)."""
+    from .routers.tickets import _exiger_ticket
+
+    ticket = _exiger_ticket(ticket_id, session)
     cor = session.exec(
         select(TicketCorrectif).where(TicketCorrectif.ticket_id == ticket.id).execution_options(populate_existing=True)
     ).first()
@@ -177,39 +155,86 @@ def _extraire_avis(cor: TicketCorrectif) -> tuple[tuple[str, ...], tuple[str, ..
     return edr_moteur.extraire_avis_copie(brut)
 
 
-def _charger_candidats_kikan(session: Session, scope: Scope) -> tuple[list[edr_moteur.CandidatKikan], int]:
-    """Charge les machines Kikan autorisees par la portee EN SQL avant tout calcul de total."""
-    stmt_assets = scope.where(
-        select(Asset.id, Asset.identifiant_interne, Asset.numero_serie).where(
-            col(Asset.statut) != AssetStatus.reforme
-        ),
-        Asset.entite_id,
+def _charger_candidats_kikan_complet(
+    session: Session,
+    scope: Scope,
+) -> tuple[list[edr_moteur.CandidatKikan], dict[int, int | None], int]:
+    """Charge l'inventaire Kikan complet (toutes entites, tous actifs non reformes + VM actives)
+    pour garantir un rapprochement sans fuite entre entites, et calcule le total dans la portee."""
+    stmt_assets = select(Asset.id, Asset.identifiant_interne, Asset.numero_serie, Asset.entite_id).where(
+        col(Asset.statut) != AssetStatus.reforme
     )
     candidats: list[edr_moteur.CandidatKikan] = []
-    for asset_id, ident, serie in session.exec(stmt_assets).all():
+    entites_par_asset: dict[int, int | None] = {}
+    total_scope = 0
+    for asset_id, ident, serie, entite_id in session.exec(stmt_assets).all():
+        aid = int(asset_id)
+        entites_par_asset[aid] = entite_id
+        if scope.globale or scope.allows(entite_id):
+            total_scope += 1
         candidats.append(
             edr_moteur.CandidatKikan(
                 type_objet="asset",
-                objet_id=int(asset_id),
-                nom=ident or serie or f"Materiel #{asset_id}",
+                objet_id=aid,
+                nom=ident or serie or f"Materiel #{aid}",
                 numero_serie=serie,
                 identifiant_interne=ident,
             )
         )
-    if scope.globale:
-        stmt_vms = select(MachineVirtuelle.id, MachineVirtuelle.nom, MachineVirtuelle.uuid_materiel).where(
-            col(MachineVirtuelle.disparue_le).is_(None)
-        )
-        for vm_id, nom, uuid_mat in session.exec(stmt_vms).all():
-            candidats.append(
-                edr_moteur.CandidatKikan(
-                    type_objet="machine_virtuelle",
-                    objet_id=int(vm_id),
-                    nom=nom,
-                    uuid_materiel=uuid_mat,
-                )
+    stmt_vms = select(MachineVirtuelle.id, MachineVirtuelle.nom, MachineVirtuelle.uuid_materiel).where(
+        col(MachineVirtuelle.disparue_le).is_(None)
+    )
+    for vm_id, nom, uuid_mat in session.exec(stmt_vms).all():
+        if scope.globale:
+            total_scope += 1
+        candidats.append(
+            edr_moteur.CandidatKikan(
+                type_objet="machine_virtuelle",
+                objet_id=int(vm_id),
+                nom=nom,
+                uuid_materiel=uuid_mat,
             )
-    return candidats, len(candidats)
+        )
+    return candidats, entites_par_asset, total_scope
+
+
+def _charger_lignes_edr_actives(
+    session: Session,
+    limite_obs: datetime,
+) -> list[tuple[int, int, str, str, str | None, str | None, datetime]]:
+    """Charge toutes les machines EDR actives et fraiches (meme base pour lecture et ajout)."""
+    return list(
+        session.exec(
+            select(
+                EdrMachine.id,
+                EdrMachine.source_id,
+                EdrMachine.id_edr,
+                EdrMachine.nom_hote,
+                EdrMachine.numero_serie,
+                EdrMachine.uuid_materiel,
+                EdrMachine.derniere_vue_le,
+            ).where(
+                col(EdrMachine.disparue_le).is_(None),
+                col(EdrMachine.derniere_vue_le) >= limite_obs,
+            )
+        ).all()
+    )
+
+
+def _est_visible_pour_scope(
+    rap: edr_moteur.ResultatRapprochementMachine,
+    scope: Scope,
+    entites_par_asset: dict[int, int | None],
+) -> bool:
+    """Filtre un resultat de rapprochement par portee d'entite du compte."""
+    if scope.globale:
+        return True
+    return (
+        rap.statut == edr_moteur.STATUT_RAPPROCHEE
+        and rap.candidat is not None
+        and rap.candidat.type_objet == "asset"
+        and scope.allows(entites_par_asset.get(rap.candidat.objet_id))
+    )
 
 
 def _rapprocher_lignes_edr(
@@ -296,14 +321,6 @@ def _charger_logiciels_pour_machines(
     return par_machine
 
 
-def _mention_troncature(motifs: tuple[str, ...]) -> str | None:
-    if not motifs:
-        return None
-    if "avis_certfr_tronque" in motifs:
-        return MENTION_TRONCATURE_AVIS
-    return MENTION_TRONCATURE_PRODUITS
-
-
 def _nom_affichage(nom_hote: str, rap: edr_moteur.ResultatRapprochementMachine) -> str:
     if rap.statut == edr_moteur.STATUT_RAPPROCHEE and rap.candidat is not None and rap.candidat.nom:
         return rap.candidat.nom
@@ -322,13 +339,25 @@ def _est_deja_sur_ticket(
     return nom_affichage.lower() in libelles_ticket or nom_hote.lower() in libelles_ticket
 
 
-def _derniere_lecture(session: Session) -> tuple[datetime | None, bool]:
-    """Retourne (derniere_lecture_le_max, a_des_sources)."""
-    total_sources = int(session.exec(select(func.count(col(EdrSource.id)))).one() or 0)
-    if total_sources == 0:
-        return None, False
-    derniere = session.exec(select(func.max(EdrSource.derniere_lecture_le))).one()
-    return derniere, True
+def _etat_sources(
+    session: Session,
+    maintenant: datetime,
+    seuil_alerte_heures: int,
+    actif: bool,
+) -> tuple[datetime | None, list[str]]:
+    """Retourne (derniere_lecture_le_max, noms_sources_anciennes) pour toutes les sources EDR."""
+    sources = list(session.exec(select(EdrSource.nom, EdrSource.derniere_lecture_le)).all())
+    if not sources:
+        return None, []
+    lectures = [lec for _nom, lec in sources if lec is not None]
+    derniere = max(lectures) if lectures else None
+    if not actif:
+        return derniere, []
+    limite = timedelta(hours=seuil_alerte_heures)
+    anciennes = sorted(
+        nom for nom, lec in sources if lec is None or (maintenant - lec) > limite
+    )
+    return derniere, anciennes
 
 
 def _sceller_lecture_ou_503(
@@ -371,20 +400,16 @@ def lister_propositions(
     ip: str | None = None,
 ) -> PropositionsEdrOut:
     """Calcule et pagine les propositions EDR d'un ticket de correctif avec trace scellee obligatoire."""
-    ticket, cor = _verifier_ticket_et_portee(session, ticket_id, scope)
+    ticket, cor = _verifier_ticket_correctif(session, ticket_id)
     maintenant = _maintenant()
     reglages = edr_socle.lire_reglages(session)
     actif = bool(reglages["actif"])
     seuil_obsolescence = int(reglages["seuil_obsolescence_jours"])
     seuil_alerte = int(reglages["seuil_alerte_heures"])
-    derniere_lec, a_sources = _derniere_lecture(session)
-    donnees_anciennes = bool(
-        actif
-        and a_sources
-        and (derniere_lec is None or (maintenant - derniere_lec) > timedelta(hours=seuil_alerte))
-    )
+    derniere_lec, sources_anciennes = _etat_sources(session, maintenant, seuil_alerte, actif)
+    donnees_anciennes = bool(sources_anciennes)
 
-    candidats, machines_kikan_total = _charger_candidats_kikan(session, scope)
+    candidats, entites_par_asset, machines_kikan_total = _charger_candidats_kikan_complet(session, scope)
 
     if not actif:
         detail = f"actif=non cve=0 produit=0 sans=0 hors_couverture={machines_kikan_total} tronque=non"
@@ -394,6 +419,7 @@ def lister_propositions(
             source_active=False,
             derniere_lecture_le=_iso_utc(derniere_lec),
             donnees_anciennes=False,
+            sources_anciennes=[],
             seuil_alerte_heures=seuil_alerte,
             seuil_obsolescence_jours=seuil_obsolescence,
             machines_kikan_total=machines_kikan_total,
@@ -407,7 +433,6 @@ def lister_propositions(
             comptes_exacts=True,
             motif_troncature=None,
             motifs_troncature=[],
-            mention_troncature=None,
             page=page,
             par_page=par_page,
             total_pages=0,
@@ -415,36 +440,20 @@ def lister_propositions(
         )
 
     limite_obs = maintenant - timedelta(days=seuil_obsolescence)
-    lignes_edr = list(
-        session.exec(
-            select(
-                EdrMachine.id,
-                EdrMachine.source_id,
-                EdrMachine.id_edr,
-                EdrMachine.nom_hote,
-                EdrMachine.numero_serie,
-                EdrMachine.uuid_materiel,
-                EdrMachine.derniere_vue_le,
-            ).where(
-                col(EdrMachine.disparue_le).is_(None),
-                col(EdrMachine.derniere_vue_le) >= limite_obs,
-            )
-        ).all()
-    )
+    lignes_edr = _charger_lignes_edr_actives(session, limite_obs)
 
     rapprochements = _rapprocher_lignes_edr(lignes_edr, candidats)
 
-    # Cloisonnement par portee : hors portee globale, seuls les Assets du scope sont visibles.
+    # Filtrage par portee d'entite APRES rapprochement sur l'inventaire complet et AVANT tout total.
     lignes_visibles = []
     objets_kikan_couverts: set[tuple[str, int]] = set()
     for row in lignes_edr:
         mid = int(row[0])
         rap = rapprochements[mid]
-        est_kikan = rap.statut == edr_moteur.STATUT_RAPPROCHEE and rap.candidat is not None
-        if not scope.globale and not (est_kikan and rap.candidat is not None and rap.candidat.type_objet == "asset"):
+        if not _est_visible_pour_scope(rap, scope, entites_par_asset):
             continue
         lignes_visibles.append(row)
-        if est_kikan and rap.candidat is not None:
+        if rap.statut == edr_moteur.STATUT_RAPPROCHEE and rap.candidat is not None:
             objets_kikan_couverts.add((rap.candidat.type_objet, rap.candidat.objet_id))
 
     machines_kikan_couvertes = len(objets_kikan_couverts)
@@ -550,6 +559,7 @@ def lister_propositions(
         source_active=True,
         derniere_lecture_le=_iso_utc(derniere_lec),
         donnees_anciennes=donnees_anciennes,
+        sources_anciennes=sources_anciennes,
         seuil_alerte_heures=seuil_alerte,
         seuil_obsolescence_jours=seuil_obsolescence,
         machines_kikan_total=machines_kikan_total,
@@ -563,7 +573,6 @@ def lister_propositions(
         comptes_exacts=not tronque,
         motif_troncature=motifs[0] if motifs else None,
         motifs_troncature=list(motifs),
-        mention_troncature=_mention_troncature(motifs),
         page=page,
         par_page=par_page,
         total_pages=total_pages,
@@ -583,11 +592,12 @@ def ajouter_propositions(
 ) -> AjoutPropositionsEdrOut:
     """Reevalue directement les machines cochees et ajoute celles valides en statut a_faire.
 
-    Ne depend ni d'une liste tronquee ni de la page affichee. Respecte ordre_verrous.py :
-    lectures sans verrou, puis correctifs_appareils.ajouter (Asset FOR KEY SHARE puis Ticket FOR UPDATE),
-    puis audit_scelle (rang 8) dans la meme transaction (503 si journal occupe, rollback complet).
+    Calcule le rapprochement avec l'inventaire Kikan complet et toutes les machines EDR actives
+    (exactement comme la liste), puis applique la portee d'entite avant reevaluation. Respecte
+    ordre_verrous.py : lectures sans verrou, puis correctifs_appareils.ajouter (Asset FOR KEY SHARE
+    puis Ticket FOR UPDATE), puis audit_scelle (rang 8) dans la meme transaction (503 si journal occupe).
     """
-    ticket, cor = _verifier_ticket_et_portee(session, ticket_id, scope)
+    ticket, cor = _verifier_ticket_correctif(session, ticket_id)
     if ticket.statut in svc.STATUTS_FINAUX:
         raise HTTPException(409, "Un ticket fermé ou annulé ne peut plus être modifié")
     if not edr_socle.source_active(session):
@@ -598,51 +608,29 @@ def ajouter_propositions(
     seuil_obsolescence = int(edr_socle.lire_reglages(session)["seuil_obsolescence_jours"])
     limite_obs = maintenant - timedelta(days=seuil_obsolescence)
 
-    # Lecture directe des seules machines demandees
-    lignes_trouvees = {
-        int(row[0]): row
-        for row in session.exec(
-            select(
-                EdrMachine.id,
-                EdrMachine.source_id,
-                EdrMachine.id_edr,
-                EdrMachine.nom_hote,
-                EdrMachine.numero_serie,
-                EdrMachine.uuid_materiel,
-                EdrMachine.derniere_vue_le,
-                EdrMachine.disparue_le,
-            ).where(col(EdrMachine.id).in_(ids_demandes))
-        ).all()
-    }
+    # Meme calcul de rapprochement que la liste : inventaire complet + toutes machines EDR actives.
+    toutes_lignes_edr = _charger_lignes_edr_actives(session, limite_obs)
+    lignes_actives_par_id = {int(row[0]): row for row in toutes_lignes_edr}
+    candidats, entites_par_asset, _ = _charger_candidats_kikan_complet(session, scope)
+    rapprochements = _rapprocher_lignes_edr(toutes_lignes_edr, candidats) if toutes_lignes_edr else {}
 
-    candidats, _ = _charger_candidats_kikan(session, scope)
     cves_brut, prods_brut, _avis_tronque = _extraire_avis(cor)
     avis = edr_moteur.preparer_avis(cves_brut, prods_brut)
 
-    # Filtrer les machines actives et fraiches avant rapprochement et reevaluation
-    eligibles_rows = []
+    # Filtrage uniforme (introuvable / perimee / hors portee -> non_disponible ; ambiguite visible -> ambiguite).
+    autorisees_rows = []
     ignores: list[PropositionIgnoreeOut] = []
     for mid in ids_demandes:
-        row = lignes_trouvees.get(mid)
-        if row is None or row[7] is not None or row[6] < limite_obs:
-            ignores.append(PropositionIgnoreeOut(machine_edr_id=mid, motif="introuvable_ou_perimee"))
+        row = lignes_actives_par_id.get(mid)
+        if row is None:
+            ignores.append(PropositionIgnoreeOut(machine_edr_id=mid, motif="non_disponible"))
             continue
-        eligibles_rows.append(row[:7])
-
-    rapprochements = _rapprocher_lignes_edr(eligibles_rows, candidats) if eligibles_rows else {}
-
-    # Controle de portee d'entite avant reevaluation
-    autorisees_rows = []
-    for row in eligibles_rows:
-        mid = int(row[0])
         rap = rapprochements[mid]
-        est_asset_scope = (
-            rap.statut == edr_moteur.STATUT_RAPPROCHEE
-            and rap.candidat is not None
-            and rap.candidat.type_objet == "asset"
-        )
-        if not scope.globale and not est_asset_scope:
-            ignores.append(PropositionIgnoreeOut(machine_edr_id=mid, motif="hors_portee"))
+        if not _est_visible_pour_scope(rap, scope, entites_par_asset):
+            ignores.append(PropositionIgnoreeOut(machine_edr_id=mid, motif="non_disponible"))
+            continue
+        if rap.statut == edr_moteur.STATUT_AMBIGUITE:
+            ignores.append(PropositionIgnoreeOut(machine_edr_id=mid, motif="ambiguite"))
             continue
         autorisees_rows.append(row)
 
@@ -662,7 +650,7 @@ def ajouter_propositions(
     ]
     evaluation = edr_moteur.evaluer_machines_avis(machines_eval, avis)
 
-    # Separer asset_ids et libelles libres (VM, hors inventaire, ambiguite)
+    # Separer asset_ids et libelles libres (VM, hors inventaire)
     existantes = session.exec(
         select(TicketCorrectifAppareil.asset_id, TicketCorrectifAppareil.libelle).where(
             TicketCorrectifAppareil.ticket_id == ticket.id
@@ -680,7 +668,8 @@ def ajouter_propositions(
         nom_hote = row[3]
         rap = rapprochements[mid]
         if res.niveau == edr_moteur.NIVEAU_SANS:
-            ignores.append(PropositionIgnoreeOut(machine_edr_id=mid, motif="non_proposee"))
+            motif = "non_evaluee" if res.non_evaluee else "non_disponible"
+            ignores.append(PropositionIgnoreeOut(machine_edr_id=mid, motif=motif))
             continue
         if rap.statut == edr_moteur.STATUT_RAPPROCHEE and rap.candidat is not None and rap.candidat.type_objet == "asset":
             aid = rap.candidat.objet_id

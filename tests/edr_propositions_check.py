@@ -49,6 +49,7 @@ from app.models import (  # noqa: E402
     EdrMachineCve,
     EdrMachineLogiciel,
     EdrSource,
+    Entite,
     Role,
     Ticket,
     TicketCorrectif,
@@ -56,7 +57,7 @@ from app.models import (  # noqa: E402
     TicketNature,
     utcnow,
 )
-from app.scope import GLOBAL  # noqa: E402
+from app.scope import GLOBAL, Scope  # noqa: E402
 
 fails = 0
 
@@ -72,6 +73,7 @@ reglages_avant: dict[str, str | None] = {}
 ids_sources: list[int] = []
 ids_tickets: list[int] = []
 ids_assets: list[int] = []
+ids_entites: list[int] = []
 nature_creee_id: int | None = None
 compte_cree_id: int | None = None
 
@@ -261,6 +263,100 @@ try:
     show("audit fail-closed 503 reel PG 19 (GET + POST, 0 ligne ecrite)", code_get == 503 and code_post == 503 and nb_apres_503 == 0,
          f"get={code_get} post={code_post} lignes={nb_apres_503}")
 
+    # 3b. Points 1 et 2 sur PG 19 reel avec DEUX entites et DEUX sources
+    with Session(engine) as s:
+        ent_a = Entite(code="ZZ-TEST-E3A-EA", nom="ZZ Test Entite A")
+        ent_b = Entite(code="ZZ-TEST-E3A-EB", nom="ZZ Test Entite B")
+        s.add_all([ent_a, ent_b])
+        s.flush()
+        ids_entites.extend([ent_a.id, ent_b.id])
+
+        src2 = EdrSource(nom="ZZ-TEST-E3A-SRC2", mode="csv", derniere_lecture_le=now - timedelta(minutes=8), dernier_statut="ok")
+        s.add(src2)
+        s.flush()
+        ids_sources.append(src2.id)
+
+        a_ea = Asset(identifiant_interne="ZZ-TEST-E3A-HA", numero_serie="ZZ-TEST-E3A-SNA1", statut=AssetStatus.affecte, entite_id=ent_a.id)
+        a_eb = Asset(identifiant_interne="ZZ-TEST-E3A-HB", numero_serie="ZZ-TEST-E3A-SNB1", statut=AssetStatus.affecte, entite_id=ent_b.id)
+        a_amb_a = Asset(identifiant_interne="ZZ-TEST-E3A-AMB.a.exemple.test", statut=AssetStatus.affecte, entite_id=ent_a.id)
+        a_amb_b = Asset(identifiant_interne="ZZ-TEST-E3A-AMB.b.exemple.test", statut=AssetStatus.affecte, entite_id=ent_b.id)
+        a_cible = Asset(identifiant_interne="ZZ-TEST-E3A-CIBLE", numero_serie="ZZ-TEST-E3A-SNC1", statut=AssetStatus.affecte, entite_id=ent_a.id)
+        s.add_all([a_ea, a_eb, a_amb_a, a_amb_b, a_cible])
+        s.flush()
+        ids_assets.extend([a_ea.id, a_eb.id, a_amb_a.id, a_amb_b.id, a_cible.id])
+
+        m_piege = EdrMachine(
+            source_id=ids_sources[0],
+            id_edr="ZZ-TEST-E3A-PIEGE",
+            nom_hote="ZZ-TEST-E3A-HA",
+            numero_serie="ZZ-TEST-E3A-SNB1",
+            derniere_vue_le=now,
+        )
+        m_amb_ab = EdrMachine(
+            source_id=src2.id,
+            id_edr="ZZ-TEST-E3A-AMBAB",
+            nom_hote="ZZ-TEST-E3A-AMB",
+            derniere_vue_le=now,
+        )
+        m_dup1 = EdrMachine(
+            source_id=ids_sources[0],
+            id_edr="ZZ-TEST-E3A-DUP1",
+            nom_hote="ZZ-TEST-E3A-CIBLE",
+            numero_serie="ZZ-TEST-E3A-SNC1",
+            derniere_vue_le=now,
+        )
+        m_dup2 = EdrMachine(
+            source_id=src2.id,
+            id_edr="ZZ-TEST-E3A-DUP2",
+            nom_hote="ZZ-TEST-E3A-CIBLE",
+            numero_serie="ZZ-TEST-E3A-SNC1",
+            derniere_vue_le=now,
+        )
+        s.add_all([m_piege, m_amb_ab, m_dup1, m_dup2])
+        s.flush()
+        for m_item in (m_piege, m_amb_ab, m_dup1, m_dup2):
+            s.add(EdrMachineCve(machine_id=m_item.id, cve_id="CVE-2026-95001"))
+        s.commit()
+        ent_a_id = ent_a.id
+        m_piege_id, m_amb_ab_id, m_dup1_id, m_dup2_id = m_piege.id, m_amb_ab.id, m_dup1.id, m_dup2.id
+
+    scope_ea = Scope(False, frozenset({ent_a_id}))
+    with Session(engine) as s:
+        acc_p = s.get(Account, acc_id)
+        out_ea = edr_propositions.lister_propositions(s, acc_p, tkt_id, scope=scope_ea)
+        ids_visibles_ea = {p.machine_edr_id for p in out_ea.propositions}
+        add_p1 = edr_propositions.ajouter_propositions(
+            s, acc_p, tkt_id, scope=scope_ea, machine_edr_ids=[m_piege_id, m_amb_ab_id]
+        )
+        ok_p1 = (
+            m_piege_id not in ids_visibles_ea
+            and m_amb_ab_id not in ids_visibles_ea
+            and add_p1.ajoutes == 0
+            and {i.machine_edr_id: i.motif for i in add_p1.ignores} == {
+                m_piege_id: "non_disponible",
+                m_amb_ab_id: "non_disponible",
+            }
+        )
+        show("point 1 PG 19 (2 entites, 2 sources) : aucune fuite entite B ni ambiguite A/B", ok_p1,
+             f"visibles={ids_visibles_ea} ignores={add_p1.ignores}")
+
+        add_p2_global = edr_propositions.ajouter_propositions(
+            s, acc_p, tkt_id, scope=GLOBAL, machine_edr_ids=[m_dup1_id]
+        )
+        add_p2_scope = edr_propositions.ajouter_propositions(
+            s, acc_p, tkt_id, scope=scope_ea, machine_edr_ids=[m_dup1_id]
+        )
+        ok_p2 = (
+            m_dup1_id not in ids_visibles_ea
+            and m_dup2_id not in ids_visibles_ea
+            and add_p2_global.ajoutes == 0
+            and [(i.machine_edr_id, i.motif) for i in add_p2_global.ignores] == [(m_dup1_id, "ambiguite")]
+            and add_p2_scope.ajoutes == 0
+            and [(i.machine_edr_id, i.motif) for i in add_p2_scope.ignores] == [(m_dup1_id, "non_disponible")]
+        )
+        show("point 2 PG 19 (2 sources) : ajout voit ambiguite inter-sources et cachee par scope", ok_p2,
+             f"global={add_p2_global.ignores} scope={add_p2_scope.ignores}")
+
     # 4. Mesure PG 19 reel : 2 000 CVE + 20 000 machines / 200 000 CVE / 200 000 logiciels
     with Session(engine) as s:
         src_vol = EdrSource(nom="ZZ-TEST-E3A-VOL", mode="csv", derniere_lecture_le=now - timedelta(minutes=5), dernier_statut="ok")
@@ -360,6 +456,8 @@ finally:
             s_clean.exec(delete(EdrSource).where(col(EdrSource.id).in_(ids_sources)))
         if ids_assets:
             s_clean.exec(delete(Asset).where(col(Asset.id).in_(ids_assets)))
+        if ids_entites:
+            s_clean.exec(delete(Entite).where(col(Entite.id).in_(ids_entites)))
         if nature_creee_id is not None:
             s_clean.exec(delete(TicketNature).where(TicketNature.id == nature_creee_id))
         if compte_cree_id is not None:

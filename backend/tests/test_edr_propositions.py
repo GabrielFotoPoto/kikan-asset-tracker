@@ -30,19 +30,20 @@ import json
 import os
 import random
 import secrets
+import subprocess
+import sys
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 os.environ.setdefault("KIKAN_ENV", "development")
 
-from fastapi import FastAPI, HTTPException  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
 import pytest  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
 
 from app import appsettings, audit as audit_mod, edr_moteur, edr_propositions, edr_socle  # noqa: E402
-from app.auth import get_current_account  # noqa: E402
-from app.db import get_session  # noqa: E402
 from app.edr_moteur import (  # noqa: E402
     LogicielEdrDonnee,
     MachineEdrDonnee,
@@ -67,7 +68,7 @@ from app.models import (  # noqa: E402
     TicketNature,
 )
 from app.routers import edr_propositions as edr_prop_router  # noqa: E402
-from app.scope import Scope, scope_dep  # noqa: E402
+from app.scope import GLOBAL, Scope  # noqa: E402
 
 
 NOW = datetime(2026, 12, 26, 12, 0, 0)
@@ -366,14 +367,71 @@ def _creer_contexte_base(
     }
 
 
-def _client_pour(session: Session, account: Account, scope: Scope | None = None) -> TestClient:
-    app = FastAPI()
-    app.include_router(edr_prop_router.router)
-    app.dependency_overrides[get_session] = lambda: session
-    app.dependency_overrides[get_current_account] = lambda: account
-    if scope is not None:
-        app.dependency_overrides[scope_dep] = lambda: scope
-    return TestClient(app)
+class _ReponseDirecte:
+    def __init__(self, status_code: int, payload: dict):
+        self.status_code = status_code
+        self._payload = payload
+        self.text = json.dumps(payload)
+
+    def json(self) -> dict:
+        return self._payload
+
+
+class _ClientDirect:
+    """Appelle directement les gestionnaires FastAPI sans httpx/TestClient (absent de l'image API)."""
+
+    def __init__(self, session: Session, account: Account, scope: Scope | None = None):
+        self._session = session
+        self._account = account
+        self._scope = scope if scope is not None else GLOBAL
+        self._req = SimpleNamespace(headers={}, client=SimpleNamespace(host="127.0.0.1"))
+
+    def _verifier_role(self) -> Account:
+        return edr_prop_router._informatique(self._account)
+
+    def get(self, url: str) -> _ReponseDirecte:
+        parts = urlsplit(url)
+        ticket_id = int(parts.path.split("/")[2])
+        qs = parse_qs(parts.query)
+        page = int(qs["page"][0]) if "page" in qs else 1
+        par_page = int(qs["par_page"][0]) if "par_page" in qs else edr_propositions.PAR_PAGE_DEFAUT
+        niveau = qs["niveau"][0] if "niveau" in qs else None
+        try:
+            admin = self._verifier_role()
+            out = edr_prop_router.get_propositions_edr(
+                request=self._req,
+                ticket_id=ticket_id,
+                page=page,
+                par_page=par_page,
+                niveau=niveau,
+                session=self._session,
+                scope=self._scope,
+                admin=admin,
+            )
+            return _ReponseDirecte(200, out.model_dump())
+        except HTTPException as exc:
+            return _ReponseDirecte(exc.status_code, {"detail": exc.detail})
+
+    def post(self, url: str, *, json: dict) -> _ReponseDirecte:
+        ticket_id = int(urlsplit(url).path.split("/")[2])
+        try:
+            admin = self._verifier_role()
+            data = edr_propositions.AjoutPropositionsEdrIn(**json)
+            out = edr_prop_router.post_propositions_edr_ajouter(
+                request=self._req,
+                ticket_id=ticket_id,
+                data=data,
+                session=self._session,
+                scope=self._scope,
+                admin=admin,
+            )
+            return _ReponseDirecte(200, out.model_dump())
+        except HTTPException as exc:
+            return _ReponseDirecte(exc.status_code, {"detail": exc.detail})
+
+
+def _client_pour(session: Session, account: Account, scope: Scope | None = None) -> _ClientDirect:
+    return _ClientDirect(session, account, scope=scope)
 
 
 # --- E3-01 : 4 propositions (3 Kikan + 1 hors inventaire) sur 42 couvertes et 6 hors couverture ---
@@ -520,7 +578,7 @@ def test_e3_03_portee_entite_filtre_propositions_totaux_et_ajout(session_memoire
     assert corps["machines_kikan_couvertes"] == 1
     assert [p["machine_edr_id"] for p in corps["propositions"]] == [m_a.id]
 
-    # Tentative d'ajout de m_b (entite B) : refusee/sautee explicitement, 0 ajout
+    # Tentative d'ajout de m_b (entite B) : refusee/sautee avec motif uniforme, 0 ajout
     r2 = client.post(
         f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
         json={"machine_edr_ids": [m_b.id]},
@@ -528,7 +586,7 @@ def test_e3_03_portee_entite_filtre_propositions_totaux_et_ajout(session_memoire
     assert r2.status_code == 200
     res2 = r2.json()
     assert res2["ajoutes"] == 0
-    assert res2["ignores"] == [{"machine_edr_id": m_b.id, "motif": "hors_portee"}]
+    assert res2["ignores"] == [{"machine_edr_id": m_b.id, "motif": "non_disponible"}]
 
 
 # --- E3-04 : donnees anciennes au-dela de edr_seuil_alerte_heures ---
@@ -763,9 +821,9 @@ def test_troncature_comptes_non_exacts_et_reevaluation_directe(session_memoire, 
     assert corps["tronque"] is True
     assert corps["comptes_exacts"] is False
     assert corps["motif_troncature"] == "avis_certfr_tronque"
-    assert corps["mention_troncature"] is not None
+    assert "mention_troncature" not in corps
 
-    # Reevaluation directe : m1 est ajoutee, m2 n'est pas proposee -> sautee explicitement
+    # Reevaluation directe : m1 est ajoutee, m2 n'est pas proposee -> sautee avec motif uniforme
     r_add = client.post(
         f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
         json={"machine_edr_ids": [m1.id, m2.id]},
@@ -773,7 +831,7 @@ def test_troncature_comptes_non_exacts_et_reevaluation_directe(session_memoire, 
     assert r_add.status_code == 200
     res = r_add.json()
     assert res["ajoutes"] == 1
-    assert res["ignores"] == [{"machine_edr_id": m2.id, "motif": "non_proposee"}]
+    assert res["ignores"] == [{"machine_edr_id": m2.id, "motif": "non_disponible"}]
 
     # Deuxieme ajout de m1 : deja sur le ticket -> sautee explicitement
     r_dup = client.post(
@@ -787,17 +845,278 @@ def test_troncature_comptes_non_exacts_et_reevaluation_directe(session_memoire, 
     assert res_dup["ignores"] == [{"machine_edr_id": m1.id, "motif": "deja_sur_ticket"}]
 
 
-def test_ticket_hors_portee_404_neutre(session_memoire, monkeypatch):
+def test_moyen_4_acces_ticket_exiger_ticket_portee_sur_machines(session_memoire, monkeypatch):
+    """Point 4 : reutilisation de _exiger_ticket (la portee s'applique aux machines, pas au ticket)."""
     ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
     monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
     ctx["ticket"].entite_id = ctx["entite_b"].id
     session_memoire.add(ctx["ticket"])
+
+    a_a = Asset(identifiant_interne="ZZ-TEST-P4-A", numero_serie="ZZ-TEST-SN-P4A1", entite_id=ctx["entite_a"].id)
+    a_b = Asset(identifiant_interne="ZZ-TEST-P4-B", numero_serie="ZZ-TEST-SN-P4B1", entite_id=ctx["entite_b"].id)
+    session_memoire.add_all([a_a, a_b])
+    session_memoire.flush()
+
+    m_a = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-P4-MA", nom_hote="ZZ-TEST-P4-A", numero_serie="ZZ-TEST-SN-P4A1", derniere_vue_le=NOW)
+    m_b = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-P4-MB", nom_hote="ZZ-TEST-P4-B", numero_serie="ZZ-TEST-SN-P4B1", derniere_vue_le=NOW)
+    session_memoire.add_all([m_a, m_b])
+    session_memoire.flush()
+    session_memoire.add_all([
+        EdrMachineCve(machine_id=m_a.id, cve_id="CVE-2026-90001"),
+        EdrMachineCve(machine_id=m_b.id, cve_id="CVE-2026-90001"),
+    ])
     session_memoire.commit()
 
     scope_a = Scope(False, frozenset({ctx["entite_a"].id}))
     client = _client_pour(session_memoire, ctx["info"], scope=scope_a)
-    assert client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr").status_code == 404
-    assert client.post(
+    r_get = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r_get.status_code == 200
+    assert [p["machine_edr_id"] for p in r_get.json()["propositions"]] == [m_a.id]
+
+    r_post = client.post(
         f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
-        json={"machine_edr_ids": [1]},
-    ).status_code == 404
+        json={"machine_edr_ids": [m_a.id, m_b.id]},
+    )
+    assert r_post.status_code == 200
+    assert r_post.json()["ajoutes"] == 1
+    assert r_post.json()["ignores"] == [{"machine_edr_id": m_b.id, "motif": "non_disponible"}]
+
+    # Ticket anonymise -> 404 neutre
+    ctx["ticket"].anonymise_le = NOW
+    session_memoire.add(ctx["ticket"])
+    session_memoire.commit()
+    assert client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr").status_code == 404
+
+
+def test_majeur_1_fuite_entite_serie_b_nom_hote_a_et_ambiguite_ab(session_memoire, monkeypatch):
+    """Point 1 : rapprochement sur inventaire complet puis filtrage par portee."""
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    # Cas 1 : serie d'entite B + nom d'hote proche d'entite A
+    a_a = Asset(identifiant_interne="ZZ-TEST-HOST-A", numero_serie="ZZ-TEST-SN-A101", entite_id=ctx["entite_a"].id)
+    a_b = Asset(identifiant_interne="ZZ-TEST-HOST-B", numero_serie="ZZ-TEST-SN-B202", entite_id=ctx["entite_b"].id)
+    # Cas 2 : ambiguite entre entite A et entite B sur meme nom court (domaines differents)
+    a_amb_a = Asset(identifiant_interne="ZZ-TEST-DUP-AB.ent-a.exemple.test", entite_id=ctx["entite_a"].id)
+    a_amb_b = Asset(identifiant_interne="ZZ-TEST-DUP-AB.ent-b.exemple.test", entite_id=ctx["entite_b"].id)
+    session_memoire.add_all([a_a, a_b, a_amb_a, a_amb_b])
+    session_memoire.flush()
+
+    m_piege = EdrMachine(
+        source_id=ctx["source"].id,
+        id_edr="ZZ-TEST-PIEGE",
+        nom_hote="ZZ-TEST-HOST-A",
+        numero_serie="ZZ-TEST-SN-B202",
+        derniere_vue_le=NOW,
+    )
+    m_amb = EdrMachine(
+        source_id=ctx["source"].id,
+        id_edr="ZZ-TEST-AMB-AB",
+        nom_hote="ZZ-TEST-DUP-AB",
+        derniere_vue_le=NOW,
+    )
+    session_memoire.add_all([m_piege, m_amb])
+    session_memoire.flush()
+    session_memoire.add_all([
+        EdrMachineCve(machine_id=m_piege.id, cve_id="CVE-2026-90001"),
+        EdrMachineCve(machine_id=m_amb.id, cve_id="CVE-2026-90001"),
+    ])
+    session_memoire.commit()
+
+    # Compte limite a l'entite A : aucune des deux machines ne doit fuiter
+    scope_a = Scope(False, frozenset({ctx["entite_a"].id}))
+    client_a = _client_pour(session_memoire, ctx["info"], scope=scope_a)
+    r_a = client_a.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r_a.status_code == 200
+    corps_a = r_a.json()
+    assert corps_a["total_propositions"] == 0
+    assert corps_a["machines_kikan_couvertes"] == 0
+    assert corps_a["propositions"] == []
+
+    r_add_a = client_a.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m_piege.id, m_amb.id]},
+    )
+    assert r_add_a.status_code == 200
+    assert r_add_a.json()["ajoutes"] == 0
+    assert r_add_a.json()["ignores"] == [
+        {"machine_edr_id": m_piege.id, "motif": "non_disponible"},
+        {"machine_edr_id": m_amb.id, "motif": "non_disponible"},
+    ]
+
+    # Portee globale : m_piege est rapprochee a a_b, m_amb reste ambigue
+    client_g = _client_pour(session_memoire, ctx["info"])
+    r_g = client_g.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r_g.status_code == 200
+    par_id = {p["machine_edr_id"]: p for p in r_g.json()["propositions"]}
+    assert par_id[m_piege.id]["statut_kikan"] == "rapprochee"
+    assert par_id[m_piege.id]["objet_id"] == a_b.id
+    assert par_id[m_amb.id]["statut_kikan"] == "ambiguite"
+    assert par_id[m_amb.id]["objet_id"] is None
+
+
+def test_majeur_2_ajout_voit_ambiguite_toutes_machines_actives(session_memoire, monkeypatch):
+    """Point 2 : 2 machines EDR visant le meme appareil -> cocher une seule ne l'ajoute pas."""
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    a1 = Asset(identifiant_interne="ZZ-TEST-PC-CIBLE", numero_serie="ZZ-TEST-SN-CIBLE1", entite_id=ctx["entite_a"].id)
+    session_memoire.add(a1)
+    session_memoire.flush()
+
+    m1 = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-DUP-1", nom_hote="ZZ-TEST-PC-CIBLE", numero_serie="ZZ-TEST-SN-CIBLE1", derniere_vue_le=NOW)
+    m2 = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-DUP-2", nom_hote="ZZ-TEST-PC-CIBLE", numero_serie="ZZ-TEST-SN-CIBLE1", derniere_vue_le=NOW)
+    session_memoire.add_all([m1, m2])
+    session_memoire.flush()
+    session_memoire.add_all([
+        EdrMachineCve(machine_id=m1.id, cve_id="CVE-2026-90001"),
+        EdrMachineCve(machine_id=m2.id, cve_id="CVE-2026-90001"),
+    ])
+    session_memoire.commit()
+
+    # Compte global : la liste montre ambiguite, cocher m1 seule ne l'ajoute pas
+    client_g = _client_pour(session_memoire, ctx["info"])
+    r_g = client_g.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m1.id]},
+    )
+    assert r_g.status_code == 200
+    assert r_g.json()["ajoutes"] == 0
+    assert r_g.json()["ignores"] == [{"machine_edr_id": m1.id, "motif": "ambiguite"}]
+
+    # Compte limite a l'entite A : cachee par la liste, impossible a ajouter (motif uniforme)
+    scope_a = Scope(False, frozenset({ctx["entite_a"].id}))
+    client_a = _client_pour(session_memoire, ctx["info"], scope=scope_a)
+    assert client_a.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr").json()["total_propositions"] == 0
+    r_a = client_a.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m1.id]},
+    )
+    assert r_a.status_code == 200
+    assert r_a.json()["ajoutes"] == 0
+    assert r_a.json()["ignores"] == [{"machine_edr_id": m1.id, "motif": "non_disponible"}]
+    assert session_memoire.exec(select(TicketCorrectifAppareil)).all() == []
+
+
+def test_moyen_3_motif_uniforme_non_disponible(session_memoire, monkeypatch):
+    """Point 3 : inconnu, perimee, hors portee et non proposee renvoient le meme motif uniforme."""
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"], seuil_obsolescence_jours=7)
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    a_a = Asset(identifiant_interne="ZZ-TEST-M3-A", numero_serie="ZZ-TEST-SN-M3A1", entite_id=ctx["entite_a"].id)
+    a_b = Asset(identifiant_interne="ZZ-TEST-M3-B", numero_serie="ZZ-TEST-SN-M3B1", entite_id=ctx["entite_b"].id)
+    session_memoire.add_all([a_a, a_b])
+    session_memoire.flush()
+
+    m_perimee = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-M3-OLD", nom_hote="ZZ-TEST-M3-A", numero_serie="ZZ-TEST-SN-M3A1", derniere_vue_le=NOW - timedelta(days=10))
+    m_hors = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-M3-HB", nom_hote="ZZ-TEST-M3-B", numero_serie="ZZ-TEST-SN-M3B1", derniere_vue_le=NOW)
+    m_non_prop = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-M3-NP", nom_hote="ZZ-TEST-M3-A", numero_serie="ZZ-TEST-SN-M3A1", derniere_vue_le=NOW)
+    session_memoire.add_all([m_perimee, m_hors, m_non_prop])
+    session_memoire.flush()
+    session_memoire.add_all([
+        EdrMachineCve(machine_id=m_perimee.id, cve_id="CVE-2026-90001"),
+        EdrMachineCve(machine_id=m_hors.id, cve_id="CVE-2026-90001"),
+    ])
+    session_memoire.commit()
+
+    scope_a = Scope(False, frozenset({ctx["entite_a"].id}))
+    client = _client_pour(session_memoire, ctx["info"], scope=scope_a)
+    r = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [999999, m_perimee.id, m_hors.id, m_non_prop.id]},
+    )
+    assert r.status_code == 200
+    motifs = {item["machine_edr_id"]: item["motif"] for item in r.json()["ignores"]}
+    assert motifs == {
+        999999: "non_disponible",
+        m_perimee.id: "non_disponible",
+        m_hors.id: "non_disponible",
+        m_non_prop.id: "non_disponible",
+    }
+
+
+def test_moyen_6_source_ancienne_non_masquee_par_source_recente(session_memoire, monkeypatch):
+    """Point 6 : toute source ancienne est signalee par son nom, meme si une autre source est recente."""
+    ctx = _creer_contexte_base(
+        session_memoire,
+        cves=["CVE-2026-90001"],
+        seuil_alerte_heures=48,
+        derniere_lecture_le=NOW - timedelta(hours=1),
+    )
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    src_vieille = EdrSource(
+        nom="ZZ-TEST-SRC-VIEILLE",
+        mode="csv",
+        derniere_lecture_le=NOW - timedelta(hours=72),
+        dernier_statut="ok",
+    )
+    src_jamais = EdrSource(
+        nom="ZZ-TEST-SRC-JAMAIS",
+        mode="csv",
+        derniere_lecture_le=None,
+        dernier_statut=None,
+    )
+    session_memoire.add_all([src_vieille, src_jamais])
+    session_memoire.commit()
+
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r.status_code == 200
+    corps = r.json()
+    assert corps["donnees_anciennes"] is True
+    assert corps["sources_anciennes"] == ["ZZ-TEST-SRC-JAMAIS", "ZZ-TEST-SRC-VIEILLE"]
+
+
+def test_moyen_7_ajout_borne_atteinte_motif_non_evaluee(session_memoire, monkeypatch):
+    """Point 7 : si une borne moteur est atteinte pendant l'ajout, motif = non_evaluee."""
+    ctx = _creer_contexte_base(session_memoire, produits=["Navigateur Demo"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+    monkeypatch.setattr(edr_moteur, "MAX_LOGICIELS_DISTINCTS", 1)
+
+    m1 = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-B-1", nom_hote="ZZ-TEST-PC-B1", derniere_vue_le=NOW)
+    m2 = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-B-2", nom_hote="ZZ-TEST-PC-B2", derniere_vue_le=NOW)
+    session_memoire.add_all([m1, m2])
+    session_memoire.flush()
+    session_memoire.add_all([
+        EdrMachineLogiciel(machine_id=m1.id, produit="Outil Sans Rapport", version="1.0"),
+        EdrMachineLogiciel(machine_id=m2.id, produit="Navigateur Demo", version="12.0"),
+    ])
+    session_memoire.commit()
+
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m1.id, m2.id]},
+    )
+    assert r.status_code == 200
+    res = r.json()
+    assert res["ajoutes"] == 0
+    assert res["ignores"] == [
+        {"machine_edr_id": m1.id, "motif": "non_disponible"},
+        {"machine_edr_id": m2.id, "motif": "non_evaluee"},
+    ]
+
+
+def test_mineur_8_determinisme_evaluer_logiciel_avis_apres_redemarrage():
+    """Point 8 : resultat tronque identique entre deux demarrages (PYTHONHASHSEED differents)."""
+    script = (
+        "import json; "
+        "from app import edr_moteur as m; "
+        "avis = m.preparer_avis((), ['alpha beta', 'gamma delta', 'epsilon zeta', 'eta theta', 'iota kappa']); "
+        "mach = [m.MachineEdrDonnee(id_edr='M1', nom_hote='PC1', logiciels=("
+        "m.LogicielEdrDonnee('alpha gamma epsilon eta iota kappa', '1.0'),))]; "
+        "ev = m.evaluer_machines_avis(mach, avis, max_comparaisons=2); "
+        "print(json.dumps({'niveau': ev.resultats[0].niveau, 'logs': ev.resultats[0].logiciels_trouves, "
+        "'cmp': ev.comparaisons_produits, 'motifs': ev.motifs_troncature}))"
+    )
+    sorties = []
+    for graine in ("1", "42", "99999"):
+        env = dict(os.environ)
+        env["PYTHONHASHSEED"] = graine
+        racine = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        existant = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = os.pathsep.join(p for p in (racine, existant) if p)
+        proc = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, check=True)
+        sorties.append(proc.stdout.strip())
+    assert len(set(sorties)) == 1, f"Resultats non deterministes selon PYTHONHASHSEED: {sorties}"
