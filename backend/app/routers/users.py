@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
-from ..audit import audit_scelle, sceller, trace
+from ..audit import audit_en_file, audit_scelle, sceller, trace
 from ..auth import get_current_account, require_roles, writer_guard
 from .. import integration, ordre_verrous, postes, premiere_liaison
 from ..catalogs import canonical_service
@@ -114,7 +114,8 @@ def _check_entite(session: Session, entite_id: int | None) -> None:
 
 
 @router.post("", response_model=User, status_code=201)
-def create_user(data: UserSaisie, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+def create_user(data: UserSaisie, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+                account: Account = Depends(get_current_account)):
     require_in_scope(scope, data.entite_id)
     _identifiants_libres(session, data)
     _check_entite(session, data.entite_id)
@@ -123,6 +124,8 @@ def create_user(data: UserSaisie, session: Session = Depends(get_session), scope
     obj = User.model_validate(data)
     assurer_acronyme(obj)
     session.add(obj)
+    session.flush()
+    audit_en_file(session, account.username, "salarie_creation", target=f"users/{obj.id}")
     session.commit()
     session.refresh(obj)
     return obj
