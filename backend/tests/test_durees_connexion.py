@@ -206,3 +206,14 @@ def test_premiere_liaison_depuis_accepte_jours_personnalises(monkeypatch):
     monkeypatch.setattr("app.docname.jour_local", lambda: aujourd_hui)
     assert models._premiere_liaison_depuis(None, jours=45) == date(2026, 7, 16)
     assert models._premiere_liaison_depuis(date(2026, 6, 10), jours=30) == date(2026, 7, 10)
+
+
+def test_premiere_liaison_initiale_jours_connexion_propage_erreur_sql():
+    from sqlalchemy.exc import OperationalError
+
+    class _ConnexionEnErreur:
+        def execute(self, *_args, **_kwargs):
+            raise OperationalError("SELECT 1", {}, Exception("panne simulee"))
+
+    with pytest.raises(OperationalError):
+        durees_connexion.premiere_liaison_initiale_jours_connexion(_ConnexionEnErreur())

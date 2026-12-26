@@ -22,8 +22,7 @@ En cas de valeur absente, illisible ou hors bornes en base, la lecture revient t
 defaut pour un lien ou un acces, jamais d'erreur 500).
 """
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
-from sqlalchemy import select as sa_select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import inspect as sa_inspect, select as sa_select
 from sqlmodel import Session
 
 from . import appsettings
@@ -91,12 +90,15 @@ def premiere_liaison_initiale_jours_connexion(connexion) -> int:
         return defaut
     from .models import Setting
 
-    try:
-        raw = connexion.execute(
-            sa_select(Setting.value).where(Setting.key == CLES["premiere_liaison_initiale_jours"])
-        ).scalar_one_or_none()
-    except SQLAlchemyError:
-        return defaut
+    # Certains tests unitaires SQLite ne creent que les tables User/Account sans Setting : controle explicite sans
+    # avaler aucune SQLAlchemyError (qui laisserait une transaction PostgreSQL abandonnee).
+    if getattr(getattr(connexion, "dialect", None), "name", None) == "sqlite":
+        if not sa_inspect(connexion).has_table(Setting.__tablename__):
+            return defaut
+
+    raw = connexion.execute(
+        sa_select(Setting.value).where(Setting.key == CLES["premiere_liaison_initiale_jours"])
+    ).scalar_one_or_none()
     return appsettings.lire_entier(raw, defaut, mini, maxi, illisible=defaut)
 
 

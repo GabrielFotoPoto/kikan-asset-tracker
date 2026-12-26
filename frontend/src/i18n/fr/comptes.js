@@ -207,6 +207,7 @@ export default {
   "comptes.users.premiere_lot_titre": "Autoriser la première connexion de {nb} ?",
   "comptes.users.premiere_lot_msg.one": "Vérifiez d'abord que chacun travaille toujours ici et que l'adresse e-mail et le matricule de sa fiche sont bien les siens. L'autorisation vaut {n} jour et une seule connexion par salarié. Elle est inscrite au journal.",
   "comptes.users.premiere_lot_msg.other": "Vérifiez d'abord que chacun travaille toujours ici et que l'adresse e-mail et le matricule de sa fiche sont bien les siens. L'autorisation vaut {n} jours et une seule connexion par salarié. Elle est inscrite au journal.",
+  "comptes.users.premiere_duree_erreur": "Impossible de lire la durée d'autorisation réglée dans Paramétrage. Réessayez avant de confirmer.",
   "comptes.users.premiere_autoriser": "Autoriser",
   "comptes.users.premiere_ok": "Première connexion autorisée jusqu'au {date}.",
   "comptes.users.premiere_lot_autorises.one": "{n} salarié autorisé{ignores}.",

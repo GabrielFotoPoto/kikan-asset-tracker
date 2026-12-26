@@ -537,7 +537,7 @@ class RevokedToken(SQLModel, table=True):
 
 
 class PasswordResetToken(SQLModel, table=True):
-    """Lien de reinitialisation du mot de passe : usage unique, valable 30 minutes ; seule l'empreinte SHA-256 est stockee."""
+    """Lien de reinitialisation du mot de passe : usage unique, duree reglable (30 minutes par defaut) ; seule l'empreinte SHA-256 est stockee."""
     __tablename__ = "password_reset_tokens"
     id: Optional[int] = Field(default=None, primary_key=True)
     account_id: int = Field(foreign_key="accounts.id", index=True)

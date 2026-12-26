@@ -30,7 +30,12 @@ import Champ from "../../components/charte/Champ.jsx";
 import Segmente from "../../components/charte/Segmente.jsx";
 import { useDialogueSuppression } from "../../components/charte/DialogueSuppression.jsx";
 import { formaterDateHeure } from "../../format.js";
-import { BORNES_DUREES_CONNEXION, diffDureesConnexion } from "../../dureesConnexion.js";
+import {
+  BORNES_DUREES_CONNEXION,
+  diffDureesConnexion,
+  estModifieDureesConnexion,
+  validerDureesConnexion,
+} from "../../dureesConnexion.js";
 import { langueActive, t, tn } from "../../i18n.js";
 import { empreinte, estModifie } from "../../parametrage.js";
 
@@ -286,13 +291,19 @@ function DureesConnexion({ setErr, setMsg }) {
 
   if (!ref || !form) return null;
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
-  const diff = diffDureesConnexion(ref, form);
+  const modifie = estModifieDureesConnexion(ref, form);
   const b = BORNES_DUREES_CONNEXION;
 
   const save = async (e) => {
     e.preventDefault();
-    if (Object.keys(diff).length === 0) return;
     setErr(null); setMsg(null);
+    const erreur = validerDureesConnexion(form);
+    if (erreur) {
+      setErr(erreur);
+      return;
+    }
+    const diff = diffDureesConnexion(ref, form);
+    if (Object.keys(diff).length === 0) return;
     try {
       const maj = await api.put("/parametres/durees-connexion", diff);
       setRef(maj);
@@ -305,7 +316,7 @@ function DureesConnexion({ setErr, setMsg }) {
     <CarteParametre
       titre={t("parametrage.durees_connexion.titre")}
       aide={t("parametrage.durees_connexion.aide")}
-      modifie={Object.keys(diff).length > 0}
+      modifie={modifie}
       onEnregistrer={save}
       onAnnuler={() => setForm(ref)}
     >

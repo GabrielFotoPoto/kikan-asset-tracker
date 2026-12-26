@@ -207,6 +207,7 @@ export default {
   "comptes.users.premiere_lot_titre": "Allow the first sign-in of {nb}?",
   "comptes.users.premiere_lot_msg.one": "First check that each person still works here and that the email address and employee ID on their profile are really theirs. The approval lasts {n} day and covers a single sign-in per employee. It is recorded in the log.",
   "comptes.users.premiere_lot_msg.other": "First check that each person still works here and that the email address and employee ID on their profile are really theirs. The approval lasts {n} days and covers a single sign-in per employee. It is recorded in the log.",
+  "comptes.users.premiere_duree_erreur": "Could not read the approval duration configured in Settings. Try again before confirming.",
   "comptes.users.premiere_autoriser": "Allow",
   "comptes.users.premiere_ok": "First sign-in allowed until {date}.",
   "comptes.users.premiere_lot_autorises.one": "{n} employee allowed{ignores}.",

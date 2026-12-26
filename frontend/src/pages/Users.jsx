@@ -47,6 +47,7 @@ import {
 import { etapesArrivee } from "../cycle.js";
 import { EtapesParcours, JournalParcours, PastilleParcours } from "../components/EtapesParcours.jsx";
 import { formaterDate } from "../format.js";
+import { preparerConfirmationPremiereConnexion } from "../dureesConnexion.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
 import {
   choixStatutSalarie, colonnesTriSalaries,
@@ -107,7 +108,6 @@ export default function Users() {
   useFocusErreur(errFeuille, champErr);
   const [besoins, setBesoins] = useState({});         // souhaits coches : { categorie: gamme choisie ("" = non precisee) }
   const [choix, setChoix] = useState([]);             // categories de besoin actives, avec leurs gammes
-  const [joursAutorisation, setJoursAutorisation] = useState(7); // duree reglee d'autorisation de premiere connexion
   const [portailRes, setPortailRes] = useState(null); // comptes portail crees : mots de passe montres une seule fois
   const [envoi, setEnvoi] = useState(false);          // enregistrement en cours : pas de double envoi
   const [lectureFiche, setLectureFiche] = useState(null);  // salarie dont la fiche complete est en cours de lecture
@@ -150,11 +150,6 @@ export default function Users() {
   // Services et postes ne servent qu'au formulaire et aux colonnes Service et Poste : inutiles au role lecture.
   useEffect(() => { if (writable) api.get("/users/catalogue/services").then(setServices).catch(() => {}); }, [items]);
   useEffect(() => { if (detaille) api.get("/postes").then(setPostes).catch(() => {}); }, [items]);
-  useEffect(() => {
-    if (isIt) api.get("/parametres/durees-connexion").then((d) => {
-      if (d && Number.isInteger(d.premiere_liaison_autorisation_jours)) setJoursAutorisation(d.premiere_liaison_autorisation_jours);
-    }).catch(() => {});
-  }, [isIt]);
 
   const entiteNom = (id) => entites.find((e) => e.id === id)?.nom || "";
   const lignes = useMemo(() => (items || []).map((u) => ({
@@ -382,9 +377,14 @@ export default function Users() {
     lotEnCours.current = true;
     setErr(null); setMsg(null);
     try {
+      const prep = await preparerConfirmationPremiereConnexion({ getFn: api.get, lot: true });
+      if (!prep.ok) {
+        setErr(prep.erreur);
+        return;
+      }
       if (!(await confirm({
         title: t("comptes.users.premiere_lot_titre", { nb: tn("comptes.nb.salarie", sel.size) }),
-        message: tn("comptes.users.premiere_lot_msg", joursAutorisation),
+        message: prep.message,
         confirmLabel: t("comptes.users.premiere_autoriser"),
       }))) return;
       setMsg(messageAutorisation(await api.post("/users/premiere-liaison", { ids: [...sel] })));
@@ -394,9 +394,14 @@ export default function Users() {
   };
   const autoriserPremiere = async (u) => {
     setErr(null); setMsg(null);
+    const prep = await preparerConfirmationPremiereConnexion({ getFn: api.get, nom: nomSalarie(u) });
+    if (!prep.ok) {
+      setErr(prep.erreur);
+      return;
+    }
     if (!(await confirm({
       title: t("comptes.users.premiere_titre"),
-      message: tn("comptes.users.premiere_msg", joursAutorisation, { nom: nomSalarie(u) }),
+      message: prep.message,
       confirmLabel: t("comptes.users.premiere_autoriser"),
     }))) return;
     try {

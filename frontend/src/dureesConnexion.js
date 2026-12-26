@@ -17,8 +17,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Bornes et diff des durees reglables de connexion (lot 2 : A7-A10, A28).
-// Le client n'envoie que les champs reellement modifies (mise a jour partielle sur PUT /parametres/durees-connexion).
+// Bornes, validation et diff des durees reglables de connexion (lot 2 : A7-A10, A28).
+// Le client valide strictement avant envoi et n'envoie que les champs reellement modifies (PUT /parametres/durees-connexion).
+import { t, tn } from "./i18n.js";
 
 export const BORNES_DUREES_CONNEXION = {
   reset_mdp_min: { defaut: 30, min: 5, max: 60 },
@@ -30,15 +31,65 @@ export const BORNES_DUREES_CONNEXION = {
 
 export const CLES_DUREES_CONNEXION = Object.keys(BORNES_DUREES_CONNEXION);
 
+function parserEntierStrict(brut) {
+  if (typeof brut === "number") {
+    return Number.isInteger(brut) ? brut : null;
+  }
+  if (typeof brut !== "string") return null;
+  const nettoye = brut.trim();
+  if (!/^[0-9]+$/.test(nettoye)) return null;
+  const n = Number(nettoye);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+export function validerDureesConnexion(brouillon) {
+  if (!brouillon) return null;
+  for (const cle of CLES_DUREES_CONNEXION) {
+    const b = BORNES_DUREES_CONNEXION[cle];
+    const valeur = parserEntierStrict(brouillon[cle]);
+    if (valeur === null || valeur < b.min || valeur > b.max) {
+      const champ = t(`parametrage.durees_connexion.${cle}`, b);
+      return t("parametrage.durees_connexion.erreur_valeur", { champ, min: b.min, max: b.max });
+    }
+  }
+  return null;
+}
+
+export function estModifieDureesConnexion(reference, brouillon) {
+  if (!reference || !brouillon) return false;
+  for (const cle of CLES_DUREES_CONNEXION) {
+    const valeur = parserEntierStrict(brouillon[cle]);
+    if (valeur === null || valeur !== reference[cle]) return true;
+  }
+  return false;
+}
+
 export function diffDureesConnexion(reference, brouillon) {
   if (!reference || !brouillon) return {};
   const diff = {};
   for (const cle of CLES_DUREES_CONNEXION) {
-    const brut = brouillon[cle];
-    const valeur = typeof brut === "number" ? brut : Number(brut);
-    if (valeur !== reference[cle]) {
+    const b = BORNES_DUREES_CONNEXION[cle];
+    const valeur = parserEntierStrict(brouillon[cle]);
+    if (valeur !== null && valeur >= b.min && valeur <= b.max && valeur !== reference[cle]) {
       diff[cle] = valeur;
     }
   }
   return diff;
+}
+
+export async function preparerConfirmationPremiereConnexion({ getFn, nom = null, lot = false } = {}) {
+  try {
+    const d = await getFn("/parametres/durees-connexion");
+    const jours = d?.premiere_liaison_autorisation_jours;
+    const b = BORNES_DUREES_CONNEXION.premiere_liaison_autorisation_jours;
+    if (Number.isInteger(jours) && jours >= b.min && jours <= b.max) {
+      const message = lot
+        ? tn("comptes.users.premiere_lot_msg", jours)
+        : tn("comptes.users.premiere_msg", jours, { nom });
+      return { ok: true, jours, message };
+    }
+  } catch {
+    // Echec de lecture : ne jamais supposer un chiffre (comme 7) ni ouvrir la confirmation.
+  }
+  return { ok: false, erreur: t("comptes.users.premiere_duree_erreur") };
 }
