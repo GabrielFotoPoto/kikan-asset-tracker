@@ -944,3 +944,11 @@ routes:
     note: "Apres apercu (empreinte), droits edr_ecriture et edr_lecture ; audit scelle."
   "DELETE /edr/sources/{source_id}":
     exclusion: {categorie: suppression-ecran, motif: "Suppression d'une source EDR avec toutes ses machines, CVE et logiciels : ecran seulement (cadrage)."}
+  "GET /tickets/{ticket_id}/correctif/propositions-edr":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Consultation des propositions EDR sur un ticket pour validation humaine a l'ecran ; aucune ouverture /v1 par jeton assistant ou outil dans le lot E3a (carte d'attaque, arbitrage /v1 dedie)."
+  "POST /tickets/{ticket_id}/correctif/propositions-edr/ajouter":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Validation humaine d'une selection de propositions EDR a ajouter au ticket ; en /v1, l'ajout direct d'appareils passe par POST /v1/tickets/{reference}/correctif/appareils."

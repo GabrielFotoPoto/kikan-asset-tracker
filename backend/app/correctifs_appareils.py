@@ -199,17 +199,24 @@ def _libelle_propre(libelle: str | None) -> str | None:
 
 
 def ajouter(session: Session, account: Account | None, ticket_id: int, *, scope: Scope, asset_ids: list[int] | None = None,
-            identifiants: str | None = None, libelle: str | None = None, pilote: bool = False) -> tuple[dict, list[tuple]]:
-    libre = _libelle_propre(libelle)
+            identifiants: str | None = None, libelle: str | None = None, libelles: list[str] | None = None,
+            pilote: bool = False) -> tuple[dict, list[tuple]]:
+    libres: list[str] = []
+    vus_libres: set[str] = set()
+    for brut in ([libelle] if libelle is not None else []) + list(libelles or ()):
+        propre = _libelle_propre(brut)
+        if propre and propre.lower() not in vus_libres:
+            vus_libres.add(propre.lower())
+            libres.append(propre)
     demandes = list(asset_ids or [])
     if demandes:
         _actifs_par_ids(session, demandes, scope)
     if identifiants:
         demandes += _actifs_par_identifiants(session, identifiants, scope)
     demandes = list(dict.fromkeys(demandes))
-    if not demandes and not libre:
+    if not demandes and not libres:
         raise HTTPException(422, "Aucun appareil à ajouter")
-    if len(demandes) > AJOUT_MAX:
+    if len(demandes) + len(libres) > AJOUT_MAX:
         raise HTTPException(422, f"Trop d'appareils en une fois (max {AJOUT_MAX})")
     if demandes:
         # Materiel avant ticket : la suppression d'un materiel verrouille dans ce sens (materiel puis lignes qui le citent).
@@ -218,13 +225,14 @@ def ajouter(session: Session, account: Account | None, ticket_id: int, *, scope:
     ticket, _ = _suivi_ouvert(session, ticket_id)
     existantes = session.exec(select(TicketCorrectifAppareil).where(TicketCorrectifAppareil.ticket_id == ticket.id)).all()
     deja = {ligne.asset_id for ligne in existantes}
-    libelles = {ligne.libelle.lower() for ligne in existantes if ligne.libelle}
+    deja_libelles = {ligne.libelle.lower() for ligne in existantes if ligne.libelle}
     nouvelles = [TicketCorrectifAppareil(ticket_id=ticket.id, asset_id=i, pilote=pilote) for i in demandes if i not in deja]
     presentes = len(demandes) - len(nouvelles)
-    if libre and libre.lower() in libelles:
-        presentes += 1
-    elif libre:
-        nouvelles.append(TicketCorrectifAppareil(ticket_id=ticket.id, libelle=libre, pilote=pilote))
+    for libre in libres:
+        if libre.lower() in deja_libelles:
+            presentes += 1
+        else:
+            nouvelles.append(TicketCorrectifAppareil(ticket_id=ticket.id, libelle=libre, pilote=pilote))
     if len(existantes) + len(nouvelles) > TICKET_MAX:
         raise HTTPException(422, f"Trop d'appareils sur ce ticket (max {TICKET_MAX})")
     session.add_all(nouvelles)

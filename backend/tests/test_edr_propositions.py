@@ -1,0 +1,803 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Gemini).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+"""Essais unitaires du lot E3a : moteur EDR borne et propositions sur ticket de correctif.
+
+Couvre :
+- Equivalence stricte du moteur optimise contre l'algorithme simple de reference sur >= 500 lots.
+- Performance deterministe par nombre de comparaisons (jamais par duree horloge).
+- Passe CVE complete avec >= 2 000 CVE, jamais tronquee par le budget produits.
+- Bornes deterministes, troncature explicite (comptes_exacts=False) et accroche CERT-FR.
+- Criteres E3-01 a E3-07, droits 404 neutre, portee d'entite, audit fail-closed 503,
+  reevaluation directe a l'ajout, effet reel de edr_actif et edr_seuil_obsolescence_jours.
+Donnees fictives ZZ-TEST-* uniquement. ASCII strict.
+"""
+from datetime import date, datetime, timedelta
+import json
+import os
+import random
+import secrets
+
+os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
+os.environ.setdefault("KIKAN_ENV", "development")
+
+from fastapi import FastAPI, HTTPException  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+import pytest  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
+
+from app import appsettings, audit as audit_mod, edr_moteur, edr_propositions, edr_socle  # noqa: E402
+from app.auth import get_current_account  # noqa: E402
+from app.db import get_session  # noqa: E402
+from app.edr_moteur import (  # noqa: E402
+    LogicielEdrDonnee,
+    MachineEdrDonnee,
+    NIVEAU_CVE,
+    NIVEAU_PRODUIT,
+    NIVEAU_SANS,
+)
+from app.models import (  # noqa: E402
+    Account,
+    Asset,
+    AssetStatus,
+    AuditLog,
+    EdrMachine,
+    EdrMachineCve,
+    EdrMachineLogiciel,
+    EdrSource,
+    Entite,
+    Role,
+    Ticket,
+    TicketCorrectif,
+    TicketCorrectifAppareil,
+    TicketNature,
+)
+from app.routers import edr_propositions as edr_prop_router  # noqa: E402
+from app.scope import Scope, scope_dep  # noqa: E402
+
+
+NOW = datetime(2026, 12, 26, 12, 0, 0)
+
+
+# --- Reference simple (ancien algorithme, dans les tests uniquement) ---
+
+def _ref_contient_sequence_mots(texte: str, motif: str) -> bool:
+    if len(motif) < 3 or motif.isdigit():
+        return False
+    mots = motif.split()
+    if not any(len(mot) >= 3 and not mot.isdigit() for mot in mots):
+        return False
+    return f" {motif} " in f" {texte} "
+
+
+def _ref_evaluer_logiciel(produits_norm: list[str], log: LogicielEdrDonnee) -> tuple[bool, str]:
+    lib = f"{log.produit.strip()} {log.version.strip()}".strip() if log.version else log.produit.strip()
+    if not lib:
+        return False, ""
+    complet_norm = edr_moteur.normaliser_texte_produit(lib)
+    prod_norm = edr_moteur.normaliser_texte_produit(log.produit)
+    for adv in produits_norm:
+        if _ref_contient_sequence_mots(adv, prod_norm) or _ref_contient_sequence_mots(complet_norm, adv):
+            return True, lib
+    return False, ""
+
+
+def _ref_rapprocher_machines_avis(
+    machines: list[MachineEdrDonnee],
+    cves_avis: list[str],
+    produits_avis: list[str],
+) -> list[edr_moteur.ResultatRapprochementAvis]:
+    cves_set = {c for raw in cves_avis if (c := edr_moteur.normaliser_cve(raw))}
+    produits_norm: list[str] = []
+    deja: set[str] = set()
+    for raw in produits_avis:
+        p = edr_moteur.normaliser_texte_produit(raw)
+        if p and p not in deja:
+            deja.add(p)
+            produits_norm.append(p)
+    sortie = []
+    for m in machines:
+        if cves_set and m.cves:
+            communes = tuple(sorted(cves_set & {c for raw in m.cves if (c := edr_moteur.normaliser_cve(raw))}))
+            if communes:
+                sortie.append(edr_moteur.ResultatRapprochementAvis(m.id_edr, m.nom_hote, NIVEAU_CVE, cves_trouvees=communes))
+                continue
+        trouves: list[str] = []
+        for log in m.logiciels:
+            ok, lib = _ref_evaluer_logiciel(produits_norm, log)
+            if ok and lib and lib not in trouves:
+                trouves.append(lib)
+        if trouves:
+            sortie.append(edr_moteur.ResultatRapprochementAvis(m.id_edr, m.nom_hote, NIVEAU_PRODUIT, logiciels_trouves=tuple(trouves)))
+        else:
+            sortie.append(edr_moteur.ResultatRapprochementAvis(m.id_edr, m.nom_hote, NIVEAU_SANS))
+    return sortie
+
+
+# --- A. Tests du moteur EDR borne ---
+
+def test_moteur_equivalence_reference_600_lots():
+    """Compare le moteur optimise a la reference simple sur 600 lots deterministes : 0 ecart tolere."""
+    rng = random.Random(20261226)
+    vocab = [
+        "navigateur", "serveur", "client", "messagerie", "demo", "module", "noyau",
+        "securite", "reseau", "edition", "pro", "lts", "web", "base", "donnee",
+        "editeur", "systeme", "a", "b", "io", "v2", "12", "2026", "3", "0",
+        "Securite", "Reseau-Alpha", "Outil_Beta", "Cafe", "Ete", "", "   ",
+    ]
+    accents = ["securite", "reseau", "systeme", "cafe", "ete", "edition", "module"]
+    accents_variantes = ["s\u00e9curit\u00e9", "r\u00e9seau", "syst\u00e8me", "caf\u00e9", "\u00e9t\u00e9", "\u00e9dition", "m\u00f4dule"]
+
+    def _phrase(min_m: int, max_m: int) -> str:
+        n = rng.randint(min_m, max_m)
+        mots = []
+        for _ in range(n):
+            if rng.random() < 0.15:
+                mots.append(rng.choice(accents_variantes))
+            else:
+                mots.append(rng.choice(vocab))
+        sep = rng.choice([" ", "-", "_", ".", " / "])
+        return sep.join(mots)
+
+    for lot_idx in range(600):
+        nb_prod_avis = rng.randint(0, 12)
+        produits_avis = [_phrase(0, 5) for _ in range(nb_prod_avis)]
+        if lot_idx % 20 == 0:
+            produits_avis.extend(["", "   ", "12 34", "a b", "demo demo", "navigateur demo 12"])
+        cves_avis = [f"CVE-2026-{90000 + rng.randint(0, 15)}" for _ in range(rng.randint(0, 4))]
+
+        machines = []
+        for m_idx in range(rng.randint(1, 5)):
+            logs = []
+            for _ in range(rng.randint(0, 6)):
+                if rng.random() < 0.25 and produits_avis:
+                    base = rng.choice(produits_avis)
+                    if rng.random() < 0.5:
+                        prod = base
+                    else:
+                        morceaux = base.split()
+                        prod = " ".join(morceaux[:max(1, len(morceaux) - 1)]) if morceaux else base
+                else:
+                    prod = _phrase(0, 4)
+                ver = rng.choice([None, "", "1.0", "12.0", "2026.1", "lts", "demo", "3"])
+                logs.append(LogicielEdrDonnee(produit=prod, version=ver))
+            cves_m = tuple(f"CVE-2026-{90000 + rng.randint(0, 30)}" for _ in range(rng.randint(0, 3)))
+            machines.append(MachineEdrDonnee(
+                id_edr=f"ZZ-TEST-EQ-{lot_idx}-{m_idx}",
+                nom_hote=f"ZZ-TEST-PC-{m_idx}",
+                cves=cves_m,
+                logiciels=tuple(logs),
+            ))
+
+        attendu = _ref_rapprocher_machines_avis(machines, cves_avis, produits_avis)
+        obtenu = edr_moteur.evaluer_machines_avis(machines, cves_avis, produits_avis)
+        assert not obtenu.tronque, f"Lot {lot_idx} tronque de facon inattendue"
+        assert obtenu.resultats == attendu, f"Ecart detecte au lot {lot_idx}: {obtenu.resultats} != {attendu}"
+
+
+def test_moteur_performance_nombre_comparaisons_deterministe():
+    """Le nombre de comparaisons produits est deterministe et tres inferieur au produit cartesien."""
+    produits_avis = [f"Serveur Commun Module{i:03d} Edition" for i in range(200)]
+    logiciels = tuple(
+        LogicielEdrDonnee(produit=f"Serveur Commun Autre{j:03d}", version="1.0")
+        for j in range(100)
+    )
+    machines = [
+        MachineEdrDonnee(id_edr=f"ZZ-TEST-PERF-{k}", nom_hote=f"ZZ-TEST-PC-{k}", logiciels=logiciels)
+        for k in range(5)
+    ]
+    eval1 = edr_moteur.evaluer_machines_avis(machines, (), produits_avis)
+    eval2 = edr_moteur.evaluer_machines_avis(machines, (), produits_avis)
+    assert eval1.comparaisons_produits == eval2.comparaisons_produits
+    # Produit cartesien naif : 100 logiciels distincts * 200 produits = 20 000 comparaisons.
+    # Grace a l'intersection par mot rare + ancrage, on attend un nombre tres faible (< 500).
+    assert eval1.comparaisons_produits < 500
+    assert eval1.logiciels_distincts == 100
+    assert not eval1.tronque
+
+
+def test_moteur_passe_cve_complete_2000_cves_jamais_tronquee():
+    """Passe CVE d'abord, 2 000 CVE acceptees sans plafond a 200, jamais tronquee par le budget produits."""
+    cves_avis = [f"CVE-2026-{10000 + i}" for i in range(2_000)]
+    produits_avis = [f"Produit Demo {i}" for i in range(20)]
+    machines = [
+        MachineEdrDonnee(
+            id_edr="ZZ-TEST-CVE-1",
+            nom_hote="ZZ-TEST-PC-1",
+            cves=("CVE-2026-11999",),
+            logiciels=(LogicielEdrDonnee("Produit Demo 1", "1.0"),),
+        ),
+        MachineEdrDonnee(
+            id_edr="ZZ-TEST-PROD-2",
+            nom_hote="ZZ-TEST-PC-2",
+            logiciels=(
+                LogicielEdrDonnee("Autre Log A", "1.0"),
+                LogicielEdrDonnee("Autre Log B", "1.0"),
+                LogicielEdrDonnee("Produit Demo 2", "1.0"),
+            ),
+        ),
+    ]
+    # Budget produits minimal (1 logiciel distinct max) : la passe CVE reste 100% complete.
+    ev = edr_moteur.evaluer_machines_avis(
+        machines,
+        cves_avis,
+        produits_avis,
+        max_logiciels_distincts=1,
+    )
+    assert len(edr_moteur.preparer_avis(cves_avis, ()).cves) == 2_000
+    assert ev.resultats[0].niveau == NIVEAU_CVE
+    assert ev.resultats[0].cves_trouvees == ("CVE-2026-11999",)
+    assert ev.tronque is True
+    assert "logiciels_distincts" in ev.motifs_troncature
+
+
+def test_moteur_bornes_deterministes_et_accroche_certfr():
+    """Bornes techniques (produits avis, comparaisons) et accroche avis_tronque CERT-FR."""
+    assert edr_moteur.MAX_PRODUITS_AVIS >= 100
+    assert edr_moteur.MAX_CARACTERES_PRODUIT_AVIS >= 100
+    assert edr_moteur.MAX_LOGICIELS_DISTINCTS >= 1_000
+    assert edr_moteur.MAX_COMPARAISONS_PRODUITS >= 10_000
+    assert edr_moteur.MAX_DUREE_EVALUATION_SEC == 2.0
+
+    # Trop de produits d'avis -> tronque
+    trop_produits = [f"Logiciel Unique{i}" for i in range(edr_moteur.MAX_PRODUITS_AVIS + 5)]
+    ev_p = edr_moteur.evaluer_machines_avis([], (), trop_produits)
+    assert ev_p.tronque is True
+    assert "produits_avis" in ev_p.motifs_troncature
+
+    # Accroche CERT-FR avis_tronque=True
+    ev_c = edr_moteur.evaluer_machines_avis([], ("CVE-2026-90001",), (), avis_tronque=True)
+    assert ev_c.tronque is True
+    assert "avis_certfr_tronque" in ev_c.motifs_troncature
+
+    # Extraction depuis avis_copie JSON avec marque future de troncature
+    cves, prods, tronque = edr_moteur.extraire_avis_copie({"cves": ["CVE-2026-90001"], "produits": ["Demo"], "tronque": True})
+    assert cves == ("CVE-2026-90001",)
+    assert prods == ("Demo",)
+    assert tronque is True
+
+
+# --- Fixtures base en memoire pour la partie B (propositions serveur + routes) ---
+
+@pytest.fixture()
+def session_memoire():
+    moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(moteur)
+    with Session(moteur) as session:
+        yield session
+
+
+def _creer_contexte_base(
+    session: Session,
+    *,
+    cves: list[str] | None = None,
+    produits: list[str] | None = None,
+    avis_tronque: bool = False,
+    actif: bool = True,
+    seuil_obsolescence_jours: int = 7,
+    seuil_alerte_heures: int = 48,
+    derniere_lecture_le: datetime | None = None,
+):
+    e_a = Entite(code="ZZ-ENT-A", nom="Entite A Test")
+    e_b = Entite(code="ZZ-ENT-B", nom="Entite B Test")
+    session.add_all([e_a, e_b])
+    session.flush()
+
+    acc_info = Account(username="zz-test-info", password_hash="x", nom_affiche="Tech Test", role=Role.informatique)
+    acc_rh = Account(username="zz-test-rh", password_hash="x", nom_affiche="RH Test", role=Role.rh)
+    acc_lec = Account(username="zz-test-lec", password_hash="x", nom_affiche="Lec Test", role=Role.lecture)
+    acc_dem = Account(username="zz-test-dem", password_hash="x", nom_affiche="Dem Test", role=Role.demandeur)
+    session.add_all([acc_info, acc_rh, acc_lec, acc_dem])
+    session.flush()
+
+    nature = TicketNature(code="zz_correctif", libelle="Correctif Test", suivi_correctif=True, actif=True)
+    session.add(nature)
+    session.flush()
+
+    ticket = Ticket(
+        reference="ZZ-TEST-TKT-001",
+        nature_code=nature.code,
+        titre="Correctif test",
+        description="Test",
+        statut="ouvert",
+        criticite="haute",
+        cree_le=NOW - timedelta(days=1),
+        maj_le=NOW - timedelta(days=1),
+    )
+    session.add(ticket)
+    session.flush()
+
+    copie = {"cves": cves or [], "produits": produits or []}
+    if avis_tronque:
+        copie["tronque"] = True
+    cor = TicketCorrectif(
+        ticket_id=ticket.id,
+        actif=True,
+        delai_court_jours=7,
+        delai_long_jours=30,
+        alerte_avant_jours=3,
+        echeance_le=date(2027, 1, 15),
+        reference_certfr="CERTFR-2026-AVI-9999",
+        avis_copie=json.dumps(copie),
+        avis_copie_le=NOW - timedelta(hours=2),
+    )
+    session.add(cor)
+
+    edr_socle.enregistrer_reglages(
+        session,
+        {
+            "actif": actif,
+            "seuil_obsolescence_jours": seuil_obsolescence_jours,
+            "seuil_alerte_heures": seuil_alerte_heures,
+        },
+    )
+
+    src = EdrSource(
+        nom="ZZ-TEST-SRC",
+        mode="csv",
+        derniere_lecture_le=derniere_lecture_le if derniere_lecture_le is not None else (NOW - timedelta(hours=1)),
+        dernier_statut="ok",
+    )
+    session.add(src)
+    session.commit()
+    return {
+        "entite_a": e_a,
+        "entite_b": e_b,
+        "info": acc_info,
+        "rh": acc_rh,
+        "lecture": acc_lec,
+        "demandeur": acc_dem,
+        "ticket": ticket,
+        "source": src,
+    }
+
+
+def _client_pour(session: Session, account: Account, scope: Scope | None = None) -> TestClient:
+    app = FastAPI()
+    app.include_router(edr_prop_router.router)
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_current_account] = lambda: account
+    if scope is not None:
+        app.dependency_overrides[scope_dep] = lambda: scope
+    return TestClient(app)
+
+
+# --- E3-01 : 4 propositions (3 Kikan + 1 hors inventaire) sur 42 couvertes et 6 hors couverture ---
+
+def test_e3_01_propositions_et_compteurs_couverture(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"], produits=["Navigateur Demo"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    # 48 materiels Kikan dans l'entite A
+    assets = []
+    for i in range(48):
+        a = Asset(
+            identifiant_interne=f"ZZ-TEST-PC-{i:03d}",
+            numero_serie=f"ZZ-TEST-SN-{i:04d}",
+            statut=AssetStatus.affecte,
+            entite_id=ctx["entite_a"].id,
+        )
+        session_memoire.add(a)
+        assets.append(a)
+    session_memoire.flush()
+
+    # 42 machines EDR couvertes correspondant aux 42 premiers materiels + 1 machine hors inventaire
+    machines_edr = []
+    for i in range(42):
+        m = EdrMachine(
+            source_id=ctx["source"].id,
+            id_edr=f"ZZ-TEST-EDR-{i:03d}",
+            nom_hote=f"ZZ-TEST-PC-{i:03d}",
+            numero_serie=f"ZZ-TEST-SN-{i:04d}",
+            derniere_vue_le=NOW - timedelta(hours=2),
+        )
+        session_memoire.add(m)
+        machines_edr.append(m)
+    m_hors = EdrMachine(
+        source_id=ctx["source"].id,
+        id_edr="ZZ-TEST-EDR-HORS",
+        nom_hote="ZZ-TEST-HORS-INV",
+        numero_serie="ZZ-TEST-SN-9999",
+        derniere_vue_le=NOW - timedelta(hours=2),
+    )
+    session_memoire.add(m_hors)
+    session_memoire.flush()
+
+    # 2 machines Kikan + 1 hors inventaire en passe 1 (CVE) ; 1 machine Kikan en passe 2 (produit)
+    session_memoire.add_all([
+        EdrMachineCve(machine_id=machines_edr[0].id, cve_id="CVE-2026-90001"),
+        EdrMachineCve(machine_id=machines_edr[1].id, cve_id="CVE-2026-90001"),
+        EdrMachineCve(machine_id=m_hors.id, cve_id="CVE-2026-90001"),
+        EdrMachineLogiciel(machine_id=machines_edr[2].id, produit="Navigateur Demo", version="12.0"),
+    ])
+    session_memoire.commit()
+
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r.status_code == 200, r.text
+    corps = r.json()
+
+    assert corps["source_active"] is True
+    assert corps["total_propositions"] == 4
+    assert corps["nb_concerne_cve"] == 3
+    assert corps["nb_a_verifier_produit"] == 1
+    assert corps["machines_kikan_total"] == 48
+    assert corps["machines_kikan_couvertes"] == 42
+    assert corps["nb_sans_correspondance"] == 39
+    assert corps["nb_hors_couverture"] == 6
+    assert corps["tronque"] is False
+    assert corps["comptes_exacts"] is True
+    assert len(corps["propositions"]) == 4
+
+    # Aucun appareil ajoute automatiquement au ticket
+    lignes = session_memoire.exec(select(TicketCorrectifAppareil)).all()
+    assert lignes == []
+
+
+# --- E3-02 : ajout d'une selection de 2 machines sur 4 ---
+
+def test_e3_02_ajouter_selection_uniquement_cochees(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    a1 = Asset(identifiant_interne="ZZ-TEST-PC-01", numero_serie="ZZ-TEST-SN-0001", entite_id=ctx["entite_a"].id)
+    a2 = Asset(identifiant_interne="ZZ-TEST-PC-02", numero_serie="ZZ-TEST-SN-0002", entite_id=ctx["entite_a"].id)
+    session_memoire.add_all([a1, a2])
+    session_memoire.flush()
+
+    m1 = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-1", nom_hote="ZZ-TEST-PC-01", numero_serie="ZZ-TEST-SN-0001", derniere_vue_le=NOW)
+    m2 = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-2", nom_hote="ZZ-TEST-PC-02", numero_serie="ZZ-TEST-SN-0002", derniere_vue_le=NOW)
+    m3 = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-3", nom_hote="ZZ-TEST-HORS-03", derniere_vue_le=NOW)
+    m4 = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-4", nom_hote="ZZ-TEST-HORS-04", derniere_vue_le=NOW)
+    session_memoire.add_all([m1, m2, m3, m4])
+    session_memoire.flush()
+    for m in (m1, m2, m3, m4):
+        session_memoire.add(EdrMachineCve(machine_id=m.id, cve_id="CVE-2026-90001"))
+    session_memoire.commit()
+
+    client = _client_pour(session_memoire, ctx["info"])
+    # On coche uniquement m1 (Asset Kikan) et m3 (hors inventaire -> libelle libre)
+    r = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m1.id, m3.id]},
+    )
+    assert r.status_code == 200, r.text
+    res = r.json()
+    assert res["ajoutes"] == 2
+    assert res["deja_presents"] == 0
+    assert res["ignores"] == []
+
+    lignes = session_memoire.exec(select(TicketCorrectifAppareil).where(TicketCorrectifAppareil.ticket_id == ctx["ticket"].id)).all()
+    assert len(lignes) == 2
+    assert all(l.etat == "a_faire" for l in lignes)
+    assert {l.asset_id for l in lignes} == {a1.id, None}
+    assert {l.libelle for l in lignes} == {None, "ZZ-TEST-HORS-03"}
+
+
+# --- E3-03 : cloisonnement par entite (SQL + totaux + refus ajout hors portee) ---
+
+def test_e3_03_portee_entite_filtre_propositions_totaux_et_ajout(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    a_a = Asset(identifiant_interne="ZZ-TEST-ENT-A", numero_serie="ZZ-TEST-SN-A001", entite_id=ctx["entite_a"].id)
+    a_b = Asset(identifiant_interne="ZZ-TEST-ENT-B", numero_serie="ZZ-TEST-SN-B001", entite_id=ctx["entite_b"].id)
+    session_memoire.add_all([a_a, a_b])
+    session_memoire.flush()
+
+    m_a = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-MA", nom_hote="ZZ-TEST-ENT-A", numero_serie="ZZ-TEST-SN-A001", derniere_vue_le=NOW)
+    m_b = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-MB", nom_hote="ZZ-TEST-ENT-B", numero_serie="ZZ-TEST-SN-B001", derniere_vue_le=NOW)
+    m_hors = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-MH", nom_hote="ZZ-TEST-HORS", derniere_vue_le=NOW)
+    session_memoire.add_all([m_a, m_b, m_hors])
+    session_memoire.flush()
+    for m in (m_a, m_b, m_hors):
+        session_memoire.add(EdrMachineCve(machine_id=m.id, cve_id="CVE-2026-90001"))
+    session_memoire.commit()
+
+    scope_a = Scope(False, frozenset({ctx["entite_a"].id}))
+    client = _client_pour(session_memoire, ctx["info"], scope=scope_a)
+
+    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r.status_code == 200
+    corps = r.json()
+    # Seule la machine de l'entite A apparait : ni entite B ni hors inventaire (portee globale seule)
+    assert corps["total_propositions"] == 1
+    assert corps["machines_kikan_total"] == 1
+    assert corps["machines_kikan_couvertes"] == 1
+    assert [p["machine_edr_id"] for p in corps["propositions"]] == [m_a.id]
+
+    # Tentative d'ajout de m_b (entite B) : refusee/sautee explicitement, 0 ajout
+    r2 = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m_b.id]},
+    )
+    assert r2.status_code == 200
+    res2 = r2.json()
+    assert res2["ajoutes"] == 0
+    assert res2["ignores"] == [{"machine_edr_id": m_b.id, "motif": "hors_portee"}]
+
+
+# --- E3-04 : donnees anciennes au-dela de edr_seuil_alerte_heures ---
+
+def test_e3_04_alerte_donnees_anciennes(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(
+        session_memoire,
+        cves=["CVE-2026-90001"],
+        seuil_alerte_heures=48,
+        derniere_lecture_le=NOW - timedelta(hours=50),
+    )
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r.status_code == 200
+    assert r.json()["donnees_anciennes"] is True
+
+
+# --- E3-05 : audit fail-closed 503 et trace minimale (reference + nombres uniquement) ---
+
+def test_e3_05_audit_fail_closed_503_et_trace_minimale(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    m = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-SENSIBLE-01", nom_hote="ZZ-TEST-PC-SECRET", derniere_vue_le=NOW)
+    session_memoire.add(m)
+    session_memoire.flush()
+    session_memoire.add(EdrMachineCve(machine_id=m.id, cve_id="CVE-2026-90001"))
+    session_memoire.commit()
+
+    client = _client_pour(session_memoire, ctx["info"])
+
+    # 1. Lecture normale : trace scellee presente, uniquement reference + nombres (jamais de nom ni CVE)
+    r_ok = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r_ok.status_code == 200
+    traces = session_memoire.exec(select(AuditLog).where(AuditLog.action == "edr_propositions_lecture")).all()
+    assert len(traces) == 1
+    assert traces[0].target == "ZZ-TEST-TKT-001"
+    assert "ZZ-TEST-PC-SECRET" not in (traces[0].detail or "")
+    assert "ZZ-TEST-SENSIBLE-01" not in (traces[0].detail or "")
+    assert "CVE-2026-90001" not in (traces[0].detail or "")
+    assert "cve=1" in (traces[0].detail or "")
+
+    # 2. Journal occupe : 503 sans aucune donnee renvoyee
+    def _refuser(*args, **kwargs):
+        raise audit_mod.JournalOccupe()
+
+    monkeypatch.setattr(edr_propositions, "audit_scelle", _refuser)
+    monkeypatch.setattr(edr_propositions, "sceller", _refuser)
+    r_503 = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r_503.status_code == 503
+    assert "propositions" not in r_503.json()
+
+    r_post_503 = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m.id]},
+    )
+    assert r_post_503.status_code == 503
+    assert session_memoire.exec(select(TicketCorrectifAppareil)).all() == []
+
+
+# --- E3-06 : disparition d'une CVE ne modifie jamais un appareil deja sur le ticket ---
+
+def test_e3_06_disparition_cve_ne_change_pas_appareil_ticket(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    a = Asset(identifiant_interne="ZZ-TEST-PC-FIX", numero_serie="ZZ-TEST-SN-FIX1", entite_id=ctx["entite_a"].id)
+    session_memoire.add(a)
+    session_memoire.flush()
+
+    m = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-FIX", nom_hote="ZZ-TEST-PC-FIX", numero_serie="ZZ-TEST-SN-FIX1", derniere_vue_le=NOW)
+    session_memoire.add(m)
+    session_memoire.flush()
+    cve_row = EdrMachineCve(machine_id=m.id, cve_id="CVE-2026-90001")
+    session_memoire.add(cve_row)
+    session_memoire.commit()
+
+    client = _client_pour(session_memoire, ctx["info"])
+    assert client.post(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter", json={"machine_edr_ids": [m.id]}).status_code == 200
+
+    # La CVE disparait du cliche EDR suivant
+    session_memoire.delete(cve_row)
+    session_memoire.commit()
+
+    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r.status_code == 200
+    assert r.json()["total_propositions"] == 0
+    assert r.json()["nb_sans_correspondance"] == 1
+
+    # L'appareil sur le ticket reste en etat a_faire
+    ligne = session_memoire.exec(select(TicketCorrectifAppareil).where(TicketCorrectifAppareil.asset_id == a.id)).one()
+    assert ligne.etat == "a_faire"
+
+
+# --- E3-07 : 120 machines proposees, tri (CVE puis produit puis nom), pagination 50/page ---
+
+def test_e3_07_tri_et_pagination_120_machines(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"], produits=["Navigateur Demo"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    # 60 machines en produit, 60 en CVE, noms melanges
+    for i in range(60):
+        mp = EdrMachine(source_id=ctx["source"].id, id_edr=f"ZZ-TEST-P-{i:03d}", nom_hote=f"ZZ-TEST-PROD-{59 - i:03d}", derniere_vue_le=NOW)
+        mc = EdrMachine(source_id=ctx["source"].id, id_edr=f"ZZ-TEST-C-{i:03d}", nom_hote=f"ZZ-TEST-CVE-{59 - i:03d}", derniere_vue_le=NOW)
+        session_memoire.add_all([mp, mc])
+        session_memoire.flush()
+        session_memoire.add(EdrMachineLogiciel(machine_id=mp.id, produit="Navigateur Demo", version="1.0"))
+        session_memoire.add(EdrMachineCve(machine_id=mc.id, cve_id="CVE-2026-90001"))
+    session_memoire.commit()
+
+    client = _client_pour(session_memoire, ctx["info"])
+    r1 = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr?page=1")
+    r2 = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr?page=2")
+    r3 = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr?page=3")
+    assert r1.status_code == r2.status_code == r3.status_code == 200
+
+    p1, p2, p3 = r1.json(), r2.json(), r3.json()
+    assert p1["total_propositions"] == 120
+    assert p1["par_page"] == 50
+    assert p1["total_pages"] == 3
+    assert len(p1["propositions"]) == 50
+    assert len(p2["propositions"]) == 50
+    assert len(p3["propositions"]) == 20
+
+    # Page 1 : uniquement concerne_cve, trie par nom croissant
+    assert all(x["niveau"] == NIVEAU_CVE for x in p1["propositions"])
+    noms_p1 = [x["nom"] for x in p1["propositions"]]
+    assert noms_p1 == sorted(noms_p1)
+
+    # Page 2 : 10 derniers CVE puis 40 premiers produit
+    assert [x["niveau"] for x in p2["propositions"][:10]] == [NIVEAU_CVE] * 10
+    assert [x["niveau"] for x in p2["propositions"][10:]] == [NIVEAU_PRODUIT] * 40
+
+
+# --- Droits 404 neutre ---
+
+def test_droits_404_neutre_roles_non_autorises(session_memoire):
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    for role_cle in ("rh", "lecture", "demandeur"):
+        client = _client_pour(session_memoire, ctx[role_cle])
+        r_get = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+        r_post = client.post(
+            f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+            json={"machine_edr_ids": [1]},
+        )
+        assert r_get.status_code == 404
+        assert r_post.status_code == 404
+
+    # Ticket inexistant pour informatique -> 404 identique
+    client_info = _client_pour(session_memoire, ctx["info"])
+    assert client_info.get("/tickets/999999/correctif/propositions-edr").status_code == 404
+
+
+# --- Effet reel de edr_actif et edr_seuil_obsolescence_jours ---
+
+def test_effet_reel_edr_actif_et_seuil_obsolescence(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"], actif=False, seuil_obsolescence_jours=7)
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    a_frais = Asset(identifiant_interne="ZZ-TEST-FRAIS", numero_serie="ZZ-TEST-SN-FR01", entite_id=ctx["entite_a"].id)
+    a_vieux = Asset(identifiant_interne="ZZ-TEST-VIEUX", numero_serie="ZZ-TEST-SN-VI01", entite_id=ctx["entite_a"].id)
+    session_memoire.add_all([a_frais, a_vieux])
+    session_memoire.flush()
+
+    m_frais = EdrMachine(
+        source_id=ctx["source"].id,
+        id_edr="ZZ-TEST-F",
+        nom_hote="ZZ-TEST-FRAIS",
+        numero_serie="ZZ-TEST-SN-FR01",
+        derniere_vue_le=NOW - timedelta(days=2),
+    )
+    m_vieux = EdrMachine(
+        source_id=ctx["source"].id,
+        id_edr="ZZ-TEST-V",
+        nom_hote="ZZ-TEST-VIEUX",
+        numero_serie="ZZ-TEST-SN-VI01",
+        derniere_vue_le=NOW - timedelta(days=10),
+    )
+    session_memoire.add_all([m_frais, m_vieux])
+    session_memoire.flush()
+    session_memoire.add_all([
+        EdrMachineCve(machine_id=m_frais.id, cve_id="CVE-2026-90001"),
+        EdrMachineCve(machine_id=m_vieux.id, cve_id="CVE-2026-90001"),
+    ])
+    session_memoire.commit()
+
+    client = _client_pour(session_memoire, ctx["info"])
+
+    # 1. Source desactivee : aucune proposition, ajout refuse 409
+    r_off = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r_off.status_code == 200
+    assert r_off.json()["source_active"] is False
+    assert r_off.json()["total_propositions"] == 0
+    assert r_off.json()["propositions"] == []
+    assert client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m_frais.id]},
+    ).status_code == 409
+
+    # 2. Source activee : m_vieux (> 7 jours) est hors couverture, seule m_frais est proposee
+    edr_socle.enregistrer_reglages(session_memoire, {"actif": True})
+    session_memoire.commit()
+    r_on = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r_on.status_code == 200
+    corps = r_on.json()
+    assert corps["source_active"] is True
+    assert corps["total_propositions"] == 1
+    assert corps["machines_kikan_couvertes"] == 1
+    assert corps["nb_hors_couverture"] == 1
+    assert [p["machine_edr_id"] for p in corps["propositions"]] == [m_frais.id]
+
+
+# --- Troncature explicite (comptes_exacts=False) + reevaluation directe a l'ajout ---
+
+def test_troncature_comptes_non_exacts_et_reevaluation_directe(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire, produits=["Navigateur Demo"], avis_tronque=True)
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    m1 = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-TR-1", nom_hote="ZZ-TEST-PC-TR1", derniere_vue_le=NOW)
+    m2 = EdrMachine(source_id=ctx["source"].id, id_edr="ZZ-TEST-TR-2", nom_hote="ZZ-TEST-PC-TR2", derniere_vue_le=NOW)
+    session_memoire.add_all([m1, m2])
+    session_memoire.flush()
+    session_memoire.add(EdrMachineLogiciel(machine_id=m1.id, produit="Navigateur Demo", version="1.0"))
+    session_memoire.add(EdrMachineLogiciel(machine_id=m2.id, produit="Autre Outil", version="1.0"))
+    session_memoire.commit()
+
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r.status_code == 200
+    corps = r.json()
+    assert corps["tronque"] is True
+    assert corps["comptes_exacts"] is False
+    assert corps["motif_troncature"] == "avis_certfr_tronque"
+    assert corps["mention_troncature"] is not None
+
+    # Reevaluation directe : m1 est ajoutee, m2 n'est pas proposee -> sautee explicitement
+    r_add = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m1.id, m2.id]},
+    )
+    assert r_add.status_code == 200
+    res = r_add.json()
+    assert res["ajoutes"] == 1
+    assert res["ignores"] == [{"machine_edr_id": m2.id, "motif": "non_proposee"}]
+
+    # Deuxieme ajout de m1 : deja sur le ticket -> sautee explicitement
+    r_dup = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m1.id]},
+    )
+    assert r_dup.status_code == 200
+    res_dup = r_dup.json()
+    assert res_dup["ajoutes"] == 0
+    assert res_dup["deja_presents"] == 1
+    assert res_dup["ignores"] == [{"machine_edr_id": m1.id, "motif": "deja_sur_ticket"}]
+
+
+def test_ticket_hors_portee_404_neutre(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+    ctx["ticket"].entite_id = ctx["entite_b"].id
+    session_memoire.add(ctx["ticket"])
+    session_memoire.commit()
+
+    scope_a = Scope(False, frozenset({ctx["entite_a"].id}))
+    client = _client_pour(session_memoire, ctx["info"], scope=scope_a)
+    assert client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr").status_code == 404
+    assert client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [1]},
+    ).status_code == 404
