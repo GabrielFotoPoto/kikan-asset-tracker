@@ -233,19 +233,24 @@ export function lienHttps(lien) {
   return valide ? propre : null;
 }
 
-// Suivi de correctif : libelle court (« 10 jours restants », « Echeance aujourd'hui », « Depasse de 3 jours ») et ton du badge.
-export function texteEcheanceCorrectif(correctif) {
-  if (!correctif || !correctif.actif) return null;
+// Suivi de correctif : libelle court (« 10 jours restants », « Delai tenu », « Resolu avec 3 jours de retard ») et ton du badge.
+export function texteEcheanceCorrectif(correctif, statut) {
+  if (!correctif || !correctif.actif || statut === "annule") return null;
   const j = Number(correctif.jours_restants);
   if (Number.isNaN(j)) return null;
+  if (statut === "resolu" || statut === "ferme") {
+    if (j >= 0) return t("tickets.correctif.delai_tenu");
+    return tn(statut === "ferme" ? "tickets.correctif.ferme_retard" : "tickets.correctif.resolu_retard", Math.abs(j));
+  }
   if (j < 0) return tn("tickets.correctif.depasse", Math.abs(j));
   if (j === 0) return t("tickets.correctif.aujourdhui");
   return tn("tickets.correctif.jours_restants", j);
 }
 
-export function tonEcheanceCorrectif(correctif) {
-  if (!correctif || !correctif.actif) return "neutre";
+export function tonEcheanceCorrectif(correctif, statut) {
+  if (!correctif || !correctif.actif || statut === "annule") return "neutre";
   const j = Number(correctif.jours_restants);
+  if (statut === "resolu" || statut === "ferme") return j < 0 ? "danger" : "ok";
   if (j < 0) return "danger";
   if (j <= Number(correctif.alerte_avant_jours ?? 0)) return "attention";
   return "info";

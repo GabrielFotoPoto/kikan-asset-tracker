@@ -47,7 +47,7 @@ from app.besoins_regles import CLOS, DEJA_CE_STATUT, PRIS_EN_CHARGE, RH_ANNULE_S
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.models import Account, AuditLog, Besoin, EmployeeStatus, ExternalLink, User  # noqa: E402
+from app.models import Account, ApiToken, AuditLog, Besoin, EmployeeStatus, ExternalLink, User  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -195,6 +195,8 @@ def jeton(nom, droits=TOUS, **kw):
 
 
 OUTIL = jeton("ZZBE Outil global")
+with Session(engine) as s:
+    OUTIL_ID = s.exec(select(ApiToken.id).where(ApiToken.nom == "ZZBE Outil global").order_by(ApiToken.id.desc())).first()
 LIMITE = jeton("ZZBE Outil limite A", portee_globale=False, entites=[ENT["ZZBEA"]])
 LECTURE = jeton("ZZBE Besoins lecture", droits=["besoins_lecture"])
 ECRITURE = jeton("ZZBE Besoins ecriture", droits=["besoins_ecriture"])
@@ -353,7 +355,7 @@ s, r = statut(B1_ID, "annule", token=ECRITURE)
 s2, r2 = statut(B1_ID, "annule", token=LECTURE)
 show("sans besoins_statut -> 403", s == s2 == 403 and besoin(B1_ID).statut == "demande", (s, s2))
 lignes = [a for a in audit_depuis(debut) if a.action.startswith("api_besoin_statut")]
-show("audit du statut : transition et cible, simulation distinguee", any(a.detail == "demande -> en_preparation"
+show("audit du statut : transition et cible, simulation distinguee", any(a.detail == f"demande -> en_preparation jeton={OUTIL_ID}"
      and a.target == f"besoins/{B1_ID}" and a.action == "api_besoin_statut" for a in lignes)
      and any(a.action == "api_besoin_statut_simulation" for a in lignes), [(a.action, a.detail) for a in lignes][:4])
 
