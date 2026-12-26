@@ -560,11 +560,15 @@ def verifier_audit_sync_s5():
 
     def traces_journal(action):
         with Session(engine) as s:
-            return s.exec(select(AuditLog).where(AuditLog.actor == acteur, AuditLog.action == action)).all()
+            return s.exec(
+                select(AuditLog).where(AuditLog.actor == acteur, AuditLog.action == action).order_by(AuditLog.id)
+            ).all()
 
     def traces_file(action):
         with Session(engine) as s:
-            return s.exec(select(AuditAttente).where(AuditAttente.actor == acteur, AuditAttente.action == action)).all()
+            return s.exec(
+                select(AuditAttente).where(AuditAttente.actor == acteur, AuditAttente.action == action).order_by(AuditAttente.id)
+            ).all()
 
     # 1. Journal occupe avant le depot (VERROU_CHAINE tenu sur une autre connexion PG) -> 503, 0 fichier envoye, 0 ref changee.
     for moteur, distant in (("webdav", partage), ("docuware", ged)):
