@@ -61,6 +61,9 @@ le niveau de securite d'un ticket (ticket_securite_niveau) et la decision sur un
 poste_demande_refus) prennent le compte de la personne en FOR KEY SHARE avant la confirmation et la ligne ecrite : elle la signe.
 Le statut et le commentaire public d'un ticket proposes par un assistant (ticket_statut, ticket_commentaire) font de meme ;
 un passage en ticket de securite vide leurs confirmations en SKIP LOCKED, comme l'anonymisation.
+La mise a jour d'un appareil de correctif proposee par un assistant (ticket_correctif_appareil_maj) prend aussi le compte avant la
+confirmation ; l'ajout d'appareils (ticket_correctif_appareils_ajout) n'en prend aucun : confirmation, materiels (FOR KEY SHARE, par
+identifiant), ticket, puis journal. Le meme passage en securite vide leurs confirmations.
 A l'ecran, le niveau de securite, la piece jointe, le changement de statut et le commentaire d'un ticket prennent le compte avant
 le ticket, puis rejouent authentification et droits ; le resultat et le deploiement d'appareils d'un correctif le prennent de meme
 avant le ticket. Les autres genres ne prennent pas le compte avant la confirmation. Reste a aligner, car le compte y est cite apres

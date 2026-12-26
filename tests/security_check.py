@@ -985,7 +985,7 @@ _DROITS_S1_9 = (
     "tickets_securite_ecriture", "postes_validation", "postes_code_ecriture",
     "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
 )
-# 1) Creation d'un jeton outil avec chacun des 23 droits reserves assistant -> 422 clair
+# 1) Creation d'un jeton outil avec chacun des 24 droits reserves assistant -> 422 clair
 _refus_creation_ok = True
 _refus_creation_err = ""
 for _d in sorted(_DROITS_ASS):
@@ -997,7 +997,7 @@ for _d in sorted(_DROITS_ASS):
         _refus_creation_ok = False
         _refus_creation_err = f"{_d}: HTTP {_sc} {_bc[:120]}"
         break
-show("lot S1 : creation jeton outil refusee (422) pour chacun des 23 droits reserves assistant",
+show("lot S1 : creation jeton outil refusee (422) pour chacun des 24 droits reserves assistant",
      _refus_creation_ok, _refus_creation_err)
 
 # 2) Creation d'un jeton assistant avec ces memes droits -> 201 inchange
@@ -1052,7 +1052,7 @@ try:
         show("lot S1 migration : GET /v1/jetons lit le jeton outil legacy sans 500",
              _s_vj == 200 and any(x.get("id") == _legacy_id for x in _vj), f"HTTP {_s_vj}")
 
-    # 3b) GET /v1/me ne renvoie que les droits effectifs (aucun des 23 droits reserves assistant)
+    # 3b) GET /v1/me ne renvoie que les droits effectifs (aucun des 24 droits reserves assistant)
     _s_me, _b_me, _ = call("GET", "/v1/me", token=_legacy_raw)
     _me_droits = set(json.loads(_b_me).get("droits", [])) if _s_me == 200 else set()
     show("lot S1 migration : GET /v1/me masque les droits reserves assistant et garde les lectures",

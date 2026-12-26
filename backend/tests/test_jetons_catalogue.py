@@ -39,7 +39,7 @@ from app import (  # noqa: E402
     remise_regles,
     tickets_securite_api,
 )
-from app.routers import api_v1, integrations  # noqa: E402
+from app.routers import api_v1, api_v1_correctifs_appareils, integrations  # noqa: E402
 
 RACINE = Path(__file__).resolve().parents[2]
 JETONS_JS = RACINE / "frontend" / "src" / "jetons.js"
@@ -208,9 +208,13 @@ def _appels_nommes(noeud: ast.AST) -> list[ast.Call]:
 
 
 def _droits_exiges_des_seuls_assistants() -> set[str]:
-    """Route partagee outil et assistant (#743) : un droit exige par une aide de api_v1 appelee uniquement sous
+    """Route partagee outil et assistant (#743) : un droit exige par une aide d'un module /v1 appelee uniquement sous
     `if auth.assistant:` n'ouvre rien a un jeton outil."""
-    arbre = ast.parse(inspect.getsource(api_v1))
+    return _droits_des_aides(api_v1) | _droits_des_aides(api_v1_correctifs_appareils)
+
+
+def _droits_des_aides(module) -> set[str]:
+    arbre = ast.parse(inspect.getsource(module))
     sous_assistant = {
         id(appel)
         for noeud in ast.walk(arbre)
