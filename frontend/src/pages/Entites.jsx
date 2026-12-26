@@ -30,6 +30,7 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { t, tn } from "../i18n.js";
 import { libelleEntite } from "../personnes.js";
+import { useRepriseFocusListe } from "../useRepriseFocusListe.js";
 
 const VIDE = { code: "", nom: "", code_parent: "", actif: true };
 
@@ -51,6 +52,7 @@ export default function Entites() {
   const [envoi, setEnvoi] = useState(false);  // enregistrement en cours : pas de double envoi
 
   const load = () => api.get("/entites").then(setItems).catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); });
+  const rechargerListe = useRepriseFocusListe(titreListe, load);
   useEffect(() => { load(); }, []);
 
   const ouvrirAjout = () => { setEditing(null); setForm(VIDE); setErrFeuille(null); setFeuilleOuverte(true); };
@@ -87,8 +89,7 @@ export default function Entites() {
     try {
       await api.del(`/entites/${x.id}`);
       setMsg(t("comptes.entites.msg_supprimee", { code: x.code }));
-      await load();
-      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+      await rechargerListe();
     } catch (ex) { setErr(errorText(ex)); }
   };
 
