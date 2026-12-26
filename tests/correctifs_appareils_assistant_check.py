@@ -34,6 +34,7 @@ sys.path.insert(0, "/app")
 from sqlmodel import Session, func, select, text  # noqa: E402
 
 from app import confirmations, tickets as svc  # noqa: E402
+from app.audit_attente import PASSAGE_DIRECT_SEC  # noqa: E402
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.auth import hash_password  # noqa: E402
 from app.db import engine  # noqa: E402
@@ -576,6 +577,9 @@ def main():
              and carte_en_base(cid)[0] == "en_attente", (s, r))
         sorties = en_parallele(lambda: cliquer(adm, cid, empreinte)[0], lambda: cliquer(adm, cid, empreinte)[0])
         show(nom + " double clic : un 200 et un 409", sorted(sorties) == [200, 409], sorties)
+    # Apres un refus, l'API passe un temps par la file : sans cette attente, la suite suivante lirait le journal trop tot.
+    time.sleep(PASSAGE_DIRECT_SEC)
+    attendre_file()
 
     print("== Ordre des verrous ==")
     tid, ref = ouvrir("verrous ligne")
