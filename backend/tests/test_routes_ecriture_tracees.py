@@ -249,10 +249,13 @@ def analyser(sources, routes):
 
 EXCEPTIONS = {
     # Limite de l'analyse : une trace conditionnelle (echec de depot, delegation a fermer) compte comme presente.
-    # Ecritures sans trace hors de la liste initiale du lot S7 : signalees dans la PR.
-    ("POST", "/postes/demandes/vues"): ("a_traiter", "postes.py:266 ecrit vu_le sur PosteDemande et commit sans primitive (hors liste initiale, lot a part)."),
-    ("POST", "/storage/sync"): ("a_traiter", "storage_admin.py:185 -> filestore.sync_pending/_redeposer modifie les references et commit sans primitive (hors liste initiale, lot a part)."),
-    ("POST", "/storage/pieces-jointes/sync"): ("a_traiter", "storage_admin.py:197 -> filestore.sync_pending_attachments/_redeposer modifie les references et commit sans primitive (hors liste initiale, lot a part)."),
+    # Marqueur d'affichage personnel (notification deja affichee) : aucune portee metier ni de non-repudiation.
+    ("POST", "/postes/demandes/vues"): (
+        "marqueur_ui",
+        "postes.py:266 ecrit vu_le (models.py:482) uniquement sur les propres demandes traitees du compte connecte, "
+        "non expose aux autres comptes (postes_demandes.py:216-235), declenche automatiquement au chargement de page "
+        "(AvisDemandesPoste.jsx:34) : marqueur personnel de notification sans valeur de non-repudiation.",
+    ),
     # Previews : aucune ecriture.
     ("POST", "/correctifs/apercu"): ("apercu", "correctifs.py:58 -> correctifs_import.apercu : lecture/simulation, aucune ecriture."),
     ("POST", "/v1/correctifs/apercu"): ("apercu", "api_v1.py:4295 -> correctifs_import.apercu : lecture/simulation, aucune ecriture."),
@@ -340,6 +343,11 @@ def test_routes_ecriture_traces_et_exceptions_motivees():
     non_tracees = analyser(sources_app(), routes)
     erreurs = verifier_exceptions(routes, non_tracees, EXCEPTIONS)
     assert erreurs == [], "\n".join(erreurs)
+
+
+def test_aucune_exception_a_traiter():
+    restantes = [f"{m} {c}" for (m, c), (cat, _) in sorted(EXCEPTIONS.items()) if cat == "a_traiter"]
+    assert restantes == [], f"routes encore a_traiter : {', '.join(restantes)}"
 
 
 def test_analyse_nomme_une_route_sans_trace():
