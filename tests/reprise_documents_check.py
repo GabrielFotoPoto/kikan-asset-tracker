@@ -43,10 +43,11 @@ from fastapi import HTTPException  # noqa: E402
 from sqlalchemy import event, text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
-from app import filestore, purge, revue_acces  # noqa: E402
+from app import audit_attente, audit_chaine, filestore, purge, revue_acces  # noqa: E402
+from app.audit import JournalOccupe  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.depot_verrou import DEPOT_EN_COURS  # noqa: E402
-from app.models import Assignment, AuditLog, EmployeeStatus, PurgeDocument, RevueAcces, Signature, User  # noqa: E402
+from app.models import Assignment, AuditAttente, AuditLog, EmployeeStatus, PurgeDocument, RevueAcces, Signature, User  # noqa: E402
 from app.routers import storage_admin  # noqa: E402
 
 MARQUEUR = "ZZRD"
@@ -387,7 +388,7 @@ def verifier_verrou_de_depot():
 
     def ecran_sync():
         with Session(engine) as s:
-            return storage_admin.sync(s)
+            return storage_admin.sync(s, admin=admin)
 
     def ecran_migrer(simulation=False):
         with Session(engine) as s:
@@ -552,6 +553,136 @@ def verifier_purge_pendant_reprise():
     filestore.ACTIVE = "webdav"
 
 
+def verifier_audit_sync_s5():
+    """Modele S5 sur PostgreSQL reel avec VERROU_CHAINE vraiment tenu : intention scellee avant depot, resultat en file."""
+    acteur = f"{MARQUEUR}_s5_{uuid.uuid4().hex[:8]}"
+    admin = SimpleNamespace(username=acteur)
+
+    def traces_journal(action):
+        with Session(engine) as s:
+            return s.exec(select(AuditLog).where(AuditLog.actor == acteur, AuditLog.action == action)).all()
+
+    def traces_file(action):
+        with Session(engine) as s:
+            return s.exec(select(AuditAttente).where(AuditAttente.actor == acteur, AuditAttente.action == action)).all()
+
+    # 1. Journal occupe avant le depot (VERROU_CHAINE tenu sur une autre connexion PG) -> 503, 0 fichier envoye, 0 ref changee.
+    for moteur, distant in (("webdav", partage), ("docuware", ged)):
+        filestore.ACTIVE = moteur
+        doc = ajouter_signature()
+        audit_attente._direct_jusqu_a = 0.0
+        with engine.connect() as lock_conn:
+            lock_conn.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": audit_chaine.VERROU_CHAINE})
+            try:
+                with Session(engine) as s:
+                    storage_admin.sync(s, admin=admin)
+                statut = 200
+            except JournalOccupe as exc:
+                statut = exc.status_code
+            lock_conn.rollback()
+        ref, _ = en_base(doc)
+        verifier(f"S5 PG ({moteur}) journal occupe avant depot : 503, 0 fichier envoye, ref inchangee",
+                 statut == 503 and not distant.fichiers and ref == f"local:{doc.cle}" and dans_tampon(doc),
+                 (statut, list(distant.fichiers), ref))
+        nettoyer()
+    filestore.ACTIVE = "webdav"
+
+    # 2. Journal qui devient occupe pendant le depot (y compris DocuWare : 0 doublon) -> 200, refs justes, resultat en file.
+    for moteur, distant in (("webdav", partage), ("docuware", ged)):
+        filestore.ACTIVE = moteur
+        audit_attente._direct_jusqu_a = 0.0
+        d1, d2 = ajouter_signature(), ajouter_revue()
+        avant_file = len(traces_file("stockage_sync"))
+        lock_conn = engine.connect()
+        verrou_pris = {"ok": False}
+
+        def bloquer_journal(_cle):
+            if not verrou_pris["ok"]:
+                lock_conn.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": audit_chaine.VERROU_CHAINE})
+                verrou_pris["ok"] = True
+
+        distant.pendant_ecriture = bloquer_journal
+        try:
+            with Session(engine) as s:
+                r = storage_admin.sync(s, admin=admin)
+        finally:
+            lock_conn.rollback()
+            lock_conn.close()
+        apres_file = traces_file("stockage_sync")
+        verifier(f"S5 PG ({moteur}) journal occupe pendant depot : 200, refs justes, 0 doublon, resultat en file",
+                 r.get("synced") == 2 and r.get("failed") == 0
+                 and len(distant.fichiers) == 2
+                 and lisible_sur(d1, moteur) and lisible_sur(d2, moteur)
+                 and len(apres_file) == avant_file + 1
+                 and apres_file[-1].detail == "2 deplace(s), 0 echec(s)",
+                 (r, len(distant.fichiers), [e.detail for e in apres_file]))
+        nettoyer()
+    filestore.ACTIVE = "webdav"
+
+    # 3. Echec au 2e fichier sur 3 -> le 1er et le 3e restent deposes, trace "2 deplace(s), 1 echec(s)".
+    audit_attente._direct_jusqu_a = 0.0
+    d1, d2, d3 = ajouter_signature(), ajouter_signature(), ajouter_signature()
+    avant_file = len(traces_file("stockage_sync"))
+    orig_write = partage.write
+
+    def ecrire_avec_echec_d2(key, data, meta=None):
+        if key == d2.cle:
+            raise filestore.StorageError("Panne simulee sur le 2e document")
+        return orig_write(key, data, meta)
+
+    partage.write = ecrire_avec_echec_d2
+    try:
+        with Session(engine) as s:
+            r = storage_admin.sync(s, admin=admin)
+    finally:
+        partage.write = orig_write
+    apres_file = traces_file("stockage_sync")
+    ref2, _ = en_base(d2)
+    verifier("S5 PG echec 2e sur 3 : 1er et 3e deposes, 2e reste local, trace '2 deplace(s), 1 echec(s)'",
+             (r.get("pending"), r.get("synced"), r.get("failed")) == (3, 2, 1)
+             and lisible_sur(d1, "webdav") and ref2 == f"local:{d2.cle}" and lisible_sur(d3, "webdav")
+             and len(apres_file) == avant_file + 1
+             and apres_file[-1].detail == "2 deplace(s), 1 echec(s)"
+             and NOM_FICTIF not in str(apres_file[-1].detail),
+             (r, ref2, [e.detail for e in apres_file]))
+    nettoyer()
+
+    # 4. Depot deja en cours -> 409 et aucune nouvelle trace d'intention.
+    audit_attente._direct_jusqu_a = 0.0
+    ajouter_signature()
+    avant_intentions = len(traces_journal("stockage_sync_demande"))
+    commencee, terminer = threading.Event(), threading.Event()
+
+    def retenir(_cle):
+        commencee.set()
+        terminer.wait(timeout=30)
+
+    partage.pendant_ecriture = retenir
+    autre_admin = SimpleNamespace(username=f"{MARQUEUR}_autre")
+
+    def premier_depot():
+        with Session(engine) as s:
+            storage_admin.sync(s, admin=autre_admin)
+
+    fil = threading.Thread(target=premier_depot)
+    fil.start()
+    commencee.wait(timeout=30)
+    try:
+        with Session(engine) as s:
+            storage_admin.sync(s, admin=admin)
+        refus = None
+    except HTTPException as exc:
+        refus = exc.status_code
+    terminer.set()
+    fil.join(timeout=30)
+    verifier("S5 PG depot deja en cours : 409 et aucune trace d'intention",
+             refus == 409 and len(traces_journal("stockage_sync_demande")) == avant_intentions,
+             (refus, len(traces_journal("stockage_sync_demande")), avant_intentions))
+    with Session(engine) as s:
+        s.execute(text("DELETE FROM audit_attente WHERE actor IN (:a, :b)"), {"a": acteur, "b": autre_admin.username})
+        s.commit()
+
+
 def main():
     logging.getLogger("kikan.filestore").addHandler(Journal())
     filestore.ACTIVE = "webdav"
@@ -562,7 +693,8 @@ def main():
         sys.exit("Base non nettoyee (tests/cleanup_test_data.sql) : d'autres documents attendent un depot")
     try:
         for essai in (verifier_panne_puis_retour, verifier_migration, verifier_empreintes, verifier_pannes_entre_les_etapes,
-                      verifier_reprises_simultanees, verifier_verrou_de_depot, verifier_purge_pendant_reprise):
+                      verifier_reprises_simultanees, verifier_verrou_de_depot, verifier_purge_pendant_reprise,
+                      verifier_audit_sync_s5):
             print(f"== {essai.__name__} ==")
             try:
                 essai()
