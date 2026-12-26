@@ -527,6 +527,7 @@ export default {
   "parametrage.tickets.certfr_essai_en_cours": "Lecture d'un avis en cours…",
   "parametrage.tickets.certfr_essai_reussi": "Avis {reference} lu à cette adresse : « {titre} ». Vous pouvez enregistrer.",
   "parametrage.tickets.certfr_test_requis": "Testez la nouvelle adresse du CERT-FR avant de l'enregistrer.",
+  "parametrage.tickets.lien_source_edr": "Configurer la source d'inventaire et de vulnérabilités (EDR) dans Intégrations",
   "parametrage.tickets.ajouter_nature": "Ajouter la nature",
 
   // ParametresRevue et revuePeriode.js

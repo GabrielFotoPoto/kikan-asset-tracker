@@ -32,17 +32,19 @@ import {
 import { t } from "../../i18n.js";
 import Glpi from "../Glpi.jsx";
 import ParametresJetons from "../ParametresJetons.jsx";
+import SourceEdr from "../SourceEdr.jsx";
 
-// Theme « Jetons et assistant » : connecteur GLPI (import et export), jetons d'API donnes aux assistants externes et
-// etat des evenements sortants (webhooks).
+// Theme « Jetons et assistant » : connecteur GLPI (import et export), jetons d'API donnes aux assistants externes,
+// source d'inventaire et de vulnerabilites (EDR) et etat des evenements sortants (webhooks).
 
 
-// Integrations : connecteur GLPI et jetons d'API.
+// Integrations : connecteur GLPI, jetons d'API et source EDR.
 function Integrations({ setErr, setMsg }) {
   return (
     <>
       <Glpi setErr={setErr} setMsg={setMsg} />
       <ParametresJetons setErr={setErr} setMsg={setMsg} />
+      <SourceEdr setErr={setErr} setMsg={setMsg} />
     </>
   );
 }
