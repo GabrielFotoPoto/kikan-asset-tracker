@@ -389,6 +389,8 @@ def main():
         show("role " + role + " : pas de delegation", s in (403, 404), (s, b))
     s, b = maj(ref, ligne, etat="a_la_main", technicien_id=comptes["tech"])
     show("technicien tiers : 403", s == 403, (s, b))
+    s, b = maj(ref, ligne, qui=mixte, etat="a_la_main", technicien_id=comptes["tech"])
+    show("technicien tiers sans le droit : refus du droit d'abord", s == 403 and b["detail"] == "Droit insuffisant pour ce jeton", (s, b))
     show("aucune carte apres les refus", en_attente() == avant)
     for niveau in ("signale", "incident"):
         sec_id, sec_ref = ouvrir("securite " + niveau)

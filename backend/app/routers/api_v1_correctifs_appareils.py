@@ -212,6 +212,7 @@ def put_appareil_v1(request: Request, data: LigneAppareil, ligne_id: IdLigne, re
                     dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need_un("correctifs_ecriture", "correctifs_appareils_ecriture")
     if auth.assistant:
+        auth.need("correctifs_appareils_ecriture")
         if data.technicien_id not in (None, auth.account.id):
             raise HTTPException(403, "Un assistant ne désigne pas le technicien : c'est la personne qui valide")
         saisie = data.model_dump(mode="json", exclude={"technicien_id"})
