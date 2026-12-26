@@ -374,4 +374,13 @@ describe("decisions non regressees : mode strict, usage, duree 365 j, hebergemen
     assert.equal(verifierPreparationJeton(formulaireInitialJeton()).mot, "Incomplete");
     assert.equal(libelleReseau({ hebergement: "local", ips_autorisees: [] }), "local, any address");
   });
+
+  it("edr_ecriture ne mentionne pas la suppression de source (exclue de /v1) en FR et en EN", () => {
+    const droitEdr = CATALOGUE_DROITS.find((d) => d.cle === "edr_ecriture");
+    assert.ok(droitEdr, "edr_ecriture present dans CATALOGUE_DROITS");
+    assert.doesNotMatch(droitEdr.libelle, /supprimer/i);
+    assert.doesNotMatch(libelleDroit("edr_ecriture", undefined, "outil"), /supprimer/i);
+    definirLangue("en");
+    assert.doesNotMatch(libelleDroit("edr_ecriture", undefined, "outil"), /delete/i);
+  });
 });

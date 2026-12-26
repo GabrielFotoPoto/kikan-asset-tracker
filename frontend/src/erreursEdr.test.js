@@ -93,6 +93,11 @@ const CAS_LIGNE_EDR = [
     "edr_import_trop_de_logiciels",
     "Too many software entries in the EDR CSV file. (line 13)",
   ],
+  [
+    "Caractère de contrôle interdit dans id_edr ou nom_hote dans le fichier CSV EDR (ligne 14).",
+    "edr_import_caractere_controle",
+    "Forbidden control character in id_edr or nom_hote in the EDR CSV file. (line 14)",
+  ],
 ];
 
 test("E2a : en anglais, les erreurs CSV EDR a numero de ligne gardent (line N) sans texte francais ni cellule", () => {

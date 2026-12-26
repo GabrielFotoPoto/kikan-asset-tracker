@@ -73,7 +73,7 @@ export default {
   "jetons.droit.vm_ecriture.court": "Annotate virtual machines",
   "jetons.droit.edr_lecture.libelle": "Read EDR settings and sources (tool token, global scope)",
   "jetons.droit.edr_lecture.court": "Read EDR sources",
-  "jetons.droit.edr_ecriture.libelle": "Import EDR CSV files, update settings and delete a source (tool token, global scope)",
+  "jetons.droit.edr_ecriture.libelle": "Import EDR CSV files and update settings (tool token, global scope)",
   "jetons.droit.edr_ecriture.court": "Manage EDR sources",
   "jetons.droit.chartes_lecture.libelle": "Read IT policies within scope and download normalised PDF (source file reserved for an IT assistant; audited read)",
   "jetons.droit.chartes_lecture.court": "Read policies",

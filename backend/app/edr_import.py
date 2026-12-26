@@ -90,6 +90,7 @@ BAISSE_CONSERVATION_A_L_ECRAN = "Une baisse de la conservation des machines EDR 
 TROP_D_IMPORTS = "Trop d'imports CSV EDR dans l'heure : réessayez plus tard."
 
 _FORMULE_CELLULE = re.compile(r"^[\s\ufeff]*[=+\-@]")
+_CARACTERE_CONTROLE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 _SEP_CVES = re.compile(r"[\s,;|]+")
 _FORMATS_DATE_FR = ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y")
 
@@ -342,7 +343,7 @@ def _parser_cves(valeur: str, num_ligne: int) -> tuple[tuple[str, ...], int]:
 
 
 def _nettoyer_sous_champ_logiciel(brut: str, num_ligne: int, limite: int) -> str:
-    propre = brut.strip()
+    propre = sans_protection(brut.strip())
     if propre == "-":
         return ""
     if propre and _FORMULE_CELLULE.match(propre):
@@ -489,12 +490,23 @@ def lire(raw: bytes, *, max_octets: int = MAX_OCTETS_ECRAN) -> LectureCsv:
                     max_caracteres=max_caracteres,
                 )
 
+            def _brut(champ: str) -> str:
+                pos = correspondance.get(champ)
+                if pos is None or pos >= len(ligne):
+                    return ""
+                return ligne[pos] or ""
+
             id_edr = _val("id_edr")
             nom_hote = _val("nom_hote")
             if not id_edr or not nom_hote:
                 raise HTTPException(
                     422,
                     f"Identifiant id_edr ou nom_hote manquant dans le fichier CSV EDR (ligne {num_ligne}).",
+                )
+            if _CARACTERE_CONTROLE.search(_brut("id_edr")) or _CARACTERE_CONTROLE.search(_brut("nom_hote")):
+                raise HTTPException(
+                    422,
+                    f"Caractère de contrôle interdit dans id_edr ou nom_hote dans le fichier CSV EDR (ligne {num_ligne}).",
                 )
             if len(id_edr) > MAX_LONGUEUR_ID_EDR:
                 raise HTTPException(

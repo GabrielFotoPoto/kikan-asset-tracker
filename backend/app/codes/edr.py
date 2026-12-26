@@ -60,6 +60,10 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
         "edr_import_id_manquant",
     ),
     (
+        re.compile(r"^Caractère de contrôle interdit dans id_edr ou nom_hote dans le fichier CSV EDR \(ligne [0-9]+\)\.$"),
+        "edr_import_caractere_controle",
+    ),
+    (
         re.compile(r"^Identifiant id_edr trop long dans le fichier CSV EDR \(ligne [0-9]+\)\.$"),
         "edr_import_id_trop_long",
     ),

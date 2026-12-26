@@ -125,7 +125,7 @@ export const CATALOGUE_DROITS = [
     modeAssistant: "interdit",
     outilPermis: true,
     rolesAssistant: [],
-    libelle: "Importer des fichiers CSV EDR, modifier les réglages et supprimer une source (jeton outil, portée globale)",
+    libelle: "Importer des fichiers CSV EDR et modifier les réglages (jeton outil, portée globale)",
     court: "Gérer les sources EDR",
   },
 

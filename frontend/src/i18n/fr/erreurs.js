@@ -720,6 +720,7 @@ export default {
   "erreurs.code.edr_import_colonnes_obligatoires": "Colonnes obligatoires manquantes dans le fichier CSV EDR (id_edr et nom_hote requises).",
   "erreurs.code.edr_import_formule_interdite": "Cellule commençant par une formule interdite (=, +, - ou @) dans le fichier CSV EDR.",
   "erreurs.code.edr_import_id_manquant": "Identifiant id_edr ou nom_hote manquant dans le fichier CSV EDR.",
+  "erreurs.code.edr_import_caractere_controle": "Caractère de contrôle interdit dans id_edr ou nom_hote dans le fichier CSV EDR.",
   "erreurs.code.edr_import_id_trop_long": "Identifiant id_edr trop long dans le fichier CSV EDR.",
   "erreurs.code.edr_import_nom_hote_trop_long": "Nom d'hôte trop long dans le fichier CSV EDR.",
   "erreurs.code.edr_import_date_invalide": "Date derniere_vue_le illisible dans le fichier CSV EDR.",

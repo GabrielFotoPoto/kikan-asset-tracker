@@ -52,6 +52,7 @@ const CODES_LIGNE_EDR = new Set([
   "edr_import_cellule_trop_longue",
   "edr_import_formule_interdite",
   "edr_import_id_manquant",
+  "edr_import_caractere_controle",
   "edr_import_id_trop_long",
   "edr_import_nom_hote_trop_long",
   "edr_import_date_invalide",

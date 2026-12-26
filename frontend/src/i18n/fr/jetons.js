@@ -73,7 +73,7 @@ export default {
   "jetons.droit.vm_ecriture.court": "Noter les machines virtuelles",
   "jetons.droit.edr_lecture.libelle": "Lire les réglages et sources EDR (jeton outil, portée globale)",
   "jetons.droit.edr_lecture.court": "Lire les sources EDR",
-  "jetons.droit.edr_ecriture.libelle": "Importer des fichiers CSV EDR, modifier les réglages et supprimer une source (jeton outil, portée globale)",
+  "jetons.droit.edr_ecriture.libelle": "Importer des fichiers CSV EDR et modifier les réglages (jeton outil, portée globale)",
   "jetons.droit.edr_ecriture.court": "Gérer les sources EDR",
   "jetons.droit.chartes_lecture.libelle": "Lire les chartes informatiques du périmètre et télécharger leur PDF normalisé (fichier source réservé à un assistant informatique ; lecture tracée)",
   "jetons.droit.chartes_lecture.court": "Lire les chartes",

@@ -1111,3 +1111,61 @@ def test_e2a_insert_nouvelles_machines_sort_by_parameter_order(env_test, monkeyp
     assert len(inserts_machines) >= 1
     assert all(getattr(stmt, "_sort_by_parameter_order", False) is True for stmt in inserts_machines)
 
+
+def test_e2a_sous_champ_logiciel_deprotection_comme_produit(env_test):
+    from app import codes_erreurs
+
+    client = env_test["client"]
+    csv_produit = (
+        "id_edr;nom_hote;produit\n"
+        "ZZ-TEST-FORM-01;ZZ-TEST-PC-01;'-outil\n"
+    ).encode("utf-8")
+    r_prod = client.post("/edr/import/apercu", **_multipart_dict(csv_produit, source_nom="ZZ-TEST-FORM"))
+    assert r_prod.status_code == 422, r_prod.text
+    detail_prod = r_prod.json()["detail"]
+    assert "(ligne 2)" in detail_prod
+    assert codes_erreurs.code_pour_message(detail_prod) == "edr_import_formule_interdite"
+
+    # Meme resultat dans logiciels (en 1ere entree, en 2e entree apres ';', et dans un sous-champ version/editeur).
+    cas_logiciels = [
+        "id_edr;nom_hote;logiciels\nZZ-TEST-FORM-02;ZZ-TEST-PC-02;'-outil|1.0|Ed\n",
+        "id_edr;nom_hote;logiciels\nZZ-TEST-FORM-03;ZZ-TEST-PC-03;\"App|1.0|Ed;'-outil|1.0|Ed\"\n",
+        "id_edr;nom_hote;logiciels\nZZ-TEST-FORM-04;ZZ-TEST-PC-04;App|'-1.0|Ed\n",
+        "id_edr;nom_hote;logiciels\nZZ-TEST-FORM-05;ZZ-TEST-PC-05;App|1.0|'=Ed\n",
+    ]
+    for brut in cas_logiciels:
+        r_log = client.post("/edr/import/apercu", **_multipart_dict(brut.encode("utf-8"), source_nom="ZZ-TEST-FORM"))
+        assert r_log.status_code == 422, f"{brut!r} -> {r_log.status_code} {r_log.text}"
+        assert r_log.json()["detail"] == detail_prod
+        assert codes_erreurs.code_pour_message(r_log.json()["detail"]) == "edr_import_formule_interdite"
+
+
+@pytest.mark.parametrize(
+    "id_edr_val,nom_hote_val,ligne_attendue",
+    [
+        ('"ZZ-TEST-CTRL\n01"', "ZZ-TEST-PC-01", 3),
+        ('"ZZ-TEST-CTRL\r01"', "ZZ-TEST-PC-01", 2),
+        ('"ZZ-TEST-CTRL\t01"', "ZZ-TEST-PC-01", 2),
+        ('"ZZ-TEST-CTRL\x1b01"', "ZZ-TEST-PC-01", 2),
+        ('"ZZ-TEST-CTRL\x7f01"', "ZZ-TEST-PC-01", 2),
+        ('"ZZ-TEST-CTRL-01\n"', "ZZ-TEST-PC-01", 3),
+        ("ZZ-TEST-CTRL-02", '"ZZ-TEST-PC\n02"', 3),
+        ("ZZ-TEST-CTRL-03", '"ZZ-TEST-PC\r\n03"', 3),
+        ("ZZ-TEST-CTRL-04", '"ZZ-TEST-PC\x1b[31m"', 2),
+        ("ZZ-TEST-CTRL-05", '"ZZ-TEST-PC-05\t"', 2),
+        ("ZZ-TEST-CTRL-06", '"ZZ-TEST-PC\u202806"', 2),
+    ],
+)
+def test_e2a_caracteres_controle_id_edr_et_nom_hote(env_test, id_edr_val, nom_hote_val, ligne_attendue):
+    from app import codes_erreurs
+
+    client = env_test["client"]
+    contenu = f"id_edr;nom_hote\n{id_edr_val};{nom_hote_val}\n".encode("utf-8")
+    r = client.post("/edr/import/apercu", **_multipart_dict(contenu, source_nom="ZZ-TEST-CTRL"))
+    assert r.status_code == 422, f"{id_edr_val!r} / {nom_hote_val!r} -> {r.status_code} {r.text}"
+    detail = r.json()["detail"]
+    assert f"(ligne {ligne_attendue})" in detail
+    assert "ZZ-TEST" not in detail
+    assert codes_erreurs.code_pour_message(detail) == "edr_import_caractere_controle"
+
+
