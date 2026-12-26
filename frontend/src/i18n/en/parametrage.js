@@ -527,6 +527,7 @@ export default {
   "parametrage.tickets.certfr_essai_en_cours": "Reading an advisory…",
   "parametrage.tickets.certfr_essai_reussi": "Advisory {reference} read at this address: “{titre}”. You can save.",
   "parametrage.tickets.certfr_test_requis": "Test the new CERT-FR address before saving it.",
+  "parametrage.tickets.lien_source_edr": "Configure the inventory and vulnerability source (EDR) in Integrations",
   "parametrage.tickets.ajouter_nature": "Add ticket type",
 
   // ParametresRevue et revuePeriode.js
