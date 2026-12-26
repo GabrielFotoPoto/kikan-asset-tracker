@@ -331,7 +331,7 @@ def test_logout_reponse_uniforme_sans_enumeration(auth_mod):
     tok = auth.create_access_token("admin", "informatique", epoch=0)
 
     def appeler(cookie_val):
-        req = SimpleNamespace(cookies={auth.SESSION_COOKIE: cookie_val} if cookie_val is not None else {}, headers={})
+        req = SimpleNamespace(cookies={auth.SESSION_COOKIE: cookie_val} if cookie_val is not None else {}, headers={}, client=None)
         resp = Response(status_code=204)
         with Session(moteur) as s:
             auth_router.logout(req, resp, cred=None, session=s)
@@ -375,7 +375,7 @@ def test_revoquer_jeton_sans_jeton_valide_ne_touche_pas_la_base(auth_mod):
 
 
 def _appeler_logout(auth, auth_router, moteur, tok):
-    req = SimpleNamespace(cookies={auth.SESSION_COOKIE: tok}, headers={})
+    req = SimpleNamespace(cookies={auth.SESSION_COOKIE: tok}, headers={}, client=None)
     resp = Response(status_code=204)
     with Session(moteur) as s:
         retour = auth_router.logout(req, resp, cred=None, session=s)

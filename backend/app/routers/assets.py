@@ -24,7 +24,7 @@ from sqlmodel import Session, func, select
 from ..auth import get_current_account, writer_guard
 from ..asset_catalog import AssetCatalog
 from ..plafond_recherche import plafond_recherche
-from ..audit import audit_scelle, sceller, trace
+from ..audit import audit_en_file, audit_scelle, sceller, trace
 from .. import correctifs_appareils, integration
 from ..catalogs import canonical_type
 from ..db import get_session
@@ -127,7 +127,8 @@ def _check_asset(session: Session, data: AssetBase, own_id: int | None) -> None:
 
 
 @router.post("", response_model=Asset, status_code=201)
-def create_asset(data: AssetBase, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+def create_asset(data: AssetBase, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+                 account: Account = Depends(get_current_account)):
     require_in_scope(scope, data.entite_id)
     if data.statut in (AssetStatus.affecte, AssetStatus.rendu, AssetStatus.non_restitue):
         raise HTTPException(409, "Le statut affecté, rendu ou non restitué s'obtient par les parcours dédiés")
@@ -136,6 +137,8 @@ def create_asset(data: AssetBase, session: Session = Depends(get_session), scope
     _canonical_names(session, data)
     obj = Asset.model_validate(data)
     session.add(obj)
+    session.flush()
+    audit_en_file(session, account.username, "materiel_creation", target=f"assets/{obj.id}")
     session.commit()
     session.refresh(obj)
     return obj
