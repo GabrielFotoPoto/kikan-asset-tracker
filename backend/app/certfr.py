@@ -144,6 +144,7 @@ CHAMPS_COMPARES = (
     "avis_editeurs",
     "revisions",
 )
+CHAMPS_TOTAUX = ("cves_total", "produits_total")
 
 
 class ErreurCertFr(Exception):

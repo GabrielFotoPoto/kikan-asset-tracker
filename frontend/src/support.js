@@ -20,7 +20,7 @@
 // Logique d'affichage du domaine Support et portail (Tickets, fiche ticket, Mes tickets, Mon materiel) : fonctions pures,
 // testees par support.test.js. Les regles metier (transitions permises, droits, niveaux de securite) restent au serveur ;
 // ici, des libelles, des choix de presentation et la validation des parametres d'adresse.
-import { libelleSecuriteTicket, libelleStatutTicket, libelleSuspicion } from "./format.js";
+import { formaterNombre, libelleSecuriteTicket, libelleStatutTicket, libelleSuspicion } from "./format.js";
 import { t, tn } from "./i18n.js";
 
 export const PIECES_JOINTES_MAX = 5;
@@ -271,6 +271,23 @@ export function lienCve(cve) {
 export const HOTE_CERTFR_DEFAUT = "cert.cyber.gouv.fr";
 export const SEUIL_CVES_VISIBLES = 50;
 const ANCIEN_PLAFOND_AVIS = 200;
+const CHAMPS_TOTAUX_AVIS = new Set(["cves_total", "produits_total"]);
+
+export const estChampTotalAvis = (champ) => CHAMPS_TOTAUX_AVIS.has(champ);
+
+export const estMajTotauxSeule = (differences) =>
+  Array.isArray(differences) && differences.length > 0
+  && differences.every((d) => estChampTotalAvis(d.champ) && (d.avant === null || d.avant === undefined || d.avant === ""));
+
+export function libelleValeurDifference(champ, valeur) {
+  if (valeur === null || valeur === undefined || valeur === "") {
+    return t(estChampTotalAvis(champ) ? "tickets.certfr.non_enregistre" : "tickets.certfr.non_fourni");
+  }
+  if (estChampTotalAvis(champ) && /^\d+$/.test(String(valeur))) {
+    return formaterNombre(Number(valeur));
+  }
+  return String(valeur);
+}
 
 // Indique si une liste d'avis (CVE ou produits) est connue tronquee ou potentiellement tronquee (ancienne copie a 200).
 export function avisIncomplet(gardes, total) {

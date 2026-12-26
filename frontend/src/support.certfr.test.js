@@ -23,7 +23,17 @@ import erreursEn from "./i18n/en/erreurs.js";
 import erreursFr from "./i18n/fr/erreurs.js";
 import ticketsEn from "./i18n/en/tickets.js";
 import ticketsFr from "./i18n/fr/tickets.js";
-import { avisIncomplet, codeErreur, differencesAvis, lienCve, SEUIL_CVES_VISIBLES, testRequisHoteCertFr } from "./support.js";
+import {
+  avisIncomplet,
+  codeErreur,
+  differencesAvis,
+  estChampTotalAvis,
+  estMajTotauxSeule,
+  libelleValeurDifference,
+  lienCve,
+  SEUIL_CVES_VISIBLES,
+  testRequisHoteCertFr,
+} from "./support.js";
 
 test("lienCve ne construit un lien que pour un identifiant CVE bien forme", () => {
   assert.equal(lienCve("CVE-2026-99001"), "https://www.cve.org/CVERecord?id=CVE-2026-99001");
@@ -102,4 +112,42 @@ test("les libelles i18n FR et EN pour l'incompletude et le depliage CVE sont pre
   assert.equal(ticketsFr["tickets.certfr.liste_peut_etre_incomplete"], "Liste peut-être incomplète. Actualisez l'avis ou consultez le CERT-FR.");
   assert.equal(ticketsFr["tickets.certfr.cves_incomplet"], "Liste incomplète : {gardes} CVE sur {total}. Voir l'avis d'origine.");
   assert.equal(ticketsFr["tickets.certfr.cves_afficher_tout"], "Afficher les {total} CVE");
+});
+
+test("les differences de totaux seuls sont reconnues, formatees sans nom technique en FR et EN", () => {
+  assert.equal(estChampTotalAvis("cves_total"), true);
+  assert.equal(estChampTotalAvis("produits_total"), true);
+  assert.equal(estChampTotalAvis("cves"), false);
+
+  const diffsTotaux = [
+    { champ: "cves_total", avant: null, apres: "200" },
+    { champ: "produits_total", avant: null, apres: "250" },
+  ];
+  assert.equal(estMajTotauxSeule(diffsTotaux), true);
+  assert.equal(estMajTotauxSeule([{ champ: "produits_total", avant: "250", apres: "260" }]), false);
+  assert.equal(estMajTotauxSeule([{ champ: "cves", avant: [], apres: ["CVE-2026-00001"] }]), false);
+  assert.equal(estMajTotauxSeule([]), false);
+
+  const rendu = differencesAvis(diffsTotaux);
+  assert.deepEqual(rendu, [
+    { champ: "cves_total", liste: false, avant: "", apres: "200" },
+    { champ: "produits_total", liste: false, avant: "", apres: "250" },
+  ]);
+
+  assert.equal(libelleValeurDifference("cves_total", ""), ticketsFr["tickets.certfr.non_enregistre"]);
+  assert.equal(libelleValeurDifference("cves_total", "200"), "200");
+  assert.equal(libelleValeurDifference("titre", ""), ticketsFr["tickets.certfr.non_fourni"]);
+
+  const cles = [
+    "tickets.certfr.champ.cves_total",
+    "tickets.certfr.champ.produits_total",
+    "tickets.certfr.non_enregistre",
+    "tickets.certfr.differences_totaux_titre",
+  ];
+  for (const cle of cles) {
+    assert.ok(ticketsFr[cle], `Cle FR manquante : ${cle}`);
+    assert.ok(ticketsEn[cle], `Cle EN manquante : ${cle}`);
+    assert.ok(!/cves_total|produits_total/i.test(ticketsFr[cle]), `Nom technique en FR : ${ticketsFr[cle]}`);
+    assert.ok(!/cves_total|produits_total/i.test(ticketsEn[cle]), `Nom technique en EN : ${ticketsEn[cle]}`);
+  }
 });
