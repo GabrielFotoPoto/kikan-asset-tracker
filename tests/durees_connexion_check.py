@@ -52,6 +52,7 @@ from sqlmodel import Session, delete, select
 from starlette.requests import Request
 
 from app import appsettings
+from app.audit_attente import PASSAGE_DIRECT_SEC
 from app.audit_chaine import VERROU_CHAINE
 from app.db import engine
 from app.docname import jour_local
@@ -612,6 +613,8 @@ try:
         st_503 == 503 and st_apres_503 == 200 and etat_apres_503 == etat_avant_503,
         f"status={st_503} detail={r_503} avant={etat_avant_503} apres={etat_apres_503}",
     )
+    # Apres un refus, l'API passe un temps par la file : sans cette attente, la suite suivante lirait le journal trop tot.
+    time.sleep(PASSAGE_DIRECT_SEC + 0.5)
 
     # 12. Deux enregistrements simultanes sur PostgreSQL : traces sequentielles (30 -> 15 puis 15 -> 20, jamais deux fois "30 ->")
     st_init30, _ = call("PUT", "/parametres/durees-connexion", {"reset_mdp_min": 30}, token=adm)
