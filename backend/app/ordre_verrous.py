@@ -36,7 +36,7 @@ le bas, jamais en sens inverse :
   6. lignes Confirmation, par identifiant croissant : le crochet de session _fin_automatique_des_delegations les prend apres
      le compte, comme tout le reste. Seule exception, l'anonymisation d'un ticket (rang 7 deja tenu) vide les confirmations qui le
      visent par `FOR UPDATE SKIP LOCKED` (confirmations.annuler_pour_ticket) : elle n'attend jamais, donc aucun interblocage ;
-  7. lignes metier (Asset, Signature, Besoin, Ticket, Attachment, Revue, Application, Setting...), chacune par identifiant croissant quand
+  7. lignes metier (Asset, Signature, Besoin, Ticket, Attachment, Revue, Application, Policy, Setting...), chacune par identifiant croissant quand
      il y en a plusieurs. La proposition de l'IA d'un ticket (propositions_ia) n'est lue et ecrite que sous le verrou de ce ticket. Les chemins qui prennent des actifs avant le compte d'un salarie (restitution, constat de non-restitution) tiennent
      d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie ;
      l'export SIEM (`siem.py`) pose `FOR UPDATE SKIP LOCKED` sur la ligne Setting `siem_exportateur` (rang 7) dans une
@@ -87,6 +87,10 @@ La premiere connexion par l'annuaire (premiere_liaison.fiche_a_lier, LDAP et Mic
 toute reponse de l'annuaire, et relit la date limite sous ces verrous ; un refus annule la transaction avant d'ecrire au journal.
 Le retour de connexion Microsoft 365 d'un compte IT ou RH verrouille ce compte (rang 4) avant de lire son role et sa case secours.
 
+Le lancement d'une revue (revue_acces._creer_dans_session) verrouille les salaries vises (rang 3) puis relit leurs acces avant
+d'ecrire les lignes, qui n'ont pas de cle etrangere vers eux ; au clic /v1, la ligne Confirmation etant deja tenue,
+revues_rgpd_actions les prend en une seule fois, sans attendre (SKIP LOCKED, refus 409), et n'ecrit que les acces lus alors. Une decision verrouille la revue puis ses lignes
+par identifiant (rang 7).
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Sa cloture (revue_acces.cloturer) scelle et depose le PDF
 sans aucun verrou, puis prend tous les salaries de la revue (rang 3 ; acces maintenus compris, car une purge efface leur ligne), leurs
 comptes et celui de l'auteur (rang 4), la ligne RevueAcces et les lignes UserApplication par identifiant croissant ; elle recontrole
@@ -105,9 +109,14 @@ Une ecriture sur plusieurs salaries (renommage d'un service, code d'un poste, lo
 - une fiche arrivee pendant l'attente n'est ni oubliee ni prise hors de l'ordre : renommage et changement de code repondent 409.
 La purge de plusieurs salaries (suppression en lot, purge RGPD, annulation d'un import) prend tous leurs tickets en une fois, par
 identifiant (verrouiller_tickets_salaries), comme les traitements de tickets ; salarie par salarie, les deux ordres se croisent.
+La purge et les suppressions prennent ensuite de meme toutes leurs lignes de revue des acces
+(verrouiller_lignes_revue_salaries), comme la confirmation des retraits, qui les prend par identifiant sans verrouiller aucun
+salarie ; au clic /v1, sans attendre (SKIP LOCKED, refus 409).
 
 Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
 tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py,
+tests/verrous_purge_retraits_check.py,
+tests/revue_lignes_suppression_check.py,
 tests/revue_cloture_concurrence_check.py, tests/acces_traces_check.py, tests/verrous_croises_check.py (ecritures en masse deux a deux) et tests/audit_chaine_check.py (concurrence reelle).
 Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session
 `pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge ou reprise a la fois) ; le verrou
@@ -123,17 +132,19 @@ Documentation : SECURITY.md, section « Ordre des verrous ».
 """
 from collections.abc import Iterable
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlmodel import Session, select
 
-from .models import Account, Asset, Ticket, User
+from .models import Account, Asset, RevueLigne, Ticket, User
 
 
-def verrouiller_salaries(session: Session, filtre) -> set[int]:
+def verrouiller_salaries(session: Session, filtre, *, sans_attente: bool = False) -> set[int]:
     """Rang 3, avant d'ecrire sur plusieurs salaries dans une transaction : toutes leurs lignes en une requete, par identifiant.
     Une mise a jour en masse les prend dans l'ordre physique, un lot dans celui du fichier : les deux croisent un import d'acces.
-    FOR NO KEY UPDATE, le verrou que prend leur mise a jour : une creation de ticket n'attend pas. Rend les salaries tenus."""
-    return set(session.exec(select(User.id).where(filtre).order_by(User.id).with_for_update(key_share=True)).all())
+    FOR NO KEY UPDATE, le verrou que prend leur mise a jour : une creation de ticket n'attend pas. Rend les salaries tenus ;
+    sans_attente (ligne Confirmation deja tenue) : ceux qu'un autre tient sont laisses, a l'appelant de refuser."""
+    requete = select(User.id).where(filtre).order_by(User.id).with_for_update(key_share=True, skip_locked=sans_attente)
+    return set(session.exec(requete).all())
 
 
 def salaries_si_ajout(session: Session, filtre, tenus: set[int]) -> int:
@@ -162,6 +173,22 @@ def verrouiller_tickets_salaries(session: Session, salaries_ids: Iterable[int]) 
     aucun ticket ne peut alors leur etre rattache entre cette requete et la purge."""
     session.exec(select(Ticket.id).where(Ticket.user_id.in_(list(salaries_ids)), Ticket.anonymise_le.is_(None))
                  .order_by(Ticket.id).with_for_update()).all()
+
+
+def verrouiller_lignes_revue_salaries(session: Session, salaries_ids: Iterable[int], *, orphelines: bool = False,
+                                      sans_attente: bool = False) -> list[tuple[int, int]] | None:
+    """Rang 7, apres leurs tickets, avant de supprimer des salaries : toutes leurs lignes de revue (et, avec `orphelines`, celles
+    dont le salarie n'existe plus) en une requete ORDER BY id, comme la confirmation des retraits. Prises salarie par salarie,
+    leurs identifiants se croisent. Rend les couples (ligne, salarie). sans_attente (ligne Confirmation deja tenue) : None si une
+    ligne est tenue ailleurs, a l'appelant de refuser."""
+    vises = RevueLigne.user_id.in_(list(salaries_ids))
+    if orphelines:
+        vises = or_(vises, ~select(User.id).where(User.id == RevueLigne.user_id).exists())
+    requete = select(RevueLigne.id, RevueLigne.user_id).where(vises).order_by(RevueLigne.id)
+    tenues = session.exec(requete.with_for_update(skip_locked=sans_attente, of=RevueLigne)).all()
+    if sans_attente and len(tenues) < len(session.exec(requete).all()):
+        return None
+    return tenues
 
 
 def verrouiller_salaries_et_comptes(session: Session, salaries_ids: Iterable[int], comptes_ids: Iterable[int] = ()) -> None:

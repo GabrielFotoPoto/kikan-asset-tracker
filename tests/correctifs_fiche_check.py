@@ -110,12 +110,14 @@ def attendre_file():
 
 
 def audits(reference, depuis):
+    attendre_file()
     with Session(engine) as s:
         return [(a.action, a.detail or "") for a in s.exec(
             select(AuditLog).where(AuditLog.target == reference, AuditLog.id > depuis).order_by(AuditLog.id)).all()]
 
 
 def dernier_audit():
+    attendre_file()
     with Session(engine) as s:
         return s.exec(select(func.max(AuditLog.id))).one() or 0
 

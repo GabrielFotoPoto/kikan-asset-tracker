@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session, func, select
 
-from .. import appsettings, purge, tickets as tickets_svc, vm_service
+from .. import appsettings, purge, revue_acces, tickets as tickets_svc, vm_service
 from ..audit import audit_scelle
 from ..auth import require_roles, require_roles_or_404
 from ..db import get_session
@@ -198,6 +198,7 @@ def apercu_purge(session: Session) -> dict:
         "audit_count": audit_count,
         "audit_date_limite": audit_limite.isoformat() if audit_limite else None,
         "count": len(candidats),
+        "lignes_revue_orphelines_count": revue_acces.compter_lignes_orphelines(session),
         "candidats": [
             {"id": u.id, "matricule": u.matricule, "nom": u.nom, "prenom": u.prenom,
              "date_sortie": str(u.date_sortie),

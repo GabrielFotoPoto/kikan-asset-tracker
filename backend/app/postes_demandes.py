@@ -38,6 +38,7 @@ from sqlalchemy import and_, delete, func, or_
 from sqlmodel import Session, select
 
 from . import mailer, postes
+from .audit import audit_scelle
 from .i18n import tr
 from .langue import LANGUE_DEFAUT, langue_instance
 from .models import Account, ApiToken, PosteDemande, utcnow
@@ -199,8 +200,11 @@ def purger(session: Session, now: datetime | None = None) -> int:
     res = session.exec(delete(PosteDemande).where(or_(
         and_(PosteDemande.statut != "en_attente", PosteDemande.traite_le < limite),
         and_(PosteDemande.statut == "en_attente", PosteDemande.cree_le < limite))))
+    purgees = res.rowcount or 0
+    if purgees:
+        audit_scelle(session, "systeme", "postes_demandes_purge", detail=f"{purgees} demande(s)")
     session.commit()
-    return res.rowcount or 0
+    return purgees
 
 
 # --- Vues ---

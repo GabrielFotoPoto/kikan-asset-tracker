@@ -26,7 +26,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import DBAPIError
 from sqlmodel import Session, select
 
-from .. import appsettings, conflit_concurrence, durees_connexion, mailer, sso_policy
+from .. import conflit_concurrence, durees_connexion, mailer, sso_policy
 from ..audit import JournalOccupe, audit, audit_scelle
 from ..i18n import tr
 from ..langue import langue_instance

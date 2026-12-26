@@ -58,6 +58,8 @@ class VeilleOut(BaseModel):
     erreur: str | None
     ignores: int = Field(description="Avis non retenus par les produits suivis a la derniere lecture ; jamais enregistres")
     non_lus: NonLusOut
+    intervalle_heures: int = Field(description="Heures entre deux lectures des flux")
+    conservation_jours: int = Field(description="Jours de conservation d'un avis traite")
 
 
 class AvisProposeOut(BaseModel):

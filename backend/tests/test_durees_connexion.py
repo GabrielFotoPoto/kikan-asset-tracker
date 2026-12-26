@@ -68,7 +68,7 @@ def test_valeurs_par_defaut_sans_reglage():
 
 # --- 2. Lecture robuste sur valeurs corrompues ou hors bornes ---
 
-@pytest.mark.parametrize("valeur_corrompue", ["\u00b2", "abc", "-1", "0", "999999", "", " 30 ", "30.5", "true"])
+@pytest.mark.parametrize("valeur_corrompue", ["\u00b2", "abc", "-1", "0", "999999", "999999999999999999", "", " 30 ", "30.5", "true"])
 def test_lecture_corrompue_revient_au_defaut_sans_erreur(valeur_corrompue):
     donnees = {
         durees_connexion.CLES[champ]: valeur_corrompue

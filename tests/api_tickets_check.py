@@ -473,5 +473,74 @@ s, refus_jeton_assistant = j("POST", "/integrations/tokens", {
 }, tok_it)
 show("jeton assistant avec tickets_creation -> refuse a la creation (422)", s == 422, (s, refus_jeton_assistant))
 
+print("== 12. Filtre type_ticket sur /v1/tickets, portee et demandeur ==")
+# 1) Correctif et demande dans A et B -> jeton limite a A ne recoit que ceux de A
+s_ca, cor_a = j("PUT", "/v1/tickets/ZZ-TYPE-COR-A", {
+    "nature_code": "correctif_securite", "titre": "ZZ Type correctif A", "demandeur_matricule": "ZZG7-A1",
+}, tok_rw_a)
+s_da, dem_a = j("PUT", "/v1/tickets/ZZ-TYPE-DEM-A", {
+    "nature_code": "panne_materiel", "titre": "ZZ Type demande A", "demandeur_matricule": "ZZG7-A1",
+}, tok_rw_a)
+s_cb, cor_b = j("PUT", "/v1/tickets/ZZ-TYPE-COR-B", {
+    "nature_code": "correctif_securite", "titre": "ZZ Type correctif B", "demandeur_matricule": "ZZG7-B1",
+}, tok_rw_b)
+s_db, dem_b = j("PUT", "/v1/tickets/ZZ-TYPE-DEM-B", {
+    "nature_code": "panne_materiel", "titre": "ZZ Type demande B", "demandeur_matricule": "ZZG7-B1",
+}, tok_rw_b)
+show("creation tickets type_ticket A et B -> 200",
+     all(s == 200 for s in (s_ca, s_da, s_cb, s_db)), (s_ca, s_da, s_cb, s_db))
+
+s_lc, list_cor_a = j("GET", "/v1/tickets?type_ticket=correctif&limit=500", token=tok_ro_a)
+s_ld, list_dem_a = j("GET", "/v1/tickets?type_ticket=demande&limit=500", token=tok_ro_a)
+ids_cor_a = {t["id"] for t in list_cor_a} if isinstance(list_cor_a, list) else set()
+ids_dem_a = {t["id"] for t in list_dem_a} if isinstance(list_dem_a, list) else set()
+show("GET /v1/tickets?type_ticket=correctif : A present, demande A et B absents",
+     s_lc == 200 and cor_a["id"] in ids_cor_a and dem_a["id"] not in ids_cor_a
+     and cor_b["id"] not in ids_cor_a and dem_b["id"] not in ids_cor_a,
+     (s_lc, cor_a["id"], cor_b["id"], len(ids_cor_a)))
+show("GET /v1/tickets?type_ticket=demande : A present, correctif A et B absents",
+     s_ld == 200 and dem_a["id"] in ids_dem_a and cor_a["id"] not in ids_dem_a
+     and dem_b["id"] not in ids_dem_a and cor_b["id"] not in ids_dem_a,
+     (s_ld, dem_a["id"], dem_b["id"], len(ids_dem_a)))
+
+# 2) Correctif desactive sur une nature sans suivi -> demande seulement
+s_cd, cor_des = j("PUT", "/v1/tickets/ZZ-TYPE-COR-DESACT", {
+    "nature_code": "correctif_securite", "titre": "ZZ Correctif puis reclasse", "demandeur_matricule": "ZZG7-A1",
+}, tok_rw_a)
+s_recl, _ = j("PUT", f"/tickets/{cor_des['id']}", {"nature_code": "panne_materiel"}, tok_it)
+_, list_cor_2 = j("GET", "/v1/tickets?type_ticket=correctif&limit=500", token=tok_ro_a)
+_, list_dem_2 = j("GET", "/v1/tickets?type_ticket=demande&limit=500", token=tok_ro_a)
+ids_cor_2 = {t["id"] for t in list_cor_2} if isinstance(list_cor_2, list) else set()
+ids_dem_2 = {t["id"] for t in list_dem_2} if isinstance(list_dem_2, list) else set()
+show("correctif desactive sur nature sans suivi -> dans demande seulement",
+     s_cd == 200 and s_recl == 200 and cor_des["id"] in ids_dem_2 and cor_des["id"] not in ids_cor_2,
+     (s_cd, s_recl, cor_des.get("id")))
+
+# 3) type_ticket=invalide -> 422
+s_inv, _ = j("GET", "/v1/tickets?type_ticket=invalide", token=tok_ro_a)
+show("GET /v1/tickets?type_ticket=invalide -> 422", s_inv == 422, s_inv)
+
+# 4) Demandeur sur GET /tickets?type_ticket=correctif -> ne voit que ses propres tickets
+_, u_dem_a1 = j("POST", "/users", {
+    "matricule": "ZZG7-DEM1", "nom": "ZZG7_Dem1", "prenom": "ZZ_Dem1",
+    "email": "zzg7.dem1@exemple.test", "entite_id": ent_a["id"],
+}, tok_it)
+s_prov, prov_d = j("POST", f"/users/{u_dem_a1['id']}/compte-demandeur", {"mode": "mot_de_passe"}, tok_it)
+tok_dem_init = login(prov_d["username"], prov_d["mot_de_passe_provisoire"])
+_, ch_dem1 = j("POST", "/auth/change-password", {
+    "old_password": prov_d["mot_de_passe_provisoire"], "new_password": "MotDePasseDem1_2026!",
+}, tok_dem_init)
+tok_dem1 = ch_dem1["access_token"]
+s_td1, td1 = j("POST", "/tickets", {"nature_code": "panne_materiel", "titre": "ZZ Ticket perso dem1"}, tok_dem1)
+s_d_sans, d_sans = j("GET", "/tickets?limit=100", token=tok_dem1)
+s_d_avec, d_avec = j("GET", "/tickets?limit=100&type_ticket=correctif", token=tok_dem1)
+ids_d_sans = sorted(t["id"] for t in d_sans.get("items", [])) if isinstance(d_sans, dict) else []
+ids_d_avec = sorted(t["id"] for t in d_avec.get("items", [])) if isinstance(d_avec, dict) else []
+show("demandeur sur GET /tickets?type_ticket=correctif : voit ses tickets comme sans filtre, aucun autre",
+     s_prov == 201 and s_td1 == 201 and s_d_sans == 200 and s_d_avec == 200
+     and ids_d_avec == ids_d_sans and td1["id"] in ids_d_avec
+     and cor_a["id"] not in ids_d_avec and cor_b["id"] not in ids_d_avec,
+     (s_prov, s_td1, s_d_sans, s_d_avec, ids_d_sans, ids_d_avec))
+
 print(f"\nResultat : {ok_count} OK, {fail_count} FAIL")
 sys.exit(1 if fail_count else 0)

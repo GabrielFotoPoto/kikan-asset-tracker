@@ -499,6 +499,8 @@ export default {
   "erreurs.code.ticket_correctif_reference_absente": "No CERT-FR reference on this ticket",
   "erreurs.code.certfr_import_desactive": "Importing CERT-FR advisories is turned off",
   "erreurs.code.veille_mots_refuses": "Followed products: 50 words at most, 2 to 60 characters each, no comma",
+  "erreurs.code.veille_durees_refusees": "CERT-FR watch durations rejected: reading every 1 to 24 hours, flag after 24 to 168 hours and more than the reading interval, retention of 30 to 365 days",
+  "erreurs.code.veille_conservation_baisse_ecran": "Shortening the retention of handled CERT-FR advisories is done on screen (Settings > Support)",
   "erreurs.code.certfr_avis_modifie": "The advisory changed since the preview: run “Refresh” again",
   "erreurs.code.certfr_reference_invalide": "Invalid CERT-FR reference: CERTFR-YYYY-AVI-NNNN, CERTFR-YYYY-ALE-NNN or the advisory link. If a link is refused, paste the reference on its own.",
   "erreurs.code.certfr_trop_d_appels": "Too many calls to CERT-FR: try again in an hour",
@@ -695,4 +697,8 @@ export default {
   "erreurs.detail.sso_configuration_incomplete_champs": ": {champs}",
   "erreurs.detail.sso_activation_impossible": ": {raisons}",
   "erreurs.detail.ticket_resolution_appareils_restants_nombre": " (remaining: {nombre})",
+  "erreurs.code.journal_occupe_lot_supprimes": "Audit log busy, run again to continue",
+  "erreurs.code.journal_occupe_lot_restaures": "Audit log busy, run again to continue",
+  "erreurs.detail.journal_occupe_lot_supprimes": " (already deleted: {nombre})",
+  "erreurs.detail.journal_occupe_lot_restaures": " (already restored: {nombre})",
 };

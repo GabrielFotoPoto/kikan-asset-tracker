@@ -16,8 +16,8 @@
 """Appareils d'un ticket de correctif (lot T2) : materiel du parc ou ligne libre, groupe pilote, deploiement general, resultats.
 
 Une liste d'appareils vulnerables est une carte d'attaque : role informatique seul, jamais de nom ni d'identifiant d'appareil dans
-le journal d'audit (numeros de ligne seulement). Les ecritures ne valident pas la transaction : l'appelant commit puis ecrit les
-traces avec correctifs.tracer. La ligne du ticket est verrouillee avant toute ligne d'appareil.
+le journal d'audit (numeros de ligne seulement). Les ecritures ne valident pas la transaction : l'appelant ecrit les traces avec
+correctifs.tracer puis commit. La ligne du ticket est verrouillee avant toute ligne d'appareil.
 """
 import re
 from datetime import date

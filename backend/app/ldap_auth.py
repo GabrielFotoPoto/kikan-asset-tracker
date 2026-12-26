@@ -109,18 +109,13 @@ def _tls_mode() -> str:
 
 def _port() -> int:
     raw = (os.environ.get("KIKAN_LDAP_PORT", "") or "").strip()
-    if raw.isdigit():
-        p = int(raw)
-        if 1 <= p <= 65535:
-            return p
-    return 636 if _tls_mode() == "ldaps" else 389
+    defaut = 636 if _tls_mode() == "ldaps" else 389
+    return appsettings.lire_entier(raw, defaut, 1, 65535, illisible=defaut)
 
 
 def _timeout() -> int:
     raw = (os.environ.get("KIKAN_LDAP_TIMEOUT_SEC", "5") or "5").strip()
-    if raw.isdigit():
-        return max(1, min(15, int(raw)))
-    return 5
+    return appsettings.lire_entier(raw, 5, 1, 15)
 
 
 def _ca_bundle() -> str:

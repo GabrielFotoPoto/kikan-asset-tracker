@@ -34,6 +34,14 @@ const FORMATS_DETAIL = {
   sso_configuration_incomplete_champs: { motif: /^Configuration incomplète : (.*)$/s, params: ["champs"] },
   sso_activation_impossible: { motif: /^Activation impossible : (.*)$/s, params: ["raisons"] },
   ticket_resolution_appareils_restants_nombre: { motif: /^Appareils restant à traiter : (\d+)\./, params: ["nombre"] },
+  journal_occupe_lot_supprimes: {
+    motif: /^Journal d'audit occupé : (\d+) document\(s\) déjà supprimé\(s\), relancez pour la suite$/,
+    params: ["nombre"],
+  },
+  journal_occupe_lot_restaures: {
+    motif: /^Journal d'audit occupé : (\d+) document\(s\) déjà restauré\(s\), relancez pour la suite$/,
+    params: ["nombre"],
+  },
 };
 
 // Suite du message traduit : detail technique tiré du detail serveur, ou "" si le format ne correspond pas.

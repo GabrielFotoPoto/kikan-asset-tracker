@@ -21,8 +21,6 @@ Chaque borne haute est volontairement prudente pour la securite (un lien ou une 
 En cas de valeur absente, illisible ou hors bornes en base, la lecture revient toujours au defaut (jamais plus long que le
 defaut pour un lien ou un acces, jamais d'erreur 500).
 """
-import re
-
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy import select as sa_select
 from sqlalchemy.exc import SQLAlchemyError
@@ -55,22 +53,15 @@ UNITES = {
     "sso_secret_alerte_jours": "j",
 }
 
-_ENTIER_ASCII = re.compile(r"[0-9]+")
-
-
-def _lire_entier(raw: str | None, defaut: int, mini: int, maxi: int) -> int:
-    """Parse un entier decimal ASCII strict dans [mini, maxi], sinon revient au defaut."""
-    if not isinstance(raw, str) or not _ENTIER_ASCII.fullmatch(raw):
-        return defaut
-    valeur = int(raw)
-    if valeur < mini or valeur > maxi:
-        return defaut
-    return valeur
-
-
 def _lire_champ(session: Session, champ: str) -> int:
     defaut, mini, maxi = BORNES[champ]
-    return _lire_entier(appsettings.get(session, CLES[champ]), defaut, mini, maxi)
+    return appsettings.lire_entier(
+        appsettings.get(session, CLES[champ]),
+        defaut,
+        mini,
+        maxi,
+        illisible=defaut,
+    )
 
 
 def reset_mdp_min(session: Session) -> int:
@@ -106,7 +97,7 @@ def premiere_liaison_initiale_jours_connexion(connexion) -> int:
         ).scalar_one_or_none()
     except SQLAlchemyError:
         return defaut
-    return _lire_entier(raw, defaut, mini, maxi)
+    return appsettings.lire_entier(raw, defaut, mini, maxi, illisible=defaut)
 
 
 def lire(session: Session) -> dict[str, int]:

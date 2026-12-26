@@ -17,11 +17,13 @@
 
 """Trace obligatoire d'une lecture de donnees personnelles (audit.audit_lecture) : au journal ou en file, sinon 503 ; et le
 detail des traces de salaries (routers/api_v1._tracer_salaries). Les routes sont couvertes par tests/lectures_tracees_check.py."""
+import asyncio
 import inspect
 import logging
 import re
 from types import SimpleNamespace
 
+from fastapi import FastAPI, Request
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
@@ -29,10 +31,12 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, select
 
 from app import audit as audit_mod, audit_attente, audit_chaine
+from app.auth import get_current_account
 from app.codes_erreurs import code_pour_message
+from app.db import get_session
 from app import lectures_regles
-from app.models import AuditAttente, AuditLog
-from app.routers import api_v1
+from app.models import Account, AuditAttente, AuditLog, Ticket, TicketSecurityDetail
+from app.routers import api_v1, glpi_admin, tickets as tickets_router
 
 ACTEUR, CIBLE, DETAIL = "api:ZZ-TEST", "users/1", "jeton=1 lignes=1 filtre=non ids=1"
 
@@ -208,4 +212,184 @@ def test_integrite_autre_erreur_de_base_non_masquee(moteur, monkeypatch, pgcode)
     with pytest.raises(OperationalError):
         _integrite(monkeypatch, _erreur_de_base(pgcode))
     assert audit_attente._pertes == 0 and not _lignes(moteur, AuditLog)
+
+
+def _preparer_ticket_securite(moteur, avec_dossier):
+    with Session(moteur) as s:
+        ticket = Ticket(
+            reference="ZZ-S6-1" if avec_dossier else "ZZ-S6-2",
+            nature_code="autre",
+            titre="ZZ-TEST",
+            niveau_securite="incident" if avec_dossier else "aucun",
+        )
+        s.add(ticket)
+        s.flush()
+        if avec_dossier:
+            s.add(TicketSecurityDetail(
+                ticket_id=ticket.id,
+                signale_par="informatique",
+                cause_racine="ZZ-CAUSE-CONFIDENTIELLE",
+            ))
+        s.commit()
+        return ticket.id
+
+
+def test_dossier_securite_ni_journal_ni_file_503_sans_champ(moteur, monkeypatch):
+    ticket_id = _preparer_ticket_securite(moteur, avec_dossier=True)
+    _journal_et_file_refusent(monkeypatch)
+    admin = Account(id=1, username="zz_admin", role="informatique")
+    with Session(moteur) as s, pytest.raises(audit_mod.JournalOccupe) as refus:
+        tickets_router.get_ticket_securite(ticket_id, session=s, admin=admin)
+    assert refus.value.status_code == 503 and refus.value.headers["Retry-After"]
+    assert "ZZ-CAUSE-CONFIDENTIELLE" not in str(refus.value.detail)
+    assert audit_attente._pertes == 0
+
+
+def test_dossier_securite_journal_bloque_200_et_trace_en_file(moteur, monkeypatch):
+    ticket_id = _preparer_ticket_securite(moteur, avec_dossier=True)
+    _bloquer_le_journal(monkeypatch)
+    admin = Account(id=1, username="zz_admin", role="informatique")
+    with Session(moteur) as s:
+        rendu = tickets_router.get_ticket_securite(ticket_id, session=s, admin=admin)
+    assert rendu["cause_racine"] == "ZZ-CAUSE-CONFIDENTIELLE"
+    en_file = _lignes(moteur, AuditAttente)
+    assert [(e.action, e.target) for e in en_file] == [("ticket_securite_lecture", "ZZ-S6-1")]
+
+
+def test_dossier_securite_absent_sans_trace(moteur, monkeypatch):
+    ticket_id = _preparer_ticket_securite(moteur, avec_dossier=False)
+    _journal_et_file_refusent(monkeypatch)
+    admin = Account(id=1, username="zz_admin", role="informatique")
+    with Session(moteur) as s:
+        rendu = tickets_router.get_ticket_securite(ticket_id, session=s, admin=admin)
+    assert rendu == {"ticket_id": ticket_id, "niveau_securite": "aucun", "dossier": None}
+    assert audit_attente._pertes == 0
+
+
+def test_lecture_connecteur_ni_journal_ni_file_rend_et_compte_perte(moteur, monkeypatch):
+    _journal_et_file_refusent(monkeypatch)
+    appels = []
+    vrai_audit_lecture = audit_mod.audit_lecture
+
+    def espion(*args, **kwargs):
+        appels.append(kwargs)
+        return vrai_audit_lecture(*args, **kwargs)
+
+    monkeypatch.setattr(api_v1, "audit_lecture", espion)
+    monkeypatch.setattr(api_v1, "_exiger_portee_globale", lambda auth: None)
+    api_v1._lecture_connecteur(_assistant(), "api_etat_sso_lu")
+    assert appels and appels[0].get("perte_admise") is True
+    assert audit_attente._pertes == 1
+
+
+@pytest.mark.parametrize("assistant, detail_attendu", [
+    (False, None),
+    (True, "pour zz_alice, delegation 7"),
+])
+def test_lecture_connecteur_journal_libre_detail_identique(moteur, monkeypatch, assistant, detail_attendu):
+    monkeypatch.setattr(api_v1, "_exiger_portee_globale", lambda auth: None)
+    auth = _assistant()
+    if assistant:
+        auth.assistant = True
+        auth.account = SimpleNamespace(username="zz_alice")
+        auth.delegation = SimpleNamespace(id=7)
+    api_v1._lecture_connecteur(auth, "api_etat_sso_lu")
+    [ligne] = _lignes(moteur, AuditLog)
+    assert (ligne.actor, ligne.action, ligne.status, ligne.detail) == (
+        ACTEUR, "api_etat_sso_lu", 200, detail_attendu)
+
+
+def _simuler_glpi_ecran(monkeypatch):
+    cfg = SimpleNamespace(profil="Self-Service")
+    snap = SimpleNamespace(profils={"Self-Service"})
+    monkeypatch.setattr(glpi_admin, "lire_glpi", lambda session: (cfg, None, snap))
+    monkeypatch.setattr(glpi_admin.glpi, "import_proposals", lambda session, c, s: {
+        "actifs": [{"externe_id": "Computer:1", "nom": "ZZ-PC-1"}],
+        "salaries": [{"externe_id": "User:1", "login": "zz.salarie", "nom": "ZZ-SALARIE-1"}],
+    })
+    monkeypatch.setattr(glpi_admin.glpi, "type_for", lambda c, k: "PC" if k == "Computer" else "Tel")
+    monkeypatch.setattr(glpi_admin.glpi, "export_proposals", lambda session, c, s: [
+        {"id": 1, "nom": "ZZ-SALARIE-1", "email": "zz@exemple.test"},
+    ])
+
+
+def _requete_glpi(ip="192.0.2.10"):
+    return Request({"type": "http", "headers": [], "client": (ip, 12345)})
+
+
+@pytest.mark.parametrize("route", [glpi_admin.import_preview, glpi_admin.export_preview])
+def test_apercu_glpi_ecran_ni_journal_ni_file_503_sans_donnee(moteur, monkeypatch, route):
+    _simuler_glpi_ecran(monkeypatch)
+    _journal_et_file_refusent(monkeypatch)
+    admin = Account(id=1, username="zz_admin", role="informatique")
+    with pytest.raises(audit_mod.JournalOccupe) as refus:
+        route(request=_requete_glpi(), session=None, admin=admin)
+    assert refus.value.status_code == 503 and refus.value.headers["Retry-After"]
+    assert code_pour_message(refus.value.detail) == "lecture_non_tracee"
+    assert "ZZ-SALARIE-1" not in str(refus.value.detail) and "ZZ-PC-1" not in str(refus.value.detail)
+    assert audit_attente._pertes == 0
+
+
+@pytest.mark.parametrize("route, action_attendue, detail_attendu", [
+    (glpi_admin.import_preview, "glpi_import_apercu", "1 actif(s), 1 salarie(s) lus"),
+    (glpi_admin.export_preview, "glpi_export_apercu", "1 salarie(s) examines"),
+])
+def test_apercu_glpi_ecran_journal_libre_detail_identique(moteur, monkeypatch, route, action_attendue, detail_attendu):
+    _simuler_glpi_ecran(monkeypatch)
+    admin = Account(id=1, username="zz_admin", role="informatique")
+    rendu = route(request=_requete_glpi("192.0.2.10"), session=None, admin=admin)
+    assert "salaries" in rendu
+    [ligne] = _lignes(moteur, AuditLog)
+    assert (ligne.actor, ligne.action, ligne.status, ligne.ip, ligne.detail) == (
+        "zz_admin", action_attendue, 200, "192.0.2.10", detail_attendu)
+
+
+@pytest.mark.parametrize("route, action_attendue, detail_attendu", [
+    (glpi_admin.import_preview, "glpi_import_apercu", "1 actif(s), 1 salarie(s) lus"),
+    (glpi_admin.export_preview, "glpi_export_apercu", "1 salarie(s) examines"),
+])
+def test_apercu_glpi_ecran_journal_bloque_200_et_trace_en_file(moteur, monkeypatch, route, action_attendue, detail_attendu):
+    _simuler_glpi_ecran(monkeypatch)
+    _bloquer_le_journal(monkeypatch)
+    admin = Account(id=1, username="zz_admin", role="informatique")
+    rendu = route(request=_requete_glpi("192.0.2.10"), session=None, admin=admin)
+    assert "salaries" in rendu
+    en_file = _lignes(moteur, AuditAttente)
+    assert [(e.actor, e.action, e.status, e.ip, e.detail) for e in en_file] == [
+        ("zz_admin", action_attendue, 200, "192.0.2.10", detail_attendu)]
+
+
+def _appel_asgi_post(app, chemin):
+    statut = None
+
+    async def recevoir():
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    async def envoyer(message):
+        nonlocal statut
+        if message["type"] == "http.response.start":
+            statut = message["status"]
+
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "method": "POST", "scheme": "http", "path": chemin, "raw_path": chemin.encode(),
+        "query_string": b"", "headers": [(b"content-type", b"application/json")],
+        "client": ("127.0.0.1", 12345), "server": ("testserver", 80),
+    }
+    asyncio.run(app(scope, recevoir, envoyer))
+    return statut
+
+
+@pytest.mark.parametrize("chemin", ["/glpi/import/apercu", "/glpi/export/apercu"])
+def test_apercu_glpi_ecran_rh_refuse_403_sans_trace(moteur, monkeypatch, chemin):
+    appels_glpi = []
+    monkeypatch.setattr(glpi_admin, "lire_glpi", lambda session: appels_glpi.append(1))
+    app = FastAPI()
+    app.include_router(glpi_admin.router)
+    app.dependency_overrides[get_current_account] = lambda: Account(id=2, username="zz_rh", role="rh")
+    app.dependency_overrides[get_session] = lambda: None
+    assert _appel_asgi_post(app, chemin) == 403
+    assert appels_glpi == [] and not _lignes(moteur, AuditLog) and not _lignes(moteur, AuditAttente)
+
+
 

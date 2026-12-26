@@ -403,7 +403,7 @@ export async function simulerVeille(page, { echec = false, ticketExistant } = {}
   let aValider = [...AVIS_PROPOSES];
   let ecartes = [];
   const veille = () => ({
-    active: true, ignores: 0, erreur: echec ? "injoignable" : null, derniere_lecture: new Date(Date.now() - (echec ? 3 * 86400000 : 3600000)).toISOString(),
+    active: true, intervalle_heures: 6, conservation_jours: 90, ignores: 0, erreur: echec ? "injoignable" : null, derniere_lecture: new Date(Date.now() - (echec ? 3 * 86400000 : 3600000)).toISOString(),
     non_lus: echec ? { nombre: 3, au_moins: false, references: ["CERTFR-2026-AVI-9002", "CERTFR-2026-AVI-9003", "CERTFR-2026-AVI-9004"],
       url_liste: "https://cert.cyber.gouv.fr/avis/" } : { nombre: 0, au_moins: false, references: [], url_liste: null },
   });

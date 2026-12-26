@@ -137,7 +137,8 @@ def audit_lecture(actor: str, action: str, *, target: str | None = None, ip: str
     """Trace d'une lecture de donnees personnelles, reponse prete et avant son envoi : au journal ou, s'il refuse, en file
     d'attente. La base refuse les deux : JournalOccupe (503), la donnee n'est pas rendue et rien n'est compte en entree perdue.
     La trace dit « reponse produite », pas « recue ».
-    perte_admise (controle d'integrite seul) : trace impossible, la reponse est rendue et l'entree comptee perdue."""
+    perte_admise (controle d'integrite et lectures d'etat/reglages connecteurs sans donnee personnelle ni secret) : trace
+    impossible, la reponse est rendue dans le delai borne et l'entree comptee perdue."""
     try:
         ecrire_ou_ranger(engine_annexe, _entree(actor, action, target=target, status=200, ip=ip, detail=detail), borner_file=True)
     except (DBAPIError, PoolTimeoutError) as exc:

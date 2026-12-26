@@ -407,6 +407,7 @@ def test_integration_upsert_user_statut_arrivee_00h30_paris(engine_memoire, monk
 
 def test_tickets_ferme_et_violation_23h30_utc_meme_fuseau(engine_memoire, monkeypatch):
     monkeypatch.setattr(tickets, "audit", lambda *a, **kw: None)
+    monkeypatch.setattr(tickets, "audit_scelle", lambda *a, **kw: None)
     with Session(engine_memoire) as session:
         # Ticket ferme a 2024-01-15 23h30 UTC = 2024-01-16 00h30 Paris (conservation 24 mois -> 2026-01-16 Paris).
         t_clos = Ticket(

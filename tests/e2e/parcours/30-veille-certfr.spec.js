@@ -20,9 +20,9 @@ test("Accueil : cartes de la veille, puis la vue des avis et ses actions au clav
   await simulerVeille(page);
   await page.goto("/");
   await page.getByRole("link", { name: "Voir les avis : Avis à valider" }).click();
-  await expect(page).toHaveURL(/\/tickets\?vue=avis$/);
-  const vues = page.getByRole("group", { name: "Vues des tickets" });
-  await expect(vues.getByRole("button", { name: "Avis à valider" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/\/vulnerabilites$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Vulnérabilités" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Avis à valider" })).toBeVisible();
   await expect(page.getByText(/Dernière lecture .* Prochaine vers/)).toBeVisible();
   const avis = page.getByRole("list", { name: "Avis à valider" }).getByRole("listitem");
   await expect(avis).toHaveCount(3);
@@ -39,7 +39,7 @@ test("Accueil : cartes de la veille, puis la vue des avis et ses actions au clav
   await page.getByLabel("Tout sélectionner").check();
   await page.getByRole("button", { name: "Écarter la sélection (2)" }).click();
   await expect(page.getByText("Aucun avis à valider.")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "Avis à valider" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1, name: "Vulnérabilités" })).toBeFocused();
 
   await page.getByText("Avis écartés (3)").click();
   const ecartes = page.getByRole("list", { name: "Avis écartés" }).getByRole("listitem");
@@ -56,7 +56,7 @@ test("Source en échec : avis toujours utilisables, motif et numéros manqués, 
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Voir la veille : Veille CERT-FR sans lecture" })).toBeVisible();
-  await page.goto("/tickets?vue=avis");
+  await page.goto("/vulnerabilites");
   await expect(page.getByText("Le CERT-FR ne répond pas depuis 3 jours.")).toBeVisible();
   await expect(page.getByText("3 avis n'ont peut-être pas été lus", { exact: false })).toBeVisible();
   await expect(page.getByRole("list", { name: "Avis à valider" }).getByRole("listitem")).toHaveCount(3);
@@ -78,8 +78,9 @@ test("Interrupteur : activable seulement avec l'import enregistré, coupé avec 
   await enregistrer.click();
   await interrupteur.click();
   await expect(interrupteur).toHaveAttribute("aria-checked", "true");
-  await page.goto("/tickets");
-  await expect(page.getByRole("group", { name: "Vues des tickets" })).toBeVisible();
+  await page.goto("/vulnerabilites");
+  await expect(page.getByRole("heading", { level: 1, name: "Vulnérabilités" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ouvrir les réglages" })).toHaveCount(0);
 
   await page.goto("/parametres?onglet=tickets");
   await expect(interrupteur).toHaveAttribute("aria-checked", "true");
@@ -106,7 +107,7 @@ test("Interrupteur : activable seulement avec l'import enregistré, coupé avec 
 
 test("Ticket déjà fermé pour la référence : le message le dit, sans annoncer de suivi", async ({ page }) => {
   await simulerVeille(page, { ticketExistant: { statut: "ferme" } });
-  await page.goto("/tickets?vue=avis");
+  await page.goto("/vulnerabilites");
   const avis = page.getByRole("list", { name: "Avis à valider" }).getByRole("listitem");
   await avis.first().getByRole("button", { name: /Créer le ticket/ }).click();
   await expect(page.getByText("porté par le ticket TKT-2026-0001, déjà fermé : aucun nouveau ticket n'est créé.")).toBeVisible();
@@ -119,7 +120,7 @@ test("Produits suivis : le nombre d'avis ignorés à la dernière lecture, à 36
     await route.fulfill({ json: { ...reglages, correctif_veille_mots: ["produit demo a"] } });
   });
   await page.route(/\/api\/correctifs\/avis\?/, (route) => route.fulfill({
-    json: { veille: { active: true, ignores: 1, erreur: null, derniere_lecture: null,
+    json: { veille: { active: true, intervalle_heures: 6, conservation_jours: 90, ignores: 1, erreur: null, derniere_lecture: null,
       non_lus: { nombre: 0, au_moins: false, references: [], url_liste: null } }, total: 0, lignes: [] } }));
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/parametres?onglet=tickets");
@@ -127,4 +128,63 @@ test("Produits suivis : le nombre d'avis ignorés à la dernière lecture, à 36
   await expect(page.getByText("Pris en compte à la prochaine lecture.")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("Durées de la veille : réduire la conservation demande confirmation avant d'enregistrer", async ({ page }) => {
+  await page.goto("/parametres?onglet=tickets");
+  // Les champs attendent la reponse du serveur avant de s'afficher.
+  await page.waitForLoadState("networkidle");
+  const conservation = page.getByLabel("Conservation des avis traités (jours)");
+  await expect(conservation).toHaveValue("90");
+  await expect(page.getByLabel("Intervalle entre deux lectures (heures)")).toHaveValue("6");
+  await expect(page.getByLabel("Signaler sur l'accueil après (heures sans lecture)")).toHaveValue("48");
+  const carte = page.locator("form").filter({ has: conservation });
+  const enregistrer = carte.getByRole("button", { name: "Enregistrer" });
+  const lu = async () => (await (await page.request.get("/api/parametres/tickets")).json()).correctif_veille_conservation_jours;
+
+  await conservation.fill("30");
+  await enregistrer.click();
+  const dialogue = page.getByRole("alertdialog", { name: "Réduire la conservation des avis traités ?" });
+  await expect(dialogue).toContainText("Les avis traités depuis plus de 30 jours seront effacés à la prochaine purge.");
+  await dialogue.getByRole("button", { name: "Annuler" }).click();
+  expect(await lu()).toBe(90);
+
+  await enregistrer.click();
+  await dialogue.getByRole("button", { name: "Réduire la conservation" }).click();
+  await expect.poll(lu).toBe(30);
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  await carte.screenshot({ path: `${process.env.KIKAN_E2E_SORTIE}/captures/veille-durees.png` });
+
+  await conservation.fill("90");
+  await enregistrer.click();
+  await expect.poll(lu).toBe(90);
+});
+
+test("Durées de la veille : une page chargée avant n'annule pas la conservation réglée depuis une autre", async ({ page, context }) => {
+  const ouvrir = async (onglet) => {
+    await onglet.goto("/parametres?onglet=tickets");
+    await onglet.waitForLoadState("networkidle");
+    const conservation = onglet.getByLabel("Conservation des avis traités (jours)");
+    const enregistrer = onglet.locator("form").filter({ has: conservation }).getByRole("button", { name: "Enregistrer" });
+    return { conservation, enregistrer, intervalle: onglet.getByLabel("Intervalle entre deux lectures (heures)") };
+  };
+  const lus = async () => (await page.request.get("/api/parametres/tickets")).json();
+
+  const ancienne = await ouvrir(page);
+  const autre = await ouvrir(await context.newPage());
+  await autre.conservation.fill("365");
+  await autre.enregistrer.click();
+  await expect.poll(async () => (await lus()).correctif_veille_conservation_jours).toBe(365);
+
+  await ancienne.intervalle.fill("12");
+  await ancienne.enregistrer.click();
+  await expect.poll(async () => (await lus()).correctif_veille_intervalle_heures).toBe(12);
+  expect((await lus()).correctif_veille_conservation_jours).toBe(365);
+  await expect(ancienne.conservation).toHaveValue("365");
+
+  await ancienne.intervalle.fill("6");
+  await ancienne.conservation.fill("90");
+  await ancienne.enregistrer.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Réduire la conservation" }).click();
+  await expect.poll(async () => (await lus()).correctif_veille_conservation_jours).toBe(90);
 });

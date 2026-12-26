@@ -414,6 +414,9 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
                                 correctif_certfr_hote: str | None = None,
                                 correctif_veille_certfr: bool | None = None,
                                 correctif_veille_mots: list[str] | None = None,
+                                correctif_veille_intervalle_heures: int | None = None,
+                                correctif_veille_alerte_heures: int | None = None,
+                                correctif_veille_conservation_jours: int | None = None,
                                 profil: str, portee_globale: bool = True) -> dict:
     lever(refus_admin(profil, portee_globale=portee_globale))
     if cloture_auto_jours is not None and not (0 <= cloture_auto_jours <= tickets_svc.CLOTURE_AUTO_MAX):
@@ -453,6 +456,7 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         tickets_svc.CORRECTIF_HOTE_KEY,
         tickets_svc.CORRECTIF_VEILLE_KEY,
         tickets_svc.CORRECTIF_VEILLE_MOTS_KEY,
+        *tickets_svc.CLES_DUREES_VEILLE,
         certfr_veille_service.CLE_ETAT,
     ])
     session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": _VERROU_PARAMETRES_TICKETS})
@@ -499,6 +503,15 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
                 422,
                 f"Marge d'alerte hors bornes (0 à {eff_court - 1} jours, strictement inférieure au délai court)",
             )
+    try:
+        durees = tickets_svc.durees_veille_a_ecrire(session, correctif_veille_intervalle_heures,
+                                                    correctif_veille_alerte_heures, correctif_veille_conservation_jours)
+    except ValueError as exc:
+        raise Refus(422, tickets_svc.DUREES_VEILLE_REFUSEES) from exc
+    # Cette voie est celle de /v1 (demande et clic de validation) : elle n'efface jamais, comme PUT /v1/rgpd/retention.
+    demandee = durees.get(tickets_svc.VEILLE_CONSERVATION_KEY)
+    if demandee is not None and demandee < tickets_svc.veille_conservation_jours(session):
+        raise Refus(422, tickets_svc.BAISSE_VEILLE_A_L_ECRAN)
     avant = tickets_svc.charger_parametres(session)
     import_apres = avant["correctif_import_certfr"] if correctif_import_certfr is None else correctif_import_certfr
     if correctif_veille_certfr and not import_apres:
@@ -525,6 +538,8 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         appsettings.put(session, tickets_svc.CORRECTIF_HOTE_KEY, hote)
     if mots is not None:
         appsettings.put(session, tickets_svc.CORRECTIF_VEILLE_MOTS_KEY, mots)
+    for cle, valeur in durees.items():
+        appsettings.put(session, cle, str(valeur))
     session.flush()
     apres = tickets_svc.charger_parametres(session)
     diffs = [
@@ -533,6 +548,7 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
             "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio",
             "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
             "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_certfr",
+            *tickets_svc.CLES_DUREES_VEILLE,
         )
         if avant.get(cle) != apres.get(cle)
     ] + tickets_svc.trace_mots_veille(avant, apres)

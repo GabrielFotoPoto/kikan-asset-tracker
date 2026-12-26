@@ -10372,9 +10372,21 @@
             "title": "Correctif Import Certfr",
             "type": "boolean"
           },
+          "correctif_veille_alerte_heures": {
+            "title": "Correctif Veille Alerte Heures",
+            "type": "integer"
+          },
           "correctif_veille_certfr": {
             "title": "Correctif Veille Certfr",
             "type": "boolean"
+          },
+          "correctif_veille_conservation_jours": {
+            "title": "Correctif Veille Conservation Jours",
+            "type": "integer"
+          },
+          "correctif_veille_intervalle_heures": {
+            "title": "Correctif Veille Intervalle Heures",
+            "type": "integer"
           },
           "correctif_veille_mots": {
             "items": {
@@ -10419,6 +10431,9 @@
           "correctif_certfr_hote",
           "correctif_veille_certfr",
           "correctif_veille_mots",
+          "correctif_veille_intervalle_heures",
+          "correctif_veille_alerte_heures",
+          "correctif_veille_conservation_jours",
           "simulation",
           "resultat"
         ],
@@ -10505,6 +10520,20 @@
             "description": "Appel sortant vers le CERT-FR ; desactive par defaut",
             "title": "Correctif Import Certfr"
           },
+          "correctif_veille_alerte_heures": {
+            "anyOf": [
+              {
+                "maximum": 168.0,
+                "minimum": 24.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Heures sans lecture reussie avant le signalement sur l'accueil ; 48 par defaut, toujours superieur a l'intervalle",
+            "title": "Correctif Veille Alerte Heures"
+          },
           "correctif_veille_certfr": {
             "anyOf": [
               {
@@ -10516,6 +10545,34 @@
             ],
             "description": "Lecture planifiee des flux CERT-FR ; 422 si l'import est desactive",
             "title": "Correctif Veille Certfr"
+          },
+          "correctif_veille_conservation_jours": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jours de conservation des avis traites ; 90 par defaut. Allonger seulement : une baisse efface des avis et se fait a l'ecran (422)",
+            "title": "Correctif Veille Conservation Jours"
+          },
+          "correctif_veille_intervalle_heures": {
+            "anyOf": [
+              {
+                "maximum": 24.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Heures entre deux lectures des flux CERT-FR ; 6 par defaut",
+            "title": "Correctif Veille Intervalle Heures"
           },
           "correctif_veille_mots": {
             "anyOf": [
@@ -10612,9 +10669,21 @@
             "title": "Correctif Import Certfr",
             "type": "boolean"
           },
+          "correctif_veille_alerte_heures": {
+            "title": "Correctif Veille Alerte Heures",
+            "type": "integer"
+          },
           "correctif_veille_certfr": {
             "title": "Correctif Veille Certfr",
             "type": "boolean"
+          },
+          "correctif_veille_conservation_jours": {
+            "title": "Correctif Veille Conservation Jours",
+            "type": "integer"
+          },
+          "correctif_veille_intervalle_heures": {
+            "title": "Correctif Veille Intervalle Heures",
+            "type": "integer"
           },
           "correctif_veille_mots": {
             "anyOf": [
@@ -10659,6 +10728,9 @@
           "correctif_certfr_hote",
           "correctif_veille_certfr",
           "correctif_veille_mots",
+          "correctif_veille_intervalle_heures",
+          "correctif_veille_alerte_heures",
+          "correctif_veille_conservation_jours",
           "campagne_fenetre_heures",
           "campagne_seuil"
         ],
@@ -17399,6 +17471,11 @@
             "title": "Active",
             "type": "boolean"
           },
+          "conservation_jours": {
+            "description": "Jours de conservation d'un avis traite",
+            "title": "Conservation Jours",
+            "type": "integer"
+          },
           "derniere_lecture": {
             "anyOf": [
               {
@@ -17427,6 +17504,11 @@
             "title": "Ignores",
             "type": "integer"
           },
+          "intervalle_heures": {
+            "description": "Heures entre deux lectures des flux",
+            "title": "Intervalle Heures",
+            "type": "integer"
+          },
           "non_lus": {
             "$ref": "#/components/schemas/NonLusOut"
           }
@@ -17436,7 +17518,9 @@
           "derniere_lecture",
           "erreur",
           "ignores",
-          "non_lus"
+          "non_lus",
+          "intervalle_heures",
+          "conservation_jours"
         ],
         "title": "VeilleOut",
         "type": "object"
@@ -17878,7 +17962,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.67.0"
+    "version": "1.69.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -37791,6 +37875,26 @@
                 }
               ],
               "title": "Criticite"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type_ticket",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "demande",
+                    "correctif"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type Ticket"
             }
           },
           {

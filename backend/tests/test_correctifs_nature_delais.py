@@ -27,11 +27,21 @@ os.environ.setdefault("KIKAN_ENV", "development")
 
 import pytest  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
+from sqlalchemy import event
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
 
 from app import tickets as svc  # noqa: E402
 from app.models import Account, Role, Ticket, TicketComment, TicketCorrectif, TicketNature  # noqa: E402
+
+
+def doubler_file_du_correctif(monkeypatch, correctifs, audit):
+    """Double de la mise en file des traces du correctif : elles ne comptent que si la transaction est validee."""
+    def ranger(session, traces):
+        entrees = list(traces)
+        event.listen(session, "after_commit", lambda _s: [audit(**e) for e in entrees], once=True)
+
+    monkeypatch.setattr(correctifs, "ranger_dans_la_transaction", ranger)
 
 
 @pytest.fixture()
@@ -45,6 +55,8 @@ def session_db(monkeypatch):
 
     monkeypatch.setattr(svc, "audit", fake_audit)
     monkeypatch.setattr(svc, "audit_scelle", lambda _session, *a, **k: fake_audit(*a, **k))
+    monkeypatch.setattr(svc, "sceller", lambda _session, traces, **_k: [fake_audit(**t) for t in traces])
+    monkeypatch.setattr(svc, "ecrire_dans_session", lambda _session, *a, **k: fake_audit(*a, **k))
     seq = {"n": 0}
 
     def fake_ref(_session, annee):

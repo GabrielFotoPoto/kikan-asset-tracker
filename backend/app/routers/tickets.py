@@ -30,7 +30,7 @@ from sqlmodel import Session, select
 
 from .. import attachments as att_svc, campagnes, correctifs, filestore, propositions_ia, tickets as svc
 from ..asset_catalog import fold
-from ..audit import audit
+from ..audit import audit, audit_lecture
 from ..auth import audit_actor, demandeur_dep, require_roles, require_roles_or_404, revalidation
 from ..db import get_session
 from ..detentions import actifs_detenus_salarie
@@ -125,8 +125,14 @@ class TicketsParametresUpdate(BaseModel):
     correctif_certfr_hote: str | None = Field(default=None, max_length=253)
     correctif_veille_certfr: StrictBool | None = None
     correctif_veille_mots: list[str] | None = None
+    correctif_veille_intervalle_heures: int | None = Field(default=None, ge=svc.VEILLE_INTERVALLE_MIN,
+                                                           le=svc.VEILLE_INTERVALLE_MAX)
+    correctif_veille_alerte_heures: int | None = Field(default=None, ge=svc.VEILLE_ALERTE_MIN, le=svc.VEILLE_ALERTE_MAX)
+    correctif_veille_conservation_jours: int | None = Field(default=None, ge=svc.VEILLE_CONSERVATION_MIN,
+                                                            le=svc.VEILLE_CONSERVATION_MAX)
 
-    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours", mode="before")
+    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+                     *svc.CLES_DUREES_VEILLE, mode="before")
     @classmethod
     def _refuser_booleen(cls, v):
         if isinstance(v, bool):
@@ -422,6 +428,7 @@ class RechercheTicketsIn(BaseModel):
     canal: str | None = Field(default=None, max_length=40)
     niveau_securite: str | None = Field(default=None, max_length=40)
     suspicion_securite: str | None = Field(default=None, max_length=40)
+    type_ticket: Literal["demande", "correctif"] | None = None
     user_id: int | None = None
     asset_id: int | None = None
     limit: int = Field(default=50, ge=1, le=200)
@@ -442,6 +449,7 @@ def list_tickets(
     canal: str | None = None,
     niveau_securite: str | None = None,
     suspicion_securite: str | None = None,
+    type_ticket: Literal["demande", "correctif"] | None = None,
     user_id: int | None = None,
     asset_id: int | None = None,
     q: str | None = Query(default=None, include_in_schema=False),
@@ -460,7 +468,7 @@ def list_tickets(
         raise HTTPException(422, "Suspicion de sécurité invalide")
     # model_construct : les parametres sont deja valides par Query, et une valeur longue ne doit pas finir en 500.
     filtres = RechercheTicketsIn.model_construct(statut=statut, nature=nature, criticite=criticite, canal=canal, niveau_securite=niveau_securite,
-                                                 suspicion_securite=suspicion_securite, user_id=user_id, asset_id=asset_id, limit=limit, offset=offset)
+                                                 suspicion_securite=suspicion_securite, type_ticket=type_ticket, user_id=user_id, asset_id=asset_id, limit=limit, offset=offset)
     return _lister_tickets(filtres, ctx, session)
 
 
@@ -495,6 +503,8 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
                 filtres.append(Ticket.suspicion_securite.in_(svc.SUSPICIONS_ACTIVES))
             else:
                 filtres.append(Ticket.suspicion_securite == f.suspicion_securite)
+        if f.type_ticket:
+            filtres.append(svc.clause_ticket_correctif(f.type_ticket))
         if f.user_id is not None:
             filtres.append(Ticket.user_id == f.user_id)
         if f.asset_id is not None:
@@ -1009,8 +1019,9 @@ def get_ticket_securite(
     sec = session.get(TicketSecurityDetail, ticket.id)
     if not sec:
         return {"ticket_id": ticket.id, "niveau_securite": ticket.niveau_securite, "dossier": None}
-    audit(audit_actor(admin), "ticket_securite_lecture", target=ticket.reference)
-    return _serialize_securite(sec, ticket.niveau_securite)
+    resultat = _serialize_securite(sec, ticket.niveau_securite)
+    audit_lecture(audit_actor(admin), "ticket_securite_lecture", target=ticket.reference)
+    return resultat
 
 
 @router.put("/tickets/{ticket_id}/securite", dependencies=[Depends(require_roles("informatique"))])
@@ -1183,4 +1194,7 @@ def put_tickets_parametres(
         correctif_certfr_hote=data.correctif_certfr_hote,
         correctif_veille_certfr=data.correctif_veille_certfr,
         correctif_veille_mots=data.correctif_veille_mots,
+        correctif_veille_intervalle_heures=data.correctif_veille_intervalle_heures,
+        correctif_veille_alerte_heures=data.correctif_veille_alerte_heures,
+        correctif_veille_conservation_jours=data.correctif_veille_conservation_jours,
     )
