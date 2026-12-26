@@ -325,3 +325,40 @@ test("corpsRechercheTickets : inclut type_ticket seulement si renseigne", () => 
   assert.deepEqual(corpsRechercheTickets({ type_ticket: "demande" }), { type_ticket: "demande" });
   assert.deepEqual(corpsRechercheTickets({ type_ticket: "" }), {});
 });
+
+test("correctif : ticket resolu, ferme ou annule en FR et EN (singulier et pluriel)", () => {
+  const corAvant = { actif: true, jours_restants: 9, alerte_avant_jours: 4 };
+  const corJour = { actif: true, jours_restants: 0, alerte_avant_jours: 4 };
+  const corRetard1 = { actif: true, jours_restants: -1, alerte_avant_jours: 4 };
+  const corRetard3 = { actif: true, jours_restants: -3, alerte_avant_jours: 4 };
+
+  try {
+    definirLangue("fr");
+    assert.equal(texteEcheanceCorrectif(corAvant, "resolu"), "Délai tenu");
+    assert.equal(texteEcheanceCorrectif(corJour, "resolu"), "Délai tenu");
+    assert.equal(texteEcheanceCorrectif(corAvant, "ferme"), "Délai tenu");
+    assert.equal(texteEcheanceCorrectif(corRetard1, "resolu"), "Résolu avec 1 jour de retard");
+    assert.equal(texteEcheanceCorrectif(corRetard3, "resolu"), "Résolu avec 3 jours de retard");
+    assert.equal(texteEcheanceCorrectif(corRetard1, "ferme"), "Fermé avec 1 jour de retard");
+    assert.equal(texteEcheanceCorrectif(corRetard3, "ferme"), "Fermé avec 3 jours de retard");
+    assert.equal(texteEcheanceCorrectif(corAvant, "annule"), null);
+    assert.equal(texteEcheanceCorrectif(corRetard3, "annule"), null);
+    assert.equal(texteEcheanceCorrectif(corAvant, "en_cours"), "9 jours restants");
+    assert.equal(tonEcheanceCorrectif(corAvant, "resolu"), "ok");
+    assert.equal(tonEcheanceCorrectif(corRetard3, "resolu"), "danger");
+    assert.equal(tonEcheanceCorrectif(corAvant, "annule"), "neutre");
+    assert.equal(tonEcheanceCorrectif({ actif: true, jours_restants: 3, alerte_avant_jours: 4 }, "en_cours"), "attention");
+
+    definirLangue("en");
+    assert.equal(texteEcheanceCorrectif(corAvant, "resolu"), "Deadline met");
+    assert.equal(texteEcheanceCorrectif(corAvant, "ferme"), "Deadline met");
+    assert.equal(texteEcheanceCorrectif(corRetard1, "resolu"), "Resolved 1 day late");
+    assert.equal(texteEcheanceCorrectif(corRetard3, "resolu"), "Resolved 3 days late");
+    assert.equal(texteEcheanceCorrectif(corRetard1, "ferme"), "Closed 1 day late");
+    assert.equal(texteEcheanceCorrectif(corRetard3, "ferme"), "Closed 3 days late");
+    assert.equal(texteEcheanceCorrectif(corAvant, "annule"), null);
+    assert.equal(texteEcheanceCorrectif(corAvant, "en_cours"), "9 days remaining");
+  } finally {
+    definirLangue(LANGUE_DEFAUT);
+  }
+});

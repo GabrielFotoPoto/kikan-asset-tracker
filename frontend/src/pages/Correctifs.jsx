@@ -97,10 +97,10 @@ export default function Correctifs() {
     },
     {
       cle: "echeance", titre: t("tickets.correctifs.col_echeance"), rendu: (tk) => {
-        const txtCor = texteEcheanceCorrectif(tk.correctif);
+        const txtCor = texteEcheanceCorrectif(tk.correctif, tk.statut);
         return (
           <div className="k-pile k-serre">
-            {txtCor && <BadgeStatut ton={tonEcheanceCorrectif(tk.correctif)}>{txtCor}</BadgeStatut>}
+            {txtCor && <BadgeStatut ton={tonEcheanceCorrectif(tk.correctif, tk.statut)}>{txtCor}</BadgeStatut>}
             {tk.correctif?.echeance_le && <span className="muted">{formaterDate(tk.correctif.echeance_le)}</span>}
           </div>
         );
