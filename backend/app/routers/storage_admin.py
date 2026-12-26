@@ -183,8 +183,11 @@ def _depot_seul(depot, session: Session) -> dict:
 
 
 @router.post("/sync")
-def sync(session: Session = Depends(get_session)):
+def sync(session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     """Depose sur le partage distant les documents restes dans le tampon local."""
+    acteur = getattr(admin, "username", None)
+    if acteur:
+        return _depot_seul(lambda s: storage.sync_pending(s, acteur=acteur), session)
     return _depot_seul(storage.sync_pending, session)
 
 
@@ -195,6 +198,9 @@ def test_attachments_connection():
 
 
 @router.post("/pieces-jointes/sync")
-def sync_attachments(session: Session = Depends(get_session)):
+def sync_attachments(session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     """Depose sur le stockage PJ distant les pieces jointes restees dans le tampon local."""
+    acteur = getattr(admin, "username", None)
+    if acteur:
+        return _depot_seul(lambda s: storage.sync_pending_attachments(s, acteur=acteur), session)
     return _depot_seul(storage.sync_pending_attachments, session)

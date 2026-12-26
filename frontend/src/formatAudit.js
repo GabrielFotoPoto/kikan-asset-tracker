@@ -343,6 +343,8 @@ const LIBELLES_ACTIONS = Object.freeze({
   sso_role_modifie: "Rôle du compte modifié via SSO",
   sso_test_ok: "Test de connexion SSO réussi",
   stockage_copie: "Copie vers le stockage",
+  stockage_pj_sync: "Synchronisation du stockage des pièces jointes",
+  stockage_sync: "Synchronisation du stockage",
   suppression: "Suppression enregistrée",
   ticket_commentaire: "Commentaire ajouté au ticket",
   ticket_correctif_avis_actualisation: "Avis de correctif actualisé sur un ticket",
