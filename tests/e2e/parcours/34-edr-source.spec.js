@@ -1,0 +1,343 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Gemini).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ * Licence GPLv3 (voir LICENSE).
+ */
+
+// Source d'inventaire et de vulnerabilites EDR (lot E2b) : parcours complet (criteres 1 a 8),
+// droits (rh, lecture, demandeur -> 404), FR/EN et captures 1280 px / 390 px. Donnees fictives ZZ-TEST uniquement.
+import { randomBytes } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import { PASSAGE, apiGet, apiPost, seConnecter } from "../lib/session.js";
+
+test.describe.configure({ mode: "serial" });
+
+const SORTIE_CAPTURES = process.env.KIKAN_E2E_SORTIE
+  ? join(process.env.KIKAN_E2E_SORTIE, "captures-edr-ecran")
+  : null;
+
+async function capturer(page, nom, largeur, element = null) {
+  if (!SORTIE_CAPTURES) return;
+  mkdirSync(SORTIE_CAPTURES, { recursive: true });
+  await page.setViewportSize({ width: largeur, height: largeur <= 400 ? 844 : 900 });
+  const cible = element || page.locator("#source-edr");
+  await cible.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SORTIE_CAPTURES, `${nom}-${largeur}.png`) });
+}
+
+const carteReglages = (page) => page.getByRole("region", { name: "Source d'inventaire et de vulnérabilités (EDR)" });
+const carteImport = (page) => page.getByRole("region", { name: "Import CSV générique (EDR)" });
+const carteEtat = (page) => page.getByRole("region", { name: "État de la dernière lecture et sources EDR" });
+
+test("lien depuis Correctifs (Parametrage > Support) et mentions obligatoires", async ({ page }) => {
+  await page.goto("/parametres?theme=support&onglet=tickets");
+  const lien = page.getByRole("link", { name: /Configurer la source d'inventaire et de vulnérabilités \(EDR\)/ });
+  await expect(lien).toBeVisible();
+  await lien.click();
+  await expect(page).toHaveURL(/\/parametres\?theme=jetons&onglet=integrations#source-edr/);
+
+  await expect(page.getByText("Aucune correspondance ne veut pas dire que la machine est à l'abri.")).toBeVisible();
+  await expect(page.getByText("Aucun import réussi pour le moment.")).toBeVisible();
+  await expect(carteReglages(page).getByText(/fréquence de lecture et délai de nouvel essai/)).toBeVisible();
+  await expect(carteImport(page).getByText(/adresse IP, utilisateur connecté/)).toBeVisible();
+});
+
+test("critere 1 et 7 : modele CSV Excel FR passe l'apercu sans ecrire puis l'import, et alerte reduction", async ({ page }) => {
+  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  await expect(carteImport(page)).toBeVisible();
+
+  // Telechargement du modele CSV Excel FR (BOM UTF-8 + ;)
+  const repModele = await page.request.get("/modele-source-edr.csv");
+  expect(repModele.status()).toBe(200);
+  const bufModele = await repModele.body();
+  expect(bufModele[0]).toBe(0xef);
+  expect(bufModele[1]).toBe(0xbb);
+  expect(bufModele[2]).toBe(0xbf);
+  expect(bufModele.subarray(3).toString("utf-8")).toContain("ZZ-TEST-PC-01");
+
+  const nomSource = `ZZ-TEST-SRC-${PASSAGE}`;
+  await carteImport(page).getByLabel("Nom de la nouvelle source").fill(nomSource);
+  await carteImport(page).locator('input[type="file"]').setInputFiles({
+    name: "modele-source-edr.csv",
+    mimeType: "text/csv",
+    buffer: bufModele,
+  });
+
+  await carteImport(page).getByRole("button", { name: "Aperçu sans écrire" }).click();
+  const apercu = carteImport(page).getByRole("region", { name: "Aperçu de l'import (aucune écriture)" });
+  await expect(apercu).toBeVisible();
+  await expect(apercu).toContainText("2 machines lues");
+  await expect(apercu).toContainText("2 nouvelles");
+  await expect(apercu).toContainText("1 CVE");
+  await expect(apercu).toContainText("2 logiciels");
+
+  // Rien n'est ecrit tant que l'on n'a pas clique sur Valider l'import.
+  const avant = await apiGet(page.request, "/edr/sources");
+  expect(avant.filter((s) => s.nom === nomSource)).toHaveLength(0);
+
+  await capturer(page, "apercu", 1280, carteImport(page));
+  await capturer(page, "apercu", 390, carteImport(page));
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  await carteImport(page).getByRole("button", { name: "Valider l'import" }).click();
+  await expect(carteEtat(page).getByText(nomSource)).toBeVisible();
+
+  const apres = await apiGet(page.request, "/edr/sources");
+  const cree = apres.find((s) => s.nom === nomSource);
+  expect(cree).toBeTruthy();
+  expect(cree.nb_machines).toBe(2);
+
+  await capturer(page, "reglages", 1280, page.locator("#source-edr"));
+  await capturer(page, "reglages", 390, page.locator("#source-edr"));
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // Second CSV : 1 machine en moins (chute de 50 % -> alerte reduction + confirmation) + colonnes non prevues ignorees.
+  const csvChute = Buffer.from(
+    "\ufeffid_edr;nom_hote;adresse_ip;utilisateur;cves\r\n"
+    + "zz-test-edr-001;ZZ-TEST-PC-01;10.0.0.1;compte.fictif;CVE-2026-90001\r\n",
+    "utf-8",
+  );
+  await carteImport(page).getByLabel("Source cible").selectOption(String(cree.id));
+  await carteImport(page).locator('input[type="file"]').setInputFiles({
+    name: "chute.csv",
+    mimeType: "text/csv",
+    buffer: csvChute,
+  });
+  await carteImport(page).getByRole("button", { name: "Aperçu sans écrire" }).click();
+  await expect(apercu).toContainText("1 machine lue");
+  await expect(apercu).toContainText("1 disparue");
+  await expect(apercu).toContainText("2 colonnes ignorées");
+  await expect(apercu).toContainText(/réduit fortement le cliché EDR/);
+
+  const btnValider = carteImport(page).getByRole("button", { name: "Valider l'import" });
+  await expect(btnValider).toBeDisabled();
+  await apercu.getByRole("checkbox").check();
+  await expect(btnValider).toBeEnabled();
+  await btnValider.click();
+  await expect(carteEtat(page).getByText("1 / 2")).toBeVisible();
+});
+
+test("critere 2 : fichier refuse en FR et en EN avec numero de ligne, ancien import conserve", async ({ page }) => {
+  const nomSource = `ZZ-TEST-SRC-${PASSAGE}`;
+  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  await expect(carteEtat(page).getByText(nomSource)).toBeVisible();
+
+  const csvInvalide = Buffer.from(
+    "id_edr;nom_hote\n"
+    + "zz-test-ok;ZZ-TEST-PC-OK\n"
+    + "zz-test-ko;=CMD|'/C calc'!A0\n",
+    "utf-8",
+  );
+  await carteImport(page).locator('input[type="file"]').setInputFiles({
+    name: "invalide.csv",
+    mimeType: "text/csv",
+    buffer: csvInvalide,
+  });
+  await carteImport(page).getByRole("button", { name: "Aperçu sans écrire" }).click();
+  const alerteFr = carteImport(page).getByRole("alert");
+  await expect(alerteFr).toContainText("ligne 3");
+  await expect(carteEtat(page).getByText(nomSource)).toBeVisible();
+
+  await capturer(page, "erreur", 1280, carteImport(page));
+  await capturer(page, "erreur", 390, carteImport(page));
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // Bascule en anglais : motif traduit avec numero de ligne + mention obligatoire en EN.
+  await page.route("**/api/branding", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ langue: "en", icone: null }),
+  }));
+  try {
+    await page.reload();
+    await expect(page.getByText("No match does not mean the machine is safe.")).toBeVisible();
+    const carteEn = page.getByRole("region", { name: "Generic CSV import (EDR)" });
+    await carteEn.locator('input[type="file"]').setInputFiles({
+      name: "invalide.csv",
+      mimeType: "text/csv",
+      buffer: csvInvalide,
+    });
+    await carteEn.getByRole("button", { name: "Preview without writing" }).click();
+    await expect(carteEn.getByRole("alert")).toContainText("line 3");
+    await expect(page.getByRole("region", { name: "Last import status and EDR sources" }).getByText(nomSource)).toBeVisible();
+  } finally {
+    await page.unroute("**/api/branding");
+  }
+});
+
+test("critere 3 et 6 : reglage hors bornes, garde de saisie, echec de chargement et bandeau import ancien", async ({ page }) => {
+  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  await expect(carteReglages(page)).toBeVisible();
+
+  const champSeuil = carteReglages(page).getByLabel("Seuil machine ancienne / hors couverture (jours)");
+  const avant = await apiGet(page.request, "/edr/reglages");
+
+  // Hors bornes -> erreur sous le champ, rien n'est enregistre.
+  await champSeuil.fill("0");
+  await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
+  await expect(champSeuil).toHaveAttribute("aria-invalid", "true");
+  await expect(carteReglages(page).getByRole("alert")).toContainText("1");
+  await expect(carteReglages(page).getByRole("alert")).toContainText("90");
+  const apresInvalide = await apiGet(page.request, "/edr/reglages");
+  expect(apresInvalide.seuil_obsolescence_jours).toBe(avant.seuil_obsolescence_jours);
+
+  // Saisie valide en cours : un rechargement refuse ne l'efface pas.
+  await champSeuil.fill("14");
+  await expect(carteReglages(page).getByText("Modifications non enregistrées")).toBeVisible();
+  const demande = page.waitForEvent("dialog");
+  page.evaluate(() => window.location.reload()).catch(() => null);
+  const dlg = await demande;
+  expect(dlg.type()).toBe("beforeunload");
+  await dlg.dismiss();
+  await expect(champSeuil).toHaveValue("14");
+
+  // Annuler revient a la valeur serveur.
+  await carteReglages(page).getByRole("button", { name: "Annuler" }).click();
+  await expect(champSeuil).toHaveValue(String(avant.seuil_obsolescence_jours));
+  await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
+
+  // Echec de chargement : les valeurs par defaut ne sont jamais affichees.
+  await page.route("**/api/edr/reglages", (route) => route.fulfill({
+    status: 500,
+    contentType: "application/json",
+    body: JSON.stringify({ detail: "Erreur serveur simulee" }),
+  }));
+  await page.reload();
+  await expect(page.getByText("Erreur serveur simulee")).toBeVisible();
+  await expect(page.getByLabel("Seuil machine ancienne / hors couverture (jours)")).toHaveCount(0);
+  await page.unroute("**/api/edr/reglages");
+
+  // Bandeau d'alerte si import ancien au-dela du seuil regle (48 h par defaut).
+  const ancienneDate = new Date(Date.now() - 72 * 3600 * 1000).toISOString();
+  await page.route("**/api/edr/sources", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify([{
+      id: 999,
+      nom: "ZZ-TEST-ANCIENNE",
+      mode: "csv",
+      cree_le: ancienneDate,
+      derniere_lecture_le: ancienneDate,
+      dernier_statut: "ok",
+      dernier_motif: null,
+      nb_machines: 3,
+      nb_disparues: 0,
+      nb_cves: 2,
+      nb_logiciels: 4,
+    }]),
+  }));
+  await page.reload();
+  await expect(page.getByText(/Import ancien : la dernière lecture réussie date du/)).toBeVisible();
+  await page.unroute("**/api/edr/sources");
+});
+
+test("critere 4 et 8 : suppression avec confirmation explicite et absence de debordement a 390 px", async ({ page }) => {
+  const nomSource = `ZZ-TEST-SRC-${PASSAGE}`;
+  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  await expect(carteEtat(page).getByText(nomSource)).toBeVisible();
+
+  // Controle 390 px sans debordement horizontal.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const deborde = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  expect(deborde, "aucun debordement horizontal a 390 px").toBe(false);
+
+  const ligne = carteEtat(page).getByRole("row", { name: new RegExp(nomSource) });
+  await ligne.getByRole("button", { name: "Effacer cette source…" }).click();
+  const dialog = page.getByRole("alertdialog", { name: new RegExp(nomSource) });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("2 machines");
+
+  await capturer(page, "suppression", 390, dialog);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await capturer(page, "suppression", 1280, dialog);
+
+  // Annuler ne supprime rien.
+  await dialog.getByRole("button", { name: "Annuler" }).click();
+  await expect(carteEtat(page).getByText(nomSource)).toBeVisible();
+
+  // Confirmer supprime la source.
+  await ligne.getByRole("button", { name: "Effacer cette source…" }).click();
+  await dialog.getByRole("button", { name: "Supprimer définitivement" }).click();
+  await expect(carteEtat(page).getByText(nomSource)).toHaveCount(0);
+});
+
+test("critere 5 : autres roles (rh, lecture, demandeur) -> ni menu, ni page, et 404 cote serveur", async ({ page, browser }) => {
+  const { baseURL } = test.info().project.use;
+  const suffixe = PASSAGE.toLowerCase();
+  const comptes = [
+    { role: "rh", username: `rh.edr.${suffixe}`, password: `Rh-${randomBytes(10).toString("hex")}-Aa1` },
+    { role: "lecture", username: `lec.edr.${suffixe}`, password: `Lec-${randomBytes(10).toString("hex")}-Aa1` },
+  ];
+  for (const c of comptes) {
+    await apiPost(page.request, "/auth/accounts", {
+      username: c.username,
+      password: c.password,
+      role: c.role,
+      portee_globale: true,
+      nom_affiche: `ZZ-TEST ${c.role}`,
+    });
+  }
+
+  // Compte salarie (portail demandeur) cree sur un salarie fictif.
+  const salarie = await apiPost(page.request, "/users", {
+    prenom: "Test",
+    nom: `Edr${PASSAGE}`,
+    email: `zz-test-edr-${suffixe}@exemple.test`,
+    matricule: `ZZ-TEST-EDR-${PASSAGE}`,
+  });
+  const demCompte = await apiPost(page.request, `/users/${salarie.id}/compte-demandeur`, { mode: "mot_de_passe" });
+  const demMdp = `Dem-${randomBytes(10).toString("hex")}-Aa1`;
+  comptes.push({ role: "demandeur", username: demCompte.username, password: demMdp, provisoire: demCompte.mot_de_passe_provisoire });
+
+  for (const c of comptes) {
+    const contexte = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
+    try {
+      const vue = await contexte.newPage();
+      if (c.provisoire) {
+        const login = await contexte.request.post("/api/auth/login", {
+          headers: { "X-Kikan-Request": "1" },
+          data: { username: c.username, password: c.provisoire },
+        });
+        expect(login.status(), "connexion demandeur").toBe(200);
+        const chg = await contexte.request.post("/api/auth/change-password", {
+          headers: { "X-Kikan-Request": "1" },
+          data: { old_password: c.provisoire, new_password: c.password },
+        });
+        expect(chg.status(), "changement mdp demandeur").toBe(200);
+        await vue.goto("/");
+        await vue.evaluate(() => localStorage.setItem("kikan_session", "1"));
+        await vue.reload();
+        await expect(vue.getByRole("heading", { name: "Mes tickets" })).toBeVisible();
+      } else {
+        await seConnecter(vue, c);
+        await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
+      }
+      await expect(vue.getByRole("link", { name: "Paramétrage" })).toHaveCount(0);
+      await vue.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+      await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
+      await expect(vue.locator("#source-edr")).toHaveCount(0);
+
+      for (const chemin of ["/api/edr/reglages", "/api/edr/sources"]) {
+        const r = await vue.request.get(chemin, { headers: { "X-Kikan-Request": "1" } });
+        expect(r.status(), `${c.role} GET ${chemin}`).toBe(404);
+      }
+      const rPut = await vue.request.put("/api/edr/reglages", {
+        headers: { "X-Kikan-Request": "1" },
+        data: { actif: true },
+      });
+      expect(rPut.status(), `${c.role} PUT /api/edr/reglages`).toBe(404);
+      const rDel = await vue.request.delete("/api/edr/sources/1", { headers: { "X-Kikan-Request": "1" } });
+      expect(rDel.status(), `${c.role} DELETE /api/edr/sources/1`).toBe(404);
+    } finally {
+      await contexte.close();
+    }
+  }
+});

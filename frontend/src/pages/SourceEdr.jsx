@@ -1,0 +1,545 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Gemini).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { useEffect, useRef, useState } from "react";
+import { api, errorText, postForm } from "../api.js";
+import { useAuth } from "../auth.jsx";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
+import CarteParametre from "../components/parametres/CarteParametre.jsx";
+import { Loading, MessageErreur } from "../components/State.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Interrupteur from "../components/charte/Interrupteur.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { Donnee } from "../donnee.js";
+import {
+  BORNES_REGLAGES_EDR,
+  CHAMPS_REGLAGES_CSV,
+  NOUVELLE_SOURCE,
+  champsImportEdr,
+  derniereLectureSources,
+  estImportAncien,
+  peutValiderImportEdr,
+  totauxSources,
+  validerReglagesEdr,
+} from "../edrSource.js";
+import { formaterDateHeure } from "../format.js";
+import { t, tn } from "../i18n.js";
+import { empreinte, estModifie } from "../parametrage.js";
+
+function formDepuisReglages(r) {
+  return {
+    seuil_obsolescence_jours: String(r.seuil_obsolescence_jours),
+    seuil_alerte_heures: String(r.seuil_alerte_heures),
+    conservation_jours: String(r.conservation_jours),
+  };
+}
+
+function sourceParDefaut(listeSources) {
+  const csv = (listeSources || []).filter((s) => s.mode === "csv");
+  return csv.length === 1 ? String(csv[0].id) : NOUVELLE_SOURCE;
+}
+
+// Reglages de la source d'inventaire et de vulnerabilites (EDR, lot E2b).
+// Reserve au role informatique ; un echec de chargement n'affiche jamais les valeurs par defaut.
+export default function SourceEdr({ setErr, setMsg }) {
+  const { user } = useAuth();
+  const confirm = useConfirm();
+  const ancreRef = useRef(null);
+  const champsRefs = useRef({});
+
+  const [etat, setEtat] = useState("chargement"); // "chargement" | "pret" | "erreur"
+  const [errChargement, setErrChargement] = useState(null);
+  const [reglagesServeur, setReglagesServeur] = useState(null);
+  const [form, setForm] = useState(null);
+  const [refReglages, setRefReglages] = useState(null);
+  const [erreursChamps, setErreursChamps] = useState({});
+  const [basculeOccupee, setBasculeOccupee] = useState(false);
+
+  const [sources, setSources] = useState([]);
+  const [fichier, setFichier] = useState(null);
+  const [importCfg, setImportCfg] = useState({ source: NOUVELLE_SOURCE, nom: "", confirmer: false });
+  const [apercu, setApercu] = useState(null);
+  const [errImport, setErrImport] = useState(null);
+  const [importOccupe, setImportOccupe] = useState(false);
+
+  const autorise = user?.role === "informatique";
+  const charge = etat === "pret" && reglagesServeur !== null && form !== null;
+
+  const chargerTout = async () => {
+    setEtat("chargement");
+    setErrChargement(null);
+    try {
+      const [reg, srcs] = await Promise.all([api.get("/edr/reglages"), api.get("/edr/sources")]);
+      const f = formDepuisReglages(reg);
+      setReglagesServeur(reg);
+      setForm(f);
+      setRefReglages(empreinte(f));
+      setErreursChamps({});
+      setSources(srcs);
+      setImportCfg((cur) => ({ ...cur, source: sourceParDefaut(srcs) }));
+      setEtat("pret");
+    } catch (ex) {
+      setErrChargement(errorText(ex));
+      setEtat("erreur");
+    }
+  };
+
+  // Recharge uniquement la liste des sources apres un import ou une suppression : ne touche jamais
+  // au brouillon des reglages en cours de saisie.
+  const rechargerSources = async () => {
+    const srcs = await api.get("/edr/sources");
+    setSources(srcs);
+    setImportCfg((cur) => {
+      if (cur.source !== NOUVELLE_SOURCE && !srcs.some((s) => String(s.id) === String(cur.source))) {
+        return { ...cur, source: sourceParDefaut(srcs), confirmer: false };
+      }
+      return cur;
+    });
+  };
+
+  useEffect(() => {
+    if (autorise) chargerTout();
+  }, [autorise]);
+
+  useEffect(() => {
+    if (charge && window.location.hash === "#source-edr") {
+      ancreRef.current?.scrollIntoView({ behavior: "auto", block: "start" });
+    }
+  }, [charge]);
+
+  if (!autorise) return null;
+
+  if (etat === "chargement") {
+    return (
+      <div id="source-edr" ref={ancreRef} className="k-pleine">
+        <Loading label={t("jetons.edr.chargement")} />
+      </div>
+    );
+  }
+
+  if (etat === "erreur") {
+    return (
+      <div id="source-edr" ref={ancreRef} className="k-pleine">
+        <CarteParametre titre={t("jetons.edr.titre")}>
+          <MessageErreur>{errChargement || t("jetons.edr.erreur_chargement")}</MessageErreur>
+          <div className="k-rangee">
+            <Bouton onClick={chargerTout}>{t("jetons.edr.reessayer")}</Bouton>
+          </div>
+        </CarteParametre>
+      </div>
+    );
+  }
+
+  const basculerActif = async (prochain) => {
+    if (!charge || basculeOccupee) return;
+    setErr(null);
+    setMsg(null);
+    setBasculeOccupee(true);
+    try {
+      const maj = await api.put("/edr/reglages", { actif: prochain });
+      setReglagesServeur((prev) => ({ ...prev, actif: maj.actif }));
+      setMsg(maj.actif ? t("jetons.edr.msg_active") : t("jetons.edr.msg_desactive"));
+    } catch (ex) {
+      setErr(errorText(ex));
+    } finally {
+      setBasculeOccupee(false);
+    }
+  };
+
+  const saisirChamp = (cle) => (e) => {
+    const val = e.target.value;
+    setForm((prev) => ({ ...prev, [cle]: val }));
+    if (erreursChamps[cle]) {
+      setErreursChamps((prev) => {
+        const next = { ...prev };
+        delete next[cle];
+        return next;
+      });
+    }
+  };
+
+  const enregistrerReglages = async (e) => {
+    e.preventDefault();
+    if (!charge) return;
+    setErr(null);
+    setMsg(null);
+    const check = validerReglagesEdr(form);
+    if (!check.valide) {
+      setErreursChamps(check.erreurs);
+      const premier = CHAMPS_REGLAGES_CSV.find((c) => check.erreurs[c]);
+      if (premier) champsRefs.current[premier]?.focus();
+      return;
+    }
+    try {
+      const maj = await api.put("/edr/reglages", check.valeurs);
+      const f = formDepuisReglages(maj);
+      setReglagesServeur(maj);
+      setForm(f);
+      setRefReglages(empreinte(f));
+      setErreursChamps({});
+      setMsg(t("jetons.edr.msg_reglages_enregistres"));
+    } catch (ex) {
+      setErr(errorText(ex));
+    }
+  };
+
+  const annulerReglages = () => {
+    if (!refReglages) return;
+    setForm(JSON.parse(refReglages));
+    setErreursChamps({});
+  };
+
+  const envoyerImport = (chemin, file, cfg, attendu = null) => {
+    const fd = new FormData();
+    Object.entries(champsImportEdr(cfg, attendu)).forEach(([k, v]) => fd.append(k, v));
+    fd.append("file", file);
+    return postForm(chemin, fd);
+  };
+
+  const perimerApercu = () => setApercu((vu) => (vu ? { ...vu, empreinte: null } : null));
+
+  const choisirFichier = (file) => {
+    setFichier(file);
+    setApercu(null);
+    setErrImport(null);
+    setImportCfg((cur) => ({ ...cur, confirmer: false }));
+  };
+
+  const lancerApercu = async () => {
+    if (!fichier || importOccupe) return;
+    setErrImport(null);
+    setErr(null);
+    setMsg(null);
+    setImportOccupe(true);
+    try {
+      const vu = await envoyerImport("/edr/import/apercu", fichier, { ...importCfg, confirmer: false });
+      setApercu(vu);
+      setImportCfg((cur) => ({
+        ...cur,
+        source: vu.source?.id ? String(vu.source.id) : NOUVELLE_SOURCE,
+        nom: vu.source?.id ? "" : (cur.nom || vu.source?.nom || ""),
+        confirmer: false,
+      }));
+    } catch (ex) {
+      setErrImport(errorText(ex));
+      setApercu(null);
+    } finally {
+      setImportOccupe(false);
+    }
+  };
+
+  const validerImport = async () => {
+    if (!fichier || !apercu?.empreinte || importOccupe) return;
+    setErrImport(null);
+    setErr(null);
+    setMsg(null);
+    setImportOccupe(true);
+    try {
+      const fait = await envoyerImport("/edr/import", fichier, importCfg, apercu.empreinte);
+      setApercu(null);
+      setFichier(null);
+      setImportCfg((cur) => ({
+        source: fait.source?.id ? String(fait.source.id) : cur.source,
+        nom: "",
+        confirmer: false,
+      }));
+      await rechargerSources();
+      setMsg(tn("jetons.edr.msg_import_ok", fait.compte.lues, { nom: fait.source.nom }));
+    } catch (ex) {
+      setErrImport(errorText(ex));
+      perimerApercu();
+    } finally {
+      setImportOccupe(false);
+    }
+  };
+
+  const supprimerSource = async (src) => {
+    const ok = await confirm({
+      title: t("jetons.edr.confirm_supp_titre", { nom: src.nom }),
+      message: tn("jetons.edr.confirm_supp_msg", src.nb_machines, {
+        nom: src.nom,
+        cves: tn("jetons.edr.nb_cves", src.nb_cves),
+        logiciels: tn("jetons.edr.nb_logiciels", src.nb_logiciels),
+      }),
+      confirmLabel: t("jetons.edr.confirm_supp_btn"),
+      danger: true,
+    });
+    if (!ok) return;
+    setErr(null);
+    setMsg(null);
+    try {
+      await api.del(`/edr/sources/${src.id}`);
+      await rechargerSources();
+      setMsg(t("jetons.edr.msg_source_supprimee", { nom: src.nom }));
+    } catch (ex) {
+      setErr(errorText(ex));
+    }
+  };
+
+  const sourcesCsv = sources.filter((s) => s.mode === "csv");
+  const derniereLecture = derniereLectureSources(sources);
+  const importAncien = estImportAncien(derniereLecture, reglagesServeur.seuil_alerte_heures);
+  const totaux = totauxSources(sources);
+  const actives = Math.max(0, totaux.nb_machines - totaux.nb_disparues);
+  const c = apercu?.compte;
+  const validePourEnvoi = peutValiderImportEdr(apercu, importCfg);
+
+  const colonnesSources = [
+    { cle: "nom", titre: t("jetons.edr.col_nom"), rendu: (s) => <Donnee>{s.nom}</Donnee> },
+    { cle: "mode", titre: t("jetons.edr.col_mode"), rendu: (s) => <BadgeStatut ton="neutre">{s.mode.toUpperCase()}</BadgeStatut> },
+    { cle: "derniere_lecture_le", titre: t("jetons.edr.col_derniere_lecture"), rendu: (s) => formaterDateHeure(s.derniere_lecture_le, t("jetons.edr.aucun_import")) },
+    { cle: "nb_machines", titre: t("jetons.edr.col_machines"), classe: "k-nombre", rendu: (s) => `${Math.max(0, s.nb_machines - s.nb_disparues)} / ${s.nb_machines}` },
+    { cle: "nb_cves", titre: t("jetons.edr.col_cves"), classe: "k-nombre" },
+    { cle: "nb_logiciels", titre: t("jetons.edr.col_logiciels"), classe: "k-nombre" },
+    {
+      cle: "actions",
+      titre: t("jetons.edr.col_actions"),
+      rendu: (s) => (
+        <Bouton variante="danger-discret" onClick={() => supprimerSource(s)}>
+          {t("jetons.edr.btn_supprimer")}
+        </Bouton>
+      ),
+    },
+  ];
+
+  return (
+    <>
+      <div id="source-edr" ref={ancreRef} className="k-pleine">
+        <div className="k-encadre neutre k-encadre-liste k-edr-rappel">
+          <p className="k-edr-rappel-intro">
+            <strong>{t("jetons.edr.rappel_titre")}</strong>{" "}
+            {t("jetons.edr.rappel_texte")}
+          </p>
+          <p className="k-edr-mention">
+            <BadgeStatut ton="attention">{t("jetons.edr.mention_securite")}</BadgeStatut>
+            <span className="k-aide">
+              {derniereLecture
+                ? t("jetons.edr.derniere_lecture_label", { date: formaterDateHeure(derniereLecture) })
+                : t("jetons.edr.aucun_import_bandeau")}
+            </span>
+          </p>
+        </div>
+        {importAncien && (
+          <p className="k-encadre attention k-espace-haut" role="status">
+            {t("jetons.edr.alerte_import_ancien", {
+              date: formaterDateHeure(derniereLecture),
+              seuil: reglagesServeur.seuil_alerte_heures,
+            })}
+          </p>
+        )}
+      </div>
+
+      <CarteParametre
+        titre={t("jetons.edr.carte_reglages_titre")}
+        aide={t("jetons.edr.carte_reglages_aide")}
+        modifie={estModifie(refReglages, form)}
+        onEnregistrer={enregistrerReglages}
+        onAnnuler={annulerReglages}
+      >
+        <Interrupteur
+          libelle={t("jetons.edr.activer_libelle")}
+          aide={t("jetons.edr.activer_aide")}
+          coche={Boolean(reglagesServeur.actif)}
+          disabled={basculeOccupee}
+          onChange={basculerActif}
+        />
+
+        <div className="k-champ">
+          <span className="k-libelle">{t("jetons.edr.mode_libelle")}</span>
+          <p className="k-edr-mode-lecture">
+            <BadgeStatut ton="info">{t("jetons.edr.mode_csv_badge")}</BadgeStatut>
+            <span className="k-aide">{t("jetons.edr.mode_csv_aide")}</span>
+          </p>
+        </div>
+
+        <div className="k-grille-form">
+          {CHAMPS_REGLAGES_CSV.map((cle) => {
+            const { defaut, min, max } = BORNES_REGLAGES_EDR[cle];
+            return (
+              <Champ
+                key={cle}
+                ref={(el) => { champsRefs.current[cle] = el; }}
+                libelle={t(`jetons.edr.champ_${cle}`)}
+                aide={t(`jetons.edr.aide_${cle}`, { defaut, min, max })}
+                erreur={erreursChamps[cle]}
+                type="text"
+                inputMode="numeric"
+                value={form[cle]}
+                onChange={saisirChamp(cle)}
+              />
+            );
+          })}
+        </div>
+        <p className="k-aide">{t("jetons.edr.note_reglages_api")}</p>
+      </CarteParametre>
+
+      <CarteParametre
+        titre={t("jetons.edr.carte_import_titre")}
+        aide={t("jetons.edr.carte_import_aide")}
+      >
+        <p className="k-aide">{t("jetons.edr.colonnes_aide")}</p>
+        <p className="k-aide">{t("jetons.edr.colonnes_ignorees_note")}</p>
+
+        <div className="k-grille-form">
+          <Champ
+            libelle={t("jetons.edr.champ_source")}
+            element="select"
+            value={importCfg.source}
+            disabled={importOccupe}
+            onChange={(e) => {
+              setImportCfg((cur) => ({ ...cur, source: e.target.value, nom: "", confirmer: false }));
+              perimerApercu();
+            }}
+          >
+            <option value={NOUVELLE_SOURCE}>{t("jetons.edr.nouvelle_source")}</option>
+            {sourcesCsv.map((s) => (
+              <option key={s.id} value={String(s.id)}>{s.nom}</option>
+            ))}
+          </Champ>
+          {importCfg.source === NOUVELLE_SOURCE && (
+            <Champ
+              libelle={t("jetons.edr.champ_nom_source")}
+              aide={t("jetons.edr.aide_nom_source")}
+              maxLength={120}
+              value={importCfg.nom}
+              disabled={importOccupe}
+              onChange={(e) => {
+                setImportCfg((cur) => ({ ...cur, nom: e.target.value, confirmer: false }));
+                perimerApercu();
+              }}
+            />
+          )}
+        </div>
+
+        <div className="k-rangee">
+          <label className={`k-btn k-btn-secondaire k-depot${importOccupe ? " k-depot-occupe" : ""}`}>
+            <input
+              type="file"
+              className="visually-hidden"
+              disabled={importOccupe}
+              accept=".csv,text/csv"
+              aria-label={t("jetons.edr.fichier_aria")}
+              onChange={(e) => { choisirFichier(e.target.files[0] || null); e.target.value = ""; }}
+            />
+            {t("jetons.edr.choisir_fichier")}
+          </label>
+          <a href="/modele-source-edr.csv" download>{t("jetons.edr.telecharger_modele")}</a>
+          {fichier && <span className="k-coupe">{fichier.name}</span>}
+        </div>
+
+        <div className="k-rangee">
+          <Bouton onClick={lancerApercu} disabled={!fichier || importOccupe}>
+            {t("jetons.edr.btn_apercu")}
+          </Bouton>
+          <Bouton variante="principal" onClick={validerImport} disabled={!validePourEnvoi || importOccupe}>
+            {t("jetons.edr.btn_valider")}
+          </Bouton>
+        </div>
+
+        {importOccupe && <p className="muted" role="status">{t("jetons.edr.import_en_cours")}</p>}
+        {errImport && <p className="k-encadre danger" role="alert">{errImport}</p>}
+
+        {apercu && c && (
+          <div className="k-edr-apercu" role="region" aria-label={t("jetons.edr.apercu_titre")}>
+            <h4>{t("jetons.edr.apercu_titre")}</h4>
+            <div className="k-badges" role="status">
+              <BadgeStatut ton="info">{tn("jetons.edr.nb_lues", c.lues)}</BadgeStatut>
+              <BadgeStatut ton="ok">{tn("jetons.edr.nb_nouvelles", c.nouvelles)}</BadgeStatut>
+              <BadgeStatut ton="neutre">{tn("jetons.edr.nb_maj", c.mises_a_jour)}</BadgeStatut>
+              <BadgeStatut ton={c.disparues > 0 ? "attention" : "neutre"}>{tn("jetons.edr.nb_disparues", c.disparues)}</BadgeStatut>
+              {c.reapparues > 0 && <BadgeStatut ton="ok">{tn("jetons.edr.nb_reapparues", c.reapparues)}</BadgeStatut>}
+              <BadgeStatut ton="info">{tn("jetons.edr.nb_cves", c.cves)}</BadgeStatut>
+              {c.cves_ignorees > 0 && <BadgeStatut ton="attention">{tn("jetons.edr.nb_cves_ignorees", c.cves_ignorees)}</BadgeStatut>}
+              <BadgeStatut ton="neutre">{tn("jetons.edr.nb_logiciels", c.logiciels)}</BadgeStatut>
+              {c.colonnes_ignorees > 0 && <BadgeStatut ton="neutre">{tn("jetons.edr.nb_colonnes_ignorees", c.colonnes_ignorees)}</BadgeStatut>}
+              {c.sans_date > 0 && <BadgeStatut ton="attention">{tn("jetons.edr.nb_sans_date", c.sans_date)}</BadgeStatut>}
+            </div>
+
+            {apercu.alerte_reduction && (
+              <p className="k-encadre attention k-espace-haut" role="alert">
+                {apercu.alerte_reduction.code === "fichier_vide"
+                  ? t("jetons.edr.alerte_reduction_vide", {
+                    disparues: apercu.alerte_reduction.disparues,
+                    actives: apercu.alerte_reduction.actives,
+                  })
+                  : t("jetons.edr.alerte_reduction_chute", {
+                    disparues: apercu.alerte_reduction.disparues,
+                    actives: apercu.alerte_reduction.actives,
+                  })}
+              </p>
+            )}
+
+            {apercu.confirmation_requise && (
+              <label className="k-case k-encadre attention k-espace-haut">
+                <input
+                  type="checkbox"
+                  checked={importCfg.confirmer}
+                  onChange={(e) => setImportCfg((cur) => ({ ...cur, confirmer: e.target.checked }))}
+                />
+                <span>{tn("jetons.edr.confirmer_disparitions", c.disparues)}</span>
+              </label>
+            )}
+
+            {importCfg.source === NOUVELLE_SOURCE && !importCfg.nom.trim() && (
+              <p className="k-aide k-espace-haut">{t("jetons.edr.nom_requis_pour_valider")}</p>
+            )}
+            {!apercu.empreinte && (
+              <p className="k-aide k-espace-haut">{t("jetons.edr.apercu_a_relancer")}</p>
+            )}
+          </div>
+        )}
+      </CarteParametre>
+
+      <CarteParametre titre={t("jetons.edr.carte_etat_titre")}>
+        <div className="k-edr-tuiles">
+          <div className="k-edr-tuile">
+            <span className="k-edr-tuile-valeur">
+              {derniereLecture ? formaterDateHeure(derniereLecture) : t("jetons.edr.aucun_import")}
+            </span>
+            <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_derniere_lecture")}</span>
+          </div>
+          <div className="k-edr-tuile">
+            <span className="k-edr-tuile-valeur">{actives}</span>
+            <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_machines_actives")}</span>
+          </div>
+          <div className="k-edr-tuile">
+            <span className="k-edr-tuile-valeur">{totaux.nb_disparues}</span>
+            <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_machines_disparues")}</span>
+          </div>
+          <div className="k-edr-tuile">
+            <span className="k-edr-tuile-valeur">{totaux.nb_cves} / {totaux.nb_logiciels}</span>
+            <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_cves_logiciels")}</span>
+          </div>
+        </div>
+        <p className="k-aide">{t("jetons.edr.mention_minimisation")}</p>
+        <Tableau
+          legende={t("jetons.edr.sources_legende")}
+          legendeMasquee
+          colonnes={colonnesSources}
+          lignes={sources}
+          cleLigne={(s) => s.id}
+          empilable
+          vide={t("jetons.edr.sources_vide")}
+        />
+      </CarteParametre>
+    </>
+  );
+}
