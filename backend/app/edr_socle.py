@@ -1,0 +1,136 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Gemini).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+"""Socle de la source d'inventaire et de vulnerabilites (lot E1) : reglages bornes et purge planifiee.
+
+Desactive par defaut. Aucune donnee nominative ni CVE dans les traces d'audit.
+"""
+from datetime import datetime, timedelta
+
+from fastapi import HTTPException
+from sqlalchemy import delete
+from sqlmodel import Session, col, select
+
+from . import appsettings
+from .audit import audit_scelle
+from .models import EdrMachine, EdrMachineCve, EdrMachineLogiciel
+
+CLE_ACTIF = "edr_actif"
+CLE_MODE = "edr_mode"
+CLE_FREQUENCE_HEURES = "edr_frequence_heures"
+CLE_DELAI_NOUVEL_ESSAI_MIN = "edr_delai_nouvel_essai_minutes"
+CLE_SEUIL_OBSOLESCENCE_JOURS = "edr_seuil_obsolescence_jours"
+CLE_SEUIL_ALERTE_HEURES = "edr_seuil_alerte_heures"
+CLE_CONSERVATION_JOURS = "edr_conservation_jours"
+
+MODES_AUTORISES = frozenset({"csv", "api"})
+MODE_DEFAUT = "csv"
+
+CONSERVATION_DEFAUT = 30
+CONSERVATION_MIN = 7
+CONSERVATION_MAX = 365
+
+# champ -> (cle_setting, defaut, minimum, maximum, illisible)
+REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
+    "frequence_heures": (CLE_FREQUENCE_HEURES, 6, 1, 24, 24),
+    "delai_nouvel_essai_minutes": (CLE_DELAI_NOUVEL_ESSAI_MIN, 60, 15, 360, 360),
+    "seuil_obsolescence_jours": (CLE_SEUIL_OBSOLESCENCE_JOURS, 7, 1, 90, 7),
+    "seuil_alerte_heures": (CLE_SEUIL_ALERTE_HEURES, 48, 6, 168, 48),
+    "conservation_jours": (CLE_CONSERVATION_JOURS, CONSERVATION_DEFAUT, CONSERVATION_MIN, CONSERVATION_MAX, CONSERVATION_MAX),
+}
+CHAMPS_AUTORISES = frozenset({"actif", "mode", *REGLAGES_ENTIERS.keys()})
+
+
+def source_active(session: Session) -> bool:
+    """Source EDR activee ? Desactivee par defaut (absente ou 0)."""
+    return (appsettings.get(session, CLE_ACTIF) or "0").strip().lower() in ("1", "true", "oui", "on")
+
+
+def mode_source(session: Session) -> str:
+    brut = (appsettings.get(session, CLE_MODE) or MODE_DEFAUT).strip().lower()
+    return brut if brut in MODES_AUTORISES else MODE_DEFAUT
+
+
+def _lire_entier_reglage(session: Session, champ: str) -> int:
+    cle, defaut, minimum, maximum, illisible = REGLAGES_ENTIERS[champ]
+    return appsettings.lire_entier(appsettings.get(session, cle), defaut, minimum, maximum, illisible=illisible)
+
+
+def conservation_jours(session: Session) -> int:
+    """Conservation d'une machine EDR absente avant purge ; valeur illisible = conservation maximale."""
+    return _lire_entier_reglage(session, "conservation_jours")
+
+
+def lire_reglages(session: Session) -> dict:
+    """Renvoie l'ensemble des reglages globaux de la source EDR."""
+    resultat: dict = {"actif": source_active(session), "mode": mode_source(session)}
+    for champ in REGLAGES_ENTIERS:
+        resultat[champ] = _lire_entier_reglage(session, champ)
+    return resultat
+
+
+def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
+    """Valide toutes les bornes avant toute ecriture (422 si invalide, rien n'est modifie)."""
+    if not isinstance(valeurs, dict):
+        raise HTTPException(422, "Format de reglages invalide")
+    inconnus = set(valeurs.keys()) - CHAMPS_AUTORISES
+    if inconnus:
+        raise HTTPException(422, f"Reglage non pris en charge : {', '.join(sorted(inconnus))}")
+
+    ecritures: list[tuple[str, str]] = []
+    if "actif" in valeurs:
+        if not isinstance(valeurs["actif"], bool):
+            raise HTTPException(422, "actif doit etre un booleen")
+        ecritures.append((CLE_ACTIF, "1" if valeurs["actif"] else "0"))
+
+    if "mode" in valeurs:
+        mode = valeurs["mode"]
+        if not isinstance(mode, str) or mode not in MODES_AUTORISES:
+            raise HTTPException(422, "mode doit valoir 'csv' ou 'api'")
+        ecritures.append((CLE_MODE, mode))
+
+    for champ, (cle, _defaut, minimum, maximum, _illisible) in REGLAGES_ENTIERS.items():
+        if champ not in valeurs:
+            continue
+        val = valeurs[champ]
+        if isinstance(val, bool) or not isinstance(val, int) or not (minimum <= val <= maximum):
+            raise HTTPException(422, f"{champ} doit etre un entier entre {minimum} et {maximum}")
+        ecritures.append((cle, str(val)))
+
+    for cle, texte in ecritures:
+        appsettings.put(session, cle, texte)
+    return lire_reglages(session)
+
+
+def purger_disparues(session: Session, maintenant: datetime) -> int:
+    """Efface les machines EDR disparues au-dela de la conservation, et scelle la trace dans la meme transaction."""
+    limite = maintenant - timedelta(days=conservation_jours(session))
+    ids = list(session.exec(
+        select(EdrMachine.id).where(col(EdrMachine.disparue_le).is_not(None), col(EdrMachine.disparue_le) < limite)
+    ).all())
+    if not ids:
+        return 0
+    cves = int(session.exec(delete(EdrMachineCve).where(col(EdrMachineCve.machine_id).in_(ids))).rowcount or 0)
+    logiciels = int(session.exec(delete(EdrMachineLogiciel).where(col(EdrMachineLogiciel.machine_id).in_(ids))).rowcount or 0)
+    effacees = int(session.exec(delete(EdrMachine).where(col(EdrMachine.id).in_(ids))).rowcount or 0)
+    audit_scelle(
+        session,
+        "systeme",
+        "edr_purge",
+        detail=f"machines supprimees : {effacees} ; cves : {cves} ; logiciels : {logiciels}",
+    )
+    session.commit()
+    return effacees
