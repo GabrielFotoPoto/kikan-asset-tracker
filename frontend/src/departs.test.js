@@ -21,12 +21,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  JOURS_SORTIS_RECENTS, LIMITE_DEPARTS_ACCUEIL, etatAccueil, normaliserAccueil, pourcentageAnneau, texteTroncatureDeparts,
+  LIMITE_DEPARTS_ACCUEIL, etatAccueil, normaliserAccueil, pourcentageAnneau, texteTroncatureDeparts,
 } from "./departs.js";
 
-test("constantes d'accueil : 90 jours et 50 lignes", () => {
-  assert.equal(JOURS_SORTIS_RECENTS, 90);
+test("constantes d'accueil : 50 lignes, et plus de 90 jours en dur dans le frontend", () => {
   assert.equal(LIMITE_DEPARTS_ACCUEIL, 50);
+  const departs = readFileSync(new URL("./departs.js", import.meta.url), "utf8");
+  const dashboard = readFileSync(new URL("./pages/Dashboard.jsx", import.meta.url), "utf8");
+  const fr = readFileSync(new URL("./i18n/fr/accueil.js", import.meta.url), "utf8");
+  const en = readFileSync(new URL("./i18n/en/accueil.js", import.meta.url), "utf8");
+  for (const source of [departs, dashboard]) assert.doesNotMatch(source, /JOURS_SORTIS_RECENTS|90\s*jours|90\s*days/);
+  assert.doesNotMatch(fr, /90 jours/);
+  assert.doesNotMatch(en, /90 days/);
 });
 
 test("pourcentageAnneau : null quand total est nul ou invalide, ratio borne entre 0 et 100 sinon", () => {
@@ -56,6 +62,7 @@ test("normaliserAccueil : reponse informatique/rh complete avec totaux superieur
     compteurs: { besoins: 12, anomalies: 3, retard: 7, arrivees: 4, departs: 65 },
     departs: {
       limite: 50,
+      jours_sortis_recents: 30,
       en_depart: [{ id: 1, nom: "Martin", prenom: "Alice", matricule: "M1", statut: "en_depart", date_sortie: "2026-12-10" }],
       en_depart_total: 65,
       sortis_recents: [{ id: 2, nom: "Durand", prenom: "Luc", matricule: "M2", statut: "sorti", date_sortie: "2026-11-20" }],
@@ -69,6 +76,22 @@ test("normaliserAccueil : reponse informatique/rh complete avec totaux superieur
   assert.equal(res.departs.enDepartTotal, 65);
   assert.equal(res.departs.sortisRecents.length, 1);
   assert.equal(res.departs.sortisRecentsTotal, 58);
+  assert.equal(res.departs.joursSortisRecents, 30);
+});
+
+test("normaliserAccueil : la duree des sortis recents vient du serveur, sans repli 90 en dur", () => {
+  const base = {
+    utilisateurs: { total: 1, en_depart: 0 },
+    actifs: { total: 0, affecte: 0, stock: 0 },
+    compteurs: {},
+    departs: { limite: 50, en_depart: [], en_depart_total: 0, sortis_recents: [], sortis_recents_total: 0 },
+  };
+  assert.equal(normaliserAccueil({ ...base, departs: { ...base.departs, jours_sortis_recents: 45 } }, { avecDate: true })
+    .departs.joursSortisRecents, 45);
+  for (const valeur of [undefined, null, 0, -1, "30", 90.5, Infinity]) {
+    assert.equal(normaliserAccueil({ ...base, departs: { ...base.departs, jours_sortis_recents: valeur } }, { avecDate: true })
+      .departs.joursSortisRecents, null, String(valeur));
+  }
 });
 
 test("normaliserAccueil : role lecture (avecDate=false) tolere l'absence de sortis_recents, retard, arrivees et departs", () => {
@@ -119,6 +142,8 @@ test("contrat Dashboard.jsx : appelle GET /accueil, jamais /users ni /assets, ge
   assert.match(source, /aria-live="polite"/);
   assert.match(source, /id="note-troncature-departs"/);
   assert.match(source, /decritPar=\{noteTroncature \? "note-troncature-departs" : undefined\}/);
+  assert.match(source, /joursSortisRecents/);
+  assert.match(source, /t\("accueil\.dashboard\.legende_sortis",\s*\{\s*jours:/);
+  assert.match(source, /t\("accueil\.dashboard\.vide_sortis",\s*\{\s*jours:/);
   assert.match(tableauSource, /aria-describedby=\{decritPar \|\| undefined\}/);
 });
-

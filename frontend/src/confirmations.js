@@ -33,6 +33,7 @@ const OPERATIONS_BOUTONS = new Set([
   "remises.creer", "non_restitutions.constater", "acces.attribuer", "retraits_acces.retirer", "echeances.reporter",
   "application_creation.creer", "application_modification.modifier", "application_suppression.supprimer",
   "nature_creation.creer", "nature_modification.modifier", "parametres_tickets.modifier",
+  "parametres_accueil.modifier",
   "liste_creation.creer", "liste_modification.modifier", "liste_suppression.supprimer",
   "categorie_gammes.modifier", "fusion_catalogue.fusionner",
   "cout_remplacement.enregistrer", "cout_suppression.supprimer",
@@ -197,7 +198,7 @@ const GENRES_EXPLOITATION = new Set(["stockage_test", "horodatage_test", "stocka
   "emails_reglages", "emails_test", "emails_cycle"]);
 const GENRES_LOTS_SUPPRESSION = new Set(["salaries_suppression_lot", "materiel_suppression_lot", "materiel_reforme_lot"]);
 const GENRES_PARAMETRAGE = new Set(["application_creation", "application_modification", "application_suppression",
-  "nature_creation", "nature_modification", "parametres_tickets", "liste_creation", "liste_modification",
+  "nature_creation", "nature_modification", "parametres_tickets", "parametres_accueil", "liste_creation", "liste_modification",
   "liste_suppression", "categorie_gammes", "fusion_catalogue", "cout_remplacement", "cout_suppression",
   "poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification",
   "poste_code", "postes_import"]);
@@ -236,7 +237,7 @@ const OBJETS_CONNUS = new Set([
   "users", "assets", "arrivees", "corrections", "besoins", "statuts", "departs", "clotures", "remises",
   "non_restitutions", "acces", "retraits_acces", "echeances",
   "application_creation", "application_modification", "application_suppression",
-  "nature_creation", "nature_modification", "parametres_tickets",
+  "nature_creation", "nature_modification", "parametres_tickets", "parametres_accueil",
   "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
   "fusion_catalogue", "cout_remplacement", "cout_suppression",
   "poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification", "poste_code", "postes_import",
@@ -257,6 +258,7 @@ const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitution
 // Recu dont le participe generique ne convient pas (un constat n'est pas "modifie", un retrait ni un report non plus).
 const RECUS_CONNUS = new Set([
   "non_restitutions.constater", "retraits_acces.retirer", "echeances.reporter", "parametres_tickets.modifier",
+  "parametres_accueil.modifier",
   "categorie_gammes.modifier", "fusion_catalogue.fusionner",
   "poste_demande_acceptation.accepter", "poste_demande_refus.refuser", "poste_code.changer", "postes_import.importer",
   "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",

@@ -313,6 +313,64 @@ def main():
     # Restauration des parametres tickets initiaux
     call("PUT", "/parametres/tickets", params_init, cookie=adm_cookie)
 
+    # 5bis. Parametre duree des sortis recents de la page d'accueil (GET/PUT /v1/parametres/accueil)
+    s_acc0, acc_init = call("GET", "/parametres/accueil", cookie=adm_cookie)
+    assert s_acc0 == 200 and "jours_sortis_recents" in acc_init, f"lecture accueil initiale: {s_acc0} {acc_init}"
+    valeur_init = acc_init["jours_sortis_recents"]
+    cible_acc = 45 if valeur_init != 45 else 30
+    s, acc_lu = call("GET", "/v1/parametres/accueil", bearer=tok_ro)
+    show("GET /v1/parametres/accueil (parametrage_lecture global)",
+         s == 200 and acc_lu["jours_sortis_recents"] == valeur_init, acc_lu)
+    s, _ = call("GET", "/v1/parametres/accueil", bearer=tok_lim, delegation=deleg_lim)
+    show("GET /v1/parametres/accueil (portee limitee) -> 403", s == 403, s)
+    s, _ = call("GET", "/v1/parametres/accueil", bearer=tok_ass, delegation=deleg_rh)
+    show("GET /v1/parametres/accueil (assistant RH) -> 403", s == 403, s)
+    s, _ = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": cible_acc},
+                bearer=tok_ro)
+    show("PUT /v1/parametres/accueil sans parametrage_ecriture -> 403", s == 403, s)
+    for invalide in (6, 366, "\u00b2", ""):
+        s, _ = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": invalide},
+                    bearer=tok_ass, delegation=deleg_it)
+        show(f"PUT /v1/parametres/accueil valeur invalide {invalide!r} -> 422", s == 422, s)
+    s, _ = call("PUT", "/v1/parametres/accueil", {"jours_sortis_recents": cible_acc}, bearer=tok_ass, delegation=deleg_it)
+    show("PUT /v1/parametres/accueil assistant sans simulation -> 403", s == 403, s)
+    s, _ = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": cible_acc},
+                bearer=tok_lim, delegation=deleg_lim)
+    show("PUT /v1/parametres/accueil portee limitee -> 403", s == 403, s)
+    s, acc_apres = call("GET", "/v1/parametres/accueil", bearer=tok_ro)
+    show("valeur inchangee apres refus et valeurs invalides",
+         s == 200 and acc_apres["jours_sortis_recents"] == valeur_init, acc_apres)
+    with Session(engine) as sdb:
+        avant_trace = len(sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_accueil")).all())
+    s, sim_acc = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": cible_acc},
+                      bearer=tok_ass, delegation=deleg_it)
+    show("PUT /v1/parametres/accueil dry_run (assistant)",
+         s == 200 and sim_acc["simulation"] is True and sim_acc["jours_sortis_recents"] == cible_acc
+         and "confirmation" in sim_acc, sim_acc)
+    s, acc_dry = call("GET", "/v1/parametres/accueil", bearer=tok_ro)
+    show("simulation accueil n'ecrit rien", s == 200 and acc_dry["jours_sortis_recents"] == valeur_init, acc_dry)
+    s, carte_acc = call("GET", f"/confirmations/{sim_acc['confirmation']['id']}", cookie=adm_cookie)
+    champs_acc = {ligne["champ"]: ligne["valeur"] for ligne in carte_acc.get("recapitulatif", [])}
+    show("carte de confirmation accueil : Sortis recents (jours) = cible",
+         s == 200 and champs_acc.get("jours_sortis_recents") == str(cible_acc), champs_acc)
+    with Session(engine) as sdb:
+        trace_dry = len(sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_accueil")).all())
+    show("aucune trace api_parametres_accueil avant validation", trace_dry == avant_trace,
+         f"{avant_trace}->{trace_dry}")
+    valider_conf(adm_cookie, sim_acc["confirmation"]["id"], tok_ass, deleg_it)
+    s, acc_val = call("GET", "/v1/parametres/accueil", bearer=tok_ro)
+    show("GET /v1/parametres/accueil apres validation = cible",
+         s == 200 and acc_val["jours_sortis_recents"] == cible_acc, acc_val)
+    with Session(engine) as sdb:
+        traces_acc = sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_accueil")
+                              .order_by(AuditLog.id.desc())).all()
+    show("une seule trace api_parametres_accueil, cible et detail",
+         len(traces_acc) == avant_trace + 1 and traces_acc[0].actor == "api:ZZ1A_Ass"
+         and traces_acc[0].confirme_par == ADMIN and traces_acc[0].target == "parametres/accueil"
+         and f"jours_sortis_recents : {valeur_init} -> {cible_acc}" in (traces_acc[0].detail or ""),
+         [(a.action, a.actor, a.target, a.detail) for a in traces_acc[:1]])
+    call("PUT", "/parametres/accueil", {"jours_sortis_recents": valeur_init}, cookie=adm_cookie)
+
     # La carte de la personne porte les durees de la veille proposees par l'assistant (conservation allongee).
     durees = {"correctif_veille_intervalle_heures": 12, "correctif_veille_alerte_heures": 72,
               "correctif_veille_conservation_jours": 365}

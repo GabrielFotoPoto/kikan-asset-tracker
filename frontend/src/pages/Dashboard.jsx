@@ -133,7 +133,7 @@ export default function Dashboard() {
     const besoins = cAccueil.besoins ?? valeurs.besoins ?? 0;
     const anomalies = cAccueil.anomalies ?? valeurs.anomalies ?? 0;
     const retard = cAccueil.retard ?? valeurs.retard ?? 0;
-    const { enDepart, enDepartTotal, sortisRecents, sortisRecentsTotal } = departs;
+    const { enDepart, enDepartTotal, sortisRecents, sortisRecentsTotal, joursSortisRecents } = departs;
     const afficheSortis = avecDate && vueDeparts === "sortis";
     const sortants = afficheSortis ? sortisRecents : enDepart;
     const totalCourant = afficheSortis ? sortisRecentsTotal : enDepartTotal;
@@ -148,7 +148,7 @@ export default function Dashboard() {
     const legendeDeparts = !avecDate
       ? t("accueil.dashboard.legende_departs_nom")
       : afficheSortis
-        ? t("accueil.dashboard.legende_sortis")
+        ? t("accueil.dashboard.legende_sortis", { jours: joursSortisRecents })
         : t("accueil.dashboard.legende_departs");
 
     attentions = cartesAttentionAccueil(user.role, {
@@ -236,7 +236,9 @@ export default function Dashboard() {
             <p className="muted">{t("accueil.dashboard.aide_ouvrir_ligne")}</p>
             <Tableau legende={legendeDeparts} colonnes={colonnesDeparts} lignes={sortants}
                      decritPar={noteTroncature ? "note-troncature-departs" : undefined}
-                     vide={afficheSortis ? t("accueil.dashboard.vide_sortis") : t("accueil.dashboard.vide_departs")}
+                     vide={afficheSortis
+                       ? t("accueil.dashboard.vide_sortis", { jours: joursSortisRecents })
+                       : t("accueil.dashboard.vide_departs")}
                      onOuvrir={setDetail} />
           </section>
           {detail && (

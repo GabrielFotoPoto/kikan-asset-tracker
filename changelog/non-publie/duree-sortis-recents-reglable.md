@@ -1,0 +1,2 @@
+### Modifié
+- **Page d'accueil : durée des sortis récents réglable** dans *Paramétrage, Support et conformité, Page d'accueil* (7 à 365 jours, 90 par défaut). La liste des sortis récents et les textes de l'écran suivent la valeur enregistrée, sans 90 jours en dur dans l'interface. Une valeur hors bornes est refusée (`422`) et une valeur illisible en base retombe sur 90 ; la modification est tracée dans le journal d'audit.

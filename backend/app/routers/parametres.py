@@ -25,12 +25,15 @@ from urllib.parse import urlparse
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import and_, func, update
 from sqlmodel import Session, select
 
-from .. import acces_remise, charte, horloge, horodatage, ordre_verrous, pdf_template, signature_image, signing
-from ..audit import audit, ecrire_dans_session
+from .. import (
+    accueil_service, acces_remise, charte, horloge, horodatage, ordre_verrous,
+    parametrage_service, pdf_template, signature_image, signing,
+)
+from ..audit import audit, audit_scelle, ecrire_dans_session
 from ..auth import get_current_account, require_roles
 from ..catalogs import MAX_NAME, homonyme
 from ..db import get_session
@@ -51,6 +54,10 @@ router = APIRouter(
 class ItemIn(BaseModel):
     nom: str = Field(max_length=MAX_NAME)
     actif: bool = True
+
+
+class AccueilIn(BaseModel):
+    jours_sortis_recents: StrictInt
 
 
 def _clean_name(value: str) -> str:
@@ -453,6 +460,27 @@ def state():
         # Ecran de diagnostic : un secret ou un certificat absent est affiche par etat_scellement.
         pass
     return etat_scellement()
+
+
+# --- Tableau de bord : duree des sortis recents (reglage global, trace dans le journal) ---
+
+@router.get("/accueil")
+def get_accueil_reglage(session: Session = Depends(get_session)):
+    return parametrage_service.reglage_accueil(session)
+
+
+@router.put("/accueil")
+def set_accueil_reglage(data: AccueilIn, session: Session = Depends(get_session),
+                        account: Account = Depends(get_current_account)):
+    resultat = parametrage_service.enregistrer_jours_sortis_recents(
+        session, data.jours_sortis_recents,
+        profil=getattr(account.role, "value", account.role),
+    )
+    if resultat["diffs"]:
+        audit_scelle(session, account.username, "parametrage", target="parametres/accueil",
+                     detail=resultat["diffs"])
+        session.commit()
+    return parametrage_service.reglage_accueil(session)
 
 
 @router.post("/horodatage/essai")
