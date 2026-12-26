@@ -73,7 +73,7 @@ MAX_RESUME = 4000
 MAX_ELEMENT_TEXTE = 500
 MAX_URL = 2048
 MAX_DATE = 64
-MAX_CVES = 200
+MAX_CVES = 2000
 MAX_PRODUITS = 200
 MAX_RISQUES = 50
 MAX_LIENS = 100
@@ -276,6 +276,8 @@ class AvisCertFr:
     avis_editeurs: tuple[AvisEditeurCertFr, ...]
     revisions: tuple[RevisionCertFr, ...]
     champs_manquants: tuple[str, ...]
+    cves_total: int | None = None
+    produits_total: int | None = None
 
 
 def valider_hote_certfr(hote: str) -> str:
@@ -585,40 +587,40 @@ def _url_https_sure(url: str) -> bool:
     return True
 
 
-def _extraire_cves(brut: dict, manquants: list[str]) -> tuple[str, ...]:
+def _extraire_cves(brut: dict, manquants: list[str]) -> tuple[tuple[str, ...], int]:
     valeur = brut.get("cves")
     if not isinstance(valeur, list):
         manquants.append("cves")
-        return ()
+        return (), 0
     resultat: list[str] = []
     vus: set[str] = set()
     for element in valeur:
-        if len(resultat) >= MAX_CVES:
-            break
         nom = element.get("name") if isinstance(element, dict) else element
         if isinstance(nom, str):
             propre = _nettoyer_texte(nom, 64)
             if propre and propre not in vus:
                 vus.add(propre)
-                resultat.append(propre)
-    return tuple(resultat)
+                if len(resultat) < MAX_CVES:
+                    resultat.append(propre)
+    return tuple(resultat), len(vus)
 
 
-def _extraire_produits(brut: dict, manquants: list[str]) -> tuple[str, ...]:
+def _extraire_produits(brut: dict, manquants: list[str]) -> tuple[tuple[str, ...], int]:
     valeur = brut.get("affected_systems")
     if not isinstance(valeur, list):
         manquants.append("produits")
-        return ()
+        return (), 0
     resultat: list[str] = []
+    vus: set[str] = set()
     for element in valeur:
-        if len(resultat) >= MAX_PRODUITS:
-            break
         desc = element.get("description") if isinstance(element, dict) else element
         if isinstance(desc, str):
             propre = _nettoyer_texte(desc, MAX_ELEMENT_TEXTE)
-            if propre:
-                resultat.append(propre)
-    return tuple(resultat)
+            if propre and propre not in vus:
+                vus.add(propre)
+                if len(resultat) < MAX_PRODUITS:
+                    resultat.append(propre)
+    return tuple(resultat), len(vus)
 
 
 def _extraire_risques(brut: dict, manquants: list[str]) -> tuple[str, ...]:
@@ -777,8 +779,8 @@ def normaliser_avis(brut: dict, ref: ReferenceCertFr, *, hote: str = HOTE_CERTFR
     resume = _extraire_texte(brut, "summary", "resume", MAX_RESUME, manquants)
     date_publication, date_revision, revisions = _extraire_revisions_et_dates(brut, manquants)
     date_cloture = _extraire_date_cloture(brut, manquants)
-    cves = _extraire_cves(brut, manquants)
-    produits = _extraire_produits(brut, manquants)
+    cves, cves_total = _extraire_cves(brut, manquants)
+    produits, produits_total = _extraire_produits(brut, manquants)
     risques = _extraire_risques(brut, manquants)
     liens = _extraire_liens(brut, manquants)
     avis_editeurs = _extraire_avis_editeurs(brut, manquants)
@@ -799,6 +801,8 @@ def normaliser_avis(brut: dict, ref: ReferenceCertFr, *, hote: str = HOTE_CERTFR
         avis_editeurs=avis_editeurs,
         revisions=revisions,
         champs_manquants=tuple(manquants),
+        cves_total=cves_total,
+        produits_total=produits_total,
     )
 
 

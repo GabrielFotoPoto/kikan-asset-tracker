@@ -269,6 +269,19 @@ export function lienCve(cve) {
 }
 
 export const HOTE_CERTFR_DEFAUT = "cert.cyber.gouv.fr";
+export const SEUIL_CVES_VISIBLES = 50;
+const ANCIEN_PLAFOND_AVIS = 200;
+
+// Indique si une liste d'avis (CVE ou produits) est connue tronquee ou potentiellement tronquee (ancienne copie a 200).
+export function avisIncomplet(gardes, total) {
+  if (typeof total === "number" && total > gardes) {
+    return { etat: "tronque", gardes, total };
+  }
+  if (total == null && gardes === ANCIEN_PLAFOND_AVIS) {
+    return { etat: "peut_etre_incomplet" };
+  }
+  return null;
+}
 
 const texteElementAvis = (e) => (typeof e === "string" ? e
   : [e.date_publication ?? e.date, e.titre ?? e.description, e.url].filter(Boolean).join(" - "));
@@ -279,10 +292,12 @@ export function differencesAvis(differences) {
     if (!Array.isArray(avant) && !Array.isArray(apres)) return { champ, liste: false, avant: avant ?? "", apres: apres ?? "" };
     const anciens = (avant ?? []).map(texteElementAvis);
     const nouveaux = (apres ?? []).map(texteElementAvis);
+    const ensembleAnciens = new Set(anciens);
+    const ensembleNouveaux = new Set(nouveaux);
     return {
       champ, liste: true,
-      ajoutes: nouveaux.filter((e) => !anciens.includes(e)),
-      retires: anciens.filter((e) => !nouveaux.includes(e)),
+      ajoutes: nouveaux.filter((e) => !ensembleAnciens.has(e)),
+      retires: anciens.filter((e) => !ensembleNouveaux.has(e)),
     };
   });
 }

@@ -21,7 +21,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import erreursEn from "./i18n/en/erreurs.js";
 import erreursFr from "./i18n/fr/erreurs.js";
-import { codeErreur, differencesAvis, lienCve, testRequisHoteCertFr } from "./support.js";
+import ticketsEn from "./i18n/en/tickets.js";
+import ticketsFr from "./i18n/fr/tickets.js";
+import { avisIncomplet, codeErreur, differencesAvis, lienCve, SEUIL_CVES_VISIBLES, testRequisHoteCertFr } from "./support.js";
 
 test("lienCve ne construit un lien que pour un identifiant CVE bien forme", () => {
   assert.equal(lienCve("CVE-2026-99001"), "https://www.cve.org/CVERecord?id=CVE-2026-99001");
@@ -60,4 +62,44 @@ test("une reference refusee finit par la consigne de la coller seule, en francai
   const cle = "erreurs.code.certfr_reference_invalide";
   assert.ok(erreursFr[cle].endsWith("collez la référence seule."), erreursFr[cle]);
   assert.ok(erreursEn[cle].endsWith("paste the reference on its own."), erreursEn[cle]);
+});
+
+test("SEUIL_CVES_VISIBLES vaut 50 et avisIncomplet distingue tronque, ancienne copie a 200 et complet", () => {
+  assert.equal(SEUIL_CVES_VISIBLES, 50);
+  // Tronque connu (cves_total > len)
+  assert.deepEqual(avisIncomplet(2000, 2345), { etat: "tronque", gardes: 2000, total: 2345 });
+  assert.deepEqual(avisIncomplet(200, 235), { etat: "tronque", gardes: 200, total: 235 });
+  // Ancienne copie sans total a exactement 200
+  assert.deepEqual(avisIncomplet(200, null), { etat: "peut_etre_incomplet" });
+  assert.deepEqual(avisIncomplet(200, undefined), { etat: "peut_etre_incomplet" });
+  // Complet (meme a 200 si total == 200, ou < 200 sans total)
+  assert.equal(avisIncomplet(200, 200), null);
+  assert.equal(avisIncomplet(1568, 1568), null);
+  assert.equal(avisIncomplet(199, null), null);
+  assert.equal(avisIncomplet(0, 0), null);
+});
+
+test("differencesAvis reste rapide et exact sur 2000 CVE", () => {
+  const avant = Array.from({ length: 200 }, (_, i) => `CVE-2026-${String(i).padStart(5, "0")}`);
+  const apres = Array.from({ length: 1568 }, (_, i) => `CVE-2026-${String(i).padStart(5, "0")}`);
+  const rendu = differencesAvis([{ champ: "cves", avant, apres }]);
+  assert.equal(rendu[0].ajoutes.length, 1368);
+  assert.equal(rendu[0].retires.length, 0);
+});
+
+test("les libelles i18n FR et EN pour l'incompletude et le depliage CVE sont presents", () => {
+  const cles = [
+    "tickets.certfr.cves_afficher_tout",
+    "tickets.certfr.cves_reduire",
+    "tickets.certfr.cves_incomplet",
+    "tickets.certfr.produits_incomplet",
+    "tickets.certfr.liste_peut_etre_incomplete",
+  ];
+  for (const cle of cles) {
+    assert.ok(ticketsFr[cle], `Cle FR manquante : ${cle}`);
+    assert.ok(ticketsEn[cle], `Cle EN manquante : ${cle}`);
+  }
+  assert.equal(ticketsFr["tickets.certfr.liste_peut_etre_incomplete"], "Liste peut-être incomplète. Actualisez l'avis ou consultez le CERT-FR.");
+  assert.equal(ticketsFr["tickets.certfr.cves_incomplet"], "Liste incomplète : {gardes} CVE sur {total}. Voir l'avis d'origine.");
+  assert.equal(ticketsFr["tickets.certfr.cves_afficher_tout"], "Afficher les {total} CVE");
 });

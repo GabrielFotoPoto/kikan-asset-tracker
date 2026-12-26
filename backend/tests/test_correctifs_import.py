@@ -414,6 +414,59 @@ def test_actualiser_refuse_sans_appel(base, source):
     assert source.appels == []
 
 
+def test_actualiser_recupere_cves_manquantes_sur_ancienne_copie_200(base, source):
+    s, acc, audits = base
+    _regler(s)
+    ticket, _ = _creer(s, acc)
+    correctifs.modifier_fiche(s, acc, ticket.id, {
+        "titre": "ZZ Titre technicien",
+        "analyse": "ZZ Analyse technicien",
+        "contournement": "ZZ Contournement",
+        "exploitation": "preuve_concept",
+        "importance_choisie": "moyenne",
+        "lien": "https://editeur.exemple.test/avis",
+    })
+    # Simuler une ancienne copie tronquee a 200 CVE, sans cves_total ni produits_total
+    cor = _ligne(s, ticket.id)
+    ancienne_copie = json.loads(cor.avis_copie)
+    ancienne_copie["cves"] = [f"CVE-2026-{i:05d}" for i in range(200)]
+    ancienne_copie.pop("cves_total", None)
+    ancienne_copie.pop("produits_total", None)
+    cor.avis_copie = json.dumps(ancienne_copie, ensure_ascii=False)
+    s.add(cor)
+    s.commit()
+
+    avant_cor = _ligne(s, ticket.id).model_dump()
+    avant_statut = s.get(Ticket, ticket.id).statut
+
+    # L'avis CERT-FR contient 1568 CVE
+    revise = _payload_avis_valide(REF)
+    revise["cves"] = [{"name": f"CVE-2026-{i:05d}"} for i in range(1568)]
+    source.reponse = revise
+
+    audits.clear()
+    montre = _actualiser(s, ticket)
+    assert montre["applique"] is False
+    assert {d["champ"] for d in montre["differences"]} == {"cves"}
+    assert _ligne(s, ticket.id).model_dump() == avant_cor
+
+    fait = _actualiser(s, ticket, appliquer=True, empreinte=montre["empreinte"])
+    assert fait["applique"] is True
+    apres_cor = _ligne(s, ticket.id).model_dump()
+    assert {c for c in apres_cor if apres_cor[c] != avant_cor[c]} <= {"avis_copie", "avis_copie_le"}
+    assert s.get(Ticket, ticket.id).statut == avant_statut
+
+    copie_apres = json.loads(apres_cor["avis_copie"])
+    assert len(copie_apres["cves"]) == 1568
+    assert copie_apres["cves_total"] == 1568
+    assert copie_apres["produits_total"] == 1
+
+    fiche = correctifs.lire_fiche(s, s.get(Ticket, ticket.id))
+    assert len(fiche["avis"]["cves"]) == 1568
+    assert fiche["avis"]["cves_total"] == 1568
+    assert fiche["avis"]["produits_total"] == 1
+
+
 # --- Fiche : exploitation, importance proposee, masquage, anonymisation ---
 
 def test_exploitation_active_propose_critique_sans_toucher_au_choix(base, source):
