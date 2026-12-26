@@ -43,6 +43,7 @@ from sqlalchemy import text
 from sqlmodel import Session, delete, select
 
 from app import appsettings, confirmations, durees_jetons_assistant
+from app.routers import parametres as parametres_router
 from app.audit_chaine import VERROU_CHAINE, verifier_chaine
 from app.auth import create_access_token, hash_password
 from app.db import engine
@@ -491,8 +492,10 @@ try:
     )
     show("7b concurrence PG : traces A->B puis B->C", r1[0] == 200 and r2[0] == 200 and valide_chaine, (r1[0], r2[0], details))
 
-    # 7c. Cle absente creee en parallele : 200 ou 409 clair, jamais 500
+    # 7c. Cles absentes : meme champ ecrit 2 fois en parallele -> 200/200 et traces chainees (jamais 500)
     reset_settings()
+    with Session(engine) as ses:
+        id_audit_abs = ses.exec(select(AuditLog.id).order_by(AuditLog.id.desc())).first() or 0
     barriere2 = threading.Barrier(2)
 
     def _put_absent(val):
@@ -503,7 +506,112 @@ try:
         p1 = pool.submit(_put_absent, 15)
         p2 = pool.submit(_put_absent, 25)
         res_abs = [p1.result()[0], p2.result()[0]]
-    show("7c cles absentes en parallele -> 200/409, jamais 500", all(c in (200, 409) for c in res_abs), res_abs)
+    with Session(engine) as ses:
+        traces_abs = [
+            t.detail
+            for t in ses.exec(
+                select(AuditLog)
+                .where(AuditLog.id > id_audit_abs, AuditLog.action == "durees_jetons_assistant_reglages")
+                .order_by(AuditLog.id)
+            ).all()
+        ]
+    abs_chaine_ok = traces_abs in (
+        ["confirmation_validite_min 5 -> 15 min", "confirmation_validite_min 15 -> 25 min"],
+        ["confirmation_validite_min 5 -> 25 min", "confirmation_validite_min 25 -> 15 min"],
+    )
+    show(
+        "7c-1 cles absentes meme champ en parallele -> 200/200 et traces chainees (jamais 500)",
+        res_abs == [200, 200] and abs_chaine_ok,
+        (res_abs, traces_abs),
+    )
+
+    # 7c-2. INSERT exterieur sans ce verrou sur cle absente -> 409 propre (jamais 500)
+    reset_settings()
+    vrai_put = durees_jetons_assistant.appsettings.put
+    deja_ins = {"ok": False}
+
+    def _put_avec_insert_ext(sess, key, value):
+        vrai_put(sess, key, value)
+        if not deja_ins["ok"] and key == durees_jetons_assistant.CLES["confirmation_validite_min"]:
+            deja_ins["ok"] = True
+            with Session(engine) as s_ext:
+                s_ext.add(Setting(key=key, value="18"))
+                s_ext.commit()
+
+    statut_ext = 200
+    try:
+        durees_jetons_assistant.appsettings.put = _put_avec_insert_ext
+        with Session(engine) as ses:
+            acc_ext = ses.exec(select(Account).where(Account.username == ADMIN_USER)).one()
+            try:
+                parametres_router.put_durees_jetons_assistant(
+                    durees_jetons_assistant.DureesJetonsAssistantIn(confirmation_validite_min=19),
+                    session=ses,
+                    account=acc_ext,
+                )
+            except parametres_router.HTTPException as exc:
+                statut_ext = exc.status_code
+    finally:
+        durees_jetons_assistant.appsettings.put = vrai_put
+    show("7c-2 INSERT exterieur sans verrou sur cle absente -> 409 propre", statut_ext == 409, statut_ext)
+
+    # 7c-3. Cles absentes : A5=60 et A6=120 en parallele (10 tours) -> [200, 422], jamais A6 > A5 en base
+    incoh_60 = 0
+    statuts_60 = []
+    for _ in range(10):
+        reset_settings()
+        bar_a56 = threading.Barrier(2)
+
+        def _put_a56(payload):
+            bar_a56.wait(timeout=5)
+            return req("PUT", "/parametres/durees-jetons-assistant", payload, token=admin_tok)[0]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fa5 = pool.submit(_put_a56, {"jeton_duree_max_jours": 60})
+            fa6 = pool.submit(_put_a56, {"jeton_duree_defaut_jours": 120})
+            pair = sorted([fa5.result(), fa6.result()])
+        statuts_60.append(pair)
+        with Session(engine) as ses:
+            raw_a5 = appsettings.get(ses, durees_jetons_assistant.CLES["jeton_duree_max_jours"])
+            raw_a6 = appsettings.get(ses, durees_jetons_assistant.CLES["jeton_duree_defaut_jours"])
+            val_a5 = int(raw_a5) if raw_a5 is not None else 365
+            val_a6 = int(raw_a6) if raw_a6 is not None else 90
+        if val_a6 > val_a5:
+            incoh_60 += 1
+    show(
+        "7c-3 cles absentes A5=60 vs A6=120 (10 tours) -> [200, 422], jamais A6 > A5",
+        incoh_60 == 0 and all(p == [200, 422] for p in statuts_60),
+        (incoh_60, statuts_60),
+    )
+
+    # 7c-4. Cles absentes : A5=100 et A6=120 en parallele (10 tours, les deux passent isolement sur defauts 365/90) -> [200, 422], jamais A6 > A5
+    incoh_100 = 0
+    statuts_100 = []
+    for _ in range(10):
+        reset_settings()
+        bar_a100 = threading.Barrier(2)
+
+        def _put_a100(payload):
+            bar_a100.wait(timeout=5)
+            return req("PUT", "/parametres/durees-jetons-assistant", payload, token=admin_tok)[0]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fa5 = pool.submit(_put_a100, {"jeton_duree_max_jours": 100})
+            fa6 = pool.submit(_put_a100, {"jeton_duree_defaut_jours": 120})
+            pair = sorted([fa5.result(), fa6.result()])
+        statuts_100.append(pair)
+        with Session(engine) as ses:
+            raw_a5 = appsettings.get(ses, durees_jetons_assistant.CLES["jeton_duree_max_jours"])
+            raw_a6 = appsettings.get(ses, durees_jetons_assistant.CLES["jeton_duree_defaut_jours"])
+            val_a5 = int(raw_a5) if raw_a5 is not None else 365
+            val_a6 = int(raw_a6) if raw_a6 is not None else 90
+        if val_a6 > val_a5:
+            incoh_100 += 1
+    show(
+        "7c-4 cles absentes A5=100 vs A6=120 (10 tours) -> [200, 422], jamais A6 > A5",
+        incoh_100 == 0 and all(p == [200, 422] for p in statuts_100),
+        (incoh_100, statuts_100),
+    )
 
     # 7d. Journal d'audit bloque -> 503 sans aucune ecriture en base
     s, avant_503, _ = req("PUT", "/parametres/durees-jetons-assistant", {"confirmation_validite_min": 11}, token=admin_tok)

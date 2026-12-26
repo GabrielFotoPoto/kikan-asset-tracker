@@ -53,6 +53,9 @@ class _FausseSession:
         self.commits = 0
         self.rollbacks = 0
 
+    def get_bind(self):
+        return SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+
     def exec(self, stmt):
         self.appels.append("exec")
         self.verrous.append(stmt)
