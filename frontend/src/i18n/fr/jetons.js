@@ -533,7 +533,7 @@ export default {
   "jetons.edr.erreur_bornes": "Valeur attendue : entier de {min} à {max}.",
   "jetons.edr.confirm_baisse_conservation_titre": "Réduire la conservation des machines absentes ?",
   "jetons.edr.confirm_baisse_conservation_msg": "Les machines absentes depuis plus de {n} jours seront supprimées définitivement à la prochaine purge.",
-  "jetons.edr.confirm_baisse_conservation_actuelle": "Elle est aujourd'hui de {avant} jours.",
+  "jetons.edr.confirm_baisse_conservation_actuelle": "La durée actuelle est de {avant} jours.",
   "jetons.edr.confirm_baisse_conservation_btn": "Réduire la conservation",
   "jetons.edr.msg_reglages_enregistres": "Réglages de la source EDR enregistrés.",
   "jetons.edr.carte_import_titre": "Import CSV (EDR)",

@@ -278,7 +278,7 @@ test("enregistrerReglagesEdr : baisse concurrente (30 -> 90 serveur, saisie 45) 
   assert.equal(confirmations[0].apres, 45);
   assert.equal(confirmations[0].changeEntreTemps, true);
   assert.ok(confirmations[0].message.includes("45"));
-  assert.ok(confirmations[0].message.includes("Elle est aujourd'hui de 90 jours."));
+  assert.ok(confirmations[0].message.includes("La durée actuelle est de 90 jours."));
 
   // Equivalent EN et confirmation acceptee -> PUT avec conservation_jours seul.
   definirLangue("en");
@@ -298,7 +298,7 @@ test("enregistrerReglagesEdr : baisse concurrente (30 -> 90 serveur, saisie 45) 
   });
   assert.equal(resOk.enregistre, true);
   assert.equal(confirmationsEn.length, 1);
-  assert.ok(confirmationsEn[0].message.includes("It is currently 90 days."));
+  assert.ok(confirmationsEn[0].message.includes("The current duration is 90 days."));
   assert.deepEqual(appelsPut, [{ conservation_jours: 45 }]);
 });
 
@@ -316,7 +316,7 @@ test("enregistrerReglagesEdr : baisse sans changement concurrent ne repete pas l
   });
   assert.equal(confirmations.length, 1);
   assert.equal(confirmations[0].changeEntreTemps, false);
-  assert.equal(confirmations[0].message.includes("aujourd'hui"), false);
+  assert.equal(confirmations[0].message.includes("durée actuelle"), false);
 });
 
 test("enregistrerReglagesEdr : seul seuil_alerte_heures modifie -> pas de relecture et conservation_jours absent du PUT", async () => {

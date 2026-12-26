@@ -481,7 +481,7 @@ test("baisse concurrente de conservation, PUT minimal et echec de relecture GET 
     corpsPuts.length = 0;
 
     // a) 30 au chargement (ou valeur initiale), 90 sur le serveur a la relecture, saisie 45 ->
-    // question posee avec "Elle est aujourd'hui de 90 jours.".
+    // question posee avec "La duree actuelle est de 90 jours.".
     let modeRelecture = "concurrent_90";
     await page.route("**/api/edr/reglages", (route) => {
       if (route.request().method() === "GET") {
@@ -508,7 +508,7 @@ test("baisse concurrente de conservation, PUT minimal et echec de relecture GET 
       await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
       const dlg = page.getByRole("alertdialog");
       await expect(dlg).toBeVisible();
-      await expect(dlg).toContainText("Elle est aujourd'hui de 90 jours.");
+      await expect(dlg).toContainText("La durée actuelle est de 90 jours.");
       await dlg.getByRole("button", { name: "Annuler" }).click();
       await expect(dlg).toHaveCount(0);
       expect(corpsPuts).toHaveLength(0);
