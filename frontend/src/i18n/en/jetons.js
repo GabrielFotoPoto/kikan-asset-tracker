@@ -67,7 +67,7 @@ export default {
   "jetons.droit.remises_lecture.court": "Read handovers",
   "jetons.droit.documents_lecture.libelle": "Read signed sealed PDFs (handovers, returns, swaps): sensitive permission, employee name and signature",
   "jetons.droit.documents_lecture.court": "Read signed documents",
-  "jetons.droit.vm_lecture.libelle": "Read virtual machines (tool token, global scope)",
+  "jetons.droit.vm_lecture.libelle": "Read virtual machines (IT, global scope, logged read)",
   "jetons.droit.vm_lecture.court": "Read virtual machines",
   "jetons.droit.vm_ecriture.libelle": "Write virtual machine notes and import machines, with the read right (tool token, global scope)",
   "jetons.droit.vm_ecriture.court": "Annotate virtual machines",

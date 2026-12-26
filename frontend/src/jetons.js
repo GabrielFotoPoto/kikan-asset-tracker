@@ -86,17 +86,9 @@ export const CATALOGUE_DROITS = [
   actionAssistant("materiel_suppression", "materiel", INFO,
     "Supprimer définitivement du matériel jamais remis (unitaire ou en lot) : informatique, jeton assistant seulement",
     "Supprimer du matériel"),
-  // Droits VM : jamais delegues a un assistant (inventaire hors perimetre de l'assistant IA), d'ou rolesAssistant vide.
-  {
-    cle: "vm_lecture",
-    domaine: "materiel",
-    genre: "lecture",
-    modeAssistant: "interdit",
-    outilPermis: true,
-    rolesAssistant: [],
-    libelle: "Lire les machines virtuelles (jeton outil, portée globale)",
-    court: "Lire les machines virtuelles",
-  },
+  // Lecture VM : ouverte aux assistants informatique a portee globale (tracee) ; ecriture VM reste au jeton outil.
+  lecture("vm_lecture", "materiel", INFO,
+    "Lire les machines virtuelles (informatique, portée globale, lecture tracée)", "Lire les machines virtuelles"),
   {
     cle: "vm_ecriture",
     domaine: "materiel",

@@ -67,7 +67,7 @@ export default {
   "jetons.droit.remises_lecture.court": "Lire les remises",
   "jetons.droit.documents_lecture.libelle": "Lire les PDF scellés signés (remises, restitutions, échanges) : droit sensible, nom et signature du salarié",
   "jetons.droit.documents_lecture.court": "Lire les documents signés",
-  "jetons.droit.vm_lecture.libelle": "Lire les machines virtuelles (jeton outil, portée globale)",
+  "jetons.droit.vm_lecture.libelle": "Lire les machines virtuelles (informatique, portée globale, lecture tracée)",
   "jetons.droit.vm_lecture.court": "Lire les machines virtuelles",
   "jetons.droit.vm_ecriture.libelle": "Écrire la note des machines virtuelles et les importer, avec la lecture (jeton outil, portée globale)",
   "jetons.droit.vm_ecriture.court": "Noter les machines virtuelles",
