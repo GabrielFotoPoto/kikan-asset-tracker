@@ -91,6 +91,8 @@ export default {
   "jetons.droit.tickets_securite_lecture.libelle": "Read ticket security investigation files (sensitive permission: IT only, audited read)",
   "jetons.droit.tickets_securite_lecture.court": "Read ticket security",
   "jetons.droit.tickets_ecriture.libelle": "Write tickets",
+  "jetons.droit.tickets_suivi_ecriture.libelle": "Change the status of tickets and add public comments (IT, assistant token only, each action approved in Kikan)",
+  "jetons.droit.tickets_suivi_ecriture.court": "Follow up tickets",
   "jetons.droit.tickets_proposition.libelle": "Suggest the type, severity and title of a ticket it created, without modifying it (local AI)",
   "jetons.droit.tickets_proposition.court": "Suggest a qualification",
   "jetons.droit.tickets_creation.libelle": "Create a ticket (without modifying it, its status, comments or attachments)",

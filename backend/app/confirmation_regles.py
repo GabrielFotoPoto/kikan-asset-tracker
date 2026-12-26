@@ -58,6 +58,7 @@ ROLE_DROITS = {
         "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
         "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
         "tickets_securite_lecture", "tickets_securite_ecriture", "correctifs_lecture", "correctifs_ecriture",
+        "tickets_suivi_ecriture",
     }) | lectures_regles.DROITS_LECTURES | audit_revues_regles.DROITS | exploitation_regles.DROITS | connecteurs_regles.DROITS
     | exploitation.DROITS | connecteurs.DROITS | revues_rgpd.DROITS | comptes_entites.DROITS | suppressions.DROITS,
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
@@ -126,6 +127,8 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("PUT", "/v1/tickets/{reference}/securite"): "ticket_securite_dossier",
                 ("POST", "/v1/tickets/{reference}/securite/niveau"): "ticket_securite_niveau",
                 ("PUT", "/v1/tickets/{reference}/correctif"): "ticket_correctif",
+                ("POST", "/v1/tickets/{reference}/statut"): "ticket_statut",
+                ("POST", "/v1/tickets/{reference}/commentaires"): "ticket_commentaire",
                 ("POST", "/v1/stockage/test"): exploitation.STOCKAGE_TEST,
                 ("POST", "/v1/parametres/horodatage/essai"): exploitation.HORODATAGE_TEST,
                 ("POST", "/v1/stockage/pieces-jointes/test"): exploitation.STOCKAGE_PJ_TEST,
@@ -185,6 +188,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "ticket_securite_dossier": "tickets_securite_ecriture",
                   "ticket_securite_niveau": "tickets_securite_ecriture",
                   "ticket_correctif": "correctifs_ecriture",
+                  "ticket_statut": "tickets_suivi_ecriture", "ticket_commentaire": "tickets_suivi_ecriture",
                   **exploitation.DROIT_DU_GENRE, **connecteurs.DROIT_DU_GENRE, **revues_rgpd.DROIT_DU_GENRE,
                   **comptes_entites.DROIT_DU_GENRE, **suppressions.DROIT_DU_GENRE}
 GENRES_BESOIN = ("besoins", "statuts")
@@ -197,6 +201,7 @@ GENRES_APPARENCE_CHARTES = ("icone_modification", "icone_suppression", "langue_m
                             "pdf_logo_modification",
                             "pdf_logo_suppression", "charte_depot", "charte_archivage")
 GENRES_TICKETS_SECURITE = ("ticket_securite_niveau", "ticket_securite_dossier")
+GENRES_TICKETS_SUIVI = ("ticket_statut", "ticket_commentaire")
 GENRES_EXPLOITATION = exploitation.GENRES
 GENRES_CONNECTEURS = connecteurs.GENRES
 GENRES_SUPPRESSIONS = suppressions.GENRES
@@ -218,6 +223,8 @@ GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
 CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
                "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",),
+               "ticket_statut": ("ticket", "salarie", "notification"),
+               "ticket_commentaire": ("ticket", "statut_ticket", "salarie", "notification"),
                **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + ("ticket_correctif",) + GENRES_ACTIONS + GENRES_REVUES_RGPD
                              + GENRES_COMPTES_ENTITES
                              + GENRES_SUPPRESSIONS}}
@@ -273,6 +280,8 @@ OPERATIONS = {
     "ticket_securite_niveau.qualifier": "Qualification du niveau de sécurité d'un ticket",
     "ticket_securite_dossier.modifier": "Mise à jour du dossier de sécurité d'un ticket",
     "ticket_correctif.modifier": "Mise à jour de la fiche du correctif d'un ticket",
+    "ticket_statut.modifier": "Changement de statut d'un ticket",
+    "ticket_commentaire.ajouter": "Commentaire public sur un ticket (visible par le salarié)",
     **exploitation.OPERATIONS,
     **connecteurs.OPERATIONS,
     **revues_rgpd.OPERATIONS,
@@ -395,6 +404,9 @@ CHAMPS = {
                          ("importance_choisie", "Importance (recalcule l'échéance)"), ("analyse", "Analyse d'applicabilité"),
                          ("contournement", "Contournement"), ("correctif_disponible", "Correctif publié par l'éditeur"),
                          ("exploitation", "Exploitation de la faille")),
+    "ticket_statut": (("reference", "Référence du ticket"), ("statut_precedent", "Statut actuel"),
+                      ("statut", "Nouveau statut")),
+    "ticket_commentaire": (("reference", "Référence du ticket"), ("contenu", "Commentaire public")),
     **exploitation.CHAMPS,
     **connecteurs.CHAMPS,
     **revues_rgpd.CHAMPS,
@@ -403,7 +415,9 @@ CHAMPS = {
 }
 # Lignes de la carte relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
 CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel", "besoins": "Besoins soldés",
-                   "application": "Application"}
+                   "application": "Application",
+                   "ticket": "Titre du ticket", "statut_ticket": "Statut actuel du ticket",
+                   "notification": "Notification e-mail au salarié"}
 _VRAI = {"1", "true", "t", "on", "yes", "y"}
 
 
@@ -426,6 +440,7 @@ DROITS_RESERVES_ASSISTANT = frozenset({
     "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "postes_validation", "postes_code_ecriture", "chartes_ecriture",
     "tickets_securite_ecriture",
+    "tickets_suivi_ecriture",
 }) | frozenset(exploitation.DROIT_DU_GENRE.values()) \
    | frozenset(connecteurs.DROIT_DU_GENRE.values()) \
    | frozenset(revues_rgpd.DROIT_DU_GENRE.values()) \
@@ -522,6 +537,8 @@ _OPERATIONS_FIXES = {
     "ticket_securite_niveau": "ticket_securite_niveau.qualifier",
     "ticket_securite_dossier": "ticket_securite_dossier.modifier",
     "ticket_correctif": "ticket_correctif.modifier",
+    "ticket_statut": "ticket_statut.modifier",
+    "ticket_commentaire": "ticket_commentaire.ajouter",
     **exploitation.OPERATION_DU_GENRE,
     **connecteurs.OPERATION_DU_GENRE,
     **revues_rgpd.OPERATION_DU_GENRE,
@@ -572,6 +589,7 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "charte_depot": "charte_depot", "charte_archivage": "charte",
                 "ticket_securite_niveau": "ticket_securite_niveau",
                 "ticket_securite_dossier": "ticket_securite_dossier", "ticket_correctif": "ticket_correctif",
+                "ticket_statut": "ticket_statut", "ticket_commentaire": "ticket_commentaire",
                 **{g: g for g in exploitation.GENRES + connecteurs.GENRES + revues_rgpd.GENRES + comptes_entites.GENRES
                           + suppressions.GENRES}}
 
@@ -597,6 +615,7 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
                "charte_depot": "api_charte_depot", "charte_archivage": "api_charte_archivage",
                "ticket_securite_niveau": "api_ticket_securite_niveau",
                "ticket_securite_dossier": "api_ticket_securite_maj", "ticket_correctif": "api_ticket_correctif_maj",
+               "ticket_statut": "api_ticket_statut", "ticket_commentaire": "api_ticket_commentaire",
                **exploitation.ACTION_CLIC, **connecteurs.ACTION_CLIC, **revues_rgpd.ACTION_CLIC,
                **comptes_entites.ACTION_CLIC, **suppressions.ACTION_CLIC}
 
@@ -607,6 +626,11 @@ def meme_espace(genre_a: str, genre_b: str) -> bool:
 
 def action_clic(genre: str) -> str:
     return ACTION_CLIC.get(genre, f"api_{genre}_import")
+
+
+def cible_suivi(reference: str, genre: str) -> str:
+    """Un statut et un commentaire du meme ticket ne se remplacent pas."""
+    return f"tickets/{str(reference).upper()}/{genre.removeprefix('ticket_')}"
 
 
 def cible_de(genre: str, contenu: dict) -> str:
@@ -668,6 +692,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"tickets/{str(contenu['reference']).upper()}/securite"
     if genre == "ticket_correctif":
         return f"tickets/{str(contenu['reference']).upper()}/correctif"
+    if genre in GENRES_TICKETS_SUIVI:
+        return cible_suivi(contenu["reference"], genre)
     if genre == revues_rgpd.REVUE_PERIODE_APPLICATION:
         return f"revues/periode/applications/{contenu['application_id']}"
     if genre == revues_rgpd.RETRAIT_ANOMALIES:
