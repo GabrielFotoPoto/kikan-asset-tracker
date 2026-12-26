@@ -86,17 +86,9 @@ export const CATALOGUE_DROITS = [
   actionAssistant("materiel_suppression", "materiel", INFO,
     "Supprimer définitivement du matériel jamais remis (unitaire ou en lot) : informatique, jeton assistant seulement",
     "Supprimer du matériel"),
-  // Droits VM : jamais delegues a un assistant (inventaire hors perimetre de l'assistant IA), d'ou rolesAssistant vide.
-  {
-    cle: "vm_lecture",
-    domaine: "materiel",
-    genre: "lecture",
-    modeAssistant: "interdit",
-    outilPermis: true,
-    rolesAssistant: [],
-    libelle: "Lire les machines virtuelles (jeton outil, portée globale)",
-    court: "Lire les machines virtuelles",
-  },
+  // Lecture VM : ouverte aux assistants informatique a portee globale (tracee) ; ecriture VM reste au jeton outil.
+  lecture("vm_lecture", "materiel", INFO,
+    "Lire les machines virtuelles (informatique, portée globale, lecture tracée)", "Lire les machines virtuelles"),
   {
     cle: "vm_ecriture",
     domaine: "materiel",
@@ -106,6 +98,27 @@ export const CATALOGUE_DROITS = [
     rolesAssistant: [],
     libelle: "Écrire la note des machines virtuelles et les importer, avec la lecture (jeton outil, portée globale)",
     court: "Noter les machines virtuelles",
+  },
+  // Droits EDR : jamais delegues a un assistant (carte d'attaque critique), jeton outil a portee globale uniquement.
+  {
+    cle: "edr_lecture",
+    domaine: "materiel",
+    genre: "lecture",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: [],
+    libelle: "Lire les réglages et sources EDR (jeton outil, portée globale)",
+    court: "Lire les sources EDR",
+  },
+  {
+    cle: "edr_ecriture",
+    domaine: "materiel",
+    genre: "action",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: [],
+    libelle: "Importer des fichiers CSV EDR et modifier les réglages (jeton outil, portée globale)",
+    court: "Gérer les sources EDR",
   },
 
   // 3. Remises et chartes (5)

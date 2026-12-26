@@ -60,7 +60,7 @@ DROITS = (
     "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
     "tickets_securite_lecture", "tickets_securite_ecriture", "vm_lecture", "vm_ecriture",
-    "correctifs_lecture", "correctifs_ecriture",
+    "correctifs_lecture", "correctifs_ecriture", "edr_lecture", "edr_ecriture",
 ) + tuple(sorted(DROITS_LECTURES)) + tuple(sorted(audit_revues_regles.DROITS)) + tuple(sorted(exploitation_regles.DROITS)) \
   + tuple(sorted(connecteurs_regles.DROITS)) + tuple(sorted(exploitation_actions_regles.DROITS)) \
   + tuple(sorted(connecteurs_actions_regles.DROITS)) \

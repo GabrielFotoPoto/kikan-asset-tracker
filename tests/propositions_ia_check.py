@@ -23,6 +23,7 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -89,6 +90,18 @@ def jeton(adm, nom, droits, entite=None):
 def dernier_audit():
     with Session(engine) as s:
         return s.exec(select(func.max(AuditLog.id))).one() or 0
+
+
+def attendre_file_vide(cookie, delai=30):
+    """Une trace passee par la file d'attente arrive au journal environ une seconde plus tard (10 s apres un versement rate)."""
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        s, etat = call("GET", "/audit/integrite", cookie=cookie)
+        if s == 200 and (etat.get("attente") or {}).get("en_attente") == 0:
+            return
+        time.sleep(0.5)
+    show("file d'audit videe avant le repere", False, f"delai {delai} s depasse")
+    raise SystemExit(1)
 
 
 def audits(reference, depuis):
@@ -222,6 +235,7 @@ def main():
         show(f"{nom} -> 422, rien d'enregistre", s == 422 and proposition(tid) is None, (s, b))
 
     print("== 2. Reception et lecture ==")
+    attendre_file_vide(adm)
     depuis = dernier_audit()
     avant = valeurs(tid)
     s, r = envoyer(ref, TOUT)
@@ -256,6 +270,7 @@ def main():
     s, _ = call("PUT", f"/tickets/{tid}", {"criticite": "faible"}, cookie=adm)
     s, r = appliquer(tid, VUS)
     show("valeur changee depuis l'affichage -> 409", s == 409 and r["detail"] == CHANGE and valeurs(tid)[1] == "faible", (s, r))
+    attendre_file_vide(adm)
     depuis = dernier_audit()
     reponses = []
     barriere = threading.Barrier(2)
@@ -280,6 +295,7 @@ def main():
     s, r = envoyer(ref, TOUT)
     show("renvoi apres application -> inchange", s == 200 and (r["resultat"], r["version"]) == ("inchange", None), r)
 
+    attendre_file_vide(adm)
     depuis = dernier_audit()
     s, r = call("POST", f"/tickets/{tid}/proposition/retablir-titre", {"version": 1}, cookie=adm)
     show("ancien titre retabli, avec une trace", s == 200 and r["titre"] == "ZZPI principal"
@@ -296,6 +312,7 @@ def main():
          (s, r["resultat"]) == (200, "inchange") and proposition(tid2)["statut"] == "a_verifier", r)
     s, r = appliquer(tid2, {"nature_code": "panne_materiel"}, version=2)
     show("nature de securite -> 422, niveau inchange", s == 422 and valeurs(tid2)[4] == "aucun", (s, r))
+    attendre_file_vide(adm)
     depuis = dernier_audit()
     s, r = call("POST", f"/tickets/{tid2}/proposition/ecarter", {"version": 2}, cookie=adm)
     show("ecartee, tracee", s == 200 and r["proposition_ia"]["statut"] == "ecartee"

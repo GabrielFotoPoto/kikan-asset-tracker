@@ -874,7 +874,7 @@ routes:
       motif: "Sonde de disponibilité, publique et sans donnée."
   "GET /vm":
     v1: "GET /v1/vm"
-    note: "Droit vm_lecture, jeton a portee globale."
+    note: "Droit vm_lecture, jeton outil ou assistant informatique a portee globale (lecture tracee)."
   "GET /vm/sources":
     v1: "GET /v1/vm/sources"
   "GET /vm/{vm_id}":
@@ -927,3 +927,22 @@ routes:
     exclusion:
       categorie: signature-humaine
       motif: "Valider un avis proposé est la décision d'une personne ; une machine autorisée crée un correctif par sa référence avec PUT /v1/correctifs/{id_externe}."
+
+  # ---- Source d'inventaire et de vulnerabilites EDR (edr.py, lot E2a) ----
+  "GET /edr/reglages":
+    v1: "GET /v1/edr/reglages"
+    note: "Droit edr_lecture, jeton outil a portee globale."
+  "PUT /edr/reglages":
+    v1: "PUT /v1/edr/reglages"
+    note: "Droit edr_ecriture, jeton outil a portee globale ; ?dry_run=true supporte ; conservation_jours allongement seulement (baisse a l'ecran) ; audit scelle."
+  "GET /edr/sources":
+    v1: "GET /v1/edr/sources"
+    note: "Droit edr_lecture, jeton outil a portee globale ; compteurs uniquement."
+  "POST /edr/import/apercu":
+    v1: "POST /v1/edr/import/apercu"
+    note: "Droits edr_ecriture et edr_lecture, jeton outil a portee globale ; rien n'est ecrit."
+  "POST /edr/import":
+    v1: "POST /v1/edr/import"
+    note: "Apres apercu (empreinte), droits edr_ecriture et edr_lecture ; audit scelle."
+  "DELETE /edr/sources/{source_id}":
+    exclusion: {categorie: suppression-ecran, motif: "Suppression d'une source EDR avec toutes ses machines, CVE et logiciels : ecran seulement (cadrage)."}

@@ -44,9 +44,33 @@ const FORMATS_DETAIL = {
   },
 };
 
+// Codes d'erreur d'import CSV EDR qui portent un numero de ligne en fin de detail serveur ("(ligne N).").
+const CODES_LIGNE_EDR = new Set([
+  "edr_import_trop_de_colonnes",
+  "edr_import_trop_de_lignes",
+  "edr_import_trop_de_machines",
+  "edr_import_cellule_trop_longue",
+  "edr_import_formule_interdite",
+  "edr_import_id_manquant",
+  "edr_import_caractere_controle",
+  "edr_import_id_trop_long",
+  "edr_import_nom_hote_trop_long",
+  "edr_import_date_invalide",
+  "edr_import_date_futur",
+  "edr_import_machine_conflit",
+  "edr_import_trop_de_cves",
+  "edr_import_trop_de_logiciels",
+]);
+const MOTIF_LIGNE_EDR = /\(ligne (\d+)\)\.$/;
+
 // Suite du message traduit : detail technique tiré du detail serveur, ou "" si le format ne correspond pas.
 export function suffixeDetailTechnique(code, detail) {
-  if (typeof code !== "string" || !Object.hasOwn(FORMATS_DETAIL, code)) return "";
+  if (typeof code !== "string") return "";
+  if (CODES_LIGNE_EDR.has(code)) {
+    const m = MOTIF_LIGNE_EDR.exec(String(detail));
+    return m ? t("erreurs.detail.edr_import_ligne", { ligne: m[1] }) : "";
+  }
+  if (!Object.hasOwn(FORMATS_DETAIL, code)) return "";
   const { motif, params } = FORMATS_DETAIL[code];
   const m = motif.exec(String(detail));
   if (!m) return "";
