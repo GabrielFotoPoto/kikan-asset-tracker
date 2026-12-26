@@ -27,10 +27,11 @@ from cryptography.hazmat.primitives import hashes
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, update
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from .. import acces_remise, charte, horloge, horodatage, ordre_verrous, pdf_template, signature_image, signing
-from ..audit import audit, ecrire_dans_session
+from .. import acces_remise, charte, durees_jetons_assistant, horloge, horodatage, ordre_verrous, pdf_template, signature_image, signing
+from ..audit import audit, audit_scelle, ecrire_dans_session
 from ..auth import get_current_account, require_roles
 from ..catalogs import MAX_NAME, homonyme
 from ..db import get_session
@@ -395,6 +396,39 @@ def delete_icone(session: Session = Depends(get_session), account: Account = Dep
     _set_setting(session, ICON_KEY, None)
     session.commit()
     audit(account.username, "parametrage", target="parametres/icone", detail="icone supprimee")
+
+
+@router.get("/durees-jetons-assistant")
+def get_durees_jetons_assistant(session: Session = Depends(get_session)):
+    """Durees reglables des jetons d'API et de l'assistant (A1-A6)."""
+    return durees_jetons_assistant.lire(session)
+
+
+@router.put("/durees-jetons-assistant")
+def put_durees_jetons_assistant(
+    data: durees_jetons_assistant.DureesJetonsAssistantIn,
+    session: Session = Depends(get_session),
+    account: Account = Depends(get_current_account),
+):
+    """Met a jour les durees fournies (mise a jour partielle), avec verrou, controle A6 <= A5 et trace d'audit scellee."""
+    _avant, apres, detail = durees_jetons_assistant.appliquer(session, data)
+    try:
+        if detail:
+            audit_scelle(
+                session,
+                account.username,
+                "durees_jetons_assistant_reglages",
+                target="parametres/durees-jetons-assistant",
+                detail=detail,
+            )
+        session.commit()
+    except IntegrityError as exc:  # premiere ecriture d'une cle encore absente par deux comptes en meme temps
+        session.rollback()
+        raise HTTPException(409, durees_jetons_assistant.CONFLIT_MODIFICATION_MSG) from exc
+    except HTTPException:
+        session.rollback()
+        raise
+    return apres
 
 
 @router.put("/langue")

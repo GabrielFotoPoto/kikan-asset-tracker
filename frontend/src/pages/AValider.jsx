@@ -25,7 +25,7 @@ import DelegationAssistant from "../components/DelegationAssistant.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { Empty, Loading } from "../components/State.jsx";
 import {
-  ALERTE_SECONDES, DUREE_CONFIRMATION_MIN, compteARebours, heure, libelleOuvrir, listeADiminue, secondesRestantes,
+  ALERTE_SECONDES, DUREE_CONFIRMATION_MIN, DUREE_DELEGATION_MIN, compteARebours, heure, libelleOuvrir, listeADiminue, secondesRestantes,
 } from "../confirmations.js";
 import { t } from "../i18n.js";
 
@@ -36,8 +36,14 @@ const RELECTURE_MS = 15000;
 export default function AValider() {
   const { recharger } = useCompteurs();
   const [lignes, setLignes] = useState(null);
+  const [durees, setDurees] = useState({
+    confirmation_validite_min: DUREE_CONFIRMATION_MIN,
+    delegation_duree_max_min: DUREE_DELEGATION_MIN,
+  });
   const [maintenant, setMaintenant] = useState(Date.now());
   const [err, setErr] = useState(null);
+  const dureeConfirmationMin = durees.confirmation_validite_min ?? DUREE_CONFIRMATION_MIN;
+  const dureeDelegationMin = durees.delegation_duree_max_min ?? DUREE_DELEGATION_MIN;
 
   const vivant = useRef(true);
   const lire = useCallback(() => api.get("/confirmations")
@@ -50,6 +56,9 @@ export default function AValider() {
     vivant.current = true;
     lire();
     recharger();
+    api.get("/confirmations/durees")
+      .then((d) => { if (vivant.current && d) setDurees(d); })
+      .catch(() => {});
     const relecture = setInterval(lire, RELECTURE_MS);
     const horloge = setInterval(() => setMaintenant(Date.now()), 1000);
     return () => { vivant.current = false; clearInterval(relecture); clearInterval(horloge); };
@@ -66,10 +75,10 @@ export default function AValider() {
     <div>
       <h1>{t("parcours.avalider.titre")}</h1>
       <Feedback err={err} />
-      <DelegationAssistant enAttente={visibles.length} surChangement={surChangementDelegation} />
+      <DelegationAssistant enAttente={visibles.length} dureeDelegationMin={dureeDelegationMin} surChangement={surChangementDelegation} />
       <h2 id="demandes-a-valider">{t("parcours.avalider.sous_titre")}</h2>
       <p className="muted">
-        {t("parcours.avalider.intro", { minutes: DUREE_CONFIRMATION_MIN })}
+        {t("parcours.avalider.intro", { minutes: dureeConfirmationMin })}
       </p>
       <div className="card">
         {lignes === null ? <Loading label={t("parcours.avalider.chargement")} />

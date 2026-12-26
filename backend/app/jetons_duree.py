@@ -39,18 +39,22 @@ def _jour_de_creation(cree_le: datetime) -> date:
     return docname.jour_local(cree_le)
 
 
-def echeance_max(cree_le: datetime) -> date:
-    return _jour_de_creation(cree_le) + timedelta(days=DUREE_MAX_JOURS)
+def message_hors_bornes(max_jours: int = DUREE_MAX_JOURS) -> str:
+    return f"Durée de validité : 1 à {max_jours} jours"
 
 
-def duree_valide(jours: object) -> bool:
-    return isinstance(jours, int) and not isinstance(jours, bool) and 1 <= jours <= DUREE_MAX_JOURS
+def echeance_max(cree_le: datetime, max_jours: int = DUREE_MAX_JOURS) -> date:
+    return _jour_de_creation(cree_le) + timedelta(days=max_jours)
 
 
-def echeance(cree_le: datetime, jours: object) -> date:
-    """Echeance (jour de l'organisation) d'un jeton cree a cree_le pour `jours` jours, ou EcheanceInterdite hors de 1 a DUREE_MAX_JOURS."""
-    if not duree_valide(jours):
-        raise EcheanceInterdite(DUREE_HORS_BORNES)
+def duree_valide(jours: object, max_jours: int = DUREE_MAX_JOURS) -> bool:
+    return isinstance(jours, int) and not isinstance(jours, bool) and 1 <= jours <= max_jours
+
+
+def echeance(cree_le: datetime, jours: object, max_jours: int = DUREE_MAX_JOURS) -> date:
+    """Echeance (jour de l'organisation) d'un jeton cree a cree_le pour `jours` jours, ou EcheanceInterdite hors de 1 a max_jours."""
+    if not duree_valide(jours, max_jours=max_jours):
+        raise EcheanceInterdite(message_hors_bornes(max_jours))
     return _jour_de_creation(cree_le) + timedelta(days=jours)
 
 

@@ -391,6 +391,7 @@ export const MODES = {
 export const AIDE_MODIFICATION = "Le mode reste modifiable après la création, depuis la liste des jetons.";
 
 export const DUREE_MAX_JOURS = 365;
+export const DUREE_PAR_DEFAUT_JOURS = 90;
 export const LIBELLE_DUREE = `Durée de validité (jours, ${DUREE_MAX_JOURS} au plus)`;
 export const AIDE_DUREE = "L'échéance ne se prolonge pas : à son terme, créez un nouveau jeton puis révoquez l'ancien.";
 
@@ -400,6 +401,23 @@ export const DUREES_PROPOSEES = [
   { cle: "365", jours: 365, titre: "1 an (365 jours)", aide: "Maximum autorisé. Au-delà de 90 jours, le score baisse." },
   { cle: "autre", jours: null, titre: "Autre durée (1 à 365 jours)", aide: "Choisissez le nombre exact de jours." },
 ];
+
+function bornesDurees(durees) {
+  const maxJours = Number.isInteger(durees?.jeton_duree_max_jours) && durees.jeton_duree_max_jours >= 1
+    ? Math.min(DUREE_MAX_JOURS, durees.jeton_duree_max_jours)
+    : DUREE_MAX_JOURS;
+  const brutDefaut = Number.isInteger(durees?.jeton_duree_defaut_jours) && durees.jeton_duree_defaut_jours >= 1
+    ? durees.jeton_duree_defaut_jours
+    : DUREE_PAR_DEFAUT_JOURS;
+  const defautJours = Math.min(brutDefaut, maxJours);
+  const confMin = Number.isInteger(durees?.confirmation_validite_min) && durees.confirmation_validite_min >= 1
+    ? durees.confirmation_validite_min
+    : 5;
+  const delegMin = Number.isInteger(durees?.delegation_duree_max_min) && durees.delegation_duree_max_min >= 1
+    ? durees.delegation_duree_max_min
+    : 30;
+  return { maxJours, defautJours, confMin, delegMin };
+}
 
 export const cleMode = (strict) => t(strict ? "jetons.mode.strict" : "jetons.mode.souple");
 
@@ -413,11 +431,38 @@ export const profilJeton = (id) => {
   return { ...p, titre: t(`jetons.profil.${p.id}.titre`), description: t(`jetons.profil.${p.id}.description`) };
 };
 
-export const dureesProposees = () => DUREES_PROPOSEES.map((d) => ({
-  ...d,
-  titre: t(`jetons.duree.${d.cle}.titre`),
-  aide: t(`jetons.duree.${d.cle}.aide`),
-}));
+export const dureesProposees = (durees = null) => {
+  const { maxJours, defautJours } = bornesDurees(durees);
+  const candidats = [...new Set([30, defautJours, maxJours].filter((j) => j >= 1 && j <= maxJours))].sort((a, b) => a - b);
+  const options = candidats.map((jours) => {
+    const cle = String(jours);
+    if (jours === 365 && maxJours === 365) {
+      return {
+        cle,
+        jours,
+        titre: t("jetons.duree.365.titre"),
+        aide: t("jetons.duree.max.aide", { defaut: defautJours }),
+      };
+    }
+    const titre = t("jetons.duree.option.titre", { jours });
+    let aide;
+    if (jours === defautJours) {
+      aide = t("jetons.duree.90.aide");
+    } else if (jours === maxJours) {
+      aide = t("jetons.duree.max.aide", { defaut: defautJours });
+    } else {
+      aide = t("jetons.duree.30.aide");
+    }
+    return { cle, jours, titre, aide };
+  });
+  options.push({
+    cle: "autre",
+    jours: null,
+    titre: t("jetons.duree.autre.titre", { max: maxJours }),
+    aide: t("jetons.duree.autre.aide"),
+  });
+  return options;
+};
 
 export const usageJeton = (u) => ({
   titre: t(`jetons.usage.${u}.titre`),
@@ -433,7 +478,10 @@ export const hebergementJeton = (h) => ({
 
 export const aideModification = () => t("jetons.aide.modification");
 export const aideDuree = () => t("jetons.duree.aide");
-export const aideAssistant = () => t("jetons.aide.assistant");
+export const aideAssistant = (durees = null) => {
+  const { confMin, delegMin } = bornesDurees(durees);
+  return t("jetons.aide.assistant", { confMin, delegMin });
+};
 export const aideSensUnique = () => t("jetons.aide.sens_unique");
 export const aideAdresses = () => t("jetons.aide.adresses");
 export const conversionSansDroit = () => t("jetons.conversion_sans_droit");
@@ -604,7 +652,8 @@ export function appliquerProfilJeton(form, idProfil) {
   };
 }
 
-export function formulaireInitialJeton() {
+export function formulaireInitialJeton(durees = null) {
+  const { defautJours } = bornesDurees(durees);
   return appliquerProfilJeton({
     etape: 1,
     nom: "",
@@ -618,16 +667,16 @@ export function formulaireInitialJeton() {
     strict: true,
     hebergement: "local",
     ips: "",
-    dureeChoix: "90",
-    jours: 90,
+    dureeChoix: String(defautJours),
+    jours: defautJours,
   }, "parc");
 }
 
 export const adressesDepuisTexte = (texte) => String(texte || "").split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
 
-export const joursValides = (jours) => {
+export const joursValides = (jours, maxJours = DUREE_MAX_JOURS) => {
   const n = Number(jours);
-  return Number.isInteger(n) && n >= 1 && n <= DUREE_MAX_JOURS;
+  return Number.isInteger(n) && n >= 1 && n <= maxJours;
 };
 
 function lectureExigeDroitComplementaire(usage, roles, droits) {
@@ -638,7 +687,8 @@ function lectureExigeDroitComplementaire(usage, roles, droits) {
 }
 
 // Calcul des 7 points de verification et du score de preparation (0 a 100 %).
-export function verifierPreparationJeton(form) {
+export function verifierPreparationJeton(form, durees = null) {
+  const { maxJours, defautJours } = bornesDurees(durees);
   const nom = String(form.nom || "").trim();
   const source = String(form.source || "api").trim();
   const roles = form.usage === "assistant" ? (form.roles || []) : null;
@@ -646,7 +696,7 @@ export function verifierPreparationJeton(form) {
   const nb = effectifs.length;
   const actions = effectifs.filter((cle) => DROIT_PAR_CLE.get(cle)?.genre === "action");
   const ips = adressesDepuisTexte(form.ips);
-  const dureeOk = joursValides(form.jours);
+  const dureeOk = joursValides(form.jours, maxJours);
   const roleOk = nom.length >= 3 && nom.length <= 60
     && REGEX_SOURCE_JETON.test(source) && source.length >= 2 && source.length <= 30
     && (form.usage !== "assistant" || roles.length > 0);
@@ -695,8 +745,8 @@ export function verifierPreparationJeton(form) {
     },
     {
       id: "duree",
-      libelle: t("jetons.verif.duree"),
-      ok: dureeOk && Number(form.jours) <= 90,
+      libelle: t("jetons.verif.duree", { defaut: defautJours, max: maxJours }),
+      ok: dureeOk && Number(form.jours) <= defautJours,
       requis: !dureeOk,
     },
   ];
@@ -711,7 +761,8 @@ export function verifierPreparationJeton(form) {
   return { items, nbValides, score, mot, requisOk };
 }
 
-export function erreurEtapeJeton(form, etape) {
+export function erreurEtapeJeton(form, etape, durees = null) {
+  const { maxJours } = bornesDurees(durees);
   const nom = String(form.nom || "").trim();
   const source = String(form.source || "api").trim();
   if (etape === 1) {
@@ -741,13 +792,14 @@ export function erreurEtapeJeton(form, etape) {
   if (etape === 4 && form.hebergement === "local" && adressesDepuisTexte(form.ips).length === 0) {
     return t("jetons.err.ips");
   }
-  if (etape === 5 && !joursValides(form.jours)) {
-    return t("jetons.err.duree", { max: DUREE_MAX_JOURS });
+  if (etape === 5 && !joursValides(form.jours, maxJours)) {
+    return t("jetons.err.duree", { max: maxJours });
   }
   return null;
 }
 
-export function simulerActionJeton(form, cas) {
+export function simulerActionJeton(form, cas, durees = null) {
+  const { confMin, delegMin } = bornesDurees(durees);
   if (cas === "interdit") {
     return {
       pastilles: [
@@ -782,7 +834,7 @@ export function simulerActionJeton(form, cas) {
       ],
       action: premiere.court,
       domaine: nomDomaine,
-      message: t("jetons.sim.msg_assistant"),
+      message: t("jetons.sim.msg_assistant", { confMin, delegMin }),
     };
   }
   return {

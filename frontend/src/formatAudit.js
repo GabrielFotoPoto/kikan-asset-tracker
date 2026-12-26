@@ -233,6 +233,7 @@ const LIBELLES_ACTIONS = Object.freeze({
   constat_non_restitution: "Non-restitution constatée",
   delegation_creee: "Délégation créée",
   delegation_terminee: "Délégation terminée",
+  durees_jetons_assistant_reglages: "Durées des jetons et de l'assistant modifiées",
   depart_cloture: "Départ clôturé",
   depart_declare: "Départ déclaré",
   depot_differe: "Dépôt différé",

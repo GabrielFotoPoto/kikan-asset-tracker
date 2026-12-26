@@ -32,7 +32,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Re
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlmodel import Session
 
-from .. import confirmations
+from .. import confirmations, durees_jetons_assistant
 from ..auth import SESSION_COOKIE, client_ip, decoder_jeton, get_current_account
 from ..db import get_session
 from ..models import Account
@@ -91,6 +91,15 @@ def lister_a_valider(nav: SessionNavigateur = Depends(session_navigateur), sessi
 def compter(nav: SessionNavigateur = Depends(session_navigateur), session: Session = Depends(get_session)):
     """Badge "A valider" : confirmations en attente et delegations actives du compte."""
     return confirmations.compteur(session, nav.account)
+
+
+@router.get("/confirmations/durees")
+def lire_durees_actives(nav: SessionNavigateur = Depends(session_navigateur), session: Session = Depends(get_session)):
+    """Durees actives de confirmation et de delegation pour l'ecran "A valider" (session navigateur)."""
+    return {
+        "confirmation_validite_min": durees_jetons_assistant.confirmation_validite_min(session),
+        "delegation_duree_max_min": durees_jetons_assistant.delegation_duree_max_min(session),
+    }
 
 
 @router.get("/confirmations/{confirmation_id}")

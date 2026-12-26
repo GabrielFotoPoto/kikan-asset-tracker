@@ -428,6 +428,10 @@ routes:
   "DELETE /parametres/couts/{cout_id}":
     v1: "DELETE /v1/parametres/couts/{cout_id}"
     note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
+  "GET /parametres/durees-jetons-assistant":
+    exclusion: {categorie: decision-ecran, motif: "Lecture des durées des jetons et de l'assistant réservée à l'écran de paramétrage Jetons et assistant."}
+  "PUT /parametres/durees-jetons-assistant":
+    exclusion: {categorie: decision-ecran, motif: "Change les durées de validité des jetons, délégations, confirmations et rétention technique : reste à l'écran."}
   "GET /parametres/etat":
     v1: "GET /v1/parametres/etat"
     note: "Droit exploitation_lecture, portee globale, tracee ; certificat sans sujet ni emetteurs, autorite de temps sans adresse, horloge et horodatage sans nom de serveur (1h, P12, P22)."
@@ -824,6 +828,10 @@ routes:
     exclusion:
       categorie: signature-humaine
       motif: "Badge « A valider » de la personne connectée (confirmations en attente, délégations actives)."
+  "GET /confirmations/durees":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Durées actives de confirmation et de délégation affichées sur l'écran « A valider » (session du navigateur uniquement)."
   "GET /confirmations/{confirmation_id}":
     exclusion:
       categorie: signature-humaine
