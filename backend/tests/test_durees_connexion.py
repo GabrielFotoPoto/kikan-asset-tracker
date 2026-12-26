@@ -41,12 +41,22 @@ class _FauxResultatExec:
 
 
 class _FausseSession:
-    """Session en memoire simulant uniquement la table Setting et la prise de verrou FOR UPDATE."""
+    """Session en memoire simulant uniquement la table Setting et la prise de verrou consultatif + FOR UPDATE."""
 
     def __init__(self, donnees: dict[str, str | None] | None = None):
         self._donnees = dict(donnees or {})
         self.appels: list[str] = []
         self.verrous: list[object] = []
+        self.verrous_consultatifs: list[int] = []
+
+    def get_bind(self):
+        return type("_Bind", (), {"dialect": type("_Dialect", (), {"name": "postgresql"})()})()
+
+    def execute(self, stmt, params=None):
+        self.appels.append("execute")
+        if params and "cle" in params:
+            self.verrous_consultatifs.append(params["cle"])
+        return None
 
     def exec(self, stmt):
         self.appels.append("exec")
@@ -162,7 +172,7 @@ def test_appliquer_et_detail_audit():
         durees_connexion.DureesConnexionIn(reset_mdp_min=20, sso_secret_alerte_jours=45),
     )
     assert session.verrous, "appliquer doit verrouiller les 5 cles avant de lire"
-    assert session.appels[0] == "exec"
+    assert session.appels[:2] == ["execute", "exec"]
     sql = str(session.verrous[0])
     assert "FOR UPDATE" in sql.upper() and "ORDER BY" in sql.upper()
     assert session.verrous[0].get_execution_options().get("populate_existing") is True
@@ -173,6 +183,7 @@ def test_appliquer_et_detail_audit():
     assert "reset_mdp_min 30 -> 20 min" in detail
     assert "sso_secret_alerte_jours 30 -> 45 j" in detail
     assert "portail_activation_heures" not in detail
+    assert session.verrous_consultatifs == [appsettings.VERROU_REGLAGES]
 
 
 def test_put_durees_connexion_creation_simultanee_renvoie_409(monkeypatch):
