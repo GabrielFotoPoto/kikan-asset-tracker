@@ -703,3 +703,22 @@ def test_t2_mineurs_invisibles_cve_uuid_et_candidat_duplique():
     res = rapprocher_machine(m, [c, c])
     assert res.statut == STATUT_RAPPROCHEE
     assert res.candidat == c
+
+
+def test_uuid_generique_0001_ignore():
+    uuid_0001 = "00000000-0000-0000-0000-000000000001"
+    assert edr_moteur.normaliser_uuid(uuid_0001) is None
+    assert edr_moteur.normaliser_uuid("00000000000000000000000000000001") is None
+
+    vm = CandidatKikan(
+        type_objet="machine_virtuelle",
+        objet_id=402,
+        nom="ZZ-TEST-VM-0001",
+        uuid_materiel=uuid_0001,
+    )
+    machine = MachineEdrDonnee(
+        id_edr="ZZ-TEST-EDR-0001",
+        nom_hote="ZZ-TEST-AUTRE-0001",
+        uuid_materiel=uuid_0001,
+    )
+    assert rapprocher_machine(machine, [vm]).statut == STATUT_HORS_INVENTAIRE

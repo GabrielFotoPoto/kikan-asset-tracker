@@ -55,6 +55,7 @@ _SERIES_GENERIQUES_ALNUM = frozenset({
     "123456789",
 })
 _UUID_GENERIQUES = frozenset({
+    "00000000-0000-0000-0000-000000000001",
     "03000200-0400-0500-0006-000700080009",
 })
 _CVE_RX = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,}$")
