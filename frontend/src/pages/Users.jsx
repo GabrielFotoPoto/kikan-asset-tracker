@@ -840,20 +840,23 @@ function Fiche360({ u, role, liste, onFermer, onModifier, onSupprimer, onAutoris
   );
 }
 
-// Le bouton disparait une fois la fiche autorisee : la valeur mise a jour reprend le focus qu'il perd.
+// Le bouton disparait une fois la fiche autorisee : quand l'etat passe a autorise, la valeur mise a jour reprend le
+// focus qu'il perd, sans le voler si l'utilisateur l'a deja place ailleurs.
 function LignePremiereConnexion({ u, onAutoriser }) {
   const valeur = useRef(null);
   const ligne = premiereConnexionFiche(u);
+  const aValider = Boolean(ligne?.aValider);
+  const etaitAValider = useRef(aValider);
+  useEffect(() => {
+    if (etaitAValider.current && !aValider && document.activeElement === document.body) valeur.current?.focus();
+    etaitAValider.current = aValider;
+  }, [aValider]);
   if (!ligne) return null;
-  const autoriser = async () => {
-    await onAutoriser(u);
-    requestAnimationFrame(() => { if (document.activeElement === document.body) valeur.current?.focus(); });
-  };
   return (
     <div>
       <dt>{t("comptes.fiche.champ_premiere")}</dt>
       <dd ref={valeur} tabIndex={-1}>{ligne.texte}</dd>
-      {ligne.aValider && <dd className="k-def-action"><Bouton petit onClick={autoriser}>{t("comptes.users.premiere_btn")}</Bouton></dd>}
+      {ligne.aValider && <dd className="k-def-action"><Bouton petit onClick={() => onAutoriser(u)}>{t("comptes.users.premiere_btn")}</Bouton></dd>}
     </div>
   );
 }
