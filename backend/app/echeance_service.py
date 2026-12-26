@@ -28,6 +28,7 @@ from datetime import date
 
 from sqlmodel import Session, select
 
+from . import durees_reglages
 from .arrivees import Refus, lever
 from .depart_service import statut_de
 from .docname import jour_local
@@ -59,10 +60,11 @@ def materiel_verrouille(session: Session, scope: Scope, asset_id: int) -> Asset:
 def reporter(session: Session, scope: Scope, asset_id: int, nouvelle: date | None, motif: str | None, *, profil: str | None,
              par: str, aujourd_hui: date | None = None) -> Report:
     """Nouvelle echeance (None : plus aucun renouvellement prevu) ; historique conserve avec le motif facultatif."""
-    lever(refus_report(None, None, None, jour_local(), profil))
+    maximum = durees_reglages.lire_echeance_max_mois(session)
+    lever(refus_report(None, None, None, jour_local(), profil, maximum))
     asset = materiel_verrouille(session, scope, asset_id)
     ancienne = asset.echeance_renouvellement
-    lever(refus_report(statut_de(asset), ancienne, nouvelle, aujourd_hui or jour_local(), profil))
+    lever(refus_report(statut_de(asset), ancienne, nouvelle, aujourd_hui or jour_local(), profil, maximum))
     situation = {"materiel": [asset.id, statut_de(asset), asset.entite_id, *materiel_vu(asset)],
                  "echeance": ancienne.isoformat() if ancienne else None}
     asset.echeance_renouvellement = nouvelle

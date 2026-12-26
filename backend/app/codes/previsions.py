@@ -21,8 +21,12 @@ import re
 CODES: dict[str, str] = {
     "La date de début est postérieure à la date de fin": "date_debut_apres_fin",
     "La période ne peut pas dépasser 60 mois": "previsions_periode_trop_longue",
+    "Période maximale des prévisions hors bornes (12 à 120 mois)": "previsions_max_hors_bornes",
+    "Fenêtre par défaut des prévisions et statistiques hors bornes (1 à 60 mois)": "previsions_fenetre_defaut_hors_bornes",
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^La période ne peut pas dépasser \d+ mois$"), "previsions_periode_trop_longue"),
+    (re.compile(r"^La fenêtre par défaut \(\d+ mois\) ne peut pas dépasser le maximum des prévisions "
+                r"\(\d+ mois\)$"), "previsions_fenetre_defaut_superieure_max"),
 )

@@ -38,7 +38,8 @@ from reportlab.platypus import Paragraph, Spacer
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from .. import tickets as tickets_svc, xlsx_io
+from .. import durees_reglages, tickets as tickets_svc, xlsx_io
+from ..echeance_regles import ajouter_mois
 from ..auth import get_current_account, require_roles
 from ..csv_io import cellule_sure, ecrire_csv
 from ..docname import heure_locale, jour_local
@@ -129,7 +130,11 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
 
     renouv = echeances(today, today + timedelta(days=365))
     debut = du or today
-    fenetre = echeances(debut, au or debut + timedelta(days=365))
+    fenetre_defaut_mois = durees_reglages.lire_fenetre_defaut_mois(session)
+    # Le defaut historique de 12 mois reste exactement 365 jours ; les autres valeurs suivent des mois calendaires.
+    fin_fenetre = au or (debut + timedelta(days=365) if fenetre_defaut_mois == 12
+                         else ajouter_mois(debut, fenetre_defaut_mois))
+    fenetre = echeances(debut, fin_fenetre)
 
     ages = [(today - a.date_achat).days / 365.25 for a in assets if a.date_achat]
     age_moyen = round(sum(ages) / len(ages), 1) if ages else None
@@ -146,6 +151,7 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
     resultat = {
         "filtres": {"entite_id": entite.id if entite else None, "entite": entite.nom if entite else None,
                     "du": du.isoformat() if du else None, "au": au.isoformat() if au else None},
+        "reglages": {"fenetre_defaut_mois": fenetre_defaut_mois},
         "besoins_a_traiter": besoins,
         "actifs_total": len(assets),
         "actifs_par_statut": dict(par_statut),
@@ -153,7 +159,7 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
         "par_entite": [{"entite": k, "count": v} for k, v in par_entite.most_common()],
         "par_service": _par_service(services, detenteurs, seuil_service, filtre_entite=entite is not None),
         "renouvellements_12m": {"count": len(renouv), "items": renouv},
-        "renouvellements": {"du": debut.isoformat(), "au": (au or debut + timedelta(days=365)).isoformat(),
+        "renouvellements": {"du": debut.isoformat(), "au": fin_fenetre.isoformat(),
                             "count": len(fenetre), "items": fenetre},
         "age_moyen_annees": age_moyen,
         "taux_equipement": {

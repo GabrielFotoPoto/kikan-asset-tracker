@@ -36,7 +36,7 @@ test("L16 (critere 11) : en francais le detail reste identique octet pour octet 
     ["Ce poste existe déjà : Agent de quai (ZZ-QUAI)", "poste_existe_deja", /job role already exists/i],
     ["Application déjà présente : ERP-DEMO", "application_deja_presente", /application already exists/i],
     ["Cette parente créerait une boucle dans la hiérarchie des entités", "entite_boucle_hierarchie", /loop.*entity hierarchy/i],
-    ["La période ne peut pas dépasser 60 mois", "previsions_periode_trop_longue", /60 months/i],
+    ["La période ne peut pas dépasser 60 mois", "previsions_periode_trop_longue", /configured maximum/i],
     ["Aucun matériel à restituer pour ce salarié", "restitution_aucun_materiel", /equipment to return.*employee/i],
     ["Le salarié doit avoir une adresse e-mail ou un matricule", "portail_email_ou_matricule_requis", /email.*employee ID/i],
     ["Numéro de série déjà utilisé : DEMO-SN-01", "numero_serie_deja_utilise", /serial number.*already in use/i],

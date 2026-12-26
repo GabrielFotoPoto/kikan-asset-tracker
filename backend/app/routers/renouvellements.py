@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session, select
 
-from .. import echeance_service
+from .. import durees_reglages, echeance_service
 from ..arrivees import Refus
 from ..audit import audit
 from ..auth import get_current_account, require_roles
@@ -69,14 +69,27 @@ def _fiche(a, today: date, entites: dict, detenteurs: dict, reports: dict) -> di
 
 @router.get("")
 def lister(
-    horizon_mois: int = Query(3, ge=0, le=24),   # 0 : seulement les echeances depassees
+    horizon_mois: int | None = Query(None),   # None : horizon par defaut regle ; 0 : seulement les echeances depassees
     entite_id: int | None = None,
     session: Session = Depends(get_session),
     scope: Scope = Depends(scope_dep),
 ):
     """Materiel dont l'echeance est depassee ou tombe dans l'horizon, avec son detenteur et le dernier report."""
     # JSONResponse : la reponse ne contient que des types JSON, inutile de la reparcourir avec jsonable_encoder.
-    return JSONResponse(lire_renouvellements(session, scope, horizon_mois, entite_id))
+    horizon = resoudre_horizon(session, horizon_mois)
+    donnees = lire_renouvellements(session, scope, horizon, entite_id)
+    defaut, maximum = durees_reglages.lire_horizon_renouvellement(session)
+    donnees["horizon_defaut_mois"] = defaut
+    donnees["horizon_max_mois"] = maximum
+    donnees["echeance_max_mois"] = durees_reglages.lire_echeance_max_mois(session)
+    return JSONResponse(donnees)
+
+
+def resoudre_horizon(session: Session, horizon_mois: int | None) -> int:
+    defaut, maximum = durees_reglages.lire_horizon_renouvellement(session)
+    if horizon_mois is None:
+        return defaut
+    return durees_reglages.verifier_horizon(horizon_mois, maximum)
 
 
 def lire_renouvellements(session: Session, scope: Scope, horizon_mois: int, entite_id: int | None,

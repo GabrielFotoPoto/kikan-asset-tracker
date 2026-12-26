@@ -41,7 +41,7 @@ import { useTableau } from "../useTableau.js";
 export default function Renouvellements() {
   const [data, setData] = useState(null);
   const [entites, setEntites] = useState([]);
-  const [horizon, setHorizon] = useState(3);
+  const [horizon, setHorizon] = useState(null);
   const [entiteId, setEntiteId] = useState("");
   const [report, setReport] = useState(null);   // { materiel, nouvelle, motif } : feuille de report ouverte
   const [errReport, setErrReport] = useState(null);
@@ -53,9 +53,13 @@ export default function Renouvellements() {
   const pag = paginer(data?.items || [], page, taille);
 
   const charger = () => {
-    const q = new URLSearchParams({ horizon_mois: String(horizon) });
+    const q = new URLSearchParams();
+    if (horizon !== null) q.set("horizon_mois", String(horizon));
     if (entiteId) q.set("entite_id", entiteId);
-    return api.get(`/renouvellements?${q}`).then(setData).catch((e) => setErr(errorText(e)));
+    return api.get(`/renouvellements?${q}`).then((d) => {
+      setData(d);
+      if (horizon === null) setHorizon(d.horizon_mois);
+    }).catch((e) => setErr(errorText(e)));
   };
   useEffect(() => { api.get("/entites").then(setEntites).catch(() => {}); }, []);
   useEffect(() => { setErr(null); charger(); }, [horizon, entiteId]);
@@ -122,7 +126,10 @@ export default function Renouvellements() {
       <section className="card k-filtres" aria-label={t("materiel.renouvellements.filtres_aria")}>
         <div className="k-champ">
           <span className="k-libelle">{t("materiel.renouvellements.horizon")}</span>
-          <Segmente libelle={t("materiel.renouvellements.horizon")} options={horizonsRenouvellement()} valeur={horizon} onChange={(v) => { setHorizon(v); changerPage(1); }} />
+          <Segmente libelle={t("materiel.renouvellements.horizon")}
+            options={horizonsRenouvellement(data ? { defaut: data.horizon_defaut_mois, max: data.horizon_max_mois } : undefined)}
+            valeur={horizon} onChange={(v) => { setHorizon(v); changerPage(1); }} />
+          {data && <p className="k-aide">{t("materiel.renouvellements.horizon_aide", { defaut: data.horizon_defaut_mois, max: data.horizon_max_mois })}</p>}
         </div>
         <Champ libelle={t("materiel.renouvellements.entite")} element="select" value={entiteId} onChange={(e) => { setEntiteId(e.target.value); changerPage(1); }}>
           <option value="">{t("materiel.liste.toutes")}</option>
@@ -162,6 +169,7 @@ export default function Renouvellements() {
             </p>
             <Champ libelle={t("materiel.renouvellements.nouvelle_echeance")} type="date" required value={report.nouvelle} min={data?.date}
                    onChange={(e) => setReport({ ...report, nouvelle: e.target.value })} />
+            {data && <p className="k-aide">{t("materiel.renouvellements.echeance_max_aide", { mois: data.echeance_max_mois })}</p>}
             <Champ libelle={t("materiel.renouvellements.motif")} value={report.motif} maxLength={200} placeholder={t("materiel.renouvellements.motif_placeholder")}
                    onChange={(e) => setReport({ ...report, motif: e.target.value })} />
             {errReport && <p className="k-msg-erreur" role="alert">{`! ${errReport}`}</p>}

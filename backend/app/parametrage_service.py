@@ -28,7 +28,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, text, update
 from sqlmodel import Session, select
 
-from . import appsettings, attachments as att_svc, certfr, certfr_veille_service, ordre_verrous, tickets as tickets_svc
+from . import appsettings, attachments as att_svc, certfr, certfr_veille_service, durees_reglages, ordre_verrous, tickets as tickets_svc
 from .arrivees import Refus, lever
 from .catalogs import homonyme
 from .models import (Application, Asset, AssetType, Besoin, BesoinCategorie, CoutRemplacement, Entite, Service, Setting,
@@ -553,3 +553,38 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         if avant.get(cle) != apres.get(cle)
     ] + tickets_svc.trace_mots_veille(avant, apres)
     return {**apres, "diffs": " ".join(diffs), "situation": avant}
+
+
+def enregistrer_durees_previsions(session: Session, previsions_max_mois: int, fenetre_defaut_mois: int, *,
+                                  profil: str, portee_globale: bool = True) -> dict:
+    lever(refus_admin(profil, portee_globale=portee_globale))
+    maximum, fenetre = durees_reglages.valider_previsions(previsions_max_mois, fenetre_defaut_mois)
+    avant = durees_reglages.reglages_previsions(session)
+    if maximum != avant["previsions_max_mois"]:
+        appsettings.put(session, durees_reglages.PREVISIONS_MAX_KEY, str(maximum))
+    if fenetre != avant["fenetre_defaut_mois"]:
+        appsettings.put(session, durees_reglages.FENETRE_DEFAUT_KEY, str(fenetre))
+    session.flush()
+    apres = {"previsions_max_mois": maximum, "fenetre_defaut_mois": fenetre}
+    diffs = [f"{cle}={avant[cle]}->{apres[cle]}" for cle in apres if avant[cle] != apres[cle]]
+    return {**apres, "diffs": diffs, "situation": {"previsions_max_mois": avant["previsions_max_mois"],
+                                                   "fenetre_defaut_mois": avant["fenetre_defaut_mois"]}}
+
+
+def enregistrer_durees_renouvellements(session: Session, echeance_max_mois: int, horizon_defaut_mois: int,
+                                       horizon_max_mois: int, *, profil: str, portee_globale: bool = True) -> dict:
+    lever(refus_admin(profil, portee_globale=portee_globale))
+    echeance, defaut, maximum = durees_reglages.valider_renouvellements(
+        echeance_max_mois, horizon_defaut_mois, horizon_max_mois,
+    )
+    avant = durees_reglages.reglages_renouvellements(session)
+    if echeance != avant["echeance_max_mois"]:
+        appsettings.put(session, durees_reglages.ECHEANCE_MAX_KEY, str(echeance))
+    if defaut != avant["horizon_defaut_mois"]:
+        appsettings.put(session, durees_reglages.HORIZON_DEFAUT_KEY, str(defaut))
+    if maximum != avant["horizon_max_mois"]:
+        appsettings.put(session, durees_reglages.HORIZON_MAX_KEY, str(maximum))
+    session.flush()
+    apres = {"echeance_max_mois": echeance, "horizon_defaut_mois": defaut, "horizon_max_mois": maximum}
+    diffs = [f"{cle}={avant[cle]}->{apres[cle]}" for cle in apres if avant[cle] != apres[cle]]
+    return {**apres, "diffs": diffs, "situation": {cle: avant[cle] for cle in apres}}

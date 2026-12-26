@@ -35,7 +35,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer
 from sqlmodel import Session, select
 
-from .. import xlsx_io
+from .. import durees_reglages, xlsx_io
 from ..auth import get_current_account
 from ..csv_io import cellule_sure, ecrire_csv
 from ..db import get_session
@@ -53,7 +53,7 @@ router = APIRouter(
     dependencies=[Depends(get_current_account)],
 )
 
-MAX_MOIS = 60
+MAX_MOIS = durees_reglages.PREVISIONS_MAX_DEFAUT
 
 
 def _ajouter_mois(jour: date, n: int) -> date:
@@ -61,14 +61,16 @@ def _ajouter_mois(jour: date, n: int) -> date:
     return date(index // 12, index % 12 + 1, 1)
 
 
-def _periode(du: date | None, au: date | None) -> tuple[date, date]:
-    """Par defaut : du premier jour du mois courant a la fin du onzieme mois suivant (12 mois)."""
+def _periode(du: date | None, au: date | None, session: Session | None = None) -> tuple[date, date]:
+    """Par defaut : du premier jour du mois courant a la fin de la fenetre reglee (12 mois par defaut)."""
+    fenetre_mois = durees_reglages.lire_fenetre_defaut_mois(session)
+    max_mois = durees_reglages.lire_previsions_max_mois(session)
     debut = du or jour_local().replace(day=1)
-    fin = au or _ajouter_mois(debut.replace(day=1), 12) - timedelta(days=1)
+    fin = au or _ajouter_mois(debut.replace(day=1), fenetre_mois) - timedelta(days=1)
     if debut > fin:
         raise HTTPException(422, "La date de début est postérieure à la date de fin")
-    if (fin.year - debut.year) * 12 + fin.month - debut.month >= MAX_MOIS:
-        raise HTTPException(422, f"La période ne peut pas dépasser {MAX_MOIS} mois")
+    if (fin.year - debut.year) * 12 + fin.month - debut.month >= max_mois:
+        raise HTTPException(422, f"La période ne peut pas dépasser {max_mois} mois")
     return debut, fin
 
 
@@ -93,7 +95,7 @@ def _euros(centimes: int) -> float:
 
 def calculer(session: Session, scope: Scope, entite_id: int | None = None,
              du: date | None = None, au: date | None = None) -> dict:
-    debut, fin = _periode(du, au)
+    debut, fin = _periode(du, au, session)
     scope, entite = restreindre_entite(session, scope, entite_id)
     entites = {e.id: e.nom for e in session.exec(select(Entite)).all()}
     index = _couts(session)
@@ -149,6 +151,8 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
     return {
         "filtres": {"entite_id": entite.id if entite else None, "entite": entite.nom if entite else None},
         "periode": {"du": debut.isoformat(), "au": fin.isoformat()},
+        "reglages": {"fenetre_defaut_mois": durees_reglages.lire_fenetre_defaut_mois(session),
+                     "previsions_max_mois": durees_reglages.lire_previsions_max_mois(session)},
         "devise": "EUR",
         "total": sortie(total),
         "en_retard": sortie(retard),

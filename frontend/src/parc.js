@@ -64,13 +64,13 @@ export function situationEcheance({ jours, situation }) {
 
 // Horizons de la page Renouvellements (controle segmente) : [mois, libelle court], 0 = echeances depassees seulement.
 export const HORIZONS = [[0, "Dépassées"], [1, "1 mois"], [3, "3 mois"], [6, "6 mois"], [12, "12 mois"]];
-export const horizonsRenouvellement = () => [
-  [0, t("materiel.horizon.depassees")],
-  [1, t("materiel.horizon.mois", { n: 1 })],
-  [3, t("materiel.horizon.mois", { n: 3 })],
-  [6, t("materiel.horizon.mois", { n: 6 })],
-  [12, t("materiel.horizon.mois", { n: 12 })],
-];
+export const horizonsRenouvellement = ({ defaut = 3, max = 24 } = {}) => {
+  const valeurs = new Set([0, 1, 3, 6, 12]);
+  if (defaut > 0) valeurs.add(defaut);
+  if (max > 12 && max !== 24) valeurs.add(max);
+  return [...valeurs].filter((m) => m === 0 || m <= max).sort((a, b) => a - b)
+    .map((m) => [m, m === 0 ? t("materiel.horizon.depassees") : t("materiel.horizon.mois", { n: m })]);
+};
 
 // Largeur d'une barre du graphique Par mois, en pourcentage du mois le plus charge : entre 0 et 100, au moins 1 % pour
 // un montant non nul (la barre reste visible), 0 pour un montant nul ou un maximum invalide.

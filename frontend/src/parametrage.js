@@ -26,7 +26,7 @@ import { THEME_PAR_DEFAUT, sectionsDuTheme, themeDeSection } from "./parametrage
 const CLES_SECTIONS = [
   "types", "categories-besoin", "services", "postes", "couts", "marques",
   "tickets", "revue-acces", "mail", "integrations", "evenements-sortants",
-  "apparence", "pdf", "auth", "etat",
+  "apparence", "pdf", "auth", "etat", "previsions",
 ];
 
 // Sections du parametrage : cle (parametre d'adresse ?onglet=, vise par la palette et les liens) et libelle dans la langue active.

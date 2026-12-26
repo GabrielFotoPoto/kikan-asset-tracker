@@ -17,6 +17,7 @@
 
 """Codes d'erreur du report d'echeance de renouvellement (routers/renouvellements.py, echeance_regles.py,
 issue #539, lot L16b)."""
+import re
 
 CODES: dict[str, str] = {
     "Matériel introuvable": "materiel_introuvable",
@@ -26,4 +27,15 @@ CODES: dict[str, str] = {
     "La nouvelle échéance ne peut pas être dans le passé": "echeance_dans_le_passe",
     "La nouvelle échéance ne peut pas dépasser 5 ans": "echeance_trop_loin",
     "Cette échéance est déjà celle du matériel": "echeance_deja_celle_du_materiel",
+    "Échéance maximale de renouvellement hors bornes (12 à 120 mois)": "renouvellement_echeance_max_hors_bornes",
+    "Horizon par défaut des renouvellements hors bornes (1 à 12 mois)": "renouvellement_horizon_defaut_hors_bornes",
+    "Horizon maximal des renouvellements hors bornes (12 à 60 mois)": "renouvellement_horizon_max_hors_bornes",
 }
+
+MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^La nouvelle échéance ne peut pas dépasser \d+ mois$"), "echeance_trop_loin"),
+    (re.compile(r"^L'horizon par défaut \(\d+ mois\) ne peut pas dépasser le maximum des renouvellements "
+                r"\(\d+ mois\)$"), "renouvellement_horizon_defaut_superieure_max"),
+    (re.compile(r"^Horizon de renouvellement hors bornes \(0 à \d+ mois\)$"),
+     "renouvellement_horizon_hors_bornes"),
+)

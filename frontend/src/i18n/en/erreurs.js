@@ -342,12 +342,20 @@ export default {
   "erreurs.code.entite_parente_inconnue": "Unknown parent entity",
 
   // Renewal forecasts (previsions.py)
-  "erreurs.code.previsions_periode_trop_longue": "The period cannot exceed 60 months",
+  "erreurs.code.previsions_periode_trop_longue": "The period exceeds the configured maximum",
+  "erreurs.code.previsions_max_hors_bornes": "The maximum forecast period is out of range (12 to 120 months)",
+  "erreurs.code.previsions_fenetre_defaut_hors_bornes": "The default forecasts and statistics window is out of range (1 to 60 months)",
+  "erreurs.code.previsions_fenetre_defaut_superieure_max": "The default forecasts and statistics window cannot exceed the configured maximum period",
 
   // Renewal due date deferral (renouvellements.py, echeance_regles.py, batch L16b)
   "erreurs.code.materiel_plus_a_renouveler": "This equipment is no longer due for renewal (returned or decommissioned)",
   "erreurs.code.echeance_dans_le_passe": "The new due date cannot be in the past",
-  "erreurs.code.echeance_trop_loin": "The new due date cannot exceed 5 years",
+  "erreurs.code.echeance_trop_loin": "The new due date exceeds the configured maximum",
+  "erreurs.code.renouvellement_echeance_max_hors_bornes": "The maximum renewal due date period is out of range (12 to 120 months)",
+  "erreurs.code.renouvellement_horizon_defaut_hors_bornes": "The default renewal horizon is out of range (1 to 12 months)",
+  "erreurs.code.renouvellement_horizon_max_hors_bornes": "The maximum renewal horizon is out of range (12 to 60 months)",
+  "erreurs.code.renouvellement_horizon_defaut_superieure_max": "The default renewal horizon cannot exceed the configured maximum",
+  "erreurs.code.renouvellement_horizon_hors_bornes": "The renewal horizon is out of range",
   "erreurs.code.echeance_deja_celle_du_materiel": "This is already the equipment's due date",
 
   // Employee application access (user_apps.py, acces_regles.py, batch L16b)
