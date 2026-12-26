@@ -28,7 +28,7 @@ from datetime import datetime
 from sqlalchemy import event
 from sqlmodel import Session, select
 
-from . import acces_service, correctifs_appareils, integration, ordre_verrous
+from . import acces_service, correctifs_appareils, integration, ordre_verrous, revue_acces
 from .importer import Portee, contient_hors_perimetre
 from .models import (
     AccountScope, ApiTokenScope, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, Entite, ExternalLink,
@@ -230,6 +230,7 @@ def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = Tr
     acces_supprimes = [(a.user_id, a.application_id, (a.acces, a.note), None) for a in acces.values()]
     supprimes = 0
     nb_tkt = 0
+    revue_acces.effacer_lignes_salaries(session, salaries_ids)
     for key, model in TRACKED.items():  # ordre : dependants d'abord
         for ref in _ids(lot, key):
             obj = acces.get(ref) if key == "acces" else session.get(model, tuple(ref) if key == "affectation_actif" else ref)

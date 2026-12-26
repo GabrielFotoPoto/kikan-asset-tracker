@@ -35,7 +35,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, delete, func, or_
 from sqlmodel import Session, col, select
 
-from . import appsettings, audit_attente, audit_chaine, depot_verrou, ordre_verrous, siem, tickets as tickets_svc
+from . import appsettings, audit_attente, audit_chaine, depot_verrou, ordre_verrous, revue_acces, siem, tickets as tickets_svc
 from .audit import ATTENTE_LOT_SEC, JournalOccupe, audit, audit_en_file, ecrire_dans_session, sceller, trace
 from .docname import fuseau, heure_locale, jour_local
 from .filestore import (
@@ -43,7 +43,7 @@ from .filestore import (
     mettre_en_quarantaine, mettre_en_quarantaine_attachment, nettoyer_dossiers_vides, parse_reference, sortir_de_quarantaine,
 )
 from .models import (
-    Assignment, AssignmentAsset, AuditAncre, AuditLog, Besoin, EchangeRetour, EmployeeStatus, ExternalLink, Policy, PurgeDocument, RevueLigne, Signature, User, UserApplication, utcnow,
+    Assignment, AssignmentAsset, AuditAncre, AuditLog, Besoin, EchangeRetour, EmployeeStatus, ExternalLink, Policy, PurgeDocument, Signature, User, UserApplication, utcnow,
 )
 from .revues_rgpd_actions_regles import AUDIT_RETENTION_BORNES, REPRISE_RETENTION_BORNES
 
@@ -621,7 +621,8 @@ def purger(session: Session, actor: str, ids: list[int] | None = None, today: da
     # d'une suppression en lot simultanee (/v1) qui les prend par identifiant croissant.
     ordre_verrous.verrouiller_salaries_et_comptes(session, [u.id for u in selection])
     ordre_verrous.verrouiller_tickets_salaries(session, [u.id for u in selection])
-    ordre_verrous.verrouiller_lignes_revue_salaries(session, [u.id for u in selection])
+    # ids=[] ne purge rien ; sinon les lignes de revue restees sans salarie partent avec celles des purges.
+    orphelines = revue_acces.effacer_lignes_salaries(session, [u.id for u in selection], orphelines=ids != [])
     for user in selection:
         from .auth import supprimer_compte_salarie
         nb_tickets += tickets_svc.purger_tickets_salarie(session, user.id)
@@ -654,13 +655,14 @@ def purger(session: Session, actor: str, ids: list[int] | None = None, today: da
         session.flush()
         for ua in session.exec(select(UserApplication).where(UserApplication.user_id == user.id)).all():
             session.delete(ua)
-        for ligne in session.exec(select(RevueLigne).where(RevueLigne.user_id == user.id)).all():
-            session.delete(ligne)  # lignes de revue des droits d'acces (le rapport scelle ne contient que le matricule)
         for lien in session.exec(select(ExternalLink).where(ExternalLink.objet == "user", ExternalLink.kikan_id == user.id)).all():
             session.delete(lien)  # correspondance avec un systeme externe (GLPI...) : ne survit pas au salarie
         session.flush()
         session.delete(user)
-    sceller(session, [trace(actor, "rgpd_purge", detail=f"{len(selection)} salarie(s), {nb_documents} document(s) suivis, {nb_tickets} ticket(s) anonymise(s)")])
+    detail = f"{len(selection)} salarie(s), {nb_documents} document(s) suivis, {nb_tickets} ticket(s) anonymise(s)"
+    if orphelines:
+        detail += f", {orphelines} ligne(s) de revue orpheline(s)"
+    sceller(session, [trace(actor, "rgpd_purge", detail=detail)])
     session.commit()
     moved = deplacer_en_attente(session, actor)
     return {"count": len(selection), "documents": nb_documents, "tickets_anonymises": nb_tickets, "deplaces": moved["deplaces"], "en_attente": moved["en_attente"]}

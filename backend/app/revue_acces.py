@@ -41,7 +41,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer
-from sqlalchemy import and_, or_, update
+from sqlalchemy import and_, delete, or_, update
 from sqlmodel import Session, func, select
 
 from . import acces_service, appsettings, depot_verrou, journal_securise, ordre_verrous, revue_periode
@@ -514,6 +514,22 @@ def cloturer(session: Session, account: Account, revue: RevueAcces, verifier_aut
         _ecarter_rapport(session, key, ref, empreinte)
         raise
     return {"acces_retires": len(actifs), "lignes": len(lignes), "empreinte": empreinte}
+
+
+def effacer_lignes_salaries(session: Session, salaries_ids: list[int], *, orphelines: bool = False) -> int:
+    """Seul effacement des lignes de revue, commun a la purge et aux suppressions, dans la transaction de l'appelant (elles n'ont
+    pas de cle etrangere vers le salarie). Le rapport scelle d'une revue close n'est pas touche. Rend le nombre de lignes
+    effacees dont le salarie n'etait pas vise (orphelines)."""
+    lignes = ordre_verrous.verrouiller_lignes_revue_salaries(session, salaries_ids, orphelines=orphelines)
+    if lignes:
+        session.exec(delete(RevueLigne).where(RevueLigne.id.in_([ligne for ligne, _ in lignes])))
+    vises = set(salaries_ids)
+    return sum(salarie not in vises for _, salarie in lignes)
+
+
+def compter_lignes_orphelines(session: Session) -> int:
+    existe = select(User.id).where(User.id == RevueLigne.user_id).exists()
+    return session.exec(select(func.count(RevueLigne.id)).where(~existe)).one()
 
 
 def retraits(session: Session, scope: Scope = GLOBAL) -> list[dict]:

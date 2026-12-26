@@ -37,7 +37,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from . import arrivees, glpi, import_undo, journal_securise, ldap_auth, purge, sso
+from . import arrivees, glpi, import_undo, journal_securise, ldap_auth, ordre_verrous, purge, sso
 from . import connecteurs_actions_regles as regles
 from .audit import ATTENTE_LOT_SEC, audit, sceller, trace
 from .confirmation_regles import empreinte_etat
@@ -151,6 +151,9 @@ def _executer_annulation(session, contenu, scope, account, acteur) -> dict:
     plan = import_undo.analyser(session, lot, scope)
     if not plan["annulable"]:
         raise arrivees.Refus(409, "situation modifiee")
+    salaries = import_undo.salaries_du_lot(session, lot)
+    if ordre_verrous.verrouiller_lignes_revue_salaries(session, salaries, sans_attente=True) is None:
+        raise arrivees.Refus(409, "situation modifiee")   # ligne Confirmation tenue : jamais d'attente
     resultat = import_undo.annuler(session, lot, account.username, commit=False, acteur=acteur, confirme_par=account.username)
     reponse = {"resultat": SUPPRIME, "id": lot.id, "etat": empreinte_etat(plan),
                "traces": [("import_annule", f"lot/{lot.id}", f"{lot.kind} : {resultat['supprimes']} ligne(s) supprimee(s)")]}

@@ -109,12 +109,14 @@ Une ecriture sur plusieurs salaries (renommage d'un service, code d'un poste, lo
 - une fiche arrivee pendant l'attente n'est ni oubliee ni prise hors de l'ordre : renommage et changement de code repondent 409.
 La purge de plusieurs salaries (suppression en lot, purge RGPD, annulation d'un import) prend tous leurs tickets en une fois, par
 identifiant (verrouiller_tickets_salaries), comme les traitements de tickets ; salarie par salarie, les deux ordres se croisent.
-La purge RGPD prend ensuite de meme toutes leurs lignes de revue des acces (verrouiller_lignes_revue_salaries), comme la
-confirmation des retraits, qui les prend par identifiant sans verrouiller aucun salarie.
+La purge et les suppressions prennent ensuite de meme toutes leurs lignes de revue des acces
+(verrouiller_lignes_revue_salaries), comme la confirmation des retraits, qui les prend par identifiant sans verrouiller aucun
+salarie ; au clic /v1, sans attendre (SKIP LOCKED, refus 409).
 
 Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
 tests/multi_instances_check.py, tests/verrous_departs_check.py, tests/verrous_tickets_salaries_check.py,
 tests/verrous_purge_retraits_check.py,
+tests/revue_lignes_suppression_check.py,
 tests/revue_cloture_concurrence_check.py, tests/acces_traces_check.py, tests/verrous_croises_check.py (ecritures en masse deux a deux) et tests/audit_chaine_check.py (concurrence reelle).
 Hors table des verrous de lignes : la purge du journal d'audit (manuelle et planifiee) prend le verrou consultatif de session
 `pg_try_advisory_lock(4_100_842)` sur une connexion dediee hors pool avant de commencer (une seule purge ou reprise a la fois) ; le verrou
@@ -130,7 +132,7 @@ Documentation : SECURITY.md, section « Ordre des verrous ».
 """
 from collections.abc import Iterable
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlmodel import Session, select
 
 from .models import Account, Asset, RevueLigne, Ticket, User
@@ -173,11 +175,20 @@ def verrouiller_tickets_salaries(session: Session, salaries_ids: Iterable[int]) 
                  .order_by(Ticket.id).with_for_update()).all()
 
 
-def verrouiller_lignes_revue_salaries(session: Session, salaries_ids: Iterable[int]) -> None:
-    """Rang 7, apres leurs tickets, avant de purger plusieurs salaries : toutes leurs lignes de revue en une requete ORDER BY id,
-    comme la confirmation des retraits. Prises salarie par salarie, leurs identifiants se croisent."""
-    session.exec(select(RevueLigne.id).where(RevueLigne.user_id.in_(list(salaries_ids)))
-                 .order_by(RevueLigne.id).with_for_update()).all()
+def verrouiller_lignes_revue_salaries(session: Session, salaries_ids: Iterable[int], *, orphelines: bool = False,
+                                      sans_attente: bool = False) -> list[tuple[int, int]] | None:
+    """Rang 7, apres leurs tickets, avant de supprimer des salaries : toutes leurs lignes de revue (et, avec `orphelines`, celles
+    dont le salarie n'existe plus) en une requete ORDER BY id, comme la confirmation des retraits. Prises salarie par salarie,
+    leurs identifiants se croisent. Rend les couples (ligne, salarie). sans_attente (ligne Confirmation deja tenue) : None si une
+    ligne est tenue ailleurs, a l'appelant de refuser."""
+    vises = RevueLigne.user_id.in_(list(salaries_ids))
+    if orphelines:
+        vises = or_(vises, ~select(User.id).where(User.id == RevueLigne.user_id).exists())
+    requete = select(RevueLigne.id, RevueLigne.user_id).where(vises).order_by(RevueLigne.id)
+    tenues = session.exec(requete.with_for_update(skip_locked=sans_attente, of=RevueLigne)).all()
+    if sans_attente and len(tenues) < len(session.exec(requete).all()):
+        return None
+    return tenues
 
 
 def verrouiller_salaries_et_comptes(session: Session, salaries_ids: Iterable[int], comptes_ids: Iterable[int] = ()) -> None:
