@@ -169,7 +169,8 @@ export default {
   // pages/AValider.jsx
   "parcours.avalider.titre": "À valider",
   "parcours.avalider.sous_titre": "Demandes à valider",
-  "parcours.avalider.intro": "Actions proposées par un assistant qui agit pour vous et qui attendent votre décision. Seules les vôtres apparaissent ici. Chacune expire {minutes} minutes après sa préparation ; passé ce délai, demandez à l'assistant de la préparer à nouveau.",
+  "parcours.avalider.intro.one": "Actions proposées par un assistant qui agit pour vous et qui attendent votre décision. Seules les vôtres apparaissent ici. Chacune expire {n} minute après sa préparation ; passé ce délai, demandez à l'assistant de la préparer à nouveau.",
+  "parcours.avalider.intro.other": "Actions proposées par un assistant qui agit pour vous et qui attendent votre décision. Seules les vôtres apparaissent ici. Chacune expire {n} minutes après sa préparation ; passé ce délai, demandez à l'assistant de la préparer à nouveau.",
   "parcours.avalider.chargement": "Chargement des demandes",
   "parcours.avalider.vide_titre": "Rien à valider",
   "parcours.avalider.vide_aide": "Quand un assistant prépare une action pour vous, elle apparaît ici et dans la conversation.",
@@ -313,7 +314,7 @@ export default {
   "parcours.delegation.fin_coupee_h3": "La délégation a été coupée",
   "parcours.delegation.fin_prise_h3": "La délégation a pris fin",
   "parcours.delegation.fin_expiree_titre": "La délégation de « {nom} » a pris fin.",
-  "parcours.delegation.fin_expiree_texte": "Les {minutes} minutes sont écoulées (ou votre session s'est terminée). L'assistant ne peut plus rien lire pour vous ; ses demandes non validées sont annulées.",
+  "parcours.delegation.fin_expiree_texte": "Le temps prévu est écoulé (ou votre session s'est terminée). L'assistant ne peut plus rien lire pour vous ; ses demandes non validées sont annulées.",
   "parcours.delegation.fin_coupee_titre": "La délégation de « {nom} » a été coupée.",
   "parcours.delegation.fin_coupee_texte": "Votre session s'est terminée ou l'assistant a été révoqué. Rien n'a été écrit sans votre clic.",
   "parcours.delegation.fin_terminee_titre": "Vous avez mis fin à la délégation de « {nom} ».",

@@ -17,11 +17,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { GroupeReglages } from "../components/Reglages.jsx";
+import { Loading } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
@@ -38,7 +39,7 @@ import {
   validerDureesJetonsAssistant,
 } from "../dureesJetonsAssistant.js";
 import { formaterDate, formaterDateHeure } from "../format.js";
-import { t } from "../i18n.js";
+import { t, tn } from "../i18n.js";
 import {
   adressesDepuisTexte, aideAdresses, aideSensUnique, bilanConversion, cleMode, confirmationMode,
   confirmationReseau, confirmationUsage, conversionSansDroit, hebergementJeton, libelleReseau, libelleRoles,
@@ -60,26 +61,48 @@ export default function ParametresJetons({ setErr, setMsg }) {
   const [entites, setEntites] = useState([]);
   const [durees, setDurees] = useState(DEFAUTS_DUREES_JETONS_ASSISTANT);
   const [brouillonDurees, setBrouillonDurees] = useState(DEFAUTS_DUREES_JETONS_ASSISTANT);
+  const [dureesChargees, setDureesChargees] = useState(false);
+  const [erreurChargementDurees, setErreurChargementDurees] = useState(null);
   const [erreursDurees, setErreursDurees] = useState({});
   const [sauveDurees, setSauveDurees] = useState(false);
+  const saisieDurees = useRef({});
+  const dureesChargeesRef = useRef(false);
   const [assistantOuvert, setAssistantOuvert] = useState(false);
   const [detailJeton, setDetailJeton] = useState(null);
   const confirm = useConfirm();
 
   const autorise = user?.role === "informatique";
 
+  const chargerDurees = async () => {
+    try {
+      const d = await api.get("/parametres/durees-jetons-assistant");
+      const norm = normaliserDureesJetonsAssistant(d);
+      setDurees(norm);
+      setBrouillonDurees({ ...norm, ...saisieDurees.current });
+      setDureesChargees(true);
+      dureesChargeesRef.current = true;
+      setErreurChargementDurees(null);
+      if (Object.keys(saisieDurees.current).length === 0) {
+        setErreursDurees({});
+      }
+    } catch (ex) {
+      const texte = errorText(ex);
+      setErreurChargementDurees(texte);
+      setErr(texte);
+      if (!dureesChargeesRef.current) {
+        setDureesChargees(false);
+      }
+    }
+  };
+
   const load = async () => {
-    const [t, e, d] = await Promise.all([
+    const [t, e] = await Promise.all([
       api.get("/integrations/tokens"),
       api.get("/entites"),
-      api.get("/parametres/durees-jetons-assistant").catch(() => DEFAUTS_DUREES_JETONS_ASSISTANT),
     ]);
-    const norm = normaliserDureesJetonsAssistant(d);
     setTokens(t);
     setEntites(e);
-    setDurees(norm);
-    setBrouillonDurees(norm);
-    setErreursDurees({});
+    await chargerDurees();
   };
 
   useEffect(() => {
@@ -90,6 +113,7 @@ export default function ParametresJetons({ setErr, setMsg }) {
 
   const enregistrerDurees = async (ev) => {
     ev.preventDefault();
+    if (!dureesChargees) return;
     setErr(null); setMsg(null);
     const verif = validerDureesJetonsAssistant(brouillonDurees);
     setErreursDurees(verif.erreurs);
@@ -99,9 +123,11 @@ export default function ParametresJetons({ setErr, setMsg }) {
     setSauveDurees(true);
     try {
       const maj = normaliserDureesJetonsAssistant(await api.put("/parametres/durees-jetons-assistant", payload));
+      saisieDurees.current = {};
       setDurees(maj);
       setBrouillonDurees(maj);
       setErreursDurees({});
+      setErreurChargementDurees(null);
       setMsg(t("jetons.durees.msg_enregistre"));
     } catch (ex) {
       setErr(errorText(ex));
@@ -372,52 +398,73 @@ export default function ParametresJetons({ setErr, setMsg }) {
       <GroupeReglages
         titre={t("jetons.durees.titre")}
         aide={t("jetons.durees.aide")}>
-        <form className="k-pile" onSubmit={enregistrerDurees} noValidate>
-          <div className="k-grille-champs">
-            {CLES_DUREES_JETONS_ASSISTANT.map((cle) => {
-              const b = BORNES_DUREES_JETONS_ASSISTANT[cle];
-              const maxAffiche = cle === "jeton_duree_defaut_jours" ? maxJetonCourant : b.max;
-              return (
-                <Champ
-                  key={cle}
-                  id={`duree-${cle}`}
-                  type="number"
-                  min={b.min}
-                  max={maxAffiche}
-                  step={1}
-                  libelle={t(`jetons.durees.${cle}`, { max: maxAffiche })}
-                  aide={t(`jetons.durees.${cle}_aide`)}
-                  erreur={erreursDurees[cle]}
-                  value={brouillonDurees[cle]}
-                  onChange={(e) => {
-                    const prochain = { ...brouillonDurees, [cle]: e.target.value };
-                    setBrouillonDurees(prochain);
-                    if (Object.keys(erreursDurees).length > 0) {
-                      setErreursDurees(validerDureesJetonsAssistant(prochain).erreurs);
-                    }
-                  }}
-                />
-              );
-            })}
-          </div>
-          <div className="k-rangee">
-            <Bouton type="submit" variante="principal" disabled={sauveDurees || !dureesModifiees}>
-              {t("jetons.durees.enregistrer")}
-            </Bouton>
-            <Bouton
-              disabled={sauveDurees || !dureesModifiees}
-              onClick={() => { setBrouillonDurees(durees); setErreursDurees({}); }}>
-              {t("jetons.durees.reinitialiser")}
-            </Bouton>
-          </div>
-        </form>
+        {!dureesChargees ? (
+          erreurChargementDurees ? (
+            <div className="k-pile" role="alert">
+              <p className="k-encadre danger">{t("jetons.durees.err_chargement", { erreur: erreurChargementDurees })}</p>
+              <div className="k-rangee">
+                <Bouton onClick={() => { setErr(null); chargerDurees(); }}>
+                  {t("jetons.durees.reessayer")}
+                </Bouton>
+              </div>
+            </div>
+          ) : (
+            <Loading label={t("commun.chargement")} />
+          )
+        ) : (
+          <form className="k-pile" onSubmit={enregistrerDurees} noValidate>
+            {erreurChargementDurees && (
+              <p className="k-encadre danger" role="alert">
+                {t("jetons.durees.err_chargement", { erreur: erreurChargementDurees })}
+              </p>
+            )}
+            <div className="k-grille-form">
+              {CLES_DUREES_JETONS_ASSISTANT.map((cle) => {
+                const b = BORNES_DUREES_JETONS_ASSISTANT[cle];
+                const maxAffiche = cle === "jeton_duree_defaut_jours" ? maxJetonCourant : b.max;
+                return (
+                  <Champ
+                    key={cle}
+                    id={`duree-${cle}`}
+                    type="number"
+                    min={b.min}
+                    max={maxAffiche}
+                    step={1}
+                    libelle={t(`jetons.durees.${cle}`, { max: maxAffiche })}
+                    aide={t(`jetons.durees.${cle}_aide`)}
+                    erreur={erreursDurees[cle]}
+                    value={brouillonDurees[cle]}
+                    onChange={(e) => {
+                      saisieDurees.current = { ...saisieDurees.current, [cle]: e.target.value };
+                      const prochain = { ...brouillonDurees, [cle]: e.target.value };
+                      setBrouillonDurees(prochain);
+                      if (Object.keys(erreursDurees).length > 0) {
+                        setErreursDurees(validerDureesJetonsAssistant(prochain).erreurs);
+                      }
+                    }}
+                  />
+                );
+              })}
+            </div>
+            <div className="k-rangee">
+              <Bouton type="submit" variante="principal" disabled={!dureesChargees || sauveDurees || !dureesModifiees}>
+                {t("jetons.durees.enregistrer")}
+              </Bouton>
+              <Bouton
+                disabled={!dureesChargees || sauveDurees || !dureesModifiees}
+                onClick={() => { saisieDurees.current = {}; setBrouillonDurees(durees); setErreursDurees({}); }}>
+                {t("jetons.durees.reinitialiser")}
+              </Bouton>
+            </div>
+          </form>
+        )}
       </GroupeReglages>
 
       <GroupeReglages
         titre={t("jetons.liste.titre_groupe")}
         aide={(
           <>
-            {t("jetons.liste.aide_groupe_1")}<code>/api/v1</code>{t("jetons.liste.aide_groupe_2", { max: durees.jeton_duree_max_jours })}
+            {t("jetons.liste.aide_groupe_1")}<code>/api/v1</code>{tn("jetons.liste.aide_groupe_2", durees.jeton_duree_max_jours)}
           </>
         )}>
         <div className="k-entete-jetons">

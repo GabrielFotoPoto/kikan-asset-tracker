@@ -149,7 +149,7 @@ def lister_delegations_terminees(nav: SessionNavigateur = Depends(session_naviga
 def ouvrir_delegation(data: DelegationIn, nav: SessionNavigateur = Depends(session_navigateur),
                       session: Session = Depends(get_session)):
     """Confie la conversation a un jeton assistant autorise pour son role. Le secret (en-tete X-Kikan-Delegation) n'est
-    montre qu'ici ; 30 minutes au plus, jamais au-dela de la session."""
+    montre qu'ici ; 30 minutes au plus par defaut (reglable de 5 a 240 min), jamais au-dela de la session."""
     delegation, secret = confirmations.creer_delegation(session, nav.account, nav.jti, nav.fin, data.token_id)
     return {"id": delegation.id, "delegation": secret, "expire_le": delegation.expire_le}
 

@@ -4416,7 +4416,7 @@ def actualiser_correctif_v1(request: Request, data: ActualisationIn, reference: 
 def _auditer_lecture(auth: ApiAuth, action: str, cible: str | None = None, detail: str | None = None, *,
                      perte_admise: bool = False) -> None:
     """Lecture tracee avant l'envoi, a appeler reponse prete : pas de trace, pas de donnee (503). Jeton, adresse et, pour un
-    assistant, compte delegant et delegation (la delegation est purgee apres 24 h : sans le compte, la trace ne dirait plus
+    assistant, compte delegant et delegation (la delegation est purgee apres la conservation reglee, 24 h par defaut : sans le compte, la trace ne dirait plus
     qui a lu)."""
     detail = f"jeton={auth.token.id}" + (f" {detail}" if detail else "") + _pour(auth)
     audit_lecture(auth.actor, action, target=cible, ip=auth.ip, detail=detail, perte_admise=perte_admise)

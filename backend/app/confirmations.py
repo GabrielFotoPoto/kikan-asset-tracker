@@ -17,8 +17,8 @@
 
 """Confirmation prouvee cote serveur (lot 0c-1) : delegations, confirmations, clic, purge.
 
-Parcours : la personne connectee confie une conversation a un jeton assistant (delegation, 30 min au plus, liee a sa session) ;
-l'assistant simule une ecriture /v1 (?dry_run=true) et Kikan enregistre une confirmation (5 min) ; la personne clique dans
+Parcours : la personne connectee confie une conversation a un jeton assistant (delegation, 30 min par defaut, reglable de 5 a 240 min, liee a sa session) ;
+l'assistant simule une ecriture /v1 (?dry_run=true) et Kikan enregistre une confirmation (5 min par defaut, reglable de 1 a 60 min) ; la personne clique dans
 Kikan et c'est Kikan qui ecrit, apres avoir tout relu (compte, session, delegation, empreinte, droits, perimetre), sous verrou
 de ligne (usage unique). Aucun jeton ne valide jamais. Le contenu est efface des que la confirmation n'est plus en attente.
 Regles pures : confirmation_regles.py.
@@ -302,7 +302,7 @@ def delegations_en_cours(session: Session, account: Account) -> list[dict]:
 
 
 def fins_recentes(session: Session, account: Account) -> list[dict]:
-    """Delegations du compte finies depuis peu (FENETRE_FIN_VISIBLE), la plus recente d'abord : identifiant, assistant (id,
+    """Delegations du compte finies depuis peu (delai reglable, 10 min par defaut, 1 a 60 min), la plus recente d'abord : identifiant, assistant (id,
     nom), motif (terminee, expiree, coupee) et heure de fin. De quoi redire « la delegation a pris fin » apres un
     rechargement. Jamais le secret, l'empreinte ni la session ; une delegation remplacee par une nouvelle n'est pas une fin.
     Sans motif enregistre (ligne anterieure a la colonne), la lecture la plus prudente : coupee."""

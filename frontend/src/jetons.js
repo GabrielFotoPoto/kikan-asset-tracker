@@ -22,7 +22,7 @@
 // le profil (PROFIL_OUTIL) et les roles delegants ; l'interface ne propose que les droits reellement exercables sur /v1
 // (parite verifiee automatiquement par jetons.test.js et backend/tests/test_jetons_catalogue.py).
 
-import { t } from "./i18n.js";
+import { t, tn } from "./i18n.js";
 import { MOTIF_SOURCE_JETON } from "./motifs.js";
 
 const REGEX_SOURCE_JETON = new RegExp(`^${MOTIF_SOURCE_JETON}$`, "v");
@@ -441,15 +441,15 @@ export const dureesProposees = (durees = null) => {
         cle,
         jours,
         titre: t("jetons.duree.365.titre"),
-        aide: t("jetons.duree.max.aide", { defaut: defautJours }),
+        aide: tn("jetons.duree.max.aide", defautJours),
       };
     }
-    const titre = t("jetons.duree.option.titre", { jours });
+    const titre = tn("jetons.commun.jours", jours);
     let aide;
     if (jours === defautJours) {
       aide = t("jetons.duree.90.aide");
     } else if (jours === maxJours) {
-      aide = t("jetons.duree.max.aide", { defaut: defautJours });
+      aide = tn("jetons.duree.max.aide", defautJours);
     } else {
       aide = t("jetons.duree.30.aide");
     }
@@ -458,7 +458,7 @@ export const dureesProposees = (durees = null) => {
   options.push({
     cle: "autre",
     jours: null,
-    titre: t("jetons.duree.autre.titre", { max: maxJours }),
+    titre: tn("jetons.duree.autre.titre", maxJours),
     aide: t("jetons.duree.autre.aide"),
   });
   return options;
@@ -480,7 +480,7 @@ export const aideModification = () => t("jetons.aide.modification");
 export const aideDuree = () => t("jetons.duree.aide");
 export const aideAssistant = (durees = null) => {
   const { confMin, delegMin } = bornesDurees(durees);
-  return t("jetons.aide.assistant", { confMin, delegMin });
+  return tn("jetons.aide.assistant", confMin, { delegMin });
 };
 export const aideSensUnique = () => t("jetons.aide.sens_unique");
 export const aideAdresses = () => t("jetons.aide.adresses");
@@ -745,7 +745,10 @@ export function verifierPreparationJeton(form, durees = null) {
     },
     {
       id: "duree",
-      libelle: t("jetons.verif.duree", { defaut: defautJours, max: maxJours }),
+      libelle: t("jetons.verif.duree", {
+        defaut: tn("jetons.commun.jours", defautJours),
+        max: tn("jetons.commun.jours", maxJours),
+      }),
       ok: dureeOk && Number(form.jours) <= defautJours,
       requis: !dureeOk,
     },
@@ -793,7 +796,7 @@ export function erreurEtapeJeton(form, etape, durees = null) {
     return t("jetons.err.ips");
   }
   if (etape === 5 && !joursValides(form.jours, maxJours)) {
-    return t("jetons.err.duree", { max: maxJours });
+    return tn("jetons.err.duree", maxJours);
   }
   return null;
 }
@@ -834,7 +837,7 @@ export function simulerActionJeton(form, cas, durees = null) {
       ],
       action: premiere.court,
       domaine: nomDomaine,
-      message: t("jetons.sim.msg_assistant", { confMin, delegMin }),
+      message: tn("jetons.sim.msg_assistant", confMin, { delegMin }),
     };
   }
   return {

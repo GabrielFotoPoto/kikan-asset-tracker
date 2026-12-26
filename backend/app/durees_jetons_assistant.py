@@ -23,7 +23,6 @@ de lignes sur l'etat fusionne et garantie en lecture.
 """
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
-from sqlalchemy import inspect as sa_inspect
 from sqlmodel import Session
 
 from . import appsettings
@@ -62,12 +61,6 @@ CONFLIT_MODIFICATION_MSG = "Les durées des jetons et de l'assistant ont été m
 
 def _lire_champ(session: Session, champ: str) -> int:
     defaut, mini, maxi = BORNES[champ]
-    bind = getattr(session, "bind", None)
-    if bind is not None and getattr(getattr(bind, "dialect", None), "name", None) == "sqlite":
-        from .models import Setting
-
-        if not sa_inspect(session.connection()).has_table(Setting.__tablename__):
-            return defaut
     return appsettings.lire_entier(
         appsettings.get(session, CLES[champ]),
         defaut,

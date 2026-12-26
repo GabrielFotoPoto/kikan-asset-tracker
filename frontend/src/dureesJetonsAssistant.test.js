@@ -18,10 +18,14 @@
  */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   DUREE_DELEGATION_MIN,
   limiteeParLaSession,
+  messageFin,
   partRestante,
   seuilFranchi,
   seuilProcheSecondes,
@@ -32,7 +36,7 @@ import {
   construirePayloadDurees,
   validerDureesJetonsAssistant,
 } from "./dureesJetonsAssistant.js";
-import { definirLangue } from "./i18n.js";
+import { definirLangue, t } from "./i18n.js";
 import {
   aideAssistant,
   dureesProposees,
@@ -42,6 +46,9 @@ import {
   simulerActionJeton,
   verifierPreparationJeton,
 } from "./jetons.js";
+
+const ici = dirname(fileURLToPath(import.meta.url));
+const srcParametresJetons = readFileSync(join(ici, "pages/ParametresJetons.jsx"), "utf-8");
 
 test("validation client durees jetons et assistant : valeurs valides", () => {
   definirLangue("fr");
@@ -125,5 +132,91 @@ test("jetons.js : durees proposees, validation et textes suivent A1/A2/A5/A6", (
   const errEn = erreurEtapeJeton({ ...init, jours: 180 }, 5, durees);
   assert.match(errEn, /90/);
   assert.doesNotMatch(errEn, /365/);
+  definirLangue("fr");
+});
+
+test("ParametresJetons : echec de GET /parametres/durees-jetons-assistant bloque l'enregistrement sans afficher les defauts", () => {
+  assert.doesNotMatch(
+    srcParametresJetons,
+    /api\.get\("\/parametres\/durees-jetons-assistant"\)\.catch\(\(\) => DEFAUTS_DUREES_JETONS_ASSISTANT\)/,
+    "ne jamais masquer un echec de chargement par les valeurs par defaut",
+  );
+  assert.match(srcParametresJetons, /const \[dureesChargees, setDureesChargees\] = useState\(false\)/);
+  assert.match(srcParametresJetons, /const \[erreurChargementDurees, setErreurChargementDurees\] = useState\(null\)/);
+  assert.match(srcParametresJetons, /if \(!dureesChargees\) return;/);
+  assert.match(srcParametresJetons, /disabled=\{!dureesChargees \|\| sauveDurees \|\| !dureesModifiees\}/);
+});
+
+test("ParametresJetons : un rechargement apres action sur un jeton conserve les durees saisies non enregistrees", () => {
+  assert.match(srcParametresJetons, /const saisieDurees = useRef\(\{\}\)/);
+  assert.match(srcParametresJetons, /setBrouillonDurees\(\{ \.\.\.norm, \.\.\.saisieDurees\.current \}\)/);
+  assert.match(srcParametresJetons, /saisieDurees\.current = \{\};/);
+});
+
+test("ParametresJetons : espacement des champs via k-grille-form", () => {
+  assert.doesNotMatch(srcParametresJetons, /k-grille-champs/);
+  assert.match(srcParametresJetons, /className="k-grille-form"/);
+});
+
+test("accords au singulier (1 minute / 1 jour / 1 day) et fin de delegation sans nombre", () => {
+  definirLangue("fr");
+  const d1 = {
+    confirmation_validite_min: 1,
+    delegation_duree_max_min: 5,
+    jeton_duree_max_jours: 1,
+    jeton_duree_defaut_jours: 1,
+  };
+  assert.doesNotMatch(aideAssistant(d1), /\b1 minutes\b/);
+  assert.match(aideAssistant(d1), /\b1 minute\b/);
+  const init1 = formulaireInitialJeton(d1);
+  const sim1 = simulerActionJeton({ ...init1, usage: "assistant", roles: ["rh"], droits: ["users_ecriture"] }, "permis", d1);
+  assert.doesNotMatch(sim1.message, /\b1 minutes\b/);
+  assert.match(sim1.message, /\b1 minute\b/);
+  const verif1 = verifierPreparationJeton(init1, d1);
+  const itemDureeFr = verif1.items.find((i) => i.id === "duree");
+  assert.doesNotMatch(itemDureeFr.libelle, /\b1 jours\b/);
+  assert.match(itemDureeFr.libelle, /\b1 jour\b/);
+  const props1 = dureesProposees(d1);
+  for (const p of props1) {
+    assert.doesNotMatch(p.titre, /\b1 jours\b/);
+    assert.doesNotMatch(p.aide, /\b1 jours\b/);
+  }
+  assert.doesNotMatch(erreurEtapeJeton({ ...init1, jours: 2 }, 5, d1), /\b1 jours\b/);
+  const valCoherenceFr = validerDureesJetonsAssistant({
+    ...DEFAUTS_DUREES_JETONS_ASSISTANT,
+    jeton_duree_max_jours: 1,
+    jeton_duree_defaut_jours: 2,
+  });
+  assert.doesNotMatch(valCoherenceFr.erreurs.jeton_duree_defaut_jours, /\b1 jours\b/);
+  assert.match(valCoherenceFr.erreurs.jeton_duree_defaut_jours, /\b1 jour\b/);
+  const finFr = messageFin({ genre: "expiree", nom: "Assistant" }, 30);
+  assert.doesNotMatch(finFr.texte, /30/);
+  assert.match(finFr.texte, /Le temps prévu est écoulé/);
+
+  definirLangue("en");
+  assert.doesNotMatch(aideAssistant(d1), /\b1 minutes\b/);
+  assert.match(aideAssistant(d1), /\b1 minute\b/);
+  const sim1En = simulerActionJeton({ ...init1, usage: "assistant", roles: ["rh"], droits: ["users_ecriture"] }, "permis", d1);
+  assert.doesNotMatch(sim1En.message, /\b1 minutes\b/);
+  assert.match(sim1En.message, /\b1 minute\b/);
+  const verif1En = verifierPreparationJeton(init1, d1);
+  const itemDureeEn = verif1En.items.find((i) => i.id === "duree");
+  assert.doesNotMatch(itemDureeEn.libelle, /\b1 days\b/);
+  assert.match(itemDureeEn.libelle, /\b1 day\b/);
+  const props1En = dureesProposees(d1);
+  for (const p of props1En) {
+    assert.doesNotMatch(p.titre, /\b1 days\b/);
+    assert.doesNotMatch(p.aide, /\b1 days\b/);
+  }
+  assert.doesNotMatch(erreurEtapeJeton({ ...init1, jours: 2 }, 5, d1), /\b1 days\b/);
+  const valCoherenceEn = validerDureesJetonsAssistant({
+    ...DEFAUTS_DUREES_JETONS_ASSISTANT,
+    jeton_duree_max_jours: 1,
+    jeton_duree_defaut_jours: 2,
+  });
+  assert.doesNotMatch(valCoherenceEn.erreurs.jeton_duree_defaut_jours, /\b1 days\b/);
+  assert.match(valCoherenceEn.erreurs.jeton_duree_defaut_jours, /\b1 day\b/);
+  const finEn = messageFin({ genre: "expiree", nom: "Assistant" }, 30);
+  assert.doesNotMatch(finEn.texte, /30/);
   definirLangue("fr");
 });

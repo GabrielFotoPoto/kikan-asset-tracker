@@ -32,6 +32,7 @@ import os
 import secrets
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -631,6 +632,10 @@ try:
         s_503 == 503 and s_apres == 200 and apres_503["confirmation_validite_min"] == 11,
         (s_503, apres_503),
     )
+    # Le refus 55P03 arme `audit_attente.passage_direct()` pendant PASSAGE_DIRECT_SEC (5 s) dans le processus API :
+    # attendre la refermeture pour ne pas envoyer les traces de la suite suivante (`postes_check`) dans `audit_attente`.
+    from app.audit_attente import PASSAGE_DIRECT_SEC  # noqa: E402
+    time.sleep(PASSAGE_DIRECT_SEC + 0.5)
 
 finally:
     # Nettoyage complet et restauration des defauts

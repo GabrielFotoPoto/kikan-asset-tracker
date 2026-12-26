@@ -169,7 +169,8 @@ export default {
   // pages/AValider.jsx
   "parcours.avalider.titre": "To approve",
   "parcours.avalider.sous_titre": "Requests to approve",
-  "parcours.avalider.intro": "Actions proposed by an assistant acting on your behalf and awaiting your decision. Only yours appear here. Each expires {minutes} minutes after preparation; after that time, ask the assistant to prepare it again.",
+  "parcours.avalider.intro.one": "Actions proposed by an assistant acting on your behalf and awaiting your decision. Only yours appear here. Each expires {n} minute after preparation; after that time, ask the assistant to prepare it again.",
+  "parcours.avalider.intro.other": "Actions proposed by an assistant acting on your behalf and awaiting your decision. Only yours appear here. Each expires {n} minutes after preparation; after that time, ask the assistant to prepare it again.",
   "parcours.avalider.chargement": "Loading requests",
   "parcours.avalider.vide_titre": "Nothing to approve",
   "parcours.avalider.vide_aide": "When an assistant prepares an action for you, it appears here and in the conversation.",
@@ -313,7 +314,7 @@ export default {
   "parcours.delegation.fin_coupee_h3": "The delegation was cut off",
   "parcours.delegation.fin_prise_h3": "The delegation has ended",
   "parcours.delegation.fin_expiree_titre": "The delegation of \"{nom}\" has ended.",
-  "parcours.delegation.fin_expiree_texte": "The {minutes} minutes are up (or your session ended). The assistant can no longer read anything for you; its unapproved requests are cancelled.",
+  "parcours.delegation.fin_expiree_texte": "The allotted time is up (or your session ended). The assistant can no longer read anything for you; its unapproved requests are cancelled.",
   "parcours.delegation.fin_coupee_titre": "The delegation of \"{nom}\" was cut off.",
   "parcours.delegation.fin_coupee_texte": "Your session ended or the assistant was revoked. Nothing was written without your click.",
   "parcours.delegation.fin_terminee_titre": "You ended the delegation of \"{nom}\".",

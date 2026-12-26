@@ -27,7 +27,7 @@ import { Empty, Loading } from "../components/State.jsx";
 import {
   ALERTE_SECONDES, DUREE_CONFIRMATION_MIN, DUREE_DELEGATION_MIN, compteARebours, heure, libelleOuvrir, listeADiminue, secondesRestantes,
 } from "../confirmations.js";
-import { t } from "../i18n.js";
+import { t, tn } from "../i18n.js";
 
 const RELECTURE_MS = 15000;
 
@@ -78,7 +78,7 @@ export default function AValider() {
       <DelegationAssistant enAttente={visibles.length} dureeDelegationMin={dureeDelegationMin} surChangement={surChangementDelegation} />
       <h2 id="demandes-a-valider">{t("parcours.avalider.sous_titre")}</h2>
       <p className="muted">
-        {t("parcours.avalider.intro", { minutes: dureeConfirmationMin })}
+        {tn("parcours.avalider.intro", dureeConfirmationMin)}
       </p>
       <div className="card">
         {lignes === null ? <Loading label={t("parcours.avalider.chargement")} />

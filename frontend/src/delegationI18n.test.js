@@ -43,7 +43,7 @@ describe("delegation.js : messages en francais, identiques a l'actuel", () => {
   });
   it("messageFin garde les titres et textes francais de chaque motif", () => {
     assert.equal(messageFin({ genre: "expiree", nom: NOM }).titre, "La délégation de « DEMO-ASSIST-RH » a pris fin.");
-    assert.equal(messageFin({ genre: "expiree", nom: NOM }).texte, "Les 30 minutes sont écoulées (ou votre session s'est terminée). L'assistant ne peut plus rien lire pour vous ; ses demandes non validées sont annulées.");
+    assert.equal(messageFin({ genre: "expiree", nom: NOM }).texte, "Le temps prévu est écoulé (ou votre session s'est terminée). L'assistant ne peut plus rien lire pour vous ; ses demandes non validées sont annulées.");
     assert.equal(messageFin({ genre: "coupee", nom: NOM }).titre, "La délégation de « DEMO-ASSIST-RH » a été coupée.");
     assert.equal(messageFin({ genre: "coupee", nom: NOM }).texte, "Votre session s'est terminée ou l'assistant a été révoqué. Rien n'a été écrit sans votre clic.");
     assert.equal(messageFin({ genre: "terminee", nom: NOM }).titre, "Vous avez mis fin à la délégation de « DEMO-ASSIST-RH ».");
@@ -69,7 +69,7 @@ describe("delegation.js : messages en anglais (en-GB)", () => {
   it("messageFin passe en anglais pour chaque motif, sans secret", () => {
     definirLangue("en");
     assert.equal(messageFin({ genre: "expiree", nom: NOM }).titre, "The delegation of \"DEMO-ASSIST-RH\" has ended.");
-    assert.equal(messageFin({ genre: "expiree", nom: NOM }).texte, "The 30 minutes are up (or your session ended). The assistant can no longer read anything for you; its unapproved requests are cancelled.");
+    assert.equal(messageFin({ genre: "expiree", nom: NOM }).texte, "The allotted time is up (or your session ended). The assistant can no longer read anything for you; its unapproved requests are cancelled.");
     assert.equal(messageFin({ genre: "coupee", nom: NOM }).titre, "The delegation of \"DEMO-ASSIST-RH\" was cut off.");
     assert.equal(messageFin({ genre: "coupee", nom: NOM }).texte, "Your session ended or the assistant was revoked. Nothing was written without your click.");
     assert.equal(messageFin({ genre: "terminee", nom: NOM }).titre, "You ended the delegation of \"DEMO-ASSIST-RH\".");

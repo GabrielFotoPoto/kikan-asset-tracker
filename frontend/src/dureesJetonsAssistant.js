@@ -18,7 +18,7 @@
  */
 
 // Bornes, validation client et construction de payload pour les durees jetons & assistant (lot 1 : A1-A6).
-import { t } from "./i18n.js";
+import { t, tn } from "./i18n.js";
 
 export const BORNES_DUREES_JETONS_ASSISTANT = {
   confirmation_validite_min: { defaut: 5, min: 1, max: 60 },
@@ -89,9 +89,7 @@ export function validerDureesJetonsAssistant(brouillon) {
     && valeurs.jeton_duree_max_jours !== undefined
     && valeurs.jeton_duree_defaut_jours > valeurs.jeton_duree_max_jours
   ) {
-    erreurs.jeton_duree_defaut_jours = t("jetons.durees.err_coherence_jeton", {
-      max: valeurs.jeton_duree_max_jours,
-    });
+    erreurs.jeton_duree_defaut_jours = tn("jetons.durees.err_coherence_jeton", valeurs.jeton_duree_max_jours);
   }
   return { valide: Object.keys(erreurs).length === 0, erreurs, valeurs };
 }
