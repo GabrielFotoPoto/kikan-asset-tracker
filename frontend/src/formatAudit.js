@@ -237,6 +237,7 @@ const LIBELLES_ACTIONS = Object.freeze({
   depot_differe: "Dépôt différé",
   document_altere: "Document altéré",
   duplication_materiel: "Matériel dupliqué",
+  durees_connexion_reglages: "Durées de connexion modifiées",
   echange: "Échange de matériel enregistré",
   echeance_reportee: "Échéance reportée",
   entite_creation: "Entité créée",
