@@ -20,13 +20,13 @@ import json
 from contextlib import contextmanager
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from .. import appsettings, glpi
-from ..audit import ATTENTE_LOT_SEC, audit, audit_scelle, sceller, trace
-from ..auth import require_roles
+from ..audit import ATTENTE_LOT_SEC, audit, audit_lecture, audit_scelle, sceller, trace
+from ..auth import client_ip, require_roles
 from ..db import get_session
 from ..glpi import GlpiClient, GlpiError
 from ..models import Account, Entite, IntegrationRun
@@ -166,12 +166,17 @@ def _run(session: Session, sens: str, admin: Account | str, outcome: dict, error
     session.commit()
 
 
+LECTURES_PAR_POST = {"/glpi/import/apercu", "/glpi/export/apercu"}
+
+
 @router.post("/import/apercu")
-def import_preview(session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
+def import_preview(request: Request, session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     cfg, _, snap = lire_glpi(session)
     proposals = glpi.import_proposals(session, cfg, snap)
-    audit(admin.username, "glpi_import_apercu", detail=f"{len(proposals['actifs'])} actif(s), {len(proposals['salaries'])} salarie(s) lus")
-    return {**proposals, "types": {"Computer": glpi.type_for(cfg, "Computer"), "Phone": glpi.type_for(cfg, "Phone")}}
+    reponse = {**proposals, "types": {"Computer": glpi.type_for(cfg, "Computer"), "Phone": glpi.type_for(cfg, "Phone")}}
+    audit_lecture(admin.username, "glpi_import_apercu", ip=client_ip(request),
+                  detail=f"{len(proposals['actifs'])} actif(s), {len(proposals['salaries'])} salarie(s) lus")
+    return reponse
 
 
 @contextmanager
@@ -210,11 +215,12 @@ def import_apply(data: ImportIn, session: Session = Depends(get_session), admin:
 
 
 @router.post("/export/apercu")
-def export_preview(session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
+def export_preview(request: Request, session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     cfg, _, snap = lire_glpi(session)
     users = glpi.export_proposals(session, cfg, snap)
-    audit(admin.username, "glpi_export_apercu", detail=f"{len(users)} salarie(s) examines")
-    return {"salaries": users, "profil_trouve": (not cfg.profil) or cfg.profil in snap.profils, "profil": cfg.profil}
+    reponse = {"salaries": users, "profil_trouve": (not cfg.profil) or cfg.profil in snap.profils, "profil": cfg.profil}
+    audit_lecture(admin.username, "glpi_export_apercu", ip=client_ip(request), detail=f"{len(users)} salarie(s) examines")
+    return reponse
 
 
 class ExportIn(BaseModel):

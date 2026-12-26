@@ -30,7 +30,7 @@ from sqlmodel import Session, select
 
 from .. import attachments as att_svc, campagnes, correctifs, filestore, propositions_ia, tickets as svc
 from ..asset_catalog import fold
-from ..audit import audit
+from ..audit import audit, audit_lecture
 from ..auth import audit_actor, demandeur_dep, require_roles, require_roles_or_404, revalidation
 from ..db import get_session
 from ..detentions import actifs_detenus_salarie
@@ -1019,8 +1019,9 @@ def get_ticket_securite(
     sec = session.get(TicketSecurityDetail, ticket.id)
     if not sec:
         return {"ticket_id": ticket.id, "niveau_securite": ticket.niveau_securite, "dossier": None}
-    audit(audit_actor(admin), "ticket_securite_lecture", target=ticket.reference)
-    return _serialize_securite(sec, ticket.niveau_securite)
+    resultat = _serialize_securite(sec, ticket.niveau_securite)
+    audit_lecture(audit_actor(admin), "ticket_securite_lecture", target=ticket.reference)
+    return resultat
 
 
 @router.put("/tickets/{ticket_id}/securite", dependencies=[Depends(require_roles("informatique"))])

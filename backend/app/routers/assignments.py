@@ -25,7 +25,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field, NaiveDatetime
 from sqlmodel import Session, SQLModel, select
 
-from ..audit import audit
+from ..audit import audit, audit_en_file
 from ..auth import client_ip, get_current_account, require_roles, writer_guard
 from ..db import get_session
 from ..detentions import conditions_detention, ligne_soldee
@@ -109,6 +109,8 @@ def create_assignment(data: AssignmentCreate, session: Session = Depends(get_ses
     except Refus as exc:
         session.rollback()
         raise HTTPException(exc.code, exc.message) from exc
+    audit_en_file(session, account.username, "remise_creation", target=f"remises/{cree.assignment.id}",
+                  detail=f"{len(data.asset_ids)} actif(s)")
     session.commit()
     if cree.besoins_soldes:
         audit(account.username, "besoins_soldes", target=str(cree.assignment.id), detail=f"{cree.besoins_soldes} besoin(s)")
@@ -544,6 +546,9 @@ def sign_assignment(
         ged_reference=reference,
     )
     session.add(signature)
+    session.flush()
+    audit_en_file(session, account.username, "remise_signee", target=f"remises/{assignment_id}",
+                  detail=f"signature={signature.id}")
     # Evenement sortant : depose seulement apres le commit ci-dessous (jamais si la transaction echoue).
     webhooks.declarer(session, "remise.signee", assignment_id)
     session.commit()

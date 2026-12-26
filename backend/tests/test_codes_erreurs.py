@@ -109,8 +109,8 @@ MESSAGES_NON_LITTERAUX_EN_ATTENTE: frozenset[tuple[str, int]] = frozenset({
     ("postes_api.py", 57),  # L24a : relais PosteConflit (messages dynamiques avec code/libelle/compteur de postes.py et postes_demandes.py, couverts par codes/postes.py)
     ("postes_api.py", 60),  # L24a : relais PosteInvalide/RefusPrevu/ValueError (messages dynamiques avec champ/taille/erreur de lecture, couverts par codes/postes.py)
     ("routers/assignments.py", 111),  # L24a : relais Refus de remise_service.creer_remise (messages dynamiques avec id/identifiant, verifies par l'AST a la source)
-    ("routers/assignments.py", 265),  # L24a : relais SignatureImageError (9 messages de signature_image.py, prouves au registre par test AST dans test_l17a_relais_rh.py)
-    ("routers/assignments.py", 476),  # L24a : relais SignatureImageError (9 messages de signature_image.py, prouves au registre par test AST dans test_l17a_relais_rh.py)
+    ("routers/assignments.py", 267),  # L24a : relais SignatureImageError (9 messages de signature_image.py, prouves au registre par test AST dans test_l17a_relais_rh.py)
+    ("routers/assignments.py", 478),  # L24a : relais SignatureImageError (9 messages de signature_image.py, prouves au registre par test AST dans test_l17a_relais_rh.py)
     ("routers/glpi_admin.py", 82),  # L25e : glpi.url_problem -> _url_syntax_problem (appel meme fichier non suivi par M2) + netguard.probleme_hote ; tous les messages source sont enregistres (prouve par test_codes_erreurs_l25e.py)
     ("routers/glpi_admin.py", 124),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
     ("routers/glpi_admin.py", 128),  # str(exc) GlpiError : detail reseau dynamique, admin informatique uniquement
