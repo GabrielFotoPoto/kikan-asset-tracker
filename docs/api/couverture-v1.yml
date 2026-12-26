@@ -872,7 +872,7 @@ routes:
       motif: "Sonde de disponibilité, publique et sans donnée."
   "GET /vm":
     v1: "GET /v1/vm"
-    note: "Droit vm_lecture, jeton a portee globale."
+    note: "Droit vm_lecture, jeton outil ou assistant informatique a portee globale (lecture tracee)."
   "GET /vm/sources":
     v1: "GET /v1/vm/sources"
   "GET /vm/{vm_id}":

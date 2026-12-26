@@ -79,7 +79,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.69.0"
+API_V1_VERSION = "1.70.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -6009,33 +6009,41 @@ def modifier_entite_v1(request: Request, data: EntiteModificationIn, entite_id: 
 # --- Machines virtuelles : reservees aux jetons a portee globale (aucune entite), sans aucune suppression par /v1 ---
 
 @router.get("/vm", response_model=list[vm_service.VmOut], summary="Lister les machines virtuelles (pagine)",
-            description="Jeton a portee globale. Ordre : nom. La note n'est rendue que par la fiche.",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
-def list_vm_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=2_147_483_647),
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee). Ordre : nom. La note n'est rendue que par la fiche.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
+def list_vm_v1(request: Request, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=2_147_483_647),
                source_id: int | None = Query(None, ge=1, le=2_147_483_647),
                disparue: bool | None = Query(None, description="true : disparues seulement ; false : presentes"),
                auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
-    return vm_service.lister(session, source_id, disparue, limit, offset)
+    reponse = vm_service.lister(session, source_id, disparue, limit, offset)
+    _tracer_salaries(auth, request, "api_vm_liste_lue", [], lignes=len(reponse),
+                     filtre=any((source_id is not None, disparue is not None)), objet="vm")
+    return reponse
 
 
 @router.get("/vm/sources", response_model=list[vm_service.VmSourceOut], summary="Sources des machines virtuelles",
-            description="Jeton a portee globale. Nombres de machines et de disparues par source.",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
-def list_vm_sources_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee). Nombres de machines et de disparues par source.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
+def list_vm_sources_v1(request: Request, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
-    return vm_service.lister_sources(session)
+    reponse = vm_service.lister_sources(session)
+    _tracer_salaries(auth, request, "api_vm_sources_lues", [], lignes=len(reponse), objet="vm")
+    return reponse
 
 
 @router.get("/vm/reglages", response_model=vm_service.RetentionVmOut,
             summary="Duree de conservation des machines virtuelles disparues",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
-def get_reglages_vm_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee).",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
+def get_reglages_vm_v1(request: Request, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
-    return {"mois": vm_service.retention_mois(session)}
+    reponse = {"mois": vm_service.retention_mois(session)}
+    _tracer_salaries(auth, request, "api_vm_reglages_lus", [], lignes=1, objet="vm")
+    return reponse
 
 
 class ImportVmIn(vm_import.Demande):
@@ -6094,6 +6102,7 @@ def importer_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(a
 
 
 @router.get("/vm/{vm_id}", response_model=vm_service.VmDetailOut, summary="Lire une machine virtuelle",
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee).",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
 def get_vm_v1(request: Request, vm_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
               session: Session = Depends(get_session)):

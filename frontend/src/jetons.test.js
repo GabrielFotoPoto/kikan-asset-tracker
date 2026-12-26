@@ -131,7 +131,7 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
     assert.equal(idsDomaines.size, 7);
     for (const d of CATALOGUE_DROITS) {
       assert.ok(idsDomaines.has(d.domaine), `${d.cle} : domaine inconnu ${d.domaine}`);
-      if (["vm_lecture", "vm_ecriture"].includes(d.cle)) {
+      if (d.cle === "vm_ecriture") {
         assert.deepEqual(d.rolesAssistant, [], `${d.cle} : jamais delegue a un assistant`);
       } else {
         assert.ok(d.rolesAssistant.includes("informatique"), `${d.cle} : informatique doit toujours pouvoir deleguer`);
@@ -152,9 +152,9 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
     assert.equal(attrAssistantInfo.has("tickets_ecriture"), false, "tickets_ecriture est interdit aux assistants");
     assert.equal(attrAssistantInfo.has("tickets_creation"), false, "tickets_creation est interdit aux assistants");
     assert.equal(attrAssistantInfo.has("tickets_proposition"), false, "tickets_proposition est interdit aux assistants");
-    assert.equal(attrAssistantInfo.has("vm_lecture"), false, "vm_lecture est interdit aux assistants");
+    assert.equal(attrAssistantInfo.has("vm_lecture"), true, "vm_lecture est autorise aux assistants informatique");
     assert.equal(attrAssistantInfo.has("vm_ecriture"), false, "vm_ecriture est interdit aux assistants");
-    assert.equal(attrAssistantInfo.size, CATALOGUE_DROITS.length - 5);
+    assert.equal(attrAssistantInfo.size, CATALOGUE_DROITS.length - 4);
 
     const attrAssistantRh = new Set(droitsAttribuables("assistant", ["rh"]).map((d) => d.cle));
     assert.equal(attrAssistantRh.has("audit_lecture"), false, "audit_lecture est reserve a l'informatique");
@@ -171,7 +171,7 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
       assert.equal(droitImpossible(reserveAssistant, "outil"), true, reserveAssistant);
     }
     assert.equal(nbDroitsAttribuables("outil"), CATALOGUE_DROITS.length - refusesOutilOpenApi.size);
-    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), CATALOGUE_DROITS.length - 5);
+    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), CATALOGUE_DROITS.length - 4);
   });
 });
 
