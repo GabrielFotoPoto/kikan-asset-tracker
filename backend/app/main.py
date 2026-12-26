@@ -33,7 +33,7 @@ from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .audit import audit
+from .audit import audit, ouvrir_porteur_jeton
 from .audit_attente import versement as versement_audit
 from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, SCOPE_TRACE_EN_FILE, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
@@ -339,6 +339,7 @@ logging.getLogger("uvicorn.access").addFilter(_JournalAccesSansRequete())
 @app.middleware("http")
 async def audit_and_headers(request: Request, call_next):
     trace_export.debut_requete.set(time.monotonic())
+    ouvrir_porteur_jeton(request.method in MUTATING)
     response = await call_next(request)
     path = chemin_journalise(request)
     # Journal : toute ecriture, et tout refus d'acces (401/403, et le 404 du portail salarie : SCOPE_REFUS_PORTAIL). Jamais de

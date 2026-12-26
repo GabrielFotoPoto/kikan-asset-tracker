@@ -25,9 +25,11 @@
   en respectant le rang 8 de `ordre_verrous.py`.
 - `sceller` ecrit les entrees d'une action en dernier dans sa transaction, avec une attente bornee ; `traces_reportees` retient
   jusque-la celles que les services ecriraient plus tot.
+- Ecritures /v1 : `jeton=<id>` termine le detail des entrees `api` et `api:<nom>` (deux jetons peuvent porter le meme nom).
 """
 from collections.abc import Iterable, Iterator
 import contextlib
+from contextvars import ContextVar
 from datetime import datetime
 import logging
 
@@ -50,6 +52,33 @@ TRACES_REPORTEES = "audit_traces_reportees"
 ATTENTE_SCELLEE_APRES_REFUS_MS = 100
 JOURNAL_OCCUPE = "Journal d'audit occupé : rien n'a été enregistré, réessayez dans quelques instants"
 LECTURE_NON_TRACEE = "Journal d'audit occupé : la donnée n'a pas été rendue, réessayez dans quelques instants"
+
+# Porteur de l'identifiant du jeton de la requete d'ecriture en cours. Rempli par Kikan seul (jeton authentifie ou carte
+# validee), jamais par une donnee du client. On modifie l'objet porte : un `ContextVar.set` fait dans un fil du pool serait perdu.
+_porteur_jeton: ContextVar[dict[str, int] | None] = ContextVar("kikan_porteur_jeton", default=None)
+
+
+def ouvrir_porteur_jeton(ecriture: bool) -> None:
+    """A chaque requete : un porteur neuf pour une ecriture, aucun pour une lecture."""
+    _porteur_jeton.set({} if ecriture else None)
+
+
+def porter_jeton(token_id: int) -> None:
+    porteur = _porteur_jeton.get()
+    if porteur is not None:
+        porteur["id"] = token_id
+
+
+def _avec_jeton(actor: str, detail: str | None) -> str | None:
+    """Detail d'une entree d'un jeton, termine par `jeton=<id>` sauf s'il le donne deja (traces de lecture)."""
+    porteur = _porteur_jeton.get()
+    if not porteur or not (actor == "api" or actor.startswith("api:")):
+        return detail
+    mention = f"jeton={porteur['id']}"
+    if not detail:
+        return mention
+    deja = detail == mention or detail.startswith(f"{mention} ") or detail.endswith(f" {mention}")
+    return detail if deja else f"{detail} {mention}"
 
 
 class JournalOccupe(HTTPException):
@@ -83,7 +112,7 @@ def ecrire_dans_session(
         target=target,
         status=status,
         ip=ip,
-        detail=detail,
+        detail=_avec_jeton(actor, detail),
         confirme_par=confirme_par,
         ts=ts,
     )
@@ -99,7 +128,8 @@ def ecrire_lot_dans_session(session: Session, actor: str, action: str, details: 
     """`ecrire_dans_session` pour chaque detail, avec une seule lecture de la tete de chaine."""
     reportees = session.info.get(TRACES_REPORTEES)
     if reportees is None:
-        audit_chaine.ecrire_lot(session, actor, action, details, target=target, confirme_par=confirme_par)
+        audit_chaine.ecrire_lot(session, actor, action, [_avec_jeton(actor, d) for d in details], target=target,
+                                confirme_par=confirme_par)
         return
     reportees.extend(trace(actor, action, target=target, detail=detail, confirme_par=confirme_par) for detail in details)
 
@@ -129,7 +159,7 @@ def audit(actor: str, action: str, *, target: str | None = None, status: int | N
 def _entree(actor: str, action: str, *, target: str | None = None, status: int | None = None, ip: str | None = None,
             detail: str | None = None, confirme_par: str | None = None) -> dict:
     return {"ts": utcnow().replace(tzinfo=None), "actor": actor, "action": action, "target": target, "status": status, "ip": ip,
-            "detail": detail, "confirme_par": confirme_par}
+            "detail": _avec_jeton(actor, detail), "confirme_par": confirme_par}
 
 
 def audit_lecture(actor: str, action: str, *, target: str | None = None, ip: str | None = None, detail: str | None = None,
@@ -220,5 +250,5 @@ def audit_obligatoire(session: Session, actor: str, action: str, *, attente_sec:
     session.rollback()
     if session.get_bind().dialect.name == "postgresql":
         session.execute(text("SELECT set_config('lock_timeout', :delai, true)"), {"delai": f"{max(1, int(attente_sec * 1000))}ms"})
-    audit_chaine.ecrire_entree(session, actor, action, target=target, status=status, detail=detail)
+    audit_chaine.ecrire_entree(session, actor, action, target=target, status=status, detail=_avec_jeton(actor, detail))
     session.commit()

@@ -42,6 +42,7 @@ const LIBELLES_CLES = {
   groupe: "groupe",
   id_externe: "identifiant externe",
   ignores: "ignorés",
+  jeton: "jeton",
   lignes: "lignes",
   maj: "mise à jour",
   mime: "type MIME",
@@ -429,8 +430,8 @@ export function libelleAction(action) {
 }
 
 // Transition complète « ancien->nouveau » (avec ou sans espaces) : les deux côtés doivent être non vides.
-// Les codes à underscore (en_cours) s'écrivent avec des espaces à l'affichage.
-const TRANSITION = /^(\S+)\s*->\s*(\S+)$/;
+// Les codes à underscore (en_cours) s'écrivent avec des espaces à l'affichage. L'écriture d'un jeton /v1 la fait suivre de « jeton=<id> ».
+const TRANSITION = /^(\S+)\s*->\s*(\S+)(?:\s+jeton=(\d+))?$/;
 const lisible = (cote) => cote.replace(/_/g, " ");
 // Valeurs de statut connues, affichées avec leurs accents français ; le code stocké en base ne change pas.
 const VALEURS_LISIBLES = { resolu: "résolu", ferme: "fermé", annule: "annulé" };
@@ -447,7 +448,8 @@ export function detailAudit(texte) {
   const transition = TRANSITION.exec(chaine);
   if (transition) {
     const avant = valeurAffichee(transition[1]);
-    return `${DEVANT_VOYELLE.test(avant) ? "d'" : "de "}${avant} à ${valeurAffichee(transition[2])}`;
+    const jeton = transition[3] ? ` ${LIBELLES_CLES.jeton} : ${transition[3]}` : "";
+    return `${DEVANT_VOYELLE.test(avant) ? "d'" : "de "}${avant} à ${valeurAffichee(transition[2])}${jeton}`;
   }
   return chaine.replace(PAIRE, (tout, espace, cle, valeur) => `${espace}${LIBELLES_CLES[cle] || cle} : ${valeur}`);
 }
