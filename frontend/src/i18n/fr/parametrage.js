@@ -336,6 +336,11 @@ export default {
   "parametrage.postes.feuille_modifier": "Modifier le poste {code}",
   "parametrage.postes.champ_nouveau_code": "Nouveau code",
   "parametrage.postes.aide_nouveau_code": "Code actuel : {code}. Les salariés rattachés suivent ; l'ancien code reste reconnu comme alias.",
+  "parametrage.postes.reglages_titre": "Plafond des demandes d'ajout",
+  "parametrage.postes.reglages_aide": "Nombre maximal de demandes en attente simultanément par demandeur ou par jeton outil. Baisser cette limite n'efface aucune demande en cours ; seul un nouvel ajout est refusé tant que le nombre en attente atteint le plafond.",
+  "parametrage.postes.champ_max_en_attente": "Demandes en attente au plus (1 à 50)",
+  "parametrage.postes.champ_max_en_attente_aide": "Défaut : 10.",
+  "parametrage.postes.msg_reglages_enregistres": "Plafond des demandes de poste enregistré.",
 
   // ThemeSupport - PdfTemplate
   "parametrage.pdf.msg_modele": "Modèle enregistré. Il s'applique aux prochains documents.",

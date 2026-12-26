@@ -74,7 +74,10 @@ AUDIT_RETENTION_MIN, AUDIT_RETENTION_MAX = AUDIT_RETENTION_BORNES
 LOT_PURGE_AUDIT = 1000
 PLANIFICATION_KEY = "purge_audit_planifiee"
 CLE_DERNIER_JOUR = "purge_audit_dernier_jour"
+HEURE_PURGE_KEY = "purge_audit_heure"
 HEURE_PURGE_AUDIT = 3
+HEURE_PURGE_MIN = 0
+HEURE_PURGE_MAX = 23
 VERROU_PURGE_AUDIT = 4_100_842
 CLE_DERNIERE_EXECUTION = "purge_audit_derniere_execution"
 ISSUES_PURGE = frozenset({"ok", "limitee", "suspendue", "refusee", "illimitee"})
@@ -163,6 +166,15 @@ def planification_active(session: Session) -> bool:
     return (appsettings.get(session, PLANIFICATION_KEY) or "0").strip().lower() in ("1", "true", "oui", "on")
 
 
+def heure_purge_audit(session: Session) -> int:
+    """Heure locale (0 a 23, defaut 3) de la purge planifiee du journal d'audit ; illisible -> 3."""
+    return appsettings.lire_entier(
+        appsettings.get(session, HEURE_PURGE_KEY),
+        HEURE_PURGE_AUDIT, HEURE_PURGE_MIN, HEURE_PURGE_MAX,
+        illisible=HEURE_PURGE_AUDIT,
+    )
+
+
 def regler_planification(session: Session, actif: bool) -> None:
     appsettings.put(session, PLANIFICATION_KEY, "1" if actif else "0")
 
@@ -220,17 +232,19 @@ def _lire_derniere_execution(session: Session) -> dict | None:
 
 
 def prochaine_purge_audit(session: Session, now: datetime | None = None) -> str | None:
-    """Prochaine echeance locale 03:00 convertie en UTC naive ISO, ou None si desactivee/illimitee."""
+    """Prochaine echeance locale convertie en UTC naive ISO, ou None si desactivee/illimitee."""
     if not planification_active(session) or retention_audit_mois(session) <= 0:
         return None
     local = heure_locale(now or utcnow())
     jour = local.date().isoformat()
-    cible = local.replace(hour=HEURE_PURGE_AUDIT, minute=0, second=0, microsecond=0)
     # Aujourd'hui reste annonce tant que le marqueur du jour est absent (la purge du jour n'a pas encore tourne),
-    # meme apres 03:00 ; une fois le jour marque traite, l'echeance passe au lendemain.
-    if appsettings.get(session, CLE_DERNIER_JOUR) == jour:
-        cible += timedelta(days=1)
-    return cible.replace(tzinfo=fuseau()).astimezone(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+    # meme apres l'heure reglee ; une fois le jour marque traite, l'echeance passe au lendemain.
+    # fold=0 : au passage a l'heure d'hiver, on vise la premiere occurrence de l'heure locale ;
+    # au passage a l'heure d'ete (ex. 02:00 inexistant a Paris), fold=0 convertit a l'instant exact ou l'heure saute.
+    jour_cible = local.date() + (timedelta(days=1) if appsettings.get(session, CLE_DERNIER_JOUR) == jour else timedelta(days=0))
+    heure = heure_purge_audit(session)
+    cible = datetime(jour_cible.year, jour_cible.month, jour_cible.day, heure, 0, 0, tzinfo=fuseau(), fold=0)
+    return cible.astimezone(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
 
 
 def etat_purge_audit(session: Session, now: datetime | None = None) -> dict:
@@ -238,6 +252,7 @@ def etat_purge_audit(session: Session, now: datetime | None = None) -> dict:
     return {
         "planification_active": planification_active(session),
         "retention_audit_mois": retention_audit_mois(session),
+        "purge_audit_heure": heure_purge_audit(session),
         "derniere_execution": _lire_derniere_execution(session),
         "prochaine_execution": prochaine_purge_audit(session, now),
     }
@@ -543,12 +558,12 @@ def _purger_avant_reprise(session: Session, segment: audit_chaine.Segment, limit
 
 
 def purger_audit_planifie(session: Session, now: datetime | None = None) -> dict | None:
-    """Purge planifiee nocturne (une fois par jour local a partir de HEURE_PURGE_AUDIT), acteur systeme."""
+    """Purge planifiee nocturne (une fois par jour local a partir de l'heure reglee), acteur systeme."""
     now = now or utcnow()
     if not planification_active(session):
         return None
     local = heure_locale(now)
-    if local.hour < HEURE_PURGE_AUDIT:
+    if local.hour < heure_purge_audit(session):
         return None
     jour = local.date().isoformat()
     if appsettings.get(session, CLE_DERNIER_JOUR) == jour:
@@ -556,7 +571,7 @@ def purger_audit_planifie(session: Session, now: datetime | None = None) -> dict
     with depot_verrou.verrou_unique(VERROU_PURGE_AUDIT) as pris:
         if not pris:
             return None
-        if not planification_active(session) or appsettings.get(session, CLE_DERNIER_JOUR) == jour:
+        if not planification_active(session) or local.hour < heure_purge_audit(session) or appsettings.get(session, CLE_DERNIER_JOUR) == jour:
             return None
         if retention_audit_mois(session) <= 0:
             resultat = {"executee": False, "motif": "retention_illimitee"}

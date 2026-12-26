@@ -289,6 +289,8 @@ class ConservationOut(BaseModel):
         description="Duree appliquee a la trace d'une reprise : la plus longue de sa duree reglee et de celle du journal ; "
                     "0 : illimitee, comme le journal")
     retention_vm_disparues_mois: int
+    retention_demandes_poste_mois: int
+    purge_audit_heure: int
 
 
 class EtatRgpdOut(ConservationOut):
@@ -314,6 +316,7 @@ class DerniereExecutionPurgeAuditOut(BaseModel):
 class EtatPurgeAuditOut(BaseModel):
     planification_active: bool
     retention_audit_mois: int
+    purge_audit_heure: int
     derniere_execution: DerniereExecutionPurgeAuditOut | None
     prochaine_execution: str | None
 

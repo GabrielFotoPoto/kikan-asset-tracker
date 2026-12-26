@@ -19,11 +19,12 @@
 
 Reserve au role informatique. Le deroulement est decrit dans app/purge.py.
 """
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import text
 from sqlmodel import Session, func, select
 
-from .. import appsettings, purge, revue_acces, tickets as tickets_svc, vm_service
+from .. import appsettings, postes_demandes, purge, revue_acces, revues_rgpd_actions_regles as rgpd_regles, tickets as tickets_svc, vm_service
 from ..audit import audit_scelle
 from ..auth import require_roles, require_roles_or_404
 from ..db import get_session
@@ -37,8 +38,24 @@ router = APIRouter(
 router_etat = APIRouter(prefix="/rgpd", tags=["rgpd"])
 
 
+CLES_RGPD = tuple(sorted((
+    purge.RETENTION_KEY,
+    purge.GRACE_KEY,
+    tickets_svc.RETENTION_TICKETS_CLOS_KEY,
+    tickets_svc.RETENTION_VIOLATIONS_KEY,
+    tickets_svc.RETENTION_STATS_TICKETS_KEY,
+    purge.AUDIT_RETENTION_KEY,
+    purge.REPRISE_RETENTION_KEY,
+    purge.PLANIFICATION_KEY,
+    purge.HEURE_PURGE_KEY,
+    vm_service.RETENTION_KEY,
+    postes_demandes.RETENTION_KEY,
+)))
+
+
 class RetentionSetting(BaseModel):
-    mois: int = Field(ge=0, le=purge.RETENTION_MAX)
+    model_config = ConfigDict(extra="forbid")
+    mois: int | None = Field(default=None, ge=0, le=purge.RETENTION_MAX)
     delai_grace_jours: int | None = Field(default=None, ge=0, le=purge.GRACE_MAX)
     retention_tickets_clos_mois: int | None = Field(default=None, ge=0, le=tickets_svc.RETENTION_TICKETS_CLOS_MAX)
     retention_violations_mois: int | None = Field(
@@ -50,7 +67,25 @@ class RetentionSetting(BaseModel):
     retention_audit_mois: int | None = None
     retention_reprise_audit_mois: int | None = Field(default=None, ge=purge.REPRISE_RETENTION_MIN, le=purge.REPRISE_RETENTION_MAX)
     purge_audit_planifiee: bool | None = None
+    purge_audit_heure: int | None = Field(default=None, ge=purge.HEURE_PURGE_MIN, le=purge.HEURE_PURGE_MAX)
     retention_vm_disparues_mois: int | None = Field(default=None, ge=1, le=vm_service.RETENTION_MAX)
+    retention_demandes_poste_mois: int | None = Field(
+        default=None, ge=postes_demandes.RETENTION_MIN_MOIS, le=postes_demandes.RETENTION_MAX_MOIS,
+    )
+
+    @field_validator(
+        "mois", "delai_grace_jours", "retention_tickets_clos_mois", "retention_violations_mois",
+        "retention_stats_tickets_mois", "retention_audit_mois", "retention_reprise_audit_mois",
+        "purge_audit_heure", "retention_vm_disparues_mois", "retention_demandes_poste_mois",
+        mode="before",
+    )
+    @classmethod
+    def _valider_entier_strict(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ValueError("entier attendu")
+        return v
 
     @field_validator("retention_audit_mois")
     @classmethod
@@ -84,17 +119,30 @@ def reglages(session: Session) -> dict:
         "retention_reprise_audit_mois": purge.retention_reprise_audit_mois(session),
         "retention_reprise_audit_appliquee_mois": purge.retention_reprise_appliquee_mois(session),
         "purge_audit_planifiee": purge.planification_active(session),
+        "purge_audit_heure": purge.heure_purge_audit(session),
         "retention_vm_disparues_mois": vm_service.retention_mois(session),
+        "retention_demandes_poste_mois": postes_demandes.retention_mois(session),
     }
 
 
 @router.get("/retention")
-def get_retention(session: Session = Depends(get_session)):
-    return reglages(session)
+def get_retention(
+    apercu_demandes_poste_mois: int | None = Query(
+        default=None, ge=postes_demandes.RETENTION_MIN_MOIS, le=postes_demandes.RETENTION_MAX_MOIS,
+    ),
+    session: Session = Depends(get_session),
+):
+    vue = reglages(session)
+    if apercu_demandes_poste_mois is not None:
+        vue["demandes_poste_a_purger"] = postes_demandes.compter_a_purger(session, apercu_demandes_poste_mois)
+    return vue
 
 
 def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict, dict]:
     """Controle et enregistre les durees de conservation (sans commit ni trace) : ecran et /v1. Retourne avant et apres."""
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": rgpd_regles.VERROU_RGPD})
+        appsettings.verrouiller(session, CLES_RGPD)
     before = reglages(session)
     eff_clos = data.retention_tickets_clos_mois if data.retention_tickets_clos_mois is not None else before["retention_tickets_clos_mois"]
     eff_stats = data.retention_stats_tickets_mois if data.retention_stats_tickets_mois is not None else before["retention_stats_tickets_mois"]
@@ -103,7 +151,8 @@ def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict,
             422,
             "La durée de conservation des statistiques de tickets ne peut pas être inférieure à celle des tickets clos",
         )
-    appsettings.put(session, purge.RETENTION_KEY, str(data.mois))
+    if data.mois is not None:
+        appsettings.put(session, purge.RETENTION_KEY, str(data.mois))
     if data.delai_grace_jours is not None:
         appsettings.put(session, purge.GRACE_KEY, str(data.delai_grace_jours))
     if data.retention_tickets_clos_mois is not None:
@@ -118,8 +167,12 @@ def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict,
         appsettings.put(session, purge.REPRISE_RETENTION_KEY, str(data.retention_reprise_audit_mois))
     if data.retention_vm_disparues_mois is not None:
         appsettings.put(session, vm_service.RETENTION_KEY, str(data.retention_vm_disparues_mois))
+    if data.retention_demandes_poste_mois is not None:
+        appsettings.put(session, postes_demandes.RETENTION_KEY, str(data.retention_demandes_poste_mois))
     if data.purge_audit_planifiee is not None:
         purge.regler_planification(session, bool(data.purge_audit_planifiee))
+    if data.purge_audit_heure is not None:
+        appsettings.put(session, purge.HEURE_PURGE_KEY, str(data.purge_audit_heure))
     session.flush()
     return before, reglages(session)
 
@@ -135,10 +188,17 @@ def detail_retention(before: dict, after: dict) -> str:
         f"audit {before['retention_audit_mois']} -> {after['retention_audit_mois']} mois, "
         f"VM disparues {before['retention_vm_disparues_mois']} -> {after['retention_vm_disparues_mois']} mois"
     )
+    if before.get("retention_demandes_poste_mois") != after.get("retention_demandes_poste_mois"):
+        detail += (
+            f", demandes poste {before.get('retention_demandes_poste_mois')} -> "
+            f"{after.get('retention_demandes_poste_mois')} mois"
+        )
     if before.get("retention_reprise_audit_mois") != after.get("retention_reprise_audit_mois"):
         detail += f", trace de reprise {before.get('retention_reprise_audit_mois')} -> {after.get('retention_reprise_audit_mois')} mois"
     if before.get("purge_audit_planifiee") != after.get("purge_audit_planifiee"):
         detail += f", purge audit planifiee {before.get('purge_audit_planifiee')} -> {after.get('purge_audit_planifiee')}"
+    if before.get("purge_audit_heure") != after.get("purge_audit_heure"):
+        detail += f", heure purge audit {before.get('purge_audit_heure')} -> {after.get('purge_audit_heure')} h"
     return detail
 
 
@@ -147,8 +207,12 @@ def set_retention(data: RetentionSetting, session: Session = Depends(get_session
                   admin: Account = Depends(require_roles("informatique"))):
     before, after = appliquer_retention(session, data)
     if after != before:
-        audit_scelle(session, admin.username, "rgpd_retention", target="parametres/retention",
-                     detail=detail_retention(before, after))
+        try:
+            audit_scelle(session, admin.username, "rgpd_retention", target="parametres/retention",
+                         detail=detail_retention(before, after))
+        except Exception:
+            session.rollback()
+            raise
     session.commit()
     return after
 

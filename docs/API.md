@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.69.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.70.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:82` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -174,7 +174,7 @@ Un outil (ou un assistant) qui rencontre un poste absent de la liste **le demand
 - **Un jeton n'est pas prévenu** du traitement : il relit `GET /v1/referentiels/postes/demandes/{id}` -> `{id, libelle_propose, statut, cree_le, traite_le, code_poste, commentaire}` ; `statut` vaut `en_attente`, `acceptee` (le `code_poste` créé est alors à envoyer dans les fiches), `refusee` (avec le `commentaire` de l'informatique) ou `annulee` (retirée dans Kikan par la personne pour qui elle a été faite). Un jeton ne lit que ses propres demandes : une autre répond `404`, comme une demande inexistante ou purgée.
 - **Validation** : rôle `informatique` seulement, dans *Paramétrage > Postes* ; personne ne traite sa propre demande (`403` côté serveur). Une demande faite par un jeton est **rattachée à un compte**, qui en est le demandeur : celui qui a délégué la conversation (jeton assistant) ou celui qui a créé le jeton (jeton outil). Ce compte ne la valide pas lui-même, ni à la simulation ni au clic (`403`) ; il la voit comme la sienne, peut l'annuler et est prévenu du traitement (notification et e-mail). Si le créateur du jeton a été supprimé, la demande n'est rattachée à personne. Le plafond de demandes en attente reste compté par jeton outil (confirmé par l'utilisateur le 30/11/2026). Accepter crée le poste (libellé corrigeable, code proposé, alias). Aucune route `/v1` ne valide (décision du 2026-11-29 ; voir la couverture, lot 1a, et la confirmation humaine de 0c).
 - **Profils de jetons** (un assistant par profil, chacun avec son jeton) : **aucun jeton ne valide jamais** une demande, même un jeton qui a tous les droits (profil DSI) ; aucun droit de validation n'existe. Un profil RH limité reçoit seulement `postes_demande` et `referentiels_lecture` : il demande un poste, relit sa demande et lit les référentiels, et tout le reste lui est refusé (`403`). Les droits restent séparés pour composer ces profils.
-- **Conservation** : une demande traitée est effacée automatiquement 12 mois après son traitement ; une demande en attente reste jusqu'à son traitement.
+- **Conservation** : durée réglable de 1 à 60 mois dans l'écran RGPD (`retention_demandes_poste_mois`, **12 mois par défaut** ; allongement seul via `PUT /v1/rgpd/retention`, baisse confirmée à l'écran). Plafond de demandes en attente réglable de 1 à 50 via `GET/PUT /v1/parametres/postes/reglages` (10 par défaut).
 - **Attribuer le droit** : case « Lire les referentiels » de l'écran *Paramétrage > Intégrations*, **cochée par défaut** à la création d'un jeton (un outil lit les valeurs autorisées avant d'écrire ; aucune donnée personnelle). La liste des jetons affiche le droit sous ce libellé.
 
 ### Hébergement des jetons : local ou externe, adresses autorisées
@@ -305,7 +305,7 @@ refusés (`403 confirmation_requise`) tant qu'ils ne sont pas confirmables ; le 
 l'informatique valide : elle est enregistrée **au nom de la personne qui délègue** (et du jeton), cette personne ne peut donc pas la
 valider elle-même (`403`, même pour un compte informatique), et seul son assistant la relit
 (`GET /v1/referentiels/postes/demandes/{id}` : `404` pour la demande d'un collègue, comme pour une demande inconnue). Le journal
-trace la personne et la délégation (`poste_demande`, « pour alice, delegation 12 »). Au plus **10 demandes en attente** par
+trace la personne et la délégation (`poste_demande`, « pour alice, delegation 12 »). Au plus **10 demandes en attente par défaut** (plafond réglable de 1 à 50 dans *Paramétrage > Postes* ou `PUT /v1/parametres/postes/reglages`) par
 personne (y compris par son assistant), ou par jeton outil : au-delà, `429` au texte neutre. La personne peut retirer une
 demande en attente, y compris celle de son assistant (bouton *Annuler ma demande* dans Kikan, `POST /postes/demandes/{id}/annuler`
 de l'API interne) : elle passe au statut `annulee` et ne compte plus dans le plafond.

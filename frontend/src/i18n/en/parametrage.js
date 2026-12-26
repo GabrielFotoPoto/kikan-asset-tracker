@@ -336,6 +336,11 @@ export default {
   "parametrage.postes.feuille_modifier": "Edit job role {code}",
   "parametrage.postes.champ_nouveau_code": "New code",
   "parametrage.postes.aide_nouveau_code": "Current code: {code}. Linked employees follow; the old code remains recognised as an alias.",
+  "parametrage.postes.reglages_titre": "Pending request limit",
+  "parametrage.postes.reglages_aide": "Maximum number of pending requests per requester or tool token. Lowering this limit does not delete existing requests; new requests are simply refused while the pending count reaches the limit.",
+  "parametrage.postes.champ_max_en_attente": "Maximum pending requests (1 to 50)",
+  "parametrage.postes.champ_max_en_attente_aide": "Default: 10.",
+  "parametrage.postes.msg_reglages_enregistres": "Job role request limit saved.",
 
   // ThemeSupport - PdfTemplate
   "parametrage.pdf.msg_modele": "Template saved. It will apply to future documents.",

@@ -27,6 +27,7 @@ from datetime import date
 DROIT_REVUES = "revues_action"
 DROIT_RGPD = "rgpd_action"
 DROITS = frozenset({DROIT_REVUES, DROIT_RGPD})
+VERROU_RGPD = 4_100_821
 
 REVUE_CREATION = "revue_creation"
 REVUE_PERIODE = "revue_periode"
@@ -65,17 +66,20 @@ CHAMPS = {
                         ("retention_stats_tickets_mois", "Statistiques des tickets (mois)"),
                         ("retention_audit_mois", "Journal d'audit (mois)"),
                         ("retention_reprise_audit_mois", "Trace d'une reprise du journal d'audit (mois)"),
-                        ("retention_vm_disparues_mois", "Machines virtuelles disparues (mois)")),
+                        ("retention_vm_disparues_mois", "Machines virtuelles disparues (mois)"),
+                        ("retention_demandes_poste_mois", "Demandes de poste (mois)"),
+                        ("purge_audit_heure", "Heure de la purge planifiée du journal (0 à 23 h)")),
 }
 ACTION_CLIC = {g: f"api_{g}" for g in GENRES}
 CHAMPS_CONSERVATION = ("mois", "delai_grace_jours", "retention_tickets_clos_mois", "retention_violations_mois",
                        "retention_stats_tickets_mois", "retention_audit_mois", "retention_reprise_audit_mois",
-                       "retention_vm_disparues_mois")
-# Lignes de reglage ecrites par rgpd.appliquer_retention (ecran et /v1) : purge.RETENTION_KEY, purge.GRACE_KEY, les trois
-# durees des tickets, purge.AUDIT_RETENTION_KEY et purge.REPRISE_RETENTION_KEY, verrouillees au clic dans cet ordre (test_revues_rgpd_actions_taches).
+                       "retention_vm_disparues_mois", "retention_demandes_poste_mois")
+CHAMPS_REGLAGES_RGPD = CHAMPS_CONSERVATION + ("purge_audit_heure",)
+# Lignes de reglage ecrites par rgpd.appliquer_retention (ecran et /v1) : verrouillees au clic dans cet ordre (test_revues_rgpd_actions_taches).
 CLES_CONSERVATION = tuple(sorted(("retention_apres_sortie_mois", "purge_delai_grace_jours", "retention_tickets_clos_mois",
                                   "retention_violations_mois", "retention_stats_tickets_mois", "retention_audit_mois",
-                                  "retention_reprise_audit_mois", "retention_vm_disparues_mois")))
+                                  "retention_reprise_audit_mois", "retention_vm_disparues_mois",
+                                  "retention_demandes_poste_mois", "purge_audit_heure")))
 AUDIT_RETENTION_BORNES = (6, 120)
 REPRISE_RETENTION_BORNES = (12, 120)  # comme les violations et les statistiques des tickets
 AUDIT_RETENTION_MIN, AUDIT_RETENTION_MAX = AUDIT_RETENTION_BORNES
@@ -115,7 +119,7 @@ def _duree(champ: str, valeur: int) -> float:
 
 def conservation_demandee(actuelles: dict, demandees: dict) -> tuple[dict, list[str]]:
     """Durees apres la demande et champs qui changent ; ValueError si audit=0/hors bornes ou si une duree baisserait."""
-    inconnus = set(demandees) - set(CHAMPS_CONSERVATION)
+    inconnus = set(demandees) - set(CHAMPS_REGLAGES_RGPD)
     if inconnus:
         raise ValueError("Champ inconnu : " + ", ".join(sorted(inconnus)))
     if "retention_audit_mois" in demandees:
@@ -124,10 +128,14 @@ def conservation_demandee(actuelles: dict, demandees: dict) -> tuple[dict, list[
             raise ValueError(AUDIT_ILLIMITE_A_L_ECRAN)
         if val_audit < AUDIT_RETENTION_MIN or val_audit > AUDIT_RETENTION_MAX:
             raise ValueError(AUDIT_BORNES_API)
+    if "purge_audit_heure" in demandees:
+        val_heure = demandees["purge_audit_heure"]
+        if isinstance(val_heure, bool) or not isinstance(val_heure, int) or val_heure < 0 or val_heure > 23:
+            raise ValueError("Heure de purge invalide (0 à 23)")
     nouvelles = {**actuelles, **demandees}
-    if any(_duree(c, nouvelles[c]) < _duree(c, actuelles[c]) for c in CHAMPS_CONSERVATION):
+    if any(_duree(c, nouvelles[c]) < _duree(c, actuelles[c]) for c in CHAMPS_CONSERVATION if c in actuelles):
         raise ValueError(BAISSE_A_L_ECRAN)
-    return nouvelles, [c for c in CHAMPS_CONSERVATION if nouvelles[c] != actuelles[c]]
+    return nouvelles, [c for c in CHAMPS_REGLAGES_RGPD if c in nouvelles and c in actuelles and nouvelles[c] != actuelles[c]]
 
 
 def allongement(avant: int | None, apres: int | None, globale: int) -> bool:

@@ -115,6 +115,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("PUT", "/v1/parametres/postes/{poste_id}"): "poste_modification",
                 ("PUT", "/v1/parametres/postes/{poste_id}/code"): "poste_code",
                 ("POST", "/v1/parametres/postes/import"): "postes_import",
+                ("PUT", "/v1/parametres/postes/reglages"): "postes_reglages",
                 ("PUT", "/v1/parametres/icone"): "icone_modification",
                 ("DELETE", "/v1/parametres/icone"): "icone_suppression",
                 ("PUT", "/v1/parametres/langue"): "langue_modification",
@@ -177,6 +178,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "poste_demande_acceptation": "postes_validation", "poste_demande_refus": "postes_validation",
                   "poste_creation": "parametrage_ecriture", "poste_modification": "parametrage_ecriture",
                   "poste_code": "postes_code_ecriture", "postes_import": "parametrage_ecriture",
+                  "postes_reglages": "parametrage_ecriture",
                   "icone_modification": "parametrage_ecriture", "icone_suppression": "parametrage_suppression",
                   "langue_modification": "parametrage_ecriture",
                   "pdf_modele": "parametrage_ecriture", "pdf_logo_modification": "parametrage_ecriture",
@@ -192,7 +194,7 @@ GENRES_DEPART = ("departs", "clotures")
 GENRES_REMISE = ("remises", "non_restitutions")
 GENRES_ACCES = ("acces", "retraits_acces")
 GENRES_POSTES = ("poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification",
-                 "poste_code", "postes_import")
+                 "poste_code", "postes_import", "postes_reglages")
 GENRES_APPARENCE_CHARTES = ("icone_modification", "icone_suppression", "langue_modification", "pdf_modele",
                             "pdf_logo_modification",
                             "pdf_logo_suppression", "charte_depot", "charte_archivage")
@@ -262,6 +264,7 @@ OPERATIONS = {
     "poste_modification.modifier": "Modification d'un poste du référentiel",
     "poste_code.changer": "Changement du code d'un poste (mise à jour en cascade des salariés)",
     "postes_import.importer": "Import CSV de postes (création seulement)",
+    "postes_reglages.modifier": "Modification des réglages des demandes de poste",
     "icone_modification.modifier": "Modification de l'icône de l'application",
     "icone_suppression.supprimer": "Suppression de l'icône de l'application",
     "langue_modification.modifier": "Modification de la langue de l'instance (interface et mails)",
@@ -366,6 +369,7 @@ CHAMPS = {
                    ("salaries", "Salariés mis à jour en cascade")),
     "postes_import": (("empreinte", "Empreinte SHA-256 du fichier"), ("a_creer", "Postes à créer"),
                       ("ignores", "Lignes ignorées"), ("refuses", "Lignes refusées")),
+    "postes_reglages": (("max_demandes_en_attente", "Demandes de poste en attente au plus"),),
     "icone_modification": (("largeur", "Largeur (px)"), ("hauteur", "Hauteur (px)"), ("octets", "Taille (octets)"),
                            ("sha256", "Empreinte SHA-256")),
     "icone_suppression": (("sha256_precedent", "Empreinte actuelle"),),
@@ -511,6 +515,7 @@ _OPERATIONS_FIXES = {
     "poste_modification": "poste_modification.modifier",
     "poste_code": "poste_code.changer",
     "postes_import": "postes_import.importer",
+    "postes_reglages": "postes_reglages.modifier",
     "icone_modification": "icone_modification.modifier",
     "icone_suppression": "icone_suppression.supprimer",
     "langue_modification": "langue_modification.modifier",
@@ -564,7 +569,7 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "cout_suppression": "cout_suppression",
                 "poste_demande_acceptation": "poste_demande", "poste_demande_refus": "poste_demande",
                 "poste_creation": "poste_creation", "poste_modification": "poste",
-                "poste_code": "poste", "postes_import": "postes_import",
+                "poste_code": "poste", "postes_import": "postes_import", "postes_reglages": "parametres_postes",
                 "icone_modification": "parametres_icone", "icone_suppression": "parametres_icone",
                 "langue_modification": "parametres_langue",
                 "pdf_modele": "parametres_pdf", "pdf_logo_modification": "parametres_pdf_logo",
@@ -589,7 +594,7 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
                "poste_demande_acceptation": "api_poste_demande_acceptee",
                "poste_demande_refus": "api_poste_demande_refusee",
                "poste_creation": "api_poste_creation", "poste_modification": "api_poste_modification",
-               "poste_code": "api_poste_code_change", "postes_import": "api_postes_import",
+               "poste_code": "api_poste_code_change", "postes_import": "api_postes_import", "postes_reglages": "api_postes_reglages",
                "icone_modification": "api_icone_modification", "icone_suppression": "api_icone_suppression",
                "langue_modification": "api_langue_modification",
                "pdf_modele": "api_pdf_modele", "pdf_logo_modification": "api_pdf_logo_modification",
@@ -650,6 +655,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"postes/{contenu['poste_id']}"
     if genre == "postes_import":
         return f"postes/import/{contenu['empreinte'][:16]}"
+    if genre == "postes_reglages":
+        return "parametres/postes/reglages"
     if genre in ("icone_modification", "icone_suppression"):
         return "parametres/icone"
     if genre == "langue_modification":

@@ -404,6 +404,12 @@ routes:
   "GET /parametres/postes/demandes":
     v1: "GET /v1/parametres/postes/demandes"
     note: "Droit postes_validation, informatique, portee globale, jeton assistant uniquement (1a)."
+  "GET /parametres/postes/reglages":
+    v1: "GET /v1/parametres/postes/reglages"
+    note: "Droit parametrage_lecture, portee globale ; plafond de demandes de poste en attente (1 a 50, defaut 10)."
+  "PUT /parametres/postes/reglages":
+    v1: "PUT /v1/parametres/postes/reglages"
+    note: "Droit parametrage_ecriture, informatique, portee globale, jeton assistant sous confirmation prouvee (0c, 1a)."
   "POST /parametres/postes/demandes/{demande_id}/accepter":
     v1: "POST /v1/parametres/postes/demandes/{demande_id}/accepter"
     note: "Décision du 2026-11-29 : droit postes_validation, informatique, portee globale, jamais sa propre demande, jeton assistant sous confirmation prouvée (0c, 1a)."

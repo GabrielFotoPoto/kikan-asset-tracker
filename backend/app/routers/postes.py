@@ -23,11 +23,12 @@ Jamais de suppression. Chaque ecriture est tracee dans le journal d'audit (codes
 import re
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import text
 from sqlmodel import Session, select
 
-from .. import postes, postes_demandes
-from ..audit import audit
+from .. import appsettings, postes, postes_demandes
+from ..audit import audit, audit_scelle
 from ..auth import get_current_account, require_roles
 from ..csv_io import mention_encodage
 from ..db import get_session
@@ -103,6 +104,24 @@ class ImportIn(BaseModel):
 class RefusIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     commentaire: str | None = Field(default=None, max_length=_TEXTE)
+
+
+class PostesReglagesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_demandes_en_attente: int | None = Field(
+        default=None,
+        ge=postes_demandes.MAX_EN_ATTENTE_MIN,
+        le=postes_demandes.MAX_EN_ATTENTE_MAX,
+    )
+
+    @field_validator("max_demandes_en_attente", mode="before")
+    @classmethod
+    def _valider_entier_strict(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ValueError("entier attendu")
+        return v
 
 
 def _statut_refus(exc: Exception) -> int:
@@ -273,6 +292,35 @@ def vues(session: Session = Depends(get_session), account: Account = Depends(get
         session.add(d)
     session.commit()
     return {"vues": len(rows)}
+
+
+@router.get("/reglages", name="reglages_postes")
+def lire_reglages(session: Session = Depends(get_session)):
+    """Reglages des demandes de poste (plafond de demandes en attente par demandeur ou jeton)."""
+    return {"max_demandes_en_attente": postes_demandes.max_en_attente(session)}
+
+
+@router.put("/reglages", name="modifier_reglages_postes")
+def modifier_reglages(data: PostesReglagesIn, session: Session = Depends(get_session),
+                      account: Account = Depends(get_current_account)):
+    """Modifie le plafond de demandes en attente (1 a 50) ; trace ancienne -> nouvelle valeur dans la meme transaction."""
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": postes_demandes.VERROU_POSTES_REGLAGES})
+        appsettings.verrouiller(session, (postes_demandes.MAX_EN_ATTENTE_KEY,))
+    avant = postes_demandes.max_en_attente(session)
+    if data.max_demandes_en_attente is not None:
+        appsettings.put(session, postes_demandes.MAX_EN_ATTENTE_KEY, str(data.max_demandes_en_attente))
+        session.flush()
+    apres = postes_demandes.max_en_attente(session)
+    if apres != avant:
+        try:
+            audit_scelle(session, account.username, "postes_reglages", target="parametres/postes/reglages",
+                         detail=f"max_demandes_en_attente {avant} -> {apres}")
+        except Exception:
+            session.rollback()
+            raise
+    session.commit()
+    return {"max_demandes_en_attente": apres}
 
 
 @router.get("/demandes", name="demandes_poste")

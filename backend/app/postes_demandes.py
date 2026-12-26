@@ -32,12 +32,12 @@
   garde ni le motif ni le commentaire.
 """
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from sqlalchemy import and_, delete, func, or_
 from sqlmodel import Session, select
 
-from . import mailer, postes
+from . import appsettings, mailer, postes, purge
 from .audit import audit_scelle
 from .i18n import tr
 from .langue import LANGUE_DEFAUT, langue_instance
@@ -46,9 +46,35 @@ from .models import Account, ApiToken, PosteDemande, utcnow
 log = logging.getLogger("kikan.postes")
 
 MAX_MOTIF = 200
-MAX_EN_ATTENTE = 10        # demandes en attente par compte demandeur (ou par jeton outil)
-CONSERVATION_JOURS = 365   # 12 mois apres traitement, ou apres creation si jamais traitee (decision du 2026-11-29)
+MAX_EN_ATTENTE = 10        # valeur par defaut : demandes en attente par compte demandeur (ou par jeton outil)
+MAX_EN_ATTENTE_KEY = "postes_demandes_max_en_attente"
+MAX_EN_ATTENTE_MIN = 1
+MAX_EN_ATTENTE_MAX = 50
+VERROU_POSTES_REGLAGES = 4_100_823
+CONSERVATION_JOURS = 365   # compatibilite (12 mois par defaut)
+RETENTION_KEY = "retention_demandes_poste_mois"
+RETENTION_DEFAUT_MOIS = 12
+RETENTION_MIN_MOIS = 1
+RETENTION_MAX_MOIS = 60
 STATUTS = ("en_attente", "acceptee", "refusee", "annulee")
+
+
+def max_en_attente(session: Session) -> int:
+    """Nombre maximal de demandes en attente par demandeur ou jeton outil (1 a 50, defaut 10, illisible -> 10)."""
+    return appsettings.lire_entier(
+        appsettings.get(session, MAX_EN_ATTENTE_KEY),
+        MAX_EN_ATTENTE, MAX_EN_ATTENTE_MIN, MAX_EN_ATTENTE_MAX,
+        illisible=MAX_EN_ATTENTE,
+    )
+
+
+def retention_mois(session: Session) -> int:
+    """Duree de conservation des demandes de poste en mois (1 a 60, defaut 12, illisible -> 12)."""
+    return appsettings.lire_entier(
+        appsettings.get(session, RETENTION_KEY),
+        RETENTION_DEFAUT_MOIS, RETENTION_MIN_MOIS, RETENTION_MAX_MOIS,
+        illisible=RETENTION_DEFAUT_MOIS,
+    )
 
 
 class DemandeInterdite(postes.RefusPrevu, PermissionError):
@@ -131,7 +157,7 @@ def creer(session: Session, libelle, motif, *, account_id: int | None = None, to
         session.exec(select(ApiToken.id).where(ApiToken.id == token_id).with_for_update()).one()
     else:
         session.exec(select(Account.id).where(Account.id == account_id).with_for_update()).one()
-    if _en_attente_du_plafond(session, account_id, token_id, jeton_outil) >= MAX_EN_ATTENTE:
+    if _en_attente_du_plafond(session, account_id, token_id, jeton_outil) >= max_en_attente(session):
         raise TropDeDemandes(TROP_DE_DEMANDES)
     libelle = postes.nettoyer_libelle(libelle)
     motif = nettoyer_texte_court(motif, "Motif")
@@ -194,12 +220,29 @@ def annuler(session: Session, demande_id: int, account: Account) -> PosteDemande
     return demande
 
 
-def purger(session: Session, now: datetime | None = None) -> int:
-    """Efface les demandes traitees depuis plus de 12 mois, et celles restees en attente plus de 12 mois apres leur creation."""
-    limite = (now or utcnow()) - timedelta(days=CONSERVATION_JOURS)
-    res = session.exec(delete(PosteDemande).where(or_(
+def _limite_purge(mois: int, now: datetime | None = None) -> datetime:
+    maintenant = now or utcnow()
+    return datetime.combine(purge.add_months(maintenant.date(), -mois), maintenant.time())
+
+
+def _filtre_purge(limite: datetime):
+    """Filtre des demandes de poste purgeables avant `limite`."""
+    return or_(
         and_(PosteDemande.statut != "en_attente", PosteDemande.traite_le < limite),
-        and_(PosteDemande.statut == "en_attente", PosteDemande.cree_le < limite))))
+        and_(PosteDemande.statut == "en_attente", PosteDemande.cree_le < limite),
+    )
+
+
+def compter_a_purger(session: Session, mois: int, now: datetime | None = None) -> int:
+    """Nombre de demandes qui seraient effacees si la conservation etait reglee a `mois` mois."""
+    limite = _limite_purge(mois, now)
+    return int(session.exec(select(func.count()).select_from(PosteDemande).where(_filtre_purge(limite))).one() or 0)
+
+
+def purger(session: Session, now: datetime | None = None) -> int:
+    """Efface les demandes de poste au-dela de la duree de conservation reglee (defaut 12 mois)."""
+    limite = _limite_purge(retention_mois(session), now)
+    res = session.exec(delete(PosteDemande).where(_filtre_purge(limite)))
     purgees = res.rowcount or 0
     if purgees:
         audit_scelle(session, "systeme", "postes_demandes_purge", detail=f"{purgees} demande(s)")

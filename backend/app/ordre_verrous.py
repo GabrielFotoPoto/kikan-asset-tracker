@@ -27,6 +27,9 @@ le bas, jamais en sens inverse :
      distincte de la forme a un seul : un verrou par campagne, pris avant la ligne du ticket parent (rang 7) ;
      l'import de machines virtuelles (vm_import.py) prend `pg_advisory_xact_lock(4_100_871)`, puis la ligne de la source
      (rang 7) avant celles de ses machines, comme la suppression d'une source ;
+     les reglages RGPD (routers/rgpd.py et revues_rgpd_actions.py) prennent `pg_advisory_xact_lock(4_100_821)` puis
+     `appsettings.verrouiller` (rang 7, cles croissantes) ; les reglages des demandes de poste (routers/postes.py et
+     postes_api.py) prennent `pg_advisory_xact_lock(4_100_823)` puis `appsettings.verrouiller` (rang 7) ;
   2. ligne ApiToken (revocation d'un jeton, ouverture d'une delegation) ;
   3. lignes User (le salarie vise : depart, cloture, remise, suppression), par identifiant croissant ;
      au meme rang, les places d'un expediteur inconnu (lignes echeance_notification, anti_flood.py), par rang croissant ;

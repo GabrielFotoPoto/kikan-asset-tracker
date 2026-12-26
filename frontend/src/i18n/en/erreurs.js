@@ -289,6 +289,7 @@ export default {
   "erreurs.code.poste_trop_de_demandes": "Too many pending requests: wait for them to be processed before submitting another",
   "erreurs.code.poste_demande_deja_en_attente": "A request is already pending for this label",
   "erreurs.code.poste_demande_deja_traitee": "Request already processed",
+  "erreurs.code.poste_plafond_hors_bornes": "Pending request limit out of range (1 to 50)",
   "erreurs.code.poste_code_deja_utilise": "This code is already used by another job role",
   "erreurs.code.poste_nom_deja_porte": "This label or alias is already used by another active job role",
   "erreurs.code.poste_salaries_modifies": "The number of affected employees has changed: confirm again",
