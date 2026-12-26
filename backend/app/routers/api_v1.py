@@ -42,7 +42,7 @@ from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
-from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, sceller, trace
+from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, audit_scelle, sceller, trace
 from ..auth import client_ip
 from ..rules import CHAMPS_D_ACCES
 from ..besoins_regles import OUVERTS
@@ -55,7 +55,7 @@ from .. import exploitation_actions, exploitation_actions_regles as actions_regl
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
-from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_import, vm_service
+from .. import appsettings, duplication_materiel, edr_import, edr_socle, suppressions_api, suppressions_regles, vm_import, vm_service
 from .. import certfr_veille_service, conflit_concurrence
 from .certfr_veille import AvisProposesOut
 from .. import correctifs_import
@@ -6144,6 +6144,110 @@ def list_avis_certfr_v1(statut: Literal["a_valider", "ecarte"] = "a_valider", li
                         session: Session = Depends(get_session)):
     auth.need("correctifs_lecture")
     return certfr_veille_service.lister(session, statut, limit=limit, offset=offset)
+
+
+# --- Source d'inventaire et de vulnerabilites (EDR, lot E2a) : jeton outil a portee globale, sans export de matrice ---
+
+class ImportEdrIn(edr_import.DemandeImportEdr):
+    model_config = ConfigDict(extra="forbid")
+    fichier: str = Field(min_length=1, max_length=2_900_000,
+                         description="Fichier CSV EDR en base64, 2 Mo au plus")
+
+
+def _fichier_edr(data: ImportEdrIn) -> bytes:
+    try:
+        brut = base64.b64decode(data.fichier, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(422, edr_import.BASE64_INVALIDE) from exc
+    if len(brut) > edr_import.MAX_OCTETS_API:
+        raise HTTPException(422, edr_import.FICHIER_TROP_VOLUMINEUX)
+    return brut
+
+
+_REPONSES_IMPORT_EDR = {403: ECRITURE_REFUSEE, 404: INTROUVABLE, 409: "Source, apercu ou confirmation a revoir",
+                        422: "Fichier ou donnees invalides", 503: LECTURE_503}
+_DESCRIPTION_IMPORT_EDR = ("Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. "
+                           "Aucune matrice machines x CVE n'est exposee sur /v1.")
+
+
+@router.get("/edr/reglages", response_model=edr_import.ReglagesEdrOut,
+            summary="Lire les reglages globaux de la source EDR",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("edr_lecture"))
+def get_reglages_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    return edr_socle.lire_reglages(session)
+
+
+@router.put("/edr/reglages", response_model=edr_import.ReglagesEdrV1Out,
+            summary="Modifier les reglages globaux de la source EDR",
+            description="Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. "
+                        "conservation_jours : allongement seulement par /v1 (une baisse se fait a l'ecran, 422).",
+            responses=_erreurs({403: ECRITURE_REFUSEE, 422: "Reglages invalides ou baisse de conservation", 503: LECTURE_503}),
+            openapi_extra=_droit("edr_ecriture"))
+def put_reglages_edr_v1(request: Request, data: edr_import.ReglagesEdrIn, dry_run: bool = False,
+                        auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("edr_ecriture")
+    _exiger_portee_globale(auth)
+    valeurs = data.model_dump(exclude_unset=True)
+    appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
+    avant = edr_socle.lire_reglages(session)
+    reglages = edr_socle.enregistrer_reglages(session, valeurs)
+    if "conservation_jours" in valeurs and reglages["conservation_jours"] < avant["conservation_jours"]:
+        session.rollback()
+        raise HTTPException(422, edr_import.BAISSE_CONSERVATION_A_L_ECRAN)
+    if dry_run:
+        session.rollback()
+        return {**reglages, "simulation": True}
+    detail = edr_import.detail_reglages(avant, reglages)
+    if detail is None:
+        session.rollback()
+        return {**reglages, "simulation": False}
+    try:
+        audit_scelle(session, auth.actor, "api_edr_reglages", target="edr/reglages", ip=client_ip(request),
+                     detail=detail)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return {**reglages, "simulation": False}
+
+
+@router.get("/edr/sources", response_model=list[edr_import.SourceEdrOut],
+            summary="Lister les sources EDR et leurs compteurs",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("edr_lecture"))
+def list_sources_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    return edr_import.lister_sources(session)
+
+
+@router.post("/edr/import/apercu", response_model=edr_import.ImportEdrOut,
+             summary="Apercu de l'import d'un fichier CSV EDR (rien n'est ecrit)",
+             description=_DESCRIPTION_IMPORT_EDR,
+             responses=_erreurs(_REPONSES_IMPORT_EDR), openapi_extra=_droit("edr_ecriture"))
+def apercu_import_edr_v1(request: Request, data: ImportEdrIn, auth: ApiAuth = Depends(api_auth),
+                         session: Session = Depends(get_session)):
+    auth.need("edr_ecriture")
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    resultat = edr_import.apercu(session, _fichier_edr(data), data, max_octets=edr_import.MAX_OCTETS_API)
+    audit(auth.actor, "api_edr_import_simulation", target="edr", ip=client_ip(request))
+    return resultat
+
+
+@router.post("/edr/import", response_model=edr_import.ImportEdrOut,
+             summary="Importer un fichier CSV EDR apres apercu",
+             description=_DESCRIPTION_IMPORT_EDR + " attendu = empreinte rendue par l'apercu.",
+             responses=_erreurs(_REPONSES_IMPORT_EDR), openapi_extra=_droit("edr_ecriture"))
+def importer_edr_v1(request: Request, data: ImportEdrIn, auth: ApiAuth = Depends(api_auth),
+                    session: Session = Depends(get_session)):
+    auth.need("edr_ecriture")
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    return edr_import.importer(session, _fichier_edr(data), data, auth.actor,
+                               max_octets=edr_import.MAX_OCTETS_API, action_audit="api_edr_import",
+                               ip=client_ip(request))
 
 
 # Appareils d'un ticket de correctif : module a part, memes routeur et gardes (en fin de fichier, il reutilise les aides ci-dessus).

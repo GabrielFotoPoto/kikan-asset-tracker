@@ -131,7 +131,7 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
     assert.equal(idsDomaines.size, 7);
     for (const d of CATALOGUE_DROITS) {
       assert.ok(idsDomaines.has(d.domaine), `${d.cle} : domaine inconnu ${d.domaine}`);
-      if (d.cle === "vm_ecriture") {
+      if (["vm_ecriture", "edr_lecture", "edr_ecriture"].includes(d.cle)) {
         assert.deepEqual(d.rolesAssistant, [], `${d.cle} : jamais delegue a un assistant`);
       } else {
         assert.ok(d.rolesAssistant.includes("informatique"), `${d.cle} : informatique doit toujours pouvoir deleguer`);
@@ -154,7 +154,9 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
     assert.equal(attrAssistantInfo.has("tickets_proposition"), false, "tickets_proposition est interdit aux assistants");
     assert.equal(attrAssistantInfo.has("vm_lecture"), true, "vm_lecture est autorise aux assistants informatique");
     assert.equal(attrAssistantInfo.has("vm_ecriture"), false, "vm_ecriture est interdit aux assistants");
-    assert.equal(attrAssistantInfo.size, CATALOGUE_DROITS.length - 4);
+    assert.equal(attrAssistantInfo.has("edr_lecture"), false, "edr_lecture est interdit aux assistants");
+    assert.equal(attrAssistantInfo.has("edr_ecriture"), false, "edr_ecriture est interdit aux assistants");
+    assert.equal(attrAssistantInfo.size, CATALOGUE_DROITS.length - 6);
 
     const attrAssistantRh = new Set(droitsAttribuables("assistant", ["rh"]).map((d) => d.cle));
     assert.equal(attrAssistantRh.has("audit_lecture"), false, "audit_lecture est reserve a l'informatique");
@@ -171,7 +173,7 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
       assert.equal(droitImpossible(reserveAssistant, "outil"), true, reserveAssistant);
     }
     assert.equal(nbDroitsAttribuables("outil"), CATALOGUE_DROITS.length - refusesOutilOpenApi.size);
-    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), CATALOGUE_DROITS.length - 4);
+    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), CATALOGUE_DROITS.length - 6);
   });
 });
 
@@ -371,5 +373,14 @@ describe("decisions non regressees : mode strict, usage, duree 365 j, hebergemen
     assert.match(erreurEtapeJeton(formulaireInitialJeton(), 1), /3 to 60 characters/);
     assert.equal(verifierPreparationJeton(formulaireInitialJeton()).mot, "Incomplete");
     assert.equal(libelleReseau({ hebergement: "local", ips_autorisees: [] }), "local, any address");
+  });
+
+  it("edr_ecriture ne mentionne pas la suppression de source (exclue de /v1) en FR et en EN", () => {
+    const droitEdr = CATALOGUE_DROITS.find((d) => d.cle === "edr_ecriture");
+    assert.ok(droitEdr, "edr_ecriture present dans CATALOGUE_DROITS");
+    assert.doesNotMatch(droitEdr.libelle, /supprimer/i);
+    assert.doesNotMatch(libelleDroit("edr_ecriture", undefined, "outil"), /supprimer/i);
+    definirLangue("en");
+    assert.doesNotMatch(libelleDroit("edr_ecriture", undefined, "outil"), /delete/i);
   });
 });

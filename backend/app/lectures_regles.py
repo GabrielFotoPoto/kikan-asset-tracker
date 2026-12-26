@@ -136,6 +136,8 @@ LECTURES_SANS_TRACE = frozenset({
     "GET /v1/ldap/etat",
     "GET /v1/webhooks/etat",
     "GET /v1/correctifs/avis",
+    "GET /v1/edr/reglages",
+    "GET /v1/edr/sources",
 })
 LECTURES_A_TRACER: dict[str, str] = {}
 

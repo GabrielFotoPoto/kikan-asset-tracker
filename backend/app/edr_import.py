@@ -1,0 +1,1075 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Gemini).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+"""Import CSV generique et cycle de vie d'une source d'inventaire et de vulnerabilites (lot E2a).
+
+Reprend le modele apercu/validation par empreinte SHA-256 de vm_import.py : rien n'est ecrit tant que
+l'empreinte renvoyee par l'apercu n'est pas confirmee a l'identique (409 sinon).
+Toute ecriture ou suppression sur edr_machines, edr_machine_cves, edr_machine_logiciels ou edr_sources
+passe par ordre_verrous.verrouiller_edr_machines (rang 7) et scelle sa trace d'audit (rang 8) dans la
+meme transaction avec des nombres uniquement (aucun nom de machine, aucune CVE, aucun nom de fichier).
+"""
+import csv
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import hashlib
+import io
+import json
+import re
+from typing import Literal, Optional
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from sqlalchemy import delete, func, insert, text, update
+from sqlmodel import Session, col, select
+
+from . import edr_moteur, edr_socle
+from .accents import replier
+from .audit import audit_scelle
+from .csv_io import EncodageIllisible, decoder_csv, sans_protection
+from .models import (
+    EdrMachine,
+    EdrMachineCve,
+    EdrMachineLogiciel,
+    EdrSource,
+    HorodatageUTC,
+    utcnow,
+)
+from .ordre_verrous import verrouiller_edr_machines
+
+VERROU = 4_100_881  # Rang 1 (ordre_verrous.py) : un import ou une suppression de source EDR a la fois
+MAX_OCTETS_ECRAN = 5 * 1024 * 1024
+MAX_OCTETS_API = 2 * 1024 * 1024
+MAX_LIGNES = 200_000
+MAX_MACHINES = 20_000
+MAX_COLONNES = 100
+MAX_CARACTERES_CELLULE = 8_192
+MAX_CARACTERES_CELLULE_CVES = 65_536
+MAX_CARACTERES_CELLULE_LOGICIELS = 128_000
+MAX_LONGUEUR_ID_EDR = 120
+MAX_LONGUEUR_NOM_HOTE = 200
+MAX_CVES_PAR_MACHINE = 2_000
+MAX_LOGICIELS_PAR_MACHINE = 2_000
+MAX_CVES_TOTAL = 200_000
+MAX_LOGICIELS_TOTAL = 200_000
+LOT_SUPPRESSION = 500
+LOT_INSERTION = 5_000
+LOT_LECTURE = 5_000
+IMPORTS_PAR_HEURE = 30
+PART_DISPARUES = 0.2
+MIN_DISPARUES = 5
+
+FICHIER_VIDE = "Le fichier CSV EDR est vide."
+FICHIER_TROP_VOLUMINEUX = "Fichier CSV EDR trop volumineux."
+CARACTERE_NUL = "Le fichier CSV EDR contient un caractère nul interdit."
+ENCODAGE_INVALIDE = "Encodage du fichier CSV EDR invalide (UTF-8 ou Windows-1252 attendu)."
+CSV_MAL_FORME = "Fichier CSV EDR illisible ou mal formé."
+TROP_DE_COLONNES = "Trop de colonnes dans le fichier CSV EDR."
+COLONNES_OBLIGATOIRES = "Colonnes obligatoires manquantes dans le fichier CSV EDR (id_edr et nom_hote requises)."
+APERCU_PERIME = "Le fichier ou les machines EDR ont changé depuis l'aperçu : refaites l'aperçu."
+CONFIRMATION_REQUISE = "Le fichier réduit fortement le cliché EDR : confirmez explicitement les disparitions."
+SOURCE_A_CHOISIR = "Choisissez une source EDR existante ou donnez un nom de source."
+SOURCE_INTROUVABLE = "Source EDR introuvable."
+SOURCE_NOM_PRIS = "Ce nom de source EDR est déjà utilisé."
+SOURCE_MODE_NON_CSV = "Cette source EDR n'est pas en mode CSV."
+BASE64_INVALIDE = "Fichier EDR : encodage base64 invalide."
+BAISSE_CONSERVATION_A_L_ECRAN = "Une baisse de la conservation des machines EDR disparues se fait à l'écran."
+TROP_D_IMPORTS = "Trop d'imports CSV EDR dans l'heure : réessayez plus tard."
+
+_FORMULE_CELLULE = re.compile(r"^[\s\ufeff]*[=+\-@]")
+_CARACTERE_CONTROLE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+_SEP_CVES = re.compile(r"[\s,;|]+")
+_FORMATS_DATE_FR = ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y")
+
+# Liste blanche stricte des colonnes autorisees (replier(nom) -> champ interne).
+# Toute autre colonne (IP, MAC, utilisateur, alertes, etc.) est ignoree et jamais stockee ni journalisee.
+_COLONNES_ALIAS: dict[str, str] = {
+    "id_edr": "id_edr",
+    "nom_hote": "nom_hote",
+    "numero_serie": "numero_serie",
+    "uuid_materiel": "uuid_materiel",
+    "os_nom": "os_nom",
+    "os": "os_nom",
+    "systeme": "os_nom",
+    "derniere_vue_le": "derniere_vue_le",
+    "cves": "cves",
+    "cve": "cves",
+    "cve_id": "cves",
+    "logiciels": "logiciels",
+    "editeur": "editeur",
+    "produit": "produit",
+    "version": "version",
+}
+
+
+# --- Structures de lecture et de comparaison ---
+
+@dataclass(frozen=True)
+class LogicielLu:
+    produit: str
+    version: Optional[str] = None
+    editeur: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class MachineLue:
+    id_edr: str
+    nom_hote: str
+    numero_serie: Optional[str]
+    uuid_materiel: Optional[str]
+    os_nom: Optional[str]
+    derniere_vue_le: Optional[datetime]
+    cves: tuple[str, ...]
+    logiciels: tuple[LogicielLu, ...]
+
+
+@dataclass
+class LectureCsv:
+    machines: list[MachineLue]
+    cves_total: int
+    cves_ignorees: int
+    logiciels_total: int
+    colonnes_ignorees: int
+    sans_date: int
+
+
+@dataclass
+class PlanImport:
+    nouvelles: list[MachineLue]
+    mises_a_jour: list[tuple[EdrMachine, MachineLue]]
+    reapparues: list[tuple[EdrMachine, MachineLue]]
+    disparues: list[EdrMachine]
+    confirmation_requise: bool
+    alerte_reduction: Optional[dict]
+
+
+# --- Modeles Pydantic ---
+
+class DemandeImportEdr(BaseModel):
+    source_id: Optional[int] = Field(default=None, ge=1, le=2_147_483_647)
+    source_nom: Optional[str] = Field(default=None, max_length=120)
+    confirmer_disparitions: bool = False
+    attendu: Optional[str] = Field(default=None, max_length=64)
+
+
+class SourceEdrRefOut(BaseModel):
+    id: Optional[int] = Field(description="Vide : la source sera creee lors de la validation")
+    nom: str
+
+
+class SourceEdrOut(BaseModel):
+    id: int
+    nom: str
+    mode: str
+    cree_le: HorodatageUTC
+    derniere_lecture_le: Optional[HorodatageUTC]
+    dernier_statut: Optional[str]
+    dernier_motif: Optional[str]
+    nb_machines: int
+    nb_disparues: int
+    nb_cves: int
+    nb_logiciels: int
+
+
+class AlerteReductionEdrOut(BaseModel):
+    code: str
+    disparues: int
+    actives: int
+
+
+class CompteImportEdrOut(BaseModel):
+    lues: int
+    nouvelles: int
+    mises_a_jour: int
+    disparues: int
+    reapparues: int
+    cves: int
+    cves_ignorees: int
+    logiciels: int
+    colonnes_ignorees: int
+    sans_date: int
+
+
+class ImportEdrOut(BaseModel):
+    simulation: bool
+    empreinte: str = Field(description="A renvoyer dans attendu pour valider exactement cet apercu")
+    confirmation_requise: bool
+    alerte_reduction: Optional[AlerteReductionEdrOut] = None
+    source: SourceEdrRefOut
+    compte: CompteImportEdrOut
+
+
+class ReglagesEdrOut(BaseModel):
+    actif: bool
+    mode: str
+    frequence_heures: int
+    delai_nouvel_essai_minutes: int
+    seuil_obsolescence_jours: int
+    seuil_alerte_heures: int
+    conservation_jours: int
+
+
+class ReglagesEdrV1Out(ReglagesEdrOut):
+    simulation: bool = False
+
+
+def _bornes_reglage(champ: str) -> tuple[int, int]:
+    _cle, _defaut, minimum, maximum, _illisible = edr_socle.REGLAGES_ENTIERS[champ]
+    return minimum, maximum
+
+
+class ReglagesEdrIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actif: Optional[StrictBool] = None
+    mode: Optional[Literal["csv", "api"]] = None
+    frequence_heures: Optional[StrictInt] = Field(
+        default=None,
+        ge=_bornes_reglage("frequence_heures")[0],
+        le=_bornes_reglage("frequence_heures")[1],
+    )
+    delai_nouvel_essai_minutes: Optional[StrictInt] = Field(
+        default=None,
+        ge=_bornes_reglage("delai_nouvel_essai_minutes")[0],
+        le=_bornes_reglage("delai_nouvel_essai_minutes")[1],
+    )
+    seuil_obsolescence_jours: Optional[StrictInt] = Field(
+        default=None,
+        ge=_bornes_reglage("seuil_obsolescence_jours")[0],
+        le=_bornes_reglage("seuil_obsolescence_jours")[1],
+    )
+    seuil_alerte_heures: Optional[StrictInt] = Field(
+        default=None,
+        ge=_bornes_reglage("seuil_alerte_heures")[0],
+        le=_bornes_reglage("seuil_alerte_heures")[1],
+    )
+    conservation_jours: Optional[StrictInt] = Field(
+        default=None,
+        ge=_bornes_reglage("conservation_jours")[0],
+        le=_bornes_reglage("conservation_jours")[1],
+    )
+
+
+# --- Lecture et validation stricte du CSV ---
+
+def _nettoyer_cellule(
+    valeur: Optional[str],
+    num_ligne: int,
+    *,
+    verifier_formule: bool = True,
+    max_caracteres: int = MAX_CARACTERES_CELLULE,
+) -> str:
+    if valeur is None:
+        return ""
+    if len(valeur) > max_caracteres:
+        raise HTTPException(
+            422,
+            f"Une cellule du fichier CSV EDR dépasse la taille maximale autorisée (ligne {num_ligne}).",
+        )
+    propre = sans_protection(valeur.strip())
+    if propre == "-":
+        return ""
+    if propre and verifier_formule and _FORMULE_CELLULE.match(propre):
+        raise HTTPException(
+            422,
+            f"Cellule commençant par une formule interdite (=, +, - ou @) dans le fichier CSV EDR (ligne {num_ligne}).",
+        )
+    return propre
+
+
+def _parser_date(valeur: str, num_ligne: int, limite_futur: datetime) -> Optional[datetime]:
+    if not valeur:
+        return None
+    brut = valeur.strip()
+    iso = brut[:-1] + "+00:00" if brut.endswith(("Z", "z")) else brut
+    dt: Optional[datetime] = None
+    try:
+        dt = datetime.fromisoformat(iso)
+    except ValueError:
+        for fmt in _FORMATS_DATE_FR:
+            try:
+                dt = datetime.strptime(brut, fmt)
+                break
+            except ValueError:
+                continue
+    if dt is None:
+        raise HTTPException(422, f"Date derniere_vue_le illisible dans le fichier CSV EDR (ligne {num_ligne}).")
+    if dt.tzinfo is not None:
+        try:
+            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+        except (OverflowError, ValueError) as exc:
+            raise HTTPException(
+                422, f"Date derniere_vue_le illisible dans le fichier CSV EDR (ligne {num_ligne})."
+            ) from exc
+    if dt > limite_futur:
+        raise HTTPException(
+            422, f"Date derniere_vue_le dans le futur dans le fichier CSV EDR (ligne {num_ligne})."
+        )
+    return dt
+
+
+def _parser_cves(valeur: str, num_ligne: int) -> tuple[tuple[str, ...], int]:
+    if not valeur:
+        return (), 0
+    valides: list[str] = []
+    vues: set[str] = set()
+    ignorees = 0
+    for morceau in _SEP_CVES.split(valeur):
+        jeton = morceau.strip()
+        if not jeton:
+            continue
+        norm = edr_moteur.normaliser_cve(jeton)
+        if norm is None:
+            ignorees += 1
+            continue
+        if norm not in vues:
+            vues.add(norm)
+            valides.append(norm)
+    if len(valides) > MAX_CVES_PAR_MACHINE:
+        raise HTTPException(422, f"Trop de CVE dans le fichier CSV EDR (ligne {num_ligne}).")
+    return tuple(valides), ignorees
+
+
+def _nettoyer_sous_champ_logiciel(brut: str, num_ligne: int, limite: int) -> str:
+    propre = sans_protection(brut.strip())
+    if propre == "-":
+        return ""
+    if propre and _FORMULE_CELLULE.match(propre):
+        raise HTTPException(
+            422,
+            f"Cellule commençant par une formule interdite (=, +, - ou @) dans le fichier CSV EDR (ligne {num_ligne}).",
+        )
+    return propre[:limite]
+
+
+def _parser_logiciels(
+    valeur: str,
+    editeur_col: str,
+    produit_col: str,
+    version_col: str,
+    num_ligne: int,
+) -> tuple[LogicielLu, ...]:
+    resultat: list[LogicielLu] = []
+    if valeur:
+        for entree in re.split(r"[;\n]+", valeur):
+            bloc = entree.strip()
+            if not bloc:
+                continue
+            parts = [p.strip() for p in bloc.split("|")]
+            produit = _nettoyer_sous_champ_logiciel(parts[0], num_ligne, 200) if parts else ""
+            if not produit:
+                continue
+            version = _nettoyer_sous_champ_logiciel(parts[1], num_ligne, 100) if len(parts) > 1 else ""
+            editeur = _nettoyer_sous_champ_logiciel(parts[2], num_ligne, 160) if len(parts) > 2 else ""
+            resultat.append(LogicielLu(produit=produit, version=version or None, editeur=editeur or None))
+    if produit_col:
+        resultat.append(
+            LogicielLu(
+                produit=produit_col[:200],
+                version=version_col[:100] or None,
+                editeur=editeur_col[:160] or None,
+            )
+        )
+    if len(resultat) > MAX_LOGICIELS_PAR_MACHINE:
+        raise HTTPException(422, f"Trop de logiciels dans le fichier CSV EDR (ligne {num_ligne}).")
+    return tuple(resultat)
+
+
+@dataclass
+class _MachineAccumulee:
+    id_edr: str
+    nom_hote: str
+    numero_serie: Optional[str]
+    uuid_materiel: Optional[str]
+    os_nom: Optional[str]
+    derniere_vue_le: Optional[datetime]
+    cves: list[str]
+    cves_vues: set[str]
+    logiciels: list[LogicielLu]
+    logiciels_vus: set[LogicielLu]
+
+
+def _fusionner_champ(actuel, nouveau, num_ligne: int):
+    if nouveau is None:
+        return actuel
+    if actuel is None:
+        return nouveau
+    if actuel != nouveau:
+        raise HTTPException(
+            422,
+            f"Champs machine incohérents pour un même id_edr dans le fichier CSV EDR (ligne {num_ligne}).",
+        )
+    return actuel
+
+
+def lire(raw: bytes, *, max_octets: int = MAX_OCTETS_ECRAN) -> LectureCsv:
+    """Parse et valide un fichier CSV EDR. Leve HTTPException(422) sur tout fichier hostile."""
+    if not raw or not raw.strip():
+        raise HTTPException(422, FICHIER_VIDE)
+    if len(raw) > max_octets:
+        raise HTTPException(422, FICHIER_TROP_VOLUMINEUX)
+    if b"\x00" in raw:
+        raise HTTPException(422, CARACTERE_NUL)
+    try:
+        texte, _encodage = decoder_csv(raw)
+    except EncodageIllisible as exc:
+        raise HTTPException(422, ENCODAGE_INVALIDE) from exc
+
+    premiere = next((ligne for ligne in texte.splitlines() if ligne.strip()), "")
+    if not premiere:
+        raise HTTPException(422, FICHIER_VIDE)
+    delim = ";" if premiere.count(";") >= premiere.count(",") else ","
+
+    try:
+        lecteur = csv.reader(io.StringIO(texte), delimiter=delim)
+        entetes_bruts = next(lecteur, None)
+    except csv.Error as exc:
+        raise HTTPException(422, CSV_MAL_FORME) from exc
+
+    if not entetes_bruts:
+        raise HTTPException(422, FICHIER_VIDE)
+    if len(entetes_bruts) > MAX_COLONNES:
+        raise HTTPException(422, TROP_DE_COLONNES)
+
+    correspondance: dict[str, int] = {}
+    colonnes_ignorees = 0
+    for idx, entete in enumerate(entetes_bruts):
+        cle = replier(entete.strip())
+        champ = _COLONNES_ALIAS.get(cle)
+        if champ and champ not in correspondance:
+            correspondance[champ] = idx
+        else:
+            colonnes_ignorees += 1
+
+    if "id_edr" not in correspondance or "nom_hote" not in correspondance:
+        raise HTTPException(422, COLONNES_OBLIGATOIRES)
+
+    limite_futur = utcnow() + timedelta(days=1)
+    par_cle: dict[str, _MachineAccumulee] = {}
+    cves_total = 0
+    cves_ignorees = 0
+    logiciels_total = 0
+    nb_lignes = 0
+
+    try:
+        for ligne in lecteur:
+            num_ligne = lecteur.line_num
+            if not any(cell.strip() for cell in ligne):
+                continue
+            nb_lignes += 1
+            if nb_lignes > MAX_LIGNES:
+                raise HTTPException(422, f"Trop de lignes dans le fichier CSV EDR (ligne {num_ligne}).")
+            if len(ligne) > MAX_COLONNES:
+                raise HTTPException(422, f"Trop de colonnes dans le fichier CSV EDR (ligne {num_ligne}).")
+
+            def _val(
+                champ: str,
+                *,
+                verifier_formule: bool = True,
+                max_caracteres: int = MAX_CARACTERES_CELLULE,
+            ) -> str:
+                pos = correspondance.get(champ)
+                if pos is None or pos >= len(ligne):
+                    return ""
+                return _nettoyer_cellule(
+                    ligne[pos],
+                    num_ligne,
+                    verifier_formule=verifier_formule,
+                    max_caracteres=max_caracteres,
+                )
+
+            def _brut(champ: str) -> str:
+                pos = correspondance.get(champ)
+                if pos is None or pos >= len(ligne):
+                    return ""
+                return ligne[pos] or ""
+
+            id_edr = _val("id_edr")
+            nom_hote = _val("nom_hote")
+            if not id_edr or not nom_hote:
+                raise HTTPException(
+                    422,
+                    f"Identifiant id_edr ou nom_hote manquant dans le fichier CSV EDR (ligne {num_ligne}).",
+                )
+            if _CARACTERE_CONTROLE.search(_brut("id_edr")) or _CARACTERE_CONTROLE.search(_brut("nom_hote")):
+                raise HTTPException(
+                    422,
+                    f"Caractère de contrôle interdit dans id_edr ou nom_hote dans le fichier CSV EDR (ligne {num_ligne}).",
+                )
+            if len(id_edr) > MAX_LONGUEUR_ID_EDR:
+                raise HTTPException(
+                    422,
+                    f"Identifiant id_edr trop long dans le fichier CSV EDR (ligne {num_ligne}).",
+                )
+            if len(nom_hote) > MAX_LONGUEUR_NOM_HOTE:
+                raise HTTPException(
+                    422,
+                    f"Nom d'hôte trop long dans le fichier CSV EDR (ligne {num_ligne}).",
+                )
+
+            numero_serie = edr_moteur.normaliser_numero_serie(_val("numero_serie"))
+            if numero_serie:
+                numero_serie = numero_serie[:120]
+            uuid_materiel = edr_moteur.normaliser_uuid(_val("uuid_materiel"))
+            if uuid_materiel:
+                uuid_materiel = uuid_materiel[:64]
+            os_nom = _val("os_nom")[:200] or None
+            derniere_vue = _parser_date(_val("derniere_vue_le"), num_ligne, limite_futur)
+
+            cves_ligne, ign = _parser_cves(
+                _val("cves", max_caracteres=MAX_CARACTERES_CELLULE_CVES),
+                num_ligne,
+            )
+            cves_ignorees += ign
+
+            logiciels_ligne = _parser_logiciels(
+                _val("logiciels", max_caracteres=MAX_CARACTERES_CELLULE_LOGICIELS),
+                _val("editeur"),
+                _val("produit"),
+                _val("version"),
+                num_ligne,
+            )
+
+            cle_id = id_edr.casefold()
+            acc = par_cle.get(cle_id)
+            if acc is None:
+                if len(par_cle) >= MAX_MACHINES:
+                    raise HTTPException(422, f"Trop de machines dans le fichier CSV EDR (ligne {num_ligne}).")
+                acc = _MachineAccumulee(
+                    id_edr=id_edr,
+                    nom_hote=nom_hote,
+                    numero_serie=numero_serie,
+                    uuid_materiel=uuid_materiel,
+                    os_nom=os_nom,
+                    derniere_vue_le=derniere_vue,
+                    cves=[],
+                    cves_vues=set(),
+                    logiciels=[],
+                    logiciels_vus=set(),
+                )
+                par_cle[cle_id] = acc
+            else:
+                if acc.nom_hote != nom_hote:
+                    raise HTTPException(
+                        422,
+                        f"Champs machine incohérents pour un même id_edr dans le fichier CSV EDR (ligne {num_ligne}).",
+                    )
+                acc.numero_serie = _fusionner_champ(acc.numero_serie, numero_serie, num_ligne)
+                acc.uuid_materiel = _fusionner_champ(acc.uuid_materiel, uuid_materiel, num_ligne)
+                acc.os_nom = _fusionner_champ(acc.os_nom, os_nom, num_ligne)
+                acc.derniere_vue_le = _fusionner_champ(acc.derniere_vue_le, derniere_vue, num_ligne)
+
+            for cve in cves_ligne:
+                if cve not in acc.cves_vues:
+                    acc.cves_vues.add(cve)
+                    acc.cves.append(cve)
+                    cves_total += 1
+                    if len(acc.cves) > MAX_CVES_PAR_MACHINE or cves_total > MAX_CVES_TOTAL:
+                        raise HTTPException(422, f"Trop de CVE dans le fichier CSV EDR (ligne {num_ligne}).")
+
+            for logi in logiciels_ligne:
+                if logi not in acc.logiciels_vus:
+                    acc.logiciels_vus.add(logi)
+                    acc.logiciels.append(logi)
+                    logiciels_total += 1
+                    if len(acc.logiciels) > MAX_LOGICIELS_PAR_MACHINE or logiciels_total > MAX_LOGICIELS_TOTAL:
+                        raise HTTPException(422, f"Trop de logiciels dans le fichier CSV EDR (ligne {num_ligne}).")
+    except csv.Error as exc:
+        raise HTTPException(422, CSV_MAL_FORME) from exc
+
+    machines = [
+        MachineLue(
+            id_edr=acc.id_edr,
+            nom_hote=acc.nom_hote,
+            numero_serie=acc.numero_serie,
+            uuid_materiel=acc.uuid_materiel,
+            os_nom=acc.os_nom,
+            derniere_vue_le=acc.derniere_vue_le,
+            cves=tuple(acc.cves),
+            logiciels=tuple(acc.logiciels),
+        )
+        for acc in par_cle.values()
+    ]
+    sans_date = sum(1 for m in machines if m.derniere_vue_le is None)
+
+    return LectureCsv(
+        machines=machines,
+        cves_total=cves_total,
+        cves_ignorees=cves_ignorees,
+        logiciels_total=logiciels_total,
+        colonnes_ignorees=colonnes_ignorees,
+        sans_date=sans_date,
+    )
+
+
+# --- Comparaison, empreinte et persistance ---
+
+def _verrouiller_brique(session: Session) -> None:
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU})
+
+
+def _nom_libre(session: Session, nom: str) -> str:
+    propre = nom.replace("\x00", "").strip()
+    if not propre:
+        raise HTTPException(422, SOURCE_A_CHOISIR)
+    existant = session.exec(select(EdrSource.id).where(func.lower(EdrSource.nom) == propre.lower())).first()
+    if existant is not None:
+        raise HTTPException(409, SOURCE_NOM_PRIS)
+    return propre
+
+
+def _resoudre_source(session: Session, demande: DemandeImportEdr, *, ecriture: bool) -> tuple[Optional[EdrSource], str]:
+    if demande.source_id is not None:
+        source = session.get(EdrSource, demande.source_id)
+        if source is None:
+            raise HTTPException(404, SOURCE_INTROUVABLE)
+        if source.mode != "csv":
+            raise HTTPException(409, SOURCE_MODE_NON_CSV)
+        return source, source.nom
+    if demande.source_nom is not None:
+        return None, _nom_libre(session, demande.source_nom)
+    if ecriture:
+        raise HTTPException(422, SOURCE_A_CHOISIR)
+    existantes = session.exec(select(EdrSource).where(EdrSource.mode == "csv").order_by(EdrSource.id)).all()
+    if len(existantes) == 1:
+        return existantes[0], existantes[0].nom
+    return None, ""
+
+
+def _connues_source(session: Session, source: Optional[EdrSource]) -> list[EdrMachine]:
+    if source is None or source.id is None:
+        return []
+    return list(
+        session.exec(
+            select(EdrMachine).where(EdrMachine.source_id == source.id).order_by(EdrMachine.id)
+        ).all()
+    )
+
+
+def _empreinte(
+    session: Session,
+    raw: bytes,
+    source: Optional[EdrSource],
+    nom: str,
+    connues: list[EdrMachine],
+) -> str:
+    h = hashlib.sha256()
+    entete = [
+        hashlib.sha256(raw).hexdigest(),
+        source.id if source else 0,
+        nom.casefold(),
+        source.derniere_lecture_le.isoformat() if (source and source.derniere_lecture_le) else None,
+    ]
+    h.update(json.dumps(entete).encode("utf-8"))
+    for m in connues:
+        ligne_m = [
+            m.id,
+            m.id_edr,
+            m.nom_hote,
+            m.numero_serie,
+            m.uuid_materiel,
+            m.os_nom,
+            str(m.disparue_le),
+            str(m.derniere_vue_le),
+        ]
+        h.update(b"\nM:")
+        h.update(json.dumps(ligne_m).encode("utf-8"))
+    if source is not None and source.id is not None and connues:
+        for mid, cve_id in session.exec(
+            select(EdrMachineCve.machine_id, EdrMachineCve.cve_id)
+            .join(EdrMachine, EdrMachine.id == EdrMachineCve.machine_id)
+            .where(EdrMachine.source_id == source.id)
+            .order_by(EdrMachineCve.machine_id, EdrMachineCve.cve_id)
+            .execution_options(yield_per=LOT_LECTURE)
+        ):
+            h.update(f"\nC:{mid}:{cve_id}".encode("utf-8"))
+        for mid, editeur, produit, version in session.exec(
+            select(
+                EdrMachineLogiciel.machine_id,
+                EdrMachineLogiciel.editeur,
+                EdrMachineLogiciel.produit,
+                EdrMachineLogiciel.version,
+            )
+            .join(EdrMachine, EdrMachine.id == EdrMachineLogiciel.machine_id)
+            .where(EdrMachine.source_id == source.id)
+            .order_by(
+                EdrMachineLogiciel.machine_id,
+                EdrMachineLogiciel.produit,
+                EdrMachineLogiciel.version,
+                EdrMachineLogiciel.editeur,
+            )
+            .execution_options(yield_per=LOT_LECTURE)
+        ):
+            h.update(b"\nL:")
+            h.update(json.dumps([mid, editeur, produit, version]).encode("utf-8"))
+    return h.hexdigest()
+
+
+def detail_reglages(avant: dict, apres: dict) -> Optional[str]:
+    """Trace ancienne -> nouvelle valeur pour les seuls champs modifies ; None si rien ne change."""
+    changements = [
+        f"{champ} : {avant.get(champ)} -> {apres[champ]}"
+        for champ in sorted(apres.keys())
+        if avant.get(champ) != apres[champ]
+    ]
+    return " ; ".join(changements) if changements else None
+
+
+def _comparer(connues: list[EdrMachine], lecture: LectureCsv) -> PlanImport:
+    par_id = {m.id_edr.casefold(): m for m in connues}
+    nouvelles: list[MachineLue] = []
+    mises_a_jour: list[tuple[EdrMachine, MachineLue]] = []
+    reapparues: list[tuple[EdrMachine, MachineLue]] = []
+    vues_ids: set[int] = set()
+
+    for lue in lecture.machines:
+        existante = par_id.get(lue.id_edr.casefold())
+        if existante is None:
+            nouvelles.append(lue)
+        else:
+            vues_ids.add(existante.id)
+            mises_a_jour.append((existante, lue))
+            if existante.disparue_le is not None:
+                reapparues.append((existante, lue))
+
+    actives = [m for m in connues if m.disparue_le is None]
+    disparues = [m for m in actives if m.id not in vues_ids]
+
+    nb_actives = len(actives)
+    nb_disp = len(disparues)
+    alerte: Optional[dict] = None
+    confirmation = False
+    if nb_actives > 0:
+        if len(lecture.machines) == 0:
+            confirmation = True
+            alerte = {"code": "fichier_vide", "disparues": nb_disp, "actives": nb_actives}
+        elif nb_disp > max(MIN_DISPARUES, PART_DISPARUES * nb_actives) or (nb_actives >= 2 and nb_disp * 2 >= nb_actives):
+            confirmation = True
+            alerte = {"code": "chute_importante", "disparues": nb_disp, "actives": nb_actives}
+
+    return PlanImport(
+        nouvelles=nouvelles,
+        mises_a_jour=mises_a_jour,
+        reapparues=reapparues,
+        disparues=disparues,
+        confirmation_requise=confirmation,
+        alerte_reduction=alerte,
+    )
+
+
+def _construire_reponse(
+    lecture: LectureCsv,
+    plan: PlanImport,
+    source: Optional[EdrSource],
+    nom: str,
+    empreinte: str,
+    *,
+    simulation: bool,
+) -> dict:
+    return {
+        "simulation": simulation,
+        "empreinte": empreinte,
+        "confirmation_requise": plan.confirmation_requise,
+        "alerte_reduction": plan.alerte_reduction,
+        "source": {"id": source.id if source else None, "nom": nom},
+        "compte": {
+            "lues": len(lecture.machines),
+            "nouvelles": len(plan.nouvelles),
+            "mises_a_jour": len(plan.mises_a_jour),
+            "disparues": len(plan.disparues),
+            "reapparues": len(plan.reapparues),
+            "cves": lecture.cves_total,
+            "cves_ignorees": lecture.cves_ignorees,
+            "logiciels": lecture.logiciels_total,
+            "colonnes_ignorees": lecture.colonnes_ignorees,
+            "sans_date": lecture.sans_date,
+        },
+    }
+
+
+def detail_trace(compte: dict) -> str:
+    """Trace d'audit minimale : des nombres uniquement, aucun nom de machine, CVE ou fichier."""
+    return (
+        f"lues : {compte['lues']} ; nouvelles : {compte['nouvelles']} ; "
+        f"mises_a_jour : {compte['mises_a_jour']} ; disparues : {compte['disparues']} ; "
+        f"reapparues : {compte['reapparues']} ; cves : {compte['cves']} ; "
+        f"cves_ignorees : {compte['cves_ignorees']} ; logiciels : {compte['logiciels']}"
+    )
+
+
+def apercu(
+    session: Session,
+    raw: bytes,
+    demande: DemandeImportEdr,
+    *,
+    max_octets: int = MAX_OCTETS_ECRAN,
+) -> dict:
+    """Apercu d'un import CSV EDR : valide, calcule les compteurs et l'empreinte, n'ecrit rien en base."""
+    lecture = lire(raw, max_octets=max_octets)
+    source, nom = _resoudre_source(session, demande, ecriture=False)
+    connues = _connues_source(session, source)
+    if not lecture.machines and not connues:
+        raise HTTPException(422, FICHIER_VIDE)
+    plan = _comparer(connues, lecture)
+    empreinte = _empreinte(session, raw, source, nom, connues)
+    return _construire_reponse(lecture, plan, source, nom, empreinte, simulation=True)
+
+
+def _inserer_lot(session: Session, table, lot: list[dict]) -> None:
+    """Insere un lot de dictionnaires en SQLAlchemy Core dans la transaction courante."""
+    if lot:
+        session.execute(insert(table), lot)
+
+
+def _ecrire_filles_par_lots(session: Session, paires: list[tuple[int, MachineLue]]) -> None:
+    """Produit et insere les CVE et logiciels par lots Core bornes sans construire tous les dictionnaires en memoire."""
+    table_cves = EdrMachineCve.__table__
+    table_logiciels = EdrMachineLogiciel.__table__
+    lot_cves: list[dict] = []
+    lot_logiciels: list[dict] = []
+
+    for machine_id, lue in paires:
+        for cve in lue.cves:
+            lot_cves.append({"machine_id": machine_id, "cve_id": cve})
+            if len(lot_cves) >= LOT_INSERTION:
+                _inserer_lot(session, table_cves, lot_cves)
+                lot_cves.clear()
+        for logi in lue.logiciels:
+            lot_logiciels.append(
+                {
+                    "machine_id": machine_id,
+                    "editeur": logi.editeur,
+                    "produit": logi.produit,
+                    "version": logi.version,
+                }
+            )
+            if len(lot_logiciels) >= LOT_INSERTION:
+                _inserer_lot(session, table_logiciels, lot_logiciels)
+                lot_logiciels.clear()
+
+    if lot_cves:
+        _inserer_lot(session, table_cves, lot_cves)
+    if lot_logiciels:
+        _inserer_lot(session, table_logiciels, lot_logiciels)
+
+
+def importer(
+    session: Session,
+    raw: bytes,
+    demande: DemandeImportEdr,
+    acteur: str,
+    *,
+    max_octets: int = MAX_OCTETS_ECRAN,
+    action_audit: str = "edr_import",
+    ip: Optional[str] = None,
+) -> dict:
+    """Valide un apercu CSV EDR dans une seule transaction avec verrouillage et trace scellee."""
+    lecture = lire(raw, max_octets=max_octets)
+    _verrouiller_brique(session)
+
+    # Rang 7 : verrouiller d'abord les machines de la source via verrouiller_edr_machines
+    # avant toute ecriture/suppression sur edr_machines, tables filles ou edr_sources.
+    cible_source_id = demande.source_id if demande.source_id is not None else -1
+    verrouiller_edr_machines(session, col(EdrMachine.source_id) == cible_source_id)
+
+    source, nom = _resoudre_source(session, demande, ecriture=True)
+    if source is not None:
+        source = session.get(EdrSource, source.id, with_for_update=True, populate_existing=True)
+        if source is None:
+            raise HTTPException(404, SOURCE_INTROUVABLE)
+        if source.mode != "csv":
+            raise HTTPException(409, SOURCE_MODE_NON_CSV)
+
+    connues = _connues_source(session, source)
+    if not lecture.machines and not connues:
+        raise HTTPException(422, FICHIER_VIDE)
+
+    empreinte = _empreinte(session, raw, source, nom, connues)
+    if demande.attendu != empreinte:
+        raise HTTPException(409, APERCU_PERIME)
+
+    plan = _comparer(connues, lecture)
+    if plan.confirmation_requise and not demande.confirmer_disparitions:
+        raise HTTPException(409, CONFIRMATION_REQUISE)
+
+    maintenant = utcnow()
+    try:
+        if source is None:
+            source = EdrSource(nom=nom, mode="csv")
+        source.derniere_lecture_le = maintenant
+        source.dernier_statut = "ok"
+        source.dernier_motif = None
+        session.add(source)
+        session.flush()
+
+        ids_maj = [m.id for m, _ in plan.mises_a_jour if m.id is not None]
+        for i in range(0, len(ids_maj), LOT_SUPPRESSION):
+            lot = ids_maj[i : i + LOT_SUPPRESSION]
+            session.exec(delete(EdrMachineCve).where(col(EdrMachineCve.machine_id).in_(lot)))
+            session.exec(delete(EdrMachineLogiciel).where(col(EdrMachineLogiciel.machine_id).in_(lot)))
+
+        for i in range(0, len(plan.mises_a_jour), LOT_INSERTION):
+            lot_maj = [
+                {
+                    "id": existante.id,
+                    "nom_hote": lue.nom_hote,
+                    "numero_serie": lue.numero_serie,
+                    "uuid_materiel": lue.uuid_materiel,
+                    "os_nom": lue.os_nom,
+                    "derniere_vue_le": lue.derniere_vue_le or maintenant,
+                    "disparue_le": None,
+                }
+                for existante, lue in plan.mises_a_jour[i : i + LOT_INSERTION]
+            ]
+            if lot_maj:
+                session.execute(update(EdrMachine), lot_maj)
+
+        nouvelles_ids: list[tuple[int, MachineLue]] = []
+        table_machines = EdrMachine.__table__
+        for i in range(0, len(plan.nouvelles), LOT_INSERTION):
+            tranche = plan.nouvelles[i : i + LOT_INSERTION]
+            lot_nouvelles = [
+                {
+                    "source_id": source.id,
+                    "id_edr": lue.id_edr,
+                    "nom_hote": lue.nom_hote,
+                    "numero_serie": lue.numero_serie,
+                    "uuid_materiel": lue.uuid_materiel,
+                    "os_nom": lue.os_nom,
+                    "derniere_vue_le": lue.derniere_vue_le or maintenant,
+                    "disparue_le": None,
+                    "cree_le": maintenant,
+                }
+                for lue in tranche
+            ]
+            ids_inseres = list(
+                session.execute(
+                    insert(table_machines).returning(table_machines.c.id, sort_by_parameter_order=True),
+                    lot_nouvelles,
+                ).scalars().all()
+            )
+            nouvelles_ids.extend(zip(ids_inseres, tranche, strict=True))
+
+        ids_disparues = [absente.id for absente in plan.disparues if absente.id is not None]
+        for i in range(0, len(ids_disparues), LOT_SUPPRESSION):
+            lot_disp = ids_disparues[i : i + LOT_SUPPRESSION]
+            session.execute(
+                update(table_machines).where(table_machines.c.id.in_(lot_disp)).values(disparue_le=maintenant)
+            )
+
+        paires_filles = [(m.id, lue) for m, lue in plan.mises_a_jour if m.id is not None] + nouvelles_ids
+        _ecrire_filles_par_lots(session, paires_filles)
+
+        reponse = _construire_reponse(lecture, plan, source, nom, empreinte, simulation=False)
+        session.flush()
+        audit_scelle(
+            session,
+            acteur,
+            action_audit,
+            target=f"edr_sources/{source.id}",
+            ip=ip,
+            detail=detail_trace(reponse["compte"]),
+        )
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return reponse
+
+
+def lister_sources(session: Session) -> list[dict]:
+    sources = session.exec(select(EdrSource).order_by(func.lower(EdrSource.nom), EdrSource.id)).all()
+    if not sources:
+        return []
+    nb_machines_par_src = {
+        sid: (int(total or 0), int(disp or 0))
+        for sid, total, disp in session.exec(
+            select(EdrMachine.source_id, func.count(EdrMachine.id), func.count(EdrMachine.disparue_le))
+            .group_by(EdrMachine.source_id)
+        ).all()
+    }
+    nb_cves_par_src = {
+        sid: int(cnt or 0)
+        for sid, cnt in session.exec(
+            select(EdrMachine.source_id, func.count(EdrMachineCve.id))
+            .join(EdrMachineCve, EdrMachineCve.machine_id == EdrMachine.id)
+            .group_by(EdrMachine.source_id)
+        ).all()
+    }
+    nb_log_par_src = {
+        sid: int(cnt or 0)
+        for sid, cnt in session.exec(
+            select(EdrMachine.source_id, func.count(EdrMachineLogiciel.id))
+            .join(EdrMachineLogiciel, EdrMachineLogiciel.machine_id == EdrMachine.id)
+            .group_by(EdrMachine.source_id)
+        ).all()
+    }
+    sortie = []
+    for src in sources:
+        total, disp = nb_machines_par_src.get(src.id, (0, 0))
+        sortie.append(
+            {
+                **src.model_dump(),
+                "nb_machines": total,
+                "nb_disparues": disp,
+                "nb_cves": nb_cves_par_src.get(src.id, 0),
+                "nb_logiciels": nb_log_par_src.get(src.id, 0),
+            }
+        )
+    return sortie
+
+
+def supprimer_source(
+    session: Session,
+    source_id: int,
+    acteur: str,
+    *,
+    action_audit: str = "edr_source_suppression",
+    ip: Optional[str] = None,
+) -> int:
+    """Supprime une source EDR et ses donnees en passant d'abord par verrouiller_edr_machines + audit_scelle."""
+    _verrouiller_brique(session)
+    ids = verrouiller_edr_machines(session, col(EdrMachine.source_id) == source_id)
+    source = session.get(EdrSource, source_id, with_for_update=True, populate_existing=True)
+    if source is None:
+        raise HTTPException(404, SOURCE_INTROUVABLE)
+
+    cves = 0
+    logiciels = 0
+    effacees = 0
+    for i in range(0, len(ids), LOT_SUPPRESSION):
+        lot = ids[i : i + LOT_SUPPRESSION]
+        cves += int(session.exec(delete(EdrMachineCve).where(col(EdrMachineCve.machine_id).in_(lot))).rowcount or 0)
+        logiciels += int(
+            session.exec(delete(EdrMachineLogiciel).where(col(EdrMachineLogiciel.machine_id).in_(lot))).rowcount or 0
+        )
+        effacees += int(session.exec(delete(EdrMachine).where(col(EdrMachine.id).in_(lot))).rowcount or 0)
+    session.delete(source)
+    try:
+        audit_scelle(
+            session,
+            acteur,
+            action_audit,
+            target=f"edr_sources/{source_id}",
+            ip=ip,
+            detail=f"machines supprimees : {effacees} ; cves : {cves} ; logiciels : {logiciels}",
+        )
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return effacees
