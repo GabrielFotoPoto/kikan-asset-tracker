@@ -107,6 +107,27 @@ export const CATALOGUE_DROITS = [
     libelle: "Écrire la note des machines virtuelles et les importer, avec la lecture (jeton outil, portée globale)",
     court: "Noter les machines virtuelles",
   },
+  // Droits EDR : jamais delegues a un assistant (carte d'attaque critique), jeton outil a portee globale uniquement.
+  {
+    cle: "edr_lecture",
+    domaine: "materiel",
+    genre: "lecture",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: [],
+    libelle: "Lire les réglages et sources EDR (jeton outil, portée globale)",
+    court: "Lire les sources EDR",
+  },
+  {
+    cle: "edr_ecriture",
+    domaine: "materiel",
+    genre: "action",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: [],
+    libelle: "Importer des fichiers CSV EDR, modifier les réglages et supprimer une source (jeton outil, portée globale)",
+    court: "Gérer les sources EDR",
+  },
 
   // 3. Remises et chartes (5)
   lecture("remises_lecture", "remises", RH_INFO,

@@ -65,6 +65,7 @@ from .routers import (
     correctifs as correctifs_router,
     correctifs_appareils,
     confirmations,
+    edr,
     entites,
     import_data,
     integrations,
@@ -381,6 +382,7 @@ app.include_router(assets.router)
 app.include_router(assets_duplication.router)
 app.include_router(applications.router)
 app.include_router(vm.router)
+app.include_router(edr.router)
 app.include_router(assignments.router)
 app.include_router(import_data.router)
 app.include_router(lifecycle.router)

@@ -257,6 +257,7 @@ EXCEPTIONS = {
     ("POST", "/correctifs/apercu"): ("apercu", "correctifs.py:58 -> correctifs_import.apercu : lecture/simulation, aucune ecriture."),
     ("POST", "/v1/correctifs/apercu"): ("apercu", "api_v1.py:4295 -> correctifs_import.apercu : lecture/simulation, aucune ecriture."),
     ("POST", "/vm/import/apercu"): ("apercu", "vm.py:70 -> vm_import.apercu : rien n'est ecrit."),
+    ("POST", "/edr/import/apercu"): ("apercu", "edr.py:85 -> edr_import.apercu : rien n'est ecrit."),
     # Essais de connexion ou de configuration : aucune donnee metier persistante.
     ("POST", "/admin/ldap/test"): ("essai", "ldap_admin.py:81 -> ldap_auth.test_connection : essai de connexion, aucune ecriture."),
     ("POST", "/auth/sso/admin/test-start"): ("essai", "sso.py:442 : demarre un essai SSO (etat en memoire et cookie), aucune ecriture en base."),

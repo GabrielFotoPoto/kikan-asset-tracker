@@ -1,0 +1,2 @@
+### Ajouté
+- Source d'inventaire et de vulnérabilités (EDR, lot E2a) : import CSV générique en deux temps (aperçu par empreinte SHA-256 puis validation), réglages globaux bornés, suppression de source et équivalents `/v1` (`edr_lecture`, `edr_ecriture`, contrat `1.71.0`), avec verrouillage via `ordre_verrous.verrouiller_edr_machines` et trace d'audit scellée en nombres uniquement (fail-closed `503`).
