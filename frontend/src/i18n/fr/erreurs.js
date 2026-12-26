@@ -203,6 +203,7 @@ export default {
   "erreurs.code.revue_modifiee_pendant_cloture": "La revue ou un accès à retirer a changé pendant la clôture : vérifiez les décisions, puis relancez la clôture.",
   "erreurs.code.revue_decision_inconnue": "Décision inconnue",
   "erreurs.code.revue_periode_conflit_modification": "La période a été modifiée entre-temps : rechargez la page.",
+  "erreurs.code.revue_parametres_conflit_modification": "La période ou les délais de revue ont été modifiés entre-temps : rechargez la page.",
   "erreurs.code.revue_delais_conflit_modification": "Les délais de revue ont été modifiés entre-temps : rechargez la page.",
   "erreurs.code.revue_preavis_superieur_date_limite": "Le préavis doit être strictement inférieur au délai de date limite proposé",
   "erreurs.code.revue_rapport_avant_cloture": "Le rapport n'existe qu'une fois la revue clôturée",

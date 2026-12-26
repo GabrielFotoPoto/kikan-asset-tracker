@@ -252,10 +252,15 @@ def appliquer_delais(session: Session, demandes: dict[str, int], *,
             if champ in actuels and actuels[champ] != valeur_vue:
                 raise HTTPException(409, "Les délais de revue ont été modifiés entre-temps : rechargez la page.")
     effectifs = {champ: demandes.get(champ, actuels[champ]) for champ in revue_periode.CLES_DELAIS}
-    if ("preavis_jours" in demandes or "delai_date_limite_jours" in demandes) and (
-        effectifs["preavis_jours"] >= effectifs["delai_date_limite_jours"]
-    ):
-        raise HTTPException(422, revue_periode.ERREUR_PREAVIS_LIMITE)
+    try:
+        revue_periode.valider_coherence_delais(
+            preavis_jours=effectifs["preavis_jours"],
+            delai_date_limite_jours=effectifs["delai_date_limite_jours"],
+            preavis_actuel=actuels["preavis_jours"],
+            delai_date_limite_actuel=actuels["delai_date_limite_jours"],
+        )
+    except ValueError as exc:
+        raise HTTPException(422, revue_periode.ERREUR_PREAVIS_LIMITE) from exc
     changements: list[tuple[str, int, int]] = []
     for champ, cle in revue_periode.CLES_DELAIS.items():
         if champ in demandes and effectifs[champ] != actuels[champ]:
@@ -314,5 +319,5 @@ def set_reglage(data: PeriodeIn, session: Session = Depends(get_session), accoun
         session.commit()
     except IntegrityError as exc:  # premiere ecriture d'une cle encore absente par deux comptes en meme temps
         session.rollback()
-        raise HTTPException(409, "La période a été modifiée entre-temps : rechargez la page.") from exc
+        raise HTTPException(409, "La période ou les délais de revue ont été modifiés entre-temps : rechargez la page.") from exc
     return vue_reglage(session)

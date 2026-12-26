@@ -234,10 +234,15 @@ def _situation_periode(session: Session, genre: str, item: dict) -> tuple[dict, 
         actuels = revue_acces.delais_regles(session)
         periode_cible = item["periode_mois"] if item.get("periode_mois") is not None else globale
         effectifs = {c: item[c] if item.get(c) is not None else actuels[c] for c in revue_periode.CLES_DELAIS}
-        if ("preavis_jours" in item or "delai_date_limite_jours" in item) and (
-            effectifs["preavis_jours"] >= effectifs["delai_date_limite_jours"]
-        ):
-            raise arrivees.Refus(422, revue_periode.ERREUR_PREAVIS_LIMITE)
+        try:
+            revue_periode.valider_coherence_delais(
+                preavis_jours=effectifs["preavis_jours"],
+                delai_date_limite_jours=effectifs["delai_date_limite_jours"],
+                preavis_actuel=actuels["preavis_jours"],
+                delai_date_limite_actuel=actuels["delai_date_limite_jours"],
+            )
+        except ValueError as exc:
+            raise arrivees.Refus(422, revue_periode.ERREUR_PREAVIS_LIMITE) from exc
         contenu = {
             "periode_actuelle": globale,
             "periode_mois": periode_cible,
@@ -261,7 +266,9 @@ def _executer_periode(session, genre, contenu, account, acteur, etat_attendu) ->
         if genre == regles.REVUE_PERIODE:
             periode_changee = contenu["periode_mois"] != contenu["periode_actuelle"]
             demandes_delais = {c: contenu[c] for c in revue_periode.CLES_DELAIS if c in contenu}
-            changements_delais = periode_ui.appliquer_delais(session, demandes_delais)
+            changements_delais = periode_ui.appliquer_delais(
+                session, demandes_delais, delais_actuels=situation["delais_actuels"]
+            )
             if periode_changee:
                 avant = periode_ui.appliquer_periode(session, account.username, contenu["periode_mois"], contenu["periode_actuelle"])
                 if avant == contenu["periode_mois"]:

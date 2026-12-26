@@ -28,6 +28,7 @@ CODES: dict[str, str] = {
     "La revue ou un accès à retirer a changé pendant la clôture : vérifiez les décisions, puis relancez la clôture.":
         "revue_modifiee_pendant_cloture",
     "La période a été modifiée entre-temps : rechargez la page.": "revue_periode_conflit_modification",
+    "La période ou les délais de revue ont été modifiés entre-temps : rechargez la page.": "revue_parametres_conflit_modification",
     "Les délais de revue ont été modifiés entre-temps : rechargez la page.": "revue_delais_conflit_modification",
     "Le préavis doit être strictement inférieur au délai de date limite proposé": "revue_preavis_superieur_date_limite",
     "Le rapport n'existe qu'une fois la revue clôturée": "revue_rapport_avant_cloture",

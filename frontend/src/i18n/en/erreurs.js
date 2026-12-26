@@ -203,6 +203,7 @@ export default {
   "erreurs.code.revue_modifiee_pendant_cloture": "The review or an access to be removed changed while the review was being closed: check the decisions, then close it again.",
   "erreurs.code.revue_decision_inconnue": "Unknown decision",
   "erreurs.code.revue_periode_conflit_modification": "The period was modified in the meantime: reload the page.",
+  "erreurs.code.revue_parametres_conflit_modification": "The period or access review delays were modified in the meantime: reload the page.",
   "erreurs.code.revue_delais_conflit_modification": "Access review delays were modified in the meantime: reload the page.",
   "erreurs.code.revue_preavis_superieur_date_limite": "The lead time must be strictly less than the proposed deadline delay",
   "erreurs.code.revue_rapport_avant_cloture": "The report is only available once the review is closed",

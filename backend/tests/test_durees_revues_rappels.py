@@ -88,6 +88,75 @@ def test_incompatibilite_preavis_date_limite_uniquement():
         rp.valider_coherence_delais(preavis_jours=35, delai_date_limite_jours=30)
 
 
+def test_coherence_delais_base_deja_incoherente():
+    # Base deja incoherente (35 >= 30) : inchanges -> autorise (permet de changer periode ou autre delai).
+    rp.valider_coherence_delais(
+        preavis_jours=35, delai_date_limite_jours=30,
+        preavis_actuel=35, delai_date_limite_actuel=30,
+    )
+    # Changer le preavis en restant incoherent -> refuse.
+    with pytest.raises(ValueError):
+        rp.valider_coherence_delais(
+            preavis_jours=40, delai_date_limite_jours=30,
+            preavis_actuel=35, delai_date_limite_actuel=30,
+        )
+    # Corriger le preavis (< 30) -> accepte.
+    rp.valider_coherence_delais(
+        preavis_jours=20, delai_date_limite_jours=30,
+        preavis_actuel=35, delai_date_limite_actuel=30,
+    )
+    # Changer le delai de date limite en restant incoherent -> refuse ; en corrigeant -> accepte.
+    with pytest.raises(ValueError):
+        rp.valider_coherence_delais(
+            preavis_jours=35, delai_date_limite_jours=35,
+            preavis_actuel=35, delai_date_limite_actuel=30,
+        )
+    rp.valider_coherence_delais(
+        preavis_jours=35, delai_date_limite_jours=40,
+        preavis_actuel=35, delai_date_limite_actuel=30,
+    )
+
+
+def test_executer_periode_concurrence_entre_comparaison_et_verrou(monkeypatch):
+    from types import SimpleNamespace
+    from app import arrivees, revues_rgpd_actions, revues_rgpd_actions_regles as rev_regles
+    from app.confirmation_regles import empreinte_etat
+
+    etat_db = {
+        "preavis_jours": 7,
+        "retrait_delai_jours": 7,
+        "delai_date_limite_jours": 30,
+        "allongement_signale_jours": 30,
+        "rapport_alerte_heures": 24,
+    }
+    ecritures = []
+
+    monkeypatch.setattr(revues_rgpd_actions.revue_acces, "periode_mois", lambda _s: 12)
+    monkeypatch.setattr(revues_rgpd_actions.revue_acces, "delais_regles", lambda _s: dict(etat_db))
+    monkeypatch.setattr(revue_periode_router.revue_acces, "delais_regles", lambda _s: dict(etat_db))
+    monkeypatch.setattr(revue_periode_router.appsettings, "put", lambda _s, k, v: ecritures.append((k, v)))
+
+    # Simulation initiale : demande de passer rapport_alerte_heures a 8.
+    situation, contenu = revues_rgpd_actions._situation_periode(
+        None, rev_regles.REVUE_PERIODE, {"rapport_alerte_heures": 8}
+    )
+    etat_attendu = empreinte_etat(situation)
+
+    # Un autre compte modifie le meme delai (24 -> 12) entre la comparaison et le verrou.
+    def verrouiller_avec_concurrence(_s, _cles):
+        etat_db["rapport_alerte_heures"] = 12
+        return []
+
+    monkeypatch.setattr(revue_periode_router.appsettings, "verrouiller", verrouiller_avec_concurrence)
+
+    with pytest.raises(arrivees.Refus) as exc_info:
+        revues_rgpd_actions._executer_periode(
+            None, rev_regles.REVUE_PERIODE, contenu, SimpleNamespace(username="admin"), "api:1", etat_attendu
+        )
+    assert exc_info.value.code == 409
+    assert ecritures == []
+
+
 @pytest.mark.parametrize("champ, mauvais", [
     ("preavis_jours", True),
     ("preavis_jours", False),

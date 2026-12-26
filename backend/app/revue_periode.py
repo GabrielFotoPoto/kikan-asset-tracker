@@ -154,8 +154,25 @@ def preavis_applique(preavis_regle: int, periode_mois: int) -> int:
 ERREUR_PREAVIS_LIMITE = "Le préavis doit être strictement inférieur au délai de date limite proposé"
 
 
-def valider_coherence_delais(*, preavis_jours: int, delai_date_limite_jours: int) -> None:
-    """Controle la coherence entre preavis et delai de date limite proposee."""
+def valider_coherence_delais(
+    *,
+    preavis_jours: int,
+    delai_date_limite_jours: int,
+    preavis_actuel: int | None = None,
+    delai_date_limite_actuel: int | None = None,
+) -> None:
+    """Controle la coherence entre preavis et delai de date limite proposee.
+
+    Quand les valeurs actuelles sont fournies, le controle ne s'applique que si le preavis ou le delai de date limite
+    change effectivement : une base deja incoherente reste modifiable sur les autres champs (periode, autres delais).
+    """
+    if (
+        preavis_actuel is not None
+        and delai_date_limite_actuel is not None
+        and preavis_jours == preavis_actuel
+        and delai_date_limite_jours == delai_date_limite_actuel
+    ):
+        return
     if preavis_jours >= delai_date_limite_jours:
         raise ValueError(ERREUR_PREAVIS_LIMITE)
 

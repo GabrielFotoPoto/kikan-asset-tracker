@@ -38,8 +38,13 @@ sys.path.insert(0, "/app")
 from sqlalchemy import func, text  # noqa: E402
 from sqlmodel import Session, delete, select  # noqa: E402
 
-from app import appsettings, auth as auth_svc, mailer, rapport_alerte, reminders, revue_acces, revue_periode  # noqa: E402
+from app import (  # noqa: E402
+    appsettings, arrivees, audit_chaine, auth as auth_svc, mailer, rapport_alerte, reminders,
+    revue_acces, revue_periode, revues_rgpd_actions, revues_rgpd_actions_regles,
+)
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
+from app.confirmation_regles import empreinte_etat  # noqa: E402
+from app.routers import revue_periode as periode_ui  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
 from app.models import (  # noqa: E402
@@ -333,6 +338,85 @@ def main():
              and st_sim_m == 200 and sim_m["apercu"]["relance_renouv_jours"] == 10
              and sim_m["apercu"]["securite_dpo_heures"] == 4)
 
+        # 6c. Base deja incoherente (preavis=35 >= delai_date_limite=30) : ecran et /v1 (simulation + validation)
+        def valider_carte(conf_id):
+            st_c, carte = j("GET", f"/confirmations/{conf_id}", cookie=tok_admin)
+            if st_c != 200:
+                return st_c, carte
+            return j("POST", f"/confirmations/{conf_id}/valider", {"empreinte": carte["empreinte"]}, cookie=tok_admin)
+
+        def preparer_base_incoherente():
+            with Session(engine) as s:
+                appsettings.put(s, revue_periode.CLE_REGLAGE, "12")
+                appsettings.put(s, revue_periode.CLE_PREAVIS, "35")
+                appsettings.put(s, revue_periode.CLE_DELAI_DATE_LIMITE, "30")
+                appsettings.put(s, revue_periode.CLE_RAPPORT_ALERTE, "24")
+                s.commit()
+
+        # /v1 : rapport_alerte_heures=8 puis periode_mois=6 acceptes et valides, 35 et 30 inchanges
+        preparer_base_incoherente()
+        with Session(engine) as s:
+            max_inc = s.exec(select(func.max(AuditLog.id))).one() or 0
+        st_s1, sim1 = j("PUT", "/v1/parametres/revue-acces?dry_run=true", {"rapport_alerte_heures": 8},
+                        token=tok_v1, extra_headers=hdr_del)
+        st_v1, _ = valider_carte(sim1["confirmation"]["id"]) if st_s1 == 200 else (st_s1, sim1)
+        st_s2, sim2 = j("PUT", "/v1/parametres/revue-acces?dry_run=true", {"periode_mois": 6},
+                        token=tok_v1, extra_headers=hdr_del)
+        st_v2, _ = valider_carte(sim2["confirmation"]["id"]) if st_s2 == 200 else (st_s2, sim2)
+        with Session(engine) as s:
+            logs_inc = [l.action for l in s.exec(select(AuditLog).where(AuditLog.id > max_inc)).all()]
+            v_rap = appsettings.get(s, revue_periode.CLE_RAPPORT_ALERTE)
+            v_per = appsettings.get(s, revue_periode.CLE_REGLAGE)
+            v_pre = appsettings.get(s, revue_periode.CLE_PREAVIS)
+            v_lim = appsettings.get(s, revue_periode.CLE_DELAI_DATE_LIMITE)
+        show("base incoherente (35/30) /v1 : rapport_alerte=8 et periode=6 -> 200, ecrits, traces, 35/30 inchanges",
+             st_s1 == 200 and st_v1 == 200 and st_s2 == 200 and st_v2 == 200
+             and v_rap == "8" and v_per == "6" and v_pre == "35" and v_lim == "30"
+             and revue_periode.ACTION_AUDIT_DELAIS in logs_inc and revue_periode.ACTION_AUDIT in logs_inc,
+             f"s1={st_s1}/{st_v1} s2={st_s2}/{st_v2} vals={(v_rap, v_per, v_pre, v_lim)}")
+
+        # /v1 meme base (35/30) : preavis -> 40 refuse 422 des la simulation ; preavis -> 20 accepte
+        st_40, _ = j("PUT", "/v1/parametres/revue-acces?dry_run=true", {"preavis_jours": 40},
+                     token=tok_v1, extra_headers=hdr_del)
+        st_20_s, sim_20 = j("PUT", "/v1/parametres/revue-acces?dry_run=true", {"preavis_jours": 20},
+                            token=tok_v1, extra_headers=hdr_del)
+        st_20_v, _ = valider_carte(sim_20["confirmation"]["id"]) if st_20_s == 200 else (st_20_s, sim_20)
+        with Session(engine) as s:
+            v_pre_20 = appsettings.get(s, revue_periode.CLE_PREAVIS)
+        show("base incoherente (35/30) /v1 : preavis=40 -> 422 simulation, preavis=20 -> 200",
+             st_40 == 422 and st_20_s == 200 and st_20_v == 200 and v_pre_20 == "20",
+             f"40={st_40} 20={st_20_s}/{st_20_v} pre={v_pre_20}")
+
+        # Ecran PUT /parametres/revue-acces : memes cas sur base 35/30
+        preparer_base_incoherente()
+        with Session(engine) as s:
+            max_inc_ui = s.exec(select(func.max(AuditLog.id))).one() or 0
+        st_u1, u1 = j("PUT", "/parametres/revue-acces", {
+            "preavis_jours": 35, "delai_date_limite_jours": 30, "rapport_alerte_heures": 8,
+        }, tok_admin)
+        st_u2, u2 = j("PUT", "/parametres/revue-acces", {
+            "periode_mois": 6, "periode_actuelle": 12, "preavis_jours": 35, "delai_date_limite_jours": 30,
+        }, tok_admin)
+        st_u40, _ = j("PUT", "/parametres/revue-acces", {"preavis_jours": 40}, tok_admin)
+        st_u20, u20 = j("PUT", "/parametres/revue-acces", {"preavis_jours": 20}, tok_admin)
+        with Session(engine) as s:
+            logs_ui = [l.action for l in s.exec(select(AuditLog).where(AuditLog.id > max_inc_ui)).all()]
+        show("base incoherente (35/30) ecran : rapport=8 & periode=6 -> 200 (35/30 inchanges), preavis=40 -> 422, 20 -> 200",
+             st_u1 == 200 and u1["rapport_alerte_heures"] == 8 and u1["preavis_jours"] == 35 and u1["delai_date_limite_jours"] == 30
+             and st_u2 == 200 and u2["situation"]["periode_mois"] == 6 and u2["preavis_jours"] == 35 and u2["delai_date_limite_jours"] == 30
+             and st_u40 == 422 and st_u20 == 200 and u20["preavis_jours"] == 20
+             and revue_periode.ACTION_AUDIT_DELAIS in logs_ui and revue_periode.ACTION_AUDIT in logs_ui,
+             f"u1={st_u1} u2={st_u2} u40={st_u40} u20={st_u20}")
+
+        # Retablir valeurs attendues par la section 7 (periode 12, preavis 14, delai_date_limite 45, allongement 60, rapport 2)
+        with Session(engine) as s:
+            appsettings.put(s, revue_periode.CLE_REGLAGE, "12")
+            appsettings.put(s, revue_periode.CLE_PREAVIS, "14")
+            appsettings.put(s, revue_periode.CLE_DELAI_DATE_LIMITE, "45")
+            appsettings.put(s, revue_periode.CLE_ALLONGEMENT_SIGNALE, "60")
+            appsettings.put(s, revue_periode.CLE_RAPPORT_ALERTE, "2")
+            s.commit()
+
         # 7. Effet reel sur PostgreSQL pour A13, A14, A15 (+ non-retroactivite), A16, A17, A18, A19, A20
         today = jour_local()
         now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -413,8 +497,12 @@ def main():
             show("A19 allongement_signale_jours effet reel (60 oui, 30 non sur J-40)", has_60 and not has_30)
 
             # A20 rapport_alerte_heures effet reel sur PG (2 h vs 24 h sur une alerte de J-3h)
-            s.add(AuditLog(ts=now_utc - timedelta(hours=3), actor="systeme", action=rapport_alerte.ACTION_ALERTE,
-                           target=rapport_alerte.cible(rev_close.id), detail="1 destinataire(s)"))
+            audit_chaine.ecrire_entree(
+                s, "systeme", rapport_alerte.ACTION_ALERTE,
+                target=rapport_alerte.cible(rev_close.id),
+                detail="1 destinataire(s)",
+                ts=now_utc - timedelta(hours=3),
+            )
             s.commit()
             res_24 = rapport_alerte._reserver_alerte(s, rev_close.id, 1, now_utc, delai=timedelta(hours=24))
             res_2 = rapport_alerte._reserver_alerte(s, rev_close.id, 1, now_utc,
@@ -490,6 +578,46 @@ def main():
         )
         show("concurrence PG 2 ecritures simultanees -> traces sequentielles A->B puis B->C", seq_ok, f"{details_c}")
 
+        # 8b. Concurrence PG dans _executer_periode : delai modifie entre comparaison et verrou -> 409, rien d'ecrase
+        with Session(engine) as s:
+            appsettings.put(s, revue_periode.CLE_RAPPORT_ALERTE, "10")
+            s.commit()
+            acc_admin = s.exec(select(Account).where(Account.username == ADMIN)).one()
+            sit_conc, cont_conc = revues_rgpd_actions._situation_periode(
+                s, revues_rgpd_actions_regles.REVUE_PERIODE, {"rapport_alerte_heures": 4}
+            )
+            etat_conc = empreinte_etat(sit_conc)
+        vrai_verrouiller = periode_ui.appsettings.verrouiller
+        deja_mute = {"ok": False}
+
+        def verrouiller_apres_concurrent(sess, cles):
+            if not deja_mute["ok"]:
+                deja_mute["ok"] = True
+                with Session(engine) as s_conc:
+                    appsettings.put(s_conc, revue_periode.CLE_RAPPORT_ALERTE, "16")
+                    s_conc.commit()
+            return vrai_verrouiller(sess, cles)
+
+        statut_conc_exec = 200
+        try:
+            periode_ui.appsettings.verrouiller = verrouiller_apres_concurrent
+            with Session(engine) as s:
+                try:
+                    revues_rgpd_actions._executer_periode(
+                        s, revues_rgpd_actions_regles.REVUE_PERIODE, cont_conc, acc_admin, "api:test", etat_conc
+                    )
+                    s.commit()
+                except arrivees.Refus as exc:
+                    s.rollback()
+                    statut_conc_exec = exc.code
+        finally:
+            periode_ui.appsettings.verrouiller = vrai_verrouiller
+        with Session(engine) as s:
+            val_finale = appsettings.get(s, revue_periode.CLE_RAPPORT_ALERTE)
+        show("concurrence PG _executer_periode entre comparaison et verrou -> 409 et rien d'ecrase",
+             statut_conc_exec == 409 and val_finale == "16",
+             f"statut={statut_conc_exec} val={val_finale}")
+
         # 9. Repli sur DB corrompue sans 500
         with Session(engine) as s:
             for k in nouvelles_cles:
@@ -532,6 +660,11 @@ def main():
             v_m = appsettings.get(s, "rappel_relance_jours")
         show("journal bloque -> 503 et rien ecrit en base",
              s_503_r == 503 and s_503_m == 503 and v_r == "7" and v_m == "7")
+
+        # 12. Integrite de la chaine d'audit en fin de suite
+        with Session(engine) as s:
+            verif_chaine = audit_chaine.verifier_chaine(s)
+        show("chaine d'audit valide en fin de suite", verif_chaine.get("statut") == "ok", f"{verif_chaine}")
     finally:
         restaurer_reglages(avant)
         with Session(engine) as s:
