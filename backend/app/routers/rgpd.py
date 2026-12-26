@@ -134,7 +134,9 @@ def get_retention(
 ):
     vue = reglages(session)
     if apercu_demandes_poste_mois is not None:
-        vue["demandes_poste_a_purger"] = postes_demandes.compter_a_purger(session, apercu_demandes_poste_mois)
+        detail = postes_demandes.compter_a_purger_detail(session, apercu_demandes_poste_mois)
+        vue["demandes_poste_a_purger"] = detail["total"]
+        vue["demandes_poste_en_attente_a_purger"] = detail["en_attente"]
     return vue
 
 

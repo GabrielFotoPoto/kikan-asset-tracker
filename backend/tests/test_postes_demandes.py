@@ -23,7 +23,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.postes import PosteInvalide
-from app.postes_demandes import CONSERVATION_JOURS, MAX_MOTIF, message_traitement, nettoyer_texte_court, vue_demandeur
+from app.postes_demandes import MAX_MOTIF, RETENTION_DEFAUT_MOIS, message_traitement, nettoyer_texte_court, vue_demandeur
 
 
 def demande(**kw):
@@ -67,4 +67,4 @@ def test_vue_demandeur_sans_motif_ni_comptes():
 
 
 def test_conservation_douze_mois():
-    assert CONSERVATION_JOURS == 365
+    assert RETENTION_DEFAUT_MOIS == 12

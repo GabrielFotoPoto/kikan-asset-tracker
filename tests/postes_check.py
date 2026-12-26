@@ -627,7 +627,7 @@ reminders.tick()
 restantes = {x[0] for x in sql("SELECT id FROM poste_demandes WHERE id IN (:a, :b, :c, :d)", a=D_JETON, b=D_INFO2, c=r["id"],
                                 d=r2["id"])}
 show("le planificateur efface la demande traitee depuis 13 mois", D_JETON not in restantes, restantes)
-show("il garde la demande restee en attente plus de 12 mois apres sa creation", r["id"] in restantes, restantes)
+show("il efface la demande restee en attente plus de 12 mois apres sa creation", r["id"] not in restantes, restantes)
 show("il garde celle traitee depuis 11 mois et celle en attente depuis 11 mois", {D_INFO2, r2["id"]} <= restantes, restantes)
 show("/v1 : demande purgee -> 404", j("GET", f"/v1/referentiels/postes/demandes/{D_JETON}", token=DEMJ)[0] == 404)
 

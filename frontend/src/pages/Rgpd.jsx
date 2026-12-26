@@ -28,7 +28,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { t, tn } from "../i18n.js";
-import { aTraiterRgpd, corpsRetention, dureeTraceAppliquee, typeDocumentRgpd } from "../pilotage.js";
+import { aTraiterRgpd, corpsRetention, dureeTraceAppliquee, effacerChampsEnvoyes, messageBaisseDemandesPoste, typeDocumentRgpd } from "../pilotage.js";
 
 // Purge RGPD : duree de conservation et delai de grace (reglages), salaries a purger, quarantaine des PDF du partage, liste pour la GED.
 export default function Rgpd() {
@@ -55,7 +55,7 @@ export default function Rgpd() {
   const [charge, setCharge] = useState(false);
   const saisie = useRef({});
   const saisir = (cle, valeur) => {
-    if (!charge || cle in saisie.current) saisie.current[cle] = valeur;
+    saisie.current[cle] = valeur;
     setReg((actuel) => ({ ...actuel, [cle]: valeur }));
   };
 
@@ -86,7 +86,7 @@ export default function Rgpd() {
     }))) return;
     run(async () => {
       await api.put("/rgpd/retention", corps);
-      saisie.current = {};
+      effacerChampsEnvoyes(saisie.current, corps);
     }, () => t("exploitation.rgpd.reglages_enregistres"));
   };
   const saveDemandesPoste = async () => {
@@ -99,11 +99,10 @@ export default function Rgpd() {
         apercu = await api.get(`/rgpd/retention?apercu_demandes_poste_mois=${mois}`);
       } catch (e) { setErr(errorText(e)); return; }
       const nb = apercu.demandes_poste_a_purger ?? 0;
+      const enAttente = apercu.demandes_poste_en_attente_a_purger ?? 0;
       if (!(await confirm({
         title: t("exploitation.rgpd.baisse_demandes_poste_titre"),
-        message: nb === 0
-          ? t("exploitation.rgpd.baisse_demandes_poste_aucune", { mois })
-          : tn("exploitation.rgpd.baisse_demandes_poste_message", nb, { mois }),
+        message: messageBaisseDemandesPoste(mois, nb, enAttente),
         confirmLabel: t("exploitation.rgpd.baisse_demandes_poste_confirmer"),
         danger: true,
       }))) return;

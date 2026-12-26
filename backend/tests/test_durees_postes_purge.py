@@ -155,27 +155,62 @@ def test_a11_purge_respecte_reglage_en_mois():
         assert [d.libelle_propose for d in restantes] == ["Poste Recent"]
 
 
-def test_a11_en_attente_5_ans_jamais_purgee_et_toujours_traitable():
+def test_a11_en_attente_n12_13m_effacee_11m_gardee():
     moteur = _moteur()
     maintenant = datetime(2026, 12, 15, 10, 0, 0)
     with Session(moteur) as s:
-        validateur = _creer_compte(s, username="zz_validateur", role="informatique")
-        demandeur = _creer_compte(s, username="zz_demandeur", role="rh")
-        d = PosteDemande(libelle_propose="Poste Attente 5 Ans", statut="en_attente",
-                         demande_par_account_id=demandeur.id,
-                         cree_le=maintenant - timedelta(days=5 * 365))
-        s.add(d)
+        s.add(PosteDemande(libelle_propose="Poste Attente 13m", statut="en_attente",
+                           cree_le=datetime(2025, 11, 15, 10, 0, 0)))
+        s.add(PosteDemande(libelle_propose="Poste Attente 11m", statut="en_attente",
+                           cree_le=datetime(2026, 1, 15, 10, 0, 0)))
+        appsettings.put(s, postes_demandes.RETENTION_KEY, "12")
+        s.commit()
+
+        assert postes_demandes.compter_a_purger(s, 12, now=maintenant) == 1
+        detail = postes_demandes.compter_a_purger_detail(s, 12, now=maintenant)
+        assert detail == {"total": 1, "traitees": 0, "en_attente": 1}
+        assert postes_demandes.purger(s, now=maintenant) == 1
+        restantes = s.exec(select(PosteDemande)).all()
+        assert [d.libelle_propose for d in restantes] == ["Poste Attente 11m"]
+
+
+def test_a11_en_attente_n1_6m_gardee_traitee_2m_effacee():
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 15, 10, 0, 0)
+    with Session(moteur) as s:
+        s.add(PosteDemande(libelle_propose="Poste Attente 6m", statut="en_attente",
+                           cree_le=datetime(2026, 6, 15, 10, 0, 0)))
+        s.add(PosteDemande(libelle_propose="Poste Traitee 2m", statut="refusee",
+                           cree_le=datetime(2026, 10, 1, 10, 0, 0),
+                           traite_le=datetime(2026, 10, 15, 10, 0, 0)))
         appsettings.put(s, postes_demandes.RETENTION_KEY, "1")
         s.commit()
-        s.refresh(d)
 
-        assert postes_demandes.compter_a_purger(s, 1, now=maintenant) == 0
-        assert postes_demandes.purger(s, now=maintenant) == 0
-        relue = s.get(PosteDemande, d.id)
-        assert relue is not None and relue.statut == "en_attente"
-        postes_demandes.accepter(s, relue, validateur, libelle="Poste Attente 5 Ans")
+        assert postes_demandes.compter_a_purger(s, 1, now=maintenant) == 1
+        detail = postes_demandes.compter_a_purger_detail(s, 1, now=maintenant)
+        assert detail == {"total": 1, "traitees": 1, "en_attente": 0}
+        assert postes_demandes.purger(s, now=maintenant) == 1
+        restantes = s.exec(select(PosteDemande)).all()
+        assert [d.libelle_propose for d in restantes] == ["Poste Attente 6m"]
+
+
+def test_a11_en_attente_n24_13m_gardee_25m_effacee():
+    moteur = _moteur()
+    maintenant = datetime(2026, 12, 15, 10, 0, 0)
+    with Session(moteur) as s:
+        s.add(PosteDemande(libelle_propose="Poste Attente 13m", statut="en_attente",
+                           cree_le=datetime(2025, 11, 15, 10, 0, 0)))
+        s.add(PosteDemande(libelle_propose="Poste Attente 25m", statut="en_attente",
+                           cree_le=datetime(2024, 11, 15, 10, 0, 0)))
+        appsettings.put(s, postes_demandes.RETENTION_KEY, "24")
         s.commit()
-        assert s.get(PosteDemande, d.id).statut == "acceptee"
+
+        assert postes_demandes.compter_a_purger(s, 24, now=maintenant) == 1
+        detail = postes_demandes.compter_a_purger_detail(s, 24, now=maintenant)
+        assert detail == {"total": 1, "traitees": 0, "en_attente": 1}
+        assert postes_demandes.purger(s, now=maintenant) == 1
+        restantes = s.exec(select(PosteDemande)).all()
+        assert [d.libelle_propose for d in restantes] == ["Poste Attente 13m"]
 
 
 def test_a11_traitee_hier_creee_5_ans_reste():
@@ -253,6 +288,10 @@ def test_a11_apercu_baisse_route_ecran(monkeypatch):
         s.add(PosteDemande(libelle_propose="Poste A", statut="refusee",
                            cree_le=maintenant - timedelta(days=200),
                            traite_le=maintenant - timedelta(days=190)))
+        s.add(PosteDemande(libelle_propose="Poste Attente 14m", statut="en_attente",
+                           cree_le=datetime(2025, 10, 15, 10, 0, 0)))
+        s.add(PosteDemande(libelle_propose="Poste Attente 6m", statut="en_attente",
+                           cree_le=datetime(2026, 6, 15, 10, 0, 0)))
         s.commit()
         monkeypatch.setattr(postes_demandes, "utcnow", lambda: maintenant)
         app = FastAPI()
@@ -261,7 +300,9 @@ def test_a11_apercu_baisse_route_ecran(monkeypatch):
         app.dependency_overrides[get_current_account] = lambda: SimpleNamespace(role="informatique", username="zz_it")
         statut, corps = _appeler_asgi(app, "/rgpd/retention", "GET", query_string="apercu_demandes_poste_mois=3")
         assert statut == 200
-        assert json.loads(corps)["demandes_poste_a_purger"] == 1
+        donnees = json.loads(corps)
+        assert donnees["demandes_poste_a_purger"] == 2
+        assert donnees["demandes_poste_en_attente_a_purger"] == 1
 
 
 # --- Critere 3 : A22 heure de purge planifiee + DST ---

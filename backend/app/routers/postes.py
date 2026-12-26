@@ -325,7 +325,7 @@ def modifier_reglages(data: PostesReglagesIn, session: Session = Depends(get_ses
 
 @router.get("/demandes", name="demandes_poste")
 def demandes(session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
-    """Demandes en attente (anciennes d'abord), puis traitees (12 derniers mois, recentes d'abord)."""
+    """Demandes en attente (anciennes d'abord), puis traitees (recentes d'abord, selon la duree de conservation RGPD)."""
     attente = session.exec(select(PosteDemande).where(PosteDemande.statut == "en_attente").order_by(PosteDemande.cree_le, PosteDemande.id)).all()
     traitees = session.exec(select(PosteDemande).where(PosteDemande.statut != "en_attente")
                             .order_by(PosteDemande.traite_le.desc(), PosteDemande.id.desc())).all()

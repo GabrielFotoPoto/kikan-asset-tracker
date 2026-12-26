@@ -29,8 +29,8 @@
   minimal si l'envoi est configure ; un jeton n'est pas prevenu, il lit le statut par l'API (ses demandes seulement).
 - RGPD : libelle, motif (200 caracteres, texte libre pouvant contenir un nom malgre la consigne), compte ou jeton
   demandeur. Purge automatique des demandes traitees (statut != en_attente) N mois apres traite_le (defaut 12 mois,
-  reglable 1 a 60 mois ; repli sur cree_le si traite_le est vide) ; une demande en attente n'est jamais purgee. Le
-  journal d'audit ne garde ni le motif ni le commentaire.
+  reglable 1 a 60 mois ; repli sur cree_le si traite_le est vide), et des demandes en attente (statut == en_attente)
+  max(N, 12) mois apres cree_le. Le journal d'audit ne garde ni le motif ni le commentaire.
 """
 import logging
 from datetime import datetime
@@ -52,7 +52,6 @@ MAX_EN_ATTENTE_KEY = "postes_demandes_max_en_attente"
 MAX_EN_ATTENTE_MIN = 1
 MAX_EN_ATTENTE_MAX = 50
 VERROU_POSTES_REGLAGES = 4_100_823
-CONSERVATION_JOURS = 365   # compatibilite (12 mois apres traitement par defaut ; demandes en attente jamais purgees)
 RETENTION_KEY = "retention_demandes_poste_mois"
 RETENTION_DEFAUT_MOIS = 12
 RETENTION_MIN_MOIS = 1
@@ -226,25 +225,45 @@ def _limite_purge(mois: int, now: datetime | None = None) -> datetime:
     return datetime.combine(purge.add_months(maintenant.date(), -mois), maintenant.time())
 
 
-def _filtre_purge(limite: datetime):
-    """Filtre des demandes de poste traitees purgeables avant `limite` (une demande en_attente n'est jamais purgee).
-    traite_le etant nullable en base (models.py:479), repli sur cree_le si traite_le est vide."""
+def _filtre_traitees(mois: int, now: datetime | None = None):
+    """Demandes traitees purgeables : N mois apres traite_le (repli sur cree_le si traite_le est vide)."""
+    limite = _limite_purge(mois, now)
     return and_(
         PosteDemande.statut != "en_attente",
         func.coalesce(PosteDemande.traite_le, PosteDemande.cree_le) < limite,
     )
 
 
+def _filtre_en_attente(mois: int, now: datetime | None = None):
+    """Demandes en attente purgeables : max(N, 12) mois apres cree_le."""
+    limite_attente = _limite_purge(max(mois, RETENTION_DEFAUT_MOIS), now)
+    return and_(
+        PosteDemande.statut == "en_attente",
+        PosteDemande.cree_le < limite_attente,
+    )
+
+
+def _filtre_purge(mois: int, now: datetime | None = None):
+    """Filtre des demandes de poste purgeables (traitees apres N mois, en attente apres max(N, 12) mois)."""
+    return or_(_filtre_traitees(mois, now), _filtre_en_attente(mois, now))
+
+
+def compter_a_purger_detail(session: Session, mois: int, now: datetime | None = None) -> dict[str, int]:
+    """Detail des demandes qui seraient effacees si la conservation etait reglee a `mois` mois."""
+    traitees = int(session.exec(select(func.count()).select_from(PosteDemande).where(_filtre_traitees(mois, now))).one() or 0)
+    en_attente = int(session.exec(select(func.count()).select_from(PosteDemande).where(_filtre_en_attente(mois, now))).one() or 0)
+    return {"total": traitees + en_attente, "traitees": traitees, "en_attente": en_attente}
+
+
 def compter_a_purger(session: Session, mois: int, now: datetime | None = None) -> int:
-    """Nombre de demandes qui seraient effacees si la conservation etait reglee a `mois` mois."""
-    limite = _limite_purge(mois, now)
-    return int(session.exec(select(func.count()).select_from(PosteDemande).where(_filtre_purge(limite))).one() or 0)
+    """Nombre total de demandes qui seraient effacees si la conservation etait reglee a `mois` mois."""
+    return compter_a_purger_detail(session, mois, now)["total"]
 
 
 def purger(session: Session, now: datetime | None = None) -> int:
-    """Efface les demandes de poste au-dela de la duree de conservation reglee (defaut 12 mois)."""
-    limite = _limite_purge(retention_mois(session), now)
-    res = session.exec(delete(PosteDemande).where(_filtre_purge(limite)))
+    """Efface les demandes de poste au-dela de la duree de conservation reglee (defaut 12 mois ; en attente : max(N, 12))."""
+    mois = retention_mois(session)
+    res = session.exec(delete(PosteDemande).where(_filtre_purge(mois, now)))
     purgees = res.rowcount or 0
     if purgees:
         audit_scelle(session, "systeme", "postes_demandes_purge", detail=f"{purgees} demande(s)")

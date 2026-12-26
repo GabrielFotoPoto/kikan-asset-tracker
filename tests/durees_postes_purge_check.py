@@ -183,8 +183,9 @@ show("traces concurrentes qui se suivent (appsettings.verrouiller)", chaine_ok, 
 
 print("== 4. A11 et A22 : ecran + apercu baisse + etat purge audit ==")
 st_ap, ap = call("GET", "/rgpd/retention?apercu_demandes_poste_mois=3", token=ADM)
-show("GET /rgpd/retention?apercu_demandes_poste_mois=3 renvoie demandes_poste_a_purger",
-     st_ap == 200 and isinstance((ap or {}).get("demandes_poste_a_purger"), int), (st_ap, ap))
+show("GET /rgpd/retention?apercu_demandes_poste_mois=3 renvoie demandes_poste_a_purger et demandes_poste_en_attente_a_purger",
+     st_ap == 200 and isinstance((ap or {}).get("demandes_poste_a_purger"), int)
+     and isinstance((ap or {}).get("demandes_poste_en_attente_a_purger"), int), (st_ap, ap))
 st_h, rh = call("PUT", "/rgpd/retention", {"purge_audit_heure": 4}, token=ADM)
 st_e, re_etat = call("GET", "/rgpd/purge-audit/etat", token=ADM)
 show("A22 : purge_audit_heure=4 reflete dans /rgpd/retention et /rgpd/purge-audit/etat",
