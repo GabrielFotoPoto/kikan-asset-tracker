@@ -137,7 +137,7 @@ export const CATALOGUE_DROITS = [
     "Déposer ou archiver une charte informatique (informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Gérer les chartes"),
 
-  // 4. Tickets (13)
+  // 4. Tickets (14)
   lecture("tickets_lecture", "tickets", INFO, "Lire les tickets (droit sensible : textes libres)", "Lire les tickets"),
   lecture("tickets_interne", "tickets", INFO,
     "Lire les notes internes des tickets (et en ajouter pour un jeton outil doté aussi d'Écrire les tickets)",
@@ -187,6 +187,9 @@ export const CATALOGUE_DROITS = [
   },
   actionMixte("correctifs_ecriture", "tickets", INFO,
     "Modifier la fiche des tickets de correctif de sécurité, dont l'importance qui fixe l'échéance", "Modifier les fiches de correctif"),
+  actionAssistant("correctifs_appareils_ecriture", "tickets", INFO,
+    "Ajouter des appareils aux tickets de correctif et mettre à jour leur état (informatique, jeton assistant seulement, chaque action validée dans Kikan)",
+    "Suivre les appareils"),
   actionAssistant("tickets_securite_ecriture", "tickets", INFO,
     "Qualifier et instruire les dossiers sécurité des tickets (droit sensible, informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Qualifier la sécurité des tickets"),

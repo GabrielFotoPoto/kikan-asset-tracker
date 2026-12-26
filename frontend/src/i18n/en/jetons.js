@@ -97,6 +97,8 @@ export default {
   "jetons.droit.tickets_ecriture.libelle": "Write tickets",
   "jetons.droit.tickets_suivi_ecriture.libelle": "Change the status of tickets and add public comments (IT, assistant token only, each action approved in Kikan)",
   "jetons.droit.tickets_suivi_ecriture.court": "Follow up tickets",
+  "jetons.droit.correctifs_appareils_ecriture.libelle": "Add devices to security patch tickets and update their status (IT, assistant token only, each action approved in Kikan)",
+  "jetons.droit.correctifs_appareils_ecriture.court": "Follow up devices",
   "jetons.droit.tickets_proposition.libelle": "Suggest the type, severity and title of a ticket it created, without modifying it (local AI)",
   "jetons.droit.tickets_proposition.court": "Suggest a qualification",
   "jetons.droit.tickets_creation.libelle": "Create a ticket (without modifying it, its status, comments or attachments)",

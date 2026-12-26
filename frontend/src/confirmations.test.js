@@ -365,6 +365,27 @@ describe("lignesRapport (retrait direct depuis Anomalies)", () => {
   });
 });
 
+describe("valeurRecap (cartes d'appareils de correctif)", () => {
+  const MAJ = "ticket_correctif_appareil_maj.modifier";
+  it("etats, cause, antecedent et statut en clair, en francais et en anglais", () => {
+    assert.equal(valeurRecap(MAJ, "etat_avant", "en_echec"), "En \u00e9chec");
+    assert.equal(valeurRecap(MAJ, "etat", "corrige"), "Corrig\u00e9");
+    assert.equal(valeurRecap(MAJ, "cause", "poste_eteint"), "Poste \u00e9teint");
+    assert.match(valeurRecap(MAJ, "antecedent", "en_echec"), /^A d\u00e9j\u00e0/);
+    assert.equal(valeurRecap("ticket_correctif_appareils_ajout.ajouter", "statut_ticket", "en_cours"), "En cours");
+    definirLangue("en");
+    try {
+      assert.equal(valeurRecap(MAJ, "etat", "non_concerne"), "Not affected");
+    } finally {
+      definirLangue("fr");
+    }
+  });
+  it("valeur absente et champ libre inchanges", () => {
+    assert.equal(valeurRecap(MAJ, "cause", null), null);
+    assert.equal(valeurRecap(MAJ, "action", "corrige"), "corrige");
+  });
+});
+
 describe("valeurRecap (cartes de suivi de ticket)", () => {
   it("statuts traduits en francais et en anglais", () => {
     assert.equal(valeurRecap("ticket_statut.modifier", "statut_precedent", "en_cours"), "En cours");

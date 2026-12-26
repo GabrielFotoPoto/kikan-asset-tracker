@@ -186,6 +186,8 @@ const LIBELLES_ACTIONS = Object.freeze({
   api_stockage_pj_test: "Test de stockage des pièces jointes",
   api_stockage_sync: "Synchronisation du stockage",
   api_stockage_test: "Test de stockage",
+  api_ticket_correctif_appareil_maj: "Appareil d'un ticket de correctif mis à jour par l'API",
+  api_ticket_correctif_appareils_ajout: "Appareils ajoutés à un ticket de correctif par l'API",
   api_ticket_correctif_appareils_lecture: "Correctifs des appareils d'un ticket lus",
   api_ticket_correctif_lecture: "Fiche de correctif d'un ticket lue",
   api_ticket_correctif_maj: "Fiche de correctif d'un ticket modifiée",

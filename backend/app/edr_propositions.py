@@ -750,11 +750,9 @@ def ajouter_propositions(
             pilote=pilote,
             refuser_reformes=True,
         )
-    except HTTPException as exc:
+    except appareils.MaterielInconnu as exc:
         session.rollback()
-        if exc.status_code == 422 and isinstance(exc.detail, str) and exc.detail.startswith("Matériel inconnu"):
-            raise HTTPException(409, "La liste des appareils vient de changer : rechargez le ticket") from exc
-        raise
+        raise HTTPException(409, "La liste des appareils vient de changer : rechargez le ticket") from exc
     except Exception:
         session.rollback()
         raise

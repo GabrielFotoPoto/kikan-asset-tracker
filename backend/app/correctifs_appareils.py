@@ -150,11 +150,19 @@ def lister(session: Session, ticket_id: int, scope: Scope, account: Account | No
 
 # --- Ajout ---
 
+class MaterielInconnu(HTTPException):
+    """422 a l'ecran et pour un jeton outil ; un assistant le recoit en 404 sans les valeurs saisies (#756)."""
+
+    def __init__(self, detail: str, *, hors_perimetre: bool = False):
+        super().__init__(422, detail)
+        self.hors_perimetre = hors_perimetre
+
+
 def _actifs_par_ids(session: Session, ids: list[int], scope: Scope) -> list[int]:
     trouves = {a.id for a in session.exec(select(Asset).where(Asset.id.in_(ids))).all() if scope.allows(a.entite_id)}
     inconnus = [i for i in ids if i not in trouves]
     if inconnus:
-        raise HTTPException(422, f"Matériel inconnu : {_cites(inconnus)}. Rien n'a été ajouté")
+        raise MaterielInconnu(f"Matériel inconnu : {_cites(inconnus)}. Rien n'a été ajouté")
     return ids
 
 
@@ -174,7 +182,7 @@ def _actifs_par_identifiants(session: Session, texte: str, scope: Scope) -> list
         trouves.update(dict(session.exec(stmt).all()))
     inconnus = [brut for cle, brut in saisis.items() if cle not in trouves]
     if inconnus:
-        raise HTTPException(422, f"Identifiants inconnus : {_cites(inconnus)}. Rien n'a été ajouté")
+        raise MaterielInconnu(f"Identifiants inconnus : {_cites(inconnus)}. Rien n'a été ajouté")
     return [trouves[cle] for cle in saisis]
 
 
@@ -198,6 +206,48 @@ def _libelle_propre(libelle: str | None) -> str | None:
     return propre or None
 
 
+def resoudre(session: Session, asset_ids: list[int] | None, identifiants: str | None, scope: Scope) -> list[int]:
+    """Materiels demandes, sans doublon, verifies dans le perimetre."""
+    demandes = list(asset_ids or [])
+    if demandes:
+        _actifs_par_ids(session, demandes, scope)
+    if identifiants:
+        demandes += _actifs_par_identifiants(session, identifiants, scope)
+    return list(dict.fromkeys(demandes))
+
+
+def retenir_materiels(
+    session: Session,
+    ids: list[int],
+    scope: Scope,
+    *,
+    refuser_reformes: bool = False,
+) -> None:
+    """Materiel avant ticket : la suppression d'un materiel verrouille dans ce sens (materiel puis lignes qui le citent).
+    Relit entite_id (et statut si refuser_reformes) sous verrou FOR KEY SHARE : un materiel supprime, deplace hors
+    portee ou reforme (voie EDR) pendant l'attente est refuse par MaterielInconnu."""
+    if not ids:
+        return
+    verrouilles = session.exec(
+        select(Asset.id, Asset.entite_id, Asset.statut)
+        .where(Asset.id.in_(ids))
+        .order_by(Asset.id)
+        .with_for_update(read=True, key_share=True)
+    ).all()
+    hors = {aid for aid, entite_id, _ in verrouilles if not scope.allows(entite_id)}
+    autorises = {
+        aid
+        for aid, entite_id, statut in verrouilles
+        if scope.allows(entite_id) and (not refuser_reformes or statut != AssetStatus.reforme)
+    }
+    inconnus = [i for i in ids if i not in autorises]
+    if inconnus:
+        raise MaterielInconnu(
+            f"Matériel inconnu : {_cites(inconnus)}. Rien n'a été ajouté",
+            hors_perimetre=bool(hors),
+        )
+
+
 def ajouter(session: Session, account: Account | None, ticket_id: int, *, scope: Scope, asset_ids: list[int] | None = None,
             identifiants: str | None = None, libelle: str | None = None, libelles: list[str] | None = None,
             pilote: bool = False, refuser_reformes: bool = False) -> tuple[dict, list[tuple]]:
@@ -208,34 +258,12 @@ def ajouter(session: Session, account: Account | None, ticket_id: int, *, scope:
         if propre and propre.lower() not in vus_libres:
             vus_libres.add(propre.lower())
             libres.append(propre)
-    demandes = list(asset_ids or [])
-    if demandes:
-        _actifs_par_ids(session, demandes, scope)
-    if identifiants:
-        demandes += _actifs_par_identifiants(session, identifiants, scope)
-    demandes = list(dict.fromkeys(demandes))
+    demandes = resoudre(session, asset_ids, identifiants, scope)
     if not demandes and not libres:
         raise HTTPException(422, "Aucun appareil à ajouter")
     if len(demandes) + len(libres) > AJOUT_MAX:
         raise HTTPException(422, f"Trop d'appareils en une fois (max {AJOUT_MAX})")
-    if demandes:
-        # Materiel avant ticket : la suppression d'un materiel verrouille dans ce sens (materiel puis lignes qui le citent).
-        # Relecture de entite_id (et statut si refuser_reformes) sous verrou FOR KEY SHARE :
-        # un materiel deplace hors portee, reforme (voie EDR) ou supprime pendant l'attente n'est pas ajoute.
-        verrouilles = session.exec(
-            select(Asset.id, Asset.entite_id, Asset.statut)
-            .where(Asset.id.in_(demandes))
-            .order_by(Asset.id)
-            .with_for_update(read=True, key_share=True)
-        ).all()
-        autorises = {
-            aid
-            for aid, entite_id, statut in verrouilles
-            if scope.allows(entite_id) and (not refuser_reformes or statut != AssetStatus.reforme)
-        }
-        inconnus = [i for i in demandes if i not in autorises]
-        if inconnus:
-            raise HTTPException(422, f"Matériel inconnu : {_cites(inconnus)}. Rien n'a été ajouté")
+    retenir_materiels(session, demandes, scope, refuser_reformes=refuser_reformes)
     ticket, _ = _suivi_ouvert(session, ticket_id)
     existantes = session.exec(select(TicketCorrectifAppareil).where(TicketCorrectifAppareil.ticket_id == ticket.id)).all()
     deja = {ligne.asset_id for ligne in existantes}

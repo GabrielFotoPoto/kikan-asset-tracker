@@ -40,7 +40,7 @@ from sqlmodel import Session, select
 from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
                confirmation_regles as regles, correctifs, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
-               tickets as tickets_svc, tickets_securite_api, tickets_suivi_api)
+               tickets as tickets_svc, tickets_securite_api, tickets_suivi_api, correctifs_appareils_api)
 from .asset_catalog import AssetCatalog
 from .audit import ATTENTE_LOT_SEC, audit, audit_en_file, audit_scelle, porter_jeton, ranger_dans_la_transaction, sceller, trace, traces_reportees
 from .catalogs import nom_actif
@@ -83,6 +83,7 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "charte_depot": "charte", "charte_archivage": "charte",
          "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket", "ticket_correctif": "ticket",
          "ticket_statut": "ticket", "ticket_commentaire": "ticket",
+         **{g: "ticket" for g in regles.GENRES_CORRECTIF_APPAREILS},
          "salarie_suppression": "user", "salaries_suppression_lot": "user",
          "materiel_suppression": "asset", "materiel_suppression_lot": "asset",
          "materiel_reforme_lot": "asset", "piece_jointe_suppression": "piece_jointe",
@@ -103,6 +104,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "charte_depot": Policy, "charte_archivage": Policy,
           "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket, "ticket_correctif": Ticket,
           "ticket_statut": Ticket, "ticket_commentaire": Ticket,
+          **{g: Ticket for g in regles.GENRES_CORRECTIF_APPAREILS},
           **{g: None for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD}, **{g: None for g in regles.GENRES_COMPTES_ENTITES},
           "salarie_suppression": User, "salaries_suppression_lot": None,
           "materiel_suppression": Asset, "materiel_suppression_lot": None,
@@ -404,6 +406,8 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "ticket_correctif": {"reference": 40, "lien": correctifs.LIEN_MAX, **correctifs.TEXTES_MAX},
           "ticket_statut": {"reference": 40, "statut_precedent": 20, "statut": 20},
           "ticket_commentaire": {"reference": 40},   # le commentaire garde ses sauts de ligne : traite a part
+          "ticket_correctif_appareils_ajout": {"reference": 40, "libelle": 200},
+          "ticket_correctif_appareil_maj": {"reference": 40},   # action et motif gardent leurs sauts de ligne
           **{g: {} for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD + regles.GENRES_SUPPRESSIONS},
           **regles.comptes_entites.TEXTES_DU_GENRE}
 
@@ -521,6 +525,14 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
         if regles.invisible(texte.replace("\n", "")):
             return contenu, "Caractères invisibles ou de contrôle refusés : contenu"
         contenu["contenu"] = tickets_svc.nettoyer_texte(texte, 4000, requis=True, champ="contenu")
+    elif genre == "ticket_correctif_appareil_maj":
+        for champ in ("action", "motif"):
+            if contenu.get(champ) is None:
+                continue
+            texte = contenu[champ].replace("\r\n", "\n").replace("\r", "\n")
+            if regles.invisible(texte.replace("\n", "")):
+                return contenu, f"Caractères invisibles ou de contrôle refusés : {champ}"
+            contenu[champ] = tickets_svc.nettoyer_texte(texte, 1000, champ=champ) or None
     elif genre == "pdf_modele":
         mentions = contenu.get("mentions")
         if isinstance(mentions, str) and regles.invisible(mentions.replace("\n", "")):
@@ -661,9 +673,10 @@ def _terminer(session: Session, conf: Confirmation, statut: str, motif: str | No
 
 
 def annuler_suivi_pour_ticket(session: Session, reference: str) -> None:
-    """Ticket passe en securite : seules les demandes de statut et de commentaire tombent, pas la qualification en cours."""
+    """Ticket passe en securite : les demandes de statut, de commentaire et d'appareils tombent, pas la qualification en cours."""
     cibles = [regles.cible_suivi(reference, genre) for genre in regles.GENRES_TICKETS_SUIVI]
-    _annuler_non_tenues(session, Confirmation.cible.in_(cibles))
+    _annuler_non_tenues(session, or_(Confirmation.cible.in_(cibles),
+                                     Confirmation.cible.startswith(regles.prefixe_appareils(reference))))
 
 
 def annuler_pour_ticket(session: Session, reference: str) -> None:
@@ -785,6 +798,14 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
         return {}
     if genre in regles.GENRES_TICKETS_SUIVI:
         return tickets_suivi_api.contexte(session, genre, conf.contenu or {}, compute_scope(session, account))
+    if genre in regles.GENRES_CORRECTIF_APPAREILS:
+        from .apitoken import token_scope
+
+        # Perimetre du clic, jeton compris : les nombres de la carte ne sortent pas de la delegation.
+        portee = compute_scope(session, account)
+        if token is not None:
+            portee = regles.intersection_portee(token_scope(session, token), portee)
+        return correctifs_appareils_api.contexte(session, genre, conf.contenu or {}, portee, account)
     if genre == "echeances":   # le materiel que la simulation a designe
         return {"materiel": _materiel_lu(session, genre, {"materiel_ids": [conf.objet_id] if conf.objet_id else []},
                                          compute_scope(session, account))}
@@ -1079,6 +1100,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
         return _ecrire_ticket_correctif(session, contenu, portee, account, acteur)
     if genre in regles.GENRES_TICKETS_SUIVI:
         return tickets_suivi_api.ecrire(session, genre, contenu, portee, account)
+    if genre in regles.GENRES_CORRECTIF_APPAREILS:
+        return correctifs_appareils_api.ecrire(session, genre, contenu, portee, account)
     if genre in regles.GENRES_COMPTES_ENTITES:
         from . import comptes_entites_actions   # import tardif : la brique s'appuie sur le routeur de l'ecran
         return comptes_entites_actions.executer(session, genre, contenu, portee, profil=_role(account), account=account,
@@ -1207,6 +1230,8 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
     if genre in regles.GENRES_TICKETS_SUIVI:
         detail = f"{resultat['journal']} ; {base}"
         return regles.action_clic(genre), str(contenu_avant.get("reference")), detail
+    if genre in regles.GENRES_CORRECTIF_APPAREILS:
+        return regles.action_clic(genre), str(contenu_avant.get("reference")), base
     if genre == "fusion_catalogue":
         cat = contenu_avant.get("catalogue", "")
         sources = contenu_avant.get("sources") or []
@@ -1302,7 +1327,7 @@ def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirma
         return
     # Commentaire, qualification ou decision signes : le compte se prend avant la confirmation et la ligne ecrite.
     if genre in ("ticket_correctif", "ticket_securite_niveau", "poste_demande_acceptation", "poste_demande_refus",
-                 *regles.GENRES_TICKETS_SUIVI):
+                 *regles.GENRES_TICKETS_SUIVI, "ticket_correctif_appareil_maj"):
         tickets_svc.retenir_comptes(session, account.id)
         return
     salaries = _salaries_vises(session, genre, conf)
