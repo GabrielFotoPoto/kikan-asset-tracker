@@ -221,3 +221,15 @@ test("points 1 a 7 : sans avis, source desactivee, chargement sans perte de focu
   assert.match(css, /\.k-edr-prop-col-justif/);
   assert.match(css, /\.k-edr-prop-carte\s+\.k-empilable/);
 });
+
+test("focus clavier pendant chargement : aria-disabled sur filtres/pagination et focus indicateur en bout de pagination", () => {
+  const source = readFileSync(join(ici, "components/PropositionsEdr.jsx"), "utf-8");
+  assert.match(source, /aria-disabled=\{occupe \? "true" : undefined\}/);
+  assert.match(source, /aria-disabled=\{donnees\.page > 1 && occupe \? "true" : undefined\}/);
+  assert.match(source, /aria-disabled=\{donnees\.page < donnees\.total_pages && occupe \? "true" : undefined\}/);
+  assert.match(source, /ref=\{indicateurPageRef\}\s+tabIndex=\{-1\}/);
+  assert.match(source, /indicateurPageRef\.current\?\.focus\(\)/);
+
+  const css = readFileSync(join(ici, "styles.css"), "utf-8");
+  assert.match(css, /\.k-edr-prop-carte\s+\.k-btn\[aria-disabled="true"\]/);
+});

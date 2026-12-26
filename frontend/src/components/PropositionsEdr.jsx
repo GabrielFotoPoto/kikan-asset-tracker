@@ -51,6 +51,9 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
   const verrouAjoutRef = useRef(false);
   const verrouChargementRef = useRef(false);
   const retourRef = useRef(null);
+  const btnPrecedenteRef = useRef(null);
+  const btnSuivanteRef = useRef(null);
+  const indicateurPageRef = useRef(null);
 
   const [ouvert, setOuvert] = useState(false);
   const [etat, setEtat] = useState("ferme"); // "ferme" | "chargement" | "pret" | "erreur"
@@ -70,11 +73,19 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
       setErrChargement(null);
       try {
         const res = await api.get(construireUrlPropositions(ticketId, { page: ciblePage, parPage: PAR_PAGE_DEFAUT, niveau: cibleNiveau }));
+        const actif = typeof document !== "undefined" ? document.activeElement : null;
+        const focusVersIndicateur = res.total_pages > 1 && (
+          (actif === btnSuivanteRef.current && res.page >= res.total_pages)
+          || (actif === btnPrecedenteRef.current && res.page <= 1)
+        );
         setDonnees(res);
         setPage(res.page);
         setNiveau(cibleNiveau);
         setErrAjout((cur) => reinitialiserErreurAjoutSiSucces(cur, true));
         setEtat("pret");
+        if (focusVersIndicateur) {
+          indicateurPageRef.current?.focus();
+        }
       } catch (ex) {
         setErrChargement(ex?.status === 503 ? t("tickets.edr.erreur_503_lecture") : errorText(ex));
         setEtat("erreur");
@@ -91,12 +102,14 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
   };
 
   const changerFiltre = (nouveauNiveau) => {
+    if (verrouChargementRef.current || verrouAjoutRef.current) return;
     setMsgAjout(null);
     setErrAjout(null);
     charger(1, nouveauNiveau);
   };
 
   const changerPage = (nouvellePage) => {
+    if (verrouChargementRef.current || verrouAjoutRef.current) return;
     setMsgAjout(null);
     setErrAjout(null);
     charger(nouvellePage, niveau);
@@ -122,7 +135,7 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
   };
 
   const ajouterSelection = async () => {
-    if (clos || selection.size === 0) return;
+    if (clos || selection.size === 0 || verrouChargementRef.current) return;
     await avecVerrouSynchrone(verrouAjoutRef, async () => {
       setEnvoi(true);
       setMsgAjout(null);
@@ -349,7 +362,7 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                     petit
                     variante={niveau === "" ? "principal" : "secondaire"}
                     aria-pressed={niveau === ""}
-                    disabled={occupe}
+                    aria-disabled={occupe ? "true" : undefined}
                     onClick={() => changerFiltre("")}
                   >
                     {t("tickets.edr.filtre_toutes", { n: donnees.total_propositions })}
@@ -358,7 +371,7 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                     petit
                     variante={niveau === "concerne_cve" ? "principal" : "secondaire"}
                     aria-pressed={niveau === "concerne_cve"}
-                    disabled={occupe}
+                    aria-disabled={occupe ? "true" : undefined}
                     onClick={() => changerFiltre("concerne_cve")}
                   >
                     {t("tickets.edr.filtre_cve", { n: donnees.nb_concerne_cve })}
@@ -367,7 +380,7 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                     petit
                     variante={niveau === "a_verifier_produit" ? "principal" : "secondaire"}
                     aria-pressed={niveau === "a_verifier_produit"}
-                    disabled={occupe}
+                    aria-disabled={occupe ? "true" : undefined}
                     onClick={() => changerFiltre("a_verifier_produit")}
                   >
                     {t("tickets.edr.filtre_produit", { n: donnees.nb_a_verifier_produit })}
@@ -380,7 +393,8 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                 {!clos && (
                   <Bouton
                     variante="principal"
-                    disabled={occupe || selection.size === 0}
+                    disabled={selection.size === 0}
+                    aria-disabled={selection.size > 0 && occupe ? "true" : undefined}
                     onClick={ajouterSelection}
                   >
                     {t("tickets.edr.btn_ajouter", { n: selection.size })}
@@ -424,13 +438,25 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
 
               {donnees.total_pages > 1 && (
                 <div className="k-rangee k-edr-prop-pagination">
-                  <Bouton petit disabled={occupe || donnees.page <= 1} onClick={() => changerPage(donnees.page - 1)}>
+                  <Bouton
+                    ref={btnPrecedenteRef}
+                    petit
+                    disabled={donnees.page <= 1}
+                    aria-disabled={donnees.page > 1 && occupe ? "true" : undefined}
+                    onClick={() => changerPage(donnees.page - 1)}
+                  >
                     {t("tickets.edr.page_precedente")}
                   </Bouton>
-                  <span className="k-aide">
+                  <span ref={indicateurPageRef} tabIndex={-1} className="k-aide">
                     {t("tickets.edr.page_indicateur", { page: donnees.page, pages: donnees.total_pages })}
                   </span>
-                  <Bouton petit disabled={occupe || donnees.page >= donnees.total_pages} onClick={() => changerPage(donnees.page + 1)}>
+                  <Bouton
+                    ref={btnSuivanteRef}
+                    petit
+                    disabled={donnees.page >= donnees.total_pages}
+                    aria-disabled={donnees.page < donnees.total_pages && occupe ? "true" : undefined}
+                    onClick={() => changerPage(donnees.page + 1)}
+                  >
                     {t("tickets.edr.page_suivante")}
                   </Bouton>
                 </div>

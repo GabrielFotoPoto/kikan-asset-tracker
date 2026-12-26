@@ -76,6 +76,8 @@ function construireReponsePropositions(pfx, {
   couvertureConfiguree = true,
   dejaAjoute = false,
   niveauFiltre = "",
+  page = 1,
+  parPage = 50,
 } = {}) {
   const maintenant = new Date().toISOString();
   const toutes = [
@@ -128,7 +130,11 @@ function construireReponsePropositions(pfx, {
       deja_sur_ticket: dejaAjoute,
     },
   ];
-  const propositions = niveauFiltre ? toutes.filter((p) => p.niveau === niveauFiltre) : toutes;
+  const filtrees = niveauFiltre ? toutes.filter((p) => p.niveau === niveauFiltre) : toutes;
+  const totalPages = filtrees.length ? Math.ceil(filtrees.length / parPage) : 0;
+  const pageBornee = totalPages ? Math.min(Math.max(1, page), totalPages) : 1;
+  const debut = (pageBornee - 1) * parPage;
+  const propositions = filtrees.slice(debut, debut + parPage);
   return {
     ticket_reference: `TK-E3B-${PASSAGE}`,
     source_active: true,
@@ -150,9 +156,9 @@ function construireReponsePropositions(pfx, {
     comptes_exacts: true,
     motif_troncature: null,
     motifs_troncature: [],
-    page: 1,
-    par_page: 50,
-    total_pages: propositions.length ? 1 : 0,
+    page: pageBornee,
+    par_page: parPage,
+    total_pages: totalPages,
     propositions,
   };
 }
@@ -486,5 +492,106 @@ test("propositions EDR : selection visibles, ambiguite, hors inventaire, erreur 
 
   // Accessibilite axe-core + clair/sombre + 1280/390/320 px sur le ticket correctif ouvert
   await verifierAxeEtThemes(page, "ticket-correctif-propositions-edr");
+  await page.unroute(`**/tickets/${ticketId}/correctif/propositions-edr*`);
+});
+
+test("focus clavier conserve pendant et apres chargement des filtres et de la pagination (aria-disabled)", async ({ page }) => {
+  const pfx = `ZZ-TEST-E3B-${PASSAGE}`;
+  let appels = 0;
+  let bloquerProchain = false;
+  let signalerRequeteRecue = null;
+  let debloquerReponse = null;
+
+  await page.route(`**/tickets/${ticketId}/correctif/propositions-edr?*`, async (route) => {
+    appels += 1;
+    const url = new URL(route.request().url());
+    const niveauFiltre = url.searchParams.get("niveau") || "";
+    const pageDemandee = Number(url.searchParams.get("page") || "1");
+    if (bloquerProchain) {
+      bloquerProchain = false;
+      const attente = new Promise((resolve) => {
+        debloquerReponse = resolve;
+      });
+      if (signalerRequeteRecue) {
+        const fn = signalerRequeteRecue;
+        signalerRequeteRecue = null;
+        fn();
+      }
+      await attente;
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(construireReponsePropositions(pfx, {
+        couvertureConfiguree: true,
+        niveauFiltre,
+        page: pageDemandee,
+        parPage: 2,
+      })),
+    });
+  });
+
+  await page.goto(`/tickets/${ticketId}`);
+  const encadre = page.getByRole("region", { name: "Propositions de la source EDR (à valider)" });
+  await encadre.locator("summary").click();
+  await expect(encadre.getByText("Page 1 / 2")).toBeVisible();
+  expect(appels).toBe(1);
+
+  // 1. Filtre "CVE trouvée" au clavier : focus conserve pendant et apres le chargement,
+  // et une nouvelle activation clavier pendant le chargement ne declenche pas de 2e requete.
+  const btnFiltreCve = encadre.getByRole("button", { name: "CVE trouvée (3)" });
+  const requeteFiltreRecue = new Promise((resolve) => { signalerRequeteRecue = resolve; });
+  bloquerProchain = true;
+
+  await btnFiltreCve.focus();
+  await expect(btnFiltreCve).toBeFocused();
+  await page.keyboard.press("Enter");
+  await requeteFiltreRecue;
+  await expect(encadre.getByText("Actualisation…")).toBeVisible();
+
+  // Pendant le chargement : aria-disabled="true", pas disabled natif, focus toujours sur le bouton
+  await expect(btnFiltreCve).toHaveAttribute("aria-disabled", "true");
+  await expect(btnFiltreCve).toBeFocused();
+
+  // Activation clavier pendant le chargement : aucune 2e requete
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  expect(appels).toBe(2);
+
+  // Fin du chargement : focus toujours sur le bouton filtre
+  debloquerReponse();
+  await expect(encadre.getByText("Actualisation…")).toHaveCount(0);
+  await expect(btnFiltreCve).toHaveAttribute("aria-pressed", "true");
+  await expect(btnFiltreCve).not.toHaveAttribute("aria-disabled", "true");
+  await expect(btnFiltreCve).toBeFocused();
+
+  // 2. Pagination "Page suivante" au clavier (page 1 -> page 2 derniere) :
+  // focus conserve pendant le chargement, pas de 2e requete pendant le chargement,
+  // puis deplace sur l'indicateur de page quand "Page suivante" devient indisponible.
+  const btnSuivante = encadre.getByRole("button", { name: "Page suivante" });
+  const indicateurPage = encadre.locator(".k-edr-prop-pagination span");
+  const requetePageRecue = new Promise((resolve) => { signalerRequeteRecue = resolve; });
+  bloquerProchain = true;
+
+  await btnSuivante.focus();
+  await expect(btnSuivante).toBeFocused();
+  await page.keyboard.press("Enter");
+  await requetePageRecue;
+  await expect(encadre.getByText("Actualisation…")).toBeVisible();
+
+  await expect(btnSuivante).toHaveAttribute("aria-disabled", "true");
+  await expect(btnSuivante).toBeFocused();
+
+  // Activation clavier pendant le chargement : aucune 2e requete
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  expect(appels).toBe(3);
+
+  // Fin du chargement : page 2/2, "Page suivante" devient disabled, focus deplace sur l'indicateur
+  debloquerReponse();
+  await expect(encadre.getByText("Page 2 / 2")).toBeVisible();
+  await expect(btnSuivante).toBeDisabled();
+  await expect(indicateurPage).toBeFocused();
+
   await page.unroute(`**/tickets/${ticketId}/correctif/propositions-edr*`);
 });
