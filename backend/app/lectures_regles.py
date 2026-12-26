@@ -107,6 +107,8 @@ LECTURES_SANS_TRACE = frozenset({
     "GET /v1/materiel/catalogue/modeles",
     "GET /v1/materiel/retours-stock",
     "GET /v1/parametres/tickets",
+    "GET /v1/parametres/previsions",
+    "GET /v1/parametres/renouvellements",
     "GET /v1/parametres/marques",
     "GET /v1/parametres/modeles",
     "GET /v1/parametres/couts",

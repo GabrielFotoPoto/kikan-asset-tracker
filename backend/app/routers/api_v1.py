@@ -28,21 +28,21 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlmodel import Session, select
 
 from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc, audit_attente,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
-               campagnes, correctifs, echeance_api, echeance_regles, expediteur_inconnu, integration, parametrage_api, parametrage_regles, parametrage_service,
+               campagnes, correctifs, durees_reglages, echeance_api, echeance_regles, expediteur_inconnu, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
                plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
 from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
-from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, sceller, trace
+from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, audit_scelle, sceller, trace
 from ..auth import client_ip
 from ..rules import CHAMPS_D_ACCES
 from ..besoins_regles import OUVERTS
@@ -79,7 +79,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.69.0"
+API_V1_VERSION = "1.72.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -2630,6 +2630,66 @@ class ParametresTicketsEcritsOut(ParametresTicketsOut):
     confirmation: ConfirmationProposeeOut | None = None
 
 
+class BornesDureeOut(BaseModel):
+    min: int
+    max: int
+    defaut: int
+
+
+class ParametresPrevisionsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    previsions_max_mois: StrictInt = Field(ge=durees_reglages.PREVISIONS_MAX_MIN,
+                                           le=durees_reglages.PREVISIONS_MAX_MAX,
+                                           description="Periode maximale des previsions (12 a 120 mois)")
+    fenetre_defaut_mois: StrictInt = Field(ge=durees_reglages.FENETRE_DEFAUT_MIN,
+                                           le=durees_reglages.FENETRE_DEFAUT_MAX,
+                                           description="Fenetre par defaut sans dates (1 a 60 mois)")
+
+
+class ParametresPrevisionsOut(BaseModel):
+    previsions_max_mois: int
+    fenetre_defaut_mois: int
+
+
+class ParametresPrevisionsLuOut(ParametresPrevisionsOut):
+    bornes: dict[str, BornesDureeOut]
+
+
+class ParametresPrevisionsEcritsOut(ParametresPrevisionsOut):
+    simulation: bool
+    resultat: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class ParametresRenouvellementsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    echeance_max_mois: StrictInt = Field(ge=durees_reglages.ECHEANCE_MAX_MIN,
+                                         le=durees_reglages.ECHEANCE_MAX_MAX,
+                                         description="Echeance maximale de renouvellement (12 a 120 mois)")
+    horizon_defaut_mois: StrictInt = Field(ge=durees_reglages.HORIZON_DEFAUT_MIN,
+                                           le=durees_reglages.HORIZON_DEFAUT_MAX,
+                                           description="Horizon par defaut de la liste (1 a 12 mois)")
+    horizon_max_mois: StrictInt = Field(ge=durees_reglages.HORIZON_MAX_MIN,
+                                        le=durees_reglages.HORIZON_MAX_MAX,
+                                        description="Horizon maximal de la liste (12 a 60 mois)")
+
+
+class ParametresRenouvellementsOut(BaseModel):
+    echeance_max_mois: int
+    horizon_defaut_mois: int
+    horizon_max_mois: int
+
+
+class ParametresRenouvellementsLuOut(ParametresRenouvellementsOut):
+    bornes: dict[str, BornesDureeOut]
+
+
+class ParametresRenouvellementsEcritsOut(ParametresRenouvellementsOut):
+    simulation: bool
+    resultat: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
 class ListeElementIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nom: str = Field(min_length=1, max_length=100)
@@ -2963,6 +3023,101 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                    **{cle: resultat[cle] for cle in tickets_svc.CLES_DUREES_VEILLE}}
         reponse["confirmation"] = _proposer(session, auth, "parametres_tickets", contenu, resultats.MODIFIE, 0,
                                             resultat["etat"])
+    return reponse
+
+
+@router.get("/parametres/previsions", response_model=ParametresPrevisionsLuOut,
+            summary="Lire les durees de previsions et de statistiques",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
+def lire_parametres_previsions_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    return durees_reglages.reglages_previsions(session)
+
+
+@router.put("/parametres/previsions", response_model=ParametresPrevisionsEcritsOut, response_model_exclude_unset=True,
+            summary="Modifier les durees de previsions et de statistiques",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Parametre hors bornes", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_parametres_previsions_v1(request: Request, data: ParametresPrevisionsIn, dry_run: bool = False,
+                                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = data.model_dump(exclude_unset=True)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+
+    def ecrire() -> dict:
+        resultat = parametrage_api.modifier_parametres_previsions(session, auth.scope, item, profil=profil)
+        if not dry_run:
+            detail = resultat.get("diffs") or f"previsions_max_mois={resultat['previsions_max_mois']}"
+            audit_scelle(session, auth.actor, "api_parametres_previsions", target="parametres/previsions",
+                         ip=client_ip(request), detail=detail + _pour(auth))
+        return resultat
+
+    resultat = _appliquer(session, ecrire, dry_run)
+    detail_audit = resultat.get("diffs") or f"previsions_max_mois={resultat['previsions_max_mois']}"
+    if dry_run:
+        audit(auth.actor, "api_parametres_previsions_simulation", target="parametres/previsions",
+              ip=client_ip(request), detail=detail_audit + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"],
+               "previsions_max_mois": resultat["previsions_max_mois"],
+               "fenetre_defaut_mois": resultat["fenetre_defaut_mois"]}
+    if auth.assistant:
+        contenu = {"previsions_max_mois": resultat["previsions_max_mois"],
+                   "fenetre_defaut_mois": resultat["fenetre_defaut_mois"]}
+        reponse["confirmation"] = _proposer(session, auth, "parametres_previsions", contenu,
+                                            resultats.MODIFIE, 0, resultat["etat"])
+    return reponse
+
+
+@router.get("/parametres/renouvellements", response_model=ParametresRenouvellementsLuOut,
+            summary="Lire les durees de renouvellement",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
+def lire_parametres_renouvellements_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    return durees_reglages.reglages_renouvellements(session)
+
+
+@router.put("/parametres/renouvellements", response_model=ParametresRenouvellementsEcritsOut,
+            response_model_exclude_unset=True,
+            summary="Modifier les durees de renouvellement",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Parametre hors bornes", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_parametres_renouvellements_v1(request: Request, data: ParametresRenouvellementsIn,
+                                           dry_run: bool = False,
+                                           auth: ApiAuth = Depends(api_auth),
+                                           session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = data.model_dump(exclude_unset=True)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+
+    def ecrire() -> dict:
+        resultat = parametrage_api.modifier_parametres_renouvellements(session, auth.scope, item, profil=profil)
+        if not dry_run:
+            detail = resultat.get("diffs") or f"echeance_max_mois={resultat['echeance_max_mois']}"
+            audit_scelle(session, auth.actor, "api_parametres_renouvellements",
+                         target="parametres/renouvellements", ip=client_ip(request), detail=detail + _pour(auth))
+        return resultat
+
+    resultat = _appliquer(session, ecrire, dry_run)
+    detail_audit = resultat.get("diffs") or f"echeance_max_mois={resultat['echeance_max_mois']}"
+    if dry_run:
+        audit(auth.actor, "api_parametres_renouvellements_simulation", target="parametres/renouvellements",
+              ip=client_ip(request), detail=detail_audit + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"],
+               "echeance_max_mois": resultat["echeance_max_mois"],
+               "horizon_defaut_mois": resultat["horizon_defaut_mois"],
+               "horizon_max_mois": resultat["horizon_max_mois"]}
+    if auth.assistant:
+        contenu = {"echeance_max_mois": resultat["echeance_max_mois"],
+                   "horizon_defaut_mois": resultat["horizon_defaut_mois"],
+                   "horizon_max_mois": resultat["horizon_max_mois"]}
+        reponse["confirmation"] = _proposer(session, auth, "parametres_renouvellements", contenu,
+                                            resultats.MODIFIE, 0, resultat["etat"])
     return reponse
 
 
@@ -4456,10 +4611,11 @@ def fiche_materiel_v1(asset_id: int = Path(ge=1, le=2_147_483_647),
             description="Informatique. Echeances depassees ou dans l'horizon en mois, sans historique de report ni detenteur.",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
             openapi_extra=_droit("renouvellements_lecture"))
-def renouvellements_v1(horizon_mois: int = Query(3, ge=0, le=24), entite_id: IdEntiteLecture = None,
+def renouvellements_v1(horizon_mois: int | None = Query(None), entite_id: IdEntiteLecture = None,
                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("renouvellements_lecture")
-    return renouvellements.lire_renouvellements(session, auth.scope, horizon_mois, entite_id, avec_historique=False)
+    horizon = renouvellements.resoudre_horizon(session, horizon_mois)
+    return renouvellements.lire_renouvellements(session, auth.scope, horizon, entite_id, avec_historique=False)
 
 
 @router.get("/stats", response_model=lectures.StatistiquesParcOut, response_model_exclude_unset=True,

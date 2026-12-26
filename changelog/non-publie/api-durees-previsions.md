@@ -1,0 +1,3 @@
+### Ajouté
+- **API /v1 : durées de prévisions, statistiques et renouvellements** (`GET` et `PUT /v1/parametres/previsions`, `GET` et `PUT /v1/parametres/renouvellements`, contrat `1.72.0`) : lecture avec `parametrage_lecture`, écriture avec `parametrage_ecriture` (informatique, portée globale, jeton assistant sous validation humaine), bornes et repli au défaut, `422` clair hors bornes ou défaut supérieur au maximum, traces `api_parametres_previsions` et `api_parametres_renouvellements`.
+- `GET /v1/renouvellements` suit désormais l'horizon par défaut et maximal réglé, et la saisie d'échéance de renouvellement par `/v1` suit l'échéance maximale réglée.

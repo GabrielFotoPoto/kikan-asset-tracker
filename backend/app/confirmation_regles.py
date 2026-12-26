@@ -95,6 +95,8 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/tickets/natures"): "nature_creation",
                 ("PUT", "/v1/tickets/natures/{nature_id}"): "nature_modification",
                 ("PUT", "/v1/parametres/tickets"): "parametres_tickets",
+                ("PUT", "/v1/parametres/previsions"): "parametres_previsions",
+                ("PUT", "/v1/parametres/renouvellements"): "parametres_renouvellements",
                 ("POST", "/v1/parametres/types"): "liste_creation",
                 ("PUT", "/v1/parametres/types/{item_id}"): "liste_modification",
                 ("DELETE", "/v1/parametres/types/{item_id}"): "liste_suppression",
@@ -170,6 +172,8 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "application_creation": "parametrage_ecriture", "application_modification": "parametrage_ecriture",
                   "application_suppression": "parametrage_suppression", "nature_creation": "parametrage_ecriture",
                   "nature_modification": "parametrage_ecriture", "parametres_tickets": "parametrage_ecriture",
+                  "parametres_previsions": "parametrage_ecriture",
+                  "parametres_renouvellements": "parametrage_ecriture",
                   "liste_creation": "parametrage_ecriture", "liste_modification": "parametrage_ecriture",
                   "liste_suppression": "parametrage_suppression", "categorie_gammes": "parametrage_ecriture",
                   "fusion_catalogue": "parametrage_fusion", "cout_remplacement": "parametrage_ecriture",
@@ -208,6 +212,7 @@ GENRES_REVUES_RGPD = revues_rgpd.GENRES
 GENRES_COMPTES_ENTITES = comptes_entites.GENRES
 GENRES_PARAMETRAGE = ("application_creation", "application_modification", "application_suppression",
                       "nature_creation", "nature_modification", "parametres_tickets",
+                      "parametres_previsions", "parametres_renouvellements",
                       "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
                       "fusion_catalogue", "cout_remplacement", "cout_suppression") + GENRES_POSTES + GENRES_APPARENCE_CHARTES
 # Entite de la liste "A valider" fournie par la route (celle du salarie) : un besoin, une remise ou un acces applicatif n'a
@@ -249,6 +254,8 @@ OPERATIONS = {
     "nature_creation.creer": "Création d'une nature de ticket",
     "nature_modification.modifier": "Modification d'une nature de ticket",
     "parametres_tickets.modifier": "Modification des paramètres des tickets",
+    "parametres_previsions.modifier": "Modification des durées de prévisions et de statistiques",
+    "parametres_renouvellements.modifier": "Modification des durées de renouvellement",
     "liste_creation.creer": "Ajout d'un élément de référentiel",
     "liste_modification.modifier": "Modification d'un élément de référentiel",
     "liste_suppression.supprimer": "Suppression d'un élément de référentiel (définitive)",
@@ -340,6 +347,11 @@ CHAMPS = {
                            ("correctif_veille_intervalle_heures", "Veille CERT-FR - intervalle de lecture (heures)"),
                            ("correctif_veille_alerte_heures", "Veille CERT-FR - signalement sans lecture (heures)"),
                            ("correctif_veille_conservation_jours", "Veille CERT-FR - conservation des avis traités (jours)")),
+    "parametres_previsions": (("previsions_max_mois", "Période maximale des prévisions (mois)"),
+                              ("fenetre_defaut_mois", "Fenêtre par défaut (mois)")),
+    "parametres_renouvellements": (("echeance_max_mois", "Échéance maximale (mois)"),
+                                   ("horizon_defaut_mois", "Horizon par défaut (mois)"),
+                                   ("horizon_max_mois", "Horizon maximal (mois)")),
     "liste_creation": (("liste", "Référentiel"), ("nom", "Nom"), ("actif", "Actif")),
     "liste_modification": (("liste", "Référentiel"), ("item_id", "Numéro"), ("nom_precedent", "Nom actuel"),
                            ("nom", "Nouveau nom"), ("actif_precedent", "Actif actuellement"), ("actif", "Actif"),
@@ -498,6 +510,8 @@ _OPERATIONS_FIXES = {
     "nature_creation": "nature_creation.creer",
     "nature_modification": "nature_modification.modifier",
     "parametres_tickets": "parametres_tickets.modifier",
+    "parametres_previsions": "parametres_previsions.modifier",
+    "parametres_renouvellements": "parametres_renouvellements.modifier",
     "liste_creation": "liste_creation.creer",
     "liste_modification": "liste_modification.modifier",
     "liste_suppression": "liste_suppression.supprimer",
@@ -557,7 +571,9 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "echeances": "echeance",
                 "application_creation": "application_creation", "application_modification": "application",
                 "application_suppression": "application", "nature_creation": "nature_creation",
-                "nature_modification": "nature", "parametres_tickets": "parametres_tickets",
+    "nature_modification": "nature", "parametres_tickets": "parametres_tickets",
+                "parametres_previsions": "parametres_previsions",
+                "parametres_renouvellements": "parametres_renouvellements",
                 "liste_creation": "liste_creation", "liste_modification": "liste_item",
                 "liste_suppression": "liste_item", "categorie_gammes": "categorie_gammes",
                 "fusion_catalogue": "fusion_catalogue", "cout_remplacement": "cout_remplacement",
@@ -581,7 +597,9 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
                "retraits_acces": "api_acces_applicatif_retrait", "echeances": "api_echeance_report",
                "application_creation": "api_application_creation", "application_modification": "api_application_modification",
                "application_suppression": "api_application_suppression", "nature_creation": "api_nature_ticket_creation",
-               "nature_modification": "api_nature_ticket_modification", "parametres_tickets": "api_parametres_tickets",
+    "nature_modification": "api_nature_ticket_modification", "parametres_tickets": "api_parametres_tickets",
+               "parametres_previsions": "api_parametres_previsions",
+               "parametres_renouvellements": "api_parametres_renouvellements",
                "liste_creation": "api_parametrage_creation", "liste_modification": "api_parametrage_modification",
                "liste_suppression": "api_parametrage_suppression", "categorie_gammes": "api_categorie_gammes",
                "fusion_catalogue": "api_catalogue_fusion", "cout_remplacement": "api_cout_remplacement",
@@ -630,6 +648,10 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"natures/{contenu['nature_id']}"
     if genre == "parametres_tickets":
         return "parametres/tickets"
+    if genre == "parametres_previsions":
+        return "parametres/previsions"
+    if genre == "parametres_renouvellements":
+        return "parametres/renouvellements"
     if genre == "liste_creation":
         return f"{contenu['liste']}/{contenu['nom'].lower()}"
     if genre in ("liste_modification", "liste_suppression"):

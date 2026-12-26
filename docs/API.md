@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.69.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:81` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.72.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:82` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -142,6 +142,10 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `POST /v1/tickets/natures`, `PUT /v1/tickets/natures/{nature_id}` | `parametrage_ecriture` | Crée ou modifie une nature de ticket (informatique, portée globale, assistant sous validation humaine) |
 | `GET /v1/parametres/tickets` | `parametrage_lecture` | Lit les paramètres globaux des tickets (portée globale) |
 | `PUT /v1/parametres/tickets` | `parametrage_ecriture` | Modifie les paramètres globaux des tickets (informatique, portée globale, assistant sous validation humaine) ; `correctif_veille_certfr` active la veille CERT-FR (`422` sans l'import, coupée avec lui ; contrat `1.58.0`) ; `correctif_veille_mots` filtre les avis par produits suivis (contrat `1.63.0`), rendu en lecture aux seuls jetons portant `parametrage_ecriture` (`null` sinon) ; `correctif_veille_intervalle_heures` (1 à 24, 6 par défaut), `correctif_veille_alerte_heures` (24 à 168 et supérieur à l'intervalle, 48 par défaut) et `correctif_veille_conservation_jours` (30 à 365, 90 par défaut ; **allonger seulement par `/v1`** : une baisse efface des avis et se fait à l'écran, `422`, à la demande comme au clic de validation) règlent les durées de la veille (`422` hors bornes ; contrat `1.68.0`) |
+| `GET /v1/parametres/previsions` | `parametrage_lecture` | Lit les durées de prévisions et de statistiques : période maximale des prévisions, fenêtre par défaut sans dates et bornes (portée globale ; contrat `1.72.0`) |
+| `PUT /v1/parametres/previsions` | `parametrage_ecriture` | Modifie la période maximale des prévisions (12 à 120 mois, 60 par défaut) et la fenêtre par défaut des prévisions et statistiques (1 à 60 mois, 12 par défaut) ; `422` hors bornes ou fenêtre par défaut supérieure au maximum ; informatique, portée globale, assistant sous validation humaine ; trace `api_parametres_previsions` (contrat `1.72.0`) |
+| `GET /v1/parametres/renouvellements` | `parametrage_lecture` | Lit les durées de renouvellement : échéance maximale à la saisie, horizon par défaut et maximal de la liste, bornes (portée globale ; contrat `1.72.0`) |
+| `PUT /v1/parametres/renouvellements` | `parametrage_ecriture` | Modifie l'échéance maximale de renouvellement (12 à 120 mois, 60 par défaut), l'horizon par défaut (1 à 12 mois, 3 par défaut) et l'horizon maximal de la liste (12 à 60 mois, 24 par défaut) ; `422` hors bornes ou horizon par défaut supérieur au maximum ; informatique, portée globale, assistant sous validation humaine ; trace `api_parametres_renouvellements` (contrat `1.72.0`) |
 | `POST/PUT /v1/parametres/{types,services,categories-besoin}` | `parametrage_ecriture` | Ajoute ou modifie un élément de référentiel avec renommage en cascade (informatique, portée globale, assistant sous 0c) |
 | `DELETE /v1/parametres/{types,services,categories-besoin}/{item_id}` | `parametrage_suppression` | Supprime un élément de référentiel inutilisé (informatique, portée globale, assistant sous 0c) |
 | `PUT /v1/parametres/categories-besoin/{item_id}/gammes` | `parametrage_ecriture` | Définit les gammes d'une catégorie de besoin (informatique, portée globale, assistant sous 0c) |
@@ -618,7 +622,7 @@ l'écran). Un accès déjà retiré entre la carte et le clic annule la confirma
 
 **Report d'échéance** (`POST /v1/assets/{id_externe}/report-echeance`, droit `assets_ecriture`) :
 `{"echeance": "2028-01-31", "motif": "matériel en bon état"}`. Plus tard (report) ou plus tôt (avancement) ; ni passée, ni au-delà
-de 5 ans (`422`, `400` à l'écran : même règle) ; même échéance ou matériel rendu, réformé ou non restitué : `409`. L'historique
+de l'échéance maximale réglée (5 ans par défaut, réglable de 12 à 120 mois ; `422`, `400` à l'écran : même règle) ; même échéance ou matériel rendu, réformé ou non restitué : `409`. L'historique
 garde l'ancienne échéance, la nouvelle, le motif et l'auteur (`api:<jeton>`) ; le journal d'audit ne garde que les dates, jamais
 le motif. Supprimer l'échéance (aucun renouvellement prévu) reste un geste de l'écran.
 
@@ -688,12 +692,12 @@ qui délègue. Le rôle `lecture` peut déléguer uniquement les lectures du tab
 |---|---|---|---|
 | `GET /v1/materiel/{asset_id}` | `fiche_materiel_lecture` | informatique, RH, lecture | Fiche par identifiant Kikan, lecture tracée |
 | `GET /v1/materiel/retours-stock` | `retours_stock_lecture` | informatique, RH, lecture | Identifiants des matériels restitués encore en stock |
-| `GET /v1/renouvellements` | `renouvellements_lecture` | informatique | Matériel et échéances, filtre `horizon_mois` de 0 à 24 (3 par défaut) |
+| `GET /v1/renouvellements` | `renouvellements_lecture` | informatique | Matériel et échéances, filtre `horizon_mois` de 0 à l'horizon maximal réglé (24 par défaut, réglable de 12 à 60 mois ; horizon par défaut 3 mois, réglable de 1 à 12 mois) |
 | `GET /v1/tickets/{reference}/pieces-jointes/{pj_id}` | `pieces_jointes_tickets_lecture` | informatique | Téléchargement tracé, nom neutre, `nosniff`. Ticket sensible exclu |
 | `GET /v1/tickets/compteurs` | `compteurs_tickets_lecture` | informatique | Compteurs agrégés du périmètre (calculés par la base en une requête, sans charger les tickets) |
 | `GET /v1/stats` | `stats_parc_lecture` | informatique, RH, lecture | Statistiques agrégées du parc |
 | `GET /v1/stats/tickets` | `stats_tickets_lecture` | informatique | Statistiques agrégées, filtres `nature` et `criticite` |
-| `GET /v1/previsions` | `previsions_lecture` | informatique, RH, lecture | Budget agrégé et volumes de renouvellement |
+| `GET /v1/previsions` | `previsions_lecture` | informatique, RH, lecture | Budget agrégé et volumes de renouvellement ; fenêtre par défaut sans dates réglable (12 mois par défaut), période maximale réglable (60 mois par défaut) |
 | `GET /v1/rapports/detentions` | `detentions_lecture` | informatique, RH, lecture | Matériel détenu et nom du détenteur, lecture tracée |
 | `POST /v1/recherche` | `recherche_lecture` | informatique, RH, lecture | Matériel, salariés et tickets non sensibles, ces derniers avec `tickets_lecture` |
 
@@ -1074,7 +1078,7 @@ Six routes de suppression ou de réforme, réservées à un jeton **assistant** 
 `type` (obligatoire, la liste des types s'enrichit comme à l'import), `marque`, `modele`, `numero_serie`, `identifiant_interne`,
 `date_achat`, `fin_garantie`, `echeance_renouvellement` (AAAA-MM-JJ), `entite_code`, `notes`. Tout autre champ est refusé (`422`).
 
-**`echeance_renouvellement`** (lot 0d-5) : écrite **à la création seulement**, ni passée, ni au-delà de 5 ans (`PUT` : `422` ;
+**`echeance_renouvellement`** (lot 0d-5) : écrite **à la création seulement**, ni passée, ni au-delà de l'échéance maximale réglée (5 ans par défaut, réglable de 12 à 120 mois ; `PUT` : `422` ;
 `_batch` : élément `refuse` avec le même message, le reste du lot passe). Sur un matériel existant, elle n'est **jamais écrite**
 par `PUT /v1/assets/{id_externe}` ni `_batch` : une valeur différente est signalée (`champs_ignores: ["echeance_renouvellement"]`)
 et la changer passe par `POST /v1/assets/{id_externe}/report-echeance` (règles, historique, audit) ou par l'écran

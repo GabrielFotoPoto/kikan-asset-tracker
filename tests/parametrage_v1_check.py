@@ -313,6 +313,118 @@ def main():
     # Restauration des parametres tickets initiaux
     call("PUT", "/parametres/tickets", params_init, cookie=adm_cookie)
 
+    # 5ter. Durees de previsions, statistiques et renouvellements (/v1 et ecran, lot 6)
+    s_pre, pre_init = call("GET", "/parametres/previsions", cookie=adm_cookie)
+    s_ren, ren_init = call("GET", "/parametres/renouvellements", cookie=adm_cookie)
+    assert s_pre == 200 and s_ren == 200, f"lecture reglages durees: {s_pre} {s_ren}"
+    cible_pre_max = 90 if pre_init["previsions_max_mois"] != 90 else 120
+    cible_pre_fen = 24 if cible_pre_max >= 24 and pre_init["fenetre_defaut_mois"] != 24 else 12
+    cible_ech = 90 if ren_init["echeance_max_mois"] != 90 else 120
+    cible_hdef = 6 if ren_init["horizon_defaut_mois"] != 6 else 9
+    cible_hmax = 36 if ren_init["horizon_max_mois"] != 36 else 48
+    s, lu_pre = call("GET", "/v1/parametres/previsions", bearer=tok_ro)
+    show("GET /v1/parametres/previsions (parametrage_lecture global)",
+         s == 200 and lu_pre["previsions_max_mois"] == pre_init["previsions_max_mois"]
+         and lu_pre["fenetre_defaut_mois"] == pre_init["fenetre_defaut_mois"], lu_pre)
+    s, lu_ren = call("GET", "/v1/parametres/renouvellements", bearer=tok_ro)
+    show("GET /v1/parametres/renouvellements (parametrage_lecture global)",
+         s == 200 and lu_ren["echeance_max_mois"] == ren_init["echeance_max_mois"]
+         and lu_ren["horizon_defaut_mois"] == ren_init["horizon_defaut_mois"]
+         and lu_ren["horizon_max_mois"] == ren_init["horizon_max_mois"], lu_ren)
+    for chemin in ("/v1/parametres/previsions", "/v1/parametres/renouvellements"):
+        s, _ = call("GET", chemin, bearer=tok_lim, delegation=deleg_lim)
+        show(f"GET {chemin} portee limitee -> 403", s == 403, s)
+        s, _ = call("GET", chemin, bearer=tok_ass, delegation=deleg_rh)
+        show(f"GET {chemin} assistant RH -> 403", s == 403, s)
+    s, _ = call("PUT", "/v1/parametres/previsions?dry_run=true",
+                {"previsions_max_mois": cible_pre_max, "fenetre_defaut_mois": cible_pre_fen}, bearer=tok_ro)
+    show("PUT /v1/parametres/previsions sans parametrage_ecriture -> 403", s == 403, s)
+    for chemin, corps in (
+        ("/v1/parametres/previsions", {"previsions_max_mois": 11, "fenetre_defaut_mois": 12}),
+        ("/v1/parametres/previsions", {"previsions_max_mois": "x", "fenetre_defaut_mois": 12}),
+        ("/v1/parametres/previsions", {"previsions_max_mois": True, "fenetre_defaut_mois": 12}),
+        ("/v1/parametres/previsions", {"previsions_max_mois": 12, "fenetre_defaut_mois": 60}),
+        ("/v1/parametres/renouvellements", {"echeance_max_mois": 121, "horizon_defaut_mois": 3,
+                                            "horizon_max_mois": 24}),
+        ("/v1/parametres/renouvellements", {"echeance_max_mois": 60, "horizon_defaut_mois": 3,
+                                            "horizon_max_mois": 61}),
+    ):
+        s, _ = call("PUT", chemin + "?dry_run=true", corps, bearer=tok_ass, delegation=deleg_it)
+        show(f"PUT {chemin} valeur invalide -> 422", s == 422, (chemin, corps, s))
+    s, _ = call("PUT", "/v1/parametres/previsions",
+                {"previsions_max_mois": cible_pre_max, "fenetre_defaut_mois": cible_pre_fen},
+                bearer=tok_ass, delegation=deleg_it)
+    show("PUT /v1/parametres/previsions assistant sans simulation -> 403", s == 403, s)
+    s, _ = call("PUT", "/v1/parametres/renouvellements?dry_run=true",
+                {"echeance_max_mois": cible_ech, "horizon_defaut_mois": cible_hdef,
+                 "horizon_max_mois": cible_hmax}, bearer=tok_lim, delegation=deleg_lim)
+    show("PUT /v1/parametres/renouvellements portee limitee -> 403", s == 403, s)
+    s, lu_pre2 = call("GET", "/v1/parametres/previsions", bearer=tok_ro)
+    show("valeurs previsions inchangees apres refus", s == 200
+         and lu_pre2["previsions_max_mois"] == pre_init["previsions_max_mois"]
+         and lu_pre2["fenetre_defaut_mois"] == pre_init["fenetre_defaut_mois"], lu_pre2)
+
+    with Session(engine) as sdb:
+        base_traces_pre = len(sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_previsions")).all())
+        base_traces_ren = len(sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_renouvellements")).all())
+    corps_pre = {"previsions_max_mois": cible_pre_max, "fenetre_defaut_mois": cible_pre_fen}
+    s, sim_pre = call("PUT", "/v1/parametres/previsions?dry_run=true", corps_pre,
+                      bearer=tok_ass, delegation=deleg_it)
+    show("PUT /v1/parametres/previsions dry_run assistant",
+         s == 200 and sim_pre["simulation"] is True and sim_pre["previsions_max_mois"] == cible_pre_max
+         and "confirmation" in sim_pre, sim_pre)
+    s, carte_pre = call("GET", f"/confirmations/{sim_pre['confirmation']['id']}", cookie=adm_cookie)
+    champs_pre = {ligne["champ"]: ligne["valeur"] for ligne in carte_pre.get("recapitulatif", [])}
+    show("carte previsions : valeurs proposees",
+         s == 200 and champs_pre.get("previsions_max_mois") == str(cible_pre_max)
+         and champs_pre.get("fenetre_defaut_mois") == str(cible_pre_fen), champs_pre)
+    valider_conf(adm_cookie, sim_pre["confirmation"]["id"], tok_ass, deleg_it)
+    s, lu_pre3 = call("GET", "/v1/parametres/previsions", bearer=tok_ro)
+    show("previsions /v1 apres validation", s == 200 and lu_pre3["previsions_max_mois"] == cible_pre_max
+         and lu_pre3["fenetre_defaut_mois"] == cible_pre_fen, lu_pre3)
+    with Session(engine) as sdb:
+        tr_pre = sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_previsions")
+                          .order_by(AuditLog.id.desc())).all()
+    show("une seule trace api_parametres_previsions",
+         len(tr_pre) == base_traces_pre + 1 and tr_pre[0].actor == "api:ZZ1A_Ass"
+         and tr_pre[0].confirme_par == ADMIN and tr_pre[0].target == "parametres/previsions"
+         and f"previsions_max_mois={pre_init['previsions_max_mois']}->{cible_pre_max}" in (tr_pre[0].detail or ""),
+         [(a.action, a.actor, a.target, a.detail) for a in tr_pre[:1]])
+    call("PUT", "/parametres/previsions",
+         {"previsions_max_mois": pre_init["previsions_max_mois"],
+          "fenetre_defaut_mois": pre_init["fenetre_defaut_mois"]}, cookie=adm_cookie)
+
+    corps_ren = {"echeance_max_mois": cible_ech, "horizon_defaut_mois": cible_hdef,
+                 "horizon_max_mois": cible_hmax}
+    s, sim_ren = call("PUT", "/v1/parametres/renouvellements?dry_run=true", corps_ren,
+                      bearer=tok_ass, delegation=deleg_it)
+    show("PUT /v1/parametres/renouvellements dry_run assistant",
+         s == 200 and sim_ren["simulation"] is True and sim_ren["horizon_max_mois"] == cible_hmax
+         and "confirmation" in sim_ren, sim_ren)
+    valider_conf(adm_cookie, sim_ren["confirmation"]["id"], tok_ass, deleg_it)
+    s, lu_ren3 = call("GET", "/v1/parametres/renouvellements", bearer=tok_ro)
+    show("renouvellements /v1 apres validation",
+         s == 200 and lu_ren3["echeance_max_mois"] == cible_ech
+         and lu_ren3["horizon_defaut_mois"] == cible_hdef and lu_ren3["horizon_max_mois"] == cible_hmax, lu_ren3)
+    s, ecran_ren = call("GET", "/renouvellements", cookie=adm_cookie)
+    show("ecran renouvellements suit l'horizon par defaut regle",
+         s == 200 and ecran_ren["horizon_mois"] == cible_hdef
+         and ecran_ren["horizon_defaut_mois"] == cible_hdef and ecran_ren["horizon_max_mois"] == cible_hmax, ecran_ren)
+    s, ecran_ren0 = call("GET", "/renouvellements?horizon_mois=0", cookie=adm_cookie)
+    show("parametre explicite horizon_mois=0 garde la priorite", s == 200 and ecran_ren0["horizon_mois"] == 0,
+         ecran_ren0.get("horizon_mois") if isinstance(ecran_ren0, dict) else ecran_ren0)
+    with Session(engine) as sdb:
+        tr_ren = sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_renouvellements")
+                          .order_by(AuditLog.id.desc())).all()
+    show("une seule trace api_parametres_renouvellements",
+         len(tr_ren) == base_traces_ren + 1 and tr_ren[0].actor == "api:ZZ1A_Ass"
+         and tr_ren[0].confirme_par == ADMIN and tr_ren[0].target == "parametres/renouvellements",
+         [(a.action, a.actor, a.target) for a in tr_ren[:1]])
+    call("PUT", "/parametres/renouvellements",
+         {"echeance_max_mois": ren_init["echeance_max_mois"],
+          "horizon_defaut_mois": ren_init["horizon_defaut_mois"],
+          "horizon_max_mois": ren_init["horizon_max_mois"]}, cookie=adm_cookie)
+
     # La carte de la personne porte les durees de la veille proposees par l'assistant (conservation allongee).
     durees = {"correctif_veille_intervalle_heures": 12, "correctif_veille_alerte_heures": 72,
               "correctif_veille_conservation_jours": 365}
