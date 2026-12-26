@@ -310,6 +310,7 @@ const LIBELLES_ACTIONS = Object.freeze({
   reset_mail_echec: "Échec de l'envoi du lien de réinitialisation",
   revue_cloturee: "Revue des accès clôturée",
   revue_decision: "Décision de revue enregistrée",
+  revue_delais_modifies: "Délais de revue des accès modifiés",
   revue_lancee: "Revue des accès lancée",
   revue_periode_application_modifiee: "Période de revue de l'application modifiée",
   revue_periode_modifiee: "Période de revue modifiée",
