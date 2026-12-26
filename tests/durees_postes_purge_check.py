@@ -28,12 +28,26 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+sys.path.insert(0, "/app")
+
+from sqlalchemy import func, text
+from sqlmodel import Session, select
+
+from app import appsettings, postes_api, postes_demandes
+from app.audit import audit_scelle
+from app.audit_chaine import VERROU_CHAINE
+from app.db import engine
+from app.models import AuditLog, Setting
+from app.routers import rgpd as rgpd_router
+from app.scope import Scope
+
 API = os.environ.get("API", "http://127.0.0.1:8000")
-ADMIN_PW = os.environ["KIKAN_ADMIN_PASSWORD"]
+ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD") or os.environ["KIKAN_ADMIN_PASSWORD"]
 fails = 0
 
 
@@ -191,6 +205,192 @@ st_e, re_etat = call("GET", "/rgpd/purge-audit/etat", token=ADM)
 show("A22 : purge_audit_heure=4 reflete dans /rgpd/retention et /rgpd/purge-audit/etat",
      st_h == 200 and rh.get("purge_audit_heure") == 4 and st_e == 200 and re_etat.get("purge_audit_heure") == 4,
      (st_h, st_e, re_etat))
+
+
+def _attendre_verrou_bloque(timeout: float = 3.0) -> bool:
+    """Attend qu'une seconde session soit bloquee sur un verrou PG (consultatif ou ligne/index)."""
+    fin = time.monotonic() + timeout
+    while time.monotonic() < fin:
+        with engine.connect() as c:
+            nb = c.execute(text("SELECT COUNT(*) FROM pg_locks WHERE NOT granted")).scalar_one()
+        if nb > 0:
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def _restaurer_setting(cle: str, valeur_avant: str | None) -> None:
+    with Session(engine) as s:
+        row = s.get(Setting, cle)
+        if valeur_avant is None:
+            if row is not None:
+                s.delete(row)
+        else:
+            appsettings.put(s, cle, valeur_avant)
+        s.commit()
+
+
+print("== 5. Concurrence PG deux sessions croisees (Postes + RGPD) ==")
+with Session(engine) as _s_snap:
+    _postes_setting_avant = appsettings.get(_s_snap, postes_demandes.MAX_EN_ATTENTE_KEY)
+    _rgpd_setting_avant = appsettings.get(_s_snap, postes_demandes.RETENTION_KEY)
+
+try:
+    # 5a. Postes : ecran 10 -> 15 pendant qu'un clic assistant (postes_api.modifier_reglages) attend pour passer a 20
+    with Session(engine) as s_init:
+        appsettings.put(s_init, postes_demandes.MAX_EN_ATTENTE_KEY, "10")
+        s_init.commit()
+        max_audit_postes = s_init.exec(select(func.max(AuditLog.id))).one() or 0
+
+    s2_postes_pret = threading.Event()
+    res_postes_s2 = {}
+
+    def _clic_assistant_postes():
+        with Session(engine) as s2:
+            try:
+                s2_postes_pret.set()
+                res = postes_api.modifier_reglages(
+                    s2,
+                    Scope(globale=True),
+                    {"max_demandes_en_attente": 20},
+                    profil="informatique",
+                    acteur="admin",
+                    ecrire_audit=True,
+                )
+                s2.commit()
+                res_postes_s2["res"] = res
+            except Exception as exc:
+                s2.rollback()
+                res_postes_s2["err"] = f"{type(exc).__name__}: {exc}"
+
+    with Session(engine) as s1:
+        appsettings.verrouiller(s1, (postes_demandes.MAX_EN_ATTENTE_KEY,))
+        appsettings.put(s1, postes_demandes.MAX_EN_ATTENTE_KEY, "15")
+        s1.flush()
+        t_postes = threading.Thread(target=_clic_assistant_postes, daemon=True)
+        t_postes.start()
+        s2_postes_pret.wait(timeout=5)
+        bloque_postes = _attendre_verrou_bloque(timeout=3.0)
+        audit_scelle(
+            s1, "admin", "postes_reglages",
+            target="parametres/postes/reglages",
+            detail="max_demandes_en_attente 10 -> 15",
+        )
+        s1.commit()
+
+    t_postes.join(timeout=10)
+    with Session(engine) as s_verif:
+        logs_postes = list(
+            s_verif.exec(
+                select(AuditLog)
+                .where(AuditLog.id > max_audit_postes, AuditLog.action == "postes_reglages")
+                .order_by(AuditLog.id)
+            ).all()
+        )
+    details_postes_2s = [l.detail for l in logs_postes]
+    ok_postes_2s = (
+        not t_postes.is_alive()
+        and bloque_postes
+        and "err" not in res_postes_s2
+        and (res_postes_s2.get("res") or {}).get("diffs") == "max_demandes_en_attente 15 -> 20"
+        and details_postes_2s == [
+            "max_demandes_en_attente 10 -> 15",
+            "max_demandes_en_attente 15 -> 20",
+        ]
+    )
+    show(
+        "Postes 2 sessions croisees : ecran 10 -> 15 puis clic assistant 15 -> 20",
+        ok_postes_2s,
+        f"bloque={bloque_postes} res={res_postes_s2} details={details_postes_2s}",
+    )
+
+    # 5b. RGPD : deux appliquer_retention concurrents en partant d'une ligne Setting ABSENTE
+    with Session(engine) as s_init:
+        row_absent = s_init.get(Setting, postes_demandes.RETENTION_KEY)
+        if row_absent is not None:
+            s_init.delete(row_absent)
+        s_init.commit()
+        max_audit_rgpd = s_init.exec(select(func.max(AuditLog.id))).one() or 0
+
+    s2_rgpd_pret = threading.Event()
+    res_rgpd_s2 = {}
+
+    def _second_appliquer_retention():
+        with Session(engine) as s2:
+            try:
+                s2_rgpd_pret.set()
+                before2, after2 = rgpd_router.appliquer_retention(
+                    s2, rgpd_router.RetentionSetting(retention_demandes_poste_mois=24)
+                )
+                audit_scelle(
+                    s2, "admin", "rgpd_retention",
+                    target="parametres/retention",
+                    detail=rgpd_router.detail_retention(before2, after2),
+                )
+                s2.commit()
+                res_rgpd_s2["before"] = before2["retention_demandes_poste_mois"]
+                res_rgpd_s2["after"] = after2["retention_demandes_poste_mois"]
+            except Exception as exc:
+                s2.rollback()
+                res_rgpd_s2["err"] = f"{type(exc).__name__}: {exc}"
+
+    with Session(engine) as s1:
+        before1, after1 = rgpd_router.appliquer_retention(
+            s1, rgpd_router.RetentionSetting(retention_demandes_poste_mois=18)
+        )
+        t_rgpd = threading.Thread(target=_second_appliquer_retention, daemon=True)
+        t_rgpd.start()
+        s2_rgpd_pret.wait(timeout=5)
+        bloque_rgpd = _attendre_verrou_bloque(timeout=3.0)
+        audit_scelle(
+            s1, "admin", "rgpd_retention",
+            target="parametres/retention",
+            detail=rgpd_router.detail_retention(before1, after1),
+        )
+        s1.commit()
+
+    t_rgpd.join(timeout=10)
+    with Session(engine) as s_verif:
+        logs_rgpd = list(
+            s_verif.exec(
+                select(AuditLog)
+                .where(AuditLog.id > max_audit_rgpd, AuditLog.action == "rgpd_retention")
+                .order_by(AuditLog.id)
+            ).all()
+        )
+    details_rgpd_2s = [l.detail or "" for l in logs_rgpd]
+    ok_rgpd_2s = (
+        not t_rgpd.is_alive()
+        and bloque_rgpd
+        and "err" not in res_rgpd_s2
+        and before1["retention_demandes_poste_mois"] == 12
+        and after1["retention_demandes_poste_mois"] == 18
+        and res_rgpd_s2.get("before") == 18
+        and res_rgpd_s2.get("after") == 24
+        and len(details_rgpd_2s) == 2
+        and "demandes poste 12 -> 18 mois" in details_rgpd_2s[0]
+        and "demandes poste 18 -> 24 mois" in details_rgpd_2s[1]
+    )
+    show(
+        "RGPD 2 sessions croisees (ligne Setting absente) : 12 -> 18 puis 18 -> 24",
+        ok_rgpd_2s,
+        f"bloque={bloque_rgpd} s2={res_rgpd_s2} details={details_rgpd_2s}",
+    )
+finally:
+    _restaurer_setting(postes_demandes.MAX_EN_ATTENTE_KEY, _postes_setting_avant)
+    _restaurer_setting(postes_demandes.RETENTION_KEY, _rgpd_setting_avant)
+
+with engine.connect() as _c_verrous:
+    verrous_restants = _c_verrous.execute(
+        text("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND objid IN (:r, :c)"),
+        {"r": appsettings.VERROU_REGLAGES, "c": VERROU_CHAINE},
+    ).scalar_one()
+st_aud_fin, _ = call("GET", "/audit?limit=1", token=ADM)
+show(
+    "aucun verrou consultatif residuel et journal d'audit disponible apres les essais",
+    verrous_restants == 0 and st_aud_fin == 200,
+    f"verrous={verrous_restants} audit_http={st_aud_fin}",
+)
 
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)
