@@ -77,3 +77,7 @@ export async function apiPut(request, chemin, data) {
   expect(r.ok(), `PUT ${chemin} -> ${r.status()}`).toBeTruthy();
   return r.json();
 }
+
+export async function apiDelete(request, chemin) {
+  return request.delete(`/api${chemin}`, { headers: ENTETES });
+}

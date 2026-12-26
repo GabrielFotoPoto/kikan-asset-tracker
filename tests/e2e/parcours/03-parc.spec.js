@@ -16,7 +16,7 @@
 // et Prévisions sont les trois vues de la destination Matériel (/materiel?vue=...) ; les anciennes adresses redirigent.
 import { expect, test } from "@playwright/test";
 import { rendreLent } from "../lib/rendu.js";
-import { PASSAGE, apiGet, apiPost } from "../lib/session.js";
+import { PASSAGE, apiDelete, apiGet, apiPost } from "../lib/session.js";
 
 const ID_INTERNE = `E2E-PC-${PASSAGE}`;
 const SERIE = `SN-E2E-${PASSAGE}`;
@@ -251,36 +251,48 @@ test("Renouvellements : horizon segmente et report d'echeance dans une feuille",
 test("Materiel : le titre reprend le focus apres suppression d'une fiche, meme rendu retarde", async ({ page }) => {
   await rendreLent(page);
   const ident = `ZZ-FOCUS-DEL-${PASSAGE}`;
-  await apiPost(page.request, "/assets", {
+  const cree = await apiPost(page.request, "/assets", {
     identifiant_interne: ident, type: "PC portable", marque: "Dell", modele: `Focus${PASSAGE}`, statut: "stock",
   });
-  await page.goto("/materiel");
-  await page.getByRole("searchbox", { name: "Rechercher" }).fill(ident);
-  await page.getByRole("row").filter({ hasText: ident }).click();
-  const inspecteur = page.getByRole("complementary").filter({ hasText: ident });
-  await inspecteur.getByRole("button", { name: "Supprimer…" }).click();
-  const dialogue = page.getByRole("alertdialog", { name: "Supprimer ce matériel ?" });
-  await dialogue.getByRole("button", { name: "Supprimer", exact: true }).click();
-  await expect(page.getByRole("row").filter({ hasText: ident })).toHaveCount(0);
-  await expect(page.locator("#titre-liste-materiel")).toBeFocused();
+  try {
+    await page.goto("/materiel");
+    await page.getByRole("searchbox", { name: "Rechercher" }).fill(ident);
+    await page.getByRole("row").filter({ hasText: ident }).click();
+    const inspecteur = page.getByRole("complementary").filter({ hasText: ident });
+    await inspecteur.getByRole("button", { name: "Supprimer…" }).click();
+    const dialogue = page.getByRole("alertdialog", { name: "Supprimer ce matériel ?" });
+    await dialogue.getByRole("button", { name: "Supprimer", exact: true }).click();
+    await expect(page.getByRole("row").filter({ hasText: ident })).toHaveCount(0);
+    await expect(page.locator("#titre-liste-materiel")).toBeFocused();
+  } finally {
+    expect([200, 204, 404]).toContain((await apiDelete(page.request, `/assets/${cree.id}`)).status());
+    const restants = await apiGet(page.request, "/assets");
+    expect(restants.some((a) => a.identifiant_interne === ident), `materiel ${ident} laisse en base`).toBe(false);
+  }
 });
 
 test("Materiel : le titre reprend le focus apres suppression en lot, meme rendu retarde", async ({ page }) => {
   await rendreLent(page);
   const ident = `ZZ-FOCUS-LOT-${PASSAGE}`;
-  await apiPost(page.request, "/assets", {
+  const cree = await apiPost(page.request, "/assets", {
     identifiant_interne: ident, type: "PC portable", marque: "Dell", modele: `FocusLot${PASSAGE}`, statut: "stock",
   });
-  await page.goto("/materiel");
-  await page.getByRole("searchbox", { name: "Rechercher" }).fill(ident);
-  const ligne = page.getByRole("row").filter({ hasText: ident });
-  await ligne.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Supprimer la sélection…" }).click();
-  const fenetre = page.getByRole("alertdialog", { name: /Supprimer 1 matériel/ });
-  await fenetre.getByRole("textbox").fill("SUPPRIMER");
-  await fenetre.getByRole("button", { name: /Confirmer : supprimer/ }).click();
-  await expect(page.getByRole("row").filter({ hasText: ident })).toHaveCount(0);
-  await expect(page.locator("#titre-liste-materiel")).toBeFocused();
+  try {
+    await page.goto("/materiel");
+    await page.getByRole("searchbox", { name: "Rechercher" }).fill(ident);
+    const ligne = page.getByRole("row").filter({ hasText: ident });
+    await ligne.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Supprimer la sélection…" }).click();
+    const fenetre = page.getByRole("alertdialog", { name: /Supprimer 1 matériel/ });
+    await fenetre.getByRole("textbox").fill("SUPPRIMER");
+    await fenetre.getByRole("button", { name: /Confirmer : supprimer/ }).click();
+    await expect(page.getByRole("row").filter({ hasText: ident })).toHaveCount(0);
+    await expect(page.locator("#titre-liste-materiel")).toBeFocused();
+  } finally {
+    expect([200, 204, 404]).toContain((await apiDelete(page.request, `/assets/${cree.id}`)).status());
+    const restants = await apiGet(page.request, "/assets");
+    expect(restants.some((a) => a.identifiant_interne === ident), `materiel ${ident} laisse en base`).toBe(false);
+  }
 });
 
 test("Renouvellements : le titre reprend le focus apres report, meme rendu retarde", async ({ page }) => {
@@ -288,20 +300,26 @@ test("Renouvellements : le titre reprend le focus apres report, meme rendu retar
   const ident = `ZZ-FOCUS-REN-${PASSAGE}`;
   const dans = new Date();
   dans.setDate(dans.getDate() + 20);
-  await apiPost(page.request, "/assets", {
+  const cree = await apiPost(page.request, "/assets", {
     identifiant_interne: ident, type: "PC portable", marque: "Lenovo", modele: "ThinkPad", numero_serie: `ZZ-SN-REN-${PASSAGE}`,
     statut: "stock", echeance_renouvellement: dans.toISOString().slice(0, 10),
   });
-  await page.goto("/renouvellements");
-  await expect(page).toHaveURL(/\/materiel\?vue=renouvellements$/);
-  await page.getByRole("group", { name: "Horizon" }).getByRole("button", { name: "1 mois" }).click();
-  const ligne = page.getByRole("row").filter({ hasText: ident });
-  await ligne.getByRole("button", { name: "Reporter…" }).click();
-  const feuille = page.getByRole("dialog", { name: `Reporter l'échéance de ${ident}` });
-  await feuille.getByRole("button", { name: "Enregistrer" }).click();
-  await expect(feuille).toBeHidden();
-  await expect(page.getByRole("row").filter({ hasText: ident })).toHaveCount(0);
-  await expect(page.locator("#titre-liste-renouvellements")).toBeFocused();
+  try {
+    await page.goto("/renouvellements");
+    await expect(page).toHaveURL(/\/materiel\?vue=renouvellements$/);
+    await page.getByRole("group", { name: "Horizon" }).getByRole("button", { name: "1 mois" }).click();
+    const ligne = page.getByRole("row").filter({ hasText: ident });
+    await ligne.getByRole("button", { name: "Reporter…" }).click();
+    const feuille = page.getByRole("dialog", { name: `Reporter l'échéance de ${ident}` });
+    await feuille.getByRole("button", { name: "Enregistrer" }).click();
+    await expect(feuille).toBeHidden();
+    await expect(page.getByRole("row").filter({ hasText: ident })).toHaveCount(0);
+    await expect(page.locator("#titre-liste-renouvellements")).toBeFocused();
+  } finally {
+    expect([200, 204, 404]).toContain((await apiDelete(page.request, `/assets/${cree.id}`)).status());
+    const restants = await apiGet(page.request, "/assets");
+    expect(restants.some((a) => a.identifiant_interne === ident), `materiel ${ident} laisse en base`).toBe(false);
+  }
 });
 
 test("Parc : aucun style en ligne dans les ecrans du domaine", async ({ page }) => {
