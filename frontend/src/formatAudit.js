@@ -143,6 +143,7 @@ const LIBELLES_ACTIONS = Object.freeze({
   api_parametrage_modification: "Modification dans un référentiel",
   api_parametrage_suppression: "Suppression dans un référentiel",
   api_parametres_tickets: "Paramètres des tickets modifiés",
+  api_parametres_accueil: "Durée des sortis récents modifiée",
   api_parcours_depart_lu: "Parcours de départ lu",
   api_pdf_logo_modification: "Logo PDF modifié",
   api_pdf_logo_suppression: "Logo PDF supprimé",

@@ -182,6 +182,9 @@ describe("recu", () => {
     assert.equal(texteRecu("nature_creation.creer", "cree", "9"), "Nature de ticket créée : référence Kikan 9.");
     assert.equal(texteRecu("liste_suppression.supprimer", "supprime", "4"), "Élément de référentiel supprimé : référence Kikan 4.");
     assert.equal(texteRecu("parametres_tickets.modifier", "modifie", "0"), "Paramètres des tickets enregistrés : référence Kikan 0.");
+    assert.equal(libelleBouton("parametres_accueil.modifier"), "Valider et enregistrer la durée des sortis récents");
+    assert.equal(texteRecu("parametres_accueil.modifier", "modifie", "0"), "Durée des sortis récents enregistrée : référence Kikan 0.");
+    assert.deepEqual(lienReference("parametres_accueil.modifier", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
     assert.equal(texteRecu("categorie_gammes.modifier", "modifie", "2"), "Gammes enregistrées : référence Kikan 2.");
     assert.equal(texteRecu("fusion_catalogue.fusionner", "modifie", "0"), "Catalogue matériel fusionné : référence Kikan 0.");
     assert.deepEqual(lienReference("fusion_catalogue.fusionner", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
