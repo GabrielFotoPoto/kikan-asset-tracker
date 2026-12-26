@@ -748,6 +748,7 @@ def ajouter_propositions(
             asset_ids=asset_ids_a_ajouter or None,
             libelles=libelles_a_ajouter or None,
             pilote=pilote,
+            refuser_reformes=True,
         )
     except HTTPException as exc:
         session.rollback()

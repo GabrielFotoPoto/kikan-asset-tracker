@@ -538,6 +538,70 @@ try:
     show("majeur 1 PG 19 (2 sessions, propositions EDR) : entite changee sous verrou -> 409 neutre, 0 ligne ecrite",
          ok_mv_edr, f"bloque={bloque_edr} res={res_move_edr} lignes={len(lignes_mv_edr)}")
 
+    # 3c-3 : avis T2 point 1 PG 19 (2 sessions, propositions EDR) : materiel passe a reforme sous verrou -> 409 neutre, 0 ligne
+    with Session(engine) as s:
+        s.exec(
+            delete(TicketCorrectifAppareil).where(
+                TicketCorrectifAppareil.ticket_id == tkt_id,
+                TicketCorrectifAppareil.asset_id == a_move_id,
+            )
+        )
+        s.execute(
+            text("UPDATE assets SET entite_id = :ea, statut = 'affecte' WHERE id = :aid"),
+            {"ea": ent_a_id, "aid": a_move_id},
+        )
+        s.commit()
+
+    res_ref_edr = {"code": None, "detail": None}
+    s2_prete.clear()
+    s2_peut_commiter.clear()
+
+    def _s2_reforme_asset():
+        with Session(engine) as s2:
+            s2.execute(text("SELECT id FROM assets WHERE id = :aid FOR UPDATE"), {"aid": a_move_id})
+            s2.execute(text("UPDATE assets SET statut = 'reforme' WHERE id = :aid"), {"aid": a_move_id})
+            s2_prete.set()
+            s2_peut_commiter.wait(timeout=8)
+            s2.commit()
+
+    def _s1_ajoute_edr_reforme():
+        try:
+            with Session(engine) as s1:
+                acc_1 = s1.get(Account, acc_id)
+                edr_propositions.ajouter_propositions(
+                    s1, acc_1, tkt_id, scope=scope_ea, machine_edr_ids=[m_move_id]
+                )
+                res_ref_edr["code"] = 200
+        except HTTPException as exc:
+            res_ref_edr["code"] = exc.status_code
+            res_ref_edr["detail"] = str(exc.detail)
+
+    th2c = threading.Thread(target=_s2_reforme_asset)
+    th2c.start()
+    s2_prete.wait(timeout=5)
+    th1c = threading.Thread(target=_s1_ajoute_edr_reforme)
+    th1c.start()
+    bloque_ref = _attendre_blocage_verrou()
+    s2_peut_commiter.set()
+    th1c.join(timeout=10)
+    th2c.join(timeout=10)
+
+    with Session(engine) as s:
+        lignes_ref_edr = s.exec(
+            select(TicketCorrectifAppareil).where(
+                TicketCorrectifAppareil.ticket_id == tkt_id,
+                TicketCorrectifAppareil.asset_id == a_move_id,
+            )
+        ).all()
+    ok_ref_edr = (
+        bloque_ref
+        and res_ref_edr["code"] == 409
+        and str(a_move_id) not in (res_ref_edr["detail"] or "")
+        and len(lignes_ref_edr) == 0
+    )
+    show("avis T2 point 1 PG 19 (2 sessions, propositions EDR) : reforme sous verrou -> 409 neutre, 0 ligne ecrite",
+         ok_ref_edr, f"bloque={bloque_ref} res={res_ref_edr} lignes={len(lignes_ref_edr)}")
+
     # 3d. Mineur 4 : vraies requetes HTTP (401 sans session, 404 role sans droit, 422 invalide, 200 ajout reussi)
     with Session(engine) as s:
         s.exec(delete(TicketCorrectifAppareil).where(TicketCorrectifAppareil.ticket_id == tkt_id))

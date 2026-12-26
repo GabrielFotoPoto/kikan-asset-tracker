@@ -1493,4 +1493,54 @@ def test_ticket_sans_avis_certfr_ignore_titre_et_analyse(session_memoire, monkey
     assert r_add.json()["ignores"] == [{"machine_edr_id": m.id, "motif": "non_disponible"}]
 
 
+def test_reforme_sous_verrou_voie_edr_donne_409_neutre_zero_ecriture(session_memoire, monkeypatch):
+    """Avis T2 point 1 : materiel passe a reforme entre calcul EDR et verrou FOR KEY SHARE -> 409 neutre, 0 ligne."""
+    from app import correctifs_appareils
+
+    ctx = _creer_contexte_base(session_memoire, cves=["CVE-2026-90001"])
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+
+    a = Asset(
+        identifiant_interne="ZZ-TEST-REF-01",
+        numero_serie="ZZ-TEST-SN-RF01",
+        statut=AssetStatus.affecte,
+        entite_id=ctx["entite_a"].id,
+    )
+    session_memoire.add(a)
+    session_memoire.flush()
+    m = EdrMachine(
+        source_id=ctx["source"].id,
+        id_edr="ZZ-TEST-EDR-RF01",
+        nom_hote="ZZ-TEST-REF-01",
+        numero_serie="ZZ-TEST-SN-RF01",
+        derniere_vue_le=NOW,
+    )
+    session_memoire.add(m)
+    session_memoire.flush()
+    session_memoire.add(EdrMachineCve(machine_id=m.id, cve_id="CVE-2026-90001"))
+    session_memoire.commit()
+
+    orig_par_ids = correctifs_appareils._actifs_par_ids
+
+    def _par_ids_puis_reforme(session, ids, scope):
+        res = orig_par_ids(session, ids, scope)
+        actif = session.get(Asset, a.id)
+        actif.statut = AssetStatus.reforme
+        session.add(actif)
+        session.flush()
+        return res
+
+    monkeypatch.setattr(correctifs_appareils, "_actifs_par_ids", _par_ids_puis_reforme)
+
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m.id]},
+    )
+    assert r.status_code == 409, r.text
+    assert "rechargez" in r.json()["detail"].lower()
+    assert str(a.id) not in r.json()["detail"]
+    assert session_memoire.exec(select(TicketCorrectifAppareil)).all() == []
+
+
 

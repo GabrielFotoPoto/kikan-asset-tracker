@@ -28,7 +28,7 @@ from sqlmodel import Session, and_, func, or_, select
 
 from . import correctifs, correctifs_traitement as traitement, tickets as svc
 from .docname import jour_local
-from .models import Account, Asset, Ticket, TicketCorrectif, TicketCorrectifAppareil, utcnow
+from .models import Account, Asset, AssetStatus, Ticket, TicketCorrectif, TicketCorrectifAppareil, utcnow
 from .scope import Scope
 
 AJOUT_MAX = 500
@@ -200,7 +200,7 @@ def _libelle_propre(libelle: str | None) -> str | None:
 
 def ajouter(session: Session, account: Account | None, ticket_id: int, *, scope: Scope, asset_ids: list[int] | None = None,
             identifiants: str | None = None, libelle: str | None = None, libelles: list[str] | None = None,
-            pilote: bool = False) -> tuple[dict, list[tuple]]:
+            pilote: bool = False, refuser_reformes: bool = False) -> tuple[dict, list[tuple]]:
     libres: list[str] = []
     vus_libres: set[str] = set()
     for brut in ([libelle] if libelle is not None else []) + list(libelles or ()):
@@ -220,14 +220,19 @@ def ajouter(session: Session, account: Account | None, ticket_id: int, *, scope:
         raise HTTPException(422, f"Trop d'appareils en une fois (max {AJOUT_MAX})")
     if demandes:
         # Materiel avant ticket : la suppression d'un materiel verrouille dans ce sens (materiel puis lignes qui le citent).
-        # Relecture de entite_id sous verrou FOR KEY SHARE : un materiel deplace hors portee ou supprime pendant l'attente n'est pas ajoute.
+        # Relecture de entite_id (et statut si refuser_reformes) sous verrou FOR KEY SHARE :
+        # un materiel deplace hors portee, reforme (voie EDR) ou supprime pendant l'attente n'est pas ajoute.
         verrouilles = session.exec(
-            select(Asset.id, Asset.entite_id)
+            select(Asset.id, Asset.entite_id, Asset.statut)
             .where(Asset.id.in_(demandes))
             .order_by(Asset.id)
             .with_for_update(read=True, key_share=True)
         ).all()
-        autorises = {aid for aid, entite_id in verrouilles if scope.allows(entite_id)}
+        autorises = {
+            aid
+            for aid, entite_id, statut in verrouilles
+            if scope.allows(entite_id) and (not refuser_reformes or statut != AssetStatus.reforme)
+        }
         inconnus = [i for i in demandes if i not in autorises]
         if inconnus:
             raise HTTPException(422, f"Matériel inconnu : {_cites(inconnus)}. Rien n'a été ajouté")

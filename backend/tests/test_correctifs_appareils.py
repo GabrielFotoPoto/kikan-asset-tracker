@@ -310,6 +310,30 @@ def test_deploiement_echecs_colles(parc):
     assert [l.etat for l in lignes(parc)] == ["en_echec", "en_echec", "corrige", "corrige", "en_echec"]
 
 
+def test_refuser_reformes_voie_edr_sans_toucher_ajout_manuel(parc):
+    from app.models import AssetStatus
+
+    s, acc, _, ticket, ids = parc
+    actif_reforme = s.get(Asset, ids[0])
+    actif_reforme.statut = AssetStatus.reforme
+    s.add(actif_reforme)
+    s.commit()
+
+    # Voie EDR (refuser_reformes=True) : refuse en 422, 0 ligne ecrite
+    with pytest.raises(HTTPException) as exc:
+        appareils.ajouter(s, acc, ticket.id, scope=GLOBAL, asset_ids=[ids[0]], refuser_reformes=True)
+    assert exc.value.status_code == 422
+    assert "Mat\u00e9riel inconnu" in str(exc.value.detail)
+    s.rollback()
+    assert lignes(parc) == []
+
+    # Ajout manuel / v1 (refuser_reformes=False par defaut) : reste accepte
+    res, _ = appareils.ajouter(s, acc, ticket.id, scope=GLOBAL, asset_ids=[ids[0]])
+    s.commit()
+    assert res["ajoutes"] == 1
+    assert [l.asset_id for l in lignes(parc)] == [ids[0]]
+
+
 def deployer_colle(parc, texte):
     s, acc, _, ticket, _ = parc
     return appareils.deployer(s, acc, ticket.id, scope=GLOBAL, echecs=[], echecs_identifiants=texte, date_deploiement=JOUR,
