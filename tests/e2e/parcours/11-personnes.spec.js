@@ -516,6 +516,69 @@ test("Premiere connexion : filtre dans la feuille du telephone", async ({ page }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+async function ouvrirFichePremiereConnexion(page) {
+  await page.goto("/utilisateurs");
+  await page.getByRole("button", { name: /^Filtres/ }).click();
+  await page.getByLabel(CASE_PREMIERE).check();
+  const lignes = page.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr");
+  await expect(lignes).not.toHaveCount(0);
+  await lignes.first().click();
+  await expect(page.getByText("À valider par l'informatique")).toBeVisible();
+  await page.getByRole("button", { name: BOUTON_PREMIERE }).click();
+  const fenetre = page.getByRole("dialog", { name: "Autoriser la première connexion ?" });
+  await expect(fenetre.getByRole("button", { name: "Annuler" })).toBeFocused();
+  return fenetre;
+}
+
+test("Premiere connexion : la ligne autorisee reprend le focus meme si le rendu est retarde", async ({ page }) => {
+  await page.addInitScript(() => {
+    const Native = window.MessageChannel;
+    window.MessageChannel = class extends Native {
+      constructor() {
+        super();
+        const poster = this.port2.postMessage.bind(this.port2);
+        this.port2.postMessage = (message) => setTimeout(() => poster(message), 100);
+      }
+    };
+  });
+  await assurerSalarie(page.request);
+  await simulerPremiereConnexion(page);
+  const fenetre = await ouvrirFichePremiereConnexion(page);
+  await fenetre.getByRole("button", { name: "Autoriser" }).click();
+  await expect(page.getByText("Permise jusqu'au 23/03/2027")).toBeVisible();
+  await expect(page.getByText("Permise jusqu'au 23/03/2027")).toBeFocused();
+});
+
+test("Premiere connexion : un focus deja place ailleurs n'est pas vole", async ({ page }) => {
+  await assurerSalarie(page.request);
+  await simulerPremiereConnexion(page);
+  await page.route(/\/api\/users\/premiere-liaison$/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await route.fallback();
+  });
+  const fenetre = await ouvrirFichePremiereConnexion(page);
+  await fenetre.getByRole("button", { name: "Autoriser" }).click();
+  await expect(fenetre).toHaveCount(0);
+  const recherche = page.getByRole("searchbox", { name: "Rechercher un salarié" });
+  await recherche.focus();
+  await expect(page.getByText("Permise jusqu'au 23/03/2027")).toBeVisible();
+  await expect(recherche).toBeFocused();
+});
+
+test("Premiere connexion : un echec garde le focus sur le bouton et affiche l'erreur", async ({ page }) => {
+  await assurerSalarie(page.request);
+  await simulerPremiereConnexion(page);
+  await page.route(/\/api\/users\/premiere-liaison$/, (route) => route.fulfill({
+    status: 503,
+    contentType: "application/json",
+    body: JSON.stringify({ detail: "Journal d'audit indisponible pour l'essai", code: "journal_occupe" }),
+  }));
+  const fenetre = await ouvrirFichePremiereConnexion(page);
+  await fenetre.getByRole("button", { name: "Autoriser" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Journal d'audit indisponible pour l'essai" })).toBeVisible();
+  await expect(page.getByRole("button", { name: BOUTON_PREMIERE })).toBeFocused();
+});
+
 test("Personnes : aucun style en ligne dans les ecrans du domaine", async ({ page }) => {
   for (const chemin of ["/utilisateurs", "/entites", "/acces", "/acces?vue=revues", "/revues"]) {
     await page.goto(chemin);
