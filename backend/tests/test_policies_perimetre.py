@@ -91,7 +91,7 @@ class SessionFactice:
         self.committed = False
         self.next_id = 100
 
-    def get(self, modele, ident):
+    def get(self, modele, ident, with_for_update=None):
         if modele is Entite:
             return self.entites.get(ident)
         if modele is Policy:
@@ -236,11 +236,11 @@ def test_archivage_charte_hors_perimetre_renvoie_404_identique_a_inexistant(poli
 
 def test_archivage_dans_perimetre_et_portee_globale():
     session_limite = SessionFactice()
-    res_a = route_policies.archive_policy(11, session=session_limite, scope=LIMITE_A)
+    res_a = route_policies.archive_policy(11, session=session_limite, scope=LIMITE_A, account=COMPTE_IT)
     assert session_limite.committed is True
     assert res_a["statut"] == "archivee"
 
     session_globale = SessionFactice()
-    res_g = route_policies.archive_policy(10, session=session_globale, scope=GLOBAL)
+    res_g = route_policies.archive_policy(10, session=session_globale, scope=GLOBAL, account=COMPTE_IT)
     assert session_globale.committed is True
     assert res_g["statut"] == "archivee"

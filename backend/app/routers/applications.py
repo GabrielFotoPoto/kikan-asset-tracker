@@ -20,7 +20,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from ..acces_service import APPLICATION_INTROUVABLE, application_visible, catalogue_visible
-from ..audit import audit_scelle
+from ..audit import audit_en_file, audit_scelle
 from ..auth import get_current_account, writer_guard
 from ..db import get_session
 from ..models import Account, Application, ApplicationBase, Entite, UserApplication
@@ -58,10 +58,13 @@ def _check_application(session: Session, data: ApplicationBase, own_id: int | No
 
 
 @router.post("", response_model=Application, status_code=201)
-def create_application(data: ApplicationBase, session: Session = Depends(get_session)):
+def create_application(data: ApplicationBase, session: Session = Depends(get_session),
+                       account: Account = Depends(get_current_account)):
     _check_application(session, data, None)
     obj = Application.model_validate(data)
     session.add(obj)
+    session.flush()
+    audit_en_file(session, account.username, "application_creation", target=f"applications/{obj.id}")
     session.commit()
     session.refresh(obj)
     return obj
