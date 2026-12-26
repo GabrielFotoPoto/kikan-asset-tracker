@@ -30,7 +30,7 @@ async function capturer(page, nom, largeur, element = null, hauteur = null) {
   await page.setViewportSize({ width: largeur, height: hauteur || (largeur <= 400 ? 844 : 900) });
   const cible = element || page.locator("#source-edr");
   await cible.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
-  await page.screenshot({ path: join(SORTIE_CAPTURES, `${nom}-${largeur}.png`) });
+  await page.screenshot({ path: join(SORTIE_CAPTURES, `${nom}-${largeur}.png`), animations: "disabled" });
 }
 
 const carteReglages = (page) => page.getByRole("region", { name: "Source d'inventaire et de vulnérabilités (EDR)" });
@@ -209,6 +209,63 @@ test("critere 3 et 6 : reglage hors bornes, garde de saisie, echec de chargement
   await expect(champSeuil).toHaveValue(String(avant.seuil_alerte_heures));
   await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
 
+  // Hausse de conservation : enregistrement direct sans confirmation.
+  const champConservation = carteReglages(page).getByLabel("Conservation d'une machine absente avant purge (jours)");
+  const valeurHausse = Math.max(avant.conservation_jours + 15, 60);
+  await champConservation.fill(String(valeurHausse));
+  await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
+  expect((await apiGet(page.request, "/edr/reglages")).conservation_jours).toBe(valeurHausse);
+  await page.locator(".toasts button").first().click({ timeout: 2000 }).catch(() => {});
+
+  // Baisse de conservation par rapport au serveur (meme si > defaut 30) :
+  // annuler n'envoie aucun PUT et conserve la saisie en cours.
+  const valeurBaisse = valeurHausse - 15;
+  let nbPutReglages = 0;
+  const compterPut = (req) => {
+    if (req.method() === "PUT" && req.url().includes("/api/edr/reglages")) nbPutReglages += 1;
+  };
+  page.on("request", compterPut);
+  try {
+    await champConservation.fill(String(valeurBaisse));
+    await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
+    const dlgBaisse = page.getByRole("alertdialog");
+    await expect(dlgBaisse).toBeVisible();
+    await expect(dlgBaisse).toContainText(
+      `Les machines absentes depuis plus de ${valeurBaisse} jours seront supprimées définitivement à la prochaine purge.`,
+    );
+
+    await capturer(page, "baisse", 1280, dlgBaisse);
+    await dlgBaisse.getByRole("button", { name: "Annuler" }).click();
+    await expect(dlgBaisse).toHaveCount(0);
+    expect(nbPutReglages, "aucun PUT si baisse annulee").toBe(0);
+    await expect(champConservation).toHaveValue(String(valeurBaisse));
+    await expect(carteReglages(page).getByText("Modifications non enregistrées")).toBeVisible();
+    expect((await apiGet(page.request, "/edr/reglages")).conservation_jours).toBe(valeurHausse);
+  await page.locator(".toasts button").first().click({ timeout: 2000 }).catch(() => {});
+
+    // Baisse confirmee : envoie le PUT et enregistre la nouvelle valeur.
+    await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
+    await expect(dlgBaisse).toBeVisible();
+    await dlgBaisse.getByRole("button", { name: "Réduire la conservation" }).click();
+    await expect(dlgBaisse).toHaveCount(0);
+    await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
+    expect(nbPutReglages, "un seul PUT apres confirmation").toBe(1);
+    expect((await apiGet(page.request, "/edr/reglages")).conservation_jours).toBe(valeurBaisse);
+  } finally {
+    page.off("request", compterPut);
+  }
+
+  // Restauration de la valeur initiale de conservation.
+  await champConservation.fill(String(avant.conservation_jours));
+  await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
+  const dlgRestaure = page.getByRole("alertdialog");
+  if (await dlgRestaure.isVisible().catch(() => false)) {
+    await dlgRestaure.getByRole("button", { name: "Réduire la conservation" }).click();
+  }
+  await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
+
   // Echec de chargement : les valeurs par defaut ne sont jamais affichees.
   await page.route("**/api/edr/reglages", (route) => route.fulfill({
     status: 500,
@@ -325,6 +382,70 @@ test("critere 4 et 8 : suppression avec confirmation explicite et non-debordemen
   await ligne.getByRole("button", { name: "Supprimer…" }).click();
   await dialog.getByRole("button", { name: "Supprimer définitivement" }).click();
   await expect(carteEtat(page).getByText(nomSource)).toHaveCount(0);
+});
+
+test("import bloque tant que l'actualisation de la liste des sources est en echec", async ({ page }) => {
+  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  await expect(carteImport(page)).toBeVisible();
+
+  const nomTemp = `ZZ-TEST-SYNC-${PASSAGE}`;
+  const csvMini = Buffer.from(
+    "\ufeffid_edr;nom_hote\r\nzz-test-sync-1;ZZ-TEST-SYNC-PC\r\n",
+    "utf-8",
+  );
+  await carteImport(page).getByLabel("Nom de la nouvelle source").fill(nomTemp);
+  await carteImport(page).locator('input[type="file"]').setInputFiles({
+    name: "sync.csv",
+    mimeType: "text/csv",
+    buffer: csvMini,
+  });
+  await carteImport(page).getByRole("button", { name: "Aperçu sans écrire" }).click();
+  await expect(carteImport(page).getByRole("region", { name: "Aperçu de l'import (aucune écriture)" })).toBeVisible();
+
+  // Simuler un echec de rechargerSources() juste apres la validation de l'import.
+  let echecSources = true;
+  await page.route("**/api/edr/sources", (route) => {
+    if (route.request().method() === "GET" && echecSources) {
+      return route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Liste temporairement indisponible" }),
+      });
+    }
+    return route.continue();
+  });
+
+  try {
+    await carteImport(page).getByRole("button", { name: "Valider l'import" }).click();
+    const bandeau = carteEtat(page).getByRole("alert");
+    await expect(bandeau).toContainText("La liste des sources n'a pas pu être actualisée");
+
+    // Meme avec un fichier choisi, Apercu et Valider l'import restent bloques.
+    await carteImport(page).locator('input[type="file"]').setInputFiles({
+      name: "sync.csv",
+      mimeType: "text/csv",
+      buffer: csvMini,
+    });
+    const btnApercu = carteImport(page).getByRole("button", { name: "Aperçu sans écrire" });
+    const btnValider = carteImport(page).getByRole("button", { name: "Valider l'import" });
+    await expect(btnApercu).toBeDisabled();
+    await expect(btnValider).toBeDisabled();
+
+    // Apres clic sur Reessayer (succes), le bandeau disparait et Apercu est de nouveau actif.
+    echecSources = false;
+    await bandeau.getByRole("button", { name: "Réessayer" }).click();
+    await expect(bandeau).toHaveCount(0);
+    await expect(carteEtat(page).getByText(nomTemp)).toBeVisible();
+    await expect(btnApercu).toBeEnabled();
+  } finally {
+    await page.unroute("**/api/edr/sources");
+  }
+
+  // Nettoyage de la source temporaire.
+  const ligne = carteEtat(page).getByRole("row", { name: new RegExp(nomTemp) });
+  await ligne.getByRole("button", { name: "Supprimer…" }).click();
+  await page.getByRole("alertdialog", { name: new RegExp(nomTemp) }).getByRole("button", { name: "Supprimer définitivement" }).click();
+  await expect(carteEtat(page).getByText(nomTemp)).toHaveCount(0);
 });
 
 test("critere 5 : autres roles (rh, lecture, demandeur) -> ni menu, ni page, et 404 cote serveur", async ({ page, browser }) => {

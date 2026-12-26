@@ -50,6 +50,17 @@ export function validerReglagesEdr(form) {
   return { valide: Object.keys(erreurs).length === 0, erreurs, valeurs };
 }
 
+// Conserver moins longtemps une machine absente accelere sa purge definitive : l'ecran le fait confirmer.
+export function conservationEdrReduite(serveur, saisie) {
+  const avant = Number(serveur?.conservation_jours);
+  const apres = Number(saisie?.conservation_jours);
+  return Number.isFinite(avant) && Number.isFinite(apres) && apres < avant;
+}
+
+export function peutLancerApercuEdr(fichier, { occupe = false, listeDesynchronisee = false } = {}) {
+  return Boolean(fichier) && !occupe && !listeDesynchronisee;
+}
+
 export function champsImportEdr(reglages, attendu = null) {
   const champs = { confirmer_disparitions: String(Boolean(reglages.confirmer)) };
   if (reglages.source && reglages.source !== NOUVELLE_SOURCE) {
@@ -61,8 +72,8 @@ export function champsImportEdr(reglages, attendu = null) {
   return champs;
 }
 
-export function peutValiderImportEdr(apercu, reglages) {
-  if (!apercu || !apercu.empreinte) return false;
+export function peutValiderImportEdr(apercu, reglages, { listeDesynchronisee = false } = {}) {
+  if (listeDesynchronisee || !apercu || !apercu.empreinte) return false;
   if (apercu.confirmation_requise && !reglages.confirmer) return false;
   if (reglages.source && reglages.source !== NOUVELLE_SOURCE) {
     return String(apercu.source?.id ?? "") === String(reglages.source);

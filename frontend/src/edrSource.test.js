@@ -30,9 +30,11 @@ import {
   CHAMPS_REGLAGES_CSV,
   NOUVELLE_SOURCE,
   champsImportEdr,
+  conservationEdrReduite,
   derniereLectureSources,
   estImportAncien,
   executerAvecRechargementSources,
+  peutLancerApercuEdr,
   peutValiderImportEdr,
   sourcesAnciennes,
   totauxSources,
@@ -125,6 +127,37 @@ test("peutValiderImportEdr : exige empreinte, source valide et confirmation si r
     peutValiderImportEdr({ ...base, confirmation_requise: true }, { source: "1", nom: "", confirmer: true }),
     true,
   );
+  assert.equal(
+    peutValiderImportEdr(base, { source: "1", nom: "", confirmer: false }, { listeDesynchronisee: true }),
+    false,
+  );
+  assert.equal(
+    peutValiderImportEdr(base, { source: "1", nom: "", confirmer: false }, { listeDesynchronisee: false }),
+    true,
+  );
+});
+
+test("peutLancerApercuEdr : bloque l'apercu si fichier absent, occupe ou liste des sources non actualisee", () => {
+  const fichier = { name: "modele.csv" };
+  assert.equal(peutLancerApercuEdr(fichier), true);
+  assert.equal(peutLancerApercuEdr(fichier, { occupe: false, listeDesynchronisee: false }), true);
+  assert.equal(peutLancerApercuEdr(null, { occupe: false, listeDesynchronisee: false }), false);
+  assert.equal(peutLancerApercuEdr(fichier, { occupe: true, listeDesynchronisee: false }), false);
+  assert.equal(peutLancerApercuEdr(fichier, { occupe: false, listeDesynchronisee: true }), false);
+});
+
+test("conservationEdrReduite : compare a la valeur du serveur (pas au defaut) pour baisse, hausse ou egalite", () => {
+  // Baisse par rapport au serveur (meme si > defaut 30)
+  assert.equal(conservationEdrReduite({ conservation_jours: 60 }, { conservation_jours: 45 }), true);
+  assert.equal(conservationEdrReduite({ conservation_jours: 30 }, { conservation_jours: 15 }), true);
+  // Valeur identique
+  assert.equal(conservationEdrReduite({ conservation_jours: 30 }, { conservation_jours: 30 }), false);
+  // Hausse (meme si < defaut 30)
+  assert.equal(conservationEdrReduite({ conservation_jours: 15 }, { conservation_jours: 20 }), false);
+  assert.equal(conservationEdrReduite({ conservation_jours: 30 }, { conservation_jours: 60 }), false);
+  // Valeurs absentes ou non numeriques
+  assert.equal(conservationEdrReduite(null, { conservation_jours: 15 }), false);
+  assert.equal(conservationEdrReduite({ conservation_jours: 30 }, null), false);
 });
 
 test("derniereLectureSources et estImportAncien : detection de fraicheur selon le seuil", () => {
@@ -202,6 +235,9 @@ test("SourceEdr.jsx : chargement protege, saisie preservee, retrait reglages san
   assert.match(source, /if \(!charge\) return;/);
   assert.match(source, /executerAvecRechargementSources/);
   assert.match(source, /errRechargementSources/);
+  assert.match(source, /conservationEdrReduite/);
+  assert.match(source, /peutLancerApercuEdr/);
+  assert.match(source, /confirm_baisse_conservation_msg/);
   assert.doesNotMatch(source, /option value="api"/, "ne pas proposer le mode API tant qu'E4 n'existe pas");
   assert.doesNotMatch(source, /Interrupteur|activer_libelle|seuil_obsolescence_jours|mode_libelle|note_reglages_api/);
 });

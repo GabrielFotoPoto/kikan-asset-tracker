@@ -33,8 +33,10 @@ import {
   CHAMPS_REGLAGES_CSV,
   NOUVELLE_SOURCE,
   champsImportEdr,
+  conservationEdrReduite,
   derniereLectureSources,
   executerAvecRechargementSources,
+  peutLancerApercuEdr,
   peutValiderImportEdr,
   sourcesAnciennes,
   totauxSources,
@@ -186,6 +188,15 @@ export default function SourceEdr({ setErr, setMsg }) {
       if (premier) champsRefs.current[premier]?.focus();
       return;
     }
+    if (conservationEdrReduite(reglagesServeur, check.valeurs)) {
+      const ok = await confirm({
+        title: t("jetons.edr.confirm_baisse_conservation_titre"),
+        message: t("jetons.edr.confirm_baisse_conservation_msg", { n: check.valeurs.conservation_jours }),
+        confirmLabel: t("jetons.edr.confirm_baisse_conservation_btn"),
+        danger: true,
+      });
+      if (!ok) return;
+    }
     try {
       const maj = await api.put("/edr/reglages", check.valeurs);
       const f = formDepuisReglages(maj);
@@ -221,8 +232,10 @@ export default function SourceEdr({ setErr, setMsg }) {
     setImportCfg((cur) => ({ ...cur, confirmer: false }));
   };
 
+  const listeDesynchronisee = Boolean(errRechargementSources);
+
   const lancerApercu = async () => {
-    if (!fichier || importOccupe) return;
+    if (!peutLancerApercuEdr(fichier, { occupe: importOccupe, listeDesynchronisee })) return;
     setErrImport(null);
     setErr(null);
     setMsg(null);
@@ -245,7 +258,7 @@ export default function SourceEdr({ setErr, setMsg }) {
   };
 
   const validerImport = async () => {
-    if (!fichier || !apercu?.empreinte || importOccupe) return;
+    if (!fichier || !apercu?.empreinte || importOccupe || listeDesynchronisee) return;
     setErrImport(null);
     setErrRechargementSources(null);
     setErr(null);
@@ -306,7 +319,8 @@ export default function SourceEdr({ setErr, setMsg }) {
   const totaux = totauxSources(sources);
   const actives = Math.max(0, totaux.nb_machines - totaux.nb_disparues);
   const c = apercu?.compte;
-  const validePourEnvoi = peutValiderImportEdr(apercu, importCfg);
+  const peutApercu = peutLancerApercuEdr(fichier, { occupe: importOccupe, listeDesynchronisee });
+  const validePourEnvoi = peutValiderImportEdr(apercu, importCfg, { listeDesynchronisee });
 
   const colonnesSources = [
     { cle: "nom", titre: t("jetons.edr.col_nom"), classe: "k-edr-col-nom", rendu: (s) => <Donnee>{s.nom}</Donnee> },
@@ -446,7 +460,7 @@ export default function SourceEdr({ setErr, setMsg }) {
         </div>
 
         <div className="k-rangee">
-          <Bouton onClick={lancerApercu} disabled={!fichier || importOccupe}>
+          <Bouton onClick={lancerApercu} disabled={!peutApercu}>
             {t("jetons.edr.btn_apercu")}
           </Bouton>
           <Bouton variante="principal" onClick={validerImport} disabled={!validePourEnvoi || importOccupe}>
