@@ -935,3 +935,10 @@ def test_assistant_sans_acces_aux_machines_virtuelles():
     # Cadrage VM : l'assistant IA est hors perimetre, y compris quand il agit pour l'informatique.
     assert r.droits_effectifs("vm_lecture,vm_ecriture,assets_lecture", "informatique", "informatique") == {"assets_lecture"}
     assert r.droits_outil_effectifs("vm_lecture,vm_ecriture") == {"vm_lecture", "vm_ecriture"}
+
+
+def test_carte_maj_appareil_les_etats_se_suivent():
+    champs = [l["champ"] for l in r.recapitulatif("ticket_correctif_appareil_maj.modifier", {}, contexte={})]
+    debut = champs.index("etat_avant")
+    assert champs[debut:debut + 4] == ["etat_avant", "pilote_avant", "etat", "pilote"]
+    assert champs[-2:] == ["reference", "ligne_id"]

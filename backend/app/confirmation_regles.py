@@ -232,9 +232,9 @@ CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "depar
                "ticket_commentaire": ("ticket", "statut_ticket", "salarie", "notification"),
                "ticket_correctif_appareils_ajout": ("ticket", "statut_ticket", "ajouts", "deja_presents", "restants",
                                                     "echeance"),
-               "ticket_correctif_appareil_maj": ("ticket", "statut_ticket", "appareil", "antecedent", "etat_avant",
-                                                 "pilote_avant", "technicien", "restants", "echeance", "dans_delais",
-                                                 "resolution", "liberation"),
+               "ticket_correctif_appareil_maj": ("ticket", "statut_ticket", "appareil", "antecedent", "technicien",
+                                                 "restants", "echeance", "dans_delais", "resolution", "liberation",
+                                                 "etat_avant", "pilote_avant"),
                **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + ("ticket_correctif",) + GENRES_ACTIONS + GENRES_REVUES_RGPD
                              + GENRES_COMPTES_ENTITES
                              + GENRES_SUPPRESSIONS}}
@@ -421,10 +421,10 @@ CHAMPS = {
     "ticket_commentaire": (("reference", "Référence du ticket"), ("contenu", "Commentaire public")),
     "ticket_correctif_appareils_ajout": (("reference", "Référence du ticket"), ("libelle", "Ligne libre"),
                                          ("pilote", "Groupe pilote")),
-    "ticket_correctif_appareil_maj": (("reference", "Référence du ticket"), ("ligne_id", "Numéro de ligne"),
-                                      ("etat", "Nouvel état"), ("pilote", "Groupe pilote après"),
+    "ticket_correctif_appareil_maj": (("etat", "Nouvel état"), ("pilote", "Groupe pilote après"),
                                       ("cause", "Cause constatée"), ("action", "Action faite"), ("motif", "Motif"),
-                                      ("date_revue", "Date de revue"), ("date_resultat", "Date du résultat")),
+                                      ("date_revue", "Date de revue"), ("date_resultat", "Date du résultat"),
+                                      ("reference", "Référence du ticket"), ("ligne_id", "Numéro de ligne")),
     **exploitation.CHAMPS,
     **connecteurs.CHAMPS,
     **revues_rgpd.CHAMPS,
