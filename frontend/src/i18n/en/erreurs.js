@@ -701,4 +701,9 @@ export default {
   "erreurs.code.journal_occupe_lot_restaures": "Audit log busy, run again to continue",
   "erreurs.detail.journal_occupe_lot_supprimes": " (already deleted: {nombre})",
   "erreurs.detail.journal_occupe_lot_restaures": " (already restored: {nombre})",
+  "erreurs.code.edr_reglages_format_invalide": "Invalid EDR settings format",
+  "erreurs.code.edr_reglage_actif_booleen": "Active setting must be a boolean",
+  "erreurs.code.edr_reglage_mode_invalide": "Mode must be csv or api",
+  "erreurs.code.edr_reglage_inconnu": "Unsupported EDR setting",
+  "erreurs.code.edr_reglage_hors_bornes": "EDR setting out of allowed range",
 };

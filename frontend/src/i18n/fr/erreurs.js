@@ -701,4 +701,9 @@ export default {
   "erreurs.code.journal_occupe_lot_restaures": "Journal d'audit occupé, relancez pour la suite",
   "erreurs.detail.journal_occupe_lot_supprimes": " (déjà supprimés : {nombre})",
   "erreurs.detail.journal_occupe_lot_restaures": " (déjà restaurés : {nombre})",
+  "erreurs.code.edr_reglages_format_invalide": "Format de réglages invalide",
+  "erreurs.code.edr_reglage_actif_booleen": "Le réglage actif doit être un booléen",
+  "erreurs.code.edr_reglage_mode_invalide": "Le mode doit valoir csv ou api",
+  "erreurs.code.edr_reglage_inconnu": "Réglage EDR non pris en charge",
+  "erreurs.code.edr_reglage_hors_bornes": "Réglage EDR hors bornes autorisées",
 };
