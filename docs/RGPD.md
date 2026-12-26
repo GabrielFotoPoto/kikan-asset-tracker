@@ -181,6 +181,17 @@ Le champ `notes` d'un matériel est un texte libre (2 000 caractères à l'écra
 
 Caractéristiques des machines (nom, identifiants, état, système, vCPU, mémoire, hôte, grappe) et une note libre ; un nom ou une note peut désigner une personne. Finalité : inventaire et correctifs. Accès : rôle informatique, et jetons à portée globale avec un droit VM. Journal : identifiants et nombres, jamais de nom ni de note. Effacement : suppression d'une machine disparue ou d'une source avec toutes ses machines. Import d'un export VMware : seules les colonnes d'inventaire sont lues (ni adresses, ni annotations, ni disques), le fichier n'est pas conservé, l'historique ne garde que l'auteur et des nombres. Conservation : les machines disparues sont purgées automatiquement, note comprise, après 12 mois (réglable de 1 à 120 sur la page ; par l'API, allongement seulement).
 
+## Source d'inventaire et de vulnérabilités (EDR, lot E1)
+
+Socle désactivé par défaut (`edr_actif = 0`, aucun appel réseau). Minimisation stricte : seules les données techniques utiles au rapprochement (`id_edr`, `nom_hote`, `numero_serie`, `uuid_materiel`, `os_nom`, `derniere_vue_le`, `disparue_le`, CVE et logiciels/versions) sont prévues dans les tables tampons (`edr_sources`, `edr_machines`, `edr_machine_cves`, `edr_machine_logiciels`) ; aucune adresse IP, adresse MAC, compte utilisateur, alerte ou détection n'est collectée ni stockée.
+
+Les cinq questions :
+1. **Quelle donnée** : identifiants techniques de machines (`nom_hote` pouvant parfois contenir un nom de salarié, `numero_serie`, `uuid_materiel`, `os_nom`), liste de logiciels/versions et CVE associées, dates de dernière vue et de disparition. Aucun utilisateur connecté, IP ni MAC.
+2. **Pourquoi** : rapprocher plus vite le parc des avis CERT-FR (gestion des vulnérabilités, ISO 27001 A.8.8).
+3. **Qui la voit** : uniquement le rôle `informatique` (dans les lots suivants, avec cloisonnement par entité) ; aucune route exposée dans le lot E1.
+4. **Combien de temps** : conservation réglable d'une machine absente avant purge, **30 jours par défaut** (bornes `7` à `365` jours ; valeur illisible = `365` jours pour éviter tout effacement prématuré).
+5. **Comment l'effacer** : purge automatique planifiée (`reminders.tick` -> `edr_socle.purger_disparues`, trace d'audit `edr_purge` scellée dans la même transaction avec des nombres uniquement, sans nom de machine ni CVE) et suppression en cascade lors de la suppression de la source.
+
 ## Demandes d'ajout de poste (lot 0b-2)
 
 **Mail d'expéditeur inconnu** : 1. *Donnée* : l'adresse annoncée par un expéditeur sans fiche salarié. 2. *Finalité* : permettre à l'informatique de qualifier le ticket et de répondre. 3. *Qui la voit* : l'informatique (note interne du ticket ; jetons `tickets_lecture` + `tickets_interne`) ; jamais un journal, l'audit ni le portail. 4. *Conservation* : celle du ticket ; l'empreinte HMAC du plafond est purgée après une heure. 5. *Effacement* : anonymisation du ticket clos (notes supprimées).
