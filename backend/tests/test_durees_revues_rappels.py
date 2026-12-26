@@ -15,15 +15,15 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Tests unitaires TDD du lot 3 des durees (revues d'acces et rappels) :
-bornes, repli sur valeur illisible, regles d'incompatibilite et validation stricte des entiers.
+"""Tests unitaires TDD du lot 3 des durees (revues d'acces et rappels, A13-A20) :
+bornes, repli sur valeur illisible, plafond preavis, coherence et validation stricte des entiers.
 """
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import pytest
 from pydantic import ValidationError
 
-from app import revue_periode as rp
+from app import rapport_alerte, revue_periode as rp
 from app.routers import mail_admin, revue_periode as revue_periode_router
 
 AUJOURDHUI = date(2026, 11, 29)
@@ -49,37 +49,43 @@ def test_repli_delais_revue_defauts_et_illisibles():
         assert rp.lire_delai_date_limite_jours(bad) == 30
 
     assert rp.lire_allongement_signale_jours(None) == 30
-    assert rp.lire_allongement_signale_jours("7") == 7
+    assert rp.lire_allongement_signale_jours("30") == 30
     assert rp.lire_allongement_signale_jours("180") == 180
-    for bad in ("6", "181", "0", "", "abc", "\u00b2"):
+    for bad in ("7", "29", "181", "0", "", "abc", "\u00b2"):
         assert rp.lire_allongement_signale_jours(bad) == 30
 
+    assert rp.lire_rapport_alerte_heures(None) == 24
+    assert rp.lire_rapport_alerte_heures("1") == 1
+    assert rp.lire_rapport_alerte_heures("24") == 24
+    for bad in ("0", "25", "-1", "", "abc", "\u00b2"):
+        assert rp.lire_rapport_alerte_heures(bad) == 24
 
-def test_etat_rappel_et_date_limite_avec_delais_regles():
-    # Preavis regle a 14 jours : a 14 jours -> bientot_due, a 15 jours -> a_jour
+
+def test_etat_rappel_date_limite_plafond_et_rapport_alerte():
+    assert rp.preavis_applique(90, 1) == 14
+    assert rp.preavis_applique(90, 3) == 42
+    assert rp.preavis_applique(7, 1) == 7
     assert rp.etat(date(2026, 12, 13), AUJOURDHUI, False, preavis_jours=14)["etat"] == "bientot_due"
     assert rp.etat(date(2026, 12, 14), AUJOURDHUI, False, preavis_jours=14)["etat"] == "a_jour"
     assert rp.rappel_du(date(2026, 12, 13), AUJOURDHUI, preavis_jours=14)
     assert not rp.rappel_du(date(2026, 12, 14), AUJOURDHUI, preavis_jours=14)
-    # Delai date limite regle a 45 jours
     assert rp.date_limite_proposee(None, AUJOURDHUI, delai_jours=45) == date(2027, 1, 13)
     assert rp.date_limite_proposee(date(2026, 10, 1), AUJOURDHUI, delai_jours=45) == date(2027, 1, 13)
 
+    now = datetime(2026, 11, 29, 12, 0, 0)
+    assert rapport_alerte.alerte_due(now - timedelta(hours=3), now, delai=timedelta(hours=2))
+    assert not rapport_alerte.alerte_due(now - timedelta(hours=1), now, delai=timedelta(hours=2))
+    _, corps = rapport_alerte.message(42, now, "https://kikan.exemple.test", heures=4)
+    assert "4" in corps
 
-def test_incompatibilites_delais_revue():
-    # OK
-    rp.valider_coherence_delais(periode_mois=1, preavis_jours=27, delai_date_limite_jours=30)
-    rp.valider_coherence_delais(periode_mois=3, preavis_jours=29, delai_date_limite_jours=30)
-    # preavis >= delai_date_limite -> ValueError
+
+def test_incompatibilite_preavis_date_limite_uniquement():
+    rp.valider_coherence_delais(preavis_jours=29, delai_date_limite_jours=30)
+    rp.valider_coherence_delais(preavis_jours=89, delai_date_limite_jours=90)
     with pytest.raises(ValueError):
-        rp.valider_coherence_delais(periode_mois=12, preavis_jours=30, delai_date_limite_jours=30)
+        rp.valider_coherence_delais(preavis_jours=30, delai_date_limite_jours=30)
     with pytest.raises(ValueError):
-        rp.valider_coherence_delais(periode_mois=12, preavis_jours=35, delai_date_limite_jours=30)
-    # preavis >= periode_mois * 28 -> ValueError
-    with pytest.raises(ValueError):
-        rp.valider_coherence_delais(periode_mois=1, preavis_jours=28, delai_date_limite_jours=60)
-    with pytest.raises(ValueError):
-        rp.valider_coherence_delais(periode_mois=3, preavis_jours=84, delai_date_limite_jours=90)
+        rp.valider_coherence_delais(preavis_jours=35, delai_date_limite_jours=30)
 
 
 @pytest.mark.parametrize("champ, mauvais", [
@@ -100,9 +106,13 @@ def test_incompatibilites_delais_revue():
     ("delai_date_limite_jours", 6),
     ("delai_date_limite_jours", 91),
     ("delai_date_limite_jours", None),
-    ("allongement_signale_jours", 6),
+    ("allongement_signale_jours", 29),
     ("allongement_signale_jours", 181),
     ("allongement_signale_jours", None),
+    ("rapport_alerte_heures", True),
+    ("rapport_alerte_heures", 0),
+    ("rapport_alerte_heures", 25),
+    ("rapport_alerte_heures", None),
 ])
 def test_validation_stricte_periode_in(champ, mauvais):
     with pytest.raises(ValidationError):
@@ -130,7 +140,38 @@ def test_validation_stricte_periode_in(champ, mauvais):
     ("relance_jours", 31),
     ("relance_jours", 10**30),
     ("relance_jours", None),
+    ("securite_dpo_heures", True),
+    ("securite_dpo_heures", 0),
+    ("securite_dpo_heures", 13),
+    ("securite_dpo_heures", None),
 ])
 def test_validation_stricte_mail_config_in(champ, mauvais):
     with pytest.raises(ValidationError):
         mail_admin.MailConfigIn(**{champ: mauvais})
+
+
+def test_v1_contrat_et_schemas_durees():
+    from app import exploitation_actions_regles as exp_regles, revues_rgpd_actions_regles as rev_regles
+    from app.routers import api_v1
+
+    assert api_v1.API_V1_VERSION == "1.72.0"
+    assert {"relance_renouv_jours", "relance_jours", "securite_dpo_heures"} <= set(exp_regles.REGLAGES_EMAILS)
+    champs_revue = {c for c, _ in rev_regles.CHAMPS[rev_regles.REVUE_PERIODE]}
+    assert {
+        "preavis_jours", "retrait_delai_jours", "delai_date_limite_jours",
+        "allongement_signale_jours", "rapport_alerte_heures",
+    } <= champs_revue
+
+    ok_p = api_v1.PeriodeRevueIn(preavis_jours=14, rapport_alerte_heures=6)
+    assert ok_p.periode_mois is None and ok_p.preavis_jours == 14 and ok_p.rapport_alerte_heures == 6
+    for bad in ({}, {"preavis_jours": True}, {"preavis_jours": None}, {"allongement_signale_jours": 29},
+                {"rapport_alerte_heures": 25}):
+        with pytest.raises(ValidationError):
+            api_v1.PeriodeRevueIn(**bad)
+
+    ok_m = api_v1.ReglagesRappelsIn(relance_renouv_jours=15, relance_jours=5, securite_dpo_heures=6)
+    assert ok_m.securite_dpo_heures == 6
+    for bad in ({"relance_renouv_jours": True}, {"securite_dpo_heures": 0}, {"securite_dpo_heures": 13},
+                {"securite_dpo_heures": None}):
+        with pytest.raises(ValidationError):
+            api_v1.ReglagesRappelsIn(**bad)

@@ -11038,22 +11038,91 @@
       },
       "PeriodeRevueIn": {
         "additionalProperties": false,
-        "description": "Periode de la revue en mois. Pas de reference SMSI par l'API (texte libre) : a saisir a l'ecran si besoin.",
+        "description": "Periode de la revue en mois et/ou delais associes. Pas de reference SMSI par l'API (texte libre) : a saisir a l'ecran si besoin.",
         "properties": {
-          "periode_mois": {
-            "enum": [
-              1,
-              3,
-              6,
-              12
+          "allongement_signale_jours": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Periode Mois",
-            "type": "integer"
+            "title": "Allongement Signale Jours"
+          },
+          "delai_date_limite_jours": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": 7.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delai Date Limite Jours"
+          },
+          "periode_mois": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  3,
+                  6,
+                  12
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Periode Mois"
+          },
+          "preavis_jours": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preavis Jours"
+          },
+          "rapport_alerte_heures": {
+            "anyOf": [
+              {
+                "maximum": 24.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rapport Alerte Heures"
+          },
+          "retrait_delai_jours": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrait Delai Jours"
           }
         },
-        "required": [
-          "periode_mois"
-        ],
         "title": "PeriodeRevueIn",
         "type": "object"
       },
@@ -12379,12 +12448,20 @@
       },
       "ReglageRevueOut": {
         "properties": {
+          "allongement_signale_jours": {
+            "title": "Allongement Signale Jours",
+            "type": "integer"
+          },
           "apercu": {
             "additionalProperties": {
               "$ref": "#/components/schemas/ApercuPeriodeOut"
             },
             "title": "Apercu",
             "type": "object"
+          },
+          "delai_date_limite_jours": {
+            "title": "Delai Date Limite Jours",
+            "type": "integer"
           },
           "historique": {
             "items": {
@@ -12400,8 +12477,24 @@
             "title": "Periodes",
             "type": "array"
           },
+          "preavis_applique_jours": {
+            "title": "Preavis Applique Jours",
+            "type": "integer"
+          },
+          "preavis_jours": {
+            "title": "Preavis Jours",
+            "type": "integer"
+          },
+          "rapport_alerte_heures": {
+            "title": "Rapport Alerte Heures",
+            "type": "integer"
+          },
           "reference_max": {
             "title": "Reference Max",
+            "type": "integer"
+          },
+          "retrait_delai_jours": {
+            "title": "Retrait Delai Jours",
             "type": "integer"
           },
           "situation": {
@@ -12411,6 +12504,12 @@
         "required": [
           "periodes",
           "reference_max",
+          "preavis_jours",
+          "preavis_applique_jours",
+          "retrait_delai_jours",
+          "delai_date_limite_jours",
+          "allongement_signale_jours",
+          "rapport_alerte_heures",
           "situation",
           "apercu",
           "historique"
@@ -12476,6 +12575,14 @@
             "title": "Rapport Pj",
             "type": "string"
           },
+          "relance_jours": {
+            "title": "Relance Jours",
+            "type": "integer"
+          },
+          "relance_renouv_jours": {
+            "title": "Relance Renouv Jours",
+            "type": "integer"
+          },
           "renouv": {
             "title": "Renouv",
             "type": "boolean"
@@ -12492,6 +12599,10 @@
             "title": "Securite",
             "type": "string"
           },
+          "securite_dpo_heures": {
+            "title": "Securite Dpo Heures",
+            "type": "integer"
+          },
           "verifier_cert": {
             "title": "Verifier Cert",
             "type": "boolean"
@@ -12505,8 +12616,11 @@
           "heure",
           "renouv",
           "renouv_jours",
+          "relance_renouv_jours",
           "depart",
           "depart_jours",
+          "relance_jours",
+          "securite_dpo_heures",
           "nonrestit",
           "nonrestit_sem",
           "purge",
@@ -12896,6 +13010,32 @@
             ],
             "title": "Rapport Pj"
           },
+          "relance_jours": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relance Jours"
+          },
+          "relance_renouv_jours": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relance Renouv Jours"
+          },
           "renouv": {
             "anyOf": [
               {
@@ -12930,6 +13070,19 @@
               }
             ],
             "title": "Revue"
+          },
+          "securite_dpo_heures": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Securite Dpo Heures"
           }
         },
         "title": "ReglagesRappelsIn",
@@ -17962,7 +18115,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.69.0"
+    "version": "1.72.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -30900,7 +31053,7 @@
         "x-kikan-droit": "revues_periode_lecture"
       },
       "put": {
-        "description": "Jeton assistant, ?dry_run=true puis validation humaine. La carte signale un allongement.",
+        "description": "Jeton assistant, ?dry_run=true puis validation humaine. La carte signale un allongement de periode.",
         "operationId": "periode_revue_v1_v1_parametres_revue_acces_put",
         "parameters": [
           {
@@ -31020,7 +31173,7 @@
             }
           }
         },
-        "summary": "Modifier la periode de la revue des acces, apres validation",
+        "summary": "Modifier la periode ou les delais de la revue des acces, apres validation",
         "tags": [
           "api-v1"
         ],
