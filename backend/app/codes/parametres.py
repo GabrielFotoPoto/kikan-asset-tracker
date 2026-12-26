@@ -31,6 +31,7 @@ CODES: dict[str, str] = {
     "Image trop volumineuse après traitement": "logo_trop_volumineux_apres_traitement",
     "La marque est obligatoire": "marque_obligatoire",
     "Le nom est obligatoire": "nom_obligatoire",
+    "Les durées de connexion ont été modifiées entre-temps : réessayez.": "durees_connexion_conflit_modification",
     "Liste de paramétrage inconnue": "parametrage_liste_inconnue",
     "Type inconnu : ajoutez-le d'abord dans l'onglet Types": "type_materiel_inconnu",
     "Type inconnu : ajoutez-le d'abord dans les types de matériel": "type_materiel_inconnu",

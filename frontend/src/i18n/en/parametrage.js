@@ -163,7 +163,7 @@ export default {
   "parametrage.sso.desactiver_btn": "Disable SSO...",
   "parametrage.sso.aide_activation": "Activation requires a successful sign-in test from your account (within the last 30 minutes) and at least one local fallback account. Disabling SSO immediately restores password sign-in for all local accounts.",
   "parametrage.durees_connexion.titre": "Sign-in and access durations",
-  "parametrage.durees_connexion.aide": "Global durations applied to email links, first directory sign-in, and SSO secret expiry warnings. A change applies only to new links and new approvals. Upper bounds remain conservative for security.",
+  "parametrage.durees_connexion.aide": "Global durations applied to email links, first directory sign-in, and SSO secret expiry warnings. A change applies only to new links and new approvals, with one exception: for a \"planned\" employee whose window is still open, moving the start date recalculates it using the current setting. Upper bounds remain conservative for security.",
   "parametrage.durees_connexion.reset_mdp_min": "Password reset link validity (minutes, {min} to {max})",
   "parametrage.durees_connexion.portail_activation_heures": "Employee portal activation link validity (hours, {min} to {max})",
   "parametrage.durees_connexion.premiere_liaison_autorisation_jours": "Manual first sign-in approval (days, {min} to {max})",

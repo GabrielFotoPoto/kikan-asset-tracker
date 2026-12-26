@@ -666,6 +666,7 @@ export default {
   "erreurs.code.charte_word_conversion_invalide": "Conversion du document Word invalide.",
 
   // L16h3
+  "erreurs.code.durees_connexion_conflit_modification": "Les durées de connexion ont été modifiées entre-temps : réessayez.",
   "erreurs.code.parametrage_liste_inconnue": "Liste de paramétrage inconnue",
   "erreurs.code.logo_trop_volumineux": "Image trop volumineuse (300 Ko maximum)",
   "erreurs.code.logo_format_invalide": "Format attendu : PNG ou JPEG",

@@ -666,6 +666,7 @@ export default {
   "erreurs.code.charte_word_conversion_invalide": "Invalid Word document conversion.",
 
   // L16h3
+  "erreurs.code.durees_connexion_conflit_modification": "Sign-in durations were modified in the meantime: please retry.",
   "erreurs.code.parametrage_liste_inconnue": "Unknown settings list",
   "erreurs.code.logo_trop_volumineux": "Image too large (300 KB maximum)",
   "erreurs.code.logo_format_invalide": "Expected format: PNG or JPEG",

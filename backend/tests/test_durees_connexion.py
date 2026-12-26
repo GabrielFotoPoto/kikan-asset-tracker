@@ -32,18 +32,35 @@ class _FauxSetting:
         self.value = value
 
 
+class _FauxResultatExec:
+    def __init__(self, lignes):
+        self._lignes = lignes
+
+    def all(self):
+        return list(self._lignes)
+
+
 class _FausseSession:
-    """Session en memoire simulant uniquement la table Setting."""
+    """Session en memoire simulant uniquement la table Setting et la prise de verrou FOR UPDATE."""
 
     def __init__(self, donnees: dict[str, str | None] | None = None):
         self._donnees = dict(donnees or {})
+        self.appels: list[str] = []
+        self.verrous: list[object] = []
+
+    def exec(self, stmt):
+        self.appels.append("exec")
+        self.verrous.append(stmt)
+        return _FauxResultatExec([_FauxSetting(k, v) for k, v in sorted(self._donnees.items())])
 
     def get(self, model, key):
+        self.appels.append(f"get:{key}")
         if key in self._donnees:
             return _FauxSetting(key, self._donnees[key])
         return None
 
     def add(self, obj):
+        self.appels.append(f"add:{obj.key}")
         self._donnees[obj.key] = obj.value
 
 
@@ -144,6 +161,11 @@ def test_appliquer_et_detail_audit():
         session,
         durees_connexion.DureesConnexionIn(reset_mdp_min=20, sso_secret_alerte_jours=45),
     )
+    assert session.verrous, "appliquer doit verrouiller les 5 cles avant de lire"
+    assert session.appels[0] == "exec"
+    sql = str(session.verrous[0])
+    assert "FOR UPDATE" in sql.upper() and "ORDER BY" in sql.upper()
+    assert session.verrous[0].get_execution_options().get("populate_existing") is True
     assert avant["reset_mdp_min"] == 30
     assert apres["reset_mdp_min"] == 20
     assert apres["sso_secret_alerte_jours"] == 45
@@ -151,6 +173,35 @@ def test_appliquer_et_detail_audit():
     assert "reset_mdp_min 30 -> 20 min" in detail
     assert "sso_secret_alerte_jours 30 -> 45 j" in detail
     assert "portail_activation_heures" not in detail
+
+
+def test_put_durees_connexion_creation_simultanee_renvoie_409(monkeypatch):
+    from fastapi import HTTPException
+    from sqlalchemy.exc import IntegrityError
+    from app.routers import parametres as parametres_router
+
+    class _SessionConflit(_FausseSession):
+        def __init__(self):
+            super().__init__()
+            self.rollbacked = False
+
+        def commit(self):
+            raise IntegrityError("INSERT INTO settings", {}, Exception("duplicate key"))
+
+        def rollback(self):
+            self.rollbacked = True
+
+    session = _SessionConflit()
+    monkeypatch.setattr(parametres_router, "audit_scelle", lambda *_a, **_kw: None)
+    compte = type("_Acc", (), {"username": "admin"})()
+    with pytest.raises(HTTPException) as exc:
+        parametres_router.put_durees_connexion(
+            durees_connexion.DureesConnexionIn(reset_mdp_min=15),
+            session=session,
+            account=compte,
+        )
+    assert exc.value.status_code == 409
+    assert session.rollbacked is True
 
 
 def test_appliquer_sans_changement_renvoie_detail_vide():
@@ -217,3 +268,95 @@ def test_premiere_liaison_initiale_jours_connexion_propage_erreur_sql():
 
     with pytest.raises(OperationalError):
         durees_connexion.premiere_liaison_initiale_jours_connexion(_ConnexionEnErreur())
+
+
+@pytest.mark.parametrize("valeur_hors_bornes", ["365", "181", "9999", "6", "0", "-5", "abc", "\u00b2", ""])
+def test_premiere_liaison_initiale_jours_connexion_hors_bornes_repli_90(valeur_hors_bornes):
+    class _Res:
+        def scalar_one_or_none(self):
+            return valeur_hors_bornes
+
+    class _Connexion:
+        def execute(self, *_args, **_kwargs):
+            return _Res()
+
+    # Repli sur le defaut (90 j), jamais plafonne a la borne haute (180 j) ni basse (7 j)
+    assert durees_connexion.premiere_liaison_initiale_jours_connexion(_Connexion()) == 90
+
+
+def test_forgot_password_transmet_duree_reelle_au_mail(monkeypatch):
+    from fastapi import BackgroundTasks
+    from starlette.requests import Request
+
+    envoyes = []
+    monkeypatch.setattr(auth_router.reset_limiter, "retry_after", lambda *_a, **_kw: 0)
+    monkeypatch.setattr(auth_router.reset_limiter, "fail", lambda *_a, **_kw: None)
+    monkeypatch.setattr(auth_router, "FORGOT_DUREE_MIN_SEC", 0.0)
+    monkeypatch.setattr(auth_router, "audit_en_file", lambda *_a, **_kw: None)
+    monkeypatch.setattr(auth_router.mailer, "public_url", lambda: "https://kikan.exemple.test")
+    monkeypatch.setattr(auth_router.mailer, "valid_address", lambda a: bool(a and "@" in a))
+    monkeypatch.setattr(auth_router.sso_policy, "local_login_allowed", lambda *_a, **_kw: True)
+    monkeypatch.setattr(auth_router, "_reset_disponible", lambda *_a, **_kw: True)
+    monkeypatch.setattr(auth_router, "adresse_fiche", lambda *_a, **_kw: "alice@exemple.test")
+    monkeypatch.setattr(auth_router, "meme_adresse", lambda a, b: a == b)
+    monkeypatch.setattr(auth_router.mailer, "load_config", lambda _s: object())
+    monkeypatch.setattr(auth_router, "langue_instance", lambda _s: "fr")
+    monkeypatch.setattr(auth_router.mailer, "send", lambda _c, to, s, b: envoyes.append((to, s, b)))
+
+    compte = type("_Acc", (), {
+        "id": 7, "username": "dem-7", "email": "alice@exemple.test",
+        "role": models.Role.demandeur, "actif": True, "source_auth": "local",
+    })()
+
+    class _ResList:
+        def __init__(self, items):
+            self._items = items
+
+        def first(self):
+            return self._items[0] if self._items else None
+
+        def all(self):
+            return list(self._items)
+
+    class _SessionReset(_FausseSession):
+        def __init__(self):
+            super().__init__({durees_connexion.CLES["reset_mdp_min"]: "15"})
+            self._exec_n = 0
+
+        def exec(self, stmt):
+            self._exec_n += 1
+            if self._exec_n == 1:
+                return _ResList([compte])
+            return _ResList([])
+
+        def add(self, obj):
+            if hasattr(obj, "key"):
+                super().add(obj)
+
+        def delete(self, _obj):
+            pass
+
+        def commit(self):
+            pass
+
+        def close(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    sess = _SessionReset()
+    monkeypatch.setattr(auth_router, "_compte_saisi", lambda _s, _i: compte)
+    monkeypatch.setattr(auth_router, "Session", lambda _e: sess)
+    req = Request({"type": "http", "method": "POST", "path": "/auth/forgot", "headers": [], "client": ("127.0.0.1", 1)})
+    bg = BackgroundTasks()
+    auth_router.forgot_password(auth_router.ForgotRequest(identifiant="alice@exemple.test"), req, bg, sess)
+    assert len(bg.tasks) == 1
+    for t_bg in bg.tasks:
+        t_bg.func(*t_bg.args, **t_bg.kwargs)
+    assert len(envoyes) == 1
+    assert "15 minutes" in envoyes[0][2]
+    assert "30 minutes" not in envoyes[0][2]

@@ -41,12 +41,13 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 sys.path.insert(0, "/app")
 
 from fastapi import BackgroundTasks
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlmodel import Session, delete, select
 from starlette.requests import Request
 
@@ -54,7 +55,7 @@ from app import appsettings
 from app.audit_chaine import VERROU_CHAINE
 from app.db import engine
 from app.docname import jour_local
-from app.models import Account, ImportLot, PasswordResetToken, Setting, User, utcnow
+from app.models import Account, AuditLog, ImportLot, PasswordResetToken, Setting, User, utcnow
 from app.routers import auth as auth_router
 from app.routers import portail as portail_router
 
@@ -209,15 +210,18 @@ def _fake_request():
     return Request(scope)
 
 
-def _extraire_token_mail(addr: str) -> str | None:
+def _extraire_corps_mail(addr: str) -> str:
     for msg in reversed(INBOX):
         if msg.get("X-Test-Rcpt") == addr.lower():
             part = msg.get_body(preferencelist=("plain",))
-            corps = part.get_content() if part else ""
-            m = re.search(r"token=([A-Za-z0-9_-]+)", corps)
-            if m:
-                return m.group(1)
-    return None
+            return part.get_content() if part else ""
+    return ""
+
+
+def _extraire_token_mail(addr: str) -> str | None:
+    corps = _extraire_corps_mail(addr)
+    m = re.search(r"token=([A-Za-z0-9_-]+)", corps)
+    return m.group(1) if m else None
 
 
 adm = login(ADMIN_USER, ADMIN_PASS)
@@ -356,6 +360,12 @@ try:
         f"delta={delta_reset:.1f}s expire={expire_reset}",
     )
 
+    corps_reset = _extraire_corps_mail(email_reset)
+    show(
+        "mail de reinitialisation annonce la duree reelle du lien (15 minutes)",
+        "15 minutes" in corps_reset and "30 minutes" not in corps_reset,
+        corps_reset[:120],
+    )
     lien_token = _extraire_token_mail(email_reset)
     assert lien_token, "jeton de reinitialisation absent du mail de test"
     # Simule l'expiration du lien en base PG, puis verifie le refus HTTP 400 sur /auth/reset
@@ -601,6 +611,39 @@ try:
         "journal d'audit bloque -> HTTP 503 et aucune duree modifiee en base",
         st_503 == 503 and st_apres_503 == 200 and etat_apres_503 == etat_avant_503,
         f"status={st_503} detail={r_503} avant={etat_avant_503} apres={etat_apres_503}",
+    )
+
+    # 12. Deux enregistrements simultanes sur PostgreSQL : traces sequentielles (30 -> 15 puis 15 -> 20, jamais deux fois "30 ->")
+    st_init30, _ = call("PUT", "/parametres/durees-connexion", {"reset_mdp_min": 30}, token=adm)
+    assert st_init30 == 200
+    with Session(engine) as s:
+        max_conc = s.exec(select(func.max(AuditLog.id))).one() or 0
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(call, "PUT", "/parametres/durees-connexion", {"reset_mdp_min": 15}, adm)
+        f2 = pool.submit(call, "PUT", "/parametres/durees-connexion", {"reset_mdp_min": 20}, adm)
+        c1, c2 = f1.result(), f2.result()
+    with Session(engine) as s:
+        logs_conc = list(
+            s.exec(
+                select(AuditLog)
+                .where(AuditLog.id > max_conc, AuditLog.action == "durees_connexion_reglages")
+                .order_by(AuditLog.id)
+            ).all()
+        )
+    details_conc = [l.detail for l in logs_conc]
+    ok_conc = (
+        c1[0] == 200
+        and c2[0] == 200
+        and len(details_conc) == 2
+        and (
+            details_conc == ["reset_mdp_min 30 -> 15 min", "reset_mdp_min 15 -> 20 min"]
+            or details_conc == ["reset_mdp_min 30 -> 20 min", "reset_mdp_min 20 -> 15 min"]
+        )
+    )
+    show(
+        "concurrence PG 2 ecritures simultanees (30 -> 15/20) : traces sequentielles sans doublon '30 ->'",
+        ok_conc,
+        f"rc={c1[0]}/{c2[0]} details={details_conc}",
     )
 
 finally:

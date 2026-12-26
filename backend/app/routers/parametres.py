@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives import hashes
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, update
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from .. import acces_remise, charte, durees_connexion, horloge, horodatage, ordre_verrous, pdf_template, signature_image, signing
@@ -456,15 +457,19 @@ def put_durees_connexion(
 ):
     """Met a jour les durees de connexion fournies (mise a jour partielle), avec trace d'audit scellee avant/apres."""
     _avant, apres, detail = durees_connexion.appliquer(session, data)
-    if detail:
-        audit_scelle(
-            session,
-            account.username,
-            "durees_connexion_reglages",
-            target="parametres/durees-connexion",
-            detail=detail,
-        )
-    session.commit()
+    try:
+        if detail:
+            audit_scelle(
+                session,
+                account.username,
+                "durees_connexion_reglages",
+                target="parametres/durees-connexion",
+                detail=detail,
+            )
+        session.commit()
+    except IntegrityError as exc:  # premiere ecriture d'une cle encore absente par deux comptes en meme temps
+        session.rollback()
+        raise HTTPException(409, "Les durées de connexion ont été modifiées entre-temps : réessayez.") from exc
     return apres
 
 

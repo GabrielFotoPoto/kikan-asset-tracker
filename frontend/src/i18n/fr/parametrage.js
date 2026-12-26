@@ -163,7 +163,7 @@ export default {
   "parametrage.sso.desactiver_btn": "Désactiver le SSO…",
   "parametrage.sso.aide_activation": "Une activation demande un test de connexion réussi de votre part (moins de 30 minutes) et au moins un compte local de secours. Désactiver le SSO rend immédiatement la connexion par mot de passe à tous les comptes locaux.",
   "parametrage.durees_connexion.titre": "Durées de connexion et d'accès",
-  "parametrage.durees_connexion.aide": "Délais globaux appliqués aux liens envoyés par e-mail, à la première connexion par l'annuaire et au rappel d'expiration du secret SSO. Un changement ne vaut que pour les nouveaux liens et les nouvelles autorisations. Les plafonds restent prudents pour la sécurité.",
+  "parametrage.durees_connexion.aide": "Délais globaux appliqués aux liens envoyés par e-mail, à la première connexion par l'annuaire et au rappel d'expiration du secret SSO. Un changement ne vaut que pour les nouveaux liens et les nouvelles autorisations, à une exception près : pour une fiche « prévu » dont la fenêtre est encore ouverte, déplacer la date d'arrivée la recalcule avec le réglage du jour. Les plafonds restent prudents pour la sécurité.",
   "parametrage.durees_connexion.reset_mdp_min": "Lien de réinitialisation du mot de passe (minutes, {min} à {max})",
   "parametrage.durees_connexion.portail_activation_heures": "Lien d'activation du portail salarié (heures, {min} à {max})",
   "parametrage.durees_connexion.premiere_liaison_autorisation_jours": "Autorisation manuelle de première connexion (jours, {min} à {max})",

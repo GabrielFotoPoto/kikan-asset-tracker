@@ -138,6 +138,7 @@ class DureesConnexionIn(BaseModel):
 
 def appliquer(session: Session, data: DureesConnexionIn) -> tuple[dict[str, int], dict[str, int], str]:
     """Enregistre uniquement les durees fournies et renvoie (avant, apres, detail_audit)."""
+    appsettings.verrouiller(session, tuple(sorted(CLES.values())))
     avant = lire(session)
     modifications = data.model_dump(exclude_none=True)
     for champ, valeur in modifications.items():
