@@ -163,6 +163,8 @@ def main():
         s.commit()
 
     flux = jeton(adm, "ZZPI_flux", ["tickets_creation", "tickets_proposition"], ents["A"])
+    with Session(engine) as session:
+        flux_id = session.exec(select(func.max(ApiToken.id)).where(ApiToken.nom == "ZZPI_flux")).one()
     seul = jeton(adm, "ZZPI_seul", ["tickets_proposition"], ents["A"])
     autre = jeton(adm, "ZZPI_autre", ["tickets_proposition"], ents["A"])
     sans = jeton(adm, "ZZPI_sans", ["tickets_creation", "tickets_lecture", "tickets_ecriture"], ents["A"])
@@ -228,7 +230,7 @@ def main():
     show("le ticket ne change pas", valeurs(tid) == avant, valeurs(tid))
     trace = audits(ref, depuis)
     show("audit de reception sans contenu", trace == [("ticket_proposition_ia_recue",
-         "retenus=nature_code,criticite,titre ignores=-")], trace)
+         f"retenus=nature_code,criticite,titre ignores=- jeton={flux_id}")], trace)
     s, vue = call("GET", f"/tickets/{tid}", cookie=adm)
     show("lue a l'ecran : titre sur une ligne sans caractere bidirectionnel",
          s == 200 and vue["proposition_ia"]["titre"] == "ZZPI <img> fige" and vue["proposition_ia"]["statut"] == "a_verifier"
