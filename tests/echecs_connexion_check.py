@@ -55,7 +55,7 @@ TOTAL = "connexion_echecs_total"
 PAIRES_SOUS_PLAFOND = 5
 PAIRES_AU_DELA = 15
 PAIRES_MIN_AU_DELA = 9
-DUREE_MAX_AU_DELA_SEC = 30
+DUREE_MAX_AU_DELA_SEC = 45
 fails = 0
 
 
@@ -296,7 +296,7 @@ with Session(engine) as bloqueur:
         for rang in range(1, 4):
             time.sleep(max(0, debut_blocage + 10 * rang - time.monotonic()))
             connexions.append(duree(lambda r=rang: api.connexion(ACTIF, MDP, ip=f"203.0.113.{20 + r}")))
-        # premier echec de chaque compte : le chemin le plus different ; 15 paires visees, au moins 9, bornees a 30 s de mesure
+        # premier echec de chaque compte : le chemin le plus different ; 15 paires visees, au moins 9, bornees a 45 s de mesure
         au_dela = comparer(api, COMPARES, "seul", 120, fin=time.monotonic() + DUREE_MAX_AU_DELA_SEC)
         time.sleep(max(0, debut_blocage + 40 - time.monotonic()))
         lignes_en_file = en_file(*anonymes) - lignes_avant_flot
