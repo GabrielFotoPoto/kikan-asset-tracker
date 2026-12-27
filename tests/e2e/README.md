@@ -75,7 +75,7 @@ KIKAN_A11Y_BLOQUANT=aucun bash tests/e2e/run_e2e.sh --accessibilite -- --grep ti
 
 Le script charge le **jeu de démonstration fictif** puis `accessibilite/axe.a11y.js` ouvre chaque écran de
 `accessibilite/ecrans.js` (connexion, réinitialisation, retour SSO, mot de passe provisoire, tableau de bord, listes,
-inspecteurs, feuilles `<dialog>`, fiche d'un ticket, portail salarié, les 15 sections du Paramétrage, comptes, confirmations
+inspecteurs, feuilles `<dialog>`, fiche d'un ticket, portail salarié, les 17 sections du Paramétrage, comptes, confirmations
 prouvées, `À propos`, vues mobiles `390 px` et `320 px`) en thème **clair** puis **sombre** (thème du système, sans choix
 enregistré) et lance [axe-core](https://github.com/dequelabs/axe-core) avec les règles **WCAG 2.2 niveaux A et AA**
 (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`).
