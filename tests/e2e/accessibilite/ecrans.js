@@ -33,9 +33,9 @@ import {
 const SECTIONS_PARAMETRAGE = [
   ["Types d'actifs", "types"], ["Catégories de besoin", "categories-besoin"], ["Services", "services"], ["Postes", "postes"],
   ["Coûts de remplacement", "couts"], ["Marques et modèles", "marques"], ["Tickets", "tickets"], ["Revue des accès", "revue-acces"],
-  ["E-mails", "mail"], ["Intégrations", "integrations"], ["Événements sortants", "evenements-sortants"],
+  ["E-mails", "mail"], ["Page d'accueil", "accueil"], ["Intégrations", "integrations"], ["Événements sortants", "evenements-sortants"],
   ["Apparence", "apparence"], ["Modèle de PDF", "pdf"],
-  ["Authentification", "auth"], ["État du scellement", "etat"],
+  ["Authentification", "auth"], ["État du scellement", "etat"], ["Prévisions et renouvellements", "previsions"],
 ];
 
 // Fiche d'arrivee d'un salarie prevu du jeu de demonstration (a defaut, le premier salarie).
