@@ -34,9 +34,9 @@ import { STATUTS_DEMANDE } from "./postes.js";
 
 const ici = dirname(fileURLToPath(import.meta.url));
 
-test("sections : 16 cles uniques, celles visees par la palette et les autres ecrans", () => {
+test("sections : 17 cles uniques, celles visees par la palette et les autres ecrans", () => {
   const cles = SECTIONS_PARAMETRAGE.map(([k]) => k);
-  assert.equal(cles.length, 16);
+  assert.equal(cles.length, 17);
   assert.equal(new Set(cles).size, cles.length);
   for (const cle of ["types", "postes", "couts", "tickets", "revue-acces", "mail", "accueil", "integrations", "evenements-sortants", "auth", "etat", "previsions"]) assert.ok(cles.includes(cle), cle);
 });
