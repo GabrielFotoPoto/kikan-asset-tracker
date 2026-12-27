@@ -297,6 +297,17 @@ def test_appliquer_conservation_relaye_stats_inferieure_et_echoue_ferme(monkeypa
     assert exc_info.value.code == 422
     assert exc_info.value.message == "Dur\xe9e refus\xe9e"
 
+    # HTTPException 409 (ex. baisse concurrente sous verrou) -> 409 situation modifiee
+    monkeypatch.setattr(
+        revues_rgpd_actions.rgpd_ui,
+        "appliquer_retention",
+        lambda _s, _d: (_ for _ in ()).throw(HTTPException(409, "conflit interne")),
+    )
+    with pytest.raises(Refus) as exc_info:
+        revues_rgpd_actions._appliquer_conservation(None, {"mois": 12})
+    assert exc_info.value.code == 409
+    assert exc_info.value.message == "situation modifiee"
+
 
 def test_suppressions_api_relais_salarie_et_materiel(monkeypatch):
     fake_user = SimpleNamespace(id=1, entite_id=10)

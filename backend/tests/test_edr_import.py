@@ -755,8 +755,10 @@ def test_04_baisse_conservation_refusee_v1_autorisee_ecran(env_test):
     assert r_up.status_code == 200
     assert r_up.json()["conservation_jours"] == 60
 
-    # Baisse a l'ecran autorisee
-    r_ecran = client.put("/edr/reglages", json={"conservation_jours": 15})
+    # Baisse a l'ecran : refusee en 409 sans conservation_jours_actuelle, autorisee avec la valeur actuelle
+    r_ecran_refus = client.put("/edr/reglages", json={"conservation_jours": 15})
+    assert r_ecran_refus.status_code == 409
+    r_ecran = client.put("/edr/reglages", json={"conservation_jours": 15, "conservation_jours_actuelle": 60})
     assert r_ecran.status_code == 200
     assert r_ecran.json()["conservation_jours"] == 15
 

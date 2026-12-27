@@ -17,7 +17,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { avecVerrouSynchrone, enregistrerAvecBaisseConservation } from "./baisseConservation.js";
 import { t } from "./i18n.js";
+
+export { avecVerrouSynchrone };
 
 // Bornes alignees sur backend/app/edr_socle.py (REGLAGES_ENTIERS) pour les champs affiches en mode CSV.
 export const BORNES_REGLAGES_EDR = {
@@ -94,38 +97,25 @@ export function sansReglagesEdrInchanges(enregistre, saisie) {
   );
 }
 
-// Enregistre les seuls reglages modifies. Si la conservation change, relit la valeur serveur juste avant
-// et demande confirmation si la saisie est inferieure a cette valeur fraiche (avec rappel si elle a change).
+// Enregistre les seuls reglages modifies. Si la conservation change (ou en cas de 409 concurrent),
+// relit la valeur serveur, fait confirmer la baisse avec la valeur actuelle et reprend si elle change encore.
 export async function enregistrerReglagesEdr({ enregistre, saisie, lireServeur, confirmerBaisse, envoyer }) {
-  const corps = sansReglagesEdrInchanges(enregistre, saisie);
-  if (Object.keys(corps).length === 0) return { enregistre: false, annule: false, maj: null };
-  if ("conservation_jours" in corps) {
-    const frais = await lireServeur();
-    if (conservationEdrReduite(frais, saisie)) {
-      const avant = Number(frais.conservation_jours);
-      const changeEntreTemps = avant !== Number(enregistre?.conservation_jours);
-      const base = t("jetons.edr.confirm_baisse_conservation_msg", { n: corps.conservation_jours });
-      const message = changeEntreTemps
-        ? `${base} ${t("jetons.edr.confirm_baisse_conservation_actuelle", { avant })}`
-        : base;
-      const ok = await confirmerBaisse({ avant, apres: corps.conservation_jours, changeEntreTemps, message });
-      if (!ok) return { enregistre: false, annule: true, maj: null };
-    }
-  }
-  const maj = await envoyer(corps);
-  return { enregistre: true, annule: false, maj };
-}
-
-// Verrou synchrone contre les doubles clics avant le rerendu React.
-export async function avecVerrouSynchrone(verrou, action) {
-  if (verrou.current) return { execute: false, resultat: undefined };
-  verrou.current = true;
-  try {
-    const resultat = await action();
-    return { execute: true, resultat };
-  } finally {
-    verrou.current = false;
-  }
+  const { min, max } = BORNES_REGLAGES_EDR.conservation_jours;
+  return enregistrerAvecBaisseConservation({
+    corps: sansReglagesEdrInchanges(enregistre, saisie),
+    cle: "conservation_jours",
+    enregistreValeur: enregistre?.conservation_jours,
+    min,
+    max,
+    relireAvantEnvoi: true,
+    lireServeur,
+    messageBaisse: ({ avant, apres, changeEntreTemps }) => {
+      const base = t("jetons.edr.confirm_baisse_conservation_msg", { n: apres });
+      return changeEntreTemps ? `${base} ${t("jetons.edr.confirm_baisse_conservation_actuelle", { avant })}` : base;
+    },
+    confirmerBaisse,
+    envoyer,
+  });
 }
 
 export function peutLancerApercuEdr(fichier, { occupe = false, listeDesynchronisee = false } = {}) {

@@ -17,10 +17,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
-import { conservationReduite, DUREES_VEILLE, motsSaisis, sansDureesInchangees, textePriseEnCompte } from "../../avisVeille.js";
+import { DUREES_VEILLE, enregistrerCorrectifsVeille, textePriseEnCompte } from "../../avisVeille.js";
+import { avecVerrouSynchrone, fusionnerServeurEtSaisie } from "../../baisseConservation.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
 import { ListeProprietes } from "../../components/Reglages.jsx";
@@ -513,6 +514,7 @@ function TicketsSettings({ setErr, setMsg }) {
   const [essai, setEssai] = useState(null);   // resultat du dernier « Tester » : { erreur, texte }
   const [ref, setRef] = useState(null);   // reglages du dernier enregistrement
   const [refCor, setRefCor] = useState(null);
+  const verrouCorrectifsRef = useRef(false);
   const confirmer = useConfirm();
   const [charge, setCharge] = useState(false);
   const [veille, setVeille] = useState(false);
@@ -596,28 +598,45 @@ function TicketsSettings({ setErr, setMsg }) {
   const saveCorrectifs = async (e) => {
     e.preventDefault();
     if (!charge) return;
-    setErr(null); setMsg(null);
-    const hote = { saisi: corpsCor().correctif_certfr_hote, enregistre: JSON.parse(refCor).correctif_certfr_hote, teste: hoteTeste };
-    if (testRequisHoteCertFr(hote)) { setErr(t("parametrage.tickets.certfr_test_requis")); return; }
-    try {
-      const saisie = corpsCor();
-      const conservation = saisie.correctif_veille_conservation_jours;
-      const enregistre = JSON.parse(refCor);
-      if (conservationReduite(enregistre, saisie) && !(await confirmer({
-        title: t("parametrage.tickets.veille_conservation_confirmer_titre"),
-        message: tn("parametrage.tickets.veille_conservation_confirmer", conservation),
-        confirmLabel: t("parametrage.tickets.veille_conservation_confirmer_bouton"),
-        danger: true,
-      }))) return;
-      const r = await api.put("/parametres/tickets",
-        { ...sansDureesInchangees(enregistre, saisie), correctif_veille_mots: motsSaisis(saisie.correctif_veille_mots) });
-      const co = extraireCorrectifs(r);
-      setCfgCor(co);
-      setRefCor(empreinte(co));
-      setVeille(Boolean(r.correctif_veille_certfr));   // couper l'import coupe la veille
-      setMsg(t("parametrage.tickets.msg_correctifs_enregistres"));
-      await lireLecture();   // un nouvel intervalle deplace la prochaine lecture
-    } catch (e2) { setErr(errorText(e2)); }
+    await avecVerrouSynchrone(verrouCorrectifsRef, async () => {
+      setErr(null); setMsg(null);
+      const hote = { saisi: corpsCor().correctif_certfr_hote, enregistre: JSON.parse(refCor).correctif_certfr_hote, teste: hoteTeste };
+      if (testRequisHoteCertFr(hote)) { setErr(t("parametrage.tickets.certfr_test_requis")); return; }
+      try {
+        const saisie = corpsCor();
+        const enregistre = JSON.parse(refCor);
+        const res = await enregistrerCorrectifsVeille({
+          enregistre,
+          saisie,
+          lireServeur: () => api.get("/parametres/tickets"),
+          confirmerBaisse: ({ message }) => confirmer({
+            title: t("parametrage.tickets.veille_conservation_confirmer_titre"),
+            message,
+            confirmLabel: t("parametrage.tickets.veille_conservation_confirmer_bouton"),
+            danger: true,
+          }),
+          envoyer: (corps) => api.put("/parametres/tickets", corps),
+        });
+        if (!res.enregistre) {
+          if (res.annule && res.maj) {
+            const frais = extraireCorrectifs(res.maj);
+            setRefCor(empreinte(frais));
+            setCfgCor(fusionnerServeurEtSaisie(enregistre, cfgCor, frais));
+            setVeille(Boolean(res.maj.correctif_veille_certfr));
+          } else if (res.sansChangement) {
+            setMsg(t("parametrage.tickets.msg_correctifs_enregistres"));
+          }
+          return;
+        }
+        const r = res.maj;
+        const co = extraireCorrectifs(r);
+        setCfgCor(co);
+        setRefCor(empreinte(co));
+        setVeille(Boolean(r.correctif_veille_certfr));   // couper l'import coupe la veille
+        setMsg(t("parametrage.tickets.msg_correctifs_enregistres"));
+        await lireLecture();   // un nouvel intervalle deplace la prochaine lecture
+      } catch (e2) { setErr(errorText(e2)); }
+    });
   };
 
   // Applique tout de suite, sans toucher aux autres reglages de la carte en cours de saisie.

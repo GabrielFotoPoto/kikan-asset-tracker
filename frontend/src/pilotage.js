@@ -20,8 +20,11 @@
 // Logique d'affichage du domaine Pilotage et administration (Rapports, Statistiques, RGPD, Import, Comptes, Stockage,
 // Sauvegarde, Journal d'audit) : fonctions pures, testees par pilotage.test.js. Les regles metier et les droits restent au
 // serveur ; ici, des libelles, des mises en forme et la forme des donnees envoyees (inchangee).
+import { enregistrerAvecBaisseConservation, estErreurBaisseConservation } from "./baisseConservation.js";
 import { t, tn } from "./i18n.js";
 import { largeurBarre } from "./parc.js";
+
+export { estErreurBaisseConservation };
 
 // Horodatage du serveur (UTC, "AAAA-MM-JJTHH:MM:SS") tronque a la minute, comme avant la charte.
 export const horodatage = (d, vide) => (d ? String(d).replace("T", " ").slice(0, 16) : (vide ?? t("accueil.pilotage.jamais")));
@@ -250,6 +253,221 @@ export function corpsRetention(reg) {
     purge_audit_planifiee: Boolean(reg.purge_audit_planifiee),
     retention_vm_disparues_mois: Number(reg.retention_vm_disparues_mois ?? 12),
   };
+}
+
+// Seuls les reglages modifies depuis le chargement sont envoyes : un reglage change ailleurs n'est pas ecrase.
+export function corpsRetentionModifie(enregistre, reg) {
+  const courant = corpsRetention(reg);
+  if (!enregistre) return courant;
+  const avant = corpsRetention(enregistre);
+  return Object.fromEntries(Object.entries(courant).filter(([cle, val]) => val !== avant[cle]));
+}
+
+// Regle unique partagee avec le serveur (backend/app/purge.py : durees_purge_audit_appliquees / est_baisse_duree_appliquee).
+// Retourne { journal, reprise } : duree en mois reellement appliquee par la purge planifiee, ou null si illimitee / inactive.
+export function dureesPurgeAuditAppliquees(planifiee, auditMois, repriseMois) {
+  const audit = Number(auditMois);
+  const reprise = Number(repriseMois);
+  if (!planifiee || !Number.isFinite(audit) || audit <= 0) {
+    return { journal: null, reprise: null };
+  }
+  return {
+    journal: audit,
+    reprise: Number.isFinite(reprise) ? Math.max(audit, reprise) : audit,
+  };
+}
+
+export function estBaisseDureeAppliquee(avant, apres) {
+  return apres !== null && (avant === null || apres < avant);
+}
+
+export function evaluerBaissesPurgeAudit(avant, apres) {
+  const effAvant = dureesPurgeAuditAppliquees(
+    Boolean(avant?.purge_audit_planifiee),
+    avant?.retention_audit_mois,
+    avant?.retention_reprise_audit_mois,
+  );
+  const effApres = dureesPurgeAuditAppliquees(
+    Boolean(apres?.purge_audit_planifiee),
+    apres?.retention_audit_mois,
+    apres?.retention_reprise_audit_mois,
+  );
+  return {
+    journal: {
+      avant: effAvant.journal,
+      apres: effApres.journal,
+      baisse: estBaisseDureeAppliquee(effAvant.journal, effApres.journal),
+    },
+    reprise: {
+      avant: effAvant.reprise,
+      apres: effApres.reprise,
+      baisse: estBaisseDureeAppliquee(effAvant.reprise, effApres.reprise),
+    },
+  };
+}
+
+function bornesAuditValides(corps) {
+  if ("retention_audit_mois" in corps) {
+    const v = Number(corps.retention_audit_mois);
+    if (!Number.isFinite(v) || (v !== 0 && (v < 6 || v > 120))) return false;
+  }
+  if ("retention_reprise_audit_mois" in corps) {
+    const v = Number(corps.retention_reprise_audit_mois);
+    if (!Number.isFinite(v) || v < 12 || v > 120) return false;
+  }
+  return true;
+}
+
+function suffixeActuelleMois(avant, changeEntreTemps) {
+  if (!changeEntreTemps) return "";
+  return avant === 0
+    ? ` ${t("exploitation.rgpd.baisse_conservation_actuelle_illimitee")}`
+    : ` ${t("exploitation.rgpd.baisse_conservation_actuelle_mois", { avant })}`;
+}
+
+function estBaisseDureeReglee(avant, apres, zeroIllimite = false) {
+  const av = Number(avant);
+  const ap = Number(apres);
+  if (!Number.isFinite(av) || !Number.isFinite(ap)) return false;
+  if (zeroIllimite) return ap > 0 && (av === 0 || ap < av);
+  return ap < av;
+}
+
+export function estActivationPurgeSeule(corps, etat, baisses = []) {
+  if (!corps?.purge_audit_planifiee || Boolean(etat?.purge_audit_planifiee)) return false;
+  if (baisses.some((b) => b.cle === "retention_vm_disparues_mois")) return false;
+  if ("retention_audit_mois" in corps && estBaisseDureeReglee(etat?.retention_audit_mois, corps.retention_audit_mois, true)) {
+    return false;
+  }
+  if ("retention_reprise_audit_mois" in corps && estBaisseDureeReglee(etat?.retention_reprise_audit_mois, corps.retention_reprise_audit_mois, false)) {
+    return false;
+  }
+  return true;
+}
+
+export function libellesConfirmationRetention({ baisses = [], activationPurgeSeule = false }) {
+  if (activationPurgeSeule) {
+    return {
+      titre: t("exploitation.rgpd.activation_purge_titre"),
+      boutonConfirmer: t("exploitation.rgpd.activation_purge_confirmer"),
+    };
+  }
+  const multiple = baisses.length > 1;
+  const titreParCle = {
+    retention_vm_disparues_mois: () => t("exploitation.rgpd.baisse_vm_titre"),
+    retention_audit_mois: () => t("exploitation.rgpd.baisse_audit_titre"),
+    retention_reprise_audit_mois: () => t("exploitation.rgpd.baisse_reprise_audit_titre"),
+  };
+  return {
+    titre: multiple
+      ? t("exploitation.rgpd.baisse_multiple_titre")
+      : (titreParCle[baisses[0]?.cle] || titreParCle.retention_vm_disparues_mois)(),
+    boutonConfirmer: t("exploitation.rgpd.baisse_vm_confirmer"),
+  };
+}
+
+// Enregistre les reglages de la carte RGPD. Si une duree reellement appliquee par une purge automatique ou planifiee
+// baisse (VM disparues, journal d'audit ou trace de reprise, y compris par activation de la purge planifiee), relit
+// les valeurs actuelles et fait confirmer en une seule fenetre avant d'ecrire.
+export async function enregistrerRetentionRgpd({ enregistre, reg, lireServeur, confirmerBaisse, envoyer }) {
+  const corps = corpsRetentionModifie(enregistre, reg);
+  let dernierEtat = enregistre;
+  return enregistrerAvecBaisseConservation({
+    corps,
+    enregistre,
+    champs: [
+      {
+        cle: "retention_vm_disparues_mois",
+        enregistreValeur: enregistre?.retention_vm_disparues_mois,
+        min: 1,
+        max: 120,
+        messageBaisse: ({ avant, apres, changeEntreTemps }) => (
+          `${t("exploitation.rgpd.baisse_vm_message", { mois: apres })}${suffixeActuelleMois(avant, changeEntreTemps)}`
+        ),
+      },
+      {
+        cle: "retention_audit_mois",
+        declencheurs: ["purge_audit_planifiee", "retention_audit_mois"],
+        evaluer: ({ corps, etat, enregistre: ref }) => {
+          const apresEtat = { ...etat, ...corps };
+          const ev = evaluerBaissesPurgeAudit(etat, apresEtat).journal;
+          const avantBrut = Number(etat?.retention_audit_mois);
+          const refBrut = Number(ref?.retention_audit_mois);
+          return {
+            dansBornes: bornesAuditValides(corps),
+            baisse: ev.baisse,
+            avant: avantBrut,
+            apres: ev.apres,
+            changeEntreTemps: Number.isFinite(avantBrut) && Number.isFinite(refBrut) && avantBrut !== refBrut,
+            champsConfirmation: { retention_audit_mois_actuelle: avantBrut },
+          };
+        },
+        messageBaisse: ({ avant, apres, changeEntreTemps }) => (
+          `${t("exploitation.rgpd.baisse_audit_message", { mois: apres })}${suffixeActuelleMois(avant, changeEntreTemps)}`
+        ),
+      },
+      {
+        cle: "retention_reprise_audit_mois",
+        declencheurs: ["purge_audit_planifiee", "retention_audit_mois", "retention_reprise_audit_mois"],
+        evaluer: ({ corps, etat, enregistre: ref }) => {
+          const apresEtat = { ...etat, ...corps };
+          const ev = evaluerBaissesPurgeAudit(etat, apresEtat).reprise;
+          const avantAudit = Number(etat?.retention_audit_mois);
+          const avantReprise = Number(etat?.retention_reprise_audit_mois);
+          const refReprise = Number(ref?.retention_reprise_audit_mois);
+          return {
+            dansBornes: bornesAuditValides(corps),
+            baisse: ev.baisse,
+            avant: ev.avant ?? avantReprise,
+            apres: ev.apres,
+            changeEntreTemps: Number.isFinite(avantReprise) && Number.isFinite(refReprise) && avantReprise !== refReprise,
+            champsConfirmation: {
+              retention_audit_mois_actuelle: avantAudit,
+              retention_reprise_audit_mois_actuelle: avantReprise,
+            },
+          };
+        },
+        messageBaisse: ({ avant, apres, changeEntreTemps }) => (
+          `${t("exploitation.rgpd.baisse_reprise_audit_message", { mois: apres })}${suffixeActuelleMois(avant, changeEntreTemps)}`
+        ),
+      },
+    ],
+    lireServeur: async () => {
+      dernierEtat = await lireServeur();
+      return dernierEtat;
+    },
+    confirmerBaisse: (info) => {
+      const activationPurgeSeule = estActivationPurgeSeule(corps, dernierEtat, info.baisses);
+      const { titre, boutonConfirmer } = libellesConfirmationRetention({
+        baisses: info.baisses,
+        activationPurgeSeule,
+      });
+      return confirmerBaisse({ ...info, activationPurgeSeule, titre, boutonConfirmer });
+    },
+    envoyer,
+  });
+}
+
+// Enregistre la conservation des demandes de poste avec controle de baisse concurrente (modele identique).
+export async function enregistrerDemandesPoste({ enregistre, mois, lireApercu, confirmerBaisse, envoyer }) {
+  return enregistrerAvecBaisseConservation({
+    corps: { retention_demandes_poste_mois: mois },
+    cle: "retention_demandes_poste_mois",
+    enregistreValeur: enregistre,
+    min: 1,
+    max: 60,
+    lireServeur: lireApercu,
+    messageBaisse: ({ avant, apres, frais, changeEntreTemps }) => {
+      const base = messageBaisseDemandesPoste(
+        apres,
+        frais?.demandes_poste_a_purger ?? 0,
+        frais?.demandes_poste_en_attente_a_purger ?? 0,
+      );
+      return changeEntreTemps ? `${base} ${t("exploitation.rgpd.baisse_conservation_actuelle_mois", { avant })}` : base;
+    },
+    confirmerBaisse,
+    envoyer,
+  });
 }
 
 // Duree calculee par le serveur pour la trace d'une reprise ; 0 : illimitee, comme le journal d'audit.

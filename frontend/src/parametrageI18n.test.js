@@ -33,6 +33,7 @@ import {
 afterEach(() => definirLangue(LANGUE_DEFAUT));
 
 const FICHIERS_L11 = [
+  "./avisVeille.js",
   "./dureesConnexion.js",
   "./parametrage.js",
   "./parametrageThemes.js",

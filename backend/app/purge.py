@@ -105,10 +105,26 @@ def retention_reprise_audit_mois(session: Session) -> int:
                                    REPRISE_RETENTION_MIN, REPRISE_RETENTION_MAX)
 
 
+def duree_reprise_appliquee_mois(audit_mois: int, reprise_mois: int) -> int:
+    """Duree appliquee a la trace de reprise (en mois ; 0 = illimitee), jamais plus courte que celle du journal."""
+    return max(audit_mois, reprise_mois) if audit_mois > 0 else 0
+
+
+def durees_purge_audit_appliquees(planifiee: bool, audit_mois: int, reprise_mois: int) -> tuple[int | None, int | None]:
+    """Durees reellement appliquees par la purge planifiee (journal, trace de reprise) ; None = illimitee ou inactive."""
+    if not planifiee or audit_mois <= 0:
+        return None, None
+    return audit_mois, duree_reprise_appliquee_mois(audit_mois, reprise_mois)
+
+
+def est_baisse_duree_appliquee(avant: int | None, apres: int | None) -> bool:
+    """Vrai ssi la duree reellement appliquee devient plus courte (None = illimitee ou purge inactive)."""
+    return apres is not None and (avant is None or apres < avant)
+
+
 def retention_reprise_appliquee_mois(session: Session) -> int:
     """Duree appliquee a cette trace : jamais plus courte que celle du journal ; 0 = illimitee, comme le journal."""
-    mois = retention_audit_mois(session)
-    return max(mois, retention_reprise_audit_mois(session)) if mois > 0 else 0
+    return duree_reprise_appliquee_mois(retention_audit_mois(session), retention_reprise_audit_mois(session))
 
 
 def _date_limite(mois: int, now_utc: datetime | None) -> datetime:

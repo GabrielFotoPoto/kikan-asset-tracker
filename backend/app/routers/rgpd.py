@@ -64,18 +64,26 @@ class RetentionSetting(BaseModel):
         default=None, ge=tickets_svc.RETENTION_STATS_TICKETS_MIN, le=tickets_svc.RETENTION_STATS_TICKETS_MAX,
     )
     retention_audit_mois: int | None = None
+    retention_audit_mois_actuelle: int | None = None
     retention_reprise_audit_mois: int | None = Field(default=None, ge=purge.REPRISE_RETENTION_MIN, le=purge.REPRISE_RETENTION_MAX)
+    retention_reprise_audit_mois_actuelle: int | None = Field(default=None, ge=purge.REPRISE_RETENTION_MIN, le=purge.REPRISE_RETENTION_MAX)
     purge_audit_planifiee: bool | None = None
     purge_audit_heure: int | None = Field(default=None, ge=purge.HEURE_PURGE_MIN, le=purge.HEURE_PURGE_MAX)
     retention_vm_disparues_mois: int | None = Field(default=None, ge=1, le=vm_service.RETENTION_MAX)
+    retention_vm_disparues_mois_actuelle: int | None = Field(default=None, ge=1, le=vm_service.RETENTION_MAX)
     retention_demandes_poste_mois: int | None = Field(
+        default=None, ge=postes_demandes.RETENTION_MIN_MOIS, le=postes_demandes.RETENTION_MAX_MOIS,
+    )
+    retention_demandes_poste_mois_actuelle: int | None = Field(
         default=None, ge=postes_demandes.RETENTION_MIN_MOIS, le=postes_demandes.RETENTION_MAX_MOIS,
     )
 
     @field_validator(
         "mois", "delai_grace_jours", "retention_tickets_clos_mois", "retention_violations_mois",
-        "retention_stats_tickets_mois", "retention_audit_mois", "retention_reprise_audit_mois",
-        "purge_audit_heure", "retention_vm_disparues_mois", "retention_demandes_poste_mois",
+        "retention_stats_tickets_mois", "retention_audit_mois", "retention_audit_mois_actuelle",
+        "retention_reprise_audit_mois", "retention_reprise_audit_mois_actuelle",
+        "purge_audit_heure", "retention_vm_disparues_mois", "retention_vm_disparues_mois_actuelle",
+        "retention_demandes_poste_mois", "retention_demandes_poste_mois_actuelle",
         mode="before",
     )
     @classmethod
@@ -86,7 +94,7 @@ class RetentionSetting(BaseModel):
             raise ValueError("entier attendu")
         return v
 
-    @field_validator("retention_audit_mois")
+    @field_validator("retention_audit_mois", "retention_audit_mois_actuelle")
     @classmethod
     def _valider_audit_mois(cls, v: int | None) -> int | None:
         if v is None:
@@ -143,6 +151,51 @@ def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict,
     """Controle et enregistre les durees de conservation (sans commit ni trace) : ecran et /v1. Retourne avant et apres."""
     appsettings.verrouiller(session, CLES_RGPD)
     before = reglages(session)
+    if (
+        data.retention_vm_disparues_mois is not None
+        and data.retention_vm_disparues_mois < before["retention_vm_disparues_mois"]
+        and data.retention_vm_disparues_mois_actuelle != before["retention_vm_disparues_mois"]
+    ):
+        raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
+    if (
+        data.retention_demandes_poste_mois is not None
+        and data.retention_demandes_poste_mois < before["retention_demandes_poste_mois"]
+        and data.retention_demandes_poste_mois_actuelle != before["retention_demandes_poste_mois"]
+    ):
+        raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
+    planifiee_avant = bool(before["purge_audit_planifiee"])
+    planifiee_apres = (
+        bool(data.purge_audit_planifiee)
+        if data.purge_audit_planifiee is not None
+        else planifiee_avant
+    )
+    audit_avant = before["retention_audit_mois"]
+    audit_apres = (
+        data.retention_audit_mois
+        if data.retention_audit_mois is not None
+        else audit_avant
+    )
+    reprise_avant = before["retention_reprise_audit_mois"]
+    reprise_apres = (
+        data.retention_reprise_audit_mois
+        if data.retention_reprise_audit_mois is not None
+        else reprise_avant
+    )
+    journal_eff_avant, reprise_eff_avant = purge.durees_purge_audit_appliquees(
+        planifiee_avant, audit_avant, reprise_avant,
+    )
+    journal_eff_apres, reprise_eff_apres = purge.durees_purge_audit_appliquees(
+        planifiee_apres, audit_apres, reprise_apres,
+    )
+    baisse_journal = purge.est_baisse_duree_appliquee(journal_eff_avant, journal_eff_apres)
+    baisse_reprise = purge.est_baisse_duree_appliquee(reprise_eff_avant, reprise_eff_apres)
+    if baisse_journal and data.retention_audit_mois_actuelle != audit_avant:
+        raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
+    if baisse_reprise and (
+        data.retention_audit_mois_actuelle != audit_avant
+        or data.retention_reprise_audit_mois_actuelle != reprise_avant
+    ):
+        raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
     eff_clos = data.retention_tickets_clos_mois if data.retention_tickets_clos_mois is not None else before["retention_tickets_clos_mois"]
     eff_stats = data.retention_stats_tickets_mois if data.retention_stats_tickets_mois is not None else before["retention_stats_tickets_mois"]
     if eff_stats < eff_clos:

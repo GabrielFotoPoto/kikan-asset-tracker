@@ -78,6 +78,7 @@ export default {
 
   // Server error codes (L14 common foundation)
   "erreurs.code.modification_concurrente": "Another change was in progress, please try again",
+  "erreurs.code.baisse_conservation_confirmation_requise": "The retention period has changed or requires confirmation: reload and confirm the reduction",
   "erreurs.code.introuvable": "Not found",
   "erreurs.code.authentification_requise": "Authentication required",
   "erreurs.code.droits_insuffisants": "Insufficient permissions",

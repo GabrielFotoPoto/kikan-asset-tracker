@@ -78,6 +78,7 @@ export default {
 
   // Codes d'erreur serveur (socle commun L14)
   "erreurs.code.modification_concurrente": "Une autre modification était en cours, réessayez",
+  "erreurs.code.baisse_conservation_confirmation_requise": "La durée de conservation a changé ou nécessite une confirmation : rechargez et confirmez la baisse",
   "erreurs.code.introuvable": "Ressource introuvable",
   "erreurs.code.authentification_requise": "Authentification requise",
   "erreurs.code.droits_insuffisants": "Droits insuffisants",
