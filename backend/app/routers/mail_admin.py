@@ -20,7 +20,8 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from .. import appsettings, mailer, netguard, reminders
@@ -48,8 +49,14 @@ class MailConfigIn(BaseModel):
     heure: int = Field(default=7, ge=0, le=23)
     renouv: bool = False
     renouv_jours: int = Field(default=90, ge=1, le=730)
+    relance_renouv_jours: StrictInt | None = Field(default=None, ge=mailer.RELANCE_RENOUV_BORNES[0],
+                                                   le=mailer.RELANCE_RENOUV_BORNES[1])
     depart: bool = False
     depart_jours: int = Field(default=14, ge=1, le=90)
+    relance_jours: StrictInt | None = Field(default=None, ge=mailer.RELANCE_JOURS_BORNES[0],
+                                            le=mailer.RELANCE_JOURS_BORNES[1])
+    securite_dpo_heures: StrictInt | None = Field(default=None, ge=mailer.SECURITE_DPO_BORNES[0],
+                                                  le=mailer.SECURITE_DPO_BORNES[1])
     nonrestit: bool = False
     nonrestit_sem: int = Field(default=2, ge=1, le=12)
     purge: bool = True
@@ -69,12 +76,22 @@ class MailConfigIn(BaseModel):
             raise ValueError("caractère interdit")
         return v
 
+    @model_validator(mode="after")
+    def _relances_non_nulles(self) -> "MailConfigIn":
+        for champ in ("relance_renouv_jours", "relance_jours", "securite_dpo_heures"):
+            if champ in self.model_fields_set and getattr(self, champ) is None:
+                raise ValueError(f"{champ} doit être un entier valide")
+        return self
+
 
 KEYS = {  # champ de l'API -> cle de reglage
     "actif": "mail_actif", "hote": "mail_hote", "port": "mail_port", "securite": "mail_securite",
     "utilisateur": "mail_utilisateur", "expediteur": "mail_expediteur", "verifier_cert": "mail_verifier_cert",
     "liste": "mail_liste", "heure": "mail_heure", "renouv": "rappel_renouv", "renouv_jours": "rappel_renouv_jours",
-    "depart": "rappel_depart", "depart_jours": "rappel_depart_jours", "nonrestit": "rappel_nonrestit",
+    "relance_renouv_jours": "rappel_relance_renouv_jours",
+    "depart": "rappel_depart", "depart_jours": "rappel_depart_jours", "relance_jours": "rappel_relance_jours",
+    "securite_dpo_heures": "rappel_securite_dpo_heures",
+    "nonrestit": "rappel_nonrestit",
     "nonrestit_sem": "rappel_nonrestit_sem", "purge": "rappel_purge", "purge_sem": "rappel_purge_sem", "revue": "rappel_revue", "besoins": "rappel_besoins", "besoins_jours": "rappel_besoins_jours", "rapport": "rapport_actif", "rapport_jour": "rapport_jour",
     "rapport_pj": "rapport_pj",
 }
@@ -113,10 +130,16 @@ def appliquer_config(session: Session, data: MailConfigIn, *, verifier_hote: boo
         raise HTTPException(400, "Adresse de liste invalide")
     if data.actif and (not data.hote or not data.expediteur):
         raise HTTPException(400, "Le serveur et l'expéditeur sont requis pour activer les e-mails")
+    appsettings.verrouiller(session, tuple(sorted(KEYS.values())))
     before = mailer.load_config(session)
+    optionnels = {
+        "relance_renouv_jours": data.relance_renouv_jours if data.relance_renouv_jours is not None else before.relance_renouv_jours,
+        "relance_jours": data.relance_jours if data.relance_jours is not None else before.relance_jours,
+        "securite_dpo_heures": data.securite_dpo_heures if data.securite_dpo_heures is not None else before.securite_dpo_heures,
+    }
     changed = []
     for field, key in KEYS.items():
-        new = getattr(data, field)
+        new = optionnels[field] if field in optionnels else getattr(data, field)
         if getattr(before, field) != new:
             changed.append(field)
         appsettings.put(session, key, ("1" if new else "0") if isinstance(new, bool) else str(new))
@@ -127,8 +150,12 @@ def appliquer_config(session: Session, data: MailConfigIn, *, verifier_hote: boo
 def put_config(data: MailConfigIn, session: Session = Depends(get_session),
                admin: Account = Depends(require_roles("informatique"))):
     changed = appliquer_config(session, data)
-    audit_scelle(session, admin.username, "mail_reglages", target="parametres/messagerie", detail=detail_champs(changed))
-    session.commit()
+    try:
+        audit_scelle(session, admin.username, "mail_reglages", target="parametres/messagerie", detail=detail_champs(changed))
+        session.commit()
+    except IntegrityError as exc:  # premiere ecriture d'une cle encore absente par deux comptes en meme temps
+        session.rollback()
+        raise HTTPException(409, "Les réglages de messagerie ont été modifiés entre-temps : réessayez.") from exc
     return vue_config(session)
 
 
