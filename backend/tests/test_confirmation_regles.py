@@ -525,9 +525,12 @@ def test_statut_lu():
 
 
 def test_durees_du_cadrage():
-    assert r.DUREE_CONFIRMATION == timedelta(minutes=5)
-    assert r.DUREE_DELEGATION == timedelta(minutes=30)
-    assert r.CONSERVATION == timedelta(hours=24)
+    from app import durees_jetons_assistant as dja
+
+    assert dja.BORNES["confirmation_validite_min"][0] == 5
+    assert dja.BORNES["delegation_duree_max_min"][0] == 30
+    assert dja.BORNES["delegation_fin_visible_min"][0] == 10
+    assert dja.BORNES["conservation_technique_heures"][0] == 24
     assert set(r.STATUTS) == {"en_attente", "validee", "refusee", "expiree", "annulee"}
 
 

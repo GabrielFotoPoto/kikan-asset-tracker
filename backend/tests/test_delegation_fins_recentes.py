@@ -27,7 +27,8 @@ import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.models import Account, ApiDelegation, AuditAttente, AuditLog, ApiToken, Confirmation, RevokedToken, Role, utcnow
+from app import durees_jetons_assistant
+from app.models import Account, ApiDelegation, AuditAttente, AuditLog, ApiToken, Confirmation, RevokedToken, Role, Setting, utcnow
 
 AUJOURDHUI = datetime.date.today()
 
@@ -44,7 +45,8 @@ def confirmations(monkeypatch):
 def session():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SQLModel.metadata.create_all(moteur, tables=[Account.__table__, ApiToken.__table__, ApiDelegation.__table__,
-                                                 Confirmation.__table__, RevokedToken.__table__, AuditAttente.__table__, AuditLog.__table__])
+                                                 Confirmation.__table__, RevokedToken.__table__, AuditAttente.__table__,
+                                                 AuditLog.__table__, Setting.__table__])
     with Session(moteur) as s:
         yield s
 
@@ -158,14 +160,14 @@ def test_une_fin_plus_ancienne_que_la_fenetre_n_est_plus_lue(confirmations, sess
     jeton = _assistant(session, "DEMO-ASSIST-RH")
     recente = _delegation(session, rh, jeton, minutes=20, jti="a" * 32)
     ancienne = _delegation(session, rh, jeton, minutes=21, jti="b" * 32)
-    minutes = int(confirmations.regles.FENETRE_FIN_VISIBLE.total_seconds() // 60)
+    minutes = durees_jetons_assistant.BORNES["delegation_fin_visible_min"][0]
     _vieillir(session, recente, 20 + minutes - 1)
     _vieillir(session, ancienne, 21 + minutes + 1)
     assert [f["id"] for f in confirmations.fins_recentes(session, rh)] == [recente.id]
 
 
 def test_la_fenetre_est_courte_et_la_plus_recente_vient_en_premier(confirmations, session):
-    assert confirmations.regles.FENETRE_FIN_VISIBLE <= datetime.timedelta(minutes=15)
+    assert durees_jetons_assistant.BORNES["delegation_fin_visible_min"][0] <= 15
     rh = _compte(session, "rh")
     premiere = _delegation(session, rh, _assistant(session, "DEMO-ASSIST-A"), minutes=20)
     seconde = _delegation(session, rh, _assistant(session, "DEMO-ASSIST-B"), minutes=20, jti="b" * 32)

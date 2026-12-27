@@ -334,7 +334,7 @@ test("Parametrage : jeton assistant (souple impossible), puis outil -> assistant
   await feuille.getByRole("button", { name: "Précédent" }).click();
   await feuille.getByRole("button", { name: "Précédent" }).click();
   await feuille.getByRole("radio", { name: /Assistant qui agit pour une personne connectée/ }).check();
-  await expect(feuille.getByText("non réglables")).toBeVisible();
+  await expect(feuille.getByText(/Confirmation valable 5 minutes, délégation 30 minutes au plus/)).toBeVisible();
   await feuille.getByLabel("Rôle informatique").uncheck();
   await feuille.getByRole("button", { name: "Suivant" }).click();
   await expect(feuille.getByRole("alert")).toContainText("au moins un rôle");

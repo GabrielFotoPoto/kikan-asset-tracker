@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlmodel import Session, func, select
 
-from .. import jetons_duree, jetons_reseau
+from .. import durees_jetons_assistant, jetons_duree, jetons_reseau
 from ..docname import jour_local
 from ..apitoken import DROITS, digest, new_token
 from ..confirmation_regles import DROITS_RESERVES_ASSISTANT, DROITS_RESERVES_OUTIL, ROLE_DROITS, ROLES_DELEGANTS, roles_de
@@ -41,7 +41,7 @@ class TokenIn(BaseModel):
     portee_globale: bool = False
     mode_strict: bool = True   # defaut protecteur : une valeur hors referentiel est refusee (souple = ancien comportement)
     entites: list[int] = Field(default_factory=list, max_length=200)
-    # Bornes verifiees dans create_token (jetons_duree) : 422 au message fixe, sans renvoyer la valeur recue.
+    # Bornes verifiees dans create_token (jetons_duree + A5/A6) : 422 avec le maximum regle, sans renvoyer la valeur recue.
     jours: int = jetons_duree.DUREE_PAR_DEFAUT_JOURS
     # Usage (lot 0c) : "outil" ecrit directement ; "assistant" agit pour une personne connectee et toute ecriture attend son clic.
     usage: Literal["outil", "assistant"] = "outil"
@@ -195,10 +195,12 @@ def _vues(session: Session, tokens, *, tous: bool = False) -> list[dict]:
 def create_token(data: TokenIn, session: Session = Depends(get_session),
                  admin: Account = Depends(require_roles("informatique"))):
     maintenant = utcnow()
+    max_jours = durees_jetons_assistant.jeton_duree_max_jours(session)
+    jours = data.jours if "jours" in data.model_fields_set else durees_jetons_assistant.jeton_duree_defaut_jours(session)
     try:
-        expire_le = jetons_duree.echeance(maintenant, data.jours)
+        expire_le = jetons_duree.echeance(maintenant, jours, max_jours=max_jours)
     except jetons_duree.EcheanceInterdite:
-        raise HTTPException(422, "Durée de validité : 1 à 365 jours") from None
+        raise HTTPException(422, jetons_duree.message_hors_bornes(max_jours)) from None
     bad = [d for d in data.droits if d not in DROITS]
     if bad:
         inconnus = ", ".join(bad)

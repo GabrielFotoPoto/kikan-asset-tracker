@@ -223,7 +223,7 @@ def test_v1_contrat_et_schemas_durees():
     from app import exploitation_actions_regles as exp_regles, revues_rgpd_actions_regles as rev_regles
     from app.routers import api_v1
 
-    assert api_v1.API_V1_VERSION == "1.80.0"
+    assert api_v1.API_V1_VERSION == "1.81.0"
     assert {"relance_renouv_jours", "relance_jours", "securite_dpo_heures"} <= set(exp_regles.REGLAGES_EMAILS)
     champs_revue = {c for c, _ in rev_regles.CHAMPS[rev_regles.REVUE_PERIODE]}
     assert {

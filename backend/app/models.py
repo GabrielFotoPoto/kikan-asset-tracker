@@ -1074,8 +1074,9 @@ class Attachment(SQLModel, table=True):
 
 class ApiDelegation(SQLModel, table=True):
     """Delegation d'une conversation a un jeton assistant : liee au compte, a sa session (jti, version de session) et a un
-    seul jeton. Le secret (en-tete X-Kikan-Delegation) n'est stocke que sous forme d'empreinte SHA-256. 30 minutes au plus,
-    jamais au-dela de la session ; terminee par la personne, la deconnexion ou l'expiration. Purgee 24 h apres expiration."""
+    seul jeton. Le secret (en-tete X-Kikan-Delegation) n'est stocke que sous forme d'empreinte SHA-256. 30 minutes au plus
+    par defaut (reglable de 5 a 240 min), jamais au-dela de la session ; terminee par la personne, la deconnexion ou
+    l'expiration. Purgee apres la conservation reglee (24 h par defaut, 1 a 168 h)."""
     __tablename__ = "api_delegations"
     id: Optional[int] = Field(default=None, primary_key=True)
     secret_hash: str = Field(index=True, unique=True, max_length=64)
@@ -1097,7 +1098,7 @@ class Confirmation(SQLModel, table=True):
 
     Identifiant aleatoire (128 bits). contenu : operation normalisee (peut contenir des donnees de salarie), efface des que la
     confirmation n'est plus en attente ; le reste (operation, cible = id_externe, empreinte, statut, reference) ne contient
-    aucune donnee personnelle. Ligne purgee 24 h apres sa creation (confirmations.purger).
+    aucune donnee personnelle. Ligne purgee apres la conservation reglee (24 h par defaut, 1 a 168 h ; confirmations.purger).
     statut : en_attente | validee | refusee | expiree | annulee (motif : remplacee, delegation_terminee, session_fermee,
     empreinte_differente, droit_retire, perimetre_retire, situation_modifiee, action_echouee)."""
     __tablename__ = "confirmations"

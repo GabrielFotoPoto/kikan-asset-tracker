@@ -36,7 +36,7 @@ from starlette.requests import Request
 from sqlmodel import Session, SQLModel, create_engine
 
 from app import apitoken, docname
-from app.models import Account, ApiDelegation, ApiToken, Confirmation, RevokedToken, Role
+from app.models import Account, ApiDelegation, ApiToken, Confirmation, RevokedToken, Role, Setting
 
 # 23h30 UTC : 01h30 le lendemain a Paris en ete (UTC+2), 00h30 en hiver (UTC+1).
 ETE = datetime.datetime(2026, 6, 15, 23, 30)
@@ -57,7 +57,7 @@ def confirmations(monkeypatch):
 def session():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SQLModel.metadata.create_all(moteur, tables=[Account.__table__, ApiToken.__table__, ApiDelegation.__table__,
-                                                 Confirmation.__table__, RevokedToken.__table__])
+                                                 Confirmation.__table__, RevokedToken.__table__, Setting.__table__])
     with Session(moteur) as s:
         yield s
 
