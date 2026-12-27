@@ -245,8 +245,10 @@ routes:
     note: "Nature, criticité et matériel d'un ticket lié."
   "POST /tickets/{ticket_id}/statut":
     v1: "POST /v1/tickets/{reference}/statut"
+    note: "Jeton assistant : droit dedie tickets_suivi_ecriture, sous confirmation prouvee (#743)."
   "POST /tickets/{ticket_id}/commentaires":
     v1: "POST /v1/tickets/{reference}/commentaires"
+    note: "Jeton assistant : droit dedie tickets_suivi_ecriture, commentaire public seulement, sous confirmation prouvee (#743)."
   "POST /tickets/{ticket_id}/pieces-jointes":
     v1: "POST /v1/tickets/{reference}/pieces-jointes"
   "GET /tickets/{ticket_id}/pieces-jointes/{pj_id}":
@@ -300,13 +302,13 @@ routes:
     note: "Droit correctifs_lecture, lecture tracee ; lignes et outil masques sur un ticket de securite."
   "POST /tickets/{ticket_id}/correctif/appareils":
     v1: "POST /v1/tickets/{reference}/correctif/appareils"
-    note: "Droit correctifs_ecriture : jeton outil ou personne, jeton assistant refuse ; ticket de securite refuse (403)."
+    note: "Droit correctifs_ecriture : jeton outil ou personne ; jeton assistant : droit dedie correctifs_appareils_ecriture, sous confirmation prouvee (#756) ; ticket de securite refuse (403)."
   "PUT /tickets/{ticket_id}/correctif/appareils/{ligne_id}":
     v1: "PUT /v1/tickets/{reference}/correctif/appareils/{ligne_id}"
-    note: "Droit correctifs_ecriture, memes regles que l'ajout."
+    note: "Droit correctifs_ecriture, memes regles que l'ajout (assistant compris, une carte par ligne)."
   "DELETE /tickets/{ticket_id}/correctif/appareils/{ligne_id}":
     v1: "DELETE /v1/tickets/{reference}/correctif/appareils/{ligne_id}"
-    note: "Droit correctifs_ecriture, memes regles que l'ajout."
+    note: "Droit correctifs_ecriture : jeton outil ou personne, jeton assistant refuse."
   "POST /tickets/{ticket_id}/correctif/deploiement":
     v1: "POST /v1/tickets/{reference}/correctif/deploiement"
     note: "Droits correctifs_ecriture et correctifs_lecture, memes regles que l'ajout."
@@ -319,6 +321,24 @@ routes:
   "PUT /parametres/tickets":
     v1: "PUT /v1/parametres/tickets"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a) ; reglages de correctifs modifiables separement."
+  "GET /parametres/previsions":
+    v1: "GET /v1/parametres/previsions"
+    note: "Droit parametrage_lecture, portee globale : durees de previsions et de statistiques (lot 6)."
+  "PUT /parametres/previsions":
+    v1: "PUT /v1/parametres/previsions"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee ; 422 hors bornes ou fenetre par defaut superieure au maximum, trace api_parametres_previsions (lot 6)."
+  "GET /parametres/renouvellements":
+    v1: "GET /v1/parametres/renouvellements"
+    note: "Droit parametrage_lecture, portee globale : durees de renouvellement (lot 6)."
+  "PUT /parametres/renouvellements":
+    v1: "PUT /v1/parametres/renouvellements"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee ; 422 hors bornes ou horizon par defaut superieur au maximum, trace api_parametres_renouvellements (lot 6)."
+  "GET /parametres/accueil":
+    v1: "GET /v1/parametres/accueil"
+    note: "Droit parametrage_lecture, portee globale : duree des sortis recents de la page d'accueil (7 a 365 jours, 90 par defaut)."
+  "PUT /parametres/accueil":
+    v1: "PUT /v1/parametres/accueil"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee ; duree 7 a 365 jours, 90 par defaut, 422 hors bornes, trace api_parametres_accueil."
 
   # ---- Lecture transverse (accueil.py, stats.py, previsions.py, reports.py, palette.py) : lecture seule ----
   "GET /accueil":
@@ -428,6 +448,10 @@ routes:
   "DELETE /parametres/couts/{cout_id}":
     v1: "DELETE /v1/parametres/couts/{cout_id}"
     note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
+  "GET /parametres/durees-connexion":
+    exclusion: {categorie: decision-ecran, motif: "Lecture des durées de connexion réservée à l'écran de paramétrage Authentification."}
+  "PUT /parametres/durees-connexion":
+    exclusion: {categorie: decision-ecran, motif: "Change les durées de validité des liens et délais de connexion à Kikan : reste à l'écran."}
   "GET /parametres/etat":
     v1: "GET /v1/parametres/etat"
     note: "Droit exploitation_lecture, portee globale, tracee ; certificat sans sujet ni emetteurs, autorite de temps sans adresse, horloge et horodatage sans nom de serveur (1h, P12, P22)."
@@ -872,7 +896,7 @@ routes:
       motif: "Sonde de disponibilité, publique et sans donnée."
   "GET /vm":
     v1: "GET /v1/vm"
-    note: "Droit vm_lecture, jeton a portee globale."
+    note: "Droit vm_lecture, jeton outil ou assistant informatique a portee globale (lecture tracee)."
   "GET /vm/sources":
     v1: "GET /v1/vm/sources"
   "GET /vm/{vm_id}":
@@ -925,3 +949,29 @@ routes:
     exclusion:
       categorie: signature-humaine
       motif: "Valider un avis proposé est la décision d'une personne ; une machine autorisée crée un correctif par sa référence avec PUT /v1/correctifs/{id_externe}."
+
+  # ---- Source d'inventaire et de vulnerabilites EDR (edr.py, lot E2a) ----
+  "GET /edr/reglages":
+    v1: "GET /v1/edr/reglages"
+    note: "Droit edr_lecture, jeton outil a portee globale."
+  "PUT /edr/reglages":
+    v1: "PUT /v1/edr/reglages"
+    note: "Droit edr_ecriture, jeton outil a portee globale ; ?dry_run=true supporte ; conservation_jours allongement seulement (baisse a l'ecran) ; audit scelle."
+  "GET /edr/sources":
+    v1: "GET /v1/edr/sources"
+    note: "Droit edr_lecture, jeton outil a portee globale ; compteurs uniquement."
+  "POST /edr/import/apercu":
+    v1: "POST /v1/edr/import/apercu"
+    note: "Droits edr_ecriture et edr_lecture, jeton outil a portee globale ; rien n'est ecrit."
+  "POST /edr/import":
+    v1: "POST /v1/edr/import"
+    note: "Apres apercu (empreinte), droits edr_ecriture et edr_lecture ; audit scelle."
+  "DELETE /edr/sources/{source_id}":
+    exclusion: {categorie: suppression-ecran, motif: "Suppression d'une source EDR avec toutes ses machines, CVE et logiciels : ecran seulement (cadrage)."}
+  "GET /tickets/{ticket_id}/correctif/propositions-edr":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Consultation des propositions EDR sur un ticket pour validation humaine a l'ecran ; aucune ouverture /v1 par jeton assistant ou outil dans le lot E3a (carte d'attaque, arbitrage /v1 dedie)."
+  "POST /tickets/{ticket_id}/correctif/propositions-edr/ajouter":
+    v1: "POST /v1/tickets/{reference}/correctif/appareils"
+    note: "Deja couvert en /v1 par POST /v1/tickets/{reference}/correctif/appareils (droit correctifs_ecriture) ; la validation humaine d'une selection de propositions EDR reste a l'ecran."

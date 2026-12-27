@@ -414,6 +414,137 @@ def test_actualiser_refuse_sans_appel(base, source):
     assert source.appels == []
 
 
+def test_actualiser_recupere_cves_manquantes_sur_ancienne_copie_200(base, source):
+    s, acc, audits = base
+    _regler(s)
+    ticket, _ = _creer(s, acc)
+    correctifs.modifier_fiche(s, acc, ticket.id, {
+        "titre": "ZZ Titre technicien",
+        "analyse": "ZZ Analyse technicien",
+        "contournement": "ZZ Contournement",
+        "exploitation": "preuve_concept",
+        "importance_choisie": "moyenne",
+        "lien": "https://editeur.exemple.test/avis",
+    })
+    # Simuler une ancienne copie tronquee a 200 CVE, sans cves_total ni produits_total
+    cor = _ligne(s, ticket.id)
+    ancienne_copie = json.loads(cor.avis_copie)
+    ancienne_copie["cves"] = [f"CVE-2026-{i:05d}" for i in range(200)]
+    ancienne_copie.pop("cves_total", None)
+    ancienne_copie.pop("produits_total", None)
+    cor.avis_copie = json.dumps(ancienne_copie, ensure_ascii=False)
+    s.add(cor)
+    s.commit()
+
+    avant_cor = _ligne(s, ticket.id).model_dump()
+    avant_statut = s.get(Ticket, ticket.id).statut
+
+    # L'avis CERT-FR contient 1568 CVE
+    revise = _payload_avis_valide(REF)
+    revise["cves"] = [{"name": f"CVE-2026-{i:05d}"} for i in range(1568)]
+    source.reponse = revise
+
+    audits.clear()
+    montre = _actualiser(s, ticket)
+    assert montre["applique"] is False
+    assert {d["champ"] for d in montre["differences"]} == {"cves"}
+    assert _ligne(s, ticket.id).model_dump() == avant_cor
+
+    fait = _actualiser(s, ticket, appliquer=True, empreinte=montre["empreinte"])
+    assert fait["applique"] is True
+    apres_cor = _ligne(s, ticket.id).model_dump()
+    assert {c for c in apres_cor if apres_cor[c] != avant_cor[c]} <= {"avis_copie", "avis_copie_le"}
+    assert s.get(Ticket, ticket.id).statut == avant_statut
+
+    copie_apres = json.loads(apres_cor["avis_copie"])
+    assert len(copie_apres["cves"]) == 1568
+    assert copie_apres["cves_total"] == 1568
+    assert copie_apres["produits_total"] == 1
+
+    fiche = correctifs.lire_fiche(s, s.get(Ticket, ticket.id))
+    assert len(fiche["avis"]["cves"]) == 1568
+    assert fiche["avis"]["cves_total"] == 1568
+    assert fiche["avis"]["produits_total"] == 1
+
+
+def test_actualiser_copie_sans_totaux_200_cves_identiques_propose_et_enregistre_totaux(base, source):
+    s, acc, audits = base
+    _regler(s)
+    cves_200 = [{"name": f"CVE-2026-{i:05d}"} for i in range(200)]
+    source.reponse = {**_payload_avis_valide(REF), "cves": cves_200}
+    ticket, _ = _creer(s, acc)
+    correctifs.modifier_fiche(s, acc, ticket.id, {"analyse": "ZZ Analyse technicien"})
+
+    # Simuler une ancienne copie a 200 CVE exactement, sans cves_total ni produits_total
+    cor = _ligne(s, ticket.id)
+    ancienne = json.loads(cor.avis_copie)
+    ancienne.pop("cves_total", None)
+    ancienne.pop("produits_total", None)
+    cor.avis_copie = json.dumps(ancienne, ensure_ascii=False)
+    s.add(cor)
+    s.commit()
+
+    avant_cor = _ligne(s, ticket.id).model_dump()
+    audits.clear()
+    montre = _actualiser(s, ticket)
+    assert montre["applique"] is False
+    assert montre["differences"] == [
+        {"champ": "cves_total", "avant": None, "apres": "200"},
+        {"champ": "produits_total", "avant": None, "apres": "1"},
+    ]
+    # Compatible avec le contrat /v1 DifferenceAvisOut sans modification OpenAPI
+    valide_v1 = api_v1.ActualisationAvisOut.model_validate(montre)
+    assert [d.champ for d in valide_v1.differences] == ["cves_total", "produits_total"]
+    assert _ligne(s, ticket.id).model_dump() == avant_cor
+
+    fait = _actualiser(s, ticket, appliquer=True, empreinte=montre["empreinte"])
+    assert fait["applique"] is True
+    apres_cor = _ligne(s, ticket.id).model_dump()
+    assert {c for c in apres_cor if apres_cor[c] != avant_cor[c]} <= {"avis_copie", "avis_copie_le"}
+    fiche = correctifs.lire_fiche(s, s.get(Ticket, ticket.id))
+    assert len(fiche["avis"]["cves"]) == 200
+    assert fiche["avis"]["cves_total"] == 200
+    assert fiche["avis"]["produits_total"] == 1
+    assert fiche["analyse"] == "ZZ Analyse technicien"
+
+    # Une seconde actualisation sans changement ne propose plus rien
+    rejoue = _actualiser(s, ticket)
+    assert rejoue["differences"] == [] and rejoue["applique"] is False
+
+
+def test_actualiser_copie_sans_totaux_250_produits_200_identiques_enregistre_total_reel(base, source):
+    s, acc, _ = base
+    _regler(s)
+    produits_250 = [{"description": f"Produit {i:03d}"} for i in range(250)]
+    source.reponse = {**_payload_avis_valide(REF), "affected_systems": produits_250}
+    ticket, _ = _creer(s, acc)
+
+    # Ancienne copie : 200 produits retenus identiques, sans totaux
+    cor = _ligne(s, ticket.id)
+    ancienne = json.loads(cor.avis_copie)
+    ancienne.pop("cves_total", None)
+    ancienne.pop("produits_total", None)
+    cor.avis_copie = json.dumps(ancienne, ensure_ascii=False)
+    s.add(cor)
+    s.commit()
+
+    montre = _actualiser(s, ticket)
+    assert montre["applique"] is False
+    assert montre["differences"] == [
+        {"champ": "cves_total", "avant": None, "apres": "2"},
+        {"champ": "produits_total", "avant": None, "apres": "250"},
+    ]
+    api_v1.ActualisationAvisOut.model_validate(montre)
+
+    fait = _actualiser(s, ticket, appliquer=True, empreinte=montre["empreinte"])
+    assert fait["applique"] is True
+    fiche = correctifs.lire_fiche(s, s.get(Ticket, ticket.id))
+    assert len(fiche["avis"]["produits"]) == 200
+    assert fiche["avis"]["produits_total"] == 250
+    assert fiche["avis"]["cves_total"] == 2
+
+
+
 # --- Fiche : exploitation, importance proposee, masquage, anonymisation ---
 
 def test_exploitation_active_propose_critique_sans_toucher_au_choix(base, source):

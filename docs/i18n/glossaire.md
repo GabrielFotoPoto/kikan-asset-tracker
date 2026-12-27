@@ -68,6 +68,8 @@ Source : issue #539 (milestone 0.16) et ses commentaires. Ce fichier est la réf
 | entité | entity | menu « Entités » : **Entities** ; « périmètre » : *scope* |
 | arrivée, arrivant | arrival, joiner | |
 | départ, sortant | departure, leaver | menu « Départs » : **Departures** ; « Sorti » : *Left* ; « En départ » : *Leaving* ; « Prévu » : *Expected* ; « Actif » : *Active* |
+| sortis récents | recently left | liste de la page d'accueil, durée réglable |
+| page d'accueil | home page | section du paramétrage |
 | compte | account | menu « Comptes » : **Accounts** |
 | rôle | role | |
 | informatique (rôle) | IT | |

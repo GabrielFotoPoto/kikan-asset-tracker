@@ -233,8 +233,16 @@ def actualiser(session: Session, ticket_id: int, *, appliquer: bool, empreinte: 
     ticket, cor = _actualisable(session, ticket_id, verrou=appliquer, securite_refusee=securite_refusee)
     ancienne = json.loads(cor.avis_copie) if cor.avis_copie else {}
     rendu["empreinte"] = empreinte_etat(nouvelle)
-    rendu["differences"] = [{"champ": c, "avant": ancienne.get(c), "apres": nouvelle.get(c)}
-                            for c in certfr.CHAMPS_COMPARES if ancienne.get(c) != nouvelle.get(c)]
+    differences = [{"champ": c, "avant": ancienne.get(c), "apres": nouvelle.get(c)}
+                   for c in certfr.CHAMPS_COMPARES if ancienne.get(c) != nouvelle.get(c)]
+    if ancienne and not differences:
+        differences = [
+            {"champ": c,
+             "avant": None if ancienne.get(c) is None else str(ancienne.get(c)),
+             "apres": None if nouvelle.get(c) is None else str(nouvelle.get(c))}
+            for c in certfr.CHAMPS_TOTAUX if ancienne.get(c) != nouvelle.get(c)
+        ]
+    rendu["differences"] = differences
     if not appliquer:
         return rendu
     if cor.reference_certfr != reference or empreinte != rendu["empreinte"]:

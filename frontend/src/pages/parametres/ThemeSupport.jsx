@@ -18,6 +18,7 @@
  */
 
 import { useEffect, useId, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
 import { conservationReduite, DUREES_VEILLE, motsSaisis, sansDureesInchangees, textePriseEnCompte } from "../../avisVeille.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
@@ -32,7 +33,7 @@ import Interrupteur from "../../components/charte/Interrupteur.jsx";
 import Tableau from "../../components/charte/Tableau.jsx";
 import { Donnee } from "../../donnee.js";
 import { t, tn } from "../../i18n.js";
-import { empreinte, estModifie, fusionnerCles } from "../../parametrage.js";
+import { empreinte, estModifie, fusionnerCles, joursSortisRecentsValides } from "../../parametrage.js";
 import { ligneChaine, ligneHorloge, ligneHorodatage, ligneSecret } from "../../scellement.js";
 import { HOTE_CERTFR_DEFAUT, testRequisHoteCertFr } from "../../support.js";
 import ParametresRevue from "../ParametresRevue.jsx";
@@ -401,6 +402,48 @@ function Courriel({ setErr, setMsg }) {
   );
 }
 
+// Tableau de bord : duree pendant laquelle un salarie sorti reste dans les sortis recents.
+function AccueilSettings({ setErr, setMsg }) {
+  const [data, setData] = useState(null);
+  const [jours, setJours] = useState("");
+
+  const load = async () => {
+    const d = await api.get("/parametres/accueil");
+    setData(d);
+    setJours(String(d.jours_sortis_recents));
+  };
+  useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
+
+  if (!data) return <Loading label={t("parametrage.accueil.chargement")} />;
+  const modifie = jours !== String(data.jours_sortis_recents);
+  const save = async (e) => {
+    e.preventDefault();
+    setErr(null); setMsg(null);
+    const valeur = joursSortisRecentsValides(jours, data.min, data.max);
+    if (valeur === null) {
+      setErr(t("parametrage.accueil.erreur_bornes", { min: data.min, max: data.max }));
+      return;
+    }
+    try {
+      const d = await api.put("/parametres/accueil", { jours_sortis_recents: valeur });
+      setData(d);
+      setJours(String(d.jours_sortis_recents));
+      setMsg(t("parametrage.accueil.msg_enregistre"));
+    } catch (ex) { setErr(errorText(ex)); }
+  };
+
+  return (
+    <CarteParametre titre={t("parametrage.accueil.titre")} aide={t("parametrage.accueil.aide")}
+      modifie={modifie} onEnregistrer={save} onAnnuler={() => setJours(String(data.jours_sortis_recents))}>
+      <div className="k-grille-form">
+        <Champ libelle={t("parametrage.accueil.champ_jours")} type="number" min={data.min} max={data.max}
+          value={jours} onChange={(e) => setJours(e.target.value)} />
+      </div>
+      <p className="muted">{t("parametrage.accueil.aide_bornes", { min: data.min, max: data.max, defaut: data.defaut })}</p>
+    </CarteParametre>
+  );
+}
+
 function TicketsSettings({ setErr, setMsg }) {
   const [cfg, setCfg] = useState({
     cloture_auto_jours: 7,
@@ -688,6 +731,9 @@ function TicketsSettings({ setErr, setMsg }) {
           {priseEnCompte && <p className="k-aide">{priseEnCompte}</p>}
           {motsEnregistres && lecture?.ignores > 0 && <p className="k-aide">{tn("parametrage.tickets.veille_ignores", lecture.ignores)}</p>}
         </details>
+        <p className="k-espace-haut">
+          <Link to="/parametres?theme=jetons&onglet=integrations#source-edr">{t("parametrage.tickets.lien_source_edr")}</Link>
+        </p>
       </CarteParametre>
 
       <CarteParametre titre={t("parametrage.tickets.natures_titre")} aide={t("parametrage.tickets.natures_aide")}>
@@ -712,6 +758,95 @@ function TicketsSettings({ setErr, setMsg }) {
   );
 }
 
+// Lot 6 : durees des previsions, statistiques et renouvellements (deux cartes, reglages globaux).
+function PrevisionsSettings({ setErr, setMsg }) {
+  const [pre, setPre] = useState(null);
+  const [ren, setRen] = useState(null);
+  const [fPre, setFPre] = useState(null);
+  const [fRen, setFRen] = useState(null);
+  const [refPre, setRefPre] = useState(null);
+  const [refRen, setRefRen] = useState(null);
+  const extrairePre = (d) => ({
+    previsions_max_mois: d.previsions_max_mois,
+    fenetre_defaut_mois: d.fenetre_defaut_mois,
+  });
+  const extraireRen = (d) => ({
+    echeance_max_mois: d.echeance_max_mois,
+    horizon_defaut_mois: d.horizon_defaut_mois,
+    horizon_max_mois: d.horizon_max_mois,
+  });
+  useEffect(() => {
+    Promise.all([api.get("/parametres/previsions"), api.get("/parametres/renouvellements")])
+      .then(([p, r]) => {
+        setPre(p); setRen(r);
+        setFPre(extrairePre(p)); setFRen(extraireRen(r));
+        setRefPre(empreinte(extrairePre(p))); setRefRen(empreinte(extraireRen(r)));
+      })
+      .catch((e) => setErr(errorText(e)));
+  }, []);
+  if (!pre || !ren || !fPre || !fRen) return <Loading label={t("commun.chargement")} />;
+  const enregistrerPre = async (e) => {
+    e.preventDefault();
+    setErr(null); setMsg(null);
+    try {
+      const p = await api.put("/parametres/previsions", {
+        previsions_max_mois: Number(fPre.previsions_max_mois),
+        fenetre_defaut_mois: Number(fPre.fenetre_defaut_mois),
+      });
+      setPre(p); setFPre(extrairePre(p)); setRefPre(empreinte(extrairePre(p)));
+      setMsg(t("parametrage.previsions.msg_enregistres"));
+    } catch (ex) { setErr(errorText(ex)); }
+  };
+  const enregistrerRen = async (e) => {
+    e.preventDefault();
+    setErr(null); setMsg(null);
+    try {
+      const r = await api.put("/parametres/renouvellements", {
+        echeance_max_mois: Number(fRen.echeance_max_mois),
+        horizon_defaut_mois: Number(fRen.horizon_defaut_mois),
+        horizon_max_mois: Number(fRen.horizon_max_mois),
+      });
+      setRen(r); setFRen(extraireRen(r)); setRefRen(empreinte(extraireRen(r)));
+      setMsg(t("parametrage.renouvellements.msg_enregistres"));
+    } catch (ex) { setErr(errorText(ex)); }
+  };
+  const set = (poser, form) => (cle) => (e) => poser({ ...form, [cle]: e.target.value });
+  return (
+    <>
+      <CarteParametre titre={t("parametrage.previsions.titre")} aide={t("parametrage.previsions.aide")}
+        modifie={estModifie(refPre, fPre)} onEnregistrer={enregistrerPre} onAnnuler={() => setFPre(JSON.parse(refPre))}>
+        <div className="k-grille-form">
+          <Champ libelle={t("parametrage.previsions.max_mois")} type="number" required
+            min={pre.bornes.previsions_max_mois.min} max={pre.bornes.previsions_max_mois.max}
+            aide={t("parametrage.previsions.max_mois_aide", pre.bornes.previsions_max_mois)}
+            value={fPre.previsions_max_mois} onChange={set(setFPre, fPre)("previsions_max_mois")} />
+          <Champ libelle={t("parametrage.previsions.fenetre_defaut")} type="number" required
+            min={pre.bornes.fenetre_defaut_mois.min} max={pre.bornes.fenetre_defaut_mois.max}
+            aide={t("parametrage.previsions.fenetre_defaut_aide", pre.bornes.fenetre_defaut_mois)}
+            value={fPre.fenetre_defaut_mois} onChange={set(setFPre, fPre)("fenetre_defaut_mois")} />
+        </div>
+      </CarteParametre>
+      <CarteParametre titre={t("parametrage.renouvellements.titre")} aide={t("parametrage.renouvellements.aide")}
+        modifie={estModifie(refRen, fRen)} onEnregistrer={enregistrerRen} onAnnuler={() => setFRen(JSON.parse(refRen))}>
+        <div className="k-grille-form">
+          <Champ libelle={t("parametrage.renouvellements.echeance_max")} type="number" required
+            min={ren.bornes.echeance_max_mois.min} max={ren.bornes.echeance_max_mois.max}
+            aide={t("parametrage.renouvellements.echeance_max_aide", ren.bornes.echeance_max_mois)}
+            value={fRen.echeance_max_mois} onChange={set(setFRen, fRen)("echeance_max_mois")} />
+          <Champ libelle={t("parametrage.renouvellements.horizon_defaut")} type="number" required
+            min={ren.bornes.horizon_defaut_mois.min} max={ren.bornes.horizon_defaut_mois.max}
+            aide={t("parametrage.renouvellements.horizon_defaut_aide", ren.bornes.horizon_defaut_mois)}
+            value={fRen.horizon_defaut_mois} onChange={set(setFRen, fRen)("horizon_defaut_mois")} />
+          <Champ libelle={t("parametrage.renouvellements.horizon_max")} type="number" required
+            min={ren.bornes.horizon_max_mois.min} max={ren.bornes.horizon_max_mois.max}
+            aide={t("parametrage.renouvellements.horizon_max_aide", ren.bornes.horizon_max_mois)}
+            value={fRen.horizon_max_mois} onChange={set(setFRen, fRen)("horizon_max_mois")} />
+        </div>
+      </CarteParametre>
+    </>
+  );
+}
+
 // Contenu du theme pour une section ; cle = parametre d'adresse ?onglet=.
 export default function ThemeSupport({ cle, setErr, setMsg }) {
   const p = { setErr, setMsg };
@@ -719,8 +854,10 @@ export default function ThemeSupport({ cle, setErr, setMsg }) {
     case "tickets": return <TicketsSettings {...p} />;
     case "revue-acces": return <ParametresRevue {...p} />;
     case "mail": return <Courriel {...p} />;
+    case "accueil": return <AccueilSettings {...p} />;
     case "pdf": return <PdfTemplate {...p} />;
     case "etat": return <Etat setErr={setErr} />;
+    case "previsions": return <PrevisionsSettings {...p} />;
     default: return null;
   }
 }

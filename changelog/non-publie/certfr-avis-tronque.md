@@ -1,0 +1,2 @@
+### Corrigé
+- **Avis CERT-FR comportant de nombreuses CVE** : les avis importés conservent désormais jusqu'à 2 000 CVE (au lieu de 200) et les listes longues s'affichent repliées aux 50 premières entrées avec un bouton pour tout afficher. Lorsqu'une liste reste tronquée ou provient d'une ancienne copie potentiellement incomplète, un avertissement l'indique sur la fiche du ticket. L'actualisation de l'avis permet de récupérer les CVE manquantes ou d'enregistrer les totaux exacts sans modifier les saisies du technicien.

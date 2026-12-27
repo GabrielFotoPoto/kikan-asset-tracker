@@ -84,7 +84,7 @@ _DROITS_ASSISTANT_ATTENDUS = frozenset({
     "exploitation_action", "emails_action", "import_action", "connecteurs_action",
     "revues_action", "rgpd_action", "entites_action", "jetons_action", "comptes_action",
     "salaries_suppression", "materiel_suppression", "materiel_reforme",
-    "pieces_jointes_tickets_suppression",
+    "pieces_jointes_tickets_suppression", "tickets_suivi_ecriture", "correctifs_appareils_ecriture",
 })
 
 _DROITS_OUTIL_ECRITURE = frozenset({
@@ -96,7 +96,7 @@ _DROITS_OUTIL_ECRITURE = frozenset({
 
 def test_droits_reserves_assistant_complet_et_coherent():
     assert r.DROITS_RESERVES_ASSISTANT == _DROITS_ASSISTANT_ATTENDUS
-    assert len(r.DROITS_RESERVES_ASSISTANT) == 22
+    assert len(r.DROITS_RESERVES_ASSISTANT) == 24
     assert r.DROITS_RESERVES_ASSISTANT < r.ROLE_DROITS["informatique"]
     assert r.DROITS_RESERVES_ASSISTANT.isdisjoint(_DROITS_OUTIL_ECRITURE)
     assert not any(d.endswith("_lecture") for d in r.DROITS_RESERVES_ASSISTANT)
@@ -198,6 +198,9 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/tickets/natures"),
                                    ("PUT", "/v1/tickets/natures/{nature_id}"),
                                    ("PUT", "/v1/parametres/tickets"),
+                                   ("PUT", "/v1/parametres/previsions"),
+                                   ("PUT", "/v1/parametres/renouvellements"),
+                                   ("PUT", "/v1/parametres/accueil"),
                                    ("POST", "/v1/parametres/types"), ("PUT", "/v1/parametres/types/{item_id}"),
                                    ("DELETE", "/v1/parametres/types/{item_id}"),
                                    ("POST", "/v1/parametres/services"), ("PUT", "/v1/parametres/services/{item_id}"),
@@ -240,7 +243,10 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("PUT", "/v1/parametres/revue-acces"),
                                    ("PUT", "/v1/parametres/revue-acces/applications/{application_id}"),
                                    ("PUT", "/v1/rgpd/retention"), ("POST", "/v1/entites"),
-                                   ("POST", "/v1/tickets/{reference}/securite/niveau"),
+                                   ("POST", "/v1/tickets/{reference}/securite/niveau"), ("POST", "/v1/tickets/{reference}/statut"),
+                                   ("POST", "/v1/tickets/{reference}/commentaires"),
+                                   ("POST", "/v1/tickets/{reference}/correctif/appareils"),
+                                   ("PUT", "/v1/tickets/{reference}/correctif/appareils/{ligne_id}"),
                                    ("DELETE", "/v1/salaries/{user_id}"),
                                    ("POST", "/v1/salaries/suppression-lot"),
                                    ("DELETE", "/v1/materiel/{asset_id}"),
@@ -299,6 +305,8 @@ def test_chaque_operation_a_un_libelle():
                                  "application_creation.creer", "application_modification.modifier",
                                  "application_suppression.supprimer",
                                  "nature_creation.creer", "nature_modification.modifier", "parametres_tickets.modifier",
+                                 "parametres_previsions.modifier", "parametres_renouvellements.modifier",
+                                 "parametres_accueil.modifier",
                                  "liste_creation.creer", "liste_modification.modifier", "liste_suppression.supprimer",
                                  "categorie_gammes.modifier", "fusion_catalogue.fusionner",
                                  "cout_remplacement.enregistrer", "cout_suppression.supprimer",
@@ -311,6 +319,8 @@ def test_chaque_operation_a_un_libelle():
                                  "pdf_logo_suppression.supprimer", "charte_depot.deposer",
                                  "charte_archivage.archiver",
                                  "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",
+                                 "ticket_statut.modifier", "ticket_commentaire.ajouter",
+                                 "ticket_correctif_appareils_ajout.ajouter", "ticket_correctif_appareil_maj.modifier",
                                  "stockage_test.tester", "horodatage_test.lancer", "stockage_pj_test.tester", "stockage_sync.lancer",
                                  "stockage_pj_sync.lancer", "emails_reglages.modifier", "emails_test.envoyer",
                                  "emails_cycle.lancer", "import_fichier.importer", "import_annulation.annuler",
@@ -926,7 +936,18 @@ def test_echeance_d_une_creation_reste_ecrite():
     assert ligne["valeur"] == "2028-01-01" and "ignoree" not in ligne
 
 
-def test_assistant_sans_acces_aux_machines_virtuelles():
-    # Cadrage VM : l'assistant IA est hors perimetre, y compris quand il agit pour l'informatique.
-    assert r.droits_effectifs("vm_lecture,vm_ecriture,assets_lecture", "informatique", "informatique") == {"assets_lecture"}
+def test_assistant_lecture_vm_informatique_seulement():
+    # Issue #757 : vm_lecture autorisee pour l'informatique, vm_ecriture reste refusee.
+    assert r.droits_effectifs("vm_lecture,vm_ecriture,assets_lecture", "informatique", "informatique") == {
+        "vm_lecture", "assets_lecture",
+    }
+    assert r.droits_effectifs("vm_lecture,vm_ecriture", "rh", "rh,informatique") == set()
+    assert r.droits_effectifs("vm_lecture,vm_ecriture", "lecture", "lecture,informatique") == set()
     assert r.droits_outil_effectifs("vm_lecture,vm_ecriture") == {"vm_lecture", "vm_ecriture"}
+
+
+def test_carte_maj_appareil_les_etats_se_suivent():
+    champs = [l["champ"] for l in r.recapitulatif("ticket_correctif_appareil_maj.modifier", {}, contexte={})]
+    debut = champs.index("etat_avant")
+    assert champs[debut:debut + 4] == ["etat_avant", "pilote_avant", "etat", "pilote"]
+    assert champs[-2:] == ["reference", "ligne_id"]

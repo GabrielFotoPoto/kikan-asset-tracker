@@ -25,12 +25,16 @@ from urllib.parse import urlparse
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import and_, func, update
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from .. import acces_remise, charte, horloge, horodatage, ordre_verrous, pdf_template, signature_image, signing
-from ..audit import audit, ecrire_dans_session
+from .. import (
+    accueil_service, acces_remise, charte, durees_connexion, horloge, horodatage, ordre_verrous,
+    parametrage_service, pdf_template, signature_image, signing,
+)
+from ..audit import audit, audit_scelle, ecrire_dans_session
 from ..auth import get_current_account, require_roles
 from ..catalogs import MAX_NAME, homonyme
 from ..db import get_session
@@ -51,6 +55,10 @@ router = APIRouter(
 class ItemIn(BaseModel):
     nom: str = Field(max_length=MAX_NAME)
     actif: bool = True
+
+
+class AccueilIn(BaseModel):
+    jours_sortis_recents: StrictInt
 
 
 def _clean_name(value: str) -> str:
@@ -442,6 +450,36 @@ def preview(format: str = Query("png", pattern="^(png|pdf)$"), session: Session 
     return Response(charte.render_page_png(pdf, 0), media_type="image/png")
 
 
+@router.get("/durees-connexion")
+def get_durees_connexion(session: Session = Depends(get_session)):
+    """Durees reglables liees a la connexion (reinitialisation, activation portail, premiere liaison, alerte secret SSO)."""
+    return durees_connexion.lire(session)
+
+
+@router.put("/durees-connexion")
+def put_durees_connexion(
+    data: durees_connexion.DureesConnexionIn,
+    session: Session = Depends(get_session),
+    account: Account = Depends(get_current_account),
+):
+    """Met a jour les durees de connexion fournies (mise a jour partielle), avec trace d'audit scellee avant/apres."""
+    _avant, apres, detail = durees_connexion.appliquer(session, data)
+    try:
+        if detail:
+            audit_scelle(
+                session,
+                account.username,
+                "durees_connexion_reglages",
+                target="parametres/durees-connexion",
+                detail=detail,
+            )
+        session.commit()
+    except IntegrityError as exc:  # premiere ecriture d'une cle encore absente par deux comptes en meme temps
+        session.rollback()
+        raise HTTPException(409, "Les durées de connexion ont été modifiées entre-temps : réessayez.") from exc
+    return apres
+
+
 # --- Etat du scellement et des limites (lecture), essai de l'autorite de temps (a la demande) ---
 
 @router.get("/etat")
@@ -453,6 +491,27 @@ def state():
         # Ecran de diagnostic : un secret ou un certificat absent est affiche par etat_scellement.
         pass
     return etat_scellement()
+
+
+# --- Tableau de bord : duree des sortis recents (reglage global, trace dans le journal) ---
+
+@router.get("/accueil")
+def get_accueil_reglage(session: Session = Depends(get_session)):
+    return parametrage_service.reglage_accueil(session)
+
+
+@router.put("/accueil")
+def set_accueil_reglage(data: AccueilIn, session: Session = Depends(get_session),
+                        account: Account = Depends(get_current_account)):
+    resultat = parametrage_service.enregistrer_jours_sortis_recents(
+        session, data.jours_sortis_recents,
+        profil=getattr(account.role, "value", account.role),
+    )
+    if resultat["diffs"]:
+        audit_scelle(session, account.username, "parametrage", target="parametres/accueil",
+                     detail=resultat["diffs"])
+        session.commit()
+    return parametrage_service.reglage_accueil(session)
 
 
 @router.post("/horodatage/essai")

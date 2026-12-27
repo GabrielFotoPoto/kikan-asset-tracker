@@ -20,6 +20,8 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { LANGUE_DEFAUT, definirLangue, t } from "./i18n.js";
+import fr from "./i18n/fr.js";
+import en from "./i18n/en.js";
 import {
   actionsFrequentesAccueil,
   cartesAttentionAccueil,
@@ -127,6 +129,23 @@ describe("avertissement de sauvegarde : ancienne cle de scellement en clair", ()
       assert.match(t("exploitation.sauvegarde.avertissement_cle_en_clair"), /supprimer-clair/);
       assert.match(t("exploitation.sauvegarde.avertissement_cle_en_clair"), /kikan-key\.pem/);
       assert.notEqual(t("accueil.dashboard.sauvegarde_cle_en_clair"), "accueil.dashboard.sauvegarde_cle_en_clair");
+    }
+  });
+});
+
+describe("duree reglable des sortis recents : textes dynamiques FR/EN", () => {
+  it("les deux textes affichent la valeur du serveur, jamais 90 en dur", () => {
+    for (const langue of ["fr", "en"]) {
+      definirLangue(langue);
+      const legende = t("accueil.dashboard.legende_sortis", { jours: 45 });
+      const vide = t("accueil.dashboard.vide_sortis", { jours: 45 });
+      assert.match(legende, /45/);
+      assert.match(vide, /45/);
+      assert.doesNotMatch(legende, /90/);
+      assert.doesNotMatch(vide, /90/);
+      const dictionnaire = langue === "fr" ? fr : en;
+      assert.match(dictionnaire["accueil.dashboard.legende_sortis"], /\{jours\}/);
+      assert.match(dictionnaire["accueil.dashboard.vide_sortis"], /\{jours\}/);
     }
   });
 });

@@ -25,8 +25,8 @@ import { THEME_PAR_DEFAUT, sectionsDuTheme, themeDeSection } from "./parametrage
 
 const CLES_SECTIONS = [
   "types", "categories-besoin", "services", "postes", "couts", "marques",
-  "tickets", "revue-acces", "mail", "integrations", "evenements-sortants",
-  "apparence", "pdf", "auth", "etat",
+  "tickets", "revue-acces", "mail", "accueil", "integrations", "evenements-sortants",
+  "apparence", "pdf", "auth", "etat", "previsions",
 ];
 
 // Sections du parametrage : cle (parametre d'adresse ?onglet=, vise par la palette et les liens) et libelle dans la langue active.
@@ -73,6 +73,14 @@ export const estModifie = (reference, valeurs) => reference !== null && referenc
 export const clesDe = (valeurs, cles) => Object.fromEntries(cles.map((k) => [k, valeurs[k]]));
 
 export const fusionnerCles = (base, valeurs, cles) => ({ ...base, ...clesDe(valeurs, cles) });
+
+// Saisie du reglage des sortis recents : entier strict dans les bornes affichees, sinon null.
+export function joursSortisRecentsValides(saisie, min, max) {
+  const texte = String(saisie ?? "").trim();
+  if (!/^\d+$/.test(texte)) return null;
+  const valeur = Number(texte);
+  return valeur >= min && valeur <= max ? valeur : null;
+}
 
 // Etat d'un jeton d'API : la revocation l'emporte sur l'expiration.
 export function etatJeton(jeton) {

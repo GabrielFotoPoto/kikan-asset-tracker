@@ -34,6 +34,7 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -131,6 +132,50 @@ def _en_parallele(appels):
     for fil in fils:
         fil.join()
     return resultats
+
+
+def _dernier_audit_id():
+    with Session(engine) as s:
+        dernier = s.exec(select(AuditLog).order_by(AuditLog.id.desc())).first()
+        return dernier.id if dernier else 0
+
+
+def _transitions_durees(action, cle, id_min):
+    with Session(engine) as s:
+        traces = s.exec(select(AuditLog).where(AuditLog.action == action, AuditLog.id > id_min)
+                        .order_by(AuditLog.id)).all()
+    transitions = []
+    for trace in traces:
+        for morceau in (trace.detail or "").split(" ; "):
+            if morceau.startswith(cle + "=") and "->" in morceau:
+                avant, apres = morceau.split("=", 1)[1].split("->", 1)
+                transitions.append((int(avant), int(apres)))
+    return transitions
+
+
+def _cle_absente_409(chemin, corps, cle, valeur, cookie):
+    resultat = {}
+    with Session(engine) as sdb:
+        sdb.add(Setting(key=cle, value=valeur))
+        sdb.flush()
+        fil = threading.Thread(target=lambda: resultat.update(
+            r=call("PUT", chemin, corps, cookie=cookie)))
+        fil.start()
+        limite = time.time() + 10
+        bloque = False
+        while time.time() < limite:
+            with engine.connect() as conn:
+                n = conn.execute(text(
+                    "select count(*) from pg_stat_activity where datname = current_database() "
+                    "and state = 'active' and wait_event_type = 'Lock' "
+                    "and query ilike '%setting%'")).scalar_one()
+            if n:
+                bloque = True
+                break
+            time.sleep(0.05)
+        sdb.commit()
+        fil.join(timeout=20)
+    return resultat.get("r"), bloque, not fil.is_alive()
 
 
 def nettoyer():
@@ -419,6 +464,349 @@ def main():
     show("A25 valeur illisible en base -> 5, jamais 500",
          s == 200 and cfg_ill.get("pj_max_par_ticket") == 5, (s, cfg_ill.get("pj_max_par_ticket")))
     call("PUT", "/parametres/tickets", params_init, cookie=adm_cookie)
+
+    # 5ter. Durees de previsions, statistiques et renouvellements (/v1 et ecran, lot 6)
+    s_pre, pre_init = call("GET", "/parametres/previsions", cookie=adm_cookie)
+    s_ren, ren_init = call("GET", "/parametres/renouvellements", cookie=adm_cookie)
+    assert s_pre == 200 and s_ren == 200, f"lecture reglages durees: {s_pre} {s_ren}"
+    cible_pre_max = 90 if pre_init["previsions_max_mois"] != 90 else 120
+    cible_pre_fen = 24 if cible_pre_max >= 24 and pre_init["fenetre_defaut_mois"] != 24 else 12
+    cible_ech = 90 if ren_init["echeance_max_mois"] != 90 else 120
+    cible_hdef = 6 if ren_init["horizon_defaut_mois"] != 6 else 9
+    cible_hmax = 36 if ren_init["horizon_max_mois"] != 36 else 48
+    s, lu_pre = call("GET", "/v1/parametres/previsions", bearer=tok_ro)
+    show("GET /v1/parametres/previsions (parametrage_lecture global)",
+         s == 200 and lu_pre["previsions_max_mois"] == pre_init["previsions_max_mois"]
+         and lu_pre["fenetre_defaut_mois"] == pre_init["fenetre_defaut_mois"], lu_pre)
+    s, lu_ren = call("GET", "/v1/parametres/renouvellements", bearer=tok_ro)
+    show("GET /v1/parametres/renouvellements (parametrage_lecture global)",
+         s == 200 and lu_ren["echeance_max_mois"] == ren_init["echeance_max_mois"]
+         and lu_ren["horizon_defaut_mois"] == ren_init["horizon_defaut_mois"]
+         and lu_ren["horizon_max_mois"] == ren_init["horizon_max_mois"], lu_ren)
+    for chemin in ("/v1/parametres/previsions", "/v1/parametres/renouvellements"):
+        s, _ = call("GET", chemin, bearer=tok_lim, delegation=deleg_lim)
+        show(f"GET {chemin} portee limitee -> 403", s == 403, s)
+        s, _ = call("GET", chemin, bearer=tok_ass, delegation=deleg_rh)
+        show(f"GET {chemin} assistant RH -> 403", s == 403, s)
+    s, _ = call("PUT", "/v1/parametres/previsions?dry_run=true",
+                {"previsions_max_mois": cible_pre_max, "fenetre_defaut_mois": cible_pre_fen}, bearer=tok_ro)
+    show("PUT /v1/parametres/previsions sans parametrage_ecriture -> 403", s == 403, s)
+    for chemin, corps in (
+        ("/v1/parametres/previsions", {"previsions_max_mois": 11, "fenetre_defaut_mois": 12}),
+        ("/v1/parametres/previsions", {"previsions_max_mois": "x", "fenetre_defaut_mois": 12}),
+        ("/v1/parametres/previsions", {"previsions_max_mois": True, "fenetre_defaut_mois": 12}),
+        ("/v1/parametres/previsions", {"previsions_max_mois": 12, "fenetre_defaut_mois": 60}),
+        ("/v1/parametres/renouvellements", {"echeance_max_mois": 121, "horizon_defaut_mois": 3,
+                                            "horizon_max_mois": 24}),
+        ("/v1/parametres/renouvellements", {"echeance_max_mois": 60, "horizon_defaut_mois": 3,
+                                            "horizon_max_mois": 61}),
+    ):
+        s, _ = call("PUT", chemin + "?dry_run=true", corps, bearer=tok_ass, delegation=deleg_it)
+        show(f"PUT {chemin} valeur invalide -> 422", s == 422, (chemin, corps, s))
+    s, _ = call("PUT", "/v1/parametres/previsions",
+                {"previsions_max_mois": cible_pre_max, "fenetre_defaut_mois": cible_pre_fen},
+                bearer=tok_ass, delegation=deleg_it)
+    show("PUT /v1/parametres/previsions assistant sans simulation -> 403", s == 403, s)
+    s, _ = call("PUT", "/v1/parametres/renouvellements?dry_run=true",
+                {"echeance_max_mois": cible_ech, "horizon_defaut_mois": cible_hdef,
+                 "horizon_max_mois": cible_hmax}, bearer=tok_lim, delegation=deleg_lim)
+    show("PUT /v1/parametres/renouvellements portee limitee -> 403", s == 403, s)
+    s, lu_pre2 = call("GET", "/v1/parametres/previsions", bearer=tok_ro)
+    show("valeurs previsions inchangees apres refus", s == 200
+         and lu_pre2["previsions_max_mois"] == pre_init["previsions_max_mois"]
+         and lu_pre2["fenetre_defaut_mois"] == pre_init["fenetre_defaut_mois"], lu_pre2)
+
+    with Session(engine) as sdb:
+        base_traces_pre = len(sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_previsions")).all())
+        base_traces_ren = len(sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_renouvellements")).all())
+    corps_pre = {"previsions_max_mois": cible_pre_max, "fenetre_defaut_mois": cible_pre_fen}
+    s, sim_pre = call("PUT", "/v1/parametres/previsions?dry_run=true", corps_pre,
+                      bearer=tok_ass, delegation=deleg_it)
+    show("PUT /v1/parametres/previsions dry_run assistant",
+         s == 200 and sim_pre["simulation"] is True and sim_pre["previsions_max_mois"] == cible_pre_max
+         and "confirmation" in sim_pre, sim_pre)
+    s, carte_pre = call("GET", f"/confirmations/{sim_pre['confirmation']['id']}", cookie=adm_cookie)
+    champs_pre = {ligne["champ"]: ligne["valeur"] for ligne in carte_pre.get("recapitulatif", [])}
+    show("carte previsions : valeurs proposees",
+         s == 200 and champs_pre.get("previsions_max_mois") == str(cible_pre_max)
+         and champs_pre.get("fenetre_defaut_mois") == str(cible_pre_fen), champs_pre)
+    valider_conf(adm_cookie, sim_pre["confirmation"]["id"], tok_ass, deleg_it)
+    s, lu_pre3 = call("GET", "/v1/parametres/previsions", bearer=tok_ro)
+    show("previsions /v1 apres validation", s == 200 and lu_pre3["previsions_max_mois"] == cible_pre_max
+         and lu_pre3["fenetre_defaut_mois"] == cible_pre_fen, lu_pre3)
+    with Session(engine) as sdb:
+        tr_pre = sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_previsions")
+                          .order_by(AuditLog.id.desc())).all()
+    show("une seule trace api_parametres_previsions",
+         len(tr_pre) == base_traces_pre + 1 and tr_pre[0].actor == "api:ZZ1A_Ass"
+         and tr_pre[0].confirme_par == ADMIN and tr_pre[0].target == "parametres/previsions"
+         and f"previsions_max_mois={pre_init['previsions_max_mois']}->{cible_pre_max}" in (tr_pre[0].detail or ""),
+         [(a.action, a.actor, a.target, a.detail) for a in tr_pre[:1]])
+    call("PUT", "/parametres/previsions",
+         {"previsions_max_mois": pre_init["previsions_max_mois"],
+          "fenetre_defaut_mois": pre_init["fenetre_defaut_mois"]}, cookie=adm_cookie)
+
+    corps_ren = {"echeance_max_mois": cible_ech, "horizon_defaut_mois": cible_hdef,
+                 "horizon_max_mois": cible_hmax}
+    s, sim_ren = call("PUT", "/v1/parametres/renouvellements?dry_run=true", corps_ren,
+                      bearer=tok_ass, delegation=deleg_it)
+    show("PUT /v1/parametres/renouvellements dry_run assistant",
+         s == 200 and sim_ren["simulation"] is True and sim_ren["horizon_max_mois"] == cible_hmax
+         and "confirmation" in sim_ren, sim_ren)
+    valider_conf(adm_cookie, sim_ren["confirmation"]["id"], tok_ass, deleg_it)
+    s, lu_ren3 = call("GET", "/v1/parametres/renouvellements", bearer=tok_ro)
+    show("renouvellements /v1 apres validation",
+         s == 200 and lu_ren3["echeance_max_mois"] == cible_ech
+         and lu_ren3["horizon_defaut_mois"] == cible_hdef and lu_ren3["horizon_max_mois"] == cible_hmax, lu_ren3)
+    s, ecran_ren = call("GET", "/renouvellements", cookie=adm_cookie)
+    show("ecran renouvellements suit l'horizon par defaut regle",
+         s == 200 and ecran_ren["horizon_mois"] == cible_hdef
+         and ecran_ren["horizon_defaut_mois"] == cible_hdef and ecran_ren["horizon_max_mois"] == cible_hmax, ecran_ren)
+    s, ecran_ren0 = call("GET", "/renouvellements?horizon_mois=0", cookie=adm_cookie)
+    show("parametre explicite horizon_mois=0 garde la priorite", s == 200 and ecran_ren0["horizon_mois"] == 0,
+         ecran_ren0.get("horizon_mois") if isinstance(ecran_ren0, dict) else ecran_ren0)
+    with Session(engine) as sdb:
+        tr_ren = sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_renouvellements")
+                          .order_by(AuditLog.id.desc())).all()
+    show("une seule trace api_parametres_renouvellements",
+         len(tr_ren) == base_traces_ren + 1 and tr_ren[0].actor == "api:ZZ1A_Ass"
+         and tr_ren[0].confirme_par == ADMIN and tr_ren[0].target == "parametres/renouvellements",
+         [(a.action, a.actor, a.target) for a in tr_ren[:1]])
+    call("PUT", "/parametres/renouvellements",
+         {"echeance_max_mois": ren_init["echeance_max_mois"],
+          "horizon_defaut_mois": ren_init["horizon_defaut_mois"],
+          "horizon_max_mois": ren_init["horizon_max_mois"]}, cookie=adm_cookie)
+
+    # 5quater. Concurrence des durees : verrouillage des lignes et cle absente -> 409.
+    call("PUT", "/parametres/previsions",
+         {"previsions_max_mois": 60, "fenetre_defaut_mois": 12}, cookie=adm_cookie)
+    id_pre = _dernier_audit_id()
+    res_pre = _en_parallele([
+        lambda: call("PUT", "/parametres/previsions",
+                     {"previsions_max_mois": 80, "fenetre_defaut_mois": 12}, cookie=adm_cookie),
+        lambda: call("PUT", "/parametres/previsions",
+                     {"previsions_max_mois": 100, "fenetre_defaut_mois": 12}, cookie=adm_cookie),
+    ])
+    show("previsions : deux ecritures simultanees reussissent", [r[0] for r in res_pre] == [200, 200],
+         [r[0] for r in res_pre])
+    chaine_pre = _transitions_durees("previsions_parametres_maj", "previsions_max_mois", id_pre)
+    show("previsions : traces chainees 60->80->100 ou 60->100->80, jamais deux 60->",
+         chaine_pre in ([(60, 80), (80, 100)], [(60, 100), (100, 80)]), chaine_pre)
+    s, fin_pre = call("GET", "/v1/parametres/previsions", bearer=tok_ro)
+    show("previsions : valeur finale egale au dernier changement",
+         s == 200 and bool(chaine_pre) and fin_pre["previsions_max_mois"] == chaine_pre[-1][1], fin_pre)
+
+    call("PUT", "/parametres/renouvellements",
+         {"echeance_max_mois": 60, "horizon_defaut_mois": 3, "horizon_max_mois": 24}, cookie=adm_cookie)
+    id_ren = _dernier_audit_id()
+    res_ren = _en_parallele([
+        lambda: call("PUT", "/parametres/renouvellements",
+                     {"echeance_max_mois": 80, "horizon_defaut_mois": 3, "horizon_max_mois": 24}, cookie=adm_cookie),
+        lambda: call("PUT", "/parametres/renouvellements",
+                     {"echeance_max_mois": 100, "horizon_defaut_mois": 3, "horizon_max_mois": 24}, cookie=adm_cookie),
+    ])
+    show("renouvellements : deux ecritures simultanees reussissent", [r[0] for r in res_ren] == [200, 200],
+         [r[0] for r in res_ren])
+    chaine_ren = _transitions_durees("renouvellements_parametres_maj", "echeance_max_mois", id_ren)
+    show("renouvellements : traces chainees 60->80->100 ou 60->100->80, jamais deux 60->",
+         chaine_ren in ([(60, 80), (80, 100)], [(60, 100), (100, 80)]), chaine_ren)
+    s, fin_ren = call("GET", "/v1/parametres/renouvellements", bearer=tok_ro)
+    show("renouvellements : valeur finale egale au dernier changement",
+         s == 200 and bool(chaine_ren) and fin_ren["echeance_max_mois"] == chaine_ren[-1][1], fin_ren)
+
+    with Session(engine) as sdb:
+        for row in sdb.exec(select(Setting).where(Setting.key.in_(
+                ("previsions_max_mois", "previsions_fenetre_defaut_mois",
+                 "renouvellement_echeance_max_mois", "renouvellement_horizon_defaut_mois",
+                 "renouvellement_horizon_max_mois")))).all():
+            sdb.delete(row)
+        sdb.commit()
+    r_abs_pre, bloque_pre, fini_pre = _cle_absente_409(
+        "/parametres/previsions", {"previsions_max_mois": 100, "fenetre_defaut_mois": 12},
+        "previsions_max_mois", "80", adm_cookie)
+    show("previsions : cle absente tenue ouverte -> 409, pas de 500",
+         bloque_pre and fini_pre and r_abs_pre is not None and r_abs_pre[0] == 409,
+         (bloque_pre, fini_pre, r_abs_pre[0] if r_abs_pre else None))
+    r_abs_ren, bloque_ren, fini_ren = _cle_absente_409(
+        "/parametres/renouvellements",
+        {"echeance_max_mois": 100, "horizon_defaut_mois": 3, "horizon_max_mois": 24},
+        "renouvellement_echeance_max_mois", "80", adm_cookie)
+    show("renouvellements : cle absente tenue ouverte -> 409, pas de 500",
+         bloque_ren and fini_ren and r_abs_ren is not None and r_abs_ren[0] == 409,
+         (bloque_ren, fini_ren, r_abs_ren[0] if r_abs_ren else None))
+
+    mauvais = []
+    for tour in range(10):
+        with Session(engine) as sdb:
+            for row in sdb.exec(select(Setting).where(Setting.key.in_(
+                    ("previsions_max_mois", "previsions_fenetre_defaut_mois")))).all():
+                sdb.delete(row)
+            sdb.commit()
+        res_abs = _en_parallele([
+            lambda: call("PUT", "/parametres/previsions",
+                         {"previsions_max_mois": 12, "fenetre_defaut_mois": 12}, cookie=adm_cookie),
+            lambda: call("PUT", "/parametres/previsions",
+                         {"previsions_max_mois": 60, "fenetre_defaut_mois": 24}, cookie=adm_cookie),
+        ])
+        with Session(engine) as sdb:
+            lues = {r.key: int(r.value) for r in sdb.exec(select(Setting).where(Setting.key.in_(
+                ("previsions_max_mois", "previsions_fenetre_defaut_mois")))).all()}
+        statuts = [r[0] for r in res_abs]
+        maximum_lu = lues.get("previsions_max_mois", 60)
+        fenetre_lue = lues.get("previsions_fenetre_defaut_mois", 12)
+        if statuts != [200, 200] or fenetre_lue > maximum_lu:
+            mauvais.append((tour, statuts, lues))
+    show("previsions : cles absentes, max 12 vs defaut 24 en parallele x10 : jamais defaut > maximum, jamais 500",
+         not mauvais, mauvais)
+    call("PUT", "/parametres/previsions",
+         {"previsions_max_mois": pre_init["previsions_max_mois"],
+          "fenetre_defaut_mois": pre_init["fenetre_defaut_mois"]}, cookie=adm_cookie)
+    call("PUT", "/parametres/renouvellements",
+         {"echeance_max_mois": ren_init["echeance_max_mois"],
+          "horizon_defaut_mois": ren_init["horizon_defaut_mois"],
+          "horizon_max_mois": ren_init["horizon_max_mois"]}, cookie=adm_cookie)
+
+    # 5bis. Parametre duree des sortis recents de la page d'accueil (GET/PUT /v1/parametres/accueil)
+    s_acc0, acc_init = call("GET", "/parametres/accueil", cookie=adm_cookie)
+    assert s_acc0 == 200 and "jours_sortis_recents" in acc_init, f"lecture accueil initiale: {s_acc0} {acc_init}"
+    valeur_init = acc_init["jours_sortis_recents"]
+    cible_acc = 45 if valeur_init != 45 else 30
+    s, acc_lu = call("GET", "/v1/parametres/accueil", bearer=tok_ro)
+    show("GET /v1/parametres/accueil (parametrage_lecture global)",
+         s == 200 and acc_lu["jours_sortis_recents"] == valeur_init, acc_lu)
+    s, _ = call("GET", "/v1/parametres/accueil", bearer=tok_lim, delegation=deleg_lim)
+    show("GET /v1/parametres/accueil (portee limitee) -> 403", s == 403, s)
+    s, _ = call("GET", "/v1/parametres/accueil", bearer=tok_ass, delegation=deleg_rh)
+    show("GET /v1/parametres/accueil (assistant RH) -> 403", s == 403, s)
+    s, _ = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": cible_acc},
+                bearer=tok_ro)
+    show("PUT /v1/parametres/accueil sans parametrage_ecriture -> 403", s == 403, s)
+    for invalide in (6, 366, "\u00b2", ""):
+        s, _ = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": invalide},
+                    bearer=tok_ass, delegation=deleg_it)
+        show(f"PUT /v1/parametres/accueil valeur invalide {invalide!r} -> 422", s == 422, s)
+    s, _ = call("PUT", "/v1/parametres/accueil", {"jours_sortis_recents": cible_acc}, bearer=tok_ass, delegation=deleg_it)
+    show("PUT /v1/parametres/accueil assistant sans simulation -> 403", s == 403, s)
+    s, _ = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": cible_acc},
+                bearer=tok_lim, delegation=deleg_lim)
+    show("PUT /v1/parametres/accueil portee limitee -> 403", s == 403, s)
+    s, acc_apres = call("GET", "/v1/parametres/accueil", bearer=tok_ro)
+    show("valeur inchangee apres refus et valeurs invalides",
+         s == 200 and acc_apres["jours_sortis_recents"] == valeur_init, acc_apres)
+    with Session(engine) as sdb:
+        avant_trace = len(sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_accueil")).all())
+    s, sim_acc = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": cible_acc},
+                      bearer=tok_ass, delegation=deleg_it)
+    show("PUT /v1/parametres/accueil dry_run (assistant)",
+         s == 200 and sim_acc["simulation"] is True and sim_acc["jours_sortis_recents"] == cible_acc
+         and "confirmation" in sim_acc, sim_acc)
+    s, acc_dry = call("GET", "/v1/parametres/accueil", bearer=tok_ro)
+    show("simulation accueil n'ecrit rien", s == 200 and acc_dry["jours_sortis_recents"] == valeur_init, acc_dry)
+    s, carte_acc = call("GET", f"/confirmations/{sim_acc['confirmation']['id']}", cookie=adm_cookie)
+    champs_acc = {ligne["champ"]: ligne["valeur"] for ligne in carte_acc.get("recapitulatif", [])}
+    show("carte de confirmation accueil : Sortis recents (jours) = cible",
+         s == 200 and champs_acc.get("jours_sortis_recents") == str(cible_acc), champs_acc)
+    with Session(engine) as sdb:
+        trace_dry = len(sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_accueil")).all())
+    show("aucune trace api_parametres_accueil avant validation", trace_dry == avant_trace,
+         f"{avant_trace}->{trace_dry}")
+    valider_conf(adm_cookie, sim_acc["confirmation"]["id"], tok_ass, deleg_it)
+    s, acc_val = call("GET", "/v1/parametres/accueil", bearer=tok_ro)
+    show("GET /v1/parametres/accueil apres validation = cible",
+         s == 200 and acc_val["jours_sortis_recents"] == cible_acc, acc_val)
+    with Session(engine) as sdb:
+        traces_acc = sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_accueil")
+                              .order_by(AuditLog.id.desc())).all()
+    show("une seule trace api_parametres_accueil, cible et detail",
+         len(traces_acc) == avant_trace + 1 and traces_acc[0].actor == "api:ZZ1A_Ass"
+         and traces_acc[0].confirme_par == ADMIN and traces_acc[0].target == "parametres/accueil"
+         and f"jours_sortis_recents : {valeur_init} -> {cible_acc}" in (traces_acc[0].detail or ""),
+         [(a.action, a.actor, a.target, a.detail) for a in traces_acc[:1]])
+
+    def _max_audit():
+        with Session(engine) as sdb:
+            dernier = sdb.exec(select(AuditLog).order_by(AuditLog.id.desc())).first()
+            return dernier.id if dernier else 0
+
+    def _traces_acc(depuis, action):
+        with Session(engine) as sdb:
+            return sdb.exec(select(AuditLog).where(
+                AuditLog.id > depuis, AuditLog.action == action, AuditLog.target == "parametres/accueil",
+            ).order_by(AuditLog.id)).all()
+
+    attendus = (["jours_sortis_recents : 90 -> 30", "jours_sortis_recents : 30 -> 45"],
+                ["jours_sortis_recents : 90 -> 45", "jours_sortis_recents : 45 -> 30"])
+    mauvais_ecran, mauvais_v1 = [], []
+    for tour in range(5):
+        call("PUT", "/parametres/accueil", {"jours_sortis_recents": 90}, cookie=adm_cookie)
+        depuis = _max_audit()
+        res_conc = _en_parallele([
+            lambda: call("PUT", "/parametres/accueil", {"jours_sortis_recents": 30}, cookie=adm_cookie),
+            lambda: call("PUT", "/parametres/accueil", {"jours_sortis_recents": 45}, cookie=adm_cookie),
+        ])
+        details = [a.detail for a in _traces_acc(depuis, "parametrage")]
+        if [r[0] for r in res_conc] != [200, 200] or details not in attendus:
+            mauvais_ecran.append((tour, [r[0] for r in res_conc], details))
+    show("concurrence ecran accueil : 5 tours 90 -> 30/45, traces sequentielles, ancienne valeur juste",
+         not mauvais_ecran, mauvais_ecran)
+
+    for tour in range(5):
+        call("PUT", "/parametres/accueil", {"jours_sortis_recents": 90}, cookie=adm_cookie)
+        s_sim, sim = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": 45},
+                          bearer=tok_ass, delegation=deleg_it)
+        assert s_sim == 200 and "confirmation" in sim, (s_sim, sim)
+        cid = sim["confirmation"]["id"]
+        s_carte, carte = call("GET", f"/confirmations/{cid}", cookie=adm_cookie)
+        assert s_carte == 200 and carte["statut"] == "en_attente", (s_carte, carte)
+        depuis = _max_audit()
+        res_conc = _en_parallele([
+            lambda: call("PUT", "/parametres/accueil", {"jours_sortis_recents": 30}, cookie=adm_cookie),
+            lambda: call("POST", f"/confirmations/{cid}/valider", {"empreinte": carte["empreinte"]},
+                         cookie=adm_cookie),
+        ])
+        with Session(engine) as sdb:
+            traces = sdb.exec(select(AuditLog).where(
+                AuditLog.id > depuis, AuditLog.target == "parametres/accueil",
+                AuditLog.action.in_(("parametrage", "api_parametres_accueil")),
+            ).order_by(AuditLog.id)).all()
+        details = [(a.action, (a.detail or "").split(" ; ")[0]) for a in traces]
+        attendus_mix = (
+            [("parametrage", "jours_sortis_recents : 90 -> 30"),
+             ("api_parametres_accueil", "jours_sortis_recents : 30 -> 45")],
+            [("api_parametres_accueil", "jours_sortis_recents : 90 -> 45"),
+             ("parametrage", "jours_sortis_recents : 45 -> 30")],
+        )
+        ok_mix = ([r[0] for r in res_conc] == [200, 200] and details in attendus_mix) or (
+            [r[0] for r in res_conc] == [200, 409]
+            and details == [("parametrage", "jours_sortis_recents : 90 -> 30")]
+        )
+        if not ok_mix:
+            mauvais_v1.append((tour, [r[0] for r in res_conc], details))
+    show("concurrence ecran + /v1 accueil : 5 tours 90 -> 30/45, traces sequentielles, ancienne valeur juste",
+         not mauvais_v1, mauvais_v1)
+
+    mauvais_abs = []
+    for tour in range(5):
+        with Session(engine) as sdb:
+            for row in sdb.exec(select(Setting).where(
+                    Setting.key == "accueil_jours_sortis_recents")).all():
+                sdb.delete(row)
+            sdb.commit()
+        depuis = _max_audit()
+        res_abs = _en_parallele([
+            lambda: call("PUT", "/parametres/accueil", {"jours_sortis_recents": 30}, cookie=adm_cookie),
+            lambda: call("PUT", "/parametres/accueil", {"jours_sortis_recents": 45}, cookie=adm_cookie),
+        ])
+        details = [a.detail for a in _traces_acc(depuis, "parametrage")]
+        s_fin, fin = call("GET", "/parametres/accueil", cookie=adm_cookie)
+        ok_abs = ([r[0] for r in res_abs] == [200, 200] and details in attendus
+                  and s_fin == 200
+                  and fin["jours_sortis_recents"] == int(details[-1].rsplit("->", 1)[1].strip()))
+        if not ok_abs:
+            mauvais_abs.append((tour, [r[0] for r in res_abs], details, s_fin, fin))
+    show("sortis recents : ligne absente, ecran + ecran x5, traces depuis le defaut 90, "
+         "valeur finale = derniere trace, jamais 500", not mauvais_abs, mauvais_abs)
+    call("PUT", "/parametres/accueil", {"jours_sortis_recents": valeur_init}, cookie=adm_cookie)
 
     # La carte de la personne porte les durees de la veille proposees par l'assistant (conservation allongee).
     durees = {"correctif_veille_intervalle_heures": 12, "correctif_veille_alerte_heures": 72,

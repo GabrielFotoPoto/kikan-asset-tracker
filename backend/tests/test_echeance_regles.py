@@ -21,7 +21,8 @@ from datetime import date, timedelta
 import pytest
 
 from app.echeance_regles import (DANS_LE_PASSE, DEJA_CETTE_ECHEANCE, PLUS_A_RENOUVELER, PROFIL_OUTIL, REPORT_HUMAIN,
-                                 TROP_LOIN, ajouter_mois, echeance_max, refus_report, refus_saisie)
+                                 TROP_LOIN, _message_trop_loin, ajouter_mois, echeance_max, est_refus_saisie,
+                                 refus_report, refus_saisie)
 
 AUJ = date(2026, 11, 30)
 
@@ -82,3 +83,13 @@ def test_saisie_bornes_exactes():
     assert refus_saisie(None, AUJ) is None
     assert refus_saisie(AUJ - timedelta(days=1), AUJ) == (400, DANS_LE_PASSE)
     assert refus_saisie(echeance_max(AUJ) + timedelta(days=1), AUJ) == (400, TROP_LOIN)
+
+
+def test_est_refus_saisie_reconnait_tous_les_maximums():
+    assert est_refus_saisie(DANS_LE_PASSE)
+    assert est_refus_saisie(TROP_LOIN)
+    for max_mois in (1, 12, 18, 48, 60, 120):
+        assert est_refus_saisie(_message_trop_loin(max_mois))
+    for autre in (None, "", DEJA_CETTE_ECHEANCE, PLUS_A_RENOUVELER, REPORT_HUMAIN,
+                  "La p\u00e9riode ne peut pas d\u00e9passer 12 mois"):
+        assert not est_refus_saisie(autre)

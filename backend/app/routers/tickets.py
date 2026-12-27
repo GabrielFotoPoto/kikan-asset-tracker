@@ -26,6 +26,7 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import and_, exists, false, func, or_
+from sqlalchemy.orm import defer
 from sqlmodel import Session, select
 
 from .. import attachments as att_svc, campagnes, correctifs, filestore, propositions_ia, tickets as svc
@@ -257,7 +258,10 @@ def _charger_maps(session: Session, rows: list[Ticket]):
     entites_map = {e.id: e for e in session.exec(select(Entite).where(Entite.id.in_(entite_ids))).all()} if entite_ids else {}
     natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
     correctifs_map = {
-        c.ticket_id: c for c in session.exec(select(TicketCorrectif).where(TicketCorrectif.ticket_id.in_(ticket_ids))).all()
+        c.ticket_id: c
+        for c in session.exec(
+            select(TicketCorrectif).options(defer(TicketCorrectif.avis_copie)).where(TicketCorrectif.ticket_id.in_(ticket_ids))
+        ).all()
     } if ticket_ids else {}
     return users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map
 
