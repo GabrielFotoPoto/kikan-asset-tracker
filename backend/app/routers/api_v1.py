@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.82.0"
+API_V1_VERSION = "1.83.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -2176,7 +2176,8 @@ def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: U
                         "plafonne a part (KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE, 20 par heure, toutes sources). "
                         "Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte. "
                         "suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » "
-                        "sans niveau de securite, ni alerte, ni masquage.",
+                        "sans niveau de securite, ni alerte, ni masquage. "
+                        "Modification d'un ticket existant : droit tickets_ecriture requis (tickets_creation seul suffit a la creation).",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
                                 409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer",
                                 429: PLAFOND_CREATIONS_TICKETS}),
@@ -2470,6 +2471,7 @@ def change_ticket_statut_v1(
 @router.post("/tickets/{reference}/commentaires", status_code=201, response_model=CommentaireCreeOut,
              summary=("Ajouter un commentaire (interne : droit tickets_interne en plus ; jeton assistant : public, sous confirmation, "
                       "202 TicketSuiviSimuleOut)"),
+             description="Jeton outil : droit tickets_ecriture requis ; commentaire interne : droit tickets_interne en plus.",
              responses={**SUIVI_SIMULE, **_erreurs({403: SUIVI_REFUS, 404: INTROUVABLE, 409: "Ticket ferme ou annule",
                                                     429: TROP_EN_ATTENTE})},
              openapi_extra=_droit("tickets_ecriture", "tickets_suivi_ecriture"))
@@ -6552,7 +6554,7 @@ def _sans_materiel(resultat: dict) -> dict:
 
 @router.post("/vm/import/apercu", response_model=vm_import.ImportVmOut,
              summary="Apercu de l'import d'un fichier de machines virtuelles (rien n'est ecrit)", description=_DESCRIPTION_IMPORT_VM,
-             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droit("vm_ecriture"))
+             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droits_cumules("vm_ecriture", "vm_lecture"))
 def apercu_import_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
                         session: Session = Depends(get_session)):
     auth.need("vm_ecriture")
@@ -6565,7 +6567,7 @@ def apercu_import_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depe
 
 @router.post("/vm/import", response_model=vm_import.ImportVmOut, summary="Importer un fichier de machines virtuelles apres apercu",
              description=_DESCRIPTION_IMPORT_VM + " `attendu` = empreinte rendue par l'apercu ; aucune suppression.",
-             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droit("vm_ecriture"))
+             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droits_cumules("vm_ecriture", "vm_lecture"))
 def importer_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
                    session: Session = Depends(get_session)):
     auth.need("vm_ecriture")
@@ -6701,7 +6703,7 @@ def list_sources_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = De
 @router.post("/edr/import/apercu", response_model=edr_import.ImportEdrOut,
              summary="Apercu de l'import d'un fichier CSV EDR (rien n'est ecrit)",
              description=_DESCRIPTION_IMPORT_EDR,
-             responses=_erreurs(_REPONSES_IMPORT_EDR), openapi_extra=_droit("edr_ecriture"))
+             responses=_erreurs(_REPONSES_IMPORT_EDR), openapi_extra=_droits_cumules("edr_ecriture", "edr_lecture"))
 def apercu_import_edr_v1(request: Request, data: ImportEdrIn, auth: ApiAuth = Depends(api_auth),
                          session: Session = Depends(get_session)):
     auth.need("edr_ecriture")
@@ -6715,7 +6717,7 @@ def apercu_import_edr_v1(request: Request, data: ImportEdrIn, auth: ApiAuth = De
 @router.post("/edr/import", response_model=edr_import.ImportEdrOut,
              summary="Importer un fichier CSV EDR apres apercu",
              description=_DESCRIPTION_IMPORT_EDR + " attendu = empreinte rendue par l'apercu.",
-             responses=_erreurs(_REPONSES_IMPORT_EDR), openapi_extra=_droit("edr_ecriture"))
+             responses=_erreurs(_REPONSES_IMPORT_EDR), openapi_extra=_droits_cumules("edr_ecriture", "edr_lecture"))
 def importer_edr_v1(request: Request, data: ImportEdrIn, auth: ApiAuth = Depends(api_auth),
                     session: Session = Depends(get_session)):
     auth.need("edr_ecriture")
