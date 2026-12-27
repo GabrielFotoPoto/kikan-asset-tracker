@@ -126,6 +126,13 @@ def test_preparer_csv_import_accepte_texte_ordinaire_et_espaces_typographiques()
     assert "ZZ-1" in texte and meta == {}
 
 
+def test_preparer_csv_import_reduit_u2028_et_u2029_en_espace():
+    for sep in ("\u2028", "\u2029"):
+        texte, _ = postes_api.preparer_csv_import(None, f"code;libelle;alias\nZZ-1;Agent{sep}silo;\n")
+        lignes = postes.lire_csv(texte)
+        assert len(lignes) == 1 and postes.nettoyer_libelle(lignes[0].libelle) == "Agent silo"
+
+
 def test_preparer_csv_import_refuse_trop_gros_et_base64_invalide():
     with pytest.raises(arrivees.Refus) as exc1:
         postes_api.preparer_csv_import("!!!non-base64!!!", None)
@@ -184,7 +191,7 @@ def test_refus_csv_apres_u2028_et_u2029_garde_le_bon_numero_de_ligne():
             "ZZ-2;Cariste" + chr(0x200B) + ";",
         ])
         motif = _refus_csv(csv_invalide)
-        assert "ligne 2" in motif and f"U+{ord(separateur):04X}" in motif
+        assert "ligne 3" in motif and "U+200B" in motif
 
         csv_valide = "\n".join([
             "code;libelle;alias",
