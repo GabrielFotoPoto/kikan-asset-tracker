@@ -914,17 +914,15 @@ def _recapitulatif_correction(contenu: dict, avant: dict | None) -> list[dict]:
 
 
 def _recapitulatif_besoin_correction(contenu: dict, avant: dict | None, contexte: dict | None) -> list[dict]:
-    """Correction d'un besoin : uniquement les champs envoyes (sans avant pour l'assistant ; avec avant/apres et salarie sur
+    """Correction d'un besoin : uniquement les champs modifies (sans avant pour l'assistant ; avec avant/apres et salarie sur
     la carte)."""
     lignes = []
     if avant is not None and contexte is not None:
         lignes.append({"champ": "salarie", "libelle": CHAMPS_CONTEXTE["salarie"], "valeur": contexte.get("salarie")})
-    reset_gamme = bool((contexte or {}).get("apres_gamme_reset"))
     for champ, libelle_champ in CHAMPS["besoins_correction"]:
-        envoye = champ in contenu
-        if not envoye and not (avant is not None and champ == "gamme" and reset_gamme):
+        if champ not in contenu:
             continue
-        propose = None if (champ == "gamme" and reset_gamme and not envoye) else _texte(contenu.get(champ))
+        propose = _texte(contenu.get(champ))
         if avant is None:
             lignes.append({"champ": champ, "libelle": libelle_champ, "valeur": propose})
         else:

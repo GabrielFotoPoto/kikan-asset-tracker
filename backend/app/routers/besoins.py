@@ -114,22 +114,6 @@ class StatutIn(BaseModel):
     statut: Literal["demande", "en_preparation", "annule"]
 
 
-def known_type(session: Session, nom: str) -> str:
-    """Nom canonique d'une categorie de besoin active (liste Parametrage) : les RH ne creent pas de categories."""
-    try:
-        return besoins_service.categorie_active(session, nom)
-    except besoins_service.BesoinInvalide as exc:
-        raise HTTPException(400, besoins_service.CATEGORIE_INCONNUE) from exc
-
-
-def known_gamme(session: Session, type_: str, gamme: str | None) -> str | None:
-    """Gamme canonique, parmi celles proposees pour la categorie (liste du Parametrage) ; vide si aucune n'est choisie."""
-    try:
-        return besoins_service.gamme_de(session, type_, gamme)
-    except besoins_service.BesoinInvalide as exc:
-        raise HTTPException(400, besoins_service.GAMME_INCONNUE) from exc
-
-
 def _out(session: Session, b: Besoin, users: dict[int, User] | None = None) -> dict:
     user = (users or {}).get(b.user_id) or session.get(User, b.user_id)
     return {
