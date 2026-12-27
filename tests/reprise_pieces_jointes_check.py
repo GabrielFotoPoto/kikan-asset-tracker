@@ -160,25 +160,25 @@ def reprendre():
         return {"synced": 0, "failed": 0, "interrompue": type(exc).__name__}
 
 
-PID_BLOQUEUR = [None]
+SESSION_BLOQUEUSE = [None]
 
 
 def purger(pj):
     with Session(engine) as s:
-        PID_BLOQUEUR[0] = s.execute(text("SELECT pg_backend_pid()")).scalar()
+        SESSION_BLOQUEUSE[0] = s
         try:
             return tickets.purger_tickets_clos(s, MARQUEUR, ids=[pj.ticket])
         finally:
-            PID_BLOQUEUR[0] = None
+            SESSION_BLOQUEUSE[0] = None
 
 
 def supprimer_a_l_ecran(pj):
     with Session(engine) as s:
-        PID_BLOQUEUR[0] = s.execute(text("SELECT pg_backend_pid()")).scalar()
+        SESSION_BLOQUEUSE[0] = s
         try:
             ecran.delete_ticket_attachment(pj.ticket, pj.id, session=s, admin=SimpleNamespace(username="zz_demo", role="informatique"))
         finally:
-            PID_BLOQUEUR[0] = None
+            SESSION_BLOQUEUSE[0] = None
 
 
 def suivis(pj):
@@ -368,7 +368,7 @@ def verifier_ordres_forces():
         def lancer_la_reprise(*args):
             if threading.get_ident() == fil_principal and not reprise.ident:
                 reprise.start()
-                attendre_blocage(reprise, PID_BLOQUEUR[0])
+                attendre_blocage(reprise, SESSION_BLOQUEUSE[0].execute(text("SELECT pg_backend_pid()")).scalar())
             return origine(*args)
 
         setattr(module, fonction, lancer_la_reprise)

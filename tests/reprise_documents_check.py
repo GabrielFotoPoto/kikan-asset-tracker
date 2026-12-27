@@ -200,16 +200,16 @@ def en_attente():
         return storage_admin.status(s)["documents"]["en_attente_de_depot"]
 
 
-PID_BLOQUEUR = [None]
+SESSION_BLOQUEUSE = [None]
 
 
 def purger(doc):
     with Session(engine) as s:
-        PID_BLOQUEUR[0] = s.execute(text("SELECT pg_backend_pid()")).scalar()
+        SESSION_BLOQUEUSE[0] = s
         try:
             return purge.purger(s, MARQUEUR, ids=[doc.salarie])
         finally:
-            PID_BLOQUEUR[0] = None
+            SESSION_BLOQUEUSE[0] = None
 
 
 def suivis_de_purge(cle):
@@ -491,7 +491,7 @@ def verifier_purge_pendant_reprise():
     def lancer_la_reprise(reference):
         if not reprise.ident:
             reprise.start()
-            attendre_blocage(reprise, PID_BLOQUEUR[0])
+            attendre_blocage(reprise, SESSION_BLOQUEUSE[0].execute(text("SELECT pg_backend_pid()")).scalar())
         return moteur_origine(reference)
 
     purge._moteur = lancer_la_reprise
