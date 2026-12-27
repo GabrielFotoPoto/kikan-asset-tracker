@@ -159,6 +159,7 @@ def _cle_absente_409(chemin, corps, cle, valeur, cookie):
     with Session(engine) as sdb:
         sdb.add(Setting(key=cle, value=valeur))
         sdb.flush()
+        pid_bloquant = sdb.execute(text("SELECT pg_backend_pid()")).scalar()
         fil = threading.Thread(target=lambda: resultat.update(
             r=call("PUT", chemin, corps, cookie=cookie)))
         fil.start()
@@ -169,7 +170,9 @@ def _cle_absente_409(chemin, corps, cle, valeur, cookie):
                 n = conn.execute(text(
                     "select count(*) from pg_stat_activity where datname = current_database() "
                     "and state = 'active' and wait_event_type = 'Lock' "
-                    "and query ilike '%setting%'")).scalar_one()
+                    "and query ilike '%setting%' "
+                    "and :pid_bloquant = ANY(pg_blocking_pids(pid))"),
+                    {"pid_bloquant": pid_bloquant}).scalar_one()
             if n:
                 bloque = True
                 break

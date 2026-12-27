@@ -83,13 +83,22 @@ def call(method, path, payload=None, bearer=None, cookie=None, delegation=None):
         return status, body
 
 
-def attendre_blocages(nombre, delai=20):
+def attendre_blocages(pid_bloquant, nombre, delai=20):
     """Vrai des que `nombre` requetes de la base attendent un verrou."""
     fin = time.monotonic() + delai
     with Session(engine) as s:
         while time.monotonic() < fin:
-            if s.exec(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                           "AND datname = current_database()")).one()[0] >= nombre:
+            if s.exec(text(
+                "WITH RECURSIVE attentes AS ("
+                " SELECT pid, pg_blocking_pids(pid) AS bloquants FROM pg_stat_activity"
+                " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                "), bloques(pid, bloquant) AS ("
+                " SELECT pid, unnest(bloquants) FROM attentes"
+                " UNION"
+                " SELECT b.pid, unnest(a.bloquants) FROM bloques b"
+                " JOIN attentes a ON a.pid = b.bloquant)"
+                " SELECT count(DISTINCT pid) FROM bloques WHERE bloquant = :pid_bloquant"
+            ), params={"pid_bloquant": pid_bloquant}).one()[0] >= nombre:
                 return True
             s.rollback()
             time.sleep(0.05)
@@ -262,8 +271,9 @@ resultat = {}
 fil = threading.Thread(target=lambda: resultat.update(r=clic(conf)))
 with Session(engine) as retenue:
     retenue.execute(text("SELECT id FROM tickets WHERE id = :i FOR UPDATE"), {"i": ticket_id})
+    pid_retenue = retenue.execute(text("SELECT pg_backend_pid()")).scalar()
     fil.start()
-    bloque = attendre_blocages(1)
+    bloque = attendre_blocages(pid_retenue, 1)
     libre = True
     with Session(engine) as temoin:
         try:
@@ -289,8 +299,9 @@ resultat = {}
 fil = threading.Thread(target=lambda: resultat.update(r=clic(conf)))
 with Session(engine) as retenue:
     retenue.execute(text("SELECT id FROM tickets WHERE id = :i FOR UPDATE"), {"i": ticket_id})
+    pid_retenue = retenue.execute(text("SELECT pg_backend_pid()")).scalar()
     fil.start()
-    bloque = attendre_blocages(1)
+    bloque = attendre_blocages(pid_retenue, 1)
     libre = True
     with Session(engine) as temoin:
         try:
@@ -348,10 +359,11 @@ def croiser(table, ligne_retenue, premier, second):
             for rang, appel in enumerate((premier, second))]
     with Session(engine) as retenue:
         retenue.execute(text(f"SELECT id FROM {table} WHERE id = :i FOR UPDATE"), {"i": ligne_retenue})
+        pid_retenue = retenue.execute(text("SELECT pg_backend_pid()")).scalar()
         fils[0].start()
-        premier_bloque = attendre_blocages(1)
+        premier_bloque = attendre_blocages(pid_retenue, 1)
         fils[1].start()
-        second_bloque = attendre_blocages(2)
+        second_bloque = attendre_blocages(pid_retenue, 2)
         retenue.rollback()
     for fil in fils:
         fil.join(60)

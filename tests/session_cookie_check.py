@@ -182,13 +182,21 @@ def normaliser_set_cookie(headers):
     return [p.strip().lower() for p in sc.split(";") if not p.strip().lower().startswith("expires=")]
 
 
-def attendre_blocage(n=1, delai=15):
+def attendre_blocage(pid_bloquant, n=1, delai=15):
     fin = time.monotonic() + delai
     with Session(engine) as s:
         while time.monotonic() < fin:
             bloquees = s.exec(text(
-                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()"
-            )).one()[0]
+                "WITH RECURSIVE attentes AS ("
+                " SELECT pid, pg_blocking_pids(pid) AS bloquants FROM pg_stat_activity"
+                " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                "), bloques(pid, bloquant) AS ("
+                " SELECT pid, unnest(bloquants) FROM attentes"
+                " UNION"
+                " SELECT b.pid, unnest(a.bloquants) FROM bloques b"
+                " JOIN attentes a ON a.pid = b.bloquant)"
+                " SELECT count(DISTINCT pid) FROM bloques WHERE bloquant = :pid_bloquant"
+            ), params={"pid_bloquant": pid_bloquant}).one()[0]
             if bloquees >= n:
                 return True
             s.rollback()
@@ -205,6 +213,7 @@ with Session(engine) as verrou:
     verrou.add(RevokedToken(jti=jti_dup, expire_le=datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
                             + datetime.timedelta(hours=1)))
     verrou.flush()
+    pid_verrou = verrou.execute(text("SELECT pg_backend_pid()")).scalar()
 
     def _logout_dup():
         res_dup.append(call("POST", "/auth/logout", headers={"Cookie": "kikan_session=" + tok_dup, "X-Kikan-Request": "1"}))
@@ -212,7 +221,7 @@ with Session(engine) as verrou:
     fils = [threading.Thread(target=_logout_dup) for _ in range(2)]
     for f in fils:
         f.start()
-    bloquees_dup = attendre_blocage(n=2, delai=10)
+    bloquees_dup = attendre_blocage(pid_verrou, n=2, delai=10)
     verrou.rollback()
     for f in fils:
         f.join(timeout=15)
@@ -444,4 +453,3 @@ finally:
 
 
 sys.exit(1 if fails else 0)
-

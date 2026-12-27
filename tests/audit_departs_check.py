@@ -26,6 +26,7 @@ Usage :
 
 Donnees fictives zz-* (nettoyage : tests/cleanup_test_data.sql). Code de sortie 1 si un test echoue.
 """
+from datetime import timedelta
 import base64
 import contextlib
 import io
@@ -146,9 +147,11 @@ def file_refusee():
 
 def pendant_une_autre_transaction(ordres, appel):
     """`appel` part pendant qu'une autre transaction a ecrit `ordres` sans avoir valide ; rend (a attendu, reponse)."""
-    attente = text("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")
+    attente = text("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database() "
+                   "AND :pid_bloquant = ANY(pg_blocking_pids(pid))")
     issue = {}
     with engine.connect() as autre:
+        pid_autre = autre.execute(text("SELECT pg_backend_pid()")).scalar()
         for sql, valeurs in ordres:
             autre.execute(text(sql), valeurs)
         fil = threading.Thread(target=lambda: issue.update(r=appel()))
@@ -156,7 +159,7 @@ def pendant_une_autre_transaction(ordres, appel):
 
         def en_attente():
             with engine.connect() as c:
-                return c.execute(attente).first() is not None
+                return c.execute(attente, {"pid_bloquant": pid_autre}).first() is not None
 
         attendre(lambda: en_attente() or not fil.is_alive(), 20)
         attendu = fil.is_alive()
@@ -285,6 +288,7 @@ APPLI = creer("/applications", {"nom": f"ZZ Appli {X}"})["id"]
 print("== 1. Journal bloque : les departs aboutissent ==")
 calme()
 debut, avant_blocage = dernier(AuditLog), utcnow()
+monotone_avant = time.monotonic()
 with journal_bloque():
     (statut, _r), duree = chrono(lambda: declarer(DECLARE))
     show("depart declare a l'ecran : aboutit sans attendre", statut == 200 and duree < 3
@@ -304,6 +308,7 @@ with journal_bloque():
     (statut, _r), duree = chrono(lambda: j("POST", f"/v1/users/zz-ext-{X}/depart", {"date_sortie": HIER}, JETON))
     show("depart declare par /v1 : aboutit sans attendre", statut == 200 and duree < 3 and statut_salarie(EXT) == "en_depart",
          (statut, duree, _r))
+    monotone_fin = time.monotonic()
     fin_blocage = utcnow()
     time.sleep(3)
 
@@ -315,8 +320,14 @@ attendu = sorted([
     ("api_depart", f"api:zz-outil-{X}", f"users/{EXT}")])
 show("chaque trace au journal apres coup, une seule fois", attendre(lambda: resume(traces(AuditLog, debut)) == attendu),
      [x for x in attendu if x not in resume(traces(AuditLog, debut))] or resume(traces(AuditLog, debut)))
-show("chaque trace garde sa date", all(avant_blocage <= t.ts <= fin_blocage for t in traces(AuditLog, debut)),
-     (avant_blocage, fin_blocage, [t.ts for t in traces(AuditLog, debut)][:3]))
+# Ecart net entre l'horloge murale et time.monotonic() sur la duree du blocage : un recul de l'horloge
+# n'elargit les deux bornes que de cet ecart mesure ; sans ecart, les bornes restent celles d'origine.
+ecart_horaire = max(0.0, (monotone_fin - monotone_avant) - (fin_blocage - avant_blocage).total_seconds())
+marge = timedelta(seconds=ecart_horaire)
+borne_avant = avant_blocage - marge
+borne_apres = fin_blocage + marge
+show("chaque trace garde sa date", all(borne_avant <= t.ts <= borne_apres for t in traces(AuditLog, debut)),
+     (borne_avant, borne_apres, [t.ts for t in traces(AuditLog, debut)][:3]))
 
 print("== 2. Journal bloque : les suppressions sont refusees ==")
 

@@ -295,12 +295,15 @@ with Session(engine) as depart:
     depart.add(cible)
     for rt in depart.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == acc_id)).all():
         depart.delete(rt)
+    pid_depart = depart.execute(text("SELECT pg_backend_pid()")).scalar()
     fil_reset = threading.Thread(target=lancer_reset_pendant_le_depart)
     fil_reset.start()
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as surveillance:
         for _ in range(150):   # le reset attend le verrou du compte (au plus 3 s)
             if surveillance.execute(text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                                         "AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'")).scalar() >= 1:
+                                         "AND pid <> pg_backend_pid() AND wait_event_type = 'Lock' "
+                                         "AND :pid_bloquant = ANY(pg_blocking_pids(pid))"),
+                                         {"pid_bloquant": pid_depart}).scalar() >= 1:
                 break
             time.sleep(0.02)
     try:
@@ -432,6 +435,7 @@ if _s_asg7 == 201:
 
     with Session(engine) as _s_lock:
         _s_lock.exec(_sql_text("SELECT id FROM users WHERE id = :uid FOR UPDATE").bindparams(uid=_uf7["id"])).first()
+        _pid_bloquant = _s_lock.execute(_sql_text("SELECT pg_backend_pid()")).scalar()
         _th_f7 = threading.Thread(target=_signer_f7, daemon=True)
         _th_f7.start()
         _attendu = False
@@ -441,8 +445,9 @@ if _s_asg7 == 201:
                 _w = _s_obs.exec(_sql_text(
                     "SELECT count(*) FROM pg_stat_activity "
                     "WHERE datname = current_database() AND wait_event_type = 'Lock' "
-                    "AND state = 'active' AND query ILIKE '%users%'"
-                )).one()[0]
+                    "AND state = 'active' AND query ILIKE '%users%' "
+                    "AND :pid_bloquant = ANY(pg_blocking_pids(pid))"
+                ), params={"pid_bloquant": _pid_bloquant}).one()[0]
             if _w >= 1:
                 _attendu = True
                 break

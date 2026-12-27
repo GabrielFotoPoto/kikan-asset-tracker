@@ -101,13 +101,15 @@ def en_arriere_plan(fonction):
     return fil, resultat
 
 
-def attendre_blocage(delai=20):
+def attendre_blocage(pid_bloquant, delai=20):
     """Vrai des qu'une requete de la base attend un verrou."""
     fin = time.monotonic() + delai
     with Session(engine) as s:
         while time.monotonic() < fin:
             if s.exec(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                           "AND datname = current_database()")).one()[0] >= 1:
+                           "AND datname = current_database() "
+                           "AND :pid_bloquant = ANY(pg_blocking_pids(pid))"),
+                           params={"pid_bloquant": pid_bloquant}).one()[0] >= 1:
                 return True
             s.rollback()
             time.sleep(0.1)
@@ -162,9 +164,10 @@ avant = interblocages()
 erreur_test = None
 with Session(engine) as ecran:
     ecran.execute(text("SELECT id FROM accounts WHERE id = :i FOR UPDATE"), {"i": rh_id})   # l'ecran verrouille le compte
+    pid_ecran = ecran.execute(text("SELECT pg_backend_pid()")).scalar()
     fil, res = en_arriere_plan(lambda: call("POST", f"/confirmations/{CONF['id']}/valider", {"empreinte": CONF["empreinte"]},
                                             cookie=RH))
-    bloquee = attendre_blocage()
+    bloquee = attendre_blocage(pid_ecran)
     try:   # puis ses confirmations en attente (crochet de session)
         ecran.execute(text("SELECT id FROM confirmations WHERE id = :i FOR UPDATE"), {"i": CONF["id"]})
         ecran.commit()

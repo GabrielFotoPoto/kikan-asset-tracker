@@ -436,10 +436,19 @@ show("table journal libre charte archivee : une trace charte_archivee avec ident
      (statut, pid, resume(ecrites)))
 calme()
 
-def requetes_bloquees():
+def requetes_bloquees(pid_bloquant):
     with engine.connect() as c:
-        return c.execute(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                              "AND datname = current_database()")).scalar_one()
+        return c.execute(text(
+            "WITH RECURSIVE attentes AS ("
+            " SELECT pid, pg_blocking_pids(pid) AS bloquants FROM pg_stat_activity"
+            " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            "), bloques(pid, bloquant) AS ("
+            " SELECT pid, unnest(bloquants) FROM attentes"
+            " UNION"
+            " SELECT b.pid, unnest(a.bloquants) FROM bloques b"
+            " JOIN attentes a ON a.pid = b.bloquant)"
+            " SELECT count(DISTINCT pid) FROM bloques WHERE bloquant = :pid_bloquant"
+        ), {"pid_bloquant": pid_bloquant}).scalar_one()
 
 
 statut, reponse = upload(f"ZZ-TEST-CHARTE-C-{X}", ENTITE_CHARTE)
@@ -451,10 +460,11 @@ fils = [threading.Thread(target=lambda: statuts.append(j("POST", f"/policies/{pi
         for _ in range(4)]
 # La ligne est tenue ici jusqu'a ce que les quatre requetes attendent : elles se croisent a coup sur.
 with engine.connect() as verrou:
+    pid_verrou = verrou.execute(text("SELECT pg_backend_pid()")).scalar()
     verrou.execute(text("SELECT id FROM policies WHERE id = :i FOR UPDATE"), {"i": pid_course})
     for fil in fils:
         fil.start()
-    ensemble = attendre(lambda: requetes_bloquees() >= 4, 20)
+    ensemble = attendre(lambda: requetes_bloquees(pid_verrou) >= 4, 20)
     verrou.rollback()
 for fil in fils:
     fil.join(100)
