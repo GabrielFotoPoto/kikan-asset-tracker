@@ -499,6 +499,7 @@ function TicketsSettings({ setErr, setMsg }) {
     delais_cibles_heures: { critique: 4, haute: 24, moyenne: 72, faible: 120 },
     pj_taille_max_mio: 5,
     pj_plafond_global_mio: 2048,
+    pj_max_par_ticket: 5,
     campagne_fenetre_heures: 48,
     campagne_seuil: 5,
   });
@@ -525,6 +526,7 @@ function TicketsSettings({ setErr, setMsg }) {
     ),
     pj_taille_max_mio: Number(cfg.pj_taille_max_mio ?? 5),
     pj_plafond_global_mio: Number(cfg.pj_plafond_global_mio ?? 2048),
+    pj_max_par_ticket: Number(cfg.pj_max_par_ticket ?? 5),
     campagne_fenetre_heures: Number(cfg.campagne_fenetre_heures ?? 48),
     campagne_seuil: Number(cfg.campagne_seuil ?? 5),
   });
@@ -544,6 +546,7 @@ function TicketsSettings({ setErr, setMsg }) {
     delais_cibles_heures: p.delais_cibles_heures,
     pj_taille_max_mio: p.pj_taille_max_mio,
     pj_plafond_global_mio: p.pj_plafond_global_mio,
+    pj_max_par_ticket: p.pj_max_par_ticket ?? 5,
     campagne_fenetre_heures: p.campagne_fenetre_heures,
     campagne_seuil: p.campagne_seuil,
   });
@@ -711,7 +714,9 @@ function TicketsSettings({ setErr, setMsg }) {
                  onChange={(e) => setCfg({ ...cfg, pj_taille_max_mio: e.target.value })} />
           <Champ libelle={t("parametrage.tickets.champ_pj_plafond")} type="number" min="10" max="51200" value={cfg.pj_plafond_global_mio ?? 2048}
                  onChange={(e) => setCfg({ ...cfg, pj_plafond_global_mio: e.target.value })} />
-          <div />
+          <Champ libelle={t("parametrage.tickets.champ_pj_nombre")} type="number" min="1" max="20" required
+                 value={cfg.pj_max_par_ticket ?? 5}
+                 onChange={(e) => setCfg({ ...cfg, pj_max_par_ticket: e.target.value })} />
           {["critique", "haute", "moyenne", "faible"].map((c) => (
             <Champ key={c} libelle={t(`parametrage.tickets.delai_${c}`)} type="number" min="1" max="720" value={cfg.delais_cibles_heures[c] ?? ""}
                    onChange={(e) => setCfg({ ...cfg, delais_cibles_heures: { ...cfg.delais_cibles_heures, [c]: e.target.value } })} />

@@ -34,7 +34,7 @@ from . import (
 )
 from .arrivees import Refus, lever
 from .catalogs import homonyme
-from .models import (Application, Asset, AssetType, Besoin, BesoinCategorie, CoutRemplacement, Entite, Service, Setting,
+from .models import (Application, Asset, AssetType, Besoin, BesoinCategorie, CoutRemplacement, Entite, Service,
                      TicketNature, User, UserApplication, utcnow)
 from .parametrage_regles import (LISTE_INCONNUE, nettoyer_gammes, nettoyer_nom, refus_admin, valider_cout,
                                  valider_fusion)
@@ -410,6 +410,7 @@ def modifier_nature_ticket(session: Session, nature_id: int, libelle: str | None
 
 def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None, delais_cibles_heures: dict[str, int] | None,
                                 pj_taille_max_mio: int | None, pj_plafond_global_mio: int | None, *,
+                                pj_max_par_ticket: int | None = None,
                                 correctif_delai_court_jours: int | None = None,
                                 correctif_delai_long_jours: int | None = None,
                                 correctif_alerte_avant_jours: int | None = None,
@@ -447,11 +448,16 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
     if pj_plafond_global_mio is not None and not (
             att_svc.PLAFOND_GLOBAL_MIN_MIO <= pj_plafond_global_mio <= att_svc.PLAFOND_GLOBAL_MAX_MIO):
         raise Refus(422, f"Plafond global PJ hors bornes ({att_svc.PLAFOND_GLOBAL_MIN_MIO} à {att_svc.PLAFOND_GLOBAL_MAX_MIO} Mio)")
+    if pj_max_par_ticket is not None and (
+            isinstance(pj_max_par_ticket, bool) or not isinstance(pj_max_par_ticket, int)
+            or not (att_svc.MAX_FICHIERS_MIN <= pj_max_par_ticket <= att_svc.MAX_FICHIERS_MAX)):
+        raise Refus(422, f"Nombre max de pièces jointes par ticket hors bornes ({att_svc.MAX_FICHIERS_MIN} à {att_svc.MAX_FICHIERS_MAX})")
     cles = sorted([
         tickets_svc.CLOTURE_AUTO_KEY,
         *(f"tickets_delai_{c}_h" for c in tickets_svc.CRITICITES),
         att_svc.TAILLE_MAX_KEY,
         att_svc.PLAFOND_GLOBAL_KEY,
+        att_svc.MAX_FICHIERS_KEY,
         tickets_svc.CORRECTIF_DELAI_COURT_KEY,
         tickets_svc.CORRECTIF_DELAI_LONG_KEY,
         tickets_svc.CORRECTIF_ALERTE_AVANT_KEY,
@@ -462,9 +468,9 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         *tickets_svc.CLES_DUREES_VEILLE,
         certfr_veille_service.CLE_ETAT,
     ])
-    session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": _VERROU_PARAMETRES_TICKETS})
-    session.exec(select(Setting).where(Setting.key.in_(cles)).order_by(Setting.key)
-                 .with_for_update().execution_options(populate_existing=True)).all()
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": _VERROU_PARAMETRES_TICKETS})
+    appsettings.verrouiller(session, cles)
     maj_correctifs = any(
         v is not None for v in (correctif_delai_court_jours, correctif_delai_long_jours, correctif_alerte_avant_jours)
     )
@@ -528,6 +534,8 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         appsettings.put(session, att_svc.TAILLE_MAX_KEY, str(pj_taille_max_mio))
     if pj_plafond_global_mio is not None:
         appsettings.put(session, att_svc.PLAFOND_GLOBAL_KEY, str(pj_plafond_global_mio))
+    if pj_max_par_ticket is not None:
+        appsettings.put(session, att_svc.MAX_FICHIERS_KEY, str(pj_max_par_ticket))
     if maj_correctifs:
         if correctif_delai_court_jours is not None:
             appsettings.put(session, tickets_svc.CORRECTIF_DELAI_COURT_KEY, str(eff_court))
@@ -548,7 +556,7 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
     diffs = [
         f"{cle}={avant.get(cle)}->{apres.get(cle)}"
         for cle in (
-            "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio",
+            "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio", "pj_max_par_ticket",
             "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
             "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_certfr",
             *tickets_svc.CLES_DUREES_VEILLE,

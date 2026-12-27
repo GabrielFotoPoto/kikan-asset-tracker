@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.78.0"
+API_V1_VERSION = "1.79.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -2505,7 +2505,8 @@ def lire_piece_jointe_v1(reference: str, pj_id: int = Path(ge=1, le=2_147_483_64
 
 @router.post("/tickets/{reference}/pieces-jointes", status_code=201, response_model=PieceJointeOut,
              summary="Joindre un fichier a un ticket",
-             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE, 409: "Ticket ferme ou annule",
+             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE,
+                                 409: "Ticket ferme ou annule, ou nombre maximal de pieces jointes atteint",
                                  413: "Fichier trop volumineux"}),
              openapi_extra=_droit("tickets_ecriture"))
 def upload_ticket_attachment_v1(
@@ -2621,6 +2622,8 @@ class ParametresTicketsIn(BaseModel):
     pj_taille_max_mio: int | None = Field(default=None, ge=att_svc.TAILLE_MAX_MIN_MIO, le=att_svc.TAILLE_MAX_MAX_MIO)
     pj_plafond_global_mio: int | None = Field(default=None, ge=att_svc.PLAFOND_GLOBAL_MIN_MIO,
                                               le=att_svc.PLAFOND_GLOBAL_MAX_MIO)
+    pj_max_par_ticket: int | None = Field(default=None, ge=att_svc.MAX_FICHIERS_MIN, le=att_svc.MAX_FICHIERS_MAX,
+                                          description="Nombre maximal de pieces jointes par ticket ; 5 par defaut")
     correctif_delai_court_jours: int | None = Field(
         default=None, ge=tickets_svc.CORRECTIF_DELAI_COURT_MIN, le=tickets_svc.CORRECTIF_DELAI_COURT_MAX,
     )
@@ -2650,7 +2653,7 @@ class ParametresTicketsIn(BaseModel):
         description="Jours de conservation des avis traites ; 90 par defaut. Allonger seulement : une baisse efface des "
                     "avis et se fait a l'ecran (422)")
 
-    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+    @field_validator("pj_max_par_ticket", "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
                      *tickets_svc.CLES_DUREES_VEILLE, mode="before")
     @classmethod
     def _refuser_booleen(cls, v):
@@ -2664,6 +2667,7 @@ class ParametresTicketsOut(BaseModel):
     delais_cibles_heures: dict[str, int]
     pj_taille_max_mio: int
     pj_plafond_global_mio: int
+    pj_max_par_ticket: int
     correctif_delai_court_jours: int
     correctif_delai_long_jours: int
     correctif_alerte_avant_jours: int
@@ -3085,6 +3089,7 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                "delais_cibles_heures": resultat["delais_cibles_heures"],
                "pj_taille_max_mio": resultat["pj_taille_max_mio"],
                "pj_plafond_global_mio": resultat["pj_plafond_global_mio"],
+               "pj_max_par_ticket": resultat["pj_max_par_ticket"],
                "correctif_delai_court_jours": resultat["correctif_delai_court_jours"],
                "correctif_delai_long_jours": resultat["correctif_delai_long_jours"],
                "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"],
@@ -3098,6 +3103,7 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                    "delais_cibles_heures": resultat["delais_cibles_heures"],
                    "pj_taille_max_mio": resultat["pj_taille_max_mio"],
                    "pj_plafond_global_mio": resultat["pj_plafond_global_mio"],
+                   "pj_max_par_ticket": resultat["pj_max_par_ticket"],
                    "correctif_delai_court_jours": resultat["correctif_delai_court_jours"],
                    "correctif_delai_long_jours": resultat["correctif_delai_long_jours"],
                    "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"],

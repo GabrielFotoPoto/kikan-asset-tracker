@@ -517,6 +517,7 @@ export default {
   "parametrage.tickets.champ_cloture": "Clôture automatique après résolution (jours, 0 = désactivée)",
   "parametrage.tickets.champ_pj_max": "Taille max par pièce jointe (1 à 10 Mio)",
   "parametrage.tickets.champ_pj_plafond": "Plafond global pièces jointes (Mio sur /archive)",
+  "parametrage.tickets.champ_pj_nombre": "Nombre max de pièces jointes par ticket (1 à 20)",
   "parametrage.tickets.delai_critique": "Délai cible critique (heures)",
   "parametrage.tickets.delai_haute": "Délai cible haute (heures)",
   "parametrage.tickets.delai_moyenne": "Délai cible moyenne (heures)",

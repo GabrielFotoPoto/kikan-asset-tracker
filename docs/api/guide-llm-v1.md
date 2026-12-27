@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.78.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.79.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -93,7 +93,7 @@ Entrees (* = requis, =valeur par defaut) :
 - ParametresAccueilIn : jours_sortis_recents*:int
 - ParametresPrevisionsIn : previsions_max_mois*:int, fenetre_defaut_mois*:int
 - ParametresRenouvellementsIn : echeance_max_mois*:int, horizon_defaut_mois*:int, horizon_max_mois*:int
-- ParametresTicketsIn : cloture_auto_jours:int?, delais_cibles_heures:{str:int}?, pj_taille_max_mio:int?, pj_plafond_global_mio:int?, correctif_delai_court_jours:int?, correctif_delai_long_jours:int?, correctif_alerte_avant_jours:int?, correctif_import_certfr:bool?, correctif_certfr_hote:str?, correctif_veille_certfr:bool?, correctif_veille_mots:[str]?, correctif_veille_intervalle_heures:int?, correctif_veille_alerte_heures:int?, correctif_veille_conservation_jours:int?
+- ParametresTicketsIn : cloture_auto_jours:int?, delais_cibles_heures:{str:int}?, pj_taille_max_mio:int?, pj_plafond_global_mio:int?, pj_max_par_ticket:int?, correctif_delai_court_jours:int?, correctif_delai_long_jours:int?, correctif_alerte_avant_jours:int?, correctif_import_certfr:bool?, correctif_certfr_hote:str?, correctif_veille_certfr:bool?, correctif_veille_mots:[str]?, correctif_veille_intervalle_heures:int?, correctif_veille_alerte_heures:int?, correctif_veille_conservation_jours:int?
 - PeriodeApplicationRevueIn : periode_mois*:1|3|6|12?
 - PeriodeRevueIn : periode_mois:1|3|6|12, preavis_jours:int?, retrait_delai_jours:int?, delai_date_limite_jours:int?, allongement_signale_jours:int?, rapport_alerte_heures:int?
 - PosteAcceptationIn : libelle*:str, code:str?, alias:[str], commentaire:str?
@@ -287,8 +287,8 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ParametresPrevisionsLuOut : previsions_max_mois:int, fenetre_defaut_mois:int, bornes:{str:BornesDureeOut}
 - ParametresRenouvellementsEcritsOut : echeance_max_mois:int, horizon_defaut_mois:int, horizon_max_mois:int, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
 - ParametresRenouvellementsLuOut : echeance_max_mois:int, horizon_defaut_mois:int, horizon_max_mois:int, bornes:{str:BornesDureeOut}
-- ParametresTicketsEcritsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, correctif_veille_certfr:bool, correctif_veille_mots:[str], correctif_veille_intervalle_heures:int, correctif_veille_alerte_heures:int, correctif_veille_conservation_jours:int, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
-- ParametresTicketsLuOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, correctif_veille_certfr:bool, correctif_veille_mots:[str]?, correctif_veille_intervalle_heures:int, correctif_veille_alerte_heures:int, correctif_veille_conservation_jours:int, campagne_fenetre_heures:int, campagne_seuil:int
+- ParametresTicketsEcritsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, pj_max_par_ticket:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, correctif_veille_certfr:bool, correctif_veille_mots:[str], correctif_veille_intervalle_heures:int, correctif_veille_alerte_heures:int, correctif_veille_conservation_jours:int, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
+- ParametresTicketsLuOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, pj_max_par_ticket:int, correctif_delai_court_jours:int, correctif_delai_long_jours:int, correctif_alerte_avant_jours:int, correctif_import_certfr:bool, correctif_certfr_hote:str, correctif_veille_certfr:bool, correctif_veille_mots:[str]?, correctif_veille_intervalle_heures:int, correctif_veille_alerte_heures:int, correctif_veille_conservation_jours:int, campagne_fenetre_heures:int, campagne_seuil:int
 - ParcoursArriveeOut : id_externe:str, statut:str, date_arrivee:date?, etapes:[EtapeParcoursOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, besoins:[BesoinParcoursOut], journal:[JournalParcoursOut]
 - ParcoursDepartOut : id_externe:str, statut:str, date_sortie:date?, etapes:[EtapeDepartOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, nb_materiels_detenus:int, acces_restants:int, reserves:[str], journal:[JournalParcoursOut]
 - PassageGlpiOut : id:int, sens:str, debut:date-time, fin:date-time?, resume:{str:int}, erreur:bool

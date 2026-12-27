@@ -548,6 +548,7 @@ export default {
   "erreurs.code.ticket_delai_cible_hors_bornes": "The target time for a severity level is out of range",
   "erreurs.code.ticket_pj_taille_max_hors_bornes": "The maximum attachment size is out of range",
   "erreurs.code.ticket_pj_plafond_global_hors_bornes": "The overall attachment storage limit is out of range",
+  "erreurs.code.ticket_pj_max_par_ticket_hors_bornes": "The maximum number of attachments per ticket is out of range",
   "erreurs.code.ticket_transition_interdite": "This status change is not allowed for this ticket",
   "erreurs.code.ticket_securite_transition_interdite": "This security level change is not allowed for this ticket",
   "erreurs.code.ticket_appareil_action_requise": "Enter the action taken",

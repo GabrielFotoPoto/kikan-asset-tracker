@@ -23,7 +23,7 @@
 import { formaterNombre, libelleSecuriteTicket, libelleStatutTicket, libelleSuspicion } from "./format.js";
 import { t, tn } from "./i18n.js";
 
-export const PIECES_JOINTES_MAX = 5;
+export const PIECES_JOINTES_MAX_DEFAUT = 5;
 export const FORMATS_PIECES_JOINTES = ".png,.jpg,.jpeg,.webp,.pdf,.txt,.log";
 
 export const estFinal = (statut) => statut === "ferme" || statut === "annule";
@@ -146,8 +146,13 @@ export function texteCampagnesSecurite(compteurs) {
 
 export const tailleFichier = (octets) => t("tickets.pj.taille_kio", { n: Math.max(1, Math.round((Number(octets) || 0) / 1024)) });
 
+export const maxPiecesJointes = (ticket) => {
+  const n = Number(ticket?.pj_max_par_ticket);
+  return Number.isInteger(n) && n >= 1 ? n : PIECES_JOINTES_MAX_DEFAUT;
+};
+
 export const peutAjouterPieceJointe = (ticket) =>
-  !estFinal(ticket.statut) && (ticket.pieces_jointes || []).length < PIECES_JOINTES_MAX;
+  !estFinal(ticket.statut) && (ticket.pieces_jointes || []).length < maxPiecesJointes(ticket);
 
 // Identifiant d'un materiel (identifiant interne, sinon numero de serie, sinon numero technique).
 export const identifiantMateriel = (a) => a.identifiant_interne || a.numero_serie || t("tickets.materiel.numero", { id: a.id });
