@@ -65,6 +65,13 @@ def usage_liste(session: Session, kind: str, nom: str) -> int:
     return count(session, User, func.lower(User.service) == nom.lower())
 
 
+def usages_liste(session: Session, kind: str) -> dict[str, int]:
+    """Comptage groupe en une requete par liste (cle : nom.lower()), identique a usage_liste."""
+    col = {"types": Asset.type, "categories-besoin": Besoin.type}.get(kind, User.service)
+    rows = session.exec(select(func.lower(col), func.count()).where(col.is_not(None)).group_by(func.lower(col))).all()
+    return {cle: n for cle, n in rows if cle}
+
+
 def cout_sortie(session: Session, c: CoutRemplacement) -> dict:
     conditions = [func.lower(Asset.type) == c.type.lower()]
     if c.modele:

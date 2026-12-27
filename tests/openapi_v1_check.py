@@ -160,8 +160,9 @@ def verifier_document(doc, texte_commite, texte_exporte):
     for (methode, chemin), op in sorted(operations.items()):
         succes = [r for code, r in op["responses"].items() if code.startswith("2")]
         # JSON decrit par son schema, ou binaire (PDF scelle, icone, logo, apercu, charte PDF ou source, piece jointe).
-        binaires = ("application/pdf", "image/png", "text/markdown",
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/octet-stream")
+        binaires = ("application/pdf", "image/png", "text/markdown", "text/csv; charset=utf-8",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream")
         if not succes or not all(
             r.get("content", {}).get("application/json", {}).get("schema")
             or any(r.get("content", {}).get(m, {}).get("schema", {}).get("format") == "binary" for m in binaires)
@@ -189,6 +190,11 @@ def verifier_document(doc, texte_commite, texte_exporte):
         declare_set = set(declare) if isinstance(declare, list) else ({declare} if declare else set())
         if exige_set != declare_set or not declare_set <= set(DROITS):
             droits_faux.append(f"{methode} {chemin} : declare {declare}, exige {sorted(exige_set) or None}")
+        if "x-kikan-droits-cumules" in op:
+            cumules = op["x-kikan-droits-cumules"]
+            tous_need = set(re.findall(r'"(\w+)"', " ".join(re.findall(r'auth\.need\(([^)]*)\)', source))))
+            if not isinstance(cumules, list) or not cumules or set(cumules) != tous_need or not set(cumules) <= set(DROITS):
+                droits_faux.append(f"{methode} {chemin} : cumules {cumules}, exige {sorted(tous_need) or None}")
     show("chaque operation decrit sa reponse (modele de sortie)", not sans_sortie, sans_sortie)
     show("chaque operation documente 401 et 429", not sans_erreurs, sans_erreurs)
     show("x-kikan-droit = droit(s) exige(s) par le code (auth.need ou auth.need_un), pour chaque operation",
@@ -223,11 +229,15 @@ def verifier_guide(doc, texte_contrat):
     manquantes = [r for r in REGLES_ATTENDUES if r not in guide]
     show("regles transverses presentes (jeton, perimetre 404, dry_run, id_externe, referentiels, confirmation, exclusions, debit)",
          not manquantes, manquantes)
-    def _droit_txt(d):
+    def _droit_txt(op):
+        if op.get("x-kikan-droits-cumules"):
+            return "+".join(op["x-kikan-droits-cumules"])   # tous requis (ET)
+        d = op["x-kikan-droit"]
         return "/".join(d) if isinstance(d, list) else d  # l'un OU l'autre droit (issue #483)
 
     droits = [f"{m} {c}" for (m, c), op in operations_de(doc).items()
-              if op.get("x-kikan-droit") and f"- {m.upper()} {c} | {_droit_txt(op['x-kikan-droit'])} |" not in guide]
+              if (op.get("x-kikan-droit") or op.get("x-kikan-droits-cumules"))
+              and f"- {m.upper()} {c} | {_droit_txt(op)} |" not in guide]
     show("droit de chaque route repris dans le guide", not droits, droits)
     show("guide sans URL, adresse e-mail ou IP", not anomalies_de_contenu(guide), anomalies_de_contenu(guide)[:3])
     tokens_guide, tokens_contrat = len(guide) // 4, len(texte_contrat) // 4

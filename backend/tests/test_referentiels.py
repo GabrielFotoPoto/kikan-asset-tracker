@@ -24,8 +24,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.referentiels import (LONGUEUR_VERSION, MAX_LIBELLE, TYPES, element, etag, etag_correspond, libelle_acceptable, par_nom,
-                              version_liste)
+from app.referentiels import (LONGUEUR_VERSION, MAX_LIBELLE, TYPES, TYPES_COMPLETS, element, element_complet, etag,
+                              etag_correspond, libelle_acceptable, par_nom, version_liste)
 
 E_AIGU = chr(0xE9)
 LISTE = [element("Comptabilite", "Comptabilite"), element("Achats", "Achats")]
@@ -151,3 +151,28 @@ def test_element_gammes_des_categories_de_besoin_copiees():
     gammes = ["Standard", "Pro"]
     e = element("Portable", "Portable", gammes=gammes)
     assert e["gammes"] == gammes and e["gammes"] is not gammes and e["alias"] == []
+
+
+# --- Mode complet (#759) ---
+
+def test_types_complets_du_lot_759():
+    assert TYPES_COMPLETS == ("services", "types-materiel", "categories-besoin", "postes")
+
+
+def test_element_complet_forme_et_copie():
+    alias = ["Ancien"]
+    gammes = ["Pro"]
+    e = element_complet(12, "DEV", "Developpeur", False, 3, alias=alias, gammes=gammes)
+    assert e == {"id": 12, "code": "DEV", "libelle": "Developpeur", "actif": False, "utilise": 3,
+                 "alias": ["Ancien"], "gammes": ["Pro"]}
+    e["alias"].append("Autre")
+    e["gammes"].append("Standard")
+    assert alias == ["Ancien"] and gammes == ["Pro"]
+
+
+def test_version_liste_complete_distincte_meme_vide():
+    # Empreinte litterale calculee sur main (c4903a88) : non-regression stricte de la reponse par defaut.
+    assert version_liste("services", LISTE) == "941a48322583961e4fa9"
+    assert version_liste("services", LISTE, complet=False) == "941a48322583961e4fa9"
+    assert version_liste("services", LISTE, complet=True) != "941a48322583961e4fa9"
+    assert version_liste("services", [], complet=True) != version_liste("services", [])

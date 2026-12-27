@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.81.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.82.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -218,6 +218,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EcritureEntiteOut : simulation:bool, resultat:str, operation:str, apercu:{str:str|bool?}, confirmation:ConfirmationProposeeOut?
 - EcritureRevueRgpdOut : simulation:bool, resultat:str, operation:str, apercu:{str:int|str|bool?}, confirmation:ConfirmationProposeeOut?
 - ElementReferentiel : code:str, libelle:str, alias:[str], gammes:[str]
+- ElementReferentielComplet : id:int, code:str, libelle:str, actif:bool, utilise:int, alias:[str], gammes:[str]
 - EmployeeStatus : prevu|actif|en_depart|sorti
 - EntiteTotalOut : count:int, entite:str
 - EntreeJournalOut : id:int, ts:date-time, actor:str, action:str, target:str?, status:int?, confirme_par:str?, chaine_seq:int?, chaine_empreinte:str?
@@ -314,6 +315,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - RapportRevueOut : id:int, titre:str, cloture_le:date-time?, empreinte:str, integrite:verifiee, total:int, lignes:[LigneRapportOut]
 - ReactiviteTicketsOut : mtta_heures:DelaisTicketsOut, mttr_heures:DelaisTicketsOut, reouvertures:ReouverturesTicketsOut
 - RechercheV1Out : materiel:[MaterielRechercheOut], utilisateurs:[SalarieRechercheOut], total_materiel:int, total_utilisateurs:int, tickets:[TicketRechercheOut]?, total_tickets:int?
+- ReferentielCompletOut : type:str, version:str, elements:[ElementReferentielComplet]
 - ReferentielOut : type:str, version:str, elements:[ElementReferentiel]
 - ReformeMaterielLotOut : simulation:bool, resultat:str, operation:str, reformes:[int], refuses:[LotRefusOut], a_reformer:int, confirmation:ConfirmationProposeeOut?
 - RefuseeOut : ligne:int, motif:str
@@ -447,7 +449,8 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/import/lots | import_lecture | ?limit:int=30 (1-200) | 200 [LotImportOut] | 401 403 422 429 503 : Lister les derniers imports reels (portee globale). Informatique. Sans le compte qui a importe ni celui qui a annule.
 - GET /v1/import/lots/{lot_id}/annulation | import_lecture | - | 200 AnnulationImportOut | 401 403 404 422 429 503 : Simuler l'annulation d'un import, sans rien supprimer (portee globale). Informatique. Comptes de ce qui serait supprime et motifs de blocage, sans aucune ecriture.
 - POST /v1/import/lots/{lot_id}/annuler | import_action | ?dry_run:bool=false | 200 ActionConnecteurOut | 401 403 404 422 429 503 : Annuler un import (supprimer ce qu'il a cree), apres validation. Jeton assistant, ?dry_run=true puis validation humaine. inchange (sans confirmation) si un element est deja utilise ailleurs : les motifs sont dans apercu.bloquants.
-- GET /v1/import/specs | import_lecture | - | 200 [SpecImportOut] | 401 403 422 429 503 : Decrire les fichiers d'import CSV : ordre conseille, colonnes, aide et exemples fictifs. Informatique. Tient lieu du modele CSV ou Excel de l'ecran (memes colonnes et exemples).
+- GET /v1/import/modeles/{kind} | import_lecture | ?format:csv|xlsx="csv" | 200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet | text/csv; charset=utf-8 | 401 403 404 422 429 503 : Telecharger le modele CSV ou Excel pret a remplir pour un type d'import. Informatique (droit import_lecture). Memes colonnes et exemples fictifs que GET /v1/import/specs.
+- GET /v1/import/specs | import_lecture | - | 200 [SpecImportOut] | 401 403 422 429 503 : Decrire les fichiers d'import CSV : ordre conseille, colonnes, aide et exemples fictifs. Informatique. Decrit les colonnes et exemples ; les fichiers prets a remplir sont sur GET /v1/import/modeles/{kind}.
 - POST /v1/import/{kind} | import_action | ?dry_run:bool=false ImportFichierIn | 200 ActionConnecteurOut | 401 403 404 409 413 422 429 503 : Importer un fichier CSV ou Excel, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. La simulation est celle de l'ecran ; la carte montre les comptes (lues, creees, ignorees, refusees), jamais le contenu. Le clic importe exactement le fichier simule (empreinte SHA-256). Les numeros des lignes refusees sont dans l'apercu.
 - GET /v1/jetons | jetons_lecture | ?limit:int=200 (1-1000) ?offset:int=0 (0-2147483647) | 200 [JetonOut] | 401 403 422 429 503 : Lister les jetons d'API, metadonnees seulement et pagines (portee globale). Informatique. Jamais le secret, le prefixe ni l'empreinte ; createur en identifiant technique. Pagine en SQL par id decroissant (limit 1 a 1000, defaut 200 ; offset ; total dans l'en-tete X-Total-Count). Creer, revoquer ou changer les droits d'un jeton reste a l'ecran Integrations.
 - POST /v1/jetons/{token_id}/revoquer | jetons_action | ?dry_run:bool=false | 200 ActionCompteEntiteOut | 401 403 404 409 422 429 503 : Revoquer un jeton d'API (definitif), apres validation. Jeton assistant, ?dry_run=true puis validation humaine. La revocation est definitive (aucune route ne reactive un jeton) ; les delegations du jeton sont terminees. Un jeton ne se revoque pas lui-meme (409) : cela terminerait la delegation qui porte la confirmation ; le faire a l'ecran.
@@ -517,6 +520,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/referentiels/postes/demandes | postes_demande | DemandePosteIn | 202 DemandePosteOut | 401 403 409 422 429 503 : Demander l'ajout d'un poste absent du referentiel (la liste ne change qu'apres validation par l'informatique)
 - GET /v1/referentiels/postes/demandes/{demande_id} | postes_demande | - | 200 DemandePosteDetailOut | 401 403 404 422 429 503 : Statut d'une demande d'ajout de poste faite par ce jeton (un jeton n'est pas prevenu : il relit). Jeton assistant : seulement les demandes faites pour la personne qui a delegue la conversation.
 - GET /v1/referentiels/{type} | referentiels_lecture | - | 200 ReferentielOut | 304 401 403 404 422 429 503 : Valeurs autorisees d'un referentiel (actives seulement), a lire avant d'ecrire. Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.
+- GET /v1/referentiels/{type}/complet | referentiels_lecture+parametrage_lecture | - | 200 ReferentielCompletOut | 304 401 403 404 422 429 503 : Liste complete d'un referentiel (actives et desactivees, id, actif, utilise). Informatique, portee globale (droits referentiels_lecture et parametrage_lecture). Pour services, types-materiel, categories-besoin et postes ; 422 pour natures-ticket et entites. Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.
 - GET /v1/remises | remises_lecture | ?limit:int=100 (1-500) ?offset:int=0 ?salarie_id_externe:str? ?materiel_id:int? ?statut:en_cours|restitue? | 200 [RemiseOut] | 401 403 404 422 429 503 : Lister les remises de materiel du perimetre (pagine, filtres). salarie_id_externe : remises d'un seul salarie (404 s'il est inconnu, hors perimetre ou non lie). Une fiche creee a l'ecran ou par import n'a pas d'id_externe pour ce jeton : la lier d'abord par PUT /v1/users/{id_externe} (droit users_ecriture) avec son matricule ou son e-mail, sans doublon. materiel_id : remises qui portent ce materiel (son detenteur : etat detenu) ; statut : en_cours ou restitue. Ordre : identifiant croissant.
 - POST /v1/remises | remises_ecriture | ?dry_run:bool=false RemiseIn | 200 RemiseCreeeOut | 401 403 404 409 422 429 503 : Creer une remise de materiel a signer (la signature du salarie se fait dans Kikan). Le materiel passe affecte, les besoins designes sont soldes, la charte de l'entite est jointe. Idempotent par id_externe. Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.
 - GET /v1/remises/{remise_id} | remises_lecture | - | 200 RemiseOut | 401 403 404 422 429 503 : Lire une remise de materiel
@@ -610,3 +614,4 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - statut (ParcoursArriveeOut, ParcoursDepartOut, UserDetailOut, UserOut) : prevu, actif, en_depart, sorti
 - statut (AssetOut) : stock, affecte, rendu, reforme, non_restitue
 - type (ReferentielOut) : services, types-materiel, categories-besoin, natures-ticket, entites, postes
+- type (ReferentielCompletOut) : services, types-materiel, categories-besoin, postes
