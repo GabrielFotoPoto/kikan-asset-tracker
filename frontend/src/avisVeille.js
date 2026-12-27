@@ -18,6 +18,7 @@
  */
 
 // Vue « Avis a valider » de la veille CERT-FR (lot 9c) : textes et regles sans JSX, verifies par node --test.
+import { enregistrerAvecBaisseConservation } from "./baisseConservation.js";
 import { formaterDate, formaterDateHeure, libelleStatutTicket } from "./format.js";
 import { t, tn } from "./i18n.js";
 
@@ -39,11 +40,6 @@ export const conservationReduite = (enregistre, saisie) =>
 export const sansDureesInchangees = (enregistre, saisie) => Object.fromEntries(Object.entries(saisie)
   .filter(([cle, valeur]) => !DUREES_VEILLE.some((duree) => duree.cle === cle) || valeur !== enregistre[cle]));
 
-function estErreurBaisseConservation(ex) {
-  if (!ex || ex.status !== 409) return false;
-  try { return JSON.parse(ex.message).code === "baisse_conservation_confirmation_requise"; } catch { return false; }
-}
-
 // Seuls les reglages modifies de la carte correctifs/veille sont envoyes (y compris les mots suivis normalises).
 export function sansReglagesCorrectifsInchanges(enregistre, saisie) {
   const corps = {};
@@ -61,50 +57,24 @@ export function sansReglagesCorrectifsInchanges(enregistre, saisie) {
   return corps;
 }
 
-const MAX_REPRISES_VEILLE = 5;
-
 // Enregistre les seuls reglages modifies de la veille CERT-FR. En cas de baisse de la conservation
 // (locale ou concurrente refusee par le serveur en 409), relit la valeur actuelle et fait confirmer avant d'ecrire.
 export async function enregistrerCorrectifsVeille({ enregistre, saisie, lireServeur, confirmerBaisse, envoyer }) {
-  const corps = sansReglagesCorrectifsInchanges(enregistre, saisie);
-  if (Object.keys(corps).length === 0) return { enregistre: false, annule: false, maj: null };
-  if (!("correctif_veille_conservation_jours" in corps)) {
-    const maj = await envoyer(corps);
-    return { enregistre: true, annule: false, maj };
-  }
-  const cible = corps.correctif_veille_conservation_jours;
-  let envoi = { ...corps };
-  let refLocale = Number(enregistre?.correctif_veille_conservation_jours);
-  let forcerConfirmation = Number.isFinite(refLocale) && cible < refLocale;
-
-  for (let essai = 0; essai < MAX_REPRISES_VEILLE; essai += 1) {
-    if (forcerConfirmation) {
-      const frais = await lireServeur();
-      const avant = Number(frais.correctif_veille_conservation_jours);
-      if (Number.isFinite(avant) && cible < avant) {
-        const base = tn("parametrage.tickets.veille_conservation_confirmer", cible);
-        const changeEntreTemps = avant !== refLocale;
-        const message = changeEntreTemps
-          ? `${base} ${t("parametrage.tickets.veille_conservation_actuelle", { avant })}`
-          : base;
-        const ok = await confirmerBaisse({ avant, apres: cible, changeEntreTemps, message });
-        if (!ok) return { enregistre: false, annule: true, maj: frais };
-        envoi = { ...corps, correctif_veille_conservation_jours_actuelle: avant };
-        refLocale = avant;
-      } else {
-        envoi = { ...corps };
-      }
-      forcerConfirmation = false;
-    }
-    try {
-      const maj = await envoyer(envoi);
-      return { enregistre: true, annule: false, maj };
-    } catch (ex) {
-      if (!estErreurBaisseConservation(ex) || essai + 1 >= MAX_REPRISES_VEILLE) throw ex;
-      forcerConfirmation = true;
-    }
-  }
-  return { enregistre: false, annule: false, maj: null };
+  const borne = DUREES_VEILLE.find((d) => d.cle === "correctif_veille_conservation_jours");
+  return enregistrerAvecBaisseConservation({
+    corps: sansReglagesCorrectifsInchanges(enregistre, saisie),
+    cle: "correctif_veille_conservation_jours",
+    enregistreValeur: enregistre?.correctif_veille_conservation_jours,
+    min: borne?.min,
+    max: borne?.max,
+    lireServeur,
+    messageBaisse: ({ avant, apres, changeEntreTemps }) => {
+      const base = tn("parametrage.tickets.veille_conservation_confirmer", apres);
+      return changeEntreTemps ? `${base} ${t("parametrage.tickets.veille_conservation_actuelle", { avant })}` : base;
+    },
+    confirmerBaisse,
+    envoyer,
+  });
 }
 
 const prochaineLecture = (veille) =>

@@ -95,7 +95,13 @@ export default function Rgpd() {
         envoyer: (corps) => api.put("/rgpd/retention", corps),
       });
       if (!res.enregistre) {
-        if (res.maj) regEnregistre.current = res.maj;
+        if (res.annule && res.maj) {
+          regEnregistre.current = res.maj;
+          demandesEnregistree.current = res.maj.retention_demandes_poste_mois ?? demandesEnregistree.current;
+          setReg({ ...res.maj, ...saisie.current });
+        } else if (res.sansChangement) {
+          setMsg(t("exploitation.rgpd.reglages_enregistres"));
+        }
         return;
       }
       effacerChampsEnvoyes(saisie.current, res.corps);
@@ -121,8 +127,14 @@ export default function Rgpd() {
         envoyer: (corps) => api.put("/rgpd/retention", corps),
       });
       if (!res.enregistre) {
-        if (res.maj?.retention_demandes_poste_mois != null) {
-          demandesEnregistree.current = res.maj.retention_demandes_poste_mois;
+        if (res.annule && res.maj) {
+          regEnregistre.current = res.maj;
+          if (res.maj.retention_demandes_poste_mois != null) {
+            demandesEnregistree.current = res.maj.retention_demandes_poste_mois;
+          }
+          setReg({ ...res.maj, ...saisie.current });
+        } else if (res.sansChangement) {
+          setMsg(t("exploitation.rgpd.reglages_enregistres"));
         }
         return;
       }

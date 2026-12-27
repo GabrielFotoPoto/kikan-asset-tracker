@@ -10,16 +10,34 @@
  * Licence GPLv3 (voir LICENSE).
  */
 
-// Parcours navigateur de la baisse concurrente de conservation (RGPD et veille CERT-FR).
+// Parcours navigateur de la baisse concurrente de conservation (RGPD, veille CERT-FR et source EDR).
 // Verifie C1 (refus serveur + dialogue montrant la valeur actuelle) et C3 (nouveau changement avant clic).
 import { expect, test } from "@playwright/test";
 
 const CSRF = { "X-Kikan-Request": "1" };
 
-test("RGPD : baisse concurrente demandes de poste (12 -> 24 puis 24 -> 36 avant clic)", async ({ page }) => {
+async function captureStableDialogue(page, dialogue, fichier) {
+  if (!process.env.KIKAN_E2E_SORTIE) return;
+  await dialogue.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {})));
+  });
+  await expect.poll(() => dialogue.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+  await page.screenshot({
+    path: `${process.env.KIKAN_E2E_SORTIE}/captures-cons/${fichier}`,
+    fullPage: false,
+    animations: "disabled",
+  });
+}
+
+test("RGPD : baisse concurrente demandes de poste (12 -> 24 puis 24 -> 36 avant clic) et enregistrer sans changement", async ({ page }) => {
   await page.goto("/rgpd");
   const champ = page.getByLabel(/Conservation des demandes de poste/);
   await expect(champ).toHaveValue("12");
+
+  // Retouche 2 : cliquer Enregistrer sans rien avoir change affiche le message habituel.
+  const btnGrandForm = page.getByLabel(/Conservation après sortie/).locator("xpath=ancestor::form").getByRole("button", { name: /^Enregistrer/ });
+  await btnGrandForm.click();
+  await expect(page.getByText("Réglages enregistrés")).toBeVisible();
 
   // A monte la conservation de 12 a 24 mois pendant que l'ecran de B est ouvert.
   const rA1 = await page.request.put("/api/rgpd/retention", {
@@ -38,9 +56,7 @@ test("RGPD : baisse concurrente demandes de poste (12 -> 24 puis 24 -> 36 avant 
     await expect(dialogue).toBeVisible();
     await expect(dialogue).toContainText("La durée actuelle est de 24 mois.");
 
-    if (process.env.KIKAN_E2E_SORTIE) {
-      await page.screenshot({ path: `${process.env.KIKAN_E2E_SORTIE}/captures-cons/rgpd-confirm-baisse-24.png`, fullPage: false });
-    }
+    await captureStableDialogue(page, dialogue, "rgpd-confirm-baisse-24.png");
 
     // C3 : avant le clic de B, A monte encore la valeur de 24 a 36 mois.
     const rA2 = await page.request.put("/api/rgpd/retention", {
@@ -93,9 +109,7 @@ test("Veille CERT-FR : baisse concurrente de conservation (90 -> 180 puis 180 ->
     await expect(dialogue).toBeVisible();
     await expect(dialogue).toContainText("La durée actuelle est de 180 jours.");
 
-    if (process.env.KIKAN_E2E_SORTIE) {
-      await page.screenshot({ path: `${process.env.KIKAN_E2E_SORTIE}/captures-cons/veille-confirm-baisse-180.png`, fullPage: false });
-    }
+    await captureStableDialogue(page, dialogue, "veille-confirm-baisse-180.png");
 
     // C3 : A passe a 240 avant le clic de confirmation.
     const rA2 = await page.request.put("/api/parametres/tickets", {
@@ -119,6 +133,59 @@ test("Veille CERT-FR : baisse concurrente de conservation (90 -> 180 puis 180 ->
         data: {
           correctif_veille_conservation_jours: 90,
           correctif_veille_conservation_jours_actuelle: lu.correctif_veille_conservation_jours,
+        },
+      });
+    }
+  }
+});
+
+test("Source EDR : baisse concurrente de conservation (30 -> 90 puis 90 -> 120 avant clic)", async ({ page }) => {
+  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  const champ = page.getByLabel("Conservation d'une machine absente avant purge (jours)");
+  await expect(champ).toHaveValue("30");
+
+  // A monte de 30 a 90 jours pendant que l'ecran de B est ouvert.
+  const rA1 = await page.request.put("/api/edr/reglages", {
+    headers: CSRF,
+    data: { conservation_jours: 90 },
+  });
+  expect(rA1.status()).toBe(200);
+
+  try {
+    await champ.fill("45");
+    const btnEnregistrer = champ.locator("xpath=ancestor::form").getByRole("button", { name: /^Enregistrer/ });
+    await btnEnregistrer.click();
+
+    const dialogue = page.getByRole("alertdialog");
+    await expect(dialogue).toBeVisible();
+    await expect(dialogue).toContainText("La durée actuelle est de 90 jours.");
+
+    await captureStableDialogue(page, dialogue, "edr-confirm-baisse-90.png");
+
+    // C3 : avant le clic de B, A monte encore de 90 a 120 jours.
+    const rA2 = await page.request.put("/api/edr/reglages", {
+      headers: CSRF,
+      data: { conservation_jours: 120 },
+    });
+    expect(rA2.status()).toBe(200);
+
+    // B confirme sur l'ancien dialogue (90) -> 409 -> dialogue se rouvre avec 120.
+    await dialogue.getByRole("button", { name: "Réduire la conservation" }).click();
+    await expect(dialogue).toBeVisible();
+    await expect(dialogue).toContainText("La durée actuelle est de 120 jours.");
+
+    // B confirme cette fois avec 120 : enregistre.
+    await dialogue.getByRole("button", { name: "Réduire la conservation" }).click();
+    await expect(dialogue).toBeHidden();
+    await expect(champ).toHaveValue("45");
+  } finally {
+    const lu = await (await page.request.get("/api/edr/reglages")).json();
+    if (lu.conservation_jours !== 30) {
+      await page.request.put("/api/edr/reglages", {
+        headers: CSRF,
+        data: {
+          conservation_jours: 30,
+          conservation_jours_actuelle: lu.conservation_jours,
         },
       });
     }

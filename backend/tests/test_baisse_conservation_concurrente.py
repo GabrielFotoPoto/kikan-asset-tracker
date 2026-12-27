@@ -35,18 +35,18 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, create_engine, select  # noqa: E402
 from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa: E402
 
-from app import appsettings, audit_chaine, main as main_mod, tickets as tickets_svc  # noqa: E402
+from app import appsettings, audit_chaine, edr_import, edr_socle, main as main_mod, tickets as tickets_svc  # noqa: E402
 from app.auth import get_current_account  # noqa: E402
 from app.db import get_session  # noqa: E402
-from app.models import Account, AuditAncre, AuditAttente, AuditLog, Role, Setting  # noqa: E402
-from app.routers import rgpd as rgpd_router, tickets as tickets_router  # noqa: E402
+from app.models import Account, AssetType, AuditAncre, AuditAttente, AuditLog, Role, Setting  # noqa: E402
+from app.routers import edr as edr_router, rgpd as rgpd_router, tickets as tickets_router  # noqa: E402
 
 pytestmark = pytest.mark.usefixtures("origine_implicite")
 
 
 def _moteur():
     moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    for table in (Account, AuditLog, AuditAncre, AuditAttente, Setting):
+    for table in (Account, AssetType, AuditLog, AuditAncre, AuditAttente, Setting):
         table.__table__.create(moteur)
     return moteur
 
@@ -65,6 +65,7 @@ def _app(moteur, role: str = "informatique") -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, main_mod.http_exception_handler)
     app.include_router(rgpd_router.router)
     app.include_router(tickets_router.router)
+    app.include_router(edr_router.router)
 
     def _session_dep():
         with Session(moteur) as s:
@@ -261,3 +262,57 @@ def test_c5_hausse_ou_inchange_sans_confirmation(env):
     assert _put(app, "/rgpd/retention", {"retention_vm_disparues_mois": 24})[0] == 200
     assert _put(app, "/rgpd/retention", {"retention_demandes_poste_mois": 24})[0] == 200
     assert _put(app, "/parametres/tickets", {"correctif_veille_conservation_jours": 180})[0] == 200
+
+
+# ---- Source EDR (PUT /edr/reglages) : C1, C3, C4, C5 et /v1 strictement inchange ----
+
+def test_edr_c1_c3_c5_baisse_concurrente_et_audit(env):
+    app = _app(env)
+    # C5 : hausse directe 30 -> 90 sans confirmation
+    assert _put(app, "/edr/reglages", {"conservation_jours": 90})[0] == 200
+    # C5 : valeur inchangee directe 90 -> 90 sans confirmation
+    assert _put(app, "/edr/reglages", {"conservation_jours": 90})[0] == 200
+
+    # C1 : baisse 90 -> 45 sans conservation_jours_actuelle -> 409, rien ecrit
+    st_b, corps_b = _put(app, "/edr/reglages", {"conservation_jours": 45})
+    assert st_b == 409
+    assert corps_b.get("code") == "baisse_conservation_confirmation_requise"
+    with Session(env) as s:
+        assert edr_socle.conservation_jours(s) == 90
+
+    # C3 : avant le clic de B, A monte encore 90 -> 120 ; B confirme avec 90 -> 409, valeur reste 120
+    assert _put(app, "/edr/reglages", {"conservation_jours": 120})[0] == 200
+    st_c3, corps_c3 = _put(
+        app, "/edr/reglages", {"conservation_jours": 45, "conservation_jours_actuelle": 90},
+    )
+    assert st_c3 == 409
+    assert corps_c3.get("code") == "baisse_conservation_confirmation_requise"
+    with Session(env) as s:
+        assert edr_socle.conservation_jours(s) == 120
+
+    # B confirme avec la vraie valeur actuelle (120) -> 200 et trace 120 -> 45
+    st_ok, corps_ok = _put(
+        app, "/edr/reglages", {"conservation_jours": 45, "conservation_jours_actuelle": 120},
+    )
+    assert st_ok == 200
+    assert corps_ok["conservation_jours"] == 45
+    with Session(env) as s:
+        logs = s.exec(select(AuditLog).where(AuditLog.action == "edr_reglages").order_by(AuditLog.id.desc())).all()
+        assert any("conservation_jours : 120 -> 45" in (l.detail or "") for l in logs)
+
+
+@pytest.mark.parametrize("role", ["rh", "lecture", "demandeur"])
+def test_edr_c4_sans_droit_404_neutre_sans_fuite(env, role):
+    app_it = _app(env, "informatique")
+    assert _put(app_it, "/edr/reglages", {"conservation_jours": 173})[0] == 200
+    app_role = _app(env, role)
+    st, rep = _put(app_role, "/edr/reglages", {"conservation_jours": 30})
+    assert st == 404
+    assert "173" not in json.dumps(rep)
+
+
+def test_edr_v1_schema_n_expose_pas_conservation_jours_actuelle():
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        edr_import.ReglagesEdrIn(conservation_jours=30, conservation_jours_actuelle=90)
+    assert "conservation_jours_actuelle" not in edr_import.ReglagesEdrIn.model_fields

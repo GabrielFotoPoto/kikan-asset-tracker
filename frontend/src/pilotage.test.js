@@ -319,6 +319,75 @@ test("RGPD C1+C3+C5 : baisse concurrente demandes de poste (12->24 par A, B sais
   ]);
 });
 
+test("RGPD retouche 1 : apres Annuler sur baisse concurrente, le changement d'un autre admin (mois 36 -> 48) reste au prochain Enregistrer", async () => {
+  const initial = {
+    mois: 36, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12, retention_demandes_poste_mois: 12,
+  };
+  let regEnregistre = { ...initial };
+  let reg = { ...initial, retention_vm_disparues_mois: "18" };
+  const saisie = { retention_vm_disparues_mois: "18" };
+  const serveur = { ...initial, mois: 48, retention_vm_disparues_mois: 24 };
+
+  const resAnnule = await enregistrerRetentionRgpd({
+    enregistre: regEnregistre,
+    reg,
+    lireServeur: async () => ({ ...serveur }),
+    confirmerBaisse: async () => false,
+    envoyer: async () => { throw erreurBaisse409(); },
+  });
+  assert.equal(resAnnule.enregistre, false);
+  assert.equal(resAnnule.annule, true);
+  assert.equal(resAnnule.maj.mois, 48);
+
+  // Mise a jour attendue dans Rgpd.jsx apres Annuler : valeurs fraiches + saisie utilisateur.
+  regEnregistre = resAnnule.maj;
+  reg = { ...resAnnule.maj, ...saisie };
+
+  // L'utilisateur remet la conservation a 24 et modifie delai_grace_jours a 45 : mois=48 de A ne doit pas repartir a 36.
+  saisie.retention_vm_disparues_mois = "24";
+  saisie.delai_grace_jours = "45";
+  reg = { ...reg, retention_vm_disparues_mois: "24", delai_grace_jours: "45" };
+
+  const envoyes = [];
+  const resOk = await enregistrerRetentionRgpd({
+    enregistre: regEnregistre,
+    reg,
+    lireServeur: async () => ({ ...serveur }),
+    confirmerBaisse: async () => true,
+    envoyer: async (corps) => { envoyes.push(corps); return { ...serveur, ...corps }; },
+  });
+  assert.equal(resOk.enregistre, true);
+  assert.deepEqual(envoyes, [{ delai_grace_jours: 45 }]);
+  assert.equal("mois" in envoyes[0], false);
+
+  // Verifie que Rgpd.jsx applique bien { ...res.maj, ...saisie.current } apres Annuler et affiche un message sans changement.
+  const srcRgpd = readFileSync(join(ici, "pages/Rgpd.jsx"), "utf-8");
+  assert.match(srcRgpd, /setReg\(\{\s*\.\.\.res\.maj,\s*\.\.\.saisie\.current\s*\}\)/);
+  assert.match(srcRgpd, /res\.sansChangement/);
+});
+
+test("RGPD retouche 2 : enregistrer sans rien avoir change retourne sansChangement true sans PUT", async () => {
+  const initial = {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+  };
+  let puts = 0;
+  const res = await enregistrerRetentionRgpd({
+    enregistre: initial,
+    reg: { ...initial },
+    lireServeur: async () => initial,
+    confirmerBaisse: async () => true,
+    envoyer: async () => { puts += 1; return initial; },
+  });
+  assert.equal(res.enregistre, false);
+  assert.equal(res.annule, false);
+  assert.equal(res.sansChangement, true);
+  assert.equal(puts, 0);
+});
+
 test("horodatages tronqués comme avant la charte", () => {
   assert.equal(horodatage("2026-11-30T08:09:10"), "2026-11-30 08:09");
   assert.equal(horodatage(null), "jamais");

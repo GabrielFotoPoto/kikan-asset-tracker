@@ -21,6 +21,7 @@ import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
 import { DUREES_VEILLE, enregistrerCorrectifsVeille, textePriseEnCompte } from "../../avisVeille.js";
+import { fusionnerServeurEtSaisie } from "../../baisseConservation.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
 import { ListeProprietes } from "../../components/Reglages.jsx";
@@ -614,7 +615,17 @@ function TicketsSettings({ setErr, setMsg }) {
         }),
         envoyer: (corps) => api.put("/parametres/tickets", corps),
       });
-      if (!res.enregistre) return;
+      if (!res.enregistre) {
+        if (res.annule && res.maj) {
+          const frais = extraireCorrectifs(res.maj);
+          setRefCor(empreinte(frais));
+          setCfgCor(fusionnerServeurEtSaisie(enregistre, cfgCor, frais));
+          setVeille(Boolean(res.maj.correctif_veille_certfr));
+        } else if (res.sansChangement) {
+          setMsg(t("parametrage.tickets.msg_correctifs_enregistres"));
+        }
+        return;
+      }
       const r = res.maj;
       const co = extraireCorrectifs(r);
       setCfgCor(co);

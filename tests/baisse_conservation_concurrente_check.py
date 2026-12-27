@@ -41,12 +41,12 @@ from fastapi import HTTPException
 from sqlalchemy import func, text
 from sqlmodel import Session, select
 
-from app import appsettings, audit_chaine, postes_demandes, tickets as tickets_svc, vm_service
+from app import appsettings, audit_chaine, edr_import, edr_socle, postes_demandes, tickets as tickets_svc, vm_service
 from app.audit import audit_scelle
 from app.audit_chaine import VERROU_CHAINE
 from app.db import engine
 from app.models import Account, AuditLog, Setting
-from app.routers import rgpd as rgpd_router
+from app.routers import edr as edr_router, rgpd as rgpd_router
 
 API = os.environ.get("API", "http://127.0.0.1:8000")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD") or os.environ["KIKAN_ADMIN_PASSWORD"]
@@ -130,6 +130,7 @@ CLES_SAUVEGARDEES = (
     tickets_svc.VEILLE_CONSERVATION_KEY,
     tickets_svc.CORRECTIF_DELAI_COURT_KEY,
     tickets_svc.VEILLE_INTERVALLE_KEY,
+    *edr_socle.CLES_REGLAGES,
 )
 _SNAPSHOT = _sauver_settings(CLES_SAUVEGARDEES)
 _COMPTES_CREES = []
@@ -255,6 +256,90 @@ show(
     f"refus={st_v_refus} c3={st_v_c3} ok={st_v_ok}",
 )
 
+print("== 2b. C1 + C3 : 2 sessions PG croisees sous appsettings.verrouiller (Source EDR) ==")
+with Session(engine) as s_e_init:
+    edr_socle.enregistrer_reglages(s_e_init, {"conservation_jours": 30})
+    s_e_init.commit()
+    max_audit_edr = s_e_init.exec(select(func.max(AuditLog.id))).one() or 0
+    acc_admin = s_e_init.exec(select(Account).where(Account.username == "admin")).first()
+
+s2_edr_pret = threading.Event()
+res_s2_edr = {}
+
+
+class _FakeReqEdr:
+    client = type("C", (), {"host": "127.0.0.1"})()
+    headers = {}
+
+
+def _session_b_edr():
+    with Session(engine) as s2:
+        try:
+            s2_edr_pret.set()
+            edr_router.modifier_reglages_edr(
+                _FakeReqEdr(),
+                edr_router.ReglagesEdrInterneIn(conservation_jours=45),
+                account=acc_admin,
+                session=s2,
+            )
+            res_s2_edr["status"] = 200
+        except HTTPException as exc:
+            s2.rollback()
+            res_s2_edr["status"] = exc.status_code
+            res_s2_edr["detail"] = exc.detail
+        except Exception as exc:
+            s2.rollback()
+            res_s2_edr["err"] = f"{type(exc).__name__}: {exc}"
+
+
+with Session(engine) as s1:
+    appsettings.verrouiller(s1, edr_socle.CLES_REGLAGES)
+    avant_e1 = edr_socle.lire_reglages(s1)
+    apres_e1 = edr_socle.enregistrer_reglages(s1, {"conservation_jours": 90})
+    t2_e = threading.Thread(target=_session_b_edr, daemon=True)
+    t2_e.start()
+    s2_edr_pret.wait(timeout=5)
+    bloque_edr = _attendre_verrou_bloque(timeout=3.0)
+    det_e1 = edr_import.detail_reglages(avant_e1, apres_e1)
+    if det_e1:
+        audit_scelle(s1, "admin", "edr_reglages", target="edr/reglages", detail=det_e1)
+    s1.commit()
+
+t2_e.join(timeout=10)
+st_edr_lu, edr_lu = call("GET", "/edr/reglages", token=ADM)
+show(
+    "C1 PG 2 sessions EDR : A passe 30->90 sous verrou, B (45 sans confirmation) attend puis recoit 409",
+    bloque_edr and res_s2_edr.get("status") == 409 and edr_lu.get("conservation_jours") == 90,
+    f"bloque={bloque_edr} s2={res_s2_edr} lu={edr_lu.get('conservation_jours')}",
+)
+
+st_e_120, _ = call("PUT", "/edr/reglages", {"conservation_jours": 120}, token=ADM)
+st_e_c3, e_c3 = call(
+    "PUT", "/edr/reglages",
+    {"conservation_jours": 45, "conservation_jours_actuelle": 90},
+    token=ADM,
+)
+st_e_ok, e_ok = call(
+    "PUT", "/edr/reglages",
+    {"conservation_jours": 45, "conservation_jours_actuelle": 120},
+    token=ADM,
+)
+with Session(engine) as s_ve:
+    logs_edr = [
+        l.detail or ""
+        for l in s_ve.exec(
+            select(AuditLog).where(AuditLog.id > max_audit_edr, AuditLog.action == "edr_reglages").order_by(AuditLog.id)
+        ).all()
+    ]
+show(
+    "C3 PG EDR : 90->120 avant clic -> 409 avec actuelle=90, puis 200 avec actuelle=120 et trace 120 -> 45",
+    st_e_120 == 200
+    and st_e_c3 == 409 and e_c3.get("code") == "baisse_conservation_confirmation_requise"
+    and st_e_ok == 200 and e_ok.get("conservation_jours") == 45
+    and any("conservation_jours : 120 -> 45" in d for d in logs_edr),
+    f"c3={(st_e_c3, e_c3)} ok={st_e_ok} logs={logs_edr[-2:]}",
+)
+
 print("== 3. C2 : un autre reglage change par A n'est pas ecrase par B ==")
 st_a2, _ = call("PUT", "/rgpd/retention", {"mois": 36}, token=ADM)
 st_b2, r_b2 = call("PUT", "/rgpd/retention", {"delai_grace_jours": 45}, token=ADM)
@@ -267,26 +352,31 @@ show(
 print("== 4. C4 : comptes sans droit -> 403 sans reveler la valeur actuelle ==")
 call("PUT", "/rgpd/retention", {"retention_vm_disparues_mois": 47}, token=ADM)
 call("PUT", "/parametres/tickets", {"correctif_veille_conservation_jours": 273}, token=ADM)
+call("PUT", "/edr/reglages", {"conservation_jours": 173}, token=ADM)
 ok_c4 = True
 det_c4 = []
 for role, tok in TOK_ROLES.items():
-    for chemin, corps, secret in (
-        ("/rgpd/retention", {"retention_vm_disparues_mois": 12}, "47"),
-        ("/parametres/tickets", {"correctif_veille_conservation_jours": 90}, "273"),
+    for chemin, corps, secret, attendu_st in (
+        ("/rgpd/retention", {"retention_vm_disparues_mois": 12}, "47", 403),
+        ("/parametres/tickets", {"correctif_veille_conservation_jours": 90}, "273", 403),
+        ("/edr/reglages", {"conservation_jours": 30}, "173", 404),
     ):
         st_r, rep_r = call("PUT", chemin, corps, token=tok)
-        if st_r != 403 or secret in json.dumps(rep_r):
+        if st_r != attendu_st or secret in json.dumps(rep_r):
             ok_c4 = False
         det_c4.append((role, chemin, st_r))
-show("C4 PG sans droit (rh, lecture) : 403 sans fuite de valeur", ok_c4, det_c4)
+show("C4 PG sans droit (rh, lecture) : 403/404 sans fuite de valeur", ok_c4, det_c4)
 
 print("== 5. C5 : hausse ou valeur inchangee -> 200 sans confirmation ==")
 st_h1, _ = call("PUT", "/rgpd/retention", {"retention_vm_disparues_mois": 50}, token=ADM)
 st_h2, _ = call("PUT", "/rgpd/retention", {"retention_vm_disparues_mois": 50}, token=ADM)
 st_h3, _ = call("PUT", "/parametres/tickets", {"correctif_veille_conservation_jours": 300}, token=ADM)
 st_h4, _ = call("PUT", "/parametres/tickets", {"correctif_veille_conservation_jours": 300}, token=ADM)
+st_h5, _ = call("PUT", "/edr/reglages", {"conservation_jours": 200}, token=ADM)
+st_h6, _ = call("PUT", "/edr/reglages", {"conservation_jours": 200}, token=ADM)
 show("C5 PG hausse et valeur inchangee : 200 direct sans confirmation",
-     [st_h1, st_h2, st_h3, st_h4] == [200, 200, 200, 200], [st_h1, st_h2, st_h3, st_h4])
+     [st_h1, st_h2, st_h3, st_h4, st_h5, st_h6] == [200, 200, 200, 200, 200, 200],
+     [st_h1, st_h2, st_h3, st_h4, st_h5, st_h6])
 
 print("== 6. Integrite chaine d'audit et verrous consultatifs ==")
 with Session(engine) as s_ch:
