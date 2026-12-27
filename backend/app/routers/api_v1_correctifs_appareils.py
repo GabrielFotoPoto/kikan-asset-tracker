@@ -33,7 +33,7 @@ from ..audit import audit
 from ..db import get_session
 from ..auth import client_ip
 from .api_v1 import (DROIT_INSUFFISANT, ECRITURE_REFUSEE, INTROUVABLE, LECTURE_503, TROP_EN_ATTENTE, ConfirmationProposeeOut,
-                     ReferenceSansNul, _appliquer, _auditer_lecture, _droit, _erreurs, _normaliser_assistant, _pour, _proposer,
+                     ReferenceSansNul, _appliquer, _auditer_lecture, _droit, _droits_cumules, _erreurs, _normaliser_assistant, _pour, _proposer,
                      _refuser_assistant_hors_simulation, _refuser_si_securite, _ticket_by_ref, router)
 from .correctifs_appareils import AjoutAppareils, Deploiement, IdLigne, LigneAppareil
 
@@ -236,7 +236,7 @@ def delete_appareil_v1(request: Request, ligne_id: IdLigne, reference: str = Ref
 @router.post(_BASE + "/deploiement", response_model=AppareilsEcritsOut, response_model_exclude_unset=True,
              summary="Valider le deploiement general : les echecs sont saisis, les autres appareils a faire sont corriges",
              description="Exige aussi correctifs_lecture : le nombre annonce vient de la liste.", responses=_REFUS,
-             openapi_extra=_droit("correctifs_ecriture"))
+             openapi_extra=_droits_cumules("correctifs_ecriture", "correctifs_lecture"))
 def post_deploiement_v1(request: Request, data: Deploiement, reference: str = ReferenceSansNul, dry_run: bool = False,
                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("correctifs_ecriture")

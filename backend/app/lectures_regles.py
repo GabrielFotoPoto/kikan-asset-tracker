@@ -100,6 +100,7 @@ LECTURES_TRACEES = frozenset({
 LECTURES_SANS_TRACE = frozenset({
     "GET /v1/me",
     "GET /v1/referentiels/{type}",
+    "GET /v1/referentiels/{type}/complet",
     "GET /v1/confirmations/{confirmation_id}",
     "GET /v1/assets",
     "GET /v1/applications",
@@ -133,6 +134,7 @@ LECTURES_SANS_TRACE = frozenset({
     "GET /v1/parametres/revue-acces",
     "GET /v1/parametres/revue-acces/applications/{application_id}",
     "GET /v1/import/specs",
+    "GET /v1/import/modeles/{kind}",
     "GET /v1/import/lots",
     "GET /v1/sso/etat",
     "GET /v1/glpi/config",

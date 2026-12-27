@@ -6411,6 +6411,59 @@
         "title": "ElementReferentiel",
         "type": "object"
       },
+      "ElementReferentielComplet": {
+        "properties": {
+          "actif": {
+            "title": "Actif",
+            "type": "boolean"
+          },
+          "alias": {
+            "description": "Postes : autres noms du poste et anciens codes ; vide pour les autres types",
+            "items": {
+              "type": "string"
+            },
+            "title": "Alias",
+            "type": "array"
+          },
+          "code": {
+            "description": "Valeur a envoyer telle quelle dans les ecritures (service, type, code_poste)",
+            "title": "Code",
+            "type": "string"
+          },
+          "gammes": {
+            "description": "Categories de besoin : gammes proposees ; vide sinon",
+            "items": {
+              "type": "string"
+            },
+            "title": "Gammes",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          },
+          "utilise": {
+            "description": "Nombre d'elements qui utilisent cette valeur (actifs, salaries ou besoins)",
+            "title": "Utilise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "libelle",
+          "actif",
+          "utilise",
+          "alias",
+          "gammes"
+        ],
+        "title": "ElementReferentielComplet",
+        "type": "object"
+      },
       "EmployeeStatus": {
         "enum": [
           "prevu",
@@ -12962,6 +13015,35 @@
         "title": "RechercheV1Out",
         "type": "object"
       },
+      "ReferentielCompletOut": {
+        "properties": {
+          "elements": {
+            "description": "Toutes les valeurs (actives et desactivees) avec leur usage",
+            "items": {
+              "$ref": "#/components/schemas/ElementReferentielComplet"
+            },
+            "title": "Elements",
+            "type": "array"
+          },
+          "type": {
+            "description": "Valeurs : services, types-materiel, categories-besoin, postes",
+            "title": "Type",
+            "type": "string"
+          },
+          "version": {
+            "description": "Empreinte de la liste complete : change a chaque modification ; reprise dans l'en-tete ETag",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "version",
+          "elements"
+        ],
+        "title": "ReferentielCompletOut",
+        "type": "object"
+      },
       "ReferentielOut": {
         "properties": {
           "elements": {
@@ -19161,7 +19243,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.81.0"
+    "version": "1.83.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -23643,7 +23725,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "edr_ecriture"
+        "x-kikan-droit": "edr_ecriture",
+        "x-kikan-droits-cumules": [
+          "edr_ecriture",
+          "edr_lecture"
+        ]
       }
     },
     "/v1/edr/import/apercu": {
@@ -23782,7 +23868,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "edr_ecriture"
+        "x-kikan-droit": "edr_ecriture",
+        "x-kikan-droits-cumules": [
+          "edr_ecriture",
+          "edr_lecture"
+        ]
       }
     },
     "/v1/edr/reglages": {
@@ -26722,9 +26812,158 @@
         "x-kikan-droit": "import_action"
       }
     },
+    "/v1/import/modeles/{kind}": {
+      "get": {
+        "description": "Informatique (droit import_lecture). Memes colonnes et exemples fictifs que GET /v1/import/specs.",
+        "operationId": "import_modele_v1_v1_import_modeles__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "csv",
+              "enum": [
+                "csv",
+                "xlsx"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Fichier modele CSV ou Excel"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Type d'import inconnu"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Telecharger le modele CSV ou Excel pret a remplir pour un type d'import",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "import_lecture"
+      }
+    },
     "/v1/import/specs": {
       "get": {
-        "description": "Informatique. Tient lieu du modele CSV ou Excel de l'ecran (memes colonnes et exemples).",
+        "description": "Informatique. Decrit les colonnes et exemples ; les fichiers prets a remplir sont sur GET /v1/import/modeles/{kind}.",
         "operationId": "import_specs_v1_v1_import_specs_get",
         "parameters": [
           {
@@ -36012,6 +36251,143 @@
         "x-kikan-droit": "referentiels_lecture"
       }
     },
+    "/v1/referentiels/{type}/complet": {
+      "get": {
+        "description": "Informatique, portee globale (droits referentiels_lecture et parametrage_lecture). Pour services, types-materiel, categories-besoin et postes ; 422 pour natures-ticket et entites. Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.",
+        "operationId": "lire_referentiel_complet_v1_referentiels__type__complet_get",
+        "parameters": [
+          {
+            "description": "Valeurs : services, types-materiel, categories-besoin, postes",
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "description": "Valeurs : services, types-materiel, categories-besoin, postes",
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferentielCompletOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "304": {
+            "description": "Liste complete inchangee depuis l'ETag envoye dans If-None-Match (sans corps)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Referentiel inconnu"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Mode complet non disponible pour ce referentiel"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Liste complete d'un referentiel (actives et desactivees, id, actif, utilise)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "referentiels_lecture",
+        "x-kikan-droits-cumules": [
+          "referentiels_lecture",
+          "parametrage_lecture"
+        ]
+      }
+    },
     "/v1/remises": {
       "get": {
         "description": "salarie_id_externe : remises d'un seul salarie (404 s'il est inconnu, hors perimetre ou non lie). Une fiche creee a l'ecran ou par import n'a pas d'id_externe pour ce jeton : la lier d'abord par PUT /v1/users/{id_externe} (droit users_ecriture) avec son matricule ou son e-mail, sans doublon. materiel_id : remises qui portent ce materiel (son detenteur : etat detenu) ; statut : en_cours ou restitue. Ordre : identifiant croissant.",
@@ -41326,7 +41702,7 @@
     },
     "/v1/tickets/{id_externe}": {
       "put": {
-        "description": "Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) et par source de jeton (60 par defaut, KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE ; canal api : aucun plafond par defaut, KIKAN_TICKETS_PLAFOND_API_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. Canal e-mail, demandeur_email sans salarie correspondant : ticket sans demandeur (aucun compte ni accuse), plafonne a part (KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE, 20 par heure, toutes sources). Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte. suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » sans niveau de securite, ni alerte, ni masquage.",
+        "description": "Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) et par source de jeton (60 par defaut, KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE ; canal api : aucun plafond par defaut, KIKAN_TICKETS_PLAFOND_API_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. Canal e-mail, demandeur_email sans salarie correspondant : ticket sans demandeur (aucun compte ni accuse), plafonne a part (KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE, 20 par heure, toutes sources). Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte. suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » sans niveau de securite, ni alerte, ni masquage. Modification d'un ticket existant : droit tickets_ecriture requis (tickets_creation seul suffit a la creation).",
         "operationId": "put_ticket_v1_v1_tickets__id_externe__put",
         "parameters": [
           {
@@ -41614,6 +41990,7 @@
     },
     "/v1/tickets/{reference}/commentaires": {
       "post": {
+        "description": "Jeton outil : droit tickets_ecriture requis ; commentaire interne : droit tickets_interne en plus.",
         "operationId": "add_ticket_comment_v1_v1_tickets__reference__commentaires_post",
         "parameters": [
           {
@@ -43019,7 +43396,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "correctifs_ecriture"
+        "x-kikan-droit": "correctifs_ecriture",
+        "x-kikan-droits-cumules": [
+          "correctifs_ecriture",
+          "correctifs_lecture"
+        ]
       }
     },
     "/v1/tickets/{reference}/pieces-jointes": {
@@ -46395,7 +46776,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "vm_ecriture"
+        "x-kikan-droit": "vm_ecriture",
+        "x-kikan-droits-cumules": [
+          "vm_ecriture",
+          "vm_lecture"
+        ]
       }
     },
     "/v1/vm/import/apercu": {
@@ -46554,7 +46939,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "vm_ecriture"
+        "x-kikan-droit": "vm_ecriture",
+        "x-kikan-droits-cumules": [
+          "vm_ecriture",
+          "vm_lecture"
+        ]
       }
     },
     "/v1/vm/reglages": {
