@@ -267,6 +267,12 @@ function purgePlanifieeActiveApres({ corps, frais }) {
   return Boolean("purge_audit_planifiee" in corps ? corps.purge_audit_planifiee : frais?.purge_audit_planifiee);
 }
 
+function reprisePurgeeApres({ corps, frais }) {
+  if (!purgePlanifieeActiveApres({ corps, frais })) return false;
+  const auditApres = Number("retention_audit_mois" in corps ? corps.retention_audit_mois : frais?.retention_audit_mois);
+  return Number.isFinite(auditApres) && auditApres > 0;
+}
+
 function estBaisseAudit(avant, apres) {
   return Number.isFinite(avant) && Number.isFinite(apres) && apres > 0 && (avant === 0 || apres < avant);
 }
@@ -310,7 +316,7 @@ export async function enregistrerRetentionRgpd({ enregistre, reg, lireServeur, c
         enregistreValeur: enregistre?.retention_reprise_audit_mois,
         min: 12,
         max: 120,
-        actif: purgePlanifieeActiveApres,
+        actif: reprisePurgeeApres,
         messageBaisse: ({ avant, apres, changeEntreTemps }) => (
           `${t("exploitation.rgpd.baisse_reprise_audit_message", { mois: apres })}${suffixeActuelleMois(avant, changeEntreTemps)}`
         ),

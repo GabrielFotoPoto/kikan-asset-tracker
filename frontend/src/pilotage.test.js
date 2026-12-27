@@ -483,6 +483,41 @@ test("RGPD audit : 0->12 confirme seulement si purge planifiee active apres, 12-
     retention_audit_mois_actuelle: 24,
     retention_reprise_audit_mois_actuelle: 60,
   }]);
+
+  // 6. Journal 0 (inchange) + purge active + baisse reprise 60 -> 12 : pas de fenetre de confirmation
+  const actifIllimite = { ...base, purge_audit_planifiee: true, retention_audit_mois: 0, retention_reprise_audit_mois: 60 };
+  const confsRepriseIllimite = [];
+  const envoyesRepriseIllimite = [];
+  const rRepIllimite = await enregistrerRetentionRgpd({
+    enregistre: actifIllimite,
+    reg: { ...actifIllimite, retention_reprise_audit_mois: "12" },
+    lireServeur: async () => actifIllimite,
+    confirmerBaisse: async (info) => { confsRepriseIllimite.push(info); return true; },
+    envoyer: async (corps) => { envoyesRepriseIllimite.push(corps); return { ...actifIllimite, ...corps }; },
+  });
+  assert.equal(rRepIllimite.enregistre, true);
+  assert.equal(confsRepriseIllimite.length, 0);
+  assert.deepEqual(envoyesRepriseIllimite, [{ retention_reprise_audit_mois: 12 }]);
+
+  // 7. Journal 0 -> 12 + reprise 60 -> 12 au meme clic (purge active) : une seule fenetre listant les deux
+  const confsAuditEtReprise = [];
+  const envoyesAuditEtReprise = [];
+  const rAuditEtReprise = await enregistrerRetentionRgpd({
+    enregistre: actifIllimite,
+    reg: { ...actifIllimite, retention_audit_mois: "12", retention_reprise_audit_mois: "12" },
+    lireServeur: async () => actifIllimite,
+    confirmerBaisse: async (info) => { confsAuditEtReprise.push(info); return true; },
+    envoyer: async (corps) => { envoyesAuditEtReprise.push(corps); return { ...actifIllimite, ...corps }; },
+  });
+  assert.equal(rAuditEtReprise.enregistre, true);
+  assert.equal(confsAuditEtReprise.length, 1);
+  assert.deepEqual(confsAuditEtReprise[0].baisses.map((b) => b.cle), ["retention_audit_mois", "retention_reprise_audit_mois"]);
+  assert.deepEqual(envoyesAuditEtReprise, [{
+    retention_audit_mois: 12,
+    retention_reprise_audit_mois: 12,
+    retention_audit_mois_actuelle: 0,
+    retention_reprise_audit_mois_actuelle: 60,
+  }]);
 });
 
 test("double-clic : Rgpd.jsx et ThemeSupport.jsx protegent l'enregistrement par avecVerrouSynchrone", () => {

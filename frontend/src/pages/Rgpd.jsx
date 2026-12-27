@@ -104,7 +104,7 @@ export default function Rgpd() {
               title,
               message: multiple ? t("exploitation.rgpd.baisse_multiple_intro") : message,
               details: multiple ? (
-                <ul className="k-liste-puces">
+                <ul className="k-liste-puces confirm-detail">
                   {baisses.map((b) => <li key={b.cle}>{b.message}</li>)}
                 </ul>
               ) : undefined,

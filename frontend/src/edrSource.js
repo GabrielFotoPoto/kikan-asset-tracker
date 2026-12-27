@@ -18,9 +18,9 @@
  */
 
 import { avecVerrouSynchrone, enregistrerAvecBaisseConservation } from "./baisseConservation.js";
+import { t } from "./i18n.js";
 
 export { avecVerrouSynchrone };
-import { t } from "./i18n.js";
 
 // Bornes alignees sur backend/app/edr_socle.py (REGLAGES_ENTIERS) pour les champs affiches en mode CSV.
 export const BORNES_REGLAGES_EDR = {

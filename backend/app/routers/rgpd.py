@@ -173,6 +173,11 @@ def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict,
         if data.purge_audit_planifiee is not None
         else bool(before["purge_audit_planifiee"])
     )
+    audit_apres = (
+        data.retention_audit_mois
+        if data.retention_audit_mois is not None
+        else before["retention_audit_mois"]
+    )
     if planifiee_apres:
         if (
             data.retention_audit_mois is not None
@@ -181,7 +186,8 @@ def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict,
         ):
             raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
         if (
-            data.retention_reprise_audit_mois is not None
+            audit_apres > 0
+            and data.retention_reprise_audit_mois is not None
             and data.retention_reprise_audit_mois < before["retention_reprise_audit_mois"]
             and data.retention_reprise_audit_mois_actuelle != before["retention_reprise_audit_mois"]
         ):

@@ -435,3 +435,49 @@ def test_rgpd_baisse_multi_champs_atomique_vm_audit_reprise(env):
     assert corps["retention_vm_disparues_mois"] == 12
     assert corps["retention_audit_mois"] == 12
     assert corps["retention_reprise_audit_mois"] == 36
+
+
+def test_reprise_audit_journal_illimite_sans_409_et_baisse_simultanee(env):
+    app = _app(env)
+    # Purge planifiee active, journal illimite (0) : la trace de reprise n'est jamais purgee
+    assert _put(app, "/rgpd/retention", {"purge_audit_planifiee": True})[0] == 200
+
+    # Journal 0 (inchange) + baisse reprise 60 -> 12 : pas de 409
+    st_illimite, corps_illimite = _put(app, "/rgpd/retention", {"retention_reprise_audit_mois": 12})
+    assert st_illimite == 200
+    assert corps_illimite["retention_audit_mois"] == 0
+    assert corps_illimite["retention_reprise_audit_mois"] == 12
+
+    # Remonte reprise a 60 (hausse -> 200 sans confirmation)
+    assert _put(app, "/rgpd/retention", {"retention_reprise_audit_mois": 60})[0] == 200
+
+    # Journal 0 -> 12 + reprise 60 -> 12 au meme clic (purge active) : les deux exigent confirmation
+    # 1) Aucune *_actuelle -> 409, rien ecrit
+    st_rien, corps_rien = _put(app, "/rgpd/retention", {
+        "retention_audit_mois": 12,
+        "retention_reprise_audit_mois": 12,
+    })
+    assert st_rien == 409
+    assert corps_rien.get("code") == "baisse_conservation_confirmation_requise"
+    # 2) Seul audit confirme (reprise non confirmee) -> 409, rien ecrit
+    st_audit_seul, corps_audit_seul = _put(app, "/rgpd/retention", {
+        "retention_audit_mois": 12,
+        "retention_audit_mois_actuelle": 0,
+        "retention_reprise_audit_mois": 12,
+    })
+    assert st_audit_seul == 409
+    assert corps_audit_seul.get("code") == "baisse_conservation_confirmation_requise"
+    with Session(env) as s:
+        reg = rgpd_router.reglages(s)
+        assert reg["retention_audit_mois"] == 0
+        assert reg["retention_reprise_audit_mois"] == 60
+    # 3) Les deux confirmes -> 200
+    st_ok, corps_ok = _put(app, "/rgpd/retention", {
+        "retention_audit_mois": 12,
+        "retention_audit_mois_actuelle": 0,
+        "retention_reprise_audit_mois": 12,
+        "retention_reprise_audit_mois_actuelle": 60,
+    })
+    assert st_ok == 200
+    assert corps_ok["retention_audit_mois"] == 12
+    assert corps_ok["retention_reprise_audit_mois"] == 12
