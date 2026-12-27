@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.80.0"
+API_V1_VERSION = "1.81.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -4771,7 +4771,7 @@ def actualiser_correctif_v1(request: Request, data: ActualisationIn, reference: 
 def _auditer_lecture(auth: ApiAuth, action: str, cible: str | None = None, detail: str | None = None, *,
                      perte_admise: bool = False) -> None:
     """Lecture tracee avant l'envoi, a appeler reponse prete : pas de trace, pas de donnee (503). Jeton, adresse et, pour un
-    assistant, compte delegant et delegation (la delegation est purgee apres 24 h : sans le compte, la trace ne dirait plus
+    assistant, compte delegant et delegation (la delegation est purgee apres la conservation reglee, 24 h par defaut : sans le compte, la trace ne dirait plus
     qui a lu)."""
     detail = f"jeton={auth.token.id}" + (f" {detail}" if detail else "") + _pour(auth)
     audit_lecture(auth.actor, action, target=cible, ip=auth.ip, detail=detail, perte_admise=perte_admise)

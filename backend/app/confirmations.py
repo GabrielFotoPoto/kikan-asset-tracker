@@ -17,8 +17,8 @@
 
 """Confirmation prouvee cote serveur (lot 0c-1) : delegations, confirmations, clic, purge.
 
-Parcours : la personne connectee confie une conversation a un jeton assistant (delegation, 30 min au plus, liee a sa session) ;
-l'assistant simule une ecriture /v1 (?dry_run=true) et Kikan enregistre une confirmation (5 min) ; la personne clique dans
+Parcours : la personne connectee confie une conversation a un jeton assistant (delegation, 30 min par defaut, reglable de 5 a 240 min, liee a sa session) ;
+l'assistant simule une ecriture /v1 (?dry_run=true) et Kikan enregistre une confirmation (5 min par defaut, reglable de 1 a 60 min) ; la personne clique dans
 Kikan et c'est Kikan qui ecrit, apres avoir tout relu (compte, session, delegation, empreinte, droits, perimetre), sous verrou
 de ligne (usage unique). Aucun jeton ne valide jamais. Le contenu est efface des que la confirmation n'est plus en attente.
 Regles pures : confirmation_regles.py.
@@ -30,7 +30,7 @@ import secrets
 from collections.abc import Collection
 from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import and_, event, func, inspect, or_
@@ -38,7 +38,7 @@ from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
 from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
-               confirmation_regles as regles, correctifs, echeance_api, resultats,
+               confirmation_regles as regles, correctifs, durees_jetons_assistant, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api, tickets_suivi_api, correctifs_appareils_api)
 from .asset_catalog import AssetCatalog
@@ -194,7 +194,7 @@ def creer_delegation(session: Session, account: Account, jti: str, fin_session: 
     secret = PREFIXE_DELEGATION + secrets.token_urlsafe(32)
     d = ApiDelegation(secret_hash=_empreinte_secret(secret), token_id=token.id, account_id=account.id, jti=jti,
                       token_epoch=account.token_epoch, cree_le=maintenant,
-                      expire_le=min(maintenant + regles.DUREE_DELEGATION, fin_session))
+                      expire_le=min(maintenant + timedelta(minutes=durees_jetons_assistant.delegation_duree_max_min(session)), fin_session))
     session.add(d)
     session.flush()   # l'identifiant, cible de la trace
     audit_scelle(session, account.username, "delegation_creee", target=f"delegations/{d.id}",
@@ -309,14 +309,14 @@ def delegations_en_cours(session: Session, account: Account) -> list[dict]:
 
 
 def fins_recentes(session: Session, account: Account) -> list[dict]:
-    """Delegations du compte finies depuis peu (FENETRE_FIN_VISIBLE), la plus recente d'abord : identifiant, assistant (id,
+    """Delegations du compte finies depuis peu (delai reglable, 10 min par defaut, 1 a 60 min), la plus recente d'abord : identifiant, assistant (id,
     nom), motif (terminee, expiree, coupee) et heure de fin. De quoi redire « la delegation a pris fin » apres un
     rechargement. Jamais le secret, l'empreinte ni la session ; une delegation remplacee par une nouvelle n'est pas une fin.
     Sans motif enregistre (ligne anterieure a la colonne), la lecture la plus prudente : coupee."""
     if not account.actif:
         return []
     maintenant = utcnow()
-    limite = maintenant - regles.FENETRE_FIN_VISIBLE
+    limite = maintenant - timedelta(minutes=durees_jetons_assistant.delegation_fin_visible_min(session))
     echue = and_(ApiDelegation.terminee_le.is_(None), ApiDelegation.expire_le <= maintenant, ApiDelegation.expire_le >= limite)
     terminee = and_(ApiDelegation.terminee_le >= limite,
                     or_(ApiDelegation.motif_fin.is_(None), ApiDelegation.motif_fin != "remplacee"))
@@ -632,7 +632,7 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
         entite_id=entite_id if genre in regles.GENRES_ENTITE_DU_SALARIE else entite_de(session, genre, contenu, objet_id),
         contenu=contenu,
         empreinte=empreinte, version_contrat=version_contrat,
-        resultat=resultat_simule, objet_id=objet_id, cree_le=cree_le, expire_le=cree_le + regles.DUREE_CONFIRMATION)
+        resultat=resultat_simule, objet_id=objet_id, cree_le=cree_le, expire_le=cree_le + timedelta(minutes=durees_jetons_assistant.confirmation_validite_min(session)))
     session.add(conf)
     session.flush()
     session.expunge(conf)   # ni relue ni reecrite : une simulation suivante peut la remplacer des le commit
@@ -1538,21 +1538,39 @@ def compteur(session: Session, account: Account) -> dict:
 
 
 def purger(session: Session, maintenant: datetime | None = None) -> dict:
-    """Planificateur (toutes les 5 minutes) : expire les confirmations echues (contenu efface), supprime les lignes de plus
-    de 24 h et les delegations expirees depuis plus de 24 h. Retourne les nombres (jamais de contenu)."""
+    """Planificateur (toutes les 5 minutes) : expire les confirmations echues (contenu efface), supprime les lignes
+    expirees au-dela de la conservation technique (A4) et les delegations expirees hors fenetre de relecture (A3) et
+    au-dela de A4. Ne supprime jamais une ligne encore valide ni encore lisible au titre d'A3."""
     maintenant = maintenant or utcnow()
     expirees = 0
     for conf in session.exec(select(Confirmation).where(Confirmation.statut == "en_attente",
                                                        Confirmation.expire_le <= maintenant).with_for_update(skip_locked=True)).all():
         _terminer(session, conf, "expiree")
         expirees += 1
-    limite = maintenant - regles.CONSERVATION
+    conservation = timedelta(hours=durees_jetons_assistant.conservation_technique_heures(session))
+    fenetre_fin = timedelta(minutes=durees_jetons_assistant.delegation_fin_visible_min(session))
+    limite = maintenant - conservation
+    limite_fin = maintenant - fenetre_fin
+    limite_delegation = min(limite, limite_fin)
     supprimees = 0
-    for conf in session.exec(select(Confirmation).where(Confirmation.cree_le < limite)).all():
+    for conf in session.exec(
+        select(Confirmation).where(
+            Confirmation.statut != "en_attente",
+            Confirmation.expire_le <= maintenant,
+            Confirmation.cree_le < limite,
+        )
+    ).all():
         session.delete(conf)
         supprimees += 1
     session.flush()
-    for d in session.exec(select(ApiDelegation).where(ApiDelegation.expire_le < limite)).all():
-        session.delete(d)
+    delegations_restantes = set(session.exec(select(Confirmation.delegation_id).distinct()).all())
+    for d in session.exec(
+        select(ApiDelegation).where(
+            ApiDelegation.expire_le < limite_delegation,
+            or_(ApiDelegation.terminee_le.is_(None), ApiDelegation.terminee_le < limite_fin),
+        )
+    ).all():
+        if d.id not in delegations_restantes:
+            session.delete(d)
     session.commit()
     return {"expirees": expirees, "supprimees": supprimees}

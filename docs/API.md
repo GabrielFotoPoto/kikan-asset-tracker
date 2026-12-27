@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.80.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:85` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.81.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:85` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -15,7 +15,7 @@ le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Co
 - **Jetons** : créés par l'informatique dans *Paramétrage, onglet Intégrations*. Chaque jeton a un **nom**, un **système
   d'origine** (identifiant court, ex. `inventaire`), des **droits** (`assets_lecture`, `assets_ecriture`, `users_lecture`,
   `users_ecriture`, `tickets_lecture`, `tickets_ecriture`, `tickets_creation`, `tickets_proposition`, `tickets_interne`, `referentiels_lecture`, `postes_demande`), un **périmètre** (toute l'organisation ou des entités et leurs sous-entités) et une **date d'expiration**
-  (**365 jours au plus** après la création, pour un jeton outil comme pour un assistant ; au-delà, refus `422` au message fixe ;
+  (**365 jours au plus** par défaut, réglable de 1 à 365 jours dans *Paramétrage > Jetons et assistant*, pour un jeton outil comme pour un assistant ; au-delà, refus `422` citant le maximum réglé ;
   l'échéance ne se prolonge pas : créer un nouveau jeton puis révoquer l'ancien). Il est affiché **une seule fois** ; Kikan n'en conserve que l'empreinte SHA-256. Il est révocable à tout moment.
   `tickets_lecture` est un droit sensible (accès aux textes libres des tickets du périmètre) ; sur les routes génériques `/v1/tickets*`, les tickets de sécurité (`signale` ou `incident`) ne renvoient toutefois jamais leur texte libre ni leur dossier `ticket_security_details` (qui relève des droits dédiés `tickets_securite_lecture` et `tickets_securite_ecriture`).
 - **Un jeton n'ouvre que `/api/v1`.** Les pages de l'application, les comptes, les documents signés et les paramètres lui sont
@@ -272,7 +272,7 @@ Kikan, et c'est **Kikan qui écrit** au moment du clic. Aucun jeton ne valide ja
 **Délégation de conversation.** La personne connectée confie la conversation au jeton : `POST /delegations` `{"token_id": 12}`
 (route interne, **session du navigateur seulement** : cookie de session et en-tête `X-Kikan-Request: 1` ; un jeton présenté en
 `Authorization` est refusé `401`, sans en-tête anti-CSRF `403`). Réponse `201 {"id", "delegation": "kdg_...", "expire_le"}` : le
-secret n'est montré qu'ici et Kikan n'en garde que l'empreinte. Durée : **30 minutes au plus**, jamais au-delà de la session ; la
+secret n'est montré qu'ici et Kikan n'en garde que l'empreinte. Durée : **30 minutes au plus** par défaut (réglable de 5 à 240 minutes), jamais au-delà de la session ; la
 délégation cesse à la déconnexion, à la révocation des sessions du compte (changement ou réinitialisation du mot de passe,
 compte désactivé, rôle venu de Microsoft 365 ou d'Active Directory modifié), à la révocation du jeton ou par « Mettre fin »
 (`POST /delegations/{id}/terminer`, `204`) : dans tous ces cas, ses confirmations en attente sont annulées et leur contenu effacé
@@ -338,7 +338,7 @@ La simulation d'un résultat `cree`, `modifie` ou `lie` renvoie, en plus du rés
   la personne voit exactement ce que Kikan écrira, sans texte qui s'affiche autrement qu'il n'est écrit ;
 - `empreinte` : SHA-256 du JSON canonique de l'opération, de sa cible (`id_externe`), du contenu normalisé et de la version du
   contrat ; la personne valide exactement ce contenu ;
-- **5 minutes** pour cliquer ; une nouvelle simulation du même élément (même cible) dans la même conversation **remplace** la
+- **5 minutes** par défaut (réglable de 1 à 60 minutes) pour cliquer ; une nouvelle simulation du même élément (même cible) dans la même conversation **remplace** la
   précédente (annulée, motif `remplacee`), quelle que soit la route : un `PUT` puis un `PATCH` de la même fiche ne s'empilent pas ;
 - un résultat `inchange`, `conflit` ou `refuse` ne crée aucune confirmation ;
 - au plus **20 confirmations en attente** par personne (donc par délégation) : au-delà, `429` au texte neutre ; corriger une
@@ -359,9 +359,10 @@ comprises : cookie de session, tout en-tête `Authorization` est refusé `401`, 
 |---|---|---|
 | `GET /confirmations` | Liste « A valider » : ses propres confirmations en attente (opération, entité, assistant, heures ; **aucune donnée du salarié**) | `200` |
 | `GET /confirmations/compteur` | Badge et entrée du menu : `{"en_attente": n, "delegations_actives": n, "assistants_disponibles": n}` (l'entrée « À valider » reste visible dès qu'un des trois est non nul) | `200` |
+| `GET /confirmations/durees` | Durées actives de confirmation et de délégation affichées sur l'écran « À valider » : `{"confirmation_validite_min": n, "delegation_duree_max_min": n}` | `200` |
 | `GET /delegations/assistants` | Ses assistants disponibles pour son rôle (rh, informatique, lecture) : `[{"id", "nom"}]`, **rien d'autre** (ni droits, ni entités, ni échéance) ; jetons révoqués, expirés ou désactivés absents. Un compte `demandeur` reçoit le `404` neutre du portail (corps `Not Found`, identique à une route inconnue) | `200`, `401`, `404` |
 | `GET /delegations` | Ses délégations en cours : `[{"id", "assistant": {"id", "nom"}, "expire_le"}]`, **jamais le code** (seule l'empreinte est stockée) ; jamais celles d'un autre compte. Un compte `demandeur` reçoit le `404` neutre du portail (corps `Not Found`, identique à une route inconnue) | `200`, `401`, `404` |
-| `GET /delegations/terminees` | Ses délégations finies depuis moins de 10 minutes, la plus récente d'abord : `[{"id", "assistant": {"id", "nom"}, "motif", "fin_le"}]`, **jamais le code**. `motif` : `terminee` (la personne a mis fin), `expiree` (heure de fin atteinte), `coupee` (Kikan : session fermée, compte désactivé, sessions révoquées, jeton révoqué) ; une délégation remplacée par une nouvelle du même assistant n'y figure pas. Sert à redire « La délégation a pris fin » après un rechargement. Jamais celles d'un autre compte ; un compte `demandeur` reçoit le `404` neutre du portail | `200`, `401`, `404` |
+| `GET /delegations/terminees` | Ses délégations finies depuis le délai de relecture configuré (10 minutes par défaut, réglable de 1 à 60 minutes), la plus récente d'abord : `[{"id", "assistant": {"id", "nom"}, "motif", "fin_le"}]`, **jamais le code**. `motif` : `terminee` (la personne a mis fin), `expiree` (heure de fin atteinte), `coupee` (Kikan : session fermée, compte désactivé, sessions révoquées, jeton révoqué) ; une délégation remplacée par une nouvelle du même assistant n'y figure pas. Sert à redire « La délégation a pris fin » après un rechargement. Jamais celles d'un autre compte ; un compte `demandeur` reçoit le `404` neutre du portail | `200`, `401`, `404` |
 | `GET /confirmations/{id}` | Carte : récapitulatif **stocké par Kikan** (tous les champs, valeurs actuelles `avant` pour une modification ou une liaison, `id_externe` actuel lu dans le lien réel), empreinte complète et courte, assistant, heures ; hors attente, sans le détail des champs | `200`, `404` |
 | `POST /confirmations/{id}/valider` | Clic, corps `{"empreinte": "<empreinte affichée>"}` ; renvoie le reçu (`reference`, `valide_par`, `valide_le`) | `200`, `401`, `403`, `404`, `409`, `410` |
 | `POST /confirmations/{id}/refuser` | Refus sans motif saisi ; `{"signaler": true}` = « Je n'ai pas demandé cette action » : alerte par e-mail à l'informatique | `200`, `403`, `404`, `409`, `410` |
@@ -406,8 +407,8 @@ envoyé par une brique dans un corps `/v1` est refusé (`422`).
 **Données (RGPD).** Le contenu d'une confirmation (identité du futur salarié, par exemple) **et sa cible** (`id_externe`, qui
 peut être nominatif) n'existent que tant qu'elle est en attente : ils sont **effacés** à la validation, au refus, à l'annulation
 (fin de délégation, déconnexion, révocation comprises) et à l'expiration (planificateur toutes les 5 minutes, et à la lecture) ;
-la ligne restante (opération, empreinte, statut, référence, comptes) est supprimée **24 heures** après sa création, les
-délégations 24 heures après leur expiration. Le journal d'audit et le journal d'accès du conteneur API n'enregistrent, pour
+la ligne restante (opération, empreinte, statut, référence, comptes) est supprimée après la conservation technique configurée (**24 heures** par défaut, réglable de 1 à 168 heures) suivant sa création, les
+délégations après cette même durée suivant leur expiration (sans jamais purger une ligne encore valide ou encore lisible dans le délai de relecture). Le journal d'audit et le journal d'accès du conteneur API n'enregistrent, pour
 `/v1`, que le **gabarit de la route** (`PUT /v1/users/{id_externe}`), jamais le chemin réel ni la chaîne de requête ; le journal
 d'accès de Nginx, lui, garde le chemin complet (voir SECURITY.md, « Journaux d'accès »). La purge RGPD d'un salarié n'a rien à effacer ici. La suppression
 d'un compte ou d'un jeton supprime ses délégations et confirmations.
