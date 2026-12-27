@@ -20,7 +20,7 @@
 import { Link } from "react-router-dom";
 import { formaterDateHeure } from "../format.js";
 import { t } from "../i18n.js";
-import { FORMATS_PIECES_JOINTES, PIECES_JOINTES_MAX, mentionMessage, peutAjouterPieceJointe, tailleFichier } from "../support.js";
+import { FORMATS_PIECES_JOINTES, maxPiecesJointes, mentionMessage, peutAjouterPieceJointe, tailleFichier } from "../support.js";
 import BadgeStatut from "./charte/BadgeStatut.jsx";
 import Bouton from "./charte/Bouton.jsx";
 
@@ -60,13 +60,13 @@ export function ListeMessages({ commentaires = [], vide, avecMention = false }) 
   );
 }
 
-// Pieces jointes : depot (5 au plus, ticket non clos), vignette des images, telechargement et, si permis, suppression.
+// Pieces jointes : depot (maximum reglable, ticket non clos), vignette des images, telechargement et, si permis, suppression.
 export function CartePiecesJointes({ ticket, vignettes, envoi, onDeposer, onTelecharger, onSupprimer, aide }) {
   const pieces = ticket.pieces_jointes || [];
   return (
     <section className="card" aria-labelledby="titre-pieces-jointes">
       <div className="k-entete-liste">
-        <h2 id="titre-pieces-jointes">{t("tickets.fiche.pj_titre", { n: pieces.length, max: PIECES_JOINTES_MAX })}</h2>
+        <h2 id="titre-pieces-jointes">{t("tickets.fiche.pj_titre", { n: pieces.length, max: maxPiecesJointes(ticket) })}</h2>
         {peutAjouterPieceJointe(ticket) && (
           <label className="k-btn k-btn-secondaire k-btn-petit k-depot">
             <input type="file" className="visually-hidden" onChange={onDeposer} disabled={envoi} accept={FORMATS_PIECES_JOINTES} />

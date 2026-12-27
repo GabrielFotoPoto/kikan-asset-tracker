@@ -99,6 +99,18 @@ def test_lien_refuse_rien_n_est_ecrit(fiche, lien):
 
 
 @pytest.mark.parametrize("lien", [
+    "https://editeur.exemple.test/a\u115Fb",
+    "https://editeur.exemple.test/a\u2800b",
+    "https://editeur.exemple.test/a\U000E0100b",
+])
+def test_lien_refuse_nouveaux_invisibles(fiche, lien):
+    s, _, audits, ticket, modifier = fiche
+    assert _refus(modifier, lien=lien, titre="ZZ jamais ecrit") == 422
+    assert correctifs.lire_fiche(s, ticket)["titre"] is None
+    assert audits == []
+
+
+@pytest.mark.parametrize("lien", [
     "https://editeur.exemple.test/avis?a=1#b", "HTTPS://editeur.exemple.test", "https://editeur.exemple.test:8443/a@b",
     "https://editeur.exemple.test/\u00e9", "https://editeur.exemple.test/" + "a" * 471,
 ])

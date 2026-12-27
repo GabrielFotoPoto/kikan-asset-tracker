@@ -32,7 +32,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Re
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlmodel import Session
 
-from .. import confirmations
+from .. import confirmations, durees_jetons_assistant
 from ..auth import SESSION_COOKIE, client_ip, decoder_jeton, get_current_account
 from ..db import get_session
 from ..models import Account
@@ -93,6 +93,15 @@ def compter(nav: SessionNavigateur = Depends(session_navigateur), session: Sessi
     return confirmations.compteur(session, nav.account)
 
 
+@router.get("/confirmations/durees")
+def lire_durees_actives(nav: SessionNavigateur = Depends(session_navigateur), session: Session = Depends(get_session)):
+    """Durees actives de confirmation et de delegation pour l'ecran "A valider" (session navigateur)."""
+    return {
+        "confirmation_validite_min": durees_jetons_assistant.confirmation_validite_min(session),
+        "delegation_duree_max_min": durees_jetons_assistant.delegation_duree_max_min(session),
+    }
+
+
 @router.get("/confirmations/{confirmation_id}")
 def lire_carte(confirmation_id: IdConfirmation, nav: SessionNavigateur = Depends(session_navigateur),
                session: Session = Depends(get_session)):
@@ -140,7 +149,7 @@ def lister_delegations_terminees(nav: SessionNavigateur = Depends(session_naviga
 def ouvrir_delegation(data: DelegationIn, nav: SessionNavigateur = Depends(session_navigateur),
                       session: Session = Depends(get_session)):
     """Confie la conversation a un jeton assistant autorise pour son role. Le secret (en-tete X-Kikan-Delegation) n'est
-    montre qu'ici ; 30 minutes au plus, jamais au-dela de la session."""
+    montre qu'ici ; 30 minutes au plus par defaut (reglable de 5 a 240 min), jamais au-dela de la session."""
     delegation, secret = confirmations.creer_delegation(session, nav.account, nav.jti, nav.fin, data.token_id)
     return {"id": delegation.id, "delegation": secret, "expire_le": delegation.expire_le}
 

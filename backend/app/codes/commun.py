@@ -21,6 +21,7 @@ Chaque code est stable, en snake_case ASCII, sans valeur saisie ni identifiant.
 Les refus neutres (404 route inconnue / portail / require_roles_or_404) et les 403
 generiques partagent un code neutre qui ne revele jamais l'existence d'une ressource.
 """
+from ..appsettings import BAISSE_CONSERVATION_CONFIRMATION
 from ..charte import MESSAGE_SATURATION
 from ..conflit_concurrence import CODE, MESSAGE
 
@@ -36,6 +37,7 @@ CODES: dict[str, str] = {
     "Journal d'audit occupé : la donnée n'a pas été rendue, réessayez dans quelques instants": "lecture_non_tracee",
     "PDF trop long à produire : aucun fichier n'a été remis. Choisissez Excel ou CSV, ou filtrez par entité": "export_pdf_trop_long",
     MESSAGE: CODE,
+    BAISSE_CONSERVATION_CONFIRMATION: "baisse_conservation_confirmation_requise",
     "Cette valeur est déjà utilisée (un autre enregistrement vient de la prendre)": "valeur_deja_utilisee",
     # Lot L16h5 (#539) : netguard.probleme_hote (GLPI, e-mails, LDAP, SSO, webhooks, stockage), resultat d'une
     # fonction donc non resolu par l'AST, mais message fixe (jamais l'adresse saisie) aux administrateurs.

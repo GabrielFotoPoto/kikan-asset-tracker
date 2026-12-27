@@ -580,7 +580,7 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
                     session.rollback()
                     journal_securise.erreur(log, "Echec de la purge des machines EDR disparues (%s)", type(exc).__name__, exc=exc)
                 try:
-                    confirmations.purger(session)   # confirmations echues (contenu efface) et lignes de plus de 24 h
+                    confirmations.purger(session)   # confirmations echues (contenu efface) et lignes au-dela de la conservation reglee (24 h par defaut)
                 except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
                     session.rollback()
                     journal_securise.erreur(log, "Echec de la purge des confirmations (%s)", type(exc).__name__, exc=exc)
@@ -590,7 +590,7 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
                     session.rollback()
                     journal_securise.erreur(log, "Echec de la cloture des tickets resolus echus (%s)", type(exc).__name__, exc=exc)
                 try:
-                    postes_demandes.purger(session)   # demandes de poste traitees, ou en attente, depuis plus de 12 mois
+                    postes_demandes.purger(session)   # demandes traitees (N mois) et en attente (max(N, 12) mois)
                 except Exception as exc:  # noqa: BLE001  (la purge suivante reprendra sans bloquer les rappels)
                     session.rollback()
                     journal_securise.erreur(log, "Echec de la purge des demandes de poste (%s)", type(exc).__name__, exc=exc)

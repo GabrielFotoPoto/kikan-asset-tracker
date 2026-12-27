@@ -339,7 +339,7 @@ test("enregistrerReglagesEdr : baisse concurrente (30 -> 90 serveur, saisie 45) 
   assert.equal(resOk.enregistre, true);
   assert.equal(confirmationsEn.length, 1);
   assert.ok(confirmationsEn[0].message.includes("The current duration is 90 days."));
-  assert.deepEqual(appelsPut, [{ conservation_jours: 45 }]);
+  assert.deepEqual(appelsPut, [{ conservation_jours: 45, conservation_jours_actuelle: 90 }]);
 });
 
 test("enregistrerReglagesEdr : baisse sans changement concurrent ne repete pas la valeur serveur", async () => {
@@ -357,6 +357,57 @@ test("enregistrerReglagesEdr : baisse sans changement concurrent ne repete pas l
   assert.equal(confirmations.length, 1);
   assert.equal(confirmations[0].changeEntreTemps, false);
   assert.equal(confirmations[0].message.includes("durée actuelle"), false);
+});
+
+test("enregistrerReglagesEdr C1+C3 : 409 sous verrou (30->90 puis 90->120 avant clic) reprend avec conservation_jours_actuelle et annulation renvoie maj", async () => {
+  const err409 = () => {
+    const e = new Error(JSON.stringify({
+      detail: "La durée de conservation a changé ou nécessite une confirmation : rechargez et confirmez la baisse",
+      code: "baisse_conservation_confirmation_requise",
+    }));
+    e.status = 409;
+    return e;
+  };
+  let valeurServeur = 90;
+  const messages = [];
+  const envoyes = [];
+  const res = await enregistrerReglagesEdr({
+    enregistre: { seuil_alerte_heures: 48, conservation_jours: 30 },
+    saisie: { seuil_alerte_heures: 48, conservation_jours: 45 },
+    lireServeur: async () => ({ seuil_alerte_heures: 72, conservation_jours: valeurServeur }),
+    confirmerBaisse: async ({ avant, message }) => {
+      messages.push({ avant, message });
+      if (avant === 90) valeurServeur = 120;
+      return true;
+    },
+    envoyer: async (corps) => {
+      envoyes.push(corps);
+      if (corps.conservation_jours < valeurServeur && corps.conservation_jours_actuelle !== valeurServeur) {
+        throw err409();
+      }
+      valeurServeur = corps.conservation_jours;
+      return { seuil_alerte_heures: 72, conservation_jours: valeurServeur };
+    },
+  });
+  assert.equal(res.enregistre, true);
+  assert.deepEqual(messages.map((m) => m.avant), [90, 120]);
+  assert.match(messages[0].message, /90/);
+  assert.match(messages[1].message, /120/);
+  assert.deepEqual(envoyes, [
+    { conservation_jours: 45, conservation_jours_actuelle: 90 },
+    { conservation_jours: 45, conservation_jours_actuelle: 120 },
+  ]);
+
+  // Annuler renvoie maj frais pour rafraichir les champs non saisis.
+  const resAnnule = await enregistrerReglagesEdr({
+    enregistre: { seuil_alerte_heures: 48, conservation_jours: 30 },
+    saisie: { seuil_alerte_heures: 48, conservation_jours: 45 },
+    lireServeur: async () => ({ seuil_alerte_heures: 72, conservation_jours: 90 }),
+    confirmerBaisse: async () => false,
+    envoyer: async () => { throw err409(); },
+  });
+  assert.equal(resAnnule.annule, true);
+  assert.equal(resAnnule.maj.seuil_alerte_heures, 72);
 });
 
 test("enregistrerReglagesEdr : seul seuil_alerte_heures modifie -> pas de relecture et conservation_jours absent du PUT", async () => {

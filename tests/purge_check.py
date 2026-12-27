@@ -129,14 +129,16 @@ def audit_rows():
 print("== Reglages (jamais codes en dur) ==")
 s, r = j("GET", "/rgpd/retention")
 REGLAGES_AVANT = r
+REGLAGES_AVANT_PUT = {k: v for k, v in r.items() if k != "retention_reprise_audit_appliquee_mois"}
 # Remis meme si la suite s'arrete sur une exception : la remise de fin de passage ne serait alors pas atteinte.
-atexit.register(j, "PUT", "/rgpd/retention", REGLAGES_AVANT)
+atexit.register(j, "PUT", "/rgpd/retention", REGLAGES_AVANT_PUT)
 show("valeurs par defaut : 12 mois, 30 jours de grace, 24 mois tickets clos, 60 mois violations, 60 mois stats, 12 mois audit (installation neuve)",
      s == 200 and r == {"mois": 12, "delai_grace_jours": 30, "retention_tickets_clos_mois": 24,
                         "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
                         "retention_audit_mois": 12, "retention_reprise_audit_mois": 60,
                         "retention_reprise_audit_appliquee_mois": 60, "purge_audit_planifiee": False,
-                        "retention_vm_disparues_mois": 12}, r)
+                        "purge_audit_heure": 3, "retention_vm_disparues_mois": 12,
+                        "retention_demandes_poste_mois": 12}, r)
 for body, name in (({"mois": -1}, "duree negative"), ({"mois": 241}, "duree trop longue"),
                    ({"mois": 12, "delai_grace_jours": 366}, "delai de grace trop long"), ({"mois": 12, "delai_grace_jours": -1}, "delai negatif"),
                    ({"mois": 12, "retention_tickets_clos_mois": 36, "retention_stats_tickets_mois": 24}, "stats inferieur a tickets clos"),
@@ -155,15 +157,26 @@ show("duree et delai de grace modifiables",
                         "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
                         "retention_audit_mois": 12, "retention_reprise_audit_mois": 60,
                         "retention_reprise_audit_appliquee_mois": 60, "purge_audit_planifiee": False,
-                        "retention_vm_disparues_mois": 12}, r)
+                        "purge_audit_heure": 3, "retention_vm_disparues_mois": 12,
+                        "retention_demandes_poste_mois": 12}, r)
 s, r = j("PUT", "/rgpd/retention", {"mois": 36})
 show("le delai de grace est conserve si on ne l'envoie pas",
      r == {"mois": 36, "delai_grace_jours": 7, "retention_tickets_clos_mois": 24,
            "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
            "retention_audit_mois": 12, "retention_reprise_audit_mois": 60,
            "retention_reprise_audit_appliquee_mois": 60, "purge_audit_planifiee": False,
-                        "retention_vm_disparues_mois": 12}, r)
-s, r = j("PUT", "/rgpd/retention", {"mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": True})
+           "purge_audit_heure": 3, "retention_vm_disparues_mois": 12,
+           "retention_demandes_poste_mois": 12}, r)
+s_409, r_409 = j("PUT", "/rgpd/retention", {"mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": True})
+s_lu, r_lu = j("GET", "/rgpd/retention")
+show("activation de la purge planifiee sans confirmation refusee (409) et reglage inchange",
+     s_409 == 409 and isinstance(r_409, dict) and r_409.get("code") == "baisse_conservation_confirmation_requise"
+     and s_lu == 200 and r_lu.get("purge_audit_planifiee") is False, (s_409, r_409, s_lu, r_lu))
+s, r = j("PUT", "/rgpd/retention", {
+    "mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": True,
+    "retention_audit_mois_actuelle": r_lu["retention_audit_mois"],
+    "retention_reprise_audit_mois_actuelle": r_lu["retention_reprise_audit_mois"],
+})
 show("purge planifiee activable par l'informatique", s == 200 and r.get("purge_audit_planifiee") is True, r)
 s, r = j("PUT", "/rgpd/retention", {"mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": False})
 show("purge planifiee desactivable et desactivee par defaut", s == 200 and r.get("purge_audit_planifiee") is False, r)
@@ -828,7 +841,7 @@ finally:
                 ss.delete(src_net)
                 ss.commit()
 
-j("PUT", "/rgpd/retention", REGLAGES_AVANT)
+j("PUT", "/rgpd/retention", REGLAGES_AVANT_PUT)
 s, r = j("GET", "/rgpd/retention")
 show("reglages de conservation remis comme avant le passage", s == 200 and r == REGLAGES_AVANT, r)
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")

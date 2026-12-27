@@ -214,7 +214,7 @@ def verifier_contenus(ids, r):
         "mois", "retention_audit_mois", "retention_reprise_audit_appliquee_mois"})
     etat_purge = r["global", "/v1/rgpd/purge-audit/etat"]
     verifier("etat purge audit v1 : champs attendus, aucune donnee personnelle",
-             set(etat_purge) == {"planification_active", "retention_audit_mois", "derniere_execution", "prochaine_execution"}
+             set(etat_purge) == {"planification_active", "retention_audit_mois", "purge_audit_heure", "derniere_execution", "prochaine_execution"}
              and MARQUEUR not in json.dumps(etat_purge))
     documents = r["global", "/v1/rgpd/documents"]
     verifier("documents sans reference de stockage nominative", documents["total"] >= 3

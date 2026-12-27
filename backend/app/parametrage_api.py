@@ -138,6 +138,7 @@ def modifier_parametres_tickets(session: Session, scope: Scope, item: dict, *, p
     res = svc.modifier_parametres_tickets(
         session, item.get("cloture_auto_jours"), item.get("delais_cibles_heures"),
         item.get("pj_taille_max_mio"), item.get("pj_plafond_global_mio"),
+        pj_max_par_ticket=item.get("pj_max_par_ticket"),
         correctif_delai_court_jours=item.get("correctif_delai_court_jours"),
         correctif_delai_long_jours=item.get("correctif_delai_long_jours"),
         correctif_alerte_avant_jours=item.get("correctif_alerte_avant_jours"),
@@ -153,6 +154,7 @@ def modifier_parametres_tickets(session: Session, scope: Scope, item: dict, *, p
     return {"resultat": MODIFIE, "id": 0, "cloture_auto_jours": res["cloture_auto_jours"],
             "delais_cibles_heures": res["delais_cibles_heures"], "pj_taille_max_mio": res["pj_taille_max_mio"],
             "pj_plafond_global_mio": res["pj_plafond_global_mio"],
+            "pj_max_par_ticket": res["pj_max_par_ticket"],
             "correctif_delai_court_jours": res["correctif_delai_court_jours"],
             "correctif_delai_long_jours": res["correctif_delai_long_jours"],
             "correctif_alerte_avant_jours": res["correctif_alerte_avant_jours"],

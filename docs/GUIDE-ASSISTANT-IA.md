@@ -64,12 +64,12 @@ L'écriture de note (`PUT /v1/vm/{vm_id}`) et l'import (`POST /v1/vm/import/aper
 | Requêtes | 300 par minute et par jeton, puis `429` avec `Retry-After: 60` |
 | Lot d'import `_batch` (jeton outil) | 100 éléments |
 | Lot de suppression ou de réforme (jeton assistant) | 500 identifiants |
-| Délégation d'une conversation | 30 minutes au plus, sans dépasser la session de la personne |
-| Carte de confirmation | 5 minutes |
+| Délégation d'une conversation | 30 minutes au plus par défaut (réglable de 5 à 240 min), sans dépasser la session de la personne |
+| Carte de confirmation | 5 minutes par défaut (réglable de 1 à 60 min) |
 | Confirmations en attente | 20 par compte, dont 3 dépôts de charte |
 | Demandes de poste en attente | 10 par compte demandeur ou par jeton outil |
 | Création de tickets, canal `email` | 20 par heure et par expéditeur, 60 par heure et par source de jeton, 20 par heure pour l'ensemble des expéditeurs inconnus (valeurs par défaut, réglables dans `.env`) |
-| Durée de vie d'un jeton | 1 à 365 jours, 90 par défaut |
+| Durée de vie d'un jeton | 1 à 365 jours par défaut (plafond réglable de 1 à 365 jours, durée proposée 90 jours par défaut, réglable) |
 
 ---
 
@@ -81,7 +81,7 @@ Kikan distingue deux usages de jetons d'API, gérés dans **Administration > Par
 |---|---|---|
 | **Cas d'usage** | Script automatique, inventaire, connecteur sans humain devant l'écran | Assistant IA qui agit pour une personne connectée |
 | **Écriture dans Kikan** | Directe, dans les droits et le périmètre du jeton | **Jamais directe** : simulation obligatoire (`?dry_run=true`), puis clic humain sur une carte Kikan |
-| **Délégation humaine** | Non | **Obligatoire** à chaque appel (délégation liée à la session de la personne, **30 minutes au plus**) |
+| **Délégation humaine** | Non | **Obligatoire** à chaque appel (délégation liée à la session de la personne, **30 minutes au plus** par défaut, réglable de 5 à 240 min) |
 | **Droits et périmètre effectifs** | Ceux du jeton | **Intersection** entre ceux du jeton et ceux de la personne connectée (relus à chaque appel et au clic) |
 | **Actions réservées** | Refusé (`403`) sur les actions sensibles (clôture de départ, remises, non-restitutions, accès applicatifs, reports d'échéance, paramétrage, postes, chartes, sécurité des tickets, exploitation, imports, connecteurs, revues, RGPD et création d'entité) | Autorisé sous confirmation humaine dans la limite de ses droits et du rôle de la personne |
 | **Mode strict / souple** | Strict par défaut ; modifiable en souple | **Strict uniquement** (mode souple interdit) |
@@ -101,9 +101,9 @@ Un jeton `outil` actif peut être converti en jeton `assistant` depuis la liste 
 - **Mode souple** (réservé aux jetons `outil` existants ou spécifiques) : un service ou un type de matériel inconnu est ajouté automatiquement à la liste. Les postes restent toutefois une liste fermée.
 - **Pour un assistant IA, le mode souple est toujours interdit** : une IA ne crée jamais de valeur de liste. Le mode **strict** est imposé d'office et le choix *Souple* n'est pas proposé.
 
-### Durée de validité maximale : 365 jours
+### Durée de validité maximale : 365 jours par défaut (réglable)
 
-- Lors de la création (jeton outil comme assistant), la durée de validité est comprise entre **1 et 365 jours** (**90 jours** par défaut). Toute valeur supérieure est refusée côté serveur (`422`).
+- Lors de la création (jeton outil comme assistant), la durée de validité est comprise entre **1 et le maximum réglé** (**365 jours** par défaut, réglable de 1 à 365 jours dans *Paramétrage > Intégrations* ; durée proposée par défaut **90 jours**, réglable jusqu'au maximum). Toute valeur supérieure est refusée côté serveur (`422`).
 - **L'échéance ne se prolonge jamais** : pour renouveler un jeton avant son expiration, créez un nouveau jeton, configurez l'assistant avec la nouvelle clé, puis révoquez l'ancien.
 - Une fois expiré, le jeton affiche l'état **expiré** dans le tableau : tout appel `/v1` est refusé (`401`) et aucune nouvelle délégation ne peut plus être ouverte.
 
@@ -146,7 +146,7 @@ L'accès à cette page est réservé aux comptes du rôle **`informatique`**.
    - lisez les **3 cartes de permissions** : **Lecture** (cyan), **Actions avec votre confirmation** (jaune) et **Jamais autorisé** (rouge, opérations hors API pour tout jeton) ;
    - dépliez **Personnaliser** si vous souhaitez cocher ou décocher des droits domaine par domaine : l'interface n'y propose que les droits utilisables sur `/api/v1` pour cet usage et ces rôles (*Écrire les tickets*, refusé en `403` sur `/api/v1` aux assistants, n'est pas proposé ; inversement, pour un jeton *outil*, les 23 actions que `/api/v1` refuse en `403` aux outils ne sont pas proposées par l'interface, bien que `POST /integrations/tokens` accepte d'enregistrer tout droit connu). Le mode **strict** est imposé d'office.
 5. **Question 4 - Où est-il hébergé ?** : gardez **En local** et renseignez les **Adresses autorisées (CIDR, obligatoire)** de votre serveur d'assistant, ou choisissez **Externe** après validation par votre DPO.
-6. **Question 5 - Combien de temps doit-il fonctionner ?** : choisissez **30 jours**, **90 jours** (recommandé), **1 an (365 jours)** ou une autre durée entre 1 et 365 jours, puis cliquez sur **Vérifier**.
+6. **Question 5 - Combien de temps doit-il fonctionner ?** : choisissez parmi les durées proposées (**30 jours**, la durée recommandée **90 jours** par défaut, le maximum **365 jours** par défaut, réglables dans *Paramétrage > Intégrations*) ou une autre durée entre 1 et le maximum réglé, puis cliquez sur **Vérifier**.
 7. **Vérification avant création** : contrôlez les 7 points de préparation, testez au besoin le profil localement sans requête réseau avec **Simuler une action permise** / **Simuler une action interdite** (pastilles avec icône et mot explicite : *Aperçu seulement*, *Simulation*, *Nécessite votre confirmation*, *Refusé*), puis cliquez sur **Créer le jeton**.
 8. Dans la fenêtre **Jeton créé**, cliquez sur **Copier la clé** et rangez immédiatement le secret dans la configuration de votre assistant : **il ne sera plus jamais affiché** (seule son empreinte SHA-256 est conservée). Cliquez enfin sur **J'ai noté le jeton, fermer**. Vous pouvez relire à tout moment les 3 cartes d'un jeton existant via **Voir les droits…**.
 
@@ -178,17 +178,17 @@ Un assistant ne reçoit jamais plus de droits que la personne connectée qui lui
 
 Chaque écriture demandée par un assistant suit un parcours strict en quatre temps :
 
-1. **Délégation de conversation (30 minutes maximum)** : la personne connectée confie sa conversation au jeton assistant. La délégation dure au plus **30 minutes** et ne dépasse jamais la durée de la session. Elle se coupe automatiquement à la déconnexion, au changement ou à la réinitialisation du mot de passe, à la désactivation du compte ou à la révocation du jeton.
+1. **Délégation de conversation (30 minutes maximum par défaut, réglable de 5 à 240 min)** : la personne connectée confie sa conversation au jeton assistant. La délégation dure au plus la durée maximale réglée (**30 minutes** par défaut) et ne dépasse jamais la durée de la session. Elle se coupe automatiquement à la déconnexion, au changement ou à la réinitialisation du mot de passe, à la désactivation du compte ou à la révocation du jeton.
    - **Où** : page **À valider**, bloc **Votre assistant**. Le bouton **Confier à un assistant** ouvre le choix parmi **vos** assistants (ceux dont le jeton autorise votre rôle, actifs et non expirés), puis **Générer le code**. Le **code de délégation** s'affiche **d'emblée et une seule fois**, avec l'heure de fin ; copiez-le (bouton **Copier le code**) et collez-le dans votre assistant. **Masquer le code** l'efface de la page ; le recharger, changer de page ou fermer l'onglet l'efface aussi, et Kikan ne le renvoie jamais (il n'en garde que l'empreinte). Ne partagez pas votre écran pendant que le code est affiché.
    - **Suivre et arrêter** : la délégation active montre l'assistant, l'heure de fin et le temps restant. Un lecteur d'écran est prévenu une seule fois à 10, 5 et 1 minute ; sous 5 minutes, « Moins de 5 minutes » s'écrit à l'écran. **Mettre fin** demande une confirmation, puis annule les demandes en attente de cet assistant. Une nouvelle délégation du même assistant met fin à l'ancienne et son ancien code ne marche plus. Il n'y a pas de bouton « Prolonger » : pour continuer, confiez de nouveau la conversation (nouveau code).
-   - **Si la délégation est coupée** (déconnexion, nouveau mot de passe, compte désactivé, jeton révoqué), l'écran dit « La délégation a été coupée » ; à l'échéance, « La délégation a pris fin ». Après un rechargement de la page, ce message revient pendant 10 minutes (le motif vient de Kikan). Si aucun assistant n'est autorisé pour votre profil, le bloc l'indique et le bouton n'apparaît pas : demandez à l'informatique d'en autoriser un (page Intégrations).
+   - **Si la délégation est coupée** (déconnexion, nouveau mot de passe, compte désactivé, jeton révoqué), l'écran dit « La délégation a été coupée » ; à l'échéance, « La délégation a pris fin ». Après un rechargement de la page, ce message revient pendant **10 minutes** par défaut (réglable de 1 à 60 min ; le motif vient de Kikan). Si aucun assistant n'est autorisé pour votre profil, le bloc l'indique et le bouton n'apparaît pas : demandez à l'informatique d'en autoriser un (page Intégrations).
 
 ![Bloc Votre assistant : choix de l'assistant](captures/delegation-assistant-choix.png)
 
 ![Code de délégation affiché une seule fois (valeur fictive)](captures/delegation-assistant-code.png)
 
 ![Délégation active et temps restant](captures/delegation-assistant-active.png)
-2. **Simulation (`?dry_run=true`)** : l'assistant prépare l'action. Kikan normalise les valeurs, vérifie les droits, le périmètre et les règles métier, refuse les caractères invisibles ou de contrôle, **n'écrit rien en base**, et enregistre une **confirmation en attente** valable **5 minutes** (plafond : **20 confirmations en attente** par personne, et **3 dépôts de charte** en attente).
+2. **Simulation (`?dry_run=true`)** : l'assistant prépare l'action. Kikan normalise les valeurs, vérifie les droits, le périmètre et les règles métier, refuse les caractères invisibles ou de contrôle, **n'écrit rien en base**, et enregistre une **confirmation en attente** valable **5 minutes** par défaut (réglable de 1 à 60 min ; plafond : **20 confirmations en attente** par personne, et **3 dépôts de charte** en attente).
 3. **Ouverture depuis « À valider »** : dès qu'une carte attend, qu'une délégation est active ou qu'un assistant vous est disponible (pour pouvoir lui confier la conversation), l'entrée **À valider** apparaît dans le menu de gauche de la personne concernée, accompagnée d'un badge rouge indiquant le nombre de cartes en attente. La liste n'affiche aucune donnée de salarié (opération, entité, assistant, heure, compte à rebours et lien **Ouvrir**).
 
 ![Menu latéral avec l'entrée À valider et son compteur rouge](captures/confirmation-menu-a-valider.png)

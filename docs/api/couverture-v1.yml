@@ -361,8 +361,8 @@ routes:
 
   # ---- Referentiels et parametrage (parametres.py, dont les routes generees par _register) ----
   "GET /parametres/types":
-    v1: "GET /v1/referentiels/{type}"
-    note: "Type types-materiel, valeurs actives seulement : la liste complète (inactives, usage, gammes) reste dans l'interface ; écriture en 1a."
+    v1: "GET /v1/referentiels/{type}/complet"
+    note: "Type types-materiel : liste complete (actifs et inactifs, id, actif, utilise ; droits referentiels_lecture + parametrage_lecture, informatique, portee globale) ; ecriture en 1a."
   "POST /parametres/types":
     v1: "POST /v1/parametres/types"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
@@ -373,8 +373,8 @@ routes:
     v1: "DELETE /v1/parametres/types/{item_id}"
     note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/services":
-    v1: "GET /v1/referentiels/{type}"
-    note: "Type services, valeurs actives seulement : la liste complète (inactives, usage, gammes) reste dans l'interface ; écriture en 1a."
+    v1: "GET /v1/referentiels/{type}/complet"
+    note: "Type services : liste complete (actifs et inactifs, id, actif, utilise ; droits referentiels_lecture + parametrage_lecture, informatique, portee globale) ; ecriture en 1a."
   "POST /parametres/services":
     v1: "POST /v1/parametres/services"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
@@ -385,8 +385,8 @@ routes:
     v1: "DELETE /v1/parametres/services/{item_id}"
     note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/categories-besoin":
-    v1: "GET /v1/referentiels/{type}"
-    note: "Type categories-besoin, valeurs actives seulement : la liste complète (inactives, usage, gammes) reste dans l'interface ; écriture en 1a."
+    v1: "GET /v1/referentiels/{type}/complet"
+    note: "Type categories-besoin : liste complete (actifs et inactifs, id, actif, utilise, gammes ; droits referentiels_lecture + parametrage_lecture, informatique, portee globale) ; ecriture en 1a."
   "POST /parametres/categories-besoin":
     v1: "POST /v1/parametres/categories-besoin"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
@@ -402,8 +402,8 @@ routes:
   # Postes (lot 0b-2, routers/postes.py) : liste fermee geree par le role informatique. Routes nouvelles : seuil monte de 161 a 168
   # (decision de l'utilisateur du 2026-11-29), a couvrir en 1a avec la confirmation humaine prouvee de 0c.
   "GET /parametres/postes":
-    v1: "GET /v1/referentiels/{type}"
-    note: "Type postes, actifs seulement (code, libellé, alias dont anciens codes) : la liste complète (désactivés, nombre de salariés) reste dans l'interface."
+    v1: "GET /v1/referentiels/{type}/complet"
+    note: "Type postes : liste complete (actifs et desactives, id, actif, nombre de salaries dans utilise ; droits referentiels_lecture + parametrage_lecture, informatique, portee globale)."
   "GET /postes":
     v1: "GET /v1/referentiels/{type}"
     note: "Liste des postes pour la fiche salarié (rôles rh et informatique) ; /v1 donne les postes actifs, sans les désactivés."
@@ -424,6 +424,12 @@ routes:
   "GET /parametres/postes/demandes":
     v1: "GET /v1/parametres/postes/demandes"
     note: "Droit postes_validation, informatique, portee globale, jeton assistant uniquement (1a)."
+  "GET /parametres/postes/reglages":
+    v1: "GET /v1/parametres/postes/reglages"
+    note: "Droit parametrage_lecture, portee globale ; plafond de demandes de poste en attente (1 a 50, defaut 10)."
+  "PUT /parametres/postes/reglages":
+    v1: "PUT /v1/parametres/postes/reglages"
+    note: "Droit parametrage_ecriture, informatique, portee globale, jeton assistant sous confirmation prouvee (0c, 1a)."
   "POST /parametres/postes/demandes/{demande_id}/accepter":
     v1: "POST /v1/parametres/postes/demandes/{demande_id}/accepter"
     note: "Décision du 2026-11-29 : droit postes_validation, informatique, portee globale, jamais sa propre demande, jeton assistant sous confirmation prouvée (0c, 1a)."
@@ -452,6 +458,10 @@ routes:
     exclusion: {categorie: decision-ecran, motif: "Lecture des durées de connexion réservée à l'écran de paramétrage Authentification."}
   "PUT /parametres/durees-connexion":
     exclusion: {categorie: decision-ecran, motif: "Change les durées de validité des liens et délais de connexion à Kikan : reste à l'écran."}
+  "GET /parametres/durees-jetons-assistant":
+    exclusion: {categorie: decision-ecran, motif: "Lecture des durées des jetons et de l'assistant réservée à l'écran de paramétrage Jetons et assistant."}
+  "PUT /parametres/durees-jetons-assistant":
+    exclusion: {categorie: decision-ecran, motif: "Change les durées de validité des jetons, délégations, confirmations et rétention technique : reste à l'écran."}
   "GET /parametres/etat":
     v1: "GET /v1/parametres/etat"
     note: "Droit exploitation_lecture, portee globale, tracee ; certificat sans sujet ni emetteurs, autorite de temps sans adresse, horloge et horodatage sans nom de serveur (1h, P12, P22)."
@@ -745,8 +755,8 @@ routes:
     v1: "GET /v1/import/specs"
     note: "Droit import_lecture (1g)."
   "GET /import/modeles/{kind}":
-    v1: "GET /v1/import/specs"
-    note: "Equivalent partiel : les colonnes et exemples du modele CSV ou Excel sont dans la description des imports ; le fichier pret a remplir reste a l'ecran (1g)."
+    v1: "GET /v1/import/modeles/{kind}"
+    note: "Droit import_lecture : modele CSV ou Excel pret a remplir (memes colonnes et exemples fictifs que /v1/import/specs)."
   "POST /import/{kind}":
     v1: "POST /v1/import/{kind}"
     note: "Fichier en base64 (2 Mo), droit import_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; la carte montre les comptes, le clic importe exactement le fichier simule (1g)."
@@ -848,6 +858,10 @@ routes:
     exclusion:
       categorie: signature-humaine
       motif: "Badge « A valider » de la personne connectée (confirmations en attente, délégations actives)."
+  "GET /confirmations/durees":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Durées actives de confirmation et de délégation affichées sur l'écran « A valider » (session du navigateur uniquement)."
   "GET /confirmations/{confirmation_id}":
     exclusion:
       categorie: signature-humaine

@@ -153,7 +153,9 @@ def _extraire_avis(cor: TicketCorrectif) -> tuple[tuple[str, ...], tuple[str, ..
     try:
         brut = json.loads(cor.avis_copie)
     except (TypeError, ValueError):
-        return (), (), False
+        return (), (), True
+    if not isinstance(brut, dict):
+        return (), (), True
     return edr_moteur.extraire_avis_copie(brut)
 
 

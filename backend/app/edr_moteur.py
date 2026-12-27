@@ -384,6 +384,16 @@ def _total_depasse(total: object, nb_gardes: int) -> bool:
     return isinstance(total, int) and not isinstance(total, bool) and total > nb_gardes
 
 
+def _extraire_liste_avis(valeur: object) -> tuple[tuple[str, ...], bool]:
+    """Retourne les elements textuels d'une liste et signale une valeur ou des elements ignores."""
+    if valeur is None:
+        return (), False
+    if not isinstance(valeur, (list, tuple)):
+        return (), True
+    textes = tuple(v for v in valeur if isinstance(v, str))
+    return textes, len(textes) != len(valeur)
+
+
 def extraire_avis_copie(copie: object) -> tuple[tuple[str, ...], tuple[str, ...], bool]:
     """Extrait (cves, produits, avis_tronque) depuis un dict avis_copie JSON ou un objet avis CERT-FR.
 
@@ -394,8 +404,8 @@ def extraire_avis_copie(copie: object) -> tuple[tuple[str, ...], tuple[str, ...]
     if copie is None:
         return (), (), False
     if isinstance(copie, dict):
-        brut_cves = copie.get("cves") or ()
-        brut_prods = copie.get("produits") or ()
+        brut_cves = copie.get("cves")
+        brut_prods = copie.get("produits")
         tronque = bool(
             copie.get("tronque")
             or copie.get("avis_tronque")
@@ -405,8 +415,8 @@ def extraire_avis_copie(copie: object) -> tuple[tuple[str, ...], tuple[str, ...]
         cves_total = copie.get("cves_total")
         produits_total = copie.get("produits_total")
     else:
-        brut_cves = getattr(copie, "cves", ()) or ()
-        brut_prods = getattr(copie, "produits", ()) or ()
+        brut_cves = getattr(copie, "cves", None)
+        brut_prods = getattr(copie, "produits", None)
         tronque = bool(
             getattr(copie, "tronque", False)
             or getattr(copie, "avis_tronque", False)
@@ -415,8 +425,9 @@ def extraire_avis_copie(copie: object) -> tuple[tuple[str, ...], tuple[str, ...]
         )
         cves_total = getattr(copie, "cves_total", None)
         produits_total = getattr(copie, "produits_total", None)
-    cves = tuple(str(c) for c in brut_cves if isinstance(c, str))
-    prods = tuple(str(p) for p in brut_prods if isinstance(p, str))
+    cves, cves_incomplet = _extraire_liste_avis(brut_cves)
+    prods, prods_incomplet = _extraire_liste_avis(brut_prods)
+    tronque = tronque or cves_incomplet or prods_incomplet
     if _total_depasse(cves_total, len(cves)) or _total_depasse(produits_total, len(prods)):
         tronque = True
     return cves, prods, tronque

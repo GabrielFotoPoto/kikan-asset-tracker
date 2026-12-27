@@ -52,8 +52,9 @@ function ScorePreparation({ verif }) {
   );
 }
 
-export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCree }) {
-  const [form, setForm] = useState(formulaireInitialJeton);
+export default function AssistantNouveauJeton({ ouverte, entites, durees = null, onFermer, onCree }) {
+  const maxJours = durees?.jeton_duree_max_jours ?? DUREE_MAX_JOURS;
+  const [form, setForm] = useState(() => formulaireInitialJeton(durees));
   const [persoOuvert, setPersoOuvert] = useState(false);
   const [simulation, setSimulation] = useState(null);
   const [erreur, setErreur] = useState(null);
@@ -63,7 +64,7 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
   const titreEtapeRef = useRef(null);
 
   const reinitialiser = () => {
-    setForm(formulaireInitialJeton());
+    setForm(formulaireInitialJeton(durees));
     setPersoOuvert(false);
     setSimulation(null);
     setErreur(null);
@@ -74,7 +75,7 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
 
   useEffect(() => {
     reinitialiser();
-  }, [ouverte]);
+  }, [ouverte, durees?.jeton_duree_defaut_jours, durees?.jeton_duree_max_jours]);
 
   const fermer = () => {
     reinitialiser();
@@ -82,7 +83,7 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
   };
 
   const rolesActifs = form.usage === "assistant" ? form.roles : null;
-  const verif = verifierPreparationJeton(form);
+  const verif = verifierPreparationJeton(form, durees);
   const attribuables = droitsAttribuables(form.usage, rolesActifs);
   const droitsSelectionnes = droitsUtilisables(form.droits, form.usage, rolesActifs);
   const totalAttribuables = nbDroitsAttribuables(form.usage, rolesActifs);
@@ -95,7 +96,7 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
   };
 
   const suivant = () => {
-    const msg = erreurEtapeJeton(form, form.etape);
+    const msg = erreurEtapeJeton(form, form.etape, durees);
     if (msg) {
       setErreur(msg);
       return;
@@ -177,7 +178,7 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
     ? t("jetons.liste.toute_organisation")
     : (form.entites.map((id) => entites.find((e) => e.id === id)?.nom || `#${id}`).join(", ") || t("jetons.assistant.aucun_perimetre"));
   const cartes = cartesPermissions(droitsSelectionnes, form.usage, rolesActifs);
-  const resSim = simulation ? simulerActionJeton(form, simulation) : null;
+  const resSim = simulation ? simulerActionJeton(form, simulation, durees) : null;
 
   return (
     <Feuille ouverte={ouverte} titre={secret ? t("jetons.assistant.titre_cree") : t("jetons.assistant.titre_nouveau")} onFermer={fermer} echapFerme={!secret}>
@@ -303,7 +304,7 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
                       ))}
                     </div>
                   )}
-                  <p className="k-aide">{form.usage === "assistant" ? aideAssistant() : aideSensUnique()}</p>
+                  <p className="k-aide">{form.usage === "assistant" ? aideAssistant(durees) : aideSensUnique()}</p>
                 </fieldset>
               </div>
             )}
@@ -494,7 +495,7 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
                 <fieldset className="k-groupe-cases">
                   <legend>{t("jetons.assistant.duree_legend")}</legend>
                   <div className="k-choix-cartes">
-                    {dureesProposees().map((d) => (
+                    {dureesProposees(durees).map((d) => (
                       <label key={d.cle} className="k-carte-radio">
                         <input
                           type="radio"
@@ -516,10 +517,10 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
                 </fieldset>
                 {form.dureeChoix === "autre" && (
                   <Champ
-                    libelle={t("jetons.assistant.nb_jours", { max: DUREE_MAX_JOURS })}
+                    libelle={t("jetons.assistant.nb_jours", { max: maxJours })}
                     type="number"
                     min={1}
-                    max={DUREE_MAX_JOURS}
+                    max={maxJours}
                     value={form.jours}
                     aide={aideDuree()}
                     onChange={(e) => { setErreur(null); setForm({ ...form, jours: e.target.value }); }}

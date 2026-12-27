@@ -18,6 +18,7 @@
  */
 
 // Vue « Avis a valider » de la veille CERT-FR (lot 9c) : textes et regles sans JSX, verifies par node --test.
+import { enregistrerAvecBaisseConservation } from "./baisseConservation.js";
 import { formaterDate, formaterDateHeure, libelleStatutTicket } from "./format.js";
 import { t, tn } from "./i18n.js";
 
@@ -38,6 +39,43 @@ export const conservationReduite = (enregistre, saisie) =>
 // Une duree inchangee depuis le chargement n'est pas renvoyee : elle annulerait le reglage fait depuis une autre page.
 export const sansDureesInchangees = (enregistre, saisie) => Object.fromEntries(Object.entries(saisie)
   .filter(([cle, valeur]) => !DUREES_VEILLE.some((duree) => duree.cle === cle) || valeur !== enregistre[cle]));
+
+// Seuls les reglages modifies de la carte correctifs/veille sont envoyes (y compris les mots suivis normalises).
+export function sansReglagesCorrectifsInchanges(enregistre, saisie) {
+  const corps = {};
+  for (const [cle, valeur] of Object.entries(saisie)) {
+    if (cle === "correctif_veille_mots") {
+      const avant = motsSaisis(enregistre?.[cle] ?? "");
+      const apres = motsSaisis(valeur ?? "");
+      if (avant.length !== apres.length || avant.some((m, i) => m !== apres[i])) {
+        corps[cle] = apres;
+      }
+      continue;
+    }
+    if (valeur !== enregistre?.[cle]) corps[cle] = valeur;
+  }
+  return corps;
+}
+
+// Enregistre les seuls reglages modifies de la veille CERT-FR. En cas de baisse de la conservation
+// (locale ou concurrente refusee par le serveur en 409), relit la valeur actuelle et fait confirmer avant d'ecrire.
+export async function enregistrerCorrectifsVeille({ enregistre, saisie, lireServeur, confirmerBaisse, envoyer }) {
+  const borne = DUREES_VEILLE.find((d) => d.cle === "correctif_veille_conservation_jours");
+  return enregistrerAvecBaisseConservation({
+    corps: sansReglagesCorrectifsInchanges(enregistre, saisie),
+    cle: "correctif_veille_conservation_jours",
+    enregistreValeur: enregistre?.correctif_veille_conservation_jours,
+    min: borne?.min,
+    max: borne?.max,
+    lireServeur,
+    messageBaisse: ({ avant, apres, changeEntreTemps }) => {
+      const base = tn("parametrage.tickets.veille_conservation_confirmer", apres);
+      return changeEntreTemps ? `${base} ${t("parametrage.tickets.veille_conservation_actuelle", { avant })}` : base;
+    },
+    confirmerBaisse,
+    envoyer,
+  });
+}
 
 const prochaineLecture = (veille) =>
   new Date(new Date(veille.derniere_lecture).getTime() + veille.intervalle_heures * HEURE_MS);

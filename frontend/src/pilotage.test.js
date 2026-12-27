@@ -25,11 +25,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  actionLigneImport, actionsCompte, aTraiterRgpd, barres, corpsCreationCompte, corpsModificationCompte, corpsRetention, dureeTraceAppliquee,
-  courbeTickets, descriptionEmplacement, editionCompte, etatLotImport, etatSauvegarde, formatFichierImport, heures, horodatage,
-  horodatageAudit, horodatageUtc, libelleMois, libellePerimetre, libelleRole, lignesNumerotees, origineCompte, requeteStats,
-  resultatTest, tailleSauvegarde, typeDocumentRgpd,
+  actionLigneImport, actionsCompte, aTraiterRgpd, barres, corpsCreationCompte, corpsModificationCompte, corpsRetention,
+  corpsRetentionModifie, dureeTraceAppliquee, courbeTickets, descriptionEmplacement, editionCompte, effacerChampsEnvoyes,
+  enregistrerDemandesPoste, enregistrerRetentionRgpd, estErreurBaisseConservation, etatLotImport, etatSauvegarde,
+  formatFichierImport, heures, horodatage, horodatageAudit, horodatageUtc, libelleMois, libellePerimetre, libelleRole,
+  lignesNumerotees, messageBaisseDemandesPoste, origineCompte, requeteStats, resultatTest, tailleSauvegarde, typeDocumentRgpd,
 } from "./pilotage.js";
+import { definirLangue } from "./i18n.js";
 
 test("lignes sans identifiant : le rang sert de clé, les données restent", () => {
   assert.deepEqual(lignesNumerotees([{ nom: "A" }, { nom: "B" }]), [{ nom: "A", _rang: 0 }, { nom: "B", _rang: 1 }]);
@@ -171,6 +173,576 @@ test("RGPD : durée appliquée à la trace d'une reprise, telle que le serveur l
   assert.equal(dureeTraceAppliquee({}), "");
   assert.equal(dureeTraceAppliquee({ retention_reprise_audit_appliquee_mois: 84 }), "Durée appliquée : 84 mois.");
   assert.equal(dureeTraceAppliquee({ retention_reprise_audit_appliquee_mois: 0 }), "Durée appliquée : illimitée.");
+});
+
+test("RGPD : message de confirmation de baisse des demandes de poste (FR et EN, avec ou sans en attente)", () => {
+  try {
+    definirLangue("fr");
+    assert.match(messageBaisseDemandesPoste(6, 0, 0), /Aucune demande/);
+    assert.match(messageBaisseDemandesPoste(6, 2, 0), /^2 demandes/);
+    assert.doesNotMatch(messageBaisseDemandesPoste(6, 2, 0), /en attente/);
+    assert.match(messageBaisseDemandesPoste(6, 3, 1), /3 demandes.*dont 1 en attente/);
+    assert.match(messageBaisseDemandesPoste(6, 1, 1), /1 demande.*dont 1 en attente/);
+    definirLangue("en");
+    assert.match(messageBaisseDemandesPoste(6, 0, 0), /No job role request/);
+    assert.match(messageBaisseDemandesPoste(6, 2, 0), /^2 job role requests/);
+    assert.doesNotMatch(messageBaisseDemandesPoste(6, 2, 0), /pending/);
+    assert.match(messageBaisseDemandesPoste(6, 3, 1), /3 job role requests.*including 1 pending/);
+    assert.match(messageBaisseDemandesPoste(6, 1, 1), /1 job role request.*including 1 pending/);
+  } finally {
+    definirLangue("fr");
+  }
+});
+
+test("RGPD : enregistrer le grand formulaire ne vide pas les champs saisis hors envoi", () => {
+  const saisie = {
+    mois: "18",
+    retention_demandes_poste_mois: "24",
+    purge_audit_heure: "5",
+  };
+  effacerChampsEnvoyes(saisie, corpsRetention({ mois: "18", delai_grace_jours: "30" }));
+  assert.deepEqual(saisie, {
+    retention_demandes_poste_mois: "24",
+    purge_audit_heure: "5",
+  });
+});
+
+function erreurBaisse409() {
+  const err = new Error(JSON.stringify({
+    detail: "La durée de conservation a changé ou nécessite une confirmation : rechargez et confirmez la baisse",
+    code: "baisse_conservation_confirmation_requise",
+  }));
+  err.status = 409;
+  return err;
+}
+
+test("RGPD C2 : corpsRetentionModifie n'envoie que les champs modifies", () => {
+  const enregistre = {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+  };
+  assert.deepEqual(corpsRetentionModifie(enregistre, { ...enregistre, delai_grace_jours: "45" }), { delai_grace_jours: 45 });
+  assert.deepEqual(corpsRetentionModifie(enregistre, { ...enregistre }), {});
+});
+
+test("RGPD C1+C3+C5 : baisse concurrente VM (12->24 par A, B saisit 18, puis 24->36 avant clic)", async () => {
+  assert.equal(estErreurBaisseConservation(erreurBaisse409()), true);
+  assert.equal(estErreurBaisseConservation(new Error("autre")), false);
+
+  const enregistre = {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+  };
+  // C5 : hausse directe sans confirmation
+  let confirmations = 0;
+  const envoyesC5 = [];
+  const r5 = await enregistrerRetentionRgpd({
+    enregistre,
+    reg: { ...enregistre, retention_vm_disparues_mois: "24" },
+    lireServeur: async () => ({ ...enregistre, retention_vm_disparues_mois: 12 }),
+    confirmerBaisse: async () => { confirmations += 1; return true; },
+    envoyer: async (corps) => { envoyesC5.push(corps); return { ...enregistre, ...corps }; },
+  });
+  assert.equal(r5.enregistre, true);
+  assert.equal(confirmations, 0);
+  assert.deepEqual(envoyesC5, [{ retention_vm_disparues_mois: 24 }]);
+
+  // C1 + C3 : 12->24 par A, B saisit 18 -> 409 -> confirmation montre 24 -> 24->36 avant clic -> 409 -> confirmation montre 36 -> succes
+  let valeurServeur = 24;
+  const messages = [];
+  const envoyes = [];
+  const res = await enregistrerRetentionRgpd({
+    enregistre,
+    reg: { ...enregistre, retention_vm_disparues_mois: "18" },
+    lireServeur: async () => ({ ...enregistre, retention_vm_disparues_mois: valeurServeur }),
+    confirmerBaisse: async ({ avant, message }) => {
+      messages.push({ avant, message });
+      if (avant === 24) valeurServeur = 36;
+      return true;
+    },
+    envoyer: async (corps) => {
+      envoyes.push(corps);
+      if (corps.retention_vm_disparues_mois < valeurServeur && corps.retention_vm_disparues_mois_actuelle !== valeurServeur) {
+        throw erreurBaisse409();
+      }
+      valeurServeur = corps.retention_vm_disparues_mois;
+      return { ...enregistre, retention_vm_disparues_mois: valeurServeur };
+    },
+  });
+  assert.equal(res.enregistre, true);
+  assert.deepEqual(messages.map((m) => m.avant), [24, 36]);
+  assert.match(messages[0].message, /24/);
+  assert.match(messages[1].message, /36/);
+  assert.deepEqual(envoyes, [
+    { retention_vm_disparues_mois: 18 },
+    { retention_vm_disparues_mois: 18, retention_vm_disparues_mois_actuelle: 24 },
+    { retention_vm_disparues_mois: 18, retention_vm_disparues_mois_actuelle: 36 },
+  ]);
+});
+
+test("RGPD C1+C3+C5 : baisse concurrente demandes de poste (12->24 par A, B saisit 18, puis 24->36 avant clic)", async () => {
+  let valeurServeur = 24;
+  const messages = [];
+  const envoyes = [];
+  const res = await enregistrerDemandesPoste({
+    enregistre: 12,
+    mois: 18,
+    lireApercu: async () => ({
+      retention_demandes_poste_mois: valeurServeur,
+      demandes_poste_a_purger: 2,
+      demandes_poste_en_attente_a_purger: 1,
+    }),
+    confirmerBaisse: async ({ avant, message }) => {
+      messages.push({ avant, message });
+      if (avant === 24) valeurServeur = 36;
+      return true;
+    },
+    envoyer: async (corps) => {
+      envoyes.push(corps);
+      if (corps.retention_demandes_poste_mois < valeurServeur && corps.retention_demandes_poste_mois_actuelle !== valeurServeur) {
+        throw erreurBaisse409();
+      }
+      valeurServeur = corps.retention_demandes_poste_mois;
+      return { retention_demandes_poste_mois: valeurServeur };
+    },
+  });
+  assert.equal(res.enregistre, true);
+  assert.deepEqual(messages.map((m) => m.avant), [24, 36]);
+  assert.match(messages[0].message, /24/);
+  assert.match(messages[1].message, /36/);
+  assert.deepEqual(envoyes, [
+    { retention_demandes_poste_mois: 18 },
+    { retention_demandes_poste_mois: 18, retention_demandes_poste_mois_actuelle: 24 },
+    { retention_demandes_poste_mois: 18, retention_demandes_poste_mois_actuelle: 36 },
+  ]);
+});
+
+test("RGPD retouche 1 : apres Annuler sur baisse concurrente, le changement d'un autre admin (mois 36 -> 48) reste au prochain Enregistrer", async () => {
+  const initial = {
+    mois: 36, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12, retention_demandes_poste_mois: 12,
+  };
+  let regEnregistre = { ...initial };
+  let reg = { ...initial, retention_vm_disparues_mois: "18" };
+  const saisie = { retention_vm_disparues_mois: "18" };
+  const serveur = { ...initial, mois: 48, retention_vm_disparues_mois: 24 };
+
+  const resAnnule = await enregistrerRetentionRgpd({
+    enregistre: regEnregistre,
+    reg,
+    lireServeur: async () => ({ ...serveur }),
+    confirmerBaisse: async () => false,
+    envoyer: async () => { throw erreurBaisse409(); },
+  });
+  assert.equal(resAnnule.enregistre, false);
+  assert.equal(resAnnule.annule, true);
+  assert.equal(resAnnule.maj.mois, 48);
+
+  // Mise a jour attendue dans Rgpd.jsx apres Annuler : valeurs fraiches + saisie utilisateur.
+  regEnregistre = resAnnule.maj;
+  reg = { ...resAnnule.maj, ...saisie };
+
+  // L'utilisateur remet la conservation a 24 et modifie delai_grace_jours a 45 : mois=48 de A ne doit pas repartir a 36.
+  saisie.retention_vm_disparues_mois = "24";
+  saisie.delai_grace_jours = "45";
+  reg = { ...reg, retention_vm_disparues_mois: "24", delai_grace_jours: "45" };
+
+  const envoyes = [];
+  const resOk = await enregistrerRetentionRgpd({
+    enregistre: regEnregistre,
+    reg,
+    lireServeur: async () => ({ ...serveur }),
+    confirmerBaisse: async () => true,
+    envoyer: async (corps) => { envoyes.push(corps); return { ...serveur, ...corps }; },
+  });
+  assert.equal(resOk.enregistre, true);
+  assert.deepEqual(envoyes, [{ delai_grace_jours: 45 }]);
+  assert.equal("mois" in envoyes[0], false);
+
+  // Verifie que Rgpd.jsx applique bien { ...res.maj, ...saisie.current } apres Annuler et affiche un message sans changement.
+  const srcRgpd = readFileSync(join(ici, "pages/Rgpd.jsx"), "utf-8");
+  assert.match(srcRgpd, /setReg\(\{\s*\.\.\.res\.maj,\s*\.\.\.saisie\.current\s*\}\)/);
+  assert.match(srcRgpd, /res\.sansChangement/);
+});
+
+test("RGPD retouche 2 : enregistrer sans rien avoir change retourne sansChangement true sans PUT", async () => {
+  const initial = {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+  };
+  let puts = 0;
+  const res = await enregistrerRetentionRgpd({
+    enregistre: initial,
+    reg: { ...initial },
+    lireServeur: async () => initial,
+    confirmerBaisse: async () => true,
+    envoyer: async () => { puts += 1; return initial; },
+  });
+  assert.equal(res.enregistre, false);
+  assert.equal(res.annule, false);
+  assert.equal(res.sansChangement, true);
+  assert.equal(puts, 0);
+});
+
+test("RGPD audit : 0->12 confirme seulement si purge planifiee active apres, 12->0 sans confirmation, VM+audit en une fenetre", async () => {
+  const base = {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+  };
+  // 1. Purge planifiee inactive : 0 -> 12 sans confirmation
+  let nbConf = 0;
+  const rInactif = await enregistrerRetentionRgpd({
+    enregistre: base,
+    reg: { ...base, retention_audit_mois: "12" },
+    lireServeur: async () => base,
+    confirmerBaisse: async () => { nbConf += 1; return true; },
+    envoyer: async (corps) => ({ ...base, ...corps }),
+  });
+  assert.equal(rInactif.enregistre, true);
+  assert.equal(nbConf, 0);
+
+  // 2. Meme clic active purge planifiee + 0 -> 12 : confirmation avec texte exact FR
+  const confsMemeClic = [];
+  const envoyesMemeClic = [];
+  const rMemeClic = await enregistrerRetentionRgpd({
+    enregistre: base,
+    reg: { ...base, purge_audit_planifiee: true, retention_audit_mois: "12" },
+    lireServeur: async () => base,
+    confirmerBaisse: async (info) => { confsMemeClic.push(info); return true; },
+    envoyer: async (corps) => { envoyesMemeClic.push(corps); return { ...base, ...corps }; },
+  });
+  assert.equal(rMemeClic.enregistre, true);
+  assert.equal(confsMemeClic.length, 1);
+  assert.match(confsMemeClic[0].message, /Les traces de plus de 12 mois seront effacées définitivement à la prochaine purge planifiée\./);
+  assert.deepEqual(envoyesMemeClic, [{
+    purge_audit_planifiee: true,
+    retention_audit_mois: 12,
+    retention_audit_mois_actuelle: 0,
+    retention_reprise_audit_mois_actuelle: 60,
+  }]);
+
+  // 3. 12 -> 0 avec purge planifiee active : PAS une baisse, aucune confirmation
+  const actif12 = { ...base, purge_audit_planifiee: true, retention_audit_mois: 12 };
+  let conf12a0 = 0;
+  const r12a0 = await enregistrerRetentionRgpd({
+    enregistre: actif12,
+    reg: { ...actif12, retention_audit_mois: "0" },
+    lireServeur: async () => actif12,
+    confirmerBaisse: async () => { conf12a0 += 1; return true; },
+    envoyer: async (corps) => ({ ...actif12, ...corps }),
+  });
+  assert.equal(r12a0.enregistre, true);
+  assert.equal(conf12a0, 0);
+
+  // 4. Autre admin active purge planifiee concurremment : 409 -> relecture -> confirmation
+  const confsConc = [];
+  const envoyesConc = [];
+  let essaiConc = 0;
+  const rConc = await enregistrerRetentionRgpd({
+    enregistre: base,
+    reg: { ...base, retention_audit_mois: "12" },
+    lireServeur: async () => ({ ...base, purge_audit_planifiee: true, retention_audit_mois: 0 }),
+    confirmerBaisse: async (info) => { confsConc.push(info); return true; },
+    envoyer: async (corps) => {
+      envoyesConc.push(corps);
+      essaiConc += 1;
+      if (essaiConc === 1) throw erreurBaisse409();
+      return { ...base, purge_audit_planifiee: true, ...corps };
+    },
+  });
+  assert.equal(rConc.enregistre, true);
+  assert.equal(confsConc.length, 1);
+  assert.deepEqual(envoyesConc, [
+    { retention_audit_mois: 12 },
+    { retention_audit_mois: 12, retention_audit_mois_actuelle: 0, retention_reprise_audit_mois_actuelle: 60 },
+  ]);
+
+  // 5. VM + audit + reprise dans le meme enregistrement -> UNE SEULE fenetre listant les 3
+  const actif24 = { ...base, purge_audit_planifiee: true, retention_vm_disparues_mois: 24, retention_audit_mois: 24, retention_reprise_audit_mois: 60 };
+  const confsMulti = [];
+  const envoyesMulti = [];
+  const rMulti = await enregistrerRetentionRgpd({
+    enregistre: actif24,
+    reg: { ...actif24, retention_vm_disparues_mois: "6", retention_audit_mois: "12", retention_reprise_audit_mois: "24" },
+    lireServeur: async () => actif24,
+    confirmerBaisse: async (info) => { confsMulti.push(info); return true; },
+    envoyer: async (corps) => { envoyesMulti.push(corps); return { ...actif24, ...corps }; },
+  });
+  assert.equal(rMulti.enregistre, true);
+  assert.equal(confsMulti.length, 1);
+  assert.equal(confsMulti[0].baisses.length, 3);
+  assert.deepEqual(envoyesMulti, [{
+    retention_vm_disparues_mois: 6,
+    retention_audit_mois: 12,
+    retention_reprise_audit_mois: 24,
+    retention_vm_disparues_mois_actuelle: 24,
+    retention_audit_mois_actuelle: 24,
+    retention_reprise_audit_mois_actuelle: 60,
+  }]);
+
+  // 6. Journal 0 (inchange) + purge active + baisse reprise 60 -> 12 : pas de fenetre de confirmation
+  const actifIllimite = { ...base, purge_audit_planifiee: true, retention_audit_mois: 0, retention_reprise_audit_mois: 60 };
+  const confsRepriseIllimite = [];
+  const envoyesRepriseIllimite = [];
+  const rRepIllimite = await enregistrerRetentionRgpd({
+    enregistre: actifIllimite,
+    reg: { ...actifIllimite, retention_reprise_audit_mois: "12" },
+    lireServeur: async () => actifIllimite,
+    confirmerBaisse: async (info) => { confsRepriseIllimite.push(info); return true; },
+    envoyer: async (corps) => { envoyesRepriseIllimite.push(corps); return { ...actifIllimite, ...corps }; },
+  });
+  assert.equal(rRepIllimite.enregistre, true);
+  assert.equal(confsRepriseIllimite.length, 0);
+  assert.deepEqual(envoyesRepriseIllimite, [{ retention_reprise_audit_mois: 12 }]);
+
+  // 7. Journal 0 -> 12 + reprise 60 -> 12 au meme clic (purge active) : une seule fenetre listant les deux
+  const confsAuditEtReprise = [];
+  const envoyesAuditEtReprise = [];
+  const rAuditEtReprise = await enregistrerRetentionRgpd({
+    enregistre: actifIllimite,
+    reg: { ...actifIllimite, retention_audit_mois: "12", retention_reprise_audit_mois: "12" },
+    lireServeur: async () => actifIllimite,
+    confirmerBaisse: async (info) => { confsAuditEtReprise.push(info); return true; },
+    envoyer: async (corps) => { envoyesAuditEtReprise.push(corps); return { ...actifIllimite, ...corps }; },
+  });
+  assert.equal(rAuditEtReprise.enregistre, true);
+  assert.equal(confsAuditEtReprise.length, 1);
+  assert.deepEqual(confsAuditEtReprise[0].baisses.map((b) => b.cle), ["retention_audit_mois", "retention_reprise_audit_mois"]);
+  assert.deepEqual(envoyesAuditEtReprise, [{
+    retention_audit_mois: 12,
+    retention_reprise_audit_mois: 12,
+    retention_audit_mois_actuelle: 0,
+    retention_reprise_audit_mois_actuelle: 60,
+  }]);
+});
+
+test("RGPD regle unique : activation seule, duree appliquee reprise (24/60->12), journal 24->12 sans ligne reprise, combinatoire 256", async () => {
+  const { dureesPurgeAuditAppliquees, estBaisseDureeAppliquee, evaluerBaissesPurgeAudit } = await import("./pilotage.js");
+  const base = {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+  };
+
+  // 1. Activation seule avec journal 12 -> ouvre la fenetre (journal 12 + reprise 60), envoie les deux *_actuelle
+  const etat12 = { ...base, retention_audit_mois: 12, purge_audit_planifiee: false };
+  const confAct = [];
+  const envAct = [];
+  const rAct = await enregistrerRetentionRgpd({
+    enregistre: etat12,
+    reg: { ...etat12, purge_audit_planifiee: true },
+    lireServeur: async () => etat12,
+    confirmerBaisse: async (info) => { confAct.push(info); return true; },
+    envoyer: async (corps) => { envAct.push(corps); return { ...etat12, ...corps }; },
+  });
+  assert.equal(rAct.enregistre, true);
+  assert.equal(confAct.length, 1);
+  assert.deepEqual(confAct[0].baisses.map((b) => b.cle), ["retention_audit_mois", "retention_reprise_audit_mois"]);
+  assert.deepEqual(envAct, [{
+    purge_audit_planifiee: true,
+    retention_audit_mois_actuelle: 12,
+    retention_reprise_audit_mois_actuelle: 60,
+  }]);
+
+  // 2. Bloquant : A voit journal 0 / purge inactive ; B passe journal a 6 ; A active -> 409 -> relecture montre 6 mois
+  const confBloq = [];
+  const envBloq = [];
+  let essaiBloq = 0;
+  const rBloq = await enregistrerRetentionRgpd({
+    enregistre: base,
+    reg: { ...base, purge_audit_planifiee: true },
+    lireServeur: async () => ({ ...base, retention_audit_mois: 6 }),
+    confirmerBaisse: async (info) => { confBloq.push(info); return true; },
+    envoyer: async (corps) => {
+      envBloq.push(corps);
+      essaiBloq += 1;
+      if (essaiBloq === 1) throw erreurBaisse409();
+      return { ...base, retention_audit_mois: 6, ...corps };
+    },
+  });
+  assert.equal(rBloq.enregistre, true);
+  assert.equal(confBloq.length, 1);
+  assert.match(confBloq[0].baisses[0].message, /de plus de 6 mois/);
+  assert.match(confBloq[0].baisses[0].message, /La durée actuelle est de 6 mois\./);
+  assert.deepEqual(envBloq, [
+    { purge_audit_planifiee: true },
+    { purge_audit_planifiee: true, retention_audit_mois_actuelle: 6, retention_reprise_audit_mois_actuelle: 60 },
+  ]);
+
+  // 3. Journal 24, reprise 60 -> 12 : affiche la duree APPLIQUEE (24 mois) et envoie audit_actuelle=24 + reprise_actuelle=60
+  const etat24 = { ...base, purge_audit_planifiee: true, retention_audit_mois: 24, retention_reprise_audit_mois: 60 };
+  const confRep = [];
+  const envRep = [];
+  const rRep = await enregistrerRetentionRgpd({
+    enregistre: etat24,
+    reg: { ...etat24, retention_reprise_audit_mois: "12" },
+    lireServeur: async () => etat24,
+    confirmerBaisse: async (info) => { confRep.push(info); return true; },
+    envoyer: async (corps) => { envRep.push(corps); return { ...etat24, ...corps }; },
+  });
+  assert.equal(rRep.enregistre, true);
+  assert.equal(confRep.length, 1);
+  assert.deepEqual(confRep[0].baisses.map((b) => b.cle), ["retention_reprise_audit_mois"]);
+  assert.match(confRep[0].baisses[0].message, /de plus de 24 mois/);
+  assert.deepEqual(envRep, [{
+    retention_reprise_audit_mois: 12,
+    retention_audit_mois_actuelle: 24,
+    retention_reprise_audit_mois_actuelle: 60,
+  }]);
+
+  // 4. Journal 24 -> 12 avec reprise 60 : une seule ligne (reprise appliquee reste max(12, 60)=60)
+  const confJ = [];
+  const envJ = [];
+  const rJ = await enregistrerRetentionRgpd({
+    enregistre: etat24,
+    reg: { ...etat24, retention_audit_mois: "12" },
+    lireServeur: async () => etat24,
+    confirmerBaisse: async (info) => { confJ.push(info); return true; },
+    envoyer: async (corps) => { envJ.push(corps); return { ...etat24, ...corps }; },
+  });
+  assert.equal(rJ.enregistre, true);
+  assert.equal(confJ.length, 1);
+  assert.deepEqual(confJ[0].baisses.map((b) => b.cle), ["retention_audit_mois"]);
+  assert.deepEqual(envJ, [{ retention_audit_mois: 12, retention_audit_mois_actuelle: 24 }]);
+
+  // 5. Combinatoire 256 : coherence evaluerBaissesPurgeAudit <-> dureesPurgeAuditAppliquees / estBaisseDureeAppliquee
+  let nb = 0;
+  for (const pAv of [false, true]) {
+    for (const pAp of [false, true]) {
+      for (const jAv of [0, 6, 12, 24]) {
+        for (const jAp of [0, 6, 12, 24]) {
+          for (const rAv of [12, 60]) {
+            for (const rAp of [12, 60]) {
+              nb += 1;
+              const effAv = dureesPurgeAuditAppliquees(pAv, jAv, rAv);
+              const effAp = dureesPurgeAuditAppliquees(pAp, jAp, rAp);
+              const ev = evaluerBaissesPurgeAudit(
+                { purge_audit_planifiee: pAv, retention_audit_mois: jAv, retention_reprise_audit_mois: rAv },
+                { purge_audit_planifiee: pAp, retention_audit_mois: jAp, retention_reprise_audit_mois: rAp },
+              );
+              assert.equal(ev.journal.baisse, estBaisseDureeAppliquee(effAv.journal, effAp.journal));
+              assert.equal(ev.reprise.baisse, estBaisseDureeAppliquee(effAv.reprise, effAp.reprise));
+              assert.equal(ev.journal.apres, effAp.journal);
+              assert.equal(ev.reprise.apres, effAp.reprise);
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.equal(nb, 256);
+});
+
+test("RGPD activation seule purge planifiee : titre et bouton dedies (FR et EN) vs activation + baisse", async () => {
+  const base = {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 12, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+  };
+  try {
+    // 1. Activation seule (FR)
+    definirLangue("fr");
+    const confFr = [];
+    await enregistrerRetentionRgpd({
+      enregistre: base,
+      reg: { ...base, purge_audit_planifiee: true },
+      lireServeur: async () => base,
+      confirmerBaisse: async (info) => { confFr.push(info); return true; },
+      envoyer: async (corps) => ({ ...base, ...corps }),
+    });
+    assert.equal(confFr.length, 1);
+    assert.equal(confFr[0].activationPurgeSeule, true);
+    assert.equal(confFr[0].titre, "Activer la purge planifiée du journal d'audit ?");
+    assert.equal(confFr[0].boutonConfirmer, "Activer");
+    assert.deepEqual(confFr[0].baisses.map((b) => b.cle), ["retention_audit_mois", "retention_reprise_audit_mois"]);
+
+    // 2. Activation seule (EN)
+    definirLangue("en");
+    const confEn = [];
+    await enregistrerRetentionRgpd({
+      enregistre: base,
+      reg: { ...base, purge_audit_planifiee: true },
+      lireServeur: async () => base,
+      confirmerBaisse: async (info) => { confEn.push(info); return true; },
+      envoyer: async (corps) => ({ ...base, ...corps }),
+    });
+    assert.equal(confEn.length, 1);
+    assert.equal(confEn[0].activationPurgeSeule, true);
+    assert.equal(confEn[0].titre, "Enable the scheduled audit log purge?");
+    assert.equal(confEn[0].boutonConfirmer, "Enable");
+
+    // 3. Activation + baisse de retention_audit_mois (FR) : garde le titre et bouton Raccourcir
+    definirLangue("fr");
+    const confActBaisseAudit = [];
+    await enregistrerRetentionRgpd({
+      enregistre: base,
+      reg: { ...base, purge_audit_planifiee: true, retention_audit_mois: "6" },
+      lireServeur: async () => base,
+      confirmerBaisse: async (info) => { confActBaisseAudit.push(info); return true; },
+      envoyer: async (corps) => ({ ...base, ...corps }),
+    });
+    assert.equal(confActBaisseAudit.length, 1);
+    assert.equal(confActBaisseAudit[0].activationPurgeSeule, false);
+    assert.equal(confActBaisseAudit[0].titre, "Raccourcir plusieurs durées de conservation ?");
+    assert.equal(confActBaisseAudit[0].boutonConfirmer, "Raccourcir");
+
+    // 4. Activation + baisse de retention_vm_disparues_mois (FR) : garde le titre et bouton Raccourcir
+    const confActBaisseVm = [];
+    await enregistrerRetentionRgpd({
+      enregistre: base,
+      reg: { ...base, purge_audit_planifiee: true, retention_vm_disparues_mois: "6" },
+      lireServeur: async () => base,
+      confirmerBaisse: async (info) => { confActBaisseVm.push(info); return true; },
+      envoyer: async (corps) => ({ ...base, ...corps }),
+    });
+    assert.equal(confActBaisseVm.length, 1);
+    assert.equal(confActBaisseVm[0].activationPurgeSeule, false);
+    assert.equal(confActBaisseVm[0].titre, "Raccourcir plusieurs durées de conservation ?");
+    assert.equal(confActBaisseVm[0].boutonConfirmer, "Raccourcir");
+
+    // 5. Activation + baisse de retention_reprise_audit_mois (FR) : garde le titre et bouton Raccourcir
+    const confActBaisseReprise = [];
+    await enregistrerRetentionRgpd({
+      enregistre: base,
+      reg: { ...base, purge_audit_planifiee: true, retention_reprise_audit_mois: "24" },
+      lireServeur: async () => base,
+      confirmerBaisse: async (info) => { confActBaisseReprise.push(info); return true; },
+      envoyer: async (corps) => ({ ...base, ...corps }),
+    });
+    assert.equal(confActBaisseReprise.length, 1);
+    assert.equal(confActBaisseReprise[0].activationPurgeSeule, false);
+    assert.equal(confActBaisseReprise[0].titre, "Raccourcir plusieurs durées de conservation ?");
+    assert.equal(confActBaisseReprise[0].boutonConfirmer, "Raccourcir");
+
+    // 6. Baisse sans activation (purge deja active) : garde le titre et bouton Raccourcir
+    const dejaActive = { ...base, purge_audit_planifiee: true };
+    const confSansAct = [];
+    await enregistrerRetentionRgpd({
+      enregistre: dejaActive,
+      reg: { ...dejaActive, retention_audit_mois: "6" },
+      lireServeur: async () => dejaActive,
+      confirmerBaisse: async (info) => { confSansAct.push(info); return true; },
+      envoyer: async (corps) => ({ ...dejaActive, ...corps }),
+    });
+    assert.equal(confSansAct.length, 1);
+    assert.equal(confSansAct[0].activationPurgeSeule, false);
+    assert.equal(confSansAct[0].titre, "Raccourcir la conservation du journal d'audit ?");
+    assert.equal(confSansAct[0].boutonConfirmer, "Raccourcir");
+  } finally {
+    definirLangue("fr");
+  }
+});
+
+test("double-clic : Rgpd.jsx et ThemeSupport.jsx protegent l'enregistrement par avecVerrouSynchrone", () => {
+  const rgpdSrc = readFileSync(join(ici, "pages/Rgpd.jsx"), "utf-8");
+  const supportSrc = readFileSync(join(ici, "pages/parametres/ThemeSupport.jsx"), "utf-8");
+  assert.match(rgpdSrc, /avecVerrouSynchrone/);
+  assert.match(supportSrc, /avecVerrouSynchrone/);
 });
 
 test("horodatages tronqués comme avant la charte", () => {

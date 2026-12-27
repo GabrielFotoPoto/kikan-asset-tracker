@@ -56,6 +56,10 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
         "jeton_droits_outil_requis",
     ),
     (
+        re.compile(r"^Durée de validité : 1 à \d+ jours$"),
+        "jeton_duree_hors_bornes",
+    ),
+    (
         re.compile(r"^Droit inconnu : .+$", re.DOTALL),
         "jeton_droit_inconnu",
     ),

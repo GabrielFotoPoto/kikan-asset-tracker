@@ -26,7 +26,7 @@ import hashlib
 import json
 import unicodedata
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from . import resultats
 from .accents import replier
@@ -38,10 +38,6 @@ from . import revues_rgpd_actions_regles as revues_rgpd
 from . import comptes_entites_regles as comptes_entites
 from . import suppressions_regles as suppressions
 
-DUREE_CONFIRMATION = timedelta(minutes=5)
-DUREE_DELEGATION = timedelta(minutes=30)
-FENETRE_FIN_VISIBLE = timedelta(minutes=10)   # une delegation finie reste lisible (motif seulement) ce temps-la, pour un rechargement
-CONSERVATION = timedelta(hours=24)   # ligne de confirmation (sans contenu) et delegation expiree, puis purge
 MAX_EN_ATTENTE = 20   # confirmations en attente par compte delegant (donc par delegation) : au-dela, 429
 MAX_CHARTES_EN_ATTENTE = 3   # depots de charte (jusqu'a ~14 Mo chacun) en attente par compte : au-dela, 429
 
@@ -120,6 +116,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("PUT", "/v1/parametres/postes/{poste_id}"): "poste_modification",
                 ("PUT", "/v1/parametres/postes/{poste_id}/code"): "poste_code",
                 ("POST", "/v1/parametres/postes/import"): "postes_import",
+                ("PUT", "/v1/parametres/postes/reglages"): "postes_reglages",
                 ("PUT", "/v1/parametres/icone"): "icone_modification",
                 ("DELETE", "/v1/parametres/icone"): "icone_suppression",
                 ("PUT", "/v1/parametres/langue"): "langue_modification",
@@ -189,6 +186,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "poste_demande_acceptation": "postes_validation", "poste_demande_refus": "postes_validation",
                   "poste_creation": "parametrage_ecriture", "poste_modification": "parametrage_ecriture",
                   "poste_code": "postes_code_ecriture", "postes_import": "parametrage_ecriture",
+                  "postes_reglages": "parametrage_ecriture",
                   "icone_modification": "parametrage_ecriture", "icone_suppression": "parametrage_suppression",
                   "langue_modification": "parametrage_ecriture",
                   "pdf_modele": "parametrage_ecriture", "pdf_logo_modification": "parametrage_ecriture",
@@ -207,7 +205,7 @@ GENRES_DEPART = ("departs", "clotures")
 GENRES_REMISE = ("remises", "non_restitutions")
 GENRES_ACCES = ("acces", "retraits_acces")
 GENRES_POSTES = ("poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification",
-                 "poste_code", "postes_import")
+                 "poste_code", "postes_import", "postes_reglages")
 GENRES_APPARENCE_CHARTES = ("icone_modification", "icone_suppression", "langue_modification", "pdf_modele",
                             "pdf_logo_modification",
                             "pdf_logo_suppression", "charte_depot", "charte_archivage")
@@ -290,6 +288,7 @@ OPERATIONS = {
     "poste_modification.modifier": "Modification d'un poste du référentiel",
     "poste_code.changer": "Changement du code d'un poste (mise à jour en cascade des salariés)",
     "postes_import.importer": "Import CSV de postes (création seulement)",
+    "postes_reglages.modifier": "Modification des réglages des demandes de poste",
     "icone_modification.modifier": "Modification de l'icône de l'application",
     "icone_suppression.supprimer": "Suppression de l'icône de l'application",
     "langue_modification.modifier": "Modification de la langue de l'instance (interface et mails)",
@@ -362,6 +361,7 @@ CHAMPS = {
                            ("delais_cibles_heures", "Délais cibles (heures)"),
                            ("pj_taille_max_mio", "Taille max pièce jointe (Mio)"),
                            ("pj_plafond_global_mio", "Plafond global pièces jointes (Mio)"),
+                           ("pj_max_par_ticket", "Nombre max de pièces jointes par ticket"),
                            ("correctif_delai_court_jours", "Correctifs - délai court (jours)"),
                            ("correctif_delai_long_jours", "Correctifs - délai long (jours)"),
                            ("correctif_alerte_avant_jours", "Correctifs - alerte avant échéance (jours)"),
@@ -404,6 +404,7 @@ CHAMPS = {
                    ("salaries", "Salariés mis à jour en cascade")),
     "postes_import": (("empreinte", "Empreinte SHA-256 du fichier"), ("a_creer", "Postes à créer"),
                       ("ignores", "Lignes ignorées"), ("refuses", "Lignes refusées")),
+    "postes_reglages": (("max_demandes_en_attente", "Demandes de poste en attente au plus"),),
     "icone_modification": (("largeur", "Largeur (px)"), ("hauteur", "Hauteur (px)"), ("octets", "Taille (octets)"),
                            ("sha256", "Empreinte SHA-256")),
     "icone_suppression": (("sha256_precedent", "Empreinte actuelle"),),
@@ -572,6 +573,7 @@ _OPERATIONS_FIXES = {
     "poste_modification": "poste_modification.modifier",
     "poste_code": "poste_code.changer",
     "postes_import": "postes_import.importer",
+    "postes_reglages": "postes_reglages.modifier",
     "icone_modification": "icone_modification.modifier",
     "icone_suppression": "icone_suppression.supprimer",
     "langue_modification": "langue_modification.modifier",
@@ -606,10 +608,22 @@ def operation_de(genre: str, resultat_simule: str) -> str:
     return "users.completer" if genre == "users" else "assets.modifier"
 
 
+# Caracteres hors categorie Unicode C* traites comme invisibles (parite avec frontend/src/confirmations.js) :
+# U+034F (CGJ), U+115F/U+1160/U+3164/U+FFA0 (remplisseurs Hangul), U+17B4..U+17B5 (voyelles inherentes khmeres),
+# U+2028/U+2029 (separateurs ligne/paragraphe), U+2800 (blanc braille), U+FE00..U+FE0D et U+E0100..U+E01EF
+# (selecteurs de variation, hors U+FE0E/U+FE0F utilises par les emojis).
+INVISIBLES_HORS_C_SIMPLES = ("\u034F", "\u115F", "\u1160", "\u2028", "\u2029", "\u2800", "\u3164", "\uFFA0")
+INVISIBLES_HORS_C_PLAGES = ((0x17B4, 0x17B5), (0xFE00, 0xFE0D), (0xE0100, 0xE01EF))
+INVISIBLES_HORS_C = frozenset(INVISIBLES_HORS_C_SIMPLES) | frozenset(
+    chr(c) for debut, fin in INVISIBLES_HORS_C_PLAGES for c in range(debut, fin + 1)
+)
+
+
 def invisible(texte: str) -> bool:
-    """Caractere de controle, de format (BiDi, sans chasse, BOM), prive ou non attribue : un recapitulatif qui en contient
-    peut s'afficher autrement que la valeur ecrite. Les espaces et sauts de ligne sont reduits avant (integration.clean)."""
-    return any(unicodedata.category(c).startswith("C") for c in texte)
+    """Caractere de controle, de format (BiDi, sans chasse, BOM, trait d'union conditionnel), prive ou non attribue,
+    ou caractere invisible hors C* (INVISIBLES_HORS_C) : un recapitulatif qui en contient peut s'afficher autrement
+    que la valeur ecrite. Les espaces et sauts de ligne sont reduits avant (integration.clean)."""
+    return any(unicodedata.category(c).startswith("C") or c in INVISIBLES_HORS_C for c in texte)
 
 
 def genre_de(operation: str) -> str:
@@ -632,7 +646,7 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "cout_suppression": "cout_suppression",
                 "poste_demande_acceptation": "poste_demande", "poste_demande_refus": "poste_demande",
                 "poste_creation": "poste_creation", "poste_modification": "poste",
-                "poste_code": "poste", "postes_import": "postes_import",
+                "poste_code": "poste", "postes_import": "postes_import", "postes_reglages": "parametres_postes",
                 "icone_modification": "parametres_icone", "icone_suppression": "parametres_icone",
                 "langue_modification": "parametres_langue",
                 "pdf_modele": "parametres_pdf", "pdf_logo_modification": "parametres_pdf_logo",
@@ -662,7 +676,7 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
                "poste_demande_acceptation": "api_poste_demande_acceptee",
                "poste_demande_refus": "api_poste_demande_refusee",
                "poste_creation": "api_poste_creation", "poste_modification": "api_poste_modification",
-               "poste_code": "api_poste_code_change", "postes_import": "api_postes_import",
+               "poste_code": "api_poste_code_change", "postes_import": "api_postes_import", "postes_reglages": "api_postes_reglages",
                "icone_modification": "api_icone_modification", "icone_suppression": "api_icone_suppression",
                "langue_modification": "api_langue_modification",
                "pdf_modele": "api_pdf_modele", "pdf_logo_modification": "api_pdf_logo_modification",
@@ -741,6 +755,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"postes/{contenu['poste_id']}"
     if genre == "postes_import":
         return f"postes/import/{contenu['empreinte'][:16]}"
+    if genre == "postes_reglages":
+        return "parametres/postes/reglages"
     if genre in ("icone_modification", "icone_suppression"):
         return "parametres/icone"
     if genre == "langue_modification":

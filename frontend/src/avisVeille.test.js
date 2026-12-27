@@ -21,7 +21,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   alerteLecture, avisDisponible, enteteLecture, messageTicket, motifEchecVeille, motsSaisis, rangApresRetrait, texteNonLus, textePriseEnCompte,
-  vueTickets, DUREES_VEILLE, conservationReduite, sansDureesInchangees
+  vueTickets, DUREES_VEILLE, conservationReduite, enregistrerCorrectifsVeille, sansDureesInchangees, sansReglagesCorrectifsInchanges,
 } from "./avisVeille.js";
 
 const MAINTENANT = new Date(2026, 11, 22, 12, 0);
@@ -150,4 +150,104 @@ test("seules les durees modifiees sont envoyees : une page ancienne n'annule pas
   assert.deepEqual(sansDureesInchangees(lu, { ...lu, correctif_delai_court_jours: 10 }), { correctif_delai_court_jours: 10 });
   assert.deepEqual(sansDureesInchangees(lu, { ...lu, correctif_veille_intervalle_heures: 12 }),
     { correctif_delai_court_jours: 14, correctif_veille_intervalle_heures: 12 });
+});
+
+test("veille C2 : sansReglagesCorrectifsInchanges n'envoie que les champs modifies de la carte", () => {
+  const lu = {
+    correctif_delai_court_jours: 14, correctif_delai_long_jours: 30, correctif_alerte_avant_jours: 3,
+    correctif_import_certfr: true, correctif_certfr_hote: "www.cert.ssi.gouv.fr",
+    correctif_veille_intervalle_heures: 6, correctif_veille_alerte_heures: 48,
+    correctif_veille_conservation_jours: 90, correctif_veille_mots: "nginx, postgres",
+  };
+  assert.deepEqual(
+    sansReglagesCorrectifsInchanges(lu, { ...lu, correctif_veille_conservation_jours: 120 }),
+    { correctif_veille_conservation_jours: 120 },
+  );
+  assert.deepEqual(
+    sansReglagesCorrectifsInchanges(lu, { ...lu, correctif_veille_mots: "nginx, redis" }),
+    { correctif_veille_mots: ["nginx", "redis"] },
+  );
+});
+
+test("veille C1+C3+C5 : baisse concurrente (90->180 par A, B saisit 120, puis 180->240 avant clic)", async () => {
+  const err409 = () => {
+    const e = new Error(JSON.stringify({
+      detail: "La durée de conservation a changé ou nécessite une confirmation : rechargez et confirmez la baisse",
+      code: "baisse_conservation_confirmation_requise",
+    }));
+    e.status = 409;
+    return e;
+  };
+  const enregistre = {
+    correctif_delai_court_jours: 14, correctif_delai_long_jours: 30, correctif_alerte_avant_jours: 3,
+    correctif_import_certfr: true, correctif_certfr_hote: "www.cert.ssi.gouv.fr",
+    correctif_veille_intervalle_heures: 6, correctif_veille_alerte_heures: 48,
+    correctif_veille_conservation_jours: 90, correctif_veille_mots: "",
+  };
+  let valeurServeur = 180;
+  const messages = [];
+  const envoyes = [];
+  const res = await enregistrerCorrectifsVeille({
+    enregistre,
+    saisie: { ...enregistre, correctif_veille_conservation_jours: 120 },
+    lireServeur: async () => ({ ...enregistre, correctif_veille_conservation_jours: valeurServeur }),
+    confirmerBaisse: async ({ avant, message }) => {
+      messages.push({ avant, message });
+      if (avant === 180) valeurServeur = 240;
+      return true;
+    },
+    envoyer: async (corps) => {
+      envoyes.push(corps);
+      if (corps.correctif_veille_conservation_jours < valeurServeur
+        && corps.correctif_veille_conservation_jours_actuelle !== valeurServeur) {
+        throw err409();
+      }
+      valeurServeur = corps.correctif_veille_conservation_jours;
+      return { ...enregistre, correctif_veille_conservation_jours: valeurServeur };
+    },
+  });
+  assert.equal(res.enregistre, true);
+  assert.deepEqual(messages.map((m) => m.avant), [180, 240]);
+  assert.match(messages[0].message, /180/);
+  assert.match(messages[1].message, /240/);
+  assert.deepEqual(envoyes, [
+    { correctif_veille_conservation_jours: 120 },
+    { correctif_veille_conservation_jours: 120, correctif_veille_conservation_jours_actuelle: 180 },
+    { correctif_veille_conservation_jours: 120, correctif_veille_conservation_jours_actuelle: 240 },
+  ]);
+});
+
+test("veille retouche 1+2 : sans changement retourne sansChangement true, annulation retourne maj frais", async () => {
+  const enregistre = {
+    correctif_delai_court_jours: 14, correctif_delai_long_jours: 30, correctif_alerte_avant_jours: 3,
+    correctif_import_certfr: true, correctif_certfr_hote: "www.cert.ssi.gouv.fr",
+    correctif_veille_intervalle_heures: 6, correctif_veille_alerte_heures: 48,
+    correctif_veille_conservation_jours: 90, correctif_veille_mots: "",
+  };
+  let puts = 0;
+  const resRien = await enregistrerCorrectifsVeille({
+    enregistre,
+    saisie: { ...enregistre },
+    lireServeur: async () => enregistre,
+    confirmerBaisse: async () => true,
+    envoyer: async () => { puts += 1; return enregistre; },
+  });
+  assert.equal(resRien.enregistre, false);
+  assert.equal(resRien.annule, false);
+  assert.equal(resRien.sansChangement, true);
+  assert.equal(puts, 0);
+
+  const err409 = new Error(JSON.stringify({ code: "baisse_conservation_confirmation_requise" }));
+  err409.status = 409;
+  const frais = { ...enregistre, correctif_delai_court_jours: 20, correctif_veille_conservation_jours: 180 };
+  const resAnnule = await enregistrerCorrectifsVeille({
+    enregistre,
+    saisie: { ...enregistre, correctif_veille_conservation_jours: 120 },
+    lireServeur: async () => frais,
+    confirmerBaisse: async () => false,
+    envoyer: async () => { throw err409; },
+  });
+  assert.equal(resAnnule.enregistre, false);
+  assert.equal(resAnnule.annule, true);
+  assert.equal(resAnnule.maj.correctif_delai_court_jours, 20);
 });

@@ -356,6 +356,11 @@ export default {
   "parametrage.postes.feuille_modifier": "Modifier le poste {code}",
   "parametrage.postes.champ_nouveau_code": "Nouveau code",
   "parametrage.postes.aide_nouveau_code": "Code actuel : {code}. Les salariés rattachés suivent ; l'ancien code reste reconnu comme alias.",
+  "parametrage.postes.reglages_titre": "Plafond des demandes d'ajout",
+  "parametrage.postes.reglages_aide": "Nombre maximal de demandes en attente simultanément par demandeur ou par jeton outil. Baisser cette limite n'efface aucune demande en cours ; seul un nouvel ajout est refusé tant que le nombre en attente atteint le plafond.",
+  "parametrage.postes.champ_max_en_attente": "Demandes en attente au plus (1 à 50)",
+  "parametrage.postes.champ_max_en_attente_aide": "Défaut : 10.",
+  "parametrage.postes.msg_reglages_enregistres": "Plafond des demandes de poste enregistré.",
 
   // ThemeSupport - PdfTemplate
   "parametrage.pdf.msg_modele": "Modèle enregistré. Il s'applique aux prochains documents.",
@@ -517,6 +522,7 @@ export default {
   "parametrage.tickets.champ_cloture": "Clôture automatique après résolution (jours, 0 = désactivée)",
   "parametrage.tickets.champ_pj_max": "Taille max par pièce jointe (1 à 10 Mio)",
   "parametrage.tickets.champ_pj_plafond": "Plafond global pièces jointes (Mio sur /archive)",
+  "parametrage.tickets.champ_pj_nombre": "Nombre max de pièces jointes par ticket (1 à 20)",
   "parametrage.tickets.delai_critique": "Délai cible critique (heures)",
   "parametrage.tickets.delai_haute": "Délai cible haute (heures)",
   "parametrage.tickets.delai_moyenne": "Délai cible moyenne (heures)",
@@ -654,6 +660,7 @@ export default {
   "parametrage.tickets.veille_conservation_confirmer.one": "Les avis traités depuis plus de {n} jour seront effacés à la prochaine purge. Cet effacement est définitif.",
   "parametrage.tickets.veille_conservation_confirmer.other": "Les avis traités depuis plus de {n} jours seront effacés à la prochaine purge. Cet effacement est définitif.",
   "parametrage.tickets.veille_conservation_confirmer_bouton": "Réduire la conservation",
+  "parametrage.tickets.veille_conservation_actuelle": "La durée actuelle est de {avant} jours.",
   "parametrage.tickets.veille_sans_import": "Activez et enregistrez d'abord l'import des avis CERT-FR.",
   "parametrage.tickets.veille_activee": "Veille du CERT-FR activée.",
   "parametrage.tickets.veille_desactivee": "Veille du CERT-FR désactivée.",

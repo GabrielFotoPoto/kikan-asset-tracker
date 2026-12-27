@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, postForm } from "../api.js";
 import { useAuth } from "../auth.jsx";
+import { fusionnerServeurEtSaisie } from "../baisseConservation.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import CarteParametre from "../components/parametres/CarteParametre.jsx";
 import { Loading, MessageErreur } from "../components/State.jsx";
@@ -215,7 +216,18 @@ export default function SourceEdr({ setErr, setMsg }) {
           }),
           envoyer: (corps) => api.put("/edr/reglages", corps),
         });
-        if (!res.enregistre) return;
+        if (!res.enregistre) {
+          if (res.annule && res.maj) {
+            const fFrais = formDepuisReglages(res.maj);
+            const fAvant = refReglages ? JSON.parse(refReglages) : formDepuisReglages(reglagesServeur);
+            setReglagesServeur(res.maj);
+            setRefReglages(empreinte(fFrais));
+            setForm(fusionnerServeurEtSaisie(fAvant, form, fFrais));
+          } else if (res.sansChangement) {
+            setMsg(t("jetons.edr.msg_reglages_enregistres"));
+          }
+          return;
+        }
         const f = formDepuisReglages(res.maj);
         setReglagesServeur(res.maj);
         setForm(f);

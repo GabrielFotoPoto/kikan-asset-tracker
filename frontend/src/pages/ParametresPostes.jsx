@@ -49,10 +49,26 @@ export default function ParametresPostes({ setErr, setMsg }) {
   const [nouveauCode, setNouveauCode] = useState(null); // { poste, code }
   const [errFeuille, setErrFeuille] = useState(null);
   const [champErr, setChampErr] = useState(null);
+  const [maxDemandes, setMaxDemandes] = useState(10);
+  const [chargeReglages, setChargeReglages] = useState(false);
   useFocusErreur(errFeuille, champErr);
 
   const charger = () => api.get("/parametres/postes").then(setPostes).catch((e) => setErr(errorText(e)));
-  useEffect(() => { charger(); }, []);
+  const chargerReglages = () => api.get("/parametres/postes/reglages")
+    .then((r) => { setMaxDemandes(r.max_demandes_en_attente ?? 10); setChargeReglages(true); })
+    .catch((e) => setErr(errorText(e)));
+  useEffect(() => { charger(); chargerReglages(); }, []);
+
+  const enregistrerReglages = async (e) => {
+    e.preventDefault();
+    if (!chargeReglages) return;
+    setErr(null); setMsg(null);
+    try {
+      const r = await api.put("/parametres/postes/reglages", { max_demandes_en_attente: Number(maxDemandes) });
+      setMaxDemandes(r.max_demandes_en_attente);
+      setMsg(t("parametrage.postes.msg_reglages_enregistres"));
+    } catch (ex) { setErr(errorText(ex)); }
+  };
 
   const code = form.codeSaisi ? form.code : proposerCode(form.libelle);
 
@@ -195,6 +211,17 @@ export default function ParametresPostes({ setErr, setMsg }) {
           </form>
         )}
       </Feuille>
+
+      <GroupeReglages titre={t("parametrage.postes.reglages_titre")} aide={t("parametrage.postes.reglages_aide")}>
+        <form className="k-formulaire" noValidate onSubmit={enregistrerReglages}>
+          <Champ libelle={t("parametrage.postes.champ_max_en_attente")} type="number" min="1" max="50"
+                 aide={t("parametrage.postes.champ_max_en_attente_aide")}
+                 value={maxDemandes} onChange={(e) => setMaxDemandes(e.target.value)} />
+          <div className="k-rangee fin">
+            <Bouton type="submit" variante="principal" disabled={!chargeReglages}>{t("commun.enregistrer")}</Bouton>
+          </div>
+        </form>
+      </GroupeReglages>
 
       <DemandesPostes setErr={setErr} setMsg={setMsg} onPosteCree={charger} />
       <ImportPostes setErr={setErr} setMsg={setMsg} onImporte={charger} />
