@@ -969,39 +969,49 @@ def me(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session
 
 
 @router.get("/referentiels/{type}", response_model=ReferentielOut,
-            summary="Valeurs autorisees d'un referentiel (actives par defaut ; toutes avec ?complet=true)",
-            description=("Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change. "
-                         "Avec complet=true (services, types-materiel, categories-besoin, postes) : exige aussi "
-                         "parametrage_lecture et la portee globale, et renvoie id, actif et utilise."),
+            summary="Valeurs autorisees d'un referentiel (actives seulement), a lire avant d'ecrire",
+            description="Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.",
             responses={**_erreurs({403: DROIT_INSUFFISANT, 404: "Referentiel inconnu"}),
                        304: {"description": "Liste inchangee depuis l'ETag envoye dans If-None-Match (sans corps)"}},
             openapi_extra=_droit("referentiels_lecture"))
 def lire_referentiel(request: Request, response: Response,
                      type: str = Path(description="Valeurs : " + ", ".join(referentiels.TYPES)),
-                     complet: bool = Query(False, description=(
-                         "Si vrai, inclut les valeurs desactivees, id, actif et utilise "
-                         "(exige parametrage_lecture et portee globale)")),
                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("referentiels_lecture")
-    if complet:
-        auth.need("parametrage_lecture")
-        _exiger_portee_globale(auth)
-        if type not in referentiels.TYPES:
-            raise HTTPException(404, "Referentiel inconnu")
-        elements = referentiels.lister_complet(session, type)
-        if elements is None:
-            raise HTTPException(422, "Le mode complet s'applique uniquement a : " + ", ".join(referentiels.TYPES_COMPLETS))
-    else:
-        elements = referentiels.lister(session, type, auth.scope)
-        if elements is None:
-            raise HTTPException(404, "Referentiel inconnu")
-    version = referentiels.version_liste(type, elements, complet=complet)
+    elements = referentiels.lister(session, type, auth.scope)
+    if elements is None:
+        raise HTTPException(404, "Referentiel inconnu")
+    version = referentiels.version_liste(type, elements)
     etag = referentiels.etag(version)
     if referentiels.etag_correspond(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers={"ETag": etag})
-    if complet:
-        corps = ReferentielCompletOut(type=type, version=version, elements=elements).model_dump()
-        return JSONResponse(content=corps, headers={"ETag": etag})
+    response.headers["ETag"] = etag
+    return {"type": type, "version": version, "elements": elements}
+
+
+@router.get("/referentiels/{type}/complet", response_model=ReferentielCompletOut,
+            summary="Liste complete d'un referentiel (actives et desactivees, id, actif, utilise)",
+            description=("Informatique, portee globale (droits referentiels_lecture et parametrage_lecture). "
+                         "Pour services, types-materiel, categories-besoin et postes ; 422 pour natures-ticket et entites. "
+                         "Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change."),
+            responses={**_erreurs({403: DROIT_INSUFFISANT, 404: "Referentiel inconnu"}),
+                       304: {"description": "Liste complete inchangee depuis l'ETag envoye dans If-None-Match (sans corps)"}},
+            openapi_extra=_droit("referentiels_lecture"))
+def lire_referentiel_complet(request: Request, response: Response,
+                             type: str = Path(description="Valeurs : " + ", ".join(referentiels.TYPES_COMPLETS)),
+                             auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("referentiels_lecture")
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    if type not in referentiels.TYPES:
+        raise HTTPException(404, "Referentiel inconnu")
+    elements = referentiels.lister_complet(session, type)
+    if elements is None:
+        raise HTTPException(422, "Le mode complet s'applique uniquement a : " + ", ".join(referentiels.TYPES_COMPLETS))
+    version = referentiels.version_liste(type, elements, complet=True)
+    etag = referentiels.etag(version)
+    if referentiels.etag_correspond(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers={"ETag": etag})
     response.headers["ETag"] = etag
     return {"type": type, "version": version, "elements": elements}
 

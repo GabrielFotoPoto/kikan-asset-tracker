@@ -6411,6 +6411,59 @@
         "title": "ElementReferentiel",
         "type": "object"
       },
+      "ElementReferentielComplet": {
+        "properties": {
+          "actif": {
+            "title": "Actif",
+            "type": "boolean"
+          },
+          "alias": {
+            "description": "Postes : autres noms du poste et anciens codes ; vide pour les autres types",
+            "items": {
+              "type": "string"
+            },
+            "title": "Alias",
+            "type": "array"
+          },
+          "code": {
+            "description": "Valeur a envoyer telle quelle dans les ecritures (service, type, code_poste)",
+            "title": "Code",
+            "type": "string"
+          },
+          "gammes": {
+            "description": "Categories de besoin : gammes proposees ; vide sinon",
+            "items": {
+              "type": "string"
+            },
+            "title": "Gammes",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          },
+          "utilise": {
+            "description": "Nombre d'elements qui utilisent cette valeur (actifs, salaries ou besoins)",
+            "title": "Utilise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "libelle",
+          "actif",
+          "utilise",
+          "alias",
+          "gammes"
+        ],
+        "title": "ElementReferentielComplet",
+        "type": "object"
+      },
       "EmployeeStatus": {
         "enum": [
           "prevu",
@@ -12960,6 +13013,35 @@
           "total_utilisateurs"
         ],
         "title": "RechercheV1Out",
+        "type": "object"
+      },
+      "ReferentielCompletOut": {
+        "properties": {
+          "elements": {
+            "description": "Toutes les valeurs (actives et desactivees) avec leur usage",
+            "items": {
+              "$ref": "#/components/schemas/ElementReferentielComplet"
+            },
+            "title": "Elements",
+            "type": "array"
+          },
+          "type": {
+            "description": "Valeurs : services, types-materiel, categories-besoin, postes",
+            "title": "Type",
+            "type": "string"
+          },
+          "version": {
+            "description": "Empreinte de la liste complete : change a chaque modification ; reprise dans l'en-tete ETag",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "version",
+          "elements"
+        ],
+        "title": "ReferentielCompletOut",
         "type": "object"
       },
       "ReferentielOut": {
@@ -36030,7 +36112,7 @@
     },
     "/v1/referentiels/{type}": {
       "get": {
-        "description": "Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change. Avec complet=true (services, types-materiel, categories-besoin, postes) : exige aussi parametrage_lecture et la portee globale, et renvoie id, actif et utilise.",
+        "description": "Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.",
         "operationId": "lire_referentiel_v1_referentiels__type__get",
         "parameters": [
           {
@@ -36042,18 +36124,6 @@
               "description": "Valeurs : services, types-materiel, categories-besoin, natures-ticket, entites, postes",
               "title": "Type",
               "type": "string"
-            }
-          },
-          {
-            "description": "Si vrai, inclut les valeurs desactivees, id, actif et utilise (exige parametrage_lecture et portee globale)",
-            "in": "query",
-            "name": "complet",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Si vrai, inclut les valeurs desactivees, id, actif et utilise (exige parametrage_lecture et portee globale)",
-              "title": "Complet",
-              "type": "boolean"
             }
           },
           {
@@ -36166,7 +36236,140 @@
             }
           }
         },
-        "summary": "Valeurs autorisees d'un referentiel (actives par defaut ; toutes avec ?complet=true)",
+        "summary": "Valeurs autorisees d'un referentiel (actives seulement), a lire avant d'ecrire",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "referentiels_lecture"
+      }
+    },
+    "/v1/referentiels/{type}/complet": {
+      "get": {
+        "description": "Informatique, portee globale (droits referentiels_lecture et parametrage_lecture). Pour services, types-materiel, categories-besoin et postes ; 422 pour natures-ticket et entites. Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.",
+        "operationId": "lire_referentiel_complet_v1_referentiels__type__complet_get",
+        "parameters": [
+          {
+            "description": "Valeurs : services, types-materiel, categories-besoin, postes",
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "description": "Valeurs : services, types-materiel, categories-besoin, postes",
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferentielCompletOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "304": {
+            "description": "Liste complete inchangee depuis l'ETag envoye dans If-None-Match (sans corps)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Referentiel inconnu"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Liste complete d'un referentiel (actives et desactivees, id, actif, utilise)",
         "tags": [
           "api-v1"
         ],

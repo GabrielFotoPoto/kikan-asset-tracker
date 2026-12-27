@@ -361,8 +361,8 @@ routes:
 
   # ---- Referentiels et parametrage (parametres.py, dont les routes generees par _register) ----
   "GET /parametres/types":
-    v1: "GET /v1/referentiels/{type}"
-    note: "Type types-materiel : valeurs actives par defaut ; liste complete (inactifs, id, actif, utilise) avec ?complet=true (droits referentiels_lecture + parametrage_lecture, informatique, portee globale) ; ecriture en 1a."
+    v1: "GET /v1/referentiels/{type}/complet"
+    note: "Type types-materiel : liste complete (actifs et inactifs, id, actif, utilise ; droits referentiels_lecture + parametrage_lecture, informatique, portee globale) ; ecriture en 1a."
   "POST /parametres/types":
     v1: "POST /v1/parametres/types"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
@@ -373,8 +373,8 @@ routes:
     v1: "DELETE /v1/parametres/types/{item_id}"
     note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/services":
-    v1: "GET /v1/referentiels/{type}"
-    note: "Type services : valeurs actives par defaut ; liste complete (inactifs, id, actif, utilise) avec ?complet=true (droits referentiels_lecture + parametrage_lecture, informatique, portee globale) ; ecriture en 1a."
+    v1: "GET /v1/referentiels/{type}/complet"
+    note: "Type services : liste complete (actifs et inactifs, id, actif, utilise ; droits referentiels_lecture + parametrage_lecture, informatique, portee globale) ; ecriture en 1a."
   "POST /parametres/services":
     v1: "POST /v1/parametres/services"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
@@ -385,8 +385,8 @@ routes:
     v1: "DELETE /v1/parametres/services/{item_id}"
     note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/categories-besoin":
-    v1: "GET /v1/referentiels/{type}"
-    note: "Type categories-besoin : valeurs actives par defaut ; liste complete (inactifs, id, actif, utilise, gammes) avec ?complet=true (droits referentiels_lecture + parametrage_lecture, informatique, portee globale) ; ecriture en 1a."
+    v1: "GET /v1/referentiels/{type}/complet"
+    note: "Type categories-besoin : liste complete (actifs et inactifs, id, actif, utilise, gammes ; droits referentiels_lecture + parametrage_lecture, informatique, portee globale) ; ecriture en 1a."
   "POST /parametres/categories-besoin":
     v1: "POST /v1/parametres/categories-besoin"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
@@ -402,8 +402,8 @@ routes:
   # Postes (lot 0b-2, routers/postes.py) : liste fermee geree par le role informatique. Routes nouvelles : seuil monte de 161 a 168
   # (decision de l'utilisateur du 2026-11-29), a couvrir en 1a avec la confirmation humaine prouvee de 0c.
   "GET /parametres/postes":
-    v1: "GET /v1/referentiels/{type}"
-    note: "Type postes : actifs par defaut ; liste complete (desactives, id, actif, nombre de salaries dans utilise) avec ?complet=true (droits referentiels_lecture + parametrage_lecture, informatique, portee globale)."
+    v1: "GET /v1/referentiels/{type}/complet"
+    note: "Type postes : liste complete (actifs et desactives, id, actif, nombre de salaries dans utilise ; droits referentiels_lecture + parametrage_lecture, informatique, portee globale)."
   "GET /postes":
     v1: "GET /v1/referentiels/{type}"
     note: "Liste des postes pour la fiche salarié (rôles rh et informatique) ; /v1 donne les postes actifs, sans les désactivés."

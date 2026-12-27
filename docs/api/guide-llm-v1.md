@@ -218,6 +218,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EcritureEntiteOut : simulation:bool, resultat:str, operation:str, apercu:{str:str|bool?}, confirmation:ConfirmationProposeeOut?
 - EcritureRevueRgpdOut : simulation:bool, resultat:str, operation:str, apercu:{str:int|str|bool?}, confirmation:ConfirmationProposeeOut?
 - ElementReferentiel : code:str, libelle:str, alias:[str], gammes:[str]
+- ElementReferentielComplet : id:int, code:str, libelle:str, actif:bool, utilise:int, alias:[str], gammes:[str]
 - EmployeeStatus : prevu|actif|en_depart|sorti
 - EntiteTotalOut : count:int, entite:str
 - EntreeJournalOut : id:int, ts:date-time, actor:str, action:str, target:str?, status:int?, confirme_par:str?, chaine_seq:int?, chaine_empreinte:str?
@@ -314,6 +315,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - RapportRevueOut : id:int, titre:str, cloture_le:date-time?, empreinte:str, integrite:verifiee, total:int, lignes:[LigneRapportOut]
 - ReactiviteTicketsOut : mtta_heures:DelaisTicketsOut, mttr_heures:DelaisTicketsOut, reouvertures:ReouverturesTicketsOut
 - RechercheV1Out : materiel:[MaterielRechercheOut], utilisateurs:[SalarieRechercheOut], total_materiel:int, total_utilisateurs:int, tickets:[TicketRechercheOut]?, total_tickets:int?
+- ReferentielCompletOut : type:str, version:str, elements:[ElementReferentielComplet]
 - ReferentielOut : type:str, version:str, elements:[ElementReferentiel]
 - ReformeMaterielLotOut : simulation:bool, resultat:str, operation:str, reformes:[int], refuses:[LotRefusOut], a_reformer:int, confirmation:ConfirmationProposeeOut?
 - RefuseeOut : ligne:int, motif:str
@@ -517,7 +519,8 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/recherche | recherche_lecture | RechercheV1In | 200 RechercheV1Out | 401 403 422 429 503 : Rechercher dans le materiel, les salaries et les tickets du perimetre. Lecture sans confirmation. Le terme q est dans le corps. Tickets non sensibles avec tickets_lecture.
 - POST /v1/referentiels/postes/demandes | postes_demande | DemandePosteIn | 202 DemandePosteOut | 401 403 409 422 429 503 : Demander l'ajout d'un poste absent du referentiel (la liste ne change qu'apres validation par l'informatique)
 - GET /v1/referentiels/postes/demandes/{demande_id} | postes_demande | - | 200 DemandePosteDetailOut | 401 403 404 422 429 503 : Statut d'une demande d'ajout de poste faite par ce jeton (un jeton n'est pas prevenu : il relit). Jeton assistant : seulement les demandes faites pour la personne qui a delegue la conversation.
-- GET /v1/referentiels/{type} | referentiels_lecture | ?complet:bool=false | 200 ReferentielOut | 304 401 403 404 422 429 503 : Valeurs autorisees d'un referentiel (actives par defaut ; toutes avec ?complet=true). Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change. Avec complet=true (services, types-materiel, categories-besoin, postes) : exige aussi parametrage_lecture et la portee globale, et renvoie id, actif et utilise.
+- GET /v1/referentiels/{type} | referentiels_lecture | - | 200 ReferentielOut | 304 401 403 404 422 429 503 : Valeurs autorisees d'un referentiel (actives seulement), a lire avant d'ecrire. Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.
+- GET /v1/referentiels/{type}/complet | referentiels_lecture | - | 200 ReferentielCompletOut | 304 401 403 404 422 429 503 : Liste complete d'un referentiel (actives et desactivees, id, actif, utilise). Informatique, portee globale (droits referentiels_lecture et parametrage_lecture). Pour services, types-materiel, categories-besoin et postes ; 422 pour natures-ticket et entites. Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.
 - GET /v1/remises | remises_lecture | ?limit:int=100 (1-500) ?offset:int=0 ?salarie_id_externe:str? ?materiel_id:int? ?statut:en_cours|restitue? | 200 [RemiseOut] | 401 403 404 422 429 503 : Lister les remises de materiel du perimetre (pagine, filtres). salarie_id_externe : remises d'un seul salarie (404 s'il est inconnu, hors perimetre ou non lie). Une fiche creee a l'ecran ou par import n'a pas d'id_externe pour ce jeton : la lier d'abord par PUT /v1/users/{id_externe} (droit users_ecriture) avec son matricule ou son e-mail, sans doublon. materiel_id : remises qui portent ce materiel (son detenteur : etat detenu) ; statut : en_cours ou restitue. Ordre : identifiant croissant.
 - POST /v1/remises | remises_ecriture | ?dry_run:bool=false RemiseIn | 200 RemiseCreeeOut | 401 403 404 409 422 429 503 : Creer une remise de materiel a signer (la signature du salarie se fait dans Kikan). Le materiel passe affecte, les besoins designes sont soldes, la charte de l'entite est jointe. Idempotent par id_externe. Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.
 - GET /v1/remises/{remise_id} | remises_lecture | - | 200 RemiseOut | 401 403 404 422 429 503 : Lire une remise de materiel
@@ -611,3 +614,4 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - statut (ParcoursArriveeOut, ParcoursDepartOut, UserDetailOut, UserOut) : prevu, actif, en_depart, sorti
 - statut (AssetOut) : stock, affecte, rendu, reforme, non_restitue
 - type (ReferentielOut) : services, types-materiel, categories-besoin, natures-ticket, entites, postes
+- type (ReferentielCompletOut) : services, types-materiel, categories-besoin, postes
