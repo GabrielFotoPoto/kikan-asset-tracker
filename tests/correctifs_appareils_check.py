@@ -216,12 +216,22 @@ def en_parallele(*appels):
     return sorties
 
 
-def attendre_blocages(nombre):
+def attendre_blocages(nombre, pid_bloquant):
     """Attend que `nombre` requetes soient arretees sur un verrou."""
-    requete = text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'")
+    requete = text(
+        "WITH RECURSIVE attentes AS ("
+        " SELECT pid, pg_blocking_pids(pid) AS bloquants FROM pg_stat_activity"
+        " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        "), bloques(pid, bloquant) AS ("
+        " SELECT pid, unnest(bloquants) FROM attentes"
+        " UNION"
+        " SELECT b.pid, unnest(a.bloquants) FROM bloques b"
+        " JOIN attentes a ON a.pid = b.bloquant)"
+        " SELECT count(DISTINCT pid) FROM bloques WHERE bloquant = :pid_bloquant"
+    )
     for _ in range(100):
         with engine.connect() as c:
-            if c.execute(requete).scalar() >= nombre:
+            if c.execute(requete, {"pid_bloquant": pid_bloquant}).scalar() >= nombre:
                 return True
         time.sleep(0.05)
     return False
@@ -241,9 +251,10 @@ def lancer_en_retenant(requete, parametres, *appels):
     with engine.connect() as c:
         tenue = c.begin()
         c.execute(text(requete), parametres)
+        pid_bloquant = c.execute(text("SELECT pg_backend_pid()")).scalar()
         for attendus, f in enumerate(fils, 1):
             f.start()
-            bloques.append(attendre_blocages(attendus))
+            bloques.append(attendre_blocages(attendus, pid_bloquant))
         tenue.commit()
     for f in fils:
         f.join()

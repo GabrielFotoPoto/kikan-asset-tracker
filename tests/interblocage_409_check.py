@@ -238,6 +238,7 @@ try:
     sql("CREATE TRIGGER zzib_porte BEFORE INSERT ON accounts FOR EACH ROW WHEN (NEW.user_id = %d) "
         "EXECUTE FUNCTION zzib_porte()" % pris)
     porte = engine.connect()
+    pid_porte = porte.execute(text("SELECT pg_backend_pid()")).scalar()
     porte.execute(text("SELECT pg_advisory_xact_lock(:c)"), {"c": CLE})
     reponses = [None, None]
 
@@ -249,7 +250,18 @@ try:
         fil.start()
     attente = []
     for _ in range(400):  # un envoi attend d'inserer le compte, l'autre attend la fiche que le premier tient
-        attente = sql("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")
+        attente = sql(
+            "WITH RECURSIVE attentes AS ("
+            " SELECT pid, pg_blocking_pids(pid) AS bloquants FROM pg_stat_activity"
+            " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            "), bloques(pid, bloquant) AS ("
+            " SELECT pid, unnest(bloquants) FROM attentes"
+            " UNION"
+            " SELECT b.pid, unnest(a.bloquants) FROM bloques b"
+            " JOIN attentes a ON a.pid = b.bloquant)"
+            " SELECT DISTINCT pid FROM bloques WHERE bloquant = :pid_bloquant",
+            pid_bloquant=pid_porte,
+        )
         if len(attente) == 2:
             break
         time.sleep(0.05)

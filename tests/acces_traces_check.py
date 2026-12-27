@@ -154,13 +154,15 @@ def vues(debut):
     return [(a.action, a.target, a.detail) for a in traces(debut)]
 
 
-def bloque(delai=20):
+def bloque(pid_bloquant, delai=20):
     """Vrai des qu'une requete de la base attend un verrou."""
     fin = time.monotonic() + delai
     with Session(engine) as ses:
         while time.monotonic() < fin:
             if ses.exec(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                             "AND datname = current_database()")).one()[0]:
+                             "AND datname = current_database() "
+                             "AND :pid_bloquant = ANY(pg_blocking_pids(pid))"),
+                             params={"pid_bloquant": pid_bloquant}).one()[0]:
                 return True
             ses.rollback()
             time.sleep(0.05)
@@ -391,8 +393,9 @@ def pendant_une_modification(nom, acces_id, operation, attendu, statut=200):
     debut = max_audit()
     with Session(engine) as ecran:
         ecran.execute(text(FIN), {"i": acces_id})
+        pid_ecran = ecran.execute(text("SELECT pg_backend_pid()")).scalar()
         fil, res = en_fond(operation)
-        attend = bloque()
+        attend = bloque(pid_ecran)
         ecran.commit()
     fil.join(60)
     s, r = res.get("r", (0, None))
@@ -424,8 +427,9 @@ with Session(engine) as ecran:   # attribution a l'ecran : le salarie d'abord, p
     ecran.execute(text("SELECT id FROM users WHERE id = :i FOR UPDATE"), {"i": C[0][0]})
     ecran.add(UserApplication(user_id=C[0][0], application_id=A7))
     ecran.flush()
+    pid_ecran = ecran.execute(text("SELECT pg_backend_pid()")).scalar()
     fil, res = en_fond(lambda: importer([(mat, N7, "oui") for _, mat in C]))
-    attend = bloque()
+    attend = bloque(pid_ecran)
     ecran.commit()
 fil.join(60)
 s, r = res.get("r", (0, None))
@@ -460,8 +464,9 @@ avant = interblocages()
 erreur = None
 with Session(engine) as lot:   # ordre d'une suppression en lot : salaries par identifiant ; le fichier importe est en sens inverse
     lot.execute(text("SELECT id FROM users WHERE id = :i FOR UPDATE"), {"i": D[0][0]})
+    pid_lot = lot.execute(text("SELECT pg_backend_pid()")).scalar()
     fil, res = en_fond(lambda: importer([(mat, N8, "oui") for _, mat in reversed(D)]))
-    attend = bloque()
+    attend = bloque(pid_lot)
     try:
         lot.execute(text("SELECT id FROM users WHERE id = :i FOR UPDATE"), {"i": D[1][0]})
         lot.commit()
@@ -492,8 +497,9 @@ def pendant_un_import(nom, gens, operation, reussie=lambda r: r[0] == 200):
     with Session(engine) as imp:
         verrou = text("SELECT id FROM users WHERE id = :i FOR NO KEY UPDATE")
         imp.execute(verrou, {"i": gens[0][0]})
+        pid_imp = imp.execute(text("SELECT pg_backend_pid()")).scalar()
         fil, res = en_fond(operation)
-        attend = bloque()
+        attend = bloque(pid_imp)
         try:
             imp.execute(verrou, {"i": gens[1][0]})
             imp.commit()
@@ -552,8 +558,9 @@ def pendant_une_suppression(nom, user_id, operation):
     debut = max_audit()
     with Session(engine) as ses:
         ses.execute(text("SELECT id FROM users WHERE id = :i FOR UPDATE"), {"i": user_id})
+        pid_ses = ses.execute(text("SELECT pg_backend_pid()")).scalar()
         fil, res = en_fond(operation)
-        attend = bloque()
+        attend = bloque(pid_ses)
         ses.execute(text("DELETE FROM user_applications WHERE user_id = :i"), {"i": user_id})
         ses.execute(text("DELETE FROM users WHERE id = :i"), {"i": user_id})
         ses.commit()

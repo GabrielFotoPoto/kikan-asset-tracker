@@ -200,9 +200,16 @@ def en_attente():
         return storage_admin.status(s)["documents"]["en_attente_de_depot"]
 
 
+PID_BLOQUEUR = [None]
+
+
 def purger(doc):
     with Session(engine) as s:
-        return purge.purger(s, MARQUEUR, ids=[doc.salarie])
+        PID_BLOQUEUR[0] = s.execute(text("SELECT pg_backend_pid()")).scalar()
+        try:
+            return purge.purger(s, MARQUEUR, ids=[doc.salarie])
+        finally:
+            PID_BLOQUEUR[0] = None
 
 
 def suivis_de_purge(cle):
@@ -425,13 +432,15 @@ def verifier_verrou_de_depot():
         nettoyer()
 
 
-def attendre_blocage(fil, delai=20):
+def attendre_blocage(fil, pid_bloquant, delai=20):
     """Rend la main des que `fil` attend un verrou de la base, ou qu'il est termine."""
     fin = time.monotonic() + delai
     while fil.is_alive() and time.monotonic() < fin:
         with engine.connect() as c:
             if c.execute(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                              "AND datname = current_database()")).scalar():
+                              "AND datname = current_database() "
+                              "AND :pid_bloquant = ANY(pg_blocking_pids(pid))"),
+                         {"pid_bloquant": pid_bloquant}).scalar():
                 return
         time.sleep(0.05)
 
@@ -482,7 +491,7 @@ def verifier_purge_pendant_reprise():
     def lancer_la_reprise(reference):
         if not reprise.ident:
             reprise.start()
-            attendre_blocage(reprise)
+            attendre_blocage(reprise, PID_BLOQUEUR[0])
         return moteur_origine(reference)
 
     purge._moteur = lancer_la_reprise

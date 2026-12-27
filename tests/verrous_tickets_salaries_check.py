@@ -80,13 +80,15 @@ def call(method, path, payload=None, bearer=None, cookie=None, delegation=None):
         return status, body
 
 
-def attendre_blocage(delai=20):
+def attendre_blocage(pid_bloquant, delai=20):
     """Vrai des qu'une requete de la base attend un verrou."""
     fin = time.monotonic() + delai
     with Session(engine) as s:
         while time.monotonic() < fin:
             if s.exec(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                           "AND datname = current_database()")).one()[0] >= 1:
+                           "AND datname = current_database() "
+                           "AND :pid_bloquant = ANY(pg_blocking_pids(pid))"),
+                           params={"pid_bloquant": pid_bloquant}).one()[0] >= 1:
                 return True
             s.rollback()
             time.sleep(0.05)
@@ -138,8 +140,9 @@ def croiser(chemin, salaries, tickets, supprimer):
     with Session(engine) as traitement:
         verrou = text("SELECT id FROM tickets WHERE id = :i FOR UPDATE")
         traitement.execute(verrou, {"i": premier})
+        pid_traitement = traitement.execute(text("SELECT pg_backend_pid()")).scalar()
         fil.start()
-        bloquee = attendre_blocage()
+        bloquee = attendre_blocage(pid_traitement)
         pendant = etat(salaries, tickets)
         try:
             traitement.execute(verrou, {"i": second})

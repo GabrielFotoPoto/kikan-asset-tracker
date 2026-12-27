@@ -1068,21 +1068,24 @@ from sqlalchemy import text as _texte  # noqa: E402
 from app.db import engine as _moteur  # noqa: E402
 
 
-def retour_en_attente():
+def retour_en_attente(pid_bloquant):
     with _moteur.connect() as c:
         return c.execute(_texte("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                                "AND datname = current_database() AND query ILIKE '%accounts%'")).first()
+                                "AND datname = current_database() AND query ILIKE '%accounts%' "
+                                "AND :pid_bloquant = ANY(pg_blocking_pids(pid))"),
+                         {"pid_bloquant": pid_bloquant}).first()
 
 
 def retour_pendant(ordre, valeurs, spec):
     """Connexion Microsoft pendant qu'une autre transaction tient la ligne du compte ; rend (a attendu, issue)."""
     issue = {}
     with _moteur.connect() as autre:
+        pid_autre = autre.execute(_texte("SELECT pg_backend_pid()")).scalar()
         autre.execute(_texte(ordre), valeurs)
         retour = threading.Thread(target=lambda: issue.update(r=sso_login(spec, adresse_appelante="192.0.2.10")))
         retour.start()
         fin = time.monotonic() + 20
-        while time.monotonic() < fin and not retour_en_attente():
+        while time.monotonic() < fin and not retour_en_attente(pid_autre):
             time.sleep(0.05)
         attendu = retour.is_alive()
         autre.commit()

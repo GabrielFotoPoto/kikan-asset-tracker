@@ -138,29 +138,26 @@ def attendre(condition, secondes=30):
     return False
 
 
-def attendre_verrous(nb_attentes, secondes=5):
+def attendre_verrous(nb_attentes, pids_bloquants, secondes=5):
+    if isinstance(pids_bloquants, int):
+        pids_bloquants = [pids_bloquants]
+    pids_bloquants = [int(p) for p in pids_bloquants]
+    params = {f"p{i}": pid for i, pid in enumerate(pids_bloquants)}
+    filtre = " OR ".join(f"bloquant = :p{i}" for i in range(len(pids_bloquants)))
+    requete = (
+        "WITH RECURSIVE attentes AS ("
+        " SELECT pid, pg_blocking_pids(pid) AS bloquants FROM pg_stat_activity"
+        " WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'"
+        "), bloques(pid, bloquant) AS ("
+        " SELECT pid, unnest(bloquants) FROM attentes"
+        " UNION"
+        " SELECT b.pid, unnest(a.bloquants) FROM bloques b JOIN attentes a ON a.pid = b.bloquant)"
+        f" SELECT count(DISTINCT pid) FROM bloques WHERE {filtre}"
+    )
     fin = time.monotonic() + secondes
     while time.monotonic() < fin:
         with engine.connect() as c:
-            n = c.execute(text(
-                "SELECT count(*) FROM pg_stat_activity "
-                "WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'"
-            )).scalar() or 0
-        if n >= nb_attentes:
-            return True
-        time.sleep(0.05)
-    return False
-
-
-def attendre_verrous_hors(pid_exclu, nb_attentes, secondes=5):
-    fin = time.monotonic() + secondes
-    while time.monotonic() < fin:
-        with engine.connect() as c:
-            n = c.execute(text(
-                "SELECT count(*) FROM pg_stat_activity "
-                "WHERE datname = current_database() AND pid <> pg_backend_pid() "
-                "AND wait_event_type = 'Lock' AND NOT (:p = ANY(pg_blocking_pids(pid)))"
-            ), {"p": pid_exclu}).scalar() or 0
+            n = c.execute(text(requete), params).scalar() or 0
         if n >= nb_attentes:
             return True
         time.sleep(0.05)
@@ -777,10 +774,11 @@ def main():
 
         with engine.connect() as verrou_c5:
             verrou_c5.execute(text("SELECT id FROM tickets WHERE id = :tid FOR UPDATE"), {"tid": ids_c5[0]})
+            pid_c5 = verrou_c5.execute(text("SELECT pg_backend_pid()")).scalar()
             ths = [threading.Thread(target=lancer_purge_lot), threading.Thread(target=lancer_purge_lot)]
             for th in ths:
                 th.start()
-            attendre_verrous(2)
+            attendre_verrous(2, pid_c5)
             verrou_c5.rollback()
             for th in ths:
                 th.join(timeout=30)
@@ -818,10 +816,11 @@ def main():
 
         with engine.connect() as verrou_v2:
             verrou_v2.execute(text("SELECT id FROM tickets WHERE id = :tid FOR UPDATE"), {"tid": t5v2["id"]})
+            pid_v2 = verrou_v2.execute(text("SELECT pg_backend_pid()")).scalar()
             ths = [threading.Thread(target=lancer_purge_viol), threading.Thread(target=lancer_purge_viol)]
             for th in ths:
                 th.start()
-            attendre_verrous(2)
+            attendre_verrous(2, pid_v2)
             verrou_v2.rollback()
             for th in ths:
                 th.join(timeout=30)
@@ -879,18 +878,19 @@ def main():
             verrou_nv.execute(text("SELECT id FROM tickets WHERE id = :tid FOR UPDATE"), {"tid": t_nv_clos["id"]})
             th_clos = threading.Thread(target=lancer_nv_clos)
             th_clos.start()
-            attendre_verrous(1)
+            attendre_verrous(1, pid_nv)
             # Suppression du salarie pendant que purger_tickets_clos attend : t_nv_viol devient anonymise hors verrou
             st_del_u1, _ = call("DELETE", f"/users/{u1['id']}", bearer=adm)
             assert st_del_u1 == 204, st_del_u1
             with engine.connect() as verrou_ch:
                 verrou_ch.execute(text("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+                pid_ch = verrou_ch.execute(text("SELECT pg_backend_pid()")).scalar()
                 try:
                     th_stats = threading.Thread(target=lancer_nv_stats)
                     th_stats.start()
-                    attendre_verrous(2)
+                    attendre_verrous(2, [pid_nv, pid_ch])
                     verrou_nv.rollback()
-                    attendre_verrous_hors(pid_nv, 2)
+                    attendre_verrous(2, pid_ch)
                 finally:
                     verrou_ch.execute(text("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
             th_clos.join(timeout=30)
@@ -964,17 +964,18 @@ def main():
             verrou_dir.execute(text("SELECT id FROM tickets WHERE id = :tid FOR UPDATE"), {"tid": t_dir_a["id"]})
             th_dir = threading.Thread(target=lancer_dir_viol)
             th_dir.start()
-            attendre_verrous(1)
+            attendre_verrous(1, pid_dir)
             st_del_u2, _ = call("DELETE", f"/users/{u2['id']}", bearer=adm)
             assert st_del_u2 == 204, st_del_u2
             with engine.connect() as verrou_ch2:
                 verrou_ch2.execute(text("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
+                pid_ch2 = verrou_ch2.execute(text("SELECT pg_backend_pid()")).scalar()
                 try:
                     th_stats2 = threading.Thread(target=lancer_dir_stats)
                     th_stats2.start()
-                    attendre_verrous(2)
+                    attendre_verrous(2, [pid_dir, pid_ch2])
                     verrou_dir.rollback()
-                    attendre_verrous_hors(pid_dir, 2)
+                    attendre_verrous(2, pid_ch2)
                 finally:
                     verrou_ch2.execute(text("SELECT pg_advisory_unlock(:c)"), {"c": VERROU_CHAINE})
             th_dir.join(timeout=30)

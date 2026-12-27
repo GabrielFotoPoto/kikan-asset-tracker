@@ -92,13 +92,22 @@ def en_arriere_plan(method, path, payload=None):
     return fil, resultat
 
 
-def attendre_blocage(n=1, delai=20):
+def attendre_blocage(pid_bloquant, n=1, delai=20):
     """Vrai des qu'au moins n requetes de la base attendent un verrou (la requete concurrente est arretee au point voulu)."""
     fin = time.monotonic() + delai
     with Session(engine) as s:
         while time.monotonic() < fin:
-            bloquees = s.exec(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                                   "AND datname = current_database()")).one()[0]
+            bloquees = s.exec(text(
+                "WITH RECURSIVE attentes AS ("
+                " SELECT pid, pg_blocking_pids(pid) AS bloquants FROM pg_stat_activity"
+                " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                "), bloques(pid, bloquant) AS ("
+                " SELECT pid, unnest(bloquants) FROM attentes"
+                " UNION"
+                " SELECT b.pid, unnest(a.bloquants) FROM bloques b"
+                " JOIN attentes a ON a.pid = b.bloquant)"
+                " SELECT count(DISTINCT pid) FROM bloques WHERE bloquant = :pid_bloquant"
+            ), params={"pid_bloquant": pid_bloquant}).one()[0]
             if bloquees >= n:
                 return True
             s.rollback()
@@ -145,8 +154,9 @@ print("== Remise contre annulation a l'ecran ==")
 B1, A1 = nouveau_besoin(), nouveau_materiel(1)
 with Session(engine) as verrou:   # la remise lit le besoin, puis attend ce verrou sur le materiel
     verrou.exec(select(Asset).where(Asset.id == A1).with_for_update()).one()
+    pid_verrou = verrou.execute(text("SELECT pg_backend_pid()")).scalar()
     fil, res = en_arriere_plan("POST", "/assignments", {"user_id": UID, "asset_ids": [A1], "besoin_ids": [B1]})
-    bloquee = attendre_blocage()
+    bloquee = attendre_blocage(pid_verrou)
     s_ecran, r_ecran = call("POST", f"/besoins/{B1}/statut", {"statut": "annule"})   # pendant ce temps, l'ecran annule
     verrou.rollback()
 fil.join(60)
@@ -163,8 +173,9 @@ with Session(engine) as remise:   # une remise solde le besoin, sans avoir encor
     b.statut, b.traite_par = "satisfait", "zzbc-remise"
     remise.add(b)
     remise.flush()
+    pid_remise = remise.execute(text("SELECT pg_backend_pid()")).scalar()
     fil, res = en_arriere_plan("POST", f"/besoins/{B2}/statut", {"statut": "annule"})
-    bloquee = attendre_blocage()
+    bloquee = attendre_blocage(pid_remise)
     remise.commit()
 fil.join(60)
 s_ecran, r_ecran = res.get("r", (0, None))
@@ -180,8 +191,9 @@ with Session(engine) as remise:
     b.statut = "satisfait"
     remise.add(b)
     remise.flush()
+    pid_remise = remise.execute(text("SELECT pg_backend_pid()")).scalar()
     fil, res = en_arriere_plan("PUT", f"/besoins/{B3}", {"quantite": 5})
-    bloquee = attendre_blocage()
+    bloquee = attendre_blocage(pid_remise)
     remise.commit()
 fil.join(60)
 s_ecran, r_ecran = res.get("r", (0, None))
@@ -193,9 +205,10 @@ print("== Deux remises du meme besoin, materiel different ==")
 B4, A2, A3 = nouveau_besoin(), nouveau_materiel(2), nouveau_materiel(3)
 with Session(engine) as verrou:   # les deux remises lisent le besoin ouvert, puis attendent chacune son materiel
     verrou.exec(select(Asset).where(Asset.id.in_([A2, A3])).order_by(Asset.id).with_for_update()).all()
+    pid_verrou = verrou.execute(text("SELECT pg_backend_pid()")).scalar()
     fil1, res1 = en_arriere_plan("POST", "/assignments", {"user_id": UID, "asset_ids": [A2], "besoin_ids": [B4]})
     fil2, res2 = en_arriere_plan("POST", "/assignments", {"user_id": UID, "asset_ids": [A3], "besoin_ids": [B4]})
-    bloquee = attendre_blocage(2)
+    bloquee = attendre_blocage(pid_verrou, 2)
     verrou.rollback()
 fil1.join(60)
 fil2.join(60)

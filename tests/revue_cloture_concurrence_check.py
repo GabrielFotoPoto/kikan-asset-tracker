@@ -106,13 +106,15 @@ def en_arriere_plan(method, path, payload=None, jeton=None):
     return fil, resultat
 
 
-def attendre_blocage(delai=20):
+def attendre_blocage(pid_bloquant, delai=20):
     """Vrai des qu'une requete de la base attend un verrou (la requete concurrente est arretee au point voulu)."""
     fin = time.monotonic() + delai
     with Session(engine) as s:
         while time.monotonic() < fin:
             if s.exec(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                           "AND datname = current_database()")).one()[0] >= 1:
+                           "AND datname = current_database() "
+                           "AND :pid_bloquant = ANY(pg_blocking_pids(pid))"),
+                           params={"pid_bloquant": pid_bloquant}).one()[0] >= 1:
                 return True
             s.rollback()
             time.sleep(0.1)
@@ -131,8 +133,9 @@ def clore_sous_verrou(revue_id, requete):
         r.statut, r.cloture_par, r.cloture_le = "cloturee", "zzrc", datetime.utcnow()
         verrou.add(r)
         verrou.flush()
+        pid_verrou = verrou.execute(text("SELECT pg_backend_pid()")).scalar()
         fil, res = en_arriere_plan(*requete)
-        bloquee = attendre_blocage()
+        bloquee = attendre_blocage(pid_verrou)
         verrou.commit()
     fil.join(60)
     return bloquee, res.get("r", (0, None))
@@ -239,8 +242,9 @@ def cloturer_en_attente(cas, transaction):
     with Session(engine) as s:
         suite = transaction(s)
         s.flush()
+        pid_bloquant = s.execute(text("SELECT pg_backend_pid()")).scalar()
         fil.start()
-        bloquee = attendre_blocage()
+        bloquee = attendre_blocage(pid_bloquant)
         try:
             if suite:
                 suite()
@@ -260,9 +264,10 @@ def cloturer_puis(cas, action):
 
     def valider_plus_tard(session):
         del session.commit
+        pid_bloquant = session.execute(text("SELECT pg_backend_pid()")).scalar()
         fait["fil"] = threading.Thread(target=lambda: fait.update(r=action()))
         fait["fil"].start()
-        fait["bloquee"] = attendre_blocage(6)
+        fait["bloquee"] = attendre_blocage(pid_bloquant, 6)
         session.commit()
 
     res = cloturer(cas, commit=valider_plus_tard)
@@ -508,8 +513,9 @@ for nom, requete, attendu in (
     CAS, AUTEUR = preparer(f"auteur-{nom}"), creer_auteur(nom)
     with Session(engine) as s:
         s.execute(text(requete), {"i": AUTEUR.id})
+        pid_bloquant = s.execute(text("SELECT pg_backend_pid()")).scalar()
         fil, res = en_arriere_plan("POST", f"/revues/{CAS.revue}/cloturer", jeton=AUTEUR.jeton)
-        bloquee = attendre_blocage(6)
+        bloquee = attendre_blocage(pid_bloquant, 6)
         s.commit()
     fil.join(60)
     show(f"auteur {nom} pendant la cloture (HTTP) : elle attend le compte puis refuse ({attendu}), rien n'est ecrit, PDF retire",

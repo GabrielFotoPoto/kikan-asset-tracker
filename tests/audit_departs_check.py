@@ -146,9 +146,11 @@ def file_refusee():
 
 def pendant_une_autre_transaction(ordres, appel):
     """`appel` part pendant qu'une autre transaction a ecrit `ordres` sans avoir valide ; rend (a attendu, reponse)."""
-    attente = text("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")
+    attente = text("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database() "
+                   "AND :pid_bloquant = ANY(pg_blocking_pids(pid))")
     issue = {}
     with engine.connect() as autre:
+        pid_autre = autre.execute(text("SELECT pg_backend_pid()")).scalar()
         for sql, valeurs in ordres:
             autre.execute(text(sql), valeurs)
         fil = threading.Thread(target=lambda: issue.update(r=appel()))
@@ -156,7 +158,7 @@ def pendant_une_autre_transaction(ordres, appel):
 
         def en_attente():
             with engine.connect() as c:
-                return c.execute(attente).first() is not None
+                return c.execute(attente, {"pid_bloquant": pid_autre}).first() is not None
 
         attendre(lambda: en_attente() or not fil.is_alive(), 20)
         attendu = fil.is_alive()

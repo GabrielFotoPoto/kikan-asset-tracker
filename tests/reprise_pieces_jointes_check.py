@@ -160,14 +160,25 @@ def reprendre():
         return {"synced": 0, "failed": 0, "interrompue": type(exc).__name__}
 
 
+PID_BLOQUEUR = [None]
+
+
 def purger(pj):
     with Session(engine) as s:
-        return tickets.purger_tickets_clos(s, MARQUEUR, ids=[pj.ticket])
+        PID_BLOQUEUR[0] = s.execute(text("SELECT pg_backend_pid()")).scalar()
+        try:
+            return tickets.purger_tickets_clos(s, MARQUEUR, ids=[pj.ticket])
+        finally:
+            PID_BLOQUEUR[0] = None
 
 
 def supprimer_a_l_ecran(pj):
     with Session(engine) as s:
-        ecran.delete_ticket_attachment(pj.ticket, pj.id, session=s, admin=SimpleNamespace(username="zz_demo", role="informatique"))
+        PID_BLOQUEUR[0] = s.execute(text("SELECT pg_backend_pid()")).scalar()
+        try:
+            ecran.delete_ticket_attachment(pj.ticket, pj.id, session=s, admin=SimpleNamespace(username="zz_demo", role="informatique"))
+        finally:
+            PID_BLOQUEUR[0] = None
 
 
 def suivis(pj):
@@ -207,13 +218,15 @@ def ensemble(*operations):
     return resultats
 
 
-def attendre_blocage(fil, delai=20):
+def attendre_blocage(fil, pid_bloquant, delai=20):
     """Rend la main des que `fil` attend un verrou de la base, ou qu'il est termine."""
     fin = time.monotonic() + delai
     while fil.is_alive() and time.monotonic() < fin:
         with engine.connect() as c:
             if c.execute(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                              "AND datname = current_database()")).scalar():
+                              "AND datname = current_database() "
+                              "AND :pid_bloquant = ANY(pg_blocking_pids(pid))"),
+                         {"pid_bloquant": pid_bloquant}).scalar():
                 return
         time.sleep(0.05)
 
@@ -355,7 +368,7 @@ def verifier_ordres_forces():
         def lancer_la_reprise(*args):
             if threading.get_ident() == fil_principal and not reprise.ident:
                 reprise.start()
-                attendre_blocage(reprise)
+                attendre_blocage(reprise, PID_BLOQUEUR[0])
             return origine(*args)
 
         setattr(module, fonction, lancer_la_reprise)

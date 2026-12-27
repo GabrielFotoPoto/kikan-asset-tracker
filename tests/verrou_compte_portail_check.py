@@ -113,11 +113,22 @@ def lancer(appel):
     return fil, resultat
 
 
-def attendre(nombre, fils, delai_max=15):
+def attendre(nombre, fils, pid_bloquant, delai_max=15):
     """Vrai des que `nombre` requetes attendent un verrou ; faux si elles ont toutes repondu sans attendre."""
     fin = time.monotonic() + delai_max
     while time.monotonic() < fin:
-        if sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")[0][0] >= nombre:
+        n = sql(
+            "WITH RECURSIVE attentes AS ("
+            " SELECT pid, pg_blocking_pids(pid) AS bloquants FROM pg_stat_activity"
+            " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            "), bloques(pid, bloquant) AS ("
+            " SELECT pid, unnest(bloquants) FROM attentes"
+            " UNION"
+            " SELECT b.pid, unnest(a.bloquants) FROM bloques b JOIN attentes a ON a.pid = b.bloquant)"
+            " SELECT count(DISTINCT pid) FROM bloques WHERE bloquant = :pid_bloquant",
+            pid_bloquant=pid_bloquant,
+        )[0][0]
+        if n >= nombre:
             return True
         if not any(f.is_alive() for f in fils):
             break
@@ -130,8 +141,9 @@ def pendant(ecriture, ident, appel):
     conn = engine.connect()
     transaction = conn.begin()
     conn.execute(text(ecriture), {"i": ident})
+    pid_bloquant = conn.execute(text("SELECT pg_backend_pid()")).scalar()
     fil, resultat = lancer(appel)
-    attendre(1, [fil])
+    attendre(1, [fil], pid_bloquant)
     transaction.commit()
     conn.close()
     fil.join(60)
@@ -143,10 +155,11 @@ def croiser(ident, premier, second):
     conn = engine.connect()
     transaction = conn.begin()
     conn.execute(text("SELECT id FROM users WHERE id = :i FOR UPDATE"), {"i": ident})
+    pid_bloquant = conn.execute(text("SELECT pg_backend_pid()")).scalar()
     fil1, r1 = lancer(premier)
-    bloque1 = attendre(1, [fil1])
+    bloque1 = attendre(1, [fil1], pid_bloquant)
     fil2, r2 = lancer(second)
-    bloque2 = attendre(2, [fil1, fil2])
+    bloque2 = attendre(2, [fil1, fil2], pid_bloquant)
     transaction.rollback()
     conn.close()
     fil1.join(60)
@@ -165,8 +178,9 @@ def frein(moment, ident):
         % (moment, ident))
     porte = engine.connect()
     porte.execute(text("SELECT pg_advisory_xact_lock(:c)"), {"c": CLE})
+    pid_bloquant = porte.execute(text("SELECT pg_backend_pid()")).scalar()
     try:
-        yield
+        yield pid_bloquant
     finally:
         porte.rollback()
         porte.close()
@@ -210,11 +224,11 @@ try:
 
     print("== Creation en cours, puis e-mail rempli sur la fiche ==")
     u = salarie("put2")
-    with frein("BEFORE", u):
+    with frein("BEFORE", u) as pid_frein:
         fil_creer, r_creer = lancer(lambda: creer(u))
-        attendre(1, [fil_creer])
+        attendre(1, [fil_creer], pid_frein)
         fil_put, r_put = lancer(saisie(u, "put2", "put2.zzvc@exemple.test"))
-        attendre(2, [fil_put])
+        attendre(2, [fil_put], pid_frein)
     fil_creer.join(60)
     fil_put.join(60)
     show("compte puis fiche : deux succes", (r_creer[0][0], r_put[0][0]) == (201, 200), (r_creer[0][0], r_put[0]))
@@ -253,9 +267,9 @@ try:
     print("== Identifiant pris par un compte informatique pendant le lot ==")
     nom = "a.zzvc-doublon@exemple.test"
     a, x, c = salarie("dbl-a"), salarie("dbl-x", email=nom), salarie("dbl-c")
-    with frein("BEFORE", x):   # le controle de l'identifiant est passe, l'insertion pas encore
+    with frein("BEFORE", x) as pid_frein:   # le controle de l'identifiant est passe, l'insertion pas encore
         fil_lot, r_lot = lancer(lambda: creer_lot([a, x, c]))
-        attendre(1, [fil_lot])
+        attendre(1, [fil_lot], pid_frein)
         s_it, r_it = compte_informatique(nom)
     fil_lot.join(60)
     s, r = r_lot[0]
@@ -269,11 +283,11 @@ try:
     print("== Identifiant pris par le portail pendant la creation d'un compte informatique ==")
     nom = "b.zzvc-doublon@exemple.test"
     u = salarie("dbl-u", email=nom)
-    with frein("AFTER", u):   # compte du portail insere, pas encore valide
+    with frein("AFTER", u) as pid_frein:   # compte du portail insere, pas encore valide
         fil_creer, r_creer = lancer(lambda: creer(u))
-        attendre(1, [fil_creer])
+        attendre(1, [fil_creer], pid_frein)
         fil_it, r_it = lancer(lambda: compte_informatique(nom))
-        bloques = attendre(2, [fil_it])
+        bloques = attendre(2, [fil_it], pid_frein)
     fil_creer.join(60)
     fil_it.join(60)
     show("portail d'abord : les deux envois se sont croises", bloques)

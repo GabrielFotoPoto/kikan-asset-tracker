@@ -188,12 +188,13 @@ def carte_de_tous(conf_id, cookie):
     return c, lignes(c)
 
 
-def attendre_blocage():
+def attendre_blocage(pid_bloquant):
     """Attend qu'une requete soit arretee sur un verrou."""
-    requete = text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'")
+    requete = text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                   "AND datname = current_database() AND :pid_bloquant = ANY(pg_blocking_pids(pid))")
     for _ in range(100):
         with engine.connect() as c:
-            if c.execute(requete).scalar():
+            if c.execute(requete, {"pid_bloquant": pid_bloquant}).scalar():
                 return True
         time.sleep(0.05)
     return False
@@ -206,8 +207,9 @@ def rang_suivant_libre(tenu, suivant, clic):
     with engine.connect() as c:
         tenue = c.begin()
         c.execute(text(tenu[0]), tenu[1])
+        pid_bloquant = c.execute(text("SELECT pg_backend_pid()")).scalar()
         fil.start()
-        bloque = attendre_blocage()
+        bloque = attendre_blocage(pid_bloquant)
         try:
             c.execute(text(suivant[0] + " FOR UPDATE NOWAIT"), suivant[1])
             libre = True

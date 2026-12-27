@@ -84,13 +84,22 @@ def call(method, path, payload=None, bearer=None, cookie=None, delegation=None):
         return status, body
 
 
-def attendre_blocages(nombre, delai=20):
+def attendre_blocages(nombre, pid_bloquant, delai=20):
     """Vrai des que `nombre` requetes de la base attendent un verrou."""
     fin = time.monotonic() + delai
     with Session(engine) as s:
         while time.monotonic() < fin:
-            if s.exec(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                           "AND datname = current_database()")).one()[0] >= nombre:
+            if s.exec(text(
+                "WITH RECURSIVE attentes AS ("
+                " SELECT pid, pg_blocking_pids(pid) AS bloquants FROM pg_stat_activity"
+                " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                "), bloques(pid, bloquant) AS ("
+                " SELECT pid, unnest(bloquants) FROM attentes"
+                " UNION"
+                " SELECT b.pid, unnest(a.bloquants) FROM bloques b"
+                " JOIN attentes a ON a.pid = b.bloquant)"
+                " SELECT count(DISTINCT pid) FROM bloques WHERE bloquant = :pid_bloquant"
+            ), params={"pid_bloquant": pid_bloquant}).one()[0] >= nombre:
                 return True
             s.rollback()
             time.sleep(0.05)
@@ -190,10 +199,11 @@ def croiser(table, ligne_retenue, premier, second):
             for rang, appel in enumerate((premier, second))]
     with Session(engine) as retenue:
         retenue.execute(text(f"SELECT id FROM {table} WHERE id = :i FOR UPDATE"), {"i": ligne_retenue})
+        pid_retenue = retenue.execute(text("SELECT pg_backend_pid()")).scalar()
         fils[0].start()
-        premier_bloque = attendre_blocages(1)
+        premier_bloque = attendre_blocages(1, pid_retenue)
         fils[1].start()
-        second_bloque = attendre_blocages(2)
+        second_bloque = attendre_blocages(2, pid_retenue)
         retenue.rollback()
     for fil in fils:
         fil.join(60)
@@ -300,10 +310,11 @@ def pendant_le_lancement(lancement, salaries):
             for rang, appel in enumerate((lancement, lambda: purge(salaries)))]
     with Session(engine) as retenue:
         retenue.execute(text("LOCK TABLE revues_acces IN EXCLUSIVE MODE"))
+        pid_retenue = retenue.execute(text("SELECT pg_backend_pid()")).scalar()
         fils[0].start()
-        show("le lancement attend avant d'ecrire", attendre_blocages(1))
+        show("le lancement attend avant d'ecrire", attendre_blocages(1, pid_retenue))
         fils[1].start()
-        attendre_fin_ou_blocages(fils[1], 2)
+        attendre_fin_ou_blocages(fils[1], 2, pid_retenue)
         retenue.rollback()
     for fil in fils:
         fil.join(60)
@@ -317,19 +328,20 @@ def pendant_la_purge(lancement, salaries, acces_b):
             for rang, appel in enumerate((lambda: purge(salaries), lancement))]
     with Session(engine) as retenue:
         retenue.execute(text("SELECT id FROM user_applications WHERE id = :i FOR UPDATE"), {"i": acces_b})
+        pid_retenue = retenue.execute(text("SELECT pg_backend_pid()")).scalar()
         fils[0].start()
-        show("la purge attend apres avoir verrouille ses salaries", attendre_blocages(1))
+        show("la purge attend apres avoir verrouille ses salaries", attendre_blocages(1, pid_retenue))
         fils[1].start()
-        attendre_fin_ou_blocages(fils[1], 2)
+        attendre_fin_ou_blocages(fils[1], 2, pid_retenue)
         retenue.rollback()
     for fil in fils:
         fil.join(60)
     return resultats
 
 
-def attendre_fin_ou_blocages(fil, nombre, delai=20):
+def attendre_fin_ou_blocages(fil, nombre, pid_bloquant, delai=20):
     fin = time.monotonic() + delai
-    while fil.is_alive() and time.monotonic() < fin and not attendre_blocages(nombre, 0.1):
+    while fil.is_alive() and time.monotonic() < fin and not attendre_blocages(nombre, pid_bloquant, 0.1):
         pass
 
 
@@ -405,8 +417,9 @@ resultat = {}
 fil = threading.Thread(target=lambda: resultat.update(r=purge(salaries)))
 with Session(engine) as retenue:
     retenue.execute(text("SELECT id FROM user_applications WHERE id = :i FOR UPDATE"), {"i": acces["b"]})
+    pid_retenue = retenue.execute(text("SELECT pg_backend_pid()")).scalar()
     fil.start()
-    show("la purge attend apres avoir verrouille ses salaries", attendre_blocages(1))
+    show("la purge attend apres avoir verrouille ses salaries", attendre_blocages(1, pid_retenue))
     clic_refuse_sans_ecriture("clic /v1 pendant la purge", conf, salaries, application_id, [])
     retenue.rollback()
 fil.join(60)
