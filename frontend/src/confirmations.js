@@ -57,6 +57,7 @@ const OPERATIONS_BOUTONS = new Set([
   "rgpd_conservation.allonger", "entite_creation.creer",
   "salarie_suppression.supprimer", "salaries_suppression_lot.supprimer",
   "materiel_suppression.supprimer", "materiel_suppression_lot.supprimer", "materiel_reforme_lot.reformer",
+  "materiel_correction.modifier",
   "piece_jointe_suppression.supprimer", "entite_modification.modifier",
   "jeton_revocation.revoquer", "compte_desactivation.desactiver", "langue_modification.modifier",
 ]);
@@ -229,7 +230,7 @@ const GENRES_PARAMETRAGE = new Set(["application_creation", "application_modific
 export function lienReference(operation, reference) {
   if (!reference) return null;
   if (operation === "users.creer" || operation === "arrivees.creer") return { to: `/arrivee/${reference}`, texte: t("exploitation.confirmations.lien.arrivee") };
-  if (operation && operation.startsWith("assets.")) return { to: `/materiel?asset=${reference}`, texte: t("exploitation.confirmations.lien.fiche_materiel") };
+  if (operation && (operation.startsWith("assets.") || operation === "materiel_correction.modifier")) return { to: `/materiel?asset=${reference}`, texte: t("exploitation.confirmations.lien.fiche_materiel") };
   if (operation && (operation.startsWith("users.") || operation.startsWith("corrections."))) return { to: "/utilisateurs", texte: t("exploitation.confirmations.lien.salaries") };
   if (operation === "besoins.creer" || operation === "statuts.besoin") return { to: "/besoins", texte: t("exploitation.confirmations.lien.besoins") };
   if (operation === "departs.declarer" || operation === "clotures.depart") return { to: `/depart/${reference}`, texte: t("exploitation.confirmations.lien.depart") };
@@ -273,7 +274,7 @@ const OBJETS_CONNUS = new Set([
   "glpi_reglages", "glpi_test", "glpi_import", "glpi_export", "ldap_test", "sso_test", "webhooks_test",
   "revue_creation", "revue_periode", "revue_periode_application", "rgpd_conservation", "entite_creation",
   "salarie_suppression", "salaries_suppression_lot", "materiel_suppression", "materiel_suppression_lot",
-  "materiel_reforme_lot", "piece_jointe_suppression", "entite_modification", "jeton_revocation", "compte_desactivation",
+  "materiel_reforme_lot", "materiel_correction", "piece_jointe_suppression", "entite_modification", "jeton_revocation", "compte_desactivation",
 ]);
 
 const RESULTATS_CONNUS = new Set(["cree", "modifie", "supprime", "lie", "inchange"]);

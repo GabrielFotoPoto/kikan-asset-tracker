@@ -100,8 +100,8 @@ routes:
   "GET /assets/{asset_id}":
     v1: "GET /v1/materiel/{asset_id}"
   "PUT /assets/{asset_id}":
-    v1: "PUT /v1/assets/{id_externe}"
-    note: "Équivalent partiel : mise à jour d'un matériel lié, sans changement de statut ni écrasement d'une modification manuelle."
+    v1: "PATCH /v1/materiel/{asset_id}"
+    note: "Correction explicite (y compris saisie manuelle) et remise en stock (rendu -> stock) : droit dédié materiel_correction, informatique, jeton assistant sous confirmation prouvée (avant/après) ; reforme -> stock et notes restent à l'écran ; PUT /v1/assets/{id_externe} inchangé pour la synchronisation outil."
   "DELETE /assets/{asset_id}":
     v1: "DELETE /v1/materiel/{asset_id}"
     note: "Risque élevé (suppression) : droit dédié materiel_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) (1b)."

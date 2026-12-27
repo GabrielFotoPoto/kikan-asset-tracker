@@ -260,6 +260,9 @@ export default {
   "erreurs.code.materiel_identifiant_manquant": "Missing required fields: serial number or internal ID",
   "erreurs.code.materiel_type_et_identifiant_manquants": "Missing required fields: type; serial number or internal ID",
   "erreurs.code.duplication_source_sans_type": "This equipment has no type: fill it in before duplicating.",
+  "erreurs.code.materiel_correction_fiche_close": "Closed record: decommissioned or unreturned equipment cannot be amended by an assistant",
+  "erreurs.code.materiel_correction_remise_en_stock_rendu_seul": "Only equipment with returned status can be put back in stock by an assistant",
+  "erreurs.code.materiel_type_hors_referentiel": "Value not in reference list: type",
   "erreurs.code.duplication_valeur_prise": "A value has just been used by another entry: run the duplication again.",
 
   // Job roles and job role requests (postes.py)

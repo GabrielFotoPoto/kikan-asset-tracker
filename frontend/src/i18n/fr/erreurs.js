@@ -260,6 +260,9 @@ export default {
   "erreurs.code.materiel_identifiant_manquant": "Champs obligatoires manquants : numéro de série ou identifiant interne",
   "erreurs.code.materiel_type_et_identifiant_manquants": "Champs obligatoires manquants : type ; numéro de série ou identifiant interne",
   "erreurs.code.duplication_source_sans_type": "Ce matériel n'a pas de type : complétez-le avant de le dupliquer.",
+  "erreurs.code.materiel_correction_fiche_close": "Fiche close : un matériel réformé ou non restitué ne peut pas être corrigé par un assistant",
+  "erreurs.code.materiel_correction_remise_en_stock_rendu_seul": "Seul un matériel au statut rendu peut être remis en stock par un assistant",
+  "erreurs.code.materiel_type_hors_referentiel": "Valeur hors référentiel : type",
   "erreurs.code.duplication_valeur_prise": "Une valeur vient d'être utilisée par une autre saisie : relancez la duplication.",
 
   // Postes et demandes d'ajout de poste (postes.py)

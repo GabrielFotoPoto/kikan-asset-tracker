@@ -58,7 +58,7 @@ from .. import exploitation_actions, exploitation_actions_regles as actions_regl
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
-from .. import appsettings, duplication_materiel, edr_import, edr_socle, suppressions_api, suppressions_regles, vm_import, vm_service
+from .. import appsettings, duplication_materiel, edr_import, edr_socle, materiel_correction_api, suppressions_api, suppressions_regles, vm_import, vm_service
 from .. import certfr_veille_service, conflit_concurrence
 from .certfr_veille import AvisProposesOut
 from .. import correctifs_import
@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.83.0"
+API_V1_VERSION = "1.87.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -549,6 +549,31 @@ class CorrectionOut(BaseModel):
     champs_ignores: list[str] | None = Field(default=None, description="Present seulement si des champs ont ete ignores (jeton souple)")
     confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
         "Jeton assistant seulement, simulation d'une modification : confirmation a faire valider par la personne"))
+
+
+class CorrectionMaterielIn(BaseModel):
+    """Champs d'un materiel a corriger : chaque champ envoye remplace la valeur (null efface un champ facultatif) ; un champ
+    absent n'est pas touche. Le champ notes reste a l'ecran."""
+    model_config = ConfigDict(extra="forbid")
+    type: str | None = Field(default=None, max_length=100, description="Type actif du referentiel (jamais vide)")
+    marque: str | None = Field(default=None, max_length=100)
+    modele: str | None = Field(default=None, max_length=100)
+    numero_serie: str | None = Field(default=None, max_length=100)
+    identifiant_interne: str | None = Field(default=None, max_length=100)
+    date_achat: date | None = None
+    fin_garantie: date | None = None
+    entite_code: str | None = Field(default=None, max_length=100)
+    statut: Literal["stock"] | None = Field(default=None, description=(
+        "Remise en stock seulement depuis le statut rendu (409 sinon ; reforme -> stock reste a l'ecran)"))
+
+
+class CorrectionMaterielOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie", "inchange"]
+    id: int = Field(description="Identifiant Kikan du materiel")
+    champs: list[str] = Field(description="Noms des champs qui changent (jamais leurs valeurs)")
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Confirmation a faire valider par la personne (presente si resultat = modifie)"))
 
 
 StatutBesoin = Literal["demande", "en_preparation", "satisfait", "annule"]
@@ -6359,6 +6384,50 @@ def reformer_materiel_lot_v1(request: Request, data: LotIdsIn, dry_run: bool = F
     auth.need("materiel_reforme")
     return _preparer_suppression(request, session, auth, suppressions_regles.MATERIEL_REFORME_LOT,
                                  data.model_dump(), dry_run)
+
+
+@router.patch("/materiel/{asset_id}", response_model=CorrectionMaterielOut, response_model_exclude_unset=True,
+              summary="Corriger une fiche materiel et remettre en stock un materiel rendu, apres validation",
+              description=("Jeton assistant (informatique), ?dry_run=true puis validation humaine (carte avant/apres). "
+                           "Chaque champ envoye remplace la valeur (null efface un champ facultatif) ; un champ absent "
+                           "n'est pas touche. Remise en stock autorisee seulement depuis le statut rendu (reforme -> stock "
+                           "reste a l'ecran). Les fiches reformees ou non restituees sont refusees (409). Le champ notes "
+                           "reste a l'ecran. PUT /v1/assets/{id_externe} et sa protection anti-ecrasement restent inchanges."),
+              responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil refuse ; ou entite cible hors perimetre",
+                                  404: INTROUVABLE,
+                                  409: ("Fiche reformee ou non restituee, remise en stock hors statut rendu, "
+                                        "ou numero de serie / identifiant interne deja utilise"),
+                                  422: ("Donnees invalides, aucun champ, champ interdit (notes, echeance_renouvellement...), "
+                                        "type hors referentiel ou suppression du dernier identifiant"),
+                                  429: TROP_EN_ATTENTE}),
+              openapi_extra=_droit("materiel_correction"))
+def corriger_materiel_v1(data: CorrectionMaterielIn, asset_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("materiel_correction")
+    if not auth.assistant:
+        raise HTTPException(403, ECRITURE_REFUSEE)
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    champs = data.model_dump(exclude_unset=True)
+    if not champs:
+        raise HTTPException(422, "Aucun champ à corriger")
+    if "statut" in champs and champs["statut"] is None:
+        raise HTTPException(422, "statut : stock uniquement")
+    contenu = _normaliser_assistant(session, auth, "materiel_correction", {"asset_id": asset_id, **champs})
+    champs = {k: v for k, v in contenu.items() if k != "asset_id"}
+    resultat = _appliquer(
+        session,
+        lambda: materiel_correction_api.corriger_materiel(session, auth.scope, asset_id, champs, strict=True),
+        True,
+    )
+    audit(auth.actor, "api_materiel_correction_simulation", target=f"assets/{resultat['id']}",
+          detail=f"{resultat['resultat']}, champs : {', '.join(resultat['champs']) or 'aucun'}")
+    reponse = {"simulation": True, "resultat": resultat["resultat"], "id": resultat["id"], "champs": resultat["champs"]}
+    if resultat["resultat"] == resultats.MODIFIE:
+        stocke = {"asset_id": asset_id, **CorrectionMaterielIn.model_validate(champs).model_dump(mode="json", exclude_unset=True)}
+        reponse["confirmation"] = _proposer(
+            session, auth, "materiel_correction", stocke, resultats.MODIFIE, resultat["id"], resultat["etat"]
+        )
+    return reponse
 
 
 @router.delete("/materiel/{asset_id}", response_model=SuppressionMaterielOut, response_model_exclude_unset=True,

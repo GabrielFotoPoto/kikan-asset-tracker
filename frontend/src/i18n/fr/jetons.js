@@ -58,6 +58,8 @@ export default {
   "jetons.droit.renouvellements_lecture.libelle": "Lire les échéances de renouvellement (informatique)",
   "jetons.droit.renouvellements_lecture.court": "Lire les renouvellements",
   "jetons.droit.assets_ecriture.libelle": "Écrire le matériel",
+  "jetons.droit.materiel_correction.libelle": "Corriger la fiche d'un matériel (y compris saisie à la main) et remettre en stock un matériel rendu : informatique, jeton assistant seulement (validé dans Kikan)",
+  "jetons.droit.materiel_correction.court": "Corriger le matériel",
   "jetons.droit.materiel_reforme.libelle": "Passer du matériel au statut réformé en lot : informatique, jeton assistant seulement",
   "jetons.droit.materiel_reforme.court": "Réformer du matériel",
   "jetons.droit.materiel_suppression.libelle": "Supprimer définitivement du matériel jamais remis (unitaire ou en lot) : informatique, jeton assistant seulement",

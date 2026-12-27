@@ -240,7 +240,7 @@ def test_entrees_f1_f2_prouvables_absentes_des_listes_et_prouvees_par_ast():
     assert CATEGORIES_EN_ATTENTE.get(("lecture_minimisee.py", 46)) == "parametre_fonction"
 
     par_site = {(o.chemin, o.ligne): o for o in extraire_appels_a_message_hors_v1(DOSSIER_APP)}
-    for site in (("confirmations.py", 922), ("routers/assets.py", 122), ("routers/entites.py", 59)):
+    for site in (("confirmations.py", 940), ("routers/assets.py", 122), ("routers/entites.py", 59)):
         occ = par_site[site]
         assert occ.raison_non_resolu is None, f"{site} non resolu : {occ.raison_non_resolu}"
         assert occ.relais_couvert is True, f"{site} non prouve par M2 : {occ}"
