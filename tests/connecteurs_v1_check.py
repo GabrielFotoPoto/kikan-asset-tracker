@@ -302,6 +302,55 @@ def verifier_audit(debut, ids):
         (ligne.detail or "").startswith(f"pour test_{MARQUEUR.lower()}_{role},") for ligne in lectures for role in ("rh", "lecture")))
 
 
+def appel_brut(methode, chemin, *, jeton=None, delegation=None):
+    headers = {}
+    if jeton:
+        headers["Authorization"] = "Bearer " + jeton
+    if delegation:
+        headers["X-Kikan-Delegation"] = delegation
+    requete = urllib.request.Request(BASE + chemin, method=methode, headers=headers)
+    try:
+        reponse = urllib.request.urlopen(requete, timeout=60)
+    except urllib.error.HTTPError as erreur:
+        reponse = erreur
+    with reponse:
+        return reponse.status, reponse.read(), {k.lower(): v for k, v in reponse.headers.items()}
+
+
+def verifier_modeles_import(ids, profils):
+    import io
+    import openpyxl
+
+    _, specs = appel("GET", "/v1/import/specs", **profils["global"])
+    specs_par_kind = {s["kind"]: s for s in specs}
+    specs_texte = json.dumps(specs, ensure_ascii=False)
+    for nom_profil in ("global", "outil", "informatique"):
+        s_csv, b_csv, h_csv = appel_brut("GET", "/v1/import/modeles/utilisateurs?format=csv", **profils[nom_profil])
+        texte_csv = b_csv.decode("utf-8-sig", errors="replace")
+        cols = [c["nom"] for c in specs_par_kind["utilisateurs"]["colonnes"]]
+        verifier(f"modele CSV ({nom_profil}) : 200 et memes colonnes que /v1/import/specs",
+                 s_csv == 200 and "text/csv" in h_csv.get("content-type", "")
+                 and all(col in texte_csv.splitlines()[0] for col in cols))
+
+    for kind in ("entites", "applications", "utilisateurs", "materiel", "acces_applicatifs"):
+        s_x, b_x, _ = appel_brut("GET", f"/v1/import/modeles/{kind}?format=xlsx", **profils["global"])
+        wb = openpyxl.load_workbook(io.BytesIO(b_x))
+        ws = wb.active
+        validations = {dv.formula1.strip('"') for dv in ws.data_validations.dataValidation if dv.formula1}
+        verifier(f"modele XLSX {kind} : 200, listes sans donnee reelle ({MARQUEUR})",
+                 s_x == 200 and MARQUEUR not in str(validations))
+        if kind in ("entites", "applications", "acces_applicatifs"):
+            verifier(f"modele XLSX {kind} : liste oui/non deja decrite dans /v1/import/specs",
+                     "oui,non" in validations and "oui ou non" in specs_texte)
+
+    verifier("modele inconnu (autorise) : 404", appel_brut("GET", "/v1/import/modeles/inconnu", **profils["global"])[0] == 404)
+    for nom_profil in ("ancien", "rh", "lecture"):
+        verifier(f"modele sans import_lecture ({nom_profil}) : 403",
+                 appel_brut("GET", "/v1/import/modeles/utilisateurs", **profils[nom_profil])[0] == 403)
+        verifier(f"modele inconnu sans import_lecture ({nom_profil}) : 403 avant 404",
+                 appel_brut("GET", "/v1/import/modeles/inconnu", **profils[nom_profil])[0] == 403)
+
+
 def main():
     anciens = {}
     try:
@@ -329,6 +378,7 @@ def main():
         verifier_refus_et_absence_d_effet(ids, profils["global"])
         verifier_simulation_import_non_vide(ids, profils["global"])
         verifier_portee_limitee(admin, ids)
+        verifier_modeles_import(ids, profils)
         verifier_audit(debut, ids)
     finally:
         nettoyage(anciens)

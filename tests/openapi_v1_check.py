@@ -160,8 +160,9 @@ def verifier_document(doc, texte_commite, texte_exporte):
     for (methode, chemin), op in sorted(operations.items()):
         succes = [r for code, r in op["responses"].items() if code.startswith("2")]
         # JSON decrit par son schema, ou binaire (PDF scelle, icone, logo, apercu, charte PDF ou source, piece jointe).
-        binaires = ("application/pdf", "image/png", "text/markdown",
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/octet-stream")
+        binaires = ("application/pdf", "image/png", "text/markdown", "text/csv; charset=utf-8",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream")
         if not succes or not all(
             r.get("content", {}).get("application/json", {}).get("schema")
             or any(r.get("content", {}).get(m, {}).get("schema", {}).get("format") == "binary" for m in binaires)

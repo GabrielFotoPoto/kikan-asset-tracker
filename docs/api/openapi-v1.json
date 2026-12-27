@@ -19161,7 +19161,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.81.0"
+    "version": "1.82.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -26720,6 +26720,155 @@
           "api-v1"
         ],
         "x-kikan-droit": "import_action"
+      }
+    },
+    "/v1/import/modeles/{kind}": {
+      "get": {
+        "description": "Informatique (droit import_lecture). Memes colonnes et exemples fictifs que GET /v1/import/specs.",
+        "operationId": "import_modele_v1_v1_import_modeles__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "csv",
+              "enum": [
+                "csv",
+                "xlsx"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Fichier modele CSV ou Excel"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Type d'import inconnu"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Telecharger le modele CSV ou Excel pret a remplir pour un type d'import",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "import_lecture"
       }
     },
     "/v1/import/specs": {
@@ -35881,7 +36030,7 @@
     },
     "/v1/referentiels/{type}": {
       "get": {
-        "description": "Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.",
+        "description": "Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change. Avec complet=true (services, types-materiel, categories-besoin, postes) : exige aussi parametrage_lecture et la portee globale, et renvoie id, actif et utilise.",
         "operationId": "lire_referentiel_v1_referentiels__type__get",
         "parameters": [
           {
@@ -35893,6 +36042,18 @@
               "description": "Valeurs : services, types-materiel, categories-besoin, natures-ticket, entites, postes",
               "title": "Type",
               "type": "string"
+            }
+          },
+          {
+            "description": "Si vrai, inclut les valeurs desactivees, id, actif et utilise (exige parametrage_lecture et portee globale)",
+            "in": "query",
+            "name": "complet",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Si vrai, inclut les valeurs desactivees, id, actif et utilise (exige parametrage_lecture et portee globale)",
+              "title": "Complet",
+              "type": "boolean"
             }
           },
           {
@@ -36005,7 +36166,7 @@
             }
           }
         },
-        "summary": "Valeurs autorisees d'un referentiel (actives seulement), a lire avant d'ecrire",
+        "summary": "Valeurs autorisees d'un referentiel (actives par defaut ; toutes avec ?complet=true)",
         "tags": [
           "api-v1"
         ],

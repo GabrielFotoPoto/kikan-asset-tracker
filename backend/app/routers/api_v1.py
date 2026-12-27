@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.81.0"
+API_V1_VERSION = "1.82.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -315,6 +315,22 @@ class ReferentielOut(BaseModel):
     type: str = Field(description="Valeurs : " + ", ".join(referentiels.TYPES))
     version: str = Field(description="Empreinte de la liste : change a chaque modification ; reprise dans l'en-tete ETag")
     elements: list[ElementReferentiel] = Field(description="Valeurs actives ; entites : celles du perimetre du jeton seulement")
+
+
+class ElementReferentielComplet(BaseModel):
+    id: int
+    code: str = Field(description="Valeur a envoyer telle quelle dans les ecritures (service, type, code_poste)")
+    libelle: str
+    actif: bool
+    utilise: int = Field(description="Nombre d'elements qui utilisent cette valeur (actifs, salaries ou besoins)")
+    alias: list[str] = Field(description="Postes : autres noms du poste et anciens codes ; vide pour les autres types")
+    gammes: list[str] = Field(description="Categories de besoin : gammes proposees ; vide sinon")
+
+
+class ReferentielCompletOut(BaseModel):
+    type: str = Field(description="Valeurs : " + ", ".join(referentiels.TYPES_COMPLETS))
+    version: str = Field(description="Empreinte de la liste complete : change a chaque modification ; reprise dans l'en-tete ETag")
+    elements: list[ElementReferentielComplet] = Field(description="Toutes les valeurs (actives et desactivees) avec leur usage")
 
 
 class DemandePosteIn(BaseModel):
@@ -953,22 +969,39 @@ def me(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session
 
 
 @router.get("/referentiels/{type}", response_model=ReferentielOut,
-            summary="Valeurs autorisees d'un referentiel (actives seulement), a lire avant d'ecrire",
-            description="Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.",
+            summary="Valeurs autorisees d'un referentiel (actives par defaut ; toutes avec ?complet=true)",
+            description=("Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change. "
+                         "Avec complet=true (services, types-materiel, categories-besoin, postes) : exige aussi "
+                         "parametrage_lecture et la portee globale, et renvoie id, actif et utilise."),
             responses={**_erreurs({403: DROIT_INSUFFISANT, 404: "Referentiel inconnu"}),
                        304: {"description": "Liste inchangee depuis l'ETag envoye dans If-None-Match (sans corps)"}},
             openapi_extra=_droit("referentiels_lecture"))
 def lire_referentiel(request: Request, response: Response,
                      type: str = Path(description="Valeurs : " + ", ".join(referentiels.TYPES)),
+                     complet: bool = Query(False, description=(
+                         "Si vrai, inclut les valeurs desactivees, id, actif et utilise "
+                         "(exige parametrage_lecture et portee globale)")),
                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("referentiels_lecture")
-    elements = referentiels.lister(session, type, auth.scope)
-    if elements is None:
-        raise HTTPException(404, "Referentiel inconnu")
-    version = referentiels.version_liste(type, elements)
+    if complet:
+        auth.need("parametrage_lecture")
+        _exiger_portee_globale(auth)
+        if type not in referentiels.TYPES:
+            raise HTTPException(404, "Referentiel inconnu")
+        elements = referentiels.lister_complet(session, type)
+        if elements is None:
+            raise HTTPException(422, "Le mode complet s'applique uniquement a : " + ", ".join(referentiels.TYPES_COMPLETS))
+    else:
+        elements = referentiels.lister(session, type, auth.scope)
+        if elements is None:
+            raise HTTPException(404, "Referentiel inconnu")
+    version = referentiels.version_liste(type, elements, complet=complet)
     etag = referentiels.etag(version)
     if referentiels.etag_correspond(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers={"ETag": etag})
+    if complet:
+        corps = ReferentielCompletOut(type=type, version=version, elements=elements).model_dump()
+        return JSONResponse(content=corps, headers={"ETag": etag})
     response.headers["ETag"] = etag
     return {"type": type, "version": version, "elements": elements}
 
@@ -5294,6 +5327,21 @@ def _lecture_connecteur(auth: ApiAuth, action: str, cible: str | None = None) ->
 def import_specs_v1(auth: ApiAuth = Depends(api_auth)):
     auth.need("import_lecture")
     return import_ui.import_specs()
+
+
+@router.get("/import/modeles/{kind}", response_class=Response,
+            summary="Telecharger le modele CSV ou Excel pret a remplir pour un type d'import",
+            description="Informatique (droit import_lecture). Memes colonnes et exemples fictifs que GET /v1/import/specs.",
+            responses={200: {"content": {"text/csv; charset=utf-8": {"schema": {"type": "string", "format": "binary"}},
+                                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                                             "schema": {"type": "string", "format": "binary"}}},
+                             "description": "Fichier modele CSV ou Excel"},
+                       **_erreurs({403: DROIT_INSUFFISANT, 404: "Type d'import inconnu"})},
+            openapi_extra=_droit("import_lecture"))
+def import_modele_v1(kind: str, format: Literal["csv", "xlsx"] = Query("csv"),
+                     auth: ApiAuth = Depends(api_auth)):
+    auth.need("import_lecture")
+    return import_ui.import_template(kind, format=format)
 
 
 @router.get("/import/lots", response_model=list[connecteurs_api.LotImportOut],

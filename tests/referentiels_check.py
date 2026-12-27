@@ -198,6 +198,47 @@ s, r, _ = ref("services", GLOBAL)
 show("reactivation et renommage : la valeur apparait sous son nouveau nom, nouvelle version",
      s == 200 and "ZZRF Ancien service renomme" in codes(r) and r["version"] not in (v1, v2), codes(r)[:8])
 
+print("== Mode complet (#759 : ?complet=true) ==")
+PARAM_GLOBAL = jeton("ZZRF jeton complet global", ["referentiels_lecture", "parametrage_lecture"])
+PARAM_LOCAL = jeton("ZZRF jeton complet local", ["referentiels_lecture", "parametrage_lecture"], [EA])
+show("jetons complet crees", bool(PARAM_GLOBAL and PARAM_LOCAL))
+valeur("types", "ZZRF Type inactif", actif=False)
+valeur("categories-besoin", "ZZRF Categorie inactive", actif=False)
+s_pa, _ = j("POST", "/parametres/postes", {"libelle": "ZZRF Poste Actif"})[0:2]
+s_pi, r_pi, _ = j("POST", "/parametres/postes", {"libelle": "ZZRF Poste Inactif"})
+if s_pi == 201:
+    j("PUT", f"/parametres/postes/{r_pi['id']}", {"libelle": "ZZRF Poste Inactif", "alias": [], "actif": False})
+
+for t in ("services", "types-materiel", "categories-besoin", "postes"):
+    s, r, h = ref(t + "?complet=true", PARAM_GLOBAL)
+    forme_c = (s == 200 and isinstance(r, dict) and set(r) == {"type", "version", "elements"}
+               and any(e["actif"] is False for e in r["elements"])
+               and all(set(e) == {"id", "code", "libelle", "actif", "utilise", "alias", "gammes"}
+                       and isinstance(e["id"], int) and isinstance(e["actif"], bool)
+                       and isinstance(e["utilise"], int) and e["utilise"] >= 0
+                       for e in r["elements"]))
+    show(f"{t}?complet=true : 200, actifs+inactifs, id/actif/utilise", forme_c, (s, len(r.get("elements", [])) if isinstance(r, dict) else r))
+    etag_c = h.get("etag")
+    s0, r0, h0 = ref(t, PARAM_GLOBAL)
+    show(f"{t} sans complet : ETag distinct de ?complet=true et corps sans id/actif/utilise",
+         s0 == 200 and etag_c and etag_c != h0.get("etag")
+         and all(set(e) == {"code", "libelle", "alias", "gammes"} for e in r0["elements"]),
+         (etag_c, h0.get("etag")))
+    show(f"{t}?complet=true : 304 avec son propre ETag",
+         ref(t + "?complet=true", PARAM_GLOBAL, {"If-None-Match": etag_c})[0] == 304)
+    show(f"{t}?complet=true : sans parametrage_lecture + bon ETag -> 403 (avant 304)",
+         ref(t + "?complet=true", GLOBAL, {"If-None-Match": etag_c})[0] == 403)
+    show(f"{t}?complet=true : portee limitee + bon ETag -> 403 (avant 304)",
+         ref(t + "?complet=true", PARAM_LOCAL, {"If-None-Match": etag_c})[0] == 403)
+    show(f"{t}?complet=true : sans droit + bon ETag -> 403 (avant 304)",
+         ref(t + "?complet=true", SANS, {"If-None-Match": etag_c})[0] == 403)
+
+for t in ("natures-ticket", "entites"):
+    show(f"{t}?complet=true : 422 pour jeton autorise", ref(t + "?complet=true", PARAM_GLOBAL)[0] == 422)
+    show(f"{t}?complet=true : 403 sans parametrage_lecture (avant 422)", ref(t + "?complet=true", GLOBAL)[0] == 403)
+    show(f"{t}?complet=true : 403 en portee limitee (avant 422)", ref(t + "?complet=true", PARAM_LOCAL)[0] == 403)
+show("inconnu?complet=true : 404 pour jeton autorise", ref("inconnu?complet=true", PARAM_GLOBAL)[0] == 404)
+
 print("== Journal : aucun jeton en clair ==")
 # Les refus des jetons d'integration partagent un plafond de journalisation (acteur "api", par adresse) que les suites precedentes
 # peuvent avoir epuise : ce refus part de l'adresse reseau du conteneur, et non de localhost, pour avoir son propre plafond.
@@ -210,7 +251,8 @@ from app.models import AuditLog  # noqa: E402
 with Session(engine) as session:
     lignes = session.exec(select(AuditLog).order_by(AuditLog.id.desc()).limit(500)).all()
 texte_audit = " ".join(f"{a.actor} {a.action} {a.target} {a.detail}" for a in lignes)
-show("le journal ne contient aucun des jetons de test", not any(t and t in texte_audit for t in (LOCAL, GLOBAL, SANS)))
+show("le journal ne contient aucun des jetons de test",
+     not any(t and t in texte_audit for t in (LOCAL, GLOBAL, SANS, PARAM_GLOBAL, PARAM_LOCAL)))
 refus = [a for a in lignes if a.action.startswith("GET /v1/referentiels") and a.status == 403 and a.ip == IP_RESEAU]
 show("le refus 403 sans droit est journalise (action et statut, sans corps)", bool(refus), len(refus))
 

@@ -31,12 +31,13 @@ from typing import TYPE_CHECKING
 from sqlmodel import Session, select
 
 from . import postes
-from .models import AssetType, BesoinCategorie, Entite, Service, TicketNature
+from .models import AssetType, BesoinCategorie, Entite, Poste, Service, TicketNature
 
 if TYPE_CHECKING:   # annotation seulement : scope importe la configuration (secret), inutile aux tests unitaires
     from .scope import Scope
 
 TYPES = ("services", "types-materiel", "categories-besoin", "natures-ticket", "entites", "postes")
+TYPES_COMPLETS = ("services", "types-materiel", "categories-besoin", "postes")
 MAX_LIBELLE = 100       # longueur maximale d'une valeur de liste souple (catalogs.MAX_NAME)
 LONGUEUR_VERSION = 20   # caracteres hexadecimaux (80 bits) : largement assez pour distinguer deux etats d'une liste
 
@@ -47,14 +48,24 @@ def element(code: str, libelle: str, alias: list[str] | None = None, gammes: lis
     return {"code": code, "libelle": libelle, "alias": list(alias or []), "gammes": list(gammes or [])}
 
 
+def element_complet(item_id: int, code: str, libelle: str, actif: bool, utilise: int,
+                    alias: list[str] | None = None, gammes: list[str] | None = None) -> dict:
+    """Element complet (#759) : ajoute id, actif et utilise pour le parametrage global (informatique)."""
+    return {"id": item_id, "code": code, "libelle": libelle, "actif": actif, "utilise": utilise,
+            "alias": list(alias or []), "gammes": list(gammes or [])}
+
+
 def par_nom(rows) -> list[dict]:
     """Listes souples (services, types, categories) : le nom sert de code ; ordre des menus (alphabetique, sans casse)."""
     return [element(r.nom, r.nom) for r in sorted(rows, key=lambda r: (r.nom.lower(), r.nom))]
 
 
-def version_liste(type_: str, elements: list[dict]) -> str:
+def version_liste(type_: str, elements: list[dict], *, complet: bool = False) -> str:
     """Empreinte stable du contenu (type et elements, dans l'ordre renvoye)."""
-    contenu = json.dumps({"type": type_, "elements": elements}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    charge = {"type": type_, "elements": elements}
+    if complet:
+        charge["complet"] = True
+    contenu = json.dumps(charge, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(contenu.encode("utf-8")).hexdigest()[:LONGUEUR_VERSION]
 
 
@@ -99,4 +110,28 @@ def lister(session: Session, type_: str, scope: "Scope") -> list[dict] | None:
         return [element(e.code, e.nom) for e in rows if scope.allows(e.id)]
     if type_ == "postes":
         return [element(p.code, p.libelle, p.alias) for p in postes.actifs(session)]
+    return None
+
+
+def lister_complet(session: Session, type_: str) -> list[dict] | None:
+    """Tous les elements (actifs et desactives) avec id, actif et utilise, ou None si le type ne le supporte pas."""
+    from . import parametrage_service
+
+    if type_ == "services":
+        rows = sorted(session.exec(select(Service)).all(), key=lambda r: (r.nom.lower(), r.nom))
+        return [element_complet(r.id, r.nom, r.nom, r.actif, parametrage_service.usage_liste(session, "services", r.nom))
+                for r in rows]
+    if type_ == "types-materiel":
+        rows = sorted(session.exec(select(AssetType)).all(), key=lambda r: (r.nom.lower(), r.nom))
+        return [element_complet(r.id, r.nom, r.nom, r.actif, parametrage_service.usage_liste(session, "types", r.nom))
+                for r in rows]
+    if type_ == "categories-besoin":
+        rows = sorted(session.exec(select(BesoinCategorie)).all(), key=lambda c: (c.nom.lower(), c.nom))
+        return [element_complet(c.id, c.nom, c.nom, c.actif,
+                                parametrage_service.usage_liste(session, "categories-besoin", c.nom), gammes=c.gammes)
+                for c in rows]
+    if type_ == "postes":
+        compte = postes.salaries_par_code(session)
+        rows = sorted(session.exec(select(Poste)).all(), key=lambda p: (postes.cle(p.libelle), p.code))
+        return [element_complet(p.id, p.code, p.libelle, p.actif, compte.get(p.code, 0), alias=p.alias) for p in rows]
     return None
