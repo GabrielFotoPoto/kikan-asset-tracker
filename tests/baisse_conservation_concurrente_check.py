@@ -152,6 +152,10 @@ def _cleanup():
 
 atexit.register(_cleanup)
 
+with Session(engine) as s_init_ch:
+    _CHAINE_DEBUT = audit_chaine.verifier_chaine(s_init_ch)
+    _MAX_AUDIT_ID_DEBUT = s_init_ch.exec(select(func.max(AuditLog.id))).one() or 0
+
 ADM = login("admin", ADMIN_PW)
 
 # Creer deux comptes fictifs (rh et lecture) pour C4
@@ -528,15 +532,56 @@ show("C5 PG hausse et valeur inchangee : 200 direct sans confirmation",
 print("== 6. Integrite chaine d'audit et verrous consultatifs ==")
 with Session(engine) as s_ch:
     etat_chaine = audit_chaine.verifier_chaine(s_ch)
+    prec_row = s_ch.exec(
+        select(AuditLog)
+        .where(AuditLog.id <= _MAX_AUDIT_ID_DEBUT, AuditLog.chaine_seq.is_not(None))
+        .order_by(AuditLog.id.desc())
+        .limit(1)
+    ).first()
+    ajoutees = s_ch.exec(
+        select(AuditLog).where(AuditLog.id > _MAX_AUDIT_ID_DEBUT).order_by(AuditLog.id.asc())
+    ).all()
+    ajoutees_ok = bool(ajoutees) and prec_row is not None
+    if ajoutees_ok:
+        prev_seq = int(prec_row.chaine_seq)
+        prev_hash = prec_row.chaine_empreinte
+        for r in ajoutees:
+            if r.chaine_seq is None or not r.chaine_precedent or not r.chaine_empreinte:
+                ajoutees_ok = False
+                break
+            attendu_hmac = audit_chaine.calculer_empreinte(
+                chaine_seq=int(r.chaine_seq),
+                chaine_precedent=r.chaine_precedent,
+                ts=r.ts,
+                actor=r.actor,
+                action=r.action,
+                target=r.target,
+                status=r.status,
+                ip=r.ip,
+                detail=r.detail,
+                confirme_par=r.confirme_par,
+            )
+            if int(r.chaine_seq) != prev_seq + 1 or r.chaine_precedent != prev_hash or r.chaine_empreinte != attendu_hmac:
+                ajoutees_ok = False
+                break
+            prev_seq = int(r.chaine_seq)
+            prev_hash = r.chaine_empreinte
 with engine.connect() as c_v:
     verrous_restants = c_v.execute(
         text("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND objid IN (:r, :c)"),
         {"r": appsettings.VERROU_REGLAGES, "c": VERROU_CHAINE},
     ).scalar_one()
+aucune_nouvelle_rupture = (
+    (etat_chaine.get("statut") == "ok" if _CHAINE_DEBUT.get("statut") == "ok" else True)
+    and etat_chaine.get("premiere_rupture_id") == _CHAINE_DEBUT.get("premiere_rupture_id")
+    and etat_chaine.get("motif_rupture") == _CHAINE_DEBUT.get("motif_rupture")
+)
 show(
-    "chaine d'audit valide et aucun verrou consultatif residuel",
-    etat_chaine.get("statut") == "ok" and verrous_restants == 0,
-    f"chaine={etat_chaine.get('statut')} verrous={verrous_restants}",
+    "chaine d'audit sans nouvelle rupture (lignes ajoutees chainees) et aucun verrou consultatif residuel",
+    aucune_nouvelle_rupture and ajoutees_ok and verrous_restants == 0,
+    f"debut={(_CHAINE_DEBUT.get('statut'), _CHAINE_DEBUT.get('motif_rupture'), _CHAINE_DEBUT.get('premiere_rupture_id'))} "
+    f"fin={(etat_chaine.get('statut'), etat_chaine.get('motif_rupture'), etat_chaine.get('premiere_rupture_id'))} "
+    f"ajoutees={len(ajoutees)} ajoutees_ok={ajoutees_ok} verrous={verrous_restants}",
 )
 
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
