@@ -317,7 +317,7 @@ def appel_brut(methode, chemin, *, jeton=None, delegation=None):
         return reponse.status, reponse.read(), {k.lower(): v for k, v in reponse.headers.items()}
 
 
-def verifier_modeles_import(ids, profils):
+def verifier_modeles_import(ids, profils, admin):
     import io
     import openpyxl
 
@@ -342,6 +342,16 @@ def verifier_modeles_import(ids, profils):
         if kind in ("entites", "applications", "acces_applicatifs"):
             verifier(f"modele XLSX {kind} : liste oui/non deja decrite dans /v1/import/specs",
                      "oui,non" in validations and "oui ou non" in specs_texte)
+
+    _, tok_lim = identifiants(admin, ids["entite"], "limitee_import", ["import_lecture"])
+    s_lim_specs, specs_lim = appel("GET", "/v1/import/specs", jeton=tok_lim)
+    s_lim_csv, b_lim_csv, _ = appel_brut("GET", "/v1/import/modeles/utilisateurs?format=csv", jeton=tok_lim)
+    s_lim_xlsx, _, _ = appel_brut("GET", "/v1/import/modeles/utilisateurs?format=xlsx", jeton=tok_lim)
+    s_lim_404, _, _ = appel_brut("GET", "/v1/import/modeles/inconnu", jeton=tok_lim)
+    verifier("modele import (jeton limite a une entite avec import_lecture) : meme resultat que /v1/import/specs",
+             s_lim_specs == 200 and isinstance(specs_lim, list)
+             and s_lim_csv == 200 and b"matricule" in b_lim_csv.splitlines()[0]
+             and s_lim_xlsx == 200 and s_lim_404 == 404)
 
     verifier("modele inconnu (autorise) : 404", appel_brut("GET", "/v1/import/modeles/inconnu", **profils["global"])[0] == 404)
     for nom_profil in ("ancien", "rh", "lecture"):
@@ -378,7 +388,7 @@ def main():
         verifier_refus_et_absence_d_effet(ids, profils["global"])
         verifier_simulation_import_non_vide(ids, profils["global"])
         verifier_portee_limitee(admin, ids)
-        verifier_modeles_import(ids, profils)
+        verifier_modeles_import(ids, profils, admin)
         verifier_audit(debut, ids)
     finally:
         nettoyage(anciens)

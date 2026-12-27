@@ -233,6 +233,13 @@ for t in ("services", "types-materiel", "categories-besoin", "postes"):
     show(f"{t}?complet=true : sans droit + bon ETag -> 403 (avant 304)",
          ref(t + "?complet=true", SANS, {"If-None-Match": etag_c})[0] == 403)
 
+for t in TYPES:
+    s0, r0, h0 = ref(t, PARAM_GLOBAL)
+    forme_defaut = (s0 == 200 and isinstance(r0, dict) and set(r0) == {"type", "version", "elements"}
+                    and r0["type"] == t and h0.get("etag") == f'"{r0["version"]}"'
+                    and all(set(e) == {"code", "libelle", "alias", "gammes"} for e in r0["elements"]))
+    show(f"{t} sans complet : forme par defaut inchangee (6 types)", forme_defaut, (s0, str(r0)[:100]))
+
 for t in ("natures-ticket", "entites"):
     show(f"{t}?complet=true : 422 pour jeton autorise", ref(t + "?complet=true", PARAM_GLOBAL)[0] == 422)
     show(f"{t}?complet=true : 403 sans parametrage_lecture (avant 422)", ref(t + "?complet=true", GLOBAL)[0] == 403)

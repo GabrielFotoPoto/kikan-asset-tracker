@@ -171,6 +171,8 @@ def test_element_complet_forme_et_copie():
 
 
 def test_version_liste_complete_distincte_meme_vide():
-    assert version_liste("services", LISTE, complet=False) == version_liste("services", LISTE)
-    assert version_liste("services", LISTE, complet=True) != version_liste("services", LISTE)
+    # Empreinte litterale calculee sur main (c4903a88) : non-regression stricte de la reponse par defaut.
+    assert version_liste("services", LISTE) == "941a48322583961e4fa9"
+    assert version_liste("services", LISTE, complet=False) == "941a48322583961e4fa9"
+    assert version_liste("services", LISTE, complet=True) != "941a48322583961e4fa9"
     assert version_liste("services", [], complet=True) != version_liste("services", [])
