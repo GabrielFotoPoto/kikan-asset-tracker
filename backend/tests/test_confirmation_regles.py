@@ -89,7 +89,7 @@ _DROITS_ASSISTANT_ATTENDUS = frozenset({
     "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "exploitation_action", "emails_action", "import_action", "connecteurs_action",
     "revues_action", "rgpd_action", "entites_action", "jetons_action", "comptes_action",
-    "salaries_suppression", "materiel_suppression", "materiel_reforme",
+    "salaries_suppression", "materiel_suppression", "materiel_reforme", "materiel_duplication",
     "pieces_jointes_tickets_suppression", "tickets_suivi_ecriture", "correctifs_appareils_ecriture",
 })
 
@@ -102,7 +102,7 @@ _DROITS_OUTIL_ECRITURE = frozenset({
 
 def test_droits_reserves_assistant_complet_et_coherent():
     assert r.DROITS_RESERVES_ASSISTANT == _DROITS_ASSISTANT_ATTENDUS
-    assert len(r.DROITS_RESERVES_ASSISTANT) == 24
+    assert len(r.DROITS_RESERVES_ASSISTANT) == 25
     assert r.DROITS_RESERVES_ASSISTANT < r.ROLE_DROITS["informatique"]
     assert r.DROITS_RESERVES_ASSISTANT.isdisjoint(_DROITS_OUTIL_ECRITURE)
     assert not any(d.endswith("_lecture") for d in r.DROITS_RESERVES_ASSISTANT)
@@ -253,6 +253,7 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/tickets/{reference}/securite/niveau"), ("POST", "/v1/tickets/{reference}/statut"),
                                    ("POST", "/v1/tickets/{reference}/commentaires"),
                                    ("POST", "/v1/tickets/{reference}/correctif/appareils"),
+                                   ("POST", "/v1/materiel/{asset_id}/duplication"),
                                    ("PUT", "/v1/tickets/{reference}/correctif/appareils/{ligne_id}"),
                                    ("DELETE", "/v1/salaries/{user_id}"),
                                    ("POST", "/v1/salaries/suppression-lot"),
@@ -337,7 +338,7 @@ def test_chaque_operation_a_un_libelle():
                                  "rgpd_conservation.allonger", "entite_creation.creer",
                                  "salarie_suppression.supprimer", "salaries_suppression_lot.supprimer",
                                  "materiel_suppression.supprimer", "materiel_suppression_lot.supprimer",
-                                 "materiel_reforme_lot.reformer", "piece_jointe_suppression.supprimer",
+                                 "materiel_reforme_lot.reformer", "materiel_duplication.creer", "piece_jointe_suppression.supprimer",
                                  "entite_modification.modifier", "jeton_revocation.revoquer", "compte_desactivation.desactiver"}
     assert r.genre_de("assets.modifier") == "assets"
 

@@ -134,6 +134,7 @@ const LIBELLES_ACTIONS = Object.freeze({
   api_ldap_test: "Test de connexion LDAP",
   api_materiel_detenu_lu: "Matériel détenu par un salarié lu",
   api_materiel_duplication: "Matériel dupliqué",
+  api_materiel_duplication_simulation: "Simulation : duplication d'un matériel",
   api_materiel_reforme_lot: "Matériels réformés en lot",
   api_materiel_suppression: "Matériel supprimé",
   api_materiel_suppression_lot: "Matériels supprimés en lot",

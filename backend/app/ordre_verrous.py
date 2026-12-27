@@ -97,7 +97,9 @@ tests/correctifs_appareils_check.py. La resolution d'un ticket compte les appare
 ecriture d'une ligne prend aussi : aucun verrou de ligne d'appareil.
 
 Une ecriture en masse sur des materiels (renommage d'un type, fusion de marques ou de modeles, lot /v1) les prend d'abord par
-identifiant (verrouiller_materiels_vises), comme une reforme, une suppression ou une remise. L'import d'affectations prend les
+identifiant (verrouiller_materiels_vises), comme une reforme, une suppression ou une remise. La duplication de materiel par un
+assistant (materiel_duplication) suit strictement l'ordre : Confirmation (rang 6, FOR UPDATE) -> Asset modele (rang 7,
+FOR KEY SHARE) -> insertion des nouveaux Asset -> journal 4_100_841 (rang 8, sceller). L'import d'affectations prend les
 salaries puis les materiels du fichier, par identifiant et avant de les lire (au clic, sans attendre : 409). L'annulation d'un import
 verrouille ses salaries (crees ou porteurs de ses affectations) et ses materiels (crees ou remis) avant d'analyser ce qui la bloque. Une fiche a l'ecran dont le service a change pendant l'attente repond 409.
 La creation d'un compte du portail a l'ecran (routers/portail.py, unitaire et lot) prend la fiche (rang 3) puis la relit avant

@@ -34,11 +34,12 @@ from datetime import datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import and_, event, func, inspect, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
 from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
-               confirmation_regles as regles, correctifs, durees_jetons_assistant, echeance_api, resultats,
+               confirmation_regles as regles, correctifs, duplication_materiel, durees_jetons_assistant, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api, tickets_suivi_api, correctifs_appareils_api)
 from .asset_catalog import AssetCatalog
@@ -88,7 +89,7 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          **{g: "ticket" for g in regles.GENRES_CORRECTIF_APPAREILS},
          "salarie_suppression": "user", "salaries_suppression_lot": "user",
          "materiel_suppression": "asset", "materiel_suppression_lot": "asset",
-         "materiel_reforme_lot": "asset", "piece_jointe_suppression": "piece_jointe",
+         "materiel_reforme_lot": "asset", "materiel_duplication": "asset", "piece_jointe_suppression": "piece_jointe",
          **{g: "exploitation" for g in regles.GENRES_EXPLOITATION}, **{g: "connecteur" for g in regles.GENRES_CONNECTEURS},
          **{g: "revue_rgpd" for g in regles.GENRES_REVUES_RGPD}, **regles.comptes_entites.OBJET_DU_GENRE}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin,
@@ -111,7 +112,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           **{g: None for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD}, **{g: None for g in regles.GENRES_COMPTES_ENTITES},
           "salarie_suppression": User, "salaries_suppression_lot": None,
           "materiel_suppression": Asset, "materiel_suppression_lot": None,
-          "materiel_reforme_lot": None, "piece_jointe_suppression": None}
+          "materiel_reforme_lot": None, "materiel_duplication": Asset, "piece_jointe_suppression": None}
 # Essais d'un service externe au clic : l'effet (fichier, mail, connexion) a deja eu lieu quand la trace s'ecrit, un 503 le
 # nierait ; leurs traces passent donc par la file d'attente.
 ESSAIS_EXTERNES = frozenset({regles.exploitation.STOCKAGE_TEST, regles.exploitation.STOCKAGE_PJ_TEST,
@@ -411,6 +412,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "ticket_commentaire": {"reference": 40},   # le commentaire garde ses sauts de ligne : traite a part
           "ticket_correctif_appareils_ajout": {"reference": 40, "libelle": 200},
           "ticket_correctif_appareil_maj": {"reference": 40},   # action et motif gardent leurs sauts de ligne
+          "materiel_duplication": {},
           **{g: {} for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD + regles.GENRES_SUPPRESSIONS},
           **regles.comptes_entites.TEXTES_DU_GENRE}
 
@@ -518,6 +520,15 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
         if refus:
             return contenu, refus
         contenu["sources"] = propres
+    elif genre == "materiel_duplication":
+        exemplaires = []
+        for ex in list(contenu.get("exemplaires") or []):
+            ligne = dict(ex)
+            refus = _textes_propres(ligne, {"numero_serie": 100, "identifiant_interne": 100})
+            if refus:
+                return contenu, refus
+            exemplaires.append(ligne)
+        contenu["exemplaires"] = exemplaires
     elif genre in ("poste_demande_acceptation", "poste_creation", "poste_modification"):
         propres, refus = _liste_textes_propres(list(contenu.get("alias") or []), postes.MAX_ALIAS, "alias")
         if refus:
@@ -797,7 +808,7 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
         return None
     if (genre in regles.GENRES_PARAMETRAGE or genre in regles.GENRES_TICKETS_SECURITE or genre in regles.GENRES_ACTIONS
             or genre in regles.GENRES_REVUES_RGPD or genre in regles.GENRES_COMPTES_ENTITES
-            or genre in regles.GENRES_SUPPRESSIONS):
+            or genre in regles.GENRES_SUPPRESSIONS or genre == "materiel_duplication"):
         return {}
     if genre in regles.GENRES_TICKETS_SUIVI:
         return tickets_suivi_api.contexte(session, genre, conf.contenu or {}, compute_scope(session, account))
@@ -1141,6 +1152,28 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
         from . import suppressions_api
         return suppressions_api.executer(session, genre, contenu, portee, profil=_role(account),
                                          etat_attendu=etat_attendu)
+    if genre == "materiel_duplication":
+        if _role(account) != "informatique":
+            raise arrivees.RefusDeRole(403, "Compte informatique requis")
+        asset_id = int(contenu["asset_id"])
+        modele = session.exec(select(Asset).where(Asset.id == asset_id).with_for_update(key_share=True)).first()
+        if modele is None or not portee.allows(modele.entite_id):
+            raise arrivees.Refus(404, "hors perimetre")
+        etat = duplication_materiel.empreinte_modele(modele)
+        if not duplication_materiel._propre(modele.type) or etat != etat_attendu:
+            raise arrivees.Refus(409, "situation modifiee")
+        data = duplication_materiel.DuplicationIn(exemplaires=contenu["exemplaires"], copier_notes=False)
+        try:
+            crees = duplication_materiel.dupliquer(session, modele, data, permet=portee.allows, source=systeme,
+                                                   nommer_detenteur=False)
+        except (duplication_materiel.LignesInvalides, IntegrityError) as exc:
+            raise arrivees.Refus(409, "situation modifiee") from exc
+        return {
+            "resultat": resultats.CREE,
+            "id": modele.id,
+            "etat": etat,
+            "journal": duplication_materiel.trace(modele, crees, False),
+        }
     if genre in regles.GENRES_APPARENCE_CHARTES:
         return _ecrire_apparence_chartes(session, genre, contenu, portee, account, _role(account), acteur,
                                          etat_attendu=etat_attendu)
@@ -1249,6 +1282,9 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
         return regles.action_clic(genre), str(contenu_avant.get("reference")), f"champs={','.join(contenu_avant['champs_modifies'])} ; {base}"
     if genre in regles.GENRES_ACTIONS or genre in regles.GENRES_SUPPRESSIONS:
         return regles.action_clic(genre), regles.cible_de(genre, contenu_avant), base
+    if genre == "materiel_duplication":
+        detail = f"{resultat['journal']} ; {base}"
+        return regles.action_clic(genre), f"assets/{contenu_avant['asset_id']}", detail
     if genre in regles.GENRES_TICKETS_SUIVI:
         detail = f"{resultat['journal']} ; {base}"
         return regles.action_clic(genre), str(contenu_avant.get("reference")), detail
