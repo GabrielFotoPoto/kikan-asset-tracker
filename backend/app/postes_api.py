@@ -204,13 +204,14 @@ def changer_code_poste(session: Session, scope: Scope, poste_id: int, item: dict
 
 
 def _verifier_csv_sans_invisibles(texte: str) -> None:
-    """Rejette tout caractere invisible ou de controle (categories C*), hors BOM initial, fins de ligne et tabulations. Le
-    message donne la ligne (numerotee comme le rapport d'import) et le code du premier caractere refuse : invisible a l'oeil,
-    il serait introuvable dans un long fichier."""
+    """Rejette tout caractere invisible ou de controle (regles.invisible), hors BOM initial, fins de ligne, tabulations et
+    separateurs Unicode U+2028/U+2029 (reduits en espace par nettoyer_libelle dans postes.py:107). Le message donne la ligne
+    (numerotee comme le rapport d'import) et le code du premier caractere refuse : invisible a l'oeil, il serait introuvable
+    dans un long fichier."""
     sans_bom = texte[1:] if texte.startswith("\ufeff") else texte
     for numero, ligne in enumerate(postes.decouper_lignes_csv(sans_bom), start=1):
         for caractere in ligne:
-            if caractere != "\t" and cr.invisible(caractere):
+            if caractere not in ("\t", "\u2028", "\u2029") and cr.invisible(caractere):
                 raise arrivees.Refus(422, f"Caractères invisibles ou de contrôle refusés dans le CSV : ligne {numero}, caractère U+{ord(caractere):04X}")
 
 
