@@ -243,7 +243,9 @@ CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "depar
                "ticket_correctif_appareil_maj": ("ticket", "statut_ticket", "appareil", "antecedent", "technicien",
                                                  "restants", "echeance", "dans_delais", "resolution", "liberation",
                                                  "etat_avant", "pilote_avant"),
-               **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + ("ticket_correctif", "materiel_duplication")
+               "materiel_duplication": ("modele_resume", "type", "marque", "modele", "date_achat", "fin_garantie",
+                                        "entite_code"),
+               **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + ("ticket_correctif",)
                              + GENRES_ACTIONS + GENRES_REVUES_RGPD
                              + GENRES_COMPTES_ENTITES
                              + GENRES_SUPPRESSIONS}}
@@ -448,13 +450,6 @@ CHAMPS = {
                                       ("date_revue", "Date de revue"), ("date_resultat", "Date du résultat"),
                                       ("reference", "Référence du ticket"), ("ligne_id", "Numéro de ligne")),
     "materiel_duplication": (
-        ("modele_resume", "Matériel modèle"),
-        ("type", "Type"),
-        ("marque", "Marque"),
-        ("modele", "Modèle"),
-        ("date_achat", "Date d'achat"),
-        ("fin_garantie", "Fin de garantie"),
-        ("entite_code", "Entité"),
         ("notes_copiees", "Notes copiées"),
         ("nb_exemplaires", "Exemplaires à créer"),
         ("statut", "Statut"),
@@ -475,7 +470,9 @@ CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Maté
                    "pilote_avant": "Groupe pilote actuel", "technicien": "Technicien enregistré",
                    "restants": "Restants à traiter (avant -> après)", "echeance": "Échéance du correctif",
                    "dans_delais": "Dans les délais", "resolution": "Résolution du ticket",
-                   "liberation": "Libération de l'appareil"}
+                   "liberation": "Libération de l'appareil",
+                   "modele_resume": "Matériel modèle", "type": "Type", "marque": "Marque", "modele": "Modèle",
+                   "date_achat": "Date d'achat", "fin_garantie": "Fin de garantie", "entite_code": "Entité"}
 # Lignes de la carte montrees seulement quand elles ont quelque chose a dire.
 CONTEXTE_FACULTATIF = frozenset({"antecedent", "technicien", "dans_delais", "resolution", "liberation"})
 _VRAI = {"1", "true", "t", "on", "yes", "y"}
@@ -994,22 +991,14 @@ IMPORT_APERCU_MAX = 25
 
 
 def _lignes_duplication_materiel(contenu: dict) -> list[dict]:
-    """Detail des exemplaires a creer (plafonne a LOT_APERCU_MAX=25 lignes)."""
+    """Detail de tous les exemplaires a creer (jusqu'au plafond de 50, sans troncature)."""
     lignes: list[dict] = []
-    exemplaires = contenu.get("exemplaires") or []
-    plafond = suppressions.LOT_APERCU_MAX
-    for rang, ex in enumerate(exemplaires[:plafond], start=1):
+    for rang, ex in enumerate(contenu.get("exemplaires") or [], start=1):
         morceaux = [p for p in (ex.get("numero_serie"), ex.get("identifiant_interne")) if p]
         lignes.append({
             "champ": f"exemplaires.{rang - 1}",
             "libelle": f"Exemplaire #{rang}",
             "valeur": " / ".join(morceaux),
-        })
-    if len(exemplaires) > plafond:
-        lignes.append({
-            "champ": "exemplaires.suite",
-            "libelle": "Autres exemplaires",
-            "valeur": f"et {len(exemplaires) - plafond} autres",
         })
     return lignes
 

@@ -1840,18 +1840,9 @@ def _proposer_duplication(session: Session, request: Request, auth: ApiAuth, ass
         )
     except duplication_materiel.LignesInvalides as exc:
         return duplication_materiel.refus_lignes(exc)
-    entite = session.get(Entite, modele.entite_id) if modele.entite_id is not None else None
-    modele_resume = f"#{modele.id} - {modele.identifiant_interne}" if modele.identifiant_interne else f"#{modele.id}"
     exemplaires_contenu = [{"numero_serie": s, "identifiant_interne": i} for s, i in lignes]
     contenu = {
         "asset_id": modele.id,
-        "modele_resume": modele_resume,
-        "type": modele.type,
-        "marque": modele.marque,
-        "modele": modele.modele,
-        "date_achat": modele.date_achat.isoformat() if modele.date_achat else None,
-        "fin_garantie": modele.fin_garantie.isoformat() if modele.fin_garantie else None,
-        "entite_code": entite.code if entite is not None else None,
         "notes_copiees": False,
         "nb_exemplaires": len(exemplaires_contenu),
         "statut": AssetStatus.stock.value,
@@ -1860,8 +1851,7 @@ def _proposer_duplication(session: Session, request: Request, auth: ApiAuth, ass
     etat = duplication_materiel.empreinte_modele(modele)
     audit(auth.actor, "api_materiel_duplication_simulation", target=f"assets/{modele.id}", ip=client_ip(request),
           detail=f"simulation : {len(exemplaires_contenu)} exemplaire(s)" + _pour(auth))
-    confirmation = _proposer(session, auth, "materiel_duplication", contenu, resultats.CREE, modele.id, etat,
-                             entite_id=modele.entite_id)
+    confirmation = _proposer(session, auth, "materiel_duplication", contenu, resultats.CREE, modele.id, etat)
     reponse = DuplicationSimuleeOut(simulation=True, resultat=resultats.CREE, asset_id=modele.id,
                                     nb_exemplaires=len(exemplaires_contenu), confirmation=confirmation)
     return JSONResponse(reponse.model_dump(mode="json"), status_code=202)

@@ -369,7 +369,8 @@ show("C5 avec assets_lecture mais hors perimetre : 422 sans rien reveler",
 # Critere 1 (Nominal en lot : 15 exemplaires, notes=None, trace + confirme_par) + Critere 4 (autre compte IT -> 404)
 IT2 = compte("informatique", "it2")
 avant_a = nombre_actifs()
-lot15 = [{"numero_serie": f"ZZ-TEST-{TAG}-{i:03d}", "identifiant_interne": f"ZZ-TEST-PC-{TAG}-{i:03d}"} for i in range(1, 16)]
+RUN = secrets.token_hex(3).upper()
+lot15 = [{"numero_serie": f"ZZ-TEST-{RUN}-{i:03d}", "identifiant_interne": f"ZZ-TEST-PC-{RUN}-{i:03d}"} for i in range(1, 16)]
 s, r = call("POST", f"/v1/materiel/{modele['id']}/duplication?dry_run=true",
             {"exemplaires": lot15, "copier_notes": False}, tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
 conf_id = (r.get("confirmation") or {}).get("id") if isinstance(r, dict) else None
@@ -378,20 +379,64 @@ show("C1 simulation 15 exemplaires : 202 avec 1 carte, rien ecrit",
      and r.get("asset_id") == modele["id"] and r.get("nb_exemplaires") == 15
      and bool(conf_id) and nombre_actifs() == avant_a, (s, r))
 
+# Point 1a : reponse 202 sans assets_lecture ne revele aucun champ du modele ni son entite
+recap_202 = {l["champ"]: l for l in ((r.get("confirmation") or {}).get("recapitulatif") or [])} if isinstance(r, dict) else {}
+corps_202_txt = json.dumps(r)
+fuites_champs = [c for c in ("modele_resume", "type", "marque", "modele", "date_achat", "fin_garantie", "entite_code")
+                 if c in recap_202]
+fuites_valeurs = [v for v in (modele["marque"], modele["modele"], modele["type"], modele["date_achat"],
+                              modele["fin_garantie"], modele["identifiant_interne"], f"ZZDUP-A-{TAG}")
+                  if v and v in corps_202_txt]
+show("P1a reponse 202 sans assets_lecture : aucune fuite des champs/valeurs du modele ni entite",
+     not fuites_champs and not fuites_valeurs, (fuites_champs, fuites_valeurs))
+
+# Point 1c : entite toujours presente dans la liste "A valider" (GET /confirmations)
+s_av, liste_av = call("GET", "/confirmations", cookie=ADM)
+items_av = liste_av if isinstance(liste_av, list) else (liste_av or {}).get("items", [])
+ligne_av = next((x for x in items_av if x.get("id") == conf_id), None)
+show("P1c entite presente dans la liste A valider (GET /confirmations)",
+     s_av == 200 and ligne_av is not None and ligne_av.get("entite") == "ZZDUP A", ligne_av)
+
 # Autre compte IT ne peut ni lire ni valider la carte (404)
 s_it2_get, _ = lire_carte(conf_id, IT2)
 s_it2_val, _ = valider_carte(conf_id, (r.get("confirmation") or {}).get("empreinte", ""), IT2)
 show("C4 autre compte IT sur la carte : 404 lecture et validation", s_it2_get == 404 and s_it2_val == 404, (s_it2_get, s_it2_val))
 
-# Lecture carte par le compte delegant
+# Lecture carte par le compte delegant (Point 1b : tous les champs du modele presents sur la carte)
 s_get, carte = lire_carte(conf_id, ADM)
 recap_map = {l["champ"]: l for l in (carte.get("recapitulatif") or [])} if isinstance(carte, dict) else {}
-show("C1 carte affiche modele, 15 exemplaires, Notes copiees : non, statut stock",
+show("P1b+C1 carte affiche modele (contexte), entite, 15 exemplaires, Notes copiees : non, statut stock",
      s_get == 200
+     and carte.get("entite") == "ZZDUP A"
+     and recap_map.get("modele_resume", {}).get("valeur") == f"#{modele['id']} - {modele['identifiant_interne']}"
+     and recap_map.get("type", {}).get("valeur") == "Portable"
+     and recap_map.get("marque", {}).get("valeur") == "ZZDUP"
+     and recap_map.get("modele", {}).get("valeur") == "X1"
+     and recap_map.get("date_achat", {}).get("valeur") == "2026-03-02"
+     and recap_map.get("fin_garantie", {}).get("valeur") == "2029-03-02"
+     and recap_map.get("entite_code", {}).get("valeur") == f"ZZDUP-A-{TAG}"
      and recap_map.get("notes_copiees", {}).get("valeur") == "non"
      and recap_map.get("nb_exemplaires", {}).get("valeur") == "15"
      and recap_map.get("statut", {}).get("valeur") == "stock"
      and "exemplaires.0" in recap_map and "exemplaires.14" in recap_map, (s_get, list(recap_map.keys())[:12]))
+
+# Point 2 : carte a 50 exemplaires affiche toutes les lignes sans troncature (aucun "et N autres")
+lot50 = [{"numero_serie": f"ZZ-TEST-{TAG}-50-{i:02d}", "identifiant_interne": f"ZZ-TEST-PC-{TAG}-50-{i:02d}"}
+         for i in range(1, 51)]
+s_50, r_50 = call("POST", f"/v1/materiel/{modele['id']}/duplication?dry_run=true",
+                  {"exemplaires": lot50, "copier_notes": False}, tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+cid_50 = (r_50.get("confirmation") or {}).get("id") if isinstance(r_50, dict) else None
+s_g50, carte_50 = lire_carte(cid_50, ADM) if cid_50 else (0, {})
+recap_50 = {l["champ"]: l for l in (carte_50.get("recapitulatif") or [])} if isinstance(carte_50, dict) else {}
+show("P2 carte 50 exemplaires : 50 lignes affichees sans troncature ni exemplaires.suite",
+     s_50 == 202 and s_g50 == 200
+     and all(f"exemplaires.{i}" in recap_50 for i in range(50))
+     and "exemplaires.suite" not in recap_50
+     and not any("autres" in str(l.get("valeur") or "") for l in (carte_50.get("recapitulatif") or [])),
+     (s_50, s_g50, len([k for k in recap_50 if k.startswith("exemplaires.")])))
+# Refuser la carte 50 pour liberer la place avant la suite
+if cid_50:
+    call("POST", f"/confirmations/{cid_50}/refuser", {"signaler": False}, cookie=ADM)
 
 # Validation par le compte delegant
 s_val, r_val = valider_carte(conf_id, carte["empreinte"], ADM)
@@ -401,7 +446,7 @@ show("C1 clic validation : 200 et 15 actifs crees en stock",
 # Verifier que les 15 actifs sont en stock et ont notes=None
 s_list, tous = adm("GET", "/assets?limit=2000")
 crees_15 = [a for a in (tous if isinstance(tous, list) else tous.get("items", []))
-            if (a.get("numero_serie") or "").startswith(f"ZZ-TEST-{TAG}-")]
+            if (a.get("numero_serie") or "").startswith(f"ZZ-TEST-{RUN}-")]
 show("C1 15 actifs en stock avec notes=None et champs du modele copies",
      len(crees_15) == 15
      and all(a["statut"] == "stock" and a.get("notes") is None and a["entite_id"] == EA and a["type"] == "Portable" for a in crees_15),
@@ -413,7 +458,7 @@ rows_log = log_rows if isinstance(log_rows, list) else (log_rows or {}).get("ite
 dup_ass_logs = [x for x in rows_log if x.get("action") == "api_materiel_duplication"
                 and x.get("target") == f"assets/{modele['id']}" and x.get("confirme_par") == ADMIN]
 show("C1 trace api_materiel_duplication avec confirme_par, IDs techniques seulement",
-     bool(dup_ass_logs) and not any(f"ZZ-TEST-{TAG}" in (x.get("detail") or "") or NOTE in json.dumps(x) for x in dup_ass_logs),
+     bool(dup_ass_logs) and not any(f"ZZ-TEST-{RUN}" in (x.get("detail") or "") or NOTE in json.dumps(x) for x in dup_ass_logs),
      dup_ass_logs[:1])
 
 # Critere 6 (double clic) : second clic sur la carte deja validee -> 409 sans doublon

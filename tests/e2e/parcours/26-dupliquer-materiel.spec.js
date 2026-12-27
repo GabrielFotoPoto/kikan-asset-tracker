@@ -172,3 +172,51 @@ test("Dupliquer par un assistant sous carte : case dediee, simulation, validatio
     expect(c.notes ?? null).toBeNull();
   }
 });
+
+test("Dupliquer par un assistant : carte complete jusqu'a 50 exemplaires sans troncature ni fuite 202", async ({ page, playwright }) => {
+  const modele = await apiPost(page.request, "/assets", {
+    type: "PC portable", marque: "ZZ-TEST-MARQUE", modele: "ZZ-TEST-X50",
+    identifiant_interne: `ZZ-TEST-MOD50-${PASSAGE}`, numero_serie: `ZZ-TEST-SN-MOD50-${PASSAGE}`,
+    date_achat: "2026-03-02", fin_garantie: "2029-03-02", statut: "stock",
+  });
+  const jeton = await apiPost(page.request, "/integrations/tokens", {
+    nom: `Assistant dup 50 ${PASSAGE}`, source: "e2e-dup-50", droits: ["materiel_duplication"],
+    portee_globale: true, mode_strict: true, jours: 1, usage: "assistant", roles_delegants: ["informatique"],
+  });
+  const delegation = await apiPost(page.request, "/delegations", { token_id: jeton.id });
+  const exemplaires = Array.from({ length: 50 }, (_, idx) => {
+    const n = String(idx + 1).padStart(2, "0");
+    return { numero_serie: `ZZ-TEST-50-${n}-${PASSAGE}`, identifiant_interne: `ZZ-TEST-PC50-${n}-${PASSAGE}` };
+  });
+  const externe = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL, ignoreHTTPSErrors: true });
+  let conf;
+  try {
+    const r = await externe.post(`/api/v1/materiel/${modele.id}/duplication?dry_run=true`, {
+      headers: { Authorization: `Bearer ${jeton.jeton}`, "X-Kikan-Delegation": delegation.delegation },
+      data: { exemplaires, copier_notes: false },
+    });
+    expect(r.status()).toBe(202);
+    const corps = await r.json();
+    const brut = JSON.stringify(corps);
+    expect(brut).not.toContain("ZZ-TEST-MARQUE");
+    expect(brut).not.toContain("ZZ-TEST-X50");
+    expect(brut).not.toContain(`ZZ-TEST-MOD50-${PASSAGE}`);
+    expect(brut).not.toContain("2026-03-02");
+    expect(brut).not.toContain("2029-03-02");
+    conf = corps.confirmation;
+  } finally {
+    await externe.dispose();
+  }
+
+  await page.goto(`/confirmations/${conf.id}`);
+  const carte = page.locator("section.carte-kikan");
+  await expect(carte).toContainText(`ZZ-TEST-MOD50-${PASSAGE}`);
+  await expect(carte).toContainText("ZZ-TEST-MARQUE");
+  await expect(carte).toContainText("ZZ-TEST-X50");
+  await expect(carte).toContainText("Exemplaire #1");
+  await expect(carte).toContainText("Exemplaire #25");
+  await expect(carte).toContainText("Exemplaire #26");
+  await expect(carte).toContainText("Exemplaire #50");
+  await expect(carte).toContainText(`ZZ-TEST-50-50-${PASSAGE} / ZZ-TEST-PC50-50-${PASSAGE}`);
+  await expect(carte).not.toContainText("autres");
+});

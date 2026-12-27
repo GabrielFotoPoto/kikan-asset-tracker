@@ -155,18 +155,11 @@ def test_regles_confirmation_duplication_materiel():
     assert r.operation_de("materiel_duplication", "cree") == "materiel_duplication.creer"
     assert r.action_clic("materiel_duplication") == "api_materiel_duplication"
 
-    exemplaires = [{"numero_serie": f"ZZ-TEST-{i:03d}", "identifiant_interne": f"ZZ-PC-{i:03d}"} for i in range(1, 31)]
+    exemplaires = [{"numero_serie": f"ZZ-TEST-{i:03d}", "identifiant_interne": f"ZZ-PC-{i:03d}"} for i in range(1, 51)]
     contenu = {
         "asset_id": 12,
-        "modele_resume": "#12 - ZZ-TEST-000",
-        "type": "Portable",
-        "marque": "Dell",
-        "modele": "Latitude",
-        "date_achat": "2026-03-02",
-        "fin_garantie": "2029-03-02",
-        "entite_code": "ENT-A",
         "notes_copiees": False,
-        "nb_exemplaires": 30,
+        "nb_exemplaires": 50,
         "statut": "stock",
         "exemplaires": exemplaires,
     }
@@ -174,17 +167,57 @@ def test_regles_confirmation_duplication_materiel():
     assert re.fullmatch(r"materiel/12/duplication/[0-9a-f]{12}", cible), cible
     assert "ZZ-TEST" not in cible
 
-    recap = r.recapitulatif("materiel_duplication.creer", contenu, contexte={})
+    # Reponse 202 vers l'assistant (contexte=None) : aucun champ du modele ni entite
+    recap_assistant = r.recapitulatif("materiel_duplication.creer", contenu, contexte=None)
+    champs_assistant = {l["champ"]: l for l in recap_assistant}
+    for interdit in ("modele_resume", "type", "marque", "modele", "date_achat", "fin_garantie", "entite_code"):
+        assert interdit not in champs_assistant, interdit
+    assert champs_assistant["notes_copiees"]["libelle"] == "Notes copi\u00e9es"
+    assert champs_assistant["notes_copiees"]["valeur"] == "non"
+    assert champs_assistant["nb_exemplaires"]["valeur"] == "50"
+    assert champs_assistant["statut"]["valeur"] == "stock"
+
+    # Carte de la personne (contexte relu cote serveur) : champs du modele + tous les 50 exemplaires, sans troncature
+    ctx = {
+        "modele_resume": "#12 - ZZ-TEST-000",
+        "type": "Portable",
+        "marque": "ZZ-MARQUE",
+        "modele": "ZZ-MODELE",
+        "date_achat": "2026-03-02",
+        "fin_garantie": "2029-03-02",
+        "entite_code": "ZZ-ENT-A",
+    }
+    recap = r.recapitulatif("materiel_duplication.creer", contenu, contexte=ctx)
     par_champ = {l["champ"]: l for l in recap}
-    assert par_champ["notes_copiees"]["libelle"] == "Notes copi\u00e9es"
-    assert par_champ["notes_copiees"]["valeur"] == "non"
-    assert par_champ["nb_exemplaires"]["valeur"] == "30"
-    assert par_champ["statut"]["valeur"] == "stock"
     assert par_champ["modele_resume"]["valeur"] == "#12 - ZZ-TEST-000"
+    assert par_champ["type"]["valeur"] == "Portable"
+    assert par_champ["marque"]["valeur"] == "ZZ-MARQUE"
+    assert par_champ["modele"]["valeur"] == "ZZ-MODELE"
+    assert par_champ["date_achat"]["valeur"] == "2026-03-02"
+    assert par_champ["fin_garantie"]["valeur"] == "2029-03-02"
+    assert par_champ["entite_code"]["valeur"] == "ZZ-ENT-A"
+    assert par_champ["notes_copiees"]["valeur"] == "non"
+    assert par_champ["nb_exemplaires"]["valeur"] == "50"
+    assert par_champ["statut"]["valeur"] == "stock"
     assert par_champ["exemplaires.0"]["valeur"] == "ZZ-TEST-001 / ZZ-PC-001"
-    assert "exemplaires.24" in par_champ
-    assert "exemplaires.25" not in par_champ
-    assert par_champ["exemplaires.suite"]["valeur"] == "et 5 autres"
+    assert par_champ["exemplaires.24"]["valeur"] == "ZZ-TEST-025 / ZZ-PC-025"
+    assert par_champ["exemplaires.49"]["valeur"] == "ZZ-TEST-050 / ZZ-PC-050"
+    assert "exemplaires.suite" not in par_champ
+    assert not any("autres" in str(l.get("valeur") or "") for l in recap)
+
+
+def test_entite_de_duplication_sans_entite_code_ni_objet_id():
+    from app import confirmations
+    from app.models import Asset
+
+    class FakeSession:
+        def get(self, model, pk):
+            if model is Asset and pk == 12:
+                return SimpleNamespace(id=12, entite_id=7)
+            return None
+
+    entite_id = confirmations.entite_de(FakeSession(), "materiel_duplication", {"asset_id": 12}, None)
+    assert entite_id == 7
 
 
 def test_preneurs_masque_detenteur_sans_droit_lecture():

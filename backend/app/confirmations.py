@@ -356,6 +356,9 @@ def entite_de(session: Session, genre: str, contenu: dict, objet_id: int | None)
     if contenu.get("entite_code"):
         entite = session.exec(select(Entite).where(Entite.code == contenu["entite_code"])).first()
         return entite.id if entite else None
+    if genre == "materiel_duplication" and contenu.get("asset_id") is not None:
+        objet = session.get(Asset, int(contenu["asset_id"]))
+        return getattr(objet, "entite_id", None) if objet is not None else None
     modele = MODELE.get(genre)
     objet = session.get(modele, objet_id) if (modele is not None and objet_id is not None) else None
     return getattr(objet, "entite_id", None) if objet is not None else None
@@ -799,6 +802,30 @@ def _application_lue(session: Session, application_id, portee) -> str | None:
     return application.nom + ("" if application.actif else " (désactivée)")
 
 
+def _contexte_duplication_materiel(session: Session, conf: Confirmation, token: ApiToken | None, account: Account) -> dict:
+    """Champs du materiel modele relus dans le perimetre de la personne (jamais stockes dans contenu ni renvoyes en 202)."""
+    from .apitoken import token_scope
+
+    asset_id = (conf.contenu or {}).get("asset_id")
+    modele = session.get(Asset, int(asset_id)) if asset_id is not None else None
+    portee = compute_scope(session, account)
+    if token is not None:
+        portee = regles.intersection_portee(token_scope(session, token), portee)
+    if modele is None or not portee.allows(modele.entite_id):
+        return {}
+    entite = session.get(Entite, modele.entite_id) if modele.entite_id is not None else None
+    modele_resume = f"#{modele.id} - {modele.identifiant_interne}" if modele.identifiant_interne else f"#{modele.id}"
+    return {
+        "modele_resume": modele_resume,
+        "type": modele.type,
+        "marque": modele.marque,
+        "modele": modele.modele,
+        "date_achat": modele.date_achat.isoformat() if modele.date_achat else None,
+        "fin_garantie": modele.fin_garantie.isoformat() if modele.fin_garantie else None,
+        "entite_code": entite.code if entite is not None else None,
+    }
+
+
 def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, account: Account) -> dict | None:
     """Carte d'un besoin, d'un depart, d'une remise, d'un acces applicatif ou d'un report d'echeance : le salarie (et, selon
     l'operation, le besoin vise, le materiel, les besoins soldes, l'application), ou le materiel seul, relus dans le perimetre
@@ -808,8 +835,10 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
         return None
     if (genre in regles.GENRES_PARAMETRAGE or genre in regles.GENRES_TICKETS_SECURITE or genre in regles.GENRES_ACTIONS
             or genre in regles.GENRES_REVUES_RGPD or genre in regles.GENRES_COMPTES_ENTITES
-            or genre in regles.GENRES_SUPPRESSIONS or genre == "materiel_duplication"):
+            or genre in regles.GENRES_SUPPRESSIONS):
         return {}
+    if genre == "materiel_duplication":
+        return _contexte_duplication_materiel(session, conf, token, account)
     if genre in regles.GENRES_TICKETS_SUIVI:
         return tickets_suivi_api.contexte(session, genre, conf.contenu or {}, compute_scope(session, account))
     if genre in regles.GENRES_CORRECTIF_APPAREILS:
