@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.83.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:85` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.85.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:85` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -107,7 +107,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/users/{id_externe}/applications` | `applications_lecture` | Accès applicatifs d'un salarié (accordés, refusés ou retirés ; lecture tracée) |
 | `POST /v1/users/{id_externe}/applications` | `applications_ecriture` | Accorde, modifie ou enregistre comme refusé l'accès à une application (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `DELETE /v1/acces-applicatifs/{acces_id}` | `applications_ecriture` | Retire un accès (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
-| `POST /v1/assets/{id_externe}/report-echeance` | `assets_ecriture` | Reporte ou avance l'échéance de renouvellement d'un matériel (informatique, jeton assistant seulement ; `403` pour un jeton outil) |
+| `POST /v1/assets/{id_externe}/report-echeance` | `assets_ecriture` | Reporte, avance ou retire l'échéance de renouvellement d'un matériel (informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `POST /v1/users/_batch` | `users_ecriture` | Idem, jusqu'à 100 salariés |
 | `GET /v1/referentiels/{type}` | `referentiels_lecture` | Valeurs autorisées d'un référentiel : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`, `postes` (voir ci-dessous) |
 | `POST /v1/referentiels/postes/demandes` | `postes_demande` | Demande l'ajout d'un poste absent : `202 {id, statut}` ; la liste ne change qu'après validation par l'informatique (voir ci-dessous) |
@@ -629,7 +629,9 @@ l'écran). Un accès déjà retiré entre la carte et le clic annule la confirma
 `{"echeance": "2028-01-31", "motif": "matériel en bon état"}`. Plus tard (report) ou plus tôt (avancement) ; ni passée, ni au-delà
 de l'échéance maximale réglée (5 ans par défaut, réglable de 12 à 120 mois ; `422`, `400` à l'écran : même règle) ; même échéance ou matériel rendu, réformé ou non restitué : `409`. L'historique
 garde l'ancienne échéance, la nouvelle, le motif et l'auteur (`api:<jeton>`) ; le journal d'audit ne garde que les dates, jamais
-le motif. Supprimer l'échéance (aucun renouvellement prévu) reste un geste de l'écran.
+le motif. Un assistant informatique peut aussi envoyer `echeance: null` avec un `motif` obligatoire pour retirer l'échéance
+(sous carte de validation affichant l'ancienne date, le motif et « Plus de suivi de renouvellement ») ; un champ `echeance` omis
+ou un motif vide est refusé en `422`.
 
 | Qui | Catalogue, accès en lecture | Accorder, modifier, retirer un accès | Report d'échéance |
 |---|---|---|---|

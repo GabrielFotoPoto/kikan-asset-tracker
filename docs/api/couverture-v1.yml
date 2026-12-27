@@ -129,7 +129,7 @@ routes:
     v1: "GET /v1/renouvellements"
   "POST /renouvellements/{asset_id}/reporter":
     v1: "POST /v1/assets/{id_externe}/report-echeance"
-    note: "Droit assets_ecriture : informatique, jeton assistant sous confirmation humaine ; jeton outil 403. Supprimer l'echeance (aucun renouvellement prevu) reste a l'ecran (0d-5)."
+    note: "Droit assets_ecriture : informatique, jeton assistant sous confirmation humaine ; jeton outil 403. Retrait de l'echeance (echeance null avec motif obligatoire) : accepte par l'utilisateur le 27/12/2026, sous carte (0d-5, #758)."
 
   # ---- Remises, restitutions et echanges (assignments.py, lifecycle.py, parcours.py) ----
   "GET /assignments":

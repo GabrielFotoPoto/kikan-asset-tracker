@@ -918,6 +918,8 @@ def _recapitulatif_avec_contexte(genre: str, contenu: dict, contexte: dict | Non
                   for champ in CONTEXTE_DE[genre] if champ not in CONTEXTE_FACULTATIF or contexte.get(champ)]
     # "apres" : valeurs que la carte montre telles que Kikan les ecrira, quand elles different de la demande.
     contenu = {**contenu, **((contexte or {}).get("apres") or {})}
+    if genre == "echeances" and contenu.get("echeance") is None:
+        contenu = {**contenu, "echeance": "Plus de suivi de renouvellement"}
     lignes += [{"champ": champ, "libelle": libelle_champ, "valeur": _texte(contenu.get(champ))}
                for champ, libelle_champ in CHAMPS[genre]]
     extra = _lignes_import_postes(contenu) if genre == "postes_import" else (
