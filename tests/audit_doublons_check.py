@@ -126,13 +126,22 @@ def traces(depuis):
         return [a.detail for a in s.exec(select(AuditLog).where(AuditLog.id > depuis, AuditLog.action == ACTION)).all()]
 
 
-def attendre_blocages(nb, delai=20):
+def attendre_blocages(nb, pid_bloquant, delai=20):
     """Vrai des que `nb` requetes de la base attendent un verrou."""
     fin = time.monotonic() + delai
     with Session(engine) as s:
         while time.monotonic() < fin:
-            if s.exec(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                           "AND datname = current_database()")).one()[0] >= nb:
+            if s.exec(text(
+                "WITH RECURSIVE attentes AS ("
+                " SELECT pid, pg_blocking_pids(pid) AS bloquants FROM pg_stat_activity"
+                " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                "), bloques(pid, bloquant) AS ("
+                " SELECT pid, unnest(bloquants) FROM attentes"
+                " UNION"
+                " SELECT b.pid, unnest(a.bloquants) FROM bloques b"
+                " JOIN attentes a ON a.pid = b.bloquant)"
+                " SELECT count(DISTINCT pid) FROM bloques WHERE bloquant = :pid_bloquant"
+            ), params={"pid_bloquant": pid_bloquant}).one()[0] >= nb:
                 return True
             s.rollback()
             time.sleep(0.1)
@@ -150,9 +159,10 @@ reponses = []
 fils = [threading.Thread(target=lambda ordre=ordre: reponses.append(confirmer(ordre, ADM))) for ordre in (IDS, IDS[::-1])]
 with Session(engine) as verrou:
     verrou.exec(select(RevueLigne).where(RevueLigne.id.in_(IDS)).with_for_update()).all()
+    pid_verrou = verrou.execute(text("SELECT pg_backend_pid()")).scalar()
     for fil in fils:
         fil.start()
-    bloquees = attendre_blocages(2)
+    bloquees = attendre_blocages(2, pid_verrou)
     verrou.commit()
 for fil in fils:
     fil.join(60)

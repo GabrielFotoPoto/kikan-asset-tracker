@@ -413,15 +413,18 @@ try:
         a_move_id, m_move_id = a_move.id, m_move.id
         ent_b_id = ids_entites[1]
 
-    def _attendre_blocage_verrou(timeout_sec: float = 5.0) -> bool:
+    def _attendre_blocage_verrou(pid_attente: int, pid_bloquant: int, timeout_sec: float = 5.0) -> bool:
         fin = time.monotonic() + timeout_sec
         while time.monotonic() < fin:
             with Session(engine) as s_chk:
                 attente = s_chk.execute(
                     text(
                         "SELECT count(*) FROM pg_stat_activity "
-                        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
-                    )
+                        "WHERE datname = current_database() AND pid = :pid_attente "
+                        "AND wait_event_type = 'Lock' "
+                        "AND :pid_bloquant = ANY(pg_blocking_pids(pid))"
+                    ),
+                    {"pid_attente": pid_attente, "pid_bloquant": pid_bloquant},
                 ).scalar()
                 if attente and int(attente) > 0:
                     return True
@@ -432,9 +435,12 @@ try:
     res_move_direct = {"code": None, "detail": None}
     s2_prete = threading.Event()
     s2_peut_commiter = threading.Event()
+    s1_prete = threading.Event()
+    pids = {"s1": None, "s2": None}
 
     def _s2_deplace_entite():
         with Session(engine) as s2:
+            pids["s2"] = s2.execute(text("SELECT pg_backend_pid()")).scalar()
             # FOR UPDATE bloque FOR KEY SHARE : S1 lit encore ent_a au controle initial (READ COMMITTED),
             # puis attend sur FOR KEY SHARE jusqu'au commit de S2 qui deplace le materiel vers ent_b.
             s2.execute(text("SELECT id FROM assets WHERE id = :aid FOR UPDATE"), {"aid": a_move_id})
@@ -449,6 +455,8 @@ try:
     def _s1_ajoute_direct():
         try:
             with Session(engine) as s1:
+                pids["s1"] = s1.execute(text("SELECT pg_backend_pid()")).scalar()
+                s1_prete.set()
                 acc_1 = s1.get(Account, acc_id)
                 correctifs_appareils.ajouter(
                     s1, acc_1, tkt_id, scope=scope_ea, asset_ids=[a_move_id]
@@ -464,7 +472,8 @@ try:
     s2_prete.wait(timeout=5)
     th1 = threading.Thread(target=_s1_ajoute_direct)
     th1.start()
-    bloque = _attendre_blocage_verrou()
+    s1_prete.wait(timeout=5)
+    bloque = _attendre_blocage_verrou(pids["s1"], pids["s2"])
     s2_peut_commiter.set()
     th1.join(timeout=10)
     th2.join(timeout=10)
@@ -499,10 +508,14 @@ try:
     res_move_edr = {"code": None, "detail": None}
     s2_prete.clear()
     s2_peut_commiter.clear()
+    s1_prete.clear()
+    pids["s1"] = pids["s2"] = None
 
     def _s1_ajoute_edr():
         try:
             with Session(engine) as s1:
+                pids["s1"] = s1.execute(text("SELECT pg_backend_pid()")).scalar()
+                s1_prete.set()
                 acc_1 = s1.get(Account, acc_id)
                 edr_propositions.ajouter_propositions(
                     s1, acc_1, tkt_id, scope=scope_ea, machine_edr_ids=[m_move_id]
@@ -517,7 +530,8 @@ try:
     s2_prete.wait(timeout=5)
     th1b = threading.Thread(target=_s1_ajoute_edr)
     th1b.start()
-    bloque_edr = _attendre_blocage_verrou()
+    s1_prete.wait(timeout=5)
+    bloque_edr = _attendre_blocage_verrou(pids["s1"], pids["s2"])
     s2_peut_commiter.set()
     th1b.join(timeout=10)
     th2b.join(timeout=10)
@@ -555,9 +569,12 @@ try:
     res_ref_edr = {"code": None, "detail": None}
     s2_prete.clear()
     s2_peut_commiter.clear()
+    s1_prete.clear()
+    pids["s1"] = pids["s2"] = None
 
     def _s2_reforme_asset():
         with Session(engine) as s2:
+            pids["s2"] = s2.execute(text("SELECT pg_backend_pid()")).scalar()
             s2.execute(text("SELECT id FROM assets WHERE id = :aid FOR UPDATE"), {"aid": a_move_id})
             s2.execute(text("UPDATE assets SET statut = 'reforme' WHERE id = :aid"), {"aid": a_move_id})
             s2_prete.set()
@@ -567,6 +584,8 @@ try:
     def _s1_ajoute_edr_reforme():
         try:
             with Session(engine) as s1:
+                pids["s1"] = s1.execute(text("SELECT pg_backend_pid()")).scalar()
+                s1_prete.set()
                 acc_1 = s1.get(Account, acc_id)
                 edr_propositions.ajouter_propositions(
                     s1, acc_1, tkt_id, scope=scope_ea, machine_edr_ids=[m_move_id]
@@ -581,7 +600,8 @@ try:
     s2_prete.wait(timeout=5)
     th1c = threading.Thread(target=_s1_ajoute_edr_reforme)
     th1c.start()
-    bloque_ref = _attendre_blocage_verrou()
+    s1_prete.wait(timeout=5)
+    bloque_ref = _attendre_blocage_verrou(pids["s1"], pids["s2"])
     s2_peut_commiter.set()
     th1c.join(timeout=10)
     th2c.join(timeout=10)
