@@ -243,37 +243,27 @@ def update_besoin(besoin_id: int, data: BesoinUpdate, session: Session = Depends
                   scope: Scope = Depends(scope_dep), account: Account = Depends(get_current_account)):
     b = _visible(session, scope, besoin_id, verrou=True)
     controler_correction(b.statut, account.role)
-    changed = []
     fields = data.model_fields_set
+    champs: set[str] = set()
     if "type" in fields and data.type:
-        new = known_type(session, data.type)
-        if new != b.type:
-            b.type = new
-            changed.append("type")
-            if "gamme" not in fields and b.gamme:  # la gamme n'est conservee que si la nouvelle categorie la propose
-                try:
-                    b.gamme = known_gamme(session, b.type, b.gamme)
-                except HTTPException:
-                    b.gamme = None
-                    changed.append("gamme")
-    if "gamme" in fields:
-        new_gamme = known_gamme(session, b.type, data.gamme)
-        if new_gamme != b.gamme:
-            b.gamme = new_gamme
-            changed.append("gamme")
-    if "quantite" in fields and data.quantite and data.quantite != b.quantite:
-        b.quantite = data.quantite
-        changed.append("quantite")
-    if "commentaire" in fields and data.commentaire != b.commentaire:
-        b.commentaire = data.commentaire
-        changed.append("commentaire")
-    if "date_souhaitee" in fields and data.date_souhaitee != b.date_souhaitee:
-        b.date_souhaitee = data.date_souhaitee
-        changed.append("date")
-    b.maj_le = datetime.utcnow()
-    session.add(b)
+        champs.add("categorie")
+    for nom in ("gamme", "commentaire", "date_souhaitee"):
+        if nom in fields:
+            champs.add(nom)
+    if "quantite" in fields and data.quantite:
+        champs.add("quantite")
+    try:
+        changed = besoins_service.modifier(
+            session, b, champs=champs, categorie=data.type, gamme=data.gamme,
+            quantite=data.quantite, commentaire=data.commentaire, date_souhaitee=data.date_souhaitee,
+        )
+    except besoins_service.BesoinInvalide as exc:
+        if str(exc) == besoins_service.GAMME_INCONNUE:
+            raise HTTPException(400, besoins_service.GAMME_INCONNUE) from exc
+        raise HTTPException(400, besoins_service.CATEGORIE_INCONNUE) from exc
     session.commit()
-    audit(account.username, "besoin_modifie", target=str(b.id), detail="champs : " + (", ".join(changed) or "aucun changement"))
+    audit_champs = [{"categorie": "type", "date_souhaitee": "date"}.get(c, c) for c in changed]
+    audit(account.username, "besoin_modifie", target=str(b.id), detail="champs : " + (", ".join(audit_champs) or "aucun changement"))
     return pour_role(account.role, _out(session, b))
 
 

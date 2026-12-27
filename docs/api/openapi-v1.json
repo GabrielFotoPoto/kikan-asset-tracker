@@ -2761,20 +2761,13 @@
       },
       "BesoinCorrigeOut": {
         "properties": {
-          "categorie": {
-            "title": "Categorie",
-            "type": "string"
-          },
-          "commentaire": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Commentaire"
+          "champs": {
+            "description": "Noms des champs modifies (vide si inchange)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Champs",
+            "type": "array"
           },
           "confirmation": {
             "anyOf": [
@@ -2787,36 +2780,9 @@
             ],
             "description": "Jeton assistant seulement, simulation d'une modification : confirmation a faire valider par la personne"
           },
-          "date_souhaitee": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Date Souhaitee"
-          },
-          "gamme": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gamme"
-          },
           "id": {
             "description": "Identifiant Kikan du besoin",
             "title": "Id",
-            "type": "integer"
-          },
-          "quantite": {
-            "title": "Quantite",
             "type": "integer"
           },
           "resultat": {
@@ -2847,11 +2813,7 @@
           "resultat",
           "id",
           "statut",
-          "categorie",
-          "gamme",
-          "quantite",
-          "commentaire",
-          "date_souhaitee"
+          "champs"
         ],
         "title": "BesoinCorrigeOut",
         "type": "object"
@@ -21861,7 +21823,7 @@
     },
     "/v1/besoins/{besoin_id}": {
       "put": {
-        "description": "Jeton outil : besoins demande ou en_preparation. Jeton assistant : regles du role de la personne (rh : besoin encore en demande seulement ; informatique : demande ou en_preparation). Besoin clos : 409. Jeton assistant : ?dry_run=true seulement, puis confirmation.",
+        "description": "Jeton assistant seulement (?dry_run=true, puis confirmation). Jeton outil : 403. Regles du role de la personne (rh : besoin encore en demande seulement ; informatique : demande ou en_preparation). Besoin clos : 409.",
         "operationId": "corriger_besoin_v1_v1_besoins__besoin_id__put",
         "parameters": [
           {
@@ -21943,7 +21905,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) : correction reservee aux assistants sous confirmation"
           },
           "404": {
             "content": {

@@ -846,15 +846,7 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
     if genre in regles.GENRES_ACCES:
         contexte["application"] = _application_lue(session, (conf.contenu or {}).get("application_id"),
                                                    compute_scope(session, account))
-    if genre == "besoins_correction" and besoin is not None:
-        contenu = conf.contenu or {}
-        if "categorie" in contenu and "gamme" not in contenu and besoin.gamme:
-            from . import besoins_service
-            try:
-                besoins_service.gamme_de(session, str(contenu["categorie"]), besoin.gamme)
-            except besoins_service.BesoinInvalide:
-                contexte["apres_gamme_reset"] = True
-    elif besoin is not None:
+    if genre == "statuts" and besoin is not None:
         contexte.update(besoin=regles.ligne_besoin({
             "categorie": besoin.type, "gamme": besoin.gamme, "quantite": besoin.quantite,
             "date_souhaitee": besoin.date_souhaitee, "commentaire": besoin.commentaire}))

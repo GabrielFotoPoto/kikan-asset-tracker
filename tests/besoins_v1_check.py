@@ -586,34 +586,69 @@ def corriger(bid, corps, *, token=OUTIL, dry=False, delegation=None):
     q = "?dry_run=true" if dry else ""
     return call("PUT", f"/v1/besoins/{bid}{q}", corps, bearer=token, delegation=delegation)
 
-s0, r0 = creer("zzbe-cor1", categorie="ZZBE Portable", gamme="Standard", commentaire="ancien texte", date_souhaitee=DEMAIN)
+s0, r0 = creer("zzbe-cor1", categorie="ZZBE Portable", gamme="Standard", commentaire="Commentaire secret existant", date_souhaitee=DEMAIN)
 COR1 = r0.get("id") if s0 == 200 else None
+show("jeton outil correction (sans dry_run) -> 403 avant toute recherche",
+     corriger(INEXISTANT, {"gamme": "Pro"}, token=OUTIL)[0] == 403)
+show("jeton outil correction (avec dry_run) -> 403",
+     corriger(COR1, {"gamme": "Pro"}, token=OUTIL, dry=True)[0] == 403)
 s_dir, _ = corriger(COR1, {"gamme": "Pro"}, token=ASSIST, delegation=DEL)
 show("assistant correction sans simulation -> 403", s_dir == 403, s_dir)
-s_sim, r_sim = corriger(COR1, {"gamme": "Pro", "quantite": 2, "commentaire": "Note secrete ZZBE_COR1", "date_souhaitee": PLUS_TARD},
+s_inc, r_inc = corriger(COR1, {"gamme": "Standard"}, token=ASSIST, dry=True, delegation=DEL)
+show("champ identique : resultat inchange, sans confirmation, sans commentaire secret",
+     s_inc == 200 and set(r_inc) == {"simulation", "resultat", "id", "statut", "champs"}
+     and r_inc["resultat"] == "inchange" and r_inc["champs"] == []
+     and "Commentaire secret existant" not in json.dumps(r_inc), (s_inc, r_inc))
+s_sim, r_sim = corriger(COR1, {"gamme": "pro", "quantite": 2, "date_souhaitee": PLUS_TARD},
                         token=ASSIST, dry=True, delegation=DEL)
 CONF_COR = r_sim.get("confirmation") if s_sim == 200 else None
 b_avant = besoin(COR1)
-show("assistant rh simulation sur demande : rien ecrit, carte avant/apres",
-     s_sim == 200 and CONF_COR is not None and CONF_COR["operation"] == "besoins_correction.besoin"
+show("assistant rh simulation sur demande : reponse concise sans commentaire secret, casse canonique Pro",
+     s_sim == 200 and set(r_sim) == {"simulation", "resultat", "id", "statut", "champs", "confirmation"}
+     and set(r_sim["champs"]) == {"gamme", "quantite", "date_souhaitee"}
+     and "Commentaire secret existant" not in json.dumps(r_sim)
+     and CONF_COR is not None and CONF_COR["operation"] == "besoins_correction.besoin"
+     and {l["champ"]: l["valeur"] for l in CONF_COR["recapitulatif"]}.get("gamme") == "Pro"
      and b_avant.gamme == "Standard" and b_avant.quantite == 1, (s_sim, r_sim))
 s_c, C_COR = carte(CONF_COR["id"], "sec_be_rh") if CONF_COR else (0, None)
 lignes_cor = {l["champ"]: l for l in (C_COR or {}).get("recapitulatif") or []}
-show("carte montre salarie et avant/apres de chaque champ change",
-     s_c == 200 and lignes_cor.get("salarie", {}).get("valeur") == "ZZBE zzbe-sa FICTIF"
+show("carte montre salarie et avant/apres des seuls champs modifies (pas commentaire)",
+     s_c == 200 and "commentaire" not in lignes_cor
+     and lignes_cor.get("salarie", {}).get("valeur") == "ZZBE zzbe-sa FICTIF"
      and lignes_cor.get("gamme", {}).get("avant") == "Standard" and lignes_cor.get("gamme", {}).get("valeur") == "Pro"
-     and lignes_cor.get("quantite", {}).get("avant") == "1" and lignes_cor.get("quantite", {}).get("valeur") == "2"
-     and lignes_cor.get("commentaire", {}).get("valeur") == "Note secrete ZZBE_COR1", (s_c, lignes_cor))
+     and lignes_cor.get("quantite", {}).get("avant") == "1" and lignes_cor.get("quantite", {}).get("valeur") == "2",
+     (s_c, lignes_cor))
 debut = max_audit()
 s_ok, r_ok = cliquer(CONF_COR, "sec_be_rh")
 b_apres = besoin(COR1)
 lignes_audit = [a for a in audit_depuis(debut) if a.action.startswith("api_")]
-texte_audit = " ".join(f"{a.action} {a.target} {a.detail}" for a in audit_depuis(debut))
-show("clic applique et trace sans recopier le commentaire dans les logs",
+show("clic applique la correction et la trace",
      s_ok == 200 and r_ok["resultat"] == "modifie" and b_apres.gamme == "Pro" and b_apres.quantite == 2
-     and b_apres.commentaire == "Note secrete ZZBE_COR1" and str(b_apres.date_souhaitee) == PLUS_TARD
-     and [(a.action, a.target, a.confirme_par) for a in lignes_audit] == [("api_besoin_correction", f"besoins/{COR1}", "sec_be_rh")]
-     and "Note secrete ZZBE_COR1" not in texte_audit, (s_ok, r_ok, texte_audit))
+     and str(b_apres.date_souhaitee) == PLUS_TARD
+     and [(a.action, a.target, a.confirme_par) for a in lignes_audit] == [("api_besoin_correction", f"besoins/{COR1}", "sec_be_rh")],
+     (s_ok, r_ok))
+
+s_cat, r_cat = corriger(COR1, {"categorie": "ZZBE Ecran"}, token=ASSIST, dry=True, delegation=DEL)
+CONF_CAT = r_cat.get("confirmation") if s_cat == 200 else None
+_, C_CAT = carte(CONF_CAT["id"], "sec_be_rh") if CONF_CAT else (0, None)
+lignes_cat = {l["champ"]: l for l in (C_CAT or {}).get("recapitulatif") or []}
+s_cat_ok, _ = cliquer(CONF_CAT, "sec_be_rh") if CONF_CAT else (0, None)
+show("changement categorie efface gamme incompatible sur carte puis au clic",
+     s_cat == 200 and CONF_CAT is not None and set(r_cat["champs"]) == {"categorie", "gamme"}
+     and lignes_cat.get("categorie", {}).get("avant") == "ZZBE Portable"
+     and lignes_cat.get("categorie", {}).get("valeur") == "ZZBE Ecran"
+     and lignes_cat.get("gamme", {}).get("avant") == "Pro" and lignes_cat.get("gamme", {}).get("valeur") is None
+     and s_cat_ok == 200 and besoin(COR1).type == "ZZBE Ecran" and besoin(COR1).gamme is None,
+     (s_cat, lignes_cat, s_cat_ok))
+
+s_com, r_com = corriger(COR1, {"commentaire": "Note secrete ZZBE_COR1"}, token=ASSIST, dry=True, delegation=DEL)
+CONF_COM = r_com.get("confirmation") if s_com == 200 else None
+debut = max_audit()
+s_com_ok, _ = cliquer(CONF_COM, "sec_be_rh") if CONF_COM else (0, None)
+texte_audit = " ".join(f"{a.action} {a.target} {a.detail}" for a in audit_depuis(debut))
+show("commentaire libre applique au clic et jamais recopie dans les logs",
+     s_com_ok == 200 and besoin(COR1).commentaire == "Note secrete ZZBE_COR1"
+     and "Note secrete ZZBE_COR1" not in texte_audit, (s_com, s_com_ok, texte_audit))
 
 statut(COR1, "en_preparation")
 s_rh_prep, _ = corriger(COR1, {"quantite": 3}, token=ASSIST, dry=True, delegation=DEL)

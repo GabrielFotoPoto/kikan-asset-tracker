@@ -640,11 +640,7 @@ class BesoinCorrigeOut(BaseModel):
     resultat: Literal["modifie", "inchange"]
     id: int = Field(description="Identifiant Kikan du besoin")
     statut: StatutBesoin
-    categorie: str
-    gamme: str | None
-    quantite: int
-    commentaire: str | None
-    date_souhaitee: date | None
+    champs: list[str] = Field(description="Noms des champs modifies (vide si inchange)")
     confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
         "Jeton assistant seulement, simulation d'une modification : confirmation a faire valider par la personne"))
 
@@ -1404,16 +1400,19 @@ def changer_statut_besoin_v1(data: StatutBesoinIn, besoin_id: int = Path(ge=1, l
 
 @router.put("/besoins/{besoin_id}", response_model=BesoinCorrigeOut, response_model_exclude_unset=True,
             summary="Corriger un besoin de materiel ouvert (categorie, gamme, quantite, commentaire, date souhaitee)",
-            description=("Jeton outil : besoins demande ou en_preparation. Jeton assistant : regles du role de la personne "
-                         "(rh : besoin encore en demande seulement ; informatique : demande ou en_preparation). "
-                         "Besoin clos : 409. Jeton assistant : ?dry_run=true seulement, puis confirmation."),
-            responses=_erreurs({403: ECRITURE_REFUSEE, 404: INTROUVABLE,
+            description=("Jeton assistant seulement (?dry_run=true, puis confirmation). Jeton outil : 403. "
+                         "Regles du role de la personne (rh : besoin encore en demande seulement ; "
+                         "informatique : demande ou en_preparation). Besoin clos : 409."),
+            responses=_erreurs({403: ECRITURE_REFUSEE + " : correction reservee aux assistants sous confirmation",
+                                404: INTROUVABLE,
                                 409: "Besoin clos ou deja pris en charge (rh)",
                                 422: "Donnees invalides, categorie ou gamme hors referentiel", 429: TROP_EN_ATTENTE}),
             openapi_extra=_droit("besoins_ecriture"))
 def corriger_besoin_v1(data: BesoinCorrectionIn, besoin_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
                        auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("besoins_ecriture")
+    if not auth.assistant:
+        raise HTTPException(403, ECRITURE_REFUSEE + " : correction reservee aux assistants sous confirmation")
     _refuser_assistant_hors_simulation(auth, dry_run)
     champs = set(data.model_fields_set)
     brut = data.model_dump(include=champs)
@@ -1425,11 +1424,12 @@ def corriger_besoin_v1(data: BesoinCorrectionIn, besoin_id: int = Path(ge=1, le=
     audit(auth.actor, "api_besoin_correction_simulation" if dry_run else "api_besoin_correction",
           target=f"besoins/{besoin_id}", detail=detail)
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": besoin_id, "statut": resultat["statut"],
-               "categorie": resultat["categorie"], "gamme": resultat["gamme"], "quantite": resultat["quantite"],
-               "commentaire": resultat["commentaire"], "date_souhaitee": resultat["date_souhaitee"]}
-    if auth.assistant and resultat["resultat"] == resultats.MODIFIE:
-        item_json = BesoinCorrectionIn.model_validate(item).model_dump(mode="json", include=champs)
-        contenu = {"besoin_id": besoin_id, **{k: item_json[k] for k in champs}}
+               "champs": resultat["champs"]}
+    if resultat["resultat"] == resultats.MODIFIE:
+        champs_mod = set(resultat["champs"])
+        item_json = BesoinCorrectionIn.model_validate({c: resultat[c] for c in champs_mod}).model_dump(mode="json",
+                                                                                                      include=champs_mod)
+        contenu = {"besoin_id": besoin_id, **{c: item_json[c] for c in resultat["champs"]}}
         reponse["confirmation"] = _proposer(session, auth, "besoins_correction", contenu, resultats.MODIFIE, besoin_id,
                                             resultat["etat"], entite_id=resultat["entite_id"])
     return reponse
