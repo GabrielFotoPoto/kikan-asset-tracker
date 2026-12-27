@@ -19243,7 +19243,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.82.0"
+    "version": "1.83.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -23725,7 +23725,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "edr_ecriture"
+        "x-kikan-droit": "edr_ecriture",
+        "x-kikan-droits-cumules": [
+          "edr_ecriture",
+          "edr_lecture"
+        ]
       }
     },
     "/v1/edr/import/apercu": {
@@ -23864,7 +23868,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "edr_ecriture"
+        "x-kikan-droit": "edr_ecriture",
+        "x-kikan-droits-cumules": [
+          "edr_ecriture",
+          "edr_lecture"
+        ]
       }
     },
     "/v1/edr/reglages": {
@@ -41694,7 +41702,7 @@
     },
     "/v1/tickets/{id_externe}": {
       "put": {
-        "description": "Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) et par source de jeton (60 par defaut, KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE ; canal api : aucun plafond par defaut, KIKAN_TICKETS_PLAFOND_API_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. Canal e-mail, demandeur_email sans salarie correspondant : ticket sans demandeur (aucun compte ni accuse), plafonne a part (KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE, 20 par heure, toutes sources). Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte. suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » sans niveau de securite, ni alerte, ni masquage.",
+        "description": "Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) et par source de jeton (60 par defaut, KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE ; canal api : aucun plafond par defaut, KIKAN_TICKETS_PLAFOND_API_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. Canal e-mail, demandeur_email sans salarie correspondant : ticket sans demandeur (aucun compte ni accuse), plafonne a part (KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE, 20 par heure, toutes sources). Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte. suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » sans niveau de securite, ni alerte, ni masquage. Modification d'un ticket existant : droit tickets_ecriture requis (tickets_creation seul suffit a la creation).",
         "operationId": "put_ticket_v1_v1_tickets__id_externe__put",
         "parameters": [
           {
@@ -41982,6 +41990,7 @@
     },
     "/v1/tickets/{reference}/commentaires": {
       "post": {
+        "description": "Jeton outil : droit tickets_ecriture requis ; commentaire interne : droit tickets_interne en plus.",
         "operationId": "add_ticket_comment_v1_v1_tickets__reference__commentaires_post",
         "parameters": [
           {
@@ -43387,7 +43396,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "correctifs_ecriture"
+        "x-kikan-droit": "correctifs_ecriture",
+        "x-kikan-droits-cumules": [
+          "correctifs_ecriture",
+          "correctifs_lecture"
+        ]
       }
     },
     "/v1/tickets/{reference}/pieces-jointes": {
@@ -46763,7 +46776,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "vm_ecriture"
+        "x-kikan-droit": "vm_ecriture",
+        "x-kikan-droits-cumules": [
+          "vm_ecriture",
+          "vm_lecture"
+        ]
       }
     },
     "/v1/vm/import/apercu": {
@@ -46922,7 +46939,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "vm_ecriture"
+        "x-kikan-droit": "vm_ecriture",
+        "x-kikan-droits-cumules": [
+          "vm_ecriture",
+          "vm_lecture"
+        ]
       }
     },
     "/v1/vm/reglages": {

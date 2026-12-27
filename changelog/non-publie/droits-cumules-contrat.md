@@ -1,0 +1,2 @@
+### Ajoute
+- API `/v1` (contrat `1.83.0`, 0 rupture) : extension OpenAPI `x-kikan-droits-cumules` generalisee aux routes exigeant toujours plusieurs droits (`POST /v1/vm/import/apercu`, `POST /v1/vm/import`, `POST /v1/edr/import/apercu`, `POST /v1/edr/import`, `POST /v1/tickets/{reference}/correctif/deploiement`), en plus de `GET /v1/referentiels/{type}/complet`, sans changer `x-kikan-droit` ni les gardes ; controle automatique dans `tests/openapi_v1_check.py`.

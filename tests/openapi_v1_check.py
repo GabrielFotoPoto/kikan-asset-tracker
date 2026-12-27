@@ -26,11 +26,13 @@ Lance par tests/run_all.sh dans le conteneur API, deux fois :
 - en production (KIKAN_ENV=production, tests/production.override.yml) : /openapi.json, /docs et /redoc repondent 404,
   l'API /v1 reste en service.
 """
+import ast
 import inspect
 import json
 import os
 import re
 import sys
+import textwrap
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -190,11 +192,32 @@ def verifier_document(doc, texte_commite, texte_exporte):
         declare_set = set(declare) if isinstance(declare, list) else ({declare} if declare else set())
         if exige_set != declare_set or not declare_set <= set(DROITS):
             droits_faux.append(f"{methode} {chemin} : declare {declare}, exige {sorted(exige_set) or None}")
+        needs_incond = []
+        if source:
+            fn = ast.parse(textwrap.dedent(source)).body[0]
+            for stmt in fn.body:
+                if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+                    appel_ast = stmt.value
+                    if (isinstance(appel_ast.func, ast.Attribute) and isinstance(appel_ast.func.value, ast.Name)
+                            and appel_ast.func.value.id == "auth"):
+                        if appel_ast.func.attr == "need":
+                            needs_incond.extend(
+                                a.value for a in appel_ast.args
+                                if isinstance(a, ast.Constant) and isinstance(a.value, str)
+                            )
+                            continue
+                        if appel_ast.func.attr == "need_un":
+                            continue
+                if isinstance(stmt, (ast.If, ast.Try, ast.For, ast.While, ast.With, ast.Return)):
+                    break
+        if len(needs_incond) >= 2 and "x-kikan-droits-cumules" not in op:
+            droits_faux.append(f"{methode} {chemin} : x-kikan-droits-cumules manquant (exige {needs_incond})")
         if "x-kikan-droits-cumules" in op:
             cumules = op["x-kikan-droits-cumules"]
-            tous_need = set(re.findall(r'"(\w+)"', " ".join(re.findall(r'auth\.need\(([^)]*)\)', source))))
-            if not isinstance(cumules, list) or not cumules or set(cumules) != tous_need or not set(cumules) <= set(DROITS):
-                droits_faux.append(f"{methode} {chemin} : cumules {cumules}, exige {sorted(tous_need) or None}")
+            if (not isinstance(cumules, list) or len(cumules) < 2
+                    or len(cumules) != len(set(cumules))
+                    or set(cumules) != set(needs_incond) or not set(cumules) <= set(DROITS)):
+                droits_faux.append(f"{methode} {chemin} : cumules {cumules}, exige {needs_incond or None}")
     show("chaque operation decrit sa reponse (modele de sortie)", not sans_sortie, sans_sortie)
     show("chaque operation documente 401 et 429", not sans_erreurs, sans_erreurs)
     show("x-kikan-droit = droit(s) exige(s) par le code (auth.need ou auth.need_un), pour chaque operation",
