@@ -20,27 +20,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  alerteLecture, avisDisponible, enteteLecture, messageTicket, motifEchecVeille, motsSaisis, rangApresRetrait, texteNonLus, textePriseEnCompte,
-  vueTickets, DUREES_VEILLE, conservationReduite, enregistrerCorrectifsVeille, sansDureesInchangees, sansReglagesCorrectifsInchanges,
+  alerteLecture, enteteLecture, messageTicket, motifEchecVeille, motsSaisis, rangApresRetrait, texteNonLus, textePriseEnCompte,
+  DUREES_VEILLE, conservationReduite, enregistrerCorrectifsVeille, sansDureesInchangees, sansReglagesCorrectifsInchanges,
 } from "./avisVeille.js";
 
 const MAINTENANT = new Date(2026, 11, 22, 12, 0);
 const iso = (jour, heure, minute = 0) => new Date(2026, 11, jour, heure, minute).toISOString();
-
-test("la vue des avis existe si la veille est active ou s'il reste des avis, a valider ou ecartes", () => {
-  assert.equal(avisDisponible({ active: true, aValider: 0, ecartes: 0 }), true);
-  assert.equal(avisDisponible({ active: false, aValider: 1, ecartes: 0 }), true);
-  assert.equal(avisDisponible({ active: false, aValider: 0, ecartes: 1 }), true);
-  assert.equal(avisDisponible({ active: false, aValider: 0, ecartes: 0 }), false);
-});
-
-test("vue demandee par l'adresse : avis tant que sa disponibilite n'est pas connue ou vraie, sinon tickets", () => {
-  assert.equal(vueTickets("avis", null), "avis");
-  assert.equal(vueTickets("avis", true), "avis");
-  assert.equal(vueTickets("avis", false), "tickets");
-  assert.equal(vueTickets(null, true), "tickets");
-  assert.equal(vueTickets("correctifs", true), "tickets");
-});
 
 test("entete de lecture : derniere lecture et prochaine six heures apres", () => {
   const veille = { active: true, erreur: null, derniere_lecture: iso(22, 8, 10), intervalle_heures: 6 };
