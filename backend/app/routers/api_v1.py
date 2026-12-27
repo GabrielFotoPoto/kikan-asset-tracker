@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.83.0"
+API_V1_VERSION = "1.84.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -610,6 +610,43 @@ class StatutBesoinOut(BaseModel):
     statut_precedent: StatutBesoin
     confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
         "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"))
+
+
+class BesoinCorrectionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    categorie: str | None = Field(default=None, min_length=1, max_length=100,
+                                  description="Categorie de besoin active (GET /v1/referentiels/categories-besoin)")
+    gamme: str | None = Field(default=None, max_length=40, description="Gamme de la categorie (null pour effacer)")
+    quantite: StrictInt | None = Field(default=None, ge=1, le=20)
+    commentaire: str | None = Field(default=None, max_length=200, description="Precision utile, sans donnee personnelle (null pour effacer)")
+    date_souhaitee: date | None = Field(default=None, description="Date souhaitee (null pour effacer)")
+
+    @field_validator("categorie", "quantite")
+    @classmethod
+    def _non_nul(cls, v):
+        if v is None:
+            raise ValueError("Ce champ ne peut pas etre nul")
+        return v
+
+    @model_validator(mode="after")
+    def _au_moins_un_champ(self):
+        if not self.model_fields_set:
+            raise ValueError("Au moins un champ a corriger est requis")
+        return self
+
+
+class BesoinCorrigeOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie", "inchange"]
+    id: int = Field(description="Identifiant Kikan du besoin")
+    statut: StatutBesoin
+    categorie: str
+    gamme: str | None
+    quantite: int
+    commentaire: str | None
+    date_souhaitee: date | None
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation d'une modification : confirmation a faire valider par la personne"))
 
 
 class DepartIn(BaseModel):
@@ -1362,6 +1399,39 @@ def changer_statut_besoin_v1(data: StatutBesoinIn, besoin_id: int = Path(ge=1, l
         contenu = {"besoin_id": besoin_id, "statut_precedent": resultat["statut_precedent"], "statut": data.statut}
         reponse["confirmation"] = _proposer(session, auth, "statuts", contenu, resultats.MODIFIE, besoin_id, resultat["etat"],
                                             entite_id=resultat["entite_id"])
+    return reponse
+
+
+@router.put("/besoins/{besoin_id}", response_model=BesoinCorrigeOut, response_model_exclude_unset=True,
+            summary="Corriger un besoin de materiel ouvert (categorie, gamme, quantite, commentaire, date souhaitee)",
+            description=("Jeton outil : besoins demande ou en_preparation. Jeton assistant : regles du role de la personne "
+                         "(rh : besoin encore en demande seulement ; informatique : demande ou en_preparation). "
+                         "Besoin clos : 409. Jeton assistant : ?dry_run=true seulement, puis confirmation."),
+            responses=_erreurs({403: ECRITURE_REFUSEE, 404: INTROUVABLE,
+                                409: "Besoin clos ou deja pris en charge (rh)",
+                                422: "Donnees invalides, categorie ou gamme hors referentiel", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("besoins_ecriture"))
+def corriger_besoin_v1(data: BesoinCorrectionIn, besoin_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("besoins_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    champs = set(data.model_fields_set)
+    brut = data.model_dump(include=champs)
+    item = _normaliser_assistant(session, auth, "besoins_correction", brut)
+    profil = _profil(auth, besoins_api.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: besoins_api.corriger_besoin(session, auth.scope, besoin_id, item, champs, profil=profil),
+                          dry_run)
+    detail = ", ".join(resultat["champs"]) or "aucun changement"
+    audit(auth.actor, "api_besoin_correction_simulation" if dry_run else "api_besoin_correction",
+          target=f"besoins/{besoin_id}", detail=detail)
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": besoin_id, "statut": resultat["statut"],
+               "categorie": resultat["categorie"], "gamme": resultat["gamme"], "quantite": resultat["quantite"],
+               "commentaire": resultat["commentaire"], "date_souhaitee": resultat["date_souhaitee"]}
+    if auth.assistant and resultat["resultat"] == resultats.MODIFIE:
+        item_json = BesoinCorrectionIn.model_validate(item).model_dump(mode="json", include=champs)
+        contenu = {"besoin_id": besoin_id, **{k: item_json[k] for k in champs}}
+        reponse["confirmation"] = _proposer(session, auth, "besoins_correction", contenu, resultats.MODIFIE, besoin_id,
+                                            resultat["etat"], entite_id=resultat["entite_id"])
     return reponse
 
 

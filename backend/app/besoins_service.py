@@ -75,3 +75,38 @@ def changer_statut(session: Session, besoin: Besoin, statut: str, acteur: str) -
     """Nouveau statut, deja controle par besoins_regles.refus_statut ; acteur = qui l'a traite."""
     besoin.statut, besoin.traite_par, besoin.maj_le = statut, acteur, datetime.utcnow()
     session.add(besoin)
+
+
+def modifier(session: Session, besoin: Besoin, *, champs: set[str], categorie: str | None = None,
+             gamme: str | None = None, quantite: int | None = None, commentaire: str | None = None,
+             date_souhaitee: date | None = None) -> list[str]:
+    """Correction des champs d'un besoin ouvert ; renvoie la liste des noms de champs modifies (sans valeur)."""
+    changed: list[str] = []
+    if "categorie" in champs:
+        nouvelle = categorie_active(session, categorie)
+        if nouvelle != besoin.type:
+            besoin.type = nouvelle
+            changed.append("categorie")
+            if "gamme" not in champs and besoin.gamme:
+                try:
+                    besoin.gamme = gamme_de(session, besoin.type, besoin.gamme)
+                except BesoinInvalide:
+                    besoin.gamme = None
+                    changed.append("gamme")
+    if "gamme" in champs:
+        nouvelle_gamme = gamme_de(session, besoin.type, gamme)
+        if nouvelle_gamme != besoin.gamme:
+            besoin.gamme = nouvelle_gamme
+            changed.append("gamme")
+    if "quantite" in champs and quantite is not None and quantite != besoin.quantite:
+        besoin.quantite = quantite
+        changed.append("quantite")
+    if "commentaire" in champs and commentaire != besoin.commentaire:
+        besoin.commentaire = commentaire
+        changed.append("commentaire")
+    if "date_souhaitee" in champs and date_souhaitee != besoin.date_souhaitee:
+        besoin.date_souhaitee = date_souhaitee
+        changed.append("date_souhaitee")
+    besoin.maj_le = datetime.utcnow()
+    session.add(besoin)
+    return changed

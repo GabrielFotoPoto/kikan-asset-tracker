@@ -1,0 +1,2 @@
+### Ajoute
+- API `/v1` (contrat `1.84.0`, 0 rupture) : route `PUT /v1/besoins/{besoin_id}` (droit `besoins_ecriture`, sous confirmation humaine prouvee pour un assistant) permettant de corriger un besoin ouvert (`categorie`, `gamme`, `quantite`, `commentaire`, `date_souhaitee`) avec carte avant/apres, memes regles que l'ecran (`rh` sur `demande` seul, `informatique` sur `demande` ou `en_preparation`, `409` si clos ou modifie entre la carte et le clic, jamais de commentaire dans les journaux).
