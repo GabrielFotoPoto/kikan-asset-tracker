@@ -1,0 +1,306 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Gemini, Google DeepMind).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Integration PostgreSQL reelle (2 sessions) pour la baisse concurrente de conservation.
+
+Verifie les 5 criteres sur RGPD (VM disparues, demandes de poste) et veille CERT-FR :
+- C1 : 2 sessions PG croisees sous appsettings.verrouiller (A 12->24, B 18 -> 409, rien ecrit) ;
+- C2 : un autre reglage change par A n'est pas ecrase par B ;
+- C3 : valeur changee encore avant le clic (24->36) -> 409 avec *_actuelle=24, puis 200 avec *_actuelle=36 et trace 36 -> 18 ;
+- C4 : comptes sans droit (rh, lecture) -> 403 sans reveler la valeur actuelle ;
+- C5 : hausse ou valeur inchangee -> 200 sans confirmation ;
+- Chaine d'audit valide et aucun verrou consultatif residuel.
+ASCII strict, donnees fictives ZZ-TEST-*, nettoyage garanti (atexit).
+"""
+import atexit
+import json
+import os
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, "/app")
+
+from fastapi import HTTPException
+from sqlalchemy import func, text
+from sqlmodel import Session, select
+
+from app import appsettings, audit_chaine, postes_demandes, tickets as tickets_svc, vm_service
+from app.audit import audit_scelle
+from app.audit_chaine import VERROU_CHAINE
+from app.db import engine
+from app.models import Account, AuditLog, Setting
+from app.routers import rgpd as rgpd_router
+
+API = os.environ.get("API", "http://127.0.0.1:8000")
+ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD") or os.environ["KIKAN_ADMIN_PASSWORD"]
+fails = 0
+
+
+def show(name, ok, detail=""):
+    global fails
+    if not ok:
+        fails += 1
+    print(("PASS " if ok else "FAIL ") + name + (f" ({detail})" if detail else ""))
+
+
+def call(method, path, body=None, token=None):
+    hdrs = {}
+    if token:
+        hdrs["Authorization"] = f"Bearer {token}"
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        hdrs["Content-Type"] = "application/json"
+    req = urllib.request.Request(API + path, data=data, method=method, headers=hdrs)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read().decode("utf-8")
+            return resp.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            return exc.code, json.loads(raw)
+        except Exception:
+            return exc.code, raw
+
+
+def login(username, password):
+    st, data = call("POST", "/auth/login", {"username": username, "password": password})
+    assert st == 200 and data and "access_token" in data, f"login {username} echoue: {st} {data}"
+    return data["access_token"]
+
+
+def _sauver_settings(cles):
+    out = {}
+    with Session(engine) as s:
+        for cle in cles:
+            row = s.get(Setting, cle)
+            out[cle] = row.value if row is not None else None
+    return out
+
+
+def _restaurer_settings(snapshot):
+    with Session(engine) as s:
+        for cle, val in snapshot.items():
+            row = s.get(Setting, cle)
+            if val is None:
+                if row is not None:
+                    s.delete(row)
+            else:
+                appsettings.put(s, cle, val)
+        s.commit()
+
+
+def _attendre_verrou_bloque(timeout=3.0):
+    fin = time.monotonic() + timeout
+    while time.monotonic() < fin:
+        with engine.connect() as c:
+            n = c.execute(
+                text("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = :k AND NOT granted"),
+                {"k": appsettings.VERROU_REGLAGES},
+            ).scalar_one()
+            if n >= 1:
+                return True
+        time.sleep(0.05)
+    return False
+
+
+CLES_SAUVEGARDEES = (
+    vm_service.RETENTION_KEY,
+    postes_demandes.RETENTION_KEY,
+    "retention_apres_sortie_mois",
+    "purge_delai_grace_jours",
+    tickets_svc.VEILLE_CONSERVATION_KEY,
+    tickets_svc.CORRECTIF_DELAI_COURT_KEY,
+    tickets_svc.VEILLE_INTERVALLE_KEY,
+)
+_SNAPSHOT = _sauver_settings(CLES_SAUVEGARDEES)
+_COMPTES_CREES = []
+
+
+def _cleanup():
+    _restaurer_settings(_SNAPSHOT)
+    if _COMPTES_CREES:
+        with Session(engine) as s:
+            for uname in _COMPTES_CREES:
+                acc = s.exec(select(Account).where(Account.username == uname)).first()
+                if acc is not None:
+                    s.delete(acc)
+            s.commit()
+
+
+atexit.register(_cleanup)
+
+ADM = login("admin", ADMIN_PW)
+
+# Creer deux comptes fictifs (rh et lecture) pour C4
+TOK_ROLES = {}
+for role in ("rh", "lecture"):
+    uname = f"zz-test-cons-{role}"
+    pw = f"ZzTestCons!{role}2026"
+    st_c, body_c = call("POST", "/auth/accounts", {"username": uname, "password": pw, "role": role}, token=ADM)
+    if st_c in (200, 201) and body_c:
+        _COMPTES_CREES.append(uname)
+        call("PUT", f"/auth/accounts/{body_c['id']}", {"portee_globale": True}, token=ADM)
+    TOK_ROLES[role] = login(uname, pw)
+
+
+print("== 1. C1 + C3 : 2 sessions PG croisees sous appsettings.verrouiller (RGPD demandes de poste) ==")
+with Session(engine) as s_init:
+    appsettings.put(s_init, postes_demandes.RETENTION_KEY, "12")
+    s_init.commit()
+    max_audit_rgpd = s_init.exec(select(func.max(AuditLog.id))).one() or 0
+
+s2_pret = threading.Event()
+res_s2 = {}
+
+
+def _session_b_rgpd():
+    with Session(engine) as s2:
+        try:
+            s2_pret.set()
+            rgpd_router.appliquer_retention(s2, rgpd_router.RetentionSetting(retention_demandes_poste_mois=18))
+            s2.commit()
+            res_s2["status"] = 200
+        except HTTPException as exc:
+            s2.rollback()
+            res_s2["status"] = exc.status_code
+            res_s2["detail"] = exc.detail
+        except Exception as exc:
+            s2.rollback()
+            res_s2["err"] = f"{type(exc).__name__}: {exc}"
+
+
+with Session(engine) as s1:
+    b1, a1 = rgpd_router.appliquer_retention(s1, rgpd_router.RetentionSetting(retention_demandes_poste_mois=24))
+    t2 = threading.Thread(target=_session_b_rgpd, daemon=True)
+    t2.start()
+    s2_pret.wait(timeout=5)
+    bloque = _attendre_verrou_bloque(timeout=3.0)
+    audit_scelle(s1, "admin", "rgpd_retention", target="parametres/retention", detail=rgpd_router.detail_retention(b1, a1))
+    s1.commit()
+
+t2.join(timeout=10)
+st_lu, lu = call("GET", "/rgpd/retention", token=ADM)
+show(
+    "C1 PG 2 sessions RGPD : A passe 12->24 sous verrou, B (18 sans confirmation) attend puis recoit 409",
+    bloque and res_s2.get("status") == 409 and lu.get("retention_demandes_poste_mois") == 24,
+    f"bloque={bloque} s2={res_s2} lu={lu.get('retention_demandes_poste_mois')}",
+)
+
+# C3 : valeur passee 24->36 avant clic de confirmation (actuelle=24 refusee en 409, puis actuelle=36 -> 200 + trace 36 -> 18)
+st_36, _ = call("PUT", "/rgpd/retention", {"retention_demandes_poste_mois": 36}, token=ADM)
+st_c3_refus, c3_refus = call(
+    "PUT", "/rgpd/retention",
+    {"retention_demandes_poste_mois": 18, "retention_demandes_poste_mois_actuelle": 24},
+    token=ADM,
+)
+st_c3_ok, c3_ok = call(
+    "PUT", "/rgpd/retention",
+    {"retention_demandes_poste_mois": 18, "retention_demandes_poste_mois_actuelle": 36},
+    token=ADM,
+)
+with Session(engine) as s_v:
+    logs_rgpd = [
+        l.detail or ""
+        for l in s_v.exec(
+            select(AuditLog).where(AuditLog.id > max_audit_rgpd, AuditLog.action == "rgpd_retention").order_by(AuditLog.id)
+        ).all()
+    ]
+show(
+    "C3 PG RGPD : 24->36 avant clic -> 409 avec actuelle=24, puis 200 avec actuelle=36 et trace 36 -> 18",
+    st_36 == 200
+    and st_c3_refus == 409 and c3_refus.get("code") == "baisse_conservation_confirmation_requise"
+    and st_c3_ok == 200 and c3_ok.get("retention_demandes_poste_mois") == 18
+    and any("demandes poste 36 -> 18 mois" in d for d in logs_rgpd),
+    f"refus={(st_c3_refus, c3_refus)} ok={st_c3_ok} logs={logs_rgpd[-2:]}",
+)
+
+print("== 2. C1 + C3 : veille CERT-FR (PUT /parametres/tickets) ==")
+st_v_180, _ = call("PUT", "/parametres/tickets", {"correctif_veille_conservation_jours": 180}, token=ADM)
+st_v_refus, v_refus = call("PUT", "/parametres/tickets", {"correctif_veille_conservation_jours": 120}, token=ADM)
+st_v_240, _ = call("PUT", "/parametres/tickets", {"correctif_veille_conservation_jours": 240}, token=ADM)
+st_v_c3, v_c3 = call(
+    "PUT", "/parametres/tickets",
+    {"correctif_veille_conservation_jours": 120, "correctif_veille_conservation_jours_actuelle": 180},
+    token=ADM,
+)
+st_v_ok, v_ok = call(
+    "PUT", "/parametres/tickets",
+    {"correctif_veille_conservation_jours": 120, "correctif_veille_conservation_jours_actuelle": 240},
+    token=ADM,
+)
+show(
+    "C1+C3 PG veille CERT-FR : baisse sans confirmation 409, obsolete 180->409, confirmee 240->200",
+    st_v_180 == 200 and st_v_refus == 409 and v_refus.get("code") == "baisse_conservation_confirmation_requise"
+    and st_v_240 == 200 and st_v_c3 == 409 and v_c3.get("code") == "baisse_conservation_confirmation_requise"
+    and st_v_ok == 200 and v_ok.get("correctif_veille_conservation_jours") == 120,
+    f"refus={st_v_refus} c3={st_v_c3} ok={st_v_ok}",
+)
+
+print("== 3. C2 : un autre reglage change par A n'est pas ecrase par B ==")
+st_a2, _ = call("PUT", "/rgpd/retention", {"mois": 36}, token=ADM)
+st_b2, r_b2 = call("PUT", "/rgpd/retention", {"delai_grace_jours": 45}, token=ADM)
+show(
+    "C2 PG RGPD : changement de A (mois=36) preserve quand B modifie delai_grace_jours=45",
+    st_a2 == 200 and st_b2 == 200 and r_b2.get("mois") == 36 and r_b2.get("delai_grace_jours") == 45,
+    (st_a2, st_b2, r_b2.get("mois"), r_b2.get("delai_grace_jours")),
+)
+
+print("== 4. C4 : comptes sans droit -> 403 sans reveler la valeur actuelle ==")
+call("PUT", "/rgpd/retention", {"retention_vm_disparues_mois": 47}, token=ADM)
+call("PUT", "/parametres/tickets", {"correctif_veille_conservation_jours": 273}, token=ADM)
+ok_c4 = True
+det_c4 = []
+for role, tok in TOK_ROLES.items():
+    for chemin, corps, secret in (
+        ("/rgpd/retention", {"retention_vm_disparues_mois": 12}, "47"),
+        ("/parametres/tickets", {"correctif_veille_conservation_jours": 90}, "273"),
+    ):
+        st_r, rep_r = call("PUT", chemin, corps, token=tok)
+        if st_r != 403 or secret in json.dumps(rep_r):
+            ok_c4 = False
+        det_c4.append((role, chemin, st_r))
+show("C4 PG sans droit (rh, lecture) : 403 sans fuite de valeur", ok_c4, det_c4)
+
+print("== 5. C5 : hausse ou valeur inchangee -> 200 sans confirmation ==")
+st_h1, _ = call("PUT", "/rgpd/retention", {"retention_vm_disparues_mois": 50}, token=ADM)
+st_h2, _ = call("PUT", "/rgpd/retention", {"retention_vm_disparues_mois": 50}, token=ADM)
+st_h3, _ = call("PUT", "/parametres/tickets", {"correctif_veille_conservation_jours": 300}, token=ADM)
+st_h4, _ = call("PUT", "/parametres/tickets", {"correctif_veille_conservation_jours": 300}, token=ADM)
+show("C5 PG hausse et valeur inchangee : 200 direct sans confirmation",
+     [st_h1, st_h2, st_h3, st_h4] == [200, 200, 200, 200], [st_h1, st_h2, st_h3, st_h4])
+
+print("== 6. Integrite chaine d'audit et verrous consultatifs ==")
+with Session(engine) as s_ch:
+    etat_chaine = audit_chaine.verifier_chaine(s_ch)
+with engine.connect() as c_v:
+    verrous_restants = c_v.execute(
+        text("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND objid IN (:r, :c)"),
+        {"r": appsettings.VERROU_REGLAGES, "c": VERROU_CHAINE},
+    ).scalar_one()
+show(
+    "chaine d'audit valide et aucun verrou consultatif residuel",
+    etat_chaine.get("statut") == "ok" and verrous_restants == 0,
+    f"chaine={etat_chaine.get('statut')} verrous={verrous_restants}",
+)
+
+print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
+sys.exit(1 if fails else 0)

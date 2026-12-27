@@ -25,10 +25,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  actionLigneImport, actionsCompte, aTraiterRgpd, barres, corpsCreationCompte, corpsModificationCompte, corpsRetention, dureeTraceAppliquee,
-  courbeTickets, descriptionEmplacement, editionCompte, effacerChampsEnvoyes, etatLotImport, etatSauvegarde, formatFichierImport, heures, horodatage,
-  horodatageAudit, horodatageUtc, libelleMois, libellePerimetre, libelleRole, lignesNumerotees, messageBaisseDemandesPoste, origineCompte, requeteStats,
-  resultatTest, tailleSauvegarde, typeDocumentRgpd,
+  actionLigneImport, actionsCompte, aTraiterRgpd, barres, corpsCreationCompte, corpsModificationCompte, corpsRetention,
+  corpsRetentionModifie, dureeTraceAppliquee, courbeTickets, descriptionEmplacement, editionCompte, effacerChampsEnvoyes,
+  enregistrerDemandesPoste, enregistrerRetentionRgpd, estErreurBaisseConservation, etatLotImport, etatSauvegarde,
+  formatFichierImport, heures, horodatage, horodatageAudit, horodatageUtc, libelleMois, libellePerimetre, libelleRole,
+  lignesNumerotees, messageBaisseDemandesPoste, origineCompte, requeteStats, resultatTest, tailleSauvegarde, typeDocumentRgpd,
 } from "./pilotage.js";
 import { definirLangue } from "./i18n.js";
 
@@ -204,6 +205,118 @@ test("RGPD : enregistrer le grand formulaire ne vide pas les champs saisis hors 
     retention_demandes_poste_mois: "24",
     purge_audit_heure: "5",
   });
+});
+
+function erreurBaisse409() {
+  const err = new Error(JSON.stringify({
+    detail: "La durée de conservation a changé ou nécessite une confirmation : rechargez et confirmez la baisse",
+    code: "baisse_conservation_confirmation_requise",
+  }));
+  err.status = 409;
+  return err;
+}
+
+test("RGPD C2 : corpsRetentionModifie n'envoie que les champs modifies", () => {
+  const enregistre = {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+  };
+  assert.deepEqual(corpsRetentionModifie(enregistre, { ...enregistre, delai_grace_jours: "45" }), { delai_grace_jours: 45 });
+  assert.deepEqual(corpsRetentionModifie(enregistre, { ...enregistre }), {});
+});
+
+test("RGPD C1+C3+C5 : baisse concurrente VM (12->24 par A, B saisit 18, puis 24->36 avant clic)", async () => {
+  assert.equal(estErreurBaisseConservation(erreurBaisse409()), true);
+  assert.equal(estErreurBaisseConservation(new Error("autre")), false);
+
+  const enregistre = {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+  };
+  // C5 : hausse directe sans confirmation
+  let confirmations = 0;
+  const envoyesC5 = [];
+  const r5 = await enregistrerRetentionRgpd({
+    enregistre,
+    reg: { ...enregistre, retention_vm_disparues_mois: "24" },
+    lireServeur: async () => ({ ...enregistre, retention_vm_disparues_mois: 12 }),
+    confirmerBaisse: async () => { confirmations += 1; return true; },
+    envoyer: async (corps) => { envoyesC5.push(corps); return { ...enregistre, ...corps }; },
+  });
+  assert.equal(r5.enregistre, true);
+  assert.equal(confirmations, 0);
+  assert.deepEqual(envoyesC5, [{ retention_vm_disparues_mois: 24 }]);
+
+  // C1 + C3 : 12->24 par A, B saisit 18 -> 409 -> confirmation montre 24 -> 24->36 avant clic -> 409 -> confirmation montre 36 -> succes
+  let valeurServeur = 24;
+  const messages = [];
+  const envoyes = [];
+  const res = await enregistrerRetentionRgpd({
+    enregistre,
+    reg: { ...enregistre, retention_vm_disparues_mois: "18" },
+    lireServeur: async () => ({ ...enregistre, retention_vm_disparues_mois: valeurServeur }),
+    confirmerBaisse: async ({ avant, message }) => {
+      messages.push({ avant, message });
+      if (avant === 24) valeurServeur = 36;
+      return true;
+    },
+    envoyer: async (corps) => {
+      envoyes.push(corps);
+      if (corps.retention_vm_disparues_mois < valeurServeur && corps.retention_vm_disparues_mois_actuelle !== valeurServeur) {
+        throw erreurBaisse409();
+      }
+      valeurServeur = corps.retention_vm_disparues_mois;
+      return { ...enregistre, retention_vm_disparues_mois: valeurServeur };
+    },
+  });
+  assert.equal(res.enregistre, true);
+  assert.deepEqual(messages.map((m) => m.avant), [24, 36]);
+  assert.match(messages[0].message, /24/);
+  assert.match(messages[1].message, /36/);
+  assert.deepEqual(envoyes, [
+    { retention_vm_disparues_mois: 18 },
+    { retention_vm_disparues_mois: 18, retention_vm_disparues_mois_actuelle: 24 },
+    { retention_vm_disparues_mois: 18, retention_vm_disparues_mois_actuelle: 36 },
+  ]);
+});
+
+test("RGPD C1+C3+C5 : baisse concurrente demandes de poste (12->24 par A, B saisit 18, puis 24->36 avant clic)", async () => {
+  let valeurServeur = 24;
+  const messages = [];
+  const envoyes = [];
+  const res = await enregistrerDemandesPoste({
+    enregistre: 12,
+    mois: 18,
+    lireApercu: async () => ({
+      retention_demandes_poste_mois: valeurServeur,
+      demandes_poste_a_purger: 2,
+      demandes_poste_en_attente_a_purger: 1,
+    }),
+    confirmerBaisse: async ({ avant, message }) => {
+      messages.push({ avant, message });
+      if (avant === 24) valeurServeur = 36;
+      return true;
+    },
+    envoyer: async (corps) => {
+      envoyes.push(corps);
+      if (corps.retention_demandes_poste_mois < valeurServeur && corps.retention_demandes_poste_mois_actuelle !== valeurServeur) {
+        throw erreurBaisse409();
+      }
+      valeurServeur = corps.retention_demandes_poste_mois;
+      return { retention_demandes_poste_mois: valeurServeur };
+    },
+  });
+  assert.equal(res.enregistre, true);
+  assert.deepEqual(messages.map((m) => m.avant), [24, 36]);
+  assert.match(messages[0].message, /24/);
+  assert.match(messages[1].message, /36/);
+  assert.deepEqual(envoyes, [
+    { retention_demandes_poste_mois: 18 },
+    { retention_demandes_poste_mois: 18, retention_demandes_poste_mois_actuelle: 24 },
+    { retention_demandes_poste_mois: 18, retention_demandes_poste_mois_actuelle: 36 },
+  ]);
 });
 
 test("horodatages tronqués comme avant la charte", () => {

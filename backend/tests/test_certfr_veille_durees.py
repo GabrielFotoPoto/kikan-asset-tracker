@@ -109,13 +109,18 @@ def test_conservation_reduite_purge_les_avis_traites_plus_anciens(base):
     _avis_traite(engine, "CERTFR-2026-AVI-8001", timedelta(days=31))
     _avis_traite(engine, "CERTFR-2026-AVI-8002", timedelta(days=29))
     assert _purger(engine) == 0
-    _regler(engine, correctif_veille_conservation_jours=30)
+    _regler(engine, correctif_veille_conservation_jours=30, correctif_veille_conservation_jours_actuelle=90)
     assert _purger(engine) == 1
 
 
 def test_la_vue_des_avis_annonce_l_intervalle_et_la_conservation(base):
     engine, _, _ = base
-    _regler(engine, correctif_veille_intervalle_heures=2, correctif_veille_conservation_jours=60)
+    _regler(
+        engine,
+        correctif_veille_intervalle_heures=2,
+        correctif_veille_conservation_jours=60,
+        correctif_veille_conservation_jours_actuelle=90,
+    )
     veille = _lister(engine)["veille"]
     assert (veille["intervalle_heures"], veille["conservation_jours"]) == (2, 60)
 
@@ -148,8 +153,13 @@ def test_intervalle_porte_au_signalement_deja_regle_refuse(base):
 
 def test_bornes_admises(base):
     engine, _, _ = base
-    for valeurs in ({INTERVALLE: 1, ALERTE: 24, CONSERVATION: 30}, {INTERVALLE: 24, ALERTE: 168, CONSERVATION: 365}):
-        assert _lues(_regler(engine, **valeurs)) == valeurs
+    assert _lues(_regler(engine, **{INTERVALLE: 1, ALERTE: 24, CONSERVATION: 30,
+                                    "correctif_veille_conservation_jours_actuelle": 90})) == {
+        INTERVALLE: 1, ALERTE: 24, CONSERVATION: 30,
+    }
+    assert _lues(_regler(engine, **{INTERVALLE: 24, ALERTE: 168, CONSERVATION: 365})) == {
+        INTERVALLE: 24, ALERTE: 168, CONSERVATION: 365,
+    }
 
 
 @pytest.mark.parametrize("voie", ["interne", "v1"])
@@ -159,7 +169,7 @@ def test_audit_ancienne_et_nouvelle_valeur(base, voie):
     conservation = 30 if voie == "interne" else 120
     saisie = {INTERVALLE: 12, ALERTE: 72, CONSERVATION: conservation}
     if voie == "interne":
-        _regler(engine, **saisie)
+        _regler(engine, **saisie, correctif_veille_conservation_jours_actuelle=90)
         detail = traces[-1][3]
     else:
         detail = _regler_v1(engine, saisie)["diffs"]
@@ -175,7 +185,7 @@ def test_trace_impossible_rien_n_est_ecrit(base, monkeypatch):
 
     monkeypatch.setattr(svc, "audit_scelle", echec)
     with pytest.raises(RuntimeError):
-        _regler(engine, correctif_veille_conservation_jours=30)
+        _regler(engine, correctif_veille_conservation_jours=30, correctif_veille_conservation_jours_actuelle=90)
     monkeypatch.setattr(svc, "audit_scelle", lambda *_a, **_k: None)
     assert _regler(engine)[CONSERVATION] == 90
 

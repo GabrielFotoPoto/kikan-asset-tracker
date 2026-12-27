@@ -470,6 +470,7 @@ def sauver_parametres(
     correctif_veille_intervalle_heures: int | None = None,
     correctif_veille_alerte_heures: int | None = None,
     correctif_veille_conservation_jours: int | None = None,
+    correctif_veille_conservation_jours_actuelle: int | None = None,
 ) -> dict:
     from . import attachments as att_svc, campagnes, certfr_veille_service
     hote = None if correctif_certfr_hote is None else valider_hote_certfr(correctif_certfr_hote)
@@ -539,6 +540,12 @@ def sauver_parametres(
         raise HTTPException(422, DUREES_VEILLE_REFUSEES) from exc
 
     avant = charger_parametres(session)
+    if (
+        correctif_veille_conservation_jours is not None
+        and correctif_veille_conservation_jours < avant["correctif_veille_conservation_jours"]
+        and correctif_veille_conservation_jours_actuelle != avant["correctif_veille_conservation_jours"]
+    ):
+        raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
     import_apres = avant["correctif_import_certfr"] if correctif_import_certfr is None else correctif_import_certfr
     if correctif_veille_certfr and not import_apres:
         raise HTTPException(422, IMPORT_DESACTIVE)

@@ -1,0 +1,2 @@
+### Corrigé
+- Durées de conservation (RGPD et veille CERT-FR) : lorsqu'une durée de conservation est allongée par un autre administrateur après l'ouverture de l'écran, enregistrer une valeur devenue inférieure n'écrit plus sans confirmation. L'écran affiche la durée actuelle avant de demander confirmation, y compris si elle change à nouveau avant le clic, et n'enregistre que les réglages effectivement modifiés pour ne pas écraser les changements effectués ailleurs.

@@ -660,6 +660,7 @@ export default {
   "parametrage.tickets.veille_conservation_confirmer.one": "Les avis traités depuis plus de {n} jour seront effacés à la prochaine purge. Cet effacement est définitif.",
   "parametrage.tickets.veille_conservation_confirmer.other": "Les avis traités depuis plus de {n} jours seront effacés à la prochaine purge. Cet effacement est définitif.",
   "parametrage.tickets.veille_conservation_confirmer_bouton": "Réduire la conservation",
+  "parametrage.tickets.veille_conservation_actuelle": "La durée actuelle est de {avant} jours.",
   "parametrage.tickets.veille_sans_import": "Activez et enregistrez d'abord l'import des avis CERT-FR.",
   "parametrage.tickets.veille_activee": "Veille du CERT-FR activée.",
   "parametrage.tickets.veille_desactivee": "Veille du CERT-FR désactivée.",

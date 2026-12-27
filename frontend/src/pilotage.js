@@ -252,6 +252,103 @@ export function corpsRetention(reg) {
   };
 }
 
+// Seuls les reglages modifies depuis le chargement sont envoyes : un reglage change ailleurs n'est pas ecrase.
+export function corpsRetentionModifie(enregistre, reg) {
+  const courant = corpsRetention(reg);
+  if (!enregistre) return courant;
+  const avant = corpsRetention(enregistre);
+  return Object.fromEntries(Object.entries(courant).filter(([cle, val]) => val !== avant[cle]));
+}
+
+export function estErreurBaisseConservation(ex) {
+  if (!ex || ex.status !== 409) return false;
+  try { return JSON.parse(ex.message).code === "baisse_conservation_confirmation_requise"; } catch { return false; }
+}
+
+const MAX_REPRISES_CONSERVATION = 5;
+
+// Enregistre les reglages de la carte RGPD. Si la conservation des VM disparues baisse (a l'ecran ou apres
+// une hausse concurrente refusee par le serveur en 409), relit la valeur actuelle et fait confirmer avant d'ecrire.
+export async function enregistrerRetentionRgpd({ enregistre, reg, lireServeur, confirmerBaisse, envoyer }) {
+  const corps = corpsRetentionModifie(enregistre, reg);
+  if (Object.keys(corps).length === 0) return { enregistre: false, annule: false, maj: null, corps };
+  if (!("retention_vm_disparues_mois" in corps)) {
+    const maj = await envoyer(corps);
+    return { enregistre: true, annule: false, maj, corps };
+  }
+  const cible = corps.retention_vm_disparues_mois;
+  let envoi = { ...corps };
+  let refLocale = Number(enregistre?.retention_vm_disparues_mois);
+  let forcerConfirmation = Number.isFinite(refLocale) && cible >= 1 && cible < refLocale;
+
+  for (let essai = 0; essai < MAX_REPRISES_CONSERVATION; essai += 1) {
+    if (forcerConfirmation) {
+      const frais = await lireServeur();
+      const avant = Number(frais.retention_vm_disparues_mois);
+      if (Number.isFinite(avant) && cible < avant) {
+        const base = t("exploitation.rgpd.baisse_vm_message", { mois: cible });
+        const changeEntreTemps = avant !== refLocale;
+        const message = changeEntreTemps
+          ? `${base} ${t("exploitation.rgpd.baisse_conservation_actuelle_mois", { avant })}`
+          : base;
+        const ok = await confirmerBaisse({ avant, apres: cible, changeEntreTemps, message });
+        if (!ok) return { enregistre: false, annule: true, maj: frais, corps };
+        envoi = { ...corps, retention_vm_disparues_mois_actuelle: avant };
+        refLocale = avant;
+      } else {
+        envoi = { ...corps };
+      }
+      forcerConfirmation = false;
+    }
+    try {
+      const maj = await envoyer(envoi);
+      return { enregistre: true, annule: false, maj, corps };
+    } catch (ex) {
+      if (!estErreurBaisseConservation(ex) || essai + 1 >= MAX_REPRISES_CONSERVATION) throw ex;
+      forcerConfirmation = true;
+    }
+  }
+  return { enregistre: false, annule: false, maj: null, corps };
+}
+
+// Enregistre la conservation des demandes de poste avec controle de baisse concurrente (modele identique).
+export async function enregistrerDemandesPoste({ enregistre, mois, lireApercu, confirmerBaisse, envoyer }) {
+  let envoi = { retention_demandes_poste_mois: mois };
+  let refLocale = Number(enregistre);
+  let forcerConfirmation = Number.isInteger(mois) && mois >= 1 && mois <= 60 && Number.isFinite(refLocale) && mois < refLocale;
+
+  for (let essai = 0; essai < MAX_REPRISES_CONSERVATION; essai += 1) {
+    if (forcerConfirmation) {
+      const apercu = await lireApercu();
+      const avant = Number(apercu.retention_demandes_poste_mois);
+      if (Number.isFinite(avant) && mois < avant) {
+        const nb = apercu.demandes_poste_a_purger ?? 0;
+        const enAttente = apercu.demandes_poste_en_attente_a_purger ?? 0;
+        const base = messageBaisseDemandesPoste(mois, nb, enAttente);
+        const changeEntreTemps = avant !== refLocale;
+        const message = changeEntreTemps
+          ? `${base} ${t("exploitation.rgpd.baisse_conservation_actuelle_mois", { avant })}`
+          : base;
+        const ok = await confirmerBaisse({ avant, apres: mois, changeEntreTemps, message });
+        if (!ok) return { enregistre: false, annule: true, maj: apercu };
+        envoi = { retention_demandes_poste_mois: mois, retention_demandes_poste_mois_actuelle: avant };
+        refLocale = avant;
+      } else {
+        envoi = { retention_demandes_poste_mois: mois };
+      }
+      forcerConfirmation = false;
+    }
+    try {
+      const maj = await envoyer(envoi);
+      return { enregistre: true, annule: false, maj };
+    } catch (ex) {
+      if (!estErreurBaisseConservation(ex) || essai + 1 >= MAX_REPRISES_CONSERVATION) throw ex;
+      forcerConfirmation = true;
+    }
+  }
+  return { enregistre: false, annule: false, maj: null };
+}
+
 // Duree calculee par le serveur pour la trace d'une reprise ; 0 : illimitee, comme le journal d'audit.
 export function dureeTraceAppliquee(reg) {
   const mois = reg.retention_reprise_audit_appliquee_mois;

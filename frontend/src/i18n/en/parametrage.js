@@ -660,6 +660,7 @@ export default {
   "parametrage.tickets.veille_conservation_confirmer.one": "Advisories handled more than {n} day ago will be erased at the next purge. This cannot be undone.",
   "parametrage.tickets.veille_conservation_confirmer.other": "Advisories handled more than {n} days ago will be erased at the next purge. This cannot be undone.",
   "parametrage.tickets.veille_conservation_confirmer_bouton": "Shorten retention",
+  "parametrage.tickets.veille_conservation_actuelle": "The current duration is {avant} days.",
   "parametrage.tickets.veille_sans_import": "First enable and save the CERT-FR advisory import.",
   "parametrage.tickets.veille_activee": "CERT-FR watch enabled.",
   "parametrage.tickets.veille_desactivee": "CERT-FR watch disabled.",

@@ -30,6 +30,9 @@ def get(session: Session, key: str, default: str | None = None) -> str | None:
 
 
 VERROU_REGLAGES = 4_100_891   # avant les lignes de reglages (ordre_verrous.py, rang 7) : vaut aussi pour une cle encore absente
+BAISSE_CONSERVATION_CONFIRMATION = (
+    "La durée de conservation a changé ou nécessite une confirmation : rechargez et confirmez la baisse"
+)
 
 
 def verrouiller(session: Session, cles) -> list[Setting]:

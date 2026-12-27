@@ -1,0 +1,263 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Gemini, Google DeepMind).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Baisse concurrente de conservation (RGPD et veille CERT-FR) : 5 criteres TDD.
+
+SQLite memoire, sans reseau ; essai PostgreSQL a deux sessions dans
+tests/baisse_conservation_concurrente_check.py. ASCII strict.
+"""
+import asyncio
+import json
+import os
+import secrets
+from contextlib import contextmanager
+
+os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
+os.environ.setdefault("KIKAN_ENV", "development")
+
+import pytest  # noqa: E402
+from fastapi import FastAPI  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+from sqlmodel import Session, create_engine, select  # noqa: E402
+from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa: E402
+
+from app import appsettings, audit_chaine, main as main_mod, tickets as tickets_svc  # noqa: E402
+from app.auth import get_current_account  # noqa: E402
+from app.db import get_session  # noqa: E402
+from app.models import Account, AuditAncre, AuditAttente, AuditLog, Role, Setting  # noqa: E402
+from app.routers import rgpd as rgpd_router, tickets as tickets_router  # noqa: E402
+
+pytestmark = pytest.mark.usefixtures("origine_implicite")
+
+
+def _moteur():
+    moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    for table in (Account, AuditLog, AuditAncre, AuditAttente, Setting):
+        table.__table__.create(moteur)
+    return moteur
+
+
+@contextmanager
+def _verrou_ok(_cle):
+    yield True
+
+
+def _compte(role: str) -> Account:
+    return Account(id=1, username=f"zz_test_{role}", password_hash="x", role=Role(role), actif=True)
+
+
+def _app(moteur, role: str = "informatique") -> FastAPI:
+    app = FastAPI()
+    app.add_exception_handler(StarletteHTTPException, main_mod.http_exception_handler)
+    app.include_router(rgpd_router.router)
+    app.include_router(tickets_router.router)
+
+    def _session_dep():
+        with Session(moteur) as s:
+            yield s
+
+    app.dependency_overrides[get_session] = _session_dep
+    app.dependency_overrides[get_current_account] = lambda: _compte(role)
+    return app
+
+
+def _put(app: FastAPI, chemin: str, corps: dict) -> tuple[int, dict]:
+    brut = json.dumps(corps).encode("utf-8")
+    envoye = False
+
+    async def receive():
+        nonlocal envoye
+        if not envoye:
+            envoye = True
+            return {"type": "http.request", "body": brut, "more_body": False}
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    statut = 0
+    morceaux: list[bytes] = []
+
+    async def send(msg):
+        nonlocal statut
+        if msg["type"] == "http.response.start":
+            statut = msg["status"]
+        elif msg["type"] == "http.response.body":
+            morceaux.append(msg.get("body", b""))
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "PUT",
+        "scheme": "http",
+        "path": chemin,
+        "raw_path": chemin.encode("ascii"),
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")],
+        "client": ("127.0.0.1", 12345),
+        "server": ("testserver", 80),
+    }
+    asyncio.run(app(scope, receive, send))
+    data = json.loads(b"".join(morceaux).decode("utf-8")) if morceaux else {}
+    return statut, data
+
+
+@pytest.fixture
+def env(monkeypatch):
+    moteur = _moteur()
+    monkeypatch.setattr(tickets_svc, "audit_scelle", lambda _s, *a, **k: None)
+    return moteur
+
+
+# ---- Critere 1 : baisse concurrente refusee sans confirmation, puis acceptee avec la valeur actuelle ----
+
+@pytest.mark.parametrize("champ,champ_actuel,cle_audit", [
+    ("retention_vm_disparues_mois", "retention_vm_disparues_mois_actuelle", "VM disparues 24 -> 18 mois"),
+    ("retention_demandes_poste_mois", "retention_demandes_poste_mois_actuelle", "demandes poste 24 -> 18 mois"),
+])
+def test_c1_rgpd_baisse_concurrente_refusee_puis_confirmee(env, champ, champ_actuel, cle_audit):
+    app = _app(env)
+    # A monte la duree de 12 a 24 mois apres ouverture de l'ecran par B
+    st_a, _ = _put(app, "/rgpd/retention", {champ: 24})
+    assert st_a == 200
+
+    # B enregistre 18 (croit monter 12 -> 18, sans champ *_actuelle) : refus 409 sous verrou
+    st_b, corps_b = _put(app, "/rgpd/retention", {champ: 18})
+    assert st_b == 409
+    assert corps_b.get("code") == "baisse_conservation_confirmation_requise"
+    with Session(env) as s:
+        assert rgpd_router.reglages(s)[champ] == 24
+
+    # B confirme avec la vraie valeur actuelle (24) : 200 et trace d'audit 24 -> 18
+    st_ok, corps_ok = _put(app, "/rgpd/retention", {champ: 18, champ_actuel: 24})
+    assert st_ok == 200
+    assert corps_ok[champ] == 18
+    with Session(env) as s:
+        logs = s.exec(select(AuditLog).where(AuditLog.action == "rgpd_retention").order_by(AuditLog.id.desc())).all()
+        assert any(cle_audit in (l.detail or "") for l in logs)
+
+
+def test_c1_veille_certfr_baisse_concurrente_refusee_puis_confirmee(env, monkeypatch):
+    traces: list[str | None] = []
+    monkeypatch.setattr(tickets_svc, "audit_scelle", lambda _s, _a, _act, **k: traces.append(k.get("detail")))
+    app = _app(env)
+    # A monte de 90 a 180 jours
+    st_a, _ = _put(app, "/parametres/tickets", {"correctif_veille_conservation_jours": 180})
+    assert st_a == 200
+
+    # B enregistre 120 sans confirmation : 409, rien ecrit
+    st_b, corps_b = _put(app, "/parametres/tickets", {"correctif_veille_conservation_jours": 120})
+    assert st_b == 409
+    assert corps_b.get("code") == "baisse_conservation_confirmation_requise"
+    with Session(env) as s:
+        assert tickets_svc.veille_conservation_jours(s) == 180
+
+    # B confirme avec la vraie valeur actuelle (180) : 200 et trace 180->120
+    st_ok, corps_ok = _put(
+        app,
+        "/parametres/tickets",
+        {"correctif_veille_conservation_jours": 120, "correctif_veille_conservation_jours_actuelle": 180},
+    )
+    assert st_ok == 200
+    assert corps_ok["correctif_veille_conservation_jours"] == 120
+    assert any("correctif_veille_conservation_jours=180->120" in (d or "") for d in traces)
+
+
+# ---- Critere 2 : un autre reglage change par A n'est pas ecrase par B ----
+
+def test_c2_rgpd_autre_reglage_non_ecrase(env):
+    app = _app(env)
+    assert _put(app, "/rgpd/retention", {"mois": 36})[0] == 200
+    # B n'envoie que son champ modifie
+    st, corps = _put(app, "/rgpd/retention", {"delai_grace_jours": 45})
+    assert st == 200
+    assert corps["mois"] == 36
+    assert corps["delai_grace_jours"] == 45
+
+
+def test_c2_veille_autre_reglage_non_ecrase(env):
+    app = _app(env)
+    assert _put(app, "/parametres/tickets", {"correctif_delai_court_jours": 10})[0] == 200
+    st, corps = _put(app, "/parametres/tickets", {"correctif_veille_intervalle_heures": 12})
+    assert st == 200
+    assert corps["correctif_delai_court_jours"] == 10
+    assert corps["correctif_veille_intervalle_heures"] == 12
+
+
+# ---- Critere 3 : valeur changee encore avant le clic de confirmation (24 -> 36) ----
+
+@pytest.mark.parametrize("champ,champ_actuel", [
+    ("retention_vm_disparues_mois", "retention_vm_disparues_mois_actuelle"),
+    ("retention_demandes_poste_mois", "retention_demandes_poste_mois_actuelle"),
+])
+def test_c3_rgpd_valeur_changee_avant_clic_refusee(env, champ, champ_actuel):
+    app = _app(env)
+    assert _put(app, "/rgpd/retention", {champ: 24})[0] == 200
+    # Pendant que la confirmation 24 -> 18 est affichee, A passe la valeur a 36
+    assert _put(app, "/rgpd/retention", {champ: 36})[0] == 200
+    # B clique confirmer avec l'ancienne valeur 24 : refus 409, rien ecrit
+    st, corps = _put(app, "/rgpd/retention", {champ: 18, champ_actuel: 24})
+    assert st == 409
+    assert corps.get("code") == "baisse_conservation_confirmation_requise"
+    with Session(env) as s:
+        assert rgpd_router.reglages(s)[champ] == 36
+
+
+def test_c3_veille_valeur_changee_avant_clic_refusee(env):
+    app = _app(env)
+    assert _put(app, "/parametres/tickets", {"correctif_veille_conservation_jours": 180})[0] == 200
+    assert _put(app, "/parametres/tickets", {"correctif_veille_conservation_jours": 240})[0] == 200
+    st, corps = _put(
+        app,
+        "/parametres/tickets",
+        {"correctif_veille_conservation_jours": 120, "correctif_veille_conservation_jours_actuelle": 180},
+    )
+    assert st == 409
+    assert corps.get("code") == "baisse_conservation_confirmation_requise"
+    with Session(env) as s:
+        assert tickets_svc.veille_conservation_jours(s) == 240
+
+
+# ---- Critere 4 : compte sans droit -> meme refus (403) sans reveler la valeur actuelle ----
+
+@pytest.mark.parametrize("role", ["rh", "lecture", "demandeur"])
+def test_c4_sans_droit_refus_sans_fuite_valeur(env, role):
+    app_it = _app(env, "informatique")
+    assert _put(app_it, "/rgpd/retention", {"retention_vm_disparues_mois": 47, "retention_demandes_poste_mois": 43})[0] == 200
+    assert _put(app_it, "/parametres/tickets", {"correctif_veille_conservation_jours": 273})[0] == 200
+
+    app_role = _app(env, role)
+    for chemin, corps, secret in (
+        ("/rgpd/retention", {"retention_vm_disparues_mois": 12}, "47"),
+        ("/rgpd/retention", {"retention_demandes_poste_mois": 12}, "43"),
+        ("/parametres/tickets", {"correctif_veille_conservation_jours": 90}, "273"),
+    ):
+        st, rep = _put(app_role, chemin, corps)
+        assert st == 403
+        assert secret not in json.dumps(rep)
+
+
+# ---- Critere 5 : hausse ou valeur inchangee -> 200 sans confirmation ----
+
+def test_c5_hausse_ou_inchange_sans_confirmation(env):
+    app = _app(env)
+    # Hausse directe sans *_actuelle
+    assert _put(app, "/rgpd/retention", {"retention_vm_disparues_mois": 24})[0] == 200
+    assert _put(app, "/rgpd/retention", {"retention_demandes_poste_mois": 24})[0] == 200
+    assert _put(app, "/parametres/tickets", {"correctif_veille_conservation_jours": 180})[0] == 200
+    # Valeur inchangee directe sans *_actuelle
+    assert _put(app, "/rgpd/retention", {"retention_vm_disparues_mois": 24})[0] == 200
+    assert _put(app, "/rgpd/retention", {"retention_demandes_poste_mois": 24})[0] == 200
+    assert _put(app, "/parametres/tickets", {"correctif_veille_conservation_jours": 180})[0] == 200

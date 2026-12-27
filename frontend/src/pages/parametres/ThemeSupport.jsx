@@ -20,7 +20,7 @@
 import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
-import { conservationReduite, DUREES_VEILLE, motsSaisis, sansDureesInchangees, textePriseEnCompte } from "../../avisVeille.js";
+import { DUREES_VEILLE, enregistrerCorrectifsVeille, textePriseEnCompte } from "../../avisVeille.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
 import { ListeProprietes } from "../../components/Reglages.jsx";
@@ -601,16 +601,21 @@ function TicketsSettings({ setErr, setMsg }) {
     if (testRequisHoteCertFr(hote)) { setErr(t("parametrage.tickets.certfr_test_requis")); return; }
     try {
       const saisie = corpsCor();
-      const conservation = saisie.correctif_veille_conservation_jours;
       const enregistre = JSON.parse(refCor);
-      if (conservationReduite(enregistre, saisie) && !(await confirmer({
-        title: t("parametrage.tickets.veille_conservation_confirmer_titre"),
-        message: tn("parametrage.tickets.veille_conservation_confirmer", conservation),
-        confirmLabel: t("parametrage.tickets.veille_conservation_confirmer_bouton"),
-        danger: true,
-      }))) return;
-      const r = await api.put("/parametres/tickets",
-        { ...sansDureesInchangees(enregistre, saisie), correctif_veille_mots: motsSaisis(saisie.correctif_veille_mots) });
+      const res = await enregistrerCorrectifsVeille({
+        enregistre,
+        saisie,
+        lireServeur: () => api.get("/parametres/tickets"),
+        confirmerBaisse: ({ message }) => confirmer({
+          title: t("parametrage.tickets.veille_conservation_confirmer_titre"),
+          message,
+          confirmLabel: t("parametrage.tickets.veille_conservation_confirmer_bouton"),
+          danger: true,
+        }),
+        envoyer: (corps) => api.put("/parametres/tickets", corps),
+      });
+      if (!res.enregistre) return;
+      const r = res.maj;
       const co = extraireCorrectifs(r);
       setCfgCor(co);
       setRefCor(empreinte(co));
