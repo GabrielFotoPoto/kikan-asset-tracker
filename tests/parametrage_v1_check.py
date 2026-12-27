@@ -695,6 +695,28 @@ def main():
             mauvais_v1.append((tour, [r[0] for r in res_conc], details))
     show("concurrence ecran + /v1 accueil : 5 tours 90 -> 30/45, traces sequentielles, ancienne valeur juste",
          not mauvais_v1, mauvais_v1)
+
+    mauvais_abs = []
+    for tour in range(5):
+        with Session(engine) as sdb:
+            for row in sdb.exec(select(Setting).where(
+                    Setting.key == "accueil_jours_sortis_recents")).all():
+                sdb.delete(row)
+            sdb.commit()
+        depuis = _max_audit()
+        res_abs = _en_parallele([
+            lambda: call("PUT", "/parametres/accueil", {"jours_sortis_recents": 30}, cookie=adm_cookie),
+            lambda: call("PUT", "/parametres/accueil", {"jours_sortis_recents": 45}, cookie=adm_cookie),
+        ])
+        details = [a.detail for a in _traces_acc(depuis, "parametrage")]
+        s_fin, fin = call("GET", "/parametres/accueil", cookie=adm_cookie)
+        ok_abs = ([r[0] for r in res_abs] == [200, 200] and details in attendus
+                  and s_fin == 200
+                  and fin["jours_sortis_recents"] == int(details[-1].rsplit("->", 1)[1].strip()))
+        if not ok_abs:
+            mauvais_abs.append((tour, [r[0] for r in res_abs], details, s_fin, fin))
+    show("sortis recents : ligne absente, ecran + ecran x5, traces depuis le defaut 90, "
+         "valeur finale = derniere trace, jamais 500", not mauvais_abs, mauvais_abs)
     call("PUT", "/parametres/accueil", {"jours_sortis_recents": valeur_init}, cookie=adm_cookie)
 
     # La carte de la personne porte les durees de la veille proposees par l'assistant (conservation allongee).
