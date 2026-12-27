@@ -1239,6 +1239,188 @@ def test_t2_majeur_1_relecture_entite_sous_verrou_et_message_neutre_edr(session_
     assert session_memoire.exec(select(TicketCorrectifAppareil)).all() == []
 
 
+@pytest.mark.parametrize("champ", ["cves", "produits"])
+@pytest.mark.parametrize("mauvais", [42, True, "CVE-2026-90001", {"x": 1}])
+def test_extraire_avis_copie_champ_non_liste_vide_et_incomplet(champ, mauvais):
+    autre = "produits" if champ == "cves" else "cves"
+    valeur_autre = "Navigateur Demo" if autre == "produits" else "CVE-2026-90001"
+    cves, prods, tronque = edr_moteur.extraire_avis_copie({champ: mauvais, autre: [valeur_autre]})
+    assert tronque is True
+    if champ == "cves":
+        assert cves == ()
+        assert prods == ("Navigateur Demo",)
+    else:
+        assert prods == ()
+        assert cves == ("CVE-2026-90001",)
+
+
+def test_extraire_avis_copie_elements_non_textuels_ignores_et_incomplet():
+    cves, prods, tronque = edr_moteur.extraire_avis_copie(
+        {"cves": ["CVE-2026-90001", 42, None, {"x": 1}], "produits": ["Navigateur Demo", False, 7]}
+    )
+    assert cves == ("CVE-2026-90001",)
+    assert prods == ("Navigateur Demo",)
+    assert tronque is True
+
+
+def test_extraire_avis_copie_cas_normaux_inchanges():
+    assert edr_moteur.extraire_avis_copie(
+        {"cves": ["CVE-2026-90001"], "produits": ["Navigateur Demo"]}
+    ) == (("CVE-2026-90001",), ("Navigateur Demo",), False)
+    assert edr_moteur.extraire_avis_copie({"produits": ["Navigateur Demo"]}) == ((), ("Navigateur Demo",), False)
+    assert edr_moteur.extraire_avis_copie({}) == ((), (), False)
+
+
+@pytest.mark.parametrize("texte", ["{casse", '{"cves": [}', "[]", '"texte"', "42", "true", "null"])
+def test_extraire_avis_json_illisible_ou_non_objet_marque_incomplet(texte):
+    assert edr_propositions._extraire_avis(SimpleNamespace(avis_copie=texte)) == ((), (), True)
+    assert edr_propositions._extraire_avis(SimpleNamespace(avis_copie=None)) == ((), (), False)
+    assert edr_propositions._extraire_avis(SimpleNamespace(avis_copie="")) == ((), (), False)
+
+
+def _maj_avis_copie(session, ticket_id, valeur):
+    cor = session.exec(select(TicketCorrectif).where(TicketCorrectif.ticket_id == ticket_id)).one()
+    cor.avis_copie = valeur
+    session.add(cor)
+    session.commit()
+
+
+def _ajouter_machine_copie(session, ctx, suffix, *, cve=False, logiciel=False):
+    a = Asset(
+        identifiant_interne=f"ZZ-TEST-COPIE-{suffix}",
+        numero_serie=f"ZZ-TEST-SN-COPIE-{suffix}",
+        type="Ordinateur portable",
+        statut=AssetStatus.affecte,
+        entite_id=ctx["entite_a"].id,
+    )
+    session.add(a)
+    session.flush()
+    m = EdrMachine(
+        source_id=ctx["source"].id,
+        id_edr=f"ZZ-TEST-EDR-COPIE-{suffix}",
+        nom_hote=f"ZZ-TEST-PC-COPIE-{suffix}",
+        numero_serie=a.numero_serie,
+        derniere_vue_le=NOW,
+    )
+    session.add(m)
+    session.flush()
+    if cve:
+        session.add(EdrMachineCve(machine_id=m.id, cve_id="CVE-2026-90001"))
+    if logiciel:
+        session.add(EdrMachineLogiciel(machine_id=m.id, produit="Navigateur Demo", version="1.0"))
+    session.commit()
+    return a, m
+
+
+@pytest.mark.parametrize("champ", ["cves", "produits"])
+@pytest.mark.parametrize("mauvais", [42, True, "CVE-2026-90001", {"x": 1}])
+def test_propositions_copie_champ_non_liste_200_incomplet(session_memoire, monkeypatch, champ, mauvais):
+    ctx = _creer_contexte_base(session_memoire)
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+    autre = "produits" if champ == "cves" else "cves"
+    copie = {
+        autre: ["Navigateur Demo"] if autre == "produits" else ["CVE-2026-90001"],
+        champ: mauvais,
+    }
+    _maj_avis_copie(session_memoire, ctx["ticket"].id, json.dumps(copie))
+    _ajouter_machine_copie(session_memoire, ctx, "1", cve=True, logiciel=True)
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r.status_code == 200, r.text
+    corps = r.json()
+    assert corps["tronque"] is True
+    assert corps["comptes_exacts"] is False
+    assert corps["motif_troncature"] == "avis_certfr_tronque"
+    assert corps["total_propositions"] == 1
+    assert [p["niveau"] for p in corps["propositions"]] == [
+        NIVEAU_PRODUIT if champ == "cves" else NIVEAU_CVE
+    ]
+
+
+@pytest.mark.parametrize("avis_copie", ["{casse", '{"cves": [}', "[]", '"texte"', "42", "true", "null"])
+def test_propositions_copie_illisible_200_incomplet_sans_proposition(session_memoire, monkeypatch, avis_copie):
+    ctx = _creer_contexte_base(session_memoire)
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+    _maj_avis_copie(session_memoire, ctx["ticket"].id, avis_copie)
+    _ajouter_machine_copie(session_memoire, ctx, "2", cve=True, logiciel=True)
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r.status_code == 200, r.text
+    corps = r.json()
+    assert corps["tronque"] is True
+    assert corps["comptes_exacts"] is False
+    assert corps["motif_troncature"] == "avis_certfr_tronque"
+    assert corps["total_propositions"] == 0
+    assert corps["propositions"] == []
+
+
+def test_propositions_liste_elements_non_textuels_ignores_et_incomplet(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire)
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+    _maj_avis_copie(
+        session_memoire,
+        ctx["ticket"].id,
+        json.dumps({
+            "cves": ["CVE-2026-90001", 42, None, {"x": 1}],
+            "produits": ["Navigateur Demo", False, 7],
+        }),
+    )
+    _ajouter_machine_copie(session_memoire, ctx, "3", cve=True)
+    _ajouter_machine_copie(session_memoire, ctx, "4", logiciel=True)
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r.status_code == 200, r.text
+    corps = r.json()
+    assert corps["tronque"] is True
+    assert corps["comptes_exacts"] is False
+    assert corps["motif_troncature"] == "avis_certfr_tronque"
+    assert corps["total_propositions"] == 2
+    assert {p["niveau"] for p in corps["propositions"]} == {NIVEAU_CVE, NIVEAU_PRODUIT}
+
+
+def test_propositions_copie_sans_cves_ni_produits_reste_complete(session_memoire, monkeypatch):
+    ctx = _creer_contexte_base(session_memoire)
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+    _maj_avis_copie(session_memoire, ctx["ticket"].id, json.dumps({}))
+    _ajouter_machine_copie(session_memoire, ctx, "5", cve=True, logiciel=True)
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.get(f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr")
+    assert r.status_code == 200, r.text
+    corps = r.json()
+    assert corps["avis_importe"] is True
+    assert corps["tronque"] is False
+    assert corps["comptes_exacts"] is True
+    assert corps["motif_troncature"] is None
+    assert corps["total_propositions"] == 0
+
+
+@pytest.mark.parametrize(
+    "avis_copie,cve,logiciel",
+    [
+        (json.dumps({"cves": 42, "produits": ["Navigateur Demo"]}), True, False),
+        (json.dumps({"cves": ["CVE-2026-90001"], "produits": "Navigateur Demo"}), False, True),
+        (json.dumps({"cves": 42, "produits": "Navigateur Demo"}), True, True),
+        ("{casse", True, True),
+        ("[]", True, True),
+    ],
+)
+def test_ajouter_copie_illisible_ou_champ_non_liste_200_sans_appareil(
+    session_memoire, monkeypatch, avis_copie, cve, logiciel
+):
+    ctx = _creer_contexte_base(session_memoire)
+    monkeypatch.setattr(edr_propositions, "_maintenant", lambda: NOW)
+    _maj_avis_copie(session_memoire, ctx["ticket"].id, avis_copie)
+    _, m = _ajouter_machine_copie(session_memoire, ctx, "6", cve=cve, logiciel=logiciel)
+    client = _client_pour(session_memoire, ctx["info"])
+    r = client.post(
+        f"/tickets/{ctx['ticket'].id}/correctif/propositions-edr/ajouter",
+        json={"machine_edr_ids": [m.id]},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["ajoutes"] == 0
+    assert session_memoire.exec(select(TicketCorrectifAppareil)).all() == []
+
+
 def test_t2_mineur_2_erreur_base_scellement_ajout_donne_503_sans_masquer_409_422(session_memoire, monkeypatch):
     """Mineur 2 : toute erreur au scellement de l'ajout -> 503 + rollback ; 409/422 metier conserves."""
     from app import correctifs_appareils
@@ -1581,6 +1763,4 @@ def test_reforme_sous_verrou_voie_edr_donne_409_neutre_zero_ecriture(session_mem
     assert "rechargez" in r.json()["detail"].lower()
     assert str(a.id) not in r.json()["detail"]
     assert session_memoire.exec(select(TicketCorrectifAppareil)).all() == []
-
-
 
