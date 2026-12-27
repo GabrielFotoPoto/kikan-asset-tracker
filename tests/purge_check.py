@@ -167,7 +167,16 @@ show("le delai de grace est conserve si on ne l'envoie pas",
            "retention_reprise_audit_appliquee_mois": 60, "purge_audit_planifiee": False,
            "purge_audit_heure": 3, "retention_vm_disparues_mois": 12,
            "retention_demandes_poste_mois": 12}, r)
-s, r = j("PUT", "/rgpd/retention", {"mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": True})
+s_409, r_409 = j("PUT", "/rgpd/retention", {"mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": True})
+s_lu, r_lu = j("GET", "/rgpd/retention")
+show("activation de la purge planifiee sans confirmation refusee (409) et reglage inchange",
+     s_409 == 409 and isinstance(r_409, dict) and r_409.get("code") == "baisse_conservation_confirmation_requise"
+     and s_lu == 200 and r_lu.get("purge_audit_planifiee") is False, (s_409, r_409, s_lu, r_lu))
+s, r = j("PUT", "/rgpd/retention", {
+    "mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": True,
+    "retention_audit_mois_actuelle": r_lu["retention_audit_mois"],
+    "retention_reprise_audit_mois_actuelle": r_lu["retention_reprise_audit_mois"],
+})
 show("purge planifiee activable par l'informatique", s == 200 and r.get("purge_audit_planifiee") is True, r)
 s, r = j("PUT", "/rgpd/retention", {"mois": 36, "delai_grace_jours": 7, "purge_audit_planifiee": False})
 show("purge planifiee desactivable et desactivee par defaut", s == 200 and r.get("purge_audit_planifiee") is False, r)
