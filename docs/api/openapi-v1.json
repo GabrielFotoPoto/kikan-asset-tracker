@@ -26955,7 +26955,7 @@
     },
     "/v1/import/specs": {
       "get": {
-        "description": "Informatique. Tient lieu du modele CSV ou Excel de l'ecran (memes colonnes et exemples).",
+        "description": "Informatique. Decrit les colonnes et exemples ; les fichiers prets a remplir sont sur GET /v1/import/modeles/{kind}.",
         "operationId": "import_specs_v1_v1_import_specs_get",
         "parameters": [
           {
@@ -36326,11 +36326,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/Erreur"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Mode complet non disponible pour ce referentiel"
           },
           "429": {
             "content": {
@@ -36373,7 +36373,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "referentiels_lecture"
+        "x-kikan-droit": "referentiels_lecture",
+        "x-kikan-droits-cumules": [
+          "referentiels_lecture",
+          "parametrage_lecture"
+        ]
       }
     },
     "/v1/remises": {

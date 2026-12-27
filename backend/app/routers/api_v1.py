@@ -153,6 +153,11 @@ def _droit(*droits: str) -> dict:
     return {"x-kikan-droit": droits[0] if len(droits) == 1 else list(droits)}
 
 
+def _droits_cumules(*droits: str) -> dict:
+    """Droits cumules (ET) : garde x-kikan-droit sur la premiere garde et annonce tous les droits requis."""
+    return {"x-kikan-droit": droits[0], "x-kikan-droits-cumules": list(droits)}
+
+
 class MeOut(BaseModel):
     nom: str
     source: str = Field(description="Systeme d'origine du jeton : cle des identifiants externes")
@@ -994,9 +999,10 @@ def lire_referentiel(request: Request, response: Response,
             description=("Informatique, portee globale (droits referentiels_lecture et parametrage_lecture). "
                          "Pour services, types-materiel, categories-besoin et postes ; 422 pour natures-ticket et entites. "
                          "Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change."),
-            responses={**_erreurs({403: DROIT_INSUFFISANT, 404: "Referentiel inconnu"}),
+            responses={**_erreurs({403: DROIT_INSUFFISANT, 404: "Referentiel inconnu",
+                                   422: "Mode complet non disponible pour ce referentiel"}),
                        304: {"description": "Liste complete inchangee depuis l'ETag envoye dans If-None-Match (sans corps)"}},
-            openapi_extra=_droit("referentiels_lecture"))
+            openapi_extra=_droits_cumules("referentiels_lecture", "parametrage_lecture"))
 def lire_referentiel_complet(request: Request, response: Response,
                              type: str = Path(description="Valeurs : " + ", ".join(referentiels.TYPES_COMPLETS)),
                              auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
@@ -5332,7 +5338,7 @@ def _lecture_connecteur(auth: ApiAuth, action: str, cible: str | None = None) ->
 
 @router.get("/import/specs", response_model=list[connecteurs_api.SpecImportOut],
             summary="Decrire les fichiers d'import CSV : ordre conseille, colonnes, aide et exemples fictifs",
-            description="Informatique. Tient lieu du modele CSV ou Excel de l'ecran (memes colonnes et exemples).",
+            description="Informatique. Decrit les colonnes et exemples ; les fichiers prets a remplir sont sur GET /v1/import/modeles/{kind}.",
             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("import_lecture"))
 def import_specs_v1(auth: ApiAuth = Depends(api_auth)):
     auth.need("import_lecture")

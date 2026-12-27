@@ -118,17 +118,17 @@ def lister_complet(session: Session, type_: str) -> list[dict] | None:
     from . import parametrage_service
 
     if type_ == "services":
+        usages = parametrage_service.usages_liste(session, "services")
         rows = sorted(session.exec(select(Service)).all(), key=lambda r: (r.nom.lower(), r.nom))
-        return [element_complet(r.id, r.nom, r.nom, r.actif, parametrage_service.usage_liste(session, "services", r.nom))
-                for r in rows]
+        return [element_complet(r.id, r.nom, r.nom, r.actif, usages.get(r.nom.lower(), 0)) for r in rows]
     if type_ == "types-materiel":
+        usages = parametrage_service.usages_liste(session, "types")
         rows = sorted(session.exec(select(AssetType)).all(), key=lambda r: (r.nom.lower(), r.nom))
-        return [element_complet(r.id, r.nom, r.nom, r.actif, parametrage_service.usage_liste(session, "types", r.nom))
-                for r in rows]
+        return [element_complet(r.id, r.nom, r.nom, r.actif, usages.get(r.nom.lower(), 0)) for r in rows]
     if type_ == "categories-besoin":
+        usages = parametrage_service.usages_liste(session, "categories-besoin")
         rows = sorted(session.exec(select(BesoinCategorie)).all(), key=lambda c: (c.nom.lower(), c.nom))
-        return [element_complet(c.id, c.nom, c.nom, c.actif,
-                                parametrage_service.usage_liste(session, "categories-besoin", c.nom), gammes=c.gammes)
+        return [element_complet(c.id, c.nom, c.nom, c.actif, usages.get(c.nom.lower(), 0), gammes=c.gammes)
                 for c in rows]
     if type_ == "postes":
         compte = postes.salaries_par_code(session)
