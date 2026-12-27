@@ -99,9 +99,9 @@ def simuler_ajout(session: Session, ticket_id: int, item: dict, portee: Scope) -
     """(contenu de la confirmation, situation vue, quelque chose a ajouter). L'appelant annule la transaction."""
     try:
         ids = sorted(appareils.resoudre(session, item["asset_ids"], item["identifiants"], portee))
+        appareils.retenir_materiels(session, ids, portee)
     except appareils.MaterielInconnu as exc:
         raise arrivees.Refus(404, INTROUVABLE) from exc
-    appareils.retenir_materiels(session, ids)
     ticket = _ticket(session, Ticket.id == ticket_id)
     libelle = appareils._libelle_propre(item["libelle"])
     contenu = {"reference": ticket.reference, "asset_ids": ids, "libelle": libelle, "pilote": item["pilote"]}
@@ -127,12 +127,12 @@ def _resultat(ticket: Ticket, etat: str, traces: list[tuple]) -> dict:
 
 def _ecrire_ajout(session: Session, contenu: dict, portee: Scope, account: Account) -> dict:
     ids = contenu["asset_ids"]
-    appareils.retenir_materiels(session, ids)
-    entites = dict(session.exec(select(Asset.id, Asset.entite_id).where(Asset.id.in_(ids))).all())
-    if any(not portee.allows(e) for e in entites.values()):
-        raise arrivees.Refus(404, "hors perimetre")
-    if len(entites) != len(ids):
-        raise arrivees.Refus(409, SITUATION)
+    try:
+        appareils.retenir_materiels(session, ids, portee)
+    except appareils.MaterielInconnu as exc:
+        if exc.hors_perimetre:
+            raise arrivees.Refus(404, "hors perimetre") from exc
+        raise arrivees.Refus(409, SITUATION) from exc
     ticket = _ticket(session, Ticket.reference == contenu["reference"], portee)
     etat = _situation_ajout(session, ticket, ids, contenu["libelle"])
     _, traces = appareils.ajouter(session, account, ticket.id, scope=portee, asset_ids=ids, libelle=contenu["libelle"],

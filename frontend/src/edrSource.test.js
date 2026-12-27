@@ -36,62 +36,102 @@ import {
   enregistrerReglagesEdr,
   estImportAncien,
   executerAvecRechargementSources,
+  normaliserIdsTypesEdr,
   peutLancerApercuEdr,
   peutValiderImportEdr,
   sansReglagesEdrInchanges,
   sourcesAnciennes,
   totauxSources,
+  typesMaterielAffichablesEdr,
   validerReglagesEdr,
 } from "./edrSource.js";
 
 const ici = dirname(fileURLToPath(import.meta.url));
 afterEach(() => definirLangue(LANGUE_DEFAUT));
 
-test("validation des reglages EDR : payload limite aux champs affiches (sans source_active ni seuil_obsolescence_jours)", () => {
-  assert.deepEqual(CHAMPS_REGLAGES_CSV, ["seuil_alerte_heures", "conservation_jours"]);
+test("validation des reglages EDR : payload complet (actif, seuil_obsolescence_jours, seuil_alerte_heures, conservation_jours, types_materiel_suivis_ids)", () => {
+  assert.deepEqual(CHAMPS_REGLAGES_CSV, ["seuil_obsolescence_jours", "seuil_alerte_heures", "conservation_jours"]);
   const res = validerReglagesEdr({
     actif: true,
     source_active: true,
     seuil_obsolescence_jours: "7",
     seuil_alerte_heures: "48",
     conservation_jours: "30",
+    types_materiel_suivis_ids: [3, 1, 3],
   });
   assert.equal(res.valide, true);
   assert.deepEqual(res.erreurs, {});
   assert.deepEqual(res.valeurs, {
+    actif: true,
+    seuil_obsolescence_jours: 7,
     seuil_alerte_heures: 48,
     conservation_jours: 30,
+    types_materiel_suivis_ids: [1, 3],
   });
-  assert.equal("actif" in res.valeurs, false);
   assert.equal("source_active" in res.valeurs, false);
-  assert.equal("seuil_obsolescence_jours" in res.valeurs, false);
 });
 
 test("validation des reglages EDR : hors bornes, vide ou non entier refuse avec erreur par champ (FR et EN)", () => {
   const resFr = validerReglagesEdr({
+    seuil_obsolescence_jours: "0",
     seuil_alerte_heures: "500",
     conservation_jours: "12.5",
   });
   assert.equal(resFr.valide, false);
+  assert.ok(resFr.erreurs.seuil_obsolescence_jours.includes("1"));
+  assert.ok(resFr.erreurs.seuil_obsolescence_jours.includes("90"));
   assert.ok(resFr.erreurs.seuil_alerte_heures.includes("6"));
   assert.ok(resFr.erreurs.seuil_alerte_heures.includes("168"));
   assert.ok(resFr.erreurs.conservation_jours.length > 0);
 
   definirLangue("en");
   const resEn = validerReglagesEdr({
+    seuil_obsolescence_jours: "7",
     seuil_alerte_heures: "48",
     conservation_jours: "3",
   });
   assert.equal(resEn.valide, false);
+  assert.equal(resEn.erreurs.seuil_obsolescence_jours, undefined);
   assert.equal(resEn.erreurs.seuil_alerte_heures, undefined);
   assert.ok(resEn.erreurs.conservation_jours.includes("7"));
   assert.ok(resEn.erreurs.conservation_jours.includes("365"));
 });
 
 test("bornes EDR alignees sur edr_socle.py pour les champs affiches", () => {
-  assert.deepEqual(Object.keys(BORNES_REGLAGES_EDR), ["seuil_alerte_heures", "conservation_jours"]);
+  assert.deepEqual(Object.keys(BORNES_REGLAGES_EDR), ["seuil_obsolescence_jours", "seuil_alerte_heures", "conservation_jours"]);
+  assert.deepEqual(BORNES_REGLAGES_EDR.seuil_obsolescence_jours, { defaut: 7, min: 1, max: 90 });
   assert.deepEqual(BORNES_REGLAGES_EDR.seuil_alerte_heures, { defaut: 48, min: 6, max: 168 });
   assert.deepEqual(BORNES_REGLAGES_EDR.conservation_jours, { defaut: 30, min: 7, max: 365 });
+});
+
+test("sansReglagesEdrInchanges : detecte actif, types_materiel_suivis_ids et seuils numeriques sans envoyer les inchanges", () => {
+  const base = {
+    actif: false,
+    seuil_obsolescence_jours: 7,
+    seuil_alerte_heures: 48,
+    conservation_jours: 30,
+    types_materiel_suivis_ids: [1, 2],
+  };
+  assert.deepEqual(
+    sansReglagesEdrInchanges(base, { ...base, types_materiel_suivis_ids: [2, 1] }),
+    {},
+  );
+  assert.deepEqual(
+    sansReglagesEdrInchanges(base, { ...base, actif: true, types_materiel_suivis_ids: [1, 3] }),
+    { actif: true, types_materiel_suivis_ids: [1, 3] },
+  );
+  assert.deepEqual(normaliserIdsTypesEdr([5, "2", -1, 0, 5]), [2, 5]);
+});
+
+test("typesMaterielAffichablesEdr : garde les actifs et les desactives deja coches", () => {
+  const types = [
+    { id: 1, nom: "Serveur", actif: true },
+    { id: 2, nom: "Ancien type", actif: false },
+    { id: 3, nom: "Ecran", actif: false },
+    { id: 4, nom: "Ordinateur portable", actif: true },
+  ];
+  const visibles = typesMaterielAffichablesEdr(types, [2]);
+  assert.deepEqual(visibles.map((x) => x.id), [2, 4, 1]);
 });
 
 test("champsImportEdr : source existante, nouvelle source, confirmation et empreinte", () => {
@@ -421,7 +461,7 @@ test("SourceEdr.jsx : chargement protege, saisie preservee, retrait reglages san
   assert.match(source, /verrouImportRef/);
   assert.match(source, /peutLancerApercuEdr/);
   assert.doesNotMatch(source, /option value="api"/, "ne pas proposer le mode API tant qu'E4 n'existe pas");
-  assert.doesNotMatch(source, /Interrupteur|activer_libelle|seuil_obsolescence_jours|mode_libelle|note_reglages_api/);
+  assert.doesNotMatch(source, /mode_libelle|note_reglages_api/);
 });
 
 test("modele-source-edr.csv : BOM UTF-8, separateur point-virgule, donnees fictives ZZ-TEST uniquement", () => {

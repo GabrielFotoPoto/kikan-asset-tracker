@@ -365,7 +365,7 @@ def main():
         verifier(
             f"PostgreSQL IT : agregats SQL + LIMIT 50 ({len(sql_it)} requetes, aucune lecture non bornee)",
             res_sql_it == acc_it
-            and len(sql_it) == 10   # dont veille CERT-FR : COUNT des avis et reglage lu par sa cle
+            and len(sql_it) == 11   # dont veille CERT-FR et duree des sortis recents : chaque reglage lu par sa cle
             and sum("group by" in q.lower() for q in sql_it) == 2
             and sum("limit" in q.lower() for q in sql_it) == 2
             and all(("count(" in q.lower() or "limit" in q.lower() or "from settings" in q.lower()) for q in sql_it),
@@ -381,8 +381,8 @@ def main():
         verifier(
             f"PostgreSQL RH : pas de requete besoins ni retard ({len(sql_rh)} requetes)",
             res_sql_rh == acc_rh
-            and len(sql_rh) == 6
-            and all(("count(" in q.lower() or "limit" in q.lower()) for q in sql_rh),
+            and len(sql_rh) == 7
+            and all(("count(" in q.lower() or "limit" in q.lower() or "from settings" in q.lower()) for q in sql_rh),
             str(sql_rh),
         )
 

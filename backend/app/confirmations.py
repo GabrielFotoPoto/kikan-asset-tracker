@@ -72,6 +72,8 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "retraits_acces": "acces_applicatif", "echeances": "asset",
          "application_creation": "application", "application_modification": "application", "application_suppression": "application",
          "nature_creation": "nature_ticket", "nature_modification": "nature_ticket", "parametres_tickets": "parametre_ticket",
+         "parametres_accueil": "parametre_accueil", "parametres_previsions": "parametre_prevision",
+         "parametres_renouvellements": "parametre_renouvellement",
          "liste_creation": "referentiel", "liste_modification": "referentiel", "liste_suppression": "referentiel",
          "categorie_gammes": "categorie_besoin", "fusion_catalogue": "catalogue",
          "cout_remplacement": "cout", "cout_suppression": "cout",
@@ -94,6 +96,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "retraits_acces": UserApplication, "echeances": Asset,
           "application_creation": Application, "application_modification": Application, "application_suppression": Application,
           "nature_creation": TicketNature, "nature_modification": TicketNature, "parametres_tickets": None,
+          "parametres_accueil": None, "parametres_previsions": None, "parametres_renouvellements": None,
           "liste_creation": None, "liste_modification": None, "liste_suppression": None,
           "categorie_gammes": BesoinCategorie, "fusion_catalogue": None,
           "cout_remplacement": CoutRemplacement, "cout_suppression": CoutRemplacement,
@@ -378,7 +381,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "application_suppression": {},
           "nature_creation": {"code": 50, "libelle": 100},
           "nature_modification": {"libelle": 100},
-          "parametres_tickets": {},
+          "parametres_tickets": {}, "parametres_accueil": {}, "parametres_previsions": {}, "parametres_renouvellements": {},
           "liste_creation": {"nom": 100},
           "liste_modification": {"nom": 100},
           "liste_suppression": {},
@@ -922,6 +925,7 @@ def _refuser(session: Session, conf: Confirmation, verdict: regles.Verdict) -> N
 def _ecrire_parametrage(session: Session, genre: str, contenu: dict, portee, profil: str, acteur: str) -> dict:
     from .routers.api_v1 import (ApplicationIn, ApplicationModificationIn, CoutRemplacementIn, FusionMarquesIn,
                                  FusionModelesIn, GammesIn, ListeElementIn, NatureCreationIn, NatureModificationIn,
+                                 ParametresAccueilIn, ParametresPrevisionsIn, ParametresRenouvellementsIn,
                                  ParametresTicketsIn)
 
     if genre == "application_creation":
@@ -945,6 +949,18 @@ def _ecrire_parametrage(session: Session, genre: str, contenu: dict, portee, pro
         champs = {c: contenu[c] for c in ParametresTicketsIn.model_fields if c in contenu}
         item = ParametresTicketsIn.model_validate(champs).model_dump(exclude_unset=True)
         return parametrage_api.modifier_parametres_tickets(session, portee, item, profil=profil)
+    if genre == "parametres_accueil":
+        champs = {c: contenu[c] for c in ParametresAccueilIn.model_fields if c in contenu}
+        item = ParametresAccueilIn.model_validate(champs).model_dump(exclude_unset=True)
+        return parametrage_api.modifier_parametres_accueil(session, portee, item, profil=profil)
+    if genre == "parametres_previsions":
+        champs = {c: contenu[c] for c in ParametresPrevisionsIn.model_fields if c in contenu}
+        item = ParametresPrevisionsIn.model_validate(champs).model_dump(exclude_unset=True)
+        return parametrage_api.modifier_parametres_previsions(session, portee, item, profil=profil)
+    if genre == "parametres_renouvellements":
+        champs = {c: contenu[c] for c in ParametresRenouvellementsIn.model_fields if c in contenu}
+        item = ParametresRenouvellementsIn.model_validate(champs).model_dump(exclude_unset=True)
+        return parametrage_api.modifier_parametres_renouvellements(session, portee, item, profil=profil)
     if genre == "liste_creation":
         item = ListeElementIn.model_validate({c: contenu.get(c) for c in ListeElementIn.model_fields}).model_dump()
         return parametrage_api.creer_liste(session, portee, contenu["liste"], item, profil=profil)
@@ -1265,6 +1281,15 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
     if genre == "postes_reglages":
         diffs = resultat.get("diffs") or f"max_demandes_en_attente={resultat.get('max_demandes_en_attente')}"
         return ("api_postes_reglages", "parametres/postes/reglages", f"{diffs} ; {base}")
+    if genre == "parametres_previsions":
+        diffs = resultat.get("diffs") or f"previsions_max_mois={resultat.get('previsions_max_mois')}"
+        return ("api_parametres_previsions", "parametres/previsions", f"{diffs} ; {base}")
+    if genre == "parametres_renouvellements":
+        diffs = resultat.get("diffs") or f"echeance_max_mois={resultat.get('echeance_max_mois')}"
+        return ("api_parametres_renouvellements", "parametres/renouvellements", f"{diffs} ; {base}")
+    if genre == "parametres_accueil":
+        diffs = resultat.get("diffs") or f"jours_sortis_recents={resultat.get('jours_sortis_recents')}j"
+        return ("api_parametres_accueil", "parametres/accueil", f"{diffs} ; {base}")
     if genre == "nature_creation":
         return (regles.action_clic(genre), f"natures_ticket/{conf.reference}",
                 f"{contenu_avant.get('code', '')} suivi_correctif={bool(resultat.get('suivi_correctif'))} ; {base}")

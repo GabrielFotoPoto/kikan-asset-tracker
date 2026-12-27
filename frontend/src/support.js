@@ -20,10 +20,10 @@
 // Logique d'affichage du domaine Support et portail (Tickets, fiche ticket, Mes tickets, Mon materiel) : fonctions pures,
 // testees par support.test.js. Les regles metier (transitions permises, droits, niveaux de securite) restent au serveur ;
 // ici, des libelles, des choix de presentation et la validation des parametres d'adresse.
-import { libelleSecuriteTicket, libelleStatutTicket, libelleSuspicion } from "./format.js";
+import { formaterNombre, libelleSecuriteTicket, libelleStatutTicket, libelleSuspicion } from "./format.js";
 import { t, tn } from "./i18n.js";
 
-export const PIECES_JOINTES_MAX = 5;
+export const PIECES_JOINTES_MAX_DEFAUT = 5;
 export const FORMATS_PIECES_JOINTES = ".png,.jpg,.jpeg,.webp,.pdf,.txt,.log";
 
 export const estFinal = (statut) => statut === "ferme" || statut === "annule";
@@ -146,8 +146,13 @@ export function texteCampagnesSecurite(compteurs) {
 
 export const tailleFichier = (octets) => t("tickets.pj.taille_kio", { n: Math.max(1, Math.round((Number(octets) || 0) / 1024)) });
 
+export const maxPiecesJointes = (ticket) => {
+  const n = Number(ticket?.pj_max_par_ticket);
+  return Number.isInteger(n) && n >= 1 ? n : PIECES_JOINTES_MAX_DEFAUT;
+};
+
 export const peutAjouterPieceJointe = (ticket) =>
-  !estFinal(ticket.statut) && (ticket.pieces_jointes || []).length < PIECES_JOINTES_MAX;
+  !estFinal(ticket.statut) && (ticket.pieces_jointes || []).length < maxPiecesJointes(ticket);
 
 // Identifiant d'un materiel (identifiant interne, sinon numero de serie, sinon numero technique).
 export const identifiantMateriel = (a) => a.identifiant_interne || a.numero_serie || t("tickets.materiel.numero", { id: a.id });
@@ -269,6 +274,36 @@ export function lienCve(cve) {
 }
 
 export const HOTE_CERTFR_DEFAUT = "cert.cyber.gouv.fr";
+export const SEUIL_CVES_VISIBLES = 50;
+const ANCIEN_PLAFOND_AVIS = 200;
+const CHAMPS_TOTAUX_AVIS = new Set(["cves_total", "produits_total"]);
+
+export const estChampTotalAvis = (champ) => CHAMPS_TOTAUX_AVIS.has(champ);
+
+export const estMajTotauxSeule = (differences) =>
+  Array.isArray(differences) && differences.length > 0
+  && differences.every((d) => estChampTotalAvis(d.champ) && (d.avant === null || d.avant === undefined || d.avant === ""));
+
+export function libelleValeurDifference(champ, valeur) {
+  if (valeur === null || valeur === undefined || valeur === "") {
+    return t(estChampTotalAvis(champ) ? "tickets.certfr.non_enregistre" : "tickets.certfr.non_fourni");
+  }
+  if (estChampTotalAvis(champ) && /^\d+$/.test(String(valeur))) {
+    return formaterNombre(Number(valeur));
+  }
+  return String(valeur);
+}
+
+// Indique si une liste d'avis (CVE ou produits) est connue tronquee ou potentiellement tronquee (ancienne copie a 200).
+export function avisIncomplet(gardes, total) {
+  if (typeof total === "number" && total > gardes) {
+    return { etat: "tronque", gardes, total };
+  }
+  if (total == null && gardes === ANCIEN_PLAFOND_AVIS) {
+    return { etat: "peut_etre_incomplet" };
+  }
+  return null;
+}
 
 const texteElementAvis = (e) => (typeof e === "string" ? e
   : [e.date_publication ?? e.date, e.titre ?? e.description, e.url].filter(Boolean).join(" - "));
@@ -279,10 +314,12 @@ export function differencesAvis(differences) {
     if (!Array.isArray(avant) && !Array.isArray(apres)) return { champ, liste: false, avant: avant ?? "", apres: apres ?? "" };
     const anciens = (avant ?? []).map(texteElementAvis);
     const nouveaux = (apres ?? []).map(texteElementAvis);
+    const ensembleAnciens = new Set(anciens);
+    const ensembleNouveaux = new Set(nouveaux);
     return {
       champ, liste: true,
-      ajoutes: nouveaux.filter((e) => !anciens.includes(e)),
-      retires: anciens.filter((e) => !nouveaux.includes(e)),
+      ajoutes: nouveaux.filter((e) => !ensembleAnciens.has(e)),
+      retires: anciens.filter((e) => !ensembleNouveaux.has(e)),
     };
   });
 }

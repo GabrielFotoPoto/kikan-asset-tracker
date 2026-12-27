@@ -117,6 +117,8 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^Délai cible '[a-z_]+' hors bornes \(1 à \d+ h\)$"), "ticket_delai_cible_hors_bornes"),
     (re.compile(r"^Taille max PJ hors bornes \(\d+ à \d+ Mio\)$"), "ticket_pj_taille_max_hors_bornes"),
     (re.compile(r"^Plafond global PJ hors bornes \(\d+ à \d+ Mio\)$"), "ticket_pj_plafond_global_hors_bornes"),
+    (re.compile(r"^Nombre max de pièces jointes par ticket hors bornes \(\d+ à \d+\)$"),
+     "ticket_pj_max_par_ticket_hors_bornes"),
     (re.compile(r"^Transition interdite : [a-z_]+ -> [a-z_]+$"), "ticket_transition_interdite"),
     (re.compile(r"^Transition sécurité interdite : [a-z_]+ -> [a-z_]+$"), "ticket_securite_transition_interdite"),
 )

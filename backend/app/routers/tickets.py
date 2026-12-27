@@ -26,6 +26,7 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import and_, exists, false, func, or_
+from sqlalchemy.orm import defer
 from sqlmodel import Session, select
 
 from .. import attachments as att_svc, campagnes, correctifs, filestore, propositions_ia, tickets as svc
@@ -112,10 +113,12 @@ class NatureUpdate(BaseModel):
 
 
 class TicketsParametresUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     cloture_auto_jours: int | None = Field(default=None, ge=0, le=svc.CLOTURE_AUTO_MAX)
     delais_cibles_heures: dict[str, int] | None = None
     pj_taille_max_mio: int | None = Field(default=None, ge=att_svc.TAILLE_MAX_MIN_MIO, le=att_svc.TAILLE_MAX_MAX_MIO)
     pj_plafond_global_mio: int | None = Field(default=None, ge=att_svc.PLAFOND_GLOBAL_MIN_MIO, le=att_svc.PLAFOND_GLOBAL_MAX_MIO)
+    pj_max_par_ticket: int | None = Field(default=None, ge=att_svc.MAX_FICHIERS_MIN, le=att_svc.MAX_FICHIERS_MAX)
     campagne_fenetre_heures: int | None = Field(default=None, ge=0, le=campagnes.FENETRE_MAX)
     campagne_seuil: int | None = Field(default=None, ge=campagnes.SEUIL_MIN, le=campagnes.SEUIL_MAX)
     correctif_delai_court_jours: int | None = Field(default=None, ge=svc.CORRECTIF_DELAI_COURT_MIN, le=svc.CORRECTIF_DELAI_COURT_MAX)
@@ -131,7 +134,7 @@ class TicketsParametresUpdate(BaseModel):
     correctif_veille_conservation_jours: int | None = Field(default=None, ge=svc.VEILLE_CONSERVATION_MIN,
                                                             le=svc.VEILLE_CONSERVATION_MAX)
 
-    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+    @field_validator("pj_max_par_ticket", "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
                      *svc.CLES_DUREES_VEILLE, mode="before")
     @classmethod
     def _refuser_booleen(cls, v):
@@ -187,6 +190,7 @@ def _serialize_ticket(
     correctifs_map: dict[int, TicketCorrectif] | None = None,
     delais: dict[str, int],
     now,
+    pj_max: int = att_svc.MAX_FICHIERS_DEFAUT,
 ) -> dict:
     u = users_map.get(ticket.user_id) if ticket.user_id else None
     ass = accounts_map.get(ticket.assigne_a_account_id) if ticket.assigne_a_account_id else None
@@ -221,6 +225,7 @@ def _serialize_ticket(
         "titre": ticket.titre,
         "description": ticket.description,
         "canal": ticket.canal,
+        "pj_max_par_ticket": pj_max,
         "demandeur_verifie": ticket.demandeur_verifie,
         "niveau_securite": ticket.niveau_securite,
         "suspicion_securite": ticket.suspicion_securite,
@@ -253,7 +258,10 @@ def _charger_maps(session: Session, rows: list[Ticket]):
     entites_map = {e.id: e for e in session.exec(select(Entite).where(Entite.id.in_(entite_ids))).all()} if entite_ids else {}
     natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
     correctifs_map = {
-        c.ticket_id: c for c in session.exec(select(TicketCorrectif).where(TicketCorrectif.ticket_id.in_(ticket_ids))).all()
+        c.ticket_id: c
+        for c in session.exec(
+            select(TicketCorrectif).options(defer(TicketCorrectif.avis_copie)).where(TicketCorrectif.ticket_id.in_(ticket_ids))
+        ).all()
     } if ticket_ids else {}
     return users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map
 
@@ -263,6 +271,7 @@ def _serialize_ticket_portail(
     *,
     natures_map: dict[str, TicketNature],
     a_correctif: bool = False,
+    pj_max: int = att_svc.MAX_FICHIERS_DEFAUT,
 ) -> dict:
     """Vue salarie : jamais de maj_le interne, jamais de niveau_securite detaille (seul booleen signalement_securite),
     et toute nature en suivi_correctif ou tout ticket ayant une ligne ticket_correctifs est masque comme 'autre'."""
@@ -285,6 +294,7 @@ def _serialize_ticket_portail(
         "nature_libelle": nature_libelle_out,
         "criticite": ticket.criticite,
         "statut": ticket.statut,
+        "pj_max_par_ticket": pj_max,
         "titre": ticket.titre,
         "description": ticket.description,
         "signalement_securite": ticket.niveau_securite != "aucun",
@@ -564,6 +574,7 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
             total = session.exec(select(func.count()).select_from(Ticket).where(*filtres)).one()
 
     if account.role == Role.demandeur:
+        pj_max = att_svc.max_fichiers_par_ticket(session)
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
         ticket_ids = {t.id for t in page if t.id is not None}
         correctif_ids = set(session.exec(
@@ -571,7 +582,7 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
         ).all()) if ticket_ids else set()
         return {
             "items": [
-                _serialize_ticket_portail(t, natures_map=natures_map, a_correctif=(t.id in correctif_ids))
+                _serialize_ticket_portail(t, natures_map=natures_map, a_correctif=(t.id in correctif_ids), pj_max=pj_max)
                 for t in page
             ],
             "total": total,
@@ -580,12 +591,13 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
     users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, page)
     now = utcnow()
     delais = svc.delais_cibles(session)
+    pj_max = att_svc.max_fichiers_par_ticket(session)
     return {
         "items": [
             _serialize_ticket(
                 t, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
                 entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
-                delais=delais, now=now,
+                delais=delais, now=now, pj_max=pj_max,
             )
             for t in page
         ],
@@ -631,7 +643,8 @@ def create_ticket(
                 )
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
         a_cor = ticket.id is not None and session.get(TicketCorrectif, ticket.id) is not None
-        return _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor)
+        return _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor,
+                                         pj_max=att_svc.max_fichiers_par_ticket(session))
 
     ticket = svc.creer_ticket(
         session,
@@ -667,7 +680,7 @@ def create_ticket(
     return _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
         entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
-        delais=svc.delais_cibles(session), now=utcnow(),
+        delais=svc.delais_cibles(session), now=utcnow(), pj_max=att_svc.max_fichiers_par_ticket(session),
     )
 
 
@@ -724,7 +737,8 @@ def get_ticket(
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
         a_cor = ticket.id is not None and session.get(TicketCorrectif, ticket.id) is not None
-        out = _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor)
+        out = _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor,
+                                        pj_max=att_svc.max_fichiers_par_ticket(session))
         out["commentaires"] = [
             {
                 "id": c.id,
@@ -746,7 +760,7 @@ def get_ticket(
     out = _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
         entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
-        delais=svc.delais_cibles(session), now=utcnow(),
+        delais=svc.delais_cibles(session), now=utcnow(), pj_max=att_svc.max_fichiers_par_ticket(session),
     )
     out["proposition_ia"] = propositions_ia.lire(session, ticket.id)
     out["commentaires"] = [
@@ -803,7 +817,7 @@ def update_ticket(
     return _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
         entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
-        delais=svc.delais_cibles(session), now=utcnow(),
+        delais=svc.delais_cibles(session), now=utcnow(), pj_max=att_svc.max_fichiers_par_ticket(session),
     )
 
 
@@ -834,14 +848,15 @@ def update_ticket_status(
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
         a_cor = ticket.id is not None and session.get(TicketCorrectif, ticket.id) is not None
-        return _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor)
+        return _serialize_ticket_portail(ticket, natures_map=natures_map, a_correctif=a_cor,
+                                         pj_max=att_svc.max_fichiers_par_ticket(session))
     if avis := svc.avis_resolution(session, ticket):
         background.add_task(avis)
     users_map, accounts_map, assets_map, entites_map, natures_map, correctifs_map = _charger_maps(session, [ticket])
     return _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
         entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
-        delais=svc.delais_cibles(session), now=utcnow(),
+        delais=svc.delais_cibles(session), now=utcnow(), pj_max=att_svc.max_fichiers_par_ticket(session),
     )
 
 
@@ -1130,7 +1145,7 @@ def _ticket_et_proposition(session: Session, ticket: Ticket) -> dict:
     out = _serialize_ticket(
         ticket, users_map=users_map, accounts_map=accounts_map, assets_map=assets_map,
         entites_map=entites_map, natures_map=natures_map, correctifs_map=correctifs_map,
-        delais=svc.delais_cibles(session), now=utcnow(),
+        delais=svc.delais_cibles(session), now=utcnow(), pj_max=att_svc.max_fichiers_par_ticket(session),
     )
     out["proposition_ia"] = propositions_ia.lire(session, ticket.id)
     return out
@@ -1185,6 +1200,7 @@ def put_tickets_parametres(
         data.delais_cibles_heures,
         pj_taille_max_mio=data.pj_taille_max_mio,
         pj_plafond_global_mio=data.pj_plafond_global_mio,
+        pj_max_par_ticket=data.pj_max_par_ticket,
         campagne_fenetre_heures=data.campagne_fenetre_heures,
         campagne_seuil=data.campagne_seuil,
         correctif_delai_court_jours=data.correctif_delai_court_jours,

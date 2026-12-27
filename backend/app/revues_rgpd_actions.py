@@ -227,28 +227,58 @@ def _application(session: Session, application_id) -> Application:
     return app
 
 
-def _situation_periode(session: Session, genre: str, item: dict) -> dict:
+def _situation_periode(session: Session, genre: str, item: dict) -> tuple[dict, dict]:
     globale = revue_acces.periode_mois(session)
     if genre == regles.REVUE_PERIODE:
-        return {"periode_actuelle": globale, "periode_mois": item["periode_mois"],
-                "allongement": item["periode_mois"] > globale}
+        actuels = revue_acces.delais_regles(session)
+        periode_cible = item["periode_mois"] if item.get("periode_mois") is not None else globale
+        effectifs = {c: item[c] if item.get(c) is not None else actuels[c] for c in revue_periode.CLES_DELAIS}
+        try:
+            revue_periode.valider_coherence_delais(
+                preavis_jours=effectifs["preavis_jours"],
+                delai_date_limite_jours=effectifs["delai_date_limite_jours"],
+                preavis_actuel=actuels["preavis_jours"],
+                delai_date_limite_actuel=actuels["delai_date_limite_jours"],
+            )
+        except ValueError as exc:
+            raise arrivees.Refus(422, revue_periode.ERREUR_PREAVIS_LIMITE) from exc
+        contenu = {
+            "periode_actuelle": globale,
+            "periode_mois": periode_cible,
+            "allongement": periode_cible > globale,
+            **effectifs,
+        }
+        situation = {**contenu, "delais_actuels": actuels}
+        return situation, contenu
     app = _application(session, item.get("application_id"))
     actuelle = revue_periode.lire_periode_application(app.revue_periode_mois)
-    return {"application_id": app.id, "application": app.nom, "periode_actuelle": actuelle,
-            "periode_mois": item["periode_mois"], "allongement": regles.allongement(actuelle, item["periode_mois"], globale)}
+    contenu = {"application_id": app.id, "application": app.nom, "periode_actuelle": actuelle,
+               "periode_mois": item["periode_mois"], "allongement": regles.allongement(actuelle, item["periode_mois"], globale)}
+    return contenu, contenu
 
 
 def _executer_periode(session, genre, contenu, account, acteur, etat_attendu) -> dict:
-    situation = _situation_periode(session, genre, contenu)
+    situation, _ = _situation_periode(session, genre, contenu)
     if empreinte_etat(situation) != etat_attendu:   # valeur actuelle, periode globale (allongement) ou application
         raise arrivees.Refus(409, "situation modifiee")
     try:
         if genre == regles.REVUE_PERIODE:
-            avant = periode_ui.appliquer_periode(session, account.username, contenu["periode_mois"], contenu["periode_actuelle"])
-            if avant == contenu["periode_mois"]:
+            periode_changee = contenu["periode_mois"] != contenu["periode_actuelle"]
+            demandes_delais = {c: contenu[c] for c in revue_periode.CLES_DELAIS if c in contenu}
+            changements_delais = periode_ui.appliquer_delais(
+                session, demandes_delais, delais_actuels=situation["delais_actuels"]
+            )
+            if periode_changee:
+                avant = periode_ui.appliquer_periode(session, account.username, contenu["periode_mois"], contenu["periode_actuelle"])
+                if avant == contenu["periode_mois"]:
+                    raise arrivees.Refus(409, "situation modifiee")
+                _tracer(session, acteur, revue_periode.ACTION_AUDIT, target=revue_periode.CIBLE_AUDIT,
+                        detail=revue_periode.detail_audit(avant, contenu["periode_mois"], None), confirme_par=account.username)
+            if changements_delais:
+                _tracer(session, acteur, revue_periode.ACTION_AUDIT_DELAIS, target=revue_periode.CIBLE_AUDIT,
+                        detail=revue_periode.detail_audit_delais(changements_delais), confirme_par=account.username)
+            if not periode_changee and not changements_delais:
                 raise arrivees.Refus(409, "situation modifiee")
-            _tracer(session, acteur, revue_periode.ACTION_AUDIT, target=revue_periode.CIBLE_AUDIT,
-                    detail=revue_periode.detail_audit(avant, contenu["periode_mois"], None), confirme_par=account.username)
         else:
             app, avant = periode_ui.appliquer_periode_application(session, account.username, contenu["application_id"],
                                                                   contenu["periode_mois"], contenu["periode_actuelle"])
@@ -338,9 +368,14 @@ def preparer(session: Session, genre: str, item: dict, scope, *, profil: str) ->
         contenu = {"champs_modifies": ", ".join(champs) or None, **nouvelles}
         etat, resultat = empreinte_etat(actuelles), (MODIFIE if champs else INCHANGE)
     else:
-        contenu = _situation_periode(session, genre, item)
-        etat = empreinte_etat(contenu)
-        resultat = MODIFIE if contenu["periode_mois"] != contenu["periode_actuelle"] else INCHANGE
+        situation, contenu = _situation_periode(session, genre, item)
+        etat = empreinte_etat(situation)
+        if genre == regles.REVUE_PERIODE:
+            actuels = situation["delais_actuels"]
+            delais_modifies = any(contenu[c] != actuels[c] for c in revue_periode.CLES_DELAIS)
+            resultat = MODIFIE if (contenu["periode_mois"] != contenu["periode_actuelle"] or delais_modifies) else INCHANGE
+        else:
+            resultat = MODIFIE if contenu["periode_mois"] != contenu["periode_actuelle"] else INCHANGE
     apercu = {c: v for c, v in contenu.items() if c not in ("entite_ids", "application_ids", "acces_ids")}
     if genre == regles.RGPD_CONSERVATION:
         champ = "retention_reprise_audit_appliquee_mois"   # calculee, donc absente du contenu a confirmer

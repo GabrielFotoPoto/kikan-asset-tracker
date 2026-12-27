@@ -236,6 +236,12 @@ class HistoriquePeriodeOut(BaseModel):
 class ReglageRevueOut(BaseModel):
     periodes: list[int]
     reference_max: int
+    preavis_jours: int
+    preavis_applique_jours: int
+    retrait_delai_jours: int
+    delai_date_limite_jours: int
+    allongement_signale_jours: int
+    rapport_alerte_heures: int
     situation: SituationPeriodiqueOut
     apercu: dict[str, ApercuPeriodeOut]
     historique: list[HistoriquePeriodeOut]
