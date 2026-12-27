@@ -32,7 +32,7 @@ from datetime import date, datetime
 from sqlalchemy import and_, func, or_, text, tuple_
 from sqlmodel import Session, select
 
-from . import ordre_verrous, postes
+from . import durees_reglages, ordre_verrous, postes
 from .asset_catalog import AssetCatalog
 from .catalogs import canonical_service, canonical_type, valeur_active
 from .docname import jour_local
@@ -279,7 +279,8 @@ def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, al
     interne = values["identifiant_interne"]
     if interne and session.exec(select(Asset).where(func.lower(Asset.identifiant_interne) == interne.lower())).first():
         return _result(ext, REFUSE, message=DEJA_UTILISE["identifiant_interne"])
-    echeance = refus_saisie(values["echeance_renouvellement"], jour_local())
+    echeance = refus_saisie(values["echeance_renouvellement"], jour_local(),
+                            durees_reglages.lire_echeance_max_mois(session))
     if echeance:
         return _result(ext, REFUSE, message=echeance[1])
 

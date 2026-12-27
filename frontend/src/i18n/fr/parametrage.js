@@ -60,6 +60,7 @@ export default {
   "parametrage.section.pdf": "Modèle de PDF",
   "parametrage.section.auth": "Authentification",
   "parametrage.section.etat": "État du scellement",
+  "parametrage.section.previsions": "Prévisions et renouvellements",
 
   // ThemeSupport - Tableau de bord (sortis recents)
   "parametrage.accueil.chargement": "Chargement du réglage…",
@@ -661,4 +662,22 @@ export default {
   "parametrage.tickets.veille_mots_aide": "Des points-virgules séparent aussi les mots. Vide : tous les avis sont proposés. Les alertes le sont toujours.",
   "parametrage.tickets.veille_ignores.one": "{n} avis ignoré à la dernière lecture.",
   "parametrage.tickets.veille_ignores.other": "{n} avis ignorés à la dernière lecture.",
+
+  // Lot 6 : durees des previsions, statistiques et renouvellements
+  "parametrage.previsions.titre": "Prévisions et statistiques",
+  "parametrage.previsions.aide": "Durées globales utilisées par les prévisions de renouvellement et les statistiques sans dates.",
+  "parametrage.previsions.max_mois": "Période maximale des prévisions (mois)",
+  "parametrage.previsions.max_mois_aide": "De {min} à {max} mois (valeur par défaut : {defaut}).",
+  "parametrage.previsions.fenetre_defaut": "Fenêtre par défaut sans dates (mois)",
+  "parametrage.previsions.fenetre_defaut_aide": "De {min} à {max} mois (valeur par défaut : {defaut}). Ne peut pas dépasser la période maximale des prévisions.",
+  "parametrage.previsions.msg_enregistres": "Durées de prévisions et de statistiques enregistrées.",
+  "parametrage.renouvellements.titre": "Renouvellements",
+  "parametrage.renouvellements.aide": "Bornes globales de saisie et de lecture des échéances de renouvellement.",
+  "parametrage.renouvellements.echeance_max": "Échéance maximale à la saisie (mois)",
+  "parametrage.renouvellements.echeance_max_aide": "De {min} à {max} mois (valeur par défaut : {defaut}).",
+  "parametrage.renouvellements.horizon_defaut": "Horizon par défaut de la liste (mois)",
+  "parametrage.renouvellements.horizon_defaut_aide": "De {min} à {max} mois (valeur par défaut : {defaut}).",
+  "parametrage.renouvellements.horizon_max": "Horizon maximal de la liste (mois)",
+  "parametrage.renouvellements.horizon_max_aide": "De {min} à {max} mois (valeur par défaut : {defaut}).",
+  "parametrage.renouvellements.msg_enregistres": "Durées de renouvellement enregistrées.",
 };

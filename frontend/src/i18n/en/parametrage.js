@@ -60,6 +60,7 @@ export default {
   "parametrage.section.pdf": "PDF template",
   "parametrage.section.auth": "Authentication",
   "parametrage.section.etat": "Sealing status",
+  "parametrage.section.previsions": "Forecasts and renewals",
 
   // ThemeSupport - Dashboard (recently left)
   "parametrage.accueil.chargement": "Loading setting…",
@@ -661,4 +662,22 @@ export default {
   "parametrage.tickets.veille_mots_aide": "Semicolons also separate words. Empty: every advisory is suggested. Alerts always are.",
   "parametrage.tickets.veille_ignores.one": "{n} advisory skipped at the last reading.",
   "parametrage.tickets.veille_ignores.other": "{n} advisories skipped at the last reading.",
+
+  // Batch 6: forecasts, statistics and renewal durations
+  "parametrage.previsions.titre": "Forecasts and statistics",
+  "parametrage.previsions.aide": "Global durations used by renewal forecasts and statistics without dates.",
+  "parametrage.previsions.max_mois": "Maximum forecast period (months)",
+  "parametrage.previsions.max_mois_aide": "From {min} to {max} months (default: {defaut}).",
+  "parametrage.previsions.fenetre_defaut": "Default window without dates (months)",
+  "parametrage.previsions.fenetre_defaut_aide": "From {min} to {max} months (default: {defaut}). Cannot exceed the maximum forecast period.",
+  "parametrage.previsions.msg_enregistres": "Forecast and statistics durations saved.",
+  "parametrage.renouvellements.titre": "Renewals",
+  "parametrage.renouvellements.aide": "Global bounds for entering and listing renewal due dates.",
+  "parametrage.renouvellements.echeance_max": "Maximum due date period when entering (months)",
+  "parametrage.renouvellements.echeance_max_aide": "From {min} to {max} months (default: {defaut}).",
+  "parametrage.renouvellements.horizon_defaut": "Default list horizon (months)",
+  "parametrage.renouvellements.horizon_defaut_aide": "From {min} to {max} months (default: {defaut}).",
+  "parametrage.renouvellements.horizon_max": "Maximum list horizon (months)",
+  "parametrage.renouvellements.horizon_max_aide": "From {min} to {max} months (default: {defaut}).",
+  "parametrage.renouvellements.msg_enregistres": "Renewal durations saved.",
 };

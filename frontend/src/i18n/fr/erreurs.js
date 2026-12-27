@@ -346,12 +346,20 @@ export default {
   "erreurs.code.entite_parente_inconnue": "Entité parente inconnue",
 
   // Previsions de renouvellement (previsions.py)
-  "erreurs.code.previsions_periode_trop_longue": "La période ne peut pas dépasser 60 mois",
+  "erreurs.code.previsions_periode_trop_longue": "La période dépasse la durée maximale réglée",
+  "erreurs.code.previsions_max_hors_bornes": "La période maximale des prévisions est hors bornes (12 à 120 mois)",
+  "erreurs.code.previsions_fenetre_defaut_hors_bornes": "La fenêtre par défaut des prévisions et statistiques est hors bornes (1 à 60 mois)",
+  "erreurs.code.previsions_fenetre_defaut_superieure_max": "La fenêtre par défaut des prévisions et statistiques ne peut pas dépasser la période maximale réglée",
 
   // Report d'echeance de renouvellement (renouvellements.py, echeance_regles.py, lot L16b)
   "erreurs.code.materiel_plus_a_renouveler": "Ce matériel n'est plus à renouveler (rendu ou réformé)",
   "erreurs.code.echeance_dans_le_passe": "La nouvelle échéance ne peut pas être dans le passé",
-  "erreurs.code.echeance_trop_loin": "La nouvelle échéance ne peut pas dépasser 5 ans",
+  "erreurs.code.echeance_trop_loin": "La nouvelle échéance dépasse la durée maximale réglée",
+  "erreurs.code.renouvellement_echeance_max_hors_bornes": "L'échéance maximale de renouvellement est hors bornes (12 à 120 mois)",
+  "erreurs.code.renouvellement_horizon_defaut_hors_bornes": "L'horizon par défaut des renouvellements est hors bornes (1 à 12 mois)",
+  "erreurs.code.renouvellement_horizon_max_hors_bornes": "L'horizon maximal des renouvellements est hors bornes (12 à 60 mois)",
+  "erreurs.code.renouvellement_horizon_defaut_superieure_max": "L'horizon par défaut des renouvellements ne peut pas dépasser l'horizon maximal réglé",
+  "erreurs.code.renouvellement_horizon_hors_bornes": "L'horizon des renouvellements est hors bornes",
   "erreurs.code.echeance_deja_celle_du_materiel": "Cette échéance est déjà celle du matériel",
 
   // Acces applicatifs d'un salarie (user_apps.py, acces_regles.py, lot L16b)

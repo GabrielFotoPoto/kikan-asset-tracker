@@ -292,6 +292,8 @@ export default {
   "materiel.renouvellements.intro": "You decide when to renew: the due date is only a guideline. Renew earlier or later, or postpone the due date for equipment that is still serviceable. A renewal hands over the new equipment and collects the old in one operation, with a single signed document.",
   "materiel.renouvellements.filtres_aria": "Filters",
   "materiel.renouvellements.horizon": "Horizon",
+  "materiel.renouvellements.horizon_aide": "Configured default horizon: {defaut} months; maximum: {max} months.",
+  "materiel.renouvellements.echeance_max_aide": "The new due date cannot exceed {mois} months from today.",
   "materiel.renouvellements.entite": "Subsidiary / entity (sub-entities included)",
   "materiel.renouvellements.chiffres_aria": "Key figures",
   "materiel.renouvellements.depassees": "Overdue",

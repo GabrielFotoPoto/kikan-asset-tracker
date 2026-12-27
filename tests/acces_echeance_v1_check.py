@@ -51,10 +51,10 @@ from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
 from app.echeance_regles import (DANS_LE_PASSE, DEJA_CETTE_ECHEANCE, PLUS_A_RENOUVELER, REPORT_HUMAIN,  # noqa: E402
-                                 TROP_LOIN, echeance_max)
+                                 TROP_LOIN, _message_trop_loin, echeance_max)
 from app.integration import FICHE_CLOSE  # noqa: E402
 from app.models import (Account, ApiDelegation, Application, Asset, AssetStatus, AuditAttente, AuditLog, Confirmation,  # noqa: E402
-                        EcheanceReport, EmployeeStatus, ExternalLink, User, UserApplication)
+                        EcheanceReport, EmployeeStatus, ExternalLink, Setting, User, UserApplication)
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -907,6 +907,74 @@ with Session(engine) as ses:
 show("materiel rendu : modification refusee (fiche close), renvoi identique inchange", s1 == s2 == 200
      and r1["resultat"] == "refuse" and r1["message"] == FICHE_CLOSE and r2["resultat"] == "inchange" and modele == "M4",
      (r1, r2, modele))
+
+print("== Echeance maximale reglee : refus 422 sur creation /v1 et autres refus inchanges ==")
+s_cfg, cfg_ren = adm("GET", "/parametres/renouvellements")
+assert s_cfg == 200, (s_cfg, cfg_ren)
+
+
+def regler_echeance_max(valeur):
+    return adm("PUT", "/parametres/renouvellements", {
+        "echeance_max_mois": valeur,
+        "horizon_defaut_mois": cfg_ren["horizon_defaut_mois"],
+        "horizon_max_mois": cfg_ren["horizon_max_mois"],
+    })[0]
+
+
+def asset_par_serie(serie):
+    with Session(engine) as ses:
+        return ses.exec(select(Asset).where(Asset.numero_serie == serie)).first()
+
+
+assert regler_echeance_max(12) == 200
+s_12, r_12 = call("PUT", "/v1/assets/zzae-max12", {
+    "type": "ZZAE portable", "numero_serie": "ZZAE-SN-MAX12", "entite_code": "ZZAEA",
+    "echeance_renouvellement": echeance_max(J, 48).isoformat(),
+}, bearer=OUTIL)
+show("maximum 12 : creation a +48 mois -> 422, message 12 mois, rien cree",
+     s_12 == 422 and r_12.get("detail") == _message_trop_loin(12)
+     and "12 mois" in r_12.get("detail", "") and asset_par_serie("ZZAE-SN-MAX12") is None,
+     (s_12, r_12))
+
+assert regler_echeance_max(120) == 200
+s_130, r_130 = call("PUT", "/v1/assets/zzae-max130", {
+    "type": "ZZAE portable", "numero_serie": "ZZAE-SN-MAX130", "entite_code": "ZZAEA",
+    "echeance_renouvellement": echeance_max(J, 130).isoformat(),
+}, bearer=OUTIL)
+show("maximum 120 : creation a +130 mois -> 422, message 120 mois, rien cree",
+     s_130 == 422 and r_130.get("detail") == _message_trop_loin(120)
+     and asset_par_serie("ZZAE-SN-MAX130") is None, (s_130, r_130))
+s_100, r_100 = call("PUT", "/v1/assets/zzae-max100", {
+    "type": "ZZAE portable", "numero_serie": "ZZAE-SN-MAX100", "entite_code": "ZZAEA",
+    "echeance_renouvellement": echeance_max(J, 100).isoformat(),
+}, bearer=OUTIL)
+show("maximum 120 : creation a +100 mois -> cree",
+     s_100 == 200 and r_100.get("resultat") == "cree"
+     and asset_par_serie("ZZAE-SN-MAX100") is not None, (s_100, r_100))
+
+with Session(engine) as ses:
+    for ligne in ses.exec(select(Setting).where(
+            Setting.key.in_(("renouvellement_echeance_max_mois",)))).all():
+        ses.delete(ligne)
+    ses.commit()
+s_def, r_def = call("PUT", "/v1/assets/zzae-default", {
+    "type": "ZZAE portable", "numero_serie": "ZZAE-SN-DEFAULT", "entite_code": "ZZAEA",
+    "echeance_renouvellement": (echeance_max(J, 60) + timedelta(days=1)).isoformat(),
+}, bearer=OUTIL)
+show("reglage absent : meme 422 et meme message 5 ans qu'aujourd'hui, rien cree",
+     s_def == 422 and r_def.get("detail") == TROP_LOIN
+     and asset_par_serie("ZZAE-SN-DEFAULT") is None, (s_def, r_def))
+s_autre, r_autre = call("PUT", "/v1/assets/zzae-m4", {
+    "type": "ZZAE portable", "modele": "M4 max",
+}, bearer=OUTIL)
+show("autre refus hors echeance : reponse inchangee (200, refuse, fiche close)",
+     s_autre == 200 and r_autre.get("resultat") == "refuse"
+     and r_autre.get("message") == FICHE_CLOSE, (s_autre, r_autre))
+adm("PUT", "/parametres/renouvellements", {
+    "echeance_max_mois": cfg_ren["echeance_max_mois"],
+    "horizon_defaut_mois": cfg_ren["horizon_defaut_mois"],
+    "horizon_max_mois": cfg_ren["horizon_max_mois"],
+})
 
 print("== Purge RGPD : acces d'un salarie purge ==")
 P_ID = ID["zzae-purge"]

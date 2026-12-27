@@ -107,7 +107,8 @@ REGLES_LLM = (
     "par application) ; retirer `DELETE /v1/acces-applicatifs/{id}` (droit applications_ecriture). Ces ecritures : RH ou "
     "informatique, jeton assistant sous validation humaine ; un jeton outil recoit 403.",
     "Echeance de renouvellement : `POST /v1/assets/{id_externe}/report-echeance` (droit assets_ecriture, `echeance` ni passee "
-    "ni au-dela de 5 ans, `motif` facultatif) ; informatique seulement, jeton assistant sous validation humaine ; un jeton outil "
+    "ni au-dela de l'echeance maximale reglee (5 ans par defaut), `motif` facultatif) ; informatique seulement, jeton assistant "
+    "sous validation humaine ; un jeton outil "
     "recoit 403 ; materiel rendu ou reforme = 409.",
     "Lots : 100 elements au plus ; listes paginees par `limit` et `offset` : une page de `limit` elements peut avoir une "
     "suite, relire avec `offset` augmente de `limit` jusqu'a une page plus courte ; `X-Total-Count` (en-tete), quand il "
@@ -172,8 +173,8 @@ REGLES_LLM = (
     "valeur deja renseignee n'est jamais ecrasee) ou `assets.lier` (materiel lie sans modification) ; la carte montre ce "
     "qui sera reellement ecrit. 20 confirmations en attente au plus par personne (429).",
     "Parametrage (lot 1a) : catalogue materiel en lecture (`GET /v1/materiel/catalogue/{marques,modeles}`, droit assets_lecture) ; "
-    "parametres globaux en lecture (`GET /v1/parametres/{tickets,accueil,marques,modeles,couts}`, droit parametrage_lecture, portee globale). "
-    "Toute ecriture de parametrage (referentiels, gammes, applications, natures/parametres tickets, parametres accueil, couts, fusions) : "
+    "parametres globaux en lecture (`GET /v1/parametres/{tickets,accueil,previsions,renouvellements,marques,modeles,couts}`, droit parametrage_lecture, portee globale). "
+    "Toute ecriture de parametrage (referentiels, gammes, applications, natures/parametres tickets, parametres accueil, durees previsions/statistiques, durees renouvellement, couts, fusions) : "
     "informatique uniquement, portee globale, jeton assistant sous validation humaine (droits parametrage_ecriture, "
     "parametrage_suppression, parametrage_fusion) ; un jeton outil recoit 403.",
     "Lectures complementaires : un droit explicite par route. Le role lecture peut deleguer ces lectures selon ses droits ; "

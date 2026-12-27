@@ -101,3 +101,12 @@ test("lot 7 : duree des sortis recents en clair, simulation derivee comme les ti
   assert.equal(libelleAction("api_parametres_tickets"), "Paramètres des tickets modifiés");
   assert.equal(libelleAction("api_parametres_tickets_simulation"), "Simulation : Paramètres des tickets modifiés");
 });
+
+test("lot 6 : durees de previsions et de renouvellement en clair, simulation derivee", () => {
+  assert.equal(libelleAction("api_parametres_previsions"), "Durées de prévisions et de statistiques modifiées");
+  assert.equal(libelleAction("api_parametres_previsions_simulation"), "Simulation : Durées de prévisions et de statistiques modifiées");
+  assert.equal(libelleAction("api_parametres_renouvellements"), "Durées de renouvellement modifiées");
+  assert.equal(libelleAction("api_parametres_renouvellements_simulation"), "Simulation : Durées de renouvellement modifiées");
+  assert.equal(libelleAction("previsions_parametres_maj"), "Durées de prévisions et de statistiques modifiées");
+  assert.equal(libelleAction("renouvellements_parametres_maj"), "Durées de renouvellement modifiées");
+});

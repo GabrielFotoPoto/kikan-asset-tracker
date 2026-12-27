@@ -183,6 +183,12 @@ describe("recu", () => {
     assert.equal(texteRecu("nature_creation.creer", "cree", "9"), "Nature de ticket créée : référence Kikan 9.");
     assert.equal(texteRecu("liste_suppression.supprimer", "supprime", "4"), "Élément de référentiel supprimé : référence Kikan 4.");
     assert.equal(texteRecu("parametres_tickets.modifier", "modifie", "0"), "Paramètres des tickets enregistrés : référence Kikan 0.");
+    assert.equal(libelleBouton("parametres_previsions.modifier"), "Valider et enregistrer les durées de prévisions et statistiques");
+    assert.equal(texteRecu("parametres_previsions.modifier", "modifie", "0"), "Durées de prévisions et statistiques enregistrées : référence Kikan 0.");
+    assert.deepEqual(lienReference("parametres_previsions.modifier", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
+    assert.equal(libelleBouton("parametres_renouvellements.modifier"), "Valider et enregistrer les durées de renouvellement");
+    assert.equal(texteRecu("parametres_renouvellements.modifier", "modifie", "0"), "Durées de renouvellement enregistrées : référence Kikan 0.");
+    assert.deepEqual(lienReference("parametres_renouvellements.modifier", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
     assert.equal(libelleBouton("parametres_accueil.modifier"), "Valider et enregistrer la durée des sortis récents");
     assert.equal(texteRecu("parametres_accueil.modifier", "modifie", "0"), "Durée des sortis récents enregistrée : référence Kikan 0.");
     assert.deepEqual(lienReference("parametres_accueil.modifier", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });

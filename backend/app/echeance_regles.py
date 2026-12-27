@@ -26,10 +26,12 @@ repond 422 avec le meme message).
 import calendar
 from datetime import date
 
+from . import durees_reglages
+
 PROFIL_OUTIL = "outil"
 PROFILS_REPORT = ("informatique",)   # comme l'ecran Renouvellements ; un jeton outil ne reporte pas
 A_RENOUVELER = ("stock", "affecte")
-HORIZON_MAX_MOIS = 60   # une nouvelle echeance au-dela de 5 ans est une erreur de saisie probable
+HORIZON_MAX_MOIS = durees_reglages.ECHEANCE_MAX_DEFAUT   # une nouvelle echeance au-dela de 5 ans par defaut
 DONNEE_INVALIDE = 400
 
 REPORT_HUMAIN = ("Le report d'une échéance de renouvellement est réservé à l'informatique : dans l'interface, ou par un "
@@ -38,7 +40,6 @@ PLUS_A_RENOUVELER = "Ce matériel n'est plus à renouveler (rendu ou réformé)"
 DANS_LE_PASSE = "La nouvelle échéance ne peut pas être dans le passé"
 TROP_LOIN = f"La nouvelle échéance ne peut pas dépasser {HORIZON_MAX_MOIS // 12} ans"
 DEJA_CETTE_ECHEANCE = "Cette échéance est déjà celle du matériel"
-SAISIE_INVALIDE = (DANS_LE_PASSE, TROP_LOIN)   # donnee invalide : 422 dans le contrat /v1
 
 
 def ajouter_mois(jour: date, n: int) -> date:
@@ -48,21 +49,36 @@ def ajouter_mois(jour: date, n: int) -> date:
     return date(annee, mois, min(jour.day, calendar.monthrange(annee, mois)[1]))
 
 
-def echeance_max(aujourd_hui: date) -> date:
-    return ajouter_mois(aujourd_hui, HORIZON_MAX_MOIS)
+def echeance_max(aujourd_hui: date, max_mois: int | None = None) -> date:
+    return ajouter_mois(aujourd_hui, HORIZON_MAX_MOIS if max_mois is None else max_mois)
 
 
-def refus_saisie(nouvelle: date | None, aujourd_hui: date) -> tuple[int, str] | None:
-    """Echeance saisie (report, ou creation d'un materiel par /v1) : ni passee, ni au-dela de 5 ans ; None si permise."""
+def _message_trop_loin(max_mois: int) -> str:
+    if max_mois == HORIZON_MAX_MOIS:
+        return TROP_LOIN
+    return f"La nouvelle échéance ne peut pas dépasser {max_mois} mois"
+
+
+def est_refus_saisie(message: str | None) -> bool:
+    """Vrai si `message` est un refus de saisie d'echeance (passee ou au-dela du maximum regle)."""
+    if message == DANS_LE_PASSE:
+        return True
+    return any(message == _message_trop_loin(max_mois)
+               for max_mois in range(1, durees_reglages.ECHEANCE_MAX_MAX + 1))
+
+
+def refus_saisie(nouvelle: date | None, aujourd_hui: date, max_mois: int | None = None) -> tuple[int, str] | None:
+    """Echeance saisie (report, ou creation d'un materiel par /v1) : ni passee, ni au-dela du maximum regle."""
+    maximum = HORIZON_MAX_MOIS if max_mois is None else max_mois
     if nouvelle is not None and nouvelle < aujourd_hui:
         return DONNEE_INVALIDE, DANS_LE_PASSE
-    if nouvelle is not None and nouvelle > echeance_max(aujourd_hui):
-        return DONNEE_INVALIDE, TROP_LOIN
+    if nouvelle is not None and nouvelle > echeance_max(aujourd_hui, maximum):
+        return DONNEE_INVALIDE, _message_trop_loin(maximum)
     return None
 
 
 def refus_report(statut: str | None, ancienne: date | None, nouvelle: date | None, aujourd_hui: date,
-                 profil: str | None) -> tuple[int, str] | None:
+                 profil: str | None, max_mois: int | None = None) -> tuple[int, str] | None:
     """(code HTTP, message) du refus, ou None si le report est permis. statut None : materiel pas encore lu (seul le profil
     est controle). nouvelle None : plus aucun renouvellement prevu (ecran seulement, voir echeance_api)."""
     if profil not in PROFILS_REPORT:   # refus par defaut, jeton outil compris
@@ -71,7 +87,7 @@ def refus_report(statut: str | None, ancienne: date | None, nouvelle: date | Non
         return None
     if statut not in A_RENOUVELER:
         return 409, PLUS_A_RENOUVELER
-    saisie = refus_saisie(nouvelle, aujourd_hui)
+    saisie = refus_saisie(nouvelle, aujourd_hui, max_mois)
     if saisie:
         return saisie
     if nouvelle == ancienne:
