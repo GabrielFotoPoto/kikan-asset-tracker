@@ -541,12 +541,14 @@ def test_execution_sur_un_autre_element_existant_annule():
 # --- Contenu affiche : caracteres invisibles ---
 
 @pytest.mark.parametrize("code", [0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0x200B, 0x200E, 0x200F,
-                                  0xFEFF, 0x00AD, 0x0085, 0x009B, 0x0000, 0x001B, 0xE000, 0x3164, 0x2028, 0x2029])
+                                  0xFEFF, 0x00AD, 0x0085, 0x009B, 0x0000, 0x001B, 0xE000, 0x3164, 0x2028, 0x2029,
+                                  0x115F, 0x1160, 0xFFA0, 0x2800, 0x034F, 0x17B4, 0x17B5,
+                                  0xFE00, 0xFE01, 0xFE0D, 0xE0100, 0xE0155, 0xE01EF])
 def test_caractere_invisible_ou_de_controle_detecte(code):
     assert r.invisible("Dupont" + chr(code) + "Jean")
 
 
-@pytest.mark.parametrize("code", [0x3164, 0x2028, 0x2029, 0x00AD])
+@pytest.mark.parametrize("code", [0x3164, 0x2028, 0x2029, 0x00AD, 0x115F, 0x2800, 0x034F, 0x17B4, 0xFE00, 0xE0100])
 def test_normaliser_carte_refuse_invisibles_comme_les_autres(code):
     _, motif_ref = confirmations.normaliser(None, "ticket_commentaire", {"contenu": "Note \u200b test"})
     _, motif = confirmations.normaliser(None, "ticket_commentaire", {"contenu": "Note " + chr(code) + " test"})
@@ -557,12 +559,23 @@ def test_normaliser_carte_refuse_invisibles_comme_les_autres(code):
     "Dupont", "Jean-Francois", "O'Neil", "l\u2019utilisateur",
     "Eleonore " + chr(0xE9) + chr(0xE8) + chr(0xE0) + chr(0xE7) + chr(0x153),
     "Muller " + chr(0x00FC),
-    "100\u00A0EUR", "10\u202F000",
-    "OK \U0001F600 \u2705 \u26A0\uFE0F",
+    "100\u00A0EUR", "10\u202F000", "5\u2009km",
+    "OK \U0001F600 \u2705 \u26A0\uFE0F \u2764\uFE0E",
+    "Alerte \u26A0\uFE0F : 10\u202F000\u00A0EUR et 5\u2009km",
     "zzgn.jean@exemple.test", "SN-123 / 45", "",
 ])
 def test_texte_ordinaire_accepte(texte):
     assert not r.invisible(texte)
+
+
+def test_fe0e_fe0f_et_espaces_typographiques_jamais_refuses():
+    texte = "Alerte \u26A0\uFE0F \u2764\uFE0E : 10\u202F000\u00A0EUR (5\u2009km)"
+    assert not r.invisible(texte)
+    assert "\uFE0E" not in r.INVISIBLES_HORS_C
+    assert "\uFE0F" not in r.INVISIBLES_HORS_C
+    contenu, motif = confirmations.normaliser(None, "ticket_commentaire", {"contenu": texte})
+    assert motif is None
+    assert contenu["contenu"] == texte
 
 
 def test_normaliser_carte_accepte_texte_francais_et_sauts_de_ligne():
@@ -572,13 +585,31 @@ def test_normaliser_carte_accepte_texte_francais_et_sauts_de_ligne():
     assert contenu["contenu"] == texte
 
 
+_RE_JETON_JS = re.compile(
+    r"(?:\\u\{([0-9A-Fa-f]+)\}|\\u([0-9A-Fa-f]{4}))"
+    r"(?:-(?:\\u\{([0-9A-Fa-f]+)\}|\\u([0-9A-Fa-f]{4})))?"
+)
+
+
 def _extraire_invisibles_ecran(source_js: str) -> set[str]:
     m = re.search(r"const\s+INVISIBLES\s*=\s*/\[\\p\{C\}([^\]]+)\]/gu;", source_js)
     assert m is not None, "frontend/src/confirmations.js doit definir INVISIBLES = /[\\p{C}...]/gu"
     brut = m.group(1)
-    echappes = re.findall(r"\\u\{([0-9A-Fa-f]+)\}|\\u([0-9A-Fa-f]{4})", brut)
-    assert "".join(f"\\u{{{a}}}" if a else f"\\u{b}" for a, b in echappes) == brut, "echappements \\uXXXX attendus"
-    return {chr(int(a or b, 16)) for a, b in echappes}
+    resultat: set[str] = set()
+    pos = 0
+    for jm in _RE_JETON_JS.finditer(brut):
+        assert jm.start() == pos, f"syntaxe inattendue dans INVISIBLES a l'offset {pos}: {brut[pos:]!r}"
+        pos = jm.end()
+        debut = int(jm.group(1) or jm.group(2), 16)
+        fin_str = jm.group(3) or jm.group(4)
+        if fin_str is not None:
+            fin = int(fin_str, 16)
+            assert debut <= fin, f"plage inversee U+{debut:04X}-U+{fin:04X}"
+            resultat.update(chr(c) for c in range(debut, fin + 1))
+        else:
+            resultat.add(chr(debut))
+    assert pos == len(brut), f"fin inattendue dans INVISIBLES: {brut[pos:]!r}"
+    return resultat
 
 
 def test_parite_invisibles_serveur_ecran():
@@ -591,6 +622,17 @@ def test_parite_invisibles_serveur_ecran():
     assert ecran == set(r.INVISIBLES_HORS_C)
     for c in r.INVISIBLES_HORS_C:
         assert r.invisible(c)
+
+
+def test_parite_detecte_derive_d_un_bord_de_plage():
+    """Si un seul bord d'une plage differe cote ecran, l'ensemble extrait ne correspond plus au serveur."""
+    fichier_js = Path(__file__).resolve().parents[2] / "frontend" / "src" / "confirmations.js"
+    if not fichier_js.exists():
+        pytest.skip("frontend absent")
+    source = fichier_js.read_text(encoding="utf-8")
+    assert "\\uFE00-\\uFE0D" in source
+    mute = source.replace("\\uFE00-\\uFE0D", "\\uFE00-\\uFE0C", 1)
+    assert _extraire_invisibles_ecran(mute) != set(r.INVISIBLES_HORS_C)
 
 
 # --- Espace des identifiants externes d'un assistant ---

@@ -612,14 +612,21 @@ def operation_de(genre: str, resultat_simule: str) -> str:
     return "users.completer" if genre == "users" else "assets.modifier"
 
 
-# Caracteres hors categorie Unicode C* traites comme invisibles (parite avec frontend/src/confirmations.js).
-INVISIBLES_HORS_C = frozenset(("\u2028", "\u2029", "\u3164"))
+# Caracteres hors categorie Unicode C* traites comme invisibles (parite avec frontend/src/confirmations.js) :
+# U+034F (CGJ), U+115F/U+1160/U+3164/U+FFA0 (remplisseurs Hangul), U+17B4..U+17B5 (voyelles inherentes khmeres),
+# U+2028/U+2029 (separateurs ligne/paragraphe), U+2800 (blanc braille), U+FE00..U+FE0D et U+E0100..U+E01EF
+# (selecteurs de variation, hors U+FE0E/U+FE0F utilises par les emojis).
+INVISIBLES_HORS_C_SIMPLES = ("\u034F", "\u115F", "\u1160", "\u2028", "\u2029", "\u2800", "\u3164", "\uFFA0")
+INVISIBLES_HORS_C_PLAGES = ((0x17B4, 0x17B5), (0xFE00, 0xFE0D), (0xE0100, 0xE01EF))
+INVISIBLES_HORS_C = frozenset(INVISIBLES_HORS_C_SIMPLES) | frozenset(
+    chr(c) for debut, fin in INVISIBLES_HORS_C_PLAGES for c in range(debut, fin + 1)
+)
 
 
 def invisible(texte: str) -> bool:
     """Caractere de controle, de format (BiDi, sans chasse, BOM, trait d'union conditionnel), prive ou non attribue,
-    separateur de ligne/paragraphe (U+2028, U+2029) ou remplisseur Hangul (U+3164) : un recapitulatif qui en contient
-    peut s'afficher autrement que la valeur ecrite. Les espaces et sauts de ligne sont reduits avant (integration.clean)."""
+    ou caractere invisible hors C* (INVISIBLES_HORS_C) : un recapitulatif qui en contient peut s'afficher autrement
+    que la valeur ecrite. Les espaces et sauts de ligne sont reduits avant (integration.clean)."""
     return any(unicodedata.category(c).startswith("C") or c in INVISIBLES_HORS_C for c in texte)
 
 

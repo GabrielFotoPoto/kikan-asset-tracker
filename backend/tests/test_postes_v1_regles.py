@@ -112,6 +112,20 @@ def test_preparer_csv_import_refuse_caracteres_invisibles_et_controle():
     assert postes.a_controle("Agent de silo") is False
 
 
+@pytest.mark.parametrize("car", ["\u115F", "\u2800", "\u034F", "\u17B4", "\uFE00", "\U000E0100"])
+def test_preparer_csv_import_refuse_nouveaux_invisibles(car):
+    csv_bad = f"code;libelle;alias\nZZ-1;Agent{car}de silo;\n"
+    with pytest.raises(arrivees.Refus) as exc:
+        postes_api.preparer_csv_import(None, csv_bad)
+    assert exc.value.code == 422
+
+
+def test_preparer_csv_import_accepte_texte_ordinaire_et_espaces_typographiques():
+    csv_ok = "code;libelle;alias\nZZ-1;Agent\u00A0de\u202Fsilo\u2009\u26A0\uFE0F;\n"
+    texte, meta = postes_api.preparer_csv_import(None, csv_ok)
+    assert "ZZ-1" in texte and meta == {}
+
+
 def test_preparer_csv_import_refuse_trop_gros_et_base64_invalide():
     with pytest.raises(arrivees.Refus) as exc1:
         postes_api.preparer_csv_import("!!!non-base64!!!", None)
@@ -170,7 +184,7 @@ def test_refus_csv_apres_u2028_et_u2029_garde_le_bon_numero_de_ligne():
             "ZZ-2;Cariste" + chr(0x200B) + ";",
         ])
         motif = _refus_csv(csv_invalide)
-        assert "ligne 3" in motif and "U+200B" in motif
+        assert "ligne 2" in motif and f"U+{ord(separateur):04X}" in motif
 
         csv_valide = "\n".join([
             "code;libelle;alias",

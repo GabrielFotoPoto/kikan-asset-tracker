@@ -1,3 +1,3 @@
 ### Corrigé
 
-- Cartes de confirmation d'un assistant : refus cote serveur de U+3164 (remplisseur Hangul), U+2028 et U+2029 (separateurs de ligne/paragraphe) au meme titre que les caracteres invisibles de categorie C* (dont U+00AD), affichage visible `[U+XXXX]` de ces caracteres a l'ecran (`INVISIBLES` aligne sur `\p{C}` et `INVISIBLES_HORS_C`), et test de parite serveur/ecran contre toute derive.
+- Les cartes de confirmation d'un assistant, les liens de correctif et les imports CSV de postes refusent désormais les caractères invisibles ou trompeurs supplémentaires (remplisseurs, blanc braille et sélecteurs de variation non graphiques), tout en conservant les espaces typographiques et les emojis courants. Sur une carte déjà enregistrée, ces caractères sont affichés de façon visible par leur code Unicode afin qu'aucune valeur ne puisse être maquillée à l'écran.

@@ -153,8 +153,8 @@ export const nonRenseigne = () => t("exploitation.confirmations.non_renseigne");
 
 // Caracteres invisibles qui pourraient changer la lecture d'une valeur : categories Unicode C* (controles C0/C1,
 // format dont BiDi, sans chasse, BOM, trait d'union conditionnel U+00AD, prives, non attribues) plus les caracteres
-// hors C* partages avec backend/app/confirmation_regles.py (INVISIBLES_HORS_C : U+2028, U+2029, U+3164).
-const INVISIBLES = /[\p{C}\u2028\u2029\u3164]/gu;
+// hors C* partages avec backend/app/confirmation_regles.py (INVISIBLES_HORS_C).
+const INVISIBLES = /[\p{C}\u034F\u115F\u1160\u17B4-\u17B5\u2028\u2029\u2800\u3164\uFE00-\uFE0D\uFFA0\u{E0100}-\u{E01EF}]/gu;
 
 // Valeur du recapitulatif telle qu'affichee : chaque caractere invisible devient un repere lisible [U+XXXX]. Un assistant ne
 // peut ainsi ni retourner visuellement un e-mail ou un numero de serie (U+202E), ni simuler une autre ligne du tableau

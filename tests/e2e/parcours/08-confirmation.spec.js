@@ -120,11 +120,11 @@ test("Carte : chaque valeur du recapitulatif isolee (<bdi>, unicode-bidi: isolat
   expect(style).toEqual({ bidi: "isolate", blancs: "normal", dir: "auto" });
 });
 
-test("Carte : caracteres invisibles (U+3164, U+00AD, U+2028, U+2029) refuses a la creation et rendus visibles si deja en base", async ({ page, playwright }) => {
+test("Carte : caracteres invisibles (dont U+3164, U+00AD, U+2800, U+E0100) refuses a la creation et rendus visibles si deja en base", async ({ page, playwright }) => {
   const a = await preparerAssistant(page);
   const externe = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL, ignoreHTTPSErrors: true });
   try {
-    for (const c of ["\u3164", "\u00AD"]) {
+    for (const c of ["\u3164", "\u00AD", "\u2800", "\u{E0100}"]) {
       const r = await externe.put(`/api/v1/users/e2e-inv-${PASSAGE.toLowerCase()}?dry_run=true`, {
         headers: { Authorization: `Bearer ${a.jeton}`, "X-Kikan-Delegation": a.delegation },
         data: { nom: `Fictif${c}Test`, prenom: "Lea", matricule: `E2E-INV-${PASSAGE}`, entite_code: ENTITE, service: null },
@@ -144,13 +144,13 @@ test("Carte : caracteres invisibles (U+3164, U+00AD, U+2028, U+2029) refuses a l
     const resp = await route.fetch();
     const corps = await resp.json();
     corps.recapitulatif = corps.recapitulatif.map((l) => (
-      l.champ === "prenom" ? { ...l, valeur: "Lea\u3164\u00AD\u2028\u2029Test" } : l
+      l.champ === "prenom" ? { ...l, valeur: "Lea\u3164\u00AD\u2028\u2029\u2800\u{E0100}Test" } : l
     ));
     await route.fulfill({ response: resp, json: corps });
   });
   await page.goto(`/confirmations/${conf.id}`);
   const valeur = carte(page).getByRole("row").filter({ hasText: "Prénom" }).locator("bdi");
-  await expect(valeur).toHaveText("Lea[U+3164][U+00AD][U+2028][U+2029]Test");
+  await expect(valeur).toHaveText("Lea[U+3164][U+00AD][U+2028][U+2029][U+2800][U+E0100]Test");
 });
 
 test("Carte : a echeance, montree expiree sans bouton (horloge avancee de 5 minutes)", async ({ page, playwright }) => {
