@@ -151,10 +151,10 @@ export function heure(valeur) {
 export const NON_RENSEIGNE = "non renseigné";
 export const nonRenseigne = () => t("exploitation.confirmations.non_renseigne");
 
-// Caracteres invisibles qui pourraient changer la lecture d'une valeur : controles C0 et C1 (sauts de ligne, tabulations...),
-// marques et forcages de sens d'ecriture (U+200E, U+200F, U+061C, U+202A a U+202E, U+2066 a U+2069), espaces et jointures
-// sans chasse, separateurs de ligne et de paragraphe, indicateur d'ordre des octets.
-const INVISIBLES = /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]/g;
+// Caracteres invisibles qui pourraient changer la lecture d'une valeur : categories Unicode C* (controles C0/C1,
+// format dont BiDi, sans chasse, BOM, trait d'union conditionnel U+00AD, prives, non attribues) plus les caracteres
+// hors C* partages avec backend/app/confirmation_regles.py (INVISIBLES_HORS_C).
+const INVISIBLES = /[\p{C}\u034F\u115F\u1160\u17B4-\u17B5\u2028\u2029\u2800\u3164\uFE00-\uFE0D\uFFA0\u{E0100}-\u{E01EF}]/gu;
 
 // Valeur du recapitulatif telle qu'affichee : chaque caractere invisible devient un repere lisible [U+XXXX]. Un assistant ne
 // peut ainsi ni retourner visuellement un e-mail ou un numero de serie (U+202E), ni simuler une autre ligne du tableau
