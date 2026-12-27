@@ -147,11 +147,6 @@ def get_retention(
     return vue
 
 
-def _est_baisse_audit(avant: int, apres: int) -> bool:
-    """Semantique 0 = illimitee : passer de 0 a N > 0 est une baisse ; passer a 0 n'en est pas une."""
-    return apres > 0 and (avant == 0 or apres < avant)
-
-
 def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict, dict]:
     """Controle et enregistre les durees de conservation (sans commit ni trace) : ecran et /v1. Retourne avant et apres."""
     appsettings.verrouiller(session, CLES_RGPD)
@@ -168,30 +163,39 @@ def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict,
         and data.retention_demandes_poste_mois_actuelle != before["retention_demandes_poste_mois"]
     ):
         raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
+    planifiee_avant = bool(before["purge_audit_planifiee"])
     planifiee_apres = (
         bool(data.purge_audit_planifiee)
         if data.purge_audit_planifiee is not None
-        else bool(before["purge_audit_planifiee"])
+        else planifiee_avant
     )
+    audit_avant = before["retention_audit_mois"]
     audit_apres = (
         data.retention_audit_mois
         if data.retention_audit_mois is not None
-        else before["retention_audit_mois"]
+        else audit_avant
     )
-    if planifiee_apres:
-        if (
-            data.retention_audit_mois is not None
-            and _est_baisse_audit(before["retention_audit_mois"], data.retention_audit_mois)
-            and data.retention_audit_mois_actuelle != before["retention_audit_mois"]
-        ):
-            raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
-        if (
-            audit_apres > 0
-            and data.retention_reprise_audit_mois is not None
-            and data.retention_reprise_audit_mois < before["retention_reprise_audit_mois"]
-            and data.retention_reprise_audit_mois_actuelle != before["retention_reprise_audit_mois"]
-        ):
-            raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
+    reprise_avant = before["retention_reprise_audit_mois"]
+    reprise_apres = (
+        data.retention_reprise_audit_mois
+        if data.retention_reprise_audit_mois is not None
+        else reprise_avant
+    )
+    journal_eff_avant, reprise_eff_avant = purge.durees_purge_audit_appliquees(
+        planifiee_avant, audit_avant, reprise_avant,
+    )
+    journal_eff_apres, reprise_eff_apres = purge.durees_purge_audit_appliquees(
+        planifiee_apres, audit_apres, reprise_apres,
+    )
+    baisse_journal = purge.est_baisse_duree_appliquee(journal_eff_avant, journal_eff_apres)
+    baisse_reprise = purge.est_baisse_duree_appliquee(reprise_eff_avant, reprise_eff_apres)
+    if baisse_journal and data.retention_audit_mois_actuelle != audit_avant:
+        raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
+    if baisse_reprise and (
+        data.retention_audit_mois_actuelle != audit_avant
+        or data.retention_reprise_audit_mois_actuelle != reprise_avant
+    ):
+        raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
     eff_clos = data.retention_tickets_clos_mois if data.retention_tickets_clos_mois is not None else before["retention_tickets_clos_mois"]
     eff_stats = data.retention_stats_tickets_mois if data.retention_stats_tickets_mois is not None else before["retention_stats_tickets_mois"]
     if eff_stats < eff_clos:

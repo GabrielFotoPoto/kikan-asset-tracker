@@ -263,18 +263,59 @@ export function corpsRetentionModifie(enregistre, reg) {
   return Object.fromEntries(Object.entries(courant).filter(([cle, val]) => val !== avant[cle]));
 }
 
-function purgePlanifieeActiveApres({ corps, frais }) {
-  return Boolean("purge_audit_planifiee" in corps ? corps.purge_audit_planifiee : frais?.purge_audit_planifiee);
+// Regle unique partagee avec le serveur (backend/app/purge.py : durees_purge_audit_appliquees / est_baisse_duree_appliquee).
+// Retourne { journal, reprise } : duree en mois reellement appliquee par la purge planifiee, ou null si illimitee / inactive.
+export function dureesPurgeAuditAppliquees(planifiee, auditMois, repriseMois) {
+  const audit = Number(auditMois);
+  const reprise = Number(repriseMois);
+  if (!planifiee || !Number.isFinite(audit) || audit <= 0) {
+    return { journal: null, reprise: null };
+  }
+  return {
+    journal: audit,
+    reprise: Number.isFinite(reprise) ? Math.max(audit, reprise) : audit,
+  };
 }
 
-function reprisePurgeeApres({ corps, frais }) {
-  if (!purgePlanifieeActiveApres({ corps, frais })) return false;
-  const auditApres = Number("retention_audit_mois" in corps ? corps.retention_audit_mois : frais?.retention_audit_mois);
-  return Number.isFinite(auditApres) && auditApres > 0;
+export function estBaisseDureeAppliquee(avant, apres) {
+  return apres !== null && (avant === null || apres < avant);
 }
 
-function estBaisseAudit(avant, apres) {
-  return Number.isFinite(avant) && Number.isFinite(apres) && apres > 0 && (avant === 0 || apres < avant);
+export function evaluerBaissesPurgeAudit(avant, apres) {
+  const effAvant = dureesPurgeAuditAppliquees(
+    Boolean(avant?.purge_audit_planifiee),
+    avant?.retention_audit_mois,
+    avant?.retention_reprise_audit_mois,
+  );
+  const effApres = dureesPurgeAuditAppliquees(
+    Boolean(apres?.purge_audit_planifiee),
+    apres?.retention_audit_mois,
+    apres?.retention_reprise_audit_mois,
+  );
+  return {
+    journal: {
+      avant: effAvant.journal,
+      apres: effApres.journal,
+      baisse: estBaisseDureeAppliquee(effAvant.journal, effApres.journal),
+    },
+    reprise: {
+      avant: effAvant.reprise,
+      apres: effApres.reprise,
+      baisse: estBaisseDureeAppliquee(effAvant.reprise, effApres.reprise),
+    },
+  };
+}
+
+function bornesAuditValides(corps) {
+  if ("retention_audit_mois" in corps) {
+    const v = Number(corps.retention_audit_mois);
+    if (!Number.isFinite(v) || (v !== 0 && (v < 6 || v > 120))) return false;
+  }
+  if ("retention_reprise_audit_mois" in corps) {
+    const v = Number(corps.retention_reprise_audit_mois);
+    if (!Number.isFinite(v) || v < 12 || v > 120) return false;
+  }
+  return true;
 }
 
 function suffixeActuelleMois(avant, changeEntreTemps) {
@@ -284,9 +325,9 @@ function suffixeActuelleMois(avant, changeEntreTemps) {
     : ` ${t("exploitation.rgpd.baisse_conservation_actuelle_mois", { avant })}`;
 }
 
-// Enregistre les reglages de la carte RGPD. Si une duree a purge automatique/planifiee baisse (VM disparues,
-// journal d'audit ou trace de reprise avec purge planifiee active apres enregistrement), relit les valeurs actuelles
-// et fait confirmer en une seule fenetre avant d'ecrire.
+// Enregistre les reglages de la carte RGPD. Si une duree reellement appliquee par une purge automatique ou planifiee
+// baisse (VM disparues, journal d'audit ou trace de reprise, y compris par activation de la purge planifiee), relit
+// les valeurs actuelles et fait confirmer en une seule fenetre avant d'ecrire.
 export async function enregistrerRetentionRgpd({ enregistre, reg, lireServeur, confirmerBaisse, envoyer }) {
   return enregistrerAvecBaisseConservation({
     corps: corpsRetentionModifie(enregistre, reg),
@@ -303,20 +344,46 @@ export async function enregistrerRetentionRgpd({ enregistre, reg, lireServeur, c
       },
       {
         cle: "retention_audit_mois",
-        enregistreValeur: enregistre?.retention_audit_mois,
-        estValide: (v) => v === 0 || (v >= 6 && v <= 120),
-        estBaisse: estBaisseAudit,
-        actif: purgePlanifieeActiveApres,
+        declencheurs: ["purge_audit_planifiee", "retention_audit_mois"],
+        evaluer: ({ corps, etat, enregistre: ref }) => {
+          const apresEtat = { ...etat, ...corps };
+          const ev = evaluerBaissesPurgeAudit(etat, apresEtat).journal;
+          const avantBrut = Number(etat?.retention_audit_mois);
+          const refBrut = Number(ref?.retention_audit_mois);
+          return {
+            dansBornes: bornesAuditValides(corps),
+            baisse: ev.baisse,
+            avant: avantBrut,
+            apres: ev.apres,
+            changeEntreTemps: Number.isFinite(avantBrut) && Number.isFinite(refBrut) && avantBrut !== refBrut,
+            champsConfirmation: { retention_audit_mois_actuelle: avantBrut },
+          };
+        },
         messageBaisse: ({ avant, apres, changeEntreTemps }) => (
           `${t("exploitation.rgpd.baisse_audit_message", { mois: apres })}${suffixeActuelleMois(avant, changeEntreTemps)}`
         ),
       },
       {
         cle: "retention_reprise_audit_mois",
-        enregistreValeur: enregistre?.retention_reprise_audit_mois,
-        min: 12,
-        max: 120,
-        actif: reprisePurgeeApres,
+        declencheurs: ["purge_audit_planifiee", "retention_audit_mois", "retention_reprise_audit_mois"],
+        evaluer: ({ corps, etat, enregistre: ref }) => {
+          const apresEtat = { ...etat, ...corps };
+          const ev = evaluerBaissesPurgeAudit(etat, apresEtat).reprise;
+          const avantAudit = Number(etat?.retention_audit_mois);
+          const avantReprise = Number(etat?.retention_reprise_audit_mois);
+          const refReprise = Number(ref?.retention_reprise_audit_mois);
+          return {
+            dansBornes: bornesAuditValides(corps),
+            baisse: ev.baisse,
+            avant: ev.avant ?? avantReprise,
+            apres: ev.apres,
+            changeEntreTemps: Number.isFinite(avantReprise) && Number.isFinite(refReprise) && avantReprise !== refReprise,
+            champsConfirmation: {
+              retention_audit_mois_actuelle: avantAudit,
+              retention_reprise_audit_mois_actuelle: avantReprise,
+            },
+          };
+        },
         messageBaisse: ({ avant, apres, changeEntreTemps }) => (
           `${t("exploitation.rgpd.baisse_reprise_audit_message", { mois: apres })}${suffixeActuelleMois(avant, changeEntreTemps)}`
         ),

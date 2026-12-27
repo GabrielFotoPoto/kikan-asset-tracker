@@ -215,10 +215,9 @@ test("RGPD : baisse journal d'audit (0 -> 12 avec purge planifiee, puis 12 -> 0 
 
     const dialogue = page.getByRole("alertdialog");
     await expect(dialogue).toBeVisible();
-    await expect(dialogue).toContainText("Raccourcir la conservation du journal d'audit ?");
+    await expect(dialogue).toContainText("Raccourcir plusieurs durées de conservation ?");
     await expect(dialogue).toContainText("Les traces de plus de 12 mois seront effacées définitivement à la prochaine purge planifiée.");
-
-    await captureStableDialogue(page, dialogue, "rgpd-confirm-baisse-audit.png");
+    await expect(dialogue).toContainText("Les traces de reprise du journal d'audit de plus de 60 mois seront effacées définitivement à la prochaine purge planifiée.");
 
     const rep1 = page.waitForResponse((r) => r.url().includes("/api/rgpd/retention") && r.request().method() === "PUT" && r.status() === 200);
     await dialogue.getByRole("button", { name: "Raccourcir" }).click();
@@ -226,6 +225,28 @@ test("RGPD : baisse journal d'audit (0 -> 12 avec purge planifiee, puis 12 -> 0 
     await expect(dialogue).toBeHidden();
     await expect(page.getByText("Réglages enregistrés")).toBeVisible();
     await expect(champAudit).toHaveValue("12");
+    await expect(casePlanifiee).toBeChecked();
+
+    // 1b. Desactivation puis activation seule de la purge planifiee avec journal 12 : ouvre la fenetre.
+    await casePlanifiee.uncheck();
+    const repDesact = page.waitForResponse((r) => r.url().includes("/api/rgpd/retention") && r.request().method() === "PUT" && r.status() === 200);
+    await btnGrandForm.click();
+    await repDesact;
+    await expect(dialogue).toBeHidden();
+    await expect(casePlanifiee).not.toBeChecked();
+
+    await casePlanifiee.check();
+    await btnGrandForm.click();
+    await expect(dialogue).toBeVisible();
+    await expect(dialogue).toContainText("Les traces de plus de 12 mois seront effacées définitivement à la prochaine purge planifiée.");
+    await expect(dialogue).toContainText("Les traces de reprise du journal d'audit de plus de 60 mois seront effacées définitivement à la prochaine purge planifiée.");
+
+    await captureStableDialogue(page, dialogue, "rgpd-confirm-activation-purge.png");
+
+    const repAct = page.waitForResponse((r) => r.url().includes("/api/rgpd/retention") && r.request().method() === "PUT" && r.status() === 200);
+    await dialogue.getByRole("button", { name: "Raccourcir" }).click();
+    await repAct;
+    await expect(dialogue).toBeHidden();
     await expect(casePlanifiee).toBeChecked();
 
     // 12 -> 0 n'est PAS une baisse : aucune confirmation.
@@ -244,6 +265,7 @@ test("RGPD : baisse journal d'audit (0 -> 12 avec purge planifiee, puis 12 -> 0 
         retention_vm_disparues_mois: 24,
         retention_audit_mois: 24,
         retention_audit_mois_actuelle: 0,
+        retention_reprise_audit_mois_actuelle: 60,
       },
     });
     expect(rInit2.status()).toBe(200);
@@ -276,6 +298,8 @@ test("RGPD : baisse journal d'audit (0 -> 12 avec purge planifiee, puis 12 -> 0 
         purge_audit_planifiee: initial.purge_audit_planifiee,
         retention_audit_mois: initial.retention_audit_mois,
         retention_audit_mois_actuelle: lu.retention_audit_mois,
+        retention_reprise_audit_mois: initial.retention_reprise_audit_mois,
+        retention_reprise_audit_mois_actuelle: lu.retention_reprise_audit_mois,
         retention_vm_disparues_mois: initial.retention_vm_disparues_mois,
         retention_vm_disparues_mois_actuelle: lu.retention_vm_disparues_mois,
       },

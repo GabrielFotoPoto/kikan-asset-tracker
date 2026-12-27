@@ -92,24 +92,30 @@ export async function enregistrerAvecBaisseConservation({
   }]).map((c) => ({
     ...c,
     cleActuelle: c.cleActuelle || `${c.cle}_actuelle`,
+    declencheurs: c.declencheurs || [c.cle],
     estBaisse: c.estBaisse || estBaisseNumerique,
   }));
 
-  const presents = liste.filter((c) => c.cle in corps);
+  const presents = liste.filter((c) => c.declencheurs.some((k) => k in corps));
   if (presents.length === 0) {
     const maj = await envoyer(corps);
     return { enregistre: true, annule: false, sansChangement: false, maj, corps };
   }
 
   const refsLocales = Object.fromEntries(presents.map((c) => [c.cle, Number(c.enregistreValeur)]));
+  let refEtat = enregistre;
   let envoi = { ...corps };
   let forcerConfirmation = Boolean(relireAvantEnvoi) || presents.some((c) => {
+    if (c.evaluer) {
+      const ev = c.evaluer({ corps, etat: refEtat, enregistre: refEtat });
+      return Boolean(ev.dansBornes && ev.baisse);
+    }
     const cible = Number(corps[c.cle]);
     const dansBornes = c.estValide
       ? c.estValide(cible)
       : Number.isFinite(cible) && (c.min == null || cible >= c.min) && (c.max == null || cible <= c.max);
     if (!dansBornes) return false;
-    const estActifLocal = c.actif ? c.actif({ corps, frais: enregistre }) : true;
+    const estActifLocal = c.actif ? c.actif({ corps, frais: refEtat }) : true;
     return estActifLocal && c.estBaisse(refsLocales[c.cle], cible);
   });
 
@@ -118,13 +124,42 @@ export async function enregistrerAvecBaisseConservation({
       const frais = await lireServeur();
       const baisses = [];
       for (const c of presents) {
+        if (c.evaluer) {
+          const ev = c.evaluer({ corps, etat: frais, enregistre: refEtat });
+          if (ev.baisse) {
+            const message = c.messageBaisse({
+              avant: ev.avant,
+              apres: ev.apres,
+              frais,
+              changeEntreTemps: ev.changeEntreTemps,
+            });
+            baisses.push({
+              cle: c.cle,
+              cleActuelle: c.cleActuelle,
+              avant: ev.avant,
+              apres: ev.apres,
+              changeEntreTemps: ev.changeEntreTemps,
+              message,
+              champsConfirmation: ev.champsConfirmation || { [c.cleActuelle]: ev.avant },
+            });
+          }
+          continue;
+        }
         const cible = Number(corps[c.cle]);
         const avant = Number(frais?.[c.cle]);
         const estActif = c.actif ? c.actif({ corps, frais }) : true;
         if (estActif && c.estBaisse(avant, cible)) {
           const changeEntreTemps = avant !== refsLocales[c.cle];
           const message = c.messageBaisse({ avant, apres: cible, frais, changeEntreTemps });
-          baisses.push({ cle: c.cle, cleActuelle: c.cleActuelle, avant, apres: cible, changeEntreTemps, message });
+          baisses.push({
+            cle: c.cle,
+            cleActuelle: c.cleActuelle,
+            avant,
+            apres: cible,
+            changeEntreTemps,
+            message,
+            champsConfirmation: { [c.cleActuelle]: avant },
+          });
         }
       }
       if (baisses.length > 0) {
@@ -142,9 +177,10 @@ export async function enregistrerAvecBaisseConservation({
         }
         envoi = { ...corps };
         for (const b of baisses) {
-          envoi[b.cleActuelle] = b.avant;
-          refsLocales[b.cle] = b.avant;
+          Object.assign(envoi, b.champsConfirmation);
+          if (b.cle in refsLocales) refsLocales[b.cle] = b.avant;
         }
+        refEtat = frais;
       } else {
         envoi = { ...corps };
       }

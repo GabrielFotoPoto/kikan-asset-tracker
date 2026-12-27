@@ -423,6 +423,7 @@ test("RGPD audit : 0->12 confirme seulement si purge planifiee active apres, 12-
     purge_audit_planifiee: true,
     retention_audit_mois: 12,
     retention_audit_mois_actuelle: 0,
+    retention_reprise_audit_mois_actuelle: 60,
   }]);
 
   // 3. 12 -> 0 avec purge planifiee active : PAS une baisse, aucune confirmation
@@ -458,7 +459,7 @@ test("RGPD audit : 0->12 confirme seulement si purge planifiee active apres, 12-
   assert.equal(confsConc.length, 1);
   assert.deepEqual(envoyesConc, [
     { retention_audit_mois: 12 },
-    { retention_audit_mois: 12, retention_audit_mois_actuelle: 0 },
+    { retention_audit_mois: 12, retention_audit_mois_actuelle: 0, retention_reprise_audit_mois_actuelle: 60 },
   ]);
 
   // 5. VM + audit + reprise dans le meme enregistrement -> UNE SEULE fenetre listant les 3
@@ -518,6 +519,123 @@ test("RGPD audit : 0->12 confirme seulement si purge planifiee active apres, 12-
     retention_audit_mois_actuelle: 0,
     retention_reprise_audit_mois_actuelle: 60,
   }]);
+});
+
+test("RGPD regle unique : activation seule, duree appliquee reprise (24/60->12), journal 24->12 sans ligne reprise, combinatoire 256", async () => {
+  const { dureesPurgeAuditAppliquees, estBaisseDureeAppliquee, evaluerBaissesPurgeAudit } = await import("./pilotage.js");
+  const base = {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+  };
+
+  // 1. Activation seule avec journal 12 -> ouvre la fenetre (journal 12 + reprise 60), envoie les deux *_actuelle
+  const etat12 = { ...base, retention_audit_mois: 12, purge_audit_planifiee: false };
+  const confAct = [];
+  const envAct = [];
+  const rAct = await enregistrerRetentionRgpd({
+    enregistre: etat12,
+    reg: { ...etat12, purge_audit_planifiee: true },
+    lireServeur: async () => etat12,
+    confirmerBaisse: async (info) => { confAct.push(info); return true; },
+    envoyer: async (corps) => { envAct.push(corps); return { ...etat12, ...corps }; },
+  });
+  assert.equal(rAct.enregistre, true);
+  assert.equal(confAct.length, 1);
+  assert.deepEqual(confAct[0].baisses.map((b) => b.cle), ["retention_audit_mois", "retention_reprise_audit_mois"]);
+  assert.deepEqual(envAct, [{
+    purge_audit_planifiee: true,
+    retention_audit_mois_actuelle: 12,
+    retention_reprise_audit_mois_actuelle: 60,
+  }]);
+
+  // 2. Bloquant : A voit journal 0 / purge inactive ; B passe journal a 6 ; A active -> 409 -> relecture montre 6 mois
+  const confBloq = [];
+  const envBloq = [];
+  let essaiBloq = 0;
+  const rBloq = await enregistrerRetentionRgpd({
+    enregistre: base,
+    reg: { ...base, purge_audit_planifiee: true },
+    lireServeur: async () => ({ ...base, retention_audit_mois: 6 }),
+    confirmerBaisse: async (info) => { confBloq.push(info); return true; },
+    envoyer: async (corps) => {
+      envBloq.push(corps);
+      essaiBloq += 1;
+      if (essaiBloq === 1) throw erreurBaisse409();
+      return { ...base, retention_audit_mois: 6, ...corps };
+    },
+  });
+  assert.equal(rBloq.enregistre, true);
+  assert.equal(confBloq.length, 1);
+  assert.match(confBloq[0].baisses[0].message, /de plus de 6 mois/);
+  assert.match(confBloq[0].baisses[0].message, /La durée actuelle est de 6 mois\./);
+  assert.deepEqual(envBloq, [
+    { purge_audit_planifiee: true },
+    { purge_audit_planifiee: true, retention_audit_mois_actuelle: 6, retention_reprise_audit_mois_actuelle: 60 },
+  ]);
+
+  // 3. Journal 24, reprise 60 -> 12 : affiche la duree APPLIQUEE (24 mois) et envoie audit_actuelle=24 + reprise_actuelle=60
+  const etat24 = { ...base, purge_audit_planifiee: true, retention_audit_mois: 24, retention_reprise_audit_mois: 60 };
+  const confRep = [];
+  const envRep = [];
+  const rRep = await enregistrerRetentionRgpd({
+    enregistre: etat24,
+    reg: { ...etat24, retention_reprise_audit_mois: "12" },
+    lireServeur: async () => etat24,
+    confirmerBaisse: async (info) => { confRep.push(info); return true; },
+    envoyer: async (corps) => { envRep.push(corps); return { ...etat24, ...corps }; },
+  });
+  assert.equal(rRep.enregistre, true);
+  assert.equal(confRep.length, 1);
+  assert.deepEqual(confRep[0].baisses.map((b) => b.cle), ["retention_reprise_audit_mois"]);
+  assert.match(confRep[0].baisses[0].message, /de plus de 24 mois/);
+  assert.deepEqual(envRep, [{
+    retention_reprise_audit_mois: 12,
+    retention_audit_mois_actuelle: 24,
+    retention_reprise_audit_mois_actuelle: 60,
+  }]);
+
+  // 4. Journal 24 -> 12 avec reprise 60 : une seule ligne (reprise appliquee reste max(12, 60)=60)
+  const confJ = [];
+  const envJ = [];
+  const rJ = await enregistrerRetentionRgpd({
+    enregistre: etat24,
+    reg: { ...etat24, retention_audit_mois: "12" },
+    lireServeur: async () => etat24,
+    confirmerBaisse: async (info) => { confJ.push(info); return true; },
+    envoyer: async (corps) => { envJ.push(corps); return { ...etat24, ...corps }; },
+  });
+  assert.equal(rJ.enregistre, true);
+  assert.equal(confJ.length, 1);
+  assert.deepEqual(confJ[0].baisses.map((b) => b.cle), ["retention_audit_mois"]);
+  assert.deepEqual(envJ, [{ retention_audit_mois: 12, retention_audit_mois_actuelle: 24 }]);
+
+  // 5. Combinatoire 256 : coherence evaluerBaissesPurgeAudit <-> dureesPurgeAuditAppliquees / estBaisseDureeAppliquee
+  let nb = 0;
+  for (const pAv of [false, true]) {
+    for (const pAp of [false, true]) {
+      for (const jAv of [0, 6, 12, 24]) {
+        for (const jAp of [0, 6, 12, 24]) {
+          for (const rAv of [12, 60]) {
+            for (const rAp of [12, 60]) {
+              nb += 1;
+              const effAv = dureesPurgeAuditAppliquees(pAv, jAv, rAv);
+              const effAp = dureesPurgeAuditAppliquees(pAp, jAp, rAp);
+              const ev = evaluerBaissesPurgeAudit(
+                { purge_audit_planifiee: pAv, retention_audit_mois: jAv, retention_reprise_audit_mois: rAv },
+                { purge_audit_planifiee: pAp, retention_audit_mois: jAp, retention_reprise_audit_mois: rAp },
+              );
+              assert.equal(ev.journal.baisse, estBaisseDureeAppliquee(effAv.journal, effAp.journal));
+              assert.equal(ev.reprise.baisse, estBaisseDureeAppliquee(effAv.reprise, effAp.reprise));
+              assert.equal(ev.journal.apres, effAp.journal);
+              assert.equal(ev.reprise.apres, effAp.reprise);
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.equal(nb, 256);
 });
 
 test("double-clic : Rgpd.jsx et ThemeSupport.jsx protegent l'enregistrement par avecVerrouSynchrone", () => {

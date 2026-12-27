@@ -343,32 +343,148 @@ show(
     f"c3={(st_e_c3, e_c3)} ok={st_e_ok} logs={logs_edr[-2:]}",
 )
 
-print("== 2c. Audit + reprise + purge planifiee (semantique 0 = illimite et multi-champs) ==")
+print("== 2c. Audit + reprise + purge planifiee (regle unique : duree reellement appliquee) ==")
 call("PUT", "/rgpd/retention", {"purge_audit_planifiee": False, "retention_audit_mois": 0, "retention_reprise_audit_mois": 60}, token=ADM)
-# Meme clic active purge planifiee + 0 -> 12 : 409 sans actuelle, 200 avec actuelle=0
+# Meme clic active purge planifiee + 0 -> 12 : 409 sans actuelle, 200 avec audit=0 et reprise=60
 st_aud_409, aud_409 = call("PUT", "/rgpd/retention", {"purge_audit_planifiee": True, "retention_audit_mois": 12}, token=ADM)
 st_aud_ok, aud_ok = call(
     "PUT", "/rgpd/retention",
-    {"purge_audit_planifiee": True, "retention_audit_mois": 12, "retention_audit_mois_actuelle": 0},
+    {
+        "purge_audit_planifiee": True,
+        "retention_audit_mois": 12,
+        "retention_audit_mois_actuelle": 0,
+        "retention_reprise_audit_mois_actuelle": 60,
+    },
+    token=ADM,
+)
+# Reprise 60 -> 24 avec purge planifiee active (audit=12) -> 409 sans actuelle, 200 avec audit=12 et reprise=60
+st_rep_409, rep_409 = call("PUT", "/rgpd/retention", {"retention_reprise_audit_mois": 24}, token=ADM)
+st_rep_ok, rep_ok = call(
+    "PUT", "/rgpd/retention",
+    {
+        "retention_reprise_audit_mois": 24,
+        "retention_audit_mois_actuelle": 12,
+        "retention_reprise_audit_mois_actuelle": 60,
+    },
     token=ADM,
 )
 # 12 -> 0 n'est pas une baisse -> 200 sans confirmation
 st_aud_illim, aud_illim = call("PUT", "/rgpd/retention", {"retention_audit_mois": 0}, token=ADM)
-# Reprise 60 -> 24 avec purge planifiee active -> 409 sans actuelle, 200 avec actuelle=60
-st_rep_409, rep_409 = call("PUT", "/rgpd/retention", {"retention_reprise_audit_mois": 24}, token=ADM)
-st_rep_ok, rep_ok = call(
+show(
+    "PG audit + reprise : 0->12 409 puis 200, reprise 60->24 409 puis 200, 12->0 direct",
+    st_aud_409 == 409 and aud_409.get("code") == "baisse_conservation_confirmation_requise"
+    and st_aud_ok == 200 and aud_ok.get("retention_audit_mois") == 12
+    and st_rep_409 == 409 and rep_409.get("code") == "baisse_conservation_confirmation_requise"
+    and st_rep_ok == 200 and rep_ok.get("retention_reprise_audit_mois") == 24
+    and st_aud_illim == 200 and aud_illim.get("retention_audit_mois") == 0,
+    f"aud={(st_aud_409, st_aud_ok, st_aud_illim)} rep={(st_rep_409, st_rep_ok)}",
+)
+
+print("== 2d. 2 scenarios a 2 personnes sur PostgreSQL (regle unique : activation purge et trace de reprise) ==")
+# Scenario 1 (Bloquant) : A voit journal illimite (0), purge inactive ; B passe journal a 6 (200 sans avertir) ;
+# A active la purge -> 409 sous verrou, rien ecrit, confirmation montre 6 mois, puis 200 avec (6, 60).
+call("PUT", "/rgpd/retention", {"purge_audit_planifiee": False, "retention_audit_mois": 0, "retention_reprise_audit_mois": 60}, token=ADM)
+s_a1_pret = threading.Event()
+res_a1 = {}
+
+
+def _session_a_active_purge():
+    with Session(engine) as s_a:
+        try:
+            s_a1_pret.set()
+            rgpd_router.appliquer_retention(s_a, rgpd_router.RetentionSetting(purge_audit_planifiee=True))
+            s_a.commit()
+            res_a1["status"] = 200
+        except HTTPException as exc:
+            s_a.rollback()
+            res_a1["status"] = exc.status_code
+            res_a1["detail"] = exc.detail
+        except Exception as exc:
+            s_a.rollback()
+            res_a1["err"] = f"{type(exc).__name__}: {exc}"
+
+
+with Session(engine) as s_b1:
+    # B passe journal a 6 (purge inactive -> 200 sans avertir) sous verrou
+    b_b1, a_b1 = rgpd_router.appliquer_retention(s_b1, rgpd_router.RetentionSetting(retention_audit_mois=6))
+    t_a1 = threading.Thread(target=_session_a_active_purge, daemon=True)
+    t_a1.start()
+    s_a1_pret.wait(timeout=5)
+    bloque_a1 = _attendre_verrou_bloque(timeout=3.0)
+    audit_scelle(s_b1, "admin", "rgpd_retention", target="parametres/retention", detail=rgpd_router.detail_retention(b_b1, a_b1))
+    s_b1.commit()
+
+t_a1.join(timeout=10)
+st_lu1, lu1 = call("GET", "/rgpd/retention", token=ADM)
+st_conf1, conf1 = call(
     "PUT", "/rgpd/retention",
-    {"retention_reprise_audit_mois": 24, "retention_reprise_audit_mois_actuelle": 60},
+    {
+        "purge_audit_planifiee": True,
+        "retention_audit_mois_actuelle": lu1.get("retention_audit_mois"),
+        "retention_reprise_audit_mois_actuelle": lu1.get("retention_reprise_audit_mois"),
+    },
     token=ADM,
 )
 show(
-    "PG audit + reprise : 0->12 409 puis 200, 12->0 direct, reprise 60->24 409 puis 200",
-    st_aud_409 == 409 and aud_409.get("code") == "baisse_conservation_confirmation_requise"
-    and st_aud_ok == 200 and aud_ok.get("retention_audit_mois") == 12
-    and st_aud_illim == 200 and aud_illim.get("retention_audit_mois") == 0
-    and st_rep_409 == 409 and rep_409.get("code") == "baisse_conservation_confirmation_requise"
-    and st_rep_ok == 200 and rep_ok.get("retention_reprise_audit_mois") == 24,
-    f"aud={(st_aud_409, st_aud_ok, st_aud_illim)} rep={(st_rep_409, st_rep_ok)}",
+    "PG 2 personnes (Bloquant) : B passe journal 0->6, A active purge -> 409 rien ecrit, relecture=6, confirmation->200",
+    bloque_a1 and res_a1.get("status") == 409
+    and lu1.get("purge_audit_planifiee") is False and lu1.get("retention_audit_mois") == 6
+    and st_conf1 == 200 and conf1.get("purge_audit_planifiee") is True,
+    f"bloque={bloque_a1} a1={res_a1} lu={(lu1.get('purge_audit_planifiee'), lu1.get('retention_audit_mois'))} conf={st_conf1}",
+)
+
+# Scenario 2 (Majeur) : meme scenario sur la trace de reprise quand le journal passe de 0 a 12
+call("PUT", "/rgpd/retention", {"purge_audit_planifiee": False, "retention_audit_mois": 0, "retention_reprise_audit_mois": 60}, token=ADM)
+s_a2_pret = threading.Event()
+res_a2 = {}
+
+
+def _session_a_active_sans_reprise():
+    with Session(engine) as s_a:
+        try:
+            s_a2_pret.set()
+            # A envoie audit_actuelle=12 mais sans reprise_actuelle -> doit recevoir 409 car reprise passe de None a 60
+            rgpd_router.appliquer_retention(
+                s_a,
+                rgpd_router.RetentionSetting(purge_audit_planifiee=True, retention_audit_mois_actuelle=12),
+            )
+            s_a.commit()
+            res_a2["status"] = 200
+        except HTTPException as exc:
+            s_a.rollback()
+            res_a2["status"] = exc.status_code
+            res_a2["detail"] = exc.detail
+        except Exception as exc:
+            s_a.rollback()
+            res_a2["err"] = f"{type(exc).__name__}: {exc}"
+
+
+with Session(engine) as s_b2:
+    b_b2, a_b2 = rgpd_router.appliquer_retention(s_b2, rgpd_router.RetentionSetting(retention_audit_mois=12))
+    t_a2 = threading.Thread(target=_session_a_active_sans_reprise, daemon=True)
+    t_a2.start()
+    s_a2_pret.wait(timeout=5)
+    bloque_a2 = _attendre_verrou_bloque(timeout=3.0)
+    audit_scelle(s_b2, "admin", "rgpd_retention", target="parametres/retention", detail=rgpd_router.detail_retention(b_b2, a_b2))
+    s_b2.commit()
+
+t_a2.join(timeout=10)
+st_lu2, lu2 = call("GET", "/rgpd/retention", token=ADM)
+st_conf2, conf2 = call(
+    "PUT", "/rgpd/retention",
+    {
+        "purge_audit_planifiee": True,
+        "retention_audit_mois_actuelle": lu2.get("retention_audit_mois"),
+        "retention_reprise_audit_mois_actuelle": lu2.get("retention_reprise_audit_mois"),
+    },
+    token=ADM,
+)
+show(
+    "PG 2 personnes (Majeur) : B passe journal 0->12, A active sans reprise_actuelle -> 409 rien ecrit, puis 200 avec (12, 60)",
+    bloque_a2 and res_a2.get("status") == 409
+    and lu2.get("purge_audit_planifiee") is False and lu2.get("retention_audit_mois") == 12
+    and st_conf2 == 200 and conf2.get("purge_audit_planifiee") is True,
+    f"bloque={bloque_a2} a2={res_a2} lu={(lu2.get('purge_audit_planifiee'), lu2.get('retention_audit_mois'))} conf={st_conf2}",
 )
 
 print("== 3. C2 : un autre reglage change par A n'est pas ecrase par B ==")

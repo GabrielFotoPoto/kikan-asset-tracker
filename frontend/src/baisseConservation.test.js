@@ -20,6 +20,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  avecVerrouSynchrone,
   enregistrerAvecBaisseConservation,
   estErreurBaisseConservation,
   fusionnerServeurEtSaisie,
@@ -134,4 +135,28 @@ test("enregistrerAvecBaisseConservation : multi-champs ouvre une seule fenetre e
   assert.equal(confirmations[0].baisses.length, 2);
   assert.deepEqual(confirmations[0].baisses.map((b) => b.message), ["VM:6", "AUDIT:12"]);
   assert.deepEqual(envoyes, [{ vm: 6, audit: 12, vm_actuelle: 12, audit_actuelle: 0 }]);
+});
+
+test("avecVerrouSynchrone : ignore le double clic concurrent et libere le verrou apres erreur", async () => {
+  const verrou = { current: false };
+  let debloquer;
+  const attente = new Promise((resolve) => { debloquer = resolve; });
+
+  const premier = avecVerrouSynchrone(verrou, async () => {
+    await attente;
+    throw new Error("erreur reseau simulee");
+  });
+  // Pendant que le premier clic est en cours, un second clic est ignore.
+  const concurrent = await avecVerrouSynchrone(verrou, async () => "ne doit pas tourner");
+  assert.deepEqual(concurrent, { execute: false, resultat: undefined });
+  assert.equal(verrou.current, true);
+
+  debloquer();
+  await assert.rejects(premier, /erreur reseau simulee/);
+  assert.equal(verrou.current, false);
+
+  // Apres l'erreur, un nouveau clic doit fonctionner normalement.
+  const suivant = await avecVerrouSynchrone(verrou, async () => "ok");
+  assert.deepEqual(suivant, { execute: true, resultat: "ok" });
+  assert.equal(verrou.current, false);
 });

@@ -340,9 +340,15 @@ def test_audit_purge_planifiee_active_zero_illimite_et_baisse_concurrente(env):
     with Session(env) as s:
         assert rgpd_router.reglages(s)["retention_audit_mois"] == 0
 
-    # Confirmation avec retention_audit_mois_actuelle=0 -> 200
+    # Confirmation avec retention_audit_mois_actuelle=0 et retention_reprise_audit_mois_actuelle=60 -> 200
     st_ok, corps_ok = _put(
-        app, "/rgpd/retention", {"retention_audit_mois": 12, "retention_audit_mois_actuelle": 0},
+        app,
+        "/rgpd/retention",
+        {
+            "retention_audit_mois": 12,
+            "retention_audit_mois_actuelle": 0,
+            "retention_reprise_audit_mois_actuelle": 60,
+        },
     )
     assert st_ok == 200
     assert corps_ok["retention_audit_mois"] == 12
@@ -351,7 +357,15 @@ def test_audit_purge_planifiee_active_zero_illimite_et_baisse_concurrente(env):
     assert _put(app, "/rgpd/retention", {"retention_audit_mois": 0})[0] == 200
 
     # 0 -> 24 confirme puis 24 -> 12 sans confirmation -> 409, obsolete 18 -> 409, exact 24 -> 200
-    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 24, "retention_audit_mois_actuelle": 0})[0] == 200
+    assert _put(
+        app,
+        "/rgpd/retention",
+        {
+            "retention_audit_mois": 24,
+            "retention_audit_mois_actuelle": 0,
+            "retention_reprise_audit_mois_actuelle": 60,
+        },
+    )[0] == 200
     assert _put(app, "/rgpd/retention", {"retention_audit_mois": 12})[0] == 409
     assert _put(app, "/rgpd/retention", {"retention_audit_mois": 12, "retention_audit_mois_actuelle": 18})[0] == 409
     assert _put(app, "/rgpd/retention", {"retention_audit_mois": 12, "retention_audit_mois_actuelle": 24})[0] == 200
@@ -371,20 +385,29 @@ def test_audit_activation_purge_meme_clic_ou_concurrente_et_reprise(env):
         assert reg["purge_audit_planifiee"] is False
         assert reg["retention_audit_mois"] == 0
 
-    # Meme clic avec confirmation -> 200
+    # Meme clic avec confirmation (journal + reprise appliquee passent de None a 12 / 60) -> 200
     st_ok, corps_ok = _put(
         app, "/rgpd/retention",
-        {"purge_audit_planifiee": True, "retention_audit_mois": 12, "retention_audit_mois_actuelle": 0},
+        {
+            "purge_audit_planifiee": True,
+            "retention_audit_mois": 12,
+            "retention_audit_mois_actuelle": 0,
+            "retention_reprise_audit_mois_actuelle": 60,
+        },
     )
     assert st_ok == 200
     assert corps_ok["purge_audit_planifiee"] is True
     assert corps_ok["retention_audit_mois"] == 12
 
-    # Trace de reprise (60 -> 24) avec purge planifiee active -> 409 sans actuelle, 200 avec actuelle=60
+    # Trace de reprise (60 -> 24) avec purge planifiee active -> 409 sans actuelle, 200 avec audit=12 et reprise=60
     assert _put(app, "/rgpd/retention", {"retention_reprise_audit_mois": 24})[0] == 409
     st_rep, corps_rep = _put(
         app, "/rgpd/retention",
-        {"retention_reprise_audit_mois": 24, "retention_reprise_audit_mois_actuelle": 60},
+        {
+            "retention_reprise_audit_mois": 24,
+            "retention_audit_mois_actuelle": 12,
+            "retention_reprise_audit_mois_actuelle": 60,
+        },
     )
     assert st_rep == 200
     assert corps_rep["retention_reprise_audit_mois"] == 24
@@ -406,6 +429,7 @@ def test_rgpd_baisse_multi_champs_atomique_vm_audit_reprise(env):
         "retention_audit_mois": 24,
         "retention_audit_mois_actuelle": 0,
         "retention_reprise_audit_mois": 72,
+        "retention_reprise_audit_mois_actuelle": 60,
     })[0] == 200
 
     # VM confirmee mais audit non confirme -> 409 et rien ecrit
@@ -481,3 +505,149 @@ def test_reprise_audit_journal_illimite_sans_409_et_baisse_simultanee(env):
     assert st_ok == 200
     assert corps_ok["retention_audit_mois"] == 12
     assert corps_ok["retention_reprise_audit_mois"] == 12
+
+
+# ---- Regle unique : duree reellement appliquee par la purge planifiee ----
+
+def test_regle_unique_activation_seule_et_scenarios_concurrents(env):
+    app = _app(env)
+    # Activation seule avec journal 0 (illimite) -> 200 direct sans confirmation
+    st_zero, corps_zero = _put(app, "/rgpd/retention", {"purge_audit_planifiee": True})
+    assert st_zero == 200
+    assert corps_zero["purge_audit_planifiee"] is True
+
+    # Desactivation de la purge -> 200 direct sans confirmation
+    assert _put(app, "/rgpd/retention", {"purge_audit_planifiee": False})[0] == 200
+
+    # Bloquant : A voit journal 0, purge inactive ; B passe journal a 6 (200 sans avertir) ;
+    # A active la purge -> 409, rien ecrit ; confirmation avec valeurs actuelles (6, 60) -> 200.
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 6})[0] == 200
+    st_act_409, corps_act_409 = _put(app, "/rgpd/retention", {"purge_audit_planifiee": True})
+    assert st_act_409 == 409
+    assert corps_act_409.get("code") == "baisse_conservation_confirmation_requise"
+    with Session(env) as s:
+        assert rgpd_router.reglages(s)["purge_audit_planifiee"] is False
+
+    # Activation seule avec valeur changee entre-temps (audit_actuelle obsolete=0) -> 409
+    st_obsolete, _ = _put(app, "/rgpd/retention", {
+        "purge_audit_planifiee": True,
+        "retention_audit_mois_actuelle": 0,
+        "retention_reprise_audit_mois_actuelle": 60,
+    })
+    assert st_obsolete == 409
+
+    # Activation seule avec seul audit_actuelle=6 (reprise appliquee passe aussi de None a 60) -> 409
+    st_sans_reprise, _ = _put(app, "/rgpd/retention", {
+        "purge_audit_planifiee": True,
+        "retention_audit_mois_actuelle": 6,
+    })
+    assert st_sans_reprise == 409
+
+    # Confirmation avec audit_actuelle=6 et reprise_actuelle=60 -> 200
+    st_ok, corps_ok = _put(app, "/rgpd/retention", {
+        "purge_audit_planifiee": True,
+        "retention_audit_mois_actuelle": 6,
+        "retention_reprise_audit_mois_actuelle": 60,
+    })
+    assert st_ok == 200
+    assert corps_ok["purge_audit_planifiee"] is True
+
+    # Allongement 6 -> 24 : 200 sans confirmation
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 24})[0] == 200
+
+    # Journal 24 -> 12 avec reprise 60 : reprise appliquee reste max(12, 60) = 60,
+    # donc seul retention_audit_mois_actuelle=24 est exige (pas reprise_actuelle)
+    st_j_seul, corps_j_seul = _put(app, "/rgpd/retention", {
+        "retention_audit_mois": 12,
+        "retention_audit_mois_actuelle": 24,
+    })
+    assert st_j_seul == 200
+    assert corps_j_seul["retention_audit_mois"] == 12
+
+    # Passage a 0 : 200 sans confirmation
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 0})[0] == 200
+
+    # Majeur : journal 0 -> 12 avec purge active fait passer reprise appliquee de None a 60 -> exige aussi reprise_actuelle
+    assert _put(app, "/rgpd/retention", {
+        "retention_audit_mois": 12,
+        "retention_audit_mois_actuelle": 0,
+    })[0] == 409
+    assert _put(app, "/rgpd/retention", {
+        "retention_audit_mois": 12,
+        "retention_audit_mois_actuelle": 0,
+        "retention_reprise_audit_mois_actuelle": 60,
+    })[0] == 200
+
+    # Reprise 60 -> 12 avec journal 24 : exige audit_actuelle=24 ET reprise_actuelle=60
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 24})[0] == 200
+    assert _put(app, "/rgpd/retention", {
+        "retention_reprise_audit_mois": 12,
+        "retention_reprise_audit_mois_actuelle": 60,
+    })[0] == 409
+    assert _put(app, "/rgpd/retention", {
+        "retention_reprise_audit_mois": 12,
+        "retention_audit_mois_actuelle": 24,
+        "retention_reprise_audit_mois_actuelle": 60,
+    })[0] == 200
+
+
+def test_regle_unique_combinatoire_256_serveur(env):
+    from app import purge
+
+    app = _app(env)
+    combinaisons = 0
+    for p_av in (False, True):
+        for p_ap in (False, True):
+            for j_av in (0, 6, 12, 24):
+                for j_ap in (0, 6, 12, 24):
+                    for r_av in (12, 60):
+                        for r_ap in (12, 60):
+                            combinaisons += 1
+                            with Session(env) as s:
+                                appsettings.put(s, purge.AUDIT_RETENTION_KEY, str(j_av))
+                                appsettings.put(s, purge.REPRISE_RETENTION_KEY, str(r_av))
+                                purge.regler_planification(s, p_av)
+                                s.commit()
+
+                            eff_av = purge.durees_purge_audit_appliquees(p_av, j_av, r_av)
+                            eff_ap = purge.durees_purge_audit_appliquees(p_ap, j_ap, r_ap)
+                            b_j = purge.est_baisse_duree_appliquee(eff_av[0], eff_ap[0])
+                            b_r = purge.est_baisse_duree_appliquee(eff_av[1], eff_ap[1])
+
+                            corps = {
+                                "purge_audit_planifiee": p_ap,
+                                "retention_audit_mois": j_ap,
+                                "retention_reprise_audit_mois": r_ap,
+                            }
+                            st_brut, _ = _put(app, "/rgpd/retention", corps)
+                            if not b_j and not b_r:
+                                assert st_brut == 200, (p_av, p_ap, j_av, j_ap, r_av, r_ap)
+                            else:
+                                assert st_brut == 409, (p_av, p_ap, j_av, j_ap, r_av, r_ap)
+                                if b_r:
+                                    # Sans reprise_actuelle -> toujours 409
+                                    st_partiel, _ = _put(app, "/rgpd/retention", {
+                                        **corps,
+                                        "retention_audit_mois_actuelle": j_av,
+                                    })
+                                    assert st_partiel == 409, (p_av, p_ap, j_av, j_ap, r_av, r_ap)
+                                    # Sans audit_actuelle -> toujours 409
+                                    st_partiel2, _ = _put(app, "/rgpd/retention", {
+                                        **corps,
+                                        "retention_reprise_audit_mois_actuelle": r_av,
+                                    })
+                                    assert st_partiel2 == 409, (p_av, p_ap, j_av, j_ap, r_av, r_ap)
+                                    st_ok, _ = _put(app, "/rgpd/retention", {
+                                        **corps,
+                                        "retention_audit_mois_actuelle": j_av,
+                                        "retention_reprise_audit_mois_actuelle": r_av,
+                                    })
+                                    assert st_ok == 200, (p_av, p_ap, j_av, j_ap, r_av, r_ap)
+                                else:
+                                    # Seul journal baisse : audit_actuelle suffit
+                                    st_ok, _ = _put(app, "/rgpd/retention", {
+                                        **corps,
+                                        "retention_audit_mois_actuelle": j_av,
+                                    })
+                                    assert st_ok == 200, (p_av, p_ap, j_av, j_ap, r_av, r_ap)
+    assert combinaisons == 256
