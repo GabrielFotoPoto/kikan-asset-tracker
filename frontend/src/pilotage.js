@@ -325,12 +325,55 @@ function suffixeActuelleMois(avant, changeEntreTemps) {
     : ` ${t("exploitation.rgpd.baisse_conservation_actuelle_mois", { avant })}`;
 }
 
+function estBaisseDureeReglee(avant, apres, zeroIllimite = false) {
+  const av = Number(avant);
+  const ap = Number(apres);
+  if (!Number.isFinite(av) || !Number.isFinite(ap)) return false;
+  if (zeroIllimite) return ap > 0 && (av === 0 || ap < av);
+  return ap < av;
+}
+
+export function estActivationPurgeSeule(corps, etat, baisses = []) {
+  if (!corps?.purge_audit_planifiee || Boolean(etat?.purge_audit_planifiee)) return false;
+  if (baisses.some((b) => b.cle === "retention_vm_disparues_mois")) return false;
+  if ("retention_audit_mois" in corps && estBaisseDureeReglee(etat?.retention_audit_mois, corps.retention_audit_mois, true)) {
+    return false;
+  }
+  if ("retention_reprise_audit_mois" in corps && estBaisseDureeReglee(etat?.retention_reprise_audit_mois, corps.retention_reprise_audit_mois, false)) {
+    return false;
+  }
+  return true;
+}
+
+export function libellesConfirmationRetention({ baisses = [], activationPurgeSeule = false }) {
+  if (activationPurgeSeule) {
+    return {
+      titre: t("exploitation.rgpd.activation_purge_titre"),
+      boutonConfirmer: t("exploitation.rgpd.activation_purge_confirmer"),
+    };
+  }
+  const multiple = baisses.length > 1;
+  const titreParCle = {
+    retention_vm_disparues_mois: () => t("exploitation.rgpd.baisse_vm_titre"),
+    retention_audit_mois: () => t("exploitation.rgpd.baisse_audit_titre"),
+    retention_reprise_audit_mois: () => t("exploitation.rgpd.baisse_reprise_audit_titre"),
+  };
+  return {
+    titre: multiple
+      ? t("exploitation.rgpd.baisse_multiple_titre")
+      : (titreParCle[baisses[0]?.cle] || titreParCle.retention_vm_disparues_mois)(),
+    boutonConfirmer: t("exploitation.rgpd.baisse_vm_confirmer"),
+  };
+}
+
 // Enregistre les reglages de la carte RGPD. Si une duree reellement appliquee par une purge automatique ou planifiee
 // baisse (VM disparues, journal d'audit ou trace de reprise, y compris par activation de la purge planifiee), relit
 // les valeurs actuelles et fait confirmer en une seule fenetre avant d'ecrire.
 export async function enregistrerRetentionRgpd({ enregistre, reg, lireServeur, confirmerBaisse, envoyer }) {
+  const corps = corpsRetentionModifie(enregistre, reg);
+  let dernierEtat = enregistre;
   return enregistrerAvecBaisseConservation({
-    corps: corpsRetentionModifie(enregistre, reg),
+    corps,
     enregistre,
     champs: [
       {
@@ -389,8 +432,18 @@ export async function enregistrerRetentionRgpd({ enregistre, reg, lireServeur, c
         ),
       },
     ],
-    lireServeur,
-    confirmerBaisse,
+    lireServeur: async () => {
+      dernierEtat = await lireServeur();
+      return dernierEtat;
+    },
+    confirmerBaisse: (info) => {
+      const activationPurgeSeule = estActivationPurgeSeule(corps, dernierEtat, info.baisses);
+      const { titre, boutonConfirmer } = libellesConfirmationRetention({
+        baisses: info.baisses,
+        activationPurgeSeule,
+      });
+      return confirmerBaisse({ ...info, activationPurgeSeule, titre, boutonConfirmer });
+    },
     envoyer,
   });
 }

@@ -90,25 +90,17 @@ export default function Rgpd() {
           enregistre: regEnregistre.current,
           reg,
           lireServeur: () => api.get("/rgpd/retention"),
-          confirmerBaisse: ({ baisses, message }) => {
+          confirmerBaisse: ({ baisses, message, titre, boutonConfirmer }) => {
             const multiple = baisses.length > 1;
-            const titreParCle = {
-              retention_vm_disparues_mois: () => t("exploitation.rgpd.baisse_vm_titre"),
-              retention_audit_mois: () => t("exploitation.rgpd.baisse_audit_titre"),
-              retention_reprise_audit_mois: () => t("exploitation.rgpd.baisse_reprise_audit_titre"),
-            };
-            const title = multiple
-              ? t("exploitation.rgpd.baisse_multiple_titre")
-              : (titreParCle[baisses[0]?.cle] || titreParCle.retention_vm_disparues_mois)();
             return confirm({
-              title,
+              title: titre,
               message: multiple ? t("exploitation.rgpd.baisse_multiple_intro") : message,
               details: multiple ? (
                 <ul className="k-liste-puces confirm-detail">
                   {baisses.map((b) => <li key={b.cle}>{b.message}</li>)}
                 </ul>
               ) : undefined,
-              confirmLabel: t("exploitation.rgpd.baisse_vm_confirmer"),
+              confirmLabel: boutonConfirmer,
               danger: true,
             });
           },

@@ -238,13 +238,14 @@ test("RGPD : baisse journal d'audit (0 -> 12 avec purge planifiee, puis 12 -> 0 
     await casePlanifiee.check();
     await btnGrandForm.click();
     await expect(dialogue).toBeVisible();
+    await expect(dialogue).toContainText("Activer la purge planifiée du journal d'audit ?");
     await expect(dialogue).toContainText("Les traces de plus de 12 mois seront effacées définitivement à la prochaine purge planifiée.");
     await expect(dialogue).toContainText("Les traces de reprise du journal d'audit de plus de 60 mois seront effacées définitivement à la prochaine purge planifiée.");
 
     await captureStableDialogue(page, dialogue, "rgpd-confirm-activation-purge.png");
 
     const repAct = page.waitForResponse((r) => r.url().includes("/api/rgpd/retention") && r.request().method() === "PUT" && r.status() === 200);
-    await dialogue.getByRole("button", { name: "Raccourcir" }).click();
+    await dialogue.getByRole("button", { name: "Activer" }).click();
     await repAct;
     await expect(dialogue).toBeHidden();
     await expect(casePlanifiee).toBeChecked();

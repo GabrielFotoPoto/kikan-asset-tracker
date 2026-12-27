@@ -638,6 +638,106 @@ test("RGPD regle unique : activation seule, duree appliquee reprise (24/60->12),
   assert.equal(nb, 256);
 });
 
+test("RGPD activation seule purge planifiee : titre et bouton dedies (FR et EN) vs activation + baisse", async () => {
+  const base = {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 12, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+  };
+  try {
+    // 1. Activation seule (FR)
+    definirLangue("fr");
+    const confFr = [];
+    await enregistrerRetentionRgpd({
+      enregistre: base,
+      reg: { ...base, purge_audit_planifiee: true },
+      lireServeur: async () => base,
+      confirmerBaisse: async (info) => { confFr.push(info); return true; },
+      envoyer: async (corps) => ({ ...base, ...corps }),
+    });
+    assert.equal(confFr.length, 1);
+    assert.equal(confFr[0].activationPurgeSeule, true);
+    assert.equal(confFr[0].titre, "Activer la purge planifiée du journal d'audit ?");
+    assert.equal(confFr[0].boutonConfirmer, "Activer");
+    assert.deepEqual(confFr[0].baisses.map((b) => b.cle), ["retention_audit_mois", "retention_reprise_audit_mois"]);
+
+    // 2. Activation seule (EN)
+    definirLangue("en");
+    const confEn = [];
+    await enregistrerRetentionRgpd({
+      enregistre: base,
+      reg: { ...base, purge_audit_planifiee: true },
+      lireServeur: async () => base,
+      confirmerBaisse: async (info) => { confEn.push(info); return true; },
+      envoyer: async (corps) => ({ ...base, ...corps }),
+    });
+    assert.equal(confEn.length, 1);
+    assert.equal(confEn[0].activationPurgeSeule, true);
+    assert.equal(confEn[0].titre, "Enable the scheduled audit log purge?");
+    assert.equal(confEn[0].boutonConfirmer, "Enable");
+
+    // 3. Activation + baisse de retention_audit_mois (FR) : garde le titre et bouton Raccourcir
+    definirLangue("fr");
+    const confActBaisseAudit = [];
+    await enregistrerRetentionRgpd({
+      enregistre: base,
+      reg: { ...base, purge_audit_planifiee: true, retention_audit_mois: "6" },
+      lireServeur: async () => base,
+      confirmerBaisse: async (info) => { confActBaisseAudit.push(info); return true; },
+      envoyer: async (corps) => ({ ...base, ...corps }),
+    });
+    assert.equal(confActBaisseAudit.length, 1);
+    assert.equal(confActBaisseAudit[0].activationPurgeSeule, false);
+    assert.equal(confActBaisseAudit[0].titre, "Raccourcir plusieurs durées de conservation ?");
+    assert.equal(confActBaisseAudit[0].boutonConfirmer, "Raccourcir");
+
+    // 4. Activation + baisse de retention_vm_disparues_mois (FR) : garde le titre et bouton Raccourcir
+    const confActBaisseVm = [];
+    await enregistrerRetentionRgpd({
+      enregistre: base,
+      reg: { ...base, purge_audit_planifiee: true, retention_vm_disparues_mois: "6" },
+      lireServeur: async () => base,
+      confirmerBaisse: async (info) => { confActBaisseVm.push(info); return true; },
+      envoyer: async (corps) => ({ ...base, ...corps }),
+    });
+    assert.equal(confActBaisseVm.length, 1);
+    assert.equal(confActBaisseVm[0].activationPurgeSeule, false);
+    assert.equal(confActBaisseVm[0].titre, "Raccourcir plusieurs durées de conservation ?");
+    assert.equal(confActBaisseVm[0].boutonConfirmer, "Raccourcir");
+
+    // 5. Activation + baisse de retention_reprise_audit_mois (FR) : garde le titre et bouton Raccourcir
+    const confActBaisseReprise = [];
+    await enregistrerRetentionRgpd({
+      enregistre: base,
+      reg: { ...base, purge_audit_planifiee: true, retention_reprise_audit_mois: "24" },
+      lireServeur: async () => base,
+      confirmerBaisse: async (info) => { confActBaisseReprise.push(info); return true; },
+      envoyer: async (corps) => ({ ...base, ...corps }),
+    });
+    assert.equal(confActBaisseReprise.length, 1);
+    assert.equal(confActBaisseReprise[0].activationPurgeSeule, false);
+    assert.equal(confActBaisseReprise[0].titre, "Raccourcir plusieurs durées de conservation ?");
+    assert.equal(confActBaisseReprise[0].boutonConfirmer, "Raccourcir");
+
+    // 6. Baisse sans activation (purge deja active) : garde le titre et bouton Raccourcir
+    const dejaActive = { ...base, purge_audit_planifiee: true };
+    const confSansAct = [];
+    await enregistrerRetentionRgpd({
+      enregistre: dejaActive,
+      reg: { ...dejaActive, retention_audit_mois: "6" },
+      lireServeur: async () => dejaActive,
+      confirmerBaisse: async (info) => { confSansAct.push(info); return true; },
+      envoyer: async (corps) => ({ ...dejaActive, ...corps }),
+    });
+    assert.equal(confSansAct.length, 1);
+    assert.equal(confSansAct[0].activationPurgeSeule, false);
+    assert.equal(confSansAct[0].titre, "Raccourcir la conservation du journal d'audit ?");
+    assert.equal(confSansAct[0].boutonConfirmer, "Raccourcir");
+  } finally {
+    definirLangue("fr");
+  }
+});
+
 test("double-clic : Rgpd.jsx et ThemeSupport.jsx protegent l'enregistrement par avecVerrouSynchrone", () => {
   const rgpdSrc = readFileSync(join(ici, "pages/Rgpd.jsx"), "utf-8");
   const supportSrc = readFileSync(join(ici, "pages/parametres/ThemeSupport.jsx"), "utf-8");
