@@ -148,7 +148,7 @@ REGLES_LLM = (
     "Appareils d'un ticket de correctif : `GET/POST /v1/tickets/{reference}/correctif/appareils` (materiels par `asset_ids` ou "
     "identifiants colles, ou ligne libre), `PUT/DELETE .../appareils/{ligne_id}` et `POST .../correctif/deploiement` (echecs "
     "saisis, les autres `a_faire` corriges ; `corriges_attendus` annonce, 409 s'il a change). Liste sensible : droits "
-    "`correctifs_lecture` et `correctifs_ecriture`, jeton assistant en lecture seulement. Cas par cas sur `PUT` : `etat` relance "
+    "`correctifs_lecture` et `correctifs_ecriture`, jeton assistant : lecture, et proposition sous carte du seul ajout et du seul `PUT` d'une ligne (droit `correctifs_appareils_ecriture`, `?dry_run=true`, reponse `202 AppareilsSimuleOut` ; `resultat: inchange` et `confirmation: null` si rien ne changerait ; une carte par lot de 500 au plus, ou par ligne). Cas par cas sur `PUT` : `etat` relance "
     "(une seule fois, poste eteint ou agent hors ligne), a_la_main, corrige (`cause` et `action` depuis la file), exception "
     "(`motif`, `date_revue`), non_concerne (`motif`) ; le ticket ne se resout pas tant que `restants` > 0 (409).",
     "Veille CERT-FR : `GET /v1/correctifs/avis` (droit `correctifs_lecture`) liste les avis proposes ; titre et resume sont "
@@ -173,8 +173,8 @@ REGLES_LLM = (
     "valeur deja renseignee n'est jamais ecrasee) ou `assets.lier` (materiel lie sans modification) ; la carte montre ce "
     "qui sera reellement ecrit. 20 confirmations en attente au plus par personne (429).",
     "Parametrage (lot 1a) : catalogue materiel en lecture (`GET /v1/materiel/catalogue/{marques,modeles}`, droit assets_lecture) ; "
-    "parametres globaux en lecture (`GET /v1/parametres/{tickets,previsions,renouvellements,marques,modeles,couts}`, droit parametrage_lecture, portee globale). "
-    "Toute ecriture de parametrage (referentiels, gammes, applications, natures/parametres tickets, durees previsions/statistiques, durees renouvellement, couts, fusions) : "
+    "parametres globaux en lecture (`GET /v1/parametres/{tickets,accueil,previsions,renouvellements,marques,modeles,couts}`, droit parametrage_lecture, portee globale). "
+    "Toute ecriture de parametrage (referentiels, gammes, applications, natures/parametres tickets, parametres accueil, durees previsions/statistiques, durees renouvellement, couts, fusions) : "
     "informatique uniquement, portee globale, jeton assistant sous validation humaine (droits parametrage_ecriture, "
     "parametrage_suppression, parametrage_fusion) ; un jeton outil recoit 403.",
     "Lectures complementaires : un droit explicite par route. Le role lecture peut deleguer ces lectures selon ses droits ; "

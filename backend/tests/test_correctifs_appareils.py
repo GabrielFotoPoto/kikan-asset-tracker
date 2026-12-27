@@ -310,6 +310,82 @@ def test_deploiement_echecs_colles(parc):
     assert [l.etat for l in lignes(parc)] == ["en_echec", "en_echec", "corrige", "corrige", "en_echec"]
 
 
+def test_refuser_reformes_voie_edr_sans_toucher_ajout_manuel(parc):
+    from app.models import AssetStatus
+
+    s, acc, _, ticket, ids = parc
+    actif_reforme = s.get(Asset, ids[0])
+    actif_reforme.statut = AssetStatus.reforme
+    s.add(actif_reforme)
+    s.commit()
+
+    # Voie EDR (refuser_reformes=True) : refuse en MaterielInconnu (422), 0 ligne ecrite
+    with pytest.raises(appareils.MaterielInconnu) as exc:
+        appareils.ajouter(s, acc, ticket.id, scope=GLOBAL, asset_ids=[ids[0]], refuser_reformes=True)
+    assert exc.value.status_code == 422
+    assert "Mat\u00e9riel inconnu" in str(exc.value.detail)
+    s.rollback()
+    assert lignes(parc) == []
+
+    # Ajout manuel / v1 (refuser_reformes=False par defaut) : reste accepte
+    res, _ = appareils.ajouter(s, acc, ticket.id, scope=GLOBAL, asset_ids=[ids[0]])
+    s.commit()
+    assert res["ajoutes"] == 1
+    assert [l.asset_id for l in lignes(parc)] == [ids[0]]
+
+
+def test_clic_assistant_entite_changee_entre_carte_et_verrou_et_reforme_conserve(parc):
+    from app import arrivees, correctifs_appareils_api as api_cor
+    from app.models import AssetStatus
+
+    s, acc, _, ticket, ids = parc
+    scope_a = Scope(False, frozenset({1}))
+    ticket.entite_id = 1
+    s.add(ticket)
+    s.commit()
+
+    # Simulation de la carte quand le materiel ids[0] est dans l'entite 1
+    contenu, _, a_ajouter = api_cor.simuler_ajout(
+        s,
+        ticket.id,
+        {"asset_ids": [ids[0]], "identifiants": None, "libelle": None, "pilote": False},
+        scope_a,
+    )
+    assert a_ajouter is True
+    s.rollback()
+
+    # Entre la carte et le verrou du clic : le materiel passe dans l'entite 2 (hors portee)
+    actif = s.get(Asset, ids[0])
+    actif.entite_id = 2
+    s.add(actif)
+    s.commit()
+
+    # retenir_materiels relit l'entite sous verrou et leve MaterielInconnu (hors_perimetre=True)
+    with pytest.raises(appareils.MaterielInconnu) as exc_verrou:
+        appareils.retenir_materiels(s, [ids[0]], scope_a)
+    assert exc_verrou.value.hors_perimetre is True
+    s.rollback()
+
+    # Le clic de l'assistant refuse en 404 et n'ecrit aucune ligne
+    with pytest.raises(arrivees.Refus) as exc_clic:
+        api_cor.ecrire(s, api_cor.AJOUT, contenu, scope_a, acc)
+    assert exc_clic.value.code == 404
+    s.rollback()
+    assert lignes(parc) == []
+
+    # Retour dans l'entite 1 et statut reforme : le clic assistant garde son comportement actuel (accepte)
+    actif = s.get(Asset, ids[0])
+    actif.entite_id = 1
+    actif.statut = AssetStatus.reforme
+    s.add(actif)
+    s.commit()
+
+    res_clic = api_cor.ecrire(s, api_cor.AJOUT, contenu, scope_a, acc)
+    s.commit()
+    assert res_clic["id"] == ticket.id
+    assert [l.asset_id for l in lignes(parc)] == [ids[0]]
+
+
 def deployer_colle(parc, texte):
     s, acc, _, ticket, _ = parc
     return appareils.deployer(s, acc, ticket.id, scope=GLOBAL, echecs=[], echecs_identifiants=texte, date_deploiement=JOUR,

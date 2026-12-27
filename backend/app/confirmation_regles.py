@@ -58,6 +58,8 @@ ROLE_DROITS = {
         "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
         "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
         "tickets_securite_lecture", "tickets_securite_ecriture", "correctifs_lecture", "correctifs_ecriture",
+        "tickets_suivi_ecriture", "correctifs_appareils_ecriture",
+        "vm_lecture",
     }) | lectures_regles.DROITS_LECTURES | audit_revues_regles.DROITS | exploitation_regles.DROITS | connecteurs_regles.DROITS
     | exploitation.DROITS | connecteurs.DROITS | revues_rgpd.DROITS | comptes_entites.DROITS | suppressions.DROITS,
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
@@ -97,6 +99,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("PUT", "/v1/parametres/tickets"): "parametres_tickets",
                 ("PUT", "/v1/parametres/previsions"): "parametres_previsions",
                 ("PUT", "/v1/parametres/renouvellements"): "parametres_renouvellements",
+                ("PUT", "/v1/parametres/accueil"): "parametres_accueil",
                 ("POST", "/v1/parametres/types"): "liste_creation",
                 ("PUT", "/v1/parametres/types/{item_id}"): "liste_modification",
                 ("DELETE", "/v1/parametres/types/{item_id}"): "liste_suppression",
@@ -128,6 +131,10 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("PUT", "/v1/tickets/{reference}/securite"): "ticket_securite_dossier",
                 ("POST", "/v1/tickets/{reference}/securite/niveau"): "ticket_securite_niveau",
                 ("PUT", "/v1/tickets/{reference}/correctif"): "ticket_correctif",
+                ("POST", "/v1/tickets/{reference}/statut"): "ticket_statut",
+                ("POST", "/v1/tickets/{reference}/commentaires"): "ticket_commentaire",
+                ("POST", "/v1/tickets/{reference}/correctif/appareils"): "ticket_correctif_appareils_ajout",
+                ("PUT", "/v1/tickets/{reference}/correctif/appareils/{ligne_id}"): "ticket_correctif_appareil_maj",
                 ("POST", "/v1/stockage/test"): exploitation.STOCKAGE_TEST,
                 ("POST", "/v1/parametres/horodatage/essai"): exploitation.HORODATAGE_TEST,
                 ("POST", "/v1/stockage/pieces-jointes/test"): exploitation.STOCKAGE_PJ_TEST,
@@ -174,6 +181,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "nature_modification": "parametrage_ecriture", "parametres_tickets": "parametrage_ecriture",
                   "parametres_previsions": "parametrage_ecriture",
                   "parametres_renouvellements": "parametrage_ecriture",
+                  "parametres_accueil": "parametrage_ecriture",
                   "liste_creation": "parametrage_ecriture", "liste_modification": "parametrage_ecriture",
                   "liste_suppression": "parametrage_suppression", "categorie_gammes": "parametrage_ecriture",
                   "fusion_catalogue": "parametrage_fusion", "cout_remplacement": "parametrage_ecriture",
@@ -189,6 +197,9 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "ticket_securite_dossier": "tickets_securite_ecriture",
                   "ticket_securite_niveau": "tickets_securite_ecriture",
                   "ticket_correctif": "correctifs_ecriture",
+                  "ticket_statut": "tickets_suivi_ecriture", "ticket_commentaire": "tickets_suivi_ecriture",
+                  "ticket_correctif_appareils_ajout": "correctifs_appareils_ecriture",
+                  "ticket_correctif_appareil_maj": "correctifs_appareils_ecriture",
                   **exploitation.DROIT_DU_GENRE, **connecteurs.DROIT_DU_GENRE, **revues_rgpd.DROIT_DU_GENRE,
                   **comptes_entites.DROIT_DU_GENRE, **suppressions.DROIT_DU_GENRE}
 GENRES_BESOIN = ("besoins", "statuts")
@@ -201,6 +212,8 @@ GENRES_APPARENCE_CHARTES = ("icone_modification", "icone_suppression", "langue_m
                             "pdf_logo_modification",
                             "pdf_logo_suppression", "charte_depot", "charte_archivage")
 GENRES_TICKETS_SECURITE = ("ticket_securite_niveau", "ticket_securite_dossier")
+GENRES_TICKETS_SUIVI = ("ticket_statut", "ticket_commentaire")
+GENRES_CORRECTIF_APPAREILS = ("ticket_correctif_appareils_ajout", "ticket_correctif_appareil_maj")
 GENRES_EXPLOITATION = exploitation.GENRES
 GENRES_CONNECTEURS = connecteurs.GENRES
 GENRES_SUPPRESSIONS = suppressions.GENRES
@@ -212,7 +225,7 @@ GENRES_REVUES_RGPD = revues_rgpd.GENRES
 GENRES_COMPTES_ENTITES = comptes_entites.GENRES
 GENRES_PARAMETRAGE = ("application_creation", "application_modification", "application_suppression",
                       "nature_creation", "nature_modification", "parametres_tickets",
-                      "parametres_previsions", "parametres_renouvellements",
+                      "parametres_previsions", "parametres_renouvellements", "parametres_accueil",
                       "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
                       "fusion_catalogue", "cout_remplacement", "cout_suppression") + GENRES_POSTES + GENRES_APPARENCE_CHARTES
 # Entite de la liste "A valider" fournie par la route (celle du salarie) : un besoin, une remise ou un acces applicatif n'a
@@ -223,6 +236,13 @@ GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
 CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
                "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",),
+               "ticket_statut": ("ticket", "salarie", "notification"),
+               "ticket_commentaire": ("ticket", "statut_ticket", "salarie", "notification"),
+               "ticket_correctif_appareils_ajout": ("ticket", "statut_ticket", "ajouts", "deja_presents", "restants",
+                                                    "echeance"),
+               "ticket_correctif_appareil_maj": ("ticket", "statut_ticket", "appareil", "antecedent", "technicien",
+                                                 "restants", "echeance", "dans_delais", "resolution", "liberation",
+                                                 "etat_avant", "pilote_avant"),
                **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + ("ticket_correctif",) + GENRES_ACTIONS + GENRES_REVUES_RGPD
                              + GENRES_COMPTES_ENTITES
                              + GENRES_SUPPRESSIONS}}
@@ -256,6 +276,7 @@ OPERATIONS = {
     "parametres_tickets.modifier": "Modification des paramètres des tickets",
     "parametres_previsions.modifier": "Modification des durées de prévisions et de statistiques",
     "parametres_renouvellements.modifier": "Modification des durées de renouvellement",
+    "parametres_accueil.modifier": "Modification de la durée des sortis récents de la page d'accueil",
     "liste_creation.creer": "Ajout d'un élément de référentiel",
     "liste_modification.modifier": "Modification d'un élément de référentiel",
     "liste_suppression.supprimer": "Suppression d'un élément de référentiel (définitive)",
@@ -280,6 +301,10 @@ OPERATIONS = {
     "ticket_securite_niveau.qualifier": "Qualification du niveau de sécurité d'un ticket",
     "ticket_securite_dossier.modifier": "Mise à jour du dossier de sécurité d'un ticket",
     "ticket_correctif.modifier": "Mise à jour de la fiche du correctif d'un ticket",
+    "ticket_statut.modifier": "Changement de statut d'un ticket",
+    "ticket_commentaire.ajouter": "Commentaire public sur un ticket (visible par le salarié)",
+    "ticket_correctif_appareils_ajout.ajouter": "Ajout d'appareils à un ticket de correctif",
+    "ticket_correctif_appareil_maj.modifier": "Mise à jour d'un appareil d'un ticket de correctif",
     **exploitation.OPERATIONS,
     **connecteurs.OPERATIONS,
     **revues_rgpd.OPERATIONS,
@@ -352,6 +377,7 @@ CHAMPS = {
     "parametres_renouvellements": (("echeance_max_mois", "Échéance maximale (mois)"),
                                    ("horizon_defaut_mois", "Horizon par défaut (mois)"),
                                    ("horizon_max_mois", "Horizon maximal (mois)")),
+    "parametres_accueil": (("jours_sortis_recents", "Sortis récents (jours)"),),
     "liste_creation": (("liste", "Référentiel"), ("nom", "Nom"), ("actif", "Actif")),
     "liste_modification": (("liste", "Référentiel"), ("item_id", "Numéro"), ("nom_precedent", "Nom actuel"),
                            ("nom", "Nouveau nom"), ("actif_precedent", "Actif actuellement"), ("actif", "Actif"),
@@ -407,6 +433,15 @@ CHAMPS = {
                          ("importance_choisie", "Importance (recalcule l'échéance)"), ("analyse", "Analyse d'applicabilité"),
                          ("contournement", "Contournement"), ("correctif_disponible", "Correctif publié par l'éditeur"),
                          ("exploitation", "Exploitation de la faille")),
+    "ticket_statut": (("reference", "Référence du ticket"), ("statut_precedent", "Statut actuel"),
+                      ("statut", "Nouveau statut")),
+    "ticket_commentaire": (("reference", "Référence du ticket"), ("contenu", "Commentaire public")),
+    "ticket_correctif_appareils_ajout": (("reference", "Référence du ticket"), ("libelle", "Ligne libre"),
+                                         ("pilote", "Groupe pilote")),
+    "ticket_correctif_appareil_maj": (("etat", "Nouvel état"), ("pilote", "Groupe pilote après"),
+                                      ("cause", "Cause constatée"), ("action", "Action faite"), ("motif", "Motif"),
+                                      ("date_revue", "Date de revue"), ("date_resultat", "Date du résultat"),
+                                      ("reference", "Référence du ticket"), ("ligne_id", "Numéro de ligne")),
     **exploitation.CHAMPS,
     **connecteurs.CHAMPS,
     **revues_rgpd.CHAMPS,
@@ -415,7 +450,17 @@ CHAMPS = {
 }
 # Lignes de la carte relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
 CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel", "besoins": "Besoins soldés",
-                   "application": "Application"}
+                   "application": "Application",
+                   "ticket": "Titre du ticket", "statut_ticket": "Statut actuel du ticket",
+                   "notification": "Notification e-mail au salarié",
+                   "ajouts": "Nouveaux appareils à ajouter", "deja_presents": "Déjà présents (ignorés)",
+                   "appareil": "Appareil", "antecedent": "Antécédent", "etat_avant": "État actuel",
+                   "pilote_avant": "Groupe pilote actuel", "technicien": "Technicien enregistré",
+                   "restants": "Restants à traiter (avant -> après)", "echeance": "Échéance du correctif",
+                   "dans_delais": "Dans les délais", "resolution": "Résolution du ticket",
+                   "liberation": "Libération de l'appareil"}
+# Lignes de la carte montrees seulement quand elles ont quelque chose a dire.
+CONTEXTE_FACULTATIF = frozenset({"antecedent", "technicien", "dans_delais", "resolution", "liberation"})
 _VRAI = {"1", "true", "t", "on", "yes", "y"}
 
 
@@ -438,6 +483,7 @@ DROITS_RESERVES_ASSISTANT = frozenset({
     "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "postes_validation", "postes_code_ecriture", "chartes_ecriture",
     "tickets_securite_ecriture",
+    "tickets_suivi_ecriture", "correctifs_appareils_ecriture",
 }) | frozenset(exploitation.DROIT_DU_GENRE.values()) \
    | frozenset(connecteurs.DROIT_DU_GENRE.values()) \
    | frozenset(revues_rgpd.DROIT_DU_GENRE.values()) \
@@ -512,6 +558,7 @@ _OPERATIONS_FIXES = {
     "parametres_tickets": "parametres_tickets.modifier",
     "parametres_previsions": "parametres_previsions.modifier",
     "parametres_renouvellements": "parametres_renouvellements.modifier",
+    "parametres_accueil": "parametres_accueil.modifier",
     "liste_creation": "liste_creation.creer",
     "liste_modification": "liste_modification.modifier",
     "liste_suppression": "liste_suppression.supprimer",
@@ -536,6 +583,10 @@ _OPERATIONS_FIXES = {
     "ticket_securite_niveau": "ticket_securite_niveau.qualifier",
     "ticket_securite_dossier": "ticket_securite_dossier.modifier",
     "ticket_correctif": "ticket_correctif.modifier",
+    "ticket_statut": "ticket_statut.modifier",
+    "ticket_commentaire": "ticket_commentaire.ajouter",
+    "ticket_correctif_appareils_ajout": "ticket_correctif_appareils_ajout.ajouter",
+    "ticket_correctif_appareil_maj": "ticket_correctif_appareil_maj.modifier",
     **exploitation.OPERATION_DU_GENRE,
     **connecteurs.OPERATION_DU_GENRE,
     **revues_rgpd.OPERATION_DU_GENRE,
@@ -574,6 +625,7 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
     "nature_modification": "nature", "parametres_tickets": "parametres_tickets",
                 "parametres_previsions": "parametres_previsions",
                 "parametres_renouvellements": "parametres_renouvellements",
+                "parametres_accueil": "parametres_accueil",
                 "liste_creation": "liste_creation", "liste_modification": "liste_item",
                 "liste_suppression": "liste_item", "categorie_gammes": "categorie_gammes",
                 "fusion_catalogue": "fusion_catalogue", "cout_remplacement": "cout_remplacement",
@@ -588,6 +640,8 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "charte_depot": "charte_depot", "charte_archivage": "charte",
                 "ticket_securite_niveau": "ticket_securite_niveau",
                 "ticket_securite_dossier": "ticket_securite_dossier", "ticket_correctif": "ticket_correctif",
+                "ticket_statut": "ticket_statut", "ticket_commentaire": "ticket_commentaire",
+                **{g: g for g in GENRES_CORRECTIF_APPAREILS},
                 **{g: g for g in exploitation.GENRES + connecteurs.GENRES + revues_rgpd.GENRES + comptes_entites.GENRES
                           + suppressions.GENRES}}
 
@@ -600,6 +654,7 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
     "nature_modification": "api_nature_ticket_modification", "parametres_tickets": "api_parametres_tickets",
                "parametres_previsions": "api_parametres_previsions",
                "parametres_renouvellements": "api_parametres_renouvellements",
+               "parametres_accueil": "api_parametres_accueil",
                "liste_creation": "api_parametrage_creation", "liste_modification": "api_parametrage_modification",
                "liste_suppression": "api_parametrage_suppression", "categorie_gammes": "api_categorie_gammes",
                "fusion_catalogue": "api_catalogue_fusion", "cout_remplacement": "api_cout_remplacement",
@@ -615,6 +670,9 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
                "charte_depot": "api_charte_depot", "charte_archivage": "api_charte_archivage",
                "ticket_securite_niveau": "api_ticket_securite_niveau",
                "ticket_securite_dossier": "api_ticket_securite_maj", "ticket_correctif": "api_ticket_correctif_maj",
+               "ticket_statut": "api_ticket_statut", "ticket_commentaire": "api_ticket_commentaire",
+               "ticket_correctif_appareils_ajout": "api_ticket_correctif_appareils_ajout",
+               "ticket_correctif_appareil_maj": "api_ticket_correctif_appareil_maj",
                **exploitation.ACTION_CLIC, **connecteurs.ACTION_CLIC, **revues_rgpd.ACTION_CLIC,
                **comptes_entites.ACTION_CLIC, **suppressions.ACTION_CLIC}
 
@@ -625,6 +683,15 @@ def meme_espace(genre_a: str, genre_b: str) -> bool:
 
 def action_clic(genre: str) -> str:
     return ACTION_CLIC.get(genre, f"api_{genre}_import")
+
+
+def cible_suivi(reference: str, genre: str) -> str:
+    """Un statut et un commentaire du meme ticket ne se remplacent pas."""
+    return f"tickets/{str(reference).upper()}/{genre.removeprefix('ticket_')}"
+
+
+def prefixe_appareils(reference: str) -> str:
+    return f"tickets/{str(reference).upper()}/correctif/appareils/"
 
 
 def cible_de(genre: str, contenu: dict) -> str:
@@ -652,6 +719,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return "parametres/previsions"
     if genre == "parametres_renouvellements":
         return "parametres/renouvellements"
+    if genre == "parametres_accueil":
+        return "parametres/accueil"
     if genre == "liste_creation":
         return f"{contenu['liste']}/{contenu['nom'].lower()}"
     if genre in ("liste_modification", "liste_suppression"):
@@ -690,6 +759,13 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"tickets/{str(contenu['reference']).upper()}/securite"
     if genre == "ticket_correctif":
         return f"tickets/{str(contenu['reference']).upper()}/correctif"
+    if genre in GENRES_TICKETS_SUIVI:
+        return cible_suivi(contenu["reference"], genre)
+    if genre == "ticket_correctif_appareils_ajout":   # empreinte du lot : la cible ne nomme aucun materiel
+        lot = contenu_canonique({"asset_ids": contenu.get("asset_ids"), "libelle": contenu.get("libelle")})
+        return f"{prefixe_appareils(contenu['reference'])}ajout/{hashlib.sha256(lot.encode('utf-8')).hexdigest()[:12]}"
+    if genre == "ticket_correctif_appareil_maj":
+        return f"{prefixe_appareils(contenu['reference'])}{contenu['ligne_id']}"
     if genre == revues_rgpd.REVUE_PERIODE_APPLICATION:
         return f"revues/periode/applications/{contenu['application_id']}"
     if genre == revues_rgpd.RETRAIT_ANOMALIES:
@@ -823,12 +899,15 @@ def _recapitulatif_avec_contexte(genre: str, contenu: dict, contexte: dict | Non
     lignes = []
     if contexte is not None:
         lignes = [{"champ": champ, "libelle": CHAMPS_CONTEXTE[champ], "valeur": contexte.get(champ)}
-                  for champ in CONTEXTE_DE[genre]]
+                  for champ in CONTEXTE_DE[genre] if champ not in CONTEXTE_FACULTATIF or contexte.get(champ)]
+    # "apres" : valeurs que la carte montre telles que Kikan les ecrira, quand elles different de la demande.
+    contenu = {**contenu, **((contexte or {}).get("apres") or {})}
     lignes += [{"champ": champ, "libelle": libelle_champ, "valeur": _texte(contenu.get(champ))}
                for champ, libelle_champ in CHAMPS[genre]]
     extra = _lignes_import_postes(contenu) if genre == "postes_import" else (
         suppressions.lignes_detail_lot(genre, contenu) if genre in suppressions.GENRES_LOTS else []
     )
+    extra += (contexte or {}).get("apercu") or []
     return lignes + extra
 
 

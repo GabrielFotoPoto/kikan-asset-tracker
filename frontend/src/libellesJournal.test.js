@@ -90,6 +90,16 @@ test("codes prepares par S7 : libelles exacts", () => {
   assert.equal(libelleAction("remise_creation"), "Remise créée");
   assert.equal(libelleAction("remise_signee"), "Remise signée");
   assert.equal(libelleAction("logout"), "Déconnexion");
+  assert.equal(libelleAction("api_vm_liste_lue"), "Liste des machines virtuelles lue");
+  assert.equal(libelleAction("api_vm_sources_lues"), "Sources de machines virtuelles lues");
+  assert.equal(libelleAction("api_vm_reglages_lus"), "Réglages de conservation des machines virtuelles lus");
+});
+
+test("lot 7 : duree des sortis recents en clair, simulation derivee comme les tickets", () => {
+  assert.equal(libelleAction("api_parametres_accueil"), "Durée des sortis récents modifiée");
+  assert.equal(libelleAction("api_parametres_accueil_simulation"), "Simulation : Durée des sortis récents modifiée");
+  assert.equal(libelleAction("api_parametres_tickets"), "Paramètres des tickets modifiés");
+  assert.equal(libelleAction("api_parametres_tickets_simulation"), "Simulation : Paramètres des tickets modifiés");
 });
 
 test("lot 6 : durees de previsions et de renouvellement en clair, simulation derivee", () => {

@@ -35,6 +35,7 @@ import { t } from "../i18n.js";
 import { dansTroisMois, horizonsRenouvellement, identifiantMateriel, situationEcheance } from "../parc.js";
 import { paginer } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
+import { useRepriseFocusListe } from "../useRepriseFocusListe.js";
 
 // Renouvellements (informatique) : l'informatique decide quand renouveler ; l'echeance n'est qu'un repere. Elle peut renouveler
 // avant ou apres, ou reporter (ou avancer) l'echeance, avec un motif facultatif, dans une feuille.
@@ -60,6 +61,7 @@ export default function Renouvellements() {
       setData(d);
     }).catch((e) => setErr(errorText(e)));
   };
+  const rechargerListe = useRepriseFocusListe(titreListe, charger);
   useEffect(() => { api.get("/entites").then(setEntites).catch(() => {}); }, []);
   useEffect(() => { setErr(null); charger(); }, [horizon, entiteId]);
 
@@ -73,9 +75,7 @@ export default function Renouvellements() {
         ? t("materiel.renouvellements.msg_reportee", { date: formaterDate(nouvelle) })
         : t("materiel.renouvellements.msg_supprimee"));
       setReport(null);
-      await charger();
-      // Si la ligne sort de l'horizon, le bouton Reporter... qui reprenait le focus a disparu : le titre de la liste le reprend.
-      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+      await rechargerListe();
     } catch (ex) { setErrReport(errorText(ex)); }
   };
 

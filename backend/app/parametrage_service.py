@@ -28,7 +28,10 @@ from fastapi import HTTPException
 from sqlalchemy import func, text, update
 from sqlmodel import Session, select
 
-from . import appsettings, attachments as att_svc, certfr, certfr_veille_service, durees_reglages, ordre_verrous, tickets as tickets_svc
+from . import (
+    accueil_service, appsettings, attachments as att_svc, certfr, certfr_veille_service, durees_reglages,
+    ordre_verrous, tickets as tickets_svc,
+)
 from .arrivees import Refus, lever
 from .catalogs import homonyme
 from .models import (Application, Asset, AssetType, Besoin, BesoinCategorie, CoutRemplacement, Entite, Service, Setting,
@@ -591,3 +594,37 @@ def enregistrer_durees_renouvellements(session: Session, echeance_max_mois: int,
     apres = {"echeance_max_mois": echeance, "horizon_defaut_mois": defaut, "horizon_max_mois": maximum}
     diffs = [f"{cle}={avant[cle]}->{apres[cle]}" for cle in apres if avant[cle] != apres[cle]]
     return {**apres, "diffs": diffs, "situation": {cle: avant[cle] for cle in apres}}
+
+
+def reglage_accueil(session: Session) -> dict:
+    """Reglage du tableau de bord : duree des sortis recents et bornes affichees par la carte."""
+    return {
+        "jours_sortis_recents": accueil_service.lire_jours_sortis_recents(session),
+        "min": accueil_service.JOURS_SORTIS_RECENTS_MIN,
+        "max": accueil_service.JOURS_SORTIS_RECENTS_MAX,
+        "defaut": accueil_service.JOURS_SORTIS_RECENTS,
+    }
+
+
+def enregistrer_jours_sortis_recents(session: Session, jours: int, *, profil: str,
+                                      portee_globale: bool = True) -> dict:
+    """Controle et enregistre la duree des sortis recents (sans commit ni trace) : ecran Parametrage."""
+    refus = refus_admin(profil, portee_globale=portee_globale)
+    if refus:
+        raise HTTPException(*refus)
+    if isinstance(jours, bool) or not isinstance(jours, int) or not (
+            accueil_service.JOURS_SORTIS_RECENTS_MIN <= jours <= accueil_service.JOURS_SORTIS_RECENTS_MAX):
+        raise HTTPException(
+            422,
+            f"Nombre de jours pour les sortis récents hors bornes "
+            f"({accueil_service.JOURS_SORTIS_RECENTS_MIN} à {accueil_service.JOURS_SORTIS_RECENTS_MAX} jours)",
+        )
+    appsettings.verrouiller(session, (accueil_service.JOURS_SORTIS_RECENTS_KEY,))
+    avant = accueil_service.lire_jours_sortis_recents(session)
+    diffs = None
+    if jours != avant:
+        appsettings.put(session, accueil_service.JOURS_SORTIS_RECENTS_KEY, str(jours))
+        session.flush()
+        diffs = f"jours_sortis_recents : {avant} -> {jours}"
+    return {"jours_sortis_recents": jours, "diffs": diffs,
+            "situation": {"jours_sortis_recents": avant}}

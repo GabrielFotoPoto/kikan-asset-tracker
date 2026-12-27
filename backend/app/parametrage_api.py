@@ -183,3 +183,11 @@ def modifier_parametres_renouvellements(session: Session, scope: Scope, item: di
     return {"resultat": MODIFIE, "id": 0, "echeance_max_mois": res["echeance_max_mois"],
             "horizon_defaut_mois": res["horizon_defaut_mois"], "horizon_max_mois": res["horizon_max_mois"],
             "diffs": " ; ".join(res["diffs"]), "etat": empreinte_etat(res["situation"])}
+
+
+def modifier_parametres_accueil(session: Session, scope: Scope, item: dict, *, profil: str) -> dict:
+    res = svc.enregistrer_jours_sortis_recents(
+        session, item.get("jours_sortis_recents"), profil=profil, portee_globale=_globale(scope),
+    )
+    return {"resultat": MODIFIE, "id": 0, "jours_sortis_recents": res["jours_sortis_recents"],
+            "diffs": res.get("diffs") or "", "etat": empreinte_etat(res["situation"])}

@@ -53,6 +53,7 @@ export default {
   "parametrage.section.tickets": "Tickets",
   "parametrage.section.revue-acces": "Revue des accès",
   "parametrage.section.mail": "E-mails",
+  "parametrage.section.accueil": "Page d'accueil",
   "parametrage.section.integrations": "Intégrations",
   "parametrage.section.evenements-sortants": "Événements sortants",
   "parametrage.section.apparence": "Apparence",
@@ -60,6 +61,15 @@ export default {
   "parametrage.section.auth": "Authentification",
   "parametrage.section.etat": "État du scellement",
   "parametrage.section.previsions": "Prévisions et renouvellements",
+
+  // ThemeSupport - Tableau de bord (sortis recents)
+  "parametrage.accueil.chargement": "Chargement du réglage…",
+  "parametrage.accueil.titre": "Sortis récents",
+  "parametrage.accueil.aide": "Durée pendant laquelle un salarié sorti reste dans la liste des sortis récents de la page Aujourd'hui. La liste et les textes de l'écran suivent cette valeur.",
+  "parametrage.accueil.champ_jours": "Durée (jours)",
+  "parametrage.accueil.aide_bornes": "De {min} à {max} jours (valeur par défaut : {defaut}).",
+  "parametrage.accueil.erreur_bornes": "La durée doit être un nombre entier compris entre {min} et {max} jours.",
+  "parametrage.accueil.msg_enregistre": "Réglage enregistré.",
 
   // parametrage.js : etats jeton et GLPI
   "parametrage.jeton.revoque": "révoqué",
@@ -163,6 +173,15 @@ export default {
   "parametrage.sso.activer_btn": "Activer le SSO",
   "parametrage.sso.desactiver_btn": "Désactiver le SSO…",
   "parametrage.sso.aide_activation": "Une activation demande un test de connexion réussi de votre part (moins de 30 minutes) et au moins un compte local de secours. Désactiver le SSO rend immédiatement la connexion par mot de passe à tous les comptes locaux.",
+  "parametrage.durees_connexion.titre": "Durées de connexion et d'accès",
+  "parametrage.durees_connexion.aide": "Délais globaux appliqués aux liens envoyés par e-mail, à la première connexion par l'annuaire et au rappel d'expiration du secret SSO. Un changement ne vaut que pour les nouveaux liens et les nouvelles autorisations, à une exception près : pour une fiche « prévu » dont la fenêtre est encore ouverte, déplacer la date d'arrivée la recalcule avec le réglage du jour. Les plafonds restent prudents pour la sécurité.",
+  "parametrage.durees_connexion.reset_mdp_min": "Lien de réinitialisation du mot de passe (minutes, {min} à {max})",
+  "parametrage.durees_connexion.portail_activation_heures": "Lien d'activation du portail salarié (heures, {min} à {max})",
+  "parametrage.durees_connexion.premiere_liaison_autorisation_jours": "Autorisation manuelle de première connexion (jours, {min} à {max})",
+  "parametrage.durees_connexion.premiere_liaison_initiale_jours": "Première connexion d'une nouvelle fiche (jours, {min} à {max})",
+  "parametrage.durees_connexion.sso_secret_alerte_jours": "Préavis d'alerte avant expiration du secret SSO (jours, {min} à {max})",
+  "parametrage.durees_connexion.msg_enregistrees": "Durées de connexion enregistrées.",
+  "parametrage.durees_connexion.erreur_valeur": "{champ} : saisissez un entier compris entre {min} et {max}.",
   "parametrage.ldap.msg_reglages": "Réglages AD/LDAP enregistrés.",
   "parametrage.ldap.msg_test_ok": "Connexion LDAP réussie ({host}, {tls}).",
   "parametrage.ldap.titre": "Annuaire Active Directory local (LDAP / LDAPS)",
@@ -528,6 +547,7 @@ export default {
   "parametrage.tickets.certfr_essai_en_cours": "Lecture d'un avis en cours…",
   "parametrage.tickets.certfr_essai_reussi": "Avis {reference} lu à cette adresse : « {titre} ». Vous pouvez enregistrer.",
   "parametrage.tickets.certfr_test_requis": "Testez la nouvelle adresse du CERT-FR avant de l'enregistrer.",
+  "parametrage.tickets.lien_source_edr": "Configurer la source d'inventaire et de vulnérabilités (EDR) dans Intégrations",
   "parametrage.tickets.ajouter_nature": "Ajouter la nature",
 
   // ParametresRevue et revuePeriode.js

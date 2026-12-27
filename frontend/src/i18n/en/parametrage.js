@@ -53,6 +53,7 @@ export default {
   "parametrage.section.tickets": "Tickets",
   "parametrage.section.revue-acces": "Access review",
   "parametrage.section.mail": "Emails",
+  "parametrage.section.accueil": "Home page",
   "parametrage.section.integrations": "Integrations",
   "parametrage.section.evenements-sortants": "Outgoing events",
   "parametrage.section.apparence": "Appearance",
@@ -60,6 +61,15 @@ export default {
   "parametrage.section.auth": "Authentication",
   "parametrage.section.etat": "Sealing status",
   "parametrage.section.previsions": "Forecasts and renewals",
+
+  // ThemeSupport - Dashboard (recently left)
+  "parametrage.accueil.chargement": "Loading setting…",
+  "parametrage.accueil.titre": "Recently left",
+  "parametrage.accueil.aide": "How long an employee who has left remains in the recently left list on the Today page. The list and the screen wording follow this value.",
+  "parametrage.accueil.champ_jours": "Period (days)",
+  "parametrage.accueil.aide_bornes": "From {min} to {max} days (default: {defaut}).",
+  "parametrage.accueil.erreur_bornes": "The period must be a whole number between {min} and {max} days.",
+  "parametrage.accueil.msg_enregistre": "Setting saved.",
 
   // parametrage.js : etats jeton et GLPI
   "parametrage.jeton.revoque": "revoked",
@@ -163,6 +173,15 @@ export default {
   "parametrage.sso.activer_btn": "Enable SSO",
   "parametrage.sso.desactiver_btn": "Disable SSO...",
   "parametrage.sso.aide_activation": "Activation requires a successful sign-in test from your account (within the last 30 minutes) and at least one local fallback account. Disabling SSO immediately restores password sign-in for all local accounts.",
+  "parametrage.durees_connexion.titre": "Sign-in and access durations",
+  "parametrage.durees_connexion.aide": "Global durations applied to email links, first directory sign-in, and SSO secret expiry warnings. A change applies only to new links and new approvals, with one exception: for a \"planned\" employee whose window is still open, moving the start date recalculates it using the current setting. Upper bounds remain conservative for security.",
+  "parametrage.durees_connexion.reset_mdp_min": "Password reset link validity (minutes, {min} to {max})",
+  "parametrage.durees_connexion.portail_activation_heures": "Employee portal activation link validity (hours, {min} to {max})",
+  "parametrage.durees_connexion.premiere_liaison_autorisation_jours": "Manual first sign-in approval (days, {min} to {max})",
+  "parametrage.durees_connexion.premiere_liaison_initiale_jours": "New profile first sign-in window (days, {min} to {max})",
+  "parametrage.durees_connexion.sso_secret_alerte_jours": "SSO client secret expiry warning lead time (days, {min} to {max})",
+  "parametrage.durees_connexion.msg_enregistrees": "Sign-in durations saved.",
+  "parametrage.durees_connexion.erreur_valeur": "{champ}: enter a whole number between {min} and {max}.",
   "parametrage.ldap.msg_reglages": "AD/LDAP settings saved.",
   "parametrage.ldap.msg_test_ok": "LDAP connection succeeded ({host}, {tls}).",
   "parametrage.ldap.titre": "Local Active Directory (LDAP / LDAPS)",
@@ -528,6 +547,7 @@ export default {
   "parametrage.tickets.certfr_essai_en_cours": "Reading an advisory…",
   "parametrage.tickets.certfr_essai_reussi": "Advisory {reference} read at this address: “{titre}”. You can save.",
   "parametrage.tickets.certfr_test_requis": "Test the new CERT-FR address before saving it.",
+  "parametrage.tickets.lien_source_edr": "Configure the inventory and vulnerability source (EDR) in Integrations",
   "parametrage.tickets.ajouter_nature": "Add ticket type",
 
   // ParametresRevue et revuePeriode.js

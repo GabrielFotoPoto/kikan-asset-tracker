@@ -117,7 +117,7 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages", "/edr/reglages", "/edr/sources", "/v1/edr/reglages", "/v1/edr/sources"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
@@ -212,6 +212,9 @@ for name, tok in (("lecture", lect), ("rh", rh)):
     show(f"{name}: GET /audit -> 403", s == 403, f"HTTP {s}")
     s, _, _ = call("GET", "/auth/accounts", token=tok)
     show(f"{name}: GET /auth/accounts -> 403", s == 403, f"HTTP {s}")
+    for method, body in (("GET", None), ("PUT", {"reset_mdp_min": 15})):
+        s, _, _ = call(method, "/parametres/durees-connexion", body, tok)
+        show(f"{name}: {method} /parametres/durees-connexion -> 403", s == 403, f"HTTP {s}")
     # Reglage de la revue d'acces : hors role informatique, la route ne revele pas son existence (404, comme une route inconnue).
     for method, body in (("GET", None), ("PUT", {"periode_mois": 1, "periode_actuelle": 12})):
         s, _, _ = call(method, "/parametres/revue-acces", body, tok)
@@ -254,7 +257,7 @@ for _label, _tok, _cles_c, _avec_sortis in (
     _s_tb, _b_tb, _ = call("GET", "/accueil", token=_tok)
     _j_tb = json.loads(_b_tb) if _s_tb == 200 else {}
     _dep = _j_tb.get("departs") or {}
-    _cles_dep = {"limite", "en_depart", "en_depart_total", "sortis_recents", "sortis_recents_total"} if _avec_sortis else {"limite", "en_depart", "en_depart_total"}
+    _cles_dep = {"limite", "en_depart", "en_depart_total", "sortis_recents", "sortis_recents_total", "jours_sortis_recents"} if _avec_sortis else {"limite", "en_depart", "en_depart_total"}
     _ok_champs = all("date_sortie" not in u for u in _dep.get("en_depart", [])) if not _avec_sortis else True
     show(f"{_label}: GET /accueil -> 200 minimisation cles {sorted(_cles_c)}",
          _s_tb == 200
@@ -747,6 +750,9 @@ class _FakeSyncSession:
         self._calls += 1
         return _FakeExecResult(self._sigs if self._calls == 1 else [])
 
+    def commit(self):
+        pass
+
     def rollback(self):
         pass
 
@@ -764,13 +770,20 @@ class _FailingBackend:
 
 _prev_get_backend = _fs_mod.get_backend
 _prev_active = _fs_mod.ACTIVE
+_prev_en_attente = _storage_admin._en_attente_documents
+_prev_scelle = _storage_admin.audit_scelle
+_prev_en_file = _storage_admin.audit_en_file
+_fake_admin = SimpleNamespace(username="zz_sec")
 try:
     _fs_mod.ACTIVE = "webdav"
     _fs_mod.get_backend = lambda *a, **k: _FailingBackend(RuntimeError(_SECRET_ERR))
+    _storage_admin._en_attente_documents = lambda _s: 1
+    _storage_admin.audit_scelle = lambda *_a, **_k: None
+    _storage_admin.audit_en_file = lambda *_a, **_k: None
     _r_test = _storage_admin.test_connection()
     _r_pj = _storage_admin.test_attachments_connection()
     _fake_sig = SimpleNamespace(id=999999, ged_reference="local:2026/zz_test_err.pdf", empreinte_doc=None)
-    _r_sync = _storage_admin.sync(_FakeSyncSession([_fake_sig]))
+    _r_sync = _storage_admin.sync(_FakeSyncSession([_fake_sig]), admin=_fake_admin)
     show("storage/test masque une erreur inattendue (RuntimeError)",
          _r_test["ok"] is False and _r_test["detail"] == _GENERIC_MSG and _SECRET_ERR not in json.dumps(_r_test), str(_r_test))
     show("storage/pieces-jointes/test masque une erreur inattendue (RuntimeError)",
@@ -781,7 +794,7 @@ try:
     _fs_mod.get_backend = lambda *a, **k: _FailingBackend(_StorageError("Message metier lisible"))
     _r_test_ok = _storage_admin.test_connection()
     _r_pj_ok = _storage_admin.test_attachments_connection()
-    _r_sync_ok = _storage_admin.sync(_FakeSyncSession([_fake_sig]))
+    _r_sync_ok = _storage_admin.sync(_FakeSyncSession([_fake_sig]), admin=_fake_admin)
     show("storage/test conserve le message lisible d'une StorageError",
          _r_test_ok["ok"] is False and _r_test_ok["detail"] == "Message metier lisible", str(_r_test_ok))
     show("storage/pieces-jointes/test conserve le message lisible d'une StorageError",
@@ -791,6 +804,9 @@ try:
 finally:
     _fs_mod.get_backend = _prev_get_backend
     _fs_mod.ACTIVE = _prev_active
+    _storage_admin._en_attente_documents = _prev_en_attente
+    _storage_admin.audit_scelle = _prev_scelle
+    _storage_admin.audit_en_file = _prev_en_file
 
 print("== 18. Defauts faibles d'audit : plafond offset (F1) et jokers LIKE (F2) ==")
 _BIG_OFFSET = 2_147_483_648
@@ -972,7 +988,7 @@ _DROITS_S1_9 = (
     "tickets_securite_ecriture", "postes_validation", "postes_code_ecriture",
     "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
 )
-# 1) Creation d'un jeton outil avec chacun des 22 droits reserves assistant -> 422 clair
+# 1) Creation d'un jeton outil avec chacun des 24 droits reserves assistant -> 422 clair
 _refus_creation_ok = True
 _refus_creation_err = ""
 for _d in sorted(_DROITS_ASS):
@@ -984,7 +1000,7 @@ for _d in sorted(_DROITS_ASS):
         _refus_creation_ok = False
         _refus_creation_err = f"{_d}: HTTP {_sc} {_bc[:120]}"
         break
-show("lot S1 : creation jeton outil refusee (422) pour chacun des 22 droits reserves assistant",
+show("lot S1 : creation jeton outil refusee (422) pour chacun des 24 droits reserves assistant",
      _refus_creation_ok, _refus_creation_err)
 
 # 2) Creation d'un jeton assistant avec ces memes droits -> 201 inchange
@@ -1039,7 +1055,7 @@ try:
         show("lot S1 migration : GET /v1/jetons lit le jeton outil legacy sans 500",
              _s_vj == 200 and any(x.get("id") == _legacy_id for x in _vj), f"HTTP {_s_vj}")
 
-    # 3b) GET /v1/me ne renvoie que les droits effectifs (aucun des 22 droits reserves assistant)
+    # 3b) GET /v1/me ne renvoie que les droits effectifs (aucun des 24 droits reserves assistant)
     _s_me, _b_me, _ = call("GET", "/v1/me", token=_legacy_raw)
     _me_droits = set(json.loads(_b_me).get("droits", [])) if _s_me == 200 else set()
     show("lot S1 migration : GET /v1/me masque les droits reserves assistant et garde les lectures",

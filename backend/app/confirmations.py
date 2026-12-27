@@ -40,7 +40,7 @@ from sqlmodel import Session, select
 from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
                confirmation_regles as regles, correctifs, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
-               tickets as tickets_svc, tickets_securite_api)
+               tickets as tickets_svc, tickets_securite_api, tickets_suivi_api, correctifs_appareils_api)
 from .asset_catalog import AssetCatalog
 from .audit import ATTENTE_LOT_SEC, audit, audit_en_file, audit_scelle, porter_jeton, ranger_dans_la_transaction, sceller, trace, traces_reportees
 from .catalogs import nom_actif
@@ -71,7 +71,9 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "departs": "user", "clotures": "user", "remises": "remise", "non_restitutions": "remise", "acces": "acces_applicatif",
          "retraits_acces": "acces_applicatif", "echeances": "asset",
          "application_creation": "application", "application_modification": "application", "application_suppression": "application",
-         "nature_creation": "nature_ticket", "nature_modification": "nature_ticket", "parametres_tickets": "parametre_ticket", "parametres_previsions": "parametre_prevision", "parametres_renouvellements": "parametre_renouvellement",
+         "nature_creation": "nature_ticket", "nature_modification": "nature_ticket", "parametres_tickets": "parametre_ticket",
+         "parametres_accueil": "parametre_accueil", "parametres_previsions": "parametre_prevision",
+         "parametres_renouvellements": "parametre_renouvellement",
          "liste_creation": "referentiel", "liste_modification": "referentiel", "liste_suppression": "referentiel",
          "categorie_gammes": "categorie_besoin", "fusion_catalogue": "catalogue",
          "cout_remplacement": "cout", "cout_suppression": "cout",
@@ -82,6 +84,8 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "pdf_logo_modification": "parametre", "pdf_logo_suppression": "parametre",
          "charte_depot": "charte", "charte_archivage": "charte",
          "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket", "ticket_correctif": "ticket",
+         "ticket_statut": "ticket", "ticket_commentaire": "ticket",
+         **{g: "ticket" for g in regles.GENRES_CORRECTIF_APPAREILS},
          "salarie_suppression": "user", "salaries_suppression_lot": "user",
          "materiel_suppression": "asset", "materiel_suppression_lot": "asset",
          "materiel_reforme_lot": "asset", "piece_jointe_suppression": "piece_jointe",
@@ -91,7 +95,8 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
           "retraits_acces": UserApplication, "echeances": Asset,
           "application_creation": Application, "application_modification": Application, "application_suppression": Application,
-          "nature_creation": TicketNature, "nature_modification": TicketNature, "parametres_tickets": None, "parametres_previsions": None, "parametres_renouvellements": None,
+          "nature_creation": TicketNature, "nature_modification": TicketNature, "parametres_tickets": None,
+          "parametres_accueil": None, "parametres_previsions": None, "parametres_renouvellements": None,
           "liste_creation": None, "liste_modification": None, "liste_suppression": None,
           "categorie_gammes": BesoinCategorie, "fusion_catalogue": None,
           "cout_remplacement": CoutRemplacement, "cout_suppression": CoutRemplacement,
@@ -101,6 +106,8 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "pdf_logo_modification": None, "pdf_logo_suppression": None,
           "charte_depot": Policy, "charte_archivage": Policy,
           "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket, "ticket_correctif": Ticket,
+          "ticket_statut": Ticket, "ticket_commentaire": Ticket,
+          **{g: Ticket for g in regles.GENRES_CORRECTIF_APPAREILS},
           **{g: None for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD}, **{g: None for g in regles.GENRES_COMPTES_ENTITES},
           "salarie_suppression": User, "salaries_suppression_lot": None,
           "materiel_suppression": Asset, "materiel_suppression_lot": None,
@@ -374,7 +381,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "application_suppression": {},
           "nature_creation": {"code": 50, "libelle": 100},
           "nature_modification": {"libelle": 100},
-          "parametres_tickets": {}, "parametres_previsions": {}, "parametres_renouvellements": {},
+          "parametres_tickets": {}, "parametres_accueil": {}, "parametres_previsions": {}, "parametres_renouvellements": {},
           "liste_creation": {"nom": 100},
           "liste_modification": {"nom": 100},
           "liste_suppression": {},
@@ -400,6 +407,10 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "ticket_securite_dossier": {"reference": 40, "sous_categorie": 50, "notification_cnil_requise": 30,
                                       "cause_racine": 3000, "actions_correctives": 3000},
           "ticket_correctif": {"reference": 40, "lien": correctifs.LIEN_MAX, **correctifs.TEXTES_MAX},
+          "ticket_statut": {"reference": 40, "statut_precedent": 20, "statut": 20},
+          "ticket_commentaire": {"reference": 40},   # le commentaire garde ses sauts de ligne : traite a part
+          "ticket_correctif_appareils_ajout": {"reference": 40, "libelle": 200},
+          "ticket_correctif_appareil_maj": {"reference": 40},   # action et motif gardent leurs sauts de ligne
           **{g: {} for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD + regles.GENRES_SUPPRESSIONS},
           **regles.comptes_entites.TEXTES_DU_GENRE}
 
@@ -512,6 +523,19 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
         if refus:
             return contenu, refus
         contenu["alias"] = [a for a in propres if a]
+    elif genre == "ticket_commentaire":
+        texte = contenu["contenu"].replace("\r\n", "\n").replace("\r", "\n")
+        if regles.invisible(texte.replace("\n", "")):
+            return contenu, "Caractères invisibles ou de contrôle refusés : contenu"
+        contenu["contenu"] = tickets_svc.nettoyer_texte(texte, 4000, requis=True, champ="contenu")
+    elif genre == "ticket_correctif_appareil_maj":
+        for champ in ("action", "motif"):
+            if contenu.get(champ) is None:
+                continue
+            texte = contenu[champ].replace("\r\n", "\n").replace("\r", "\n")
+            if regles.invisible(texte.replace("\n", "")):
+                return contenu, f"Caractères invisibles ou de contrôle refusés : {champ}"
+            contenu[champ] = tickets_svc.nettoyer_texte(texte, 1000, champ=champ) or None
     elif genre == "pdf_modele":
         mentions = contenu.get("mentions")
         if isinstance(mentions, str) and regles.invisible(mentions.replace("\n", "")):
@@ -651,12 +675,22 @@ def _terminer(session: Session, conf: Confirmation, statut: str, motif: str | No
         audit_en_file(session, "systeme", "confirmation_annulee", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, motif {motif}")
 
 
+def annuler_suivi_pour_ticket(session: Session, reference: str) -> None:
+    """Ticket passe en securite : les demandes de statut, de commentaire et d'appareils tombent, pas la qualification en cours."""
+    cibles = [regles.cible_suivi(reference, genre) for genre in regles.GENRES_TICKETS_SUIVI]
+    _annuler_non_tenues(session, or_(Confirmation.cible.in_(cibles),
+                                     Confirmation.cible.startswith(regles.prefixe_appareils(reference))))
+
+
 def annuler_pour_ticket(session: Session, reference: str) -> None:
     """Annule et vide les confirmations en attente qui visent ce ticket, dans la transaction de l'appelant, qui tient deja le
     ticket. SKIP LOCKED : un clic prend sa confirmation puis le ticket, l'attendre ici serait un interblocage ; la confirmation
     sautee est videe par ce clic, qui ne trouve plus le ticket."""
-    for conf in session.exec(select(Confirmation).where(
-            Confirmation.statut == "en_attente", Confirmation.cible.startswith(f"tickets/{reference.upper()}/"))
+    _annuler_non_tenues(session, Confirmation.cible.startswith(f"tickets/{reference.upper()}/"))
+
+
+def _annuler_non_tenues(session: Session, visees) -> None:
+    for conf in session.exec(select(Confirmation).where(Confirmation.statut == "en_attente", visees)
             .order_by(Confirmation.id).with_for_update(skip_locked=True).execution_options(populate_existing=True)).all():
         _terminer(session, conf, "annulee", "situation_modifiee")
 
@@ -765,6 +799,16 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
             or genre in regles.GENRES_REVUES_RGPD or genre in regles.GENRES_COMPTES_ENTITES
             or genre in regles.GENRES_SUPPRESSIONS):
         return {}
+    if genre in regles.GENRES_TICKETS_SUIVI:
+        return tickets_suivi_api.contexte(session, genre, conf.contenu or {}, compute_scope(session, account))
+    if genre in regles.GENRES_CORRECTIF_APPAREILS:
+        from .apitoken import token_scope
+
+        # Perimetre du clic, jeton compris : les nombres de la carte ne sortent pas de la delegation.
+        portee = compute_scope(session, account)
+        if token is not None:
+            portee = regles.intersection_portee(token_scope(session, token), portee)
+        return correctifs_appareils_api.contexte(session, genre, conf.contenu or {}, portee, account)
     if genre == "echeances":   # le materiel que la simulation a designe
         return {"materiel": _materiel_lu(session, genre, {"materiel_ids": [conf.objet_id] if conf.objet_id else []},
                                          compute_scope(session, account))}
@@ -880,8 +924,9 @@ def _refuser(session: Session, conf: Confirmation, verdict: regles.Verdict) -> N
 
 def _ecrire_parametrage(session: Session, genre: str, contenu: dict, portee, profil: str, acteur: str) -> dict:
     from .routers.api_v1 import (ApplicationIn, ApplicationModificationIn, CoutRemplacementIn, FusionMarquesIn,
-                                 FusionModelesIn, GammesIn, ListeElementIn, NatureCreationIn, NatureModificationIn, ParametresPrevisionsIn,
-                                 ParametresRenouvellementsIn, ParametresTicketsIn)
+                                 FusionModelesIn, GammesIn, ListeElementIn, NatureCreationIn, NatureModificationIn,
+                                 ParametresAccueilIn, ParametresPrevisionsIn, ParametresRenouvellementsIn,
+                                 ParametresTicketsIn)
 
     if genre == "application_creation":
         item = ApplicationIn.model_validate({c: contenu.get(c) for c in ApplicationIn.model_fields}).model_dump()
@@ -904,6 +949,10 @@ def _ecrire_parametrage(session: Session, genre: str, contenu: dict, portee, pro
         champs = {c: contenu[c] for c in ParametresTicketsIn.model_fields if c in contenu}
         item = ParametresTicketsIn.model_validate(champs).model_dump(exclude_unset=True)
         return parametrage_api.modifier_parametres_tickets(session, portee, item, profil=profil)
+    if genre == "parametres_accueil":
+        champs = {c: contenu[c] for c in ParametresAccueilIn.model_fields if c in contenu}
+        item = ParametresAccueilIn.model_validate(champs).model_dump(exclude_unset=True)
+        return parametrage_api.modifier_parametres_accueil(session, portee, item, profil=profil)
     if genre == "parametres_previsions":
         champs = {c: contenu[c] for c in ParametresPrevisionsIn.model_fields if c in contenu}
         item = ParametresPrevisionsIn.model_validate(champs).model_dump(exclude_unset=True)
@@ -1065,6 +1114,10 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
         return _ecrire_tickets_securite(session, genre, contenu, portee, account, _role(account), acteur)
     if genre == "ticket_correctif":
         return _ecrire_ticket_correctif(session, contenu, portee, account, acteur)
+    if genre in regles.GENRES_TICKETS_SUIVI:
+        return tickets_suivi_api.ecrire(session, genre, contenu, portee, account)
+    if genre in regles.GENRES_CORRECTIF_APPAREILS:
+        return correctifs_appareils_api.ecrire(session, genre, contenu, portee, account)
     if genre in regles.GENRES_COMPTES_ENTITES:
         from . import comptes_entites_actions   # import tardif : la brique s'appuie sur le routeur de l'ecran
         return comptes_entites_actions.executer(session, genre, contenu, portee, profil=_role(account), account=account,
@@ -1190,6 +1243,11 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
         return regles.action_clic(genre), str(contenu_avant.get("reference")), f"champs={','.join(contenu_avant['champs_modifies'])} ; {base}"
     if genre in regles.GENRES_ACTIONS or genre in regles.GENRES_SUPPRESSIONS:
         return regles.action_clic(genre), regles.cible_de(genre, contenu_avant), base
+    if genre in regles.GENRES_TICKETS_SUIVI:
+        detail = f"{resultat['journal']} ; {base}"
+        return regles.action_clic(genre), str(contenu_avant.get("reference")), detail
+    if genre in regles.GENRES_CORRECTIF_APPAREILS:
+        return regles.action_clic(genre), str(contenu_avant.get("reference")), base
     if genre == "fusion_catalogue":
         cat = contenu_avant.get("catalogue", "")
         sources = contenu_avant.get("sources") or []
@@ -1220,6 +1278,9 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
     if genre == "parametres_renouvellements":
         diffs = resultat.get("diffs") or f"echeance_max_mois={resultat.get('echeance_max_mois')}"
         return ("api_parametres_renouvellements", "parametres/renouvellements", f"{diffs} ; {base}")
+    if genre == "parametres_accueil":
+        diffs = resultat.get("diffs") or f"jours_sortis_recents={resultat.get('jours_sortis_recents')}j"
+        return ("api_parametres_accueil", "parametres/accueil", f"{diffs} ; {base}")
     if genre == "nature_creation":
         return (regles.action_clic(genre), f"natures_ticket/{conf.reference}",
                 f"{contenu_avant.get('code', '')} suivi_correctif={bool(resultat.get('suivi_correctif'))} ; {base}")
@@ -1290,7 +1351,8 @@ def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirma
         comptes_entites_actions.verrouiller_avant_clic(session, genre, conf.contenu, account)
         return
     # Commentaire, qualification ou decision signes : le compte se prend avant la confirmation et la ligne ecrite.
-    if genre in ("ticket_correctif", "ticket_securite_niveau", "poste_demande_acceptation", "poste_demande_refus"):
+    if genre in ("ticket_correctif", "ticket_securite_niveau", "poste_demande_acceptation", "poste_demande_refus",
+                 *regles.GENRES_TICKETS_SUIVI, "ticket_correctif_appareil_maj"):
         tickets_svc.retenir_comptes(session, account.id)
         return
     salaries = _salaries_vises(session, genre, conf)
@@ -1400,6 +1462,8 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
             str(alerte["evenement"]),
             list(alerte["destinataires"]),
         )
+    if taches is not None and resultat.get("avis_ticket"):
+        taches.add_task(resultat["avis_ticket"])
     if taches is not None and resultat.get("tache_exploitation"):
         from . import connecteurs_actions, exploitation_actions
         service = connecteurs_actions if genre in regles.GENRES_CONNECTEURS else exploitation_actions

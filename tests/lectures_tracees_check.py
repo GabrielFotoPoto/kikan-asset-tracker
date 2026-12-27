@@ -54,7 +54,8 @@ SECRET_TEST = "Zz-" + secrets.token_urlsafe(18) + "-9a"
 TERME = "Testeur"
 ACTIONS = ("api_salaries_lus", "api_salarie_lu", "api_arrivee_lue", "api_materiel_detenu_lu", "api_parcours_depart_lu",
            "api_recherche_lue", "api_besoins_lus", "api_remises_lues", "api_remise_lue", "api_demande_poste_lue",
-           "api_demandes_postes_lues", "api_vm_lue", "api_tickets_lus", "api_ticket_lu", "api_ticket_pieces_lues")
+           "api_demandes_postes_lues", "api_vm_liste_lue", "api_vm_sources_lues", "api_vm_reglages_lus", "api_vm_lue",
+           "api_tickets_lus", "api_ticket_lu", "api_ticket_pieces_lues")
 # L4 : (route, chemin, action, droit) ; les champs {..} viennent des donnees de l'essai
 L4 = [("GET /v1/remises/{remise_id}/document", "/v1/remises/{remise}/document", "api_remise_document", "documents_lecture"),
       ("GET /v1/users/{id_externe}/applications", "/v1/users/{ext}/applications", "api_acces_lecture", "applications_lecture"),
@@ -282,6 +283,9 @@ def routes(ext):
              "api_demande_poste_lue", "outil"),
             ("GET /v1/parametres/postes/demandes", "GET", "/v1/parametres/postes/demandes", None, "api_demandes_postes_lues",
              "informatique"),
+            ("GET /v1/vm", "GET", "/v1/vm", None, "api_vm_liste_lue", "parc"),
+            ("GET /v1/vm/sources", "GET", "/v1/vm/sources", None, "api_vm_sources_lues", "parc"),
+            ("GET /v1/vm/reglages", "GET", "/v1/vm/reglages", None, "api_vm_reglages_lus", "parc"),
             ("GET /v1/vm/{vm_id}", "GET", "/v1/vm/{vm}", None, "api_vm_lue", "parc"),
             ("GET /v1/tickets", "GET", "/v1/tickets", None, "api_tickets_lus", "outil"),
             ("GET /v1/tickets/{reference}", "GET", t, None, "api_ticket_lu", "outil"),
@@ -360,6 +364,9 @@ def essais(admin, ids):
         "GET /v1/remises/{remise_id}": (f"remises/{ids['remise']}", f"lignes=1 filtre=non ids={s1}"),
         "GET /v1/referentiels/postes/demandes/{demande_id}": (f"poste_demandes/{demande}", "lignes=1 filtre=non ids=aucun"),
         "GET /v1/parametres/postes/demandes": (None, None),
+        "GET /v1/vm": (None, None),
+        "GET /v1/vm/sources": (None, None),
+        "GET /v1/vm/reglages": (None, None),
         "GET /v1/vm/{vm_id}": (f"vm/{ids['vm']}", "lignes=1 filtre=non ids=aucun"),
         "GET /v1/tickets": (None, f"lignes=3 filtre=non ids={s2}"),
         "GET /v1/tickets/{reference}": (t1, f"lignes=1 filtre=non ids={s2}"),
