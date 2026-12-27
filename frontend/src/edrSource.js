@@ -21,6 +21,7 @@ import { t } from "./i18n.js";
 
 // Bornes alignees sur backend/app/edr_socle.py (REGLAGES_ENTIERS) pour les champs affiches en mode CSV.
 export const BORNES_REGLAGES_EDR = {
+  seuil_obsolescence_jours: { defaut: 7, min: 1, max: 90 },
   seuil_alerte_heures: { defaut: 48, min: 6, max: 168 },
   conservation_jours: { defaut: 30, min: 7, max: 365 },
 };
@@ -30,9 +31,30 @@ export const NOUVELLE_SOURCE = "__nouvelle__";
 
 const ENTIER_STRICT = /^\d+$/;
 
+export function normaliserIdsTypesEdr(ids) {
+  if (!Array.isArray(ids)) return [];
+  const uniques = new Set();
+  for (const raw of ids) {
+    const n = Number(raw);
+    if (Number.isSafeInteger(n) && n >= 1) uniques.add(n);
+  }
+  return Array.from(uniques).sort((a, b) => a - b);
+}
+
+export function typesMaterielAffichablesEdr(typesServeur, idsSelectionnes) {
+  if (!Array.isArray(typesServeur)) return [];
+  const coches = new Set(normaliserIdsTypesEdr(idsSelectionnes));
+  return typesServeur
+    .filter((tp) => tp && (tp.actif || coches.has(Number(tp.id))))
+    .sort((a, b) => String(a.nom || "").localeCompare(String(b.nom || ""), undefined, { sensitivity: "base" }));
+}
+
 export function validerReglagesEdr(form) {
   const erreurs = {};
-  const valeurs = {};
+  const valeurs = {
+    actif: Boolean(form?.actif),
+    types_materiel_suivis_ids: normaliserIdsTypesEdr(form?.types_materiel_suivis_ids),
+  };
   for (const cle of CHAMPS_REGLAGES_CSV) {
     const { min, max } = BORNES_REGLAGES_EDR[cle];
     const brut = String(form?.[cle] ?? "").trim();
@@ -60,7 +82,15 @@ export function conservationEdrReduite(serveur, saisie) {
 // Un reglage inchange depuis le chargement n'est pas renvoye : il ecraserait un changement fait ailleurs.
 export function sansReglagesEdrInchanges(enregistre, saisie) {
   return Object.fromEntries(
-    Object.entries(saisie).filter(([cle, valeur]) => valeur !== Number(enregistre?.[cle])),
+    Object.entries(saisie).filter(([cle, valeur]) => {
+      if (cle === "actif") return Boolean(valeur) !== Boolean(enregistre?.actif);
+      if (cle === "types_materiel_suivis_ids") {
+        const avant = normaliserIdsTypesEdr(enregistre?.types_materiel_suivis_ids);
+        const apres = normaliserIdsTypesEdr(valeur);
+        return avant.length !== apres.length || avant.some((v, i) => v !== apres[i]);
+      }
+      return valeur !== Number(enregistre?.[cle]);
+    }),
   );
 }
 

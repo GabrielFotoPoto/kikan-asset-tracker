@@ -39,10 +39,16 @@ TIMEOUT_S = 15
 HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 ADDR_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 
+RELANCE_RENOUV_BORNES = (1, 180)
+RELANCE_JOURS_BORNES = (1, 30)
+SECURITE_DPO_BORNES = (1, 12)
+
 DEFAULTS = {
     "mail_actif": "0", "mail_hote": "", "mail_port": "25", "mail_securite": "aucune", "mail_utilisateur": "",
     "mail_expediteur": "", "mail_verifier_cert": "1", "mail_liste": "", "mail_heure": "7",
-    "rappel_renouv": "0", "rappel_renouv_jours": "90", "rappel_depart": "0", "rappel_depart_jours": "14",
+    "rappel_renouv": "0", "rappel_renouv_jours": "90", "rappel_relance_renouv_jours": "30",
+    "rappel_depart": "0", "rappel_depart_jours": "14", "rappel_relance_jours": "7",
+    "rappel_securite_dpo_heures": "12",
     "rappel_nonrestit": "0", "rappel_nonrestit_sem": "2", "rappel_purge": "1", "rappel_purge_sem": "1", "rappel_revue": "1", "rappel_besoins": "0", "rappel_besoins_jours": "14",
     "rapport_actif": "0", "rapport_jour": "1", "rapport_pj": "aucune",
 }
@@ -89,6 +95,9 @@ class MailConfig:
     rapport: bool
     rapport_jour: int
     rapport_pj: str
+    relance_renouv_jours: int = 30
+    relance_jours: int = 7
+    securite_dpo_heures: int = 12
 
     @property
     def pret(self) -> bool:
@@ -128,6 +137,24 @@ def load_config(session: Session) -> MailConfig:
         besoins=g("rappel_besoins") == "1", besoins_jours=i("rappel_besoins_jours"),
         rapport=g("rapport_actif") == "1", rapport_jour=i("rapport_jour"),
         rapport_pj=g("rapport_pj") if g("rapport_pj") in PIECES_JOINTES else "aucune",
+        relance_renouv_jours=appsettings.lire_entier(
+            appsettings.get(session, "rappel_relance_renouv_jours"),
+            int(DEFAULTS["rappel_relance_renouv_jours"]),
+            *RELANCE_RENOUV_BORNES,
+            illisible=int(DEFAULTS["rappel_relance_renouv_jours"]),
+        ),
+        relance_jours=appsettings.lire_entier(
+            appsettings.get(session, "rappel_relance_jours"),
+            int(DEFAULTS["rappel_relance_jours"]),
+            *RELANCE_JOURS_BORNES,
+            illisible=int(DEFAULTS["rappel_relance_jours"]),
+        ),
+        securite_dpo_heures=appsettings.lire_entier(
+            appsettings.get(session, "rappel_securite_dpo_heures"),
+            int(DEFAULTS["rappel_securite_dpo_heures"]),
+            *SECURITE_DPO_BORNES,
+            illisible=int(DEFAULTS["rappel_securite_dpo_heures"]),
+        ),
     )
 
 

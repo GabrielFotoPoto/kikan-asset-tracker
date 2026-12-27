@@ -28,7 +28,7 @@ from sqlmodel import Session, and_, func, or_, select
 
 from . import correctifs, correctifs_traitement as traitement, tickets as svc
 from .docname import jour_local
-from .models import Account, Asset, Ticket, TicketCorrectif, TicketCorrectifAppareil, utcnow
+from .models import Account, Asset, AssetStatus, Ticket, TicketCorrectif, TicketCorrectifAppareil, utcnow
 from .scope import Scope
 
 AJOUT_MAX = 500
@@ -153,8 +153,9 @@ def lister(session: Session, ticket_id: int, scope: Scope, account: Account | No
 class MaterielInconnu(HTTPException):
     """422 a l'ecran et pour un jeton outil ; un assistant le recoit en 404 sans les valeurs saisies (#756)."""
 
-    def __init__(self, detail: str):
+    def __init__(self, detail: str, *, hors_perimetre: bool = False):
         super().__init__(422, detail)
+        self.hors_perimetre = hors_perimetre
 
 
 def _actifs_par_ids(session: Session, ids: list[int], scope: Scope) -> list[int]:
@@ -215,32 +216,65 @@ def resoudre(session: Session, asset_ids: list[int] | None, identifiants: str | 
     return list(dict.fromkeys(demandes))
 
 
-def retenir_materiels(session: Session, ids: list[int]) -> None:
-    """Materiel avant ticket : la suppression d'un materiel verrouille dans ce sens (materiel puis lignes qui le citent)."""
-    if ids:
-        session.exec(select(Asset.id).where(Asset.id.in_(ids)).order_by(Asset.id)
-                     .with_for_update(read=True, key_share=True)).all()
+def retenir_materiels(
+    session: Session,
+    ids: list[int],
+    scope: Scope,
+    *,
+    refuser_reformes: bool = False,
+) -> None:
+    """Materiel avant ticket : la suppression d'un materiel verrouille dans ce sens (materiel puis lignes qui le citent).
+    Relit entite_id (et statut si refuser_reformes) sous verrou FOR KEY SHARE : un materiel supprime, deplace hors
+    portee ou reforme (voie EDR) pendant l'attente est refuse par MaterielInconnu."""
+    if not ids:
+        return
+    verrouilles = session.exec(
+        select(Asset.id, Asset.entite_id, Asset.statut)
+        .where(Asset.id.in_(ids))
+        .order_by(Asset.id)
+        .with_for_update(read=True, key_share=True)
+    ).all()
+    hors = {aid for aid, entite_id, _ in verrouilles if not scope.allows(entite_id)}
+    autorises = {
+        aid
+        for aid, entite_id, statut in verrouilles
+        if scope.allows(entite_id) and (not refuser_reformes or statut != AssetStatus.reforme)
+    }
+    inconnus = [i for i in ids if i not in autorises]
+    if inconnus:
+        raise MaterielInconnu(
+            f"Matériel inconnu : {_cites(inconnus)}. Rien n'a été ajouté",
+            hors_perimetre=bool(hors),
+        )
 
 
 def ajouter(session: Session, account: Account | None, ticket_id: int, *, scope: Scope, asset_ids: list[int] | None = None,
-            identifiants: str | None = None, libelle: str | None = None, pilote: bool = False) -> tuple[dict, list[tuple]]:
-    libre = _libelle_propre(libelle)
+            identifiants: str | None = None, libelle: str | None = None, libelles: list[str] | None = None,
+            pilote: bool = False, refuser_reformes: bool = False) -> tuple[dict, list[tuple]]:
+    libres: list[str] = []
+    vus_libres: set[str] = set()
+    for brut in ([libelle] if libelle is not None else []) + list(libelles or ()):
+        propre = _libelle_propre(brut)
+        if propre and propre.lower() not in vus_libres:
+            vus_libres.add(propre.lower())
+            libres.append(propre)
     demandes = resoudre(session, asset_ids, identifiants, scope)
-    if not demandes and not libre:
+    if not demandes and not libres:
         raise HTTPException(422, "Aucun appareil à ajouter")
-    if len(demandes) > AJOUT_MAX:
+    if len(demandes) + len(libres) > AJOUT_MAX:
         raise HTTPException(422, f"Trop d'appareils en une fois (max {AJOUT_MAX})")
-    retenir_materiels(session, demandes)
+    retenir_materiels(session, demandes, scope, refuser_reformes=refuser_reformes)
     ticket, _ = _suivi_ouvert(session, ticket_id)
     existantes = session.exec(select(TicketCorrectifAppareil).where(TicketCorrectifAppareil.ticket_id == ticket.id)).all()
     deja = {ligne.asset_id for ligne in existantes}
-    libelles = {ligne.libelle.lower() for ligne in existantes if ligne.libelle}
+    deja_libelles = {ligne.libelle.lower() for ligne in existantes if ligne.libelle}
     nouvelles = [TicketCorrectifAppareil(ticket_id=ticket.id, asset_id=i, pilote=pilote) for i in demandes if i not in deja]
     presentes = len(demandes) - len(nouvelles)
-    if libre and libre.lower() in libelles:
-        presentes += 1
-    elif libre:
-        nouvelles.append(TicketCorrectifAppareil(ticket_id=ticket.id, libelle=libre, pilote=pilote))
+    for libre in libres:
+        if libre.lower() in deja_libelles:
+            presentes += 1
+        else:
+            nouvelles.append(TicketCorrectifAppareil(ticket_id=ticket.id, libelle=libre, pilote=pilote))
     if len(existantes) + len(nouvelles) > TICKET_MAX:
         raise HTTPException(422, f"Trop d'appareils sur ce ticket (max {TICKET_MAX})")
     session.add_all(nouvelles)

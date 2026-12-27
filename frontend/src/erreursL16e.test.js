@@ -31,6 +31,7 @@ const exCode = (detail, code) => new Error(JSON.stringify({ detail, code }));
 test("L16e (critere 3) : fr identique octet pour octet, en traduit en en-GB", () => {
   const cas = [
     ["Quota atteint (5 pièces jointes maximum)", "piece_jointe_quota_atteint", /attachment limit/i],
+    ["Quota atteint (8 pièces jointes maximum)", "piece_jointe_quota_atteint", /attachment limit/i],
     ["Fichier trop volumineux (max 10 Mio)", "piece_jointe_trop_volumineuse", /file too large/i],
     ["Format de fichier interdit (.exe)", "piece_jointe_format_interdit", /file format not allowed/i],
     ["titre obligatoire", "champ_obligatoire", /required field/i],

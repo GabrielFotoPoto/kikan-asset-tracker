@@ -138,6 +138,7 @@ def modifier_parametres_tickets(session: Session, scope: Scope, item: dict, *, p
     res = svc.modifier_parametres_tickets(
         session, item.get("cloture_auto_jours"), item.get("delais_cibles_heures"),
         item.get("pj_taille_max_mio"), item.get("pj_plafond_global_mio"),
+        pj_max_par_ticket=item.get("pj_max_par_ticket"),
         correctif_delai_court_jours=item.get("correctif_delai_court_jours"),
         correctif_delai_long_jours=item.get("correctif_delai_long_jours"),
         correctif_alerte_avant_jours=item.get("correctif_alerte_avant_jours"),
@@ -153,6 +154,7 @@ def modifier_parametres_tickets(session: Session, scope: Scope, item: dict, *, p
     return {"resultat": MODIFIE, "id": 0, "cloture_auto_jours": res["cloture_auto_jours"],
             "delais_cibles_heures": res["delais_cibles_heures"], "pj_taille_max_mio": res["pj_taille_max_mio"],
             "pj_plafond_global_mio": res["pj_plafond_global_mio"],
+            "pj_max_par_ticket": res["pj_max_par_ticket"],
             "correctif_delai_court_jours": res["correctif_delai_court_jours"],
             "correctif_delai_long_jours": res["correctif_delai_long_jours"],
             "correctif_alerte_avant_jours": res["correctif_alerte_avant_jours"],
@@ -163,3 +165,31 @@ def modifier_parametres_tickets(session: Session, scope: Scope, item: dict, *, p
             **{cle: res[cle] for cle in svc.tickets_svc.CLES_DUREES_VEILLE},
             "diffs": res.get("diffs", ""),
             "etat": empreinte_etat(res["situation"])}
+
+
+def modifier_parametres_previsions(session: Session, scope: Scope, item: dict, *, profil: str) -> dict:
+    res = svc.enregistrer_durees_previsions(
+        session, item["previsions_max_mois"], item["fenetre_defaut_mois"],
+        profil=profil, portee_globale=_globale(scope),
+    )
+    return {"resultat": MODIFIE, "id": 0, "previsions_max_mois": res["previsions_max_mois"],
+            "fenetre_defaut_mois": res["fenetre_defaut_mois"], "diffs": " ; ".join(res["diffs"]),
+            "etat": empreinte_etat(res["situation"])}
+
+
+def modifier_parametres_renouvellements(session: Session, scope: Scope, item: dict, *, profil: str) -> dict:
+    res = svc.enregistrer_durees_renouvellements(
+        session, item["echeance_max_mois"], item["horizon_defaut_mois"], item["horizon_max_mois"],
+        profil=profil, portee_globale=_globale(scope),
+    )
+    return {"resultat": MODIFIE, "id": 0, "echeance_max_mois": res["echeance_max_mois"],
+            "horizon_defaut_mois": res["horizon_defaut_mois"], "horizon_max_mois": res["horizon_max_mois"],
+            "diffs": " ; ".join(res["diffs"]), "etat": empreinte_etat(res["situation"])}
+
+
+def modifier_parametres_accueil(session: Session, scope: Scope, item: dict, *, profil: str) -> dict:
+    res = svc.enregistrer_jours_sortis_recents(
+        session, item.get("jours_sortis_recents"), profil=profil, portee_globale=_globale(scope),
+    )
+    return {"resultat": MODIFIE, "id": 0, "jours_sortis_recents": res["jours_sortis_recents"],
+            "diffs": res.get("diffs") or "", "etat": empreinte_etat(res["situation"])}

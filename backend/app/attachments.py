@@ -41,7 +41,10 @@ from .docname import jour_local
 from .models import Account, Attachment, PurgeDocument, utcnow
 from .noms_fichiers import nom_affichage_sur
 
-MAX_FILES_PER_ENTITY = 5
+MAX_FICHIERS_KEY = "pj_max_par_ticket"
+MAX_FICHIERS_DEFAUT = 5
+MAX_FICHIERS_MIN = 1
+MAX_FICHIERS_MAX = 20
 MAX_IMAGE_PIXELS = 25_000_000
 MIN_DISK_RESERVE_BYTES = 100 * 1024 * 1024  # 100 Mio reserves sur /archive pour ne jamais bloquer les PDF scelles
 
@@ -72,6 +75,11 @@ def taille_max_mio(session: Session) -> int:
 def plafond_global_mio(session: Session) -> int:
     return appsettings.lire_entier(appsettings.get(session, PLAFOND_GLOBAL_KEY), PLAFOND_GLOBAL_DEFAUT_MIO,
                                    PLAFOND_GLOBAL_MIN_MIO, PLAFOND_GLOBAL_MAX_MIO)
+
+
+def max_fichiers_par_ticket(session: Session) -> int:
+    return appsettings.lire_entier(appsettings.get(session, MAX_FICHIERS_KEY), MAX_FICHIERS_DEFAUT,
+                                   MAX_FICHIERS_MIN, MAX_FICHIERS_MAX, illisible=MAX_FICHIERS_DEFAUT)
 
 
 def volume_total_octets(session: Session) -> int:
@@ -185,8 +193,9 @@ def ajouter_piece_jointe(
     actor_name: str | None = None,
 ) -> Attachment:
     existantes = lister_pieces_jointes(session, entity_type, entity_id)
-    if len(existantes) >= MAX_FILES_PER_ENTITY:
-        raise HTTPException(409, f"Quota atteint ({MAX_FILES_PER_ENTITY} pièces jointes maximum)")
+    limite = max_fichiers_par_ticket(session)
+    if len(existantes) >= limite:
+        raise HTTPException(409, f"Quota atteint ({limite} pièces jointes maximum)")
 
     max_bytes = taille_max_mio(session) * 1024 * 1024
     final_bytes, mime, ext, display_name = valider_et_preparer(filename, data, max_bytes)

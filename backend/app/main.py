@@ -66,6 +66,7 @@ from .routers import (
     correctifs_appareils,
     confirmations,
     edr,
+    edr_propositions,
     entites,
     import_data,
     integrations,
@@ -75,6 +76,7 @@ from .routers import (
     lifecycle,
     mail_admin,
     parametres,
+    parametres_durees,
     parcours,
     policies,
     postes,
@@ -374,6 +376,7 @@ app.include_router(auth.router)
 app.include_router(entites.router)
 app.include_router(policies.router)
 app.include_router(parametres.router)
+app.include_router(parametres_durees.router)
 app.include_router(postes.router)
 app.include_router(postes.router_lecture)
 app.include_router(postes.router_demandes)
@@ -417,5 +420,6 @@ app.include_router(portail.router)
 app.include_router(certfr_veille.router)
 app.include_router(correctifs_router.router)
 app.include_router(correctifs_appareils.router)
+app.include_router(edr_propositions.router)
 app.include_router(ldap_admin.router)
 app.include_router(webhooks_api.router)

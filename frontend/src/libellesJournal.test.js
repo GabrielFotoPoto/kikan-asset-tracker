@@ -94,3 +94,19 @@ test("codes prepares par S7 : libelles exacts", () => {
   assert.equal(libelleAction("api_vm_sources_lues"), "Sources de machines virtuelles lues");
   assert.equal(libelleAction("api_vm_reglages_lus"), "Réglages de conservation des machines virtuelles lus");
 });
+
+test("lot 7 : duree des sortis recents en clair, simulation derivee comme les tickets", () => {
+  assert.equal(libelleAction("api_parametres_accueil"), "Durée des sortis récents modifiée");
+  assert.equal(libelleAction("api_parametres_accueil_simulation"), "Simulation : Durée des sortis récents modifiée");
+  assert.equal(libelleAction("api_parametres_tickets"), "Paramètres des tickets modifiés");
+  assert.equal(libelleAction("api_parametres_tickets_simulation"), "Simulation : Paramètres des tickets modifiés");
+});
+
+test("lot 6 : durees de previsions et de renouvellement en clair, simulation derivee", () => {
+  assert.equal(libelleAction("api_parametres_previsions"), "Durées de prévisions et de statistiques modifiées");
+  assert.equal(libelleAction("api_parametres_previsions_simulation"), "Simulation : Durées de prévisions et de statistiques modifiées");
+  assert.equal(libelleAction("api_parametres_renouvellements"), "Durées de renouvellement modifiées");
+  assert.equal(libelleAction("api_parametres_renouvellements_simulation"), "Simulation : Durées de renouvellement modifiées");
+  assert.equal(libelleAction("previsions_parametres_maj"), "Durées de prévisions et de statistiques modifiées");
+  assert.equal(libelleAction("renouvellements_parametres_maj"), "Durées de renouvellement modifiées");
+});

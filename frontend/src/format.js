@@ -145,6 +145,7 @@ export function compter(n, singulier, plurielMot = `${singulier}s`) {
  */
 const formateurDateLongue = parLocale((locale) => new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
 const formateurMontant = parLocale((locale) => new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" }));
+const formateurNombre = parLocale((locale) => new Intl.NumberFormat(locale));
 
 export function formaterDateLongue(d = new Date()) {
   const brut = formateurDateLongue().format(d);
@@ -156,4 +157,11 @@ export function formaterDateLongue(d = new Date()) {
  */
 export function formaterMontant(valeur) {
   return formateurMontant().format(valeur);
+}
+
+/**
+ * Formate un entier selon la langue de l'instance (2 000 en francais, 2,000 en anglais).
+ */
+export function formaterNombre(valeur) {
+  return formateurNombre().format(valeur);
 }

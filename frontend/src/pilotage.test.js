@@ -26,10 +26,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   actionLigneImport, actionsCompte, aTraiterRgpd, barres, corpsCreationCompte, corpsModificationCompte, corpsRetention, dureeTraceAppliquee,
-  courbeTickets, descriptionEmplacement, editionCompte, etatLotImport, etatSauvegarde, formatFichierImport, heures, horodatage,
-  horodatageAudit, horodatageUtc, libelleMois, libellePerimetre, libelleRole, lignesNumerotees, origineCompte, requeteStats,
+  courbeTickets, descriptionEmplacement, editionCompte, effacerChampsEnvoyes, etatLotImport, etatSauvegarde, formatFichierImport, heures, horodatage,
+  horodatageAudit, horodatageUtc, libelleMois, libellePerimetre, libelleRole, lignesNumerotees, messageBaisseDemandesPoste, origineCompte, requeteStats,
   resultatTest, tailleSauvegarde, typeDocumentRgpd,
 } from "./pilotage.js";
+import { definirLangue } from "./i18n.js";
 
 test("lignes sans identifiant : le rang sert de clé, les données restent", () => {
   assert.deepEqual(lignesNumerotees([{ nom: "A" }, { nom: "B" }]), [{ nom: "A", _rang: 0 }, { nom: "B", _rang: 1 }]);
@@ -171,6 +172,38 @@ test("RGPD : durée appliquée à la trace d'une reprise, telle que le serveur l
   assert.equal(dureeTraceAppliquee({}), "");
   assert.equal(dureeTraceAppliquee({ retention_reprise_audit_appliquee_mois: 84 }), "Durée appliquée : 84 mois.");
   assert.equal(dureeTraceAppliquee({ retention_reprise_audit_appliquee_mois: 0 }), "Durée appliquée : illimitée.");
+});
+
+test("RGPD : message de confirmation de baisse des demandes de poste (FR et EN, avec ou sans en attente)", () => {
+  try {
+    definirLangue("fr");
+    assert.match(messageBaisseDemandesPoste(6, 0, 0), /Aucune demande/);
+    assert.match(messageBaisseDemandesPoste(6, 2, 0), /^2 demandes/);
+    assert.doesNotMatch(messageBaisseDemandesPoste(6, 2, 0), /en attente/);
+    assert.match(messageBaisseDemandesPoste(6, 3, 1), /3 demandes.*dont 1 en attente/);
+    assert.match(messageBaisseDemandesPoste(6, 1, 1), /1 demande.*dont 1 en attente/);
+    definirLangue("en");
+    assert.match(messageBaisseDemandesPoste(6, 0, 0), /No job role request/);
+    assert.match(messageBaisseDemandesPoste(6, 2, 0), /^2 job role requests/);
+    assert.doesNotMatch(messageBaisseDemandesPoste(6, 2, 0), /pending/);
+    assert.match(messageBaisseDemandesPoste(6, 3, 1), /3 job role requests.*including 1 pending/);
+    assert.match(messageBaisseDemandesPoste(6, 1, 1), /1 job role request.*including 1 pending/);
+  } finally {
+    definirLangue("fr");
+  }
+});
+
+test("RGPD : enregistrer le grand formulaire ne vide pas les champs saisis hors envoi", () => {
+  const saisie = {
+    mois: "18",
+    retention_demandes_poste_mois: "24",
+    purge_audit_heure: "5",
+  };
+  effacerChampsEnvoyes(saisie, corpsRetention({ mois: "18", delai_grace_jours: "30" }));
+  assert.deepEqual(saisie, {
+    retention_demandes_poste_mois: "24",
+    purge_audit_heure: "5",
+  });
 });
 
 test("horodatages tronqués comme avant la charte", () => {

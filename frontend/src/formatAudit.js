@@ -52,6 +52,7 @@ const LIBELLES_CLES = {
   niveau: "niveau",
   pages: "pages",
   portee: "portée",
+  pj_max_par_ticket: "nombre max de pièces jointes par ticket",
   refuses: "refusés",
   sha256: "empreinte SHA-256",
   size: "taille",
@@ -144,6 +145,9 @@ const LIBELLES_ACTIONS = Object.freeze({
   api_parametrage_modification: "Modification dans un référentiel",
   api_parametrage_suppression: "Suppression dans un référentiel",
   api_parametres_tickets: "Paramètres des tickets modifiés",
+  api_parametres_previsions: "Durées de prévisions et de statistiques modifiées",
+  api_parametres_renouvellements: "Durées de renouvellement modifiées",
+  api_parametres_accueil: "Durée des sortis récents modifiée",
   api_parcours_depart_lu: "Parcours de départ lu",
   api_pdf_logo_modification: "Logo PDF modifié",
   api_pdf_logo_suppression: "Logo PDF supprimé",
@@ -319,6 +323,7 @@ const LIBELLES_ACTIONS = Object.freeze({
   reset_mail_echec: "Échec de l'envoi du lien de réinitialisation",
   revue_cloturee: "Revue des accès clôturée",
   revue_decision: "Décision de revue enregistrée",
+  revue_delais_modifies: "Délais de revue des accès modifiés",
   revue_lancee: "Revue des accès lancée",
   revue_periode_application_modifiee: "Période de revue de l'application modifiée",
   revue_periode_modifiee: "Période de revue modifiée",
@@ -381,6 +386,8 @@ const LIBELLES_ACTIONS = Object.freeze({
   ticket_suspicion_effacee: "Suspicion effacée sur un ticket",
   tickets_cloture_auto: "Clôture automatique des tickets",
   tickets_parametres_maj: "Paramètres des tickets modifiés",
+  previsions_parametres_maj: "Durées de prévisions et de statistiques modifiées",
+  renouvellements_parametres_maj: "Durées de renouvellement modifiées",
   vm_import: "Machines virtuelles importées",
   vm_purge: "Purge des machines virtuelles",
   edr_import: "Inventaire EDR importé (CSV)",
@@ -452,6 +459,8 @@ export function libelleAction(action) {
 // Transition complète « ancien->nouveau » (avec ou sans espaces) : les deux côtés doivent être non vides.
 // Les codes à underscore (en_cours) s'écrivent avec des espaces à l'affichage. L'écriture d'un jeton /v1 la fait suivre de « jeton=<id> ».
 const TRANSITION = /^(\S+)\s*->\s*(\S+)(?:\s+jeton=(\d+))?$/;
+// Transition d'un champ « cle=ancien->nouveau » : le libellé de la clé précède la phrase.
+const TRANSITION_FIELD = /^([a-z_][a-z0-9_]*)=(\S+)\s*->\s*(\S+)$/;
 const lisible = (cote) => cote.replace(/_/g, " ");
 // Valeurs de statut connues, affichées avec leurs accents français ; le code stocké en base ne change pas.
 const VALEURS_LISIBLES = { resolu: "résolu", ferme: "fermé", annule: "annulé" };
@@ -465,6 +474,12 @@ export function detailAudit(texte) {
   if (typeof texte !== "string") return "";
   const chaine = texte.trim();
   if (!chaine) return "";
+  const champ = TRANSITION_FIELD.exec(chaine);
+  if (champ) {
+    const avant = valeurAffichee(champ[2]);
+    const transition = `${DEVANT_VOYELLE.test(avant) ? "d'" : "de "}${avant} à ${valeurAffichee(champ[3])}`;
+    return `${LIBELLES_CLES[champ[1]] || champ[1]} : ${transition}`;
+  }
   const transition = TRANSITION.exec(chaine);
   if (transition) {
     const avant = valeurAffichee(transition[1]);

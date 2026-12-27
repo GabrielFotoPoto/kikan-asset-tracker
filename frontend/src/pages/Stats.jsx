@@ -367,6 +367,7 @@ export default function Stats() {
   };
 
   const vues = [["parc", t("accueil.stats.vue_parc")], ["tickets", t("accueil.stats.vue_tickets")]];
+  const fenetreDefaut = s && s.reglages ? s.reglages.fenetre_defaut_mois : 12;
   const entete = (
     <>
       <div className="k-entete-page">
@@ -394,7 +395,7 @@ export default function Stats() {
         {(du || au) && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => { setDu(""); setAu(""); changerPage(1); }}>{t("accueil.stats.effacer_periode")}</Bouton></div>}
       </div>
       <Exports formats={["csv", "xlsx", "pdf"]} onExporter={dl} />
-      <p className="k-aide">{t("accueil.stats.aide_parc")}</p>
+      <p className="k-aide">{t("accueil.stats.aide_parc", { mois: fenetreDefaut })}</p>
     </section>
   );
 

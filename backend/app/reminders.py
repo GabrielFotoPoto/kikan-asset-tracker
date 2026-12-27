@@ -48,9 +48,6 @@ log = logging.getLogger("kikan.reminders")
 LOCK_KEY = 7352001
 MAX_MAILS_PER_CYCLE = 100
 MAX_LINES = 50
-RELANCE_RENOUV_J = 30
-RELANCE_DEPART_J = 7
-ALLONGEMENT_SIGNALE_JOURS = 30          # au-dela, un allongement non encore signale ne l'est plus (le journal d'audit reste)
 ALLONGEMENT_CLE = "revue:allongement:"  # signale une seule fois par destinataire
 
 
@@ -164,7 +161,8 @@ def _dpo_alerts(session: Session, now: datetime | None = None, langue: str = LAN
 
 
 def _ligne_periodique(echeance: date | None, periode: int, today: date, langue: str = LANGUE_DEFAUT) -> dict:
-    """Revue periodique a lancer : 7 jours avant l'echeance, puis en retard (cle propre a l'echeance : une nouvelle periode relance)."""
+    """Revue periodique a lancer : a partir du preavis avant l'echeance (7 jours par defaut, reglable), puis en retard
+    (cle propre a l'echeance : une nouvelle periode relance)."""
     periode_txt = trn("mails_exploitation.rappel.periode_mois", periode, langue)
     if echeance is None:
         texte = tr("mails_exploitation.rappel.periodique_aucune", langue, periode=periode_txt)
@@ -201,7 +199,7 @@ def _ligne_applications(dues: list[dict], today: date, langue: str = LANGUE_DEFA
 def _allongement_application_recent(session: Session, today: date, langue: str = LANGUE_DEFAUT) -> dict | None:
     """Allongement recent de la periode de revue d'une application : comme _allongement_recent, avec le nom de l'application."""
     a = revue_periode.lire_allongement_application(appsettings.get(session, revue_periode.CLE_ALLONGEMENT_APPLICATION))
-    if a is None or (today - jour_local(a["le"])).days > ALLONGEMENT_SIGNALE_JOURS:
+    if a is None or (today - jour_local(a["le"])).days > revue_acces.allongement_signale_jours(session):
         return None
     app = session.get(Application, a["application_id"])
     if app is None:
@@ -216,7 +214,7 @@ def _allongement_application_recent(session: Session, today: date, langue: str =
 def _allongement_recent(session: Session, today: date, langue: str = LANGUE_DEFAUT) -> dict | None:
     """Allongement recent de la periode de revue : une ligne, une seule fois, pour les autres comptes informatique (pas son auteur)."""
     a = revue_periode.lire_allongement(appsettings.get(session, revue_periode.CLE_ALLONGEMENT))
-    if a is None or (today - jour_local(a["le"])).days > ALLONGEMENT_SIGNALE_JOURS:
+    if a is None or (today - jour_local(a["le"])).days > revue_acces.allongement_signale_jours(session):
         return None
     compte = session.exec(select(Account).where(Account.username == a["auteur"])).first()
     return {"cle": ALLONGEMENT_CLE + a["le"].isoformat(timespec="seconds"), "entite_id": None,
@@ -331,10 +329,10 @@ def digests(session: Session, cfg: MailConfig, now: datetime) -> list[Digest]:
         key = (r.kind, r.cle, r.destinataire)
         if key not in sent or r.envoye_le > sent[key]:
             sent[key] = r.envoye_le
-    period = {"renouv": timedelta(days=RELANCE_RENOUV_J), "depart": timedelta(days=RELANCE_DEPART_J),
-              "nonrestit": timedelta(weeks=max(1, cfg.nonrestit_sem)), "besoins": timedelta(days=RELANCE_DEPART_J),
-              "purge": timedelta(weeks=max(1, cfg.purge_sem)), "revue": timedelta(days=RELANCE_DEPART_J),
-              "securite_dpo": timedelta(hours=12)}
+    period = {"renouv": timedelta(days=cfg.relance_renouv_jours), "depart": timedelta(days=cfg.relance_jours),
+              "nonrestit": timedelta(weeks=max(1, cfg.nonrestit_sem)), "besoins": timedelta(days=cfg.relance_jours),
+              "purge": timedelta(weeks=max(1, cfg.purge_sem)), "revue": timedelta(days=cfg.relance_jours),
+              "securite_dpo": timedelta(hours=cfg.securite_dpo_heures)}
     link = mailer.public_url()
     result = []
     for rcp in recipients(session, cfg):
@@ -592,7 +590,7 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
                     session.rollback()
                     journal_securise.erreur(log, "Echec de la cloture des tickets resolus echus (%s)", type(exc).__name__, exc=exc)
                 try:
-                    postes_demandes.purger(session)   # demandes de poste traitees, ou en attente, depuis plus de 12 mois
+                    postes_demandes.purger(session)   # demandes traitees (N mois) et en attente (max(N, 12) mois)
                 except Exception as exc:  # noqa: BLE001  (la purge suivante reprendra sans bloquer les rappels)
                     session.rollback()
                     journal_securise.erreur(log, "Echec de la purge des demandes de poste (%s)", type(exc).__name__, exc=exc)

@@ -28,7 +28,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { t, tn } from "../i18n.js";
-import { aTraiterRgpd, corpsRetention, dureeTraceAppliquee, typeDocumentRgpd } from "../pilotage.js";
+import { aTraiterRgpd, corpsRetention, dureeTraceAppliquee, effacerChampsEnvoyes, messageBaisseDemandesPoste, typeDocumentRgpd } from "../pilotage.js";
 
 // Purge RGPD : duree de conservation et delai de grace (reglages), salaries a purger, quarantaine des PDF du partage, liste pour la GED.
 export default function Rgpd() {
@@ -39,9 +39,11 @@ export default function Rgpd() {
     mois: 12, delai_grace_jours: 30,
     retention_tickets_clos_mois: 24, retention_violations_mois: 60, retention_stats_tickets_mois: 60,
     retention_audit_mois: 0, retention_reprise_audit_mois: 60,
-    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+    purge_audit_planifiee: false, purge_audit_heure: 3, retention_vm_disparues_mois: 12,
+    retention_demandes_poste_mois: 12,
   });
   const vmEnregistree = useRef(12);
+  const demandesEnregistree = useRef(12);
   const [etat, setEtat] = useState(null);
   const [preview, setPreview] = useState(null);
   const [etatPurge, setEtatPurge] = useState(null);
@@ -53,7 +55,7 @@ export default function Rgpd() {
   const [charge, setCharge] = useState(false);
   const saisie = useRef({});
   const saisir = (cle, valeur) => {
-    if (!charge || cle in saisie.current) saisie.current[cle] = valeur;
+    saisie.current[cle] = valeur;
     setReg((actuel) => ({ ...actuel, [cle]: valeur }));
   };
 
@@ -61,7 +63,9 @@ export default function Rgpd() {
     const [r, e, d, p] = await Promise.all([
       api.get("/rgpd/retention"), api.get("/rgpd/etat"), api.get("/rgpd/documents"), api.get("/rgpd/purge-audit/etat"),
     ]);
-    setReg({ ...r, ...saisie.current }); setCharge(true); vmEnregistree.current = r.retention_vm_disparues_mois;
+    setReg({ ...r, ...saisie.current }); setCharge(true);
+    vmEnregistree.current = r.retention_vm_disparues_mois;
+    demandesEnregistree.current = r.retention_demandes_poste_mois ?? 12;
     setEtat(e); setDocs(d.documents); setEtatPurge(p);
   };
   useEffect(() => { if (writable) load().catch((e) => setErr(errorText(e))); }, [writable]);
@@ -82,7 +86,37 @@ export default function Rgpd() {
     }))) return;
     run(async () => {
       await api.put("/rgpd/retention", corps);
-      saisie.current = {};
+      effacerChampsEnvoyes(saisie.current, corps);
+    }, () => t("exploitation.rgpd.reglages_enregistres"));
+  };
+  const saveDemandesPoste = async () => {
+    if (!charge) return;
+    const mois = Number(reg.retention_demandes_poste_mois);
+    if (Number.isInteger(mois) && mois >= 1 && mois <= 60 && mois < demandesEnregistree.current) {
+      setErr(null); setMsg(null);
+      let apercu;
+      try {
+        apercu = await api.get(`/rgpd/retention?apercu_demandes_poste_mois=${mois}`);
+      } catch (e) { setErr(errorText(e)); return; }
+      const nb = apercu.demandes_poste_a_purger ?? 0;
+      const enAttente = apercu.demandes_poste_en_attente_a_purger ?? 0;
+      if (!(await confirm({
+        title: t("exploitation.rgpd.baisse_demandes_poste_titre"),
+        message: messageBaisseDemandesPoste(mois, nb, enAttente),
+        confirmLabel: t("exploitation.rgpd.baisse_demandes_poste_confirmer"),
+        danger: true,
+      }))) return;
+    }
+    run(async () => {
+      await api.put("/rgpd/retention", { retention_demandes_poste_mois: mois });
+      delete saisie.current.retention_demandes_poste_mois;
+    }, () => t("exploitation.rgpd.reglages_enregistres"));
+  };
+  const saveHeurePurge = async () => {
+    if (!charge) return;
+    run(async () => {
+      await api.put("/rgpd/retention", { purge_audit_heure: Number(reg.purge_audit_heure) });
+      delete saisie.current.purge_audit_heure;
     }, () => t("exploitation.rgpd.reglages_enregistres"));
   };
   const doPurgeAudit = async () => {
@@ -220,6 +254,7 @@ export default function Rgpd() {
     retention_illimitee: t("exploitation.rgpd.purge_motif_retention_illimitee"),
     refusee: t("exploitation.rgpd.purge_motif_refusee"),
   }[motif] || t("exploitation.rgpd.purge_motif_refusee"));
+  const heurePurgeTexte = `${String(Number(reg.purge_audit_heure ?? 3)).padStart(2, "0")}:00`;
   const texteProchainePurge = !etatPurge ? null : etatPurge.prochaine_execution
     ? t("exploitation.rgpd.purge_etat_prochaine", { date: formaterDateHeure(etatPurge.prochaine_execution) })
     : etatPurge.planification_active
@@ -267,19 +302,43 @@ export default function Rgpd() {
             <label className="k-case k-pleine">
               <input type="checkbox" checked={!!reg.purge_audit_planifiee}
                      onChange={(e) => saisir("purge_audit_planifiee", e.target.checked)} />
-              <span>{t("exploitation.rgpd.champ_purge_planifiee")}</span>
+              <span>{t("exploitation.rgpd.champ_purge_planifiee", { heure: heurePurgeTexte })}</span>
             </label>
             <p className="k-aide k-pleine">{t("exploitation.rgpd.champ_purge_planifiee_aide")}</p>
           </div>
-          <p className="k-aide">{t("exploitation.rgpd.reglages_aide")}</p>
+          <p className="k-aide">{t("exploitation.rgpd.reglages_aide", { heure: heurePurgeTexte })}</p>
           <div className="k-rangee fin">
             <Bouton variante="principal" type="submit" disabled={!charge} raccourci={t("exploitation.rgpd.raccourci_enregistrer")}>{t("commun.enregistrer")}</Bouton>
           </div>
         </form>
       </section>
 
+      <section className="card" aria-labelledby="titre-rgpd-demandes-poste">
+        <h2 id="titre-rgpd-demandes-poste">{t("exploitation.rgpd.demandes_poste_titre")}</h2>
+        <form className="k-formulaire k-formulaire-large" noValidate onSubmit={(e) => { e.preventDefault(); saveDemandesPoste(); }}>
+          <div className="k-grille-form">
+            <Champ libelle={t("exploitation.rgpd.champ_demandes_poste")} type="number" min="1" max="60"
+                   aide={t("exploitation.rgpd.champ_demandes_poste_aide")}
+                   {...champ("retention_demandes_poste_mois", 12)} />
+          </div>
+          <div className="k-rangee fin">
+            <Bouton variante="principal" type="submit" disabled={!charge}>{t("commun.enregistrer")}</Bouton>
+          </div>
+        </form>
+      </section>
+
       <section className="card" aria-labelledby="titre-rgpd-purge-audit-etat">
         <h2 id="titre-rgpd-purge-audit-etat">{t("exploitation.rgpd.purge_etat_titre")}</h2>
+        <form className="k-formulaire k-formulaire-large k-marge-bas" noValidate onSubmit={(e) => { e.preventDefault(); saveHeurePurge(); }}>
+          <div className="k-grille-form">
+            <Champ libelle={t("exploitation.rgpd.champ_purge_heure")} type="number" min="0" max="23"
+                   aide={t("exploitation.rgpd.champ_purge_heure_aide")}
+                   {...champ("purge_audit_heure", 3)} />
+          </div>
+          <div className="k-rangee fin">
+            <Bouton variante="principal" type="submit" disabled={!charge}>{t("commun.enregistrer")}</Bouton>
+          </div>
+        </form>
         {etatPurge && (
           <>
             {etatPurge.derniere_execution ? (

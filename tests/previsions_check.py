@@ -77,6 +77,10 @@ import io
 
 sys.path.insert(0, "/app")
 from app.docname import jour_local  # noqa: E402
+from app import appsettings  # noqa: E402
+from app.db import engine  # noqa: E402
+from app.models import Setting  # noqa: E402
+from sqlmodel import Session  # noqa: E402
 
 TODAY = jour_local()
 
@@ -190,6 +194,23 @@ s, r = prev("?du=2031-01-01&au=2037-01-01")
 show("periode de plus de 60 mois : 422", s == 422, r)
 s, pd = prev("")
 show("sans parametre : 12 mois depuis le mois courant", s == 200 and pd["periode"]["du"] == TODAY.replace(day=1).isoformat() and len(pd["par_mois"]) == 12, pd.get("periode"))
+
+with Session(engine) as sdb:
+    appsettings.put(sdb, "previsions_max_mois", "12")
+    appsettings.put(sdb, "previsions_fenetre_defaut_mois", "24")
+    sdb.commit()
+s_fen, pd_fen = prev()
+show("fenetre par defaut 24 et maximum 12 : GET /previsions sans dates -> 200 sur 12 mois",
+     s_fen == 200 and pd_fen["periode"]["du"] == TODAY.replace(day=1).isoformat()
+     and len(pd_fen["par_mois"]) == 12, pd_fen.get("periode"))
+s_trop, r_trop = prev("?du=2026-01-01&au=2027-02-01")
+show("maximum 12 : periode explicite de 13 mois reste refusee 422", s_trop == 422, r_trop)
+with Session(engine) as sdb:
+    for cle in ("previsions_max_mois", "previsions_fenetre_defaut_mois"):
+        ligne = sdb.get(Setting, cle)
+        if ligne is not None:
+            sdb.delete(ligne)
+    sdb.commit()
 
 print("== Suivi du renommage et de la suppression ==")
 s, r = j("PUT", "/parametres/types/%d" % uid, {"nom": U + " 2", "actif": True})
