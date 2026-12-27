@@ -257,7 +257,7 @@ for _label, _tok, _cles_c, _avec_sortis in (
     _s_tb, _b_tb, _ = call("GET", "/accueil", token=_tok)
     _j_tb = json.loads(_b_tb) if _s_tb == 200 else {}
     _dep = _j_tb.get("departs") or {}
-    _cles_dep = {"limite", "en_depart", "en_depart_total", "sortis_recents", "sortis_recents_total"} if _avec_sortis else {"limite", "en_depart", "en_depart_total"}
+    _cles_dep = {"limite", "en_depart", "en_depart_total", "sortis_recents", "sortis_recents_total", "jours_sortis_recents"} if _avec_sortis else {"limite", "en_depart", "en_depart_total"}
     _ok_champs = all("date_sortie" not in u for u in _dep.get("en_depart", [])) if not _avec_sortis else True
     show(f"{_label}: GET /accueil -> 200 minimisation cles {sorted(_cles_c)}",
          _s_tb == 200

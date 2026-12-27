@@ -492,6 +492,7 @@ export default {
   "erreurs.code.ticket_cloture_auto_hors_bornes": "The automatic closure delay is out of range",
   "erreurs.code.ticket_nature_cumul_interdit": "A ticket type cannot combine security report and patch tracking",
   "erreurs.code.champ_entier_requis": "This value must be an integer",
+  "erreurs.code.accueil_jours_sortis_hors_bornes": "The recently left period is out of range (7 to 365 days)",
   "erreurs.code.ticket_correctif_delai_court_hors_bornes": "Short patch deadline is out of range (1 to 90 days)",
   "erreurs.code.ticket_correctif_delai_long_hors_bornes": "Long patch deadline is out of range (from short deadline to 180 days)",
   "erreurs.code.ticket_correctif_alerte_hors_bornes": "Alert margin must be strictly less than the short deadline",

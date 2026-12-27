@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Refonte Nuit, lot E1 : les 14 sections du parametrage rangees en quatre themes, un theme par fichier de cartes.
+// Refonte Nuit, lot E1 : les sections du parametrage rangees en quatre themes, un theme par fichier de cartes.
 // Ces tests garantissent qu'aucun reglage ne se perd au decoupage (aucune section orpheline ni rangee deux fois) et
 // que chaque theme traite bien les sections qui lui sont confiees. Fichier en ASCII strict.
 import { test } from "node:test";
@@ -56,7 +56,7 @@ test("quatre themes, chacun avec un libelle et un resume lisibles", () => {
   assert.equal(THEME_PAR_DEFAUT, themeDeSection(SECTION_PAR_DEFAUT), "theme ouvert par defaut");
 });
 
-test("les 15 sections du parametrage sont rangees une seule fois, aucun theme vide", () => {
+test("les 16 sections du parametrage sont rangees une seule fois, aucun theme vide", () => {
   const sections = SECTIONS_PARAMETRAGE.map(([cle]) => cle);
   const rangees = THEMES_PARAMETRAGE.flatMap(([theme]) => sectionsDuTheme(theme));
   assert.equal(rangees.length, sections.length);
