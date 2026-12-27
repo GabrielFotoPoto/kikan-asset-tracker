@@ -21,7 +21,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   applicationsDues, avertissementApplication, avertissementChangement, badgeEtat, badgeEtatApplication, joursEntre, libellePeriode,
-  libellePeriodeApplication, messageEncadre, texteEcheance,
+  libellePeriodeApplication, lireEntierStrict, messageEncadre, preavisApplique, texteEcheance, validerDelaisRevue, validerRelancesMail,
 } from "./revuePeriode.js";
 
 describe("libellePeriode", () => {
@@ -159,5 +159,84 @@ describe("avertissementApplication", () => {
   });
   it("raccourcir sans retard : aucun avertissement", () => {
     assert.equal(avertissementApplication(vue(null), 6), null);
+  });
+});
+
+describe("validation client des delais de revue et relances (lot 3)", () => {
+  it("lireEntierStrict refuse vide, non entier, exposant, flottant et hors bornes", () => {
+    assert.equal(lireEntierStrict("7", 1, 90).ok, true);
+    assert.equal(lireEntierStrict("7", 1, 90).valeur, 7);
+    assert.equal(lireEntierStrict("", 1, 90).ok, false);
+    assert.equal(lireEntierStrict("²", 1, 90).ok, false);
+    assert.equal(lireEntierStrict("7.5", 1, 90).ok, false);
+    assert.equal(lireEntierStrict("-1", 1, 90).ok, false);
+    assert.equal(lireEntierStrict("0", 1, 90).ok, false);
+    assert.equal(lireEntierStrict("91", 1, 90).ok, false);
+    assert.equal(lireEntierStrict("10000000000", 1, 90).ok, false);
+  });
+
+  it("validerDelaisRevue controle preavis < limite, bornes A19 (30-180) et A20 (1-24), et preavisApplique plafonne", () => {
+    const ok = validerDelaisRevue({
+      preavis_jours: "14",
+      retrait_delai_jours: "5",
+      delai_date_limite_jours: "30",
+      allongement_signale_jours: "60",
+      rapport_alerte_heures: "12",
+    });
+    assert.equal(ok.valide, true);
+    assert.deepEqual(ok.valeurs, {
+      preavis_jours: 14,
+      retrait_delai_jours: 5,
+      delai_date_limite_jours: 30,
+      allongement_signale_jours: 60,
+      rapport_alerte_heures: 12,
+    });
+    assert.equal(preavisApplique(90, 1), 14);
+    assert.equal(preavisApplique(10, 1), 10);
+
+    const koLimite = validerDelaisRevue({
+      preavis_jours: "30",
+      retrait_delai_jours: "7",
+      delai_date_limite_jours: "30",
+      allongement_signale_jours: "30",
+      rapport_alerte_heures: "24",
+    });
+    assert.equal(koLimite.valide, false);
+    assert.ok(koLimite.erreurs.preavis_jours);
+
+    const koBornes = validerDelaisRevue({
+      preavis_jours: "7",
+      retrait_delai_jours: "7",
+      delai_date_limite_jours: "30",
+      allongement_signale_jours: "29",
+      rapport_alerte_heures: "25",
+    });
+    assert.equal(koBornes.valide, false);
+    assert.ok(koBornes.erreurs.allongement_signale_jours);
+    assert.ok(koBornes.erreurs.rapport_alerte_heures);
+  });
+
+  it("validerRelancesMail autorise relance_renouv > renouv_jours et borne A18 (1-12 h)", () => {
+    const ok = validerRelancesMail({
+      renouv: true,
+      renouv_jours: 15,
+      relance_renouv_jours: "30",
+      relance_jours: "7",
+      securite_dpo_heures: "6",
+    });
+    assert.equal(ok.valide, true);
+    assert.equal(ok.valeurs.securite_dpo_heures, 6);
+
+    const koBornes = validerRelancesMail({
+      renouv: true,
+      renouv_jours: 90,
+      relance_renouv_jours: "181",
+      relance_jours: "0",
+      securite_dpo_heures: "13",
+    });
+    assert.equal(koBornes.valide, false);
+    assert.ok(koBornes.erreurs.relance_renouv_jours);
+    assert.ok(koBornes.erreurs.relance_jours);
+    assert.ok(koBornes.erreurs.securite_dpo_heures);
   });
 });

@@ -78,6 +78,7 @@ export default {
 
   // Codes d'erreur serveur (socle commun L14)
   "erreurs.code.modification_concurrente": "Une autre modification était en cours, réessayez",
+  "erreurs.code.baisse_conservation_confirmation_requise": "La durée de conservation a changé ou nécessite une confirmation : rechargez et confirmez la baisse",
   "erreurs.code.introuvable": "Ressource introuvable",
   "erreurs.code.authentification_requise": "Authentification requise",
   "erreurs.code.droits_insuffisants": "Droits insuffisants",
@@ -191,6 +192,7 @@ export default {
   "erreurs.code.mail_non_configure": "Activez et configurez les e-mails d'abord",
   "erreurs.code.mail_expediteur_invalide": "Adresse d'expéditeur invalide",
   "erreurs.code.mail_liste_invalide": "Adresse de liste invalide",
+  "erreurs.code.mail_reglages_conflit_modification": "Les réglages de messagerie ont été modifiés entre-temps : réessayez.",
   "erreurs.code.mail_serveur_expediteur_requis": "Le serveur et l'expéditeur sont requis pour activer les e-mails",
   "erreurs.code.mail_serveur_invalide": "Nom de serveur invalide",
   "erreurs.code.mail_destinataire_test_requis": "Renseignez l'e-mail de votre compte (page Comptes) ou l'adresse de liste",
@@ -202,6 +204,9 @@ export default {
   "erreurs.code.revue_modifiee_pendant_cloture": "La revue ou un accès à retirer a changé pendant la clôture : vérifiez les décisions, puis relancez la clôture.",
   "erreurs.code.revue_decision_inconnue": "Décision inconnue",
   "erreurs.code.revue_periode_conflit_modification": "La période a été modifiée entre-temps : rechargez la page.",
+  "erreurs.code.revue_parametres_conflit_modification": "La période ou les délais de revue ont été modifiés entre-temps : rechargez la page.",
+  "erreurs.code.revue_delais_conflit_modification": "Les délais de revue ont été modifiés entre-temps : rechargez la page.",
+  "erreurs.code.revue_preavis_superieur_date_limite": "Le préavis doit être strictement inférieur au délai de date limite proposé",
   "erreurs.code.revue_rapport_avant_cloture": "Le rapport n'existe qu'une fois la revue clôturée",
   "erreurs.code.revue_rapport_integrite_compromise": "Le rapport stocké ne correspond plus à son empreinte : document altéré",
   "erreurs.code.revue_ligne_introuvable": "Ligne de revue introuvable",
@@ -289,6 +294,7 @@ export default {
   "erreurs.code.poste_trop_de_demandes": "Trop de demandes en attente : attendez leur traitement avant d'en faire une autre",
   "erreurs.code.poste_demande_deja_en_attente": "Une demande est déjà en attente pour ce libellé",
   "erreurs.code.poste_demande_deja_traitee": "Demande déjà traitée",
+  "erreurs.code.poste_plafond_hors_bornes": "Plafond de demandes en attente hors bornes (1 à 50)",
   "erreurs.code.poste_code_deja_utilise": "Ce code est déjà utilisé par un autre poste",
   "erreurs.code.poste_nom_deja_porte": "Ce libellé ou cet alias est déjà porté par un autre poste actif",
   "erreurs.code.poste_salaries_modifies": "Le nombre de salariés concernés a changé : confirmez de nouveau",
@@ -342,12 +348,20 @@ export default {
   "erreurs.code.entite_parente_inconnue": "Entité parente inconnue",
 
   // Previsions de renouvellement (previsions.py)
-  "erreurs.code.previsions_periode_trop_longue": "La période ne peut pas dépasser 60 mois",
+  "erreurs.code.previsions_periode_trop_longue": "La période dépasse la durée maximale réglée",
+  "erreurs.code.previsions_max_hors_bornes": "La période maximale des prévisions est hors bornes (12 à 120 mois)",
+  "erreurs.code.previsions_fenetre_defaut_hors_bornes": "La fenêtre par défaut des prévisions et statistiques est hors bornes (1 à 60 mois)",
+  "erreurs.code.previsions_fenetre_defaut_superieure_max": "La fenêtre par défaut des prévisions et statistiques ne peut pas dépasser la période maximale réglée",
 
   // Report d'echeance de renouvellement (renouvellements.py, echeance_regles.py, lot L16b)
   "erreurs.code.materiel_plus_a_renouveler": "Ce matériel n'est plus à renouveler (rendu ou réformé)",
   "erreurs.code.echeance_dans_le_passe": "La nouvelle échéance ne peut pas être dans le passé",
-  "erreurs.code.echeance_trop_loin": "La nouvelle échéance ne peut pas dépasser 5 ans",
+  "erreurs.code.echeance_trop_loin": "La nouvelle échéance dépasse la durée maximale réglée",
+  "erreurs.code.renouvellement_echeance_max_hors_bornes": "L'échéance maximale de renouvellement est hors bornes (12 à 120 mois)",
+  "erreurs.code.renouvellement_horizon_defaut_hors_bornes": "L'horizon par défaut des renouvellements est hors bornes (1 à 12 mois)",
+  "erreurs.code.renouvellement_horizon_max_hors_bornes": "L'horizon maximal des renouvellements est hors bornes (12 à 60 mois)",
+  "erreurs.code.renouvellement_horizon_defaut_superieure_max": "L'horizon par défaut des renouvellements ne peut pas dépasser l'horizon maximal réglé",
+  "erreurs.code.renouvellement_horizon_hors_bornes": "L'horizon des renouvellements est hors bornes",
   "erreurs.code.echeance_deja_celle_du_materiel": "Cette échéance est déjà celle du matériel",
 
   // Acces applicatifs d'un salarie (user_apps.py, acces_regles.py, lot L16b)
@@ -492,6 +506,7 @@ export default {
   "erreurs.code.ticket_cloture_auto_hors_bornes": "Le délai de clôture automatique est hors bornes",
   "erreurs.code.ticket_nature_cumul_interdit": "Une nature ne peut pas cumuler signalement de sécurité et suivi de correctif",
   "erreurs.code.champ_entier_requis": "Cette valeur doit être un nombre entier",
+  "erreurs.code.accueil_jours_sortis_hors_bornes": "La durée des sortis récents est hors bornes (7 à 365 jours)",
   "erreurs.code.ticket_correctif_delai_court_hors_bornes": "Le délai court de correctif est hors bornes (1 à 90 jours)",
   "erreurs.code.ticket_correctif_delai_long_hors_bornes": "Le délai long de correctif est hors bornes (du délai court à 180 jours)",
   "erreurs.code.ticket_correctif_alerte_hors_bornes": "La marge d'alerte doit être inférieure au délai court",
@@ -535,6 +550,7 @@ export default {
   "erreurs.code.ticket_delai_cible_hors_bornes": "Le délai cible d'une criticité est hors bornes",
   "erreurs.code.ticket_pj_taille_max_hors_bornes": "La taille maximale des pièces jointes est hors bornes",
   "erreurs.code.ticket_pj_plafond_global_hors_bornes": "Le plafond global des pièces jointes est hors bornes",
+  "erreurs.code.ticket_pj_max_par_ticket_hors_bornes": "Le nombre maximal de pièces jointes par ticket est hors bornes",
   "erreurs.code.ticket_transition_interdite": "Transition de statut interdite pour ce ticket",
   "erreurs.code.ticket_securite_transition_interdite": "Transition de niveau de sécurité interdite pour ce ticket",
   "erreurs.code.ticket_appareil_action_requise": "Indiquez l'action faite",
@@ -623,7 +639,9 @@ export default {
   "erreurs.code.jeton_trop_de_reseaux": "Au plus 20 adresses ou réseaux",
   "erreurs.code.jeton_hebergement_inconnu": "Hébergement inconnu",
   "erreurs.code.jeton_local_sans_ip": "Un jeton local exige au moins une adresse IP ou un réseau (serveur d'IA de l'organisation)",
-  "erreurs.code.jeton_duree_hors_bornes": "Durée de validité : 1 à 365 jours",
+  "erreurs.code.jeton_duree_hors_bornes": "Durée de validité hors bornes autorisées",
+  "erreurs.code.durees_jetons_assistant_coherence_defaut_max": "La durée proposée par défaut ne peut pas dépasser la durée maximale d'un jeton.",
+  "erreurs.code.durees_jetons_assistant_conflit_modification": "Les durées des jetons et de l'assistant ont été modifiées entre-temps : réessayez.",
   "erreurs.code.jeton_droit_inconnu": "Droit inconnu",
   "erreurs.code.jeton_elargissement_reseau_interdit": "Ce changement élargirait l'accès du jeton (repasser en externe, ajouter ou élargir une adresse) : créez un nouveau jeton",
   "erreurs.code.import_xlsx_format_ancien_ou_protege": "Format Excel ancien (.xls) ou classeur protégé par mot de passe : enregistrez-le en .xlsx sans mot de passe, ou en CSV.",

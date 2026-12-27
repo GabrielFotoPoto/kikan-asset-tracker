@@ -29,9 +29,11 @@ CODES: dict[str, str] = {
     "Image illisible": "logo_illisible",
     "Image trop volumineuse (300 Ko maximum)": "logo_trop_volumineux",
     "Image trop volumineuse après traitement": "logo_trop_volumineux_apres_traitement",
+    "La durée proposée par défaut ne peut pas dépasser la durée maximale d'un jeton.": "durees_jetons_assistant_coherence_defaut_max",
     "La marque est obligatoire": "marque_obligatoire",
     "Le nom est obligatoire": "nom_obligatoire",
     "Les durées de connexion ont été modifiées entre-temps : réessayez.": "durees_connexion_conflit_modification",
+    "Les durées des jetons et de l'assistant ont été modifiées entre-temps : réessayez.": "durees_jetons_assistant_conflit_modification",
     "Liste de paramétrage inconnue": "parametrage_liste_inconnue",
     "Type inconnu : ajoutez-le d'abord dans l'onglet Types": "type_materiel_inconnu",
     "Type inconnu : ajoutez-le d'abord dans les types de matériel": "type_materiel_inconnu",
@@ -55,5 +57,9 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(r"^Un essai a eu lieu depuis moins de \d+ s \(ou est en cours\) : patientez$"),
         "horodatage_essai_trop_rapproche",
+    ),
+    (
+        re.compile(r"^Nombre de jours pour les sortis récents hors bornes \(\d+ à \d+ jours\)$"),
+        "accueil_jours_sortis_hors_bornes",
     ),
 )

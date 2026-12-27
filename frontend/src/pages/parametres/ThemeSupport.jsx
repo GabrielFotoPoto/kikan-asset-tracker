@@ -17,10 +17,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
-import { conservationReduite, DUREES_VEILLE, motsSaisis, sansDureesInchangees, textePriseEnCompte } from "../../avisVeille.js";
+import { DUREES_VEILLE, enregistrerCorrectifsVeille, textePriseEnCompte } from "../../avisVeille.js";
+import { avecVerrouSynchrone, fusionnerServeurEtSaisie } from "../../baisseConservation.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
 import { ListeProprietes } from "../../components/Reglages.jsx";
@@ -33,7 +34,8 @@ import Interrupteur from "../../components/charte/Interrupteur.jsx";
 import Tableau from "../../components/charte/Tableau.jsx";
 import { Donnee } from "../../donnee.js";
 import { t, tn } from "../../i18n.js";
-import { empreinte, estModifie, fusionnerCles } from "../../parametrage.js";
+import { empreinte, estModifie, fusionnerCles, joursSortisRecentsValides } from "../../parametrage.js";
+import { BORNES_RELANCES_MAIL, validerRelancesMail } from "../../revuePeriode.js";
 import { ligneChaine, ligneHorloge, ligneHorodatage, ligneSecret } from "../../scellement.js";
 import { HOTE_CERTFR_DEFAUT, testRequisHoteCertFr } from "../../support.js";
 import ParametresRevue from "../ParametresRevue.jsx";
@@ -202,7 +204,7 @@ function Etat({ setErr }) {
 
 // Rappel a cocher dont la phrase porte une valeur (delai, frequence). Les <label htmlFor> ne contiennent que le texte :
 // cliquer dessus coche la case, et le champ numerique garde son propre nom accessible (jamais dans l'etiquette).
-function Rappel({ coche, onCoche, avant, champ = null, apres = null }) {
+function Rappel({ coche, onCoche, avant, champ = null, apres = null, aide = null }) {
   const id = useId();
   return (
     <li>
@@ -214,6 +216,7 @@ function Rappel({ coche, onCoche, avant, champ = null, apres = null }) {
           {apres && <label htmlFor={id}>{apres}</label>}
         </span>
       </div>
+      {aide && <p className="muted k-aide">{aide}</p>}
     </li>
   );
 }
@@ -226,8 +229,8 @@ function NombreCourt({ libelle, ...saisie }) {
 // bouton Enregistrer a partir des cles qu'elle porte ; l'enregistrement envoie le schema complet (MailConfigIn) avec les
 // seules cles de la carte, et n'applique que celles-la : les brouillons des autres cartes ne partent pas et restent.
 const CLES_SMTP = ["hote", "port", "securite", "utilisateur", "expediteur", "liste", "verifier_cert"];
-const CLES_RAPPELS = ["renouv", "renouv_jours", "depart", "depart_jours", "nonrestit", "nonrestit_sem", "besoins", "besoins_jours",
-  "purge", "purge_sem", "revue", "heure"];
+const CLES_RAPPELS = ["renouv", "renouv_jours", "relance_renouv_jours", "depart", "depart_jours", "relance_jours",
+  "securite_dpo_heures", "nonrestit", "nonrestit_sem", "besoins", "besoins_jours", "purge", "purge_sem", "revue", "heure"];
 const CLES_RAPPORT = ["rapport", "rapport_jour", "rapport_pj"];
 const CLES_ENVOI = ["actif"];
 
@@ -253,16 +256,29 @@ function Courriel({ setErr, setMsg }) {
   if (!data || !f) return <Loading label={t("parametrage.mail.chargement")} />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const setN = (k) => (e) => setF({ ...f, [k]: Number(e.target.value) });
+  const setBrut = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const validationRelances = validerRelancesMail(f);
   const save = (cles) => (e) => {
     if (e) e.preventDefault();
+    if (cles === CLES_RAPPELS && !validationRelances.valide) {
+      const msgErr = Object.values(validationRelances.erreurs)[0];
+      if (msgErr) setErr(msgErr);
+      return;
+    }
+    const payload = fusionnerCles(data.config, f, cles);
+    if (cles === CLES_RAPPELS) {
+      payload.relance_renouv_jours = validationRelances.valeurs.relance_renouv_jours;
+      payload.relance_jours = validationRelances.valeurs.relance_jours;
+      payload.securite_dpo_heures = validationRelances.valeurs.securite_dpo_heures;
+    }
     return run(async () => {
-      const d = await api.put("/mail/config", fusionnerCles(data.config, f, cles));
+      const d = await api.put("/mail/config", payload);
       setData(d);
       setF((courant) => fusionnerCles(courant, d.config, cles));
       return d;
     }, t("parametrage.mail.msg_reglages"));
   };
-  const modifieCarte = (cles) => cles.some((k) => f[k] !== data.config[k]);
+  const modifieCarte = (cles) => cles.some((k) => String(f[k]) !== String(data.config[k]));
   const piedCarte = (cles) => ({
     modifie: modifieCarte(cles),
     onEnregistrer: save(cles),
@@ -329,12 +345,21 @@ function Courriel({ setErr, setMsg }) {
         <ul className="k-liste-cases">
           <Rappel coche={f.renouv} onCoche={set("renouv")}
             avant={t("parametrage.mail.rappel_renouv_avant")}
-            champ={<NombreCourt libelle={t("parametrage.mail.rappel_renouv_champ")} min="1" max="730" value={f.renouv_jours} onChange={setN("renouv_jours")} />}
-            apres={t("parametrage.mail.rappel_renouv_apres")} />
+            champ={(
+              <>
+                <NombreCourt libelle={t("parametrage.mail.rappel_renouv_champ")} min="1" max="730" value={f.renouv_jours} onChange={setN("renouv_jours")} />
+                {t("parametrage.mail.rappel_renouv_milieu")}
+                <NombreCourt libelle={t("parametrage.mail.rappel_relance_renouv_champ")}
+                  min={BORNES_RELANCES_MAIL.relance_renouv_jours.min} max={BORNES_RELANCES_MAIL.relance_renouv_jours.max}
+                  value={f.relance_renouv_jours} onChange={setBrut("relance_renouv_jours")} />
+              </>
+            )}
+            apres={t("parametrage.mail.rappel_renouv_apres")}
+            aide={t("parametrage.mail.aide_relance_renouv")} />
           <Rappel coche={f.depart} onCoche={set("depart")}
             avant={t("parametrage.mail.rappel_depart_avant")}
             champ={<NombreCourt libelle={t("parametrage.mail.rappel_depart_champ")} min="1" max="90" value={f.depart_jours} onChange={setN("depart_jours")} />}
-            apres={t("parametrage.mail.rappel_depart_apres")} />
+            apres={t("parametrage.mail.rappel_depart_apres", { jours: f.relance_jours })} />
           <Rappel coche={f.nonrestit} onCoche={set("nonrestit")}
             avant={t("parametrage.mail.rappel_nonrestit_avant")}
             champ={<NombreCourt libelle={t("parametrage.mail.rappel_nonrestit_champ")} min="1" max="12" value={f.nonrestit_sem} onChange={setN("nonrestit_sem")} />}
@@ -342,14 +367,39 @@ function Courriel({ setErr, setMsg }) {
           <Rappel coche={f.besoins} onCoche={set("besoins")}
             avant={t("parametrage.mail.rappel_besoins_avant")}
             champ={<NombreCourt libelle={t("parametrage.mail.rappel_besoins_champ")} min="1" max="90" value={f.besoins_jours} onChange={setN("besoins_jours")} />}
-            apres={t("parametrage.mail.rappel_besoins_apres")} />
+            apres={t("parametrage.mail.rappel_besoins_apres", { jours: f.relance_jours })} />
           <Rappel coche={f.purge} onCoche={set("purge")}
             avant={t("parametrage.mail.rappel_purge_avant")}
             champ={<NombreCourt libelle={t("parametrage.mail.rappel_purge_champ")} min="1" max="12" value={f.purge_sem} onChange={setN("purge_sem")} />}
             apres={tn("parametrage.mail.rappel_semaines", f.purge_sem)} />
           <Rappel coche={f.revue} onCoche={set("revue")}
-            avant={t("parametrage.mail.rappel_revue")} />
+            avant={t("parametrage.mail.rappel_revue", { jours: f.relance_jours })} />
+          <li>
+            <div className="k-case k-case-phrase">
+              <span>
+                <label htmlFor="relance-jours">{t("parametrage.mail.relance_jours_libelle")} </label>
+                <NombreCourt id="relance-jours" min={BORNES_RELANCES_MAIL.relance_jours.min} max={BORNES_RELANCES_MAIL.relance_jours.max}
+                  value={f.relance_jours} onChange={setBrut("relance_jours")} />
+                <label htmlFor="relance-jours">{t("parametrage.mail.relance_jours_apres")}</label>
+              </span>
+            </div>
+          </li>
+          <li>
+            <div className="k-case k-case-phrase">
+              <span>
+                <label htmlFor="securite-dpo-heures">{t("parametrage.mail.securite_dpo_libelle")} </label>
+                <NombreCourt id="securite-dpo-heures" min={BORNES_RELANCES_MAIL.securite_dpo_heures.min} max={BORNES_RELANCES_MAIL.securite_dpo_heures.max}
+                  value={f.securite_dpo_heures} onChange={setBrut("securite_dpo_heures")} />
+                <label htmlFor="securite-dpo-heures">{t("parametrage.mail.securite_dpo_apres")}</label>
+              </span>
+            </div>
+          </li>
         </ul>
+        {!validationRelances.valide && (
+          <p className="k-encadre danger" role="alert">
+            {Object.values(validationRelances.erreurs).join(" ")}
+          </p>
+        )}
         <p className="k-rangee k-espace-haut">
           <label className="k-libelle" htmlFor="heure-envoi">{t("parametrage.mail.heure_libelle")}</label>
           <NombreCourt id="heure-envoi" min="0" max="23" value={f.heure} onChange={setN("heure")} />{t("parametrage.mail.heure_apres")}
@@ -402,12 +452,55 @@ function Courriel({ setErr, setMsg }) {
   );
 }
 
+// Tableau de bord : duree pendant laquelle un salarie sorti reste dans les sortis recents.
+function AccueilSettings({ setErr, setMsg }) {
+  const [data, setData] = useState(null);
+  const [jours, setJours] = useState("");
+
+  const load = async () => {
+    const d = await api.get("/parametres/accueil");
+    setData(d);
+    setJours(String(d.jours_sortis_recents));
+  };
+  useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
+
+  if (!data) return <Loading label={t("parametrage.accueil.chargement")} />;
+  const modifie = jours !== String(data.jours_sortis_recents);
+  const save = async (e) => {
+    e.preventDefault();
+    setErr(null); setMsg(null);
+    const valeur = joursSortisRecentsValides(jours, data.min, data.max);
+    if (valeur === null) {
+      setErr(t("parametrage.accueil.erreur_bornes", { min: data.min, max: data.max }));
+      return;
+    }
+    try {
+      const d = await api.put("/parametres/accueil", { jours_sortis_recents: valeur });
+      setData(d);
+      setJours(String(d.jours_sortis_recents));
+      setMsg(t("parametrage.accueil.msg_enregistre"));
+    } catch (ex) { setErr(errorText(ex)); }
+  };
+
+  return (
+    <CarteParametre titre={t("parametrage.accueil.titre")} aide={t("parametrage.accueil.aide")}
+      modifie={modifie} onEnregistrer={save} onAnnuler={() => setJours(String(data.jours_sortis_recents))}>
+      <div className="k-grille-form">
+        <Champ libelle={t("parametrage.accueil.champ_jours")} type="number" min={data.min} max={data.max}
+          value={jours} onChange={(e) => setJours(e.target.value)} />
+      </div>
+      <p className="muted">{t("parametrage.accueil.aide_bornes", { min: data.min, max: data.max, defaut: data.defaut })}</p>
+    </CarteParametre>
+  );
+}
+
 function TicketsSettings({ setErr, setMsg }) {
   const [cfg, setCfg] = useState({
     cloture_auto_jours: 7,
     delais_cibles_heures: { critique: 4, haute: 24, moyenne: 72, faible: 120 },
     pj_taille_max_mio: 5,
     pj_plafond_global_mio: 2048,
+    pj_max_par_ticket: 5,
     campagne_fenetre_heures: 48,
     campagne_seuil: 5,
   });
@@ -421,6 +514,7 @@ function TicketsSettings({ setErr, setMsg }) {
   const [essai, setEssai] = useState(null);   // resultat du dernier « Tester » : { erreur, texte }
   const [ref, setRef] = useState(null);   // reglages du dernier enregistrement
   const [refCor, setRefCor] = useState(null);
+  const verrouCorrectifsRef = useRef(false);
   const confirmer = useConfirm();
   const [charge, setCharge] = useState(false);
   const [veille, setVeille] = useState(false);
@@ -434,6 +528,7 @@ function TicketsSettings({ setErr, setMsg }) {
     ),
     pj_taille_max_mio: Number(cfg.pj_taille_max_mio ?? 5),
     pj_plafond_global_mio: Number(cfg.pj_plafond_global_mio ?? 2048),
+    pj_max_par_ticket: Number(cfg.pj_max_par_ticket ?? 5),
     campagne_fenetre_heures: Number(cfg.campagne_fenetre_heures ?? 48),
     campagne_seuil: Number(cfg.campagne_seuil ?? 5),
   });
@@ -453,6 +548,7 @@ function TicketsSettings({ setErr, setMsg }) {
     delais_cibles_heures: p.delais_cibles_heures,
     pj_taille_max_mio: p.pj_taille_max_mio,
     pj_plafond_global_mio: p.pj_plafond_global_mio,
+    pj_max_par_ticket: p.pj_max_par_ticket ?? 5,
     campagne_fenetre_heures: p.campagne_fenetre_heures,
     campagne_seuil: p.campagne_seuil,
   });
@@ -502,28 +598,45 @@ function TicketsSettings({ setErr, setMsg }) {
   const saveCorrectifs = async (e) => {
     e.preventDefault();
     if (!charge) return;
-    setErr(null); setMsg(null);
-    const hote = { saisi: corpsCor().correctif_certfr_hote, enregistre: JSON.parse(refCor).correctif_certfr_hote, teste: hoteTeste };
-    if (testRequisHoteCertFr(hote)) { setErr(t("parametrage.tickets.certfr_test_requis")); return; }
-    try {
-      const saisie = corpsCor();
-      const conservation = saisie.correctif_veille_conservation_jours;
-      const enregistre = JSON.parse(refCor);
-      if (conservationReduite(enregistre, saisie) && !(await confirmer({
-        title: t("parametrage.tickets.veille_conservation_confirmer_titre"),
-        message: tn("parametrage.tickets.veille_conservation_confirmer", conservation),
-        confirmLabel: t("parametrage.tickets.veille_conservation_confirmer_bouton"),
-        danger: true,
-      }))) return;
-      const r = await api.put("/parametres/tickets",
-        { ...sansDureesInchangees(enregistre, saisie), correctif_veille_mots: motsSaisis(saisie.correctif_veille_mots) });
-      const co = extraireCorrectifs(r);
-      setCfgCor(co);
-      setRefCor(empreinte(co));
-      setVeille(Boolean(r.correctif_veille_certfr));   // couper l'import coupe la veille
-      setMsg(t("parametrage.tickets.msg_correctifs_enregistres"));
-      await lireLecture();   // un nouvel intervalle deplace la prochaine lecture
-    } catch (e2) { setErr(errorText(e2)); }
+    await avecVerrouSynchrone(verrouCorrectifsRef, async () => {
+      setErr(null); setMsg(null);
+      const hote = { saisi: corpsCor().correctif_certfr_hote, enregistre: JSON.parse(refCor).correctif_certfr_hote, teste: hoteTeste };
+      if (testRequisHoteCertFr(hote)) { setErr(t("parametrage.tickets.certfr_test_requis")); return; }
+      try {
+        const saisie = corpsCor();
+        const enregistre = JSON.parse(refCor);
+        const res = await enregistrerCorrectifsVeille({
+          enregistre,
+          saisie,
+          lireServeur: () => api.get("/parametres/tickets"),
+          confirmerBaisse: ({ message }) => confirmer({
+            title: t("parametrage.tickets.veille_conservation_confirmer_titre"),
+            message,
+            confirmLabel: t("parametrage.tickets.veille_conservation_confirmer_bouton"),
+            danger: true,
+          }),
+          envoyer: (corps) => api.put("/parametres/tickets", corps),
+        });
+        if (!res.enregistre) {
+          if (res.annule && res.maj) {
+            const frais = extraireCorrectifs(res.maj);
+            setRefCor(empreinte(frais));
+            setCfgCor(fusionnerServeurEtSaisie(enregistre, cfgCor, frais));
+            setVeille(Boolean(res.maj.correctif_veille_certfr));
+          } else if (res.sansChangement) {
+            setMsg(t("parametrage.tickets.msg_correctifs_enregistres"));
+          }
+          return;
+        }
+        const r = res.maj;
+        const co = extraireCorrectifs(r);
+        setCfgCor(co);
+        setRefCor(empreinte(co));
+        setVeille(Boolean(r.correctif_veille_certfr));   // couper l'import coupe la veille
+        setMsg(t("parametrage.tickets.msg_correctifs_enregistres"));
+        await lireLecture();   // un nouvel intervalle deplace la prochaine lecture
+      } catch (e2) { setErr(errorText(e2)); }
+    });
   };
 
   // Applique tout de suite, sans toucher aux autres reglages de la carte en cours de saisie.
@@ -620,7 +733,9 @@ function TicketsSettings({ setErr, setMsg }) {
                  onChange={(e) => setCfg({ ...cfg, pj_taille_max_mio: e.target.value })} />
           <Champ libelle={t("parametrage.tickets.champ_pj_plafond")} type="number" min="10" max="51200" value={cfg.pj_plafond_global_mio ?? 2048}
                  onChange={(e) => setCfg({ ...cfg, pj_plafond_global_mio: e.target.value })} />
-          <div />
+          <Champ libelle={t("parametrage.tickets.champ_pj_nombre")} type="number" min="1" max="20" required
+                 value={cfg.pj_max_par_ticket ?? 5}
+                 onChange={(e) => setCfg({ ...cfg, pj_max_par_ticket: e.target.value })} />
           {["critique", "haute", "moyenne", "faible"].map((c) => (
             <Champ key={c} libelle={t(`parametrage.tickets.delai_${c}`)} type="number" min="1" max="720" value={cfg.delais_cibles_heures[c] ?? ""}
                    onChange={(e) => setCfg({ ...cfg, delais_cibles_heures: { ...cfg.delais_cibles_heures, [c]: e.target.value } })} />
@@ -711,6 +826,95 @@ function TicketsSettings({ setErr, setMsg }) {
   );
 }
 
+// Lot 6 : durees des previsions, statistiques et renouvellements (deux cartes, reglages globaux).
+function PrevisionsSettings({ setErr, setMsg }) {
+  const [pre, setPre] = useState(null);
+  const [ren, setRen] = useState(null);
+  const [fPre, setFPre] = useState(null);
+  const [fRen, setFRen] = useState(null);
+  const [refPre, setRefPre] = useState(null);
+  const [refRen, setRefRen] = useState(null);
+  const extrairePre = (d) => ({
+    previsions_max_mois: d.previsions_max_mois,
+    fenetre_defaut_mois: d.fenetre_defaut_mois,
+  });
+  const extraireRen = (d) => ({
+    echeance_max_mois: d.echeance_max_mois,
+    horizon_defaut_mois: d.horizon_defaut_mois,
+    horizon_max_mois: d.horizon_max_mois,
+  });
+  useEffect(() => {
+    Promise.all([api.get("/parametres/previsions"), api.get("/parametres/renouvellements")])
+      .then(([p, r]) => {
+        setPre(p); setRen(r);
+        setFPre(extrairePre(p)); setFRen(extraireRen(r));
+        setRefPre(empreinte(extrairePre(p))); setRefRen(empreinte(extraireRen(r)));
+      })
+      .catch((e) => setErr(errorText(e)));
+  }, []);
+  if (!pre || !ren || !fPre || !fRen) return <Loading label={t("commun.chargement")} />;
+  const enregistrerPre = async (e) => {
+    e.preventDefault();
+    setErr(null); setMsg(null);
+    try {
+      const p = await api.put("/parametres/previsions", {
+        previsions_max_mois: Number(fPre.previsions_max_mois),
+        fenetre_defaut_mois: Number(fPre.fenetre_defaut_mois),
+      });
+      setPre(p); setFPre(extrairePre(p)); setRefPre(empreinte(extrairePre(p)));
+      setMsg(t("parametrage.previsions.msg_enregistres"));
+    } catch (ex) { setErr(errorText(ex)); }
+  };
+  const enregistrerRen = async (e) => {
+    e.preventDefault();
+    setErr(null); setMsg(null);
+    try {
+      const r = await api.put("/parametres/renouvellements", {
+        echeance_max_mois: Number(fRen.echeance_max_mois),
+        horizon_defaut_mois: Number(fRen.horizon_defaut_mois),
+        horizon_max_mois: Number(fRen.horizon_max_mois),
+      });
+      setRen(r); setFRen(extraireRen(r)); setRefRen(empreinte(extraireRen(r)));
+      setMsg(t("parametrage.renouvellements.msg_enregistres"));
+    } catch (ex) { setErr(errorText(ex)); }
+  };
+  const set = (poser, form) => (cle) => (e) => poser({ ...form, [cle]: e.target.value });
+  return (
+    <>
+      <CarteParametre titre={t("parametrage.previsions.titre")} aide={t("parametrage.previsions.aide")}
+        modifie={estModifie(refPre, fPre)} onEnregistrer={enregistrerPre} onAnnuler={() => setFPre(JSON.parse(refPre))}>
+        <div className="k-grille-form">
+          <Champ libelle={t("parametrage.previsions.max_mois")} type="number" required
+            min={pre.bornes.previsions_max_mois.min} max={pre.bornes.previsions_max_mois.max}
+            aide={t("parametrage.previsions.max_mois_aide", pre.bornes.previsions_max_mois)}
+            value={fPre.previsions_max_mois} onChange={set(setFPre, fPre)("previsions_max_mois")} />
+          <Champ libelle={t("parametrage.previsions.fenetre_defaut")} type="number" required
+            min={pre.bornes.fenetre_defaut_mois.min} max={pre.bornes.fenetre_defaut_mois.max}
+            aide={t("parametrage.previsions.fenetre_defaut_aide", pre.bornes.fenetre_defaut_mois)}
+            value={fPre.fenetre_defaut_mois} onChange={set(setFPre, fPre)("fenetre_defaut_mois")} />
+        </div>
+      </CarteParametre>
+      <CarteParametre titre={t("parametrage.renouvellements.titre")} aide={t("parametrage.renouvellements.aide")}
+        modifie={estModifie(refRen, fRen)} onEnregistrer={enregistrerRen} onAnnuler={() => setFRen(JSON.parse(refRen))}>
+        <div className="k-grille-form">
+          <Champ libelle={t("parametrage.renouvellements.echeance_max")} type="number" required
+            min={ren.bornes.echeance_max_mois.min} max={ren.bornes.echeance_max_mois.max}
+            aide={t("parametrage.renouvellements.echeance_max_aide", ren.bornes.echeance_max_mois)}
+            value={fRen.echeance_max_mois} onChange={set(setFRen, fRen)("echeance_max_mois")} />
+          <Champ libelle={t("parametrage.renouvellements.horizon_defaut")} type="number" required
+            min={ren.bornes.horizon_defaut_mois.min} max={ren.bornes.horizon_defaut_mois.max}
+            aide={t("parametrage.renouvellements.horizon_defaut_aide", ren.bornes.horizon_defaut_mois)}
+            value={fRen.horizon_defaut_mois} onChange={set(setFRen, fRen)("horizon_defaut_mois")} />
+          <Champ libelle={t("parametrage.renouvellements.horizon_max")} type="number" required
+            min={ren.bornes.horizon_max_mois.min} max={ren.bornes.horizon_max_mois.max}
+            aide={t("parametrage.renouvellements.horizon_max_aide", ren.bornes.horizon_max_mois)}
+            value={fRen.horizon_max_mois} onChange={set(setFRen, fRen)("horizon_max_mois")} />
+        </div>
+      </CarteParametre>
+    </>
+  );
+}
+
 // Contenu du theme pour une section ; cle = parametre d'adresse ?onglet=.
 export default function ThemeSupport({ cle, setErr, setMsg }) {
   const p = { setErr, setMsg };
@@ -718,8 +922,10 @@ export default function ThemeSupport({ cle, setErr, setMsg }) {
     case "tickets": return <TicketsSettings {...p} />;
     case "revue-acces": return <ParametresRevue {...p} />;
     case "mail": return <Courriel {...p} />;
+    case "accueil": return <AccueilSettings {...p} />;
     case "pdf": return <PdfTemplate {...p} />;
     case "etat": return <Etat setErr={setErr} />;
+    case "previsions": return <PrevisionsSettings {...p} />;
     default: return null;
   }
 }

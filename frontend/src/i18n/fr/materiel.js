@@ -292,6 +292,8 @@ export default {
   "materiel.renouvellements.intro": "Vous décidez quand renouveler : l'échéance n'est qu'un repère. Renouvelez avant ou après, ou reportez l'échéance d'un matériel qui peut encore servir. Le renouvellement remet le nouveau matériel et récupère l'ancien en une seule opération, avec un seul document signé.",
   "materiel.renouvellements.filtres_aria": "Filtres",
   "materiel.renouvellements.horizon": "Horizon",
+  "materiel.renouvellements.horizon_aide": "Horizon par défaut réglé : {defaut} mois ; maximum : {max} mois.",
+  "materiel.renouvellements.echeance_max_aide": "La nouvelle échéance ne peut pas dépasser {mois} mois après aujourd'hui.",
   "materiel.renouvellements.entite": "Filiale / entité (sous-entités incluses)",
   "materiel.renouvellements.chiffres_aria": "Chiffres clés",
   "materiel.renouvellements.depassees": "Échéances dépassées",

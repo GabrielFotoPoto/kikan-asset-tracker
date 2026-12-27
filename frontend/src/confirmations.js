@@ -34,6 +34,8 @@ const OPERATIONS_BOUTONS = new Set([
   "remises.creer", "non_restitutions.constater", "acces.attribuer", "retraits_acces.retirer", "echeances.reporter",
   "application_creation.creer", "application_modification.modifier", "application_suppression.supprimer",
   "nature_creation.creer", "nature_modification.modifier", "parametres_tickets.modifier",
+  "parametres_previsions.modifier", "parametres_renouvellements.modifier",
+  "parametres_accueil.modifier",
   "liste_creation.creer", "liste_modification.modifier", "liste_suppression.supprimer",
   "categorie_gammes.modifier", "fusion_catalogue.fusionner",
   "cout_remplacement.enregistrer", "cout_suppression.supprimer",
@@ -149,10 +151,10 @@ export function heure(valeur) {
 export const NON_RENSEIGNE = "non renseigné";
 export const nonRenseigne = () => t("exploitation.confirmations.non_renseigne");
 
-// Caracteres invisibles qui pourraient changer la lecture d'une valeur : controles C0 et C1 (sauts de ligne, tabulations...),
-// marques et forcages de sens d'ecriture (U+200E, U+200F, U+061C, U+202A a U+202E, U+2066 a U+2069), espaces et jointures
-// sans chasse, separateurs de ligne et de paragraphe, indicateur d'ordre des octets.
-const INVISIBLES = /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]/g;
+// Caracteres invisibles qui pourraient changer la lecture d'une valeur : categories Unicode C* (controles C0/C1,
+// format dont BiDi, sans chasse, BOM, trait d'union conditionnel U+00AD, prives, non attribues) plus les caracteres
+// hors C* partages avec backend/app/confirmation_regles.py (INVISIBLES_HORS_C).
+const INVISIBLES = /[\p{C}\u034F\u115F\u1160\u17B4-\u17B5\u2028\u2029\u2800\u3164\uFE00-\uFE0D\uFFA0\u{E0100}-\u{E01EF}]/gu;
 
 // Valeur du recapitulatif telle qu'affichee : chaque caractere invisible devient un repere lisible [U+XXXX]. Un assistant ne
 // peut ainsi ni retourner visuellement un e-mail ou un numero de serie (U+202E), ni simuler une autre ligne du tableau
@@ -217,7 +219,8 @@ const GENRES_EXPLOITATION = new Set(["stockage_test", "horodatage_test", "stocka
   "emails_reglages", "emails_test", "emails_cycle"]);
 const GENRES_LOTS_SUPPRESSION = new Set(["salaries_suppression_lot", "materiel_suppression_lot", "materiel_reforme_lot"]);
 const GENRES_PARAMETRAGE = new Set(["application_creation", "application_modification", "application_suppression",
-  "nature_creation", "nature_modification", "parametres_tickets", "liste_creation", "liste_modification",
+  "nature_creation", "nature_modification", "parametres_tickets", "parametres_previsions",
+  "parametres_renouvellements", "parametres_accueil", "liste_creation", "liste_modification",
   "liste_suppression", "categorie_gammes", "fusion_catalogue", "cout_remplacement", "cout_suppression",
   "poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification",
   "poste_code", "postes_import"]);
@@ -258,7 +261,8 @@ const OBJETS_CONNUS = new Set([
   "users", "assets", "arrivees", "corrections", "besoins", "statuts", "departs", "clotures", "remises",
   "non_restitutions", "acces", "retraits_acces", "echeances",
   "application_creation", "application_modification", "application_suppression",
-  "nature_creation", "nature_modification", "parametres_tickets",
+  "nature_creation", "nature_modification", "parametres_tickets", "parametres_previsions", "parametres_renouvellements",
+  "parametres_accueil",
   "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
   "fusion_catalogue", "cout_remplacement", "cout_suppression",
   "poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification", "poste_code", "postes_import",
@@ -280,6 +284,8 @@ const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitution
 // Recu dont le participe generique ne convient pas (un constat n'est pas "modifie", un retrait ni un report non plus).
 const RECUS_CONNUS = new Set([
   "non_restitutions.constater", "retraits_acces.retirer", "echeances.reporter", "parametres_tickets.modifier",
+  "parametres_previsions.modifier", "parametres_renouvellements.modifier",
+  "parametres_accueil.modifier",
   "categorie_gammes.modifier", "fusion_catalogue.fusionner",
   "poste_demande_acceptation.accepter", "poste_demande_refus.refuser", "poste_code.changer", "postes_import.importer",
   "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",

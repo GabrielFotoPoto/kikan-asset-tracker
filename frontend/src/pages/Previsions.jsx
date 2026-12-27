@@ -89,6 +89,8 @@ export default function Previsions() {
     setErr(null);
     try { await downloadFile(query(fmt), `kikan-previsions.${fmt}`); } catch (e) { setErr(e.message); }
   };
+  const fenetreDefaut = p && p.reglages ? p.reglages.fenetre_defaut_mois : 12;
+  const maxPrevisions = p && p.reglages ? p.reglages.previsions_max_mois : 60;
 
   const filtres = (
     <section className="card k-pile" aria-label={t("accueil.previsions.periode_exports")}>
@@ -99,7 +101,7 @@ export default function Previsions() {
         </Champ>
         <Champ libelle={t("accueil.previsions.echeances_du")} type="date" value={du} max={au || undefined} onChange={(e) => filtrer(setDu)(e.target.value)} />
         <Champ libelle={t("accueil.previsions.jusqu_au")} type="date" value={au} min={du || undefined} onChange={(e) => filtrer(setAu)(e.target.value)} />
-        {(du || au) && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => { setDu(""); setAu(""); changerPage(1); }}>{t("accueil.previsions.revenir_12_mois")}</Bouton></div>}
+        {(du || au) && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => { setDu(""); setAu(""); changerPage(1); }}>{t("accueil.previsions.revenir_12_mois", { mois: fenetreDefaut })}</Bouton></div>}
       </div>
       <div className="k-rangee" role="group" aria-labelledby="libelle-exporter">
         <span className="k-libelle" id="libelle-exporter">{t("accueil.previsions.exporter")}</span>
@@ -107,7 +109,8 @@ export default function Previsions() {
         <Bouton petit onClick={() => dl("xlsx")}>Excel</Bouton>
         <Bouton petit onClick={() => dl("pdf")}>PDF</Bouton>
       </div>
-      <p className="muted">{t("accueil.previsions.aide_budget")}</p>
+      <p className="muted">{t("accueil.previsions.aide_budget", { mois: fenetreDefaut })}</p>
+      <p className="muted">{t("accueil.previsions.aide_max", { max: maxPrevisions })}</p>
     </section>
   );
 

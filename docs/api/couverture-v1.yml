@@ -321,6 +321,24 @@ routes:
   "PUT /parametres/tickets":
     v1: "PUT /v1/parametres/tickets"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a) ; reglages de correctifs modifiables separement."
+  "GET /parametres/previsions":
+    v1: "GET /v1/parametres/previsions"
+    note: "Droit parametrage_lecture, portee globale : durees de previsions et de statistiques (lot 6)."
+  "PUT /parametres/previsions":
+    v1: "PUT /v1/parametres/previsions"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee ; 422 hors bornes ou fenetre par defaut superieure au maximum, trace api_parametres_previsions (lot 6)."
+  "GET /parametres/renouvellements":
+    v1: "GET /v1/parametres/renouvellements"
+    note: "Droit parametrage_lecture, portee globale : durees de renouvellement (lot 6)."
+  "PUT /parametres/renouvellements":
+    v1: "PUT /v1/parametres/renouvellements"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee ; 422 hors bornes ou horizon par defaut superieur au maximum, trace api_parametres_renouvellements (lot 6)."
+  "GET /parametres/accueil":
+    v1: "GET /v1/parametres/accueil"
+    note: "Droit parametrage_lecture, portee globale : duree des sortis recents de la page d'accueil (7 a 365 jours, 90 par defaut)."
+  "PUT /parametres/accueil":
+    v1: "PUT /v1/parametres/accueil"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee ; duree 7 a 365 jours, 90 par defaut, 422 hors bornes, trace api_parametres_accueil."
 
   # ---- Lecture transverse (accueil.py, stats.py, previsions.py, reports.py, palette.py) : lecture seule ----
   "GET /accueil":
@@ -406,6 +424,12 @@ routes:
   "GET /parametres/postes/demandes":
     v1: "GET /v1/parametres/postes/demandes"
     note: "Droit postes_validation, informatique, portee globale, jeton assistant uniquement (1a)."
+  "GET /parametres/postes/reglages":
+    v1: "GET /v1/parametres/postes/reglages"
+    note: "Droit parametrage_lecture, portee globale ; plafond de demandes de poste en attente (1 a 50, defaut 10)."
+  "PUT /parametres/postes/reglages":
+    v1: "PUT /v1/parametres/postes/reglages"
+    note: "Droit parametrage_ecriture, informatique, portee globale, jeton assistant sous confirmation prouvee (0c, 1a)."
   "POST /parametres/postes/demandes/{demande_id}/accepter":
     v1: "POST /v1/parametres/postes/demandes/{demande_id}/accepter"
     note: "Décision du 2026-11-29 : droit postes_validation, informatique, portee globale, jamais sa propre demande, jeton assistant sous confirmation prouvée (0c, 1a)."
@@ -434,6 +458,10 @@ routes:
     exclusion: {categorie: decision-ecran, motif: "Lecture des durées de connexion réservée à l'écran de paramétrage Authentification."}
   "PUT /parametres/durees-connexion":
     exclusion: {categorie: decision-ecran, motif: "Change les durées de validité des liens et délais de connexion à Kikan : reste à l'écran."}
+  "GET /parametres/durees-jetons-assistant":
+    exclusion: {categorie: decision-ecran, motif: "Lecture des durées des jetons et de l'assistant réservée à l'écran de paramétrage Jetons et assistant."}
+  "PUT /parametres/durees-jetons-assistant":
+    exclusion: {categorie: decision-ecran, motif: "Change les durées de validité des jetons, délégations, confirmations et rétention technique : reste à l'écran."}
   "GET /parametres/etat":
     v1: "GET /v1/parametres/etat"
     note: "Droit exploitation_lecture, portee globale, tracee ; certificat sans sujet ni emetteurs, autorite de temps sans adresse, horloge et horodatage sans nom de serveur (1h, P12, P22)."
@@ -830,6 +858,10 @@ routes:
     exclusion:
       categorie: signature-humaine
       motif: "Badge « A valider » de la personne connectée (confirmations en attente, délégations actives)."
+  "GET /confirmations/durees":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Durées actives de confirmation et de délégation affichées sur l'écran « A valider » (session du navigateur uniquement)."
   "GET /confirmations/{confirmation_id}":
     exclusion:
       categorie: signature-humaine

@@ -18,9 +18,10 @@
 
 Reservees au role informatique : tout autre role recoit un 404 neutre (require_roles_or_404).
 """
-from typing import Annotated
+from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Request, UploadFile
+from pydantic import Field, StrictInt
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -57,6 +58,16 @@ async def _lire_fichier(fichier: UploadFile) -> bytes:
     return brut
 
 
+class ReglagesEdrInterneIn(edr_import.ReglagesEdrIn):
+    """Schema interne PUT /edr/reglages : ajoute conservation_jours_actuelle sans toucher au contrat /v1."""
+
+    conservation_jours_actuelle: Optional[StrictInt] = Field(
+        default=None,
+        ge=edr_socle.CONSERVATION_MIN,
+        le=edr_socle.CONSERVATION_MAX,
+    )
+
+
 @router.get("/reglages", response_model=edr_import.ReglagesEdrOut)
 def lire_reglages_edr(account: Account = Depends(INFORMATIQUE), session: Session = Depends(get_session)):
     return edr_socle.lire_reglages(session)
@@ -65,13 +76,22 @@ def lire_reglages_edr(account: Account = Depends(INFORMATIQUE), session: Session
 @router.put("/reglages", response_model=edr_import.ReglagesEdrOut)
 def modifier_reglages_edr(
     request: Request,
-    data: edr_import.ReglagesEdrIn,
+    data: ReglagesEdrInterneIn,
     account: Account = Depends(INFORMATIQUE),
     session: Session = Depends(get_session),
 ):
     valeurs = data.model_dump(exclude_unset=True)
+    conservation_actuelle = valeurs.pop("conservation_jours_actuelle", None)
     appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
     avant = edr_socle.lire_reglages(session)
+    if (
+        "conservation_jours" in valeurs
+        and valeurs["conservation_jours"] is not None
+        and valeurs["conservation_jours"] < avant["conservation_jours"]
+        and conservation_actuelle != avant["conservation_jours"]
+    ):
+        session.rollback()
+        raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
     reglages = edr_socle.enregistrer_reglages(session, valeurs)
     detail = edr_import.detail_reglages(avant, reglages)
     if detail is None:

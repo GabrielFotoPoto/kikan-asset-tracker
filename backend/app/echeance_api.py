@@ -24,7 +24,7 @@ echeance actuelle), comparee au clic (409 situation_modifiee). Le materiel est d
 """
 from sqlmodel import Session
 
-from . import echeance_service, integration
+from . import durees_reglages, echeance_service, integration
 from .arrivees import Refus, lever
 from .confirmation_regles import empreinte_etat
 from .docname import jour_local
@@ -44,7 +44,8 @@ def materiel_lie(session: Session, systeme: str, ext: str) -> int:
 
 def reporter(session: Session, systeme: str, scope: Scope, ext: str, item: dict, *, profil: str, acteur: str) -> dict:
     """Nouvelle echeance (obligatoire en /v1 : supprimer l'echeance reste un geste de l'ecran) et motif facultatif."""
-    lever(refus_report(None, None, None, jour_local(), profil))   # profil d'abord : jeton outil 403, avant toute recherche
+    maximum = durees_reglages.lire_echeance_max_mois(session)
+    lever(refus_report(None, None, None, jour_local(), profil, maximum))   # profil d'abord : jeton outil 403, avant toute recherche
     asset_id = materiel_lie(session, systeme, ext)
     try:
         report = echeance_service.reporter(session, scope, asset_id, item["echeance"], item.get("motif"), profil=profil,

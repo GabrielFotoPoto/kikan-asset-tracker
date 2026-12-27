@@ -404,8 +404,11 @@ show("CSV sans colonne nom : 422 qui la nomme", s == 422 and "nom" in b["detail"
 # --- A-16 : conservation (ecran RGPD) et purge ---
 def regler(mois_vm, token=ADM):
     """Le reglage passe par l'ecran RGPD, avec les autres durees."""
-    actuel = call("GET", "/rgpd/retention", token=ADM)[1]["mois"]
-    return call("PUT", "/rgpd/retention", {"mois": actuel, "retention_vm_disparues_mois": mois_vm}, token)
+    reg = call("GET", "/rgpd/retention", token=ADM)[1]
+    corps = {"mois": reg["mois"], "retention_vm_disparues_mois": mois_vm}
+    if isinstance(mois_vm, int) and mois_vm < reg["retention_vm_disparues_mois"]:
+        corps["retention_vm_disparues_mois_actuelle"] = reg["retention_vm_disparues_mois"]
+    return call("PUT", "/rgpd/retention", corps, token)
 
 
 def conservation_lue():

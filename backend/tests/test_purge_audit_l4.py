@@ -110,7 +110,7 @@ def test_etat_initial_et_prochaine_execution(monkeypatch):
         appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
         s.commit()
         etat = purge.etat_purge_audit(s, now=avant)
-        assert etat == {"planification_active": False, "retention_audit_mois": 6,
+        assert etat == {"planification_active": False, "retention_audit_mois": 6, "purge_audit_heure": 3,
                         "derniere_execution": None, "prochaine_execution": None}
         purge.regler_planification(s, True)
         s.commit()

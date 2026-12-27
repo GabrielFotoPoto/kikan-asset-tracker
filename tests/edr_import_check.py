@@ -295,11 +295,13 @@ try:
             with Session(engine) as s_r:
                 edr_router.modifier_reglages_edr(
                     _fake_request(),
-                    edr_import.ReglagesEdrIn(conservation_jours=jours),
+                    edr_router.ReglagesEdrInterneIn(conservation_jours=jours),
                     account=fake_account,
                     session=s_r,
                 )
             res_reg[idx] = "ok"
+        except HTTPException as exc:
+            res_reg[idx] = f"http:{exc.status_code}"
         except Exception as exc:  # noqa: BLE001
             res_reg[idx] = f"err:{type(exc).__name__}:{exc}"
 
@@ -320,12 +322,8 @@ try:
         )
     details_reg = [lg.detail for lg in logs_reg]
     ok_reg_seq = (
-        res_reg == ["ok", "ok"]
-        and details_reg
-        in (
-            ["conservation_jours : 30 -> 45", "conservation_jours : 45 -> 60"],
-            ["conservation_jours : 30 -> 60", "conservation_jours : 60 -> 45"],
-        )
+        (res_reg == ["ok", "ok"] and details_reg == ["conservation_jours : 30 -> 45", "conservation_jours : 45 -> 60"])
+        or (res_reg == ["http:409", "ok"] and details_reg == ["conservation_jours : 30 -> 60"])
     )
     show(
         "concurrence PG reglages EDR (30 -> 45/60) : traces sequentielles sans doublon '30 ->'",
@@ -415,11 +413,13 @@ try:
             with Session(engine) as s_r:
                 edr_router.modifier_reglages_edr(
                     _fake_request(),
-                    edr_import.ReglagesEdrIn(conservation_jours=jours),
+                    edr_router.ReglagesEdrInterneIn(conservation_jours=jours),
                     account=fake_account,
                     session=s_r,
                 )
             res_vide[idx] = "ok"
+        except HTTPException as exc:
+            res_vide[idx] = f"http:{exc.status_code}"
         except Exception as exc:  # noqa: BLE001
             res_vide[idx] = f"err:{type(exc).__name__}:{exc}"
 
@@ -440,12 +440,8 @@ try:
         )
     details_vide = [lg.detail for lg in logs_vide]
     ok_vide_seq = (
-        res_vide == ["ok", "ok"]
-        and details_vide
-        in (
-            ["conservation_jours : 30 -> 45", "conservation_jours : 45 -> 60"],
-            ["conservation_jours : 30 -> 60", "conservation_jours : 60 -> 45"],
-        )
+        (res_vide == ["ok", "ok"] and details_vide == ["conservation_jours : 30 -> 45", "conservation_jours : 45 -> 60"])
+        or (res_vide == ["http:409", "ok"] and details_vide == ["conservation_jours : 30 -> 60"])
     )
     show(
         "concurrence PG reglages EDR sans cle initiale : deux PUT simultanes s'enchainent",

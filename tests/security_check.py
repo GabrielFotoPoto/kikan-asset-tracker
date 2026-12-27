@@ -117,7 +117,7 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages", "/edr/reglages", "/edr/sources", "/v1/edr/reglages", "/v1/edr/sources"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/parametres/postes/reglages", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages", "/edr/reglages", "/edr/sources", "/v1/edr/reglages", "/v1/edr/sources"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
@@ -191,6 +191,7 @@ for name, tok in (("lecture", lect), ("rh", rh)):
         ("POST", "/rgpd/purge", {}),
         ("POST", "/rgpd/purge-audit", {}),
         ("PUT", "/rgpd/retention", {"mois": 0}),
+        ("PUT", "/parametres/postes/reglages", {"max_demandes_en_attente": 5}),
         ("POST", "/rgpd/quarantaine/supprimer", {}),
         ("POST", "/rgpd/quarantaine/restaurer", {"ids": [1]}),
         ("POST", "/rgpd/ged/confirmer", {"ids": [1]}),
@@ -215,6 +216,9 @@ for name, tok in (("lecture", lect), ("rh", rh)):
     for method, body in (("GET", None), ("PUT", {"reset_mdp_min": 15})):
         s, _, _ = call(method, "/parametres/durees-connexion", body, tok)
         show(f"{name}: {method} /parametres/durees-connexion -> 403", s == 403, f"HTTP {s}")
+    for method, body in (("GET", None), ("PUT", {"confirmation_validite_min": 10})):
+        s, _, _ = call(method, "/parametres/durees-jetons-assistant", body, tok)
+        show(f"{name}: {method} /parametres/durees-jetons-assistant -> 403", s == 403, f"HTTP {s}")
     # Reglage de la revue d'acces : hors role informatique, la route ne revele pas son existence (404, comme une route inconnue).
     for method, body in (("GET", None), ("PUT", {"periode_mois": 1, "periode_actuelle": 12})):
         s, _, _ = call(method, "/parametres/revue-acces", body, tok)
@@ -257,7 +261,7 @@ for _label, _tok, _cles_c, _avec_sortis in (
     _s_tb, _b_tb, _ = call("GET", "/accueil", token=_tok)
     _j_tb = json.loads(_b_tb) if _s_tb == 200 else {}
     _dep = _j_tb.get("departs") or {}
-    _cles_dep = {"limite", "en_depart", "en_depart_total", "sortis_recents", "sortis_recents_total"} if _avec_sortis else {"limite", "en_depart", "en_depart_total"}
+    _cles_dep = {"limite", "en_depart", "en_depart_total", "sortis_recents", "sortis_recents_total", "jours_sortis_recents"} if _avec_sortis else {"limite", "en_depart", "en_depart_total"}
     _ok_champs = all("date_sortie" not in u for u in _dep.get("en_depart", [])) if not _avec_sortis else True
     show(f"{_label}: GET /accueil -> 200 minimisation cles {sorted(_cles_c)}",
          _s_tb == 200

@@ -24,21 +24,44 @@
   application cochee, ou au moins toutes celles-la). Revue couvrant une application : toutes les entites, et cette application
   (aucune application cochee, ou elle parmi les cochees). Seule une revue complete, ou couvrante pour une application a periode
   propre, repousse l'echeance ; l'echeance part de sa date de cloture, en mois calendaires (31/08 + 6 mois = 28/02).
-- Rappel a partir de 7 jours avant l'echeance.
+- Rappel a partir de 7 jours avant l'echeance par defaut (preavis reglable de 1 a 90 jours, plafonne a periode_mois * 14).
 - La reference de la decision SMSI (facultative, 100 caracteres) n'est conservee que dans le journal d'audit.
 """
 import calendar
 import re
 from datetime import date, datetime, timedelta
 
+from . import appsettings
+
 PERIODES_MOIS = (1, 3, 6, 12)
 PERIODE_DEFAUT = 12
 PREAVIS_JOURS = 7
+PREAVIS_BORNES = (1, 90)
+RETRAIT_DELAI_JOURS = 7
+RETRAIT_DELAI_BORNES = (1, 30)
 DELAI_DATE_LIMITE_JOURS = 30
+DELAI_DATE_LIMITE_BORNES = (7, 90)
+ALLONGEMENT_SIGNALE_JOURS = 30
+ALLONGEMENT_SIGNALE_BORNES = (30, 180)
+RAPPORT_ALERTE_HEURES = 24
+RAPPORT_ALERTE_BORNES = (1, 24)
 REFERENCE_MAX = 100
 CLE_REGLAGE = "revue_acces_periode_mois"
+CLE_PREAVIS = "revue_acces_preavis_jours"
+CLE_RETRAIT_DELAI = "revue_acces_retrait_delai_jours"
+CLE_DELAI_DATE_LIMITE = "revue_acces_delai_date_limite_jours"
+CLE_ALLONGEMENT_SIGNALE = "revue_acces_allongement_signale_jours"
+CLE_RAPPORT_ALERTE = "revue_acces_rapport_alerte_heures"
+CLES_DELAIS = {
+    "preavis_jours": CLE_PREAVIS,
+    "retrait_delai_jours": CLE_RETRAIT_DELAI,
+    "delai_date_limite_jours": CLE_DELAI_DATE_LIMITE,
+    "allongement_signale_jours": CLE_ALLONGEMENT_SIGNALE,
+    "rapport_alerte_heures": CLE_RAPPORT_ALERTE,
+}
 CLE_ALLONGEMENT = "revue_acces_allongement"   # dernier allongement, a signaler aux autres comptes informatique
 ACTION_AUDIT = "revue_periode_modifiee"
+ACTION_AUDIT_DELAIS = "revue_delais_modifies"
 CIBLE_AUDIT = "reglage/revue_acces"
 CLE_ALLONGEMENT_APPLICATION = "revue_acces_allongement_application"
 ACTION_AUDIT_APPLICATION = "revue_periode_application_modifiee"
@@ -100,7 +123,61 @@ def echeance(derniere_complete: date | None, periode: int) -> date | None:
     return ajouter_mois(derniere_complete, periode) if derniere_complete else None
 
 
-def etat(prochaine: date | None, today: date, en_cours: bool) -> dict:
+def lire_preavis_jours(valeur: str | None) -> int:
+    return appsettings.lire_entier(valeur, PREAVIS_JOURS, *PREAVIS_BORNES, illisible=PREAVIS_JOURS)
+
+
+def lire_retrait_delai_jours(valeur: str | None) -> int:
+    return appsettings.lire_entier(valeur, RETRAIT_DELAI_JOURS, *RETRAIT_DELAI_BORNES, illisible=RETRAIT_DELAI_JOURS)
+
+
+def lire_delai_date_limite_jours(valeur: str | None) -> int:
+    return appsettings.lire_entier(valeur, DELAI_DATE_LIMITE_JOURS, *DELAI_DATE_LIMITE_BORNES,
+                                   illisible=DELAI_DATE_LIMITE_JOURS)
+
+
+def lire_allongement_signale_jours(valeur: str | None) -> int:
+    return appsettings.lire_entier(valeur, ALLONGEMENT_SIGNALE_JOURS, *ALLONGEMENT_SIGNALE_BORNES,
+                                   illisible=ALLONGEMENT_SIGNALE_JOURS)
+
+
+def lire_rapport_alerte_heures(valeur: str | None) -> int:
+    return appsettings.lire_entier(valeur, RAPPORT_ALERTE_HEURES, *RAPPORT_ALERTE_BORNES,
+                                   illisible=RAPPORT_ALERTE_HEURES)
+
+
+def preavis_applique(preavis_regle: int, periode_mois: int) -> int:
+    """Plafonne le preavis applique a la moitie de la periode (periode_mois * 14 jours)."""
+    return min(preavis_regle, periode_mois * 14)
+
+
+ERREUR_PREAVIS_LIMITE = "Le préavis doit être strictement inférieur au délai de date limite proposé"
+
+
+def valider_coherence_delais(
+    *,
+    preavis_jours: int,
+    delai_date_limite_jours: int,
+    preavis_actuel: int | None = None,
+    delai_date_limite_actuel: int | None = None,
+) -> None:
+    """Controle la coherence entre preavis et delai de date limite proposee.
+
+    Quand les valeurs actuelles sont fournies, le controle ne s'applique que si le preavis ou le delai de date limite
+    change effectivement : une base deja incoherente reste modifiable sur les autres champs (periode, autres delais).
+    """
+    if (
+        preavis_actuel is not None
+        and delai_date_limite_actuel is not None
+        and preavis_jours == preavis_actuel
+        and delai_date_limite_jours == delai_date_limite_actuel
+    ):
+        return
+    if preavis_jours >= delai_date_limite_jours:
+        raise ValueError(ERREUR_PREAVIS_LIMITE)
+
+
+def etat(prochaine: date | None, today: date, en_cours: bool, preavis_jours: int = PREAVIS_JOURS) -> dict:
     """Etat de la revue periodique : a_jour, bientot_due, en_retard, aucune (jamais de revue complete), en_cours."""
     jours = (prochaine - today).days if prochaine else None
     if en_cours:
@@ -109,21 +186,21 @@ def etat(prochaine: date | None, today: date, en_cours: bool) -> dict:
         code = "aucune"
     elif jours < 0:
         code = "en_retard"
-    elif jours <= PREAVIS_JOURS:
+    elif jours <= preavis_jours:
         code = "bientot_due"
     else:
         code = "a_jour"
     return {"etat": code, "jours_restants": jours}
 
 
-def rappel_du(prochaine: date | None, today: date) -> bool:
-    """Le rappel part a partir de 7 jours avant l'echeance (ou tout de suite s'il n'y a jamais eu de revue complete)."""
-    return prochaine is None or today >= prochaine - timedelta(days=PREAVIS_JOURS)
+def rappel_du(prochaine: date | None, today: date, preavis_jours: int = PREAVIS_JOURS) -> bool:
+    """Le rappel part a partir du preavis avant l'echeance (ou tout de suite s'il n'y a jamais eu de revue complete)."""
+    return prochaine is None or today >= prochaine - timedelta(days=preavis_jours)
 
 
-def date_limite_proposee(prochaine: date | None, today: date) -> date:
-    """Date limite proposee au lancement : l'echeance si elle est a venir, sinon aujourd'hui + 30 jours."""
-    return prochaine if prochaine and prochaine > today else today + timedelta(days=DELAI_DATE_LIMITE_JOURS)
+def date_limite_proposee(prochaine: date | None, today: date, delai_jours: int = DELAI_DATE_LIMITE_JOURS) -> date:
+    """Date limite proposee au lancement : l'echeance si elle est a venir, sinon aujourd'hui + delai regle."""
+    return prochaine if prochaine and prochaine > today else today + timedelta(days=delai_jours)
 
 
 def nettoyer_reference(valeur: str | None) -> str | None:
@@ -140,6 +217,12 @@ def nettoyer_reference(valeur: str | None) -> str | None:
 
 def detail_audit(ancienne: int, nouvelle: int, reference: str | None) -> str:
     return f"{ancienne} mois -> {nouvelle} mois" + (f" ; reference : {reference}" if reference else "")
+
+
+def detail_audit_delais(changements: list[tuple[str, int, int]]) -> str:
+    def _unite(champ: str) -> str:
+        return "h" if champ.endswith("_heures") else "j"
+    return " ; ".join(f"{champ} : {avant} {_unite(champ)} -> {apres} {_unite(champ)}" for champ, avant, apres in changements)
 
 
 def _libelle_audit(periode: int | None) -> str:

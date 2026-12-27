@@ -31,8 +31,9 @@ le bas, jamais en sens inverse :
      puis verrouillent d'abord `edr_machines` par identifiant croissant via `verrouiller_edr_machines` (rang 7)
      avant la ligne `edr_sources` et les tables filles, puis `audit_scelle` (rang 8) ; une source EDR ne s'efface
      que par `edr_import.supprimer_source` (protegee par `4_100_881`, jamais par DELETE direct sur `edr_sources`) ;
-     l'ecriture des reglages (EDR, durees de connexion)
-     prend le verrou consultatif `pg_advisory_xact_lock(4_100_891)` (`appsettings.VERROU_REGLAGES`) puis verrouille les lignes `Setting` par cle croissante via `appsettings.verrouiller` (rang 7) avant `audit_scelle` (rang 8) ;
+     le clic d'un assistant sur une carte Revues ou RGPD (`revues_rgpd_actions.py`) prend `pg_advisory_xact_lock(4_100_821)` (`revues_rgpd_actions.VERROU`), puis (pour les durees de conservation) `pg_advisory_xact_lock(4_100_891)` (`appsettings.VERROU_REGLAGES`), puis les lignes `Setting` par cle croissante via `appsettings.verrouiller` (rang 7) avant `audit_scelle` (rang 8) ;
+     l'ecran et les autres ecritures de reglages (EDR, durees de connexion, durees jetons et assistant, accueil, previsions, renouvellements, RGPD, postes) et des reglages des tickets
+     (apres leur verrou `pg_advisory_xact_lock(4_100_731)`) prennent le verrou consultatif `pg_advisory_xact_lock(4_100_891)` (`appsettings.VERROU_REGLAGES`) puis verrouillent les lignes `Setting` par cle croissante via `appsettings.verrouiller` (rang 7) avant `audit_scelle` (rang 8) ;
   2. ligne ApiToken (revocation d'un jeton, ouverture d'une delegation) ;
   3. lignes User (le salarie vise : depart, cloture, remise, suppression), par identifiant croissant ;
      au meme rang, les places d'un expediteur inconnu (lignes echeance_notification, anti_flood.py), par rang croissant ;

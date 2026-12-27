@@ -314,7 +314,7 @@ def test_minimisation_stricte_par_role_et_tri_lecture(engine_memoire):
         assert res_it["compteurs"]["arrivees"] == 1
         assert res_it["compteurs"]["departs"] == 4
         assert set(res_it["departs"].keys()) == {
-            "limite", "en_depart", "en_depart_total", "sortis_recents", "sortis_recents_total"
+            "limite", "en_depart", "en_depart_total", "sortis_recents", "sortis_recents_total", "jours_sortis_recents"
         }
         for item in res_it["departs"]["en_depart"] + res_it["departs"]["sortis_recents"]:
             assert set(item.keys()) == set(CHAMPS_ACCUEIL_DETAIL)
@@ -326,7 +326,7 @@ def test_minimisation_stricte_par_role_et_tri_lecture(engine_memoire):
         assert "besoins" not in res_rh["compteurs"]
         assert "retard" not in res_rh["compteurs"]
         assert set(res_rh["departs"].keys()) == {
-            "limite", "en_depart", "en_depart_total", "sortis_recents", "sortis_recents_total"
+            "limite", "en_depart", "en_depart_total", "sortis_recents", "sortis_recents_total", "jours_sortis_recents"
         }
         for item in res_rh["departs"]["en_depart"] + res_rh["departs"]["sortis_recents"]:
             assert set(item.keys()) == set(CHAMPS_ACCUEIL_DETAIL)
@@ -414,13 +414,14 @@ def test_sql_agregats_et_limites_sans_scan_complet(engine_memoire):
             tableau_de_bord_accueil(session, scope_a, Role.lecture.value, aujourd_hui=aujourd_hui)
 
         # IT : 2 GROUP BY (users, assets) + 3 COUNT (besoins, retard, anomalies) + 2 SELECT LIMIT (< 50 -> pas de COUNT sortis)
-        # + veille CERT-FR : 1 COUNT des avis a valider et 1 lecture du reglage par sa cle.
-        assert len(sql_it) == 9, sql_it
+        # + veille CERT-FR : 1 COUNT des avis a valider et 1 lecture du reglage par sa cle
+        # + 1 lecture du reglage des sortis recents.
+        assert len(sql_it) == 10, sql_it
         assert sum("group by" in q.lower() for q in sql_it) == 2
         assert sum("limit" in q.lower() for q in sql_it) == 2
         assert all(("count(" in q.lower() or "limit" in q.lower() or 'where settings."key" = ?' in q.lower()) for q in sql_it), sql_it
-        # RH : saute besoins et retard -> 5 requetes.
-        assert len(sql_rh) == 5, sql_rh
+        # RH : saute besoins et retard -> 5 requetes, plus le reglage des sortis recents.
+        assert len(sql_rh) == 6, sql_rh
         # Lecture : saute retard et sortis_recents -> 5 requetes, aucun tri sur date_sortie.
         assert len(sql_lec) == 5, sql_lec
         assert not any("order by" in q.lower() and "date_sortie" in q.lower().split("order by", 1)[1] for q in sql_lec), sql_lec

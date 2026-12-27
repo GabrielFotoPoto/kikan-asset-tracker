@@ -25,12 +25,15 @@ from urllib.parse import urlparse
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import and_, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from .. import acces_remise, charte, durees_connexion, horloge, horodatage, ordre_verrous, pdf_template, signature_image, signing
+from .. import (
+    accueil_service, acces_remise, charte, durees_connexion, durees_jetons_assistant, horloge, horodatage, ordre_verrous,
+    parametrage_service, pdf_template, signature_image, signing,
+)
 from ..audit import audit, audit_scelle, ecrire_dans_session
 from ..auth import get_current_account, require_roles
 from ..catalogs import MAX_NAME, homonyme
@@ -52,6 +55,10 @@ router = APIRouter(
 class ItemIn(BaseModel):
     nom: str = Field(max_length=MAX_NAME)
     actif: bool = True
+
+
+class AccueilIn(BaseModel):
+    jours_sortis_recents: StrictInt
 
 
 def _clean_name(value: str) -> str:
@@ -398,6 +405,39 @@ def delete_icone(session: Session = Depends(get_session), account: Account = Dep
     audit(account.username, "parametrage", target="parametres/icone", detail="icone supprimee")
 
 
+@router.get("/durees-jetons-assistant")
+def get_durees_jetons_assistant(session: Session = Depends(get_session)):
+    """Durees reglables des jetons d'API et de l'assistant (A1-A6)."""
+    return durees_jetons_assistant.lire(session)
+
+
+@router.put("/durees-jetons-assistant")
+def put_durees_jetons_assistant(
+    data: durees_jetons_assistant.DureesJetonsAssistantIn,
+    session: Session = Depends(get_session),
+    account: Account = Depends(get_current_account),
+):
+    """Met a jour les durees fournies (mise a jour partielle), avec verrou, controle A6 <= A5 et trace d'audit scellee."""
+    _avant, apres, detail = durees_jetons_assistant.appliquer(session, data)
+    try:
+        if detail:
+            audit_scelle(
+                session,
+                account.username,
+                "durees_jetons_assistant_reglages",
+                target="parametres/durees-jetons-assistant",
+                detail=detail,
+            )
+        session.commit()
+    except IntegrityError as exc:  # premiere ecriture d'une cle encore absente par deux comptes en meme temps
+        session.rollback()
+        raise HTTPException(409, durees_jetons_assistant.CONFLIT_MODIFICATION_MSG) from exc
+    except HTTPException:
+        session.rollback()
+        raise
+    return apres
+
+
 @router.put("/langue")
 def set_langue(data: LangueIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
     """Langue de toute l'instance (fr ou en), lue sans session par GET /branding. Valeur hors liste blanche : 422."""
@@ -484,6 +524,27 @@ def state():
         # Ecran de diagnostic : un secret ou un certificat absent est affiche par etat_scellement.
         pass
     return etat_scellement()
+
+
+# --- Tableau de bord : duree des sortis recents (reglage global, trace dans le journal) ---
+
+@router.get("/accueil")
+def get_accueil_reglage(session: Session = Depends(get_session)):
+    return parametrage_service.reglage_accueil(session)
+
+
+@router.put("/accueil")
+def set_accueil_reglage(data: AccueilIn, session: Session = Depends(get_session),
+                        account: Account = Depends(get_current_account)):
+    resultat = parametrage_service.enregistrer_jours_sortis_recents(
+        session, data.jours_sortis_recents,
+        profil=getattr(account.role, "value", account.role),
+    )
+    if resultat["diffs"]:
+        audit_scelle(session, account.username, "parametrage", target="parametres/accueil",
+                     detail=resultat["diffs"])
+        session.commit()
+    return parametrage_service.reglage_accueil(session)
 
 
 @router.post("/horodatage/essai")

@@ -55,6 +55,8 @@ ROUTES_DECISION_ECRAN = {
     "PUT /auth/sso/admin/reglages",
     "GET /parametres/durees-connexion",
     "PUT /parametres/durees-connexion",
+    "GET /parametres/durees-jetons-assistant",
+    "PUT /parametres/durees-jetons-assistant",
     "POST /auth/sso/admin/activer",
     "POST /auth/sso/admin/desactiver",
     "PUT /admin/ldap",
