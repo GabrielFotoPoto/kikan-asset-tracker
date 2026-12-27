@@ -41,6 +41,7 @@ import urllib.request
 
 sys.path.insert(0, "/app")
 
+from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
