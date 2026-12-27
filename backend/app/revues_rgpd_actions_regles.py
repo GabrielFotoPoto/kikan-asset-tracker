@@ -53,7 +53,12 @@ CHAMPS = {
     RETRAIT_ANOMALIES: (("nb_retires", "Accès à retirer"),
                         ("nb_refuses", "Accès non retirés (déjà retirés ou actifs sans anomalie, ignorés)")),
     REVUE_PERIODE: (("periode_actuelle", "Période actuelle (mois)"), ("periode_mois", "Nouvelle période (mois)"),
-                    ("allongement", "Allongement (la prochaine revue sera plus tardive)")),
+                    ("allongement", "Allongement (la prochaine revue sera plus tardive)"),
+                    ("preavis_jours", "Préavis avant échéance (jours)"),
+                    ("retrait_delai_jours", "Délai de rappel des retraits (jours)"),
+                    ("delai_date_limite_jours", "Délai de date limite proposé (jours)"),
+                    ("allongement_signale_jours", "Durée de signalement d'un allongement (jours)"),
+                    ("rapport_alerte_heures", "Anti-rafale alerte de rapport altéré (heures)")),
     REVUE_PERIODE_APPLICATION: (("application_id", "Application (numéro)"), ("application", "Application"),
                                 ("periode_actuelle", "Période propre actuelle (mois, vide = globale)"),
                                 ("periode_mois", "Nouvelle période propre (mois, vide = globale)"),
@@ -76,6 +81,14 @@ CHAMPS_CONSERVATION = ("mois", "delai_grace_jours", "retention_tickets_clos_mois
 CLES_CONSERVATION = tuple(sorted(("retention_apres_sortie_mois", "purge_delai_grace_jours", "retention_tickets_clos_mois",
                                   "retention_violations_mois", "retention_stats_tickets_mois", "retention_audit_mois",
                                   "retention_reprise_audit_mois", "retention_vm_disparues_mois")))
+CLES_REVUE_REGLAGES = tuple(sorted((
+    "revue_acces_periode_mois",
+    "revue_acces_preavis_jours",
+    "revue_acces_retrait_delai_jours",
+    "revue_acces_delai_date_limite_jours",
+    "revue_acces_allongement_signale_jours",
+    "revue_acces_rapport_alerte_heures",
+)))
 AUDIT_RETENTION_BORNES = (6, 120)
 REPRISE_RETENTION_BORNES = (12, 120)  # comme les violations et les statistiques des tickets
 AUDIT_RETENTION_MIN, AUDIT_RETENTION_MAX = AUDIT_RETENTION_BORNES

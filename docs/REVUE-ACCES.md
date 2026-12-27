@@ -69,9 +69,9 @@ L'ISO 27001 demande de revoir les droits d'accès **à intervalles réguliers** 
   comme une route inconnue. Un jeton d'API est refusé (401), comme sur toute route interne : aucun droit de jeton ne permet de changer la période.
 
 Sur la page **Revue des accès**, onglet **Revues**, l'encadré **Revue périodique** (tous les rôles : une durée et des dates, aucune donnée personnelle)
-donne la période, la dernière revue complète, la prochaine échéance et l'état : **a jour**, **bientot due** (7 jours ou moins), **en retard** (avec le nombre
+donne la période, la dernière revue complète, la prochaine échéance et l'état : **a jour**, **bientot due** (7 jours ou moins par défaut, réglable dans *Paramétrage, Revue des accès* et plafonné à la moitié de la période), **en retard** (avec le nombre
 de jours), **revue en cours**, ou **aucune revue complete**. En retard, un bouton *Lancer la revue* (informatique) descend au formulaire. Au lancement, la
-**date limite est proposée** : l'échéance si elle est à venir, sinon aujourd'hui + 30 jours (toujours modifiable). La liste des revues indique pour
+**date limite est proposée** : l'échéance si elle est à venir, sinon aujourd'hui + 30 jours par défaut (réglable de 7 à 90 jours dans *Paramétrage, Revue des accès*, toujours modifiable). La liste des revues indique pour
 chacune **Complete** ou **Partielle** (avec les applications et entités retenues).
 
 ![Encadré Revue périodique et colonne Périmètre](captures/revue-periodique.png)
@@ -111,16 +111,16 @@ dues dans « Lancer une revue »** coche ces applications (et aucune entité, po
 
 Réglage *Paramétrage, E-mails*, case *Revue des droits d'accès* (active par défaut, informatique et adresse de liste ; dates, nombres et noms
 d'applications seulement, jamais de nom de salarié ni de matricule) :
-- **revue périodique à lancer** : « revue périodique des droits d'accès due le JJ/MM/AAAA (période : N mois) », à partir de **7 jours avant l'échéance**,
-  puis « en retard depuis le JJ/MM/AAAA », relancé chaque semaine jusqu'au lancement. Une revue en cours suspend ce rappel ;
-- une revue en cours dont **l'échéance approche** (7 jours) ou est dépassée avec des accès à traiter ;
-- des **retraits non confirmés** depuis plus d'une semaine ;
+- **revue périodique à lancer** : « revue périodique des droits d'accès due le JJ/MM/AAAA (période : N mois) », à partir de **7 jours avant l'échéance par défaut** (préavis réglable de 1 à 90 jours dans *Paramétrage, Revue des accès*, plafonné à la moitié de la période),
+  puis « en retard depuis le JJ/MM/AAAA », relancé chaque semaine par défaut (cadence réglable de 1 à 30 jours dans *Paramétrage, E-mails*) jusqu'au lancement. Une revue en cours suspend ce rappel ;
+- une revue en cours dont **l'échéance approche** (7 jours par défaut, même préavis réglable) ou est dépassée avec des accès à traiter ;
+- des **retraits non confirmés** depuis plus de 7 jours par défaut (délai réglable de 1 à 30 jours dans *Paramétrage, Revue des accès*) ;
 - **applications dues** (période propre) : « revue des droits d'acces due pour 2 application(s) : Paie (en retard depuis le JJ/MM/AAAA), ERP (due le
-  JJ/MM/AAAA, dans 6 jour(s)) (page Revue des acces) », à partir de 7 jours avant l'échéance de chaque application ayant des accès actifs, relancé chaque
-  semaine ; une application couverte par la revue en cours n'y figure pas ;
+  JJ/MM/AAAA, dans 6 jour(s)) (page Revue des acces) », à partir de 7 jours avant l'échéance par défaut (même préavis réglable, plafonné à la moitié de la période propre) de chaque application ayant des accès actifs, relancé chaque
+  semaine par défaut (cadence réglable de 1 à 30 jours) ; une application couverte par la revue en cours n'y figure pas ;
 - **allongement de la période** : une ligne, une seule fois, dans le récapitulatif suivant des **autres** comptes informatique (pas de leur auteur) :
   « periode de revue des droits d'acces allongee le JJ/MM/AAAA : 3 mois -> 12 mois (journal d'audit) ». Le nom du compte n'y figure pas : il est dans
-  le journal d'audit. Un allongement non signalé dans les 30 jours ne l'est plus. Même règle pour la période **effective** d'une application (la
+  le journal d'audit. Un allongement non signalé dans les 30 jours par défaut (durée réglable de 30 à 180 jours dans *Paramétrage, Revue des accès*) ne l'est plus. Même règle pour la période **effective** d'une application (la
   période globale quand elle est sur *Globale*) : « periode de revue des droits d'acces de l'application ERP allongee le JJ/MM/AAAA : 1 mois -> 12 mois
   (journal d'audit) ».
 
@@ -143,7 +143,7 @@ suit le réglage du journal d'audit (page RGPD).
 - les comptes **informatique** actifs munis d'une adresse (les mêmes que pour les alertes de sécurité des tickets) reçoivent un e-mail
   « [Kikan] Rapport de revue d'accès altéré - revue n° N » : numéro de la revue, date et heure de détection (fuseau de l'organisation) et lien
   vers la page *Revue des accès*, sans titre libre ni donnée de salarié. Un message par compte, aucun ne voit les autres adresses ;
-- **anti-rafale** : une seule alerte par revue toutes les 24 heures, même si un client relit le rapport en boucle (chaque détection reste
+- **anti-rafale** : une seule alerte par revue toutes les 24 heures par défaut (délai réglable de 1 à 24 heures dans *Paramétrage, Revue des accès*), même si un client relit le rapport en boucle (chaque détection reste
   tracée). L'envoi est tracé `revue_rapport_altere_alerte` (nombre de destinataires seulement), un échec d'envoi `revue_rapport_alerte_echec`
   (type d'erreur seulement). Il faut que les e-mails soient activés et configurés (*Paramétrage, E-mails*).
 

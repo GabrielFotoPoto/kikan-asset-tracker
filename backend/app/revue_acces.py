@@ -82,8 +82,6 @@ def perimetre_public(perimetre: dict | None) -> dict | None:
     entites = perimetre.get("entites") or []
     return {**perimetre, "entites": [e for e in entites if e != ENTITE_HORS_PERIMETRE_SUPPORT],
             "sans_entite": ENTITE_HORS_PERIMETRE_SUPPORT in entites}
-ECHEANCE_PREAVIS_JOURS = 7
-RETRAIT_DELAI_JOURS = 7
 
 
 def _libelle(u: User) -> str:
@@ -561,6 +559,36 @@ def periode_mois(session: Session) -> int:
     return revue_periode.lire_periode(appsettings.get(session, revue_periode.CLE_REGLAGE))
 
 
+def preavis_jours(session: Session) -> int:
+    return revue_periode.lire_preavis_jours(appsettings.get(session, revue_periode.CLE_PREAVIS))
+
+
+def retrait_delai_jours(session: Session) -> int:
+    return revue_periode.lire_retrait_delai_jours(appsettings.get(session, revue_periode.CLE_RETRAIT_DELAI))
+
+
+def delai_date_limite_jours(session: Session) -> int:
+    return revue_periode.lire_delai_date_limite_jours(appsettings.get(session, revue_periode.CLE_DELAI_DATE_LIMITE))
+
+
+def allongement_signale_jours(session: Session) -> int:
+    return revue_periode.lire_allongement_signale_jours(appsettings.get(session, revue_periode.CLE_ALLONGEMENT_SIGNALE))
+
+
+def rapport_alerte_heures(session: Session) -> int:
+    return revue_periode.lire_rapport_alerte_heures(appsettings.get(session, revue_periode.CLE_RAPPORT_ALERTE))
+
+
+def delais_regles(session: Session) -> dict[str, int]:
+    return {
+        "preavis_jours": preavis_jours(session),
+        "retrait_delai_jours": retrait_delai_jours(session),
+        "delai_date_limite_jours": delai_date_limite_jours(session),
+        "allongement_signale_jours": allongement_signale_jours(session),
+        "rapport_alerte_heures": rapport_alerte_heures(session),
+    }
+
+
 def revue_ouverte(session: Session) -> RevueAcces | None:
     return session.exec(select(RevueAcces).where(RevueAcces.statut == "en_cours")).first()
 
@@ -619,24 +647,29 @@ def echeances_applications(session: Session, scope: Scope = GLOBAL, today: date 
     revues = visibles(session, cloturees(session), scope)
     ouverte = next(iter(visibles(session, [r for r in [revue_ouverte(session)] if r], scope)), None)
     avec_acces = set(session.exec(select(UserApplication.application_id).where(UserApplication.acces == True)).all())  # noqa: E712
+    preavis_regle = preavis_jours(session)
     out = []
     for a in apps:
         periode = revue_periode.lire_periode_application(a.revue_periode_mois)
+        preavis_app = revue_periode.preavis_applique(preavis_regle, periode)
         derniere = derniere_couvrante(session, a.id, revues)
         prochaine = revue_periode.echeance(heure_locale(derniere.cloture_le).date() if derniere else None, periode)
         en_cours = bool(ouverte and revue_periode.couvre_application(ouverte.perimetre, a.id))
         out.append({"application_id": a.id, "nom": a.nom, "periode_mois": periode, "acces_actifs": a.id in avec_acces,
                     "derniere_revue": {"id": derniere.id, "titre": derniere.titre, "cloture_le": derniere.cloture_le} if derniere else None,
-                    "echeance": prochaine, **revue_periode.etat(prochaine, today, en_cours)})
+                    "echeance": prochaine, **revue_periode.etat(prochaine, today, en_cours, preavis_jours=preavis_app)})
     return sorted(out, key=lambda x: (x["echeance"] is not None, x["echeance"] or today, x["nom"].lower()))
 
 
 def applications_dues(session: Session, today: date | None = None) -> list[dict]:
-    """Applications a periode propre dont la revue est a lancer (a partir de 7 jours avant l'echeance, ou jamais couvertes),
+    """Applications a periode propre dont la revue est a lancer (a partir du preavis avant l'echeance, ou jamais couvertes),
     avec des acces actifs, et qu'aucune revue en cours ne couvre."""
     today = today or jour_local()
+    preavis_regle = preavis_jours(session)
     return [a for a in echeances_applications(session, GLOBAL, today)
-            if a["acces_actifs"] and a["etat"] != "en_cours" and revue_periode.rappel_du(a["echeance"], today)]
+            if a["acces_actifs"] and a["etat"] != "en_cours"
+            and revue_periode.rappel_du(a["echeance"], today,
+                                        preavis_jours=revue_periode.preavis_applique(preavis_regle, a["periode_mois"]))]
 
 
 def situation_periodique(session: Session, today: date | None = None, scope: Scope = GLOBAL) -> dict:
@@ -644,6 +677,8 @@ def situation_periodique(session: Session, today: date | None = None, scope: Sco
     propre visibles du compte (des noms d'applications, des dates et des durees, aucune donnee personnelle)."""
     today = today or jour_local()
     periode = periode_mois(session)
+    preavis_eff = revue_periode.preavis_applique(preavis_jours(session), periode)
+    delai_limite = delai_date_limite_jours(session)
     globales = applications_globales(session)
     derniere = next((r for r in visibles(session, cloturees(session), scope) if revue_periode.est_complete(r.perimetre, globales)), None)
     ouverte = next(iter(visibles(session, [r for r in [revue_ouverte(session)] if r], scope)), None)
@@ -653,25 +688,27 @@ def situation_periodique(session: Session, today: date | None = None, scope: Sco
         complete = est_complete(session, ouverte.perimetre)
         en_cours = {"id": ouverte.id, "titre": ouverte.titre, "echeance": ouverte.echeance, "complete": complete,
                     "echeance_si_cloturee_aujourdhui": revue_periode.ajouter_mois(today, periode) if complete else None}
-    return {"periode_mois": periode, "periode_defaut": revue_periode.PERIODE_DEFAUT, "preavis_jours": revue_periode.PREAVIS_JOURS,
+    return {"periode_mois": periode, "periode_defaut": revue_periode.PERIODE_DEFAUT, "preavis_jours": preavis_eff,
             "derniere_complete": {"id": derniere.id, "titre": derniere.titre, "cloture_le": derniere.cloture_le} if derniere else None,
-            "echeance": prochaine, **revue_periode.etat(prochaine, today, ouverte is not None), "revue_en_cours": en_cours,
-            "date_limite_proposee": revue_periode.date_limite_proposee(prochaine, today),
+            "echeance": prochaine, **revue_periode.etat(prochaine, today, ouverte is not None, preavis_jours=preavis_eff), "revue_en_cours": en_cours,
+            "date_limite_proposee": revue_periode.date_limite_proposee(prochaine, today, delai_jours=delai_limite),
             "applications": echeances_applications(session, scope, today)}
 
 
 def etat_rappels(session: Session, today: date | None = None) -> dict:
     """Compteurs pour les rappels e-mail et le tableau de bord (nombres et dates seulement)."""
     today = today or jour_local()
+    periode = periode_mois(session)
+    preavis_eff = revue_periode.preavis_applique(preavis_jours(session), periode)
+    delai_retrait = retrait_delai_jours(session)
     ouverte = revue_ouverte(session)
     a_traiter = len(session.exec(select(RevueLigne).where(RevueLigne.revue_id == ouverte.id, RevueLigne.decision == "a_traiter")).all()) if ouverte else 0
-    echeance_proche = bool(ouverte and ouverte.echeance and a_traiter and today >= ouverte.echeance - timedelta(days=ECHEANCE_PREAVIS_JOURS))
-    periode = periode_mois(session)
+    echeance_proche = bool(ouverte and ouverte.echeance and a_traiter and today >= ouverte.echeance - timedelta(days=preavis_eff))
     prochaine = prochaine_echeance(session, periode)
     a_des_acces = session.exec(select(UserApplication.id).where(UserApplication.acces == True).limit(1)).first() is not None  # noqa: E712
     # Une revue en cours suspend le rappel periodique : son propre rappel d'echeance prend le relais.
-    periodique = bool(not ouverte and a_des_acces and revue_periode.rappel_du(prochaine, today))
-    limite = datetime.combine(today, datetime.min.time()) - timedelta(days=RETRAIT_DELAI_JOURS)
+    periodique = bool(not ouverte and a_des_acces and revue_periode.rappel_du(prochaine, today, preavis_jours=preavis_eff))
+    limite = datetime.combine(today, datetime.min.time()) - timedelta(days=delai_retrait)
     retraits_attente = sum(1 for l, r in session.exec(select(RevueLigne, RevueAcces).join(RevueAcces, RevueAcces.id == RevueLigne.revue_id)
                                                        .where(RevueLigne.retrait == "a_faire")).all() if r.cloture_le and r.cloture_le < limite)
     return {"revue_ouverte": bool(ouverte), "a_traiter": a_traiter, "echeance_proche": echeance_proche, "periodique": periodique,

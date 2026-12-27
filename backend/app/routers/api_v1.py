@@ -50,7 +50,7 @@ from ..rules import CHAMPS_D_ACCES
 from ..besoins_regles import OUVERTS
 from ..db import get_session
 from .. import lectures_api as lectures, lectures_regles
-from .. import audit_revues_api as revues_api, audit_revues_regles as revues_regles, revue_acces
+from .. import audit_revues_api as revues_api, audit_revues_regles as revues_regles, revue_acces, revue_periode
 from .. import exploitation_api, exploitation_regles
 from .. import connecteurs_api, connecteurs_regles, sso as sso_svc, sso_policy
 from .. import exploitation_actions, exploitation_actions_regles as actions_regles
@@ -81,7 +81,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.76.0"
+API_V1_VERSION = "1.77.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -5172,8 +5172,11 @@ class ReglagesRappelsIn(BaseModel):
     heure: int | None = Field(default=None, ge=0, le=23)
     renouv: bool | None = None
     renouv_jours: int | None = Field(default=None, ge=1, le=730)
+    relance_renouv_jours: StrictInt | None = Field(default=None, ge=1, le=180)
     depart: bool | None = None
     depart_jours: int | None = Field(default=None, ge=1, le=90)
+    relance_jours: StrictInt | None = Field(default=None, ge=1, le=30)
+    securite_dpo_heures: StrictInt | None = Field(default=None, ge=1, le=12)
     nonrestit: bool | None = None
     nonrestit_sem: int | None = Field(default=None, ge=1, le=12)
     purge: bool | None = None
@@ -5184,6 +5187,13 @@ class ReglagesRappelsIn(BaseModel):
     rapport: bool | None = None
     rapport_jour: int | None = Field(default=None, ge=1, le=28)
     rapport_pj: Literal["aucune", "xlsx", "pdf"] | None = None
+
+    @model_validator(mode="after")
+    def _relances_non_nulles(self) -> "ReglagesRappelsIn":
+        for champ in ("relance_renouv_jours", "relance_jours", "securite_dpo_heures"):
+            if champ in self.model_fields_set and getattr(self, champ) is None:
+                raise ValueError(f"{champ} doit être un entier valide")
+        return self
 
 
 class CycleEmailsIn(BaseModel):
@@ -5544,9 +5554,30 @@ class RetraitAnomaliesLotIn(BaseModel):
 
 
 class PeriodeRevueIn(BaseModel):
-    """Periode de la revue en mois. Pas de reference SMSI par l'API (texte libre) : a saisir a l'ecran si besoin."""
+    """Periode de la revue en mois et/ou delais associes. Pas de reference SMSI par l'API (texte libre) : a saisir a l'ecran si besoin."""
     model_config = ConfigDict(extra="forbid")
-    periode_mois: Literal[1, 3, 6, 12]
+    # Facultatif sans accepter null : garder le schema enum entier sans anyOf null (compatibilite oasdiff /v1).
+    periode_mois: Literal[1, 3, 6, 12] = None  # type: ignore[assignment]
+    preavis_jours: StrictInt | None = Field(default=None, ge=revue_periode.PREAVIS_BORNES[0],
+                                            le=revue_periode.PREAVIS_BORNES[1])
+    retrait_delai_jours: StrictInt | None = Field(default=None, ge=revue_periode.RETRAIT_DELAI_BORNES[0],
+                                                  le=revue_periode.RETRAIT_DELAI_BORNES[1])
+    delai_date_limite_jours: StrictInt | None = Field(default=None, ge=revue_periode.DELAI_DATE_LIMITE_BORNES[0],
+                                                      le=revue_periode.DELAI_DATE_LIMITE_BORNES[1])
+    allongement_signale_jours: StrictInt | None = Field(default=None, ge=revue_periode.ALLONGEMENT_SIGNALE_BORNES[0],
+                                                        le=revue_periode.ALLONGEMENT_SIGNALE_BORNES[1])
+    rapport_alerte_heures: StrictInt | None = Field(default=None, ge=revue_periode.RAPPORT_ALERTE_BORNES[0],
+                                                    le=revue_periode.RAPPORT_ALERTE_BORNES[1])
+
+    @model_validator(mode="after")
+    def _au_moins_un_champ(self) -> "PeriodeRevueIn":
+        champs = ("periode_mois", *revue_periode.CLES_DELAIS)
+        for champ in champs:
+            if champ in self.model_fields_set and getattr(self, champ) is None:
+                raise ValueError(f"{champ} ne peut pas être vide")
+        if not any(champ in self.model_fields_set for champ in champs):
+            raise ValueError("Indiquez la période ou au moins un délai à modifier")
+        return self
 
 
 class PeriodeApplicationRevueIn(BaseModel):
@@ -5636,13 +5667,14 @@ def retirer_anomalies_v1(request: Request, data: RetraitAnomaliesLotIn, dry_run:
 
 
 @router.put("/parametres/revue-acces", response_model=EcritureRevueRgpdOut, response_model_exclude_unset=True,
-            summary="Modifier la periode de la revue des acces, apres validation",
-            description="Jeton assistant, ?dry_run=true puis validation humaine. La carte signale un allongement.",
+            summary="Modifier la periode ou les delais de la revue des acces, apres validation",
+            description="Jeton assistant, ?dry_run=true puis validation humaine. La carte signale un allongement de periode.",
             responses=_erreurs({403: ECRITURE_REVUES_RGPD, 429: TROP_EN_ATTENTE}), openapi_extra=_droit("revues_action"))
 def periode_revue_v1(request: Request, data: PeriodeRevueIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
                      session: Session = Depends(get_session)):
     auth.need("revues_action")
-    return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.REVUE_PERIODE, data.model_dump(), dry_run)
+    return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.REVUE_PERIODE,
+                                data.model_dump(exclude_unset=True), dry_run)
 
 
 @router.put("/parametres/revue-acces/applications/{application_id}", response_model=EcritureRevueRgpdOut,
