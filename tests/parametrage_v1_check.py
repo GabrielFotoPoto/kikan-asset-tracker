@@ -33,6 +33,7 @@ Donnees fictives ZZ1A* uniquement, nettoyees en fin d'execution. Ce fichier rest
 import json
 import os
 import sys
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -58,6 +59,22 @@ def show(name, ok, detail=""):
     if not ok:
         fails += 1
     print(("PASS " if ok else "FAIL ") + name + (" | " + str(detail)[:170] if detail else ""))
+
+
+def _en_parallele(appels):
+    barriere = threading.Barrier(len(appels))
+    resultats = [None] * len(appels)
+
+    def lancer(rang, appel):
+        barriere.wait()
+        resultats[rang] = appel()
+
+    fils = [threading.Thread(target=lancer, args=(rang, appel)) for rang, appel in enumerate(appels)]
+    for fil in fils:
+        fil.start()
+    for fil in fils:
+        fil.join()
+    return resultats
 
 
 def call(method, path, payload=None, bearer=None, cookie=None, delegation=None):
@@ -312,6 +329,126 @@ def main():
     show("Parametres tickets mis a jour", s == 200 and pt_lu["cloture_auto_jours"] == 14, pt_lu)
     # Restauration des parametres tickets initiaux
     call("PUT", "/parametres/tickets", params_init, cookie=adm_cookie)
+
+    # 5bis. Parametre duree des sortis recents de la page d'accueil (GET/PUT /v1/parametres/accueil)
+    s_acc0, acc_init = call("GET", "/parametres/accueil", cookie=adm_cookie)
+    assert s_acc0 == 200 and "jours_sortis_recents" in acc_init, f"lecture accueil initiale: {s_acc0} {acc_init}"
+    valeur_init = acc_init["jours_sortis_recents"]
+    cible_acc = 45 if valeur_init != 45 else 30
+    s, acc_lu = call("GET", "/v1/parametres/accueil", bearer=tok_ro)
+    show("GET /v1/parametres/accueil (parametrage_lecture global)",
+         s == 200 and acc_lu["jours_sortis_recents"] == valeur_init, acc_lu)
+    s, _ = call("GET", "/v1/parametres/accueil", bearer=tok_lim, delegation=deleg_lim)
+    show("GET /v1/parametres/accueil (portee limitee) -> 403", s == 403, s)
+    s, _ = call("GET", "/v1/parametres/accueil", bearer=tok_ass, delegation=deleg_rh)
+    show("GET /v1/parametres/accueil (assistant RH) -> 403", s == 403, s)
+    s, _ = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": cible_acc},
+                bearer=tok_ro)
+    show("PUT /v1/parametres/accueil sans parametrage_ecriture -> 403", s == 403, s)
+    for invalide in (6, 366, "\u00b2", ""):
+        s, _ = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": invalide},
+                    bearer=tok_ass, delegation=deleg_it)
+        show(f"PUT /v1/parametres/accueil valeur invalide {invalide!r} -> 422", s == 422, s)
+    s, _ = call("PUT", "/v1/parametres/accueil", {"jours_sortis_recents": cible_acc}, bearer=tok_ass, delegation=deleg_it)
+    show("PUT /v1/parametres/accueil assistant sans simulation -> 403", s == 403, s)
+    s, _ = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": cible_acc},
+                bearer=tok_lim, delegation=deleg_lim)
+    show("PUT /v1/parametres/accueil portee limitee -> 403", s == 403, s)
+    s, acc_apres = call("GET", "/v1/parametres/accueil", bearer=tok_ro)
+    show("valeur inchangee apres refus et valeurs invalides",
+         s == 200 and acc_apres["jours_sortis_recents"] == valeur_init, acc_apres)
+    with Session(engine) as sdb:
+        avant_trace = len(sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_accueil")).all())
+    s, sim_acc = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": cible_acc},
+                      bearer=tok_ass, delegation=deleg_it)
+    show("PUT /v1/parametres/accueil dry_run (assistant)",
+         s == 200 and sim_acc["simulation"] is True and sim_acc["jours_sortis_recents"] == cible_acc
+         and "confirmation" in sim_acc, sim_acc)
+    s, acc_dry = call("GET", "/v1/parametres/accueil", bearer=tok_ro)
+    show("simulation accueil n'ecrit rien", s == 200 and acc_dry["jours_sortis_recents"] == valeur_init, acc_dry)
+    s, carte_acc = call("GET", f"/confirmations/{sim_acc['confirmation']['id']}", cookie=adm_cookie)
+    champs_acc = {ligne["champ"]: ligne["valeur"] for ligne in carte_acc.get("recapitulatif", [])}
+    show("carte de confirmation accueil : Sortis recents (jours) = cible",
+         s == 200 and champs_acc.get("jours_sortis_recents") == str(cible_acc), champs_acc)
+    with Session(engine) as sdb:
+        trace_dry = len(sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_accueil")).all())
+    show("aucune trace api_parametres_accueil avant validation", trace_dry == avant_trace,
+         f"{avant_trace}->{trace_dry}")
+    valider_conf(adm_cookie, sim_acc["confirmation"]["id"], tok_ass, deleg_it)
+    s, acc_val = call("GET", "/v1/parametres/accueil", bearer=tok_ro)
+    show("GET /v1/parametres/accueil apres validation = cible",
+         s == 200 and acc_val["jours_sortis_recents"] == cible_acc, acc_val)
+    with Session(engine) as sdb:
+        traces_acc = sdb.exec(select(AuditLog).where(AuditLog.action == "api_parametres_accueil")
+                              .order_by(AuditLog.id.desc())).all()
+    show("une seule trace api_parametres_accueil, cible et detail",
+         len(traces_acc) == avant_trace + 1 and traces_acc[0].actor == "api:ZZ1A_Ass"
+         and traces_acc[0].confirme_par == ADMIN and traces_acc[0].target == "parametres/accueil"
+         and f"jours_sortis_recents : {valeur_init} -> {cible_acc}" in (traces_acc[0].detail or ""),
+         [(a.action, a.actor, a.target, a.detail) for a in traces_acc[:1]])
+
+    def _max_audit():
+        with Session(engine) as sdb:
+            dernier = sdb.exec(select(AuditLog).order_by(AuditLog.id.desc())).first()
+            return dernier.id if dernier else 0
+
+    def _traces_acc(depuis, action):
+        with Session(engine) as sdb:
+            return sdb.exec(select(AuditLog).where(
+                AuditLog.id > depuis, AuditLog.action == action, AuditLog.target == "parametres/accueil",
+            ).order_by(AuditLog.id)).all()
+
+    attendus = (["jours_sortis_recents : 90 -> 30", "jours_sortis_recents : 30 -> 45"],
+                ["jours_sortis_recents : 90 -> 45", "jours_sortis_recents : 45 -> 30"])
+    mauvais_ecran, mauvais_v1 = [], []
+    for tour in range(5):
+        call("PUT", "/parametres/accueil", {"jours_sortis_recents": 90}, cookie=adm_cookie)
+        depuis = _max_audit()
+        res_conc = _en_parallele([
+            lambda: call("PUT", "/parametres/accueil", {"jours_sortis_recents": 30}, cookie=adm_cookie),
+            lambda: call("PUT", "/parametres/accueil", {"jours_sortis_recents": 45}, cookie=adm_cookie),
+        ])
+        details = [a.detail for a in _traces_acc(depuis, "parametrage")]
+        if [r[0] for r in res_conc] != [200, 200] or details not in attendus:
+            mauvais_ecran.append((tour, [r[0] for r in res_conc], details))
+    show("concurrence ecran accueil : 5 tours 90 -> 30/45, traces sequentielles, ancienne valeur juste",
+         not mauvais_ecran, mauvais_ecran)
+
+    for tour in range(5):
+        call("PUT", "/parametres/accueil", {"jours_sortis_recents": 90}, cookie=adm_cookie)
+        s_sim, sim = call("PUT", "/v1/parametres/accueil?dry_run=true", {"jours_sortis_recents": 45},
+                          bearer=tok_ass, delegation=deleg_it)
+        assert s_sim == 200 and "confirmation" in sim, (s_sim, sim)
+        cid = sim["confirmation"]["id"]
+        s_carte, carte = call("GET", f"/confirmations/{cid}", cookie=adm_cookie)
+        assert s_carte == 200 and carte["statut"] == "en_attente", (s_carte, carte)
+        depuis = _max_audit()
+        res_conc = _en_parallele([
+            lambda: call("PUT", "/parametres/accueil", {"jours_sortis_recents": 30}, cookie=adm_cookie),
+            lambda: call("POST", f"/confirmations/{cid}/valider", {"empreinte": carte["empreinte"]},
+                         cookie=adm_cookie),
+        ])
+        with Session(engine) as sdb:
+            traces = sdb.exec(select(AuditLog).where(
+                AuditLog.id > depuis, AuditLog.target == "parametres/accueil",
+                AuditLog.action.in_(("parametrage", "api_parametres_accueil")),
+            ).order_by(AuditLog.id)).all()
+        details = [(a.action, (a.detail or "").split(" ; ")[0]) for a in traces]
+        attendus_mix = (
+            [("parametrage", "jours_sortis_recents : 90 -> 30"),
+             ("api_parametres_accueil", "jours_sortis_recents : 30 -> 45")],
+            [("api_parametres_accueil", "jours_sortis_recents : 90 -> 45"),
+             ("parametrage", "jours_sortis_recents : 45 -> 30")],
+        )
+        ok_mix = ([r[0] for r in res_conc] == [200, 200] and details in attendus_mix) or (
+            [r[0] for r in res_conc] == [200, 409]
+            and details == [("parametrage", "jours_sortis_recents : 90 -> 30")]
+        )
+        if not ok_mix:
+            mauvais_v1.append((tour, [r[0] for r in res_conc], details))
+    show("concurrence ecran + /v1 accueil : 5 tours 90 -> 30/45, traces sequentielles, ancienne valeur juste",
+         not mauvais_v1, mauvais_v1)
+    call("PUT", "/parametres/accueil", {"jours_sortis_recents": valeur_init}, cookie=adm_cookie)
 
     # La carte de la personne porte les durees de la veille proposees par l'assistant (conservation allongee).
     durees = {"correctif_veille_intervalle_heures": 12, "correctif_veille_alerte_heures": 72,

@@ -21,7 +21,7 @@ import { useState } from "react";
 import { api, errorText } from "../api.js";
 import { formaterDate } from "../format.js";
 import { t } from "../i18n.js";
-import { differencesAvis } from "../support.js";
+import { differencesAvis, estMajTotauxSeule, libelleValeurDifference } from "../support.js";
 import AvisCertFr from "./AvisCertFr.jsx";
 import Bouton from "./charte/Bouton.jsx";
 
@@ -37,8 +37,8 @@ function Difference({ champ, liste, ajoutes, retires, avant, apres }) {
         </ul>
       ) : (
         <ul className="k-liste-puces">
-          <li className="k-message-texte">{t("tickets.certfr.avant", { valeur: avant || t("tickets.certfr.non_fourni") })}</li>
-          <li className="k-message-texte">{t("tickets.certfr.apres", { valeur: apres || t("tickets.certfr.non_fourni") })}</li>
+          <li className="k-message-texte">{t("tickets.certfr.avant", { valeur: libelleValeurDifference(champ, avant) })}</li>
+          <li className="k-message-texte">{t("tickets.certfr.apres", { valeur: libelleValeurDifference(champ, apres) })}</li>
         </ul>
       )}
     </li>
@@ -86,7 +86,9 @@ export default function AvisImporte({ ticketId, fiche, clos, onApplique }) {
       {relecture && (
         <section className="k-encadre attention" aria-labelledby="titre-differences-avis">
           <div className="k-pile k-serre">
-            <h3 id="titre-differences-avis">{t("tickets.certfr.differences_titre")}</h3>
+            <h3 id="titre-differences-avis">
+              {t(estMajTotauxSeule(relecture.differences) ? "tickets.certfr.differences_totaux_titre" : "tickets.certfr.differences_titre")}
+            </h3>
             <ul className="k-liste-puces">
               {differencesAvis(relecture.differences).map((d) => <Difference key={d.champ} {...d} />)}
             </ul>

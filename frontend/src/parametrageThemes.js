@@ -48,7 +48,7 @@ export const THEMES_PARAMETRAGE = CLES_THEMES.map((cle) => {
 // Sections du parametrage rangees dans chaque theme (cles de parametrage.js).
 export const SECTIONS_PAR_THEME = {
   referentiels: ["types", "categories-besoin", "services", "postes", "couts", "marques"],
-  support: ["tickets", "revue-acces", "mail", "pdf", "etat"],
+  support: ["tickets", "revue-acces", "mail", "accueil", "pdf", "etat"],
   connexion: ["auth", "apparence"],
   jetons: ["integrations", "evenements-sortants"],
 };

@@ -19,7 +19,6 @@
 
 import { t } from "./i18n.js";
 
-export const JOURS_SORTIS_RECENTS = 90;
 export const LIMITE_DEPARTS_ACCUEIL = 50;
 
 const entier = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0);
@@ -55,6 +54,9 @@ export function normaliserAccueil(donnees, { avecDate = true } = {}) {
   const a = donnees.actifs || {};
   const c = donnees.compteurs || {};
   const d = donnees.departs || {};
+  const joursSortisRecents = avecDate && Number.isInteger(d.jours_sortis_recents) && d.jours_sortis_recents > 0
+    ? d.jours_sortis_recents
+    : null;
   const enDepart = Array.isArray(d.en_depart) ? d.en_depart : [];
   const enDepartTotal = typeof d.en_depart_total === "number" ? entier(d.en_depart_total) : enDepart.length;
   const sortisRecents = avecDate && Array.isArray(d.sortis_recents) ? d.sortis_recents : [];
@@ -80,6 +82,7 @@ export function normaliserAccueil(donnees, { avecDate = true } = {}) {
     },
     departs: {
       limite: typeof d.limite === "number" && d.limite > 0 ? Math.trunc(d.limite) : LIMITE_DEPARTS_ACCUEIL,
+      joursSortisRecents,
       enDepart,
       enDepartTotal,
       sortisRecents,
@@ -101,4 +104,3 @@ export function texteTroncatureDeparts(affiches, total, { ordre = "" } = {}) {
     ? t("parcours.departs.troncature_ordre", { affiches: nbAffiches, ordre, total: nbTotal })
     : t("parcours.departs.troncature", { affiches: nbAffiches, total: nbTotal });
 }
-

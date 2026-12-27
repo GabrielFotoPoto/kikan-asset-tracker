@@ -17,11 +17,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Fragment } from "react";
-import { formaterDate } from "../format.js";
+import { Fragment, useEffect, useId, useState } from "react";
+import { formaterDate, formaterNombre } from "../format.js";
 import { t } from "../i18n.js";
-import { lienCve, lienHttps } from "../support.js";
+import { avisIncomplet, lienCve, lienHttps, SEUIL_CVES_VISIBLES } from "../support.js";
 import LienExterne from "./LienExterne.jsx";
+import Bouton from "./charte/Bouton.jsx";
 
 // Le contenu de l'avis est distant : rendu en texte, et cliquable seulement pour un lien https que le serveur a admis.
 function Lien({ url, cliquable = true, children }) {
@@ -30,6 +31,14 @@ function Lien({ url, cliquable = true, children }) {
 }
 
 const absent = () => <span className="muted">{t("tickets.certfr.non_fourni")}</span>;
+
+function MentionIncompletude({ info, cleTronque }) {
+  if (!info) return null;
+  const texte = info.etat === "tronque"
+    ? t(cleTronque, { gardes: formaterNombre(info.gardes), total: formaterNombre(info.total) })
+    : t("tickets.certfr.liste_peut_etre_incomplete");
+  return <p className="k-encadre attention">{texte}</p>;
+}
 
 function ListeLiens({ titre, liens }) {
   if (liens.length === 0) return null;
@@ -45,7 +54,17 @@ function ListeLiens({ titre, liens }) {
 
 // Avis du CERT-FR (apercu avant creation et copie gardee sur le ticket). Un champ que l'avis ne donne pas est signale.
 export default function AvisCertFr({ avis, reference }) {
+  const [cvesDepliees, setCvesDepliees] = useState(false);
+  const idListeCves = useId();
+  useEffect(() => { setCvesDepliees(false); }, [avis, reference]);
+
   const revision = avis.date_revision ? formaterDate(avis.date_revision.slice(0, 10)) : null;
+  const nbCves = avis.cves.length;
+  const cvesRepliables = nbCves > SEUIL_CVES_VISIBLES;
+  const cvesVisibles = cvesRepliables && !cvesDepliees ? avis.cves.slice(0, SEUIL_CVES_VISIBLES) : avis.cves;
+  const incompletCves = avisIncomplet(nbCves, avis.cves_total);
+  const incompletProduits = avisIncomplet(avis.produits.length, avis.produits_total);
+
   return (
     <div>
       <dl className="k-liste-def">
@@ -54,14 +73,30 @@ export default function AvisCertFr({ avis, reference }) {
         {["date_publication", "date_cloture"].filter((c) => avis[c]).map((champ) => (
           <Fragment key={champ}><dt>{t(`tickets.certfr.champ.${champ}`)}</dt><dd>{formaterDate(avis[champ].slice(0, 10))}</dd></Fragment>
         ))}
-        <dt>{`${t("tickets.certfr.champ.cves")} (${avis.cves.length})`}</dt>
-        <dd>
-          {avis.cves.length === 0 ? absent() : avis.cves.map((cve, i) => (
-            <span key={cve}>{i > 0 && ", "}{lienCve(cve) ? <LienExterne href={lienCve(cve)}>{cve}</LienExterne> : cve}</span>
-          ))}
+        <dt>{`${t("tickets.certfr.champ.cves")} (${formaterNombre(nbCves)})`}</dt>
+        <dd className="k-pile k-serre">
+          <div id={idListeCves}>
+            {nbCves === 0 ? absent() : cvesVisibles.map((cve, i) => (
+              <span key={cve}>{i > 0 && ", "}{lienCve(cve) ? <LienExterne href={lienCve(cve)}>{cve}</LienExterne> : cve}</span>
+            ))}
+          </div>
+          {cvesRepliables && (
+            <div>
+              <Bouton petit type="button" aria-expanded={cvesDepliees} aria-controls={idListeCves}
+                      onClick={() => setCvesDepliees((v) => !v)}>
+                {cvesDepliees
+                  ? t("tickets.certfr.cves_reduire", { seuil: SEUIL_CVES_VISIBLES })
+                  : t("tickets.certfr.cves_afficher_tout", { total: formaterNombre(nbCves) })}
+              </Bouton>
+            </div>
+          )}
+          <MentionIncompletude info={incompletCves} cleTronque="tickets.certfr.cves_incomplet" />
         </dd>
         <dt>{t("tickets.certfr.champ.produits")}</dt>
-        <dd>{avis.produits.length === 0 ? absent() : <ul className="k-liste-puces">{avis.produits.map((p, i) => <li key={i}>{p}</li>)}</ul>}</dd>
+        <dd className="k-pile k-serre">
+          {avis.produits.length === 0 ? absent() : <ul className="k-liste-puces">{avis.produits.map((p, i) => <li key={i}>{p}</li>)}</ul>}
+          <MentionIncompletude info={incompletProduits} cleTronque="tickets.certfr.produits_incomplet" />
+        </dd>
         <dt>{t("tickets.certfr.champ.risques")}</dt><dd>{avis.risques.join(", ") || absent()}</dd>
       </dl>
       {avis.avis_editeurs.length === 0 && <p className="muted">{t("tickets.certfr.sans_bulletin")}</p>}

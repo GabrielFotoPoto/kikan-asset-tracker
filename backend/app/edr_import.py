@@ -29,7 +29,7 @@ import hashlib
 import io
 import json
 import re
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
@@ -220,6 +220,7 @@ class ReglagesEdrOut(BaseModel):
     seuil_obsolescence_jours: int
     seuil_alerte_heures: int
     conservation_jours: int
+    types_materiel_suivis_ids: list[int] = Field(default_factory=list)
 
 
 class ReglagesEdrV1Out(ReglagesEdrOut):
@@ -259,6 +260,10 @@ class ReglagesEdrIn(BaseModel):
         default=None,
         ge=_bornes_reglage("conservation_jours")[0],
         le=_bornes_reglage("conservation_jours")[1],
+    )
+    types_materiel_suivis_ids: Optional[list[Annotated[StrictInt, Field(ge=1, le=2_147_483_647)]]] = Field(
+        default=None,
+        max_length=edr_socle.MAX_TYPES_SUIVIS,
     )
 
 
