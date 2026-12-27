@@ -18,6 +18,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   lignesRapport,
   aValiderVisible, compteARebours, empreinteLisible, estModification, etatCarte, instantUtc, libelleBouton, libelleOuvrir,
@@ -345,13 +346,38 @@ describe("valeurAffichee (isolation BiDi, relecture Gemini-Neon de 0c-1)", () =>
   });
   it("tous les controles de sens et caracteres sans chasse sont rendus visibles", () => {
     for (const c of ["\u200B", "\u200C", "\u200D", "\u200E", "\u200F", "\u061C", "\u202A", "\u202B", "\u202C", "\u202D",
-      "\u2066", "\u2067", "\u2068", "\u2069", "\u2060", "\uFEFF", "\u2029"]) {
+      "\u2066", "\u2067", "\u2068", "\u2069", "\u2060", "\uFEFF", "\u2028", "\u2029", "\u00AD", "\u3164"]) {
       assert.match(valeurAffichee(`a${c}b`), /^a\[U\+[0-9A-F]{4}\]b$/, c.codePointAt(0).toString(16));
     }
   });
-  it("texte ordinaire inchange, accents et ecritures droite-a-gauche legitimes compris", () => {
-    for (const t of ["Dupont", "Écran 27 pouces", "Hélène Œuvre", "\u0645\u062D\u0645\u062F", "2027-01-04"]) assert.equal(valeurAffichee(t), t);
+  it("carte deja en base avec U+3164, U+00AD, U+2028 ou U+2029 : rendus visibles, sauts \\n conserves si sauts=true", () => {
+    assert.equal(valeurAffichee("Jean\u3164Dupont\u00ADTest"), "Jean[U+3164]Dupont[U+00AD]Test");
+    assert.equal(
+      valeurAffichee("Ligne 1\nLigne\u3164\u00AD\u2028\u20292", { sauts: true }),
+      "Ligne 1\nLigne[U+3164][U+00AD][U+2028][U+2029]2",
+    );
+  });
+  it("texte ordinaire inchange : accents, espaces insecables, apostrophes, emojis simples, ecritures RTL legitimes", () => {
+    for (const t of [
+      "Dupont", "Écran 27 pouces", "Hélène Œuvre", "\u0645\u062D\u0645\u062F", "2027-01-04",
+      "100\u00A0€", "10\u202F000", "O'Neil", "l\u2019utilisateur", "OK \u{1F600} \u2705 \u26A0\uFE0F",
+    ]) {
+      assert.equal(valeurAffichee(t), t);
+    }
+    assert.equal(valeurAffichee("Ligne 1\nLigne 2", { sauts: true }), "Ligne 1\nLigne 2");
     assert.equal(valeurAffichee(42), "42");
+  });
+  it("parite serveur/ecran : INVISIBLES correspond a C* + INVISIBLES_HORS_C du backend", () => {
+    const js = readFileSync(new URL("./confirmations.js", import.meta.url), "utf8");
+    const py = readFileSync(new URL("../../backend/app/confirmation_regles.py", import.meta.url), "utf8");
+    const mJs = js.match(/const\s+INVISIBLES\s*=\s*\/\[\\p\{C\}([^\]]+)\]\/gu;/);
+    assert.ok(mJs, "confirmations.js doit definir INVISIBLES = /[\\p{C}...]/gu");
+    const mPy = py.match(/INVISIBLES_HORS_C\s*=\s*frozenset\(\(([^)]+)\)\)/);
+    assert.ok(mPy, "confirmation_regles.py doit definir INVISIBLES_HORS_C = frozenset((...))");
+    const extraire = (s) => [...s.matchAll(/\\u\{([0-9A-Fa-f]+)\}|\\u([0-9A-Fa-f]{4})/g)]
+      .map((m) => Number.parseInt(m[1] || m[2], 16))
+      .sort((a, b) => a - b);
+    assert.deepEqual(extraire(mJs[1]), extraire(mPy[1]));
   });
 });
 

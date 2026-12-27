@@ -20,10 +20,16 @@ commune, empreinte, recapitulatif, verdict du clic et de l'execution. Sans base 
 clic, rejeu, concurrence, autre compte, CSRF, audit) est dans tests/confirmation_check.py."""
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+import os
+from pathlib import Path
+import re
+import secrets
 
 import pytest
 
-from app import confirmation_regles as r
+os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
+
+from app import confirmation_regles as r, confirmations
 
 T0 = datetime(2026, 11, 29, 14, 0, 0)
 EMP = "a" * 64
@@ -535,15 +541,56 @@ def test_execution_sur_un_autre_element_existant_annule():
 # --- Contenu affiche : caracteres invisibles ---
 
 @pytest.mark.parametrize("code", [0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0x200B, 0x200E, 0x200F,
-                                  0xFEFF, 0x00AD, 0x0085, 0x009B, 0x0000, 0x001B, 0xE000])
+                                  0xFEFF, 0x00AD, 0x0085, 0x009B, 0x0000, 0x001B, 0xE000, 0x3164, 0x2028, 0x2029])
 def test_caractere_invisible_ou_de_controle_detecte(code):
     assert r.invisible("Dupont" + chr(code) + "Jean")
 
 
-@pytest.mark.parametrize("texte", ["Dupont", "Jean-Francois", "O'Neil", "Eleonore " + chr(0xE9) + chr(0xE8), "Muller " + chr(0x00FC),
-                                   "zzgn.jean@exemple.test", "SN-123 / 45", ""])
+@pytest.mark.parametrize("code", [0x3164, 0x2028, 0x2029, 0x00AD])
+def test_normaliser_carte_refuse_invisibles_comme_les_autres(code):
+    _, motif_ref = confirmations.normaliser(None, "ticket_commentaire", {"contenu": "Note \u200b test"})
+    _, motif = confirmations.normaliser(None, "ticket_commentaire", {"contenu": "Note " + chr(code) + " test"})
+    assert motif is not None and motif == motif_ref
+
+
+@pytest.mark.parametrize("texte", [
+    "Dupont", "Jean-Francois", "O'Neil", "l\u2019utilisateur",
+    "Eleonore " + chr(0xE9) + chr(0xE8) + chr(0xE0) + chr(0xE7) + chr(0x153),
+    "Muller " + chr(0x00FC),
+    "100\u00A0EUR", "10\u202F000",
+    "OK \U0001F600 \u2705 \u26A0\uFE0F",
+    "zzgn.jean@exemple.test", "SN-123 / 45", "",
+])
 def test_texte_ordinaire_accepte(texte):
     assert not r.invisible(texte)
+
+
+def test_normaliser_carte_accepte_texte_francais_et_sauts_de_ligne():
+    texte = "Bonjour l\u2019\u00e9quipe\u00A0!\nCo\u00fbt : 10\u202F000\u00A0EUR \u2705 \U0001F600"
+    contenu, motif = confirmations.normaliser(None, "ticket_commentaire", {"contenu": texte})
+    assert motif is None
+    assert contenu["contenu"] == texte
+
+
+def _extraire_invisibles_ecran(source_js: str) -> set[str]:
+    m = re.search(r"const\s+INVISIBLES\s*=\s*/\[\\p\{C\}([^\]]+)\]/gu;", source_js)
+    assert m is not None, "frontend/src/confirmations.js doit definir INVISIBLES = /[\\p{C}...]/gu"
+    brut = m.group(1)
+    echappes = re.findall(r"\\u\{([0-9A-Fa-f]+)\}|\\u([0-9A-Fa-f]{4})", brut)
+    assert "".join(f"\\u{{{a}}}" if a else f"\\u{b}" for a, b in echappes) == brut, "echappements \\uXXXX attendus"
+    return {chr(int(a or b, 16)) for a, b in echappes}
+
+
+def test_parite_invisibles_serveur_ecran():
+    """Serveur (confirmation_regles.py) et ecran (frontend/src/confirmations.js) partagent C* + INVISIBLES_HORS_C."""
+    fichier_js = Path(__file__).resolve().parents[2] / "frontend" / "src" / "confirmations.js"
+    if not fichier_js.exists():
+        pytest.skip("frontend absent")
+    ecran = _extraire_invisibles_ecran(fichier_js.read_text(encoding="utf-8"))
+    assert hasattr(r, "INVISIBLES_HORS_C"), "confirmation_regles.py doit exposer INVISIBLES_HORS_C"
+    assert ecran == set(r.INVISIBLES_HORS_C)
+    for c in r.INVISIBLES_HORS_C:
+        assert r.invisible(c)
 
 
 # --- Espace des identifiants externes d'un assistant ---

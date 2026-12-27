@@ -612,10 +612,15 @@ def operation_de(genre: str, resultat_simule: str) -> str:
     return "users.completer" if genre == "users" else "assets.modifier"
 
 
+# Caracteres hors categorie Unicode C* traites comme invisibles (parite avec frontend/src/confirmations.js).
+INVISIBLES_HORS_C = frozenset(("\u2028", "\u2029", "\u3164"))
+
+
 def invisible(texte: str) -> bool:
-    """Caractere de controle, de format (BiDi, sans chasse, BOM), prive ou non attribue : un recapitulatif qui en contient
+    """Caractere de controle, de format (BiDi, sans chasse, BOM, trait d'union conditionnel), prive ou non attribue,
+    separateur de ligne/paragraphe (U+2028, U+2029) ou remplisseur Hangul (U+3164) : un recapitulatif qui en contient
     peut s'afficher autrement que la valeur ecrite. Les espaces et sauts de ligne sont reduits avant (integration.clean)."""
-    return any(unicodedata.category(c).startswith("C") for c in texte)
+    return any(unicodedata.category(c).startswith("C") or c in INVISIBLES_HORS_C for c in texte)
 
 
 def genre_de(operation: str) -> str:
