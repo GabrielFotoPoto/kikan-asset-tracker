@@ -36,6 +36,7 @@ def test_un_seul_commit_apres_detachement(monkeypatch):
     monkeypatch.setattr(attachments, "lister_pieces_jointes", lambda *a: [])
     monkeypatch.setattr(attachments, "taille_max_mio", lambda s: 1)
     monkeypatch.setattr(attachments, "plafond_global_mio", lambda s: 1)
+    monkeypatch.setattr(attachments, "max_fichiers_par_ticket", lambda s: 5)
     monkeypatch.setattr(attachments, "volume_total_octets", lambda s: 0)
     monkeypatch.setattr(attachments, "valider_et_preparer", lambda *a: (b"x", "text/plain", "txt", "x.txt"))
     monkeypatch.setattr(filestore, "archive_disk_free_bytes", lambda: None)

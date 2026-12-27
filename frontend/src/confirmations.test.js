@@ -18,11 +18,13 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   lignesRapport,
   aValiderVisible, compteARebours, empreinteLisible, estModification, etatCarte, instantUtc, libelleBouton, libelleOuvrir,
-  lienReference, ligneAuditAlerte, listeADiminue, motifIgnoree, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
+  lienReference, ligneAuditAlerte, listeADiminue, motifIgnoree, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee, valeurRecap,
 } from "./confirmations.js";
+import { definirLangue } from "./i18n.js";
 
 const T0 = Date.parse("2026-11-29T13:02:11Z");
 
@@ -182,6 +184,15 @@ describe("recu", () => {
     assert.equal(texteRecu("nature_creation.creer", "cree", "9"), "Nature de ticket créée : référence Kikan 9.");
     assert.equal(texteRecu("liste_suppression.supprimer", "supprime", "4"), "Élément de référentiel supprimé : référence Kikan 4.");
     assert.equal(texteRecu("parametres_tickets.modifier", "modifie", "0"), "Paramètres des tickets enregistrés : référence Kikan 0.");
+    assert.equal(libelleBouton("parametres_previsions.modifier"), "Valider et enregistrer les durées de prévisions et statistiques");
+    assert.equal(texteRecu("parametres_previsions.modifier", "modifie", "0"), "Durées de prévisions et statistiques enregistrées : référence Kikan 0.");
+    assert.deepEqual(lienReference("parametres_previsions.modifier", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
+    assert.equal(libelleBouton("parametres_renouvellements.modifier"), "Valider et enregistrer les durées de renouvellement");
+    assert.equal(texteRecu("parametres_renouvellements.modifier", "modifie", "0"), "Durées de renouvellement enregistrées : référence Kikan 0.");
+    assert.deepEqual(lienReference("parametres_renouvellements.modifier", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
+    assert.equal(libelleBouton("parametres_accueil.modifier"), "Valider et enregistrer la durée des sortis récents");
+    assert.equal(texteRecu("parametres_accueil.modifier", "modifie", "0"), "Durée des sortis récents enregistrée : référence Kikan 0.");
+    assert.deepEqual(lienReference("parametres_accueil.modifier", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
     assert.equal(texteRecu("categorie_gammes.modifier", "modifie", "2"), "Gammes enregistrées : référence Kikan 2.");
     assert.equal(texteRecu("fusion_catalogue.fusionner", "modifie", "0"), "Catalogue matériel fusionné : référence Kikan 0.");
     assert.deepEqual(lienReference("fusion_catalogue.fusionner", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
@@ -335,13 +346,84 @@ describe("valeurAffichee (isolation BiDi, relecture Gemini-Neon de 0c-1)", () =>
   });
   it("tous les controles de sens et caracteres sans chasse sont rendus visibles", () => {
     for (const c of ["\u200B", "\u200C", "\u200D", "\u200E", "\u200F", "\u061C", "\u202A", "\u202B", "\u202C", "\u202D",
-      "\u2066", "\u2067", "\u2068", "\u2069", "\u2060", "\uFEFF", "\u2029"]) {
+      "\u2066", "\u2067", "\u2068", "\u2069", "\u2060", "\uFEFF", "\u2028", "\u2029", "\u00AD", "\u3164",
+      "\u115F", "\u1160", "\uFFA0", "\u2800", "\u034F", "\u17B4", "\u17B5", "\uFE00", "\uFE0D"]) {
       assert.match(valeurAffichee(`a${c}b`), /^a\[U\+[0-9A-F]{4}\]b$/, c.codePointAt(0).toString(16));
     }
   });
-  it("texte ordinaire inchange, accents et ecritures droite-a-gauche legitimes compris", () => {
-    for (const t of ["Dupont", "Écran 27 pouces", "Hélène Œuvre", "\u0645\u062D\u0645\u062F", "2027-01-04"]) assert.equal(valeurAffichee(t), t);
+  it("caracteres invisibles au-dela de U+FFFF (U+E0100..U+E01EF) : un seul repere par point de code, pas de paire de substitution", () => {
+    assert.equal(valeurAffichee("a\u{E0100}b\u{E0155}c\u{E01EF}d"), "a[U+E0100]b[U+E0155]c[U+E01EF]d");
+    assert.doesNotMatch(valeurAffichee("\u{E0100}"), /DB40|DD00/);
+  });
+  it("carte deja en base avec U+3164, U+00AD, U+2028 ou U+2029 : rendus visibles, sauts \\n conserves si sauts=true", () => {
+    assert.equal(valeurAffichee("Jean\u3164Dupont\u00ADTest"), "Jean[U+3164]Dupont[U+00AD]Test");
+    assert.equal(
+      valeurAffichee("Ligne 1\nLigne\u3164\u00AD\u2028\u20292", { sauts: true }),
+      "Ligne 1\nLigne[U+3164][U+00AD][U+2028][U+2029]2",
+    );
+  });
+  it("texte ordinaire inchange : accents, espaces typographiques (U+00A0, U+202F, U+2009), apostrophes, emojis (U+FE0E/FE0F), RTL legitime", () => {
+    for (const t of [
+      "Dupont", "Écran 27 pouces", "Hélène Œuvre", "\u0645\u062D\u0645\u062F", "2027-01-04",
+      "100\u00A0€", "10\u202F000", "5\u2009km", "O'Neil", "l\u2019utilisateur",
+      "OK \u{1F600} \u2705 \u26A0\uFE0F \u2764\uFE0E",
+      "Alerte \u26A0\uFE0F : 10\u202F000\u00A0€ et 5\u2009km",
+    ]) {
+      assert.equal(valeurAffichee(t), t);
+    }
+    assert.equal(valeurAffichee("Ligne 1\nLigne 2", { sauts: true }), "Ligne 1\nLigne 2");
     assert.equal(valeurAffichee(42), "42");
+  });
+  it("parite serveur/ecran : INVISIBLES correspond a C* + INVISIBLES_HORS_C du backend (simples et plages)", () => {
+    const extraireJs = (source) => {
+      const m = source.match(/const\s+INVISIBLES\s*=\s*\/\[\\p\{C\}([^\]]+)\]\/gu;/);
+      assert.ok(m, "confirmations.js doit definir INVISIBLES = /[\\p{C}...]/gu");
+      const brut = m[1];
+      const re = /(?:\\u\{([0-9A-Fa-f]+)\}|\\u([0-9A-Fa-f]{4}))(?:-(?:\\u\{([0-9A-Fa-f]+)\}|\\u([0-9A-Fa-f]{4})))?/g;
+      const pts = new Set();
+      let pos = 0;
+      for (const jm of brut.matchAll(re)) {
+        assert.equal(jm.index, pos, `syntaxe inattendue dans INVISIBLES a l'offset ${pos}`);
+        pos = jm.index + jm[0].length;
+        const debut = Number.parseInt(jm[1] || jm[2], 16);
+        const finStr = jm[3] || jm[4];
+        if (finStr !== undefined) {
+          const fin = Number.parseInt(finStr, 16);
+          assert.ok(debut <= fin, `plage inversee ${debut}-${fin}`);
+          for (let c = debut; c <= fin; c += 1) pts.add(c);
+        } else {
+          pts.add(debut);
+        }
+      }
+      assert.equal(pos, brut.length, "fin inattendue dans INVISIBLES");
+      return [...pts].sort((a, b) => a - b);
+    };
+    const extrairePy = (source) => {
+      const mSimples = source.match(/INVISIBLES_HORS_C_SIMPLES\s*=\s*\(([^)]+)\)/);
+      assert.ok(mSimples, "confirmation_regles.py doit definir INVISIBLES_HORS_C_SIMPLES");
+      const mPlages = source.match(/INVISIBLES_HORS_C_PLAGES\s*=\s*\(([\s\S]*?)\)\r?\n/);
+      assert.ok(mPlages, "confirmation_regles.py doit definir INVISIBLES_HORS_C_PLAGES");
+      const pts = new Set();
+      for (const m of mSimples[1].matchAll(/\\U([0-9A-Fa-f]{8})|\\u([0-9A-Fa-f]{4})/g)) {
+        pts.add(Number.parseInt(m[1] || m[2], 16));
+      }
+      for (const m of mPlages[1].matchAll(/\(\s*0x([0-9A-Fa-f]+)\s*,\s*0x([0-9A-Fa-f]+)\s*\)/g)) {
+        const debut = Number.parseInt(m[1], 16);
+        const fin = Number.parseInt(m[2], 16);
+        assert.ok(debut <= fin, `plage inversee ${debut}-${fin}`);
+        for (let c = debut; c <= fin; c += 1) pts.add(c);
+      }
+      return [...pts].sort((a, b) => a - b);
+    };
+    const js = readFileSync(new URL("./confirmations.js", import.meta.url), "utf8");
+    const py = readFileSync(new URL("../../backend/app/confirmation_regles.py", import.meta.url), "utf8");
+    const ptsJs = extraireJs(js);
+    const ptsPy = extrairePy(py);
+    assert.deepEqual(ptsJs, ptsPy);
+    // Un seul bord de plage mute fait echouer la parite.
+    const jsMute = js.replace("\\u{E0100}-\\u{E01EF}", "\\u{E0101}-\\u{E01EF}");
+    assert.notEqual(jsMute, js);
+    assert.notDeepEqual(extraireJs(jsMute), ptsPy);
   });
 });
 
@@ -361,5 +443,45 @@ describe("lignesRapport (retrait direct depuis Anomalies)", () => {
       "Aucun accès retiré",
       "Accès #7 non retiré : accès actif sans anomalie",
     ]);
+  });
+});
+
+describe("valeurRecap (cartes d'appareils de correctif)", () => {
+  const MAJ = "ticket_correctif_appareil_maj.modifier";
+  it("etats, cause, antecedent et statut en clair, en francais et en anglais", () => {
+    assert.equal(valeurRecap(MAJ, "etat_avant", "en_echec"), "En \u00e9chec");
+    assert.equal(valeurRecap(MAJ, "etat", "corrige"), "Corrig\u00e9");
+    assert.equal(valeurRecap(MAJ, "cause", "poste_eteint"), "Poste \u00e9teint");
+    assert.match(valeurRecap(MAJ, "antecedent", "en_echec"), /^A d\u00e9j\u00e0/);
+    assert.equal(valeurRecap("ticket_correctif_appareils_ajout.ajouter", "statut_ticket", "en_cours"), "En cours");
+    definirLangue("en");
+    try {
+      assert.equal(valeurRecap(MAJ, "etat", "non_concerne"), "Not affected");
+    } finally {
+      definirLangue("fr");
+    }
+  });
+  it("valeur absente et champ libre inchanges", () => {
+    assert.equal(valeurRecap(MAJ, "cause", null), null);
+    assert.equal(valeurRecap(MAJ, "action", "corrige"), "corrige");
+  });
+});
+
+describe("valeurRecap (cartes de suivi de ticket)", () => {
+  it("statuts traduits en francais et en anglais", () => {
+    assert.equal(valeurRecap("ticket_statut.modifier", "statut_precedent", "en_cours"), "En cours");
+    assert.equal(valeurRecap("ticket_statut.modifier", "statut", "resolu"), "R\u00e9solu");
+    definirLangue("en");
+    try {
+      assert.equal(valeurRecap("ticket_commentaire.ajouter", "statut_ticket", "en_cours"), "In progress");
+    } finally {
+      definirLangue("fr");
+    }
+  });
+  it("autres cartes, autres champs et valeurs inconnues inchanges", () => {
+    assert.equal(valeurRecap("statuts.besoin", "statut", "en_cours"), "en_cours");
+    assert.equal(valeurRecap("ticket_commentaire.ajouter", "contenu", "resolu"), "resolu");
+    assert.equal(valeurRecap("ticket_statut.modifier", "statut", "zzts"), "zzts");
+    assert.equal(valeurRecap("ticket_statut.modifier", "statut", null), null);
   });
 });

@@ -30,12 +30,12 @@ periode effective.
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from .. import appsettings, revue_acces, revue_periode
-from ..audit import audit_scelle
+from ..audit import audit_scelle, sceller, trace
 from ..auth import get_current_account, require_roles_or_404
 from ..db import get_session
 from ..docname import heure_locale, jour_local
@@ -48,14 +48,25 @@ HISTORIQUE_MAX = 5
 
 
 class PeriodeIn(BaseModel):
-    periode_mois: int
-    periode_actuelle: int
+    periode_mois: StrictInt | None = None
+    periode_actuelle: StrictInt | None = None
     reference: str | None = None
+    preavis_jours: StrictInt | None = Field(default=None, ge=revue_periode.PREAVIS_BORNES[0],
+                                            le=revue_periode.PREAVIS_BORNES[1])
+    retrait_delai_jours: StrictInt | None = Field(default=None, ge=revue_periode.RETRAIT_DELAI_BORNES[0],
+                                                  le=revue_periode.RETRAIT_DELAI_BORNES[1])
+    delai_date_limite_jours: StrictInt | None = Field(default=None, ge=revue_periode.DELAI_DATE_LIMITE_BORNES[0],
+                                                      le=revue_periode.DELAI_DATE_LIMITE_BORNES[1])
+    allongement_signale_jours: StrictInt | None = Field(default=None, ge=revue_periode.ALLONGEMENT_SIGNALE_BORNES[0],
+                                                        le=revue_periode.ALLONGEMENT_SIGNALE_BORNES[1])
+    rapport_alerte_heures: StrictInt | None = Field(default=None, ge=revue_periode.RAPPORT_ALERTE_BORNES[0],
+                                                    le=revue_periode.RAPPORT_ALERTE_BORNES[1])
+    delais_actuels: dict[str, StrictInt] | None = None
 
     @field_validator("periode_mois")
     @classmethod
-    def _periode_autorisee(cls, v: int) -> int:
-        if v not in revue_periode.PERIODES_MOIS:
+    def _periode_autorisee(cls, v: int | None) -> int | None:
+        if v is not None and v not in revue_periode.PERIODES_MOIS:
             raise ValueError("periode_mois doit valoir 1, 3, 6 ou 12")
         return v
 
@@ -63,6 +74,20 @@ class PeriodeIn(BaseModel):
     @classmethod
     def _reference_valide(cls, v: str | None) -> str | None:
         return revue_periode.nettoyer_reference(v)
+
+    @model_validator(mode="after")
+    def _champs_presents(self) -> "PeriodeIn":
+        for champ in revue_periode.CLES_DELAIS:
+            if champ in self.model_fields_set and getattr(self, champ) is None:
+                raise ValueError(f"{champ} doit être un entier valide")
+        if "periode_mois" in self.model_fields_set:
+            if self.periode_mois is None:
+                raise ValueError("periode_mois doit valoir 1, 3, 6 ou 12")
+            if self.periode_actuelle is None:
+                raise ValueError("periode_actuelle est requis pour modifier la période")
+        elif not any(champ in self.model_fields_set for champ in revue_periode.CLES_DELAIS):
+            raise ValueError("Indiquez la période ou au moins un délai à modifier")
+        return self
 
 
 def _historique(session: Session) -> list[dict]:
@@ -80,18 +105,23 @@ def _apercu(session: Session, today: date) -> dict:
     derniere = revue_acces.derniere_complete(session)
     depart = heure_locale(derniere.cloture_le).date() if derniere else None
     en_cours = revue_acces.revue_ouverte(session) is not None
+    preavis_regle = revue_acces.preavis_jours(session)
     out = {}
     for p in revue_periode.PERIODES_MOIS:
         prochaine = revue_periode.echeance(depart, p)
-        out[str(p)] = {"echeance": prochaine, **revue_periode.etat(prochaine, today, en_cours)}
+        preavis_eff = revue_periode.preavis_applique(preavis_regle, p)
+        out[str(p)] = {"echeance": prochaine, **revue_periode.etat(prochaine, today, en_cours, preavis_jours=preavis_eff)}
     return out
 
 
 def vue_reglage(session: Session) -> dict:
-    """Reglage de la periode de la revue : ecran Parametrage et /v1 (portee globale)."""
+    """Reglage de la periode et des delais de la revue : ecran Parametrage et /v1 (portee globale)."""
     today = jour_local()
+    delais = revue_acces.delais_regles(session)
+    situation = revue_acces.situation_periodique(session, today)
     return {"periodes": list(revue_periode.PERIODES_MOIS), "reference_max": revue_periode.REFERENCE_MAX,
-            "situation": revue_acces.situation_periodique(session, today), "apercu": _apercu(session, today),
+            **delais, "preavis_applique_jours": situation["preavis_jours"],
+            "situation": situation, "apercu": _apercu(session, today),
             "historique": _historique(session)}
 
 
@@ -137,11 +167,16 @@ def _vue_application(session: Session, app: Application) -> dict:
     couvrante = revue_acces.derniere_couvrante(session, app.id)
     depart = heure_locale(couvrante.cloture_le).date() if couvrante else None
     en_cours = bool(ouverte and revue_periode.couvre_application(ouverte.perimetre, app.id))
+    preavis_regle = revue_acces.preavis_jours(session)
     apercu = {revue_periode.GLOBALE: {"periode_mois": globale, "echeance": situation["echeance"],
-                                      **revue_periode.etat(situation["echeance"], today, situation["revue_en_cours"] is not None)}}
+                                      **revue_periode.etat(situation["echeance"], today,
+                                                           situation["revue_en_cours"] is not None,
+                                                           preavis_jours=revue_periode.preavis_applique(preavis_regle, globale))}}
     for p in revue_periode.PERIODES_MOIS:
         prochaine = revue_periode.echeance(depart, p)
-        apercu[str(p)] = {"periode_mois": p, "echeance": prochaine, **revue_periode.etat(prochaine, today, en_cours)}
+        apercu[str(p)] = {"periode_mois": p, "echeance": prochaine,
+                          **revue_periode.etat(prochaine, today, en_cours,
+                                               preavis_jours=revue_periode.preavis_applique(preavis_regle, p))}
     return {"application_id": app.id, "nom": app.nom, "periode_mois": revue_periode.lire_periode_application(app.revue_periode_mois),
             "periode_globale": globale, "periodes": list(revue_periode.PERIODES_MOIS), "reference_max": revue_periode.REFERENCE_MAX,
             "derniere_revue": {"id": couvrante.id, "titre": couvrante.titre, "cloture_le": couvrante.cloture_le} if couvrante else None,
@@ -206,12 +241,40 @@ def set_reglage_application(application_id: int, data: PeriodeApplicationIn, ses
     return _vue_application(session, app)
 
 
+def appliquer_delais(session: Session, demandes: dict[str, int], *,
+                     delais_actuels: dict[str, int] | None = None) -> list[tuple[str, int, int]]:
+    """Valide la coherence et enregistre les delais de la revue (sans commit ni trace) : ecran et /v1."""
+    cles = tuple(sorted((revue_periode.CLE_REGLAGE, *revue_periode.CLES_DELAIS.values())))
+    appsettings.verrouiller(session, cles)
+    actuels = revue_acces.delais_regles(session)
+    if delais_actuels is not None:
+        for champ, valeur_vue in delais_actuels.items():
+            if champ in actuels and actuels[champ] != valeur_vue:
+                raise HTTPException(409, "Les délais de revue ont été modifiés entre-temps : rechargez la page.")
+    effectifs = {champ: demandes.get(champ, actuels[champ]) for champ in revue_periode.CLES_DELAIS}
+    try:
+        revue_periode.valider_coherence_delais(
+            preavis_jours=effectifs["preavis_jours"],
+            delai_date_limite_jours=effectifs["delai_date_limite_jours"],
+            preavis_actuel=actuels["preavis_jours"],
+            delai_date_limite_actuel=actuels["delai_date_limite_jours"],
+        )
+    except ValueError as exc:
+        raise HTTPException(422, revue_periode.ERREUR_PREAVIS_LIMITE) from exc
+    changements: list[tuple[str, int, int]] = []
+    for champ, cle in revue_periode.CLES_DELAIS.items():
+        if champ in demandes and effectifs[champ] != actuels[champ]:
+            appsettings.put(session, cle, str(effectifs[champ]))
+            changements.append((champ, actuels[champ], effectifs[champ]))
+    return changements
+
+
 def appliquer_periode(session: Session, auteur: str, periode_mois: int, periode_actuelle: int) -> int:
     """Enregistre la periode globale (sans commit ni trace) : ecran et /v1. Verrou sur la ligne du reglage ; 409 si la valeur
     a change depuis l'affichage (ou la simulation). Retourne la valeur d'avant."""
     # Verrou sur la ligne du reglage : deux enregistrements simultanes ne peuvent pas partir de la meme valeur affichee.
-    ligne = session.exec(select(Setting).where(Setting.key == revue_periode.CLE_REGLAGE).with_for_update()).first()
-    actuelle = revue_periode.lire_periode(ligne.value if ligne else None)
+    appsettings.verrouiller(session, (revue_periode.CLE_REGLAGE,))
+    actuelle = revue_acces.periode_mois(session)
     if periode_actuelle != actuelle:
         raise HTTPException(409, f"La période a été modifiée entre-temps (valeur actuelle : {actuelle} mois) : rechargez la page.")
     if periode_mois == actuelle:
@@ -225,14 +288,36 @@ def appliquer_periode(session: Session, auteur: str, periode_mois: int, periode_
 
 @router.put("")
 def set_reglage(data: PeriodeIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
-    actuelle = appliquer_periode(session, account.username, data.periode_mois, data.periode_actuelle)
-    if data.periode_mois == actuelle:
+    # Verrouiller toutes les cles concernees dans un ordre fixe (alphabetique) avant toute lecture/ecriture.
+    cles_verrou = tuple(sorted((revue_periode.CLE_REGLAGE, *revue_periode.CLES_DELAIS.values())))
+    appsettings.verrouiller(session, cles_verrou)
+    demandes_delais = {champ: getattr(data, champ) for champ in revue_periode.CLES_DELAIS
+                       if champ in data.model_fields_set}
+    periode_actuelle_db = revue_acces.periode_mois(session)
+    if data.periode_mois is not None and data.periode_actuelle != periode_actuelle_db:
+        raise HTTPException(
+            409,
+            f"La période a été modifiée entre-temps (valeur actuelle : {periode_actuelle_db} mois) : rechargez la page.",
+        )
+    changements_delais = appliquer_delais(session, demandes_delais, delais_actuels=data.delais_actuels)
+    periode_changee = False
+    actuelle = periode_actuelle_db
+    if data.periode_mois is not None:
+        actuelle = appliquer_periode(session, account.username, data.periode_mois, data.periode_actuelle)
+        periode_changee = data.periode_mois != actuelle
+    if not periode_changee and not changements_delais:
         return vue_reglage(session)
+    traces = []
+    if periode_changee:
+        traces.append(trace(account.username, revue_periode.ACTION_AUDIT, target=revue_periode.CIBLE_AUDIT,
+                            detail=revue_periode.detail_audit(actuelle, data.periode_mois, data.reference)))
+    if changements_delais:
+        traces.append(trace(account.username, revue_periode.ACTION_AUDIT_DELAIS, target=revue_periode.CIBLE_AUDIT,
+                            detail=revue_periode.detail_audit_delais(changements_delais)))
     try:
-        audit_scelle(session, account.username, revue_periode.ACTION_AUDIT, target=revue_periode.CIBLE_AUDIT,
-                     detail=revue_periode.detail_audit(actuelle, data.periode_mois, data.reference))
+        sceller(session, traces)
         session.commit()
-    except IntegrityError as exc:  # premiere ecriture du reglage par deux comptes en meme temps
+    except IntegrityError as exc:  # premiere ecriture d'une cle encore absente par deux comptes en meme temps
         session.rollback()
-        raise HTTPException(409, "La période a été modifiée entre-temps : rechargez la page.") from exc
+        raise HTTPException(409, "La période ou les délais de revue ont été modifiés entre-temps : rechargez la page.") from exc
     return vue_reglage(session)

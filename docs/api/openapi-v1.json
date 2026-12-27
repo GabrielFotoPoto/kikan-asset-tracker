@@ -673,6 +673,29 @@
         "title": "AjoutAppareils",
         "type": "object"
       },
+      "AlerteReductionEdrOut": {
+        "properties": {
+          "actives": {
+            "title": "Actives",
+            "type": "integer"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "disparues": {
+            "title": "Disparues",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "disparues",
+          "actives"
+        ],
+        "title": "AlerteReductionEdrOut",
+        "type": "object"
+      },
       "AnnulationImportOut": {
         "properties": {
           "a_supprimer": {
@@ -1567,6 +1590,46 @@
         "title": "AppareilsOut",
         "type": "object"
       },
+      "AppareilsSimuleOut": {
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null si rien ne changerait : aucune carte"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "resultat": {
+            "enum": [
+              "modifie",
+              "inchange"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "const": true,
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "reference",
+          "confirmation"
+        ],
+        "title": "AppareilsSimuleOut",
+        "type": "object"
+      },
       "ApplicationEcriteOut": {
         "properties": {
           "actif": {
@@ -2093,7 +2156,7 @@
                 "type": "null"
               }
             ],
-            "description": "Ecrite a la creation seulement : ni passee, ni au-dela de 5 ans (sinon PUT 422, element refuse dans un lot). Sur un materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer passe par POST /v1/assets/{id_externe}/report-echeance",
+            "description": "Ecrite a la creation seulement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) (sinon PUT 422, element refuse dans un lot). Sur un materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer passe par POST /v1/assets/{id_externe}/report-echeance",
             "title": "Echeance Renouvellement"
           },
           "entite_code": {
@@ -2329,7 +2392,7 @@
                 "type": "null"
               }
             ],
-            "description": "Ecrite a la creation seulement : ni passee, ni au-dela de 5 ans (sinon PUT 422, element refuse dans un lot). Sur un materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer passe par POST /v1/assets/{id_externe}/report-echeance",
+            "description": "Ecrite a la creation seulement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) (sinon PUT 422, element refuse dans un lot). Sur un materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer passe par POST /v1/assets/{id_externe}/report-echeance",
             "title": "Echeance Renouvellement"
           },
           "entite_code": {
@@ -3026,6 +3089,29 @@
           "file"
         ],
         "title": "Body_upload_ticket_attachment_v1_v1_tickets__reference__pieces_jointes_post",
+        "type": "object"
+      },
+      "BornesDureeOut": {
+        "properties": {
+          "defaut": {
+            "title": "Defaut",
+            "type": "integer"
+          },
+          "max": {
+            "title": "Max",
+            "type": "integer"
+          },
+          "min": {
+            "title": "Min",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "min",
+          "max",
+          "defaut"
+        ],
+        "title": "BornesDureeOut",
         "type": "object"
       },
       "BrandingOut": {
@@ -3878,6 +3964,64 @@
         "title": "ComposantOut",
         "type": "object"
       },
+      "CompteImportEdrOut": {
+        "properties": {
+          "colonnes_ignorees": {
+            "title": "Colonnes Ignorees",
+            "type": "integer"
+          },
+          "cves": {
+            "title": "Cves",
+            "type": "integer"
+          },
+          "cves_ignorees": {
+            "title": "Cves Ignorees",
+            "type": "integer"
+          },
+          "disparues": {
+            "title": "Disparues",
+            "type": "integer"
+          },
+          "logiciels": {
+            "title": "Logiciels",
+            "type": "integer"
+          },
+          "lues": {
+            "title": "Lues",
+            "type": "integer"
+          },
+          "mises_a_jour": {
+            "title": "Mises A Jour",
+            "type": "integer"
+          },
+          "nouvelles": {
+            "title": "Nouvelles",
+            "type": "integer"
+          },
+          "reapparues": {
+            "title": "Reapparues",
+            "type": "integer"
+          },
+          "sans_date": {
+            "title": "Sans Date",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lues",
+          "nouvelles",
+          "mises_a_jour",
+          "disparues",
+          "reapparues",
+          "cves",
+          "cves_ignorees",
+          "logiciels",
+          "colonnes_ignorees",
+          "sans_date"
+        ],
+        "title": "CompteImportEdrOut",
+        "type": "object"
+      },
       "CompteImportOut": {
         "properties": {
           "disparues": {
@@ -4137,7 +4281,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, parametres_previsions.modifier, parametres_renouvellements.modifier, parametres_accueil.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, postes_reglages.modifier, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, ticket_statut.modifier, ticket_commentaire.ajouter, ticket_correctif_appareils_ajout.ajouter, ticket_correctif_appareil_maj.modifier, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
             "title": "Operation",
             "type": "string"
           },
@@ -4208,7 +4352,7 @@
             "title": "Motif"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, parametres_previsions.modifier, parametres_renouvellements.modifier, parametres_accueil.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, postes_reglages.modifier, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, ticket_statut.modifier, ticket_commentaire.ajouter, ticket_correctif_appareils_ajout.ajouter, ticket_correctif_appareil_maj.modifier, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
             "title": "Operation",
             "type": "string"
           },
@@ -4324,6 +4468,20 @@
             ],
             "title": "Mois"
           },
+          "purge_audit_heure": {
+            "anyOf": [
+              {
+                "maximum": 23.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Heure locale (0 a 23, defaut 3) de la purge planifiee du journal d'audit",
+            "title": "Purge Audit Heure"
+          },
           "retention_audit_mois": {
             "anyOf": [
               {
@@ -4336,6 +4494,20 @@
             ],
             "description": "Duree bornee en mois (6 a 120) ; 0 (illimitee) est toujours refuse par l'API (422)",
             "title": "Retention Audit Mois"
+          },
+          "retention_demandes_poste_mois": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Conservation des demandes de poste en mois (1 a 60, defaut 12) ; allongement seulement par /v1",
+            "title": "Retention Demandes Poste Mois"
           },
           "retention_reprise_audit_mois": {
             "anyOf": [
@@ -4413,8 +4585,16 @@
             "title": "Mois",
             "type": "integer"
           },
+          "purge_audit_heure": {
+            "title": "Purge Audit Heure",
+            "type": "integer"
+          },
           "retention_audit_mois": {
             "title": "Retention Audit Mois",
+            "type": "integer"
+          },
+          "retention_demandes_poste_mois": {
+            "title": "Retention Demandes Poste Mois",
             "type": "integer"
           },
           "retention_reprise_audit_appliquee_mois": {
@@ -4452,7 +4632,9 @@
           "retention_audit_mois",
           "retention_reprise_audit_mois",
           "retention_reprise_audit_appliquee_mois",
-          "retention_vm_disparues_mois"
+          "retention_vm_disparues_mois",
+          "retention_demandes_poste_mois",
+          "purge_audit_heure"
         ],
         "title": "ConservationOut",
         "type": "object"
@@ -4480,6 +4662,18 @@
             },
             "title": "Cves",
             "type": "array"
+          },
+          "cves_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nombre total de CVE distinctes dans l'avis d'origine ; null pour une copie anterieure",
+            "title": "Cves Total"
           },
           "date_cloture": {
             "anyOf": [
@@ -4513,6 +4707,18 @@
             },
             "title": "Produits",
             "type": "array"
+          },
+          "produits_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nombre total de produits distincts dans l'avis d'origine ; null pour une copie anterieure",
+            "title": "Produits Total"
           },
           "resume": {
             "description": "Peut contenir du HTML ou du Markdown : a afficher en texte brut",
@@ -6205,6 +6411,59 @@
         "title": "ElementReferentiel",
         "type": "object"
       },
+      "ElementReferentielComplet": {
+        "properties": {
+          "actif": {
+            "title": "Actif",
+            "type": "boolean"
+          },
+          "alias": {
+            "description": "Postes : autres noms du poste et anciens codes ; vide pour les autres types",
+            "items": {
+              "type": "string"
+            },
+            "title": "Alias",
+            "type": "array"
+          },
+          "code": {
+            "description": "Valeur a envoyer telle quelle dans les ecritures (service, type, code_poste)",
+            "title": "Code",
+            "type": "string"
+          },
+          "gammes": {
+            "description": "Categories de besoin : gammes proposees ; vide sinon",
+            "items": {
+              "type": "string"
+            },
+            "title": "Gammes",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          },
+          "utilise": {
+            "description": "Nombre d'elements qui utilisent cette valeur (actifs, salaries ou besoins)",
+            "title": "Utilise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "libelle",
+          "actif",
+          "utilise",
+          "alias",
+          "gammes"
+        ],
+        "title": "ElementReferentielComplet",
+        "type": "object"
+      },
       "EmployeeStatus": {
         "enum": [
           "prevu",
@@ -6683,6 +6942,10 @@
             ],
             "title": "Prochaine Execution"
           },
+          "purge_audit_heure": {
+            "title": "Purge Audit Heure",
+            "type": "integer"
+          },
           "retention_audit_mois": {
             "title": "Retention Audit Mois",
             "type": "integer"
@@ -6691,6 +6954,7 @@
         "required": [
           "planification_active",
           "retention_audit_mois",
+          "purge_audit_heure",
           "derniere_execution",
           "prochaine_execution"
         ],
@@ -6727,6 +6991,10 @@
             "title": "Mois",
             "type": "integer"
           },
+          "purge_audit_heure": {
+            "title": "Purge Audit Heure",
+            "type": "integer"
+          },
           "quarantaine": {
             "title": "Quarantaine",
             "type": "integer"
@@ -6737,6 +7005,10 @@
           },
           "retention_audit_mois": {
             "title": "Retention Audit Mois",
+            "type": "integer"
+          },
+          "retention_demandes_poste_mois": {
+            "title": "Retention Demandes Poste Mois",
             "type": "integer"
           },
           "retention_reprise_audit_appliquee_mois": {
@@ -6783,6 +7055,8 @@
           "retention_reprise_audit_mois",
           "retention_reprise_audit_appliquee_mois",
           "retention_vm_disparues_mois",
+          "retention_demandes_poste_mois",
+          "purge_audit_heure",
           "candidats",
           "a_deplacer",
           "quarantaine",
@@ -7918,6 +8192,107 @@
           "sha256"
         ],
         "title": "ImageParametreOut",
+        "type": "object"
+      },
+      "ImportEdrIn": {
+        "additionalProperties": false,
+        "properties": {
+          "attendu": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attendu"
+          },
+          "confirmer_disparitions": {
+            "default": false,
+            "title": "Confirmer Disparitions",
+            "type": "boolean"
+          },
+          "fichier": {
+            "description": "Fichier CSV EDR en base64, 2 Mo au plus",
+            "maxLength": 2900000,
+            "minLength": 1,
+            "title": "Fichier",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_nom": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Nom"
+          }
+        },
+        "required": [
+          "fichier"
+        ],
+        "title": "ImportEdrIn",
+        "type": "object"
+      },
+      "ImportEdrOut": {
+        "properties": {
+          "alerte_reduction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlerteReductionEdrOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "compte": {
+            "$ref": "#/components/schemas/CompteImportEdrOut"
+          },
+          "confirmation_requise": {
+            "title": "Confirmation Requise",
+            "type": "boolean"
+          },
+          "empreinte": {
+            "description": "A renvoyer dans attendu pour valider exactement cet apercu",
+            "title": "Empreinte",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceEdrRefOut"
+          }
+        },
+        "required": [
+          "simulation",
+          "empreinte",
+          "confirmation_requise",
+          "source",
+          "compte"
+        ],
+        "title": "ImportEdrOut",
         "type": "object"
       },
       "ImportFichierIn": {
@@ -10336,6 +10711,285 @@
         "title": "NouvelleOut",
         "type": "object"
       },
+      "ParametresAccueilEcritsOut": {
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "jours_sortis_recents": {
+            "description": "Duree des sortis recents de la page d'accueil, en jours",
+            "title": "Jours Sortis Recents",
+            "type": "integer"
+          },
+          "resultat": {
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "jours_sortis_recents",
+          "simulation",
+          "resultat"
+        ],
+        "title": "ParametresAccueilEcritsOut",
+        "type": "object"
+      },
+      "ParametresAccueilIn": {
+        "additionalProperties": false,
+        "properties": {
+          "jours_sortis_recents": {
+            "description": "Duree des sortis recents de la page d'accueil, en jours (7 a 365, 90 par defaut)",
+            "maximum": 365.0,
+            "minimum": 7.0,
+            "title": "Jours Sortis Recents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "jours_sortis_recents"
+        ],
+        "title": "ParametresAccueilIn",
+        "type": "object"
+      },
+      "ParametresAccueilLuOut": {
+        "properties": {
+          "defaut": {
+            "description": "Valeur par defaut : 90 jours",
+            "title": "Defaut",
+            "type": "integer"
+          },
+          "jours_sortis_recents": {
+            "description": "Duree des sortis recents de la page d'accueil, en jours",
+            "title": "Jours Sortis Recents",
+            "type": "integer"
+          },
+          "max": {
+            "description": "Borne maximale : 365 jours",
+            "title": "Max",
+            "type": "integer"
+          },
+          "min": {
+            "description": "Borne minimale : 7 jours",
+            "title": "Min",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "jours_sortis_recents",
+          "min",
+          "max",
+          "defaut"
+        ],
+        "title": "ParametresAccueilLuOut",
+        "type": "object"
+      },
+      "ParametresPrevisionsEcritsOut": {
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fenetre_defaut_mois": {
+            "title": "Fenetre Defaut Mois",
+            "type": "integer"
+          },
+          "previsions_max_mois": {
+            "title": "Previsions Max Mois",
+            "type": "integer"
+          },
+          "resultat": {
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "previsions_max_mois",
+          "fenetre_defaut_mois",
+          "simulation",
+          "resultat"
+        ],
+        "title": "ParametresPrevisionsEcritsOut",
+        "type": "object"
+      },
+      "ParametresPrevisionsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "fenetre_defaut_mois": {
+            "description": "Fenetre par defaut sans dates (1 a 60 mois)",
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Fenetre Defaut Mois",
+            "type": "integer"
+          },
+          "previsions_max_mois": {
+            "description": "Periode maximale des previsions (12 a 120 mois)",
+            "maximum": 120.0,
+            "minimum": 12.0,
+            "title": "Previsions Max Mois",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "previsions_max_mois",
+          "fenetre_defaut_mois"
+        ],
+        "title": "ParametresPrevisionsIn",
+        "type": "object"
+      },
+      "ParametresPrevisionsLuOut": {
+        "properties": {
+          "bornes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BornesDureeOut"
+            },
+            "title": "Bornes",
+            "type": "object"
+          },
+          "fenetre_defaut_mois": {
+            "title": "Fenetre Defaut Mois",
+            "type": "integer"
+          },
+          "previsions_max_mois": {
+            "title": "Previsions Max Mois",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "previsions_max_mois",
+          "fenetre_defaut_mois",
+          "bornes"
+        ],
+        "title": "ParametresPrevisionsLuOut",
+        "type": "object"
+      },
+      "ParametresRenouvellementsEcritsOut": {
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "echeance_max_mois": {
+            "title": "Echeance Max Mois",
+            "type": "integer"
+          },
+          "horizon_defaut_mois": {
+            "title": "Horizon Defaut Mois",
+            "type": "integer"
+          },
+          "horizon_max_mois": {
+            "title": "Horizon Max Mois",
+            "type": "integer"
+          },
+          "resultat": {
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "echeance_max_mois",
+          "horizon_defaut_mois",
+          "horizon_max_mois",
+          "simulation",
+          "resultat"
+        ],
+        "title": "ParametresRenouvellementsEcritsOut",
+        "type": "object"
+      },
+      "ParametresRenouvellementsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "echeance_max_mois": {
+            "description": "Echeance maximale de renouvellement (12 a 120 mois)",
+            "maximum": 120.0,
+            "minimum": 12.0,
+            "title": "Echeance Max Mois",
+            "type": "integer"
+          },
+          "horizon_defaut_mois": {
+            "description": "Horizon par defaut de la liste (1 a 12 mois)",
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Horizon Defaut Mois",
+            "type": "integer"
+          },
+          "horizon_max_mois": {
+            "description": "Horizon maximal de la liste (12 a 60 mois)",
+            "maximum": 60.0,
+            "minimum": 12.0,
+            "title": "Horizon Max Mois",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "echeance_max_mois",
+          "horizon_defaut_mois",
+          "horizon_max_mois"
+        ],
+        "title": "ParametresRenouvellementsIn",
+        "type": "object"
+      },
+      "ParametresRenouvellementsLuOut": {
+        "properties": {
+          "bornes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BornesDureeOut"
+            },
+            "title": "Bornes",
+            "type": "object"
+          },
+          "echeance_max_mois": {
+            "title": "Echeance Max Mois",
+            "type": "integer"
+          },
+          "horizon_defaut_mois": {
+            "title": "Horizon Defaut Mois",
+            "type": "integer"
+          },
+          "horizon_max_mois": {
+            "title": "Horizon Max Mois",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "echeance_max_mois",
+          "horizon_defaut_mois",
+          "horizon_max_mois",
+          "bornes"
+        ],
+        "title": "ParametresRenouvellementsLuOut",
+        "type": "object"
+      },
       "ParametresTicketsEcritsOut": {
         "properties": {
           "cloture_auto_jours": {
@@ -10402,6 +11056,10 @@
             "title": "Delais Cibles Heures",
             "type": "object"
           },
+          "pj_max_par_ticket": {
+            "title": "Pj Max Par Ticket",
+            "type": "integer"
+          },
           "pj_plafond_global_mio": {
             "title": "Pj Plafond Global Mio",
             "type": "integer"
@@ -10424,6 +11082,7 @@
           "delais_cibles_heures",
           "pj_taille_max_mio",
           "pj_plafond_global_mio",
+          "pj_max_par_ticket",
           "correctif_delai_court_jours",
           "correctif_delai_long_jours",
           "correctif_alerte_avant_jours",
@@ -10603,6 +11262,20 @@
             ],
             "title": "Delais Cibles Heures"
           },
+          "pj_max_par_ticket": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nombre maximal de pieces jointes par ticket ; 5 par defaut",
+            "title": "Pj Max Par Ticket"
+          },
           "pj_plafond_global_mio": {
             "anyOf": [
               {
@@ -10707,6 +11380,10 @@
             "title": "Delais Cibles Heures",
             "type": "object"
           },
+          "pj_max_par_ticket": {
+            "title": "Pj Max Par Ticket",
+            "type": "integer"
+          },
           "pj_plafond_global_mio": {
             "title": "Pj Plafond Global Mio",
             "type": "integer"
@@ -10721,6 +11398,7 @@
           "delais_cibles_heures",
           "pj_taille_max_mio",
           "pj_plafond_global_mio",
+          "pj_max_par_ticket",
           "correctif_delai_court_jours",
           "correctif_delai_long_jours",
           "correctif_alerte_avant_jours",
@@ -11038,8 +11716,34 @@
       },
       "PeriodeRevueIn": {
         "additionalProperties": false,
-        "description": "Periode de la revue en mois. Pas de reference SMSI par l'API (texte libre) : a saisir a l'ecran si besoin.",
+        "description": "Periode de la revue en mois et/ou delais associes. Pas de reference SMSI par l'API (texte libre) : a saisir a l'ecran si besoin.",
         "properties": {
+          "allongement_signale_jours": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allongement Signale Jours"
+          },
+          "delai_date_limite_jours": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": 7.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delai Date Limite Jours"
+          },
           "periode_mois": {
             "enum": [
               1,
@@ -11049,11 +11753,47 @@
             ],
             "title": "Periode Mois",
             "type": "integer"
+          },
+          "preavis_jours": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preavis Jours"
+          },
+          "rapport_alerte_heures": {
+            "anyOf": [
+              {
+                "maximum": 24.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rapport Alerte Heures"
+          },
+          "retrait_delai_jours": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrait Delai Jours"
           }
         },
-        "required": [
-          "periode_mois"
-        ],
         "title": "PeriodeRevueIn",
         "type": "object"
       },
@@ -11772,6 +12512,73 @@
         "title": "PostesDemandesListeOut",
         "type": "object"
       },
+      "PostesReglagesEcritsOut": {
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_demandes_en_attente": {
+            "title": "Max Demandes En Attente",
+            "type": "integer"
+          },
+          "resultat": {
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "max_demandes_en_attente",
+          "simulation",
+          "resultat"
+        ],
+        "title": "PostesReglagesEcritsOut",
+        "type": "object"
+      },
+      "PostesReglagesLuOut": {
+        "properties": {
+          "max_demandes_en_attente": {
+            "title": "Max Demandes En Attente",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_demandes_en_attente"
+        ],
+        "title": "PostesReglagesLuOut",
+        "type": "object"
+      },
+      "PostesReglagesV1In": {
+        "additionalProperties": false,
+        "properties": {
+          "max_demandes_en_attente": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nombre maximal de demandes de poste en attente par demandeur ou jeton outil (1 a 50, defaut 10)",
+            "title": "Max Demandes En Attente"
+          }
+        },
+        "title": "PostesReglagesV1In",
+        "type": "object"
+      },
       "PrevisionsOut": {
         "properties": {
           "devise": {
@@ -12208,6 +13015,35 @@
         "title": "RechercheV1Out",
         "type": "object"
       },
+      "ReferentielCompletOut": {
+        "properties": {
+          "elements": {
+            "description": "Toutes les valeurs (actives et desactivees) avec leur usage",
+            "items": {
+              "$ref": "#/components/schemas/ElementReferentielComplet"
+            },
+            "title": "Elements",
+            "type": "array"
+          },
+          "type": {
+            "description": "Valeurs : services, types-materiel, categories-besoin, postes",
+            "title": "Type",
+            "type": "string"
+          },
+          "version": {
+            "description": "Empreinte de la liste complete : change a chaque modification ; reprise dans l'en-tete ETag",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "version",
+          "elements"
+        ],
+        "title": "ReferentielCompletOut",
+        "type": "object"
+      },
       "ReferentielOut": {
         "properties": {
           "elements": {
@@ -12379,12 +13215,20 @@
       },
       "ReglageRevueOut": {
         "properties": {
+          "allongement_signale_jours": {
+            "title": "Allongement Signale Jours",
+            "type": "integer"
+          },
           "apercu": {
             "additionalProperties": {
               "$ref": "#/components/schemas/ApercuPeriodeOut"
             },
             "title": "Apercu",
             "type": "object"
+          },
+          "delai_date_limite_jours": {
+            "title": "Delai Date Limite Jours",
+            "type": "integer"
           },
           "historique": {
             "items": {
@@ -12400,8 +13244,24 @@
             "title": "Periodes",
             "type": "array"
           },
+          "preavis_applique_jours": {
+            "title": "Preavis Applique Jours",
+            "type": "integer"
+          },
+          "preavis_jours": {
+            "title": "Preavis Jours",
+            "type": "integer"
+          },
+          "rapport_alerte_heures": {
+            "title": "Rapport Alerte Heures",
+            "type": "integer"
+          },
           "reference_max": {
             "title": "Reference Max",
+            "type": "integer"
+          },
+          "retrait_delai_jours": {
+            "title": "Retrait Delai Jours",
             "type": "integer"
           },
           "situation": {
@@ -12411,11 +13271,237 @@
         "required": [
           "periodes",
           "reference_max",
+          "preavis_jours",
+          "preavis_applique_jours",
+          "retrait_delai_jours",
+          "delai_date_limite_jours",
+          "allongement_signale_jours",
+          "rapport_alerte_heures",
           "situation",
           "apercu",
           "historique"
         ],
         "title": "ReglageRevueOut",
+        "type": "object"
+      },
+      "ReglagesEdrIn": {
+        "additionalProperties": false,
+        "properties": {
+          "actif": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actif"
+          },
+          "conservation_jours": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 7.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conservation Jours"
+          },
+          "delai_nouvel_essai_minutes": {
+            "anyOf": [
+              {
+                "maximum": 360.0,
+                "minimum": 15.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delai Nouvel Essai Minutes"
+          },
+          "frequence_heures": {
+            "anyOf": [
+              {
+                "maximum": 24.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequence Heures"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "csv",
+                  "api"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "seuil_alerte_heures": {
+            "anyOf": [
+              {
+                "maximum": 168.0,
+                "minimum": 6.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seuil Alerte Heures"
+          },
+          "seuil_obsolescence_jours": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seuil Obsolescence Jours"
+          },
+          "types_materiel_suivis_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "maximum": 2147483647.0,
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Types Materiel Suivis Ids"
+          }
+        },
+        "title": "ReglagesEdrIn",
+        "type": "object"
+      },
+      "ReglagesEdrOut": {
+        "properties": {
+          "actif": {
+            "title": "Actif",
+            "type": "boolean"
+          },
+          "conservation_jours": {
+            "title": "Conservation Jours",
+            "type": "integer"
+          },
+          "delai_nouvel_essai_minutes": {
+            "title": "Delai Nouvel Essai Minutes",
+            "type": "integer"
+          },
+          "frequence_heures": {
+            "title": "Frequence Heures",
+            "type": "integer"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "seuil_alerte_heures": {
+            "title": "Seuil Alerte Heures",
+            "type": "integer"
+          },
+          "seuil_obsolescence_jours": {
+            "title": "Seuil Obsolescence Jours",
+            "type": "integer"
+          },
+          "types_materiel_suivis_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Types Materiel Suivis Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "actif",
+          "mode",
+          "frequence_heures",
+          "delai_nouvel_essai_minutes",
+          "seuil_obsolescence_jours",
+          "seuil_alerte_heures",
+          "conservation_jours"
+        ],
+        "title": "ReglagesEdrOut",
+        "type": "object"
+      },
+      "ReglagesEdrV1Out": {
+        "properties": {
+          "actif": {
+            "title": "Actif",
+            "type": "boolean"
+          },
+          "conservation_jours": {
+            "title": "Conservation Jours",
+            "type": "integer"
+          },
+          "delai_nouvel_essai_minutes": {
+            "title": "Delai Nouvel Essai Minutes",
+            "type": "integer"
+          },
+          "frequence_heures": {
+            "title": "Frequence Heures",
+            "type": "integer"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "seuil_alerte_heures": {
+            "title": "Seuil Alerte Heures",
+            "type": "integer"
+          },
+          "seuil_obsolescence_jours": {
+            "title": "Seuil Obsolescence Jours",
+            "type": "integer"
+          },
+          "simulation": {
+            "default": false,
+            "title": "Simulation",
+            "type": "boolean"
+          },
+          "types_materiel_suivis_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Types Materiel Suivis Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "actif",
+          "mode",
+          "frequence_heures",
+          "delai_nouvel_essai_minutes",
+          "seuil_obsolescence_jours",
+          "seuil_alerte_heures",
+          "conservation_jours"
+        ],
+        "title": "ReglagesEdrV1Out",
         "type": "object"
       },
       "ReglagesEmailsOut": {
@@ -12476,6 +13562,14 @@
             "title": "Rapport Pj",
             "type": "string"
           },
+          "relance_jours": {
+            "title": "Relance Jours",
+            "type": "integer"
+          },
+          "relance_renouv_jours": {
+            "title": "Relance Renouv Jours",
+            "type": "integer"
+          },
           "renouv": {
             "title": "Renouv",
             "type": "boolean"
@@ -12492,6 +13586,10 @@
             "title": "Securite",
             "type": "string"
           },
+          "securite_dpo_heures": {
+            "title": "Securite Dpo Heures",
+            "type": "integer"
+          },
           "verifier_cert": {
             "title": "Verifier Cert",
             "type": "boolean"
@@ -12505,8 +13603,11 @@
           "heure",
           "renouv",
           "renouv_jours",
+          "relance_renouv_jours",
           "depart",
           "depart_jours",
+          "relance_jours",
+          "securite_dpo_heures",
           "nonrestit",
           "nonrestit_sem",
           "purge",
@@ -12896,6 +13997,32 @@
             ],
             "title": "Rapport Pj"
           },
+          "relance_jours": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relance Jours"
+          },
+          "relance_renouv_jours": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relance Renouv Jours"
+          },
           "renouv": {
             "anyOf": [
               {
@@ -12930,6 +14057,19 @@
               }
             ],
             "title": "Revue"
+          },
+          "securite_dpo_heures": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Securite Dpo Heures"
           }
         },
         "title": "ReglagesRappelsIn",
@@ -13442,7 +14582,7 @@
         "additionalProperties": false,
         "properties": {
           "echeance": {
-            "description": "Nouvelle echeance de renouvellement : ni passee, ni au-dela de 5 ans ; plus tard (report) ou plus tot (avancement). Supprimer l'echeance se fait dans Kikan",
+            "description": "Nouvelle echeance de renouvellement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) ; plus tard (report) ou plus tot (avancement). Supprimer l'echeance se fait dans Kikan",
             "format": "date",
             "title": "Echeance",
             "type": "string"
@@ -14561,6 +15701,118 @@
           "nom"
         ],
         "title": "SourceChoixOut",
+        "type": "object"
+      },
+      "SourceEdrOut": {
+        "properties": {
+          "cree_le": {
+            "format": "date-time",
+            "title": "Cree Le",
+            "type": "string"
+          },
+          "dernier_motif": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dernier Motif"
+          },
+          "dernier_statut": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dernier Statut"
+          },
+          "derniere_lecture_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derniere Lecture Le"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "nb_cves": {
+            "title": "Nb Cves",
+            "type": "integer"
+          },
+          "nb_disparues": {
+            "title": "Nb Disparues",
+            "type": "integer"
+          },
+          "nb_logiciels": {
+            "title": "Nb Logiciels",
+            "type": "integer"
+          },
+          "nb_machines": {
+            "title": "Nb Machines",
+            "type": "integer"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nom",
+          "mode",
+          "cree_le",
+          "derniere_lecture_le",
+          "dernier_statut",
+          "dernier_motif",
+          "nb_machines",
+          "nb_disparues",
+          "nb_cves",
+          "nb_logiciels"
+        ],
+        "title": "SourceEdrOut",
+        "type": "object"
+      },
+      "SourceEdrRefOut": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Vide : la source sera creee lors de la validation",
+            "title": "Id"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nom"
+        ],
+        "title": "SourceEdrRefOut",
         "type": "object"
       },
       "SourceImportOut": {
@@ -16870,6 +18122,35 @@
         "title": "TicketStatutIn",
         "type": "object"
       },
+      "TicketSuiviSimuleOut": {
+        "properties": {
+          "confirmation": {
+            "$ref": "#/components/schemas/ConfirmationProposeeOut"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "resultat": {
+            "const": "modifie",
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "const": true,
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "reference",
+          "confirmation"
+        ],
+        "title": "TicketSuiviSimuleOut",
+        "type": "object"
+      },
       "TotalOut": {
         "properties": {
           "count": {
@@ -17962,7 +19243,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.69.0"
+    "version": "1.83.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -19326,7 +20607,7 @@
     },
     "/v1/assets/_batch": {
       "post": {
-        "description": "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).",
+        "description": "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut) est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).",
         "operationId": "put_assets_v1_assets__batch_post",
         "parameters": [
           {
@@ -19455,7 +20736,7 @@
     },
     "/v1/assets/{id_externe}": {
       "put": {
-        "description": "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).",
+        "description": "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut) est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).",
         "operationId": "put_asset_v1_assets__id_externe__put",
         "parameters": [
           {
@@ -19704,7 +20985,7 @@
                 }
               }
             },
-            "description": "Echeance passee ou au-dela de 5 ans, ou donnees invalides"
+            "description": "Echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut), ou donnees invalides"
           },
           "429": {
             "content": {
@@ -22308,6 +23589,639 @@
         "x-kikan-droit": "correctifs_ecriture"
       }
     },
+    "/v1/edr/import": {
+      "post": {
+        "description": "Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. Aucune matrice machines x CVE n'est exposee sur /v1. attendu = empreinte rendue par l'apercu.",
+        "operationId": "importer_edr_v1_v1_edr_import_post",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportEdrIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportEdrOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Source, apercu ou confirmation a revoir"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Fichier ou donnees invalides"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Importer un fichier CSV EDR apres apercu",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "edr_ecriture",
+        "x-kikan-droits-cumules": [
+          "edr_ecriture",
+          "edr_lecture"
+        ]
+      }
+    },
+    "/v1/edr/import/apercu": {
+      "post": {
+        "description": "Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. Aucune matrice machines x CVE n'est exposee sur /v1.",
+        "operationId": "apercu_import_edr_v1_v1_edr_import_apercu_post",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportEdrIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportEdrOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Source, apercu ou confirmation a revoir"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Fichier ou donnees invalides"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Apercu de l'import d'un fichier CSV EDR (rien n'est ecrit)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "edr_ecriture",
+        "x-kikan-droits-cumules": [
+          "edr_ecriture",
+          "edr_lecture"
+        ]
+      }
+    },
+    "/v1/edr/reglages": {
+      "get": {
+        "operationId": "get_reglages_edr_v1_v1_edr_reglages_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReglagesEdrOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire les reglages globaux de la source EDR",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "edr_lecture"
+      },
+      "put": {
+        "description": "Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. conservation_jours : allongement seulement par /v1 (une baisse se fait a l'ecran, 422).",
+        "operationId": "put_reglages_edr_v1_v1_edr_reglages_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReglagesEdrIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReglagesEdrV1Out"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Reglages invalides ou baisse de conservation"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Modifier les reglages globaux de la source EDR",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "edr_ecriture"
+      }
+    },
+    "/v1/edr/sources": {
+      "get": {
+        "operationId": "list_sources_edr_v1_v1_edr_sources_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SourceEdrOut"
+                  },
+                  "title": "Response List Sources Edr V1 V1 Edr Sources Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lister les sources EDR et leurs compteurs",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "edr_lecture"
+      }
+    },
     "/v1/emails/apercu": {
       "get": {
         "description": "Informatique. Nombres de destinataires et d'elements par type de rappel, jamais les adresses.",
@@ -24898,9 +26812,158 @@
         "x-kikan-droit": "import_action"
       }
     },
+    "/v1/import/modeles/{kind}": {
+      "get": {
+        "description": "Informatique (droit import_lecture). Memes colonnes et exemples fictifs que GET /v1/import/specs.",
+        "operationId": "import_modele_v1_v1_import_modeles__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "csv",
+              "enum": [
+                "csv",
+                "xlsx"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Fichier modele CSV ou Excel"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Type d'import inconnu"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Telecharger le modele CSV ou Excel pret a remplir pour un type d'import",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "import_lecture"
+      }
+    },
     "/v1/import/specs": {
       "get": {
-        "description": "Informatique. Tient lieu du modele CSV ou Excel de l'ecran (memes colonnes et exemples).",
+        "description": "Informatique. Decrit les colonnes et exemples ; les fichiers prets a remplir sont sur GET /v1/import/modeles/{kind}.",
         "operationId": "import_specs_v1_v1_import_specs_get",
         "parameters": [
           {
@@ -26943,6 +29006,241 @@
         "tags": [
           "api-v1"
         ]
+      }
+    },
+    "/v1/parametres/accueil": {
+      "get": {
+        "operationId": "lire_parametres_accueil_v1_v1_parametres_accueil_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParametresAccueilLuOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; ou jeton a portee limitee (portee globale requise)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire la duree des sortis recents de la page d'accueil",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "parametrage_lecture"
+      },
+      "put": {
+        "description": "Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.",
+        "operationId": "modifier_parametres_accueil_v1_v1_parametres_accueil_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParametresAccueilIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParametresAccueilEcritsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou jeton outil, role autre qu'informatique, ou portee limitee"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Parametre hors bornes"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Modifier la duree des sortis recents de la page d'accueil",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "parametrage_ecriture"
       }
     },
     "/v1/parametres/categories-besoin": {
@@ -30471,6 +32769,241 @@
         "x-kikan-droit": "parametrage_ecriture"
       }
     },
+    "/v1/parametres/postes/reglages": {
+      "get": {
+        "operationId": "lire_reglages_postes_v1_v1_parametres_postes_reglages_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostesReglagesLuOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; ou jeton a portee limitee (portee globale requise)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire les reglages des demandes de poste (plafond en attente)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "parametrage_lecture"
+      },
+      "put": {
+        "description": "Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.",
+        "operationId": "modifier_reglages_postes_v1_v1_parametres_postes_reglages_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostesReglagesV1In"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostesReglagesEcritsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou jeton outil, role autre qu'informatique, ou portee limitee"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Parametre hors bornes"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Modifier le plafond de demandes de poste en attente",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "parametrage_ecriture"
+      }
+    },
     "/v1/parametres/postes/{poste_id}": {
       "put": {
         "description": "Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.",
@@ -30791,6 +33324,476 @@
         "x-kikan-droit": "postes_code_ecriture"
       }
     },
+    "/v1/parametres/previsions": {
+      "get": {
+        "operationId": "lire_parametres_previsions_v1_v1_parametres_previsions_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParametresPrevisionsLuOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; ou jeton a portee limitee (portee globale requise)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire les durees de previsions et de statistiques",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "parametrage_lecture"
+      },
+      "put": {
+        "description": "Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.",
+        "operationId": "modifier_parametres_previsions_v1_v1_parametres_previsions_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParametresPrevisionsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParametresPrevisionsEcritsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou jeton outil, role autre qu'informatique, ou portee limitee"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Parametre hors bornes"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Modifier les durees de previsions et de statistiques",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "parametrage_ecriture"
+      }
+    },
+    "/v1/parametres/renouvellements": {
+      "get": {
+        "operationId": "lire_parametres_renouvellements_v1_v1_parametres_renouvellements_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParametresRenouvellementsLuOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; ou jeton a portee limitee (portee globale requise)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire les durees de renouvellement",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "parametrage_lecture"
+      },
+      "put": {
+        "description": "Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.",
+        "operationId": "modifier_parametres_renouvellements_v1_v1_parametres_renouvellements_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParametresRenouvellementsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParametresRenouvellementsEcritsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou jeton outil, role autre qu'informatique, ou portee limitee"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Parametre hors bornes"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Modifier les durees de renouvellement",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "parametrage_ecriture"
+      }
+    },
     "/v1/parametres/revue-acces": {
       "get": {
         "description": "Informatique. Historique des changements sans le compte qui les a faits.",
@@ -30900,7 +33903,7 @@
         "x-kikan-droit": "revues_periode_lecture"
       },
       "put": {
-        "description": "Jeton assistant, ?dry_run=true puis validation humaine. La carte signale un allongement.",
+        "description": "Jeton assistant, ?dry_run=true puis validation humaine. La carte signale un allongement de periode.",
         "operationId": "periode_revue_v1_v1_parametres_revue_acces_put",
         "parameters": [
           {
@@ -31020,7 +34023,7 @@
             }
           }
         },
-        "summary": "Modifier la periode de la revue des acces, apres validation",
+        "summary": "Modifier la periode ou les delais de la revue des acces, apres validation",
         "tags": [
           "api-v1"
         ],
@@ -33248,6 +36251,143 @@
         "x-kikan-droit": "referentiels_lecture"
       }
     },
+    "/v1/referentiels/{type}/complet": {
+      "get": {
+        "description": "Informatique, portee globale (droits referentiels_lecture et parametrage_lecture). Pour services, types-materiel, categories-besoin et postes ; 422 pour natures-ticket et entites. Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.",
+        "operationId": "lire_referentiel_complet_v1_referentiels__type__complet_get",
+        "parameters": [
+          {
+            "description": "Valeurs : services, types-materiel, categories-besoin, postes",
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "description": "Valeurs : services, types-materiel, categories-besoin, postes",
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferentielCompletOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "304": {
+            "description": "Liste complete inchangee depuis l'ETag envoye dans If-None-Match (sans corps)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Referentiel inconnu"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Mode complet non disponible pour ce referentiel"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Liste complete d'un referentiel (actives et desactivees, id, actif, utilise)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "referentiels_lecture",
+        "x-kikan-droits-cumules": [
+          "referentiels_lecture",
+          "parametrage_lecture"
+        ]
+      }
+    },
     "/v1/remises": {
       "get": {
         "description": "salarie_id_externe : remises d'un seul salarie (404 s'il est inconnu, hors perimetre ou non lie). Une fiche creee a l'ecran ou par import n'a pas d'id_externe pour ce jeton : la lier d'abord par PUT /v1/users/{id_externe} (droit users_ecriture) avec son matricule ou son e-mail, sans doublon. materiel_id : remises qui portent ce materiel (son detenteur : etat detenu) ; statut : en_cours ou restitue. Ordre : identifiant croissant.",
@@ -34048,15 +37188,23 @@
         "operationId": "renouvellements_v1_v1_renouvellements_get",
         "parameters": [
           {
+            "description": "Absent : horizon par défaut réglé ; au plus l'horizon maximal réglé.",
             "in": "query",
             "name": "horizon_mois",
             "required": false,
             "schema": {
-              "default": 3,
-              "maximum": 24,
-              "minimum": 0,
-              "title": "Horizon Mois",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maximum": 60,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Absent : horizon par défaut réglé ; au plus l'horizon maximal réglé.",
+              "title": "Horizon Mois"
             }
           },
           {
@@ -38554,7 +41702,7 @@
     },
     "/v1/tickets/{id_externe}": {
       "put": {
-        "description": "Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) et par source de jeton (60 par defaut, KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE ; canal api : aucun plafond par defaut, KIKAN_TICKETS_PLAFOND_API_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. Canal e-mail, demandeur_email sans salarie correspondant : ticket sans demandeur (aucun compte ni accuse), plafonne a part (KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE, 20 par heure, toutes sources). Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte. suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » sans niveau de securite, ni alerte, ni masquage.",
+        "description": "Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) et par source de jeton (60 par defaut, KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE ; canal api : aucun plafond par defaut, KIKAN_TICKETS_PLAFOND_API_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. Canal e-mail, demandeur_email sans salarie correspondant : ticket sans demandeur (aucun compte ni accuse), plafonne a part (KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE, 20 par heure, toutes sources). Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte. suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » sans niveau de securite, ni alerte, ni masquage. Modification d'un ticket existant : droit tickets_ecriture requis (tickets_creation seul suffit a la creation).",
         "operationId": "put_ticket_v1_v1_tickets__id_externe__put",
         "parameters": [
           {
@@ -38842,6 +41990,7 @@
     },
     "/v1/tickets/{reference}/commentaires": {
       "post": {
+        "description": "Jeton outil : droit tickets_ecriture requis ; commentaire interne : droit tickets_interne en plus.",
         "operationId": "add_ticket_comment_v1_v1_tickets__reference__commentaires_post",
         "parameters": [
           {
@@ -38851,6 +42000,18 @@
             "schema": {
               "title": "Reference",
               "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. Ignoré pour un jeton outil, qui écrit directement.",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. Ignoré pour un jeton outil, qui écrit directement.",
+              "title": "Dry Run",
+              "type": "boolean"
             }
           },
           {
@@ -38893,6 +42054,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketSuiviSimuleOut"
+                }
+              }
+            },
+            "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -38911,7 +42082,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton, ou ticket de securite (niveau signale ou incident) : ecriture reservee a l'interface informatique"
+            "description": "Droit insuffisant pour ce jeton, ou ticket de securite (niveau signale ou incident) : ecriture reservee a l'interface informatique ; jeton outil sans tickets_ecriture ; jeton assistant : sans tickets_suivi_ecriture, sans simulation, note interne ou commentaire au nom du demandeur"
           },
           "404": {
             "content": {
@@ -38951,7 +42122,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -38980,11 +42151,14 @@
             }
           }
         },
-        "summary": "Ajouter un commentaire (interne : droit tickets_interne en plus)",
+        "summary": "Ajouter un commentaire (interne : droit tickets_interne en plus ; jeton assistant : public, sous confirmation, 202 TicketSuiviSimuleOut)",
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "tickets_ecriture"
+        "x-kikan-droit": [
+          "tickets_ecriture",
+          "tickets_suivi_ecriture"
+        ]
       }
     },
     "/v1/tickets/{reference}/correctif": {
@@ -39617,6 +42791,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppareilsSimuleOut"
+                }
+              }
+            },
+            "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -39635,7 +42819,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou ticket de securite"
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou ticket de securite ; jeton outil : sans correctifs_ecriture ; jeton assistant : sans correctifs_appareils_ecriture, sans simulation, ou technicien_id d'une autre personne"
           },
           "404": {
             "content": {
@@ -39675,7 +42859,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -39704,11 +42888,14 @@
             }
           }
         },
-        "summary": "Ajouter des appareils a un ticket de correctif",
+        "summary": "Ajouter des appareils a un ticket de correctif (jeton assistant : sous confirmation, 202 AppareilsSimuleOut)",
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "correctifs_ecriture"
+        "x-kikan-droit": [
+          "correctifs_ecriture",
+          "correctifs_appareils_ecriture"
+        ]
       }
     },
     "/v1/tickets/{reference}/correctif/appareils/{ligne_id}": {
@@ -39945,6 +43132,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppareilsSimuleOut"
+                }
+              }
+            },
+            "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -39963,7 +43160,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou ticket de securite"
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou ticket de securite ; jeton outil : sans correctifs_ecriture ; jeton assistant : sans correctifs_appareils_ecriture, sans simulation, ou technicien_id d'une autre personne"
           },
           "404": {
             "content": {
@@ -40003,7 +43200,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -40032,11 +43229,14 @@
             }
           }
         },
-        "summary": "Marquer une ligne du groupe pilote, la prendre en charge, la relancer ou noter son resultat",
+        "summary": "Marquer une ligne du groupe pilote, la prendre en charge, la relancer ou noter son resultat (jeton assistant : sous confirmation, 202 AppareilsSimuleOut)",
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "correctifs_ecriture"
+        "x-kikan-droit": [
+          "correctifs_ecriture",
+          "correctifs_appareils_ecriture"
+        ]
       }
     },
     "/v1/tickets/{reference}/correctif/deploiement": {
@@ -40196,7 +43396,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "correctifs_ecriture"
+        "x-kikan-droit": "correctifs_ecriture",
+        "x-kikan-droits-cumules": [
+          "correctifs_ecriture",
+          "correctifs_lecture"
+        ]
       }
     },
     "/v1/tickets/{reference}/pieces-jointes": {
@@ -40419,7 +43623,7 @@
                 }
               }
             },
-            "description": "Ticket ferme ou annule"
+            "description": "Ticket ferme ou annule, ou nombre maximal de pieces jointes atteint"
           },
           "413": {
             "content": {
@@ -41395,6 +44599,18 @@
             }
           },
           {
+            "description": "Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. Ignoré pour un jeton outil, qui écrit directement.",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. Ignoré pour un jeton outil, qui écrit directement.",
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
             "in": "header",
             "name": "X-Kikan-Delegation",
@@ -41434,6 +44650,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketSuiviSimuleOut"
+                }
+              }
+            },
+            "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -41452,7 +44678,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton, ou ticket de securite (niveau signale ou incident) : ecriture reservee a l'interface informatique"
+            "description": "Droit insuffisant pour ce jeton, ou ticket de securite (niveau signale ou incident) : ecriture reservee a l'interface informatique ; jeton outil sans tickets_ecriture ; jeton assistant : sans tickets_suivi_ecriture, sans simulation, note interne ou commentaire au nom du demandeur"
           },
           "404": {
             "content": {
@@ -41492,7 +44718,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -41521,11 +44747,14 @@
             }
           }
         },
-        "summary": "Changer le statut d'un ticket",
+        "summary": "Changer le statut d'un ticket (jeton assistant : sous confirmation, 202 TicketSuiviSimuleOut)",
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "tickets_ecriture"
+        "x-kikan-droit": [
+          "tickets_ecriture",
+          "tickets_suivi_ecriture"
+        ]
       }
     },
     "/v1/users": {
@@ -43220,7 +46449,7 @@
     },
     "/v1/vm": {
       "get": {
-        "description": "Jeton a portee globale. Ordre : nom. La note n'est rendue que par la fiche.",
+        "description": "Jeton outil ou assistant informatique a portee globale (lecture tracee). Ordre : nom. La note n'est rendue que par la fiche.",
         "operationId": "list_vm_v1_v1_vm_get",
         "parameters": [
           {
@@ -43373,7 +46602,7 @@
                 }
               }
             },
-            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "description": "Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : reessayez apres le delai Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -43547,7 +46776,11 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "vm_ecriture"
+        "x-kikan-droit": "vm_ecriture",
+        "x-kikan-droits-cumules": [
+          "vm_ecriture",
+          "vm_lecture"
+        ]
       }
     },
     "/v1/vm/import/apercu": {
@@ -43706,11 +46939,16 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "vm_ecriture"
+        "x-kikan-droit": "vm_ecriture",
+        "x-kikan-droits-cumules": [
+          "vm_ecriture",
+          "vm_lecture"
+        ]
       }
     },
     "/v1/vm/reglages": {
       "get": {
+        "description": "Jeton outil ou assistant informatique a portee globale (lecture tracee).",
         "operationId": "get_reglages_vm_v1_v1_vm_reglages_get",
         "parameters": [
           {
@@ -43799,7 +47037,7 @@
                 }
               }
             },
-            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "description": "Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : reessayez apres le delai Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -43819,7 +47057,7 @@
     },
     "/v1/vm/sources": {
       "get": {
-        "description": "Jeton a portee globale. Nombres de machines et de disparues par source.",
+        "description": "Jeton outil ou assistant informatique a portee globale (lecture tracee). Nombres de machines et de disparues par source.",
         "operationId": "list_vm_sources_v1_v1_vm_sources_get",
         "parameters": [
           {
@@ -43912,7 +47150,7 @@
                 }
               }
             },
-            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "description": "Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : reessayez apres le delai Retry-After",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -43932,6 +47170,7 @@
     },
     "/v1/vm/{vm_id}": {
       "get": {
+        "description": "Jeton outil ou assistant informatique a portee globale (lecture tracee).",
         "operationId": "get_vm_v1_v1_vm__vm_id__get",
         "parameters": [
           {

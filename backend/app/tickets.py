@@ -46,7 +46,7 @@ from .docname import heure_locale, jour_local
 from .i18n import tr, trn
 from .langue import LANGUE_DEFAUT, langue_instance
 from .models import (
-    Account, Asset, Assignment, Role, Setting, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketPropositionIA, TicketSecurityDetail, User, utcnow,
+    Account, Asset, Assignment, Role, Ticket, TicketComment, TicketCompteur, TicketCorrectif, TicketMailRegroupe, TicketNature, TicketPropositionIA, TicketSecurityDetail, User, utcnow,
 )
 from .scope import Scope
 
@@ -433,6 +433,7 @@ def charger_parametres(session: Session) -> dict:
         "delais_cibles_heures": delais_cibles(session),
         "pj_taille_max_mio": att_svc.taille_max_mio(session),
         "pj_plafond_global_mio": att_svc.plafond_global_mio(session),
+        "pj_max_par_ticket": att_svc.max_fichiers_par_ticket(session),
         "campagne_fenetre_heures": campagnes.fenetre_heures(session),
         "campagne_seuil": campagnes.seuil_mails(session),
         "correctif_delai_court_jours": correctif_delai_court_jours(session),
@@ -456,6 +457,7 @@ def sauver_parametres(
     *,
     pj_taille_max_mio: int | None = None,
     pj_plafond_global_mio: int | None = None,
+    pj_max_par_ticket: int | None = None,
     campagne_fenetre_heures: int | None = None,
     campagne_seuil: int | None = None,
     correctif_delai_court_jours: int | None = None,
@@ -468,6 +470,7 @@ def sauver_parametres(
     correctif_veille_intervalle_heures: int | None = None,
     correctif_veille_alerte_heures: int | None = None,
     correctif_veille_conservation_jours: int | None = None,
+    correctif_veille_conservation_jours_actuelle: int | None = None,
 ) -> dict:
     from . import attachments as att_svc, campagnes, certfr_veille_service
     hote = None if correctif_certfr_hote is None else valider_hote_certfr(correctif_certfr_hote)
@@ -494,6 +497,10 @@ def sauver_parametres(
         raise HTTPException(422, f"Taille max PJ hors bornes ({att_svc.TAILLE_MAX_MIN_MIO} à {att_svc.TAILLE_MAX_MAX_MIO} Mio)")
     if pj_plafond_global_mio is not None and not (att_svc.PLAFOND_GLOBAL_MIN_MIO <= pj_plafond_global_mio <= att_svc.PLAFOND_GLOBAL_MAX_MIO):
         raise HTTPException(422, f"Plafond global PJ hors bornes ({att_svc.PLAFOND_GLOBAL_MIN_MIO} à {att_svc.PLAFOND_GLOBAL_MAX_MIO} Mio)")
+    if pj_max_par_ticket is not None and (
+            isinstance(pj_max_par_ticket, bool) or not isinstance(pj_max_par_ticket, int)
+            or not (att_svc.MAX_FICHIERS_MIN <= pj_max_par_ticket <= att_svc.MAX_FICHIERS_MAX)):
+        raise HTTPException(422, f"Nombre max de pièces jointes par ticket hors bornes ({att_svc.MAX_FICHIERS_MIN} à {att_svc.MAX_FICHIERS_MAX})")
 
     if session.get_bind().dialect.name == "postgresql":
         cles = sorted([
@@ -501,6 +508,7 @@ def sauver_parametres(
             *(f"tickets_delai_{c}_h" for c in CRITICITES),
             att_svc.TAILLE_MAX_KEY,
             att_svc.PLAFOND_GLOBAL_KEY,
+            att_svc.MAX_FICHIERS_KEY,
             campagnes.FENETRE_KEY,
             campagnes.SEUIL_KEY,
             CORRECTIF_DELAI_COURT_KEY,
@@ -514,10 +522,7 @@ def sauver_parametres(
             certfr_veille_service.CLE_ETAT,
         ])
         session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_PARAMETRES_TICKETS})
-        session.exec(
-            select(Setting).where(Setting.key.in_(cles)).order_by(Setting.key)
-            .with_for_update().execution_options(populate_existing=True)
-        ).all()
+        appsettings.verrouiller(session, cles)
 
     maj_correctifs = any(v is not None for v in (correctif_delai_court_jours, correctif_delai_long_jours, correctif_alerte_avant_jours))
     if maj_correctifs:
@@ -535,6 +540,12 @@ def sauver_parametres(
         raise HTTPException(422, DUREES_VEILLE_REFUSEES) from exc
 
     avant = charger_parametres(session)
+    if (
+        correctif_veille_conservation_jours is not None
+        and correctif_veille_conservation_jours < avant["correctif_veille_conservation_jours"]
+        and correctif_veille_conservation_jours_actuelle != avant["correctif_veille_conservation_jours"]
+    ):
+        raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
     import_apres = avant["correctif_import_certfr"] if correctif_import_certfr is None else correctif_import_certfr
     if correctif_veille_certfr and not import_apres:
         raise HTTPException(422, IMPORT_DESACTIVE)
@@ -547,6 +558,8 @@ def sauver_parametres(
         appsettings.put(session, att_svc.TAILLE_MAX_KEY, str(pj_taille_max_mio))
     if pj_plafond_global_mio is not None:
         appsettings.put(session, att_svc.PLAFOND_GLOBAL_KEY, str(pj_plafond_global_mio))
+    if pj_max_par_ticket is not None:
+        appsettings.put(session, att_svc.MAX_FICHIERS_KEY, str(pj_max_par_ticket))
     if campagne_fenetre_heures is not None:
         appsettings.put(session, campagnes.FENETRE_KEY, str(campagne_fenetre_heures))
     if campagne_seuil is not None:
@@ -569,7 +582,7 @@ def sauver_parametres(
     apres = charger_parametres(session)
     diffs: list[str] = []
     for cle in (
-        "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio",
+        "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio", "pj_max_par_ticket",
         "campagne_fenetre_heures", "campagne_seuil",
         "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
         "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_certfr", *CLES_DUREES_VEILLE,
@@ -1171,7 +1184,9 @@ def ajouter_commentaire(
     actor_name: str | None = None,
     compter_premiere_reponse: bool = False,
     reprendre_si_en_attente: bool = False,
+    commit: bool = True,
 ) -> tuple[Ticket, TicketComment]:
+    """commit=False : ni validation, ni trace ; l'appelant s'en charge."""
     if demandeur_user_id is not None and interne:
         raise HTTPException(403, "Notes internes réservées à l'informatique")
     retenir_comptes(session, actor_account.id if actor_account is not None else None)
@@ -1209,6 +1224,8 @@ def ajouter_commentaire(
 
     session.add(comment)
     session.add(ticket)
+    if not commit:
+        return ticket, comment
     session.commit()
     session.refresh(comment)
     session.refresh(ticket)
@@ -1316,6 +1333,9 @@ def changer_niveau_securite(
         ticket.maj_publique_le = now
     session.add(sec)
     session.add(ticket)
+    if nouveau_niveau in ("signale", "incident"):
+        from . import confirmations   # importe ce module : import differe
+        confirmations.annuler_suivi_pour_ticket(session, ticket.reference)
     if ecrire_audit:
         acteur = _actor_label(actor_account, actor_name)
         entrees = [trace(acteur, "ticket_securite_niveau", target=ticket.reference, detail=f"{ancien}->{nouveau_niveau}")]

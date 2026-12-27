@@ -52,6 +52,7 @@ const LIBELLES_CLES = {
   niveau: "niveau",
   pages: "pages",
   portee: "portée",
+  pj_max_par_ticket: "nombre max de pièces jointes par ticket",
   refuses: "refusés",
   sha256: "empreinte SHA-256",
   size: "taille",
@@ -144,6 +145,9 @@ const LIBELLES_ACTIONS = Object.freeze({
   api_parametrage_modification: "Modification dans un référentiel",
   api_parametrage_suppression: "Suppression dans un référentiel",
   api_parametres_tickets: "Paramètres des tickets modifiés",
+  api_parametres_previsions: "Durées de prévisions et de statistiques modifiées",
+  api_parametres_renouvellements: "Durées de renouvellement modifiées",
+  api_parametres_accueil: "Durée des sortis récents modifiée",
   api_parcours_depart_lu: "Parcours de départ lu",
   api_pdf_logo_modification: "Logo PDF modifié",
   api_pdf_logo_suppression: "Logo PDF supprimé",
@@ -186,21 +190,28 @@ const LIBELLES_ACTIONS = Object.freeze({
   api_stockage_pj_test: "Test de stockage des pièces jointes",
   api_stockage_sync: "Synchronisation du stockage",
   api_stockage_test: "Test de stockage",
+  api_ticket_correctif_appareil_maj: "Appareil d'un ticket de correctif mis à jour par l'API",
+  api_ticket_correctif_appareils_ajout: "Appareils ajoutés à un ticket de correctif par l'API",
   api_ticket_correctif_appareils_lecture: "Correctifs des appareils d'un ticket lus",
   api_ticket_correctif_lecture: "Fiche de correctif d'un ticket lue",
   api_ticket_correctif_maj: "Fiche de correctif d'un ticket modifiée",
+  api_ticket_commentaire: "Commentaire de ticket proposé par un assistant",
   api_ticket_lu: "Ticket lu",
   api_ticket_pieces_lues: "Pièces jointes d'un ticket lues",
   api_ticket_securite_lecture: "Dossier de sécurité d'un ticket lu",
   api_ticket_securite_maj: "Dossier de sécurité d'un ticket modifié",
   api_ticket_securite_niveau: "Niveau de sécurité d'un ticket modifié",
+  api_ticket_statut: "Statut de ticket proposé par un assistant",
   api_tickets_lus: "Tickets lus",
   api_user_correction: "Salarié corrigé",
   api_users_import: "Salariés enregistrés",
   api_users_simulation: "Simulation : enregistrement des salariés",
   api_vm_import: "Machines virtuelles importées",
+  api_vm_liste_lue: "Liste des machines virtuelles lue",
   api_vm_lue: "Machine virtuelle lue",
   api_vm_note: "Note de machine virtuelle modifiée",
+  api_vm_reglages_lus: "Réglages de conservation des machines virtuelles lus",
+  api_vm_sources_lues: "Sources de machines virtuelles lues",
   api_webhooks_test: "Test de webhook",
   application_creation: "Application créée",
   application_suppression: "Application supprimée",
@@ -233,11 +244,13 @@ const LIBELLES_ACTIONS = Object.freeze({
   constat_non_restitution: "Non-restitution constatée",
   delegation_creee: "Délégation créée",
   delegation_terminee: "Délégation terminée",
+  durees_jetons_assistant_reglages: "Durées des jetons et de l'assistant modifiées",
   depart_cloture: "Départ clôturé",
   depart_declare: "Départ déclaré",
   depot_differe: "Dépôt différé",
   document_altere: "Document altéré",
   duplication_materiel: "Matériel dupliqué",
+  durees_connexion_reglages: "Durées de connexion modifiées",
   echange: "Échange de matériel enregistré",
   echeance_reportee: "Échéance reportée",
   entite_creation: "Entité créée",
@@ -310,6 +323,7 @@ const LIBELLES_ACTIONS = Object.freeze({
   reset_mail_echec: "Échec de l'envoi du lien de réinitialisation",
   revue_cloturee: "Revue des accès clôturée",
   revue_decision: "Décision de revue enregistrée",
+  revue_delais_modifies: "Délais de revue des accès modifiés",
   revue_lancee: "Revue des accès lancée",
   revue_periode_application_modifiee: "Période de revue de l'application modifiée",
   revue_periode_modifiee: "Période de revue modifiée",
@@ -372,8 +386,17 @@ const LIBELLES_ACTIONS = Object.freeze({
   ticket_suspicion_effacee: "Suspicion effacée sur un ticket",
   tickets_cloture_auto: "Clôture automatique des tickets",
   tickets_parametres_maj: "Paramètres des tickets modifiés",
+  previsions_parametres_maj: "Durées de prévisions et de statistiques modifiées",
+  renouvellements_parametres_maj: "Durées de renouvellement modifiées",
   vm_import: "Machines virtuelles importées",
   vm_purge: "Purge des machines virtuelles",
+  edr_import: "Inventaire EDR importé (CSV)",
+  api_edr_import: "Inventaire EDR importé par /v1 (CSV)",
+  api_edr_import_simulation: "Aperçu d'import EDR par /v1",
+  edr_reglages: "Réglages de la source EDR modifiés",
+  api_edr_reglages: "Réglages de la source EDR modifiés par /v1",
+  edr_source_suppression: "Source EDR supprimée",
+  edr_purge: "Purge des machines EDR disparues",
   webhook_config_refusee: "Configuration de webhook refusée",
   webhook_test: "Test de webhook",
 });
@@ -436,6 +459,8 @@ export function libelleAction(action) {
 // Transition complète « ancien->nouveau » (avec ou sans espaces) : les deux côtés doivent être non vides.
 // Les codes à underscore (en_cours) s'écrivent avec des espaces à l'affichage. L'écriture d'un jeton /v1 la fait suivre de « jeton=<id> ».
 const TRANSITION = /^(\S+)\s*->\s*(\S+)(?:\s+jeton=(\d+))?$/;
+// Transition d'un champ « cle=ancien->nouveau » : le libellé de la clé précède la phrase.
+const TRANSITION_FIELD = /^([a-z_][a-z0-9_]*)=(\S+)\s*->\s*(\S+)$/;
 const lisible = (cote) => cote.replace(/_/g, " ");
 // Valeurs de statut connues, affichées avec leurs accents français ; le code stocké en base ne change pas.
 const VALEURS_LISIBLES = { resolu: "résolu", ferme: "fermé", annule: "annulé" };
@@ -449,6 +474,12 @@ export function detailAudit(texte) {
   if (typeof texte !== "string") return "";
   const chaine = texte.trim();
   if (!chaine) return "";
+  const champ = TRANSITION_FIELD.exec(chaine);
+  if (champ) {
+    const avant = valeurAffichee(champ[2]);
+    const transition = `${DEVANT_VOYELLE.test(avant) ? "d'" : "de "}${avant} à ${valeurAffichee(champ[3])}`;
+    return `${LIBELLES_CLES[champ[1]] || champ[1]} : ${transition}`;
+  }
   const transition = TRANSITION.exec(chaine);
   if (transition) {
     const avant = valeurAffichee(transition[1]);

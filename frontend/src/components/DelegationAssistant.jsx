@@ -21,8 +21,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { heure, secondesRestantes } from "../confirmations.js";
 import {
-  DUREE_DELEGATION_MIN, MESSAGE_AUCUN_ASSISTANT, MESSAGE_INDISPONIBLE, PROCHE_SECONDES,
-  RELECTURE_DELEGATIONS_MS, avertissementEcran, choixApresRelecture, creerGardeLectures, finsAuRechargement, limiteeParLaSession, messageFin, partRestante, phraseSeuil, rapprocher, seuilFranchi, tempsRestant,
+  DUREE_DELEGATION_MIN, MESSAGE_AUCUN_ASSISTANT, MESSAGE_INDISPONIBLE,
+  RELECTURE_DELEGATIONS_MS, avertissementEcran, choixApresRelecture, creerGardeLectures, finsAuRechargement, limiteeParLaSession, messageFin, partRestante, phraseSeuil, rapprocher, seuilFranchi, seuilProcheSecondes, tempsRestant,
 } from "../delegation.js";
 import { t, tn } from "../i18n.js";
 import { Donnee } from "../donnee.js";
@@ -46,7 +46,7 @@ function Message({ ton = "", titre, children, ...reste }) {
   );
 }
 
-export default function DelegationAssistant({ enAttente = 0, surChangement }) {
+export default function DelegationAssistant({ enAttente = 0, dureeDelegationMin = DUREE_DELEGATION_MIN, surChangement }) {
   const [assistants, setAssistants] = useState(null);
   const [delegations, setDelegations] = useState(null);
   const [erreurLecture, setErreurLecture] = useState(null);
@@ -160,11 +160,11 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
     return () => clearInterval(horloge);
   }, [acompter]);
 
-  // Annonces aux seuils 10, 5 et 1 minute (une phrase, zone polie) et relecture des l'heure de fin atteinte.
+  // Annonces aux seuils adaptes a la duree reglee (une phrase, zone polie) et relecture des l'heure de fin atteinte.
   useEffect(() => {
     (delegations || []).forEach((d) => {
       const restantes = secondesRestantes(d.expire_le, maintenant);
-      const minutes = seuilFranchi(secondesPrecedentes.current.get(d.id) ?? null, restantes);
+      const minutes = seuilFranchi(secondesPrecedentes.current.get(d.id) ?? null, restantes, dureeDelegationMin);
       secondesPrecedentes.current.set(d.id, restantes);
       if (minutes) setAnnonce(phraseSeuil(minutes, d.assistant.nom));
       if (restantes === 0 && !echeancesLues.current.has(d.id)) {
@@ -172,7 +172,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
         lireDelegations();
       }
     });
-  }, [maintenant, delegations, lireDelegations]);
+  }, [maintenant, delegations, lireDelegations, dureeDelegationMin]);
 
   // Focus : champ du code a son apparition, message "Code masque", puis element utile apres une fin demandee.
   useEffect(() => {
@@ -225,7 +225,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
       setCodeMasque(false);
       setStatutCopie("");
       setCode({ valeur: r.delegation, nom: assistantChoisi?.nom || "", expireLe: r.expire_le, delegationId: r.id,
-        session: limiteeParLaSession(r.expire_le, Date.now()) });
+        session: limiteeParLaSession(r.expire_le, Date.now(), dureeDelegationMin) });
       setEtape("repos");
       await lireDelegations();
       surChangement?.();
@@ -295,7 +295,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
         <div className="k-pile k-deleg-code" role="group" aria-labelledby="deleg-code-titre">
           <h3 id="deleg-code-titre">{t("parcours.delegation.code_titre", { nom: code.nom })}</h3>
           <Message ton="attention" titre={avertissementEcran()} role="note">
-            {t("parcours.delegation.code_avertissement_1", { minutes: DUREE_DELEGATION_MIN })}<strong>{t("parcours.delegation.code_avertissement_une_fois")}</strong>{t("parcours.delegation.code_avertissement_2")}
+            {t("parcours.delegation.code_avertissement_1", { minutes: dureeDelegationMin })}<strong>{t("parcours.delegation.code_avertissement_une_fois")}</strong>{t("parcours.delegation.code_avertissement_2")}
           </Message>
           <label htmlFor="deleg-code" className="visually-hidden">{t("parcours.delegation.code_label")}</label>
           <textarea id="deleg-code" ref={champCode} className="k-deleg-champ" rows={2} readOnly spellCheck={false}
@@ -313,7 +313,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
           {statutCopie && <p className="k-aide" aria-hidden="true">{statutCopie}</p>}
           <p className="k-aide">
             {t("parcours.delegation.code_expire_1")}<strong>{heureMinute(code.expireLe)}</strong>
-            {code.session ? t("parcours.delegation.code_expire_session") : t("parcours.delegation.code_expire_dans", { minutes: DUREE_DELEGATION_MIN })}{t("parcours.delegation.code_expire_2")}
+            {code.session ? t("parcours.delegation.code_expire_session") : t("parcours.delegation.code_expire_dans", { minutes: dureeDelegationMin })}{t("parcours.delegation.code_expire_2")}
           </p>
         </div>
       )}
@@ -331,7 +331,9 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
 
       {actives.map((d) => {
         const restantes = secondesRestantes(d.expire_le, maintenant);
-        const proche = restantes <= PROCHE_SECONDES;
+        const procheSec = seuilProcheSecondes(dureeDelegationMin);
+        const procheMin = Math.round(procheSec / 60);
+        const proche = restantes <= procheSec;
         const titreId = `deleg-${d.id}`;
         return (
           <article key={d.id} className="k-pile k-deleg-active" aria-labelledby={titreId}>
@@ -344,10 +346,10 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
                   aria-label={t("parcours.delegation.temps_restant_aria", { nom: d.assistant.nom })}>{tempsRestant(restantes)}</span>
               </dd>
             </dl>
-            <progress className={proche ? "k-deleg-barre proche" : "k-deleg-barre"} max={100} value={partRestante(restantes)}
+            <progress className={proche ? "k-deleg-barre proche" : "k-deleg-barre"} max={100} value={partRestante(restantes, dureeDelegationMin)}
               aria-hidden="true" />
             {proche && (
-              <Message ton="attention" titre={t("parcours.delegation.proche_titre")}>
+              <Message ton="attention" titre={procheMin === 1 ? t("parcours.delegation.proche_titre_une") : t("parcours.delegation.proche_titre", { minutes: procheMin })}>
                 {t("parcours.delegation.proche_texte")}
               </Message>
             )}
@@ -382,7 +384,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
 
       <div role="status" className="k-pile">
         {fins.map((f) => {
-          const m = messageFin(f);
+          const m = messageFin(f, dureeDelegationMin);
           return (
             <div key={f.cle}>
               <h3 ref={(el) => { if (el) titresFin.current.set(f.cle, el); }} tabIndex={-1}>
@@ -418,7 +420,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
           )}
           {erreurOuverture && <p className="k-encadre danger" role="alert">{erreurOuverture}</p>}
           <Message titre={t("parcours.delegation.avant_continuer_titre")}>
-            {t("parcours.delegation.avant_continuer_1")}<strong>{t("parcours.delegation.avant_continuer_duree", { minutes: DUREE_DELEGATION_MIN })}</strong>{t("parcours.delegation.avant_continuer_2")}
+            {t("parcours.delegation.avant_continuer_1")}<strong>{t("parcours.delegation.avant_continuer_duree", { minutes: dureeDelegationMin })}</strong>{t("parcours.delegation.avant_continuer_2")}
           </Message>
           <div className="k-rangee">
             {!aucunAssistant && <Bouton type="submit" variante="principal" disabled={envoi || choix === null}>{t("parcours.delegation.generer")}</Bouton>}
@@ -436,7 +438,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
       {etape === "repos" && !code && !aucunAssistant && assistants !== null && (
         <>
           <p className="k-aide">
-            {t("parcours.delegation.repos_aide", { minutes: DUREE_DELEGATION_MIN })}
+            {t("parcours.delegation.repos_aide", { minutes: dureeDelegationMin })}
           </p>
           <div className="k-rangee">
             <Bouton variante="principal" onClick={ouvrirChoix}>{fins.length > 0 ? t("parcours.delegation.confier_de_nouveau") : t("parcours.delegation.confier")}</Bouton>

@@ -33,10 +33,22 @@ export const TOLERANCE_HORLOGE_SECONDES = 45;
 // en avance de quelques minutes ne doit pas faire croire a une fin de session.
 export const MARGE_SESSION_SECONDES = 300;
 
+// Seuils d'annonce adaptes a la duree reglee (jamais un seuil >= duree totale, ex. 10 min pour une delegation de 5 min).
+export function seuilsAnnonceSecondes(dureeMin = DUREE_DELEGATION_MIN) {
+  const totalSec = Math.max(1, Number(dureeMin) || DUREE_DELEGATION_MIN) * 60;
+  return SEUILS_ANNONCE_SECONDES.filter((s) => s < totalSec);
+}
+
+// Seuil "fin proche" adapte : 5 min par defaut, 1 min si la delegation dure 5 min au plus.
+export function seuilProcheSecondes(dureeMin = DUREE_DELEGATION_MIN) {
+  const d = Math.max(1, Number(dureeMin) || DUREE_DELEGATION_MIN);
+  return d <= 5 ? 60 : PROCHE_SECONDES;
+}
+
 // Seuil franchi entre deux lectures du temps restant (le plus urgent si plusieurs), en minutes ; null si aucun.
-export function seuilFranchi(avantSecondes, apresSecondes) {
+export function seuilFranchi(avantSecondes, apresSecondes, dureeMin = DUREE_DELEGATION_MIN) {
   if (avantSecondes == null) return null;
-  const franchis = SEUILS_ANNONCE_SECONDES.filter((s) => avantSecondes > s && apresSecondes <= s);
+  const franchis = seuilsAnnonceSecondes(dureeMin).filter((s) => avantSecondes > s && apresSecondes <= s);
   return franchis.length ? Math.min(...franchis) / 60 : null;
 }
 
@@ -52,14 +64,17 @@ export function tempsRestant(secondes) {
 }
 
 // Part du temps restant sur la duree maximale (barre de progression), bornee a 0..100.
-export function partRestante(secondes) {
-  return Math.min(100, Math.max(0, Math.round((secondes / (DUREE_DELEGATION_MIN * 60)) * 100)));
+export function partRestante(secondes, dureeMin = DUREE_DELEGATION_MIN) {
+  const totalSec = Math.max(1, Number(dureeMin) || DUREE_DELEGATION_MIN) * 60;
+  return Math.min(100, Math.max(0, Math.round((secondes / totalSec) * 100)));
 }
 
-// A l'ouverture, une fin avant les 30 minutes pleines est celle de la session (le serveur ne raccourcit que pour cette raison).
-export function limiteeParLaSession(expireLe, maintenantMs) {
+// A l'ouverture, une fin nettement avant la duree pleine est celle de la session (le serveur ne raccourcit que pour cette raison).
+export function limiteeParLaSession(expireLe, maintenantMs, dureeMin = DUREE_DELEGATION_MIN) {
+  const totalSec = Math.max(1, Number(dureeMin) || DUREE_DELEGATION_MIN) * 60;
+  const marge = Math.min(MARGE_SESSION_SECONDES, Math.floor(totalSec / 3));
   const restant = secondesRestantes(expireLe, maintenantMs);
-  return restant < DUREE_DELEGATION_MIN * 60 - MARGE_SESSION_SECONDES;
+  return restant < totalSec - marge;
 }
 
 // Choix conserve apres une relecture de la liste des assistants : seulement s'il y figure encore (jamais un assistant revoque).
@@ -131,9 +146,13 @@ const MESSAGES_FIN = {
   terminee: { titre: "parcours.delegation.fin_terminee_titre", texte: "parcours.delegation.fin_terminee_texte", attention: false },
 };
 
-export function messageFin(fin) {
+export function messageFin(fin, dureeMin = DUREE_DELEGATION_MIN) {
   const m = MESSAGES_FIN[fin.genre];
-  return { titre: t(m.titre, { nom: fin.nom }), texte: t(m.texte), attention: m.attention };
+  return {
+    titre: t(m.titre, { nom: fin.nom }),
+    texte: t(m.texte, { minutes: dureeMin }),
+    attention: m.attention,
+  };
 }
 
 export const MESSAGE_INDISPONIBLE = {

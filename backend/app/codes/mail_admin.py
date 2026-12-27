@@ -21,6 +21,7 @@ CODES: dict[str, str] = {
     "Activez et configurez les e-mails d'abord": "mail_non_configure",
     "Adresse d'expéditeur invalide": "mail_expediteur_invalide",
     "Adresse de liste invalide": "mail_liste_invalide",
+    "Les réglages de messagerie ont été modifiés entre-temps : réessayez.": "mail_reglages_conflit_modification",
     "Le serveur et l'expéditeur sont requis pour activer les e-mails": "mail_serveur_expediteur_requis",
     "Nom de serveur invalide": "mail_serveur_invalide",
     "Renseignez l'e-mail de votre compte (page Comptes) ou l'adresse de liste": "mail_destinataire_test_requis",

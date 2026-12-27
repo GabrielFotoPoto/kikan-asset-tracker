@@ -20,10 +20,16 @@ commune, empreinte, recapitulatif, verdict du clic et de l'execution. Sans base 
 clic, rejeu, concurrence, autre compte, CSRF, audit) est dans tests/confirmation_check.py."""
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+import os
+from pathlib import Path
+import re
+import secrets
 
 import pytest
 
-from app import confirmation_regles as r
+os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
+
+from app import confirmation_regles as r, confirmations
 
 T0 = datetime(2026, 11, 29, 14, 0, 0)
 EMP = "a" * 64
@@ -84,7 +90,7 @@ _DROITS_ASSISTANT_ATTENDUS = frozenset({
     "exploitation_action", "emails_action", "import_action", "connecteurs_action",
     "revues_action", "rgpd_action", "entites_action", "jetons_action", "comptes_action",
     "salaries_suppression", "materiel_suppression", "materiel_reforme",
-    "pieces_jointes_tickets_suppression",
+    "pieces_jointes_tickets_suppression", "tickets_suivi_ecriture", "correctifs_appareils_ecriture",
 })
 
 _DROITS_OUTIL_ECRITURE = frozenset({
@@ -96,7 +102,7 @@ _DROITS_OUTIL_ECRITURE = frozenset({
 
 def test_droits_reserves_assistant_complet_et_coherent():
     assert r.DROITS_RESERVES_ASSISTANT == _DROITS_ASSISTANT_ATTENDUS
-    assert len(r.DROITS_RESERVES_ASSISTANT) == 22
+    assert len(r.DROITS_RESERVES_ASSISTANT) == 24
     assert r.DROITS_RESERVES_ASSISTANT < r.ROLE_DROITS["informatique"]
     assert r.DROITS_RESERVES_ASSISTANT.isdisjoint(_DROITS_OUTIL_ECRITURE)
     assert not any(d.endswith("_lecture") for d in r.DROITS_RESERVES_ASSISTANT)
@@ -198,6 +204,9 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/tickets/natures"),
                                    ("PUT", "/v1/tickets/natures/{nature_id}"),
                                    ("PUT", "/v1/parametres/tickets"),
+                                   ("PUT", "/v1/parametres/previsions"),
+                                   ("PUT", "/v1/parametres/renouvellements"),
+                                   ("PUT", "/v1/parametres/accueil"),
                                    ("POST", "/v1/parametres/types"), ("PUT", "/v1/parametres/types/{item_id}"),
                                    ("DELETE", "/v1/parametres/types/{item_id}"),
                                    ("POST", "/v1/parametres/services"), ("PUT", "/v1/parametres/services/{item_id}"),
@@ -213,6 +222,7 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/parametres/postes/demandes/{demande_id}/accepter"),
                                    ("POST", "/v1/parametres/postes/demandes/{demande_id}/refuser"),
                                    ("POST", "/v1/parametres/postes"),
+                                   ("PUT", "/v1/parametres/postes/reglages"),
                                    ("PUT", "/v1/parametres/postes/{poste_id}"),
                                    ("PUT", "/v1/parametres/postes/{poste_id}/code"),
                                    ("POST", "/v1/parametres/postes/import"),
@@ -240,7 +250,10 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("PUT", "/v1/parametres/revue-acces"),
                                    ("PUT", "/v1/parametres/revue-acces/applications/{application_id}"),
                                    ("PUT", "/v1/rgpd/retention"), ("POST", "/v1/entites"),
-                                   ("POST", "/v1/tickets/{reference}/securite/niveau"),
+                                   ("POST", "/v1/tickets/{reference}/securite/niveau"), ("POST", "/v1/tickets/{reference}/statut"),
+                                   ("POST", "/v1/tickets/{reference}/commentaires"),
+                                   ("POST", "/v1/tickets/{reference}/correctif/appareils"),
+                                   ("PUT", "/v1/tickets/{reference}/correctif/appareils/{ligne_id}"),
                                    ("DELETE", "/v1/salaries/{user_id}"),
                                    ("POST", "/v1/salaries/suppression-lot"),
                                    ("DELETE", "/v1/materiel/{asset_id}"),
@@ -299,18 +312,22 @@ def test_chaque_operation_a_un_libelle():
                                  "application_creation.creer", "application_modification.modifier",
                                  "application_suppression.supprimer",
                                  "nature_creation.creer", "nature_modification.modifier", "parametres_tickets.modifier",
+                                 "parametres_previsions.modifier", "parametres_renouvellements.modifier",
+                                 "parametres_accueil.modifier",
                                  "liste_creation.creer", "liste_modification.modifier", "liste_suppression.supprimer",
                                  "categorie_gammes.modifier", "fusion_catalogue.fusionner",
                                  "cout_remplacement.enregistrer", "cout_suppression.supprimer",
                                  "poste_demande_acceptation.accepter", "poste_demande_refus.refuser",
                                  "poste_creation.creer", "poste_modification.modifier",
-                                 "poste_code.changer", "postes_import.importer",
+                                 "poste_code.changer", "postes_import.importer", "postes_reglages.modifier",
                                  "icone_modification.modifier", "icone_suppression.supprimer",
                                  "langue_modification.modifier",
                                  "pdf_modele.modifier", "pdf_logo_modification.modifier",
                                  "pdf_logo_suppression.supprimer", "charte_depot.deposer",
                                  "charte_archivage.archiver",
                                  "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",
+                                 "ticket_statut.modifier", "ticket_commentaire.ajouter",
+                                 "ticket_correctif_appareils_ajout.ajouter", "ticket_correctif_appareil_maj.modifier",
                                  "stockage_test.tester", "horodatage_test.lancer", "stockage_pj_test.tester", "stockage_sync.lancer",
                                  "stockage_pj_sync.lancer", "emails_reglages.modifier", "emails_test.envoyer",
                                  "emails_cycle.lancer", "import_fichier.importer", "import_annulation.annuler",
@@ -508,9 +525,12 @@ def test_statut_lu():
 
 
 def test_durees_du_cadrage():
-    assert r.DUREE_CONFIRMATION == timedelta(minutes=5)
-    assert r.DUREE_DELEGATION == timedelta(minutes=30)
-    assert r.CONSERVATION == timedelta(hours=24)
+    from app import durees_jetons_assistant as dja
+
+    assert dja.BORNES["confirmation_validite_min"][0] == 5
+    assert dja.BORNES["delegation_duree_max_min"][0] == 30
+    assert dja.BORNES["delegation_fin_visible_min"][0] == 10
+    assert dja.BORNES["conservation_technique_heures"][0] == 24
     assert set(r.STATUTS) == {"en_attente", "validee", "refusee", "expiree", "annulee"}
 
 
@@ -524,15 +544,98 @@ def test_execution_sur_un_autre_element_existant_annule():
 # --- Contenu affiche : caracteres invisibles ---
 
 @pytest.mark.parametrize("code", [0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0x200B, 0x200E, 0x200F,
-                                  0xFEFF, 0x00AD, 0x0085, 0x009B, 0x0000, 0x001B, 0xE000])
+                                  0xFEFF, 0x00AD, 0x0085, 0x009B, 0x0000, 0x001B, 0xE000, 0x3164, 0x2028, 0x2029,
+                                  0x115F, 0x1160, 0xFFA0, 0x2800, 0x034F, 0x17B4, 0x17B5,
+                                  0xFE00, 0xFE01, 0xFE0D, 0xE0100, 0xE0155, 0xE01EF])
 def test_caractere_invisible_ou_de_controle_detecte(code):
     assert r.invisible("Dupont" + chr(code) + "Jean")
 
 
-@pytest.mark.parametrize("texte", ["Dupont", "Jean-Francois", "O'Neil", "Eleonore " + chr(0xE9) + chr(0xE8), "Muller " + chr(0x00FC),
-                                   "zzgn.jean@exemple.test", "SN-123 / 45", ""])
+@pytest.mark.parametrize("code", [0x3164, 0x2028, 0x2029, 0x00AD, 0x115F, 0x2800, 0x034F, 0x17B4, 0xFE00, 0xE0100])
+def test_normaliser_carte_refuse_invisibles_comme_les_autres(code):
+    _, motif_ref = confirmations.normaliser(None, "ticket_commentaire", {"contenu": "Note \u200b test"})
+    _, motif = confirmations.normaliser(None, "ticket_commentaire", {"contenu": "Note " + chr(code) + " test"})
+    assert motif is not None and motif == motif_ref
+
+
+@pytest.mark.parametrize("texte", [
+    "Dupont", "Jean-Francois", "O'Neil", "l\u2019utilisateur",
+    "Eleonore " + chr(0xE9) + chr(0xE8) + chr(0xE0) + chr(0xE7) + chr(0x153),
+    "Muller " + chr(0x00FC),
+    "100\u00A0EUR", "10\u202F000", "5\u2009km",
+    "OK \U0001F600 \u2705 \u26A0\uFE0F \u2764\uFE0E",
+    "Alerte \u26A0\uFE0F : 10\u202F000\u00A0EUR et 5\u2009km",
+    "zzgn.jean@exemple.test", "SN-123 / 45", "",
+])
 def test_texte_ordinaire_accepte(texte):
     assert not r.invisible(texte)
+
+
+def test_fe0e_fe0f_et_espaces_typographiques_jamais_refuses():
+    texte = "Alerte \u26A0\uFE0F \u2764\uFE0E : 10\u202F000\u00A0EUR (5\u2009km)"
+    assert not r.invisible(texte)
+    assert "\uFE0E" not in r.INVISIBLES_HORS_C
+    assert "\uFE0F" not in r.INVISIBLES_HORS_C
+    contenu, motif = confirmations.normaliser(None, "ticket_commentaire", {"contenu": texte})
+    assert motif is None
+    assert contenu["contenu"] == texte
+
+
+def test_normaliser_carte_accepte_texte_francais_et_sauts_de_ligne():
+    texte = "Bonjour l\u2019\u00e9quipe\u00A0!\nCo\u00fbt : 10\u202F000\u00A0EUR \u2705 \U0001F600"
+    contenu, motif = confirmations.normaliser(None, "ticket_commentaire", {"contenu": texte})
+    assert motif is None
+    assert contenu["contenu"] == texte
+
+
+_RE_JETON_JS = re.compile(
+    r"(?:\\u\{([0-9A-Fa-f]+)\}|\\u([0-9A-Fa-f]{4}))"
+    r"(?:-(?:\\u\{([0-9A-Fa-f]+)\}|\\u([0-9A-Fa-f]{4})))?"
+)
+
+
+def _extraire_invisibles_ecran(source_js: str) -> set[str]:
+    m = re.search(r"const\s+INVISIBLES\s*=\s*/\[\\p\{C\}([^\]]+)\]/gu;", source_js)
+    assert m is not None, "frontend/src/confirmations.js doit definir INVISIBLES = /[\\p{C}...]/gu"
+    brut = m.group(1)
+    resultat: set[str] = set()
+    pos = 0
+    for jm in _RE_JETON_JS.finditer(brut):
+        assert jm.start() == pos, f"syntaxe inattendue dans INVISIBLES a l'offset {pos}: {brut[pos:]!r}"
+        pos = jm.end()
+        debut = int(jm.group(1) or jm.group(2), 16)
+        fin_str = jm.group(3) or jm.group(4)
+        if fin_str is not None:
+            fin = int(fin_str, 16)
+            assert debut <= fin, f"plage inversee U+{debut:04X}-U+{fin:04X}"
+            resultat.update(chr(c) for c in range(debut, fin + 1))
+        else:
+            resultat.add(chr(debut))
+    assert pos == len(brut), f"fin inattendue dans INVISIBLES: {brut[pos:]!r}"
+    return resultat
+
+
+def test_parite_invisibles_serveur_ecran():
+    """Serveur (confirmation_regles.py) et ecran (frontend/src/confirmations.js) partagent C* + INVISIBLES_HORS_C."""
+    fichier_js = Path(__file__).resolve().parents[2] / "frontend" / "src" / "confirmations.js"
+    if not fichier_js.exists():
+        pytest.skip("frontend absent")
+    ecran = _extraire_invisibles_ecran(fichier_js.read_text(encoding="utf-8"))
+    assert hasattr(r, "INVISIBLES_HORS_C"), "confirmation_regles.py doit exposer INVISIBLES_HORS_C"
+    assert ecran == set(r.INVISIBLES_HORS_C)
+    for c in r.INVISIBLES_HORS_C:
+        assert r.invisible(c)
+
+
+def test_parite_detecte_derive_d_un_bord_de_plage():
+    """Si un seul bord d'une plage differe cote ecran, l'ensemble extrait ne correspond plus au serveur."""
+    fichier_js = Path(__file__).resolve().parents[2] / "frontend" / "src" / "confirmations.js"
+    if not fichier_js.exists():
+        pytest.skip("frontend absent")
+    source = fichier_js.read_text(encoding="utf-8")
+    assert "\\uFE00-\\uFE0D" in source
+    mute = source.replace("\\uFE00-\\uFE0D", "\\uFE00-\\uFE0C", 1)
+    assert _extraire_invisibles_ecran(mute) != set(r.INVISIBLES_HORS_C)
 
 
 # --- Espace des identifiants externes d'un assistant ---
@@ -926,7 +1029,18 @@ def test_echeance_d_une_creation_reste_ecrite():
     assert ligne["valeur"] == "2028-01-01" and "ignoree" not in ligne
 
 
-def test_assistant_sans_acces_aux_machines_virtuelles():
-    # Cadrage VM : l'assistant IA est hors perimetre, y compris quand il agit pour l'informatique.
-    assert r.droits_effectifs("vm_lecture,vm_ecriture,assets_lecture", "informatique", "informatique") == {"assets_lecture"}
+def test_assistant_lecture_vm_informatique_seulement():
+    # Issue #757 : vm_lecture autorisee pour l'informatique, vm_ecriture reste refusee.
+    assert r.droits_effectifs("vm_lecture,vm_ecriture,assets_lecture", "informatique", "informatique") == {
+        "vm_lecture", "assets_lecture",
+    }
+    assert r.droits_effectifs("vm_lecture,vm_ecriture", "rh", "rh,informatique") == set()
+    assert r.droits_effectifs("vm_lecture,vm_ecriture", "lecture", "lecture,informatique") == set()
     assert r.droits_outil_effectifs("vm_lecture,vm_ecriture") == {"vm_lecture", "vm_ecriture"}
+
+
+def test_carte_maj_appareil_les_etats_se_suivent():
+    champs = [l["champ"] for l in r.recapitulatif("ticket_correctif_appareil_maj.modifier", {}, contexte={})]
+    debut = champs.index("etat_avant")
+    assert champs[debut:debut + 4] == ["etat_avant", "pilote_avant", "etat", "pilote"]
+    assert champs[-2:] == ["reference", "ligne_id"]

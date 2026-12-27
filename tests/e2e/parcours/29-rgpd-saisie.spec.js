@@ -39,7 +39,7 @@ test("RGPD : une durée saisie pendant le chargement est conservée", async ({ p
   await page.goto("/rgpd");
 
   const duree = page.getByLabel("Conservation après sortie (mois)");
-  const enregistrer = page.getByRole("button", { name: /^Enregistrer/ });
+  const enregistrer = duree.locator("xpath=ancestor::form").getByRole("button", { name: /^Enregistrer/ });
   await duree.fill("7");
   await expect(enregistrer).toBeDisabled();
 
@@ -69,7 +69,7 @@ test("RGPD : après un chargement en échec, rien ne peut être enregistré", as
   await expect(page.getByText("Panne fictive")).toBeVisible();
 
   const duree = page.getByLabel("Conservation après sortie (mois)");
-  await expect(page.getByRole("button", { name: /^Enregistrer/ })).toBeDisabled();
+  await expect(duree.locator("xpath=ancestor::form").getByRole("button", { name: /^Enregistrer/ })).toBeDisabled();
   await duree.press("Enter");
   await duree.press("Control+Enter");
   // La soumission forcee contourne le bouton : la garde de l'ecran doit aussi l'arreter.

@@ -120,6 +120,39 @@ test("Carte : chaque valeur du recapitulatif isolee (<bdi>, unicode-bidi: isolat
   expect(style).toEqual({ bidi: "isolate", blancs: "normal", dir: "auto" });
 });
 
+test("Carte : caracteres invisibles (dont U+3164, U+00AD, U+2800, U+E0100) refuses a la creation et rendus visibles si deja en base", async ({ page, playwright }) => {
+  const a = await preparerAssistant(page);
+  const externe = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL, ignoreHTTPSErrors: true });
+  try {
+    for (const c of ["\u3164", "\u00AD", "\u2800", "\u{E0100}"]) {
+      const r = await externe.put(`/api/v1/users/e2e-inv-${PASSAGE.toLowerCase()}?dry_run=true`, {
+        headers: { Authorization: `Bearer ${a.jeton}`, "X-Kikan-Delegation": a.delegation },
+        data: { nom: `Fictif${c}Test`, prenom: "Lea", matricule: `E2E-INV-${PASSAGE}`, entite_code: ENTITE, service: null },
+      });
+      expect(r.status(), "simulation renvoyee avec refus").toBe(200);
+      const corps = await r.json();
+      expect(corps.resultat, "caractere invisible refuse").toBe("refuse");
+      expect(corps.confirmation, "aucune carte creee").toBeUndefined();
+      expect(corps.message).toMatch(/Caractères invisibles ou de contrôle refusés : nom/);
+    }
+  } finally {
+    await externe.dispose();
+  }
+
+  const { conf } = await preparerCreation(page, playwright);
+  await page.route(`**/api/confirmations/${conf.id}`, async (route) => {
+    const resp = await route.fetch();
+    const corps = await resp.json();
+    corps.recapitulatif = corps.recapitulatif.map((l) => (
+      l.champ === "prenom" ? { ...l, valeur: "Lea\u3164\u00AD\u2028\u2029\u2800\u{E0100}Test" } : l
+    ));
+    await route.fulfill({ response: resp, json: corps });
+  });
+  await page.goto(`/confirmations/${conf.id}`);
+  const valeur = carte(page).getByRole("row").filter({ hasText: "Prénom" }).locator("bdi");
+  await expect(valeur).toHaveText("Lea[U+3164][U+00AD][U+2028][U+2029][U+2800][U+E0100]Test");
+});
+
 test("Carte : a echeance, montree expiree sans bouton (horloge avancee de 5 minutes)", async ({ page, playwright }) => {
   const { conf } = await preparerCreation(page, playwright);
   await page.clock.install();
@@ -301,7 +334,7 @@ test("Parametrage : jeton assistant (souple impossible), puis outil -> assistant
   await feuille.getByRole("button", { name: "Précédent" }).click();
   await feuille.getByRole("button", { name: "Précédent" }).click();
   await feuille.getByRole("radio", { name: /Assistant qui agit pour une personne connectée/ }).check();
-  await expect(feuille.getByText("non réglables")).toBeVisible();
+  await expect(feuille.getByText(/Confirmation valable 5 minutes, délégation 30 minutes au plus/)).toBeVisible();
   await feuille.getByLabel("Rôle informatique").uncheck();
   await feuille.getByRole("button", { name: "Suivant" }).click();
   await expect(feuille.getByRole("alert")).toContainText("au moins un rôle");

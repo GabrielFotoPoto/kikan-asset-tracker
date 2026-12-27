@@ -23,7 +23,7 @@ Chaque resultat provient de app/resultats.py (verifie statiquement par backend/t
 """
 from sqlmodel import Session, select
 
-from . import arrivees, confirmation_regles as cr, csv_io, parametrage_regles as regles, postes, postes_demandes
+from . import appsettings, arrivees, confirmation_regles as cr, csv_io, parametrage_regles as regles, postes, postes_demandes
 from .audit import ecrire_dans_session
 from .confirmation_regles import empreinte_etat
 from .models import Account, Poste, PosteDemande
@@ -204,13 +204,14 @@ def changer_code_poste(session: Session, scope: Scope, poste_id: int, item: dict
 
 
 def _verifier_csv_sans_invisibles(texte: str) -> None:
-    """Rejette tout caractere invisible ou de controle (categories C*), hors BOM initial, fins de ligne et tabulations. Le
-    message donne la ligne (numerotee comme le rapport d'import) et le code du premier caractere refuse : invisible a l'oeil,
-    il serait introuvable dans un long fichier."""
+    """Rejette tout caractere invisible ou de controle (regles.invisible), hors BOM initial, fins de ligne, tabulations et
+    separateurs Unicode U+2028/U+2029 (reduits en espace par nettoyer_libelle dans postes.py:107). Le message donne la ligne
+    (numerotee comme le rapport d'import) et le code du premier caractere refuse : invisible a l'oeil, il serait introuvable
+    dans un long fichier."""
     sans_bom = texte[1:] if texte.startswith("\ufeff") else texte
     for numero, ligne in enumerate(postes.decouper_lignes_csv(sans_bom), start=1):
         for caractere in ligne:
-            if caractere != "\t" and cr.invisible(caractere):
+            if caractere not in ("\t", "\u2028", "\u2029") and cr.invisible(caractere):
                 raise arrivees.Refus(422, f"Caractères invisibles ou de contrôle refusés dans le CSV : ligne {numero}, caractère U+{ord(caractere):04X}")
 
 
@@ -264,3 +265,26 @@ def importer_postes(session: Session, scope: Scope, texte: str, *,
             "a_creer": resume.get("a_creer", resume.get("cree", 0)),
             "ignores": resume.get("ignore", 0), "refuses": resume.get("refuse", 0),
             "etat": empreinte_etat(situation)}
+
+
+def modifier_reglages(session: Session, scope: Scope, item: dict, *,
+                      profil: str, acteur: str, ecrire_audit: bool = False) -> dict:
+    """Modifie le plafond de demandes de poste en attente (1 a 50), sous verrou."""
+    _verifier_admin(profil, scope)
+    appsettings.verrouiller(session, (postes_demandes.MAX_EN_ATTENTE_KEY,))
+    avant = postes_demandes.max_en_attente(session)
+    nouveau = item.get("max_demandes_en_attente")
+    if nouveau is not None:
+        if isinstance(nouveau, bool) or not isinstance(nouveau, int) or not (
+            postes_demandes.MAX_EN_ATTENTE_MIN <= nouveau <= postes_demandes.MAX_EN_ATTENTE_MAX
+        ):
+            raise arrivees.Refus(422, "Paramètre hors bornes")
+        appsettings.put(session, postes_demandes.MAX_EN_ATTENTE_KEY, str(nouveau))
+        session.flush()
+    apres = postes_demandes.max_en_attente(session)
+    diff = f"max_demandes_en_attente {avant} -> {apres}" if apres != avant else None
+    if ecrire_audit and diff:
+        ecrire_dans_session(session, acteur, "postes_reglages", target="parametres/postes/reglages", detail=diff)
+    return {"resultat": MODIFIE if diff else INCHANGE, "id": 0,
+            "max_demandes_en_attente": apres, "diffs": diff,
+            "etat": empreinte_etat({"max_demandes_en_attente": avant})}

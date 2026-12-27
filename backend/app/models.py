@@ -140,20 +140,22 @@ JOURS_PREMIERE_LIAISON = 90
 LIAISONS_ANNULEES = "premieres_liaisons_annulees"   # session.info : fiches dont la trace reste a ecrire
 
 
-def _premiere_liaison_depuis(arrivee: date | None) -> date:
-    """90 jours, comptes depuis l'arrivee si elle est a venir."""
+def _premiere_liaison_depuis(arrivee: date | None, jours: int | None = None) -> date:
+    """Duree initiale de premiere connexion (90 jours par defaut), comptee depuis l'arrivee si elle est a venir."""
     from .docname import jour_local
-    delai = timedelta(days=JOURS_PREMIERE_LIAISON)
+    delai = timedelta(days=JOURS_PREMIERE_LIAISON if jours is None else jours)
     return min(max(jour_local(), arrivee or date.min), date.max - delai) + delai
 
 
 def _premiere_liaison_initiale(contexte) -> date | None:
     """Valeur posee a l'insertion, quel que soit le chemin (ecran, import, connecteur, /v1). Aucune pour une fiche creee en
     depart ou sortie."""
+    from . import durees_connexion
     valeurs = contexte.get_current_parameters()
     if valeurs["statut"] in (EmployeeStatus.en_depart, EmployeeStatus.sorti):
         return None
-    return _premiere_liaison_depuis(valeurs.get("date_arrivee"))
+    jours = durees_connexion.premiere_liaison_initiale_jours_connexion(getattr(contexte, "connection", None))
+    return _premiere_liaison_depuis(valeurs.get("date_arrivee"), jours=jours)
 
 
 class User(UserBase, table=True):
@@ -210,7 +212,9 @@ def _premiere_liaison_suit_la_fiche(_mapper, connexion, cible: User) -> None:
         nouvelle = None
         object_session(cible).info.setdefault(LIAISONS_ANNULEES, set()).add(cible.id)   # tracee a la validation
     elif not autorisee and avant.statut == EmployeeStatus.prevu and avant.date_arrivee != cible.date_arrivee:
-        suivie = _premiere_liaison_depuis(cible.date_arrivee)
+        from . import durees_connexion
+        jours = durees_connexion.premiere_liaison_initiale_jours_connexion(connexion)
+        suivie = _premiere_liaison_depuis(cible.date_arrivee, jours=jours)
         a_venir = cible.date_arrivee is not None and cible.date_arrivee > aujourd_hui
         nouvelle = suivie if a_venir else min(limite, suivie)
     else:
@@ -460,7 +464,8 @@ class PosteDemande(SQLModel, table=True):
     """Demande d'ajout de poste (lot 0b-2) : venue d'un compte ou d'un jeton d'API, traitee par le role informatique.
 
     Ne memorise aucun salarie. statut : en_attente | acceptee | refusee | annulee (retiree par le demandeur). vu_le : le compte demandeur a ete prevenu du
-    traitement (notification dans l'application). Purgee 12 mois apres traitement, ou apres creation si jamais traitee (postes_demandes.purger)."""
+    traitement (notification dans l'application). Demandes traitees purgees apres la duree reglee N (12 mois par defaut,
+    postes_demandes.purger) ; en attente : max(N, 12) mois apres cree_le."""
     __tablename__ = "poste_demandes"
     # Une seule demande en attente par libelle (casse ignoree) : filet de securite du controle applicatif (sans accents ni casse).
     __table_args__ = (Index("uq_poste_demandes_en_attente", func.lower(literal_column("libelle_propose")), unique=True,
@@ -533,7 +538,7 @@ class RevokedToken(SQLModel, table=True):
 
 
 class PasswordResetToken(SQLModel, table=True):
-    """Lien de reinitialisation du mot de passe : usage unique, valable 30 minutes ; seule l'empreinte SHA-256 est stockee."""
+    """Lien de reinitialisation du mot de passe : usage unique, duree reglable (30 minutes par defaut) ; seule l'empreinte SHA-256 est stockee."""
     __tablename__ = "password_reset_tokens"
     id: Optional[int] = Field(default=None, primary_key=True)
     account_id: int = Field(foreign_key="accounts.id", index=True)
@@ -1069,8 +1074,9 @@ class Attachment(SQLModel, table=True):
 
 class ApiDelegation(SQLModel, table=True):
     """Delegation d'une conversation a un jeton assistant : liee au compte, a sa session (jti, version de session) et a un
-    seul jeton. Le secret (en-tete X-Kikan-Delegation) n'est stocke que sous forme d'empreinte SHA-256. 30 minutes au plus,
-    jamais au-dela de la session ; terminee par la personne, la deconnexion ou l'expiration. Purgee 24 h apres expiration."""
+    seul jeton. Le secret (en-tete X-Kikan-Delegation) n'est stocke que sous forme d'empreinte SHA-256. 30 minutes au plus
+    par defaut (reglable de 5 a 240 min), jamais au-dela de la session ; terminee par la personne, la deconnexion ou
+    l'expiration. Purgee apres la conservation reglee (24 h par defaut, 1 a 168 h)."""
     __tablename__ = "api_delegations"
     id: Optional[int] = Field(default=None, primary_key=True)
     secret_hash: str = Field(index=True, unique=True, max_length=64)
@@ -1092,7 +1098,7 @@ class Confirmation(SQLModel, table=True):
 
     Identifiant aleatoire (128 bits). contenu : operation normalisee (peut contenir des donnees de salarie), efface des que la
     confirmation n'est plus en attente ; le reste (operation, cible = id_externe, empreinte, statut, reference) ne contient
-    aucune donnee personnelle. Ligne purgee 24 h apres sa creation (confirmations.purger).
+    aucune donnee personnelle. Ligne purgee apres la conservation reglee (24 h par defaut, 1 a 168 h ; confirmations.purger).
     statut : en_attente | validee | refusee | expiree | annulee (motif : remplacee, delegation_terminee, session_fermee,
     empreinte_differente, droit_retire, perimetre_retire, situation_modifiee, action_echouee)."""
     __tablename__ = "confirmations"
@@ -1174,3 +1180,60 @@ class MachineVirtuelle(SQLModel, table=True):
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
     vue_le: NaiveDatetime = Field(default_factory=utcnow)
     disparue_le: Optional[NaiveDatetime] = None
+
+
+# --- Source d'inventaire et de vulnerabilites (EDR, lot E1 : tables tampons minimisees) ---
+
+class EdrSource(SQLModel, table=True):
+    """Source d'inventaire et de vulnerabilites (mode CSV ou API en lecture seule)."""
+    __tablename__ = "edr_sources"
+    __table_args__ = (
+        CheckConstraint("mode IN ('csv', 'api')", name="ck_edr_sources_mode"),
+        CheckConstraint("dernier_statut IS NULL OR dernier_statut IN ('ok', 'erreur')", name="ck_edr_sources_statut"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    nom: str = Field(max_length=120, unique=True)
+    mode: str = Field(default="csv", max_length=12)
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+    derniere_lecture_le: Optional[NaiveDatetime] = None
+    dernier_statut: Optional[str] = Field(default=None, max_length=16)
+    dernier_motif: Optional[str] = Field(default=None, max_length=200)
+
+
+class EdrMachine(SQLModel, table=True):
+    """Machine lue depuis une source EDR (ni IP, ni MAC, ni utilisateur)."""
+    __tablename__ = "edr_machines"
+    __table_args__ = (
+        UniqueConstraint("source_id", "id_edr", name="uq_edr_machines_source_id_edr"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    source_id: int = Field(sa_column=Column(Integer, ForeignKey("edr_sources.id", ondelete="CASCADE"), nullable=False, index=True))
+    id_edr: str = Field(max_length=120)
+    nom_hote: str = Field(max_length=200)
+    numero_serie: Optional[str] = Field(default=None, max_length=120)
+    uuid_materiel: Optional[str] = Field(default=None, max_length=64)
+    os_nom: Optional[str] = Field(default=None, max_length=200)
+    derniere_vue_le: NaiveDatetime = Field(default_factory=utcnow, index=True)
+    disparue_le: Optional[NaiveDatetime] = Field(default=None, index=True)
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+
+
+class EdrMachineCve(SQLModel, table=True):
+    """CVE detectee sur une machine EDR (passe 1 du rapprochement)."""
+    __tablename__ = "edr_machine_cves"
+    __table_args__ = (
+        UniqueConstraint("machine_id", "cve_id", name="uq_edr_machine_cves_machine_cve"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    machine_id: int = Field(sa_column=Column(Integer, ForeignKey("edr_machines.id", ondelete="CASCADE"), nullable=False, index=True))
+    cve_id: str = Field(max_length=32, index=True)
+
+
+class EdrMachineLogiciel(SQLModel, table=True):
+    """Logiciel installe sur une machine EDR (passe 2 du rapprochement)."""
+    __tablename__ = "edr_machine_logiciels"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    machine_id: int = Field(sa_column=Column(Integer, ForeignKey("edr_machines.id", ondelete="CASCADE"), nullable=False, index=True))
+    editeur: Optional[str] = Field(default=None, max_length=160)
+    produit: str = Field(max_length=200)
+    version: Optional[str] = Field(default=None, max_length=100)

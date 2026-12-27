@@ -26,14 +26,14 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 
 sys.path.insert(0, "/app")
 
 from fastapi import HTTPException  # noqa: E402
 from sqlmodel import Session, func, select, text  # noqa: E402
 
-from app import confirmations, tickets as svc  # noqa: E402
+from app import confirmations, durees_jetons_assistant, tickets as svc  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (AuditAttente, Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, AuditLog,  # noqa: E402
                         Confirmation, Entite, Ticket, TicketComment, TicketCorrectif, TicketSecurityDetail, User)
@@ -363,7 +363,7 @@ def main():
     corps_carte = {"lien": LIEN, "contournement": SECRET}
     echue = proposer(ouvrir("carte echue")[1], corps_carte)
     with Session(engine) as s:
-        confirmations.purger(s, svc.utcnow() + confirmations.regles.DUREE_CONFIRMATION)
+        confirmations.purger(s, svc.utcnow() + timedelta(minutes=durees_jetons_assistant.BORNES["confirmation_validite_min"][0]))
     show("carte echue : passage du planificateur, plus aucune copie de la fiche", sans_copie(echue, "expiree"), carte(echue)["statut"])
 
     print("== 6 ter. Anonymisation et cartes en attente ==")

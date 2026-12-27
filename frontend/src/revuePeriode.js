@@ -145,3 +145,73 @@ export function avertissementApplication(vue, choix) {
   const apres = vue.apercu[cleChoix(choix)];
   return avertissementChangement(avant.periode_mois, apres.periode_mois, avant, apres);
 }
+
+// --- Lot 3 des durees : validation cote client des delais de revue et cadences de relance ---
+
+export const BORNES_DELAIS_REVUE = {
+  preavis_jours: { min: 1, max: 90, defaut: 7 },
+  retrait_delai_jours: { min: 1, max: 30, defaut: 7 },
+  delai_date_limite_jours: { min: 7, max: 90, defaut: 30 },
+  allongement_signale_jours: { min: 30, max: 180, defaut: 30 },
+  rapport_alerte_heures: { min: 1, max: 24, defaut: 24 },
+};
+
+export const BORNES_RELANCES_MAIL = {
+  relance_renouv_jours: { min: 1, max: 180, defaut: 30 },
+  relance_jours: { min: 1, max: 30, defaut: 7 },
+  securite_dpo_heures: { min: 1, max: 12, defaut: 12 },
+};
+
+/** Preavis effectivement applique : plafonne a la moitie de la periode (periode_mois * 14 j). */
+export function preavisApplique(preavisRegle, periodeMois) {
+  return Math.min(preavisRegle, Number(periodeMois) * 14);
+}
+
+const ENTIER_STRICT = /^[0-9]{1,9}$/;
+
+/** Controle un entier strict (non vide, chiffres ASCII uniquement, dans [min, max]). */
+export function lireEntierStrict(brut, min, max) {
+  const texte = brut === null || brut === undefined ? "" : String(brut).trim();
+  if (!texte) {
+    return { ok: false, erreur: t("parametrage.durees.erreur_vide") };
+  }
+  if (!ENTIER_STRICT.test(texte)) {
+    return { ok: false, erreur: t("parametrage.durees.erreur_entier") };
+  }
+  const valeur = Number.parseInt(texte, 10);
+  if (valeur < min || valeur > max) {
+    return { ok: false, erreur: t("parametrage.durees.erreur_bornes", { min, max }) };
+  }
+  return { ok: true, valeur };
+}
+
+/** Valide les 5 delais de revue et la coherence preavis < delai de date limite. */
+export function validerDelaisRevue(saisie) {
+  const erreurs = {};
+  const valeurs = {};
+  for (const [champ, bornes] of Object.entries(BORNES_DELAIS_REVUE)) {
+    const res = lireEntierStrict(saisie[champ], bornes.min, bornes.max);
+    if (!res.ok) erreurs[champ] = res.erreur;
+    else valeurs[champ] = res.valeur;
+  }
+  if (!erreurs.preavis_jours && !erreurs.delai_date_limite_jours
+      && valeurs.preavis_jours >= valeurs.delai_date_limite_jours) {
+    erreurs.preavis_jours = t("parametrage.revue.erreur_preavis_limite", {
+      preavis: valeurs.preavis_jours,
+      limite: valeurs.delai_date_limite_jours,
+    });
+  }
+  return { valide: Object.keys(erreurs).length === 0, erreurs, valeurs };
+}
+
+/** Valide les cadences de relance par e-mail (A16, A17 et A18). */
+export function validerRelancesMail(saisie) {
+  const erreurs = {};
+  const valeurs = {};
+  for (const [champ, bornes] of Object.entries(BORNES_RELANCES_MAIL)) {
+    const res = lireEntierStrict(saisie[champ], bornes.min, bornes.max);
+    if (!res.ok) erreurs[champ] = res.erreur;
+    else valeurs[champ] = res.valeur;
+  }
+  return { valide: Object.keys(erreurs).length === 0, erreurs, valeurs };
+}

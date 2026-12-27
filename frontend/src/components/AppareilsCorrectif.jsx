@@ -144,7 +144,7 @@ function Deploiement({ appareils, coches, outilPrecedent, dateMin, dateMax, envo
 }
 
 // Liste des appareils d'un ticket de correctif (informatique) : pilote, resultats, deploiement general.
-export default function AppareilsCorrectif({ ticketId, clos }) {
+export default function AppareilsCorrectif({ ticketId, clos, reloadKey = 0 }) {
   const base = `/tickets/${ticketId}/correctif`;
   const confirmer = useConfirm();
   const [liste, setListe] = useState(null);
@@ -161,7 +161,7 @@ export default function AppareilsCorrectif({ ticketId, clos }) {
   const charger = useCallback(async () => {
     try { setListe(await api.get(`${base}/appareils`)); } catch (ex) { setErreur(errorText(ex)); }
   }, [base]);
-  useEffect(() => { charger(); }, [charger]);
+  useEffect(() => { charger(); }, [charger, reloadKey]);
 
   const agir = async (appel, texte) => {
     if (enCours.current) return false;

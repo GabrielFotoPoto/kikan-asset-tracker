@@ -28,34 +28,37 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
+from fastapi.responses import JSONResponse
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.orm import defer
 from sqlmodel import Session, select
 
 from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc, audit_attente,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
-               campagnes, correctifs, echeance_api, echeance_regles, expediteur_inconnu, integration, parametrage_api, parametrage_regles, parametrage_service,
+               accueil_service, campagnes, correctifs, durees_reglages, echeance_api, echeance_regles, expediteur_inconnu,
+               integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
-               plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
+               plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api, tickets_suivi_api)
 from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
-from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, sceller, trace
+from ..audit import LECTURE_NON_TRACEE, JournalOccupe, audit, audit_en_file, audit_lecture, audit_scelle, sceller, trace
 from ..auth import client_ip
 from ..rules import CHAMPS_D_ACCES
 from ..besoins_regles import OUVERTS
 from ..db import get_session
 from .. import lectures_api as lectures, lectures_regles
-from .. import audit_revues_api as revues_api, audit_revues_regles as revues_regles, revue_acces
+from .. import audit_revues_api as revues_api, audit_revues_regles as revues_regles, revue_acces, revue_periode
 from .. import exploitation_api, exploitation_regles
 from .. import connecteurs_api, connecteurs_regles, sso as sso_svc, sso_policy
 from .. import exploitation_actions, exploitation_actions_regles as actions_regles
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
-from .. import duplication_materiel, suppressions_api, suppressions_regles, vm_import, vm_service
+from .. import appsettings, duplication_materiel, edr_import, edr_socle, suppressions_api, suppressions_regles, vm_import, vm_service
 from .. import certfr_veille_service, conflit_concurrence
 from .certfr_veille import AvisProposesOut
 from .. import correctifs_import
@@ -79,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.69.0"
+API_V1_VERSION = "1.83.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -148,6 +151,11 @@ def _droit(*droits: str) -> dict:
     """Droit(s) du jeton exige(s) par la route, lisible(s) par machine dans le contrat (x-kikan-droit). Un seul droit :
     chaine (auth.need) ; plusieurs : liste, route ouverte par l'un OU l'autre (auth.need_un, issue #483)."""
     return {"x-kikan-droit": droits[0] if len(droits) == 1 else list(droits)}
+
+
+def _droits_cumules(*droits: str) -> dict:
+    """Droits cumules (ET) : garde x-kikan-droit sur la premiere garde et annonce tous les droits requis."""
+    return {"x-kikan-droit": droits[0], "x-kikan-droits-cumules": list(droits)}
 
 
 class MeOut(BaseModel):
@@ -314,6 +322,22 @@ class ReferentielOut(BaseModel):
     elements: list[ElementReferentiel] = Field(description="Valeurs actives ; entites : celles du perimetre du jeton seulement")
 
 
+class ElementReferentielComplet(BaseModel):
+    id: int
+    code: str = Field(description="Valeur a envoyer telle quelle dans les ecritures (service, type, code_poste)")
+    libelle: str
+    actif: bool
+    utilise: int = Field(description="Nombre d'elements qui utilisent cette valeur (actifs, salaries ou besoins)")
+    alias: list[str] = Field(description="Postes : autres noms du poste et anciens codes ; vide pour les autres types")
+    gammes: list[str] = Field(description="Categories de besoin : gammes proposees ; vide sinon")
+
+
+class ReferentielCompletOut(BaseModel):
+    type: str = Field(description="Valeurs : " + ", ".join(referentiels.TYPES_COMPLETS))
+    version: str = Field(description="Empreinte de la liste complete : change a chaque modification ; reprise dans l'en-tete ETag")
+    elements: list[ElementReferentielComplet] = Field(description="Toutes les valeurs (actives et desactivees) avec leur usage")
+
+
 class DemandePosteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     libelle: str = Field(min_length=1, max_length=100, description="Libelle propose ; refuse (409) si un poste actif ou une demande en attente le porte deja")
@@ -421,7 +445,7 @@ class AssetIn(BaseModel):
     date_achat: date | None = None
     fin_garantie: date | None = None
     echeance_renouvellement: date | None = Field(default=None, description=(
-        "Ecrite a la creation seulement : ni passee, ni au-dela de 5 ans (sinon PUT 422, element refuse dans un lot). Sur un "
+        "Ecrite a la creation seulement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) (sinon PUT 422, element refuse dans un lot). Sur un "
         "materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer "
         "passe par POST /v1/assets/{id_externe}/report-echeance"))
     entite_code: str | None = Field(default=None, max_length=100)
@@ -785,7 +809,7 @@ class RetraitAccesOut(BaseModel):
 class ReportEcheanceIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     echeance: date = Field(description=(
-        "Nouvelle echeance de renouvellement : ni passee, ni au-dela de 5 ans ; plus tard (report) ou plus tot (avancement). "
+        "Nouvelle echeance de renouvellement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) ; plus tard (report) ou plus tot (avancement). "
         "Supprimer l'echeance se fait dans Kikan"))
     motif: str | None = Field(default=None, max_length=200, description=(
         "Facultatif, garde dans l'historique des reports (jamais dans le journal d'audit)"))
@@ -810,7 +834,7 @@ class ReportEcheanceOut(BaseModel):
 MISE_A_JOUR_MATERIEL = (
     "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un "
     "materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une "
-    "echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).")
+    "echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut) est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).")
 
 
 class AssetPut(AssetIn):
@@ -963,6 +987,34 @@ def lire_referentiel(request: Request, response: Response,
     if elements is None:
         raise HTTPException(404, "Referentiel inconnu")
     version = referentiels.version_liste(type, elements)
+    etag = referentiels.etag(version)
+    if referentiels.etag_correspond(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers={"ETag": etag})
+    response.headers["ETag"] = etag
+    return {"type": type, "version": version, "elements": elements}
+
+
+@router.get("/referentiels/{type}/complet", response_model=ReferentielCompletOut,
+            summary="Liste complete d'un referentiel (actives et desactivees, id, actif, utilise)",
+            description=("Informatique, portee globale (droits referentiels_lecture et parametrage_lecture). "
+                         "Pour services, types-materiel, categories-besoin et postes ; 422 pour natures-ticket et entites. "
+                         "Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change."),
+            responses={**_erreurs({403: DROIT_INSUFFISANT, 404: "Referentiel inconnu",
+                                   422: "Mode complet non disponible pour ce referentiel"}),
+                       304: {"description": "Liste complete inchangee depuis l'ETag envoye dans If-None-Match (sans corps)"}},
+            openapi_extra=_droits_cumules("referentiels_lecture", "parametrage_lecture"))
+def lire_referentiel_complet(request: Request, response: Response,
+                             type: str = Path(description="Valeurs : " + ", ".join(referentiels.TYPES_COMPLETS)),
+                             auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("referentiels_lecture")
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    if type not in referentiels.TYPES:
+        raise HTTPException(404, "Referentiel inconnu")
+    elements = referentiels.lister_complet(session, type)
+    if elements is None:
+        raise HTTPException(422, "Le mode complet s'applique uniquement a : " + ", ".join(referentiels.TYPES_COMPLETS))
+    version = referentiels.version_liste(type, elements, complet=True)
     etag = referentiels.etag(version)
     if referentiels.etag_correspond(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers={"ETag": etag})
@@ -1695,7 +1747,7 @@ def retirer_acces_v1(request: Request, acces_id: int = Path(ge=1, le=2_147_483_6
              responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne qui n'est pas de l'informatique",
                                  404: INTROUVABLE,
                                  409: "Materiel rendu, reforme ou non restitue, ou echeance deja a cette date",
-                                 422: "Echeance passee ou au-dela de 5 ans, ou donnees invalides", 429: TROP_EN_ATTENTE}),
+                                 422: "Echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut), ou donnees invalides", 429: TROP_EN_ATTENTE}),
              openapi_extra=_droit("assets_ecriture"))
 def reporter_echeance_v1(request: Request, data: ReportEcheanceIn, id_externe: str = Path(max_length=100),
                          dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
@@ -1737,8 +1789,8 @@ def put_asset(id_externe: str, data: AssetPut, dry_run: bool = False, auth: ApiA
     item = data.model_dump()
     item["id_externe"] = id_externe
     resultat = _ecrire_unitaire(session, auth, "assets", item, dry_run)
-    if resultat["resultat"] == "refuse" and resultat.get("message") in echeance_regles.SAISIE_INVALIDE:
-        raise HTTPException(422, resultat["message"])   # echeance d'une creation : passee ou au-dela de 5 ans
+    if resultat["resultat"] == "refuse" and echeance_regles.est_refus_saisie(resultat.get("message")):
+        raise HTTPException(422, resultat["message"])   # echeance d'une creation : refus de saisie (passee ou au-dela du maximum regle)
     return resultat
 
 
@@ -2022,7 +2074,9 @@ def list_tickets(
     t_ids = [t.id for t in rows if t.id is not None]
     cors = {
         c.ticket_id: c
-        for c in session.exec(select(TicketCorrectif).where(TicketCorrectif.ticket_id.in_(t_ids))).all()
+        for c in session.exec(
+            select(TicketCorrectif).options(defer(TicketCorrectif.avis_copie)).where(TicketCorrectif.ticket_id.in_(t_ids))
+        ).all()
     } if t_ids else {}
     reponse = [_ticket_v1_dict(t, ents=ents, id_externe=links.get(t.id), correctif=cors.get(t.id)) for t in rows]
     _tracer_salaries(auth, request, "api_tickets_lus", [t.user_id for t in rows], lignes=len(reponse),
@@ -2122,7 +2176,8 @@ def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: U
                         "plafonne a part (KIKAN_TICKETS_PLAFOND_INCONNUS_PAR_HEURE, 20 par heure, toutes sources). "
                         "Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte. "
                         "suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » "
-                        "sans niveau de securite, ni alerte, ni masquage.",
+                        "sans niveau de securite, ni alerte, ni masquage. "
+                        "Modification d'un ticket existant : droit tickets_ecriture requis (tickets_creation seul suffit a la creation).",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
                                 409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer",
                                 429: PLAFOND_CREATIONS_TICKETS}),
@@ -2344,15 +2399,62 @@ def _refuser_si_securite(ticket: Ticket) -> None:
         raise HTTPException(403, "Ticket sécurité réservé à l'interface informatique")
 
 
-@router.post("/tickets/{reference}/statut", response_model=TicketOut, summary="Changer le statut d'un ticket",
-             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE, 409: "Transition de statut interdite"}), openapi_extra=_droit("tickets_ecriture"))
+# --- Suivi d'un ticket par un assistant, sous carte de confirmation (#743) ---
+
+COMMENTAIRE_ASSISTANT_PUBLIC = "Un assistant ne peut proposer qu'un commentaire public de l'informatique"
+SUIVI_DRY_RUN = ("Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. "
+                 "Ignoré pour un jeton outil, qui écrit directement.")
+SUIVI_REFUS = (TICKET_SECURITE + " ; jeton outil sans tickets_ecriture ; jeton assistant : sans tickets_suivi_ecriture, sans "
+               "simulation, note interne ou commentaire au nom du demandeur")
+
+
+class TicketSuiviSimuleOut(BaseModel):
+    simulation: Literal[True]
+    resultat: Literal["modifie"]
+    reference: str
+    confirmation: ConfirmationProposeeOut
+
+
+# Code a part (202) : un second schema sous le 200/201 des jetons outil romprait le contrat /v1.
+SUIVI_SIMULE = {202: {"model": TicketSuiviSimuleOut,
+                      "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"}}
+
+
+def _proposer_suivi(session: Session, auth: ApiAuth, genre: str, reference: str, saisie: dict, dry_run: bool) -> JSONResponse:
+    """Simulation et carte : ni titre, ni salarie, ni texte ; seul le statut actuel est rendu (recapitulatif, 409 de transition),
+    l'assistant n'ayant pas forcement le droit de lire le ticket."""
+    auth.need("tickets_suivi_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    ticket = _ticket_by_ref(session, auth, reference)
+    _refuser_si_securite(ticket)
+    reference = ticket.reference
+    item = _normaliser_assistant(session, auth, genre, {**saisie, "reference": reference})
+    scope_appareils = auth.scope if auth.has("correctifs_lecture") else None
+    contenu, etat = _appliquer(session, lambda: tickets_suivi_api.simuler(session, genre, ticket.id, item, scope_appareils),
+                               dry_run=True)
+    audit(auth.actor, f"api_{genre}_simulation", target=reference, detail="simulation" + _pour(auth))
+    confirmation = _proposer(session, auth, genre, contenu, resultats.MODIFIE, ticket.id, etat)
+    reponse = TicketSuiviSimuleOut(simulation=True, resultat=resultats.MODIFIE, reference=reference,
+                                   confirmation=confirmation)
+    return JSONResponse(reponse.model_dump(mode="json"), status_code=202)
+
+
+@router.post("/tickets/{reference}/statut", response_model=TicketOut,
+             summary="Changer le statut d'un ticket (jeton assistant : sous confirmation, 202 TicketSuiviSimuleOut)",
+             responses={**SUIVI_SIMULE, **_erreurs({403: SUIVI_REFUS, 404: INTROUVABLE,
+                                                    409: "Transition de statut interdite", 429: TROP_EN_ATTENTE})},
+             openapi_extra=_droit("tickets_ecriture", "tickets_suivi_ecriture"))
 def change_ticket_statut_v1(
     reference: str,
     data: TicketStatutIn,
     background: BackgroundTasks,
+    dry_run: bool = Query(False, description=SUIVI_DRY_RUN),
     auth: ApiAuth = Depends(api_auth),
     session: Session = Depends(get_session),
 ):
+    auth.need_un("tickets_ecriture", "tickets_suivi_ecriture")
+    if auth.assistant:
+        return _proposer_suivi(session, auth, "ticket_statut", reference, {"statut": data.statut}, dry_run)
     auth.need("tickets_ecriture")
     ticket = _ticket_by_ref(session, auth, reference)
     _refuser_si_securite(ticket)
@@ -2367,15 +2469,25 @@ def change_ticket_statut_v1(
 
 
 @router.post("/tickets/{reference}/commentaires", status_code=201, response_model=CommentaireCreeOut,
-             summary="Ajouter un commentaire (interne : droit tickets_interne en plus)",
-             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE, 409: "Ticket ferme ou annule"}), openapi_extra=_droit("tickets_ecriture"))
+             summary=("Ajouter un commentaire (interne : droit tickets_interne en plus ; jeton assistant : public, sous confirmation, "
+                      "202 TicketSuiviSimuleOut)"),
+             description="Jeton outil : droit tickets_ecriture requis ; commentaire interne : droit tickets_interne en plus.",
+             responses={**SUIVI_SIMULE, **_erreurs({403: SUIVI_REFUS, 404: INTROUVABLE, 409: "Ticket ferme ou annule",
+                                                    429: TROP_EN_ATTENTE})},
+             openapi_extra=_droit("tickets_ecriture", "tickets_suivi_ecriture"))
 def add_ticket_comment_v1(
     reference: str,
     data: TicketCommentIn,
     background: BackgroundTasks,
+    dry_run: bool = Query(False, description=SUIVI_DRY_RUN),
     auth: ApiAuth = Depends(api_auth),
     session: Session = Depends(get_session),
 ):
+    auth.need_un("tickets_ecriture", "tickets_suivi_ecriture")
+    if auth.assistant:
+        if data.interne or ("auteur_type" in data.model_fields_set and data.auteur_type != "it"):
+            raise HTTPException(403, COMMENTAIRE_ASSISTANT_PUBLIC)
+        return _proposer_suivi(session, auth, "ticket_commentaire", reference, {"contenu": data.contenu}, dry_run)
     auth.need("tickets_ecriture")
     if data.interne:
         auth.need("tickets_interne")
@@ -2444,7 +2556,8 @@ def lire_piece_jointe_v1(reference: str, pj_id: int = Path(ge=1, le=2_147_483_64
 
 @router.post("/tickets/{reference}/pieces-jointes", status_code=201, response_model=PieceJointeOut,
              summary="Joindre un fichier a un ticket",
-             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE, 409: "Ticket ferme ou annule",
+             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE,
+                                 409: "Ticket ferme ou annule, ou nombre maximal de pieces jointes atteint",
                                  413: "Fichier trop volumineux"}),
              openapi_extra=_droit("tickets_ecriture"))
 def upload_ticket_attachment_v1(
@@ -2560,6 +2673,8 @@ class ParametresTicketsIn(BaseModel):
     pj_taille_max_mio: int | None = Field(default=None, ge=att_svc.TAILLE_MAX_MIN_MIO, le=att_svc.TAILLE_MAX_MAX_MIO)
     pj_plafond_global_mio: int | None = Field(default=None, ge=att_svc.PLAFOND_GLOBAL_MIN_MIO,
                                               le=att_svc.PLAFOND_GLOBAL_MAX_MIO)
+    pj_max_par_ticket: int | None = Field(default=None, ge=att_svc.MAX_FICHIERS_MIN, le=att_svc.MAX_FICHIERS_MAX,
+                                          description="Nombre maximal de pieces jointes par ticket ; 5 par defaut")
     correctif_delai_court_jours: int | None = Field(
         default=None, ge=tickets_svc.CORRECTIF_DELAI_COURT_MIN, le=tickets_svc.CORRECTIF_DELAI_COURT_MAX,
     )
@@ -2589,7 +2704,7 @@ class ParametresTicketsIn(BaseModel):
         description="Jours de conservation des avis traites ; 90 par defaut. Allonger seulement : une baisse efface des "
                     "avis et se fait a l'ecran (422)")
 
-    @field_validator("correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
+    @field_validator("pj_max_par_ticket", "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
                      *tickets_svc.CLES_DUREES_VEILLE, mode="before")
     @classmethod
     def _refuser_booleen(cls, v):
@@ -2603,6 +2718,7 @@ class ParametresTicketsOut(BaseModel):
     delais_cibles_heures: dict[str, int]
     pj_taille_max_mio: int
     pj_plafond_global_mio: int
+    pj_max_par_ticket: int
     correctif_delai_court_jours: int
     correctif_delai_long_jours: int
     correctif_alerte_avant_jours: int
@@ -2625,6 +2741,90 @@ class ParametresTicketsLuOut(ParametresTicketsOut):
 
 
 class ParametresTicketsEcritsOut(ParametresTicketsOut):
+    simulation: bool
+    resultat: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class BornesDureeOut(BaseModel):
+    min: int
+    max: int
+    defaut: int
+
+
+class ParametresPrevisionsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    previsions_max_mois: StrictInt = Field(ge=durees_reglages.PREVISIONS_MAX_MIN,
+                                           le=durees_reglages.PREVISIONS_MAX_MAX,
+                                           description="Periode maximale des previsions (12 a 120 mois)")
+    fenetre_defaut_mois: StrictInt = Field(ge=durees_reglages.FENETRE_DEFAUT_MIN,
+                                           le=durees_reglages.FENETRE_DEFAUT_MAX,
+                                           description="Fenetre par defaut sans dates (1 a 60 mois)")
+
+
+class ParametresPrevisionsOut(BaseModel):
+    previsions_max_mois: int
+    fenetre_defaut_mois: int
+
+
+class ParametresPrevisionsLuOut(ParametresPrevisionsOut):
+    bornes: dict[str, BornesDureeOut]
+
+
+class ParametresPrevisionsEcritsOut(ParametresPrevisionsOut):
+    simulation: bool
+    resultat: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class ParametresRenouvellementsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    echeance_max_mois: StrictInt = Field(ge=durees_reglages.ECHEANCE_MAX_MIN,
+                                         le=durees_reglages.ECHEANCE_MAX_MAX,
+                                         description="Echeance maximale de renouvellement (12 a 120 mois)")
+    horizon_defaut_mois: StrictInt = Field(ge=durees_reglages.HORIZON_DEFAUT_MIN,
+                                           le=durees_reglages.HORIZON_DEFAUT_MAX,
+                                           description="Horizon par defaut de la liste (1 a 12 mois)")
+    horizon_max_mois: StrictInt = Field(ge=durees_reglages.HORIZON_MAX_MIN,
+                                        le=durees_reglages.HORIZON_MAX_MAX,
+                                        description="Horizon maximal de la liste (12 a 60 mois)")
+
+
+class ParametresRenouvellementsOut(BaseModel):
+    echeance_max_mois: int
+    horizon_defaut_mois: int
+    horizon_max_mois: int
+
+
+class ParametresRenouvellementsLuOut(ParametresRenouvellementsOut):
+    bornes: dict[str, BornesDureeOut]
+
+
+class ParametresRenouvellementsEcritsOut(ParametresRenouvellementsOut):
+    simulation: bool
+    resultat: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class ParametresAccueilIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    jours_sortis_recents: StrictInt = Field(
+        ge=accueil_service.JOURS_SORTIS_RECENTS_MIN, le=accueil_service.JOURS_SORTIS_RECENTS_MAX,
+        description="Duree des sortis recents de la page d'accueil, en jours (7 a 365, 90 par defaut)",
+    )
+
+
+class ParametresAccueilOut(BaseModel):
+    jours_sortis_recents: int = Field(description="Duree des sortis recents de la page d'accueil, en jours")
+
+
+class ParametresAccueilLuOut(ParametresAccueilOut):
+    min: int = Field(description="Borne minimale : 7 jours")
+    max: int = Field(description="Borne maximale : 365 jours")
+    defaut: int = Field(description="Valeur par defaut : 90 jours")
+
+
+class ParametresAccueilEcritsOut(ParametresAccueilOut):
     simulation: bool
     resultat: str
     confirmation: ConfirmationProposeeOut | None = None
@@ -2940,6 +3140,7 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                "delais_cibles_heures": resultat["delais_cibles_heures"],
                "pj_taille_max_mio": resultat["pj_taille_max_mio"],
                "pj_plafond_global_mio": resultat["pj_plafond_global_mio"],
+               "pj_max_par_ticket": resultat["pj_max_par_ticket"],
                "correctif_delai_court_jours": resultat["correctif_delai_court_jours"],
                "correctif_delai_long_jours": resultat["correctif_delai_long_jours"],
                "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"],
@@ -2953,6 +3154,7 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                    "delais_cibles_heures": resultat["delais_cibles_heures"],
                    "pj_taille_max_mio": resultat["pj_taille_max_mio"],
                    "pj_plafond_global_mio": resultat["pj_plafond_global_mio"],
+                   "pj_max_par_ticket": resultat["pj_max_par_ticket"],
                    "correctif_delai_court_jours": resultat["correctif_delai_court_jours"],
                    "correctif_delai_long_jours": resultat["correctif_delai_long_jours"],
                    "correctif_alerte_avant_jours": resultat["correctif_alerte_avant_jours"],
@@ -2962,6 +3164,144 @@ def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, 
                    "correctif_veille_mots": resultat["correctif_veille_mots"],
                    **{cle: resultat[cle] for cle in tickets_svc.CLES_DUREES_VEILLE}}
         reponse["confirmation"] = _proposer(session, auth, "parametres_tickets", contenu, resultats.MODIFIE, 0,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.get("/parametres/previsions", response_model=ParametresPrevisionsLuOut,
+            summary="Lire les durees de previsions et de statistiques",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
+def lire_parametres_previsions_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    return durees_reglages.reglages_previsions(session)
+
+
+@router.put("/parametres/previsions", response_model=ParametresPrevisionsEcritsOut, response_model_exclude_unset=True,
+            summary="Modifier les durees de previsions et de statistiques",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Parametre hors bornes", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_parametres_previsions_v1(request: Request, data: ParametresPrevisionsIn, dry_run: bool = False,
+                                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = data.model_dump(exclude_unset=True)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+
+    def ecrire() -> dict:
+        resultat = parametrage_api.modifier_parametres_previsions(session, auth.scope, item, profil=profil)
+        if not dry_run:
+            detail = resultat.get("diffs") or f"previsions_max_mois={resultat['previsions_max_mois']}"
+            audit_scelle(session, auth.actor, "api_parametres_previsions", target="parametres/previsions",
+                         ip=client_ip(request), detail=detail + _pour(auth))
+        return resultat
+
+    resultat = _appliquer(session, ecrire, dry_run)
+    detail_audit = resultat.get("diffs") or f"previsions_max_mois={resultat['previsions_max_mois']}"
+    if dry_run:
+        audit(auth.actor, "api_parametres_previsions_simulation", target="parametres/previsions",
+              ip=client_ip(request), detail=detail_audit + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"],
+               "previsions_max_mois": resultat["previsions_max_mois"],
+               "fenetre_defaut_mois": resultat["fenetre_defaut_mois"]}
+    if auth.assistant:
+        contenu = {"previsions_max_mois": resultat["previsions_max_mois"],
+                   "fenetre_defaut_mois": resultat["fenetre_defaut_mois"]}
+        reponse["confirmation"] = _proposer(session, auth, "parametres_previsions", contenu,
+                                            resultats.MODIFIE, 0, resultat["etat"])
+    return reponse
+
+
+@router.get("/parametres/renouvellements", response_model=ParametresRenouvellementsLuOut,
+            summary="Lire les durees de renouvellement",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
+def lire_parametres_renouvellements_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    return durees_reglages.reglages_renouvellements(session)
+
+
+@router.put("/parametres/renouvellements", response_model=ParametresRenouvellementsEcritsOut,
+            response_model_exclude_unset=True,
+            summary="Modifier les durees de renouvellement",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Parametre hors bornes", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_parametres_renouvellements_v1(request: Request, data: ParametresRenouvellementsIn,
+                                           dry_run: bool = False,
+                                           auth: ApiAuth = Depends(api_auth),
+                                           session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = data.model_dump(exclude_unset=True)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+
+    def ecrire() -> dict:
+        resultat = parametrage_api.modifier_parametres_renouvellements(session, auth.scope, item, profil=profil)
+        if not dry_run:
+            detail = resultat.get("diffs") or f"echeance_max_mois={resultat['echeance_max_mois']}"
+            audit_scelle(session, auth.actor, "api_parametres_renouvellements",
+                         target="parametres/renouvellements", ip=client_ip(request), detail=detail + _pour(auth))
+        return resultat
+
+    resultat = _appliquer(session, ecrire, dry_run)
+    detail_audit = resultat.get("diffs") or f"echeance_max_mois={resultat['echeance_max_mois']}"
+    if dry_run:
+        audit(auth.actor, "api_parametres_renouvellements_simulation", target="parametres/renouvellements",
+              ip=client_ip(request), detail=detail_audit + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"],
+               "echeance_max_mois": resultat["echeance_max_mois"],
+               "horizon_defaut_mois": resultat["horizon_defaut_mois"],
+               "horizon_max_mois": resultat["horizon_max_mois"]}
+    if auth.assistant:
+        contenu = {"echeance_max_mois": resultat["echeance_max_mois"],
+                   "horizon_defaut_mois": resultat["horizon_defaut_mois"],
+                   "horizon_max_mois": resultat["horizon_max_mois"]}
+        reponse["confirmation"] = _proposer(session, auth, "parametres_renouvellements", contenu,
+                                            resultats.MODIFIE, 0, resultat["etat"])
+    return reponse
+
+
+@router.get("/parametres/accueil", response_model=ParametresAccueilLuOut,
+            summary="Lire la duree des sortis recents de la page d'accueil",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
+def lire_parametres_accueil_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    return parametrage_service.reglage_accueil(session)
+
+
+@router.put("/parametres/accueil", response_model=ParametresAccueilEcritsOut, response_model_exclude_unset=True,
+            summary="Modifier la duree des sortis recents de la page d'accueil",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Parametre hors bornes", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_parametres_accueil_v1(request: Request, data: ParametresAccueilIn, dry_run: bool = False,
+                                   auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = data.model_dump(exclude_unset=True)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+
+    def ecrire() -> dict:
+        resultat = parametrage_api.modifier_parametres_accueil(session, auth.scope, item, profil=profil)
+        if not dry_run:
+            detail = resultat.get("diffs") or f"jours_sortis_recents={resultat['jours_sortis_recents']}j"
+            audit_scelle(session, auth.actor, "api_parametres_accueil", target="parametres/accueil",
+                         ip=client_ip(request), detail=detail + _pour(auth))
+        return resultat
+
+    resultat = _appliquer(session, ecrire, dry_run)
+    detail_audit = resultat.get("diffs") or f"jours_sortis_recents={resultat['jours_sortis_recents']}j"
+    if dry_run:
+        audit(auth.actor, "api_parametres_accueil_simulation", target="parametres/accueil",
+              ip=client_ip(request), detail=detail_audit + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"],
+               "jours_sortis_recents": resultat["jours_sortis_recents"]}
+    if auth.assistant:
+        contenu = {"jours_sortis_recents": resultat["jours_sortis_recents"]}
+        reponse["confirmation"] = _proposer(session, auth, "parametres_accueil", contenu, resultats.MODIFIE, 0,
                                             resultat["etat"])
     return reponse
 
@@ -3338,6 +3678,70 @@ class PosteImportOut(BaseModel):
     encodage: str | None = None
     mention_encodage: str | None = None
     confirmation: ConfirmationProposeeOut | None = None
+
+
+class PostesReglagesV1In(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_demandes_en_attente: int | None = Field(
+        default=None,
+        ge=postes_demandes.MAX_EN_ATTENTE_MIN,
+        le=postes_demandes.MAX_EN_ATTENTE_MAX,
+        description="Nombre maximal de demandes de poste en attente par demandeur ou jeton outil (1 a 50, defaut 10)",
+    )
+
+    @field_validator("max_demandes_en_attente", mode="before")
+    @classmethod
+    def _valider_entier_strict(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ValueError("entier attendu")
+        return v
+
+
+class PostesReglagesLuOut(BaseModel):
+    max_demandes_en_attente: int
+
+
+class PostesReglagesEcritsOut(PostesReglagesLuOut):
+    simulation: bool
+    resultat: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+@router.get("/parametres/postes/reglages", response_model=PostesReglagesLuOut,
+            summary="Lire les reglages des demandes de poste (plafond en attente)",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
+def lire_reglages_postes_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    return {"max_demandes_en_attente": postes_demandes.max_en_attente(session)}
+
+
+@router.put("/parametres/postes/reglages", response_model=PostesReglagesEcritsOut, response_model_exclude_unset=True,
+            summary="Modifier le plafond de demandes de poste en attente",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Parametre hors bornes", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_reglages_postes_v1(request: Request, data: PostesReglagesV1In, dry_run: bool = False,
+                                auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = data.model_dump(exclude_unset=True)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: postes_api.modifier_reglages(
+        session, auth.scope, item, profil=profil, acteur=auth.actor, ecrire_audit=not dry_run), dry_run)
+    detail_audit = resultat.get("diffs") or f"max_demandes_en_attente={resultat['max_demandes_en_attente']}"
+    audit(auth.actor, "api_postes_reglages_simulation" if dry_run else "api_postes_reglages",
+          target="parametres/postes/reglages", ip=client_ip(request),
+          detail=detail_audit + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"],
+               "max_demandes_en_attente": resultat["max_demandes_en_attente"]}
+    if auth.assistant:
+        contenu = {"max_demandes_en_attente": resultat["max_demandes_en_attente"]}
+        reponse["confirmation"] = _proposer(session, auth, "postes_reglages", contenu, resultat["resultat"], 0,
+                                            resultat["etat"])
+    return reponse
 
 
 @router.get("/parametres/postes/demandes", response_model=PostesDemandesListeOut,
@@ -4190,7 +4594,9 @@ class CopieAvisOut(BaseModel):
     date_revision: str
     date_cloture: str | None
     cves: list[str]
+    cves_total: int | None = Field(default=None, description="Nombre total de CVE distinctes dans l'avis d'origine ; null pour une copie anterieure")
     produits: list[str]
+    produits_total: int | None = Field(default=None, description="Nombre total de produits distincts dans l'avis d'origine ; null pour une copie anterieure")
     risques: list[str]
     liens: list[LienAvisOut]
     avis_editeurs: list[AvisEditeurOut]
@@ -4416,7 +4822,7 @@ def actualiser_correctif_v1(request: Request, data: ActualisationIn, reference: 
 def _auditer_lecture(auth: ApiAuth, action: str, cible: str | None = None, detail: str | None = None, *,
                      perte_admise: bool = False) -> None:
     """Lecture tracee avant l'envoi, a appeler reponse prete : pas de trace, pas de donnee (503). Jeton, adresse et, pour un
-    assistant, compte delegant et delegation (la delegation est purgee apres 24 h : sans le compte, la trace ne dirait plus
+    assistant, compte delegant et delegation (la delegation est purgee apres la conservation reglee, 24 h par defaut : sans le compte, la trace ne dirait plus
     qui a lu)."""
     detail = f"jeton={auth.token.id}" + (f" {detail}" if detail else "") + _pour(auth)
     audit_lecture(auth.actor, action, target=cible, ip=auth.ip, detail=detail, perte_admise=perte_admise)
@@ -4456,10 +4862,13 @@ def fiche_materiel_v1(asset_id: int = Path(ge=1, le=2_147_483_647),
             description="Informatique. Echeances depassees ou dans l'horizon en mois, sans historique de report ni detenteur.",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
             openapi_extra=_droit("renouvellements_lecture"))
-def renouvellements_v1(horizon_mois: int = Query(3, ge=0, le=24), entite_id: IdEntiteLecture = None,
+def renouvellements_v1(horizon_mois: int | None = Query(None, ge=0, le=durees_reglages.HORIZON_MAX_MAX,
+                                                         description="Absent : horizon par défaut réglé ; au plus l'horizon maximal réglé."),
+                      entite_id: IdEntiteLecture = None,
                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("renouvellements_lecture")
-    return renouvellements.lire_renouvellements(session, auth.scope, horizon_mois, entite_id, avec_historique=False)
+    horizon = renouvellements.resoudre_horizon(session, horizon_mois)
+    return renouvellements.lire_renouvellements(session, auth.scope, horizon, entite_id, avec_historique=False)
 
 
 @router.get("/stats", response_model=lectures.StatistiquesParcOut, response_model_exclude_unset=True,
@@ -4931,11 +5340,26 @@ def _lecture_connecteur(auth: ApiAuth, action: str, cible: str | None = None) ->
 
 @router.get("/import/specs", response_model=list[connecteurs_api.SpecImportOut],
             summary="Decrire les fichiers d'import CSV : ordre conseille, colonnes, aide et exemples fictifs",
-            description="Informatique. Tient lieu du modele CSV ou Excel de l'ecran (memes colonnes et exemples).",
+            description="Informatique. Decrit les colonnes et exemples ; les fichiers prets a remplir sont sur GET /v1/import/modeles/{kind}.",
             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("import_lecture"))
 def import_specs_v1(auth: ApiAuth = Depends(api_auth)):
     auth.need("import_lecture")
     return import_ui.import_specs()
+
+
+@router.get("/import/modeles/{kind}", response_class=Response,
+            summary="Telecharger le modele CSV ou Excel pret a remplir pour un type d'import",
+            description="Informatique (droit import_lecture). Memes colonnes et exemples fictifs que GET /v1/import/specs.",
+            responses={200: {"content": {"text/csv; charset=utf-8": {"schema": {"type": "string", "format": "binary"}},
+                                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                                             "schema": {"type": "string", "format": "binary"}}},
+                             "description": "Fichier modele CSV ou Excel"},
+                       **_erreurs({403: DROIT_INSUFFISANT, 404: "Type d'import inconnu"})},
+            openapi_extra=_droit("import_lecture"))
+def import_modele_v1(kind: str, format: Literal["csv", "xlsx"] = Query("csv"),
+                     auth: ApiAuth = Depends(api_auth)):
+    auth.need("import_lecture")
+    return import_ui.import_template(kind, format=format)
 
 
 @router.get("/import/lots", response_model=list[connecteurs_api.LotImportOut],
@@ -5043,8 +5467,11 @@ class ReglagesRappelsIn(BaseModel):
     heure: int | None = Field(default=None, ge=0, le=23)
     renouv: bool | None = None
     renouv_jours: int | None = Field(default=None, ge=1, le=730)
+    relance_renouv_jours: StrictInt | None = Field(default=None, ge=1, le=180)
     depart: bool | None = None
     depart_jours: int | None = Field(default=None, ge=1, le=90)
+    relance_jours: StrictInt | None = Field(default=None, ge=1, le=30)
+    securite_dpo_heures: StrictInt | None = Field(default=None, ge=1, le=12)
     nonrestit: bool | None = None
     nonrestit_sem: int | None = Field(default=None, ge=1, le=12)
     purge: bool | None = None
@@ -5055,6 +5482,13 @@ class ReglagesRappelsIn(BaseModel):
     rapport: bool | None = None
     rapport_jour: int | None = Field(default=None, ge=1, le=28)
     rapport_pj: Literal["aucune", "xlsx", "pdf"] | None = None
+
+    @model_validator(mode="after")
+    def _relances_non_nulles(self) -> "ReglagesRappelsIn":
+        for champ in ("relance_renouv_jours", "relance_jours", "securite_dpo_heures"):
+            if champ in self.model_fields_set and getattr(self, champ) is None:
+                raise ValueError(f"{champ} doit être un entier valide")
+        return self
 
 
 class CycleEmailsIn(BaseModel):
@@ -5415,9 +5849,30 @@ class RetraitAnomaliesLotIn(BaseModel):
 
 
 class PeriodeRevueIn(BaseModel):
-    """Periode de la revue en mois. Pas de reference SMSI par l'API (texte libre) : a saisir a l'ecran si besoin."""
+    """Periode de la revue en mois et/ou delais associes. Pas de reference SMSI par l'API (texte libre) : a saisir a l'ecran si besoin."""
     model_config = ConfigDict(extra="forbid")
-    periode_mois: Literal[1, 3, 6, 12]
+    # Facultatif sans accepter null : garder le schema enum entier sans anyOf null (compatibilite oasdiff /v1).
+    periode_mois: Literal[1, 3, 6, 12] = None  # type: ignore[assignment]
+    preavis_jours: StrictInt | None = Field(default=None, ge=revue_periode.PREAVIS_BORNES[0],
+                                            le=revue_periode.PREAVIS_BORNES[1])
+    retrait_delai_jours: StrictInt | None = Field(default=None, ge=revue_periode.RETRAIT_DELAI_BORNES[0],
+                                                  le=revue_periode.RETRAIT_DELAI_BORNES[1])
+    delai_date_limite_jours: StrictInt | None = Field(default=None, ge=revue_periode.DELAI_DATE_LIMITE_BORNES[0],
+                                                      le=revue_periode.DELAI_DATE_LIMITE_BORNES[1])
+    allongement_signale_jours: StrictInt | None = Field(default=None, ge=revue_periode.ALLONGEMENT_SIGNALE_BORNES[0],
+                                                        le=revue_periode.ALLONGEMENT_SIGNALE_BORNES[1])
+    rapport_alerte_heures: StrictInt | None = Field(default=None, ge=revue_periode.RAPPORT_ALERTE_BORNES[0],
+                                                    le=revue_periode.RAPPORT_ALERTE_BORNES[1])
+
+    @model_validator(mode="after")
+    def _au_moins_un_champ(self) -> "PeriodeRevueIn":
+        champs = ("periode_mois", *revue_periode.CLES_DELAIS)
+        for champ in champs:
+            if champ in self.model_fields_set and getattr(self, champ) is None:
+                raise ValueError(f"{champ} ne peut pas être vide")
+        if not any(champ in self.model_fields_set for champ in champs):
+            raise ValueError("Indiquez la période ou au moins un délai à modifier")
+        return self
 
 
 class PeriodeApplicationRevueIn(BaseModel):
@@ -5445,6 +5900,28 @@ class ConservationIn(BaseModel):
         default=None, ge=revues_rgpd_regles.REPRISE_RETENTION_BORNES[0], le=revues_rgpd_regles.REPRISE_RETENTION_BORNES[1],
         description="Trace d'une reprise du journal d'audit, en mois ; la purge applique au moins la duree du journal",
     )
+    retention_demandes_poste_mois: int | None = Field(
+        default=None, ge=postes_demandes.RETENTION_MIN_MOIS, le=postes_demandes.RETENTION_MAX_MOIS,
+        description="Conservation des demandes de poste en mois (1 a 60, defaut 12) ; allongement seulement par /v1",
+    )
+    purge_audit_heure: int | None = Field(
+        default=None, ge=0, le=23,
+        description="Heure locale (0 a 23, defaut 3) de la purge planifiee du journal d'audit",
+    )
+
+    @field_validator(
+        "mois", "delai_grace_jours", "retention_tickets_clos_mois", "retention_violations_mois",
+        "retention_stats_tickets_mois", "retention_vm_disparues_mois", "retention_audit_mois",
+        "retention_reprise_audit_mois", "retention_demandes_poste_mois", "purge_audit_heure",
+        mode="before",
+    )
+    @classmethod
+    def _valider_entier_strict(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ValueError("entier attendu")
+        return v
 
 
 def _preparer_revue_rgpd(request: Request, session: Session, auth: ApiAuth, genre: str, item: dict, dry_run: bool) -> dict:
@@ -5507,13 +5984,14 @@ def retirer_anomalies_v1(request: Request, data: RetraitAnomaliesLotIn, dry_run:
 
 
 @router.put("/parametres/revue-acces", response_model=EcritureRevueRgpdOut, response_model_exclude_unset=True,
-            summary="Modifier la periode de la revue des acces, apres validation",
-            description="Jeton assistant, ?dry_run=true puis validation humaine. La carte signale un allongement.",
+            summary="Modifier la periode ou les delais de la revue des acces, apres validation",
+            description="Jeton assistant, ?dry_run=true puis validation humaine. La carte signale un allongement de periode.",
             responses=_erreurs({403: ECRITURE_REVUES_RGPD, 429: TROP_EN_ATTENTE}), openapi_extra=_droit("revues_action"))
 def periode_revue_v1(request: Request, data: PeriodeRevueIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
                      session: Session = Depends(get_session)):
     auth.need("revues_action")
-    return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.REVUE_PERIODE, data.model_dump(), dry_run)
+    return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.REVUE_PERIODE,
+                                data.model_dump(exclude_unset=True), dry_run)
 
 
 @router.put("/parametres/revue-acces/applications/{application_id}", response_model=EcritureRevueRgpdOut,
@@ -6009,33 +6487,41 @@ def modifier_entite_v1(request: Request, data: EntiteModificationIn, entite_id: 
 # --- Machines virtuelles : reservees aux jetons a portee globale (aucune entite), sans aucune suppression par /v1 ---
 
 @router.get("/vm", response_model=list[vm_service.VmOut], summary="Lister les machines virtuelles (pagine)",
-            description="Jeton a portee globale. Ordre : nom. La note n'est rendue que par la fiche.",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
-def list_vm_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=2_147_483_647),
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee). Ordre : nom. La note n'est rendue que par la fiche.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
+def list_vm_v1(request: Request, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0, le=2_147_483_647),
                source_id: int | None = Query(None, ge=1, le=2_147_483_647),
                disparue: bool | None = Query(None, description="true : disparues seulement ; false : presentes"),
                auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
-    return vm_service.lister(session, source_id, disparue, limit, offset)
+    reponse = vm_service.lister(session, source_id, disparue, limit, offset)
+    _tracer_salaries(auth, request, "api_vm_liste_lue", [], lignes=len(reponse),
+                     filtre=any((source_id is not None, disparue is not None)), objet="vm")
+    return reponse
 
 
 @router.get("/vm/sources", response_model=list[vm_service.VmSourceOut], summary="Sources des machines virtuelles",
-            description="Jeton a portee globale. Nombres de machines et de disparues par source.",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
-def list_vm_sources_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee). Nombres de machines et de disparues par source.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
+def list_vm_sources_v1(request: Request, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
-    return vm_service.lister_sources(session)
+    reponse = vm_service.lister_sources(session)
+    _tracer_salaries(auth, request, "api_vm_sources_lues", [], lignes=len(reponse), objet="vm")
+    return reponse
 
 
 @router.get("/vm/reglages", response_model=vm_service.RetentionVmOut,
             summary="Duree de conservation des machines virtuelles disparues",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("vm_lecture"))
-def get_reglages_vm_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee).",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
+def get_reglages_vm_v1(request: Request, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("vm_lecture")
     _exiger_portee_globale(auth)
-    return {"mois": vm_service.retention_mois(session)}
+    reponse = {"mois": vm_service.retention_mois(session)}
+    _tracer_salaries(auth, request, "api_vm_reglages_lus", [], lignes=1, objet="vm")
+    return reponse
 
 
 class ImportVmIn(vm_import.Demande):
@@ -6068,7 +6554,7 @@ def _sans_materiel(resultat: dict) -> dict:
 
 @router.post("/vm/import/apercu", response_model=vm_import.ImportVmOut,
              summary="Apercu de l'import d'un fichier de machines virtuelles (rien n'est ecrit)", description=_DESCRIPTION_IMPORT_VM,
-             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droit("vm_ecriture"))
+             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droits_cumules("vm_ecriture", "vm_lecture"))
 def apercu_import_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
                         session: Session = Depends(get_session)):
     auth.need("vm_ecriture")
@@ -6081,7 +6567,7 @@ def apercu_import_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depe
 
 @router.post("/vm/import", response_model=vm_import.ImportVmOut, summary="Importer un fichier de machines virtuelles apres apercu",
              description=_DESCRIPTION_IMPORT_VM + " `attendu` = empreinte rendue par l'apercu ; aucune suppression.",
-             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droit("vm_ecriture"))
+             responses=_erreurs(_REPONSES_IMPORT_VM), openapi_extra=_droits_cumules("vm_ecriture", "vm_lecture"))
 def importer_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(api_auth),
                    session: Session = Depends(get_session)):
     auth.need("vm_ecriture")
@@ -6094,6 +6580,7 @@ def importer_vm_v1(request: Request, data: ImportVmIn, auth: ApiAuth = Depends(a
 
 
 @router.get("/vm/{vm_id}", response_model=vm_service.VmDetailOut, summary="Lire une machine virtuelle",
+            description="Jeton outil ou assistant informatique a portee globale (lecture tracee).",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 503: LECTURE_503}), openapi_extra=_droit("vm_lecture"))
 def get_vm_v1(request: Request, vm_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
               session: Session = Depends(get_session)):
@@ -6135,6 +6622,110 @@ def list_avis_certfr_v1(statut: Literal["a_valider", "ecarte"] = "a_valider", li
                         session: Session = Depends(get_session)):
     auth.need("correctifs_lecture")
     return certfr_veille_service.lister(session, statut, limit=limit, offset=offset)
+
+
+# --- Source d'inventaire et de vulnerabilites (EDR, lot E2a) : jeton outil a portee globale, sans export de matrice ---
+
+class ImportEdrIn(edr_import.DemandeImportEdr):
+    model_config = ConfigDict(extra="forbid")
+    fichier: str = Field(min_length=1, max_length=2_900_000,
+                         description="Fichier CSV EDR en base64, 2 Mo au plus")
+
+
+def _fichier_edr(data: ImportEdrIn) -> bytes:
+    try:
+        brut = base64.b64decode(data.fichier, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(422, edr_import.BASE64_INVALIDE) from exc
+    if len(brut) > edr_import.MAX_OCTETS_API:
+        raise HTTPException(422, edr_import.FICHIER_TROP_VOLUMINEUX)
+    return brut
+
+
+_REPONSES_IMPORT_EDR = {403: ECRITURE_REFUSEE, 404: INTROUVABLE, 409: "Source, apercu ou confirmation a revoir",
+                        422: "Fichier ou donnees invalides", 503: LECTURE_503}
+_DESCRIPTION_IMPORT_EDR = ("Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. "
+                           "Aucune matrice machines x CVE n'est exposee sur /v1.")
+
+
+@router.get("/edr/reglages", response_model=edr_import.ReglagesEdrOut,
+            summary="Lire les reglages globaux de la source EDR",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("edr_lecture"))
+def get_reglages_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    return edr_socle.lire_reglages(session)
+
+
+@router.put("/edr/reglages", response_model=edr_import.ReglagesEdrV1Out,
+            summary="Modifier les reglages globaux de la source EDR",
+            description="Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. "
+                        "conservation_jours : allongement seulement par /v1 (une baisse se fait a l'ecran, 422).",
+            responses=_erreurs({403: ECRITURE_REFUSEE, 422: "Reglages invalides ou baisse de conservation", 503: LECTURE_503}),
+            openapi_extra=_droit("edr_ecriture"))
+def put_reglages_edr_v1(request: Request, data: edr_import.ReglagesEdrIn, dry_run: bool = False,
+                        auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("edr_ecriture")
+    _exiger_portee_globale(auth)
+    valeurs = data.model_dump(exclude_unset=True)
+    appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
+    avant = edr_socle.lire_reglages(session)
+    reglages = edr_socle.enregistrer_reglages(session, valeurs)
+    if "conservation_jours" in valeurs and reglages["conservation_jours"] < avant["conservation_jours"]:
+        session.rollback()
+        raise HTTPException(422, edr_import.BAISSE_CONSERVATION_A_L_ECRAN)
+    if dry_run:
+        session.rollback()
+        return {**reglages, "simulation": True}
+    detail = edr_import.detail_reglages(avant, reglages)
+    if detail is None:
+        session.rollback()
+        return {**reglages, "simulation": False}
+    try:
+        audit_scelle(session, auth.actor, "api_edr_reglages", target="edr/reglages", ip=client_ip(request),
+                     detail=detail)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return {**reglages, "simulation": False}
+
+
+@router.get("/edr/sources", response_model=list[edr_import.SourceEdrOut],
+            summary="Lister les sources EDR et leurs compteurs",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("edr_lecture"))
+def list_sources_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    return edr_import.lister_sources(session)
+
+
+@router.post("/edr/import/apercu", response_model=edr_import.ImportEdrOut,
+             summary="Apercu de l'import d'un fichier CSV EDR (rien n'est ecrit)",
+             description=_DESCRIPTION_IMPORT_EDR,
+             responses=_erreurs(_REPONSES_IMPORT_EDR), openapi_extra=_droits_cumules("edr_ecriture", "edr_lecture"))
+def apercu_import_edr_v1(request: Request, data: ImportEdrIn, auth: ApiAuth = Depends(api_auth),
+                         session: Session = Depends(get_session)):
+    auth.need("edr_ecriture")
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    resultat = edr_import.apercu(session, _fichier_edr(data), data, max_octets=edr_import.MAX_OCTETS_API)
+    audit(auth.actor, "api_edr_import_simulation", target="edr", ip=client_ip(request))
+    return resultat
+
+
+@router.post("/edr/import", response_model=edr_import.ImportEdrOut,
+             summary="Importer un fichier CSV EDR apres apercu",
+             description=_DESCRIPTION_IMPORT_EDR + " attendu = empreinte rendue par l'apercu.",
+             responses=_erreurs(_REPONSES_IMPORT_EDR), openapi_extra=_droits_cumules("edr_ecriture", "edr_lecture"))
+def importer_edr_v1(request: Request, data: ImportEdrIn, auth: ApiAuth = Depends(api_auth),
+                    session: Session = Depends(get_session)):
+    auth.need("edr_ecriture")
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    return edr_import.importer(session, _fichier_edr(data), data, auth.actor,
+                               max_octets=edr_import.MAX_OCTETS_API, action_audit="api_edr_import",
+                               ip=client_ip(request))
 
 
 # Appareils d'un ticket de correctif : module a part, memes routeur et gardes (en fin de fichier, il reutilise les aides ci-dessus).

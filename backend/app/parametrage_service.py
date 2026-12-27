@@ -28,10 +28,13 @@ from fastapi import HTTPException
 from sqlalchemy import func, text, update
 from sqlmodel import Session, select
 
-from . import appsettings, attachments as att_svc, certfr, certfr_veille_service, ordre_verrous, tickets as tickets_svc
+from . import (
+    accueil_service, appsettings, attachments as att_svc, certfr, certfr_veille_service, durees_reglages,
+    ordre_verrous, tickets as tickets_svc,
+)
 from .arrivees import Refus, lever
 from .catalogs import homonyme
-from .models import (Application, Asset, AssetType, Besoin, BesoinCategorie, CoutRemplacement, Entite, Service, Setting,
+from .models import (Application, Asset, AssetType, Besoin, BesoinCategorie, CoutRemplacement, Entite, Service,
                      TicketNature, User, UserApplication, utcnow)
 from .parametrage_regles import (LISTE_INCONNUE, nettoyer_gammes, nettoyer_nom, refus_admin, valider_cout,
                                  valider_fusion)
@@ -60,6 +63,13 @@ def usage_liste(session: Session, kind: str, nom: str) -> int:
     if kind == "categories-besoin":
         return count(session, Besoin, func.lower(Besoin.type) == nom.lower())
     return count(session, User, func.lower(User.service) == nom.lower())
+
+
+def usages_liste(session: Session, kind: str) -> dict[str, int]:
+    """Comptage groupe en une requete par liste (cle : nom.lower()), identique a usage_liste."""
+    col = {"types": Asset.type, "categories-besoin": Besoin.type}.get(kind, User.service)
+    rows = session.exec(select(func.lower(col), func.count()).where(col.is_not(None)).group_by(func.lower(col))).all()
+    return {cle: n for cle, n in rows if cle}
 
 
 def cout_sortie(session: Session, c: CoutRemplacement) -> dict:
@@ -407,6 +417,7 @@ def modifier_nature_ticket(session: Session, nature_id: int, libelle: str | None
 
 def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None, delais_cibles_heures: dict[str, int] | None,
                                 pj_taille_max_mio: int | None, pj_plafond_global_mio: int | None, *,
+                                pj_max_par_ticket: int | None = None,
                                 correctif_delai_court_jours: int | None = None,
                                 correctif_delai_long_jours: int | None = None,
                                 correctif_alerte_avant_jours: int | None = None,
@@ -444,11 +455,16 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
     if pj_plafond_global_mio is not None and not (
             att_svc.PLAFOND_GLOBAL_MIN_MIO <= pj_plafond_global_mio <= att_svc.PLAFOND_GLOBAL_MAX_MIO):
         raise Refus(422, f"Plafond global PJ hors bornes ({att_svc.PLAFOND_GLOBAL_MIN_MIO} à {att_svc.PLAFOND_GLOBAL_MAX_MIO} Mio)")
+    if pj_max_par_ticket is not None and (
+            isinstance(pj_max_par_ticket, bool) or not isinstance(pj_max_par_ticket, int)
+            or not (att_svc.MAX_FICHIERS_MIN <= pj_max_par_ticket <= att_svc.MAX_FICHIERS_MAX)):
+        raise Refus(422, f"Nombre max de pièces jointes par ticket hors bornes ({att_svc.MAX_FICHIERS_MIN} à {att_svc.MAX_FICHIERS_MAX})")
     cles = sorted([
         tickets_svc.CLOTURE_AUTO_KEY,
         *(f"tickets_delai_{c}_h" for c in tickets_svc.CRITICITES),
         att_svc.TAILLE_MAX_KEY,
         att_svc.PLAFOND_GLOBAL_KEY,
+        att_svc.MAX_FICHIERS_KEY,
         tickets_svc.CORRECTIF_DELAI_COURT_KEY,
         tickets_svc.CORRECTIF_DELAI_LONG_KEY,
         tickets_svc.CORRECTIF_ALERTE_AVANT_KEY,
@@ -459,9 +475,9 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         *tickets_svc.CLES_DUREES_VEILLE,
         certfr_veille_service.CLE_ETAT,
     ])
-    session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": _VERROU_PARAMETRES_TICKETS})
-    session.exec(select(Setting).where(Setting.key.in_(cles)).order_by(Setting.key)
-                 .with_for_update().execution_options(populate_existing=True)).all()
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": _VERROU_PARAMETRES_TICKETS})
+    appsettings.verrouiller(session, cles)
     maj_correctifs = any(
         v is not None for v in (correctif_delai_court_jours, correctif_delai_long_jours, correctif_alerte_avant_jours)
     )
@@ -525,6 +541,8 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         appsettings.put(session, att_svc.TAILLE_MAX_KEY, str(pj_taille_max_mio))
     if pj_plafond_global_mio is not None:
         appsettings.put(session, att_svc.PLAFOND_GLOBAL_KEY, str(pj_plafond_global_mio))
+    if pj_max_par_ticket is not None:
+        appsettings.put(session, att_svc.MAX_FICHIERS_KEY, str(pj_max_par_ticket))
     if maj_correctifs:
         if correctif_delai_court_jours is not None:
             appsettings.put(session, tickets_svc.CORRECTIF_DELAI_COURT_KEY, str(eff_court))
@@ -545,7 +563,7 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
     diffs = [
         f"{cle}={avant.get(cle)}->{apres.get(cle)}"
         for cle in (
-            "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio",
+            "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio", "pj_max_par_ticket",
             "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
             "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_certfr",
             *tickets_svc.CLES_DUREES_VEILLE,
@@ -553,3 +571,75 @@ def modifier_parametres_tickets(session: Session, cloture_auto_jours: int | None
         if avant.get(cle) != apres.get(cle)
     ] + tickets_svc.trace_mots_veille(avant, apres)
     return {**apres, "diffs": " ".join(diffs), "situation": avant}
+
+
+def enregistrer_durees_previsions(session: Session, previsions_max_mois: int, fenetre_defaut_mois: int, *,
+                                  profil: str, portee_globale: bool = True) -> dict:
+    lever(refus_admin(profil, portee_globale=portee_globale))
+    appsettings.verrouiller(session, [durees_reglages.PREVISIONS_MAX_KEY, durees_reglages.FENETRE_DEFAUT_KEY])
+    avant = durees_reglages.reglages_previsions(session)
+    maximum, fenetre = durees_reglages.valider_previsions(previsions_max_mois, fenetre_defaut_mois)
+    if maximum != avant["previsions_max_mois"]:
+        appsettings.put(session, durees_reglages.PREVISIONS_MAX_KEY, str(maximum))
+    if fenetre != avant["fenetre_defaut_mois"]:
+        appsettings.put(session, durees_reglages.FENETRE_DEFAUT_KEY, str(fenetre))
+    session.flush()
+    apres = {"previsions_max_mois": maximum, "fenetre_defaut_mois": fenetre}
+    diffs = [f"{cle}={avant[cle]}->{apres[cle]}" for cle in apres if avant[cle] != apres[cle]]
+    return {**apres, "diffs": diffs, "situation": {"previsions_max_mois": avant["previsions_max_mois"],
+                                                   "fenetre_defaut_mois": avant["fenetre_defaut_mois"]}}
+
+
+def enregistrer_durees_renouvellements(session: Session, echeance_max_mois: int, horizon_defaut_mois: int,
+                                       horizon_max_mois: int, *, profil: str, portee_globale: bool = True) -> dict:
+    lever(refus_admin(profil, portee_globale=portee_globale))
+    appsettings.verrouiller(session, [durees_reglages.ECHEANCE_MAX_KEY, durees_reglages.HORIZON_DEFAUT_KEY,
+                                      durees_reglages.HORIZON_MAX_KEY])
+    avant = durees_reglages.reglages_renouvellements(session)
+    echeance, defaut, maximum = durees_reglages.valider_renouvellements(
+        echeance_max_mois, horizon_defaut_mois, horizon_max_mois,
+    )
+    if echeance != avant["echeance_max_mois"]:
+        appsettings.put(session, durees_reglages.ECHEANCE_MAX_KEY, str(echeance))
+    if defaut != avant["horizon_defaut_mois"]:
+        appsettings.put(session, durees_reglages.HORIZON_DEFAUT_KEY, str(defaut))
+    if maximum != avant["horizon_max_mois"]:
+        appsettings.put(session, durees_reglages.HORIZON_MAX_KEY, str(maximum))
+    session.flush()
+    apres = {"echeance_max_mois": echeance, "horizon_defaut_mois": defaut, "horizon_max_mois": maximum}
+    diffs = [f"{cle}={avant[cle]}->{apres[cle]}" for cle in apres if avant[cle] != apres[cle]]
+    return {**apres, "diffs": diffs, "situation": {cle: avant[cle] for cle in apres}}
+
+
+def reglage_accueil(session: Session) -> dict:
+    """Reglage du tableau de bord : duree des sortis recents et bornes affichees par la carte."""
+    return {
+        "jours_sortis_recents": accueil_service.lire_jours_sortis_recents(session),
+        "min": accueil_service.JOURS_SORTIS_RECENTS_MIN,
+        "max": accueil_service.JOURS_SORTIS_RECENTS_MAX,
+        "defaut": accueil_service.JOURS_SORTIS_RECENTS,
+    }
+
+
+def enregistrer_jours_sortis_recents(session: Session, jours: int, *, profil: str,
+                                      portee_globale: bool = True) -> dict:
+    """Controle et enregistre la duree des sortis recents (sans commit ni trace) : ecran Parametrage."""
+    refus = refus_admin(profil, portee_globale=portee_globale)
+    if refus:
+        raise HTTPException(*refus)
+    if isinstance(jours, bool) or not isinstance(jours, int) or not (
+            accueil_service.JOURS_SORTIS_RECENTS_MIN <= jours <= accueil_service.JOURS_SORTIS_RECENTS_MAX):
+        raise HTTPException(
+            422,
+            f"Nombre de jours pour les sortis récents hors bornes "
+            f"({accueil_service.JOURS_SORTIS_RECENTS_MIN} à {accueil_service.JOURS_SORTIS_RECENTS_MAX} jours)",
+        )
+    appsettings.verrouiller(session, (accueil_service.JOURS_SORTIS_RECENTS_KEY,))
+    avant = accueil_service.lire_jours_sortis_recents(session)
+    diffs = None
+    if jours != avant:
+        appsettings.put(session, accueil_service.JOURS_SORTIS_RECENTS_KEY, str(jours))
+        session.flush()
+        diffs = f"jours_sortis_recents : {avant} -> {jours}"
+    return {"jours_sortis_recents": jours, "diffs": diffs,
+            "situation": {"jours_sortis_recents": avant}}

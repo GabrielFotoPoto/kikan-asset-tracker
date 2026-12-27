@@ -60,6 +60,7 @@ CODES: dict[str, str] = {
     "Trop de demandes en attente : attendez leur traitement avant d'en faire une autre": "poste_trop_de_demandes",
     "Une demande est déjà en attente pour ce libellé": "poste_demande_deja_en_attente",
     "Demande déjà traitée": "poste_demande_deja_traitee",
+    "Paramètre hors bornes": "poste_plafond_hors_bornes",
     # Import CSV des postes
     "Transmettre le fichier (fichier) ou son texte (contenu), l'un des deux": "postes_import_source_requise",
     "Le fichier a changé depuis la simulation : simulez de nouveau": "postes_import_fichier_modifie",
