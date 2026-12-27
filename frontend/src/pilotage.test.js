@@ -388,6 +388,110 @@ test("RGPD retouche 2 : enregistrer sans rien avoir change retourne sansChangeme
   assert.equal(puts, 0);
 });
 
+test("RGPD audit : 0->12 confirme seulement si purge planifiee active apres, 12->0 sans confirmation, VM+audit en une fenetre", async () => {
+  const base = {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60,
+    retention_stats_tickets_mois: 60, retention_audit_mois: 0, retention_reprise_audit_mois: 60,
+    purge_audit_planifiee: false, retention_vm_disparues_mois: 12,
+  };
+  // 1. Purge planifiee inactive : 0 -> 12 sans confirmation
+  let nbConf = 0;
+  const rInactif = await enregistrerRetentionRgpd({
+    enregistre: base,
+    reg: { ...base, retention_audit_mois: "12" },
+    lireServeur: async () => base,
+    confirmerBaisse: async () => { nbConf += 1; return true; },
+    envoyer: async (corps) => ({ ...base, ...corps }),
+  });
+  assert.equal(rInactif.enregistre, true);
+  assert.equal(nbConf, 0);
+
+  // 2. Meme clic active purge planifiee + 0 -> 12 : confirmation avec texte exact FR
+  const confsMemeClic = [];
+  const envoyesMemeClic = [];
+  const rMemeClic = await enregistrerRetentionRgpd({
+    enregistre: base,
+    reg: { ...base, purge_audit_planifiee: true, retention_audit_mois: "12" },
+    lireServeur: async () => base,
+    confirmerBaisse: async (info) => { confsMemeClic.push(info); return true; },
+    envoyer: async (corps) => { envoyesMemeClic.push(corps); return { ...base, ...corps }; },
+  });
+  assert.equal(rMemeClic.enregistre, true);
+  assert.equal(confsMemeClic.length, 1);
+  assert.match(confsMemeClic[0].message, /Les traces de plus de 12 mois seront effacées définitivement à la prochaine purge planifiée\./);
+  assert.deepEqual(envoyesMemeClic, [{
+    purge_audit_planifiee: true,
+    retention_audit_mois: 12,
+    retention_audit_mois_actuelle: 0,
+  }]);
+
+  // 3. 12 -> 0 avec purge planifiee active : PAS une baisse, aucune confirmation
+  const actif12 = { ...base, purge_audit_planifiee: true, retention_audit_mois: 12 };
+  let conf12a0 = 0;
+  const r12a0 = await enregistrerRetentionRgpd({
+    enregistre: actif12,
+    reg: { ...actif12, retention_audit_mois: "0" },
+    lireServeur: async () => actif12,
+    confirmerBaisse: async () => { conf12a0 += 1; return true; },
+    envoyer: async (corps) => ({ ...actif12, ...corps }),
+  });
+  assert.equal(r12a0.enregistre, true);
+  assert.equal(conf12a0, 0);
+
+  // 4. Autre admin active purge planifiee concurremment : 409 -> relecture -> confirmation
+  const confsConc = [];
+  const envoyesConc = [];
+  let essaiConc = 0;
+  const rConc = await enregistrerRetentionRgpd({
+    enregistre: base,
+    reg: { ...base, retention_audit_mois: "12" },
+    lireServeur: async () => ({ ...base, purge_audit_planifiee: true, retention_audit_mois: 0 }),
+    confirmerBaisse: async (info) => { confsConc.push(info); return true; },
+    envoyer: async (corps) => {
+      envoyesConc.push(corps);
+      essaiConc += 1;
+      if (essaiConc === 1) throw erreurBaisse409();
+      return { ...base, purge_audit_planifiee: true, ...corps };
+    },
+  });
+  assert.equal(rConc.enregistre, true);
+  assert.equal(confsConc.length, 1);
+  assert.deepEqual(envoyesConc, [
+    { retention_audit_mois: 12 },
+    { retention_audit_mois: 12, retention_audit_mois_actuelle: 0 },
+  ]);
+
+  // 5. VM + audit + reprise dans le meme enregistrement -> UNE SEULE fenetre listant les 3
+  const actif24 = { ...base, purge_audit_planifiee: true, retention_vm_disparues_mois: 24, retention_audit_mois: 24, retention_reprise_audit_mois: 60 };
+  const confsMulti = [];
+  const envoyesMulti = [];
+  const rMulti = await enregistrerRetentionRgpd({
+    enregistre: actif24,
+    reg: { ...actif24, retention_vm_disparues_mois: "6", retention_audit_mois: "12", retention_reprise_audit_mois: "24" },
+    lireServeur: async () => actif24,
+    confirmerBaisse: async (info) => { confsMulti.push(info); return true; },
+    envoyer: async (corps) => { envoyesMulti.push(corps); return { ...actif24, ...corps }; },
+  });
+  assert.equal(rMulti.enregistre, true);
+  assert.equal(confsMulti.length, 1);
+  assert.equal(confsMulti[0].baisses.length, 3);
+  assert.deepEqual(envoyesMulti, [{
+    retention_vm_disparues_mois: 6,
+    retention_audit_mois: 12,
+    retention_reprise_audit_mois: 24,
+    retention_vm_disparues_mois_actuelle: 24,
+    retention_audit_mois_actuelle: 24,
+    retention_reprise_audit_mois_actuelle: 60,
+  }]);
+});
+
+test("double-clic : Rgpd.jsx et ThemeSupport.jsx protegent l'enregistrement par avecVerrouSynchrone", () => {
+  const rgpdSrc = readFileSync(join(ici, "pages/Rgpd.jsx"), "utf-8");
+  const supportSrc = readFileSync(join(ici, "pages/parametres/ThemeSupport.jsx"), "utf-8");
+  assert.match(rgpdSrc, /avecVerrouSynchrone/);
+  assert.match(supportSrc, /avecVerrouSynchrone/);
+});
+
 test("horodatages tronqués comme avant la charte", () => {
   assert.equal(horodatage("2026-11-30T08:09:10"), "2026-11-30 08:09");
   assert.equal(horodatage(null), "jamais");

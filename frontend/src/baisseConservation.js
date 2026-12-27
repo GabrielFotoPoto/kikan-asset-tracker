@@ -41,47 +41,110 @@ export function fusionnerServeurEtSaisie(enregistre, saisie, frais) {
   return res;
 }
 
-// Relit, fait confirmer, envoie et reprend sur 409 (baisse concurrente sous verrou).
+// Verrou synchrone contre les doubles clics avant le rerendu React.
+export async function avecVerrouSynchrone(verrou, action) {
+  if (verrou.current) return { execute: false, resultat: undefined };
+  verrou.current = true;
+  try {
+    const resultat = await action();
+    return { execute: true, resultat };
+  } finally {
+    verrou.current = false;
+  }
+}
+
+function estBaisseNumerique(avant, apres) {
+  return Number.isFinite(avant) && Number.isFinite(apres) && apres < avant;
+}
+
+// Relit, fait confirmer (en une seule fenetre si plusieurs durees baissent), envoie et reprend sur 409.
 export async function enregistrerAvecBaisseConservation({
   corps,
   cle,
-  cleActuelle = `${cle}_actuelle`,
+  cleActuelle,
   enregistreValeur,
   min = null,
   max = null,
+  estValide = null,
+  estBaisse = null,
+  actif = null,
+  messageBaisse,
+  champs = null,
+  enregistre = null,
   relireAvantEnvoi = false,
   lireServeur,
-  messageBaisse,
   confirmerBaisse,
   envoyer,
 }) {
   if (!corps || Object.keys(corps).length === 0) {
     return { enregistre: false, annule: false, sansChangement: true, maj: null, corps: corps || {} };
   }
-  if (!(cle in corps)) {
+  const liste = (champs || [{
+    cle,
+    cleActuelle: cleActuelle || `${cle}_actuelle`,
+    enregistreValeur,
+    min,
+    max,
+    estValide,
+    estBaisse,
+    actif,
+    messageBaisse,
+  }]).map((c) => ({
+    ...c,
+    cleActuelle: c.cleActuelle || `${c.cle}_actuelle`,
+    estBaisse: c.estBaisse || estBaisseNumerique,
+  }));
+
+  const presents = liste.filter((c) => c.cle in corps);
+  if (presents.length === 0) {
     const maj = await envoyer(corps);
     return { enregistre: true, annule: false, sansChangement: false, maj, corps };
   }
 
-  const cible = Number(corps[cle]);
-  const dansBornes = Number.isFinite(cible) && (min == null || cible >= min) && (max == null || cible <= max);
+  const refsLocales = Object.fromEntries(presents.map((c) => [c.cle, Number(c.enregistreValeur)]));
   let envoi = { ...corps };
-  let refLocale = Number(enregistreValeur);
-  let forcerConfirmation = Boolean(relireAvantEnvoi) || (dansBornes && Number.isFinite(refLocale) && cible < refLocale);
+  let forcerConfirmation = Boolean(relireAvantEnvoi) || presents.some((c) => {
+    const cible = Number(corps[c.cle]);
+    const dansBornes = c.estValide
+      ? c.estValide(cible)
+      : Number.isFinite(cible) && (c.min == null || cible >= c.min) && (c.max == null || cible <= c.max);
+    if (!dansBornes) return false;
+    const estActifLocal = c.actif ? c.actif({ corps, frais: enregistre }) : true;
+    return estActifLocal && c.estBaisse(refsLocales[c.cle], cible);
+  });
 
   for (let essai = 0; essai < MAX_REPRISES_CONSERVATION; essai += 1) {
     if (forcerConfirmation) {
       const frais = await lireServeur();
-      const avant = Number(frais?.[cle]);
-      if (Number.isFinite(avant) && cible < avant) {
-        const changeEntreTemps = avant !== refLocale;
-        const message = messageBaisse({ avant, apres: cible, frais, changeEntreTemps });
-        const ok = await confirmerBaisse({ avant, apres: cible, changeEntreTemps, message });
+      const baisses = [];
+      for (const c of presents) {
+        const cible = Number(corps[c.cle]);
+        const avant = Number(frais?.[c.cle]);
+        const estActif = c.actif ? c.actif({ corps, frais }) : true;
+        if (estActif && c.estBaisse(avant, cible)) {
+          const changeEntreTemps = avant !== refsLocales[c.cle];
+          const message = c.messageBaisse({ avant, apres: cible, frais, changeEntreTemps });
+          baisses.push({ cle: c.cle, cleActuelle: c.cleActuelle, avant, apres: cible, changeEntreTemps, message });
+        }
+      }
+      if (baisses.length > 0) {
+        const message = baisses.map((b) => b.message).join("\n");
+        const premiere = baisses[0];
+        const ok = await confirmerBaisse({
+          avant: premiere.avant,
+          apres: premiere.apres,
+          changeEntreTemps: baisses.some((b) => b.changeEntreTemps),
+          message,
+          baisses,
+        });
         if (!ok) {
           return { enregistre: false, annule: true, sansChangement: false, maj: frais, corps };
         }
-        envoi = { ...corps, [cleActuelle]: avant };
-        refLocale = avant;
+        envoi = { ...corps };
+        for (const b of baisses) {
+          envoi[b.cleActuelle] = b.avant;
+          refsLocales[b.cle] = b.avant;
+        }
       } else {
         envoi = { ...corps };
       }

@@ -127,6 +127,9 @@ CLES_SAUVEGARDEES = (
     postes_demandes.RETENTION_KEY,
     "retention_apres_sortie_mois",
     "purge_delai_grace_jours",
+    "retention_audit_mois",
+    "retention_reprise_audit_mois",
+    "purge_audit_planifiee",
     tickets_svc.VEILLE_CONSERVATION_KEY,
     tickets_svc.CORRECTIF_DELAI_COURT_KEY,
     tickets_svc.VEILLE_INTERVALLE_KEY,
@@ -338,6 +341,34 @@ show(
     and st_e_ok == 200 and e_ok.get("conservation_jours") == 45
     and any("conservation_jours : 120 -> 45" in d for d in logs_edr),
     f"c3={(st_e_c3, e_c3)} ok={st_e_ok} logs={logs_edr[-2:]}",
+)
+
+print("== 2c. Audit + reprise + purge planifiee (semantique 0 = illimite et multi-champs) ==")
+call("PUT", "/rgpd/retention", {"purge_audit_planifiee": False, "retention_audit_mois": 0, "retention_reprise_audit_mois": 60}, token=ADM)
+# Meme clic active purge planifiee + 0 -> 12 : 409 sans actuelle, 200 avec actuelle=0
+st_aud_409, aud_409 = call("PUT", "/rgpd/retention", {"purge_audit_planifiee": True, "retention_audit_mois": 12}, token=ADM)
+st_aud_ok, aud_ok = call(
+    "PUT", "/rgpd/retention",
+    {"purge_audit_planifiee": True, "retention_audit_mois": 12, "retention_audit_mois_actuelle": 0},
+    token=ADM,
+)
+# 12 -> 0 n'est pas une baisse -> 200 sans confirmation
+st_aud_illim, aud_illim = call("PUT", "/rgpd/retention", {"retention_audit_mois": 0}, token=ADM)
+# Reprise 60 -> 24 avec purge planifiee active -> 409 sans actuelle, 200 avec actuelle=60
+st_rep_409, rep_409 = call("PUT", "/rgpd/retention", {"retention_reprise_audit_mois": 24}, token=ADM)
+st_rep_ok, rep_ok = call(
+    "PUT", "/rgpd/retention",
+    {"retention_reprise_audit_mois": 24, "retention_reprise_audit_mois_actuelle": 60},
+    token=ADM,
+)
+show(
+    "PG audit + reprise : 0->12 409 puis 200, 12->0 direct, reprise 60->24 409 puis 200",
+    st_aud_409 == 409 and aud_409.get("code") == "baisse_conservation_confirmation_requise"
+    and st_aud_ok == 200 and aud_ok.get("retention_audit_mois") == 12
+    and st_aud_illim == 200 and aud_illim.get("retention_audit_mois") == 0
+    and st_rep_409 == 409 and rep_409.get("code") == "baisse_conservation_confirmation_requise"
+    and st_rep_ok == 200 and rep_ok.get("retention_reprise_audit_mois") == 24,
+    f"aud={(st_aud_409, st_aud_ok, st_aud_illim)} rep={(st_rep_409, st_rep_ok)}",
 )
 
 print("== 3. C2 : un autre reglage change par A n'est pas ecrase par B ==")

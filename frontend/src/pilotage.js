@@ -263,19 +263,60 @@ export function corpsRetentionModifie(enregistre, reg) {
   return Object.fromEntries(Object.entries(courant).filter(([cle, val]) => val !== avant[cle]));
 }
 
-// Enregistre les reglages de la carte RGPD. Si la conservation des VM disparues baisse (a l'ecran ou apres
-// une hausse concurrente refusee par le serveur en 409), relit la valeur actuelle et fait confirmer avant d'ecrire.
+function purgePlanifieeActiveApres({ corps, frais }) {
+  return Boolean("purge_audit_planifiee" in corps ? corps.purge_audit_planifiee : frais?.purge_audit_planifiee);
+}
+
+function estBaisseAudit(avant, apres) {
+  return Number.isFinite(avant) && Number.isFinite(apres) && apres > 0 && (avant === 0 || apres < avant);
+}
+
+function suffixeActuelleMois(avant, changeEntreTemps) {
+  if (!changeEntreTemps) return "";
+  return avant === 0
+    ? ` ${t("exploitation.rgpd.baisse_conservation_actuelle_illimitee")}`
+    : ` ${t("exploitation.rgpd.baisse_conservation_actuelle_mois", { avant })}`;
+}
+
+// Enregistre les reglages de la carte RGPD. Si une duree a purge automatique/planifiee baisse (VM disparues,
+// journal d'audit ou trace de reprise avec purge planifiee active apres enregistrement), relit les valeurs actuelles
+// et fait confirmer en une seule fenetre avant d'ecrire.
 export async function enregistrerRetentionRgpd({ enregistre, reg, lireServeur, confirmerBaisse, envoyer }) {
   return enregistrerAvecBaisseConservation({
     corps: corpsRetentionModifie(enregistre, reg),
-    cle: "retention_vm_disparues_mois",
-    enregistreValeur: enregistre?.retention_vm_disparues_mois,
-    min: 1,
+    enregistre,
+    champs: [
+      {
+        cle: "retention_vm_disparues_mois",
+        enregistreValeur: enregistre?.retention_vm_disparues_mois,
+        min: 1,
+        max: 120,
+        messageBaisse: ({ avant, apres, changeEntreTemps }) => (
+          `${t("exploitation.rgpd.baisse_vm_message", { mois: apres })}${suffixeActuelleMois(avant, changeEntreTemps)}`
+        ),
+      },
+      {
+        cle: "retention_audit_mois",
+        enregistreValeur: enregistre?.retention_audit_mois,
+        estValide: (v) => v === 0 || (v >= 6 && v <= 120),
+        estBaisse: estBaisseAudit,
+        actif: purgePlanifieeActiveApres,
+        messageBaisse: ({ avant, apres, changeEntreTemps }) => (
+          `${t("exploitation.rgpd.baisse_audit_message", { mois: apres })}${suffixeActuelleMois(avant, changeEntreTemps)}`
+        ),
+      },
+      {
+        cle: "retention_reprise_audit_mois",
+        enregistreValeur: enregistre?.retention_reprise_audit_mois,
+        min: 12,
+        max: 120,
+        actif: purgePlanifieeActiveApres,
+        messageBaisse: ({ avant, apres, changeEntreTemps }) => (
+          `${t("exploitation.rgpd.baisse_reprise_audit_message", { mois: apres })}${suffixeActuelleMois(avant, changeEntreTemps)}`
+        ),
+      },
+    ],
     lireServeur,
-    messageBaisse: ({ avant, apres, changeEntreTemps }) => {
-      const base = t("exploitation.rgpd.baisse_vm_message", { mois: apres });
-      return changeEntreTemps ? `${base} ${t("exploitation.rgpd.baisse_conservation_actuelle_mois", { avant })}` : base;
-    },
     confirmerBaisse,
     envoyer,
   });

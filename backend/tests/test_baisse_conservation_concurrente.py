@@ -316,3 +316,122 @@ def test_edr_v1_schema_n_expose_pas_conservation_jours_actuelle():
     with pytest.raises(ValidationError):
         edr_import.ReglagesEdrIn(conservation_jours=30, conservation_jours_actuelle=90)
     assert "conservation_jours_actuelle" not in edr_import.ReglagesEdrIn.model_fields
+
+
+# ---- Journal d'audit et trace de reprise (purge planifiee + semantique 0 = illimite) ----
+
+def test_audit_purge_planifiee_inactive_baisse_sans_confirmation(env):
+    app = _app(env)
+    # Purge planifiee inactive par defaut : 0 -> 12 et 24 -> 12 et reprise 60 -> 24 passent en 200 sans confirmation
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 12})[0] == 200
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 24})[0] == 200
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 12, "retention_reprise_audit_mois": 24})[0] == 200
+
+
+def test_audit_purge_planifiee_active_zero_illimite_et_baisse_concurrente(env):
+    app = _app(env)
+    # Active la purge planifiee (audit reste 0 = illimite) -> 200
+    assert _put(app, "/rgpd/retention", {"purge_audit_planifiee": True})[0] == 200
+
+    # 0 -> 12 EST une baisse : 409 sans retention_audit_mois_actuelle, rien ecrit
+    st_refus, corps_refus = _put(app, "/rgpd/retention", {"retention_audit_mois": 12})
+    assert st_refus == 409
+    assert corps_refus.get("code") == "baisse_conservation_confirmation_requise"
+    with Session(env) as s:
+        assert rgpd_router.reglages(s)["retention_audit_mois"] == 0
+
+    # Confirmation avec retention_audit_mois_actuelle=0 -> 200
+    st_ok, corps_ok = _put(
+        app, "/rgpd/retention", {"retention_audit_mois": 12, "retention_audit_mois_actuelle": 0},
+    )
+    assert st_ok == 200
+    assert corps_ok["retention_audit_mois"] == 12
+
+    # 12 -> 0 (passage a illimite) n'est PAS une baisse -> 200 sans confirmation
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 0})[0] == 200
+
+    # 0 -> 24 confirme puis 24 -> 12 sans confirmation -> 409, obsolete 18 -> 409, exact 24 -> 200
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 24, "retention_audit_mois_actuelle": 0})[0] == 200
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 12})[0] == 409
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 12, "retention_audit_mois_actuelle": 18})[0] == 409
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 12, "retention_audit_mois_actuelle": 24})[0] == 200
+
+    # Hausse 12 -> 36 -> 200 sans confirmation
+    assert _put(app, "/rgpd/retention", {"retention_audit_mois": 36})[0] == 200
+
+
+def test_audit_activation_purge_meme_clic_ou_concurrente_et_reprise(env):
+    app = _app(env)
+    # Activation purge planifiee + baisse 0 -> 12 dans le meme clic -> 409, rien ecrit (meme pas purge_audit_planifiee)
+    st_meme_clic, corps = _put(app, "/rgpd/retention", {"purge_audit_planifiee": True, "retention_audit_mois": 12})
+    assert st_meme_clic == 409
+    assert corps.get("code") == "baisse_conservation_confirmation_requise"
+    with Session(env) as s:
+        reg = rgpd_router.reglages(s)
+        assert reg["purge_audit_planifiee"] is False
+        assert reg["retention_audit_mois"] == 0
+
+    # Meme clic avec confirmation -> 200
+    st_ok, corps_ok = _put(
+        app, "/rgpd/retention",
+        {"purge_audit_planifiee": True, "retention_audit_mois": 12, "retention_audit_mois_actuelle": 0},
+    )
+    assert st_ok == 200
+    assert corps_ok["purge_audit_planifiee"] is True
+    assert corps_ok["retention_audit_mois"] == 12
+
+    # Trace de reprise (60 -> 24) avec purge planifiee active -> 409 sans actuelle, 200 avec actuelle=60
+    assert _put(app, "/rgpd/retention", {"retention_reprise_audit_mois": 24})[0] == 409
+    st_rep, corps_rep = _put(
+        app, "/rgpd/retention",
+        {"retention_reprise_audit_mois": 24, "retention_reprise_audit_mois_actuelle": 60},
+    )
+    assert st_rep == 200
+    assert corps_rep["retention_reprise_audit_mois"] == 24
+
+    # Desactivation de la purge planifiee dans le meme clic que la baisse (24 -> 12) -> 200 sans confirmation
+    st_desact, corps_desact = _put(
+        app, "/rgpd/retention", {"purge_audit_planifiee": False, "retention_reprise_audit_mois": 12},
+    )
+    assert st_desact == 200
+    assert corps_desact["purge_audit_planifiee"] is False
+    assert corps_desact["retention_reprise_audit_mois"] == 12
+
+
+def test_rgpd_baisse_multi_champs_atomique_vm_audit_reprise(env):
+    app = _app(env)
+    assert _put(app, "/rgpd/retention", {
+        "purge_audit_planifiee": True,
+        "retention_vm_disparues_mois": 24,
+        "retention_audit_mois": 24,
+        "retention_audit_mois_actuelle": 0,
+        "retention_reprise_audit_mois": 72,
+    })[0] == 200
+
+    # VM confirmee mais audit non confirme -> 409 et rien ecrit
+    st_partiel, _ = _put(app, "/rgpd/retention", {
+        "retention_vm_disparues_mois": 12,
+        "retention_vm_disparues_mois_actuelle": 24,
+        "retention_audit_mois": 12,
+        "retention_reprise_audit_mois": 36,
+    })
+    assert st_partiel == 409
+    with Session(env) as s:
+        reg = rgpd_router.reglages(s)
+        assert reg["retention_vm_disparues_mois"] == 24
+        assert reg["retention_audit_mois"] == 24
+        assert reg["retention_reprise_audit_mois"] == 72
+
+    # Les 3 confirmes -> 200
+    st_tous, corps = _put(app, "/rgpd/retention", {
+        "retention_vm_disparues_mois": 12,
+        "retention_vm_disparues_mois_actuelle": 24,
+        "retention_audit_mois": 12,
+        "retention_audit_mois_actuelle": 24,
+        "retention_reprise_audit_mois": 36,
+        "retention_reprise_audit_mois_actuelle": 72,
+    })
+    assert st_tous == 200
+    assert corps["retention_vm_disparues_mois"] == 12
+    assert corps["retention_audit_mois"] == 12
+    assert corps["retention_reprise_audit_mois"] == 36

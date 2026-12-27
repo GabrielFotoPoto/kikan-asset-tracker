@@ -17,7 +17,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { enregistrerAvecBaisseConservation } from "./baisseConservation.js";
+import { avecVerrouSynchrone, enregistrerAvecBaisseConservation } from "./baisseConservation.js";
+
+export { avecVerrouSynchrone };
 import { t } from "./i18n.js";
 
 // Bornes alignees sur backend/app/edr_socle.py (REGLAGES_ENTIERS) pour les champs affiches en mode CSV.
@@ -114,18 +116,6 @@ export async function enregistrerReglagesEdr({ enregistre, saisie, lireServeur, 
     confirmerBaisse,
     envoyer,
   });
-}
-
-// Verrou synchrone contre les doubles clics avant le rerendu React.
-export async function avecVerrouSynchrone(verrou, action) {
-  if (verrou.current) return { execute: false, resultat: undefined };
-  verrou.current = true;
-  try {
-    const resultat = await action();
-    return { execute: true, resultat };
-  } finally {
-    verrou.current = false;
-  }
 }
 
 export function peutLancerApercuEdr(fichier, { occupe = false, listeDesynchronisee = false } = {}) {

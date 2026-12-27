@@ -64,7 +64,9 @@ class RetentionSetting(BaseModel):
         default=None, ge=tickets_svc.RETENTION_STATS_TICKETS_MIN, le=tickets_svc.RETENTION_STATS_TICKETS_MAX,
     )
     retention_audit_mois: int | None = None
+    retention_audit_mois_actuelle: int | None = None
     retention_reprise_audit_mois: int | None = Field(default=None, ge=purge.REPRISE_RETENTION_MIN, le=purge.REPRISE_RETENTION_MAX)
+    retention_reprise_audit_mois_actuelle: int | None = Field(default=None, ge=purge.REPRISE_RETENTION_MIN, le=purge.REPRISE_RETENTION_MAX)
     purge_audit_planifiee: bool | None = None
     purge_audit_heure: int | None = Field(default=None, ge=purge.HEURE_PURGE_MIN, le=purge.HEURE_PURGE_MAX)
     retention_vm_disparues_mois: int | None = Field(default=None, ge=1, le=vm_service.RETENTION_MAX)
@@ -78,7 +80,8 @@ class RetentionSetting(BaseModel):
 
     @field_validator(
         "mois", "delai_grace_jours", "retention_tickets_clos_mois", "retention_violations_mois",
-        "retention_stats_tickets_mois", "retention_audit_mois", "retention_reprise_audit_mois",
+        "retention_stats_tickets_mois", "retention_audit_mois", "retention_audit_mois_actuelle",
+        "retention_reprise_audit_mois", "retention_reprise_audit_mois_actuelle",
         "purge_audit_heure", "retention_vm_disparues_mois", "retention_vm_disparues_mois_actuelle",
         "retention_demandes_poste_mois", "retention_demandes_poste_mois_actuelle",
         mode="before",
@@ -91,7 +94,7 @@ class RetentionSetting(BaseModel):
             raise ValueError("entier attendu")
         return v
 
-    @field_validator("retention_audit_mois")
+    @field_validator("retention_audit_mois", "retention_audit_mois_actuelle")
     @classmethod
     def _valider_audit_mois(cls, v: int | None) -> int | None:
         if v is None:
@@ -144,6 +147,11 @@ def get_retention(
     return vue
 
 
+def _est_baisse_audit(avant: int, apres: int) -> bool:
+    """Semantique 0 = illimitee : passer de 0 a N > 0 est une baisse ; passer a 0 n'en est pas une."""
+    return apres > 0 and (avant == 0 or apres < avant)
+
+
 def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict, dict]:
     """Controle et enregistre les durees de conservation (sans commit ni trace) : ecran et /v1. Retourne avant et apres."""
     appsettings.verrouiller(session, CLES_RGPD)
@@ -160,6 +168,24 @@ def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict,
         and data.retention_demandes_poste_mois_actuelle != before["retention_demandes_poste_mois"]
     ):
         raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
+    planifiee_apres = (
+        bool(data.purge_audit_planifiee)
+        if data.purge_audit_planifiee is not None
+        else bool(before["purge_audit_planifiee"])
+    )
+    if planifiee_apres:
+        if (
+            data.retention_audit_mois is not None
+            and _est_baisse_audit(before["retention_audit_mois"], data.retention_audit_mois)
+            and data.retention_audit_mois_actuelle != before["retention_audit_mois"]
+        ):
+            raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
+        if (
+            data.retention_reprise_audit_mois is not None
+            and data.retention_reprise_audit_mois < before["retention_reprise_audit_mois"]
+            and data.retention_reprise_audit_mois_actuelle != before["retention_reprise_audit_mois"]
+        ):
+            raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)
     eff_clos = data.retention_tickets_clos_mois if data.retention_tickets_clos_mois is not None else before["retention_tickets_clos_mois"]
     eff_stats = data.retention_stats_tickets_mois if data.retention_stats_tickets_mois is not None else before["retention_stats_tickets_mois"]
     if eff_stats < eff_clos:

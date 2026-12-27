@@ -191,3 +191,94 @@ test("Source EDR : baisse concurrente de conservation (30 -> 90 puis 90 -> 120 a
     }
   }
 });
+
+test("RGPD : baisse journal d'audit (0 -> 12 avec purge planifiee, puis 12 -> 0 sans confirmation) et VM + audit en une fenetre", async ({ page }) => {
+  const initial = await (await page.request.get("/api/rgpd/retention")).json();
+  try {
+    // 1. Audit seul : etat initial illimite (0), purge planifiee desactivee.
+    const rInit1 = await page.request.put("/api/rgpd/retention", {
+      headers: CSRF,
+      data: { purge_audit_planifiee: false, retention_audit_mois: 0 },
+    });
+    expect(rInit1.status()).toBe(200);
+
+    await page.goto("/rgpd");
+    const champAudit = page.getByLabel(/Conservation du journal d'audit/);
+    const casePlanifiee = page.getByLabel(/Activer la purge planifiée nocturne/);
+    await expect(champAudit).toHaveValue("0");
+    await expect(casePlanifiee).not.toBeChecked();
+
+    await casePlanifiee.check();
+    await champAudit.fill("12");
+    const btnGrandForm = champAudit.locator("xpath=ancestor::form").getByRole("button", { name: /^Enregistrer/ });
+    await btnGrandForm.click();
+
+    const dialogue = page.getByRole("alertdialog");
+    await expect(dialogue).toBeVisible();
+    await expect(dialogue).toContainText("Raccourcir la conservation du journal d'audit ?");
+    await expect(dialogue).toContainText("Les traces de plus de 12 mois seront effacées définitivement à la prochaine purge planifiée.");
+
+    await captureStableDialogue(page, dialogue, "rgpd-confirm-baisse-audit.png");
+
+    const rep1 = page.waitForResponse((r) => r.url().includes("/api/rgpd/retention") && r.request().method() === "PUT" && r.status() === 200);
+    await dialogue.getByRole("button", { name: "Raccourcir" }).click();
+    await rep1;
+    await expect(dialogue).toBeHidden();
+    await expect(page.getByText("Réglages enregistrés")).toBeVisible();
+    await expect(champAudit).toHaveValue("12");
+    await expect(casePlanifiee).toBeChecked();
+
+    // 12 -> 0 n'est PAS une baisse : aucune confirmation.
+    await champAudit.fill("0");
+    const rep2 = page.waitForResponse((r) => r.url().includes("/api/rgpd/retention") && r.request().method() === "PUT" && r.status() === 200);
+    await btnGrandForm.click();
+    await rep2;
+    await expect(dialogue).toBeHidden();
+    await expect(champAudit).toHaveValue("0");
+
+    // 2. VM + audit dans le meme enregistrement : une seule fenetre listant les deux.
+    const rInit2 = await page.request.put("/api/rgpd/retention", {
+      headers: CSRF,
+      data: {
+        purge_audit_planifiee: true,
+        retention_vm_disparues_mois: 24,
+        retention_audit_mois: 24,
+        retention_audit_mois_actuelle: 0,
+      },
+    });
+    expect(rInit2.status()).toBe(200);
+
+    await page.reload();
+    const champVm = page.getByLabel(/VM disparues/);
+    await expect(champVm).toHaveValue("24");
+    await expect(champAudit).toHaveValue("24");
+
+    await champVm.fill("6");
+    await champAudit.fill("12");
+    await btnGrandForm.click();
+
+    await expect(dialogue).toBeVisible();
+    await expect(dialogue).toContainText("Raccourcir plusieurs durées de conservation ?");
+    await expect(dialogue).toContainText("Les machines disparues depuis plus de 6 mois seront effacées, avec leur note, à la prochaine purge automatique.");
+    await expect(dialogue).toContainText("Les traces de plus de 12 mois seront effacées définitivement à la prochaine purge planifiée.");
+
+    await captureStableDialogue(page, dialogue, "rgpd-confirm-baisse-vm-audit.png");
+
+    await dialogue.getByRole("button", { name: "Raccourcir" }).click();
+    await expect(dialogue).toBeHidden();
+    await expect(champVm).toHaveValue("6");
+    await expect(champAudit).toHaveValue("12");
+  } finally {
+    const lu = await (await page.request.get("/api/rgpd/retention")).json();
+    await page.request.put("/api/rgpd/retention", {
+      headers: CSRF,
+      data: {
+        purge_audit_planifiee: initial.purge_audit_planifiee,
+        retention_audit_mois: initial.retention_audit_mois,
+        retention_audit_mois_actuelle: lu.retention_audit_mois,
+        retention_vm_disparues_mois: initial.retention_vm_disparues_mois,
+        retention_vm_disparues_mois_actuelle: lu.retention_vm_disparues_mois,
+      },
+    });
+  }
+});

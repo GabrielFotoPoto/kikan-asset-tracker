@@ -96,3 +96,42 @@ test("enregistrerAvecBaisseConservation : 409 concurrent puis annulation retourn
   assert.equal(res.sansChangement, false);
   assert.deepEqual(res.maj, { mois: 48, conservation_jours: 24 });
 });
+
+test("enregistrerAvecBaisseConservation : multi-champs ouvre une seule fenetre et envoie tous les *_actuelle", async () => {
+  const confirmations = [];
+  const envoyes = [];
+  const res = await enregistrerAvecBaisseConservation({
+    corps: { vm: 6, audit: 12 },
+    enregistre: { vm: 12, audit: 0, planifiee: true },
+    champs: [
+      {
+        cle: "vm",
+        enregistreValeur: 12,
+        min: 1,
+        messageBaisse: ({ apres }) => `VM:${apres}`,
+      },
+      {
+        cle: "audit",
+        enregistreValeur: 0,
+        estValide: (v) => v === 0 || (v >= 6 && v <= 120),
+        estBaisse: (avant, apres) => apres > 0 && (avant === 0 || apres < avant),
+        actif: ({ frais }) => Boolean(frais?.planifiee),
+        messageBaisse: ({ apres }) => `AUDIT:${apres}`,
+      },
+    ],
+    lireServeur: async () => ({ vm: 12, audit: 0, planifiee: true }),
+    confirmerBaisse: async (info) => {
+      confirmations.push(info);
+      return true;
+    },
+    envoyer: async (corps) => {
+      envoyes.push(corps);
+      return { ...corps, planifiee: true };
+    },
+  });
+  assert.equal(res.enregistre, true);
+  assert.equal(confirmations.length, 1);
+  assert.equal(confirmations[0].baisses.length, 2);
+  assert.deepEqual(confirmations[0].baisses.map((b) => b.message), ["VM:6", "AUDIT:12"]);
+  assert.deepEqual(envoyes, [{ vm: 6, audit: 12, vm_actuelle: 12, audit_actuelle: 0 }]);
+});

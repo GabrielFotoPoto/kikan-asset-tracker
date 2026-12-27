@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
+import { avecVerrouSynchrone } from "../baisseConservation.js";
 import { formaterDate, formaterDateHeure } from "../format.js";
 import { Feedback } from "../components/Notifications.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
@@ -47,6 +48,8 @@ export default function Rgpd() {
   });
   const regEnregistre = useRef(null);
   const demandesEnregistree = useRef(12);
+  const verrouReglagesRef = useRef(false);
+  const verrouDemandesRef = useRef(false);
   const [etat, setEtat] = useState(null);
   const [preview, setPreview] = useState(null);
   const [etatPurge, setEtatPurge] = useState(null);
@@ -80,68 +83,88 @@ export default function Rgpd() {
 
   const save = async () => {
     if (!charge) return;
-    setErr(null); setMsg(null);
-    try {
-      const res = await enregistrerRetentionRgpd({
-        enregistre: regEnregistre.current,
-        reg,
-        lireServeur: () => api.get("/rgpd/retention"),
-        confirmerBaisse: ({ message }) => confirm({
-          title: t("exploitation.rgpd.baisse_vm_titre"),
-          message,
-          confirmLabel: t("exploitation.rgpd.baisse_vm_confirmer"),
-          danger: true,
-        }),
-        envoyer: (corps) => api.put("/rgpd/retention", corps),
-      });
-      if (!res.enregistre) {
-        if (res.annule && res.maj) {
-          regEnregistre.current = res.maj;
-          demandesEnregistree.current = res.maj.retention_demandes_poste_mois ?? demandesEnregistree.current;
-          setReg({ ...res.maj, ...saisie.current });
-        } else if (res.sansChangement) {
-          setMsg(t("exploitation.rgpd.reglages_enregistres"));
+    await avecVerrouSynchrone(verrouReglagesRef, async () => {
+      setErr(null); setMsg(null);
+      try {
+        const res = await enregistrerRetentionRgpd({
+          enregistre: regEnregistre.current,
+          reg,
+          lireServeur: () => api.get("/rgpd/retention"),
+          confirmerBaisse: ({ baisses, message }) => {
+            const multiple = baisses.length > 1;
+            const titreParCle = {
+              retention_vm_disparues_mois: () => t("exploitation.rgpd.baisse_vm_titre"),
+              retention_audit_mois: () => t("exploitation.rgpd.baisse_audit_titre"),
+              retention_reprise_audit_mois: () => t("exploitation.rgpd.baisse_reprise_audit_titre"),
+            };
+            const title = multiple
+              ? t("exploitation.rgpd.baisse_multiple_titre")
+              : (titreParCle[baisses[0]?.cle] || titreParCle.retention_vm_disparues_mois)();
+            return confirm({
+              title,
+              message: multiple ? t("exploitation.rgpd.baisse_multiple_intro") : message,
+              details: multiple ? (
+                <ul className="k-liste-puces">
+                  {baisses.map((b) => <li key={b.cle}>{b.message}</li>)}
+                </ul>
+              ) : undefined,
+              confirmLabel: t("exploitation.rgpd.baisse_vm_confirmer"),
+              danger: true,
+            });
+          },
+          envoyer: (corps) => api.put("/rgpd/retention", corps),
+        });
+        if (!res.enregistre) {
+          if (res.annule && res.maj) {
+            regEnregistre.current = res.maj;
+            demandesEnregistree.current = res.maj.retention_demandes_poste_mois ?? demandesEnregistree.current;
+            setReg({ ...res.maj, ...saisie.current });
+          } else if (res.sansChangement) {
+            setMsg(t("exploitation.rgpd.reglages_enregistres"));
+          }
+          return;
         }
-        return;
-      }
-      effacerChampsEnvoyes(saisie.current, res.corps);
-      setMsg(t("exploitation.rgpd.reglages_enregistres"));
-      await load();
-    } catch (e) { setErr(errorText(e)); }
+        effacerChampsEnvoyes(saisie.current, res.corps);
+        setMsg(t("exploitation.rgpd.reglages_enregistres"));
+        await load();
+      } catch (e) { setErr(errorText(e)); }
+    });
   };
   const saveDemandesPoste = async () => {
     if (!charge) return;
-    const mois = Number(reg.retention_demandes_poste_mois);
-    setErr(null); setMsg(null);
-    try {
-      const res = await enregistrerDemandesPoste({
-        enregistre: demandesEnregistree.current,
-        mois,
-        lireApercu: () => api.get(`/rgpd/retention?apercu_demandes_poste_mois=${mois}`),
-        confirmerBaisse: ({ message }) => confirm({
-          title: t("exploitation.rgpd.baisse_demandes_poste_titre"),
-          message,
-          confirmLabel: t("exploitation.rgpd.baisse_demandes_poste_confirmer"),
-          danger: true,
-        }),
-        envoyer: (corps) => api.put("/rgpd/retention", corps),
-      });
-      if (!res.enregistre) {
-        if (res.annule && res.maj) {
-          regEnregistre.current = res.maj;
-          if (res.maj.retention_demandes_poste_mois != null) {
-            demandesEnregistree.current = res.maj.retention_demandes_poste_mois;
+    await avecVerrouSynchrone(verrouDemandesRef, async () => {
+      const mois = Number(reg.retention_demandes_poste_mois);
+      setErr(null); setMsg(null);
+      try {
+        const res = await enregistrerDemandesPoste({
+          enregistre: demandesEnregistree.current,
+          mois,
+          lireApercu: () => api.get(`/rgpd/retention?apercu_demandes_poste_mois=${mois}`),
+          confirmerBaisse: ({ message }) => confirm({
+            title: t("exploitation.rgpd.baisse_demandes_poste_titre"),
+            message,
+            confirmLabel: t("exploitation.rgpd.baisse_demandes_poste_confirmer"),
+            danger: true,
+          }),
+          envoyer: (corps) => api.put("/rgpd/retention", corps),
+        });
+        if (!res.enregistre) {
+          if (res.annule && res.maj) {
+            regEnregistre.current = res.maj;
+            if (res.maj.retention_demandes_poste_mois != null) {
+              demandesEnregistree.current = res.maj.retention_demandes_poste_mois;
+            }
+            setReg({ ...res.maj, ...saisie.current });
+          } else if (res.sansChangement) {
+            setMsg(t("exploitation.rgpd.reglages_enregistres"));
           }
-          setReg({ ...res.maj, ...saisie.current });
-        } else if (res.sansChangement) {
-          setMsg(t("exploitation.rgpd.reglages_enregistres"));
+          return;
         }
-        return;
-      }
-      delete saisie.current.retention_demandes_poste_mois;
-      setMsg(t("exploitation.rgpd.reglages_enregistres"));
-      await load();
-    } catch (e) { setErr(errorText(e)); }
+        delete saisie.current.retention_demandes_poste_mois;
+        setMsg(t("exploitation.rgpd.reglages_enregistres"));
+        await load();
+      } catch (e) { setErr(errorText(e)); }
+    });
   };
   const saveHeurePurge = async () => {
     if (!charge) return;

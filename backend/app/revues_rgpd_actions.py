@@ -332,6 +332,8 @@ def _appliquer_conservation(session: Session, nouvelles: dict) -> tuple[dict, di
     except HTTPException as exc:
         if exc.detail == _REFUS_STATS_INFERIEURE:
             raise arrivees.Refus(422, _REFUS_STATS_INFERIEURE) from exc
+        if exc.status_code == 409:
+            raise arrivees.Refus(409, "situation modifiee") from exc
         raise arrivees.Refus(422, _REFUS_DUREE) from exc
     except ValueError as exc:
         raise arrivees.Refus(422, _REFUS_DUREE) from exc
