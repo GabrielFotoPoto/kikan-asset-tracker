@@ -117,7 +117,7 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages", "/edr/reglages", "/edr/sources", "/v1/edr/reglages", "/v1/edr/sources"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/parametres/postes/reglages", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages", "/edr/reglages", "/edr/sources", "/v1/edr/reglages", "/v1/edr/sources"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
@@ -191,6 +191,7 @@ for name, tok in (("lecture", lect), ("rh", rh)):
         ("POST", "/rgpd/purge", {}),
         ("POST", "/rgpd/purge-audit", {}),
         ("PUT", "/rgpd/retention", {"mois": 0}),
+        ("PUT", "/parametres/postes/reglages", {"max_demandes_en_attente": 5}),
         ("POST", "/rgpd/quarantaine/supprimer", {}),
         ("POST", "/rgpd/quarantaine/restaurer", {"ids": [1]}),
         ("POST", "/rgpd/ged/confirmer", {"ids": [1]}),

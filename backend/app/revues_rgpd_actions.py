@@ -35,7 +35,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from . import arrivees, depot_verrou, revue_acces, revue_periode
+from . import appsettings, arrivees, depot_verrou, revue_acces, revue_periode
 from . import revues_rgpd_actions_regles as regles
 from .confirmation_regles import empreinte_etat
 from .audit import ecrire_dans_session
@@ -62,8 +62,7 @@ def _verrouiller(session: Session, genre: str) -> None:
     clic au lieu d'etre ecrase par les durees relues. La periode de revue verrouille deja sa ligne (appliquer_periode*)."""
     session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU})
     if genre == regles.RGPD_CONSERVATION:
-        session.exec(select(Setting).where(Setting.key.in_(regles.CLES_CONSERVATION))
-                     .order_by(Setting.key).with_for_update()).all()
+        appsettings.verrouiller(session, regles.CLES_CONSERVATION)
 
 
 _REFUS_REVUE_EN_COURS = "Une revue est déjà en cours : clôturez-la avant d'en lancer une autre."
@@ -298,7 +297,9 @@ def _executer_periode(session, genre, contenu, account, acteur, etat_attendu) ->
 def _situation_conservation(session: Session, item: dict) -> tuple[dict, dict, list[str]]:
     actuelles = rgpd_ui.reglages(session)
     try:
-        nouvelles, champs = regles.conservation_demandee({c: actuelles[c] for c in regles.CHAMPS_CONSERVATION}, item)
+        nouvelles, champs = regles.conservation_demandee(
+            {c: actuelles[c] for c in regles.CHAMPS_REGLAGES_RGPD if c in actuelles}, item
+        )
     except ValueError as exc:
         msg = str(exc)
         if msg == regles.AUDIT_ILLIMITE_A_L_ECRAN:
@@ -316,7 +317,7 @@ def _situation_conservation(session: Session, item: dict) -> tuple[dict, dict, l
             ) from exc
         if msg == regles.BAISSE_A_L_ECRAN:
             raise arrivees.Refus(422, regles.BAISSE_A_L_ECRAN) from exc
-        inconnus = sorted(set(item) - set(regles.CHAMPS_CONSERVATION))
+        inconnus = sorted(set(item) - set(regles.CHAMPS_REGLAGES_RGPD))
         if inconnus:
             noms_inconnus = ", ".join(inconnus)
             if msg == f"Champ inconnu : {noms_inconnus}":

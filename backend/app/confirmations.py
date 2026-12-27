@@ -78,7 +78,7 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "categorie_gammes": "categorie_besoin", "fusion_catalogue": "catalogue",
          "cout_remplacement": "cout", "cout_suppression": "cout",
          "poste_demande_acceptation": "poste", "poste_demande_refus": "poste_demande",
-         "poste_creation": "poste", "poste_modification": "poste", "poste_code": "poste", "postes_import": "poste",
+         "poste_creation": "poste", "poste_modification": "poste", "poste_code": "poste", "postes_import": "poste", "postes_reglages": "parametre_poste",
          "icone_modification": "parametre", "icone_suppression": "parametre", "langue_modification": "parametre",
          "pdf_modele": "parametre",
          "pdf_logo_modification": "parametre", "pdf_logo_suppression": "parametre",
@@ -101,7 +101,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "categorie_gammes": BesoinCategorie, "fusion_catalogue": None,
           "cout_remplacement": CoutRemplacement, "cout_suppression": CoutRemplacement,
           "poste_demande_acceptation": PosteDemande, "poste_demande_refus": PosteDemande,
-          "poste_creation": Poste, "poste_modification": Poste, "poste_code": Poste, "postes_import": None,
+          "poste_creation": Poste, "poste_modification": Poste, "poste_code": Poste, "postes_import": None, "postes_reglages": None,
           "icone_modification": None, "icone_suppression": None, "langue_modification": None, "pdf_modele": None,
           "pdf_logo_modification": None, "pdf_logo_suppression": None,
           "charte_depot": Policy, "charte_archivage": Policy,
@@ -394,7 +394,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "poste_creation": {"libelle": 100, "code": 30},
           "poste_modification": {"libelle": 100},
           "poste_code": {"code": 30},
-          "postes_import": {},
+          "postes_import": {}, "postes_reglages": {},
           "icone_modification": {},
           "icone_suppression": {},
           "langue_modification": {},
@@ -984,8 +984,14 @@ def _ecrire_parametrage(session: Session, genre: str, contenu: dict, portee, pro
 
 
 def _ecrire_postes(session: Session, genre: str, contenu: dict, portee, account: Account, profil: str, acteur: str) -> dict:
-    from .routers.api_v1 import (PosteAcceptationIn, PosteCodeIn, PosteCreationIn, PosteModificationIn, PosteRefusIn)
+    from .routers.api_v1 import (
+        PosteAcceptationIn, PosteCodeIn, PosteCreationIn, PosteModificationIn, PosteRefusIn, PostesReglagesV1In,
+    )
 
+    if genre == "postes_reglages":
+        champs = {c: contenu[c] for c in PostesReglagesV1In.model_fields if c in contenu}
+        item = PostesReglagesV1In.model_validate(champs).model_dump(exclude_unset=True)
+        return postes_api.modifier_reglages(session, portee, item, profil=profil, acteur=acteur, ecrire_audit=True)
     if genre == "poste_demande_acceptation":
         item = PosteAcceptationIn.model_validate({c: contenu.get(c) for c in PosteAcceptationIn.model_fields}).model_dump()
         return postes_api.accepter_demande(session, portee, int(contenu["demande_id"]), item,
@@ -1272,6 +1278,9 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
     if genre == "parametres_tickets":
         diffs = resultat.get("diffs") or f"cloture_auto={resultat.get('cloture_auto_jours')}j"
         return ("api_parametres_tickets", "parametres/tickets", f"{diffs} ; {base}")
+    if genre == "postes_reglages":
+        diffs = resultat.get("diffs") or f"max_demandes_en_attente={resultat.get('max_demandes_en_attente')}"
+        return ("api_postes_reglages", "parametres/postes/reglages", f"{diffs} ; {base}")
     if genre == "parametres_previsions":
         diffs = resultat.get("diffs") or f"previsions_max_mois={resultat.get('previsions_max_mois')}"
         return ("api_parametres_previsions", "parametres/previsions", f"{diffs} ; {base}")

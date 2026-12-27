@@ -259,6 +259,19 @@ export function dureeTraceAppliquee(reg) {
   return mois === 0 ? t("accueil.pilotage.trace_appliquee_illimitee") : t("accueil.pilotage.trace_appliquee", { mois });
 }
 
+// Confirmation avant baisse de la conservation des demandes de poste : total et part en attente (si > 0).
+export function messageBaisseDemandesPoste(mois, total, enAttente = 0) {
+  if (!total) return t("exploitation.rgpd.baisse_demandes_poste_aucune", { mois });
+  if (enAttente > 0) return tn("exploitation.rgpd.baisse_demandes_poste_message_avec_attente", total, { mois, enAttente });
+  return tn("exploitation.rgpd.baisse_demandes_poste_message", total, { mois });
+}
+
+// N'efface de l'etat de saisie que les champs effectivement envoyes par le formulaire enregistre.
+export function effacerChampsEnvoyes(saisie, corps) {
+  for (const cle of Object.keys(corps || {})) delete saisie[cle];
+  return saisie;
+}
+
 export const typeDocumentRgpd = (d) => (d.type_doc === "piece_jointe" ? t("accueil.pilotage.type_piece_jointe") : t("accueil.pilotage.type_pdf_scelle"));
 
 // ---- Journal d'audit ----

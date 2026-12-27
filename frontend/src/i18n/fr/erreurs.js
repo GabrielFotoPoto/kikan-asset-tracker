@@ -293,6 +293,7 @@ export default {
   "erreurs.code.poste_trop_de_demandes": "Trop de demandes en attente : attendez leur traitement avant d'en faire une autre",
   "erreurs.code.poste_demande_deja_en_attente": "Une demande est déjà en attente pour ce libellé",
   "erreurs.code.poste_demande_deja_traitee": "Demande déjà traitée",
+  "erreurs.code.poste_plafond_hors_bornes": "Plafond de demandes en attente hors bornes (1 à 50)",
   "erreurs.code.poste_code_deja_utilise": "Ce code est déjà utilisé par un autre poste",
   "erreurs.code.poste_nom_deja_porte": "Ce libellé ou cet alias est déjà porté par un autre poste actif",
   "erreurs.code.poste_salaries_modifies": "Le nombre de salariés concernés a changé : confirmez de nouveau",

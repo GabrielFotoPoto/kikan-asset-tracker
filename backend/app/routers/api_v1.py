@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.79.0"
+API_V1_VERSION = "1.80.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -3629,6 +3629,70 @@ class PosteImportOut(BaseModel):
     confirmation: ConfirmationProposeeOut | None = None
 
 
+class PostesReglagesV1In(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_demandes_en_attente: int | None = Field(
+        default=None,
+        ge=postes_demandes.MAX_EN_ATTENTE_MIN,
+        le=postes_demandes.MAX_EN_ATTENTE_MAX,
+        description="Nombre maximal de demandes de poste en attente par demandeur ou jeton outil (1 a 50, defaut 10)",
+    )
+
+    @field_validator("max_demandes_en_attente", mode="before")
+    @classmethod
+    def _valider_entier_strict(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ValueError("entier attendu")
+        return v
+
+
+class PostesReglagesLuOut(BaseModel):
+    max_demandes_en_attente: int
+
+
+class PostesReglagesEcritsOut(PostesReglagesLuOut):
+    simulation: bool
+    resultat: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+@router.get("/parametres/postes/reglages", response_model=PostesReglagesLuOut,
+            summary="Lire les reglages des demandes de poste (plafond en attente)",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
+def lire_reglages_postes_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    return {"max_demandes_en_attente": postes_demandes.max_en_attente(session)}
+
+
+@router.put("/parametres/postes/reglages", response_model=PostesReglagesEcritsOut, response_model_exclude_unset=True,
+            summary="Modifier le plafond de demandes de poste en attente",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Parametre hors bornes", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_reglages_postes_v1(request: Request, data: PostesReglagesV1In, dry_run: bool = False,
+                                auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = data.model_dump(exclude_unset=True)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: postes_api.modifier_reglages(
+        session, auth.scope, item, profil=profil, acteur=auth.actor, ecrire_audit=not dry_run), dry_run)
+    detail_audit = resultat.get("diffs") or f"max_demandes_en_attente={resultat['max_demandes_en_attente']}"
+    audit(auth.actor, "api_postes_reglages_simulation" if dry_run else "api_postes_reglages",
+          target="parametres/postes/reglages", ip=client_ip(request),
+          detail=detail_audit + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"],
+               "max_demandes_en_attente": resultat["max_demandes_en_attente"]}
+    if auth.assistant:
+        contenu = {"max_demandes_en_attente": resultat["max_demandes_en_attente"]}
+        reponse["confirmation"] = _proposer(session, auth, "postes_reglages", contenu, resultat["resultat"], 0,
+                                            resultat["etat"])
+    return reponse
+
+
 @router.get("/parametres/postes/demandes", response_model=PostesDemandesListeOut,
             summary="Lister les demandes de creation de poste en attente et traitees (assistant informatique, portee globale)",
             description="Reserve a un jeton assistant delegue par un compte informatique en portee globale (jeton outil refuse 403).",
@@ -5770,6 +5834,28 @@ class ConservationIn(BaseModel):
         default=None, ge=revues_rgpd_regles.REPRISE_RETENTION_BORNES[0], le=revues_rgpd_regles.REPRISE_RETENTION_BORNES[1],
         description="Trace d'une reprise du journal d'audit, en mois ; la purge applique au moins la duree du journal",
     )
+    retention_demandes_poste_mois: int | None = Field(
+        default=None, ge=postes_demandes.RETENTION_MIN_MOIS, le=postes_demandes.RETENTION_MAX_MOIS,
+        description="Conservation des demandes de poste en mois (1 a 60, defaut 12) ; allongement seulement par /v1",
+    )
+    purge_audit_heure: int | None = Field(
+        default=None, ge=0, le=23,
+        description="Heure locale (0 a 23, defaut 3) de la purge planifiee du journal d'audit",
+    )
+
+    @field_validator(
+        "mois", "delai_grace_jours", "retention_tickets_clos_mois", "retention_violations_mois",
+        "retention_stats_tickets_mois", "retention_vm_disparues_mois", "retention_audit_mois",
+        "retention_reprise_audit_mois", "retention_demandes_poste_mois", "purge_audit_heure",
+        mode="before",
+    )
+    @classmethod
+    def _valider_entier_strict(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ValueError("entier attendu")
+        return v
 
 
 def _preparer_revue_rgpd(request: Request, session: Session, auth: ApiAuth, genre: str, item: dict, dry_run: bool) -> dict:
