@@ -29,7 +29,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import text
 from sqlmodel import Session, func, select
 
-from . import journal_securise, mailer, tickets
+from . import appsettings, journal_securise, mailer, revue_periode, tickets
 from .audit import audit, ecrire_dans_session
 from .docname import heure_locale
 from .i18n import tr
@@ -50,19 +50,20 @@ def cible(revue_id: int) -> str:
     return f"revues/{revue_id}"
 
 
-def alerte_due(derniere_alerte: datetime | None, maintenant: datetime) -> bool:
-    return derniere_alerte is None or maintenant - derniere_alerte >= ANTI_RAFALE
+def alerte_due(derniere_alerte: datetime | None, maintenant: datetime, delai: timedelta = ANTI_RAFALE) -> bool:
+    return derniere_alerte is None or maintenant - derniere_alerte >= delai
 
 
 FORMAT_DATE_HEURE = {"fr": "%d/%m/%Y %H:%M", "en": "%d/%m/%Y %H:%M"}
 
 
-def message(revue_id: int, detecte_le: datetime, base_url: str, langue: str = LANGUE_DEFAUT) -> tuple[str, str]:
+def message(revue_id: int, detecte_le: datetime, base_url: str, langue: str = LANGUE_DEFAUT,
+            heures: int | None = None) -> tuple[str, str]:
     """Sujet et corps de l'e-mail : numero de revue, date de detection et lien, rien d'autre (ni titre libre, ni salarie)."""
     langue = langue if langue in LANGUES else LANGUE_DEFAUT
     lien = f"{base_url}/revues" if base_url else "/revues"
     quand = heure_locale(detecte_le).strftime(FORMAT_DATE_HEURE[langue])
-    heures = int(ANTI_RAFALE.total_seconds() // 3600)
+    heures_eff = int(ANTI_RAFALE.total_seconds() // 3600) if heures is None else heures
     sujet = tr("mails_exploitation.alerte_rapport.sujet", langue, revue_id=revue_id)
     corps = "\n".join([
         tr("mails_exploitation.alerte_rapport.intro", langue, revue_id=revue_id),
@@ -72,7 +73,7 @@ def message(revue_id: int, detecte_le: datetime, base_url: str, langue: str = LA
         tr("mails_exploitation.alerte_rapport.consulter", langue, lien=lien),
         "",
         tr("mails_exploitation.alerte_rapport.detail", langue),
-        tr("mails_exploitation.alerte_rapport.frequence", langue, heures=heures),
+        tr("mails_exploitation.alerte_rapport.frequence", langue, heures=heures_eff),
         "",
         tr("mails_exploitation.alerte_rapport.pied", langue),
     ])
@@ -84,10 +85,15 @@ def _derniere_alerte(session: Session, revue_id: int) -> datetime | None:
                                                             AuditLog.target == cible(revue_id))).one()
 
 
-def _reserver_alerte(session: Session, revue_id: int, nb_destinataires: int, maintenant: datetime) -> bool:
-    """Sous verrou : enregistre l'alerte si aucune n'est partie pendant ANTI_RAFALE, et dit si l'e-mail doit partir."""
+def _reserver_alerte(session: Session, revue_id: int, nb_destinataires: int, maintenant: datetime,
+                     delai: timedelta | None = None) -> bool:
+    """Sous verrou : enregistre l'alerte si aucune n'est partie pendant le delai anti-rafale, et dit si l'e-mail doit partir."""
     session.execute(text("select pg_advisory_xact_lock(:d, :r)"), {"d": VERROU_DOMAINE, "r": revue_id})
-    if not alerte_due(_derniere_alerte(session, revue_id), maintenant):
+    if delai is None:
+        heures = (revue_periode.lire_rapport_alerte_heures(appsettings.get(session, revue_periode.CLE_RAPPORT_ALERTE))
+                  if hasattr(session, "get") else revue_periode.RAPPORT_ALERTE_HEURES)
+        delai = timedelta(hours=heures)
+    if not alerte_due(_derniere_alerte(session, revue_id), maintenant, delai=delai):
         session.rollback()
         return False
     ecrire_dans_session(session, "systeme", ACTION_ALERTE, target=cible(revue_id),
@@ -109,6 +115,8 @@ def signaler(session: Session, revue_id: int, acteur: str, detail: str | None = 
     """Trace la detection puis, si l'anti-rafale le permet, envoie l'alerte en tache de fond. Vrai si un e-mail part."""
     maintenant = utcnow()
     audit(acteur, ACTION_DETECTION, target=cible(revue_id), status=409, detail=detail)
+    heures = (revue_periode.lire_rapport_alerte_heures(appsettings.get(session, revue_periode.CLE_RAPPORT_ALERTE))
+              if hasattr(session, "get") else revue_periode.RAPPORT_ALERTE_HEURES)
     try:
         cfg = mailer.load_config(session)
         destinataires = tickets.destinataires_alerte_securite(session)
@@ -122,7 +130,7 @@ def signaler(session: Session, revue_id: int, acteur: str, detail: str | None = 
                                 type(exc).__name__, exc=exc)
         return False
     langue = langue_instance(session) if hasattr(session, "get") else LANGUE_DEFAUT
-    sujet, corps = message(revue_id, maintenant, mailer.public_url(), langue=langue)
+    sujet, corps = message(revue_id, maintenant, mailer.public_url(), langue=langue, heures=heures)
     threading.Thread(target=_envoyer, args=(cfg, destinataires, sujet, corps, revue_id), daemon=True,
                      name="kikan-alerte-rapport").start()
     return True

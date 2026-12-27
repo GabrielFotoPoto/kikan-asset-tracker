@@ -34,6 +34,7 @@ import Tableau from "../../components/charte/Tableau.jsx";
 import { Donnee } from "../../donnee.js";
 import { t, tn } from "../../i18n.js";
 import { empreinte, estModifie, fusionnerCles, joursSortisRecentsValides } from "../../parametrage.js";
+import { BORNES_RELANCES_MAIL, validerRelancesMail } from "../../revuePeriode.js";
 import { ligneChaine, ligneHorloge, ligneHorodatage, ligneSecret } from "../../scellement.js";
 import { HOTE_CERTFR_DEFAUT, testRequisHoteCertFr } from "../../support.js";
 import ParametresRevue from "../ParametresRevue.jsx";
@@ -202,7 +203,7 @@ function Etat({ setErr }) {
 
 // Rappel a cocher dont la phrase porte une valeur (delai, frequence). Les <label htmlFor> ne contiennent que le texte :
 // cliquer dessus coche la case, et le champ numerique garde son propre nom accessible (jamais dans l'etiquette).
-function Rappel({ coche, onCoche, avant, champ = null, apres = null }) {
+function Rappel({ coche, onCoche, avant, champ = null, apres = null, aide = null }) {
   const id = useId();
   return (
     <li>
@@ -214,6 +215,7 @@ function Rappel({ coche, onCoche, avant, champ = null, apres = null }) {
           {apres && <label htmlFor={id}>{apres}</label>}
         </span>
       </div>
+      {aide && <p className="muted k-aide">{aide}</p>}
     </li>
   );
 }
@@ -226,8 +228,8 @@ function NombreCourt({ libelle, ...saisie }) {
 // bouton Enregistrer a partir des cles qu'elle porte ; l'enregistrement envoie le schema complet (MailConfigIn) avec les
 // seules cles de la carte, et n'applique que celles-la : les brouillons des autres cartes ne partent pas et restent.
 const CLES_SMTP = ["hote", "port", "securite", "utilisateur", "expediteur", "liste", "verifier_cert"];
-const CLES_RAPPELS = ["renouv", "renouv_jours", "depart", "depart_jours", "nonrestit", "nonrestit_sem", "besoins", "besoins_jours",
-  "purge", "purge_sem", "revue", "heure"];
+const CLES_RAPPELS = ["renouv", "renouv_jours", "relance_renouv_jours", "depart", "depart_jours", "relance_jours",
+  "securite_dpo_heures", "nonrestit", "nonrestit_sem", "besoins", "besoins_jours", "purge", "purge_sem", "revue", "heure"];
 const CLES_RAPPORT = ["rapport", "rapport_jour", "rapport_pj"];
 const CLES_ENVOI = ["actif"];
 
@@ -253,16 +255,29 @@ function Courriel({ setErr, setMsg }) {
   if (!data || !f) return <Loading label={t("parametrage.mail.chargement")} />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const setN = (k) => (e) => setF({ ...f, [k]: Number(e.target.value) });
+  const setBrut = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const validationRelances = validerRelancesMail(f);
   const save = (cles) => (e) => {
     if (e) e.preventDefault();
+    if (cles === CLES_RAPPELS && !validationRelances.valide) {
+      const msgErr = Object.values(validationRelances.erreurs)[0];
+      if (msgErr) setErr(msgErr);
+      return;
+    }
+    const payload = fusionnerCles(data.config, f, cles);
+    if (cles === CLES_RAPPELS) {
+      payload.relance_renouv_jours = validationRelances.valeurs.relance_renouv_jours;
+      payload.relance_jours = validationRelances.valeurs.relance_jours;
+      payload.securite_dpo_heures = validationRelances.valeurs.securite_dpo_heures;
+    }
     return run(async () => {
-      const d = await api.put("/mail/config", fusionnerCles(data.config, f, cles));
+      const d = await api.put("/mail/config", payload);
       setData(d);
       setF((courant) => fusionnerCles(courant, d.config, cles));
       return d;
     }, t("parametrage.mail.msg_reglages"));
   };
-  const modifieCarte = (cles) => cles.some((k) => f[k] !== data.config[k]);
+  const modifieCarte = (cles) => cles.some((k) => String(f[k]) !== String(data.config[k]));
   const piedCarte = (cles) => ({
     modifie: modifieCarte(cles),
     onEnregistrer: save(cles),
@@ -329,12 +344,21 @@ function Courriel({ setErr, setMsg }) {
         <ul className="k-liste-cases">
           <Rappel coche={f.renouv} onCoche={set("renouv")}
             avant={t("parametrage.mail.rappel_renouv_avant")}
-            champ={<NombreCourt libelle={t("parametrage.mail.rappel_renouv_champ")} min="1" max="730" value={f.renouv_jours} onChange={setN("renouv_jours")} />}
-            apres={t("parametrage.mail.rappel_renouv_apres")} />
+            champ={(
+              <>
+                <NombreCourt libelle={t("parametrage.mail.rappel_renouv_champ")} min="1" max="730" value={f.renouv_jours} onChange={setN("renouv_jours")} />
+                {t("parametrage.mail.rappel_renouv_milieu")}
+                <NombreCourt libelle={t("parametrage.mail.rappel_relance_renouv_champ")}
+                  min={BORNES_RELANCES_MAIL.relance_renouv_jours.min} max={BORNES_RELANCES_MAIL.relance_renouv_jours.max}
+                  value={f.relance_renouv_jours} onChange={setBrut("relance_renouv_jours")} />
+              </>
+            )}
+            apres={t("parametrage.mail.rappel_renouv_apres")}
+            aide={t("parametrage.mail.aide_relance_renouv")} />
           <Rappel coche={f.depart} onCoche={set("depart")}
             avant={t("parametrage.mail.rappel_depart_avant")}
             champ={<NombreCourt libelle={t("parametrage.mail.rappel_depart_champ")} min="1" max="90" value={f.depart_jours} onChange={setN("depart_jours")} />}
-            apres={t("parametrage.mail.rappel_depart_apres")} />
+            apres={t("parametrage.mail.rappel_depart_apres", { jours: f.relance_jours })} />
           <Rappel coche={f.nonrestit} onCoche={set("nonrestit")}
             avant={t("parametrage.mail.rappel_nonrestit_avant")}
             champ={<NombreCourt libelle={t("parametrage.mail.rappel_nonrestit_champ")} min="1" max="12" value={f.nonrestit_sem} onChange={setN("nonrestit_sem")} />}
@@ -342,14 +366,39 @@ function Courriel({ setErr, setMsg }) {
           <Rappel coche={f.besoins} onCoche={set("besoins")}
             avant={t("parametrage.mail.rappel_besoins_avant")}
             champ={<NombreCourt libelle={t("parametrage.mail.rappel_besoins_champ")} min="1" max="90" value={f.besoins_jours} onChange={setN("besoins_jours")} />}
-            apres={t("parametrage.mail.rappel_besoins_apres")} />
+            apres={t("parametrage.mail.rappel_besoins_apres", { jours: f.relance_jours })} />
           <Rappel coche={f.purge} onCoche={set("purge")}
             avant={t("parametrage.mail.rappel_purge_avant")}
             champ={<NombreCourt libelle={t("parametrage.mail.rappel_purge_champ")} min="1" max="12" value={f.purge_sem} onChange={setN("purge_sem")} />}
             apres={tn("parametrage.mail.rappel_semaines", f.purge_sem)} />
           <Rappel coche={f.revue} onCoche={set("revue")}
-            avant={t("parametrage.mail.rappel_revue")} />
+            avant={t("parametrage.mail.rappel_revue", { jours: f.relance_jours })} />
+          <li>
+            <div className="k-case k-case-phrase">
+              <span>
+                <label htmlFor="relance-jours">{t("parametrage.mail.relance_jours_libelle")} </label>
+                <NombreCourt id="relance-jours" min={BORNES_RELANCES_MAIL.relance_jours.min} max={BORNES_RELANCES_MAIL.relance_jours.max}
+                  value={f.relance_jours} onChange={setBrut("relance_jours")} />
+                <label htmlFor="relance-jours">{t("parametrage.mail.relance_jours_apres")}</label>
+              </span>
+            </div>
+          </li>
+          <li>
+            <div className="k-case k-case-phrase">
+              <span>
+                <label htmlFor="securite-dpo-heures">{t("parametrage.mail.securite_dpo_libelle")} </label>
+                <NombreCourt id="securite-dpo-heures" min={BORNES_RELANCES_MAIL.securite_dpo_heures.min} max={BORNES_RELANCES_MAIL.securite_dpo_heures.max}
+                  value={f.securite_dpo_heures} onChange={setBrut("securite_dpo_heures")} />
+                <label htmlFor="securite-dpo-heures">{t("parametrage.mail.securite_dpo_apres")}</label>
+              </span>
+            </div>
+          </li>
         </ul>
+        {!validationRelances.valide && (
+          <p className="k-encadre danger" role="alert">
+            {Object.values(validationRelances.erreurs).join(" ")}
+          </p>
+        )}
         <p className="k-rangee k-espace-haut">
           <label className="k-libelle" htmlFor="heure-envoi">{t("parametrage.mail.heure_libelle")}</label>
           <NombreCourt id="heure-envoi" min="0" max="23" value={f.heure} onChange={setN("heure")} />{t("parametrage.mail.heure_apres")}

@@ -30,7 +30,9 @@ import { Donnee } from "../donnee.js";
 import { formaterDate, formaterDateHeure, formaterJour } from "../format.js";
 import { t } from "../i18n.js";
 import { tonDeClasse } from "../personnes.js";
-import { avertissementChangement, badgeEtat, libellePeriode, texteEcheance } from "../revuePeriode.js";
+import {
+  avertissementChangement, badgeEtat, BORNES_DELAIS_REVUE, libellePeriode, preavisApplique, texteEcheance, validerDelaisRevue,
+} from "../revuePeriode.js";
 import {
   enregistrerAvecReprise, rechargerApresEchec,
 } from "../saisieErreur.js";
@@ -45,11 +47,20 @@ export default function ParametresRevue({ setErr, setMsg }) {
   const confirm = useConfirm();
   const [data, setData] = useState(null);
   const [choix, setChoix] = useState(null);
+  const [delais, setDelais] = useState(null);
+  const [occupeDelais, setOccupeDelais] = useState(false);
+  const extraireDelais = (d) => ({
+    preavis_jours: String(d.preavis_jours ?? BORNES_DELAIS_REVUE.preavis_jours.defaut),
+    retrait_delai_jours: String(d.retrait_delai_jours ?? BORNES_DELAIS_REVUE.retrait_delai_jours.defaut),
+    delai_date_limite_jours: String(d.delai_date_limite_jours ?? BORNES_DELAIS_REVUE.delai_date_limite_jours.defaut),
+    allongement_signale_jours: String(d.allongement_signale_jours ?? BORNES_DELAIS_REVUE.allongement_signale_jours.defaut),
+    rapport_alerte_heures: String(d.rapport_alerte_heures ?? BORNES_DELAIS_REVUE.rapport_alerte_heures.defaut),
+  });
   const charger = () => api.get("/parametres/revue-acces")
-    .then((d) => { setData(d); setChoix(d.situation.periode_mois); })
+    .then((d) => { setData(d); setChoix(d.situation.periode_mois); setDelais(extraireDelais(d)); })
     .catch((e) => setErr(errorText(e)));
   useEffect(() => { charger(); }, []);
-  if (!data) return <Loading label={t("parametrage.revue.chargement")} />;
+  if (!data || !delais) return <Loading label={t("parametrage.revue.chargement")} />;
 
   const s = data.situation;
   const actuelle = s.periode_mois;
@@ -136,6 +147,35 @@ export default function ParametresRevue({ setErr, setMsg }) {
     });
   };
 
+  const validationDelais = validerDelaisRevue(delais);
+  const delaisActuels = extraireDelais(data);
+  const delaisActuelsEntiers = Object.fromEntries(
+    Object.keys(BORNES_DELAIS_REVUE).map((k) => [k, Number.parseInt(delaisActuels[k], 10)])
+  );
+  const delaisModifies = Object.keys(BORNES_DELAIS_REVUE).some((k) => delais[k] !== delaisActuels[k]);
+  const preavisSaisi = validationDelais.valeurs.preavis_jours ?? delaisActuelsEntiers.preavis_jours;
+  const preavisEff = preavisApplique(preavisSaisi, actuelle);
+  const setDelai = (champ) => (e) => setDelais((prev) => ({ ...prev, [champ]: e.target.value }));
+  const enregistrerDelais = async (e) => {
+    if (e) e.preventDefault();
+    if (!validationDelais.valide || !delaisModifies) return;
+    setErr(null); setMsg(null); setOccupeDelais(true);
+    try {
+      const d = await api.put("/parametres/revue-acces", {
+        ...validationDelais.valeurs,
+        delais_actuels: delaisActuelsEntiers,
+      });
+      setData(d);
+      setDelais(extraireDelais(d));
+      setMsg(t("parametrage.revue.msg_delais_enregistres"));
+    } catch (ex) {
+      setErr(errorText(ex));
+      if (rechargerApresEchec(ex)) charger();
+    } finally {
+      setOccupeDelais(false);
+    }
+  };
+
   return (
     <>
       <GroupeReglages titre={t("parametrage.revue.titre")} aide={t("parametrage.revue.aide")}>
@@ -163,6 +203,81 @@ export default function ParametresRevue({ setErr, setMsg }) {
           <Bouton variante="principal" disabled={choix === actuelle} onClick={enregistrer}>{t("parametrage.revue.enregistrer_btn")}</Bouton>
           <span className="muted">{t("parametrage.revue.valeur_actuelle_avant")}<strong>{libellePeriode(actuelle)}</strong>.</span>
         </div>
+      </GroupeReglages>
+      <GroupeReglages titre={t("parametrage.revue.delais_titre")} aide={t("parametrage.revue.delais_aide")}>
+        <form onSubmit={enregistrerDelais} noValidate>
+          <div className="k-grille-form">
+            <Champ
+              libelle={t("parametrage.revue.champ_preavis")}
+              type="number"
+              min={BORNES_DELAIS_REVUE.preavis_jours.min}
+              max={BORNES_DELAIS_REVUE.preavis_jours.max}
+              value={delais.preavis_jours}
+              onChange={setDelai("preavis_jours")}
+              aide={t("parametrage.revue.aide_preavis")}
+              erreur={validationDelais.erreurs.preavis_jours}
+            />
+            <Champ
+              libelle={t("parametrage.revue.champ_retrait_delai")}
+              type="number"
+              min={BORNES_DELAIS_REVUE.retrait_delai_jours.min}
+              max={BORNES_DELAIS_REVUE.retrait_delai_jours.max}
+              value={delais.retrait_delai_jours}
+              onChange={setDelai("retrait_delai_jours")}
+              aide={t("parametrage.revue.aide_retrait_delai")}
+              erreur={validationDelais.erreurs.retrait_delai_jours}
+            />
+            <Champ
+              libelle={t("parametrage.revue.champ_delai_limite")}
+              type="number"
+              min={BORNES_DELAIS_REVUE.delai_date_limite_jours.min}
+              max={BORNES_DELAIS_REVUE.delai_date_limite_jours.max}
+              value={delais.delai_date_limite_jours}
+              onChange={setDelai("delai_date_limite_jours")}
+              aide={t("parametrage.revue.aide_delai_limite")}
+              erreur={validationDelais.erreurs.delai_date_limite_jours}
+            />
+            <Champ
+              libelle={t("parametrage.revue.champ_allongement_signale")}
+              type="number"
+              min={BORNES_DELAIS_REVUE.allongement_signale_jours.min}
+              max={BORNES_DELAIS_REVUE.allongement_signale_jours.max}
+              value={delais.allongement_signale_jours}
+              onChange={setDelai("allongement_signale_jours")}
+              aide={t("parametrage.revue.aide_allongement_signale")}
+              erreur={validationDelais.erreurs.allongement_signale_jours}
+            />
+            <Champ
+              libelle={t("parametrage.revue.champ_rapport_alerte")}
+              type="number"
+              min={BORNES_DELAIS_REVUE.rapport_alerte_heures.min}
+              max={BORNES_DELAIS_REVUE.rapport_alerte_heures.max}
+              value={delais.rapport_alerte_heures}
+              onChange={setDelai("rapport_alerte_heures")}
+              aide={t("parametrage.revue.aide_rapport_alerte")}
+              erreur={validationDelais.erreurs.rapport_alerte_heures}
+            />
+          </div>
+          {preavisEff < preavisSaisi && (
+            <p className="k-encadre attention k-espace-haut">
+              {t("parametrage.revue.info_preavis_plafonne", {
+                applique: preavisEff,
+                regle: preavisSaisi,
+                periode: libellePeriode(actuelle),
+              })}
+            </p>
+          )}
+          <div className="k-rangee k-espace-haut">
+            <Bouton type="submit" variante="principal" disabled={!delaisModifies || !validationDelais.valide || occupeDelais}>
+              {t("parametrage.revue.enregistrer_delais_btn")}
+            </Bouton>
+            {delaisModifies && (
+              <Bouton type="button" onClick={() => setDelais(delaisActuels)}>
+                {t("parametrage.carte.annuler")}
+              </Bouton>
+            )}
+          </div>
+        </form>
       </GroupeReglages>
       <GroupeReglages titre={t("parametrage.revue.historique_titre")} aide={t("parametrage.revue.historique_aide")}>
         <Tableau legende={t("parametrage.revue.historique_legende")} legendeMasquee colonnes={colonnesHistorique} lignes={data.historique}
