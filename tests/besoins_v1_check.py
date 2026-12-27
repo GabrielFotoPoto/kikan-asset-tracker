@@ -47,7 +47,7 @@ from app.besoins_regles import CLOS, DEJA_CE_STATUT, PRIS_EN_CHARGE, RH_ANNULE_S
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.models import Account, ApiToken, AuditLog, Besoin, EmployeeStatus, ExternalLink, User  # noqa: E402
+from app.models import Account, ApiToken, AuditLog, Besoin, BesoinCategorie, EmployeeStatus, ExternalLink, User  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -691,6 +691,72 @@ finally:
 show("compte qui perd son droit avant clic -> 403 droit_retire, rien ecrit",
      CONF_DR is not None and s2_dr == 403 and C_DR["motif"] == "droit_retire" and besoin(DR_ID).quantite == 1,
      (s1_dr, s2_dr, C_DR and C_DR["motif"]))
+
+# 1) Gamme non affichee sur la carte devenue incompatible avant le clic -> 409 situation_modifiee, rien ecrit
+with Session(engine) as s:
+    cat_ec = s.exec(select(BesoinCategorie).where(BesoinCategorie.nom == "ZZBE Ecran")).first()
+    anc_gammes_ec = list(cat_ec.gammes or [])
+    cat_ec.gammes = ["Standard", "XL"]
+    s.add(cat_ec)
+    s.commit()
+try:
+    s0_g1, r0_g1 = creer("zzbe-cor-g1", categorie="ZZBE Portable", gamme="Standard")
+    G1_ID = r0_g1.get("id") if s0_g1 == 200 else None
+    s1_g1, R_G1 = corriger(G1_ID, {"categorie": "ZZBE Ecran"}, token=ASSIST_M, dry=True, delegation=DEL_M)
+    CONF_G1 = R_G1.get("confirmation") if s1_g1 == 200 else None
+    with Session(engine) as s:
+        cat_ec = s.exec(select(BesoinCategorie).where(BesoinCategorie.nom == "ZZBE Ecran")).first()
+        cat_ec.gammes = ["XL"]
+        s.add(cat_ec)
+        s.commit()
+    s2_g1, _ = cliquer(CONF_G1, "sec_be_info") if CONF_G1 else (0, None)
+    s3_g1, C_G1 = carte(CONF_G1["id"], "sec_be_info") if CONF_G1 else (0, None)
+finally:
+    with Session(engine) as s:
+        cat_ec = s.exec(select(BesoinCategorie).where(BesoinCategorie.nom == "ZZBE Ecran")).first()
+        cat_ec.gammes = anc_gammes_ec
+        s.add(cat_ec)
+        s.commit()
+b_g1 = besoin(G1_ID) if G1_ID else None
+show("gamme retiree entre carte et clic (categorie seule sur carte) -> 409 situation_modifiee, rien ecrit",
+     s1_g1 == 200 and R_G1.get("champs") == ["categorie"] and s2_g1 == 409
+     and C_G1 is not None and C_G1["statut"] == "annulee" and C_G1["motif"] == "situation_modifiee"
+     and b_g1 is not None and b_g1.type == "ZZBE Portable" and b_g1.gamme == "Standard",
+     (s1_g1, R_G1.get("champs"), s2_g1, C_G1 and (C_G1["statut"], C_G1["motif"]), b_g1 and (b_g1.type, b_g1.gamme)))
+
+# 2) Gamme proposee explicitement puis retiree de la liste avant le clic -> refus, rien ecrit
+s0_g2, r0_g2 = creer("zzbe-cor-g2", categorie="ZZBE Portable", gamme="Standard")
+G2_ID = r0_g2.get("id") if s0_g2 == 200 else None
+s1_g2, R_G2 = corriger(G2_ID, {"gamme": "Pro"}, token=ASSIST_M, dry=True, delegation=DEL_M)
+CONF_G2 = R_G2.get("confirmation") if s1_g2 == 200 else None
+with Session(engine) as s:
+    cat_po = s.exec(select(BesoinCategorie).where(BesoinCategorie.nom == "ZZBE Portable")).first()
+    anc_gammes_po = list(cat_po.gammes or [])
+    cat_po.gammes = ["Standard"]
+    s.add(cat_po)
+    s.commit()
+try:
+    s2_g2, _ = cliquer(CONF_G2, "sec_be_info") if CONF_G2 else (0, None)
+    s3_g2, C_G2 = carte(CONF_G2["id"], "sec_be_info") if CONF_G2 else (0, None)
+finally:
+    with Session(engine) as s:
+        cat_po = s.exec(select(BesoinCategorie).where(BesoinCategorie.nom == "ZZBE Portable")).first()
+        cat_po.gammes = anc_gammes_po
+        s.add(cat_po)
+        s.commit()
+b_g2 = besoin(G2_ID) if G2_ID else None
+show("gamme explicite retiree entre carte et clic -> refus, rien ecrit",
+     s1_g2 == 200 and s2_g2 in (409, 422) and C_G2 is not None and C_G2["statut"] == "annulee"
+     and b_g2 is not None and b_g2.gamme == "Standard",
+     (s1_g2, s2_g2, C_G2 and (C_G2["statut"], C_G2["motif"]), b_g2 and b_g2.gamme))
+
+# 3) {} et categorie: null -> 422 sans carte
+s_vide, r_vide = corriger(G1_ID, {}, token=ASSIST_M, dry=True, delegation=DEL_M)
+s_cat_nul, r_cat_nul = corriger(G1_ID, {"categorie": None}, token=ASSIST_M, dry=True, delegation=DEL_M)
+show("corps vide {} et categorie null -> 422 sans carte",
+     s_vide == 422 and isinstance(r_vide, dict) and "confirmation" not in r_vide
+     and s_cat_nul == 422 and isinstance(r_cat_nul, dict) and "confirmation" not in r_cat_nul,
+     (s_vide, s_cat_nul))
 
 print("== Bilan ==")
 print("ECHECS : %d" % fails)

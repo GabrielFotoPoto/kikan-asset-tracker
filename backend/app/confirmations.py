@@ -1164,7 +1164,15 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     if genre == "besoins_correction":
         champs = set(contenu) & set(BesoinCorrectionIn.model_fields)
         item = BesoinCorrectionIn.model_validate({c: contenu[c] for c in champs}).model_dump()
-        return besoins_api.corriger_besoin(session, portee, int(contenu["besoin_id"]), item, champs, profil=_role(account))
+        resultat = besoins_api.corriger_besoin(session, portee, int(contenu["besoin_id"]), item, champs, profil=_role(account))
+        champs_mod = set(resultat["champs"])
+        ecrit = (BesoinCorrectionIn.model_validate({c: resultat[c] for c in champs_mod}).model_dump(mode="json",
+                                                                                                    include=champs_mod)
+                 if champs_mod else {})
+        attendu = {c: v for c, v in contenu.items() if c in BesoinCorrectionIn.model_fields}
+        if ecrit != attendu:
+            raise ValueError("besoins_correction: ecart entre la carte et l'ecriture")
+        return resultat
     if genre == "statuts":
         statut = StatutBesoinIn.model_validate({"statut": contenu.get("statut")}).statut
         return besoins_api.changer_statut(session, portee, int(contenu["besoin_id"]), statut, profil=_role(account),
