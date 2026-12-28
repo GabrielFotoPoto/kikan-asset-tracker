@@ -468,6 +468,65 @@ def run():
              and conf_cat.motif == "situation_modifiee",
              (sv_cat, conf_cat.statut, conf_cat.motif, r_cat))
 
+    # Ecrit = valide : code d'entite reattribue entre carte et clic -> 409 situation_modifiee, rien d'ecrit ;
+    # puis carte legitime avec entite_code validee sans fuite de l'id interne de l'entite
+    code_reatt = TAG + "_REATT"
+    with Session(engine) as session:
+        ent_r1 = Entite(code=code_reatt, nom="Entite Reatt 1 " + TAG)
+        session.add(ent_r1)
+        session.commit()
+        ent_r1_id = ent_r1.id
+    s_er, b_er = call("PATCH", f"/v1/materiel/{a_toctou}?dry_run=true", {"entite_code": code_reatt},
+                      bearer=tok_ok["jeton"], delegation=d_adm)
+    assert s_er == 200, f"s_er {s_er}: {b_er}"
+    cid_er = b_er["confirmation"]["id"]
+    with Session(engine) as session:
+        e1 = session.get(Entite, ent_r1_id)
+        e1.code = TAG + "_REATT_OLD"
+        session.add(e1)
+        session.flush()
+        ent_r2 = Entite(code=code_reatt, nom="Entite Reatt 2 " + TAG)
+        session.add(ent_r2)
+        session.commit()
+        ent_r2_id = ent_r2.id
+    _, (sv_er, r_er) = valider_carte(adm, cid_er)
+    with Session(engine) as session:
+        conf_er = session.get(Confirmation, cid_er)
+        show("c7_ecrit_egal_valide_entite_reattribuee_409",
+             sv_er == 409
+             and session.get(Asset, a_toctou).entite_id == ea_id
+             and conf_er.statut == "annulee"
+             and conf_er.motif == "situation_modifiee",
+             (sv_er, conf_er.statut, conf_er.motif, r_er))
+
+    # Carte legitime avec entite_code : passe, et id interne de l'entite absent de la carte et de la reponse assistant
+    s_el, b_el = call("PATCH", f"/v1/materiel/{a_toctou}?dry_run=true", {"entite_code": code_reatt},
+                      bearer=tok_ok["jeton"], delegation=d_adm)
+    assert s_el == 200, f"s_el {s_el}: {b_el}"
+    cid_el = b_el["confirmation"]["id"]
+    sc_el, carte_el = call("GET", f"/confirmations/{cid_el}", cookie=adm)
+    assert sc_el == 200, f"sc_el {sc_el}: {carte_el}"
+    # Verifier qu'aucun id interne d'entite n'apparait dans les champs de la carte ou de la reponse assistant
+    champs_carte_el = {c["champ"]: c for c in carte_el["recapitulatif"]}
+    champs_asst_el = {c["champ"]: c for c in b_el["confirmation"]["recapitulatif"]}
+    aucun_id_entite = (
+        "entite_id" not in json.dumps(carte_el)
+        and "entite_id" not in json.dumps(b_el)
+        and "entite_cible_id" not in json.dumps(carte_el)
+        and "entite_cible_id" not in json.dumps(b_el)
+        and champs_carte_el["entite_code"]["valeur"] == code_reatt
+        and champs_asst_el["entite_code"]["valeur"] == code_reatt
+    )
+    _, (sv_el, _) = valider_carte(adm, cid_el)
+    with Session(engine) as session:
+        at_el = session.get(Asset, a_toctou)
+        ok_el = sv_el == 200 and at_el.entite_id == ent_r2_id and aucun_id_entite
+        # Remettre l'entite initiale ea_id pour ne pas perturber les tests suivants
+        at_el.entite_id = ea_id
+        session.add(at_el)
+        session.commit()
+        show("c7_carte_legitime_entite_code_sans_fuite_id", ok_el, (sv_el, aucun_id_entite))
+
     # Critere 7 : journal d'audit occupe (verrou 4_100_841) -> 503, rien d'ecrit, carte reste en_attente
     s_503, b_503 = call("PATCH", f"/v1/materiel/{a_toctou}?dry_run=true", {"modele": "Latitude 5488"},
                         bearer=tok_ok["jeton"], delegation=d_adm)

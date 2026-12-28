@@ -49,7 +49,7 @@ from .filestore import delete_document, identifiant_journal
 from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
                      Confirmation, CoutRemplacement, Entite, ImportLot, Policy, Poste, PosteDemande, RevokedToken, Service, Ticket,
                      TicketNature, User, UserApplication, utcnow)
-from .scope import compute_scope
+from .scope import Scope, compute_scope
 
 log = logging.getLogger("kikan.confirmations")
 
@@ -475,7 +475,7 @@ def _gamme_lue(session: Session, categorie: str | None, gamme: str | None) -> st
         return gamme
 
 
-def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | None]:
+def normaliser(session: Session, genre: str, item: dict, *, scope: Scope | None = None) -> tuple[dict, str | None]:
     """Contenu qu'une personne validera : espaces et sauts de ligne reduits, caracteres invisibles refuses, valeurs de liste
     sous la graphie du referentiel. Calcule AVANT la simulation, l'empreinte, le stockage et le recapitulatif : la
     personne voit exactement ce que Kikan ecrira. Retourne (contenu, motif de refus ou None)."""
@@ -523,8 +523,8 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
                 if "marque" in contenu:
                     marque = contenu.get("marque")
                 else:
-                    asset = session.get(Asset, contenu.get("asset_id")) if contenu.get("asset_id") else None
-                    marque = asset.marque if asset is not None else None
+                    stmt = scope.where(select(Asset.marque).where(Asset.id == contenu["asset_id"]), Asset.entite_id) if scope is not None and contenu.get("asset_id") else None
+                    marque = session.exec(stmt).first() if stmt is not None else None
                 contenu["modele"] = catalogue.canon_modele(marque, contenu.get("modele"))
     elif genre == "categorie_gammes":
         propres, refus = _liste_textes_propres(list(contenu.get("gammes") or []), 40, "gammes")

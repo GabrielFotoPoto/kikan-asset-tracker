@@ -931,7 +931,7 @@ def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dr
         if integration.clean(item.get("id_externe"), 100) != item.get("id_externe"):
             return {"id_externe": integration.clean(item.get("id_externe"), 100), "resultat": resultats.REFUSE, "id": None,
                     "message": "id_externe invalide : 100 caractères au plus, sans espace en bordure ni caractère de contrôle"}
-        item, refus = confirmations.normaliser(session, genre, item)
+        item, refus = confirmations.normaliser(session, genre, item, scope=auth.scope)
         if refus:
             return {"id_externe": None if "id_externe" in refus else item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
                     "message": refus}
@@ -967,7 +967,7 @@ def _normaliser_assistant(session: Session, auth: ApiAuth, genre: str, item: dic
     """Jeton assistant : contenu normalise AVANT la simulation (la personne valide exactement ce que Kikan ecrira)."""
     if not auth.assistant:
         return item
-    item, refus = confirmations.normaliser(session, genre, item)
+    item, refus = confirmations.normaliser(session, genre, item, scope=auth.scope)
     if refus:
         raise HTTPException(422, refus)
     return item

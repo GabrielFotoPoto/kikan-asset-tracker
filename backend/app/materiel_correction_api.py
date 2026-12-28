@@ -48,10 +48,14 @@ LONGUEURS = {
 }
 
 
-def etat_materiel(asset: Asset) -> str:
-    """Empreinte SHA-256 de tous les champs actuels de la fiche (dont notes, sans jamais l'exposer) :
-    toute modification concurrente entre la carte et le clic provoque un 409 situation_modifiee."""
-    return empreinte_etat({
+_ABSENT = object()
+
+
+def etat_materiel(asset: Asset, *, entite_cible_id: int | None | object = _ABSENT) -> str:
+    """Empreinte SHA-256 de tous les champs actuels de la fiche (dont notes, sans jamais l'exposer),
+    et de l'entite cible resolue quand entite_code est corrige : toute modification concurrente ou
+    reattribution du code d'entite entre la carte et le clic provoque un 409 situation_modifiee."""
+    donnees = {
         "statut": getattr(asset.statut, "value", asset.statut),
         "entite_id": asset.entite_id,
         "type": asset.type,
@@ -62,7 +66,10 @@ def etat_materiel(asset: Asset) -> str:
         "date_achat": asset.date_achat.isoformat() if asset.date_achat else None,
         "fin_garantie": asset.fin_garantie.isoformat() if asset.fin_garantie else None,
         "notes": asset.notes,
-    })
+    }
+    if entite_cible_id is not _ABSENT:
+        donnees["entite_cible_id"] = entite_cible_id
+    return empreinte_etat(donnees)
 
 
 def _dans_la_portee(session: Session, scope: Scope, stmt) -> Asset:
@@ -138,7 +145,8 @@ def _nouvelles_valeurs(session: Session, scope: Scope, asset: Asset, champs: dic
 
 def _verifier_ecrit_egal_valide(valeurs: dict, champs: dict) -> None:
     """Ecrit = valide : au clic, toute divergence entre les valeurs recalculees (catalogue marque/modele, type...)
-    et celles affichees sur la carte provoque un refus 409 situation_modifiee, sans rien ecrire."""
+    et celles affichees sur la carte provoque un refus 409 situation_modifiee, sans rien ecrire.
+    L'entite resolue pour entite_code est controlee par entite_cible_id dans l'empreinte etat_materiel."""
     for champ, attendu in champs.items():
         if champ == "entite_code":
             continue
@@ -156,8 +164,11 @@ def corriger_materiel(session: Session, scope: Scope, asset_id: int, champs: dic
                       strict: bool = True, verifier_valeurs: bool = False) -> dict:
     """Applique la correction sur la fiche verrouillee dans la transaction courante (sans commit ni avancement d'empreinte)."""
     asset = _materiel_verrouille(session, scope, asset_id)
-    etat = etat_materiel(asset)
     valeurs = _nouvelles_valeurs(session, scope, asset, champs, strict=strict)
+    etat = etat_materiel(
+        asset,
+        entite_cible_id=valeurs["entite_id"] if "entite_id" in valeurs else _ABSENT,
+    )
     if verifier_valeurs:
         _verifier_ecrit_egal_valide(valeurs, champs)
     changes = sorted(champ for champ, valeur in valeurs.items() if getattr(asset, champ) != valeur)
