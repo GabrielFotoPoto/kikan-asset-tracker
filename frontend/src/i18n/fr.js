@@ -25,6 +25,7 @@ import materiel from "./fr/materiel.js";
 import comptes from "./fr/comptes.js";
 import parcours from "./fr/parcours.js";
 import tickets from "./fr/tickets.js";
+import fuites from "./fr/fuites.js";
 import chartes from "./fr/chartes.js";
 import parametrage from "./fr/parametrage.js";
 import jetons from "./fr/jetons.js";
@@ -38,6 +39,7 @@ export default {
   ...comptes,
   ...parcours,
   ...tickets,
+  ...fuites,
   ...chartes,
   ...parametrage,
   ...jetons,

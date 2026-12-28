@@ -472,6 +472,15 @@ def _alerte_panne(active: bool, etat: dict, maintenant: datetime, alerte_heures:
     return (maintenant - depuis) >= timedelta(hours=alerte_heures)
 
 
+def compter_a_valider(session: Session) -> int:
+    """Nombre de propositions en attente de decision humaine."""
+    return int(
+        session.exec(
+            select(func.count()).select_from(FuiteProposition).where(FuiteProposition.statut == A_VALIDER)
+        ).one()
+    )
+
+
 def lister_propositions(
     session: Session,
     *,

@@ -31,7 +31,7 @@ export function fautRecharger(dernier, maintenant, delai = DELAI_MIN_MS, forcer 
 
 const CLES_ACCUEIL = ["besoins", "retard", "arrivees", "departs"];
 // Le serveur n'envoie ces cles que s'il y a quelque chose a signaler : leur absence vaut « plus rien ».
-const CLES_SIGNALEMENT = ["avis_a_valider", "veille_jours_sans_lecture"];
+const CLES_SIGNALEMENT = ["avis_a_valider", "fuites_a_valider", "veille_jours_sans_lecture"];
 
 // Fusionne la reponse de GET /accueil/compteurs dans l'etat courant sans inventer les cles omises par le serveur
 // (`besoins` absent pour rh ; `retard` absent pour rh et lecture ; `arrivees` et `departs` absents pour lecture).

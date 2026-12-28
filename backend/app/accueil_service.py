@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from . import appsettings, certfr_veille_service
+from . import appsettings, certfr_veille_service, fuites_fournisseurs_service
 from .accents import sql_replier
 from .docname import jour_local
 from .echeance_regles import A_RENOUVELER
@@ -103,9 +103,10 @@ def compter_mouvements(session: Session, scope: Scope) -> tuple[int, int]:
 
 
 def _compteurs_veille(session: Session, maintenant: datetime | None) -> dict[str, int]:
-    """Cartes de la veille CERT-FR : avis publics, donc sans portee d'entite."""
+    """Cartes des veilles CERT-FR et fuites fournisseurs : avis publics, donc sans portee d'entite."""
     valeurs = {
         "avis_a_valider": certfr_veille_service.compter_a_valider(session),
+        "fuites_a_valider": fuites_fournisseurs_service.compter_a_valider(session),
         "veille_jours_sans_lecture": certfr_veille_service.jours_sans_lecture(session, maintenant),
     }
     return {cle: valeur for cle, valeur in valeurs.items() if valeur}
