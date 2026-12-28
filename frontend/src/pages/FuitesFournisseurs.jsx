@@ -23,13 +23,19 @@ import { api, errorText } from "../api.js";
 import { useCompteurs } from "../compteurs.jsx";
 import { formaterDate, formaterDateHeure } from "../format.js";
 import {
+  CODES_ACTIONS,
+  corpsCreationTicket,
   etatBandeauxVeille,
+  libelleActionTicket,
+  libelleErreurVeille,
   messageCreationTicket,
   NIVEAUX_FUITE,
   nomTropCourt,
   parserAlias,
+  propositionInitialeTicket,
   sansReglagesInchanges,
   suggestionsRestantes,
+  tonNiveau,
 } from "../fuitesFournisseurs.js";
 import { t, tn } from "../i18n.js";
 import { lienHttps } from "../support.js";
@@ -42,6 +48,7 @@ import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../components/charte/DialogueSuppression.jsx";
+import Feuille from "../components/charte/Feuille.jsx";
 import Onglets from "../components/charte/Onglets.jsx";
 
 const PAR_PAGE = 50;
@@ -69,13 +76,18 @@ export default function FuitesFournisseurs() {
   const [aliasEdition, setAliasEdition] = useState("");
 
   const [err, setErr] = useState(null);
+  const [errOnglet, setErrOnglet] = useState({ propositions: null, fournisseurs: null, reglages: null });
   const [msg, setMsg] = useState(null);
   const [ticketCreeInfo, setTicketCreeInfo] = useState(null);
+  const [propTicket, setPropTicket] = useState(null);
+  const [formTicket, setFormTicket] = useState({ titre: "", entiteId: "", criticite: "moyenne" });
+  const [entites, setEntites] = useState([]);
   const [envoi, setEnvoi] = useState(false);
   const demande = useRef(0);
 
   const chargerPropositions = useCallback(async () => {
     const numero = ++demande.current;
+    setErrOnglet((e) => ({ ...e, propositions: null }));
     try {
       const qs = new URLSearchParams({
         statut,
@@ -93,11 +105,16 @@ export default function FuitesFournisseurs() {
       }
       setDonneesProps(r);
     } catch (e) {
-      if (numero === demande.current) setErr(errorText(e));
+      if (numero === demande.current) {
+        const txt = errorText(e);
+        setErr(txt);
+        setErrOnglet((prev) => ({ ...prev, propositions: txt }));
+      }
     }
   }, [statut, niveau, tri, page]);
 
   const chargerFournisseurs = useCallback(async () => {
+    setErrOnglet((e) => ({ ...e, fournisseurs: null }));
     try {
       const [liste, sugg] = await Promise.all([
         api.get("/fuites-fournisseurs/fournisseurs"),
@@ -106,17 +123,22 @@ export default function FuitesFournisseurs() {
       setFournisseurs(liste);
       setSuggestions(sugg);
     } catch (e) {
-      setErr(errorText(e));
+      const txt = errorText(e);
+      setErr(txt);
+      setErrOnglet((prev) => ({ ...prev, fournisseurs: txt }));
     }
   }, []);
 
   const chargerReglages = useCallback(async () => {
+    setErrOnglet((e) => ({ ...e, reglages: null }));
     try {
       const reg = await api.get("/fuites-fournisseurs/reglages");
       setReglagesEnregistres(reg);
       setSaisieReglages(reg);
     } catch (e) {
-      setErr(errorText(e));
+      const txt = errorText(e);
+      setErr(txt);
+      setErrOnglet((prev) => ({ ...prev, reglages: txt }));
     }
   }, []);
 
@@ -145,10 +167,26 @@ export default function FuitesFournisseurs() {
     setEnvoi(false);
   };
 
-  const creerTicket = (prop) => executer(async () => {
-    const r = await api.post(`/fuites-fournisseurs/propositions/${prop.id}/ticket`);
-    setTicketCreeInfo(messageCreationTicket(r));
-  }, chargerPropositions);
+  const ouvrirPanneauTicket = (prop) => {
+    setPropTicket(prop);
+    setFormTicket(propositionInitialeTicket(prop));
+    if (entites.length === 0) {
+      api.get("/entites").then((liste) => {
+        if (Array.isArray(liste)) setEntites(liste);
+      }).catch(() => {});
+    }
+  };
+
+  const creerTicket = (e) => {
+    e.preventDefault();
+    if (!propTicket) return;
+    const corps = corpsCreationTicket(formTicket);
+    return executer(async () => {
+      const r = await api.post(`/fuites-fournisseurs/propositions/${propTicket.id}/ticket`, corps);
+      setPropTicket(null);
+      setTicketCreeInfo(messageCreationTicket(r));
+    }, chargerPropositions);
+  };
 
   const ecarter = (prop) => executer(async () => {
     await api.post("/fuites-fournisseurs/propositions/ecarter", { ids: [prop.id] });
@@ -240,37 +278,36 @@ export default function FuitesFournisseurs() {
       )}
 
       {veille && (
-        <div className="k-pile">
+        <div className="k-pile k-serre">
           {veille.desactivee && (
-            <div className="k-encadre neutre" role="status">
+            <div className="k-encadre neutre k-avis-alerte" role="status">
               <p><strong>{t("fuites.bandeau.desactivee_titre")}</strong> {t("fuites.bandeau.desactivee_texte")}</p>
             </div>
           )}
           {veille.alertePanne && (
-            <div className="k-encadre attention" role="status">
+            <div className="k-encadre attention k-avis-alerte" role="status">
               <p>
                 <strong>{t("fuites.bandeau.panne_titre")}</strong>{" "}
-                {veille.erreur && t("fuites.bandeau.panne_erreur", { erreur: veille.erreur })}{" "}
+                {veille.erreur && t("fuites.bandeau.panne_erreur", { erreur: libelleErreurVeille(veille.erreur) })}{" "}
                 {veille.derniereErreurLe && t("fuites.bandeau.panne_date", { date: formaterDateHeure(veille.derniereErreurLe) })}
               </p>
               <p>{t("fuites.bandeau.panne_suite")}</p>
             </div>
           )}
           {veille.entreesManquees && (
-            <div className="k-encadre attention" role="status">
+            <div className="k-encadre attention k-avis-alerte" role="status">
               <p>
                 <strong>{t("fuites.bandeau.manquees_titre")}</strong> {t("fuites.bandeau.manquees_texte")}{" "}
                 {veille.entreesManqueesDepuis && t("fuites.bandeau.manquees_depuis", { date: formaterDate(veille.entreesManqueesDepuis) })}
               </p>
             </div>
           )}
-          <div className="k-encadre neutre">
+          <div className="k-encadre neutre k-avis-alerte">
             <p>
               {veille.derniereLecture
                 ? t("fuites.bandeau.lecture", {
                     date: formaterDateHeure(veille.derniereLecture),
                     heures: veille.intervalleHeures,
-                    ignorees: veille.ignorees,
                   })
                 : t("fuites.bandeau.lecture_jamais", { heures: veille.intervalleHeures })}
             </p>
@@ -301,7 +338,12 @@ export default function FuitesFournisseurs() {
       <section role="tabpanel" id="fuites-panneau" aria-labelledby={`fuites-tab-${onglet}`} className="k-pile">
         {onglet === "propositions" && (
           !donneesProps ? (
-            !err && <Loading label={t("fuites.chargement")} />
+            errOnglet.propositions ? (
+              <div className="k-encadre danger k-avis-alerte" role="alert">
+                <p>{errOnglet.propositions}</p>
+                <div><Bouton onClick={chargerPropositions}>{t("fuites.reessayer")}</Bouton></div>
+              </div>
+            ) : <Loading label={t("fuites.chargement")} />
           ) : (
             <div className="k-pile">
               <div className="card k-rangee">
@@ -335,12 +377,9 @@ export default function FuitesFournisseurs() {
                       <li key={p.id} className="k-avis sans-case">
                         <div className="k-avis-corps">
                           <p className="k-badges">
-                            <BadgeStatut ton={p.confirme ? "ok" : "attention"}>
+                            <BadgeStatut ton={tonNiveau(p.niveau)}>
                               {t(`fuites.propositions.niveau.${p.niveau}`)}
                             </BadgeStatut>
-                            {!p.confirme && (
-                              <BadgeStatut ton="attention">{t("fuites.propositions.non_confirmee")}</BadgeStatut>
-                            )}
                           </p>
                           <h3>{p.titre}</h3>
                           <p className="muted">
@@ -351,7 +390,7 @@ export default function FuitesFournisseurs() {
                           <div className="k-rangee">
                             {p.statut === "a_valider" && (
                               <>
-                                <Bouton variante="principal" onClick={() => creerTicket(p)} disabled={envoi}>
+                                <Bouton variante="principal" onClick={() => ouvrirPanneauTicket(p)} disabled={envoi}>
                                   {t("fuites.propositions.creer_ticket")}
                                 </Bouton>
                                 <Bouton onClick={() => ecarter(p)} disabled={envoi}>
@@ -391,7 +430,12 @@ export default function FuitesFournisseurs() {
 
         {onglet === "fournisseurs" && (
           !fournisseurs ? (
-            !err && <Loading label={t("fuites.chargement")} />
+            errOnglet.fournisseurs ? (
+              <div className="k-encadre danger k-avis-alerte" role="alert">
+                <p>{errOnglet.fournisseurs}</p>
+                <div><Bouton onClick={chargerFournisseurs}>{t("fuites.reessayer")}</Bouton></div>
+              </div>
+            ) : <Loading label={t("fuites.chargement")} />
           ) : (
             <div className="k-pile">
               <p className="k-encadre neutre">{t("fuites.fournisseurs.bandeau")}</p>
@@ -533,7 +577,12 @@ export default function FuitesFournisseurs() {
 
         {onglet === "reglages" && (
           !saisieReglages ? (
-            !err && <Loading label={t("fuites.chargement")} />
+            errOnglet.reglages ? (
+              <div className="k-encadre danger k-avis-alerte" role="alert">
+                <p>{errOnglet.reglages}</p>
+                <div><Bouton onClick={chargerReglages}>{t("fuites.reessayer")}</Bouton></div>
+              </div>
+            ) : <Loading label={t("fuites.chargement")} />
           ) : (
             <form className="card k-pile" onSubmit={enregistrerReglages}>
               <h2>{t("fuites.reglages.titre")}</h2>
@@ -603,6 +652,73 @@ export default function FuitesFournisseurs() {
           )
         )}
       </section>
+
+      <Feuille ouverte={Boolean(propTicket)} onFermer={() => setPropTicket(null)} titre={t("fuites.panneau.titre")}>
+        {propTicket && (
+          <form className="k-pile" onSubmit={creerTicket}>
+            {!propTicket.confirme && (
+              <div className="k-encadre attention k-avis-alerte" role="status">
+                <p><strong>{t("fuites.panneau.avertissement_titre")}</strong></p>
+                <p>{t("fuites.panneau.avertissement_texte")}</p>
+              </div>
+            )}
+            <Champ
+              id="fuites-ticket-titre"
+              libelle={t("fuites.panneau.titre_ticket")}
+              type="text"
+              required
+              maxLength={200}
+              value={formTicket.titre}
+              onChange={(e) => setFormTicket((f) => ({ ...f, titre: e.target.value }))}
+            />
+            <div className="k-rangee">
+              <Champ
+                element="select"
+                id="fuites-ticket-entite"
+                libelle={t("fuites.panneau.entite")}
+                value={formTicket.entiteId}
+                onChange={(e) => setFormTicket((f) => ({ ...f, entiteId: e.target.value }))}
+              >
+                <option value="">{t("fuites.panneau.toutes_entites")}</option>
+                {entites.map((ent) => (
+                  <option key={ent.id} value={String(ent.id)}>{ent.nom}</option>
+                ))}
+              </Champ>
+              <Champ
+                element="select"
+                id="fuites-ticket-criticite"
+                libelle={t("fuites.panneau.criticite")}
+                value={formTicket.criticite}
+                onChange={(e) => setFormTicket((f) => ({ ...f, criticite: e.target.value }))}
+              >
+                <option value="haute">{t("fuites.panneau.criticite.haute")}</option>
+                <option value="moyenne">{t("fuites.panneau.criticite.moyenne")}</option>
+                <option value="basse">{t("fuites.panneau.criticite.basse")}</option>
+              </Champ>
+            </div>
+            <div className="k-pile k-serre">
+              <p><strong>{t("fuites.panneau.actions_titre")}</strong></p>
+              <ul className="k-liste-puces">
+                {CODES_ACTIONS.map((code) => (
+                  <li key={code}>{libelleActionTicket(code)}</li>
+                ))}
+              </ul>
+              <p className="muted">{t("fuites.panneau.actions_aide")}</p>
+            </div>
+            {lienHttps(propTicket.lien) && (
+              <p className="muted">
+                {t("fuites.bandeau.source")} <LienExterne href={lienHttps(propTicket.lien)}>{t("fuites.propositions.voir_source")}</LienExterne>
+              </p>
+            )}
+            <div className="k-rangee">
+              <Bouton onClick={() => setPropTicket(null)} disabled={envoi}>{t("fuites.panneau.annuler")}</Bouton>
+              <Bouton variante="principal" type="submit" disabled={envoi || !formTicket.titre.trim()}>
+                {t("fuites.panneau.creer")}
+              </Bouton>
+            </div>
+          </form>
+        )}
+      </Feuille>
     </div>
   );
 }

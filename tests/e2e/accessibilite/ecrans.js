@@ -346,6 +346,7 @@ export const ECRANS = [
   { nom: "tickets", chemin: "/tickets" },
   { nom: "tickets-avis", chemin: "/vulnerabilites", simuler: simulerVeille },
   { nom: "tickets-avis-echec", chemin: "/vulnerabilites", simuler: simulerVeilleEnEchec },
+  { nom: "fuites-fournisseurs", chemin: "/fuites-fournisseurs" },
   { nom: "accueil-veille", chemin: "/", simuler: simulerVeilleEnEchec },
   { nom: "ticket-detail", chemin: ticketIncident },
   { nom: "ticket-detail-campagne", chemin: ticketCampagne },

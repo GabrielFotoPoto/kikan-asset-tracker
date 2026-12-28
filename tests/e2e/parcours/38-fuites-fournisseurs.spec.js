@@ -23,20 +23,17 @@ function cheminCapture(nom) {
 }
 
 const VEILLE_ALERTE = {
-  active: false,
+  active: true,
   source_url: "https://frenchbreaches.com/feed.xml",
   derniere_lecture: "2026-12-28T08:15:00Z",
   derniere_tentative: "2026-12-28T09:15:00Z",
   erreur: "delai_depasse",
   derniere_erreur_le: "2026-12-28T09:15:00Z",
   alerte_panne: true,
-  ignores: 0,
-  ignorees: 96,
-  trou_possible: false,
+  ignorees: 2,
   entrees_manquees: true,
   entrees_manquees_detecte_le: "2026-12-28T08:15:00Z",
   entrees_manquees_depuis: "2026-12-20T08:00:00Z",
-  entrees_illisibles: 2,
   intervalle_heures: 6,
   alerte_heures: 48,
   conservation_decision_jours: 90,
@@ -165,6 +162,11 @@ async function simulerFuites(page, { vide = false, erreur = false } = {}) {
     const mTicket = p.match(/^\/fuites-fournisseurs\/propositions\/(\d+)\/ticket$/);
     if (mTicket && req.method() === "POST") {
       const id = Number(mTicket[1]);
+      const body = req.postDataJSON();
+      if (!body || typeof body.titre !== "string" || !("entite_id" in body) || !["basse", "moyenne", "haute"].includes(body.criticite)) {
+        await route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: "Corps invalide" }) });
+        return;
+      }
       const prop = propositions.find((x) => x.id === id);
       if (!prop || prop.statut === "ecarte") {
         await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ detail: "Proposition écartée" }) });
@@ -263,19 +265,19 @@ test("Fuites fournisseurs : propositions, fournisseurs, reglages, ticket et capt
   await page.goto("/fuites-fournisseurs");
 
   await expect(page.getByRole("heading", { level: 1, name: "Fuites fournisseurs" })).toBeVisible();
-  await expect(page.getByText("Veille désactivée.")).toBeVisible();
   await expect(page.getByText("Alerte de panne sur la source.")).toBeVisible();
+  await expect(page.getByText("la source n'a pas répondu dans le délai imparti")).toBeVisible();
   await expect(page.getByText("Des entrées ont pu être manquées.")).toBeVisible();
   await expect(page.getByText("2 entrées illisibles ignorées")).toBeVisible();
-  await expect(page.getByText("96 entrées sans correspondance ignorées")).toBeVisible();
 
   const sourceLink = page.getByRole("link", { name: "Flux public FrenchBreaches" });
   await expect(sourceLink).toHaveAttribute("rel", "noopener noreferrer");
 
   const liste = page.getByRole("list", { name: "Propositions" }).getByRole("listitem");
   await expect(liste).toHaveCount(2);
-  await expect(liste.first()).toContainText("Revendication, non confirmée");
+  await expect(liste.first()).toContainText("Revendication, non confirmée (crédible)");
   await expect(liste.first()).toContainText("<script>alert(1)</script>");
+  await expect(liste.nth(1)).toContainText("Confirmée");
 
   // Capture theme Nuit
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
@@ -299,6 +301,13 @@ test("Fuites fournisseurs : propositions, fournisseurs, reglages, ticket et capt
   await expect(liste).toHaveCount(1);
 
   await liste.first().getByRole("button", { name: "Créer un ticket" }).click();
+  const dialog = page.getByRole("dialog", { name: "Créer un ticket depuis cette proposition" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Titre du ticket")).toHaveValue(/^Fuite fournisseur - /);
+  await expect(dialog.getByLabel("Criticité initiale")).toHaveValue("haute");
+  await expect(dialog).toContainText("Contacter le fournisseur");
+  await page.screenshot({ path: cheminCapture("fuites-panneau-ticket.png"), fullPage: true });
+  await dialog.getByRole("button", { name: "Créer le ticket" }).click();
   await expect(page.getByText("Ticket créé.")).toBeVisible();
 
   // Onglet Fournisseurs suivis (navigation clavier depuis tablist)
@@ -327,17 +336,17 @@ test("Fuites fournisseurs : propositions, fournisseurs, reglages, ticket et capt
   await expect(zoneActions).toContainText("action_inconnue_future");
   await zoneActions.getByLabel("Contacter le fournisseur").click();
   await expect(zoneActions.getByLabel("Contacter le fournisseur")).toBeChecked();
+  await page.screenshot({ path: cheminCapture("fuites-ticket-cases.png"), fullPage: true });
 });
 
 test("Fuites fournisseurs : etats vide et erreur + captures", async ({ page }) => {
   await simulerFuites(page, { vide: true });
   await page.goto("/fuites-fournisseurs");
   await expect(page.getByText("Aucune proposition dans cette vue.")).toBeVisible();
-  await page.screenshot({ path: cheminCapture("fuites-vide.png"), fullPage: true });
 
   await page.unrouteAll({ behavior: "wait" });
   await simulerFuites(page, { erreur: true });
   await page.goto("/fuites-fournisseurs");
-  await expect(page.getByText("Erreur serveur ZZ-TEST")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Réessayer" })).toBeVisible();
   await page.screenshot({ path: cheminCapture("fuites-erreur.png"), fullPage: true });
 });

@@ -20,13 +20,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  corpsCreationTicket,
   etatBandeauxVeille,
   libelleActionTicket,
+  libelleErreurVeille,
   messageCreationTicket,
   nomTropCourt,
   parserAlias,
+  propositionInitialeTicket,
   sansReglagesInchanges,
   suggestionsRestantes,
+  tonNiveau,
 } from "./fuitesFournisseurs.js";
 
 test("nomTropCourt avertit si le nom ou un alias fait 3 caracteres ou moins", () => {
@@ -42,27 +46,72 @@ test("suggestionsRestantes calcule le nombre restant au-dela de 200", () => {
   assert.equal(suggestionsRestantes(0, 0), 0);
 });
 
-test("etatBandeauxVeille lit ignorees et entrees_manquees (jamais ignores ni trou_possible)", () => {
-  const etat = etatBandeauxVeille({
-    active: false,
+test("etatBandeauxVeille lit ignorees comme illisibles et masque l'alerte de panne si desactivee", () => {
+  const active = etatBandeauxVeille({
+    active: true,
     source_url: "https://frenchbreaches.com/feed.xml",
     derniere_lecture: "2026-12-28T08:00:00Z",
-    ignorees: 96,
-    ignores: 12,
+    ignorees: 2,
     entrees_manquees: true,
-    trou_possible: false,
-    entrees_illisibles: 2,
     alerte_panne: true,
     erreur: "delai_depasse",
     derniere_erreur_le: "2026-12-28T09:00:00Z",
     intervalle_heures: 6,
   });
-  assert.equal(etat.desactivee, true);
-  assert.equal(etat.alertePanne, true);
-  assert.equal(etat.entreesManquees, true);
-  assert.equal(etat.ignorees, 96);
-  assert.equal(etat.entreesIllisibles, 2);
-  assert.equal(etat.sourceUrl, "https://frenchbreaches.com/feed.xml");
+  assert.equal(active.desactivee, false);
+  assert.equal(active.alertePanne, true);
+  assert.equal(active.entreesManquees, true);
+  assert.equal(active.entreesIllisibles, 2);
+
+  const desactivee = etatBandeauxVeille({
+    active: false,
+    source_url: "https://frenchbreaches.com/feed.xml",
+    ignorees: 0,
+    entrees_manquees: false,
+    alerte_panne: true,
+    erreur: "delai_depasse",
+    intervalle_heures: 6,
+  });
+  assert.equal(desactivee.desactivee, true);
+  assert.equal(desactivee.alertePanne, false);
+});
+
+test("tonNiveau associe danger a confirmed, info a confirmed_provider et attention aux revendications", () => {
+  assert.equal(tonNiveau("confirmed"), "danger");
+  assert.equal(tonNiveau("confirmed_provider"), "info");
+  assert.equal(tonNiveau("credible"), "attention");
+  assert.equal(tonNiveau("potential_provider"), "attention");
+  assert.equal(tonNiveau("non_confirme"), "attention");
+});
+
+test("libelleErreurVeille traduit les codes connus et gere un code inconnu", () => {
+  assert.notEqual(libelleErreurVeille("delai_depasse"), "delai_depasse");
+  assert.notEqual(libelleErreurVeille("format_inattendu"), "format_inattendu");
+  assert.notEqual(libelleErreurVeille("erreur_inattendue"), "erreur_inattendue");
+  assert.ok(libelleErreurVeille("code_inconnu_zz").length > 0);
+  assert.notEqual(libelleErreurVeille("code_inconnu_zz"), "code_inconnu_zz");
+});
+
+test("propositionInitialeTicket et corpsCreationTicket preparent le panneau de creation", () => {
+  const conf = propositionInitialeTicket({ id: 1, titre: "Fuite Alpha ZZ-TEST", confirme: true });
+  assert.equal(conf.criticite, "haute");
+  assert.ok(conf.titre.includes("Fuite Alpha ZZ-TEST"));
+
+  const rev = propositionInitialeTicket({ id: 2, titre: "Rumeur Beta ZZ-TEST", confirme: false });
+  assert.equal(rev.criticite, "moyenne");
+  assert.ok(rev.titre.includes("Rumeur Beta ZZ-TEST"));
+  assert.notEqual(conf.titre.slice(0, 10), rev.titre.slice(0, 10));
+
+  assert.deepEqual(corpsCreationTicket({ titre: " Mon titre ", entiteId: "", criticite: "haute" }), {
+    titre: "Mon titre",
+    entite_id: null,
+    criticite: "haute",
+  });
+  assert.deepEqual(corpsCreationTicket({ titre: "Mon titre", entiteId: "12", criticite: "basse" }), {
+    titre: "Mon titre",
+    entite_id: 12,
+    criticite: "basse",
+  });
 });
 
 test("parserAlias decoupe par virgule et deduplique sans casse", () => {

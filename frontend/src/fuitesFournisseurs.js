@@ -22,13 +22,65 @@ import { t } from "./i18n.js";
 
 export const NIVEAUX_FUITE = ["confirmed", "confirmed_provider", "credible", "potential_provider", "non_confirme"];
 
-const CODES_ACTIONS = new Set([
+export const CODES_ACTIONS = [
   "contacter_fournisseur",
   "verifier_donnees",
   "renouveler_acces",
   "prevenir_hameconnage",
   "saisir_dpo",
+];
+
+const SET_CODES_ACTIONS = new Set(CODES_ACTIONS);
+
+const CODES_ERREURS_VEILLE = new Set([
+  "delai_depasse",
+  "redirection",
+  "trop_volumineux",
+  "type_non_json",
+  "json_invalide",
+  "format_inattendu",
+  "introuvable",
+  "erreur_http",
+  "injoignable",
+  "adresse_refusee",
+  "hote_invalide",
+  "reference_invalide",
+  "reference_incoherente",
+  "erreur_inattendue",
 ]);
+
+export function tonNiveau(niveau) {
+  if (niveau === "confirmed") return "danger";
+  if (niveau === "confirmed_provider") return "info";
+  return "attention";
+}
+
+export function libelleErreurVeille(code) {
+  const c = String(code || "").trim();
+  if (!c) return "";
+  return CODES_ERREURS_VEILLE.has(c) ? t(`fuites.erreur.${c}`) : t("fuites.erreur.generale");
+}
+
+export function propositionInitialeTicket(prop) {
+  const confirme = Boolean(prop?.confirme);
+  const prefixe = confirme ? t("fuites.panneau.prefixe_confirme") : t("fuites.panneau.prefixe_revendication");
+  const titre = `${prefixe} - ${String(prop?.titre || "").trim()}`.slice(0, 200);
+  return {
+    titre,
+    entiteId: "",
+    criticite: confirme ? "haute" : "moyenne",
+  };
+}
+
+export function corpsCreationTicket({ titre, entiteId, criticite }) {
+  const idStr = String(entiteId ?? "").trim();
+  const parsed = idStr ? Number(idStr) : null;
+  return {
+    titre: String(titre || "").trim().slice(0, 200),
+    entite_id: parsed && Number.isInteger(parsed) && parsed > 0 ? parsed : null,
+    criticite: ["basse", "moyenne", "haute"].includes(criticite) ? criticite : "moyenne",
+  };
+}
 
 export function nomTropCourt(nom, aliasList = []) {
   const valeurs = [nom, ...(Array.isArray(aliasList) ? aliasList : [])];
@@ -46,12 +98,11 @@ export function suggestionsRestantes(total, affichees) {
 
 export function etatBandeauxVeille(veille) {
   if (!veille || typeof veille !== "object") return null;
-  const ignorees = typeof veille.ignorees === "number" && veille.ignorees >= 0 ? veille.ignorees : 0;
-  const entreesIllisibles = typeof veille.entrees_illisibles === "number" && veille.entrees_illisibles > 0
-    ? veille.entrees_illisibles : 0;
+  const active = Boolean(veille.active);
+  const entreesIllisibles = typeof veille.ignorees === "number" && veille.ignorees > 0 ? veille.ignorees : 0;
   return {
-    desactivee: !veille.active,
-    alertePanne: Boolean(veille.alerte_panne || veille.erreur),
+    desactivee: !active,
+    alertePanne: active && Boolean(veille.alerte_panne || veille.erreur),
     erreur: veille.erreur || null,
     derniereErreurLe: veille.derniere_erreur_le || null,
     entreesManquees: Boolean(veille.entrees_manquees),
@@ -59,7 +110,6 @@ export function etatBandeauxVeille(veille) {
     entreesManqueesDetecteLe: veille.entrees_manquees_detecte_le || null,
     derniereLecture: veille.derniere_lecture || null,
     intervalleHeures: veille.intervalle_heures ?? 6,
-    ignorees,
     entreesIllisibles,
     sourceUrl: veille.source_url || "",
   };
@@ -82,7 +132,7 @@ export function parserAlias(texte) {
 export function libelleActionTicket(code) {
   const c = String(code || "").trim();
   if (!c) return "";
-  return CODES_ACTIONS.has(c) ? t(`fuites.ticket.action.${c}`) : c;
+  return SET_CODES_ACTIONS.has(c) ? t(`fuites.ticket.action.${c}`) : c;
 }
 
 export function messageCreationTicket(reponse) {
