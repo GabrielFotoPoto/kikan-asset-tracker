@@ -242,9 +242,9 @@ def main():
                 res_sql_rh = compteurs_accueil(session, scope_a, Role.rh.value)
 
         verifier(
-            f"PostgreSQL IT : 4 requetes COUNT(*) et 1 reglage lu par sa cle ({len(sql_it)} requetes)",
+            f"PostgreSQL IT : 5 requetes COUNT(*) et 1 reglage lu par sa cle ({len(sql_it)} requetes)",
             res_sql_it == c_it
-            and len(sql_it) == 5   # dont veille CERT-FR
+            and len(sql_it) == 6   # dont veille CERT-FR et fuites fournisseurs
             and all(("count(" in q.lower() or "from settings" in q.lower()) for q in sql_it)
             and not any(q.upper().startswith("SELECT ASSETS.ID") or q.upper().startswith("SELECT BESOINS.ID") for q in sql_it),
             str(sql_it),

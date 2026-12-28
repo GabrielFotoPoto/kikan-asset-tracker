@@ -117,6 +117,7 @@ export default {
   "cadre.nav.item.chartes": "Chartes",
   "cadre.nav.item.tickets": "Tickets",
   "cadre.nav.item.vulnerabilites": "Vulnérabilités",
+  "cadre.nav.item.fuites_fournisseurs": "Fuites fournisseurs",
   "cadre.nav.item.correctifs": "Correctifs",
   "cadre.nav.item.parametres": "Paramétrage",
   "cadre.nav.item.comptes": "Comptes",
