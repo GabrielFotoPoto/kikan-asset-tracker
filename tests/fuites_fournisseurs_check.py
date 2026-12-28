@@ -21,6 +21,7 @@ Verifie criteres 3 (droits 404 uniforme, source desactivee par defaut, reglages 
 et 6 (suggestions d'inventaire bornees par portee sur 2 entites + EDR).
 Donnees fictives ZZ-TEST-*, nettoyees en fin d'execution. ASCII strict.
 """
+from dataclasses import dataclass
 from datetime import timedelta
 import json
 import os
@@ -365,6 +366,154 @@ try:
     # Suppression du fournisseur + verification traces audit
     st_del, _ = call("DELETE", f"/fuites-fournisseurs/fournisseurs/{f1['id']}", None, ck_admin)
     show("DELETE fournisseur -> 204", st_del == 204, f"HTTP {st_del}")
+
+    print("== 7. Partie B : lecture planifiee PG 19 (verrou 4_100_901, dedoublonnage, trou, echec) ==")
+    # Source desactivee : aucun appel sortant
+    appels_sortants = []
+    orig_dl = service.fuites_flux.telecharger_flux_async
+
+    async def _compter_dl(**_kw):
+        appels_sortants.append(1)
+        return b""
+
+    service.fuites_flux.telecharger_flux_async = _compter_dl
+    try:
+        res_off = service.lire_si_due(maintenant=now)
+        show("source desactivee : aucun appel sortant", res_off is False and appels_sortants == [], f"res={res_off} appels={appels_sortants}")
+    finally:
+        service.fuites_flux.telecharger_flux_async = orig_dl
+
+    # Activer et suivre un fournisseur fictif
+    st_f2, f2 = call("POST", "/fuites-fournisseurs/fournisseurs", {"nom": "Omega ZZ-TEST", "alias": ["Psi ZZ-TEST"]}, ck_admin)
+    call("PUT", "/fuites-fournisseurs/reglages", {"active": True, "intervalle_heures": 1}, ck_admin)
+
+    xml_b1 = (
+        '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>'
+        "<item><title>Client ZZ-TEST (via Psi ZZ-TEST)</title><category>credible</category>"
+        "<pubDate>Mon, 28 Dec 2026 08:00:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-pg-1</link></item>"
+        "<item><title>Omega ZZ-TEST sans lien</title><category>credible</category>"
+        "<pubDate>Mon, 28 Dec 2026 08:05:00 +0000</pubDate>"
+        "<link>https://tiers.exemple.test/interdit</link></item>"
+        "</channel></rss>"
+    ).encode("utf-8")
+    xml_b2 = (
+        '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>'
+        "<item><title>Client ZZ-TEST (via Psi ZZ-TEST)</title><category>confirmed</category>"
+        "<pubDate>Mon, 28 Dec 2026 08:00:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-pg-1</link></item>"
+        "<item><title>Omega ZZ-TEST sans lien</title><category>confirmed</category>"
+        "<pubDate>Mon, 28 Dec 2026 08:05:00 +0000</pubDate>"
+        "<link>https://tiers.exemple.test/interdit</link></item>"
+        "</channel></rss>"
+    ).encode("utf-8")
+    pile_xml = [xml_b1, xml_b2]
+
+    async def _faux_dl_pg(**_kw):
+        return pile_xml.pop(0)
+
+    service.fuites_flux.telecharger_flux_async = _faux_dl_pg
+    try:
+        r1 = service.lire_si_due(maintenant=now)
+        st_l1, vue1 = call("GET", "/fuites-fournisseurs/propositions?statut=a_valider", None, ck_admin)
+        lignes_b = [x for x in vue1["lignes"] if "Psi ZZ-TEST" in x["titre"] or "Omega ZZ-TEST sans lien" in x["titre"]]
+        show("lecture 1 PG 19 cree 2 propositions credible (dont 1 sans lien)", r1 is True and len(lignes_b) == 2, f"r1={r1} n={len(lignes_b)}")
+
+        # Ecarter la proposition avec lien, laisser celle sans lien a_valider
+        prop_lien = next(x for x in lignes_b if x["lien"] is not None)
+        prop_sans = next(x for x in lignes_b if x["lien"] is None)
+        call("POST", "/fuites-fournisseurs/propositions/ecarter", {"ids": [prop_lien["id"]]}, ck_admin)
+
+        # Relecture 2h plus tard : niveau passe a confirmed -> prop_sans MAJ, prop_lien reste ecartee, 0 doublon
+        r2 = service.lire_si_due(maintenant=now + timedelta(hours=2))
+        _, vue_val = call("GET", "/fuites-fournisseurs/propositions?statut=a_valider", None, ck_admin)
+        _, vue_ec = call("GET", "/fuites-fournisseurs/propositions?statut=ecarte", None, ck_admin)
+        maj_sans = next((x for x in vue_val["lignes"] if x["id"] == prop_sans["id"]), None)
+        ec_lien = next((x for x in vue_ec["lignes"] if x["id"] == prop_lien["id"]), None)
+        show(
+            "relecture PG 19 : 0 doublon, a_valider MAJ en confirmed, ecarte non rouverte",
+            r2 is True
+            and maj_sans is not None
+            and maj_sans["niveau"] == "confirmed"
+            and maj_sans["confirme"] is True
+            and ec_lien is not None
+            and ec_lien["statut"] == "ecarte",
+            f"maj={maj_sans} ec={ec_lien}",
+        )
+    finally:
+        service.fuites_flux.telecharger_flux_async = orig_dl
+
+    # Trou possible + ignorees > 0 visibles via l'API
+    @dataclass(frozen=True)
+    class _LectureIgn:
+        entrees: tuple
+        tronque: bool = False
+        flux_plein: bool = False
+        ignorees: int = 4
+
+    orig_analyser = service.fuites_flux.analyser_flux
+    with Session(engine) as s:
+        appsettings.put(
+            s,
+            service.CLE_ETAT,
+            json.dumps({"activee_le": (now - timedelta(days=15)).isoformat(), "dernier_succes": (now - timedelta(days=8)).isoformat()}),
+        )
+        s.commit()
+
+    async def _faux_dl_trou(**_kw):
+        return b"<rss/>"
+
+    service.fuites_flux.telecharger_flux_async = _faux_dl_trou
+    service.fuites_flux.analyser_flux = lambda _b: _LectureIgn(
+        entrees=(
+            service.fuites_flux.EntreeFlux(
+                titre="Inconnu ZZ-TEST",
+                niveau="confirmed",
+                publie_le=now - timedelta(days=1),
+                lien="https://frenchbreaches.com/zz-test-trou",
+            ),
+        ),
+        ignorees=4,
+    )
+    try:
+        r3 = service.lire_si_due(maintenant=now + timedelta(hours=4))
+        _, vue_trou = call("GET", "/fuites-fournisseurs/propositions", None, ck_admin)
+        show(
+            "API expose trou_possible=True et ignorees=4",
+            r3 is True and vue_trou["veille"]["trou_possible"] is True and vue_trou["veille"]["ignorees"] == 4,
+            str(vue_trou["veille"]),
+        )
+    finally:
+        service.fuites_flux.telecharger_flux_async = orig_dl
+        service.fuites_flux.analyser_flux = orig_analyser
+
+    # Echec de lecture : garde code d'erreur et date, dernier_succes inchange
+    succes_avant_echec = vue_trou["veille"]["derniere_lecture"]
+
+    async def _faux_dl_err(**_kw):
+        raise service.fuites_flux.FormatFluxFuitesError()
+
+    service.fuites_flux.telecharger_flux_async = _faux_dl_err
+    try:
+        r4 = service.lire_si_due(maintenant=now + timedelta(hours=6))
+        _, vue_err = call("GET", "/fuites-fournisseurs/propositions", None, ck_admin)
+        show(
+            "echec lecture PG 19 : erreur + derniere_erreur_le gardes, derniere_lecture inchangee",
+            r4 is True
+            and vue_err["veille"]["erreur"] == "format_inattendu"
+            and vue_err["veille"]["derniere_erreur_le"] is not None
+            and vue_err["veille"]["derniere_lecture"] == succes_avant_echec,
+            str(vue_err["veille"]),
+        )
+    finally:
+        service.fuites_flux.telecharger_flux_async = orig_dl
+
+    call("DELETE", f"/fuites-fournisseurs/fournisseurs/{f2['id']}", None, ck_admin)
+    call("PUT", "/fuites-fournisseurs/reglages", {"active": False}, ck_admin)
+
+    with Session(engine) as s:
+        s.exec(delete(FuiteProposition).where(FuiteProposition.titre.like("%ZZ-TEST%")))
+        s.commit()
 
     with Session(engine) as s:
         actions = {

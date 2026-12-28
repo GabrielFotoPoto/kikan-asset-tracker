@@ -14,15 +14,21 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""Service de la veille fuites fournisseurs (lot FB.2 Partie A).
+"""Service de la veille fuites fournisseurs (lot FB.2 Parties A et B).
 
 Gere les reglages bornes (source desactivee par defaut), le CRUD des fournisseurs suivis,
+la lecture planifiee asynchrone (fuites_flux.telecharger_flux_async), le dedoublonnage,
 la consultation et les decisions ecarter/retablir sur les propositions, les suggestions
 d'inventaire bornees par portee et la purge (90 j apres decision, 180 j sans decision).
 Aucune donnee personnelle de salarie dans les tables ni dans les traces d'audit.
+Aucun titre d'article ni nom de fournisseur dans les journaux.
 """
-from datetime import datetime, timedelta
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+import hashlib
 import json
+import logging
 import re
 
 from fastapi import HTTPException
@@ -30,8 +36,10 @@ from sqlalchemy import and_, case, delete, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
-from . import accents, appsettings, certfr
+from . import accents, appsettings, certfr, fuites_flux, journal_securise
 from .audit import audit_scelle
+from .db import engine
+from .depot_verrou import verrou_unique
 from .models import (
     Account,
     AccountScope,
@@ -46,7 +54,11 @@ from .models import (
 )
 from .scope import GLOBAL, Scope, expand_scope
 
-URL_SOURCE_FIXE = "https://frenchbreaches.com/feed.xml"
+log = logging.getLogger("kikan.fuites_fournisseurs")
+
+URL_SOURCE_FIXE = fuites_flux.URL_FLUX
+VERROU_VEILLE = 4_100_901   # cle libre dediee (4_100_881 deja prise par edr_import.py ; voir ordre_verrous.py)
+INTERVALLE_APRES_ECHEC = timedelta(hours=1)   # fixe : pause 1 h apres echec reseau ou format
 
 A_VALIDER = "a_valider"
 ECARTE = "ecarte"
@@ -235,13 +247,18 @@ def enregistrer_reglages(
             raise HTTPException(422, f"{champ} doit être un entier entre {minimum} et {maximum}")
         ecritures.append((cle, str(val)))
 
-    appsettings.verrouiller(session, CLES_REGLAGES)
+    appsettings.verrouiller(session, CLES_TOUTES)
     avant = lire_reglages(session)
     if not ecritures:
         return avant
 
     for cle, texte in ecritures:
         appsettings.put(session, cle, texte)
+    if not avant["active"] and valeurs.get("active") is True:
+        etat = _lire_etat(session)
+        etat["activee_le"] = utcnow().isoformat()
+        etat["erreur"] = None
+        appsettings.put(session, CLE_ETAT, json.dumps(etat, separators=(",", ":")))
     session.flush()
     apres = lire_reglages(session)
 
@@ -502,6 +519,9 @@ def lister_propositions(
     ignores = etat.get("ignores", 0)
     if isinstance(ignores, bool) or not isinstance(ignores, int) or ignores < 0:
         ignores = 0
+    ignorees = etat.get("ignorees", 0)
+    if isinstance(ignorees, bool) or not isinstance(ignorees, int) or ignorees < 0:
+        ignorees = 0
 
     return {
         "veille": {
@@ -510,8 +530,11 @@ def lister_propositions(
             "derniere_lecture": _instant(etat, "dernier_succes"),
             "derniere_tentative": _instant(etat, "derniere_tentative"),
             "erreur": etat.get("erreur") if isinstance(etat.get("erreur"), str) else None,
+            "derniere_erreur_le": _instant(etat, "derniere_erreur_le"),
             "alerte_panne": _alerte_panne(reg["active"], etat, maintenant, reg["alerte_heures"]),
             "ignores": ignores,
+            "ignorees": ignorees,
+            "trou_possible": manquees,
             "entrees_manquees": manquees,
             "entrees_manquees_detecte_le": manquees_le,
             "entrees_manquees_depuis": manquees_depuis,
@@ -739,3 +762,273 @@ def lister_suggestions(session: Session, scope: Scope) -> dict:
         "total": len(suggestions),
         "suggestions": suggestions,
     }
+
+
+# --- Lecture planifiee asynchrone (lot FB.2 Partie B) ---
+
+def _ouvrir_session() -> Session:
+    return Session(engine)
+
+
+def _fermer_session(session: Session) -> None:
+    session.close()
+
+
+def _utc_naive(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt
+    return dt.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _ecrire_etat(session: Session, etat: dict) -> None:
+    appsettings.put(session, CLE_ETAT, json.dumps(etat, separators=(",", ":")))
+
+
+def _lecture_due(etat: dict, maintenant: datetime, intervalle: timedelta) -> bool:
+    tentative = _instant(etat, "derniere_tentative")
+    if tentative is None:
+        return True
+    reussie = tentative == _instant(etat, "dernier_succes")
+    return maintenant - tentative >= (intervalle if reussie else INTERVALLE_APRES_ECHEC)
+
+
+def _empreinte_entree(entree: fuites_flux.EntreeFlux) -> str:
+    """Cle stable de dedoublonnage : lien si present, sinon (titre normalise, date UTC)."""
+    if entree.lien is not None:
+        cle = f"lien:{entree.lien}"
+    else:
+        cle = f"titre_date:{cle_normalisee(entree.titre)}|{_utc_naive(entree.publie_le).isoformat()}"
+    return hashlib.sha256(cle.encode("utf-8")).hexdigest()
+
+
+def _formater_fournisseur_touche(corr: fuites_flux.Correspondance) -> str:
+    if cle_normalisee(corr.terme_trouve) == cle_normalisee(corr.nom_fournisseur):
+        return corr.nom_fournisseur[:120]
+    return f"{corr.nom_fournisseur} (alias : {corr.terme_trouve})"[:120]
+
+
+def _reserver_la_lecture(maintenant: datetime) -> str | None:
+    """Transaction courte 1 : verifie activation et echeance, note derniere_tentative puis ferme la session.
+    Aucune session ne reste ouverte pendant l'appel reseau."""
+    session = _ouvrir_session()
+    try:
+        appsettings.verrouiller(session, CLES_TOUTES)
+        if not source_active(session):
+            session.rollback()
+            return None
+        etat = _lire_etat(session)
+        intervalle = timedelta(hours=_lire_entier(session, "intervalle_heures"))
+        if not _lecture_due(etat, maintenant, intervalle):
+            session.rollback()
+            return None
+        activee_le = etat.get("activee_le")
+        if not isinstance(activee_le, str) or not activee_le:
+            activee_le = maintenant.isoformat()
+            etat["activee_le"] = activee_le
+        etat["derniere_tentative"] = maintenant.isoformat()
+        _ecrire_etat(session, etat)
+        session.commit()
+        return activee_le
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        _fermer_session(session)
+
+
+def _enregistrer_resultat(
+    maintenant: datetime,
+    activee_le: str,
+    lecture: fuites_flux.LectureFlux | None,
+    code_erreur: str | None,
+) -> bool:
+    """Transaction courte 2 : enregistre l'etat (succes ou echec) et les propositions correspondantes.
+    Ne reecrit rien si la source a ete desactivee ou reactivee entre-temps."""
+    session = _ouvrir_session()
+    try:
+        appsettings.verrouiller(session, CLES_TOUTES)
+        if not source_active(session):
+            session.rollback()
+            return False
+        etat = _lire_etat(session)
+        if etat.get("activee_le") != activee_le:
+            session.rollback()
+            return False
+
+        if code_erreur is not None or lecture is None:
+            etat["erreur"] = code_erreur or "erreur_inattendue"
+            etat["derniere_erreur_le"] = maintenant.isoformat()
+            _ecrire_etat(session, etat)
+            session.commit()
+            return True
+
+        dernier_succes_precedent = _instant(etat, "dernier_succes")
+        liens_precedents = {
+            x for x in (etat.get("liens_precedents") or ()) if isinstance(x, str) and x
+        }
+        trou = fuites_flux.trou_possible(
+            lecture,
+            dernier_succes=dernier_succes_precedent,
+            liens_precedents=liens_precedents,
+        )
+        if trou:
+            etat["trou_detecte_le"] = maintenant.isoformat()
+            etat["trou_depuis"] = (
+                dernier_succes_precedent.isoformat() if dernier_succes_precedent is not None else None
+            )
+
+        suivis_lignes = session.exec(
+            select(FuiteFournisseurSuivi).order_by(FuiteFournisseurSuivi.id)
+        ).all()
+        suivis = [
+            fuites_flux.FournisseurSuivi(
+                id=r.id,
+                nom=r.nom,
+                alias=tuple(_lire_alias_json(r.alias_json)),
+            )
+            for r in suivis_lignes
+            if r.id is not None
+        ]
+
+        sans_correspondance = 0
+        creees = 0
+        mises_a_jour = 0
+        for entree in lecture.entrees:
+            corrs = fuites_flux.correspondances(entree.titre, suivis)
+            if not corrs:
+                sans_correspondance += 1
+                continue
+            corr = corrs[0]
+            empreinte = _empreinte_entree(entree)
+            niveau = entree.niveau if entree.niveau in MENTIONS_NIVEAU else "non_confirme"
+            confirme = niveau in NIVEAUX_CONFIRMES
+            existante = session.exec(
+                select(FuiteProposition)
+                .where(FuiteProposition.empreinte == empreinte)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).first()
+            if existante is None:
+                session.add(
+                    FuiteProposition(
+                        empreinte=empreinte,
+                        titre=entree.titre[:300],
+                        niveau=niveau,
+                        confirme=confirme,
+                        publie_le=_utc_naive(entree.publie_le),
+                        lien=entree.lien,
+                        fournisseur_touche=_formater_fournisseur_touche(corr),
+                        fournisseur_id=int(corr.fournisseur_id),
+                        lu_le=maintenant,
+                        statut=A_VALIDER,
+                    )
+                )
+                creees += 1
+            elif existante.statut == A_VALIDER:
+                if existante.niveau != niveau or existante.confirme != confirme or existante.titre != entree.titre[:300]:
+                    existante.niveau = niveau
+                    existante.confirme = confirme
+                    existante.titre = entree.titre[:300]
+                    session.add(existante)
+                    mises_a_jour += 1
+
+        ignorees_analyse = getattr(lecture, "ignorees", 0)
+        if isinstance(ignorees_analyse, bool) or not isinstance(ignorees_analyse, int) or ignorees_analyse < 0:
+            ignorees_analyse = 0
+
+        etat["erreur"] = None
+        etat["dernier_succes"] = maintenant.isoformat()
+        etat["ignorees"] = ignorees_analyse
+        etat["ignores"] = sans_correspondance + ignorees_analyse
+        etat["liens_precedents"] = sorted({e.lien for e in lecture.entrees if e.lien})[:fuites_flux.MAX_ENTREES_FLUX]
+        _ecrire_etat(session, etat)
+        session.commit()
+        log.info(
+            "Veille fuites fournisseurs : lecture ok (entrees=%d, creees=%d, maj=%d, ignorees=%d, trou=%s)",
+            len(lecture.entrees),
+            creees,
+            mises_a_jour,
+            ignorees_analyse,
+            trou,
+        )
+        return True
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        _fermer_session(session)
+
+
+async def lire_si_due_async(maintenant: datetime | None = None) -> bool:
+    """Lit le flux FrenchBreaches si la source est active et la lecture due (une seule instance via verrou_unique).
+    Utilise exclusivement fuites_flux.telecharger_flux_async (jamais asyncio.run).
+    Aucune session DB ouverte pendant l'appel reseau."""
+    maintenant = _utc_naive(maintenant or utcnow())
+    with verrou_unique(VERROU_VEILLE) as seule:
+        if not seule:
+            return False
+        activee_le = _reserver_la_lecture(maintenant)
+        if activee_le is None:
+            return False
+
+        lecture: fuites_flux.LectureFlux | None = None
+        code_erreur: str | None = None
+        try:
+            octets = await fuites_flux.telecharger_flux_async()
+            lecture = fuites_flux.analyser_flux(octets)
+        except certfr.ErreurCertFr as exc:
+            code_erreur = exc.code
+            log.warning("Veille fuites fournisseurs : echec lecture (%s)", code_erreur)
+        except Exception as exc:  # noqa: BLE001  (aucun crash du planificateur)
+            code_erreur = "erreur_inattendue"
+            journal_securise.erreur(
+                log, "Veille fuites fournisseurs : erreur inattendue (%s)", type(exc).__name__, exc=exc
+            )
+
+        return _enregistrer_resultat(maintenant, activee_le, lecture, code_erreur)
+
+
+def _executer_sans_asyncio_run(coro):
+    """Execute une coroutine dans une boucle dediee (jamais asyncio.run, sur meme si une boucle tourne deja)."""
+    def _runner():
+        loop = asyncio.new_event_loop()
+        try:
+            asyncio.set_event_loop(loop)
+            return loop.run_until_complete(coro)
+        finally:
+            loop.close()
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return _runner()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(_runner).result()
+
+
+def lire_si_due(maintenant: datetime | None = None) -> bool:
+    """Point d'entree synchrone pour le planificateur (delegue a lire_si_due_async)."""
+    return _executer_sans_asyncio_run(lire_si_due_async(maintenant=maintenant))
+
+
+def passage_planifie(maintenant: datetime | None = None) -> None:
+    """Un tour du planificateur : purge (meme source desactivee) puis lecture asynchrone,
+    sans jamais bloquer le reste de Kikan."""
+    maintenant = _utc_naive(maintenant or utcnow())
+    session = _ouvrir_session()
+    try:
+        purger_propositions(session, maintenant=maintenant)
+    except Exception as exc:  # noqa: BLE001  (la purge suivante reprendra)
+        session.rollback()
+        journal_securise.erreur(
+            log, "Echec de la purge des propositions fuites fournisseurs (%s)", type(exc).__name__, exc=exc
+        )
+    finally:
+        _fermer_session(session)
+
+    try:
+        lire_si_due(maintenant=maintenant)
+    except Exception as exc:  # noqa: BLE001  (le cycle suivant reprendra)
+        journal_securise.erreur(
+            log, "Echec de la lecture veille fuites fournisseurs (%s)", type(exc).__name__, exc=exc
+        )

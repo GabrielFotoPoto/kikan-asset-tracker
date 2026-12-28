@@ -43,8 +43,11 @@ class VeilleFuitesOut(BaseModel):
     derniere_lecture: HorodatageUTC | None
     derniere_tentative: HorodatageUTC | None
     erreur: str | None
+    derniere_erreur_le: HorodatageUTC | None
     alerte_panne: bool
     ignores: int
+    ignorees: int
+    trou_possible: bool
     entrees_manquees: bool
     entrees_manquees_detecte_le: HorodatageUTC | None
     entrees_manquees_depuis: HorodatageUTC | None

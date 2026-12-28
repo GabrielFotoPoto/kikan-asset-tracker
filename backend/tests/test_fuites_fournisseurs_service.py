@@ -400,3 +400,260 @@ def test_suggestions_inventaire_bornees_par_portee(session_memoire: Session):
     # Aucun fournisseur ajoute automatiquement
     assert session_memoire.exec(select(FuiteFournisseurSuivi)).all()
     assert len(session_memoire.exec(select(FuiteFournisseurSuivi)).all()) == 1
+
+
+# --- Partie B : lecture planifiee, dedoublonnage, trou, erreurs, logs ---
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def _faux_verrou_libre(_cle: int):
+    yield True
+
+
+def _xml_rss(items_xml: str) -> bytes:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<rss version="2.0"><channel>'
+        "<title>FrenchBreaches ZZ-TEST</title>"
+        + items_xml
+        + "</channel></rss>"
+    ).encode("utf-8")
+
+
+def test_partie_b_source_desactivee_aucun_appel_sortant_ni_ticket(session_memoire: Session, monkeypatch):
+    from app.models import Ticket
+
+    appels = []
+
+    async def _faux_telecharger(**_kwargs):
+        appels.append(1)
+        return _xml_rss("")
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_telecharger)
+
+    res = service.lire_si_due(maintenant=NOW)
+    assert res is False
+    assert appels == []
+    assert session_memoire.exec(select(Ticket)).all() == []
+
+
+def test_partie_b_dedoublonnage_mise_a_jour_niveau_et_ne_rouvre_pas_decidee(session_memoire: Session, monkeypatch):
+    from app.models import Ticket
+
+    compte = _creer_compte(session_memoire)
+    service.enregistrer_reglages(session_memoire, {"active": True, "intervalle_heures": 1}, acteur="zz-test-it")
+    service.creer_fournisseur(session_memoire, nom="Alpha ZZ-TEST", alias=["Beta ZZ-TEST"], acteur="zz-test-it")
+    session_memoire.commit()
+
+    xml_1 = _xml_rss(
+        "<item>"
+        "<title>Client ZZ-TEST (via Beta ZZ-TEST)</title>"
+        "<category>credible</category>"
+        "<pubDate>Mon, 28 Dec 2026 08:00:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-article-1</link>"
+        "</item>"
+        "<item>"
+        "<title>Alpha ZZ-TEST - autre alerte</title>"
+        "<category>credible</category>"
+        "<pubDate>Mon, 28 Dec 2026 08:10:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-article-2</link>"
+        "</item>"
+    )
+    xml_2 = _xml_rss(
+        "<item>"
+        "<title>Client ZZ-TEST (via Beta ZZ-TEST)</title>"
+        "<category>confirmed</category>"
+        "<pubDate>Mon, 28 Dec 2026 08:00:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-article-1</link>"
+        "</item>"
+        "<item>"
+        "<title>Alpha ZZ-TEST - autre alerte</title>"
+        "<category>confirmed</category>"
+        "<pubDate>Mon, 28 Dec 2026 08:10:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-article-2</link>"
+        "</item>"
+    )
+    flux_a_rendre = [xml_1, xml_2]
+
+    async def _faux_telecharger(**_kwargs):
+        return flux_a_rendre.pop(0)
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_telecharger)
+
+    assert service.lire_si_due(maintenant=NOW) is True
+    props = session_memoire.exec(select(FuiteProposition).order_by(FuiteProposition.id)).all()
+    assert len(props) == 2
+    assert all(p.niveau == "credible" and p.confirme is False for p in props)
+    assert session_memoire.exec(select(Ticket)).all() == []
+
+    # Ecarter la 2e proposition
+    service.ecarter_propositions(session_memoire, [props[1].id], compte.id, acteur="zz-test-it", maintenant=NOW)
+    session_memoire.commit()
+
+    # Relecture 2h plus tard : meme articles, niveau passe a confirmed
+    assert service.lire_si_due(maintenant=NOW + timedelta(hours=2)) is True
+    props2 = session_memoire.exec(select(FuiteProposition).order_by(FuiteProposition.id)).all()
+    assert len(props2) == 2  # aucun doublon
+    # La 1re (a_valider) est mise a jour en confirmed
+    assert props2[0].statut == "a_valider"
+    assert props2[0].niveau == "confirmed"
+    assert props2[0].confirme is True
+    # La 2e (ecarte) n'est PAS rouverte
+    assert props2[1].statut == "ecarte"
+
+
+def test_partie_b_lien_absent_dedoublonnage_titre_date(session_memoire: Session, monkeypatch):
+    service.enregistrer_reglages(session_memoire, {"active": True, "intervalle_heures": 1}, acteur="zz-test-it")
+    service.creer_fournisseur(session_memoire, nom="SansLien ZZ-TEST", alias=[], acteur="zz-test-it")
+    session_memoire.commit()
+
+    xml = _xml_rss(
+        "<item>"
+        "<title>SansLien ZZ-TEST - fuite sans lien</title>"
+        "<category>confirmed</category>"
+        "<pubDate>Mon, 28 Dec 2026 07:00:00 +0000</pubDate>"
+        "<link>https://autre-site.exemple.test/interdit</link>"
+        "</item>"
+    )
+
+    async def _faux_telecharger(**_kwargs):
+        return xml
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_telecharger)
+
+    assert service.lire_si_due(maintenant=NOW) is True
+    assert service.lire_si_due(maintenant=NOW + timedelta(hours=2)) is True
+    props = session_memoire.exec(select(FuiteProposition)).all()
+    assert len(props) == 1
+    assert props[0].lien is None
+
+
+def test_partie_b_trou_possible_et_ignorees_visibles_dans_etat_api(session_memoire: Session, monkeypatch):
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class _LectureAvecIgnorees:
+        entrees: tuple
+        tronque: bool = False
+        flux_plein: bool = False
+        ignorees: int = 3
+
+    service.enregistrer_reglages(session_memoire, {"active": True, "intervalle_heures": 1}, acteur="zz-test-it")
+    session_memoire.commit()
+
+    # Premier succes il y a 7 jours
+    appsettings.put(
+        session_memoire,
+        service.CLE_ETAT,
+        json.dumps({"activee_le": (NOW - timedelta(days=10)).isoformat(), "dernier_succes": (NOW - timedelta(days=7)).isoformat()}),
+    )
+    session_memoire.commit()
+
+    entree = service.fuites_flux.EntreeFlux(
+        titre="Incident inconnu ZZ-TEST",
+        niveau="confirmed",
+        publie_le=NOW - timedelta(days=1),
+        lien="https://frenchbreaches.com/zz-trou-1",
+    )
+
+    async def _faux_telecharger(**_kwargs):
+        return b"<rss/>"
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_telecharger)
+    monkeypatch.setattr(
+        service.fuites_flux,
+        "analyser_flux",
+        lambda _octets: _LectureAvecIgnorees(entrees=(entree,), ignorees=3),
+    )
+
+    assert service.lire_si_due(maintenant=NOW) is True
+    vue = service.lister_propositions(session_memoire, maintenant=NOW)
+    assert vue["veille"]["trou_possible"] is True
+    assert vue["veille"]["entrees_manquees"] is True
+    assert vue["veille"]["ignorees"] == 3
+
+
+def test_partie_b_echec_lecture_garde_code_date_et_dernier_succes_et_logs_propres(
+    session_memoire: Session, monkeypatch, caplog
+):
+    from app import certfr
+
+    service.enregistrer_reglages(session_memoire, {"active": True, "intervalle_heures": 1}, acteur="zz-test-it")
+    service.creer_fournisseur(session_memoire, nom="FournisseurSecret ZZ-TEST", alias=[], acteur="zz-test-it")
+    succes_avant = NOW - timedelta(hours=3)
+    appsettings.put(
+        session_memoire,
+        service.CLE_ETAT,
+        json.dumps({"activee_le": (NOW - timedelta(days=1)).isoformat(), "dernier_succes": succes_avant.isoformat()}),
+    )
+    session_memoire.commit()
+
+    async def _faux_echec(**_kwargs):
+        raise service.fuites_flux.FormatFluxFuitesError()
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_echec)
+
+    with caplog.at_level("DEBUG"):
+        assert service.lire_si_due(maintenant=NOW) is True
+
+    vue = service.lister_propositions(session_memoire, maintenant=NOW)
+    assert vue["veille"]["erreur"] == "format_inattendu"
+    assert vue["veille"]["derniere_erreur_le"] == NOW
+    assert vue["veille"]["derniere_lecture"] == succes_avant
+
+    # Pause 1 h apres echec : 30 min plus tard, pas de nouvel appel
+    assert service.lire_si_due(maintenant=NOW + timedelta(minutes=30)) is False
+
+    # Aucun titre ni nom de fournisseur dans les journaux
+    texte_logs = "\n".join(r.getMessage() for r in caplog.records)
+    assert "FournisseurSecret" not in texte_logs
+    assert "ZZ-TEST" not in texte_logs
+
+
+def test_partie_b_logs_propres_en_succes_avec_correspondance(session_memoire: Session, monkeypatch, caplog):
+    service.enregistrer_reglages(session_memoire, {"active": True, "intervalle_heures": 1}, acteur="zz-test-it")
+    service.creer_fournisseur(session_memoire, nom="PrestataireConfidentiel ZZ-TEST", alias=[], acteur="zz-test-it")
+    session_memoire.commit()
+
+    xml = _xml_rss(
+        "<item>"
+        "<title>TitreSensible ZZ-TEST (via PrestataireConfidentiel ZZ-TEST)</title>"
+        "<category>confirmed</category>"
+        "<pubDate>Mon, 28 Dec 2026 09:00:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-log-1</link>"
+        "</item>"
+    )
+
+    async def _faux_telecharger(**_kwargs):
+        return xml
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_telecharger)
+
+    with caplog.at_level("DEBUG"):
+        assert service.lire_si_due(maintenant=NOW) is True
+
+    texte_logs = "\n".join(r.getMessage() for r in caplog.records)
+    assert "PrestataireConfidentiel" not in texte_logs
+    assert "TitreSensible" not in texte_logs
+
+
