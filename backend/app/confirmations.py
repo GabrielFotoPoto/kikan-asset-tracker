@@ -50,7 +50,7 @@ from .filestore import delete_document, identifiant_journal
 from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
                      Confirmation, CoutRemplacement, Entite, ImportLot, Policy, Poste, PosteDemande, RevokedToken, Service, Ticket,
                      TicketNature, User, UserApplication, utcnow)
-from .scope import compute_scope
+from .scope import Scope, compute_scope
 
 log = logging.getLogger("kikan.confirmations")
 
@@ -68,8 +68,8 @@ MESSAGES = {
     "situation_modifiee": "La situation a changé depuis la préparation : rien n'a été écrit, demandez à l'assistant de la préparer à nouveau",
     "action_echouee": "L'action a échoué (stockage ou serveur d'e-mails injoignable, par exemple) : vérifiez la configuration à l'écran",
 }
-OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user", "besoins": "besoin",
-         "besoins_correction": "besoin", "statuts": "besoin",
+OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user",
+         "materiel_correction": "asset", "besoins": "besoin", "besoins_correction": "besoin", "statuts": "besoin",
          "departs": "user", "clotures": "user", "remises": "remise", "non_restitutions": "remise", "acces": "acces_applicatif",
          "retraits_acces": "acces_applicatif", "echeances": "asset",
          "application_creation": "application", "application_modification": "application", "application_suppression": "application",
@@ -93,8 +93,8 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "materiel_reforme_lot": "asset", "materiel_duplication": "asset", "piece_jointe_suppression": "piece_jointe",
          **{g: "exploitation" for g in regles.GENRES_EXPLOITATION}, **{g: "connecteur" for g in regles.GENRES_CONNECTEURS},
          **{g: "revue_rgpd" for g in regles.GENRES_REVUES_RGPD}, **regles.comptes_entites.OBJET_DU_GENRE}
-MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin,
-          "besoins_correction": Besoin, "statuts": Besoin,
+MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
+          "materiel_correction": Asset, "besoins": Besoin, "besoins_correction": Besoin, "statuts": Besoin,
           "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
           "retraits_acces": UserApplication, "echeances": Asset,
           "application_creation": Application, "application_modification": Application, "application_suppression": Application,
@@ -378,6 +378,8 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "corrections": {**_TEXTES_SALARIE, "acronyme": 10},
           "assets": {"id_externe": 100, "type": 100, "marque": 100, "modele": 100, "numero_serie": 100,
                      "identifiant_interne": 100, "notes": 500, "entite_code": 100},
+          "materiel_correction": {"type": 100, "marque": 100, "modele": 100, "numero_serie": 100,
+                                  "identifiant_interne": 100, "entite_code": 100},
           "besoins": {"id_externe": 100, "salarie_id_externe": 100, "categorie": 100, "gamme": 40, "commentaire": 200},
           "besoins_correction": {"categorie": 100, "gamme": 40, "commentaire": 200},
           "statuts": {}, "departs": {"id_externe": 100}, "clotures": {"id_externe": 100},
@@ -479,7 +481,7 @@ def _gamme_lue(session: Session, categorie: str | None, gamme: str | None) -> st
         return gamme
 
 
-def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | None]:
+def normaliser(session: Session, genre: str, item: dict, *, scope: Scope | None = None) -> tuple[dict, str | None]:
     """Contenu qu'une personne validera : espaces et sauts de ligne reduits, caracteres invisibles refuses, valeurs de liste
     sous la graphie du referentiel. Calcule AVANT la simulation, l'empreinte, le stockage et le recapitulatif : la
     personne voit exactement ce que Kikan ecrira. Retourne (contenu, motif de refus ou None)."""
@@ -516,6 +518,20 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
         catalogue = AssetCatalog(session)
         contenu["marque"] = catalogue.canon_marque(contenu.get("marque"))
         contenu["modele"] = catalogue.canon_modele(contenu.get("marque"), contenu.get("modele"))
+    elif genre == "materiel_correction":
+        if "type" in contenu:
+            contenu["type"] = nom_actif(session, AssetType, contenu.get("type")) or contenu.get("type")
+        if "marque" in contenu or "modele" in contenu:
+            catalogue = AssetCatalog(session)
+            if "marque" in contenu:
+                contenu["marque"] = catalogue.canon_marque(contenu.get("marque"))
+            if "modele" in contenu:
+                if "marque" in contenu:
+                    marque = contenu.get("marque")
+                else:
+                    stmt = scope.where(select(Asset.marque).where(Asset.id == contenu["asset_id"]), Asset.entite_id) if scope is not None and contenu.get("asset_id") else None
+                    marque = session.exec(stmt).first() if stmt is not None else None
+                contenu["modele"] = catalogue.canon_modele(marque, contenu.get("modele"))
     elif genre == "categorie_gammes":
         propres, refus = _liste_textes_propres(list(contenu.get("gammes") or []), 40, "gammes")
         if refus:
@@ -1160,7 +1176,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif,
     un report d'echeance et le parametrage suivent les regles du role de la personne, relu au moment du clic."""
     # import tardif : le routeur /v1 depend de ce module
-    from .routers.api_v1 import (AccesIn, ArriveeIn, AssetIn, BesoinCorrectionIn, BesoinCreationIn, CorrectionIn, DepartIn,
+    from .routers.api_v1 import (AccesIn, ArriveeIn, AssetIn, BesoinCorrectionIn, BesoinCreationIn, CorrectionIn,
+                                 CorrectionMaterielIn, DepartIn,
                                  NonRestitutionIn, RemiseIn, ReportEcheanceIn, StatutBesoinIn, UserIn)
 
     genre, systeme, contenu = regles.genre_de(conf.operation), _systeme(token, conf), dict(conf.contenu or {})
@@ -1270,6 +1287,11 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
         ext = contenu.pop("id_externe", None)
         champs = CorrectionIn.model_validate(contenu).model_dump(exclude_unset=True)
         return arrivees.corriger_salarie(session, systeme, portee, ext, champs, strict=True)
+    if genre == "materiel_correction":
+        from . import materiel_correction_api
+        asset_id = int(contenu.pop("asset_id"))
+        champs = CorrectionMaterielIn.model_validate(contenu).model_dump(exclude_unset=True)
+        return materiel_correction_api.corriger_materiel(session, portee, asset_id, champs, strict=True, verifier_valeurs=True)
     item = (UserIn if genre == "users" else AssetIn).model_validate(contenu).model_dump()
     if genre == "users":
         integration.verrouiller_identifiants(session, [item])
@@ -1400,6 +1422,9 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
     if genre in ("cout_remplacement", "cout_suppression"):
         return (regles.action_clic(genre), f"couts/{conf.reference}",
                 f"{contenu_avant.get('type', '')}, {contenu_avant.get('montant')} EUR ; {base}")
+    if genre == "materiel_correction":
+        champs = ", ".join(resultat.get("champs") or ()) or "aucun"
+        return ("api_materiel_correction", f"assets/{conf.reference}", f"champs : {champs} ; {base}")
     return (regles.action_clic(genre), f"{OBJET[genre]}s/{conf.reference}", base)
 
 

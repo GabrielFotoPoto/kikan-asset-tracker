@@ -4413,7 +4413,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, besoins_correction.besoin, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, parametres_previsions.modifier, parametres_renouvellements.modifier, parametres_accueil.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, postes_reglages.modifier, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, ticket_statut.modifier, ticket_commentaire.ajouter, ticket_correctif_appareils_ajout.ajouter, ticket_correctif_appareil_maj.modifier, materiel_duplication.creer, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, materiel_correction.modifier, besoins.creer, besoins_correction.besoin, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, parametres_previsions.modifier, parametres_renouvellements.modifier, parametres_accueil.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, postes_reglages.modifier, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, ticket_statut.modifier, ticket_commentaire.ajouter, ticket_correctif_appareils_ajout.ajouter, ticket_correctif_appareil_maj.modifier, materiel_duplication.creer, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
             "title": "Operation",
             "type": "string"
           },
@@ -4484,7 +4484,7 @@
             "title": "Motif"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, besoins_correction.besoin, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, parametres_previsions.modifier, parametres_renouvellements.modifier, parametres_accueil.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, postes_reglages.modifier, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, ticket_statut.modifier, ticket_commentaire.ajouter, ticket_correctif_appareils_ajout.ajouter, ticket_correctif_appareil_maj.modifier, materiel_duplication.creer, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, materiel_correction.modifier, besoins.creer, besoins_correction.besoin, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, parametres_previsions.modifier, parametres_renouvellements.modifier, parametres_accueil.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, postes_reglages.modifier, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, ticket_statut.modifier, ticket_commentaire.ajouter, ticket_correctif_appareils_ajout.ajouter, ticket_correctif_appareil_maj.modifier, materiel_duplication.creer, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
             "title": "Operation",
             "type": "string"
           },
@@ -5245,6 +5245,172 @@
           }
         },
         "title": "CorrectionIn",
+        "type": "object"
+      },
+      "CorrectionMaterielIn": {
+        "additionalProperties": false,
+        "description": "Champs d'un materiel a corriger : chaque champ envoye remplace la valeur (null efface un champ facultatif) ; un champ\nabsent n'est pas touche. Le champ notes reste a l'ecran.",
+        "properties": {
+          "date_achat": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Achat"
+          },
+          "entite_code": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite Code"
+          },
+          "fin_garantie": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fin Garantie"
+          },
+          "identifiant_interne": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifiant Interne"
+          },
+          "marque": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marque"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
+          },
+          "numero_serie": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero Serie"
+          },
+          "statut": {
+            "anyOf": [
+              {
+                "const": "stock",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Remise en stock seulement depuis le statut rendu (409 sinon ; reforme -> stock reste a l'ecran)",
+            "title": "Statut"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Type actif du referentiel (jamais vide)",
+            "title": "Type"
+          }
+        },
+        "title": "CorrectionMaterielIn",
+        "type": "object"
+      },
+      "CorrectionMaterielOut": {
+        "properties": {
+          "champs": {
+            "description": "Noms des champs qui changent (jamais leurs valeurs)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Champs",
+            "type": "array"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Confirmation a faire valider par la personne (presente si resultat = modifie)"
+          },
+          "id": {
+            "description": "Identifiant Kikan du materiel",
+            "title": "Id",
+            "type": "integer"
+          },
+          "resultat": {
+            "enum": [
+              "modifie",
+              "inchange"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "champs"
+        ],
+        "title": "CorrectionMaterielOut",
         "type": "object"
       },
       "CorrectionOut": {
@@ -19464,7 +19630,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.86.0"
+    "version": "1.87.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -29150,6 +29316,164 @@
           "api-v1"
         ],
         "x-kikan-droit": "fiche_materiel_lecture"
+      },
+      "patch": {
+        "description": "Jeton assistant (informatique), ?dry_run=true puis validation humaine (carte avant/apres). Chaque champ envoye remplace la valeur (null efface un champ facultatif) ; un champ absent n'est pas touche. Remise en stock autorisee seulement depuis le statut rendu (reforme -> stock reste a l'ecran). Les fiches reformees ou non restituees sont refusees (409). Le champ notes reste a l'ecran. PUT /v1/assets/{id_externe} et sa protection anti-ecrasement restent inchanges.",
+        "operationId": "corriger_materiel_v1_v1_materiel__asset_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Asset Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionMaterielIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionMaterielOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; jeton outil refuse ; ou entite cible hors perimetre"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Fiche reformee ou non restituee, remise en stock hors statut rendu, ou numero de serie / identifiant interne deja utilise"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Donnees invalides, aucun champ, champ interdit (notes, echeance_renouvellement...), type hors referentiel ou suppression du dernier identifiant"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Corriger une fiche materiel et remettre en stock un materiel rendu, apres validation",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "materiel_correction"
       }
     },
     "/v1/materiel/{asset_id}/duplication": {

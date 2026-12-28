@@ -58,6 +58,8 @@ export default {
   "jetons.droit.renouvellements_lecture.libelle": "Read renewal due dates (IT)",
   "jetons.droit.renouvellements_lecture.court": "Read renewals",
   "jetons.droit.assets_ecriture.libelle": "Write equipment",
+  "jetons.droit.materiel_correction.libelle": "Amend an equipment record (including manually entered) and return returned equipment to stock: IT, assistant token only (approved in Kikan)",
+  "jetons.droit.materiel_correction.court": "Amend equipment",
   "jetons.droit.materiel_duplication.libelle": "Create up to 50 stock items from a template equipment without copying notes: IT, assistant token only (approved in Kikan)",
   "jetons.droit.materiel_duplication.court": "Duplicate equipment",
   "jetons.droit.materiel_reforme.libelle": "Decommission equipment in batch: IT, assistant token only",

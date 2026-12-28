@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
@@ -89,9 +89,19 @@ function TableauIgnorees({ lignes, operation }) {
 
 function Recapitulatif({ recapitulatif, operation }) {
   if (!estModification(recapitulatif)) return <TableauChamps lignes={recapitulatif || []} modification={false} operation={operation} />;
-  const { changes, ignorees, inchanges } = separerChamps(recapitulatif);
+  const { contexte, changes, ignorees, inchanges } = separerChamps(recapitulatif);
   return (
     <>
+      {contexte.length > 0 && (
+        <dl className="carte-kikan-dl carte-kikan-contexte">
+          {contexte.map((l) => (
+            <Fragment key={l.champ}>
+              <dt className="muted">{l.libelle}</dt>
+              <dd><Valeur v={l.valeur} /></dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
       {changes.length ? <TableauChamps lignes={changes} modification surligner /> : <p className="muted">{t("exploitation.carte.aucun_changement")}</p>}
       {ignorees.length > 0 && <TableauIgnorees lignes={ignorees} operation={operation} />}
       {inchanges.length > 0 && (

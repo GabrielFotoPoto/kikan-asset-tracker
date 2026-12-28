@@ -46,7 +46,7 @@ ROLES_DELEGANTS = ("rh", "informatique", "lecture")
 # personne pour qui il agit. Le role informatique a tous les droits ; rh n'ecrit pas le materiel et ne voit pas les tickets.
 ROLE_DROITS = {
     "informatique": frozenset({
-        "assets_lecture", "assets_ecriture", "materiel_duplication", "users_lecture", "users_ecriture",
+        "assets_lecture", "assets_ecriture", "materiel_correction", "materiel_duplication", "users_lecture", "users_ecriture",
         "tickets_lecture", "tickets_ecriture", "tickets_creation", "tickets_proposition", "tickets_interne", "referentiels_lecture",
         "postes_demande",
         "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
@@ -80,6 +80,7 @@ MOTIFS_ANNULATION = ("remplacee", "delegation_terminee", "session_fermee", "empr
 # Ecritures /v1 qu'un jeton assistant peut proposer (simulation obligatoire) : (methode, chemin de la route) -> genre.
 CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/{id_externe}"): "assets",
                 ("POST", "/v1/arrivees"): "arrivees", ("PATCH", "/v1/users/{id_externe}"): "corrections",
+                ("PATCH", "/v1/materiel/{asset_id}"): "materiel_correction",
                 ("POST", "/v1/besoins"): "besoins", ("PUT", "/v1/besoins/{besoin_id}"): "besoins_correction",
                 ("POST", "/v1/besoins/{besoin_id}/statut"): "statuts",
                 ("POST", "/v1/users/{id_externe}/depart"): "departs",
@@ -171,8 +172,8 @@ SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 LECTURES_PAR_POST = {("POST", lectures_regles.RECHERCHE_V1), ("POST", audit_revues_regles.RECHERCHE_LIGNES_V1),
                      *(("POST", chemin) for chemin in connecteurs.APERCUS_GLPI_V1)}
 DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arrivees": "arrivees_ecriture",
-                  "corrections": "users_correction", "besoins": "besoins_ecriture",
-                  "besoins_correction": "besoins_ecriture", "statuts": "besoins_statut",
+                  "corrections": "users_correction", "materiel_correction": "materiel_correction",
+                  "besoins": "besoins_ecriture", "besoins_correction": "besoins_ecriture", "statuts": "besoins_statut",
                   "departs": "depart_ecriture", "clotures": "depart_ecriture", "remises": "remises_ecriture",
                   "non_restitutions": "remises_ecriture", "acces": "applications_ecriture",
                   "retraits_acces": "applications_ecriture", "echeances": "assets_ecriture",
@@ -265,6 +266,7 @@ OPERATIONS = {
     "assets.lier": "Lier un matériel existant, sans le modifier",
     "arrivees.creer": "Arrivée d'un salarié et besoins de matériel",
     "corrections.salarie": "Correction d'une fiche salarié",
+    "materiel_correction.modifier": "Correction d'une fiche matériel",
     "besoins.creer": "Besoin de matériel pour un salarié",
     "besoins_correction.besoin": "Correction d'un besoin de matériel",
     "statuts.besoin": "Changement de statut d'un besoin de matériel",
@@ -334,6 +336,10 @@ CHAMPS = {
     "corrections": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
                     ("email", "E-mail"), ("service", "Service"), ("code_poste", "Poste"), ("entite_code", "Entité"),
                     ("date_arrivee", "Date d'arrivée"), ("acronyme", "Acronyme"), ("statut", "Statut")),
+    "materiel_correction": (("asset_id", "Numéro du matériel"), ("type", "Type"), ("marque", "Marque"), ("modele", "Modèle"),
+                            ("numero_serie", "Numéro de série"), ("identifiant_interne", "Identifiant interne"),
+                            ("entite_code", "Entité"), ("date_achat", "Date d'achat"), ("fin_garantie", "Fin de garantie"),
+                            ("statut", "Statut")),
     "besoins": (("id_externe", "Identifiant externe du besoin"), ("salarie_id_externe", "Identifiant externe du salarié"),
                 ("categorie", "Catégorie"), ("gamme", "Gamme"), ("quantite", "Quantité"), ("date_souhaitee", "Date souhaitée"),
                 ("commentaire", "Commentaire")),
@@ -499,7 +505,7 @@ def roles_de(texte: str | None) -> frozenset:
 #   profondeur). depart_ecriture (declaration permise, cloture reservee assistant) et assets_ecriture (ecriture permise,
 #   report d'echeance reserve assistant) restent autorises aux outils ; leurs routes sensibles gardent leur garde PROFIL_OUTIL.
 DROITS_RESERVES_ASSISTANT = frozenset({
-    "remises_ecriture", "applications_ecriture",
+    "materiel_correction", "remises_ecriture", "applications_ecriture",
     "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "postes_validation", "postes_code_ecriture", "chartes_ecriture",
     "tickets_securite_ecriture",
@@ -562,6 +568,7 @@ def espace_liens(source: str, account_id: int) -> str:
 _OPERATIONS_FIXES = {
     "arrivees": "arrivees.creer",
     "corrections": "corrections.salarie",
+    "materiel_correction": "materiel_correction.modifier",
     "besoins": "besoins.creer",
     "besoins_correction": "besoins_correction.besoin",
     "statuts": "statuts.besoin",
@@ -652,7 +659,8 @@ def genre_de(operation: str) -> str:
     return operation.split(".", 1)[0]
 
 
-ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "assets": "asset", "besoins": "besoin",
+ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "assets": "asset",
+                "materiel_correction": "materiel_correction", "besoins": "besoin",
                 "besoins_correction": "besoin_correction", "statuts": "statut_besoin", "departs": "depart", "clotures": "depart", "remises": "remise",
                 "non_restitutions": "non_restitution", "acces": "acces_applicatif", "retraits_acces": "retrait_acces",
                 "echeances": "echeance",
@@ -683,7 +691,8 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                           + suppressions.GENRES}}
 
 # Action d'audit ecrite au clic : celle de la route directe quand elle existe sous un autre nom que api_<genre>_import.
-ACTION_CLIC = {"besoins_correction": "api_besoin_correction", "statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
+ACTION_CLIC = {"materiel_correction": "api_materiel_correction", "besoins_correction": "api_besoin_correction",
+               "statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
                "remises": "api_remise", "non_restitutions": "api_non_restitution", "acces": "api_acces_applicatif",
                "retraits_acces": "api_acces_applicatif_retrait", "echeances": "api_echeance_report",
                "application_creation": "api_application_creation", "application_modification": "api_application_modification",
@@ -735,6 +744,8 @@ def prefixe_appareils(reference: str) -> str:
 def cible_de(genre: str, contenu: dict) -> str:
     """Cible d'une confirmation (une nouvelle simulation de la meme cible, dans le meme espace ESPACE_CIBLE, remplace
     l'ancienne)."""
+    if genre == "materiel_correction":
+        return f"materiel/{contenu['asset_id']}"
     if genre in ("statuts", "besoins_correction"):
         return f"besoins/{contenu['besoin_id']}"
     if genre == "non_restitutions":
@@ -917,18 +928,40 @@ def _lignes_besoins(contenu: dict) -> list[dict]:
             for rang, b in enumerate(besoins)]
 
 
-def _recapitulatif_correction(contenu: dict, avant: dict | None) -> list[dict]:
+def _identite_materiel(asset_id, avant: dict) -> str:
+    """Identite actuelle du materiel (relue par Kikan dans le perimetre de la personne, jamais renvoyee a l'assistant)."""
+    morceaux = []
+    if asset_id is not None:
+        morceaux.append(f"#{asset_id}")
+    ident = _texte(avant.get("identifiant_interne"))
+    if ident:
+        morceaux.append(f"identifiant interne {ident}")
+    sn = _texte(avant.get("numero_serie"))
+    if sn:
+        morceaux.append(f"n\u00b0 de s\u00e9rie {sn}")
+    return ", ".join(morceaux)
+
+
+def _recapitulatif_correction(genre: str, contenu: dict, avant: dict | None) -> list[dict]:
     """Correction : un champ envoye remplace la valeur (null l'efface), un champ absent n'est pas touche. Sans avant
     (reponse a l'assistant) : seulement les champs envoyes ; avec avant (carte) : tous, valeur = celle apres l'ecriture."""
     lignes = []
-    for champ, libelle_champ in CHAMPS["corrections"]:
+    if genre == "materiel_correction" and avant is not None:
+        lignes.append({
+            "champ": "materiel",
+            "libelle": "Mat\u00e9riel",
+            "valeur": _identite_materiel(contenu.get("asset_id"), avant),
+            "contexte": True,
+        })
+    identifiant = "asset_id" if genre == "materiel_correction" else "id_externe"
+    for champ, libelle_champ in CHAMPS[genre]:
         envoye = champ in contenu
         propose = _texte(contenu.get(champ))
         if avant is None:
             if envoye:
                 lignes.append({"champ": champ, "libelle": libelle_champ, "valeur": propose})
             continue
-        actuel = propose if champ == "id_externe" else _texte(avant.get(champ))
+        actuel = propose if champ == identifiant else _texte(avant.get(champ))
         lignes.append({"champ": champ, "libelle": libelle_champ, "valeur": propose if envoye else actuel, "avant": actuel})
     return lignes
 
@@ -984,8 +1017,8 @@ def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujo
     Arrivee : les besoins souhaites suivent, une ligne chacun."""
     pris = pris or {}
     genre = genre_de(operation)
-    if genre == "corrections":
-        return _recapitulatif_correction(contenu, avant)
+    if genre in ("corrections", "materiel_correction"):
+        return _recapitulatif_correction(genre, contenu, avant)
     if genre == "besoins_correction":
         return _recapitulatif_besoin_correction(contenu, avant, contexte)
     if genre in GENRES_CONTEXTE:

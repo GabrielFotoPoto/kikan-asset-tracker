@@ -117,6 +117,19 @@ describe("recapitulatif", () => {
     assert.deepEqual(changes.map((l) => l.champ), ["service"]);
     assert.deepEqual(inchanges.map((l) => l.champ), ["nom", "email"]);
   });
+  it("modification : ligne contexte (identite materiel) toujours separee pour rester visible sans deplier", () => {
+    const corr = [
+      { champ: "materiel", libelle: "Matériel", valeur: "#42, identifiant interne ZZ-TEST-042, n° de série ZZ-TEST-SN01", contexte: true },
+      { champ: "modele", libelle: "Modèle", valeur: "Latitude 5450", avant: "Latitude 5440" },
+      { champ: "numero_serie", libelle: "Numéro de série", valeur: "ZZ-TEST-SN01", avant: "ZZ-TEST-SN01" },
+    ];
+    assert.equal(estModification(corr), true);
+    const { contexte, changes, ignorees, inchanges } = separerChamps(corr);
+    assert.deepEqual(contexte.map((l) => l.champ), ["materiel"]);
+    assert.deepEqual(changes.map((l) => l.champ), ["modele"]);
+    assert.deepEqual(ignorees, []);
+    assert.deepEqual(inchanges.map((l) => l.champ), ["numero_serie"]);
+  });
   it("modification : une valeur proposee non ecrite (deja renseignee) n'est ni un changement ni un inchange muet", () => {
     const lier = [
       { champ: "id_externe", libelle: "Identifiant externe", valeur: "E1", avant: null },
@@ -267,16 +280,19 @@ describe("recu", () => {
     assert.equal(libelleBouton("materiel_suppression.supprimer"), "Valider et supprimer le matériel");
     assert.equal(libelleBouton("materiel_suppression_lot.supprimer"), "Valider et supprimer les matériels");
     assert.equal(libelleBouton("materiel_reforme_lot.reformer"), "Valider et réformer les matériels");
+    assert.equal(libelleBouton("materiel_correction.modifier"), "Valider et corriger le matériel");
     assert.equal(libelleBouton("piece_jointe_suppression.supprimer"), "Valider et supprimer la pièce jointe");
     assert.equal(texteRecu("salarie_suppression.supprimer", "supprime", "14"), "Salarié supprimé : référence Kikan 14.");
     assert.equal(texteRecu("salaries_suppression_lot.supprimer", "supprime", "0"), "Salariés supprimés.");
     assert.equal(texteRecu("materiel_suppression.supprimer", "supprime", "22"), "Matériel supprimé : référence Kikan 22.");
     assert.equal(texteRecu("materiel_suppression_lot.supprimer", "supprime", "0"), "Matériels supprimés.");
     assert.equal(texteRecu("materiel_reforme_lot.reformer", "modifie", "0"), "Matériels réformés.");
+    assert.equal(texteRecu("materiel_correction.modifier", "modifie", "42"), "Matériel modifié : référence Kikan 42.");
     assert.equal(texteRecu("piece_jointe_suppression.supprimer", "supprime", "9"), "Pièce jointe supprimée : référence Kikan 9.");
     assert.deepEqual(lienReference("salarie_suppression.supprimer", "14"), { to: "/utilisateurs", texte: "Ouvrir la liste des salariés" });
     assert.deepEqual(lienReference("salaries_suppression_lot.supprimer", "0"), { to: "/utilisateurs", texte: "Ouvrir la liste des salariés" });
     assert.deepEqual(lienReference("materiel_reforme_lot.reformer", "0"), { to: "/materiel", texte: "Ouvrir la liste du matériel" });
+    assert.deepEqual(lienReference("materiel_correction.modifier", "42"), { to: "/materiel?asset=42", texte: "Ouvrir la fiche du matériel" });
     assert.deepEqual(lienReference("piece_jointe_suppression.supprimer", "9"), { to: "/tickets", texte: "Ouvrir la liste des tickets" });
   });
 

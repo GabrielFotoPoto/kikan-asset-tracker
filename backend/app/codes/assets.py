@@ -36,4 +36,12 @@ CODES: dict[str, str] = {
     # Duplication (duplication_materiel.py, routers/assets_duplication.py)
     "Ce matériel n'a pas de type : complétez-le avant de le dupliquer.": "duplication_source_sans_type",
     "Une valeur vient d'être utilisée par une autre saisie : relancez la duplication.": "duplication_valeur_prise",
+    # Correction assistant (materiel_correction_api.py, issue #758 ligne 4)
+    "Fiche close : un matériel réformé ou non restitué ne peut pas être corrigé par un assistant": (
+        "materiel_correction_fiche_close"
+    ),
+    "Seul un matériel au statut rendu peut être remis en stock par un assistant": (
+        "materiel_correction_remise_en_stock_rendu_seul"
+    ),
+    "Valeur hors referentiel : type": "materiel_type_hors_referentiel",
 }
