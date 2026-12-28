@@ -29,6 +29,7 @@ from .. import fuites_fournisseurs_service as service
 from ..auth import client_ip, require_roles_or_404
 from ..db import get_session
 from ..models import Account, HorodatageUTC
+from ..scope import Scope, scope_dep
 
 router = APIRouter(prefix="/fuites-fournisseurs", tags=["fuites-fournisseurs"])
 INFORMATIQUE = require_roles_or_404("informatique")
@@ -265,9 +266,9 @@ def supprimer_fournisseur(
 @router.get("/suggestions", response_model=SuggestionsListeOut)
 def lister_suggestions(
     account: Account = Depends(INFORMATIQUE),
+    scope: Scope = Depends(scope_dep),
     session: Session = Depends(get_session),
 ):
-    scope = service.portee_compte_suggestions(session, account)
     return service.lister_suggestions(session, scope)
 
 

@@ -657,3 +657,190 @@ def test_partie_b_logs_propres_en_succes_avec_correspondance(session_memoire: Se
     assert "TitreSensible" not in texte_logs
 
 
+# --- Retouches Codync (P1, P2, R1..R6) ---
+
+def test_retouche_r1_portee_compte_suggestions_supprimee_et_route_informatique_portee_false(session_memoire: Session):
+    from app.routers import fuites_fournisseurs as router_ff
+
+    assert not hasattr(service, "portee_compte_suggestions")
+
+    ent_a = Entite(code="ZZ-TEST-R1-A", nom="Entite R1 A")
+    ent_b = Entite(code="ZZ-TEST-R1-B", nom="Entite R1 B")
+    session_memoire.add(ent_a)
+    session_memoire.add(ent_b)
+    session_memoire.commit()
+    session_memoire.refresh(ent_a)
+    session_memoire.refresh(ent_b)
+
+    session_memoire.add(Asset(marque="MarqueR1B ZZ-TEST", statut=AssetStatus.stock, entite_id=ent_b.id))
+    compte_it = Account(
+        username="zz-test-r1-it",
+        hashed_password="x",
+        role=Role.informatique,
+        actif=True,
+        portee_globale=False,
+    )
+    session_memoire.add(compte_it)
+    session_memoire.commit()
+    session_memoire.refresh(compte_it)
+
+    from app.scope import compute_scope
+
+    scope = compute_scope(session_memoire, compte_it)
+    res = router_ff.lister_suggestions(account=compte_it, scope=scope, session=session_memoire)
+    assert any(s["nom"] == "MarqueR1B ZZ-TEST" for s in res["suggestions"])
+
+
+def test_retouche_r2_nom_et_alias_sans_lettre_ni_chiffre_refuses_422(session_memoire: Session):
+    for nom_invalide in ("---", "!!!", "   - - -  "):
+        with pytest.raises(HTTPException) as exc:
+            service.creer_fournisseur(session_memoire, nom=nom_invalide, alias=[], acteur="zz-test-it")
+        assert exc.value.status_code == 422
+
+    with pytest.raises(HTTPException) as exc_alias:
+        service.creer_fournisseur(session_memoire, nom="Valide ZZ-TEST", alias=["---"], acteur="zz-test-it")
+    assert exc_alias.value.status_code == 422
+
+
+def test_retouche_r3_nom_80_ligatures_oe_sans_erreur_500(session_memoire: Session):
+    assert FuiteFournisseurSuivi.__table__.c.nom_cle.type.length == 160
+    nom_80_oe = "\u0153" * 80  # 80 caracteres -> 160 caracteres apres translitteration ("oe" * 80)
+    res = service.creer_fournisseur(session_memoire, nom=nom_80_oe, alias=[], acteur="zz-test-it")
+    session_memoire.commit()
+    assert res["nom"] == nom_80_oe
+    row = session_memoire.get(FuiteFournisseurSuivi, res["id"])
+    assert row is not None and len(row.nom_cle) == 160
+
+
+def test_retouche_r4_alerte_panne_depuis_max_dernier_succes_et_activee_le(session_memoire: Session):
+    # 1. Source activee jamais reussie : alerte apres 48h
+    service.enregistrer_reglages(session_memoire, {"active": True, "alerte_heures": 48}, acteur="zz-test-it")
+    appsettings.put(
+        session_memoire,
+        service.CLE_ETAT,
+        json.dumps({"activee_le": (NOW - timedelta(hours=49)).isoformat()}),
+    )
+    session_memoire.commit()
+    vue1 = service.lister_propositions(session_memoire, maintenant=NOW)
+    assert vue1["veille"]["alerte_panne"] is True
+
+    # 2. Reactivation apres longue pause (dernier_succes il y a 10 jours, activee_le il y a 1 heure) : pas d'alerte tout de suite
+    appsettings.put(
+        session_memoire,
+        service.CLE_ETAT,
+        json.dumps(
+            {
+                "dernier_succes": (NOW - timedelta(days=10)).isoformat(),
+                "activee_le": (NOW - timedelta(hours=1)).isoformat(),
+            }
+        ),
+    )
+    session_memoire.commit()
+    vue2 = service.lister_propositions(session_memoire, maintenant=NOW)
+    assert vue2["veille"]["alerte_panne"] is False
+
+
+def test_retouche_r5_suggestions_total_reel_avant_coupe_200(session_memoire: Session):
+    for i in range(205):
+        session_memoire.add(Application(nom=f"ZZ-TEST-APP-{i:03d}", actif=True))
+    session_memoire.commit()
+
+    res = service.lister_suggestions(session_memoire, GLOBAL)
+    assert res["total"] == 205
+    assert len(res["suggestions"]) == service.SUGGESTIONS_MAX == 200
+
+
+def test_retouche_r6_un_article_deux_fournisseurs_cree_deux_propositions(session_memoire: Session, monkeypatch):
+    service.enregistrer_reglages(session_memoire, {"active": True, "intervalle_heures": 1}, acteur="zz-test-it")
+    service.creer_fournisseur(session_memoire, nom="FournisseurUn ZZ-TEST", alias=[], acteur="zz-test-it")
+    service.creer_fournisseur(session_memoire, nom="FournisseurDeux ZZ-TEST", alias=[], acteur="zz-test-it")
+    session_memoire.commit()
+
+    xml = _xml_rss(
+        "<item>"
+        "<title>FournisseurUn ZZ-TEST touche (via FournisseurDeux ZZ-TEST)</title>"
+        "<category>confirmed</category>"
+        "<pubDate>Mon, 28 Dec 2026 09:00:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-double</link>"
+        "</item>"
+    )
+
+    async def _faux_telecharger(**_kwargs):
+        return xml
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_telecharger)
+
+    assert service.lire_si_due(maintenant=NOW) is True
+    props = session_memoire.exec(select(FuiteProposition).order_by(FuiteProposition.id)).all()
+    assert len(props) == 2
+    assert {p.fournisseur_touche for p in props} == {"FournisseurUn ZZ-TEST", "FournisseurDeux ZZ-TEST"}
+
+
+def test_precision_p1_p2_to_thread_et_empreintes_sha256_sans_url_en_clair(session_memoire: Session, monkeypatch):
+    import asyncio
+
+    service.enregistrer_reglages(session_memoire, {"active": True, "intervalle_heures": 1}, acteur="zz-test-it")
+    session_memoire.commit()
+
+    entrees_1 = tuple(
+        service.fuites_flux.EntreeFlux(
+            titre=f"Org Tierce ZZ-TEST {i}",
+            niveau="confirmed",
+            publie_le=NOW - timedelta(hours=1),
+            lien=f"https://frenchbreaches.com/zz-tierce-url-1-{i}",
+        )
+        for i in range(100)
+    )
+    entrees_2 = tuple(
+        service.fuites_flux.EntreeFlux(
+            titre=f"Org Tierce ZZ-TEST B {i}",
+            niveau="confirmed",
+            publie_le=NOW - timedelta(minutes=30),
+            lien=f"https://frenchbreaches.com/zz-tierce-url-2-{i}",
+        )
+        for i in range(100)
+    )
+    lectures = [
+        service.fuites_flux.LectureFlux(entrees=entrees_1, tronque=False, flux_plein=True),
+        service.fuites_flux.LectureFlux(entrees=entrees_2, tronque=False, flux_plein=True),
+    ]
+
+    appels_to_thread = []
+    orig_to_thread = asyncio.to_thread
+
+    async def _spy_to_thread(fn, *args, **kwargs):
+        appels_to_thread.append(getattr(fn, "__name__", str(fn)))
+        return await orig_to_thread(fn, *args, **kwargs)
+
+    async def _faux_telecharger(**_kwargs):
+        return b"<rss/>"
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_telecharger)
+    monkeypatch.setattr(service.fuites_flux, "analyser_flux", lambda _o: lectures.pop(0))
+    monkeypatch.setattr(asyncio, "to_thread", _spy_to_thread)
+
+    assert service.lire_si_due(maintenant=NOW) is True
+    # P1 : analyser_flux et calcul de correspondances executes via asyncio.to_thread
+    assert len(appels_to_thread) >= 2
+
+    # P2 : aucune URL tierce en clair dans CLE_ETAT, uniquement des empreintes SHA-256
+    brut_etat = appsettings.get(session_memoire, service.CLE_ETAT) or ""
+    assert "frenchbreaches.com" not in brut_etat
+    assert "zz-tierce-url" not in brut_etat
+    etat = json.loads(brut_etat)
+    assert len(etat.get("liens_empreintes_precedents", [])) == 100
+    assert "liens_precedents" not in etat
+
+    # 2e lecture pleine sans chevauchement d'empreintes SHA-256 -> trou_possible=True
+    assert service.lire_si_due(maintenant=NOW + timedelta(hours=2)) is True
+    vue = service.lister_propositions(session_memoire, maintenant=NOW + timedelta(hours=2))
+    assert vue["veille"]["trou_possible"] is True
+
+
+

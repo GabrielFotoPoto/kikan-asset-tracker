@@ -41,8 +41,6 @@ from .audit import audit_scelle
 from .db import engine
 from .depot_verrou import verrou_unique
 from .models import (
-    Account,
-    AccountScope,
     Application,
     Asset,
     AssetStatus,
@@ -52,7 +50,7 @@ from .models import (
     FuiteProposition,
     utcnow,
 )
-from .scope import GLOBAL, Scope, expand_scope
+from .scope import Scope
 
 log = logging.getLogger("kikan.fuites_fournisseurs")
 
@@ -107,6 +105,7 @@ PURGE_LOT_MAX = 1000
 SUGGESTIONS_MAX = 200
 NOM_MIN = 2
 NOM_MAX = 80
+NOM_CLE_MAX = 160
 ALIAS_MAX = 20
 
 FOURNISSEUR_INTROUVABLE = "Fournisseur suivi introuvable"
@@ -133,7 +132,7 @@ def _valider_nom(nom: str) -> tuple[str, str]:
     if len(propre) < NOM_MIN or len(propre) > NOM_MAX:
         raise HTTPException(422, f"Le nom du fournisseur doit contenir entre {NOM_MIN} et {NOM_MAX} caractères")
     cle = cle_normalisee(propre)
-    if len(cle) < NOM_MIN:
+    if len(cle) < NOM_MIN or len(cle) > NOM_CLE_MAX or not any(ch.isalnum() for ch in cle):
         raise HTTPException(422, "Le nom du fournisseur est invalide")
     return propre, cle
 
@@ -156,7 +155,9 @@ def _valider_alias(alias: list[str] | None, nom_cle: str) -> list[str]:
         if len(item) < NOM_MIN or len(item) > NOM_MAX:
             raise HTTPException(422, f"Chaque alias doit contenir entre {NOM_MIN} et {NOM_MAX} caractères")
         cle = cle_normalisee(item)
-        if len(cle) < NOM_MIN or cle in vus:
+        if len(cle) < NOM_MIN or len(cle) > NOM_CLE_MAX or not any(ch.isalnum() for ch in cle):
+            raise HTTPException(422, "Le nom du fournisseur est invalide")
+        if cle in vus:
             continue
         vus.add(cle)
         propres.append(item)
@@ -460,7 +461,12 @@ def _entrees_manquees_actives(etat: dict, maintenant: datetime, bandeau_jours: i
 def _alerte_panne(active: bool, etat: dict, maintenant: datetime, alerte_heures: int) -> bool:
     if not active:
         return False
-    depuis = _instant(etat, "dernier_succes") or _instant(etat, "activee_le")
+    succes = _instant(etat, "dernier_succes")
+    activee = _instant(etat, "activee_le")
+    if succes is not None and activee is not None:
+        depuis = max(succes, activee)
+    else:
+        depuis = succes or activee
     if depuis is None:
         return False
     return (maintenant - depuis) >= timedelta(hours=alerte_heures)
@@ -690,19 +696,6 @@ def purger_propositions(session: Session, maintenant: datetime | None = None) ->
 
 # --- Suggestions d'inventaire bornees par portee (critere 6) ---
 
-def portee_compte_suggestions(session: Session, account: Account) -> Scope:
-    """Calcule la portee effective du compte pour les suggestions d'inventaire :
-    un compte informatique limite a certaines entites (portee_globale=False) reste borne
-    a ses entites et leurs sous-entites (aucune fuite hors entite ni EDR)."""
-    if account.portee_globale:
-        return GLOBAL
-    chosen = {
-        r.entite_id
-        for r in session.exec(select(AccountScope).where(AccountScope.account_id == account.id)).all()
-    }
-    return expand_scope(session, chosen)
-
-
 def _cles_deja_suivies(session: Session) -> set[str]:
     cles: set[str] = set()
     for row in session.exec(select(FuiteFournisseurSuivi)).all():
@@ -757,10 +750,10 @@ def lister_suggestions(session: Session, scope: Scope) -> dict:
         for editeur in session.exec(stmt_edr).all():
             _ajouter(editeur, "edr")
 
-    suggestions = sorted(trouves.values(), key=lambda x: cle_normalisee(x["nom"]))[:SUGGESTIONS_MAX]
+    toutes = sorted(trouves.values(), key=lambda x: cle_normalisee(x["nom"]))
     return {
-        "total": len(suggestions),
-        "suggestions": suggestions,
+        "total": len(toutes),
+        "suggestions": toutes[:SUGGESTIONS_MAX],
     }
 
 
@@ -792,13 +785,55 @@ def _lecture_due(etat: dict, maintenant: datetime, intervalle: timedelta) -> boo
     return maintenant - tentative >= (intervalle if reussie else INTERVALLE_APRES_ECHEC)
 
 
-def _empreinte_entree(entree: fuites_flux.EntreeFlux) -> str:
-    """Cle stable de dedoublonnage : lien si present, sinon (titre normalise, date UTC)."""
+def _empreinte_lien(lien: str) -> str:
+    """Empreinte SHA-256 d'une URL tierce : aucune URL en clair n'est persistee dans l'etat."""
+    return hashlib.sha256(lien.encode("utf-8")).hexdigest()
+
+
+def _empreinte_entree(entree: fuites_flux.EntreeFlux, fournisseur_id: int) -> str:
+    """Cle stable de dedoublonnage par couple (article, fournisseur) : lien si present, sinon (titre normalise, date UTC)."""
     if entree.lien is not None:
-        cle = f"lien:{entree.lien}"
+        cle = f"f:{fournisseur_id}|lien:{entree.lien}"
     else:
-        cle = f"titre_date:{cle_normalisee(entree.titre)}|{_utc_naive(entree.publie_le).isoformat()}"
+        cle = f"f:{fournisseur_id}|titre_date:{cle_normalisee(entree.titre)}|{_utc_naive(entree.publie_le).isoformat()}"
     return hashlib.sha256(cle.encode("utf-8")).hexdigest()
+
+
+def _trou_lecture_empreintes(
+    lecture: fuites_flux.LectureFlux,
+    *,
+    dernier_succes: datetime | None,
+    empreintes_precedentes: set[str],
+) -> bool:
+    """Detecte un trou de lecture a partir des empreintes SHA-256 des liens precedents
+    (sans jamais stocker d'URL tierce en clair), aligne sur fuites_flux.trou_possible."""
+    if dernier_succes is None or not lecture.entrees:
+        return False
+    if fuites_flux.trou_possible(lecture, dernier_succes=dernier_succes):
+        return True
+    if lecture.flux_plein or len(lecture.entrees) >= fuites_flux.MAX_ENTREES_FLUX:
+        empreintes_courantes = {_empreinte_lien(e.lien) for e in lecture.entrees if e.lien}
+        if not empreintes_courantes:
+            return True
+        if empreintes_precedentes and empreintes_courantes.isdisjoint(empreintes_precedentes):
+            return True
+    return False
+
+
+def _calculer_correspondances_lecture(
+    lecture: fuites_flux.LectureFlux,
+    suivis: list[fuites_flux.FournisseurSuivi],
+) -> tuple[list[tuple[fuites_flux.EntreeFlux, list[fuites_flux.Correspondance]]], int]:
+    """Compare tous les titres du flux aux fournisseurs suivis (destine a asyncio.to_thread)."""
+    paires: list[tuple[fuites_flux.EntreeFlux, list[fuites_flux.Correspondance]]] = []
+    sans_correspondance = 0
+    for entree in lecture.entrees:
+        corrs = fuites_flux.correspondances(entree.titre, suivis)
+        if not corrs:
+            sans_correspondance += 1
+        else:
+            paires.append((entree, corrs))
+    return paires, sans_correspondance
 
 
 def _formater_fournisseur_touche(corr: fuites_flux.Correspondance) -> str:
@@ -807,9 +842,9 @@ def _formater_fournisseur_touche(corr: fuites_flux.Correspondance) -> str:
     return f"{corr.nom_fournisseur} (alias : {corr.terme_trouve})"[:120]
 
 
-def _reserver_la_lecture(maintenant: datetime) -> str | None:
-    """Transaction courte 1 : verifie activation et echeance, note derniere_tentative puis ferme la session.
-    Aucune session ne reste ouverte pendant l'appel reseau."""
+def _reserver_la_lecture(maintenant: datetime) -> tuple[str, list[fuites_flux.FournisseurSuivi]] | None:
+    """Transaction courte 1 : verifie activation et echeance, note derniere_tentative, charge les fournisseurs
+    suivis puis ferme la session. Aucune session ne reste ouverte pendant l'appel reseau ni le calcul CPU."""
     session = _ouvrir_session()
     try:
         appsettings.verrouiller(session, CLES_TOUTES)
@@ -827,8 +862,20 @@ def _reserver_la_lecture(maintenant: datetime) -> str | None:
             etat["activee_le"] = activee_le
         etat["derniere_tentative"] = maintenant.isoformat()
         _ecrire_etat(session, etat)
+        suivis_lignes = session.exec(
+            select(FuiteFournisseurSuivi).order_by(FuiteFournisseurSuivi.id)
+        ).all()
+        suivis = [
+            fuites_flux.FournisseurSuivi(
+                id=r.id,
+                nom=r.nom,
+                alias=tuple(_lire_alias_json(r.alias_json)),
+            )
+            for r in suivis_lignes
+            if r.id is not None
+        ]
         session.commit()
-        return activee_le
+        return activee_le, suivis
     except Exception:
         session.rollback()
         raise
@@ -840,6 +887,8 @@ def _enregistrer_resultat(
     maintenant: datetime,
     activee_le: str,
     lecture: fuites_flux.LectureFlux | None,
+    paires_correspondances: list[tuple[fuites_flux.EntreeFlux, list[fuites_flux.Correspondance]]],
+    sans_correspondance: int,
     code_erreur: str | None,
 ) -> bool:
     """Transaction courte 2 : enregistre l'etat (succes ou echec) et les propositions correspondantes.
@@ -863,13 +912,13 @@ def _enregistrer_resultat(
             return True
 
         dernier_succes_precedent = _instant(etat, "dernier_succes")
-        liens_precedents = {
-            x for x in (etat.get("liens_precedents") or ()) if isinstance(x, str) and x
+        empreintes_precedentes = {
+            x for x in (etat.get("liens_empreintes_precedents") or ()) if isinstance(x, str) and x
         }
-        trou = fuites_flux.trou_possible(
+        trou = _trou_lecture_empreintes(
             lecture,
             dernier_succes=dernier_succes_precedent,
-            liens_precedents=liens_precedents,
+            empreintes_precedentes=empreintes_precedentes,
         )
         if trou:
             etat["trou_detecte_le"] = maintenant.isoformat()
@@ -877,60 +926,49 @@ def _enregistrer_resultat(
                 dernier_succes_precedent.isoformat() if dernier_succes_precedent is not None else None
             )
 
-        suivis_lignes = session.exec(
-            select(FuiteFournisseurSuivi).order_by(FuiteFournisseurSuivi.id)
-        ).all()
-        suivis = [
-            fuites_flux.FournisseurSuivi(
-                id=r.id,
-                nom=r.nom,
-                alias=tuple(_lire_alias_json(r.alias_json)),
-            )
-            for r in suivis_lignes
-            if r.id is not None
-        ]
+        existants_ids = {
+            int(fid)
+            for fid in session.exec(select(FuiteFournisseurSuivi.id)).all()
+            if fid is not None
+        }
 
-        sans_correspondance = 0
         creees = 0
         mises_a_jour = 0
-        for entree in lecture.entrees:
-            corrs = fuites_flux.correspondances(entree.titre, suivis)
-            if not corrs:
-                sans_correspondance += 1
-                continue
-            corr = corrs[0]
-            empreinte = _empreinte_entree(entree)
+        for entree, corrs in paires_correspondances:
             niveau = entree.niveau if entree.niveau in MENTIONS_NIVEAU else "non_confirme"
             confirme = niveau in NIVEAUX_CONFIRMES
-            existante = session.exec(
-                select(FuiteProposition)
-                .where(FuiteProposition.empreinte == empreinte)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            ).first()
-            if existante is None:
-                session.add(
-                    FuiteProposition(
-                        empreinte=empreinte,
-                        titre=entree.titre[:300],
-                        niveau=niveau,
-                        confirme=confirme,
-                        publie_le=_utc_naive(entree.publie_le),
-                        lien=entree.lien,
-                        fournisseur_touche=_formater_fournisseur_touche(corr),
-                        fournisseur_id=int(corr.fournisseur_id),
-                        lu_le=maintenant,
-                        statut=A_VALIDER,
+            for corr in corrs:
+                fid = int(corr.fournisseur_id)
+                empreinte = _empreinte_entree(entree, fid)
+                existante = session.exec(
+                    select(FuiteProposition)
+                    .where(FuiteProposition.empreinte == empreinte)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                ).first()
+                if existante is None:
+                    session.add(
+                        FuiteProposition(
+                            empreinte=empreinte,
+                            titre=entree.titre[:300],
+                            niveau=niveau,
+                            confirme=confirme,
+                            publie_le=_utc_naive(entree.publie_le),
+                            lien=entree.lien,
+                            fournisseur_touche=_formater_fournisseur_touche(corr),
+                            fournisseur_id=fid if fid in existants_ids else None,
+                            lu_le=maintenant,
+                            statut=A_VALIDER,
+                        )
                     )
-                )
-                creees += 1
-            elif existante.statut == A_VALIDER:
-                if existante.niveau != niveau or existante.confirme != confirme or existante.titre != entree.titre[:300]:
-                    existante.niveau = niveau
-                    existante.confirme = confirme
-                    existante.titre = entree.titre[:300]
-                    session.add(existante)
-                    mises_a_jour += 1
+                    creees += 1
+                elif existante.statut == A_VALIDER:
+                    if existante.niveau != niveau or existante.confirme != confirme or existante.titre != entree.titre[:300]:
+                        existante.niveau = niveau
+                        existante.confirme = confirme
+                        existante.titre = entree.titre[:300]
+                        session.add(existante)
+                        mises_a_jour += 1
 
         ignorees_analyse = getattr(lecture, "ignorees", 0)
         if isinstance(ignorees_analyse, bool) or not isinstance(ignorees_analyse, int) or ignorees_analyse < 0:
@@ -940,7 +978,10 @@ def _enregistrer_resultat(
         etat["dernier_succes"] = maintenant.isoformat()
         etat["ignorees"] = ignorees_analyse
         etat["ignores"] = sans_correspondance + ignorees_analyse
-        etat["liens_precedents"] = sorted({e.lien for e in lecture.entrees if e.lien})[:fuites_flux.MAX_ENTREES_FLUX]
+        etat.pop("liens_precedents", None)
+        etat["liens_empreintes_precedents"] = sorted(
+            {_empreinte_lien(e.lien) for e in lecture.entrees if e.lien}
+        )[:fuites_flux.MAX_ENTREES_FLUX]
         _ecrire_etat(session, etat)
         session.commit()
         log.info(
@@ -961,21 +1002,27 @@ def _enregistrer_resultat(
 
 async def lire_si_due_async(maintenant: datetime | None = None) -> bool:
     """Lit le flux FrenchBreaches si la source est active et la lecture due (une seule instance via verrou_unique).
-    Utilise exclusivement fuites_flux.telecharger_flux_async (jamais asyncio.run).
-    Aucune session DB ouverte pendant l'appel reseau."""
+    Utilise exclusivement fuites_flux.telecharger_flux_async (jamais asyncio.run), et deporte analyser_flux et
+    correspondances dans asyncio.to_thread. Aucune session DB ouverte pendant l'appel reseau ni le calcul."""
     maintenant = _utc_naive(maintenant or utcnow())
     with verrou_unique(VERROU_VEILLE) as seule:
         if not seule:
             return False
-        activee_le = _reserver_la_lecture(maintenant)
-        if activee_le is None:
+        reservation = _reserver_la_lecture(maintenant)
+        if reservation is None:
             return False
+        activee_le, suivis = reservation
 
         lecture: fuites_flux.LectureFlux | None = None
+        paires: list[tuple[fuites_flux.EntreeFlux, list[fuites_flux.Correspondance]]] = []
+        sans_correspondance = 0
         code_erreur: str | None = None
         try:
             octets = await fuites_flux.telecharger_flux_async()
-            lecture = fuites_flux.analyser_flux(octets)
+            lecture = await asyncio.to_thread(fuites_flux.analyser_flux, octets)
+            paires, sans_correspondance = await asyncio.to_thread(
+                _calculer_correspondances_lecture, lecture, suivis
+            )
         except certfr.ErreurCertFr as exc:
             code_erreur = exc.code
             log.warning("Veille fuites fournisseurs : echec lecture (%s)", code_erreur)
@@ -985,7 +1032,7 @@ async def lire_si_due_async(maintenant: datetime | None = None) -> bool:
                 log, "Veille fuites fournisseurs : erreur inattendue (%s)", type(exc).__name__, exc=exc
             )
 
-        return _enregistrer_resultat(maintenant, activee_le, lecture, code_erreur)
+        return _enregistrer_resultat(maintenant, activee_le, lecture, paires, sans_correspondance, code_erreur)
 
 
 def _executer_sans_asyncio_run(coro):

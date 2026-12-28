@@ -1249,7 +1249,7 @@ class FuiteFournisseurSuivi(SQLModel, table=True):
     )
     id: Optional[int] = Field(default=None, primary_key=True)
     nom: str = Field(max_length=80)
-    nom_cle: str = Field(max_length=120)
+    nom_cle: str = Field(max_length=160)
     alias_json: str = Field(default="[]", sa_column=Column(Text, nullable=False, server_default="[]"))
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
     maj_le: NaiveDatetime = Field(default_factory=utcnow)

@@ -37,7 +37,7 @@ def upgrade() -> None:
         "fuites_fournisseurs_suivis",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("nom", sa.String(length=80), nullable=False),
-        sa.Column("nom_cle", sa.String(length=120), nullable=False),
+        sa.Column("nom_cle", sa.String(length=160), nullable=False),
         sa.Column("alias_json", sa.Text(), nullable=False, server_default="[]"),
         sa.Column("cree_le", sa.DateTime(), nullable=False),
         sa.Column("maj_le", sa.DateTime(), nullable=False),

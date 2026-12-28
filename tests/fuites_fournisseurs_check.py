@@ -338,30 +338,41 @@ try:
         )
         show("purge PG 19 supprime >90j traitee et >180j non traitee (source desactivee)", ok_purge, f"eff={eff}")
 
-    print("== 6. Suggestions d'inventaire bornees par portee (critere 6) ==")
+    print("== 6. Suggestions d'inventaire (R1 route informatique + filtrage Scope) ==")
+    # R1 : par la route, compute_scope donne GLOBAL au role informatique meme si portee_globale=False
     st_a, sugg_a = call("GET", "/fuites-fournisseurs/suggestions", None, ck_it_a)
-    noms_a = {x["nom"] for x in (sugg_a or {}).get("suggestions", [])}
-    ok_scope_a = (
+    noms_route_it_a = {x["nom"] for x in (sugg_a or {}).get("suggestions", [])}
+    ok_route_it_a = (
         st_a == 200
-        and "ZZ-TEST-FB2-MarqueA" in noms_a
-        and "ZZ-TEST-FB2-AppA" in noms_a
-        and "ZZ-TEST-FB2-MarqueB" not in noms_a
-        and "ZZ-TEST-FB2-AppB" not in noms_a
-        and "ZZ-TEST-FB2-EditeurEDR" not in noms_a
+        and "ZZ-TEST-FB2-MarqueA" in noms_route_it_a
+        and "ZZ-TEST-FB2-MarqueB" in noms_route_it_a
+        and "ZZ-TEST-FB2-AppA" in noms_route_it_a
+        and "ZZ-TEST-FB2-EditeurEDR" in noms_route_it_a
     )
-    show("compte informatique limite a ZZ-TEST-FB2-A : aucune fuite entite B ni EDR", ok_scope_a, f"HTTP {st_a} {sorted(noms_a)}")
+    show("route suggestions : compte informatique portee_globale=False voit les suggestions (compute_scope)", ok_route_it_a, f"HTTP {st_a}")
 
-    st_g, sugg_g = call("GET", "/fuites-fournisseurs/suggestions", None, ck_admin)
-    noms_g = {x["nom"] for x in (sugg_g or {}).get("suggestions", [])}
-    ok_scope_g = (
-        st_g == 200
-        and "ZZ-TEST-FB2-MarqueA" in noms_g
-        and "ZZ-TEST-FB2-MarqueB" in noms_g
-        and "ZZ-TEST-FB2-AppA" in noms_g
-        and "ZZ-TEST-FB2-AppB" in noms_g
-        and "ZZ-TEST-FB2-EditeurEDR" in noms_g
+    # Filtrage strict par Scope dans lister_suggestions (entite A seule : ni B ni EDR)
+    from app.scope import Scope as ScopeCls
+
+    with Session(engine) as s:
+        sugg_scope_a = service.lister_suggestions(s, ScopeCls(False, frozenset({ent_a_id})))
+    noms_scope_a = {x["nom"] for x in sugg_scope_a["suggestions"]}
+    ok_scope_a = (
+        "ZZ-TEST-FB2-MarqueA" in noms_scope_a
+        and "ZZ-TEST-FB2-AppA" in noms_scope_a
+        and "ZZ-TEST-FB2-MarqueB" not in noms_scope_a
+        and "ZZ-TEST-FB2-AppB" not in noms_scope_a
+        and "ZZ-TEST-FB2-EditeurEDR" not in noms_scope_a
     )
-    show("compte informatique global : voit A, B et EDR", ok_scope_g, f"HTTP {st_g}")
+    show("lister_suggestions(Scope entite A) : aucune fuite entite B ni EDR", ok_scope_a, str(sorted(noms_scope_a)))
+
+    # R2 : nom/alias sans lettre ni chiffre -> 422 ; R3 : 80 ligatures oe (160 car. translitteres) -> 201 sans 500
+    st_r2, _ = call("POST", "/fuites-fournisseurs/fournisseurs", {"nom": "---", "alias": []}, ck_admin)
+    show("R2 : nom sans lettre ni chiffre -> 422", st_r2 == 422, f"HTTP {st_r2}")
+    st_r3, f_oe = call("POST", "/fuites-fournisseurs/fournisseurs", {"nom": "\u0153" * 80, "alias": []}, ck_admin)
+    show("R3 : 80 ligatures oe (nom_cle=160) -> 201 sans 500", st_r3 == 201, f"HTTP {st_r3}")
+    if st_r3 == 201 and f_oe:
+        call("DELETE", f"/fuites-fournisseurs/fournisseurs/{f_oe['id']}", None, ck_admin)
 
     # Suppression du fournisseur + verification traces audit
     st_del, _ = call("DELETE", f"/fuites-fournisseurs/fournisseurs/{f1['id']}", None, ck_admin)
@@ -482,6 +493,13 @@ try:
             "API expose trou_possible=True et ignorees=4",
             r3 is True and vue_trou["veille"]["trou_possible"] is True and vue_trou["veille"]["ignorees"] == 4,
             str(vue_trou["veille"]),
+        )
+        with Session(engine) as s:
+            brut_etat_pg = appsettings.get(s, service.CLE_ETAT) or ""
+        show(
+            "P2 : aucune URL tierce en clair dans CLE_ETAT (empreintes SHA-256 uniquement)",
+            "frenchbreaches.com" not in brut_etat_pg and "liens_empreintes_precedents" in brut_etat_pg,
+            brut_etat_pg[:120],
         )
     finally:
         service.fuites_flux.telecharger_flux_async = orig_dl
