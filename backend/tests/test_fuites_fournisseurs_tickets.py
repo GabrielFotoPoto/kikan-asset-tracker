@@ -29,6 +29,7 @@ os.environ.setdefault("KIKAN_ENV", "development")
 from types import SimpleNamespace
 
 from fastapi import BackgroundTasks, HTTPException, Response  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
 import pytest  # noqa: E402
 from sqlalchemy import event  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
@@ -45,6 +46,7 @@ from app.routers import fuites_fournisseurs as fuites_router, tickets as tickets
 from app.models import (  # noqa: E402
     Account,
     AuditLog,
+    Entite,
     FuiteProposition,
     FuiteTicketAction,
     Role,
@@ -151,7 +153,13 @@ def test_creer_ticket_non_confirme_contenu_niveau_et_5_actions(session_memoire: 
     prop = _creer_proposition(session_memoire, niveau="credible", confirme=False)
 
     ticket, deja_cree = ticket_service.creer_ticket_depuis_proposition(
-        session_memoire, prop.id, it, ip="127.0.0.1"
+        session_memoire,
+        prop.id,
+        it,
+        titre="Titre personnalise ZZ-TEST",
+        entite_id=None,
+        criticite="moyenne",
+        ip="127.0.0.1",
     )
     session_memoire.commit()
     session_memoire.refresh(ticket)
@@ -161,11 +169,12 @@ def test_creer_ticket_non_confirme_contenu_niveau_et_5_actions(session_memoire: 
     assert ticket.id is not None
     assert ticket.niveau_securite == "signale"
     assert ticket.user_id is None
+    assert ticket.entite_id is None
     assert ticket.canal == "it"
     assert ticket.criticite == "moyenne"
-    assert "Revendication, non confirm" in (ticket.titre or "")
-    assert "LogiPaie ZZ-TEST" in (ticket.titre or "")
+    assert ticket.titre == "Titre personnalise ZZ-TEST"
     desc = ticket.description or ""
+    assert "LogiPaie ZZ-TEST - incident annonce" in desc
     assert "Revendication, non confirm" in desc
     assert "LogiPaie ZZ-TEST" in desc
     assert "28/12/2026" in desc
@@ -185,8 +194,13 @@ def test_creer_ticket_non_confirme_contenu_niveau_et_5_actions(session_memoire: 
     assert all(a["fait"] is False and a["fait_le"] is None and a["fait_par"] is None for a in actions)
 
 
-def test_creer_ticket_confirme_criticite_haute(session_memoire: Session):
+def test_creer_ticket_confirme_entite_active_et_criticite(session_memoire: Session):
     it = _creer_compte(session_memoire, "zz-test-it-conf")
+    ent = Entite(code="ZZ-TEST-ENT-ACT", nom="Entite Active ZZ-TEST", actif=True)
+    session_memoire.add(ent)
+    session_memoire.commit()
+    session_memoire.refresh(ent)
+
     prop = _creer_proposition(
         session_memoire,
         empreinte="emp-zz-conf",
@@ -197,32 +211,92 @@ def test_creer_ticket_confirme_criticite_haute(session_memoire: Session):
     )
 
     ticket, deja_cree = ticket_service.creer_ticket_depuis_proposition(
-        session_memoire, prop.id, it, ip="127.0.0.1"
+        session_memoire,
+        prop.id,
+        it,
+        titre="Suivi fuite Alpha ZZ-TEST",
+        entite_id=ent.id,
+        criticite="haute",
+        ip="127.0.0.1",
     )
     session_memoire.commit()
 
     assert deja_cree is False
     assert ticket.niveau_securite == "signale"
     assert ticket.criticite == "haute"
-    assert "Revendication, non confirm" not in (ticket.titre or "")
+    assert ticket.entite_id == ent.id
+    assert ticket.titre == "Suivi fuite Alpha ZZ-TEST"
+    assert "Alpha ZZ-TEST - fuite confirmee" in (ticket.description or "")
     assert "Alpha ZZ-TEST" in (ticket.description or "")
 
 
-def test_creer_ticket_idempotent_second_appel_sans_doublon_ni_audit(session_memoire: Session):
+def test_creer_ticket_entite_inconnue_ou_inactive_404(session_memoire: Session):
+    it = _creer_compte(session_memoire, "zz-test-it-ent")
+    ent_inact = Entite(code="ZZ-TEST-ENT-INACT", nom="Entite Inactive ZZ-TEST", actif=False)
+    session_memoire.add(ent_inact)
+    session_memoire.commit()
+    session_memoire.refresh(ent_inact)
+    prop = _creer_proposition(session_memoire, empreinte="emp-zz-ent")
+
+    with pytest.raises(HTTPException) as exc_inc:
+        ticket_service.creer_ticket_depuis_proposition(
+            session_memoire, prop.id, it, titre="Test ZZ-TEST", entite_id=999999, criticite="faible"
+        )
+    assert exc_inc.value.status_code == 404
+    session_memoire.rollback()
+
+    with pytest.raises(HTTPException) as exc_inact:
+        ticket_service.creer_ticket_depuis_proposition(
+            session_memoire, prop.id, it, titre="Test ZZ-TEST", entite_id=ent_inact.id, criticite="faible"
+        )
+    assert exc_inact.value.status_code == 404
+    session_memoire.rollback()
+
+    session_memoire.refresh(prop)
+    assert prop.statut == "a_valider"
+    assert prop.ticket_id is None
+
+
+def test_validation_corps_post_ticket_extra_forbid_et_criticites():
+    for crit in tickets_svc.CRITICITES:
+        obj = fuites_router.TicketPropositionIn(titre="Incident ZZ-TEST", entite_id=None, criticite=crit)
+        assert obj.criticite == crit
+
+    with pytest.raises(ValidationError):
+        fuites_router.TicketPropositionIn(titre="Incident ZZ-TEST", entite_id=None, criticite="basse")
+
+    with pytest.raises(ValidationError):
+        fuites_router.TicketPropositionIn(titre="", entite_id=None, criticite="moyenne")
+
+    with pytest.raises(ValidationError):
+        fuites_router.TicketPropositionIn(titre="x" * 201, entite_id=None, criticite="moyenne")
+
+    with pytest.raises(ValidationError):
+        fuites_router.TicketPropositionIn(titre="Incident ZZ-TEST", entite_id=None, criticite="moyenne", champ_inconnu=1)
+
+
+def test_creer_ticket_idempotent_second_appel_ignore_le_corps_sans_doublon_ni_audit(session_memoire: Session):
     it = _creer_compte(session_memoire, "zz-test-it-idem")
     prop = _creer_proposition(session_memoire, empreinte="emp-zz-idem")
 
-    t1, deja1 = ticket_service.creer_ticket_depuis_proposition(session_memoire, prop.id, it)
+    t1, deja1 = ticket_service.creer_ticket_depuis_proposition(
+        session_memoire, prop.id, it, titre="Premier titre ZZ-TEST", entite_id=None, criticite="haute"
+    )
     session_memoire.commit()
     audits_apres_1 = session_memoire.exec(select(AuditLog)).all()
 
-    t2, deja2 = ticket_service.creer_ticket_depuis_proposition(session_memoire, prop.id, it)
+    t2, deja2 = ticket_service.creer_ticket_depuis_proposition(
+        session_memoire, prop.id, it, titre="Second titre ignore ZZ-TEST", entite_id=999999, criticite="faible"
+    )
     session_memoire.commit()
     audits_apres_2 = session_memoire.exec(select(AuditLog)).all()
 
     assert deja1 is False
     assert deja2 is True
     assert t2.id == t1.id
+    assert t2.titre == "Premier titre ZZ-TEST"
+    assert t2.criticite == "haute"
+    assert t2.entite_id is None
     assert len(session_memoire.exec(select(Ticket)).all()) == 1
     assert len(session_memoire.exec(select(FuiteTicketAction)).all()) == 5
     assert len(audits_apres_2) == len(audits_apres_1)
@@ -425,11 +499,12 @@ def test_routes_droits_et_visibilite(session_memoire: Session):
         assert exc.value.status_code == 404
     assert fuites_router.INFORMATIQUE(account=it) is it
 
-    # 2. IT cree le ticket -> 201 deja_cree=False, puis 200 deja_cree=True
+    # 2. IT cree le ticket -> 201 deja_cree=False, puis 200 deja_cree=True (corps ignore)
     resp1 = Response(status_code=201)
     bg1 = BackgroundTasks()
+    corps1 = fuites_router.TicketPropositionIn(titre="Ticket route ZZ-TEST", entite_id=None, criticite="haute")
     b1 = fuites_router.creer_ticket_proposition(
-        id=prop.id, request=_fausse_requete(), response=resp1, background=bg1, account=it, session=session_memoire
+        id=prop.id, data=corps1, request=_fausse_requete(), response=resp1, background=bg1, account=it, session=session_memoire
     )
     assert resp1.status_code == 201
     assert b1["deja_cree"] is False
@@ -438,8 +513,9 @@ def test_routes_droits_et_visibilite(session_memoire: Session):
 
     resp2 = Response(status_code=201)
     bg2 = BackgroundTasks()
+    corps2 = fuites_router.TicketPropositionIn(titre="Autre titre ignore ZZ-TEST", entite_id=999999, criticite="faible")
     b2 = fuites_router.creer_ticket_proposition(
-        id=prop.id, request=_fausse_requete(), response=resp2, background=bg2, account=it, session=session_memoire
+        id=prop.id, data=corps2, request=_fausse_requete(), response=resp2, background=bg2, account=it, session=session_memoire
     )
     assert resp2.status_code == 200
     assert b2 == {"ticket_id": tid, "deja_cree": True}

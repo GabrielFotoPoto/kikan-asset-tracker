@@ -44,6 +44,7 @@ from app.models import (  # noqa: E402
     Account,
     AccountScope,
     AuditLog,
+    Entite,
     FuiteProposition,
     FuiteTicketAction,
     Role,
@@ -134,6 +135,7 @@ def _creer_compte(session: Session, username: str, role: Role, *, email: str | N
 def main():
     crees_tickets: list[int] = []
     crees_props: list[int] = []
+    crees_entites: list[int] = []
     crees_comptes: list[str] = [
         "zz-test-fb3-it",
         "zz-test-fb3-it2",
@@ -145,6 +147,15 @@ def main():
 
     try:
         with Session(engine) as session:
+            ent_inact = session.exec(select(Entite).where(Entite.code == "ZZ-TEST-FB3-INACT")).first()
+            if ent_inact is None:
+                ent_inact = Entite(code="ZZ-TEST-FB3-INACT", nom="Entite Inactive ZZ-TEST", actif=False)
+                session.add(ent_inact)
+                session.commit()
+                session.refresh(ent_inact)
+            ent_inact_id = ent_inact.id
+            crees_entites.append(ent_inact_id)
+
             sal = session.exec(select(User).where(User.matricule == "ZZ-TEST-FB3-01")).first()
             if sal is None:
                 sal = User(nom="ZZ-TEST-FB3", prenom="Demo", matricule="ZZ-TEST-FB3-01", email="dem-fb3@exemple.test")
@@ -204,29 +215,63 @@ def main():
         ck_lec = login("zz-test-fb3-lec", PW)
         ck_dem = login("zz-test-fb3-dem", PW)
 
-        # 1. Droits 401/404 sur POST
-        st_anon, _ = call("POST", f"/fuites-fournisseurs/propositions/{prop_conc_id}/ticket")
+        corps_ok = {"titre": "Ticket personnalise ZZ-TEST", "entite_id": None, "criticite": "haute"}
+
+        # 1. Droits 401/404/422 sur POST
+        st_anon, _ = call("POST", f"/fuites-fournisseurs/propositions/{prop_conc_id}/ticket", corps_ok)
         show("POST sans auth -> 401", st_anon == 401, f"status={st_anon}")
         for nom, ck in (("rh", ck_rh), ("lecture", ck_lec), ("demandeur", ck_dem)):
-            st, _ = call("POST", f"/fuites-fournisseurs/propositions/{prop_conc_id}/ticket", cookie=ck)
+            st, _ = call("POST", f"/fuites-fournisseurs/propositions/{prop_conc_id}/ticket", corps_ok, cookie=ck)
             show(f"POST role {nom} -> 404", st == 404, f"status={st}")
 
-        st_409, _ = call("POST", f"/fuites-fournisseurs/propositions/{prop_ecart_id}/ticket", cookie=ck_it)
+        st_extra, _ = call(
+            "POST",
+            f"/fuites-fournisseurs/propositions/{prop_conc_id}/ticket",
+            {**corps_ok, "champ_en_trop": 1},
+            cookie=ck_it,
+        )
+        show("POST extra=forbid -> 422", st_extra == 422, f"status={st_extra}")
+
+        st_crit, _ = call(
+            "POST",
+            f"/fuites-fournisseurs/propositions/{prop_conc_id}/ticket",
+            {"titre": "Test ZZ-TEST", "entite_id": None, "criticite": "basse"},
+            cookie=ck_it,
+        )
+        show("POST criticite hors CRITICITES ('basse') -> 422", st_crit == 422, f"status={st_crit}")
+
+        st_ent_inc, _ = call(
+            "POST",
+            f"/fuites-fournisseurs/propositions/{prop_conc_id}/ticket",
+            {"titre": "Test ZZ-TEST", "entite_id": 999999, "criticite": "moyenne"},
+            cookie=ck_it,
+        )
+        show("POST entite inconnue -> 404", st_ent_inc == 404, f"status={st_ent_inc}")
+
+        st_ent_inact, _ = call(
+            "POST",
+            f"/fuites-fournisseurs/propositions/{prop_conc_id}/ticket",
+            {"titre": "Test ZZ-TEST", "entite_id": ent_inact_id, "criticite": "moyenne"},
+            cookie=ck_it,
+        )
+        show("POST entite inactive -> 404", st_ent_inact == 404, f"status={st_ent_inact}")
+
+        st_409, _ = call("POST", f"/fuites-fournisseurs/propositions/{prop_ecart_id}/ticket", corps_ok, cookie=ck_it)
         show("POST proposition ecartee -> 409", st_409 == 409, f"status={st_409}")
 
-        st_404, _ = call("POST", "/fuites-fournisseurs/propositions/999999/ticket", cookie=ck_it)
+        st_404, _ = call("POST", "/fuites-fournisseurs/propositions/999999/ticket", corps_ok, cookie=ck_it)
         show("POST proposition inconnue -> 404", st_404 == 404, f"status={st_404}")
 
         # 2. Double clic simultane sur PostgreSQL -> 1 seul ticket, 201 + 200
         barriere = threading.Barrier(2)
 
-        def _cliquer(ck):
+        def _cliquer(ck, body):
             barriere.wait(timeout=10)
-            return call("POST", f"/fuites-fournisseurs/propositions/{prop_conc_id}/ticket", cookie=ck)
+            return call("POST", f"/fuites-fournisseurs/propositions/{prop_conc_id}/ticket", body, cookie=ck)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            f1 = pool.submit(_cliquer, ck_it)
-            f2 = pool.submit(_cliquer, ck_it2)
+            f1 = pool.submit(_cliquer, ck_it, corps_ok)
+            f2 = pool.submit(_cliquer, ck_it2, corps_ok)
             r1 = f1.result(timeout=30)
             r2 = f2.result(timeout=30)
 
@@ -241,11 +286,26 @@ def main():
         tid = next(iter(tids))
         crees_tickets.append(tid)
 
+        # Second appel sequentiel avec un corps different (y compris entite inconnue) -> 200 deja_cree=True, corps ignore
+        st_idem, b_idem = call(
+            "POST",
+            f"/fuites-fournisseurs/propositions/{prop_conc_id}/ticket",
+            {"titre": "Corps ignore ZZ-TEST", "entite_id": 999999, "criticite": "faible"},
+            cookie=ck_it,
+        )
+        show(
+            "second appel ignore le corps -> 200 deja_cree=True",
+            st_idem == 200 and b_idem == {"ticket_id": tid, "deja_cree": True},
+            f"status={st_idem} body={b_idem}",
+        )
+
         # 3. Contenu du ticket, niveau_securite, audit sans titre ni nom
         with Session(engine) as session:
             t = session.get(Ticket, tid)
             sec = session.get(TicketSecurityDetail, tid)
             show("ticket niveau_securite == signale", t is not None and t.niveau_securite == "signale")
+            show("ticket titre modifie + entite_id None + criticite haute", t is not None and t.titre == "Ticket personnalise ZZ-TEST" and t.entite_id is None and t.criticite == "haute")
+            show("ticket garde titre d'origine dans description", t is not None and "FournisseurAlpha ZZ-TEST - revendication" in (t.description or ""))
             show("ticket security detail cree", sec is not None and sec.signale_par == "informatique")
             show("ticket mention Revendication non confirmee", t is not None and "Revendication, non confirm" in (t.description or ""))
             auds = session.exec(
@@ -358,6 +418,10 @@ def main():
                 u = session.get(User, sal_id)
                 if u:
                     session.delete(u)
+            for eid in crees_entites:
+                e = session.get(Entite, eid)
+                if e:
+                    session.delete(e)
             session.commit()
 
     print(f"RESULTAT: {fails} echec(s)")

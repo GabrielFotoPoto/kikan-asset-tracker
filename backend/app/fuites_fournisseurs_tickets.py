@@ -37,7 +37,7 @@ from sqlmodel import Session, select
 
 from . import tickets as tickets_svc
 from .audit import audit_scelle
-from .models import Account, FuiteProposition, FuiteTicketAction, Ticket, TicketNature, utcnow
+from .models import Account, Entite, FuiteProposition, FuiteTicketAction, Ticket, TicketNature, utcnow
 
 CODES_ACTIONS_FUITE: tuple[str, ...] = (
     "contacter_fournisseur",
@@ -87,13 +87,29 @@ def _nature_par_defaut(session: Session) -> TicketNature:
     return nature
 
 
-def _construire_titre_et_description(prop: FuiteProposition) -> tuple[str, str, str]:
-    """Construit titre (<= 200 car.), description sobre (sans texte d'article) et criticite."""
+def _valider_entite_active(session: Session, entite_id: int | None) -> int | None:
+    if entite_id is None:
+        return None
+    ent = session.exec(
+        select(Entite).where(Entite.id == entite_id, Entite.actif == True)  # noqa: E712
+    ).first()
+    if ent is None:
+        raise HTTPException(404, "Entité introuvable")
+    return ent.id
+
+
+def _construire_titre_et_description(
+    prop: FuiteProposition,
+    *,
+    titre_saisi: str | None = None,
+    criticite_saisie: str | None = None,
+) -> tuple[str, str, str]:
+    """Construit titre (<= 200 car.), description sobre (gardant toujours le titre d'origine, sans texte d'article) et criticite."""
     est_confirme = bool(prop.confirme and prop.niveau in _NIVEAUX_CONFIRMES)
     mention = _mention_niveau(prop.niveau, est_confirme)
     prefixe = "Fuite fournisseur - " if est_confirme else "Revendication, non confirmée - "
-    titre = f"{prefixe}{prop.titre}"[:200]
-    criticite = "haute" if est_confirme else "moyenne"
+    titre = titre_saisi if titre_saisi is not None else f"{prefixe}{prop.titre}"[:200]
+    criticite = criticite_saisie if criticite_saisie is not None else ("haute" if est_confirme else "moyenne")
     date_pub = prop.publie_le.strftime("%d/%m/%Y") if prop.publie_le else ""
     lignes = [
         "Source : FrenchBreaches",
@@ -129,13 +145,16 @@ def creer_ticket_depuis_proposition(
     proposition_id: int,
     account: Account,
     *,
+    titre: str | None = None,
+    entite_id: int | None = None,
+    criticite: str | None = None,
     ip: str | None = None,
 ) -> tuple[Ticket, bool]:
     """Cree un ticket de securite (signale) avec les 5 actions a cocher depuis une proposition.
 
     Idempotent sous verrou : si la proposition est deja en 'ticket_cree', renvoie (ticket, True)
-    sans doublon ni nouvelle trace d'audit. Ne valide pas la transaction (commit a la charge
-    de l'appelant) mais scelle l'audit dans la meme transaction.
+    en ignorant le corps du second appel, sans doublon ni nouvelle trace d'audit. Ne valide pas
+    la transaction (commit a la charge de l'appelant) mais scelle l'audit dans la meme transaction.
     """
     # Rang 4 avant rang 7 (ordre_verrous.py) : l'INSERT du ticket et l'UPDATE de proposition citent accounts.id.
     tickets_svc.retenir_comptes(session, account.id)
@@ -160,16 +179,19 @@ def creer_ticket_depuis_proposition(
     if prop.statut != "a_valider":
         raise HTTPException(409, "Impossible de créer un ticket pour une proposition écartée")
 
+    entite_valide = _valider_entite_active(session, entite_id)
     nature = _nature_par_defaut(session)
-    titre, description, criticite = _construire_titre_et_description(prop)
+    titre_ticket, description, criticite_ticket = _construire_titre_et_description(
+        prop, titre_saisi=titre, criticite_saisie=criticite
+    )
 
     ticket = tickets_svc.creer_ticket(
         session,
         account,
         nature_code=nature.code,
-        titre=titre,
+        titre=titre_ticket,
         description=description,
-        criticite=criticite,
+        criticite=criticite_ticket,
         user_id=None,
         asset_id=None,
         assignment_id=None,
@@ -177,6 +199,7 @@ def creer_ticket_depuis_proposition(
         canal="it",
         demandeur_verifie=True,
         signaler_securite=True,
+        entite_id_override=entite_valide,
         commit=False,
     )
 

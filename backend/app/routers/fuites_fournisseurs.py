@@ -149,6 +149,13 @@ class ReglagesFuitesIn(BaseModel):
     bandeau_manquees_jours: Optional[StrictInt] = Field(default=None, ge=1, le=30)
 
 
+class TicketPropositionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    titre: str = Field(min_length=1, max_length=200)
+    entite_id: Optional[IdPositif] = None
+    criticite: Literal["faible", "moyenne", "haute", "critique"]
+
+
 class TicketPropositionOut(BaseModel):
     ticket_id: int
     deja_cree: bool
@@ -329,6 +336,7 @@ def modifier_reglages(
 )
 def creer_ticket_proposition(
     id: IdChemin,
+    data: TicketPropositionIn,
     request: Request,
     response: Response,
     background: BackgroundTasks,
@@ -337,7 +345,13 @@ def creer_ticket_proposition(
 ):
     try:
         ticket, deja_cree = ticket_service.creer_ticket_depuis_proposition(
-            session, id, account, ip=client_ip(request)
+            session,
+            id,
+            account,
+            titre=data.titre,
+            entite_id=data.entite_id,
+            criticite=data.criticite,
+            ip=client_ip(request),
         )
         session.commit()
     except Exception:
