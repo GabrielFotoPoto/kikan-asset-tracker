@@ -16,6 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Suite de tests du lot G1 : socle tickets natif (IT), droits, workflow, SMTP, purge RGPD et verrous."""
+import contextlib
 import email
 import json
 import os
@@ -29,10 +30,11 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, "/app")
 
+from sqlalchemy import text
 from sqlmodel import Session, func, select
 from app.db import engine
 from app.models import Account, AuditLog, Ticket, TicketComment, User
-from app import tickets as tickets_svc
+from app import reminders, tickets as tickets_svc
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN_USER = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -47,6 +49,17 @@ def show(name, ok, detail=""):
         fails += 1
     tag = "PASS" if ok else "FAIL"
     print(f"{tag}  {name}" + (f" ({detail})" if detail else ""))
+
+
+@contextlib.contextmanager
+def planificateur_en_pause():
+    """Tient le verrou consultatif de `reminders.single_runner` pour empecher la boucle de fond de l'API d'intervenir."""
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as verrou:
+        verrou.execute(text("SELECT pg_advisory_lock(:k)"), {"k": reminders.LOCK_KEY})
+        try:
+            yield verrou
+        finally:
+            verrou.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": reminders.LOCK_KEY})
 
 
 def call(method, path, body=None, token=None):
@@ -286,31 +299,32 @@ def main():
     show("Cloture manuelle refusee sur ticket signale (409)", st_cl == 409, f"got {st_cl}")
 
     # 9. Cloture automatique (delai atteint, desactivee a 0, jamais sur signale)
-    st, t_auto = call("POST", "/tickets", {
-        "nature_code": "autre", "titre": "ZZTK Auto close", "criticite": "faible",
-    }, tok_it)
-    call("POST", f"/tickets/{t_auto['id']}/statut", {"statut": "en_cours"}, tok_it)
-    call("POST", f"/tickets/{t_auto['id']}/statut", {"statut": "resolu"}, tok_it)
-    with Session(engine) as s:
-        old = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=10)
-        for tid in (t_auto["id"], t_sec["id"]):
-            tk = s.get(Ticket, tid)
-            tk.resolu_le = old
-            s.add(tk)
-        s.commit()
-    # Desactivee a 0
-    call("PUT", "/parametres/tickets", {"cloture_auto_jours": 0, "delais_cibles_heures": {"faible": 120}}, tok_it)
-    with Session(engine) as s:
-        n0 = tickets_svc.cloturer_tickets_resolus_echus(s)
-    show("Cloture auto desactivee a 0 ne ferme rien", n0 == 0)
-    # Activee a 7 jours
-    call("PUT", "/parametres/tickets", {"cloture_auto_jours": 7, "delais_cibles_heures": {"faible": 120}}, tok_it)
-    with Session(engine) as s:
-        n7 = tickets_svc.cloturer_tickets_resolus_echus(s)
-        tk_auto = s.get(Ticket, t_auto["id"])
-        tk_sec = s.get(Ticket, t_sec["id"])
-    show("Cloture auto ferme le ticket ordinaire mais jamais le ticket signale",
-         n7 >= 1 and tk_auto.statut == "ferme" and tk_sec.statut == "resolu")
+    with planificateur_en_pause():
+        st, t_auto = call("POST", "/tickets", {
+            "nature_code": "autre", "titre": "ZZTK Auto close", "criticite": "faible",
+        }, tok_it)
+        call("POST", f"/tickets/{t_auto['id']}/statut", {"statut": "en_cours"}, tok_it)
+        call("POST", f"/tickets/{t_auto['id']}/statut", {"statut": "resolu"}, tok_it)
+        with Session(engine) as s:
+            old = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=10)
+            for tid in (t_auto["id"], t_sec["id"]):
+                tk = s.get(Ticket, tid)
+                tk.resolu_le = old
+                s.add(tk)
+            s.commit()
+        # Desactivee a 0
+        call("PUT", "/parametres/tickets", {"cloture_auto_jours": 0, "delais_cibles_heures": {"faible": 120}}, tok_it)
+        with Session(engine) as s:
+            n0 = tickets_svc.cloturer_tickets_resolus_echus(s)
+        show("Cloture auto desactivee a 0 ne ferme rien", n0 == 0)
+        # Activee a 7 jours
+        call("PUT", "/parametres/tickets", {"cloture_auto_jours": 7, "delais_cibles_heures": {"faible": 120}}, tok_it)
+        with Session(engine) as s:
+            n7 = tickets_svc.cloturer_tickets_resolus_echus(s)
+            tk_auto = s.get(Ticket, t_auto["id"])
+            tk_sec = s.get(Ticket, t_sec["id"])
+        show("Cloture auto ferme le ticket ordinaire mais jamais le ticket signale",
+             n7 >= 1 and tk_auto.statut == "ferme" and tk_sec.statut == "resolu")
 
     # 10. Purge RGPD des tickets clos : anonymisation complete, MTTA/MTTR figes, numero jamais reattribue
     mtta_avant, mttr_avant = t1["mtta_sec"], t1["mttr_sec"]
