@@ -1,0 +1,2 @@
+### Ajouté
+- Veille fuites fournisseurs (lot FB.1) : module isole de lecture du flux RSS public FrenchBreaches (`backend/app/fuites_flux.py`) avec transport durci (`certfr.telecharger_octets`, plafond 2 Mo, hote et chemin fixes), analyse XML sure (`defusedxml`, 100 entrees max, 4 niveaux autorises, liens stricts `https://frenchbreaches.com/...`, corps HTML et images ignores), correspondance locale par mots entiers sans regex et detection de trou de lecture.
