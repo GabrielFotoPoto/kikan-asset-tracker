@@ -1195,7 +1195,10 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
         if _role(account) != "informatique":
             raise arrivees.RefusDeRole(403, "Compte informatique requis")
         asset_id = int(contenu["asset_id"])
-        modele = session.exec(select(Asset).where(Asset.id == asset_id).with_for_update(key_share=True)).first()
+        modele = session.exec(
+            select(Asset).where(Asset.id == asset_id).with_for_update(key_share=True).execution_options(
+                populate_existing=True)
+        ).first()
         if modele is None or not portee.allows(modele.entite_id):
             raise arrivees.Refus(404, "hors perimetre")
         etat = duplication_materiel.empreinte_modele(modele)
