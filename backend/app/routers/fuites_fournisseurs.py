@@ -21,11 +21,13 @@ Reservees au role informatique : tout autre role recoit un 404 uniforme avant to
 """
 from typing import Annotated, Literal, Optional
 
-from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from sqlmodel import Session
 
 from .. import fuites_fournisseurs_service as service
+from .. import fuites_fournisseurs_tickets as ticket_service
+from .. import tickets as tickets_svc
 from ..auth import client_ip, require_roles_or_404
 from ..db import get_session
 from ..models import Account, HorodatageUTC
@@ -145,6 +147,28 @@ class ReglagesFuitesIn(BaseModel):
     conservation_decision_jours: Optional[StrictInt] = Field(default=None, ge=7, le=730)
     conservation_sans_decision_jours: Optional[StrictInt] = Field(default=None, ge=7, le=730)
     bandeau_manquees_jours: Optional[StrictInt] = Field(default=None, ge=1, le=30)
+
+
+class TicketPropositionOut(BaseModel):
+    ticket_id: int
+    deja_cree: bool
+
+
+class ActionTicketOut(BaseModel):
+    id: int
+    code: str
+    fait: bool
+    fait_le: HorodatageUTC | None
+    fait_par: str | None
+
+
+class ActionsTicketListeOut(BaseModel):
+    actions: list[ActionTicketOut]
+
+
+class ActionTicketMajIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fait: StrictBool
 
 
 @router.get("/propositions", response_model=PropositionsFuitesOut)
@@ -290,6 +314,73 @@ def modifier_reglages(
     valeurs = data.model_dump(exclude_unset=True)
     try:
         res = service.enregistrer_reglages(session, valeurs, acteur=account.username, ip=client_ip(request))
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return res
+
+
+@router.post(
+    "/propositions/{id}/ticket",
+    status_code=201,
+    response_model=TicketPropositionOut,
+    responses={200: {"model": TicketPropositionOut, "description": "Un ticket existe deja pour cette proposition"}},
+)
+def creer_ticket_proposition(
+    id: IdChemin,
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
+    account: Account = Depends(INFORMATIQUE),
+    session: Session = Depends(get_session),
+):
+    try:
+        ticket, deja_cree = ticket_service.creer_ticket_depuis_proposition(
+            session, id, account, ip=client_ip(request)
+        )
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    if deja_cree:
+        response.status_code = 200
+    else:
+        dests = tickets_svc.destinataires_alerte_securite(session)
+        if dests:
+            background.add_task(
+                tickets_svc.alerter_securite_en_fond,
+                ticket.id,
+                ticket.reference,
+                ticket.criticite,
+                tickets_svc.EVT_SIGNALE,
+                dests,
+            )
+    return {"ticket_id": ticket.id, "deja_cree": deja_cree}
+
+
+@router.get("/tickets/{ticket_id}/actions", response_model=ActionsTicketListeOut)
+def lister_actions_ticket(
+    ticket_id: IdChemin,
+    account: Account = Depends(INFORMATIQUE),
+    session: Session = Depends(get_session),
+):
+    return {"actions": ticket_service.lister_actions_ticket(session, ticket_id)}
+
+
+@router.put("/tickets/{ticket_id}/actions/{id}", response_model=ActionTicketOut)
+def modifier_action_ticket(
+    ticket_id: IdChemin,
+    id: IdChemin,
+    request: Request,
+    data: ActionTicketMajIn,
+    account: Account = Depends(INFORMATIQUE),
+    session: Session = Depends(get_session),
+):
+    try:
+        res = ticket_service.mettre_a_jour_action(
+            session, ticket_id, id, data.fait, account, ip=client_ip(request)
+        )
         session.commit()
     except Exception:
         session.rollback()

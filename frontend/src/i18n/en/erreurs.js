@@ -774,4 +774,8 @@ export default {
   "erreurs.code.fuites_fournisseur_deja_suivi": "This vendor is already in the tracked list.",
   "erreurs.code.fuites_proposition_introuvable": "Proposal not found.",
   "erreurs.code.fuites_proposition_deja_traitee": "This proposal has already been processed.",
+  "erreurs.code.fuites_ticket_nature_indisponible": "No active ticket category is available.",
+  "erreurs.code.fuites_proposition_ticket_disparu": "The ticket linked to this proposal no longer exists.",
+  "erreurs.code.fuites_proposition_ecartee": "Cannot create a ticket for a dismissed proposal.",
+  "erreurs.code.fuites_ticket_action_introuvable": "Action not found.",
 };

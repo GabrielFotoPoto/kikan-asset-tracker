@@ -1288,3 +1288,23 @@ class FuiteProposition(SQLModel, table=True):
         default=None,
         sa_column=Column(Integer, ForeignKey("tickets.id", ondelete="SET NULL"), index=True, nullable=True),
     )
+
+
+class FuiteTicketAction(SQLModel, table=True):
+    """Case a cocher d'action sur un ticket cree depuis une proposition de fuite fournisseur (lot FB.3)."""
+    __tablename__ = "fuites_tickets_actions"
+    __table_args__ = (
+        UniqueConstraint("ticket_id", "code", name="uq_fuites_tickets_actions_ticket_code"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    ticket_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("tickets.id", ondelete="CASCADE"), index=True, nullable=False),
+    )
+    code: str = Field(max_length=40)
+    ordre: int
+    fait: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default="false"))
+    fait_le: Optional[NaiveDatetime] = None
+    fait_par_account_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), index=True, nullable=True),
+    )
