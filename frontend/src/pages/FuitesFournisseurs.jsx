@@ -82,6 +82,7 @@ export default function FuitesFournisseurs() {
   const [propTicket, setPropTicket] = useState(null);
   const [formTicket, setFormTicket] = useState({ titre: "", entiteId: "", criticite: "moyenne" });
   const [entites, setEntites] = useState([]);
+  const [errEntites, setErrEntites] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const demande = useRef(0);
 
@@ -167,14 +168,20 @@ export default function FuitesFournisseurs() {
     setEnvoi(false);
   };
 
+  const chargerEntites = useCallback(async () => {
+    setErrEntites(false);
+    try {
+      const liste = await api.get("/entites");
+      if (Array.isArray(liste)) setEntites(liste);
+    } catch {
+      setErrEntites(true);
+    }
+  }, []);
+
   const ouvrirPanneauTicket = (prop) => {
     setPropTicket(prop);
     setFormTicket(propositionInitialeTicket(prop));
-    if (entites.length === 0) {
-      api.get("/entites").then((liste) => {
-        if (Array.isArray(liste)) setEntites(liste);
-      }).catch(() => {});
-    }
+    if (entites.length === 0) chargerEntites();
   };
 
   const creerTicket = (e) => {
@@ -260,7 +267,8 @@ export default function FuitesFournisseurs() {
   const restantes = suggestions ? suggestionsRestantes(suggestions.total, suggestions.suggestions.length) : 0;
 
   return (
-    <div className="k-pile">
+    <>
+      <div className="k-pile">
       <div className="k-entete-page">
         <div>
           <h1>{t("fuites.titre")}</h1>
@@ -652,6 +660,7 @@ export default function FuitesFournisseurs() {
           )
         )}
       </section>
+      </div>
 
       <Feuille ouverte={Boolean(propTicket)} onFermer={() => setPropTicket(null)} titre={t("fuites.panneau.titre")}>
         {propTicket && (
@@ -696,6 +705,12 @@ export default function FuitesFournisseurs() {
                 <option value="basse">{t("fuites.panneau.criticite.basse")}</option>
               </Champ>
             </div>
+            {errEntites && (
+              <div className="k-encadre attention k-avis-alerte" role="status">
+                <p>{t("fuites.panneau.erreur_entites")}</p>
+                <div><Bouton onClick={chargerEntites}>{t("fuites.reessayer")}</Bouton></div>
+              </div>
+            )}
             <div className="k-pile k-serre">
               <p><strong>{t("fuites.panneau.actions_titre")}</strong></p>
               <ul className="k-liste-puces">
@@ -719,6 +734,6 @@ export default function FuitesFournisseurs() {
           </form>
         )}
       </Feuille>
-    </div>
+    </>
   );
 }

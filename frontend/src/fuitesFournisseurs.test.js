@@ -119,7 +119,11 @@ test("parserAlias decoupe par virgule et deduplique sans casse", () => {
 });
 
 test("libelleActionTicket gere les codes connus et affiche tout code inconnu sans planter", () => {
-  assert.ok(libelleActionTicket("contacter_fournisseur").length > 0);
+  assert.equal(libelleActionTicket("contacter_fournisseur"), "Contacter le fournisseur");
+  assert.equal(libelleActionTicket("verifier_donnees"), "Savoir si nos données sont touchées");
+  assert.equal(libelleActionTicket("renouveler_acces"), "Renouveler les mots de passe et accès");
+  assert.equal(libelleActionTicket("prevenir_hameconnage"), "Prévenir les équipes du risque de hameçonnage");
+  assert.equal(libelleActionTicket("saisir_dpo"), "Saisir le DPO");
   assert.equal(libelleActionTicket("code_futur_inconnu"), "code_futur_inconnu");
 });
 

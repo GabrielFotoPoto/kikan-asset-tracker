@@ -306,7 +306,21 @@ test("Fuites fournisseurs : propositions, fournisseurs, reglages, ticket et capt
   await expect(dialog.getByLabel("Titre du ticket")).toHaveValue(/^Fuite fournisseur - /);
   await expect(dialog.getByLabel("Criticité initiale")).toHaveValue("haute");
   await expect(dialog).toContainText("Contacter le fournisseur");
-  await page.screenshot({ path: cheminCapture("fuites-panneau-ticket.png"), fullPage: true });
+  await expect(dialog).toContainText("Savoir si nos données sont touchées");
+  await expect(dialog).toContainText("Renouveler les mots de passe et accès");
+  await expect(dialog).toContainText("Prévenir les équipes du risque de hameçonnage");
+  await expect(dialog).toContainText("Saisir le DPO");
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+  await page.screenshot({ path: cheminCapture("fuites-panneau-ticket-nuit.png"), fullPage: true });
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+  await page.screenshot({ path: cheminCapture("fuites-panneau-ticket-clair.png"), fullPage: true });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.screenshot({ path: cheminCapture("fuites-panneau-ticket-telephone.png"), fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
+
   await dialog.getByRole("button", { name: "Créer le ticket" }).click();
   await expect(page.getByText("Ticket créé.")).toBeVisible();
 
@@ -349,4 +363,32 @@ test("Fuites fournisseurs : etats vide et erreur + captures", async ({ page }) =
   await page.goto("/fuites-fournisseurs");
   await expect(page.getByRole("button", { name: "Réessayer" })).toBeVisible();
   await page.screenshot({ path: cheminCapture("fuites-erreur.png"), fullPage: true });
+});
+
+test("Fuites fournisseurs : entites en echec dans le panneau ticket + reference Feuille", async ({ page }) => {
+  await simulerFuites(page);
+  let entitesEnEchec = true;
+  await page.route("**/api/entites", async (route) => {
+    if (entitesEnEchec) {
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "Erreur entites" }) });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([{ id: 7, nom: "Entite Reprise ZZ-TEST" }]),
+    });
+  });
+
+  await page.goto("/fuites-fournisseurs");
+  await page.getByRole("list", { name: "Propositions" }).getByRole("listitem").first().getByRole("button", { name: "Créer un ticket" }).click();
+  const dialog = page.getByRole("dialog", { name: "Créer un ticket depuis cette proposition" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Liste des entités indisponible (création possible pour le groupe).")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Créer le ticket" })).toBeEnabled();
+
+  entitesEnEchec = false;
+  await dialog.getByRole("button", { name: "Réessayer" }).click();
+  await expect(dialog.getByLabel("Entité concernée").getByRole("option", { name: "Entite Reprise ZZ-TEST" })).toBeAttached();
+  await dialog.getByRole("button", { name: "Annuler" }).click();
 });
