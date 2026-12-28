@@ -347,6 +347,41 @@ def test_analyser_flux_valide_liens_et_ignore_corps_html_et_images(caplog):
     assert "ZZ-TEST-SECRET" not in caplog.text
 
 
+def test_analyser_flux_compte_entrees_ignorees_sans_titre_ou_date():
+    flux = _flux_xml(
+        _item_rss(
+            titre="Fournisseur ZZ-TEST valide",
+            lien="https://frenchbreaches.com/alertes/zz-valide/",
+        ),
+        (
+            "<item>"
+            "<title>Sans date ZZ-TEST</title>"
+            "<link>https://frenchbreaches.com/alertes/zz-sans-date/</link>"
+            "</item>"
+        ),
+        (
+            "<item>"
+            "<pubDate>Mon, 28 Dec 2026 08:00:00 +0100</pubDate>"
+            "<link>https://frenchbreaches.com/alertes/zz-sans-titre/</link>"
+            "</item>"
+        ),
+    )
+    lecture = fuites_flux.analyser_flux(flux)
+    assert len(lecture.entrees) == 1
+    assert lecture.entrees[0].titre == "Fournisseur ZZ-TEST valide"
+    assert lecture.ignorees == 2
+
+
+def test_analyser_flux_doublon_seul_ne_compte_pas_comme_ignoree():
+    item = _item_rss(
+        titre="Doublon ZZ-TEST",
+        lien="https://frenchbreaches.com/alertes/zz-doublon/",
+    )
+    lecture = fuites_flux.analyser_flux(_flux_xml(item, item))
+    assert len(lecture.entrees) == 1
+    assert lecture.ignorees == 0
+
+
 # --- Critere 2 : transport durci via certfr.telecharger_octets ---
 
 

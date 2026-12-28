@@ -99,6 +99,7 @@ class LectureFlux:
     entrees: tuple[EntreeFlux, ...]
     tronque: bool = False
     flux_plein: bool = False
+    ignorees: int = 0
 
 
 @dataclass(frozen=True)
@@ -256,9 +257,11 @@ def analyser_flux(octets: bytes | str) -> LectureFlux:
 
     entrees: list[EntreeFlux] = []
     vus: set[tuple] = set()
+    ignorees = 0
     for item in items[:MAX_ENTREES_FLUX]:
         entree = _analyser_item(item)
         if entree is None:
+            ignorees += 1
             continue
         cle = ("lien", entree.lien) if entree.lien is not None else ("titre", entree.titre, entree.publie_le)
         if cle in vus:
@@ -268,7 +271,12 @@ def analyser_flux(octets: bytes | str) -> LectureFlux:
 
     if not entrees:
         raise FormatFluxFuitesError()
-    return LectureFlux(entrees=tuple(entrees), tronque=tronque, flux_plein=flux_plein)
+    return LectureFlux(
+        entrees=tuple(entrees),
+        tronque=tronque,
+        flux_plein=flux_plein,
+        ignorees=ignorees,
+    )
 
 
 def _jetons(texte: str) -> tuple[str, ...]:
