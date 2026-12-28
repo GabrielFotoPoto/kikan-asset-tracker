@@ -42,7 +42,7 @@ sys.path.insert(0, "/app")
 from sqlalchemy import func, text  # noqa: E402
 from sqlmodel import Session, col, delete, select  # noqa: E402
 
-from app import confirmations, exploitation_actions  # noqa: E402
+from app import confirmations, exploitation_actions, reminders  # noqa: E402
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.filestore import get_backend  # noqa: E402
@@ -142,6 +142,17 @@ def verrou_tenu(cle):
 
 def journal_bloque():
     return verrou_tenu(VERROU_CHAINE)
+
+
+@contextlib.contextmanager
+def planificateur_en_pause():
+    """Tient le verrou consultatif de `reminders.single_runner` pour empecher la boucle de fond de l'API d'intervenir."""
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as verrou:
+        verrou.execute(text("SELECT pg_advisory_lock(:k)"), {"k": reminders.LOCK_KEY})
+        try:
+            yield verrou
+        finally:
+            verrou.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": reminders.LOCK_KEY})
 
 
 @contextlib.contextmanager
@@ -398,16 +409,17 @@ for cle in ("rh", "info"):
 show("delegation_creee vise la delegation, au journal des la reponse",
      all(actions(AuditLog, debut, f"delegations/{DEL_ID[c]}") == ["delegation_creee"] for c in DEL_ID),
      actions(AuditLog, debut))
-carte = salarie("echue")
-with Session(engine) as s:
-    conf = s.get(Confirmation, carte[0])
-    conf.expire_le = utcnow() - timedelta(minutes=1)
-    s.add(conf)
-    s.commit()
-debut = dernier(AuditLog)
-with journal_bloque():
+with planificateur_en_pause():
+    carte = salarie("echue")
     with Session(engine) as s:
-        _, duree = chrono(lambda: confirmations.purger(s))
+        conf = s.get(Confirmation, carte[0])
+        conf.expire_le = utcnow() - timedelta(minutes=1)
+        s.add(conf)
+        s.commit()
+    debut = dernier(AuditLog)
+    with journal_bloque():
+        with Session(engine) as s:
+            _, duree = chrono(lambda: confirmations.purger(s))
 show("purge : passe sans attendre", duree < 1, duree)
 show("confirmation_expiree au journal apres coup", tracees(debut, f"confirmations/{carte[0]}", ["confirmation_expiree"]))
 

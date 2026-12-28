@@ -23,6 +23,7 @@ Cree des donnees marquees ZZPG (nettoyage : tests/cleanup_test_data.sql). Code d
 """
 import atexit
 import base64
+import contextlib
 import io
 import json
 import os
@@ -84,11 +85,23 @@ def j(method, path, body=None):
         return s, b
 
 
+from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 from app import appsettings, filestore, mailer, purge, reminders  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
 from app.models import AuditAttente, PurgeDocument, Setting, Signature  # noqa: E402
+
+
+@contextlib.contextmanager
+def planificateur_en_pause():
+    """Tient le verrou consultatif de `reminders.single_runner` pour empecher la boucle de fond de l'API d'intervenir."""
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as verrou:
+        verrou.execute(text("SELECT pg_advisory_lock(:k)"), {"k": reminders.LOCK_KEY})
+        try:
+            yield verrou
+        finally:
+            verrou.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": reminders.LOCK_KEY})
 
 n_user = [0]
 
@@ -522,65 +535,74 @@ try:
         "chartes/999903/origine.docx",
     )
     try:
-        ts_vieux = (utcnow() - timedelta(hours=25)).replace(tzinfo=timezone.utc).timestamp()
-        ts_recent = (utcnow() - timedelta(hours=1)).replace(tzinfo=timezone.utc).timestamp()
-        for k, data, ts_val in (
-            ("chartes/999901/charte.pdf", b"%PDF-zzpg-orphan-old", ts_vieux),
-            ("chartes/999902/charte.pdf", b"%PDF-zzpg-orphan-recent", ts_recent),
-            ("chartes/999903/charte.pdf", b"%PDF-zzpg-ref-pdf", ts_vieux),
-            ("chartes/999903/origine.docx", b"PK-zzpg-ref-src", ts_vieux),
-        ):
-            local_fs.write(k, data)
-            p_disk = local_fs._path(k)
-            os.utime(p_disk, (ts_val, ts_val))
+        with planificateur_en_pause() as verrou_planif:
+            ts_vieux = (utcnow() - timedelta(hours=25)).replace(tzinfo=timezone.utc).timestamp()
+            ts_recent = (utcnow() - timedelta(hours=1)).replace(tzinfo=timezone.utc).timestamp()
+            for k, data, ts_val in (
+                ("chartes/999901/charte.pdf", b"%PDF-zzpg-orphan-old", ts_vieux),
+                ("chartes/999902/charte.pdf", b"%PDF-zzpg-orphan-recent", ts_recent),
+                ("chartes/999903/charte.pdf", b"%PDF-zzpg-ref-pdf", ts_vieux),
+                ("chartes/999903/origine.docx", b"PK-zzpg-ref-src", ts_vieux),
+            ):
+                local_fs.write(k, data)
+                p_disk = local_fs._path(k)
+                os.utime(p_disk, (ts_val, ts_val))
 
-        with Session(engine) as ss:
-            pol_ref = PolicyModel(
-                version="ZZPG-REF",
-                titre="ZZPG Charte Referencee",
-                statut="archivee",
-                fichier_ref="local:chartes/999903/charte.pdf",
-                source_ref="local:chartes/999903/origine.docx",
-            )
-            ss.add(pol_ref)
-            ss.commit()
-            ss.refresh(pol_ref)
-            pol_ref_id = pol_ref.id
+            with Session(engine) as ss:
+                pol_ref = PolicyModel(
+                    version="ZZPG-REF",
+                    titre="ZZPG Charte Referencee",
+                    statut="archivee",
+                    fichier_ref="local:chartes/999903/charte.pdf",
+                    source_ref="local:chartes/999903/origine.docx",
+                )
+                ss.add(pol_ref)
+                ss.commit()
+                ss.refresh(pol_ref)
+                pol_ref_id = pol_ref.id
 
-        reminders_mod.tick()
+            verrou_planif.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": reminders.LOCK_KEY})
+            try:
+                reminders_mod.tick()
+            finally:
+                verrou_planif.execute(text("SELECT pg_advisory_lock(:k)"), {"k": reminders.LOCK_KEY})
 
-        show("charte orpheline (> 24 h) supprimee par la purge periodique",
-             not os.path.exists(local_fs._path("chartes/999901/charte.pdf"))
-             and not os.path.exists(os.path.dirname(local_fs._path("chartes/999901/charte.pdf"))))
-        show("charte orpheline recente (<= 24 h) conservee",
-             os.path.exists(local_fs._path("chartes/999902/charte.pdf")))
-        show("fichiers de charte references (fichier_ref et source_ref) conserves meme > 24 h",
-             os.path.exists(local_fs._path("chartes/999903/charte.pdf"))
-             and os.path.exists(local_fs._path("chartes/999903/origine.docx")))
-        with Session(engine) as ss:
-            pco = ss.exec(select(AuditLog).where(AuditLog.action == "purge_chartes_orphelines").order_by(AuditLog.id.desc())).first()
-            show("audit purge_chartes_orphelines present et sans chemin ni donnee personnelle",
-                 pco is not None and "fichier(s)" in (pco.detail or "") and "999901" not in (pco.detail or ""),
-                 pco.detail if pco else None)
+            show("charte orpheline (> 24 h) supprimee par la purge periodique",
+                 not os.path.exists(local_fs._path("chartes/999901/charte.pdf"))
+                 and not os.path.exists(os.path.dirname(local_fs._path("chartes/999901/charte.pdf"))))
+            show("charte orpheline recente (<= 24 h) conservee",
+                 os.path.exists(local_fs._path("chartes/999902/charte.pdf")))
+            show("fichiers de charte references (fichier_ref et source_ref) conserves meme > 24 h",
+                 os.path.exists(local_fs._path("chartes/999903/charte.pdf"))
+                 and os.path.exists(local_fs._path("chartes/999903/origine.docx")))
+            with Session(engine) as ss:
+                pco = ss.exec(select(AuditLog).where(AuditLog.action == "purge_chartes_orphelines").order_by(AuditLog.id.desc())).first()
+                show("audit purge_chartes_orphelines present et sans chemin ni donnee personnelle",
+                     pco is not None and "fichier(s)" in (pco.detail or "") and "999901" not in (pco.detail or ""),
+                     pco.detail if pco else None)
 
-        from app import purge as purge_mod  # noqa: E402
-        purge_origine = purge_mod.purger_chartes_orphelines
-        appels_echec = []
+            from app import purge as purge_mod  # noqa: E402
+            purge_origine = purge_mod.purger_chartes_orphelines
+            appels_echec = []
 
-        def _purge_en_echec(*_a, **_kw):
-            appels_echec.append(1)
-            raise RuntimeError("ZZPG echec simule")
+            def _purge_en_echec(*_a, **_kw):
+                appels_echec.append(1)
+                raise RuntimeError("ZZPG echec simule")
 
-        purge_mod.purger_chartes_orphelines = _purge_en_echec
-        try:
-            reminders_mod.tick()
-            tick_ok = True
-        except Exception as exc:  # noqa: BLE001
-            tick_ok = repr(exc)
-        finally:
-            purge_mod.purger_chartes_orphelines = purge_origine
-        show("un echec de la purge des chartes orphelines ne casse pas reminders.tick",
-             tick_ok is True and bool(appels_echec), (tick_ok, len(appels_echec)))
+            purge_mod.purger_chartes_orphelines = _purge_en_echec
+            try:
+                verrou_planif.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": reminders.LOCK_KEY})
+                try:
+                    reminders_mod.tick()
+                finally:
+                    verrou_planif.execute(text("SELECT pg_advisory_lock(:k)"), {"k": reminders.LOCK_KEY})
+                tick_ok = True
+            except Exception as exc:  # noqa: BLE001
+                tick_ok = repr(exc)
+            finally:
+                purge_mod.purger_chartes_orphelines = purge_origine
+            show("un echec de la purge des chartes orphelines ne casse pas reminders.tick",
+                 tick_ok is True and bool(appels_echec), (tick_ok, len(appels_echec)))
     finally:
         for k in keys_charte_test:
             try:

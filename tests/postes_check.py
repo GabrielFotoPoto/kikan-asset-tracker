@@ -25,6 +25,7 @@ Donnees fictives seulement. Code de sortie 1 si un test echoue. Ce fichier reste
 """
 import base64
 import codecs
+import contextlib
 import email
 import email.policy
 import json
@@ -41,7 +42,19 @@ sys.path.insert(0, "/app")
 from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session  # noqa: E402
 
+from app import reminders  # noqa: E402
 from app.db import engine  # noqa: E402
+
+
+@contextlib.contextmanager
+def planificateur_en_pause():
+    """Tient le verrou consultatif de `reminders.single_runner` pour empecher la boucle de fond de l'API d'intervenir."""
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as verrou:
+        verrou.execute(text("SELECT pg_advisory_lock(:k)"), {"k": reminders.LOCK_KEY})
+        try:
+            yield verrou
+        finally:
+            verrou.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": reminders.LOCK_KEY})
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -616,20 +629,24 @@ j("PUT", "/mail/config", {"actif": False, "hote": "127.0.0.1", "port": 25, "secu
 SMTP.shutdown()
 
 print("== Purge automatique 12 mois apres traitement, ou apres creation si jamais traitee ==")
-sql("UPDATE poste_demandes SET traite_le = now() - interval '13 months' WHERE id = :i", i=D_JETON)
-sql("UPDATE poste_demandes SET traite_le = now() - interval '11 months' WHERE id = :i", i=D_INFO2)
-s, r = j("POST", "/postes/demandes", {"libelle": "ZZPO Demande ancienne"}, RH)
-sql("UPDATE poste_demandes SET cree_le = now() - interval '24 months' WHERE id = :i", i=r["id"])
-s, r2 = j("POST", "/postes/demandes", {"libelle": "ZZPO Demande recente"}, RH)
-sql("UPDATE poste_demandes SET cree_le = now() - interval '11 months' WHERE id = :i", i=r2["id"])
-from app import reminders  # noqa: E402
-reminders.tick()
-restantes = {x[0] for x in sql("SELECT id FROM poste_demandes WHERE id IN (:a, :b, :c, :d)", a=D_JETON, b=D_INFO2, c=r["id"],
-                                d=r2["id"])}
-show("le planificateur efface la demande traitee depuis 13 mois", D_JETON not in restantes, restantes)
-show("il efface la demande restee en attente plus de 12 mois apres sa creation", r["id"] not in restantes, restantes)
-show("il garde celle traitee depuis 11 mois et celle en attente depuis 11 mois", {D_INFO2, r2["id"]} <= restantes, restantes)
-show("/v1 : demande purgee -> 404", j("GET", f"/v1/referentiels/postes/demandes/{D_JETON}", token=DEMJ)[0] == 404)
+with planificateur_en_pause() as verrou_planif:
+    sql("UPDATE poste_demandes SET traite_le = now() - interval '13 months' WHERE id = :i", i=D_JETON)
+    sql("UPDATE poste_demandes SET traite_le = now() - interval '11 months' WHERE id = :i", i=D_INFO2)
+    s, r = j("POST", "/postes/demandes", {"libelle": "ZZPO Demande ancienne"}, RH)
+    sql("UPDATE poste_demandes SET cree_le = now() - interval '24 months' WHERE id = :i", i=r["id"])
+    s, r2 = j("POST", "/postes/demandes", {"libelle": "ZZPO Demande recente"}, RH)
+    sql("UPDATE poste_demandes SET cree_le = now() - interval '11 months' WHERE id = :i", i=r2["id"])
+    verrou_planif.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": reminders.LOCK_KEY})
+    try:
+        reminders.tick()
+    finally:
+        verrou_planif.execute(text("SELECT pg_advisory_lock(:k)"), {"k": reminders.LOCK_KEY})
+    restantes = {x[0] for x in sql("SELECT id FROM poste_demandes WHERE id IN (:a, :b, :c, :d)", a=D_JETON, b=D_INFO2, c=r["id"],
+                                    d=r2["id"])}
+    show("le planificateur efface la demande traitee depuis 13 mois", D_JETON not in restantes, restantes)
+    show("il efface la demande restee en attente plus de 12 mois apres sa creation", r["id"] not in restantes, restantes)
+    show("il garde celle traitee depuis 11 mois et celle en attente depuis 11 mois", {D_INFO2, r2["id"]} <= restantes, restantes)
+    show("/v1 : demande purgee -> 404", j("GET", f"/v1/referentiels/postes/demandes/{D_JETON}", token=DEMJ)[0] == 404)
 
 print("== Import CSV (creation seulement, simulation d'abord) ==")
 NL = chr(10)
