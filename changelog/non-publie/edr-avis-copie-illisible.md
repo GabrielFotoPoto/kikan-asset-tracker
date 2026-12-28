@@ -1,2 +1,0 @@
-### Corrigé
-- **Copies d'avis CERT-FR illisibles ou aux listes mal formées** : la lecture des propositions EDR et l'ajout d'une machine cochée répondent sans erreur 500. Un champ `cves` ou `produits` qui n'est pas une liste est traité comme vide, les copies JSON illisibles ou qui ne sont pas un objet ne sont plus considérées comme complètes, et l'avis est marqué incomplet (`avis_certfr_tronque`). Les éléments non textuels d'une liste restent ignorés et l'ajout n'écrit aucun appareil à partir de ces données invalides.

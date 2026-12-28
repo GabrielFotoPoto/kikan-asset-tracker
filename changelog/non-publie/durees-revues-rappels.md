@@ -1,6 +1,0 @@
-### Ajoute
-
-- Reglage des 8 durees de revue des acces et de relances par e-mail (lot 3 des durees, A13-A20) :
-  - `Parametrage > Revue des acces` et `/v1/parametres/revue-acces` : preavis avant echeance (`1-90` j, defaut `7`, strictement inferieur au delai de date limite et plafonne au calcul a `periode_mois * 14` j), delai de rappel des retraits a confirmer (`1-30` j, defaut `7`), delai de date limite propose au lancement (`7-90` j, defaut `30`, non retroactif sur une revue ouverte), duree de signalement d'un allongement (`30-180` j, defaut `30`) et anti-rafale de l'alerte de rapport altere (`1-24` h, defaut `24`), avec verrouillage deterministe (`appsettings.verrouiller`), validation stricte, conflit `409` et audit scelle `revue_delais_modifies` sans declencher d'alerte d'allongement de periode.
-  - `Parametrage > E-mails` et `/v1/emails/config` : cadence de relance des renouvellements (`1-180` j, defaut `30`), cadence de relance commune departs / besoins / revue (`1-30` j, defaut `7`) et cadence de relance alerte DPO 72 h (`1-12` h, defaut `12`).
-  - RGPD : reglages techniques d'exploitation (entiers dans `setting`), sans donnee personnelle, visibles et modifiables par le role `informatique` uniquement, conserves tant que l'instance existe, effacables ou reinitialisables par `PUT` ou suppression de la cle `setting`.
