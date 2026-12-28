@@ -451,7 +451,7 @@ export default function FuitesFournisseurs() {
 
               <form className="card k-pile" onSubmit={ajouterFournisseur}>
                 <h2>{t("fuites.fournisseurs.ajouter_titre")}</h2>
-                <div className="k-rangee">
+                <div className="k-grille-form">
                   <Champ
                     id="fuites-ajout-nom"
                     libelle={t("fuites.fournisseurs.nom")}
@@ -513,7 +513,7 @@ export default function FuitesFournisseurs() {
                 ) : (
                   <div className="table-wrap">
                     <table>
-                      <caption>{t("fuites.fournisseurs.liste_titre", { n: fournisseurs.total })}</caption>
+                      <caption className="visually-hidden">{t("fuites.fournisseurs.liste_titre", { n: fournisseurs.total })}</caption>
                       <thead>
                         <tr>
                           <th>{t("fuites.fournisseurs.col_nom")}</th>
